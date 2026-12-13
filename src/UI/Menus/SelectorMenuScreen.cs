@@ -706,7 +706,7 @@ public partial class SelectorMenuScreen : Control
             {
                 Code = "shader_type canvas_item;\n" +
                        "void fragment() {\n" +
-                       "    if (FRAGCOORD.y > 560.0) { discard; }\n" +
+                       "    if (SCREEN_UV.y * 600.0 > 560.0) { discard; }\n" +
                        "    COLOR *= texture(TEXTURE, UV);\n" +
                        "}\n",
             };
