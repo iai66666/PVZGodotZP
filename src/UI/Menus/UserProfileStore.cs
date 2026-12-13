@@ -57,6 +57,7 @@ public static class UserProfileStore
                 if (loaded != null)
                 {
                     var changed = false;
+                    var originalName = loaded.Name;
                     if (!string.IsNullOrWhiteSpace(languageOverride) || string.IsNullOrWhiteSpace(loaded.Language))
                     {
                         var nextLanguage = string.IsNullOrWhiteSpace(languageOverride) ? requestedLanguage : languageOverride!;
@@ -68,6 +69,8 @@ public static class UserProfileStore
                         }
                     }
                     Normalize(loaded);
+                    if (!string.Equals(originalName, loaded.Name, StringComparison.Ordinal))
+                        changed = true;
                     if (changed)
                         Save(loaded);
                     GD.Print($"PROFILE loaded name={loaded.Name} language={loaded.Language} level={loaded.Level} unlocks={loaded.Unlocks.Count} path={path}");
@@ -83,9 +86,8 @@ public static class UserProfileStore
         var language = requestedLanguage;
         var profile = new UserProfile
         {
-            Name = string.IsNullOrWhiteSpace(newProfileName)
-                ? StartupLanguage.DefaultPlayerName(language)
-                : newProfileName.Trim(),
+            Name = SanitizeName(string.IsNullOrWhiteSpace(newProfileName) ? "Player" : newProfileName,
+                "new profile"),
             Language = language,
             Level = 1,
             Unlocks = new List<string>(),
@@ -115,12 +117,38 @@ public static class UserProfileStore
         GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} unlocks={profile.Unlocks.Count} path={path}");
     }
 
+    /// <summary>Player names are ASCII only; invalid values become the fixed English name.</summary>
+    public static string SanitizeName(string? raw, string context)
+    {
+        var original = raw?.Trim() ?? string.Empty;
+        var hasAlphanumeric = false;
+        var valid = original.Length > 0;
+        foreach (var character in original)
+        {
+            if (character >= 'A' && character <= 'Z' ||
+                character >= 'a' && character <= 'z' ||
+                character >= '0' && character <= '9')
+            {
+                hasAlphanumeric = true;
+                continue;
+            }
+            if (character == ' ' || character == '_' || character == '-')
+                continue;
+            valid = false;
+            break;
+        }
+        if (valid && hasAlphanumeric)
+            return original;
+        if (!string.Equals(original, "Player", StringComparison.Ordinal))
+            GD.PushWarning($"PROFILE {context} name '{original}' is not ASCII-safe; using Player");
+        return "Player";
+    }
+
     private static void Normalize(UserProfile profile)
     {
         profile.Language = StartupLanguage.Normalize(
             string.IsNullOrWhiteSpace(profile.Language) ? StartupLanguage.DetectOsLanguage() : profile.Language);
-        if (string.IsNullOrWhiteSpace(profile.Name))
-            profile.Name = StartupLanguage.DefaultPlayerName(profile.Language);
+        profile.Name = SanitizeName(profile.Name, "stored profile");
         profile.Level = Mathf.Clamp(profile.Level, 1, 50);
         profile.Unlocks ??= new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

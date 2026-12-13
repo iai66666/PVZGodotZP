@@ -53,6 +53,5 @@ public static class StartupLanguage
     public static bool IsChinese(string? language) =>
         Normalize(language).StartsWith("zh", StringComparison.Ordinal);
 
-    public static string DefaultPlayerName(string? language) =>
-        IsChinese(language) ? "玩家" : "Player";
+    public static string DefaultPlayerName(string? language) => "Player";
 }

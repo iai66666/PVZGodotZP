@@ -447,10 +447,8 @@ public partial class SelectorMenuScreen : Control
         // Upper board is SelectorScreen_WoodSign1 ("WELCOME BACK,"), not WoodSign2 (the lower
         // "if this is not you" board). The name follows WoodSign1 while it drops.
         var sign = _menu.GetTrackTransform("woodsign1").Origin;
-        var nameOffset = _localization?.IsChinese == true
-            ? new Vector2(116.5f, 115.9f)
-            : new Vector2(115.1f, 93.9f);
-        _profileName.Position = sign + nameOffset;
+        // Player names are ASCII-only and use the original English menu font/size.
+        _profileName.Position = sign + new Vector2(116.5f, 93.9f);
         if (_welcome != null)
             _welcome.Position = sign + new Vector2(41.5f, 72f);
     }
@@ -562,7 +560,7 @@ public partial class SelectorMenuScreen : Control
         _profileName = new MenuText
         {
             Name = "ProfileName",
-            Font = _font16,
+            Font = _assets.Font("BrianneTod16") ?? _font16,
             Text = _playerName,
             TextScale = 1.2f,
             Fill = new Color(0.96f, 0.91f, 0.78f),
