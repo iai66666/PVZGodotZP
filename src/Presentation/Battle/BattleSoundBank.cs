@@ -15,16 +15,18 @@ public sealed partial class BattleSoundBank : Node
 {
     private sealed class CueDefinition
     {
-        public CueDefinition(string[] files, float volumeDb, float pitchJitter = 0f)
+        public CueDefinition(string[] files, float volumeDb, float pitchJitter = 0f, int[]? soundIds = null)
         {
             Files = files;
             VolumeDb = volumeDb;
             PitchJitter = pitchJitter;
+            SoundIds = soundIds ?? Array.Empty<int>();
         }
 
         public string[] Files { get; }
         public float VolumeDb { get; }
         public float PitchJitter { get; }
+        public int[] SoundIds { get; }
     }
 
     private const int VoiceCount = 16;
@@ -44,19 +46,31 @@ public sealed partial class BattleSoundBank : Node
 
         _cues["ready"] = new CueDefinition(new[] { "readysetplant.ogg" }, -5f);
         _cues["plant_placed"] = new CueDefinition(new[] { "plant.ogg", "plant2.ogg" }, -6f, 0.02f);
-        _cues["shoot"] = new CueDefinition(new[] { "puff.ogg" }, -13f, 0.03f);
+        _cues["shoot"] = new CueDefinition(new[] { "throw.ogg", "throw2.ogg" }, -13f, 0.03f,
+            new[] { 61, 62 });
         _cues["hit"] = new CueDefinition(new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, -15f, 0.08f);
         _cues["zombie_spawned"] = new CueDefinition(new[] { "groan.ogg", "groan2.ogg", "groan3.ogg" }, -11f, 0.06f);
         _cues["zombie_died"] = new CueDefinition(new[] { "limbs_pop.ogg" }, -8f, 0.04f);
-        _cues["sun_collected"] = new CueDefinition(new[] { "chime.ogg", "coin.ogg" }, -9f, 0.03f);
+        _cues["sun_collected"] = new CueDefinition(new[] { "points.ogg" }, -9f, 0.03f,
+            new[] { 46 });
+        _cues["coin_collected"] = new CueDefinition(new[] { "coin.ogg" }, -9f, 0.03f,
+            new[] { 93 });
+        _cues["puff"] = new CueDefinition(new[] { "puff.ogg" }, -12f, 0.03f,
+            new[] { 89 });
+        _cues["chomp"] = new CueDefinition(new[] { "chomp.ogg", "chomp2.ogg" }, -7f, 0.03f,
+            new[] { 28, 29 });
+        _cues["scream"] = new CueDefinition(new[] { "scream.ogg" }, -3f,
+            soundIds: new[] { 163 });
         _cues["mower"] = new CueDefinition(new[] { "lawnmower.ogg" }, -4f);
         _cues["wave_started"] = new CueDefinition(new[] { "siren.ogg" }, -13f);
         _cues["huge_wave"] = new CueDefinition(new[] { "hugewave.ogg" }, -8f);
         _cues["win"] = new CueDefinition(new[] { "winmusic.ogg" }, -3f);
-        _cues["lose"] = new CueDefinition(new[] { "losemusic.ogg" }, -4f);
+        _cues["lose"] = new CueDefinition(new[] { "losemusic.ogg" }, -4f,
+            soundIds: new[] { 41 });
         _cues["card"] = new CueDefinition(new[] { "seedlift.ogg" }, -8f);
         _cues["shovel"] = new CueDefinition(new[] { "shovel.ogg" }, -6f);
-        _cues["pause"] = new CueDefinition(new[] { "pause.ogg" }, -7f);
+        _cues["pause"] = new CueDefinition(new[] { "pause.ogg" }, -7f,
+            soundIds: new[] { 43 });
         _cues["button"] = new CueDefinition(new[] { "buttonclick.ogg" }, -8f);
         _cues["finalfanfare"] = new CueDefinition(new[] { "finalfanfare.ogg" }, -3f);
 
@@ -108,6 +122,16 @@ public sealed partial class BattleSoundBank : Node
     public int LoadedStreamCount => _streams.Count;
     public int PlayingVoiceCount => _voices.Count(voice => voice.Playing);
     public bool Enabled { get; set; } = true;
+
+    public int SoundId(string cue) =>
+        _cues.TryGetValue(cue, out var definition) && definition.SoundIds.Length > 0
+            ? definition.SoundIds[0]
+            : 0;
+
+    public IReadOnlyList<int> SoundIds(string cue) =>
+        _cues.TryGetValue(cue, out var definition)
+            ? definition.SoundIds
+            : Array.Empty<int>();
 
     public override void _Ready()
     {

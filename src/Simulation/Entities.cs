@@ -30,6 +30,7 @@ public sealed class ZombieEntity : SimEntity
     public int HelmetHealth { get; set; }
     public int ShieldHealth { get; set; }
     public float Speed { get; set; }
+    public int AnimTicksPerFrame { get; set; } = 15;
     public int ChilledTicks { get; set; }
     public int FromWave { get; set; }
     public int EatCounter { get; set; }

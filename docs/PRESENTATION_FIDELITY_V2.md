@@ -1,0 +1,99 @@
+# Presentation fidelity v2 — evidence → implementation → test
+
+Evidence: work/pvz_research/evidence/presentation.md
+No production level-id branches. Assets stay under Git-ignored assets_local.
+
+## 1. Sfx
+
+| cue | evidence | implementation | test |
+|---|---|---|---|
+| sun | SOUND_POINTS 46, call 0x40C22D | BattleSoundBank sun_collected files points.ogg, SoundId 46 | self-test "sound ids match original" |
+| coin | SOUND_COIN 93 | coin_collected cue coin.ogg, id 93 | same |
+| shooter | SOUND_THROW 61/62, calls 0x45EC4A/0x460348 | shoot cue throw.ogg/throw2.ogg, ids 61/62 | "shoot cue uses THROW 61/62" |
+| puff | SOUND_PUFF 89 | puff cue puff.ogg, id 89 | sound ids |
+| chomp | 28/29 | chomp cue chomp/chomp2, ids 28/29 | sound ids; cutscene uses cue |
+| scream | 163 | scream cue scream.ogg, id 163 | sound ids |
+| losemusic/pause | 41 / 43 | lose/pause cues | sound ids |
+
+Boundary: some coin/puff/scream call sites are indirect; IDs and resources are exact.
+
+## 2. Zombie speed
+
+Evidence PickRandomSpeed @0x524A70: normal/cone/bucket RandRangeFloat(0.23,0.37);
+<0.3 -> animTicks12 else 15; flag 0.45; pole 0.66..0.68; initialization order
+x then speed.
+
+Implementation: World.SpawnZombie (generation path) sets Speed and
+ZombieEntity.AnimTicksPerFrame. WaveDirector draws x before SpawnZombie, so the
+speed draw stays in zombie initialization, not wave composition.
+
+Test: five "zombie speed X" self-test checks (range + ticks per type).
+
+Boundary: UpdateWalking/Animate and foot-planted displacement are deferred.
+
+## 3. HUD
+
+Evidence Board::GetSeedPacketPositionX @0x41C210 and
+GetSeedBankExtraWidth @0x41C290. Fixed X formulas 59/85, 54/81, 52/80, 51/79;
+extra width 0/60/76/112/153. Sun: x=34,y=78, CONTINUUMBOLD14, StringWidth
+centering; out-of-money counter%20<10 red.
+
+Implementation: SeedPacketPositionX/SeedBankExtraWidth + GetCardRect fixed
+slots; slot shadows; sun center SunCounterCenter=(34,78), DrawCentered uses
+BitmapFont.Measure; red flash counter.
+
+Test: "seed packet X/extra width match original", "sun counter position",
+"pause dim layer above HUD/entities".
+
+Boundary: CONTINUUMBOLD14 absent from generated fonts (DwarvenTodcraft24
+fallback); original SeedBank::Draw address not located.
+
+## 4. Game over
+
+Evidence CutScene::UpdateZombiesWon @0x43C410, constants @0x64FE50:
+5100/5600 chomp, 6000 scream, 7000/8000 shake, 11000 GameOver; losemusic 41;
+adventure dialog text empty.
+
+Implementation: GameOverCutscene (100 Hz) + BattleScene cutscene state; text
+"ZOMBIE ATE YOUR BRAINS!", scream/chomp cues, shake offset, GameOver art and
+losemusic at 11000. --demo=lose fast-forwards for the art screenshot.
+
+Test: "gameover cutscene timing"; audio ids; 1-1 lose screenshot.
+
+Boundary: indirect sound calls and exact shake magnitude; adventure dialog stays
+empty.
+
+## 5. Pause
+
+Evidence en_05_pause_menu.png; GOTY DoPauseDialog/Board::Draw: dark layer must
+cover coins/suns/particles; bright sun ring is additive glow not selection.
+
+Implementation: modal layer (z above entities/HUD) draws full-screen 0.55 black,
+then pause panel; no menu-shaped hole or bright ring. Self-test asserts z order.
+Resume/Restart and panel sliders are retained.
+
+Boundary: original pause alpha/draw order not located; current full-dark order
+is the chosen safe fix.
+
+## 6. Music
+
+Evidence audio-music-layers/bgm_layers.json/report:
+melody/drums/hihats assets, loop 50.050635/139.724626, 100 Hz, day scheme1:
+OFF -> STARTING on >=10 zombies or huge-wave 400 ticks; START 400; hihat
+linear 4 s; drums queue 100 then next 32-row mark; ON min 800; <4 FINISH 800;
+drum fade 50.
+
+Implementation: three AudioStreamPlayers (melody/drums/hihats) from
+sounds/bgm_layers; MusicBurstStateMachine; pause freezes burst; huge event
+trigger; audio-test prints bgmLayers.
+
+Test: "bgm layers loaded", "music burst state machine"; audio-test
+bgmLayers=melody+drums+hihats bgmOk=True.
+
+Boundary: original UpdateMusicBurst address not located; behavior is explicitly
+GOTY-crossed; mark times approximated at 2.084 s.
+
+## 7. Deferred
+
+Zombie foot-planted walking/Animate waits for UpdateWalking/Animate addresses;
+no fabricated gait displacement.

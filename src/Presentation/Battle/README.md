@@ -94,6 +94,54 @@ All levels are JSON + local assets only; no level-id code branches.
 - Self-test covers display/pool/assets, empty start, <6 block, six selection,
   cap at six, LET'S ROCK, count and card order.
 
+## Fidelity v2 (evidence: work/pvz_research/evidence/presentation.md)
+
+Sfx (evidence §1, IDs from 0x69EC00 registration table):
+- sun=SOUND_POINTS 46 (points.ogg); coin=SOUND_COIN 93 (coin.ogg);
+  shooters=SOUND_THROW 61/62 (throw.ogg/throw2.ogg); puff=89 (puff.ogg);
+  chomp=28/29 (chomp.ogg/chomp2.ogg); scream=163 (scream.ogg);
+  losemusic=41; pause=43. Cues carry SoundIds; self-test asserts them.
+
+Zombie speed (PickRandomSpeed @ 0x524A70):
+- SpawnZombie keeps original generation order: x (wave director) then speed.
+- normal/cone/bucket speed 0.23..0.37; <0.3 -> AnimTicksPerFrame 12, else 15.
+- flag fixed 0.45; pole 0.66..0.68; self-test covers each type.
+- Foot-planted walking/Animate remains deferred until UpdateWalking/Animate
+  evidence; no fabricated displacement.
+
+HUD (GetSeedPacketPositionX @ 0x41C210, GetSeedBankExtraWidth @ 0x41C290):
+- fixed X: n<=7 slot*59+85; n=8 slot*54+81; n=9 slot*52+80; else slot*51+79;
+  extra width 0/60/76/112/153 for n<=6/7/8/9/10.
+- card slots do not re-layout dynamically; slot shadow drawn per fixed rect.
+- sun counter center (34,78), centered via BitmapFont.Measure/StringWidth;
+  out-of-money counter flashes red at counter%20<10.
+- CONTINUUMBOLD14 is not in the generated font bundle; DwarvenTodcraft24 is the
+  fallback. Original SeedBank::Draw address is still a boundary.
+
+Game over (CutScene::UpdateZombiesWon @ 0x43C410, constants @ 0x64FE50):
+- GameOverCutscene: text immediately; chomp 5100/5600; scream 6000;
+  shake 7000/8000; GameOver+losemusic 11000. 100 Hz timing.
+- The adventure GameOverDialog keeps empty text; the cutscene line
+  "ZOMBIE ATE YOUR BRAINS!" is shown before the Game Over art.
+- --demo=lose fast-forwards to the Game Over art for screenshots; self-test
+  asserts each timing threshold.
+
+Pause (screenshot en_05; GOTY LawnApp::DoPauseDialog):
+- full-screen dark layer is on the modal layer above entities/HUD/sun; the
+  pause tombstone is drawn on top. No menu-shaped hole/bright ring is drawn.
+- pause panel keeps the Music/Sound FX sliders and Resume/Restart. Exact
+  original alpha/draw-order remains a boundary.
+
+Music (audio-music-layers/bgm_layers.json, 100 Hz):
+- three players melody/drums/hihats loaded from sounds/bgm_layers/*.ogg,
+  same loop offset; OFF/STARTING/ON/FINISHING state machine.
+- >=10 on-screen zombies or huge-wave 400 ticks starts; START 400, hihat
+  linear 4 s, drums queue 100 and hard-cut at next 32-row mark, ON min 800,
+  <4 finishes over 800, drum fade 50. Pause freezes the burst.
+- audio-test reports bgmLayers=melody+drums+hihats; original
+  UpdateMusicBurst address is not located, so this is explicitly GOTY-crossed
+  behavior with the original track/mark data, not an original address claim.
+
 ## Plan/Definition fields consumed
 
 - seedBank.mode/seeds/capacity -> World.InitializeSeedBank/HUD.
@@ -146,20 +194,22 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 
 - dotnet build: 0 warnings / 0 errors.
 - dotnet test: 150 passed / 0 failed.
-- 1-1 63/63; 1-2 53/53; 1-3 52/52; 1-4 53/53.
-- 1-5 56/56 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 53/53; 1-7 53/53.
-- 1-8 67/67; 1-9 67/67 (chooser checks + card order).
-- 1-10 66/66 (chooser checks, skip 2-1).
+- 1-1 76/76; 1-2 66/66; 1-3 65/65; 1-4 66/66.
+- 1-5 69/69 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 66/66; 1-7 66/66.
+- 1-8 80/80; 1-9 80/80 (chooser checks + card order).
+- 1-10 79/79 (chooser checks, skip 2-1).
 - Bundle checks: 8 plant reanims, 8 packets, 6 zombie reanims, flag companion,
   pole definition, normal's 12 hidden accessories, and rise/armed, idle/bite,
   shooting, run/jump, cone/bucket tracks all load.
-- --audio-test: 23 streams, warnings=0, BGM loaded/loop/offset 50.050635/-6dB.
+- --audio-test: 28 streams, warnings=0, BGM loop/offset 50.050635/-6dB,
+  bgmLayers=melody+drums+hihats, bgmOk=True.
 - Win/failure art: 1-1 vs en_15, 1-2 vs en_17, lose vs en_23 -> pixel diff 0.0/0.
 - Screenshots: battle_1_1_start/planted/battle/finalwave/cooldown/pause/win/lose;
   battle_1_2/finalwave/win/lose; battle_1_3; battle_1_4_start/battle/win;
   battle_1_5_dave/shovel/start/battle/win; battle_1_6..battle_1_10 and
   battle_1_6_win..battle_1_10_win; battle_1_10_showcase;
+  battle_1_1_pause, battle_1_1_lose, battle_1_2, battle_1_8;
   battle_1_8_chooser, battle_1_8_chooser_selected and
   battle_1_9/1_10_chooser_selected.
 
@@ -174,6 +224,20 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
   animation.
 - CherryBomb is still particle-only on explosion; the entity is removed before
   its anim_explode can be shown.
+- CONTINUUMBOLD14 is not in the generated bundle; the sun counter currently uses
+  DwarvenTodcraft24 at (34,78) and StringWidth centering. Original SeedBank::Draw
+  address remains a boundary.
+- Pause alpha/draw order is still a boundary; the implementation guarantees a
+  full-screen modal dim above entities/HUD and no menu-shaped bright ring.
+- Music uses bgm_layers track data + original loop/SetupVolume evidence, but the
+  burst state machine is GOTY-crossed (original UpdateMusicBurst address not
+  located); 32-row marks are approximated at 2.084 s.
+- Zombie foot-planted displacement/Animate remains deferred until
+  UpdateWalking/Animate evidence; only PickRandomSpeed speed/animTicks is done.
+- Game over CutScene constants/addresses are used for timing; indirect sound
+  call sites remain a boundary. Adventure GameOverDialog text stays empty.
+- Sfx IDs are exact from the registration table; some coin/puff/scream call
+  sites are indirect and remain marked as boundaries in the evidence report.
 - 1-5 Dave art uses the full local en_32/en_31 reference frames; the second
   "But you can just call me Crazy Dave." line is not a separate frame.
 - 1-6..1-10 have no intro dialogue/hint band; their seed bank is always shown.

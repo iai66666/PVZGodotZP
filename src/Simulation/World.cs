@@ -339,6 +339,7 @@ public sealed class World
             SimCombat.ZombiePoleVaulter => 0.66f + (float)Rng.NextDouble() * 0.02f,
             _ => 0.23f + (float)Rng.NextDouble() * 0.14f,
         };
+        var animTicksPerFrame = speed < 0.3f ? 12 : 15;
 
         var id = Zombies.Allocate(entityId => new ZombieEntity
         {
@@ -352,6 +353,7 @@ public sealed class World
             HelmetHealth = zombie.HelmetHealth,
             ShieldHealth = zombie.ShieldHealth,
             Speed = speed,
+            AnimTicksPerFrame = animTicksPerFrame,
             FromWave = fromWave,
             Phase = ZombiePhase.Walking,
         });

@@ -36,11 +36,10 @@ public partial class BattleScene : Control
     private const int BoardY = 80;
     private const int CellWidth = 80;
     private const int CellHeight = 100;
-    private const int SeedSlotStartX = 95;
-    private const int SeedSlotStride = 59;
     private const int SeedSlotWidth = 50;
     private const int SeedSlotHeight = 70;
     private const int SeedSlotY = 8;
+    private static readonly Vector2 SunCounterCenter = new(34, 78);
 
     private static readonly Rect2 MenuRect = new(680, 0, 116, 28);
     private static readonly Rect2 ShovelRect = new(610, 0, 70, 72);
@@ -141,6 +140,9 @@ public partial class BattleScene : Control
     private string? _initialLevelId;
     private uint _seed = 20261213;
     private bool _paused;
+    private GameOverCutscene? _gameOver;
+    private double _gameOverAccumulator;
+    private Vector2 _gameOverShake;
     private bool _levelEnded;
     private bool _won;
     private int _selectedSlot = -1;
@@ -179,12 +181,19 @@ public partial class BattleScene : Control
     private string _chooserHint = "";
     private float _captureDelay = -1f;
     private float _framesSinceReady;
+    private int _sunFlashCounter;
     private bool _captureQueued;
     private bool _captured;
     private readonly BattleAudioHooks _audio = new();
     private BattleSoundBank? _soundBank;
     private AudioStreamPlayer? _bgmPlayer;
+    private AudioStreamPlayer? _bgmDrumsPlayer;
+    private AudioStreamPlayer? _bgmHihatsPlayer;
     private AudioStreamOggVorbis? _bgmStream;
+    private AudioStreamOggVorbis? _bgmDrumsStream;
+    private AudioStreamOggVorbis? _bgmHihatsStream;
+    private readonly MusicBurstStateMachine _musicBurst = new();
+    private double _musicBurstAccumulator;
     private bool _bgmAvailable;
     private float _bgmFade;
     private int _bgmFadeDirection;
@@ -306,6 +315,29 @@ public partial class BattleScene : Control
         }
         if (_world == null)
             return;
+
+        UpdateMusicBurst(delta);
+
+        if (_gameOver is { Active: true })
+        {
+            AdvanceGameOverCutscene(delta);
+            SyncViews((float)_clock.Alpha);
+            UpdateAnimations(delta);
+            UpdateFloatingTexts(delta);
+            _particles.Update(delta);
+            QueueDynamicRedraws();
+            UpdateCapture(delta);
+            return;
+        }
+
+        var minCardCost = ActiveCards()
+            .Select(card => _world.Data.GetPlant(card.SeedIndex).Cost)
+            .DefaultIfEmpty(0)
+            .Min();
+        if (minCardCost > 0 && _world.Sun < minCardCost)
+            _sunFlashCounter++;
+        else
+            _sunFlashCounter = 0;
 
         if (!_paused && !_levelEnded)
         {
@@ -449,6 +481,9 @@ public partial class BattleScene : Control
         }
         _clock.Reset();
         _paused = false;
+        _gameOver = null;
+        _gameOverAccumulator = 0;
+        ApplyGameOverShake(Vector2.Zero);
         _levelEnded = false;
         _won = false;
         _levelEndElapsed = 0;
@@ -500,10 +535,25 @@ public partial class BattleScene : Control
 
         _bgmPlayer?.Stop();
         _bgmPlayer?.QueueFree();
+        _bgmDrumsPlayer?.Stop();
+        _bgmDrumsPlayer?.QueueFree();
+        _bgmHihatsPlayer?.Stop();
+        _bgmHihatsPlayer?.QueueFree();
         _bgmPlayer = null;
+        _bgmDrumsPlayer = null;
+        _bgmHihatsPlayer = null;
         _bgmStream = null;
+        _bgmDrumsStream = null;
+        _bgmHihatsStream = null;
         _bgmAvailable = false;
-        var path = ResolveBgmPath(_bgmTrack);
+        _musicBurst.Reset();
+        var layerDir = Path.Combine(_assets.RootPath, "sounds", "bgm_layers");
+        if (!Directory.Exists(layerDir) && _assets.FallbackRootPath != null)
+            layerDir = Path.Combine(_assets.FallbackRootPath, "sounds", "bgm_layers");
+        var melodyLayer = Path.Combine(layerDir, "melody.ogg");
+        var drumsLayer = Path.Combine(layerDir, "drums.ogg");
+        var hihatsLayer = Path.Combine(layerDir, "hihats.ogg");
+        var path = File.Exists(melodyLayer) ? melodyLayer : ResolveBgmPath(_bgmTrack);
         if (!File.Exists(path))
         {
             GD.Print($"BATTLE bgm unavailable: {path}");
@@ -522,16 +572,52 @@ public partial class BattleScene : Control
             _bgmStream.LoopOffset = _bgmLoopOffset;
             _bgmPlayer = new AudioStreamPlayer
             {
-                Name = "BattleBgm",
+                Name = "BattleBgmMelody",
                 Stream = _bgmStream,
-                VolumeDb = _bgmTargetDb,
+                VolumeDb = BgmSilentDb,
                 Autoplay = false,
             };
             AddChild(_bgmPlayer);
+
+            if (File.Exists(drumsLayer))
+            {
+                _bgmDrumsStream = AudioStreamOggVorbis.LoadFromFile(drumsLayer);
+                if (_bgmDrumsStream != null)
+                {
+                    _bgmDrumsStream.Loop = true;
+                    _bgmDrumsStream.LoopOffset = _bgmLoopOffset;
+                    _bgmDrumsPlayer = new AudioStreamPlayer
+                    {
+                        Name = "BattleBgmDrums",
+                        Stream = _bgmDrumsStream,
+                        VolumeDb = BgmSilentDb,
+                        Autoplay = false,
+                    };
+                    AddChild(_bgmDrumsPlayer);
+                }
+            }
+            if (File.Exists(hihatsLayer))
+            {
+                _bgmHihatsStream = AudioStreamOggVorbis.LoadFromFile(hihatsLayer);
+                if (_bgmHihatsStream != null)
+                {
+                    _bgmHihatsStream.Loop = true;
+                    _bgmHihatsStream.LoopOffset = _bgmLoopOffset;
+                    _bgmHihatsPlayer = new AudioStreamPlayer
+                    {
+                        Name = "BattleBgmHihats",
+                        Stream = _bgmHihatsStream,
+                        VolumeDb = BgmSilentDb,
+                        Autoplay = false,
+                    };
+                    AddChild(_bgmHihatsPlayer);
+                }
+            }
             _bgmAvailable = true;
             _loadedBgmTrack = _bgmTrack;
             GD.Print($"BATTLE bgm path={path} seconds={_bgmStream.GetLength():F3} " +
-                     $"loop={_bgmStream.Loop} loopOffset={_bgmStream.LoopOffset:F6} targetVolumeDb={_bgmTargetDb}");
+                     $"loop={_bgmStream.Loop} loopOffset={_bgmStream.LoopOffset:F6} targetVolumeDb={_bgmTargetDb} " +
+                     $"layers={(_bgmDrumsStream != null ? 1 : 0) + (_bgmHihatsStream != null ? 1 : 0)}+melody");
         }
         catch (Exception ex)
         {
@@ -554,11 +640,20 @@ public partial class BattleScene : Control
         if (!_bgmAvailable || _bgmPlayer == null)
             return;
         _bgmPlayer.Stop();
+        _bgmDrumsPlayer?.Stop();
+        _bgmHihatsPlayer?.Stop();
         _bgmPlayer.StreamPaused = false;
+        if (_bgmDrumsPlayer != null) _bgmDrumsPlayer.StreamPaused = false;
+        if (_bgmHihatsPlayer != null) _bgmHihatsPlayer.StreamPaused = false;
         _bgmPlayer.VolumeDb = BgmSilentDb;
+        if (_bgmDrumsPlayer != null) _bgmDrumsPlayer.VolumeDb = BgmSilentDb;
+        if (_bgmHihatsPlayer != null) _bgmHihatsPlayer.VolumeDb = BgmSilentDb;
+        _musicBurst.Reset();
         _bgmFade = 0f;
         _bgmFadeDirection = _muteRequested ? 0 : 1;
         _bgmPlayer.Play();
+        _bgmDrumsPlayer?.Play();
+        _bgmHihatsPlayer?.Play();
     }
 
     private void FadeOutBgm()
@@ -569,6 +664,8 @@ public partial class BattleScene : Control
         {
             _bgmFadeDirection = 0;
             _bgmPlayer.Stop();
+            _bgmDrumsPlayer?.Stop();
+            _bgmHihatsPlayer?.Stop();
             return;
         }
         _bgmFade = Mathf.Clamp((_bgmPlayer.VolumeDb - BgmSilentDb) / (_bgmTargetDb - BgmSilentDb), 0f, 1f);
@@ -579,25 +676,62 @@ public partial class BattleScene : Control
     {
         if (_bgmPlayer != null)
             _bgmPlayer.StreamPaused = paused;
+        if (_bgmDrumsPlayer != null)
+            _bgmDrumsPlayer.StreamPaused = paused;
+        if (_bgmHihatsPlayer != null)
+            _bgmHihatsPlayer.StreamPaused = paused;
     }
 
     private void UpdateBgm(double delta)
     {
-        if (!_bgmAvailable || _bgmPlayer == null || _bgmFadeDirection == 0)
+        if (!_bgmAvailable || _bgmPlayer == null)
             return;
-        var duration = _bgmFadeDirection > 0 ? BgmFadeInSeconds : BgmFadeOutSeconds;
-        _bgmFade = Mathf.Clamp(_bgmFade + (float)delta * _bgmFadeDirection / duration, 0f, 1f);
-        _bgmPlayer.VolumeDb = Mathf.Lerp(BgmSilentDb, _bgmTargetDb, _bgmFade);
-        if (_bgmFadeDirection > 0 && _bgmFade >= 1f)
+        if (_bgmFadeDirection != 0)
         {
-            _bgmFadeDirection = 0;
-            _bgmPlayer.VolumeDb = _bgmTargetDb;
+            var duration = _bgmFadeDirection > 0 ? BgmFadeInSeconds : BgmFadeOutSeconds;
+            _bgmFade = Mathf.Clamp(_bgmFade + (float)delta * _bgmFadeDirection / duration, 0f, 1f);
         }
+        ApplyBgmVolumes();
+        if (_bgmFadeDirection > 0 && _bgmFade >= 1f)
+            _bgmFadeDirection = 0;
         else if (_bgmFadeDirection < 0 && _bgmFade <= 0f)
         {
             _bgmFadeDirection = 0;
             _bgmPlayer.Stop();
+            _bgmDrumsPlayer?.Stop();
+            _bgmHihatsPlayer?.Stop();
         }
+    }
+
+    private void ApplyBgmVolumes()
+    {
+        if (_bgmPlayer == null)
+            return;
+        var melodyDb = Mathf.Lerp(BgmSilentDb, _bgmTargetDb, _bgmFade);
+        _bgmPlayer.VolumeDb = melodyDb;
+        SetBgmLayerVolume(_bgmDrumsPlayer, _musicBurst.DrumsVolume, melodyDb);
+        SetBgmLayerVolume(_bgmHihatsPlayer, _musicBurst.HihatVolume, melodyDb);
+    }
+
+    private static void SetBgmLayerVolume(AudioStreamPlayer? player, float layer, float melodyDb)
+    {
+        if (player == null)
+            return;
+        player.VolumeDb = layer <= 0.0001f
+            ? BgmSilentDb
+            : melodyDb + Mathf.LinearToDb(layer);
+    }
+
+    private void UpdateMusicBurst(double delta)
+    {
+        if (_world == null || _paused || _gameOver is { Active: true })
+            return;
+        _musicBurstAccumulator += delta * 100.0;
+        var ticks = (int)_musicBurstAccumulator;
+        if (ticks <= 0)
+            return;
+        _musicBurstAccumulator -= ticks;
+        _musicBurst.Tick(_world.AliveZombieCount(), ticks, paused: false);
     }
 
     private int ActiveCardCount()
@@ -715,6 +849,7 @@ public partial class BattleScene : Control
                 break;
             case SimEventType.HugeWave:
                 _audio.Play("huge_wave");
+                _musicBurst.TriggerHuge();
                 SetHint("A huge wave of zombies is approaching!");
                 break;
             case SimEventType.MowerTriggered:
@@ -732,14 +867,18 @@ public partial class BattleScene : Control
                 GD.Print($"BATTLE won level={_world?.Plan.Id} tick={_world?.Tick} sun={_world?.Sun}");
                 break;
             case SimEventType.LevelLost:
-                _audio.Play("lose");
+                _gameOver = new GameOverCutscene();
+                _gameOver.Start();
+                _gameOverAccumulator = 0;
+                _gameOverShake = Vector2.Zero;
+                ApplyGameOverShake(Vector2.Zero);
                 FadeOutBgm();
                 _won = false;
-                _levelEnded = true;
+                _levelEnded = false;
                 _hintBandVisible = false;
                 _paused = false;
                 _modalLayer.QueueRedraw();
-                GD.Print($"BATTLE lost level={_world?.Plan.Id} tick={_world?.Tick} zombieRow={evt.B}");
+                GD.Print($"BATTLE lost cutscene start level={_world?.Plan.Id} tick={_world?.Tick} zombieRow={evt.B}");
                 break;
         }
     }
@@ -1239,7 +1378,26 @@ public partial class BattleScene : Control
     }
 
     private Rect2 GetCardRect(int slot) =>
-        new(SeedSlotStartX + slot * SeedSlotStride, SeedSlotY, SeedSlotWidth, SeedSlotHeight);
+        new(SeedPacketPositionX(slot, ActiveCardCount()), SeedSlotY, SeedSlotWidth, SeedSlotHeight);
+
+    /// <summary>Original Board::GetSeedPacketPositionX (0x41C210): fixed by packet count n.</summary>
+    private static int SeedPacketPositionX(int slot, int count) => count switch
+    {
+        <= 7 => slot * 59 + 85,
+        8 => slot * 54 + 81,
+        9 => slot * 52 + 80,
+        _ => slot * 51 + 79,
+    };
+
+    /// <summary>Original Board::GetSeedBankExtraWidth (0x41C290).</summary>
+    private static int SeedBankExtraWidth(int count) => count switch
+    {
+        <= 6 => 0,
+        7 => 60,
+        8 => 76,
+        9 => 112,
+        _ => 153,
+    };
 
     private Vector2 GridCenter(int column, int row) =>
         new(BoardX + (column + 0.5f) * CellWidth, BoardY + (row + 0.5f) * CellHeight);
@@ -1469,6 +1627,53 @@ public partial class BattleScene : Control
         _modalLayer.QueueRedraw();
     }
 
+    private void AdvanceGameOverCutscene(double delta)
+    {
+        if (_gameOver == null)
+            return;
+        _gameOverAccumulator += delta * 100.0;
+        var ticks = (int)_gameOverAccumulator;
+        if (ticks > 0)
+        {
+            _gameOverAccumulator -= ticks;
+            var flags = _gameOver.Advance(ticks);
+            if ((flags & 3) != 0)
+                _audio.Play("chomp");
+            if ((flags & 4) != 0)
+                _audio.Play("scream");
+            if ((flags & 8) != 0)
+            {
+                _levelEnded = true;
+                _won = false;
+                ApplyGameOverShake(Vector2.Zero);
+                _audio.Play("lose");
+                _modalLayer.QueueRedraw();
+                GD.Print($"BATTLE lost cutscene done level={_world?.Plan.Id} tick={_world?.Tick}");
+            }
+        }
+
+        if (_gameOver is { Active: true, ShakeActive: true })
+        {
+            var shake = new Vector2(
+                Mathf.Sin(_gameOver.Ticks * 1.7f) * 2f,
+                Mathf.Cos(_gameOver.Ticks * 2.3f) * 1.5f);
+            ApplyGameOverShake(shake);
+        }
+        else
+        {
+            ApplyGameOverShake(Vector2.Zero);
+        }
+    }
+
+    private void ApplyGameOverShake(Vector2 offset)
+    {
+        _gameOverShake = offset;
+        _backgroundLayer.Position = offset;
+        _entityLayer.Position = offset;
+        _hudBaseLayer.Position = offset;
+        _hudTextLayer.Position = offset;
+    }
+
     private void RestartLevel()
     {
         StartLevel(replay: true);
@@ -1587,10 +1792,18 @@ public partial class BattleScene : Control
     // ---------------------------------------------------------------------
     private void DrawHudBase(CanvasItem canvas)
     {
+        var cardCount = ActiveCardCount();
         var bank = _assets.Image("SeedBank.png");
         if (bank != null)
         {
             canvas.DrawTexture(bank, Vector2.Zero);
+            var extraWidth = SeedBankExtraWidth(cardCount);
+            if (extraWidth > 0)
+            {
+                canvas.DrawRect(new Rect2(446, 0, extraWidth, 87), new Color(0.32f, 0.16f, 0.06f));
+                canvas.DrawRect(new Rect2(446, 0, extraWidth, 87),
+                    new Color(0.72f, 0.5f, 0.2f, 0.55f), false, 2);
+            }
             for (var i = 0; i < 9; i++)
                 canvas.DrawRect(new Rect2(446 + i, 2 + i, 1, 83 - i * 2), new Color(0f, 0f, 0f, 0.18f - i * 0.02f));
         }
@@ -1599,6 +1812,12 @@ public partial class BattleScene : Control
 
         if (_world != null)
         {
+            for (var slot = 0; slot < cardCount; slot++)
+            {
+                var rect = GetCardRect(slot);
+                canvas.DrawRect(new Rect2(rect.Position + new Vector2(2, 2), rect.Size),
+                    new Color(0f, 0f, 0f, 0.2f));
+            }
             for (var slot = 0; slot < _world.Cards.Length; slot++)
             {
                 var card = _world.Cards[slot];
@@ -1782,8 +2001,11 @@ public partial class BattleScene : Control
         // Sun counter.
         if (_fontSun != null)
         {
+            var sunColor = _sunFlashCounter > 0 && _sunFlashCounter % 20 < 10
+                ? new Color(1f, 0f, 0f)
+                : UiInk;
             _fontSun.DrawCentered(canvas, _world.Sun.ToString(CultureInfo.InvariantCulture),
-                new Vector2(48, 72), 0.65f, UiInk);
+                SunCounterCenter, 0.65f, sunColor);
         }
 
         // Level label.
@@ -1922,7 +2144,7 @@ public partial class BattleScene : Control
             canvas.DrawTextureRect(bank, new Rect2(0, 0, 446, 87), false);
         if (_fontSun != null)
             _fontSun.DrawCentered(canvas, _world.Sun.ToString(CultureInfo.InvariantCulture),
-                new Vector2(48, 72), 0.65f, UiInk);
+                SunCounterCenter, 0.65f, UiInk);
 
         for (var i = 0; i < _chooserSelected.Count; i++)
         {
@@ -1930,6 +2152,8 @@ public partial class BattleScene : Control
             if (packet == null)
                 continue;
             var rect = GetCardRect(i);
+            canvas.DrawRect(new Rect2(rect.Position + new Vector2(2, 2), rect.Size),
+                new Color(0f, 0f, 0f, 0.2f));
             canvas.DrawTextureRect(packet, rect, false);
             if (rect.HasPoint(_mouse))
                 canvas.DrawRect(rect.Grow(1), new Color(1f, 0.92f, 0.35f, 0.7f), false, 2);
@@ -2044,6 +2268,13 @@ public partial class BattleScene : Control
 
     private void DrawModal(CanvasItem canvas)
     {
+        if (_gameOver is { Active: true })
+        {
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight),
+                new Color(0f, 0f, 0f, 0.55f));
+            DrawTitle(canvas, GameOverCutscene.Message, new Vector2(400, 280));
+            return;
+        }
         if (!_paused && !_levelEnded)
             return;
 
@@ -2139,7 +2370,7 @@ public partial class BattleScene : Control
     private async void RunAudioTest()
     {
         _audio.SoundEnabled = true;
-        foreach (var cue in new[] { "plant_placed", "shoot", "hit", "zombie_spawned", "sun_collected", "mower", "win" })
+        foreach (var cue in new[] { "plant_placed", "shoot", "hit", "zombie_spawned", "sun_collected", "coin_collected", "chomp", "scream", "mower", "win" })
         {
             _audio.Play(cue);
             await ToSignal(GetTree().CreateTimer(0.12), SceneTreeTimer.SignalName.Timeout);
@@ -2149,10 +2380,14 @@ public partial class BattleScene : Control
         var bgmLoopOk = _bgmStream is { Loop: true } &&
                         Mathf.Abs((float)bgmOffset - (float)_bgmLoopOffset) < 0.001f;
         var bgmVolumeOk = Mathf.Abs(_bgmTargetDb - (float)(_world?.Plan.Definition.Music.VolumeDb ?? -6.0)) < 0.01f;
-        var bgmOk = _bgmAvailable && _bgmPlayer != null && bgmLoopOk && bgmVolumeOk;
+        var layersOk = _bgmDrumsStream is { Loop: true } && _bgmHihatsStream is { Loop: true } &&
+                       Mathf.Abs((float)(_bgmDrumsStream?.LoopOffset ?? 0) - (float)_bgmLoopOffset) < 0.001f &&
+                       Mathf.Abs((float)(_bgmHihatsStream?.LoopOffset ?? 0) - (float)_bgmLoopOffset) < 0.001f;
+        var bgmOk = _bgmAvailable && _bgmPlayer != null && bgmLoopOk && bgmVolumeOk && layersOk;
         GD.Print($"AUDIO TEST streams={_soundBank?.LoadedStreamCount} playing={_soundBank?.PlayingVoiceCount} " +
                  $"warnings={_soundBank?.Warnings.Count} cues={_audio.Cues.Count} " +
                  $"bgmLoaded={_bgmAvailable} bgmPlaying={_bgmPlayer?.Playing} bgmLoop={_bgmStream?.Loop} " +
+                 $"bgmLayers={(layersOk ? "melody+drums+hihats" : "missing")} " +
                  $"bgmLoopOffset={bgmOffset:F6} bgmTargetDb={_bgmTargetDb} bgmOk={bgmOk}");
         GetTree().Quit(bgmOk ? 0 : 1);
     }
@@ -2177,8 +2412,12 @@ public partial class BattleScene : Control
         {
             var showcaseRow = plan.PlayableRows.Count > 1 ? plan.PlayableRows[1] : plan.PrimaryRow;
             var showcaseCards = ActiveCards();
-            for (var i = 0; i < showcaseCards.Count && i < 8; i++)
-                _world.SpawnPlant(showcaseCards[i].SeedIndex, i + 1, showcaseRow);
+            var showcaseSeeds = plan.CardSelection == CardSelectionMode.Chooser &&
+                                plan.ChooserPoolSeedIndices.Count > showcaseCards.Count
+                ? plan.ChooserPoolSeedIndices.ToList()
+                : showcaseCards.Select(card => card.SeedIndex).ToList();
+            for (var i = 0; i < showcaseSeeds.Count && i < 8; i++)
+                _world.SpawnPlant(showcaseSeeds[i], i + 1, showcaseRow);
             var zombieIds = new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "POLE_VAULTING_ZOMBIE", "BUCKETHEAD_ZOMBIE", "FLAG_ZOMBIE" };
             for (var i = 0; i < zombieIds.Length; i++)
             {
@@ -2189,7 +2428,8 @@ public partial class BattleScene : Control
             _elapsed = 0;
             _captureDelay = 1.0f;
             SyncViews(1f);
-            GD.Print($"BATTLE demo=Showcase cards={showcaseCards.Count} zombieTypes={zombieIds.Length}");
+            GD.Print($"BATTLE demo=Showcase cards={showcaseCards.Count} " +
+                     $"plants={showcaseSeeds.Count} zombieTypes={zombieIds.Length}");
             return;
         }
         if (ShovelTutorial != null)
@@ -2369,6 +2609,15 @@ public partial class BattleScene : Control
             }
         }
 
+        if (_demo == DemoPhase.Lose && _gameOver is { Active: true })
+        {
+            _gameOver.Finish();
+            _levelEnded = true;
+            _won = false;
+            ApplyGameOverShake(Vector2.Zero);
+            _audio.Play("lose");
+        }
+
         GD.Print($"BATTLE demo fast-forward ticks={ticks} worldTick={_world.Tick} sun={_world.Sun} " +
                  $"plants={_world.Plants.Count} zombies={_world.Zombies.Count} coins={_world.Coins.Count} " +
                  $"phase={_world.Phase}");
@@ -2428,8 +2677,34 @@ public partial class BattleScene : Control
         Check("mower count matches playable rows", _world.Mowers.Count == plan.PlayableRows.Count);
         Check("wave count matches plan", _world.Waves.NumWaves == plan.Waves.WaveCount);
         Check("first play countdown matches plan", _world.Waves.ZombieCountDown == plan.Waves.FirstCountdownTicks);
+        Check("seed packet X/extra width match original",
+            SeedPacketPositionX(0, 6) == 85 && SeedPacketPositionX(5, 6) == 380 &&
+            SeedPacketPositionX(0, 8) == 81 && SeedPacketPositionX(7, 8) == 459 &&
+            SeedPacketPositionX(0, 9) == 80 && SeedPacketPositionX(8, 9) == 496 &&
+            SeedPacketPositionX(0, 10) == 79 && SeedPacketPositionX(9, 10) == 538 &&
+            SeedBankExtraWidth(6) == 0 && SeedBankExtraWidth(7) == 60 &&
+            SeedBankExtraWidth(8) == 76 && SeedBankExtraWidth(9) == 112 &&
+            SeedBankExtraWidth(10) == 153);
+        Check("sun counter position", SunCounterCenter == new Vector2(34, 78) && _fontSun != null);
+        Check("pause dim layer above HUD/entities",
+            _modalLayer.ZIndex > _hudTextLayer.ZIndex &&
+            _modalLayer.ZIndex > _entityLayer.ZIndex);
 
         Check("bgm stream loaded", _bgmAvailable && _bgmStream != null);
+        Check("bgm layers loaded", _bgmDrumsStream != null && _bgmHihatsStream != null);
+        var musicBurst = new MusicBurstStateMachine();
+        musicBurst.Tick(9);
+        var burstOff = musicBurst.State == MusicBurstState.Off;
+        musicBurst.Tick(10);
+        var burstStarted = musicBurst.State == MusicBurstState.Starting;
+        musicBurst.Tick(12, MusicBurstStateMachine.StartTicks);
+        var burstOn = musicBurst.State == MusicBurstState.On &&
+                      musicBurst.HihatVolume > 0.99f && musicBurst.DrumsVolume > 0.99f;
+        musicBurst.Tick(3, MusicBurstStateMachine.OnMinTicks);
+        var burstFinishing = musicBurst.State == MusicBurstState.Finishing;
+        musicBurst.Tick(3, MusicBurstStateMachine.FinishTicks);
+        var burstDone = musicBurst.State == MusicBurstState.Off;
+        Check("music burst state machine", burstOff && burstStarted && burstOn && burstFinishing && burstDone);
         var music = definition.Music;
         Check("bgm loop/offset/volume from plan",
             _bgmStream is { Loop: true } &&
@@ -2558,6 +2833,46 @@ public partial class BattleScene : Control
             Check("script wave count matches", plan.Waves.ScriptWaves.Count == plan.Waves.WaveCount);
         }
 
+        var speedWorld = new World(_world.Data, plan.Index, _seed ^ 0x51A2);
+        void CheckZombieSpeed(string zombieId, bool regular)
+        {
+            var type = speedWorld.Data.GetZombie(zombieId).TypeIndex;
+            var id = speedWorld.SpawnZombie(type, 2, 700f);
+            speedWorld.Zombies.TryGet(id, out var zombie);
+            var speed = zombie?.Speed ?? 0f;
+            var expectedTicks = speed < 0.3f ? 12 : 15;
+            var expectedSpeed = zombieId == "FLAG_ZOMBIE"
+                ? Math.Abs(speed - 0.45f) < 0.0001f
+                : zombieId == "POLE_VAULTING_ZOMBIE"
+                    ? speed >= 0.66f && speed < 0.68f
+                    : speed >= 0.23f && speed < 0.37f;
+            Check($"zombie speed {zombieId}",
+                zombie != null && expectedSpeed && zombie.AnimTicksPerFrame == expectedTicks);
+        }
+
+        CheckZombieSpeed("ZOMBIE", true);
+        CheckZombieSpeed("CONEHEAD_ZOMBIE", true);
+        CheckZombieSpeed("BUCKETHEAD_ZOMBIE", true);
+        CheckZombieSpeed("FLAG_ZOMBIE", false);
+        CheckZombieSpeed("POLE_VAULTING_ZOMBIE", false);
+
+        var cut = new GameOverCutscene();
+        cut.Start();
+        var cut0 = cut.Advance(GameOverCutscene.Chomp1Tick - 1);
+        var cut1 = cut.Advance(1);
+        var cut2 = cut.Advance(GameOverCutscene.Chomp2Tick - GameOverCutscene.Chomp1Tick);
+        var cut3 = cut.Advance(GameOverCutscene.ScreamTick - GameOverCutscene.Chomp2Tick);
+        var cut4 = cut.Advance(GameOverCutscene.ShakeStartTick - GameOverCutscene.ScreamTick);
+        var shakeStarted = cut.ShakeActive;
+        var cut5 = cut.Advance(GameOverCutscene.ShakeEndTick - GameOverCutscene.ShakeStartTick);
+        var shakeEnded = cut.ShakeActive;
+        var cut6 = cut.Advance(GameOverCutscene.GameOverTick - GameOverCutscene.ShakeEndTick);
+        Check("gameover cutscene timing",
+            GameOverCutscene.Message == "ZOMBIE ATE YOUR BRAINS!" &&
+            cut0 == 0 && (cut1 & 1) != 0 && (cut2 & 2) != 0 && (cut3 & 4) != 0 &&
+            cut4 == 0 && shakeStarted && !shakeEnded &&
+            (cut6 & 8) != 0 && cut.Finished);
+
         if (ShovelTutorial is not null)
         {
             Check("shovel tutorial starts with Dave and hidden bank",
@@ -2684,6 +2999,17 @@ public partial class BattleScene : Control
             Check("card planted on last playable row", lastRowPlanted);
         }
 
+        Check("sound ids match original",
+            _soundBank != null &&
+            _soundBank.SoundId("sun_collected") == 46 &&
+            _soundBank.SoundId("coin_collected") == 93 &&
+            _soundBank.SoundId("puff") == 89 &&
+            _soundBank.SoundId("chomp") == 28 &&
+            _soundBank.SoundId("scream") == 163 &&
+            _soundBank.SoundId("lose") == 41 &&
+            _soundBank.SoundId("pause") == 43);
+        Check("shoot cue uses THROW 61/62",
+            _soundBank != null && _soundBank.SoundIds("shoot").SequenceEqual(new[] { 61, 62 }));
         Check("audio hooks recorded", _audio.Cues.Count > 0);
 
         _levelEnded = true;
