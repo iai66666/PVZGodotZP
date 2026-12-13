@@ -68,6 +68,8 @@ public partial class SelectorMenuScreen : Control
     private ReanimPlayer? _grass;
     private ReanimPlayer? _hand;
     private ReanimPlayer? _handRocks;
+    private SubViewport? _handViewport;
+    private SubViewportContainer? _handContainer;
     private MenuText? _profileName;
     private MenuText? _levelLabel;
     private MenuToast? _toast;
@@ -690,27 +692,40 @@ public partial class SelectorMenuScreen : Control
             // rock* tracks set mIgnoreClipRect=true and draw outside the clip. Use a
             // transparent fragment discard (no SubViewport, no gray rectangle) for the
             // body layer, and a separate unclipped rock-only layer above it.
+            // Transparent SubViewport: original Reanim colors are untouched (no custom
+            // ShaderMaterial). The 800x560 viewport clips the body/fingers at y=560;
+            // TransparentBg + ClearMode.Always avoids a gray rectangle.
+            _handContainer = new SubViewportContainer
+            {
+                Name = "ZombieHandClip",
+                Position = Vector2.Zero,
+                Size = new Vector2(800f, 560f),
+                Stretch = true,
+                MouseFilter = MouseFilterEnum.Ignore,
+                ZIndex = 35,
+            };
+            AddChild(_handContainer);
+            _handViewport = new SubViewport
+            {
+                Name = "ZombieHandViewport",
+                Size = new Vector2I(800, 560),
+                TransparentBg = true,
+                RenderTargetClearMode = SubViewport.ClearMode.Always,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                Disable3D = true,
+            };
+            _handContainer.AddChild(_handViewport);
             _hand = new ReanimPlayer
             {
                 Name = "ZombieHandBody",
                 Position = new Vector2(-70f, 10f),
-                ZIndex = 35,
             };
-            AddChild(_hand);
+            _handViewport.AddChild(_hand);
             foreach (var track in definition.Tracks)
             {
                 if (track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
                     _hand.HiddenTracks.Add(track.Name);
             }
-            var shader = new Shader
-            {
-                Code = "shader_type canvas_item;\n" +
-                       "void fragment() {\n" +
-                       "    if (SCREEN_UV.y * 600.0 > 560.0) { discard; }\n" +
-                       "    COLOR *= texture(TEXTURE, UV);\n" +
-                       "}\n",
-            };
-            _hand.Material = new ShaderMaterial { Shader = shader };
             _hand.Configure(definition, animation, loop: false, speed: 1f);
 
             _handRocks = new ReanimPlayer
