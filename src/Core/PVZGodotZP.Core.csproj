@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <AssemblyName>PVZGodotZP.Core</AssemblyName>
+    <RootNamespace>PVZGodotZP</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Data\**\*.cs" LinkBase="Data" />
+    <Compile Include="..\Simulation\**\*.cs" LinkBase="Simulation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\Data\GameData\plants.json" LogicalName="PVZGodotZP.Data.plants.json" />
+    <EmbeddedResource Include="..\Data\GameData\zombies.json" LogicalName="PVZGodotZP.Data.zombies.json" />
+    <EmbeddedResource Include="..\Data\GameData\waves.json" LogicalName="PVZGodotZP.Data.waves.json" />
+    <EmbeddedResource Include="..\Data\GameData\levels.json" LogicalName="PVZGodotZP.Data.levels.json" />
+  </ItemGroup>
+
+</Project>

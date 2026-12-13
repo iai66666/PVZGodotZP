@@ -1,0 +1,150 @@
+namespace PVZGodotZP.Core;
+
+public enum TerrainKind
+{
+    Day,
+    Night,
+    Pool,
+    Fog,
+    Roof,
+}
+
+/// <summary>
+/// Lawn geometry of the original 800x600 board (1.0.0.1051).
+/// Columns are 80 px wide starting at x=40; rows are 100 px (85 in pool/fog)
+/// starting at y=80. The roof adds a 20 px per-column slope for columns 0..4.
+/// Sources: Board::GridToPixelX/Y and PixelToGridX/Y in the reference reimplementation,
+/// cross-checked against the original background art dimensions.
+/// </summary>
+public static class BoardGeometry
+{
+    public const int Columns = 9;
+    public const int MaxRows = 6;
+    public const int LawnXMin = 40;
+    public const int LawnYMin = 80;
+    public const int ColumnWidth = 80;
+    public const int RowHeightNormal = 100;
+    public const int RowHeightPool = 85;
+    public const int RoofSlopeStep = 20;
+    public const int HighGroundHeight = 30;
+
+    public static int RowsFor(TerrainKind terrain) => terrain is TerrainKind.Pool or TerrainKind.Fog ? 6 : 5;
+
+    public static bool HasPool(TerrainKind terrain) => terrain is TerrainKind.Pool or TerrainKind.Fog;
+
+    public static int GridToPixelX(int gridX) => gridX * ColumnWidth + LawnXMin;
+
+    /// <summary>High ground is roof columns 4..8 on the five lawn rows.</summary>
+    public static bool IsHighGround(int gridX, int gridY) =>
+        gridX is >= 4 and <= 8 && gridY is >= 0 and <= 4;
+
+    public static int GridToPixelY(int gridX, int gridY, TerrainKind terrain)
+    {
+        var y = terrain switch
+        {
+            TerrainKind.Roof => gridY * RowHeightPool + (gridX < 5 ? (5 - gridX) * RoofSlopeStep : 0) + LawnYMin - 10,
+            TerrainKind.Pool or TerrainKind.Fog => gridY * RowHeightPool + LawnYMin,
+            _ => gridY * RowHeightNormal + LawnYMin,
+        };
+
+        if (terrain == TerrainKind.Roof && IsHighGround(gridX, gridY))
+        {
+            y -= HighGroundHeight;
+        }
+
+        return y;
+    }
+
+    public static int PixelToGridX(int x) =>
+        x < LawnXMin ? -1 : Math.Clamp((x - LawnXMin) / ColumnWidth, 0, Columns - 1);
+
+    public static int PixelToGridY(int x, int y, TerrainKind terrain, int rows)
+    {
+        var gridX = PixelToGridX(x);
+        if (gridX < 0)
+        {
+            return -1;
+        }
+
+        if (terrain == TerrainKind.Roof)
+        {
+            // Exact inverse of GridToPixelY (including the -10 baseline and the high-ground
+            // lift). The reference reimplementation uses an asymmetric inverse here; we prefer
+            // a round-tripping inverse so planting hit-tests stay consistent. Pending
+            // confirmation against the original binary.
+            if (gridX < 5)
+            {
+                y -= (5 - gridX) * RoofSlopeStep;
+            }
+
+            // Roof always has 5 valid rows, so columns 4..8 are always high ground.
+            if (gridX >= 4)
+            {
+                y += HighGroundHeight;
+            }
+
+            // Roof row 0 on the high ground is drawn at y=40, above LAWN_YMIN.
+            if (y < LawnYMin - 10)
+            {
+                return -1;
+            }
+
+            return Math.Clamp((y - (LawnYMin - 10)) / RowHeightPool, 0, rows - 1);
+        }
+
+        if (y < LawnYMin)
+        {
+            return -1;
+        }
+
+        if (HasPool(terrain))
+        {
+            return Math.Clamp((y - LawnYMin) / RowHeightPool, 0, rows - 1);
+        }
+
+        return Math.Clamp((y - LawnYMin) / RowHeightNormal, 0, rows - 1);
+    }
+
+    /// <summary>Zombie Y position for a row; on the roof the Y follows the slope by X.</summary>
+    public static float GetPosYBasedOnRow(float x, int row, TerrainKind terrain)
+    {
+        if (terrain == TerrainKind.Roof)
+        {
+            var slope = x < 440.0f ? (440.0f - x) * 0.25f : 0.0f;
+            return GridToPixelY(8, row, TerrainKind.Roof) + slope;
+        }
+
+        return GridToPixelY(0, row, terrain);
+    }
+}
+
+/// <summary>A concrete board layout (terrain + valid row count).</summary>
+public readonly struct BoardLayout : IEquatable<BoardLayout>
+{
+    public BoardLayout(TerrainKind terrain)
+    {
+        Terrain = terrain;
+        Rows = BoardGeometry.RowsFor(terrain);
+    }
+
+    public TerrainKind Terrain { get; }
+    public int Rows { get; }
+
+    public bool InBounds(int gridX, int gridY) =>
+        gridX >= 0 && gridX < BoardGeometry.Columns && gridY >= 0 && gridY < Rows;
+
+    public int GridToPixelX(int gridX) => BoardGeometry.GridToPixelX(gridX);
+
+    public int GridToPixelY(int gridX, int gridY) => BoardGeometry.GridToPixelY(gridX, gridY, Terrain);
+
+    public (int X, int Y) GridToPixel(int gridX, int gridY) =>
+        (GridToPixelX(gridX), GridToPixelY(gridX, gridY));
+
+    public int PixelToGridX(int x) => BoardGeometry.PixelToGridX(x);
+
+    public int PixelToGridY(int x, int y) => BoardGeometry.PixelToGridY(x, y, Terrain, Rows);
+
+    public bool Equals(BoardLayout other) => Terrain == other.Terrain && Rows == other.Rows;
+    public override bool Equals(object? obj) => obj is BoardLayout other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine((int)Terrain, Rows);
+}

@@ -63,8 +63,8 @@ dotnet build
 # 2. 用 Godot 导入并运行（路径按本机安装调整）
 & 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe' --path .
 
-# 3. 无头导入/退出（CI 可用）
-& 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe' --headless --path . --import
+# 3. Godot 资源导入（4.8 mono 的 --headless --import 会崩溃，需窗口化）
+& 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64.exe' --path . --import
 ```
 
 > 也可以使用 `scripts/build.ps1` 与 `scripts/run.ps1`（先设置 `GODOT_BIN`）。

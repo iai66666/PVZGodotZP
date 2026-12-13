@@ -1,0 +1,136 @@
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Data;
+
+public sealed class PlantsFile
+{
+    public int SchemaVersion { get; set; }
+    public string VersionProfile { get; set; } = string.Empty;
+    public List<PlantDef> Plants { get; set; } = new();
+}
+
+public sealed class PlantDef
+{
+    public int SeedIndex { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public int Cost { get; set; }
+    public int RechargeTicks { get; set; }
+    public int Subclass { get; set; }
+    public int LaunchRateTicks { get; set; }
+    public int Health { get; set; }
+    public int Damage { get; set; }
+    public string Projectile { get; set; } = "NONE";
+
+    public bool IsShooter => Subclass == 1;
+}
+
+public sealed class ZombiesFile
+{
+    public int SchemaVersion { get; set; }
+    public string VersionProfile { get; set; } = string.Empty;
+    public List<ZombieDef> Zombies { get; set; } = new();
+}
+
+public sealed class ZombieDef
+{
+    public int TypeIndex { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public int Value { get; set; }
+    public int StartingLevel { get; set; }
+    public int FirstAllowedWave { get; set; }
+    public int PickWeight { get; set; }
+    public int BodyHealth { get; set; }
+    public int HelmetHealth { get; set; }
+    public int ShieldHealth { get; set; }
+
+    public int TotalHealth => BodyHealth + HelmetHealth;
+}
+
+public sealed class WavesFile
+{
+    public int SchemaVersion { get; set; }
+    public string VersionProfile { get; set; } = string.Empty;
+    public List<int> Waves { get; set; } = new();
+}
+
+public sealed class LevelsFile
+{
+    public int SchemaVersion { get; set; }
+    public string VersionProfile { get; set; } = string.Empty;
+    public List<LevelDef> Levels { get; set; } = new();
+}
+
+public sealed class LevelDef
+{
+    public int Index { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public int Area { get; set; }
+    public int Sub { get; set; }
+    public TerrainKind Background { get; set; }
+    public int Rows { get; set; }
+    public int WaveCount { get; set; }
+    public int StartingSun { get; set; }
+    public int FirstWaveCountdownTicks { get; set; }
+    public int AvailableSeedCount { get; set; }
+}
+
+/// <summary>Validated, in-memory view of the baseline data tables.</summary>
+public sealed class GameData
+{
+    private readonly Dictionary<int, PlantDef> _plantsBySeedIndex;
+    private readonly Dictionary<string, PlantDef> _plantsById;
+    private readonly Dictionary<int, ZombieDef> _zombiesByTypeIndex;
+    private readonly Dictionary<string, ZombieDef> _zombiesById;
+    private readonly Dictionary<int, LevelDef> _levelsByIndex;
+
+    public GameData(
+        string versionProfile,
+        IReadOnlyList<PlantDef> plants,
+        IReadOnlyList<ZombieDef> zombies,
+        IReadOnlyList<LevelDef> levels,
+        IReadOnlyList<int> waves)
+    {
+        VersionProfile = versionProfile;
+        Plants = plants;
+        Zombies = zombies;
+        Levels = levels;
+        Waves = waves;
+
+        _plantsBySeedIndex = plants.ToDictionary(p => p.SeedIndex);
+        _plantsById = plants.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        _zombiesByTypeIndex = zombies.ToDictionary(z => z.TypeIndex);
+        _zombiesById = zombies.ToDictionary(z => z.Id, StringComparer.Ordinal);
+        _levelsByIndex = levels.ToDictionary(l => l.Index);
+    }
+
+    public string VersionProfile { get; }
+    public IReadOnlyList<PlantDef> Plants { get; }
+    public IReadOnlyList<ZombieDef> Zombies { get; }
+    public IReadOnlyList<LevelDef> Levels { get; }
+    public IReadOnlyList<int> Waves { get; }
+
+    public PlantDef GetPlant(int seedIndex) =>
+        _plantsBySeedIndex.TryGetValue(seedIndex, out var plant)
+            ? plant
+            : throw new KeyNotFoundException($"Unknown seed index {seedIndex}.");
+
+    public PlantDef GetPlant(string id) =>
+        _plantsById.TryGetValue(id, out var plant)
+            ? plant
+            : throw new KeyNotFoundException($"Unknown plant id '{id}'.");
+
+    public ZombieDef GetZombie(int typeIndex) =>
+        _zombiesByTypeIndex.TryGetValue(typeIndex, out var zombie)
+            ? zombie
+            : throw new KeyNotFoundException($"Unknown zombie type index {typeIndex}.");
+
+    public ZombieDef GetZombie(string id) =>
+        _zombiesById.TryGetValue(id, out var zombie)
+            ? zombie
+            : throw new KeyNotFoundException($"Unknown zombie id '{id}'.");
+
+    public LevelDef GetLevel(int index) =>
+        _levelsByIndex.TryGetValue(index, out var level)
+            ? level
+            : throw new KeyNotFoundException($"Unknown level index {index}.");
+}

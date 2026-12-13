@@ -22,8 +22,8 @@ try {
             throw "GODOT_BIN 不存在: $godot"
         }
         else {
-            Write-Host "== Godot import =="
-            & $godot --headless --path $root --import
+            Write-Host "== Godot import (windowed; Godot 4.8 mono headless C# import currently crashes) =="
+            & $godot --path $root --import
             if ($LASTEXITCODE -ne 0) { throw "Godot import 失败，退出码 $LASTEXITCODE" }
         }
     }
