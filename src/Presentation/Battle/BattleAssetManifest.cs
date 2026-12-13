@@ -93,9 +93,19 @@ public sealed class BattleZombieVisualSpec
 
     public List<string> HiddenTracks { get; set; } = new();
     public List<string> VisibleTracks { get; set; } = new();
+    public BattlePaperAnimationSpec? PaperAnimations { get; set; }
+    public Dictionary<string, List<string>> ImageStates { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Optional flag-pole companion attached to a body track (flag zombie).</summary>
     public BattleZombieCompanionSpec? FlagCompanion { get; set; }
+}
+
+public sealed class BattlePaperAnimationSpec
+{
+    public string Gasp { get; set; } = "anim_gasp";
+    public string WalkNoPaper { get; set; } = "anim_walk_nopaper";
+    public string EatNoPaper { get; set; } = "anim_eat_nopaper";
 }
 
 public sealed class BattleZombieCompanionSpec

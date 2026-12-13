@@ -223,6 +223,7 @@
     "background": "background2.jpg",
     "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_2_1_todo.png",
     "showShovel": true
   },
   "nextLevel": "2-2",

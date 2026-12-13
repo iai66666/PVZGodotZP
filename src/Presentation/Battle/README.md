@@ -75,6 +75,28 @@ All levels are JSON + local assets only; no level-id code branches.
 - Self-test transitions 1-6->1-7->1-8->1-9->1-10; 1-5 and 1-10 use
   --self-test-skip-next; no 1-6/2-1 start from those tests.
 
+## 2-1 night
+
+- JSON: terrain="night"; background2.jpg + backgroundOffsetX=-220; no extra
+  opaque dark overlay; World.IsNightLevel/SkySunEnabled=false and
+  SkySunCountdown=0 (no sky sun).
+- 4 graves from Plan.Graves/World.Graves (columns6/7/8 = 1/1/2); the 5x4
+  Tombstones.jpg atlas is alpha-composited locally with Tombstones_.png, mound
+  art comes from Tombstone_mounds.png, and a shadow is drawn under each grave at
+  cell X/Y. Night_grave_graphic.png remains the fallback.
+- SeedBank is chooser required6/pool9; Puff card is cost0.
+- PuffShroom uses Puffshroom reanim; anim_sleep for sleeping day plants (2-1 is
+  night so awake); ProjectilePuff loads Puff.reanim anim_puff 6..14.
+- Newspaper uses Zombie_paper; ShieldBroken plays newspaper_rip + paper particles,
+  hides Zombie_paper_paper, plays anim_gasp, then anim_walk_nopaper /
+  anim_eat_nopaper. MADDENING duration is presentation-owned (40 ticks now;
+  evidence not given).
+- BGM selects by Plan music.track: nightmusic -> bgm_layers_night
+  (melody/drums, loopOffset 0), mainmusic -> bgm_layers
+  (melody/drums/hihats, 50.050635). Dynamic burst still uses the layer state
+  machine; night has no hihats layer.
+- Puff range 9 reanim units remains a boundary.
+
 ## Choose Your Plants (1-8+)
 
 - World.InitializeSeedBank leaves a chooser level empty; BattleScene reads
@@ -195,23 +217,28 @@ Zombies (manifest zombieId -> reanim/animation/tracks):
 - 1-8's allowedZombies JSON intentionally has no pole vaulter.
 
 The contract is docs/BATTLE_ASSET_MANIFEST.md and
-src/Presentation/Battle/BattleAssetManifest.cs. Self-tests load all 8 plant
-reanims, 8 card packets, all 6 zombie reanims, the flag companion/pole, and
+src/Presentation/Battle/BattleAssetManifest.cs. Self-tests load all 9 plant
+reanims, 9 card packets, all 7 zombie reanims, the flag companion/pole, and
 check the rise/armed, idle/bite, shooting and run/jump animations.
 
 ## Verification
 
 - dotnet build: 0 warnings / 0 errors.
-- dotnet test: 150 passed / 0 failed.
-- 1-1 77/77; 1-2 67/67; 1-3 66/66; 1-4 67/67.
-- 1-5 70/70 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 67/67; 1-7 67/67.
-- 1-8 81/81; 1-9 81/81 (chooser checks + card order).
-- 1-10 80/80 (chooser checks, skip 2-1).
-- Bundle checks: 8 plant reanims, 8 packets, 6 zombie reanims, flag companion,
-  pole definition, normal's 12 hidden accessories, and rise/armed, idle/bite,
-  shooting, run/jump, cone/bucket tracks all load.
-- --audio-test: 28 streams, warnings=0, BGM loop/offset 50.050635/-6dB,
+- dotnet test: 154 passed / 0 failed.
+- 1-1 81/81; 1-2 71/71; 1-3 70/70; 1-4 71/71.
+- 1-5 74/74 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 71/71; 1-7 71/71.
+- 1-8 85/85; 1-9 85/85 (chooser checks + card order).
+- 1-10 84/84 (chooser checks, skip 2-1).
+- 2-1 87/87 (chooser + night world/graves + Puff 0 cost + Newspaper 270+150
+  shield break); graves consume RNG before
+  WaveDirector, so the exact composer cross-check is skipped.
+- Bundle checks: 9 plant reanims, 9 packets, 7 zombie reanims (incl. Puffshroom/
+  Zombie_paper), background2/Tombstones alpha atlas/Night_grave_graphic,
+  newspaper gasp/no-paper paper animations, Puff anim_puff, flag companion, pole,
+  normal's 12 hidden accessories, and rise/armed, idle/bite, shooting,
+  run/jump, cone/bucket tracks all load.
+- --audio-test: 29 streams, warnings=0, BGM loop/offset 50.050635/-6dB,
   bgmLayers=melody+drums+hihats, bgmOk=True.
 - Win/failure art: 1-1 vs en_15, 1-2 vs en_17, lose vs en_23 -> pixel diff 0.0/0.
 - Screenshots: battle_1_1_start/planted/battle/finalwave/cooldown/pause/win/lose;
@@ -220,6 +247,8 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
   battle_1_6_win..battle_1_10_win; battle_1_10_showcase;
   battle_1_1_pause, battle_1_1_lose, battle_1_2, battle_1_8;
   battle_1_1_gait (anim_walk frames 44/50/58/61/66/70/84/90);
+  battle_2_1_chooser, battle_2_1_start, battle_2_1, battle_2_1_night,
+  battle_2_1_win;
   battle_1_8_chooser, battle_1_8_chooser_selected and
   battle_1_9/1_10_chooser_selected.
 
@@ -252,7 +281,11 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - 1-5 Dave art uses the full local en_32/en_31 reference frames; the second
   "But you can just call me Crazy Dave." line is not a separate frame.
 - 1-6..1-10 have no intro dialogue/hint band; their seed bank is always shown.
-- 1-10 NextLevel 2-1 is retained in JSON; 2-1 is not implemented/tested.
+- 1-10 NextLevel 2-1 is retained in JSON; 2-1 is implemented/tested, 2-2+ not.
+- 2-1 victory art is victory_2_1_todo.png (SUN_SHROOM reward text); replace when
+  the original reward frame exists.
+- Puff attack range 9 reanim units is not converted; MADDENING duration is a
+  presentation choice (40 ticks); Tombstones atlas is locally alpha-composited.
 - 1-3 has no victoryArt; its fallback win restarts 1-3 (no 1-4).
 - Tutorial hint copy remains UI text; JSON tutorial text is empty.
 - ALMANAC/SHOP/Main Menu remain placeholders.

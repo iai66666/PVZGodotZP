@@ -61,6 +61,7 @@ public sealed partial class BattleSoundBank : Node
             new[] { 28, 29 });
         _cues["scream"] = new CueDefinition(new[] { "scream.ogg" }, -3f,
             soundIds: new[] { 163 });
+        _cues["newspaper_rip"] = new CueDefinition(new[] { "newspaper_rip.ogg" }, -7f);
         _cues["mower"] = new CueDefinition(new[] { "lawnmower.ogg" }, -4f);
         _cues["wave_started"] = new CueDefinition(new[] { "siren.ogg" }, -13f);
         _cues["huge_wave"] = new CueDefinition(new[] { "hugewave.ogg" }, -8f);

@@ -66,7 +66,8 @@ public sealed partial class ManifestPlantActor : Node2D
         Body.Play(animation, loop, speed);
 
     public bool PlayShoot(float speed = 1.35f) =>
-        Head?.TryPlay("anim_shooting", false, speed) ?? false;
+        Head?.TryPlay("anim_shooting", false, speed)
+        ?? Body.TryPlay("anim_shooting", false, speed);
 
     public bool BodyFinished => Body.IsFinished;
 
@@ -90,6 +91,7 @@ public sealed partial class ManifestPlantActor : Node2D
 /// </summary>
 public sealed partial class ManifestZombieActor : Node2D
 {
+    private const string PaperTrack = "Zombie_paper_paper";
     public ReanimPlayer Body { get; }
     public ReanimDefinition BodyDefinition { get; }
     private readonly BattleZombieVisualSpec _spec;
@@ -186,4 +188,34 @@ public sealed partial class ManifestZombieActor : Node2D
     }
 
     public bool HasGroundTrack => BodyDefinition.FindTrack("_ground") != null;
+    public bool HasPaper => _spec.PaperAnimations != null;
+
+    public void SetPaperVisible(bool visible)
+    {
+        if (visible)
+            Body.HiddenTracks.Remove(PaperTrack);
+        else
+            Body.HiddenTracks.Add(PaperTrack);
+    }
+
+    public void PlayPaperGasp()
+    {
+        _walkPhaseControlled = false;
+        var animation = _spec.PaperAnimations?.Gasp ?? "anim_gasp";
+        if (Body.TryPlay(animation, false))
+            return;
+        Body.TryPlay(_spec.DeathAnimation, false);
+    }
+
+    public void PlayWalkNoPaper()
+    {
+        _walkPhaseControlled = false;
+        Body.TryPlay(_spec.PaperAnimations?.WalkNoPaper ?? _spec.WalkAnimation, true);
+    }
+
+    public void PlayEatNoPaper()
+    {
+        _walkPhaseControlled = false;
+        Body.TryPlay(_spec.PaperAnimations?.EatNoPaper ?? _spec.EatAnimation, true);
+    }
 }

@@ -43,6 +43,7 @@ public sealed partial class PlantView : BattleEntityView
     private bool _potatoRiseStarted;
     private bool _potatoArmed;
     private string _chomperAnimation = "";
+    private bool _sleeping;
 
     public PlantView(EntityId id, int seedIndex, string plantId, BattleAssets assets, int row)
     {
@@ -59,6 +60,7 @@ public sealed partial class PlantView : BattleEntityView
             SimCombat.SeedSnowPea => new Color(0.35f, 0.82f, 0.95f),
             SimCombat.SeedChomper => new Color(0.62f, 0.30f, 0.72f),
             SimCombat.SeedRepeater => new Color(0.24f, 0.62f, 0.18f),
+            SimCombat.SeedPuffShroom => new Color(0.55f, 0.42f, 0.65f),
             _ => new Color(0.30f, 0.75f, 0.20f),
         };
 
@@ -119,6 +121,19 @@ public sealed partial class PlantView : BattleEntityView
         Track(plant.X - 4, plant.Y - 3, tick);
         if (BundleActor == null)
             return;
+        if (SeedIndex == SimCombat.SeedPuffShroom)
+        {
+            if (plant.Sleeping && !_sleeping)
+            {
+                BundleActor.PlayBody("anim_sleep", true);
+                _sleeping = true;
+            }
+            else if (!plant.Sleeping && _sleeping)
+            {
+                BundleActor.PlayIdle();
+                _sleeping = false;
+            }
+        }
         if (SeedIndex == SimCombat.SeedPotatoMine)
         {
             if (plant.State == 0 && !_potatoRiseStarted)
@@ -222,6 +237,10 @@ public sealed partial class ZombieView : BattleEntityView
     private float _gaitX;
     private int _gaitTick = -1;
     private bool _gaitInitialized;
+    private bool _paperBroken;
+    private int _paperMadTicks;
+    private int _paperMadTick = -1;
+    private bool _paperNoPaperStarted;
     private float _deathTime;
     private float _flash;
 
@@ -288,7 +307,18 @@ public sealed partial class ZombieView : BattleEntityView
 
     public void UpdateFrom(ZombieEntity zombie, int tick)
     {
-        var walking = _gait != null && zombie.Phase == ZombiePhase.Walking && zombie.VaultTicks <= 0;
+        if (_typeIndex == SimCombat.ZombieNewspaper && zombie.ShieldState == ZombieShieldState.Mad &&
+            !_paperBroken)
+            OnShieldBroken();
+        if (_paperBroken && tick != _paperMadTick)
+        {
+            _paperMadTick = tick;
+            _paperMadTicks++;
+        }
+
+        var gasping = _paperBroken && _paperMadTicks < 40;
+        var walking = _gait != null && !gasping && zombie.Phase == ZombiePhase.Walking &&
+                      zombie.VaultTicks <= 0;
         if (walking)
         {
             if (!_gaitInitialized)
@@ -315,20 +345,36 @@ public sealed partial class ZombieView : BattleEntityView
         }
         if (Dying)
             return;
+        if (gasping)
+            return;
+        if (_paperBroken && !_paperNoPaperStarted && _paperMadTicks >= 40)
+        {
+            _paperNoPaperStarted = true;
+            if (zombie.Phase == ZombiePhase.Eating)
+                BundleActor?.PlayEatNoPaper();
+            else
+                BundleActor?.PlayWalkNoPaper();
+        }
         if (_phase != zombie.Phase)
         {
             _phase = zombie.Phase;
             switch (zombie.Phase)
             {
                 case ZombiePhase.Eating:
-                    BundleActor?.PlayEat();
+                    if (_paperBroken)
+                        BundleActor?.PlayEatNoPaper();
+                    else
+                        BundleActor?.PlayEat();
                     Actor?.PlayBody("anim_eat", true);
                     break;
                 case ZombiePhase.Dying:
                     BeginDeath();
                     break;
                 default:
-                    BundleActor?.PlayWalk();
+                    if (_paperBroken)
+                        BundleActor?.PlayWalkNoPaper();
+                    else
+                        BundleActor?.PlayWalk();
                     Actor?.PlayWalk();
                     break;
             }
@@ -358,6 +404,18 @@ public sealed partial class ZombieView : BattleEntityView
             BundleActor.PlayDeath();
         else
             Actor?.PlayBody("anim_death", false, 1.5f);
+    }
+
+    public void OnShieldBroken()
+    {
+        if (_paperBroken || _typeIndex != SimCombat.ZombieNewspaper)
+            return;
+        _paperBroken = true;
+        _paperMadTicks = 0;
+        _paperMadTick = -1;
+        _paperNoPaperStarted = false;
+        BundleActor?.SetPaperVisible(false);
+        BundleActor?.PlayPaperGasp();
     }
 
     public void Flash() => _flash = 0.08f;
@@ -398,12 +456,35 @@ public sealed partial class ZombieView : BattleEntityView
 public sealed partial class ProjectileView : BattleEntityView
 {
     private readonly Texture2D? _texture;
+    private readonly int _projectileType;
+    private readonly ReanimPlayer? _puffPlayer;
 
-    public ProjectileView(EntityId id, Texture2D? texture, int row)
+    public ProjectileView(EntityId id, Texture2D? texture, int projectileType, int row,
+        ReanimDefinition? puffDefinition = null)
     {
         Id = id;
         _texture = texture;
+        _projectileType = projectileType;
         ZIndex = 18 + row * 10;
+        if (puffDefinition != null)
+        {
+            try
+            {
+                var player = new ReanimPlayer
+                {
+                    Name = "PuffReanim",
+                    AutoAdvance = true,
+                    Scale = new Vector2(0.8f, 0.8f),
+                };
+                AddChild(player);
+                player.Configure(puffDefinition, "anim_puff");
+                _puffPlayer = player;
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"BATTLE puff projectile reanim failed: {ex.Message}");
+            }
+        }
     }
 
     public void UpdateFrom(ProjectileEntity projectile, int tick) =>
@@ -411,13 +492,23 @@ public sealed partial class ProjectileView : BattleEntityView
 
     public override void _Draw()
     {
+        if (_puffPlayer != null)
+            return;
         if (_texture != null)
         {
             DrawTextureRect(_texture, new Rect2(-14, -14, 28, 28), false);
         }
         else
         {
-            DrawCircle(Vector2.Zero, 8, new Color(0.55f, 0.9f, 0.2f));
+            if (_projectileType == SimCombat.ProjectilePuff)
+            {
+                DrawCircle(Vector2.Zero, 10, new Color(0.55f, 0.42f, 0.65f));
+                DrawCircle(new Vector2(-4, -3), 5, new Color(0.72f, 0.62f, 0.8f, 0.8f));
+            }
+            else
+            {
+                DrawCircle(Vector2.Zero, 8, new Color(0.55f, 0.9f, 0.2f));
+            }
         }
     }
 }
