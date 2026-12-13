@@ -131,6 +131,15 @@ public sealed class ReanimDefinition
 
     internal void SetTexture(string symbol, ReanimTextureInfo info) => _textures[symbol] = info;
 
+    /// <summary>Replace one image texture while preserving the definition's cel grid.</summary>
+    public bool OverrideTexture(string symbol, Texture2D texture)
+    {
+        if (!_textures.TryGetValue(symbol, out var info))
+            return false;
+        _textures[symbol] = new ReanimTextureInfo(texture, info.Columns, info.Rows, "localized");
+        return true;
+    }
+
     internal void MarkMissingImage(string symbol)
     {
         if (!_missingImages.Contains(symbol, StringComparer.OrdinalIgnoreCase))

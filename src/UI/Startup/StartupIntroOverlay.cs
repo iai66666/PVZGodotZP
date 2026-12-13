@@ -30,6 +30,7 @@ public partial class StartupIntroOverlay : Control
     private IntroBoardData? _board;
     private IntroCutsceneData? _cutscene;
     private StartupStrings? _strings;
+    private StartupLocalization? _localization;
     private string _playerName = "Player";
     private Texture2D? _boardBackground;
     private Texture2D? _poolWater;
@@ -70,6 +71,7 @@ public partial class StartupIntroOverlay : Control
     {
         _assets = assets;
         _strings = assets.Strings;
+        _localization = assets.Localization;
         _playerName = playerName;
         _board = assets.IntroBoard;
         _cutscene = assets.IntroCutscene;
@@ -82,10 +84,10 @@ public partial class StartupIntroOverlay : Control
             _poolWater = assets.Texture("images/pool.jpg");
         _streetBackground = assets.Texture("images/background1unsodded.jpg");
         _sodRow = assets.Texture("images/sod1row_masked.png");
-        _logoTexture = assets.Texture("title_logo.png");
+        _logoTexture = assets.Localization?.TitleLogo() ?? assets.Texture("title_logo.png");
         if (_cutscene != null)
-            _presentsFont = assets.Font(_cutscene.PresentsFont);
-        _houseFont = assets.Font("HouseofTerror28");
+            _presentsFont = _localization?.BigFont ?? _localization?.Font ?? assets.Font(_cutscene.PresentsFont);
+        _houseFont = _localization?.HintFont ?? _localization?.BigFont ?? _localization?.Font ?? assets.Font("HouseofTerror28");
         _sodDefinition = assets.Reanim("SodRoll");
         _hugeWave = assets.Sound("hugewave.ogg");
         _siren = assets.Sound("siren.ogg");
@@ -380,9 +382,11 @@ public partial class StartupIntroOverlay : Control
 
     private void DrawPresents(float presentsStart)
     {
-        if (_presentsFont == null || _cutscene == null || _strings == null)
+        if (_presentsFont == null || _cutscene == null)
             return;
-        var text = _strings.Get(_cutscene.PresentsTextKey);
+        var text = _localization?.Get(_cutscene.PresentsTextKey)
+                   ?? _strings?.Get(_cutscene.PresentsTextKey)
+                   ?? string.Empty;
         if (string.IsNullOrEmpty(text))
             return;
         var tMs = _elapsed * 1000f;
@@ -423,12 +427,14 @@ public partial class StartupIntroOverlay : Control
             DrawTextureRectRegion(_streetBackground, new Rect2(0f, 0f, 800f, 600f), source, Colors.White);
         }
 
-        if (_houseFont != null && _strings != null)
+        if (_houseFont != null)
         {
             var alpha = _elapsed < 17.0f ? 1f : 1f - Smooth((_elapsed - 17.0f) / 0.8f);
             if (alpha > 0.001f)
             {
-                var text = _strings.PlayerHouse(_playerName);
+                var text = _localization?.PlayerHouse(_playerName)
+                           ?? _strings?.PlayerHouse(_playerName)
+                           ?? _playerName;
                 _houseFont.DrawCenteredWithOutline(this, text, new Vector2(385f, 500f), 0.85f,
                     new Color(1f, 1f, 0.9f, alpha), Colors.Black, 1);
             }

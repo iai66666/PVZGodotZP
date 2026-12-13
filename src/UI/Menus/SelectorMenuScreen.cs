@@ -52,6 +52,7 @@ public partial class SelectorMenuScreen : Control
     }
 
     private StartupAssets _assets = null!;
+    private StartupLocalization? _localization;
     private ReanimDefinition _selector = null!;
     private ReanimPlayer _menu = null!;
     private ReanimPlayer _background = null!;
@@ -116,8 +117,10 @@ public partial class SelectorMenuScreen : Control
         TextureFilter = TextureFilterEnum.Linear;
         _readyMsec = Time.GetTicksMsec();
         ParseStartupArgs();
-        _userProfile = UserProfileStore.LoadOrCreate(_forceNewProfile, _nameOverride);
-        _playerName = _userProfile.Name;
+        var languageOverride = StartupLanguage.GetCommandLineOverride();
+        _userProfile = UserProfileStore.LoadOrCreate(_forceNewProfile, _nameOverride,
+            string.IsNullOrWhiteSpace(languageOverride) ? null : languageOverride);
+        _playerName = SafeDisplayName(_userProfile.Name);
         if (!_profileModeExplicit)
             _profileMode = (_userProfile.Level > 1 || _userProfile.Unlocks.Count > 0) ? "advanced" : "new";
         if (!_levelExplicit)
@@ -137,9 +140,11 @@ public partial class SelectorMenuScreen : Control
             return;
         }
 
-        _font12 = _assets.Font("BrianneTod12");
-        _font16 = _assets.Font("BrianneTod16");
-        _font24 = _assets.Font("DwarvenTodcraft24");
+        _assets.LoadLocalization(_userProfile.Language);
+        _localization = _assets.Localization;
+        _font12 = _localization?.SmallFont ?? _assets.Font("BrianneTod12");
+        _font16 = _localization?.Font ?? _assets.Font("BrianneTod16");
+        _font24 = _localization?.Font ?? _assets.Font("DwarvenTodcraft24");
         _bleep = _assets.Sound("bleep.ogg");
         _grave = _assets.Sound("gravebutton.ogg");
         _tap = _assets.Sound("tap.ogg");
@@ -150,7 +155,8 @@ public partial class SelectorMenuScreen : Control
         _buttonClick = _assets.Sound("buttonclick.ogg");
         _rollIn = _assets.Sound("roll_in.ogg");
 
-        _selector = _assets.Reanim("SelectorScreen")
+        _selector = _localization?.SelectorScreen
+                    ?? _assets.Reanim("SelectorScreen")
                     ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
         StartupTransition.Instance?.PreloadIntro(_assets);
         MenuAudio.Initialize(this, _assets.MenuLayer!);
@@ -435,7 +441,10 @@ public partial class SelectorMenuScreen : Control
         // Upper board is SelectorScreen_WoodSign1 ("WELCOME BACK,"), not WoodSign2 (the lower
         // "if this is not you" board). The name follows WoodSign1 while it drops.
         var sign = _menu.GetTrackTransform("woodsign1").Origin;
-        _profileName.Position = sign + new Vector2(115.1f, 93.9f);
+        var nameOffset = _localization?.IsChinese == true
+            ? new Vector2(115.1f, 115.9f)
+            : new Vector2(115.1f, 93.9f);
+        _profileName.Position = sign + nameOffset;
     }
 
     private void CreateMenuButtons()
@@ -450,7 +459,8 @@ public partial class SelectorMenuScreen : Control
         if (!IsAdvancedProfile && startTexture != null)
         {
             var start = MakeButton("StartAdventure", startTexture,
-                _assets.Texture("images/SelectorScreen_StartAdventure_Highlight.png"),
+                _localization?.Texture("images/SelectorScreen_StartAdventure_Highlight.png")
+                    ?? _assets.Texture("images/SelectorScreen_StartAdventure_Highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_StartAdventure_button").Origin, false);
             start.Pressed += OnAdventurePressed;
             _buttons.Add(start);
@@ -459,7 +469,8 @@ public partial class SelectorMenuScreen : Control
         else if (IsAdvancedProfile && adventureTexture != null)
         {
             var adventure = MakeButton("Adventure", adventureTexture,
-                _assets.Texture("images/SelectorScreen_Adventure_highlight.png"),
+                _localization?.Texture("images/SelectorScreen_Adventure_highlight.png")
+                    ?? _assets.Texture("images/SelectorScreen_Adventure_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Adventure_button").Origin, false);
             adventure.Pressed += OnAdventurePressed;
             _buttons.Add(adventure);
@@ -469,7 +480,8 @@ public partial class SelectorMenuScreen : Control
         if (miniTexture != null)
         {
             var mini = MakeButton("MiniGames", miniTexture,
-                _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
+                _localization?.Texture("images/SelectorScreen_Survival_highlight.png")
+                    ?? _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, !_modesUnlocked);
             mini.Pressed += () => ShowLocked("Mini-Games");
             _buttons.Add(mini);
@@ -477,7 +489,8 @@ public partial class SelectorMenuScreen : Control
         if (puzzleTexture != null)
         {
             var puzzle = MakeButton("Puzzle", puzzleTexture,
-                _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
+                _localization?.Texture("images/SelectorScreen_Challenges_highlight.png")
+                    ?? _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, !_modesUnlocked);
             puzzle.Pressed += () => ShowLocked("Puzzle");
             _buttons.Add(puzzle);
@@ -485,7 +498,8 @@ public partial class SelectorMenuScreen : Control
         if (survivalTexture != null)
         {
             var survival = MakeButton("Survival", survivalTexture,
-                _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
+                _localization?.Texture("images/SelectorScreen_vasebreaker_highlight.png")
+                    ?? _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
                 _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, !_modesUnlocked);
             survival.Pressed += () => ShowLocked("Survival");
             _buttons.Add(survival);
@@ -500,7 +514,7 @@ public partial class SelectorMenuScreen : Control
             bgRight + new Vector2(576f, 458f), new Vector2(48f, 55f), new Vector2(0f, 30f));
         help.Pressed += () =>
         {
-            _toast?.ShowMessage("Help is a placeholder in this build.");
+            _toast?.ShowMessage(_localization?.Get("MENU_HELP_PLACEHOLDER") ?? "Help is a placeholder in this build.");
             GD.Print("STARTUP selector help placeholder");
         };
         _labelButtons.Add(help);
@@ -538,7 +552,7 @@ public partial class SelectorMenuScreen : Control
                 Name = "LevelLabel",
                 Font = _font24,
                 Text = _levelText,
-                TextScale = 0.55f,
+                TextScale = _localization?.IsChinese == true ? 0.8f : 0.55f,
                 Fill = new Color(0.98f, 0.98f, 0.95f),
                 Outline = Colors.Black,
                 OutlinePixels = 1,
@@ -580,8 +594,8 @@ public partial class SelectorMenuScreen : Control
         var button = new MenuButton
         {
             Name = name,
-            Normal = _assets.Texture(normalFile),
-            Hover = _assets.Texture(hoverFile),
+            Normal = LocalizedLabelTexture(normalFile) ?? _assets.Texture(normalFile),
+            Hover = LocalizedLabelTexture(hoverFile) ?? _assets.Texture(hoverFile),
             Position = position,
             Size = size,
             TextureOffset = textureOffset,
@@ -592,6 +606,35 @@ public partial class SelectorMenuScreen : Control
         button.Pressed += () => PlaySound(_tap);
         AddChild(button);
         return button;
+    }
+
+    private Texture2D? LocalizedLabelTexture(string baseFile)
+    {
+        if (_localization == null || !_localization.IsChinese)
+            return null;
+        var localized = baseFile switch
+        {
+            "menu_label_options.png" => "SelectorScreen_Options1.png",
+            "menu_label_options_hl.png" => "SelectorScreen_Options2.png",
+            "menu_label_help.png" => "SelectorScreen_Help1.png",
+            "menu_label_help_hl.png" => "SelectorScreen_Help2.png",
+            "menu_label_quit.png" => "SelectorScreen_Quit1.png",
+            "menu_label_quit_hl.png" => "SelectorScreen_Quit2.png",
+            _ => baseFile,
+        };
+        return _localization.Texture(localized);
+    }
+
+    private string SafeDisplayName(string name)
+    {
+        if (_localization == null)
+            return name;
+        if (_localization.IsChinese && _localization.Font != null && _localization.Font.Covers(name))
+            return name;
+        if (!_localization.IsChinese && name.All(character => character < 128))
+            return name;
+        GD.PushWarning($"LOCALE display name '{name}' has no usable font; showing Player");
+        return "Player";
     }
 
     private Texture2D? ReanimTexture(string symbol) => _selector.GetTexture(symbol)?.Texture;
@@ -779,7 +822,16 @@ public partial class SelectorMenuScreen : Control
 
     private void ShowLocked(string mode)
     {
-        _toast?.ShowMessage($"{mode} locked — progress further in Adventure.");
+        var modeKey = mode switch
+        {
+            "Mini-Games" => "MODE_MINIGAMES",
+            "Puzzle" => "MODE_PUZZLE",
+            "Survival" => "MODE_SURVIVAL",
+            _ => string.Empty,
+        };
+        var localizedMode = string.IsNullOrEmpty(modeKey) ? mode : (_localization?.Get(modeKey) ?? mode);
+        var template = _localization?.Get("MENU_MODE_LOCKED") ?? "{MODE} locked — progress further in Adventure.";
+        _toast?.ShowMessage(template.Replace("{MODE}", localizedMode, StringComparison.Ordinal));
         GD.Print("STARTUP selector locked mode: " + mode);
     }
 
@@ -797,6 +849,7 @@ public partial class SelectorMenuScreen : Control
         {
             Name = "OptionsOverlay",
             Assets = menuAssets,
+            Localization = _localization,
         };
         overlay.Closed = () => _options = null;
         AddChild(overlay);

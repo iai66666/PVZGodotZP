@@ -112,11 +112,26 @@ public sealed class StartupAssets
     public ReanimAssetLibrary? ReanimLibrary { get; private set; }
     public MenuAssets? MenuLayer => _menuAssets;
     public StartupStrings? Strings { get; private set; }
+    public StartupLocalization? Localization { get; private set; }
     public IntroBoardData? IntroBoard { get; private set; }
     public IntroCutsceneData? IntroCutscene { get; private set; }
     public List<string> Errors { get; } = new();
     public List<string> Warnings { get; } = new();
     public bool IsValid => Errors.Count == 0;
+
+    public void LoadLocalization(string requestedLanguage)
+    {
+        if (Localization != null)
+            return;
+        Localization = StartupLocalization.Load(this, requestedLanguage);
+        foreach (var warning in Localization.Warnings)
+            Warnings.Add(warning);
+        GD.Print($"LOCALE requested={Localization.RequestedLanguage} resolved={Localization.Language} " +
+                 $"fallbackEn={Localization.FallbackToEnglish} font={Localization.Font?.Name ?? "<base>"} " +
+                 $"artOverrides={Localization.LocalizedReanimTextureCount}");
+        foreach (var warning in Localization.Warnings)
+            GD.PushWarning("LOCALE " + warning);
+    }
 
     public bool Validate()
     {

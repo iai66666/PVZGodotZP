@@ -341,7 +341,10 @@ def render_text(fb: FontBin, atlas: np.ndarray, text: str, advance_extra: int = 
     missing = [ch for ch, g in zip(text, glyphs) if g is None]
     if missing:
         raise KeyError(f"missing glyphs: {''.join(missing)}")
-    width = sum(g.w + advance_extra for g in glyphs) + 4
+    width = sum(g.w + advance_extra for g in glyphs)
+    if glyphs:
+        # room for a right overhang on the last glyph only
+        width += max(0, glyph_rect(fb, atlas, glyphs[-1])[2] - glyphs[-1].w)
     height = fb.cell_height
     canvas = np.zeros((height, width, 4), dtype=np.uint8)
     pen = 0

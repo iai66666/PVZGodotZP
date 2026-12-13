@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -12,6 +13,7 @@ namespace PVZGodotZP.UI.Menus;
 public partial class OptionsOverlay : Control
 {
     public MenuAssets Assets = null!;
+    public StartupLocalization? Localization;
     public bool Standalone;
     public Action? Closed;
 
@@ -33,7 +35,7 @@ public partial class OptionsOverlay : Control
         TextureFilter = TextureFilterEnum.Linear;
         ZIndex = 3000;
 
-        _font24 = Assets.Font("DwarvenTodcraft24");
+        _font24 = Localization?.OptionsFont ?? Localization?.Font ?? Assets.Font("DwarvenTodcraft24");
 
         BuildPanel();
         BuildLabels();
@@ -47,7 +49,7 @@ public partial class OptionsOverlay : Control
 
     private void BuildPanel()
     {
-        var texture = Assets.Texture("options_panel.png");
+        var texture = Localization?.OptionsPanel() ?? Assets.Texture("options_panel.png");
         if (texture != null)
         {
             var panel = new TextureRect
@@ -89,11 +91,13 @@ public partial class OptionsOverlay : Control
             return;
         // DwarvenTodcraft24 at 0.7/0.72 reproduces the reference ink widths
         // (Music 58px, Sound FX 98px, 3D Acceleration 165px, Full Screen 117px).
-        AddLabel("Music", new Vector2(272f, 178f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
-        AddLabel("Sound FX", new Vector2(272f, 210f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
-        AddLabel("3D Acceleration", new Vector2(286f, 250f), new Vector2(172f, 22f), HorizontalAlignment.Right, 0.72f);
-        AddLabel("Full Screen", new Vector2(334f, 287f), new Vector2(124f, 22f), HorizontalAlignment.Right, 0.72f);
+        AddLabel(L("OPTIONS_MUSIC", "Music"), new Vector2(272f, 178f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
+        AddLabel(L("OPTIONS_SFX", "Sound FX"), new Vector2(272f, 210f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
+        AddLabel(L("OPTIONS_3D", "3D Acceleration"), new Vector2(286f, 250f), new Vector2(172f, 22f), HorizontalAlignment.Right, 0.72f);
+        AddLabel(L("OPTIONS_FULLSCREEN", "Full Screen"), new Vector2(334f, 287f), new Vector2(124f, 22f), HorizontalAlignment.Right, 0.72f);
     }
+
+    private string L(string key, string fallback) => Localization?.Get(key, fallback) ?? fallback;
 
     private void AddLabel(string text, Vector2 position, Vector2 size, HorizontalAlignment alignment, float scale)
     {
@@ -102,7 +106,7 @@ public partial class OptionsOverlay : Control
             Name = "Label_" + text.Replace(' ', '_'),
             Font = _font24,
             Text = text,
-            TextScale = scale,
+            TextScale = Localization?.IsChinese == true ? 1.0f : scale,
             Fill = LabelColor,
             Outline = LabelOutline,
             OutlinePixels = 1,
@@ -204,12 +208,12 @@ public partial class OptionsOverlay : Control
             Down = down,
             Position = new Vector2(218f, 432f),
             Size = new Vector2(360f, 100f),
-            OverlayText = "OK",
+            OverlayText = L("OPTIONS_OK", "OK"),
             OverlayFont = _font24,
             OverlayColor = OkGreen,
             OverlayOutline = Colors.Black,
             OverlayOutlinePixels = 2,
-            OverlayScale = 1.4f,
+            OverlayScale = Localization?.IsChinese == true ? 1.2f : 1.4f,
             OverlayCenter = new Vector2(177f, 48f),
         };
         ok.Pressed += CloseDialog;

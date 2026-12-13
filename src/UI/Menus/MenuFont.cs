@@ -106,6 +106,18 @@ public sealed class MenuFont
         return font;
     }
 
+    public bool Covers(string text)
+    {
+        foreach (var character in text)
+        {
+            if (character == '\n' || character == '\r' || character == ' ' || character == '\t')
+                continue;
+            if (!_glyphs.ContainsKey(character))
+                return false;
+        }
+        return true;
+    }
+
     public float Measure(string text, float scale)
     {
         var width = 0f;

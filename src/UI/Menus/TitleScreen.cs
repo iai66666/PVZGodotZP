@@ -35,6 +35,8 @@ public partial class TitleScreen : Control
     private static readonly float[] LoadTriggers = { 0.11f, 0.32f, 0.54f, 0.72f, 0.91f };
 
     private StartupAssets _assets = null!;
+    private StartupLocalization? _localization;
+    private string _language = StartupLanguage.English;
     private Texture2D? _titleBackground;
     private Texture2D? _titleLogo;
     private Texture2D? _popcapLogo;
@@ -78,6 +80,23 @@ public partial class TitleScreen : Control
 
         _readyMsec = Time.GetTicksMsec();
         ParseStartupArgs();
+        var forceNewProfile = false;
+        string? playerName = null;
+        foreach (var raw in OS.GetCmdlineUserArgs())
+        {
+            if (!raw.StartsWith("--", StringComparison.Ordinal))
+                continue;
+            var text = raw[2..];
+            var equals = text.IndexOf('=');
+            var key = equals < 0 ? text : text[..equals];
+            var value = equals < 0 ? string.Empty : text[(equals + 1)..];
+            if (key.Equals("startup-new-profile", StringComparison.OrdinalIgnoreCase))
+                forceNewProfile = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+            else if (key.Equals("startup-player-name", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
+                playerName = value;
+        }
+        var profile = UserProfileStore.LoadOrCreate(forceNewProfile, playerName, StartupLanguage.GetCommandLineOverride());
+        _language = profile.Language;
         _assets = new StartupAssets();
         if (!_assets.Validate())
         {
@@ -89,12 +108,14 @@ public partial class TitleScreen : Control
             return;
         }
 
+        _assets.LoadLocalization(_language);
+        _localization = _assets.Localization;
         _titleBackground = _assets.Texture("title_background.jpg");
-        _titleLogo = _assets.Texture("title_logo.png");
+        _titleLogo = _localization?.TitleLogo() ?? _assets.Texture("title_logo.png");
         _popcapLogo = _assets.Texture("images/PopCap_Logo.jpg");
         _barDirt = _assets.Texture("images/LoadBar_dirt.png");
         _barGrass = _assets.Texture("images/LoadBar_grass.png");
-        _fontTitle = _assets.Font("BrianneTod16");
+        _fontTitle = _localization?.Font ?? _assets.Font("BrianneTod16");
         _sproutDefinition = _assets.Reanim("LoadBar_sprout");
         _zombieHeadDefinition = _assets.Reanim("LoadBar_Zombiehead");
         _clickSound = _assets.Sound("buttonclick.ogg");
@@ -362,7 +383,9 @@ public partial class TitleScreen : Control
 
         if (_fontTitle != null)
         {
-            var label = _loadingComplete ? "CLICK TO START!" : "LOADING...";
+            var label = _loadingComplete
+                ? (_localization?.Get("TITLE_CLICK_START") ?? "CLICK TO START!")
+                : (_localization?.Get("TITLE_LOADING") ?? "LOADING...");
             var color = _loadingComplete
                 ? (IsStartHovered(buttonY) ? new Color(250f / 255f, 90f / 255f, 15f / 255f) : new Color(218f / 255f, 184f / 255f, 33f / 255f))
                 : new Color(218f / 255f, 184f / 255f, 33f / 255f);

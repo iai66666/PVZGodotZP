@@ -9,6 +9,58 @@ public partial class StartupAudit : Node
     {
         var assets = new StartupAssets();
         var ok = assets.Validate();
+        var requestedLanguage = StartupLanguage.GetCommandLineOverride();
+        if (string.IsNullOrEmpty(requestedLanguage))
+            requestedLanguage = StartupLanguage.English;
+        assets.LoadLocalization(requestedLanguage);
+        var localization = assets.Localization;
+        var requestedChinese = StartupLanguage.IsChinese(requestedLanguage);
+        if (localization != null && requestedChinese)
+        {
+            if (localization.FallbackToEnglish)
+            {
+                ok = false;
+                GD.Print("LOCALE TEST FAIL requested zh but fallbackEn=true");
+            }
+            var font = localization.Font;
+            foreach (var key in StartupLocalization.RequiredKeys)
+            {
+                var text = localization.Get(key, key);
+                if (font == null || !font.Covers(text))
+                {
+                    ok = false;
+                    GD.Print($"LOCALE TEST FAIL glyphs key={key} text={text}");
+                }
+            }
+            if (localization.LocalizedReanimTextureCount == 0)
+            {
+                ok = false;
+                GD.Print("LOCALE TEST FAIL no localized reanim textures");
+            }
+            if (localization.Texture("SelectorScreen_Options1.png") == null ||
+                localization.Texture("SelectorScreen_Help1.png") == null ||
+                localization.Texture("SelectorScreen_Quit1.png") == null ||
+                localization.OptionsPanel() == null)
+            {
+                ok = false;
+                GD.Print("LOCALE TEST FAIL localized Options/Help/Quit images missing");
+            }
+            var titleLogo = localization.TitleLogo();
+            if (titleLogo == null)
+            {
+                ok = false;
+                GD.Print("LOCALE TEST FAIL CN title logo composite");
+            }
+            else
+            {
+                GD.Print($"LOCALE TEST logo={titleLogo.GetWidth()}x{titleLogo.GetHeight()}");
+            }
+            GD.Print($"LOCALE TEST click={localization.Get("TITLE_CLICK_START")} " +
+                     $"options={localization.Get("OPTIONS_MUSIC")} help={localization.Get("MENU_HELP_PLACEHOLDER")} " +
+                     $"font={font?.Name} small={localization.SmallFont?.Name} optionsFont={localization.OptionsFont?.Name} " +
+                     $"big={localization.BigFont?.Name} hint={localization.HintFont?.Name} " +
+                     $"art={string.Join(',', localization.LocalizedReanimSymbols)}");
+        }
         GD.Print("STARTUP AUDIT BEGIN");
         GD.Print(assets.Report());
         GD.Print($"STARTUP AUDIT END passed={ok} root={assets.RootPath}");
