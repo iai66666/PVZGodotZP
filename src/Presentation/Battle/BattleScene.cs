@@ -1,0 +1,1504 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Presentation.Battle;
+
+/// <summary>
+/// Playable 1-1 presentation scene.
+///
+/// The simulation runs at a fixed 100 Hz through <see cref="SimClock"/>; rendering is
+/// free-running (60 fps by default) and entity views interpolate between the previous
+/// and current simulation tick. The 800x600 logical board uses the original layout:
+///   lawn x = 40 + 80*col, y = 80 + 100*row.
+/// 1-1 is the single-lane tutorial: the core exposes PlayableRows=[2], the presentation
+/// draws background1unsodded + one sod row and only shows one mower.
+///
+/// Run interactively:
+///   godot --path . res://src/Scenes/BattleScene.tscn
+/// Automated 800x600 screenshots:
+///   godot --path . res://src/Scenes/BattleScene.tscn -- --demo=planted --screenshot=...
+///   godot --path . res://src/Scenes/BattleScene.tscn -- --demo=battle  --screenshot=...
+/// </summary>
+public partial class BattleScene : Control
+{
+    private const int ReferenceWidth = 800;
+    private const int ReferenceHeight = 600;
+    private const int BoardX = 40;
+    private const int BoardY = 80;
+    private const int CellWidth = 80;
+    private const int CellHeight = 100;
+    private const int SeedSlotStartX = 96;
+    private const int SeedSlotStride = 75;
+    private const int SeedSlotWidth = 72;
+    private const int SeedSlotHeight = 70;
+    private const int SeedSlotY = 8;
+    private const int BackgroundCropX = 220;
+    private const int SodDrawX = 19;
+    private const int SodDrawY = 265;
+    private const int HintBandY = 400;
+    private const int HintBandHeight = 105;
+
+    private static readonly Rect2 MenuRect = new(680, 0, 116, 28);
+    private static readonly Rect2 ShovelRect = new(470, 8, 70, 72);
+    private static readonly Rect2 PausePanel = new(195, 65, 405, 355);
+    private static readonly Rect2 PauseResumeRect = new(315, 205, 180, 36);
+    private static readonly Rect2 PauseRestartRect = new(315, 257, 180, 36);
+    private static readonly Rect2 EndPanel = new(170, 120, 460, 330);
+    private static readonly Rect2 EndRestartRect = new(320, 354, 160, 38);
+
+    private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
+    private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
+    private static readonly Color UiYellow = new(1f, 0.898f, 0.286f);
+    private static readonly Color PauseSlate = new(0.188f, 0.2f, 0.259f);
+    private static readonly Color PauseEdge = new(0.38f, 0.388f, 0.514f);
+
+    private enum DemoPhase
+    {
+        None,
+        Planted,
+        Battle,
+        Cooldown,
+        Pause,
+        Win,
+        Lose,
+    }
+
+    private enum ModalState
+    {
+        None,
+        Paused,
+        Won,
+        Lost,
+    }
+
+    // ---------------------------------------------------------------------
+    // Layers (drawn in sibling order)
+    // ---------------------------------------------------------------------
+    private BattleDrawControl _backgroundLayer = null!;
+    private BattleDrawNode _shadowLayer = null!;
+    private Node2D _entityLayer = null!;
+    private ParticleField _particles = null!;
+    private BattleDrawControl _hudBaseLayer = null!;
+    private BattleDrawControl _hudTextLayer = null!;
+    private BattleDrawControl _modalLayer = null!;
+
+    // ---------------------------------------------------------------------
+    // Simulation / presentation state
+    // ---------------------------------------------------------------------
+    private BattleAssets _assets = null!;
+    private GameData? _data;
+    private World? _world;
+    private readonly SimClock _clock = new();
+    private readonly RandomNumberGenerator _rng = new();
+    private BitmapFont? _fontSun;
+    private BitmapFont? _fontHint;
+    private BitmapFont? _fontSmall;
+
+    private int _levelIndex = 1;
+    private uint _seed = 20261213;
+    private bool _paused;
+    private bool _levelEnded;
+    private bool _won;
+    private int _selectedSlot = -1;
+    private bool _selectionSuppressed;
+    private bool _shovelMode;
+    private bool _showShovel;
+    private double _elapsed;
+    private double _levelEndElapsed;
+    private string _hint = "";
+    private bool _zombieSeen;
+    private bool _hintBandVisible = true;
+    private Vector2 _mouse;
+    private bool _mouseInside;
+
+    private readonly Dictionary<EntityId, PlantView> _plantViews = new();
+    private readonly Dictionary<EntityId, ZombieView> _zombieViews = new();
+    private readonly Dictionary<EntityId, ProjectileView> _projectileViews = new();
+    private readonly Dictionary<EntityId, SunView> _sunViews = new();
+    private readonly Dictionary<EntityId, MowerView> _mowerViews = new();
+    private readonly List<(string Text, Vector2 Origin, float Age)> _floatingTexts = new();
+
+    // ---------------------------------------------------------------------
+    // Command-line driven verification
+    // ---------------------------------------------------------------------
+    private DemoPhase _demo = DemoPhase.None;
+    private string? _screenshotPath;
+    private string? _assetRootOverride;
+    private bool _keepOpen;
+    private bool _selfTest;
+    private bool _autoCollectRequested;
+    private float _captureDelay = -1f;
+    private float _framesSinceReady;
+    private bool _captureQueued;
+    private bool _captured;
+    private readonly BattleAudioHooks _audio = new();
+
+    public override void _Ready()
+    {
+        Name = "BattleScene";
+        MouseFilter = MouseFilterEnum.Stop;
+        Engine.MaxFps = 60;
+        _rng.Seed = 0x5EED1234;
+
+        ParseArguments(OS.GetCmdlineUserArgs());
+        EnsureLayers();
+
+        _assets = new BattleAssets(_assetRootOverride);
+        _fontSun = _assets.Font("DwarvenTodcraft24");
+        _fontHint = _assets.Font("BrianneTod32");
+        _fontSmall = _assets.Font("DwarvenTodcraft18");
+
+        try
+        {
+            _data = GameDataLoader.LoadEmbedded();
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"BATTLE data load failed: {ex}");
+            SetHint("Game data failed to load");
+            return;
+        }
+
+        StartLevel();
+
+        if (_selfTest)
+        {
+            RunSelfTest();
+            return;
+        }
+
+        if (_demo != DemoPhase.None)
+            PrepareDemo();
+
+        if (!string.IsNullOrWhiteSpace(_screenshotPath))
+        {
+            DisplayServer.WindowSetSize(new Vector2I(ReferenceWidth, ReferenceHeight));
+            GD.Print($"BATTLE screenshot requested: {BattleAssets.ToAbsolutePath(_screenshotPath)}");
+        }
+
+        GD.Print($"BATTLE assetRoot={_assets.RootPath} textures={_assets.CachedTextureCount} warnings={_assets.Warnings.Count}");
+        foreach (var warning in _assets.Warnings.Take(20))
+            GD.Print($"BATTLE asset warning: {warning}");
+        GD.Print($"BATTLE level={_levelIndex} levelId={_world?.Level.Id} seed={_seed} playableRows=[{string.Join(",", _world?.PlayableRows ?? Array.Empty<int>())}]");
+    }
+
+    public override void _Process(double delta)
+    {
+        _framesSinceReady++;
+        if (_world == null)
+            return;
+
+        if (!_paused && !_levelEnded)
+        {
+            _clock.Advance(delta, _ =>
+            {
+                _world.Step();
+                ConsumeEvents();
+            });
+            _elapsed += delta;
+        }
+        else if (_levelEnded)
+        {
+            _levelEndElapsed += delta;
+        }
+
+        SyncViews((float)_clock.Alpha);
+        UpdateAnimations(delta);
+        UpdateFloatingTexts(delta);
+        UpdateHint();
+        _particles.Update(delta);
+
+        QueueDynamicRedraws();
+
+        if (_captureDelay > 0f && _framesSinceReady > 2)
+        {
+            _captureDelay -= (float)delta;
+            if (_captureDelay <= 0f && !_captureQueued)
+            {
+                _captureQueued = true;
+                CaptureAfterFrame();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Setup
+    // ---------------------------------------------------------------------
+    private void EnsureLayers()
+    {
+        _backgroundLayer = new BattleDrawControl { Name = "BackgroundLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _backgroundLayer.ZIndex = -100;
+        AddChild(_backgroundLayer);
+        _backgroundLayer.DrawAction = DrawBackground;
+
+        _shadowLayer = new BattleDrawNode { Name = "ShadowLayer" };
+        _shadowLayer.ZIndex = -90;
+        AddChild(_shadowLayer);
+        _shadowLayer.DrawAction = DrawShadows;
+
+        _entityLayer = new Node2D { Name = "EntityLayer" };
+        AddChild(_entityLayer);
+
+        _particles = new ParticleField { Name = "Particles" };
+        AddChild(_particles);
+
+        _hudBaseLayer = new BattleDrawControl { Name = "HudBaseLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _hudBaseLayer.ZIndex = 1100;
+        AddChild(_hudBaseLayer);
+        _hudBaseLayer.DrawAction = DrawHudBase;
+
+        _hudTextLayer = new BattleDrawControl
+        {
+            Name = "HudTextLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            ZIndex = 1200,
+        };
+        AddChild(_hudTextLayer);
+        _hudTextLayer.DrawAction = DrawHudText;
+
+        _modalLayer = new BattleDrawControl
+        {
+            Name = "ModalLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            ZIndex = 2000,
+        };
+        AddChild(_modalLayer);
+        _modalLayer.DrawAction = DrawModal;
+    }
+
+    private void StartLevel()
+    {
+        ClearViews();
+        if (_data == null)
+            return;
+        _world = new World(_data, _levelIndex, _seed);
+        _clock.Reset();
+        _paused = false;
+        _levelEnded = false;
+        _won = false;
+        _levelEndElapsed = 0;
+        _elapsed = 0;
+        _selectedSlot = -1;
+        _selectionSuppressed = false;
+        _shovelMode = false;
+        _zombieSeen = false;
+        _hintBandVisible = true;
+        _floatingTexts.Clear();
+        _particles.Clear();
+        _entityLayer.ProcessMode = ProcessModeEnum.Inherit;
+        _world.AutoCollect = _autoCollectRequested;
+        UpdateHint();
+        QueueRedrawAll();
+        GD.Print($"BATTLE started level={_world.Level.Id} sun={_world.Sun} cards={ActiveCardCount()} playableRows=[{string.Join(",", _world.PlayableRows)}]");
+    }
+
+    private int ActiveCardCount()
+    {
+        if (_world == null)
+            return 0;
+        var count = 0;
+        for (var i = 0; i < _world.Cards.Length; i++)
+            if (_world.Cards[i].Active)
+                count++;
+        return count;
+    }
+
+    private void ClearViews()
+    {
+        foreach (var view in _plantViews.Values)
+            view.QueueFree();
+        foreach (var view in _zombieViews.Values)
+            view.QueueFree();
+        foreach (var view in _projectileViews.Values)
+            view.QueueFree();
+        foreach (var view in _sunViews.Values)
+            view.QueueFree();
+        foreach (var view in _mowerViews.Values)
+            view.QueueFree();
+        _plantViews.Clear();
+        _zombieViews.Clear();
+        _projectileViews.Clear();
+        _sunViews.Clear();
+        _mowerViews.Clear();
+        _floatingTexts.Clear();
+        _particles.Clear();
+    }
+
+    // ---------------------------------------------------------------------
+    // Main loop helpers
+    // ---------------------------------------------------------------------
+    private void ConsumeEvents()
+    {
+        if (_world == null)
+            return;
+        while (_world.Events.TryDequeue(out var evt))
+            HandleEvent(evt);
+    }
+
+    private void HandleEvent(in SimEvent evt)
+    {
+        var type = (SimEventType)evt.Type;
+        switch (type)
+        {
+            case SimEventType.Shoot:
+                _audio.Play("shoot");
+                if (_plantViews.TryGetValue(evt.Source, out var shooter))
+                {
+                    shooter.Shoot();
+                    var muzzle = shooter.Position + new Vector2(78, 29);
+                    _particles.SpawnBurst(muzzle, new Color(0.55f, 0.85f, 0.25f), 3, 26f, 0.25f, 2.2f);
+                }
+                break;
+            case SimEventType.Hit:
+                _audio.Play("hit");
+                if (_zombieViews.TryGetValue(evt.Source, out var zombie))
+                {
+                    zombie.Flash();
+                    _particles.SpawnBurst(zombie.Position + new Vector2(46, 56), new Color(0.65f, 0.9f, 0.3f), 4, 42f, 0.3f, 2.5f);
+                }
+                break;
+            case SimEventType.ZombieDied:
+                _audio.Play("zombie_died");
+                if (_zombieViews.TryGetValue(evt.Source, out var dead))
+                {
+                    dead.BeginDeath();
+                    _particles.SpawnBurst(dead.Position + new Vector2(45, 66), new Color(0.45f, 0.4f, 0.3f), 7, 55f, 0.5f, 3f);
+                }
+                break;
+            case SimEventType.PlantRemoved:
+                _audio.Play("plant_removed");
+                if (_plantViews.TryGetValue(evt.Source, out var removed))
+                {
+                    _particles.SpawnBurst(removed.Position + new Vector2(40, 58), new Color(0.32f, 0.62f, 0.2f), 8, 46f, 0.55f, 3f);
+                }
+                break;
+            case SimEventType.SunCollected:
+                _audio.Play("sun_collected");
+                _floatingTexts.Add(("+25", new Vector2(45, 52), 0f));
+                _particles.SpawnBurst(new Vector2(45, 60), new Color(1f, 0.9f, 0.3f), 6, 34f, 0.4f, 2.3f);
+                break;
+            case SimEventType.WaveStarted:
+                _audio.Play("wave_started");
+                GD.Print($"BATTLE wave={evt.A + 1}/{_world?.Waves.NumWaves} count={evt.B} flag={evt.C}");
+                UpdateHint();
+                break;
+            case SimEventType.HugeWave:
+                SetHint("A huge wave of zombies is approaching!");
+                break;
+            case SimEventType.MowerTriggered:
+                _audio.Play("mower");
+                _particles.SpawnBurst(new Vector2(24, 378), new Color(0.55f, 0.52f, 0.45f), 6, 32f, 0.5f, 3f);
+                break;
+            case SimEventType.LevelWon:
+                _audio.Play("level_won");
+                _won = true;
+                _levelEnded = true;
+                _hintBandVisible = false;
+                _paused = false;
+                _modalLayer.QueueRedraw();
+                GD.Print($"BATTLE won level={_world?.Level.Id} tick={_world?.Tick} sun={_world?.Sun}");
+                break;
+            case SimEventType.LevelLost:
+                _audio.Play("level_lost");
+                _won = false;
+                _levelEnded = true;
+                _hintBandVisible = false;
+                _paused = false;
+                _modalLayer.QueueRedraw();
+                GD.Print($"BATTLE lost level={_world?.Level.Id} tick={_world?.Tick} zombieRow={evt.B}");
+                break;
+        }
+    }
+
+    private void SyncViews(float alpha)
+    {
+        if (_world == null)
+            return;
+        var tick = _world.Tick;
+
+        foreach (var (id, plant) in _world.Plants.Active())
+        {
+            if (!_plantViews.TryGetValue(id, out var view))
+            {
+                view = new PlantView(id, plant.SeedIndex, _assets, plant.Row) { Name = $"Plant{id.Slot}" };
+                _entityLayer.AddChild(view);
+                _plantViews[id] = view;
+            }
+            view.UpdateFrom(plant, tick);
+        }
+        RemoveMissing(_plantViews, _world.Plants);
+
+        foreach (var (id, zombie) in _world.Zombies.Active())
+        {
+            if (!_zombieViews.TryGetValue(id, out var view))
+            {
+                view = new ZombieView(id, _assets, zombie.Row) { Name = $"Zombie{id.Slot}" };
+                _entityLayer.AddChild(view);
+                _zombieViews[id] = view;
+            }
+            view.UpdateFrom(zombie, tick);
+        }
+
+        foreach (var (id, projectile) in _world.Projectiles.Active())
+        {
+            if (!_projectileViews.TryGetValue(id, out var view))
+            {
+                view = new ProjectileView(id, _assets.Image("ProjectilePea.png"), projectile.Row) { Name = $"Pea{id.Slot}" };
+                _entityLayer.AddChild(view);
+                _projectileViews[id] = view;
+            }
+            view.UpdateFrom(projectile, tick);
+        }
+        RemoveMissing(_projectileViews, _world.Projectiles);
+
+        foreach (var (id, coin) in _world.Coins.Active())
+        {
+            if (coin.CoinType != 0)
+                continue;
+            if (!_sunViews.TryGetValue(id, out var view))
+            {
+                if (_assets.Reanim == null)
+                    continue;
+                view = new SunView(id, _assets.Reanim, id.Slot) { Name = $"Sun{id.Slot}" };
+                _entityLayer.AddChild(view);
+                _sunViews[id] = view;
+            }
+            view.UpdateFrom(coin, tick);
+        }
+        RemoveMissing(_sunViews, _world.Coins);
+
+        foreach (var (id, mower) in _world.Mowers.Active())
+        {
+            if (!_mowerViews.TryGetValue(id, out var view))
+            {
+                if (_assets.Reanim == null)
+                    continue;
+                view = new MowerView(id, _assets.Reanim, mower.Row) { Name = $"Mower{id.Slot}" };
+                _entityLayer.AddChild(view);
+                _mowerViews[id] = view;
+            }
+            view.UpdateFrom(mower, tick);
+        }
+        RemoveMissing(_mowerViews, _world.Mowers);
+
+        foreach (var view in _plantViews.Values)
+            view.ApplyAlpha(alpha);
+        foreach (var view in _zombieViews.Values)
+            view.ApplyAlpha(alpha);
+        foreach (var view in _projectileViews.Values)
+            view.ApplyAlpha(alpha);
+        foreach (var view in _sunViews.Values)
+            view.ApplyAlpha(alpha);
+        foreach (var view in _mowerViews.Values)
+            view.ApplyAlpha(alpha);
+    }
+
+    private void RemoveMissing<TView, TEntity>(Dictionary<EntityId, TView> views, EntityPool<TEntity> pool)
+        where TView : BattleEntityView
+        where TEntity : class
+    {
+        if (views.Count == 0)
+            return;
+        List<EntityId>? stale = null;
+        foreach (var (id, _) in views)
+        {
+            if (pool.TryGet(id, out _))
+                continue;
+            if (views[id] is ZombieView { Dying: true })
+                continue;
+            (stale ??= new List<EntityId>()).Add(id);
+        }
+        if (stale == null)
+            return;
+        foreach (var id in stale)
+        {
+            views[id].QueueFree();
+            views.Remove(id);
+        }
+    }
+
+    private void UpdateAnimations(double delta)
+    {
+        foreach (var plant in _plantViews.Values)
+            plant.Tick();
+
+        List<EntityId>? finished = null;
+        foreach (var (id, zombie) in _zombieViews)
+        {
+            zombie.TickFlash(delta);
+            if (zombie.Dying && zombie.TickDeath(delta))
+                (finished ??= new List<EntityId>()).Add(id);
+        }
+        if (finished != null)
+        {
+            foreach (var id in finished)
+            {
+                _zombieViews[id].QueueFree();
+                _zombieViews.Remove(id);
+            }
+        }
+    }
+
+    private void UpdateFloatingTexts(double delta)
+    {
+        for (var i = _floatingTexts.Count - 1; i >= 0; i--)
+        {
+            var text = _floatingTexts[i];
+            text.Age += (float)delta;
+            if (text.Age > 0.9f)
+            {
+                _floatingTexts.RemoveAt(i);
+                continue;
+            }
+            _floatingTexts[i] = text;
+        }
+    }
+
+    private void UpdateHint()
+    {
+        if (_world == null || _paused || _levelEnded)
+            return;
+        _zombieSeen = _world.AliveZombieCount() > 0;
+        _hintBandVisible = !(_levelIndex == 1 && _zombieSeen);
+        if (_selectedSlot >= 0 && !_selectionSuppressed)
+        {
+            _hint = "Click on the grass to plant your seed!";
+            return;
+        }
+        if (_world.AliveZombieCount() > 0)
+        {
+            _hint = "Collect sun and defend your lawn!";
+            return;
+        }
+        if (HasAnyPlant())
+        {
+            _hint = "Click on the falling sun to collect it!";
+            return;
+        }
+        _hint = "Click on a seed packet to pick it up!";
+    }
+
+    private bool HasAnyPlant()
+    {
+        if (_world == null)
+            return false;
+        foreach (var (_, plant) in _world.Plants.Active())
+            if (!plant.Dead)
+                return true;
+        return false;
+    }
+
+    private void SetHint(string text) => _hint = text;
+
+    private void QueueDynamicRedraws()
+    {
+        _shadowLayer.QueueRedraw();
+        _hudBaseLayer.QueueRedraw();
+        _hudTextLayer.QueueRedraw();
+        _modalLayer.QueueRedraw();
+    }
+
+    private void QueueRedrawAll()
+    {
+        _backgroundLayer.QueueRedraw();
+        _shadowLayer.QueueRedraw();
+        _hudBaseLayer.QueueRedraw();
+        _hudTextLayer.QueueRedraw();
+        _modalLayer.QueueRedraw();
+    }
+
+    // ---------------------------------------------------------------------
+    // Input
+    // ---------------------------------------------------------------------
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            _mouse = motion.Position;
+            _mouseInside = new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(_mouse);
+            return;
+        }
+        if (@event is not InputEventMouseButton button || !button.Pressed)
+            return;
+        _mouse = button.Position;
+        _mouseInside = true;
+        if (button.ButtonIndex == MouseButton.Left)
+        {
+            HandleClick(button.Position);
+            AcceptEvent();
+        }
+        else if (button.ButtonIndex == MouseButton.Right)
+        {
+            CancelSelection();
+            AcceptEvent();
+        }
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo)
+            return;
+        switch (key.Keycode)
+        {
+            case Key.Escape:
+                if (_levelEnded)
+                    return;
+                TogglePause();
+                AcceptEvent();
+                break;
+            case Key.R:
+                RestartLevel();
+                AcceptEvent();
+                break;
+            case Key.S:
+                if (_levelEnded || _paused)
+                    return;
+                _shovelMode = !_shovelMode;
+                _selectionSuppressed = false;
+                if (_shovelMode)
+                    _selectedSlot = -1;
+                AcceptEvent();
+                break;
+            case Key.Key1:
+            case Key.Key2:
+            case Key.Key3:
+            case Key.Key4:
+            case Key.Key5:
+            case Key.Key6:
+            case Key.Key7:
+            case Key.Key8:
+            case Key.Key9:
+            {
+                if (_levelEnded || _paused || _world == null)
+                    return;
+                var slot = (int)key.Keycode - (int)Key.Key1;
+                TrySelectCard(slot);
+                AcceptEvent();
+                break;
+            }
+        }
+    }
+
+    private void HandleClick(Vector2 position)
+    {
+        if (_world == null)
+            return;
+
+        if (_levelEnded)
+        {
+            if (EndRestartRect.HasPoint(position))
+                RestartLevel();
+            return;
+        }
+        if (_paused)
+        {
+            if (PauseResumeRect.HasPoint(position))
+                TogglePause();
+            else if (PauseRestartRect.HasPoint(position))
+                RestartLevel();
+            return;
+        }
+        if (MenuRect.HasPoint(position))
+        {
+            TogglePause();
+            return;
+        }
+        if (_showShovel && ShovelRect.HasPoint(position))
+        {
+            _shovelMode = !_shovelMode;
+            if (_shovelMode)
+                _selectedSlot = -1;
+            return;
+        }
+
+        if (TryCollectSun(position))
+            return;
+
+        for (var slot = 0; slot < _world.Cards.Length; slot++)
+        {
+            if (!_world.Cards[slot].Active)
+                continue;
+            if (GetCardRect(slot).HasPoint(position))
+            {
+                TrySelectCard(slot);
+                return;
+            }
+        }
+
+        var gridX = (int)((position.X - BoardX) / CellWidth);
+        var gridY = (int)((position.Y - BoardY) / CellHeight);
+        if (position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
+            position.Y < BoardY || position.Y >= BoardY + _world.Layout.Rows * CellHeight)
+            return;
+
+        if (_shovelMode)
+        {
+            if (_world.TryShovel(gridX, gridY))
+            {
+                _shovelMode = false;
+                SetHint("Plant another peashooter!");
+            }
+            else
+            {
+                SetHint("Pick a plant to dig up!");
+            }
+            return;
+        }
+
+        if (_selectedSlot >= 0 && !_selectionSuppressed)
+        {
+            if (!_world.IsPlayableRow(gridY))
+            {
+                SetHint("Plant on the grass!");
+                return;
+            }
+            var planted = _world.TryPlant(_selectedSlot, gridX, gridY);
+            if (planted != null)
+            {
+                _particles.SpawnBurst(new Vector2(BoardX + gridX * CellWidth + 40, BoardY + gridY * CellHeight + 72),
+                    new Color(0.45f, 0.35f, 0.2f), 5, 28f, 0.35f, 2.5f);
+                _selectedSlot = -1;
+                _selectionSuppressed = false;
+                SetHint("Click on the falling sun to collect it!");
+            }
+            else
+            {
+                var card = _world.Cards[_selectedSlot];
+                var def = _world.Data.GetPlant(card.SeedIndex);
+                if (card.CooldownTicks > 0)
+                    SetHint("This seed packet is recharging!");
+                else if (_world.Sun < def.Cost)
+                    SetHint("Not enough sun!");
+                else
+                    SetHint("There is already a plant there!");
+            }
+        }
+    }
+
+    private bool TryCollectSun(Vector2 position)
+    {
+        if (_world == null)
+            return false;
+        foreach (var (id, coin) in _world.Coins.Active())
+        {
+            if (coin.Dead || coin.CoinType != 0)
+                continue;
+            var center = new Vector2(coin.X + 3f, coin.Y - 14f);
+            if (center.DistanceTo(position) > 32f)
+                continue;
+            if (_world.CollectSun(id))
+            {
+                if (_sunViews.TryGetValue(id, out var view))
+                {
+                    view.QueueFree();
+                    _sunViews.Remove(id);
+                }
+                _particles.SpawnBurst(center, new Color(1f, 0.9f, 0.3f), 8, 38f, 0.4f, 2.5f);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void TrySelectCard(int slot)
+    {
+        if (_world == null || slot < 0 || slot >= _world.Cards.Length)
+            return;
+        var card = _world.Cards[slot];
+        if (!card.Active)
+            return;
+        if (_selectedSlot == slot && !_selectionSuppressed)
+        {
+            _selectionSuppressed = true;
+            return;
+        }
+        if (card.CooldownTicks > 0)
+        {
+            SetHint("This seed packet is recharging!");
+            return;
+        }
+        var def = _world.Data.GetPlant(card.SeedIndex);
+        if (_world.Sun < def.Cost)
+        {
+            SetHint("Not enough sun!");
+            return;
+        }
+        _selectedSlot = slot;
+        _selectionSuppressed = false;
+        _shovelMode = false;
+        _world.SelectCard(slot);
+        SetHint("Click on the grass to plant your seed!");
+    }
+
+    private void CancelSelection()
+    {
+        if (_world == null)
+            return;
+        if (_selectedSlot >= 0)
+            _selectionSuppressed = true;
+        _shovelMode = false;
+    }
+
+    private Rect2 GetCardRect(int slot) =>
+        new(SeedSlotStartX + slot * SeedSlotStride, SeedSlotY, SeedSlotWidth, SeedSlotHeight);
+
+    private void TogglePause()
+    {
+        if (_levelEnded)
+            return;
+        _paused = !_paused;
+        _entityLayer.ProcessMode = _paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
+        _modalLayer.QueueRedraw();
+    }
+
+    private void RestartLevel()
+    {
+        StartLevel();
+        _modalLayer.QueueRedraw();
+    }
+
+    private void EndRestart()
+    {
+        _levelEnded = false;
+        _paused = false;
+        _won = false;
+        StartLevel();
+    }
+
+    // ---------------------------------------------------------------------
+    // Background / shadows
+    // ---------------------------------------------------------------------
+    private void DrawBackground(CanvasItem canvas)
+    {
+        var singleLane = _world?.Layout.Terrain == TerrainKind.Day && _world.PlayableRows.Count == 1;
+        var background = _assets.Image(singleLane ? "background1unsodded.jpg" : "background1.jpg");
+        if (background != null)
+        {
+            canvas.DrawTextureRect(background,
+                new Rect2(-BackgroundCropX, 0, background.GetWidth(), background.GetHeight()), false);
+        }
+        else
+        {
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.42f, 0.55f, 0.25f));
+        }
+
+        if (singleLane)
+        {
+            var sod = _assets.Image("sod1row_masked.png");
+            if (sod != null)
+                canvas.DrawTexture(sod, new Vector2(SodDrawX, SodDrawY));
+            if (_hintBandVisible && _hint.Length > 0)
+                canvas.DrawRect(new Rect2(0, HintBandY, ReferenceWidth, HintBandHeight), new Color(0, 0, 0, 0.5f));
+        }
+    }
+
+    private void DrawShadows(CanvasItem canvas)
+    {
+        var shadow = _assets.Image("plantshadow.png");
+        foreach (var view in _plantViews.Values)
+        {
+            var center = view.Position + new Vector2(40, 72);
+            if (shadow != null)
+                canvas.DrawTextureRect(shadow, new Rect2(center.X - 43, center.Y - 18, 86, 36), false,
+                    new Color(0f, 0f, 0f, 0.32f));
+            else
+                canvas.DrawCircle(center, 26, new Color(0f, 0f, 0f, 0.25f));
+        }
+        foreach (var view in _zombieViews.Values)
+        {
+            var center = view.Position + new Vector2(36, 124);
+            if (shadow != null)
+                canvas.DrawTextureRect(shadow, new Rect2(center.X - 34, center.Y - 14, 68, 28), false,
+                    new Color(0f, 0f, 0f, 0.3f));
+        }
+        foreach (var view in _mowerViews.Values)
+            canvas.DrawCircle(view.Position + new Vector2(28, 62), 18, new Color(0f, 0f, 0f, 0.22f));
+    }
+
+    // ---------------------------------------------------------------------
+    // HUD
+    // ---------------------------------------------------------------------
+    private void DrawHudBase(CanvasItem canvas)
+    {
+        var bank = _assets.Image("SeedBank.png");
+        if (bank != null)
+        {
+            canvas.DrawTexture(bank, Vector2.Zero);
+            for (var i = 0; i < 9; i++)
+                canvas.DrawRect(new Rect2(446 + i, 2 + i, 1, 83 - i * 2), new Color(0f, 0f, 0f, 0.18f - i * 0.02f));
+        }
+        else
+            canvas.DrawRect(new Rect2(0, 0, 455, 87), new Color(0.42f, 0.19f, 0.07f));
+
+        if (_world != null)
+        {
+            for (var slot = 0; slot < _world.Cards.Length; slot++)
+            {
+                var card = _world.Cards[slot];
+                if (!card.Active)
+                    continue;
+                var rect = GetCardRect(slot);
+                var packet = card.SeedIndex == SimCombat.SeedPeashooter
+                    ? _assets.Image("packet_peashooter.png")
+                    : null;
+                if (packet != null)
+                {
+                    canvas.DrawTextureRect(packet, rect, false);
+                }
+                else
+                {
+                    DrawFallbackPacket(canvas, rect, card.SeedIndex);
+                }
+            }
+        }
+
+        DrawMenuButton(canvas);
+
+        if (_showShovel)
+        {
+            var shovelBank = _assets.Image("ShovelBank.png");
+            if (shovelBank != null)
+                canvas.DrawTextureRect(shovelBank, ShovelRect, false);
+            var shovel = _assets.Image("Shovel.png");
+            if (shovel != null)
+                canvas.DrawTextureRect(shovel, new Rect2(ShovelRect.Position + new Vector2(5, 0), new Vector2(60, 60)), false);
+        }
+    }
+
+    private void DrawFallbackPacket(CanvasItem canvas, Rect2 rect, int seedIndex)
+    {
+        canvas.DrawRect(rect, new Color(0.25f, 0.28f, 0.17f));
+        canvas.DrawRect(rect.Grow(-2), new Color(0.36f, 0.42f, 0.28f));
+        canvas.DrawRect(new Rect2(rect.Position + new Vector2(4, 4), new Vector2(rect.Size.X - 8, 46)),
+            new Color(0.22f, 0.3f, 0.18f));
+        if (_fontSmall != null)
+        {
+            var def = _world?.Data.GetPlant(seedIndex);
+            var cost = def?.Cost.ToString(CultureInfo.InvariantCulture) ?? "?";
+            _fontSmall.DrawCentered(canvas, cost, new Vector2(rect.Position.X + 36, rect.Position.Y + 60),
+                0.62f, UiCream);
+        }
+    }
+
+    private void DrawMenuButton(CanvasItem canvas)
+    {
+        var button = _assets.Image("menu_button.png");
+        if (button != null)
+        {
+            canvas.DrawTextureRect(button, MenuRect, false);
+            return;
+        }
+        var left = _assets.Image("button_left.png");
+        var middle = _assets.Image("button_middle.png");
+        var right = _assets.Image("button_right.png");
+        if (left == null || middle == null || right == null)
+        {
+            canvas.DrawRect(MenuRect, new Color(0.23f, 0.24f, 0.3f));
+            return;
+        }
+        var scale = MenuRect.Size.Y / 46f;
+        var leftWidth = 36f * scale;
+        var rightWidth = 35f * scale;
+        var middleWidth = Mathf.Max(1f, MenuRect.Size.X - leftWidth - rightWidth);
+        canvas.DrawTextureRectRegion(left, new Rect2(MenuRect.Position, new Vector2(leftWidth, MenuRect.Size.Y)),
+            new Rect2(0, 0, 36, 46));
+        canvas.DrawTextureRectRegion(middle,
+            new Rect2(MenuRect.Position.X + leftWidth, MenuRect.Position.Y, middleWidth, MenuRect.Size.Y),
+            new Rect2(0, 0, 46, 46));
+        canvas.DrawTextureRectRegion(right,
+            new Rect2(MenuRect.Position.X + leftWidth + middleWidth, MenuRect.Position.Y,
+                rightWidth, MenuRect.Size.Y), new Rect2(0, 0, 35, 46));
+    }
+
+    private void DrawHudText(CanvasItem canvas)
+    {
+        if (_world == null)
+            return;
+
+        // Hovered cell (only while a packet or the shovel is armed).
+        if ((_selectedSlot >= 0 && !_selectionSuppressed) || _shovelMode)
+        {
+            if (_mouseInside)
+            {
+                var gridX = (int)((_mouse.X - BoardX) / CellWidth);
+                var gridY = (int)((_mouse.Y - BoardY) / CellHeight);
+                if (gridX >= 0 && gridX < BoardGeometry.Columns && gridY >= 0 && gridY < _world.Layout.Rows)
+                {
+                    var cell = new Rect2(BoardX + gridX * CellWidth, BoardY + gridY * CellHeight,
+                        CellWidth, CellHeight);
+                    var playable = _world.IsPlayableRow(gridY);
+                    canvas.DrawRect(cell, playable ? new Color(1f, 1f, 1f, 0.16f) : new Color(1f, 0.15f, 0.1f, 0.18f));
+                    canvas.DrawRect(cell, playable ? new Color(1f, 1f, 1f, 0.5f) : new Color(1f, 0.3f, 0.2f, 0.6f), false, 2);
+                }
+            }
+        }
+
+        // Seed packet cooldown / affordability masks.
+        for (var slot = 0; slot < _world.Cards.Length; slot++)
+        {
+            var card = _world.Cards[slot];
+            if (!card.Active)
+                continue;
+            var rect = GetCardRect(slot);
+            var selected = slot == _selectedSlot && !_selectionSuppressed;
+            if (card.CooldownTicks > 0 && card.TotalCooldownTicks > 0)
+            {
+                var progress = 1f - card.CooldownTicks / (float)card.TotalCooldownTicks;
+                canvas.DrawRect(rect, new Color(0f, 0f, 0f, 0.52f));
+                canvas.DrawRect(new Rect2(rect.Position.X + 3, rect.Position.Y + rect.Size.Y - rect.Size.Y * progress + 3,
+                    rect.Size.X - 6, Mathf.Max(0f, rect.Size.Y * progress - 6)), new Color(0.55f, 0.9f, 0.35f, 0.18f));
+            }
+            if (selected)
+            {
+                canvas.DrawRect(rect.Grow(1), new Color(1f, 0.9f, 0.3f, 0.95f), false, 2);
+                canvas.DrawRect(rect.Grow(3), new Color(1f, 0.9f, 0.3f, 0.35f), false, 1);
+            }
+        }
+
+        // Sun counter.
+        if (_fontSun != null)
+        {
+            _fontSun.DrawCentered(canvas, _world.Sun.ToString(CultureInfo.InvariantCulture),
+                new Vector2(48, 72), 0.65f, UiInk);
+        }
+
+        // Level label.
+        if (_fontSmall != null)
+        {
+            var label = _levelIndex == 1 ? _assets.Image("level_label_1_1.png") : null;
+            if (label != null)
+            {
+                canvas.DrawTextureRect(label, new Rect2(705, 572, 95, 28), false);
+            }
+            else
+            {
+                _fontSmall.DrawWithOutline(canvas, $"Level 1-{_world.Level.Sub}",
+                    new Vector2(715, 574), 0.75f, new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            }
+        }
+
+        // Hint text.
+        if (!_levelEnded && !_paused && _hintBandVisible && _fontHint != null && _hint.Length > 0)
+            _fontHint.DrawCentered(canvas, _hint, new Vector2(400, 452), 0.8f,
+                new Color(0.976f, 0.941f, 0.667f), true, Colors.Black, 3);
+
+        // Shovel cursor hint.
+        if (_shovelMode && _mouseInside)
+        {
+            var shovel = _assets.Image("Shovel.png");
+            if (shovel != null)
+                canvas.DrawTextureRect(shovel, new Rect2(_mouse - new Vector2(40, 40), new Vector2(80, 80)), false);
+        }
+
+        // Floating "+25".
+        if (_fontSmall != null)
+        {
+            foreach (var (text, origin, age) in _floatingTexts)
+            {
+                var alpha = Mathf.Clamp(1f - age / 0.9f, 0f, 1f);
+                var position = origin - new Vector2(0, age * 38f);
+                _fontSmall.DrawCentered(canvas, text, position, 0.85f,
+                    new Color(UiYellow.R, UiYellow.G, UiYellow.B, alpha), true,
+                    new Color(0f, 0f, 0f, alpha), 2);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Modal overlay
+    // ---------------------------------------------------------------------
+    private void DrawModal(CanvasItem canvas)
+    {
+        if (!_paused && !_levelEnded)
+            return;
+
+        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
+        var panel = _levelEnded ? EndPanel : PausePanel;
+        canvas.DrawRect(panel, PauseSlate);
+        canvas.DrawRect(panel, PauseEdge, false, 3);
+        canvas.DrawRect(new Rect2(panel.Position.X + 6, panel.Position.Y + 6, panel.Size.X - 12, panel.Size.Y - 12),
+            new Color(0.13f, 0.14f, 0.19f), false, 1);
+
+        if (_levelEnded)
+        {
+            var title = _won ? "LEVEL 1-1 COMPLETE!" : "THE ZOMBIES ATE YOUR BRAINS!";
+            var subtitle = _won
+                ? "Your lawn survived the first wave."
+                : "The zombies reached your house. Try again!";
+            DrawTitle(canvas, title, new Vector2(400, 176));
+            if (_fontHint != null)
+                _fontHint.DrawCentered(canvas, subtitle, new Vector2(400, 222), 0.5f, UiCream);
+            DrawStoneButton(canvas, EndRestartRect, "PLAY AGAIN");
+            return;
+        }
+
+        DrawTitle(canvas, "PAUSED", new Vector2(400, 110));
+        if (_fontHint != null)
+            _fontHint.DrawCentered(canvas, "The lawn is waiting...", new Vector2(400, 158), 0.5f,
+                new Color(0.75f, 0.78f, 0.8f));
+        DrawStoneButton(canvas, PauseResumeRect, "RESUME");
+        DrawStoneButton(canvas, PauseRestartRect, "RESTART LEVEL");
+    }
+
+    private void DrawTitle(CanvasItem canvas, string text, Vector2 center)
+    {
+        if (_fontHint != null)
+            _fontHint.DrawCentered(canvas, text, center, 0.78f, UiCream, true, Colors.Black, 3);
+    }
+
+    private void DrawStoneButton(CanvasItem canvas, Rect2 rect, string label)
+    {
+        var hover = rect.HasPoint(_mouse);
+        canvas.DrawRect(rect, hover ? new Color(0.31f, 0.32f, 0.43f) : new Color(0.24f, 0.25f, 0.34f));
+        canvas.DrawRect(rect, hover ? new Color(0.62f, 0.64f, 0.8f) : new Color(0.43f, 0.44f, 0.56f), false, 2);
+        if (_fontSmall != null)
+            _fontSmall.DrawCentered(canvas, label, rect.GetCenter() + new Vector2(0, 1), 0.85f, UiCream, true, Colors.Black, 2);
+    }
+
+    // ---------------------------------------------------------------------
+    // Demo / screenshot verification
+    // ---------------------------------------------------------------------
+    private void PrepareDemo()
+    {
+        if (_world == null)
+            return;
+        _world.AutoCollect = _demo is DemoPhase.Battle or DemoPhase.Win;
+        var planted = _world.TryPlant(0, 7, 2);
+        GD.Print($"BATTLE demo={_demo} autoCollect={_world.AutoCollect} planted={(planted?.ToString() ?? "null")}");
+
+        var ticks = 0;
+        switch (_demo)
+        {
+            case DemoPhase.Planted:
+            {
+                while (ticks++ < 4000)
+                {
+                    _world.Step();
+                    ConsumeEvents();
+                    if (_world.Phase != GamePhase.Playing)
+                        break;
+                    var visibleSun = false;
+                    foreach (var (_, coin) in _world.Coins.Active())
+                    {
+                        if (!coin.Dead && coin.CoinType == 0 && coin.CoinState == CoinState.Falling &&
+                            coin.Y > 80f && coin.Y < 260f)
+                        {
+                            visibleSun = true;
+                            break;
+                        }
+                    }
+                    if (visibleSun)
+                        break;
+                }
+                break;
+            }
+            case DemoPhase.Battle:
+            {
+                while (ticks++ < 6000)
+                {
+                    _world.Step();
+                    ConsumeEvents();
+                    if (_world.Phase != GamePhase.Playing)
+                        break;
+                    var visibleZombie = false;
+                    foreach (var (_, zombie) in _world.Zombies.Active())
+                    {
+                        if (!zombie.Dead && zombie.X < 720f)
+                        {
+                            visibleZombie = true;
+                            break;
+                        }
+                    }
+                    if (visibleZombie)
+                        break;
+                }
+                break;
+            }
+            case DemoPhase.Cooldown:
+            {
+                while (ticks++ < 90)
+                {
+                    _world.Step();
+                    ConsumeEvents();
+                }
+                break;
+            }
+            case DemoPhase.Pause:
+            {
+                _paused = true;
+                _entityLayer.ProcessMode = ProcessModeEnum.Disabled;
+                break;
+            }
+            case DemoPhase.Win:
+            {
+                foreach (var column in new[] { 2, 3, 4, 5, 6, 8 })
+                    _world.SpawnPlant(0, column, 2);
+                while (ticks++ < 60000 && _world.Phase == GamePhase.Playing)
+                {
+                    _world.Step();
+                    ConsumeEvents();
+                }
+                break;
+            }
+            case DemoPhase.Lose:
+            {
+                foreach (var id in _world.Mowers.Active().Select(item => item.Id).ToList())
+                    _world.Mowers.Free(id);
+                _world.SpawnZombie(0, 2, -60f);
+                _world.Step();
+                ConsumeEvents();
+                break;
+            }
+        }
+
+        GD.Print($"BATTLE demo fast-forward ticks={ticks} worldTick={_world.Tick} sun={_world.Sun} " +
+                 $"plants={_world.Plants.Count} zombies={_world.Zombies.Count} coins={_world.Coins.Count} " +
+                 $"phase={_world.Phase}");
+        _clock.Reset();
+        _elapsed = 0;
+        SyncViews(1f);
+        _captureDelay = 1.0f;
+        UpdateHint();
+    }
+
+    private void RunSelfTest()
+    {
+        if (_world == null)
+            return;
+        var passed = 0;
+        var failed = 0;
+        void Check(string name, bool ok)
+        {
+            if (ok)
+            {
+                passed++;
+                GD.Print($"SELFTEST PASS {name}");
+            }
+            else
+            {
+                failed++;
+                GD.PrintErr($"SELFTEST FAIL {name}");
+            }
+        }
+
+        HandleClick(new Vector2(132, 43));
+        Check("card selected from click", _selectedSlot == 0 && !_selectionSuppressed);
+
+        HandleClick(new Vector2(600, 320));
+        Check("click (600,320) plants col7 row2", _world.Plants.Count == 1 && _world.Sun == 50);
+        foreach (var (_, plant) in _world.Plants.Active())
+            Check("plant grid", plant.Column == 7 && plant.Row == 2);
+
+        for (var i = 0; i < 800; i++)
+        {
+            _world.Step();
+            ConsumeEvents();
+        }
+        Check("card recharged", _world.Cards[0].CooldownTicks == 0);
+
+        var sunId = _world.SpawnSun(300f, 300f, CoinMoveKind.Sky, 300f, 0f, 0f, 0f, SimCombat.SunValue);
+        if (_world.Coins.TryGet(sunId, out var sunCoin))
+        {
+            sunCoin.CoinState = CoinState.Idle;
+            sunCoin.LifeTicks = SimCombat.SunLifeTicks;
+        }
+        SyncViews(1f);
+        var sunBefore = _world.Sun;
+        HandleClick(new Vector2(303, 286));
+        ConsumeEvents();
+        Check("sun click collects +25", _world.Sun == sunBefore + SimCombat.SunValue);
+
+        HandleClick(new Vector2(700, 10));
+        Check("menu button pauses", _paused);
+        HandleClick(PauseResumeRect.GetCenter());
+        Check("resume button unpauses", !_paused);
+
+        _shovelMode = true;
+        HandleClick(new Vector2(600, 320));
+        Check("shovel removes plant", _world.Plants.Count == 0 && _world.Sun == sunBefore + SimCombat.SunValue);
+
+        RestartLevel();
+        Check("restart resets level", _world.Sun == 150 && _world.Plants.Count == 0 && _world.Tick == 0);
+        _levelEnded = true;
+        _won = true;
+        HandleClick(EndRestartRect.GetCenter());
+        Check("play-again overlay restarts", !_levelEnded && !_won && _world.Tick == 0 && _world.Sun == 150);
+        Check("audio hooks fired", _audio.Cues.Count > 0);
+        GD.Print($"SELFTEST SUMMARY passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
+        GetTree().Quit(failed == 0 ? 0 : 1);
+    }
+
+    private async void CaptureAfterFrame()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        FinishCapture();
+    }
+
+    private void FinishCapture()
+    {
+        if (_captured || _world == null)
+            return;
+        _captured = true;
+        var path = BattleAssets.ToAbsolutePath(_screenshotPath ?? "res://docs/evidence/battle_1_1.png");
+        try
+        {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+            var image = GetViewport().GetTexture().GetImage();
+            var size = $"{image.GetWidth()}x{image.GetHeight()}";
+            var error = image.SavePng(path);
+            GD.Print($"SCREENSHOT path={path} size={size} error={error}");
+            PrintValidation();
+            if (error != Error.Ok)
+                GD.PrintErr($"SCREENSHOT failed: {error}");
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"SCREENSHOT exception: {ex}");
+        }
+        if (!_keepOpen)
+            GetTree().Quit();
+    }
+
+    private void PrintValidation()
+    {
+        if (_world == null)
+            return;
+        GD.Print("BATTLE VALIDATE BEGIN");
+        GD.Print($"BATTLE VALIDATE level={_world.Level.Id} seed={_seed} tick={_world.Tick} phase={_world.Phase} sun={_world.Sun} autoCollect={_world.AutoCollect}");
+        GD.Print($"BATTLE VALIDATE playableRows=[{string.Join(",", _world.PlayableRows)}] plants={_world.Plants.Count} zombies={_world.Zombies.Count} projectiles={_world.Projectiles.Count} coins={_world.Coins.Count} mowers={_world.Mowers.Count}");
+        var cards = new List<string>();
+        for (var i = 0; i < _world.Cards.Length; i++)
+        {
+            var card = _world.Cards[i];
+            if (!card.Active)
+                continue;
+            cards.Add($"slot{i}:seed={card.SeedIndex}:cd={card.CooldownTicks}/{card.TotalCooldownTicks}");
+        }
+        GD.Print($"BATTLE VALIDATE cards=[{string.Join(",", cards)}] selected={_selectedSlot} suppressed={_selectionSuppressed} shovel={_shovelMode}");
+        foreach (var (id, plant) in _world.Plants.Active())
+        {
+            GD.Print($"BATTLE VALIDATE plant {id} seed={plant.SeedIndex} col={plant.Column} row={plant.Row} x={plant.X:F1} y={plant.Y:F1} hp={plant.Health}");
+            if (_plantViews.TryGetValue(id, out var view))
+            {
+                GD.Print($"BATTLE VALIDATE plant view pos=({view.Position.X:F1},{view.Position.Y:F1}) actor={view.Actor?.Body?.Definition?.Name} " +
+                         $"body={view.Actor?.Body?.CurrentAnimation?.Name} head={view.Actor?.Head?.CurrentAnimation?.Name}");
+            }
+        }
+        foreach (var (id, zombie) in _world.Zombies.Active())
+        {
+            GD.Print($"BATTLE VALIDATE zombie {id} type={zombie.TypeIndex} row={zombie.Row} x={zombie.X:F1} y={zombie.Y:F1} hp={zombie.Health} phase={zombie.Phase}");
+            if (_zombieViews.TryGetValue(id, out var view))
+                GD.Print($"BATTLE VALIDATE zombie view pos=({view.Position.X:F1},{view.Position.Y:F1}) body={view.Actor?.Body?.CurrentAnimation?.Name} frame={view.Actor?.Body?.CurrentGlobalFrame} parts={view.Actor?.Body?.LastDrawnPartCount}");
+        }
+        foreach (var (id, coin) in _world.Coins.Active())
+            GD.Print($"BATTLE VALIDATE coin {id} type={coin.CoinType} state={coin.CoinState} x={coin.X:F1} y={coin.Y:F1} targetY={coin.TargetY:F1}");
+        foreach (var (id, mower) in _world.Mowers.Active())
+            GD.Print($"BATTLE VALIDATE mower {id} row={mower.Row} x={mower.X:F1} y={mower.Y:F1} triggered={mower.Triggered}");
+        GD.Print($"BATTLE VALIDATE hint='{_hint}' hintBand={_hintBandVisible} paused={_paused} ended={_levelEnded} won={_won}");
+        GD.Print($"BATTLE VALIDATE views plants={_plantViews.Count} zombies={_zombieViews.Count} projectiles={_projectileViews.Count} suns={_sunViews.Count} mowers={_mowerViews.Count}");
+        GD.Print("BATTLE VALIDATE audio cues=[" + string.Join(",", _audio.Cues.OrderBy(pair => pair.Key).Select(pair => pair.Key + ":" + pair.Value)) + "]");
+        GD.Print($"BATTLE VALIDATE assetRoot={_assets.RootPath} textures={_assets.CachedTextureCount} warnings={_assets.Warnings.Count}");
+        foreach (var warning in _assets.Warnings.Take(20))
+            GD.Print($"BATTLE VALIDATE warning: {warning}");
+        if (_screenshotPath != null)
+            GD.Print($"BATTLE VALIDATE screenshot={BattleAssets.ToAbsolutePath(_screenshotPath)}");
+        GD.Print("BATTLE VALIDATE END");
+    }
+
+    // ---------------------------------------------------------------------
+    // Arguments
+    // ---------------------------------------------------------------------
+    private void ParseArguments(string[] args)
+    {
+        foreach (var raw in args)
+        {
+            if (!raw.StartsWith("--", StringComparison.Ordinal))
+                continue;
+            var text = raw[2..];
+            var equals = text.IndexOf('=');
+            var key = (equals >= 0 ? text[..equals] : text).ToLowerInvariant();
+            var value = equals >= 0 ? text[(equals + 1)..] : "true";
+            switch (key)
+            {
+                case "self-test":
+                    _selfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "screenshot":
+                    _screenshotPath = value;
+                    break;
+                case "demo":
+                    _demo = value.ToLowerInvariant() switch
+                    {
+                        "planted" => DemoPhase.Planted,
+                        "battle" => DemoPhase.Battle,
+                        "cooldown" => DemoPhase.Cooldown,
+                        "pause" => DemoPhase.Pause,
+                        "win" => DemoPhase.Win,
+                        "lose" => DemoPhase.Lose,
+                        "true" => DemoPhase.Battle,
+                        _ => DemoPhase.Battle,
+                    };
+                    break;
+                case "seed":
+                    if (uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed))
+                        _seed = seed;
+                    break;
+                case "level":
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var level))
+                        _levelIndex = Math.Clamp(level, 1, 50);
+                    break;
+                case "asset-root":
+                    _assetRootOverride = value;
+                    break;
+                case "show-shovel":
+                    _showShovel = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "keep-open":
+                    _keepOpen = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "auto-collect":
+                    _autoCollectRequested = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+            }
+        }
+    }
+}
+
+/// <summary>Control canvas with a draw callback (keeps the scene graph tiny).</summary>
+internal partial class BattleDrawControl : Control
+{
+    public Action<CanvasItem>? DrawAction;
+
+    public override void _Draw() => DrawAction?.Invoke(this);
+}
+
+/// <summary>Node2D canvas with a draw callback.</summary>
+internal partial class BattleDrawNode : Node2D
+{
+    public Action<CanvasItem>? DrawAction;
+
+    public override void _Draw() => DrawAction?.Invoke(this);
+}
+
+/// <summary>Presentation-side sound/music hook. The vertical slice only records cues; audio is stubbed.</summary>
+public sealed class BattleAudioHooks
+{
+    public Dictionary<string, int> Cues { get; } = new(StringComparer.Ordinal);
+
+    public void Play(string cue)
+    {
+        Cues[cue] = Cues.TryGetValue(cue, out var count) ? count + 1 : 1;
+    }
+}
