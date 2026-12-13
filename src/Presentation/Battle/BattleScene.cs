@@ -55,6 +55,18 @@ public partial class BattleScene : Control
     private static readonly Rect2 EndRestartRect = new(330, 505, 140, 35);
     private static readonly Rect2 LoseRestartRect = new(320, 360, 160, 40);
     private static readonly Rect2 FallbackRestartRect = new(320, 354, 160, 38);
+    private static readonly Rect2 ChooserPanelRect = new(0, 85, 465, 513);
+    private static readonly Rect2 LetRockRect = new(150, 545, 170, 30);
+    private static readonly Rect2 RandomRect = new(330, 547, 110, 26);
+    private static readonly Rect2 AlmanacRect = new(555, 570, 90, 25);
+    private static readonly Rect2 ShopRect = new(665, 570, 90, 25);
+    private const int ChooserGridX = 28;
+    private const int ChooserGridY = 165;
+    private const int ChooserColumns = 5;
+    private const int ChooserCellWidth = 84;
+    private const int ChooserCellHeight = 80;
+    private const int ChooserIconOffsetX = 17;
+    private const int ChooserIconOffsetY = 5;
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -69,6 +81,7 @@ public partial class BattleScene : Control
         Battle,
         Cooldown,
         FinalWave,
+        Chooser,
         Pause,
         Win,
         Lose,
@@ -82,6 +95,12 @@ public partial class BattleScene : Control
         Lost,
     }
 
+    private enum ScreenMode
+    {
+        Battle,
+        SeedChooser,
+    }
+
     // ---------------------------------------------------------------------
     // Layers (drawn in sibling order)
     // ---------------------------------------------------------------------
@@ -91,6 +110,7 @@ public partial class BattleScene : Control
     private ParticleField _particles = null!;
     private BattleDrawControl _hudBaseLayer = null!;
     private BattleDrawControl _hudTextLayer = null!;
+    private BattleDrawControl _chooserLayer = null!;
     private BattleDrawControl _modalLayer = null!;
 
     // ---------------------------------------------------------------------
@@ -140,6 +160,10 @@ public partial class BattleScene : Control
     private bool _autoCollectRequested;
     private bool _muteRequested;
     private bool _audioTest;
+    private bool _skipChooser;
+    private ScreenMode _screen = ScreenMode.Battle;
+    private readonly List<int> _chooserSelected = new();
+    private string _chooserHint = "";
     private float _captureDelay = -1f;
     private float _framesSinceReady;
     private bool _captureQueued;
@@ -186,8 +210,21 @@ public partial class BattleScene : Control
             return;
         }
 
-        if (_demo != DemoPhase.None)
+        if (_demo == DemoPhase.Chooser)
+        {
+            ShowSeedChooser();
+        }
+        else if (_demo != DemoPhase.None)
+        {
             PrepareDemo();
+        }
+        else if (_levelIndex == 2 && !_skipChooser && !_audioTest)
+        {
+            ShowSeedChooser();
+        }
+
+        if (_screen == ScreenMode.SeedChooser && _captureDelay < 0f && !string.IsNullOrWhiteSpace(_screenshotPath))
+            _captureDelay = 1.0f;
 
         if (!string.IsNullOrWhiteSpace(_screenshotPath))
         {
@@ -212,6 +249,12 @@ public partial class BattleScene : Control
     public override void _Process(double delta)
     {
         _framesSinceReady++;
+        if (_screen == ScreenMode.SeedChooser)
+        {
+            _chooserLayer.QueueRedraw();
+            UpdateCapture(delta);
+            return;
+        }
         if (_world == null)
             return;
 
@@ -237,6 +280,11 @@ public partial class BattleScene : Control
 
         QueueDynamicRedraws();
 
+        UpdateCapture(delta);
+    }
+
+    private void UpdateCapture(double delta)
+    {
         if (_captureDelay > 0f && _framesSinceReady > 2)
         {
             _captureDelay -= (float)delta;
@@ -284,6 +332,16 @@ public partial class BattleScene : Control
         AddChild(_hudTextLayer);
         _hudTextLayer.DrawAction = DrawHudText;
 
+        _chooserLayer = new BattleDrawControl
+        {
+            Name = "ChooserLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            ZIndex = 1500,
+        };
+        AddChild(_chooserLayer);
+        _chooserLayer.DrawAction = DrawSeedChooser;
+
         _modalLayer = new BattleDrawControl
         {
             Name = "ModalLayer",
@@ -295,12 +353,17 @@ public partial class BattleScene : Control
         _modalLayer.DrawAction = DrawModal;
     }
 
-    private void StartLevel()
+    private void StartLevel(IReadOnlyList<int>? chosenSeeds = null)
     {
         ClearViews();
         if (_data == null)
             return;
         _world = new World(_data, _levelIndex, _seed);
+        if (chosenSeeds is { Count: > 0 })
+        {
+            for (var i = 0; i < chosenSeeds.Count && i < SimConstants.SeedBankCapacity; i++)
+                _world.SetCard(i, chosenSeeds[i], false);
+        }
         _clock.Reset();
         _paused = false;
         _levelEnded = false;
@@ -635,6 +698,7 @@ public partial class BattleScene : Control
         _shadowLayer.QueueRedraw();
         _hudBaseLayer.QueueRedraw();
         _hudTextLayer.QueueRedraw();
+        _chooserLayer.QueueRedraw();
         _modalLayer.QueueRedraw();
     }
 
@@ -644,6 +708,7 @@ public partial class BattleScene : Control
         _shadowLayer.QueueRedraw();
         _hudBaseLayer.QueueRedraw();
         _hudTextLayer.QueueRedraw();
+        _chooserLayer.QueueRedraw();
         _modalLayer.QueueRedraw();
     }
 
@@ -662,6 +727,15 @@ public partial class BattleScene : Control
             return;
         _mouse = button.Position;
         _mouseInside = true;
+        if (_screen == ScreenMode.SeedChooser)
+        {
+            if (button.ButtonIndex == MouseButton.Left)
+            {
+                HandleChooserClick(button.Position);
+                AcceptEvent();
+            }
+            return;
+        }
         if (button.ButtonIndex == MouseButton.Left)
         {
             HandleClick(button.Position);
@@ -678,6 +752,26 @@ public partial class BattleScene : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_screen == ScreenMode.SeedChooser)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Space:
+                case Key.Enter:
+                    StartBattleWithSelection();
+                    AcceptEvent();
+                    break;
+                case Key.R:
+                    RandomizeChooser();
+                    AcceptEvent();
+                    break;
+                case Key.Escape:
+                    _chooserHint = "Choose plants, then click LET'S ROCK.";
+                    AcceptEvent();
+                    break;
+            }
+            return;
+        }
         switch (key.Keycode)
         {
             case Key.Escape:
@@ -727,14 +821,23 @@ public partial class BattleScene : Control
 
         if (_levelEnded)
         {
-            var victoryArt = _assets.Image("victory_1_1.png") != null;
+            var victoryName = _levelIndex switch
+            {
+                1 => "victory_1_1.png",
+                2 => "victory_1_2.png",
+                _ => null,
+            };
+            var victoryArt = victoryName != null && _assets.Image(victoryName) != null;
             var restartRect = _won
-                ? (_levelIndex == 1 && victoryArt ? EndRestartRect : FallbackRestartRect)
+                ? (victoryArt ? EndRestartRect : FallbackRestartRect)
                 : LoseRestartRect;
             if (restartRect.HasPoint(position))
             {
                 _audio.Play("button");
-                RestartLevel();
+                if (_won && _levelIndex == 2)
+                    StartNextLevelPlaceholder();
+                else
+                    RestartLevel();
             }
             return;
         }
@@ -892,6 +995,157 @@ public partial class BattleScene : Control
     private Rect2 GetCardRect(int slot) =>
         new(SeedSlotStartX + slot * SeedSlotStride, SeedSlotY, SeedSlotWidth, SeedSlotHeight);
 
+    // ---------------------------------------------------------------------
+    // 1-2 Choose Your Plants
+    // ---------------------------------------------------------------------
+    private int RequiredChooserCount =>
+        _world == null ? 0 : Math.Min(_world.Level.AvailableSeedCount, _world.Cards.Length);
+
+    private void ShowSeedChooser()
+    {
+        if (_world == null)
+            return;
+        _screen = ScreenMode.SeedChooser;
+        _chooserSelected.Clear();
+        for (var seed = 0; seed < RequiredChooserCount; seed++)
+            _chooserSelected.Add(seed);
+        _chooserHint = "";
+        _paused = false;
+        _levelEnded = false;
+        _won = false;
+        _hintBandVisible = false;
+        _chooserLayer.QueueRedraw();
+        _audio.SoundEnabled = !_muteRequested && !_selfTest && _demo == DemoPhase.None;
+        GD.Print($"BATTLE seed chooser level={_world.Level.Id} required={RequiredChooserCount} selected=[{string.Join(",", _chooserSelected)}]");
+    }
+
+    private void StartBattleWithSelection()
+    {
+        if (_world == null)
+            return;
+        var required = RequiredChooserCount;
+        if (_chooserSelected.Count != required)
+        {
+            _chooserHint = $"Select {required} plants before LET'S ROCK!";
+            _chooserLayer.QueueRedraw();
+            return;
+        }
+        var chosen = _chooserSelected.ToList();
+        _screen = ScreenMode.Battle;
+        _chooserHint = "";
+        StartLevel(chosen);
+        GD.Print($"BATTLE chooser start level={_world.Level.Id} cards=[{string.Join(",", chosen)}]");
+    }
+
+    private void RandomizeChooser()
+    {
+        var required = RequiredChooserCount;
+        var pool = Enumerable.Range(0, required).ToList();
+        for (var i = pool.Count - 1; i > 0; i--)
+        {
+            var j = _rng.RandiRange(0, i);
+            (pool[i], pool[j]) = (pool[j], pool[i]);
+        }
+        _chooserSelected.Clear();
+        _chooserSelected.AddRange(pool.Take(required));
+        _chooserHint = "Random plant selection.";
+        _chooserLayer.QueueRedraw();
+    }
+
+    private void ToggleChooserSeed(int seedIndex)
+    {
+        var index = _chooserSelected.IndexOf(seedIndex);
+        if (index >= 0)
+        {
+            _chooserSelected.RemoveAt(index);
+            _chooserHint = "Plant removed.";
+            return;
+        }
+        if (_chooserSelected.Count >= RequiredChooserCount && _chooserSelected.Count > 0)
+            _chooserSelected.RemoveAt(0);
+        _chooserSelected.Add(seedIndex);
+        _chooserHint = "Plant added.";
+    }
+
+    private Rect2 GetChooserCellRect(int seedIndex)
+    {
+        var column = seedIndex % ChooserColumns;
+        var row = seedIndex / ChooserColumns;
+        return new Rect2(ChooserGridX + column * ChooserCellWidth,
+            ChooserGridY + row * ChooserCellHeight, ChooserCellWidth, ChooserCellHeight);
+    }
+
+    private int FindCardSlot(int seedIndex)
+    {
+        if (_world == null)
+            return -1;
+        for (var i = 0; i < _world.Cards.Length; i++)
+        {
+            var card = _world.Cards[i];
+            if (card.Active && card.SeedIndex == seedIndex)
+                return i;
+        }
+        return -1;
+    }
+
+    private void HandleChooserClick(Vector2 position)
+    {
+        if (_screen != ScreenMode.SeedChooser || _world == null)
+            return;
+        if (LetRockRect.HasPoint(position))
+        {
+            StartBattleWithSelection();
+            return;
+        }
+        if (RandomRect.HasPoint(position))
+        {
+            RandomizeChooser();
+            return;
+        }
+        if (AlmanacRect.HasPoint(position))
+        {
+            _chooserHint = "Almanac is not implemented in this slice.";
+            return;
+        }
+        if (ShopRect.HasPoint(position))
+        {
+            _chooserHint = "Crazy Dave's shop is not implemented in this slice.";
+            return;
+        }
+        if (MenuRect.HasPoint(position))
+        {
+            _chooserHint = "Choose plants, then click LET'S ROCK.";
+            return;
+        }
+        for (var i = _chooserSelected.Count - 1; i >= 0; i--)
+        {
+            if (!GetCardRect(i).HasPoint(position))
+                continue;
+            _chooserSelected.RemoveAt(i);
+            _chooserHint = "Plant removed from the seed bank.";
+            return;
+        }
+        for (var seed = 0; seed < RequiredChooserCount; seed++)
+        {
+            if (GetChooserCellRect(seed).HasPoint(position))
+            {
+                ToggleChooserSeed(seed);
+                return;
+            }
+        }
+    }
+
+    private void StartNextLevelPlaceholder()
+    {
+        _levelIndex = 3;
+        _screen = ScreenMode.Battle;
+        _levelEnded = false;
+        _won = false;
+        _paused = false;
+        StartLevel();
+        GD.Print("BATTLE placeholder next level=1-3 (direct battle)");
+    }
+
     private void TogglePause()
     {
         if (_levelEnded)
@@ -1035,6 +1289,8 @@ public partial class BattleScene : Control
             return _assets.Image(_levelIndex == 2 ? "packet_peashooter_1_2.png" : "packet_peashooter.png");
         if (seedIndex == SimCombat.SeedSunflower)
             return _assets.Image("packet_sunflower.png");
+        if (seedIndex == SimCombat.SeedCherryBomb)
+            return _assets.Image("packet_cherrybomb.png");
         return null;
     }
 
@@ -1123,10 +1379,13 @@ public partial class BattleScene : Control
         // Level label.
         DrawFlagMeter(canvas);
         var meterVisible = _world.Waves.CurrentWave > 0;
-        var labelName = _levelIndex == 2
-            ? (meterVisible ? "level_label_1_2_meter.png" : "level_label_1_2.png")
-            : (meterVisible ? "level_label_1_1_meter.png" : "level_label_1_1.png");
-        var label = _assets.Image(labelName);
+        var labelName = _levelIndex switch
+        {
+            1 => meterVisible ? "level_label_1_1_meter.png" : "level_label_1_1.png",
+            2 => meterVisible ? "level_label_1_2_meter.png" : "level_label_1_2.png",
+            _ => null,
+        };
+        var label = labelName != null ? _assets.Image(labelName) : null;
         if (label != null)
         {
             canvas.DrawTextureRect(label,
@@ -1134,8 +1393,9 @@ public partial class BattleScene : Control
         }
         else if (_fontSmall != null)
         {
-            _fontSmall.DrawWithOutline(canvas, $"Level 1-{_world.Level.Sub}",
-                new Vector2(715, 574), 0.75f, new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
+            _fontSmall.DrawCentered(canvas, $"Level 1-{_world.Level.Sub}",
+                meterVisible ? new Vector2(559, 586) : new Vector2(750, 586),
+                0.75f, new Color(0.878f, 0.733f, 0.384f), true, Colors.Black, 2);
         }
 
         // Hint text.
@@ -1213,14 +1473,130 @@ public partial class BattleScene : Control
     // ---------------------------------------------------------------------
     // Modal overlay
     // ---------------------------------------------------------------------
+    private void DrawSeedChooser(CanvasItem canvas)
+    {
+        if (_screen != ScreenMode.SeedChooser || _world == null)
+            return;
+
+        var backdrop = _assets.Image("seed_chooser_background.png");
+        if (backdrop != null)
+            canvas.DrawTextureRect(backdrop, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
+        else
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.25f, 0.2f, 0.14f));
+
+        var panel = _assets.Image("SeedChooser_Background.png");
+        if (panel != null)
+            canvas.DrawTextureRect(panel, ChooserPanelRect, false);
+
+        var bank = _assets.Image("SeedBank.png");
+        if (bank != null)
+            canvas.DrawTextureRect(bank, new Rect2(0, 0, 446, 87), false);
+        if (_fontSun != null)
+            _fontSun.DrawCentered(canvas, _world.Sun.ToString(CultureInfo.InvariantCulture),
+                new Vector2(48, 72), 0.65f, UiInk);
+
+        for (var i = 0; i < _chooserSelected.Count; i++)
+        {
+            var packet = CardPacket(_chooserSelected[i]);
+            if (packet == null)
+                continue;
+            var rect = GetCardRect(i);
+            canvas.DrawTextureRect(packet, rect, false);
+            if (rect.HasPoint(_mouse))
+                canvas.DrawRect(rect.Grow(1), new Color(1f, 0.92f, 0.35f, 0.7f), false, 2);
+        }
+
+        var title = _assets.Image("seed_chooser_title.png");
+        if (title != null)
+            canvas.DrawTextureRect(title, new Rect2(88, 92, 294, 32), false);
+        else if (_fontHint != null)
+            _fontHint.DrawCentered(canvas, "CHOOSE YOUR PLANTS!", new Vector2(232, 108), 0.7f, UiCream,
+                true, Colors.Black, 2);
+
+        var required = RequiredChooserCount;
+        for (var seed = 0; seed < required; seed++)
+        {
+            var cell = GetChooserCellRect(seed);
+            var packet = CardPacket(seed);
+            var selected = _chooserSelected.Contains(seed);
+            if (packet == null)
+            {
+                canvas.DrawRect(cell.Grow(-3), new Color(0.16f, 0.12f, 0.08f));
+                if (_fontSmall != null)
+                    _fontSmall.DrawCentered(canvas, "?", cell.GetCenter(), 0.7f, UiCream);
+                continue;
+            }
+            var packetRect = new Rect2(cell.Position + new Vector2(ChooserIconOffsetX, ChooserIconOffsetY),
+                50, 70);
+            if (selected)
+                canvas.DrawRect(packetRect, new Color(0f, 0f, 0f, 0.3f));
+            canvas.DrawTextureRect(packet, packetRect, false);
+            if (selected)
+            {
+                canvas.DrawRect(cell.Grow(-2), new Color(1f, 0.92f, 0.35f, 0.9f), false, 2);
+                canvas.DrawRect(cell.Grow(-5), new Color(1f, 0.92f, 0.35f, 0.25f), false, 1);
+            }
+            if (cell.HasPoint(_mouse))
+                canvas.DrawRect(cell.Grow(-2), new Color(1f, 1f, 1f, 0.55f), false, 2);
+        }
+
+        if (_fontSmall != null)
+        {
+            var hint = !string.IsNullOrEmpty(_chooserHint)
+                ? _chooserHint
+                : _chooserSelected.Count == required
+                    ? "All set! Click LET'S ROCK."
+                    : $"Select {required - _chooserSelected.Count} more plant(s) for Level {_world.Level.Id}";
+            _fontSmall.DrawCentered(canvas, hint, new Vector2(232, 286), 0.68f, UiCream,
+                true, Colors.Black, 2);
+            _fontSmall.DrawCentered(canvas, "The seed bank above shows your selection order.",
+                new Vector2(232, 520), 0.55f, new Color(0.92f, 0.86f, 0.7f), true, Colors.Black, 2);
+        }
+
+        var enabled = _chooserSelected.Count == required;
+        var button = _assets.Image(enabled ? "SeedChooser_Button.png" : "SeedChooser_Button_Disabled.png");
+        if (button != null)
+            canvas.DrawTextureRect(button, LetRockRect, false);
+        else
+            canvas.DrawRect(LetRockRect, enabled ? new Color(0.55f, 0.25f, 0.1f) : new Color(0.3f, 0.3f, 0.3f));
+        if (_fontSmall != null)
+            _fontSmall.DrawCentered(canvas, "LET'S ROCK!", LetRockRect.GetCenter() + new Vector2(0, -1),
+                0.62f, enabled ? UiCream : new Color(0.6f, 0.6f, 0.6f), true, Colors.Black, 2);
+        if (LetRockRect.HasPoint(_mouse))
+            canvas.DrawRect(LetRockRect.Grow(2), new Color(1f, 0.92f, 0.35f, 0.5f), false, 2);
+
+        var randomButton = _assets.Image("SeedChooser_Button2.png");
+        if (randomButton != null)
+            canvas.DrawTextureRect(randomButton, RandomRect, false);
+        else
+            canvas.DrawRect(RandomRect, new Color(0.8f, 0.66f, 0.42f));
+        if (_fontSmall != null)
+            _fontSmall.DrawCentered(canvas, "RANDOM", RandomRect.GetCenter() + new Vector2(0, 1), 0.52f, UiInk);
+        if (RandomRect.HasPoint(_mouse))
+            canvas.DrawRect(RandomRect.Grow(2), new Color(1f, 0.92f, 0.35f, 0.5f), false, 2);
+
+        if (AlmanacRect.HasPoint(_mouse))
+            canvas.DrawRect(AlmanacRect, new Color(1f, 1f, 1f, 0.35f), false, 2);
+        if (ShopRect.HasPoint(_mouse))
+            canvas.DrawRect(ShopRect, new Color(1f, 1f, 1f, 0.35f), false, 2);
+
+        DrawMenuButton(canvas);
+    }
+
     private void DrawModal(CanvasItem canvas)
     {
         if (!_paused && !_levelEnded)
             return;
 
-        if (_levelEnded && _won && _levelIndex == 1)
+        if (_levelEnded && _won)
         {
-            var victory = _assets.Image("victory_1_1.png");
+            var victoryName = _levelIndex switch
+            {
+                1 => "victory_1_1.png",
+                2 => "victory_1_2.png",
+                _ => null,
+            };
+            var victory = victoryName != null ? _assets.Image(victoryName) : null;
             if (victory != null)
             {
                 canvas.DrawTextureRect(victory, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
@@ -1419,9 +1795,20 @@ public partial class BattleScene : Control
             }
             case DemoPhase.Win:
             {
-                foreach (var column in new[] { 2, 3, 4, 5, 6, 8 })
-                    _world.SpawnPlant(0, column, 2);
-                while (ticks++ < 60000 && _world.Phase == GamePhase.Playing)
+                if (_levelIndex == 2)
+                {
+                    foreach (var row in new[] { 0, 1, 2, 3, 4 })
+                    {
+                        foreach (var column in new[] { 2, 4, 6, 8 })
+                            _world.SpawnPlant(SimCombat.SeedPeashooter, column, row);
+                    }
+                }
+                else
+                {
+                    foreach (var column in new[] { 2, 3, 4, 5, 6, 8 })
+                        _world.SpawnPlant(0, column, 2);
+                }
+                while (ticks++ < 90000 && _world.Phase == GamePhase.Playing)
                 {
                     _world.Step();
                     ConsumeEvents();
@@ -1471,33 +1858,71 @@ public partial class BattleScene : Control
 
         if (_levelIndex == 2)
         {
+            ShowSeedChooser();
+            Check("1-2 chooser shown", _screen == ScreenMode.SeedChooser);
+            Check("1-2 chooser default selection", _chooserSelected.Count == 2 &&
+                                                  _chooserSelected.Contains(0) &&
+                                                  _chooserSelected.Contains(1));
+            HandleChooserClick(GetCardRect(0).GetCenter());
+            Check("1-2 chooser deselect", _chooserSelected.Count == 1);
+            HandleChooserClick(LetRockRect.GetCenter());
+            Check("1-2 chooser blocks start", _screen == ScreenMode.SeedChooser && _chooserHint.Length > 0);
+            HandleChooserClick(RandomRect.GetCenter());
+            Check("1-2 chooser random fills", _chooserSelected.Count == 2);
+
+            while (_chooserSelected.Count > 0)
+                HandleChooserClick(GetCardRect(0).GetCenter());
+            HandleChooserClick(GetChooserCellRect(1).GetCenter());
+            HandleChooserClick(GetChooserCellRect(0).GetCenter());
+            Check("1-2 chooser order", _chooserSelected.SequenceEqual(new[] { 1, 0 }));
+            HandleChooserClick(LetRockRect.GetCenter());
+            Check("1-2 chooser starts battle", _screen == ScreenMode.Battle && _world.Level.Id == "1-2");
+            Check("1-2 chose sunflower first", _world.Cards[0].SeedIndex == 1 &&
+                                               _world.Cards[1].SeedIndex == 0);
             Check("1-2 five playable rows", _world.PlayableRows.Count == 5);
-            Check("1-2 two cards", ActiveCardCount() == 2 &&
-                                  _world.Cards[0].SeedIndex == SimCombat.SeedPeashooter &&
-                                  _world.Cards[1].SeedIndex == SimCombat.SeedSunflower);
+            Check("1-2 two cards", ActiveCardCount() == 2);
             Check("1-2 starts at 50 sun", _world.Sun == 50);
             Check("1-2 five mowers", _world.Mowers.Count == 5);
 
-            HandleClick(GetCardRect(1).GetCenter());
-            Check("1-2 sunflower card selected", _selectedSlot == 1 && !_selectionSuppressed);
-            HandleClick(new Vector2(520, 320));
-            Check("1-2 sunflower planted col6 row2", _world.Plants.Count == 1 && _world.Sun == 0);
-            foreach (var (_, plant) in _world.Plants.Active())
-                Check("1-2 sunflower grid", plant.SeedIndex == SimCombat.SeedSunflower &&
-                                            plant.Column == 6 && plant.Row == 2);
+            var sunflowerSlot = FindCardSlot(SimCombat.SeedSunflower);
+            var peashooterSlot = FindCardSlot(SimCombat.SeedPeashooter);
+            Check("1-2 card slots found", sunflowerSlot >= 0 && peashooterSlot >= 0);
+            if (sunflowerSlot >= 0)
+            {
+                HandleClick(GetCardRect(sunflowerSlot).GetCenter());
+                Check("1-2 sunflower card selected", _selectedSlot == sunflowerSlot && !_selectionSuppressed);
+                HandleClick(new Vector2(520, 320));
+                Check("1-2 sunflower planted col6 row2", _world.Plants.Count == 1 && _world.Sun == 0);
+                foreach (var (_, plant) in _world.Plants.Active())
+                    Check("1-2 sunflower grid", plant.SeedIndex == SimCombat.SeedSunflower &&
+                                                plant.Column == 6 && plant.Row == 2);
+            }
 
-            HandleClick(GetCardRect(0).GetCenter());
-            Check("1-2 peashooter unaffordable", _selectedSlot == -1);
+            if (peashooterSlot >= 0)
+            {
+                HandleClick(GetCardRect(peashooterSlot).GetCenter());
+                Check("1-2 peashooter unaffordable", _selectedSlot == -1);
+            }
 
             RestartLevel();
             Check("1-2 restart resets sun", _world.Sun == 50 && _world.Plants.Count == 0 && _world.Tick == 0);
-            HandleClick(GetCardRect(1).GetCenter());
-            HandleClick(new Vector2(200, 530));
-            var row4 = false;
-            foreach (var (_, plant) in _world.Plants.Active())
-                row4 |= plant.Column == 2 && plant.Row == 4;
-            Check("1-2 plants on row 4", row4);
+            var sunflowerSlot2 = FindCardSlot(SimCombat.SeedSunflower);
+            if (sunflowerSlot2 >= 0)
+            {
+                HandleClick(GetCardRect(sunflowerSlot2).GetCenter());
+                HandleClick(new Vector2(200, 530));
+                var row4 = false;
+                foreach (var (_, plant) in _world.Plants.Active())
+                    row4 |= plant.Column == 2 && plant.Row == 4;
+                Check("1-2 plants on row 4", row4);
+            }
             Check("1-2 audio hooks", _audio.Cues.Count > 0);
+
+            _levelEnded = true;
+            _won = true;
+            HandleClick(EndRestartRect.GetCenter());
+            Check("1-2 next level placeholder", _levelIndex == 3 && _world.Level.Id == "1-3" &&
+                                                 _screen == ScreenMode.Battle);
             GD.Print($"SELFTEST SUMMARY level=1-2 passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
             GetTree().Quit(failed == 0 ? 0 : 1);
             return;
@@ -1596,6 +2021,7 @@ public partial class BattleScene : Control
             return;
         GD.Print("BATTLE VALIDATE BEGIN");
         GD.Print($"BATTLE VALIDATE level={_world.Level.Id} seed={_seed} tick={_world.Tick} phase={_world.Phase} sun={_world.Sun} autoCollect={_world.AutoCollect}");
+        GD.Print($"BATTLE VALIDATE screen={_screen} chooser=[{string.Join(",", _chooserSelected)}] hint='{_chooserHint}'");
         GD.Print($"BATTLE VALIDATE playableRows=[{string.Join(",", _world.PlayableRows)}] plants={_world.Plants.Count} zombies={_world.Zombies.Count} projectiles={_world.Projectiles.Count} coins={_world.Coins.Count} mowers={_world.Mowers.Count}");
         var cards = new List<string>();
         for (var i = 0; i < _world.Cards.Length; i++)
@@ -1663,6 +2089,7 @@ public partial class BattleScene : Control
                         "planted" => DemoPhase.Planted,
                         "battle" => DemoPhase.Battle,
                         "cooldown" => DemoPhase.Cooldown,
+                        "chooser" => DemoPhase.Chooser,
                         "finalwave" => DemoPhase.FinalWave,
                         "pause" => DemoPhase.Pause,
                         "win" => DemoPhase.Win,
@@ -1696,6 +2123,9 @@ public partial class BattleScene : Control
                     break;
                 case "audio-test":
                     _audioTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "skip-chooser":
+                    _skipChooser = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
             }
         }
