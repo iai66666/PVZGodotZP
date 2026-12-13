@@ -2,9 +2,12 @@ namespace PVZGodotZP.Core;
 
 /// <summary>
 /// MT19937 (32-bit Mersenne Twister) with the standard init_genrand seeding.
-/// The original game uses a 624-word Mersenne Twister; the range-reduction used by
-/// the original Rand(range) helper is NOT yet confirmed, so NextBelow is documented
-/// as provisional and must not be treated as bit-compatible with the original.
+/// The original 1.0.0.1051 Rand helpers consume the tempered output with a 31-bit mask:
+///   Rand(n)       = (output &amp; 0x7fffffff) % n
+///   RandFloat(r)  = (output &amp; 0x7fffffff) / 2147483647.0 * r
+/// (verified against the wave-re Ghidra data and its replay test vectors). <see cref="NextUInt32"/>
+/// keeps the standard 32-bit sequence for reference-vector tests; gameplay helpers use the
+/// masked <see cref="NextUInt31"/> path.
 /// </summary>
 public sealed class Mt19937
 {
@@ -48,7 +51,11 @@ public sealed class Mt19937
         return y;
     }
 
-    /// <summary>Uniform double in [0,1) using 53 random bits.</summary>
+    /// <summary>Tempered output masked to 31 bits, matching the original game's Rand helpers.</summary>
+    public uint NextUInt31() => NextUInt32() & 0x7FFFFFFFu;
+
+    /// <summary>Uniform double in [0,1) using 53 random bits. Note: the original uses
+    /// <see cref="NextFloatRange"/> (one 31-bit draw); this helper is kept for non-gameplay code.</summary>
     public double NextDouble()
     {
         var a = NextUInt32() >> 5;
@@ -56,7 +63,7 @@ public sealed class Mt19937
         return (a * 67108864.0 + b) / 9007199254740992.0;
     }
 
-    /// <summary>Provisional range reduction (modulo). Not verified against the original game.</summary>
+    /// <summary>Original integer Rand(n): one 31-bit masked draw modulo <paramref name="maxExclusive"/>.</summary>
     public int NextBelow(int maxExclusive)
     {
         if (maxExclusive <= 0)
@@ -64,7 +71,19 @@ public sealed class Mt19937
             throw new ArgumentOutOfRangeException(nameof(maxExclusive));
         }
 
-        return (int)(NextUInt32() % (uint)maxExclusive);
+        return (int)(NextUInt31() % (uint)maxExclusive);
+    }
+
+    /// <summary>Original RandFloat(range): one 31-bit masked draw scaled to [0, range].
+    /// The upper bound is inclusive because the original divides by 2147483647.0.</summary>
+    public double NextFloatRange(double range)
+    {
+        if (range < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(range));
+        }
+
+        return NextUInt31() / 2147483647.0 * range;
     }
 
     public int NextRange(int minInclusive, int maxExclusive) =>

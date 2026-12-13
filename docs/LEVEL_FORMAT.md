@@ -1,0 +1,527 @@
+# 关卡 JSON 格式（schema v2）
+
+> 状态：**已落地**。每关一个 JSON 文件 + 关卡解释器；新增/修改关卡不需要重编译。
+> 数据来源：`src/Data/Levels/*.json`；字段与 wave-re 的 Ghidra 逆向提案一致（`work/pvz_research/wave-re/data/level_definition_proposal`）。
+
+## 1. 目标与原则
+
+- **每关一文件**：`src/Data/Levels/{id}.json`（当前 50 关，`1-1.json` … `5-10.json`）。
+- **一个解释器**：`LevelInterpreter` 把 JSON 翻译成 `LevelPlan`；`World`/`WaveDirector`/表现层只消费 `LevelPlan` 或 `LevelDefinition`。
+- **禁止按关卡 id 分支**：任何"1-1 才这样""1-2 首次这样"的规则都必须落在 JSON 字段里。
+- **版本化**：`schemaVersion` 当前为 `2`；加载器拒绝其他版本并报出文件与字段路径。
+- **严格字段**：未知字段、缺失必需字段、非法枚举值、越界数值、悬空引用都会在启动/加载时失败，错误可定位。
+
+## 2. 文件、加载与覆盖
+
+| 来源 | 说明 | 优先级 |
+| --- | --- | --- |
+| 嵌入资源 | `PVZGodotZP.Data.Levels.{文件名}.json`（Core 项目通配嵌入） | 最低 |
+| `--level-dir=<目录>` | 目录下所有 `*.json`，按文件名排序；每关一个文件 | 中 |
+| `--level-file=<文件>` | 单个关卡文件 | 最高 |
+
+- 覆盖键是 `index`：后加载的同 `index` 定义整体替换先前定义；合并后 `id` 必须全局唯一。
+- 加新关卡：放一个 `index = 51`（或任意未占用序号）的 JSON 即可；关卡序号在最终数据集中必须从 1 连续。
+- 命令行（`--` 之后为用户参数）：
+
+```powershell
+godot --path . -- --validate-levels                       # 校验全部关卡后退出（0=通过，1=失败）
+godot --path . -- --level-file=D:/mods/6-1.json           # 单文件覆盖
+godot --path . -- --level-dir=D:/mods/levels              # 目录覆盖
+godot --path . -- --level-file=D:/mods/6-1.json --validate-levels
+```
+
+- 导出包同样可用：`PVZGodotZP.exe -- --validate-levels`。
+- 代码入口：`LevelLoader.Load(new LevelLoadOptions { FilePath = ..., DirectoryPath = ... })`；`GameDataLoader.LoadEmbedded(levelOptions)`。
+- `LevelLoader.ConfigureExternalOverrides(file, dir)` 供 Boot 写入进程级覆盖；测试请直接用 `LevelLoadOptions`，避免静态状态串扰。
+
+## 3. 错误格式与校验时机
+
+- 加载/结构校验：`LevelLoader.Load`（JSON 语法、未知/缺失字段、枚举、范围、目录内 id 唯一、`nextLevel` 引用）。
+- 跨表引用校验：`GameDataLoader.Validate`（SEED 必须存在于 `plants.json`，ZOMBIE 必须存在于 `zombies.json`，关卡序号连续，`waves.count` 与 `waves.json` 兼容表一致等）。
+- 错误行格式：`来源#JSON路径: 描述`，例如：
+
+```text
+res://src/Data/Levels/1-8.json#$.waves.points.budgets[5].pointsAfterMissing: pointsAfterMissing -2 outside -1000000..1000000
+D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies requires a non-empty allowedZombies list; use "autoByStartingLevel" ...
+```
+
+- 未知字段由 `JsonUnmappedMemberHandling.Disallow` 拒绝；缺失必需字段由 `[JsonRequired]` 拒绝（带行号/字节偏移）。
+- 必需字段：`schemaVersion`、`index`、`id`、`area`、`sub`、`terrain`、`startingSun`、`seedBank`、`waves`；`terrain.kind`、`seedBank.mode`、`waves.mode/count/firstCountdown` 为语义必填。
+
+## 4. 顶层字段
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `schemaVersion` | int | 必填 | 必须等于 `2` |
+| `index` | int | 必填 | 1 起，关卡序号；数据集内连续 |
+| `id` | string | 必填 | 稳定 id，推荐 `{area}-{sub}`，全局唯一 |
+| `area` / `sub` | int | 必填 | 大关/小关；用于 UI 与存档 |
+| `type` | string | `adventure` | 关卡模式：`adventure` / `tutorial`（见 §12） |
+| `handler` | string | 空 | 玩法 handler；空 = 与 `type` 相同 |
+| `displayName` | string | 空 | 显示名；空 = 使用 `id` |
+| `terrain` | object | 必填 | 地形与行（§5） |
+| `startingSun` | int | 必填 | 初始阳光（0..9999） |
+| `seedBank` | object | 必填 | 开局卡槽（§6） |
+| `allowedZombies` | string[] | `[]` | 本关允许的僵尸 id；点数模式的抽怪池 |
+| `waves` | object | 必填 | 波次规则（§7） |
+| `firstCountdownReplay` | int | `0` | 重玩首波倒计时；`0` = 与 `waves.firstCountdown` 相同 |
+| `tutorial` | object? | `null` | 显式教学状态机（§8） |
+| `specialEvents` | object[] | `[]` | 关卡内定时事件（§9） |
+| `reward` | object? | `null` | 通关奖励（§10） |
+| `nextLevel` | string | 空 | 下一关 id；必须存在于同一数据集 |
+| `music` | object | `{}` | 音乐（§11） |
+| `ui` | object | `{}` | 文案/贴图（§11） |
+| `presentation` | object | `{}` | 背景裁剪、草皮行、胜负贴图等（§11） |
+
+## 5. `terrain`
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | string | 必填 | `day` / `night` / `pool` / `fog` / `roof` |
+| `rows` | int | `0` | 0 = 按地形推导（day/night/roof=5，pool/fog=6）；显式值 1..6 |
+| `playableRows` | int[] | `[]` | 可种植/可出怪行（0 起）；空 = 全部行 |
+
+> 1-1 是**单行教学关**：`playableRows: [2]` 写在 JSON 里（wave-re 的波次提案只覆盖出怪数据，所以它给的是空数组；棋盘布局以本项目文件为准）。
+> 草坪像素坐标、行高等仍属于 `BoardGeometry`（全局常量），不在每关 JSON 里。
+
+## 6. `seedBank`
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `mode` | string | 必填 | `locked` / `auto` / `chooser` |
+| `capacity` | int | `10` | 卡槽上限 1..10 |
+| `seeds` | string[] | `[]` | **明确的 SEED id 列表**（locked/auto）；按顺序进卡槽 |
+| `chooser.required` | int | — | chooser 模式必选张数 1..capacity |
+| `chooser.pool` | string[] | `[]` | chooser 可选卡池；空 = 全部植物 |
+
+- `locked`：固定卡槽，玩家不能换（当前 50 关全部使用该模式，保持原行为）。
+- `auto`：按数据自动填槽，无选卡界面。
+- `chooser`：进入选卡界面；`World` 初始卡槽为空，表现层把玩家选择通过 `World.SetCard` 写入。
+- 卡槽里只认 SEED id；`availableSeedCount` 这类"数量"字段已废弃。
+
+## 7. `waves`
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `mode` | string | 必填 | `script`（显式脚本）或 `points`（点数预算） |
+| `count` | int | 必填 | 波数 1..100 |
+| `firstCountdown` | int | 必填 | 首波倒计时（tick） |
+| `hugeWave.warningTicks` | int | `750` | 大波预警时长 |
+| `hugeWave.triggerAtCountdown` | int | `5` | 倒计时走到该值时触发预警 |
+| `healthAdvance.*` | object | 见下 | 血量阈值提前推进（仅 points 模式生效） |
+| `script[]` | object[] | `[]` | script 模式必填 |
+| `points` | object | `null` | points 模式必填 |
+
+### 7.1 script 模式（显式教学/定制波次）
+
+```json
+"waves": {
+  "mode": "script",
+  "count": 2,
+  "firstCountdown": 50,
+  "script": [
+    { "countdown": 50, "zombies": ["ZOMBIE"] },
+    { "countdown": 900, "flag": true, "hugeWave": true, "zombies": ["ZOMBIE", "FLAG_ZOMBIE"] }
+  ]
+}
+```
+
+- `script[i].countdown` 是距上一波出怪（第 0 波为开局）的 tick；`script[0].countdown` 必须等于 `firstCountdown`。
+- `flag` 决定旗帜僵尸起点 +40、旗帜 UI、大波；`hugeWave` 省略时跟随 `flag`。
+- `zombies` 按顺序生成，每波 ≤ 50；`count` 必须等于 `script` 长度，两种模式不能混用字段。
+
+### 7.2 points 模式（1.0.0.1051 原版算法）
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `pointMultiplier` | number | `1` | 关卡点数倍率（原版分支：1-5/3-5 ×4；1-10/2-10/3-10/4-10 ×3；5-5 ×2） |
+| `basePoints` | int | `1` | `wave/pointsEveryWaves*pointsStep + basePoints` |
+| `pointsEveryWaves` | int | `3` | 点数增长周期 |
+| `pointsStep` | int | `1` | 每次增长量 |
+| `pointsByWave` | map | `{}` | 逐波覆盖点数（键为 0 起波号） |
+| `maxZombiesPerWave` | int | `50` | 每波上限 |
+| `flagWaves` | int[] | `[]` | 显式旗帜波号；非空时忽略 `flagWaveEvery` |
+| `flagWaveEvery` | int | `10` | 旗帜周期；波数更少时按波数取模；`0` = 无旗帜 |
+| `flagPointMultiplier` | number | `2.5` | 旗帜波点数倍率 |
+| `flagPlainZombieCap` | int | `8` | 旗帜波先塞普通僵尸的上限 |
+| `flagPlainZombie` | string | `ZOMBIE` | 旗帜波先塞的普通僵尸 |
+| `flagZombie` | string | `FLAG_ZOMBIE` | 旗帜僵尸；空 = 不塞 |
+| `finalWaveAddAllAllowed` | bool | `true` | 最后一波补齐所有允许类型 |
+| `introduction` | object | 见下 | 新僵尸登场 |
+| `countdown` | object | 见下 | 波次间隔 |
+| `zombiePool` | string | `allowedZombies` | 抽怪池策略：`allowedZombies` / `autoByStartingLevel` |
+| `budgets[]` | object[] | `[]` | 逐波逆向预算（见 7.3） |
+
+`countdown`：`normal`=2500、`randomRange`=600、`afterFlag`=4500。
+`introduction`：`zombie`（空 = 按 `startingLevel == 关卡序号` 自动识别，1-1/1-2 无）、`addAtHalf`=true、`addAtFinal`=true。
+`healthAdvance`：`minFraction`=0.5、`maxFraction`=0.65、`floorCountdown`=200、`minElapsedTicks`=400。
+
+旗帜判定优先级：`budgets[].isFlag`（有 budgets 时权威，校验会与 `flagWaves`/`flagWaveEvery` 对账）→ `flagWaves` → `flagWaveEvery`。
+大波判定：points 模式 = 旗帜波；script 模式 = `hugeWave ?? flag`。
+
+### 7.3 `budgets[]`（逐波预算，Ghidra 逆向）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `index` | int | 波号（0 起；数组长度必须等于 `count`） |
+| `isFlag` | bool | 是否旗帜波 |
+| `basePoints` | int | 本波公式点数 |
+| `plainNormals` | int | 旗帜波额外普通僵尸数 |
+| `pointsAfterFlag` | int | 加普通/旗帜后的记账点数 |
+| `pointMultiplier` | number | 本波实际倍率 |
+| `pointsAfterMultiplier` | int | 乘倍率后的记账点数 |
+| `introZombie` | string? | 本波登场僵尸（信息字段；实际已并入 `forcedZombies`） |
+| `forcedZombies` | string[] | 按顺序强制写入的僵尸 id |
+| `missingZombies` | string[] | 最后一波补齐的僵尸 id |
+| `pointsAfterMissing` | int | 补齐后的记账点数（可能为负，见下） |
+| `spendBudget` | int | 剩余可用于加权抽取的点数（**运行时以此为准**） |
+
+- **消费顺序**（原版）：`forcedZombies` → `missingZombies` → 按 `spendBudget` 加权补足。
+- 候选类型按类型索引 0..32 升序，过滤 `allowed` / `firstAllowedWave <= wave+1` / `value <= points`；每次抽取消耗 **1 次** `Rand(权重和)`，累计权重选第一个超过 roll 的候选；抽中后扣 `value`，直到点数 ≤0 或 50 只。
+- `pointsAfterFlag/pointsAfterMultiplier/pointsAfterMissing` 是逆向记账轨迹，**允许为负**（强制成本超过预算时，如 1-8 末波），只校验 −1,000,000..1,000,000；`spendBudget` 必须 ≥0。
+- 1-1 真实为 **4 波（1/1/1/2 = 5 只普通僵尸）**，没有旗帜波；1-2 为 6 波，末波 `ZOMBIE,ZOMBIE,FLAG_ZOMBIE` + 2 点补足。
+
+## 8. `tutorial`（显式教学状态机）
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | bool | `true` | 是否启用 |
+| `requiredPlants` | int | `0` | 需要种下多少株才进入完成状态（1-1 = 2） |
+| `blockSpawningStates` | int[] | `[]` | 这些教学状态下暂停出怪倒计时（1-1 = [1,2,3]） |
+| `steps[]` | object[] | `[]` | 状态步骤 |
+
+`steps[]` 字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `state` | int | 进入的状态号（0..255） |
+| `trigger` | string | `levelStart` / `firstZombie` / `zombieSpawned` / `waveStarted` / `plantSelected` / `plantPlaced` / `cardReady` / `sunSpawned` / `sunCollected` / `tick` |
+| `action` | string | `hint` / `none` / `hideHintBand` / `showHintBand` |
+| `highlight` | string | 空 / `seedbank` / `lawn` / `sun` / `shovel` |
+| `text` | string | 可选提示文案（原版文案不在数据内） |
+| `atTick` / `atWave` | int | `tick` / `waveStarted` 触发时的参数；-1 = 不使用 |
+| `onEnter.sunCountdownTicks` | int? | 进入状态时写天空阳光倒计时（1-1 状态 3 = 200） |
+| `onEnter.zombieCountdownTicks` | int? | 进入状态时写出怪倒计时（1-1 状态 4 = 100） |
+| `onEnter.zombieCountdownStartTicks` | int? | 出怪倒计时起点 |
+
+> 1-1：状态 1/2/3 阻塞出怪；第一次种植 → 阳光倒计时 200；种满 2 株 → 状态 4，出怪倒计时 100/起点 100；教学结束后 4 波、无旗帜。
+> 教学阻塞目前只暴露在 `LevelPlan.Tutorial` / `TutorialPlan.BlocksSpawning(state)`；`WaveDirector` 的接入属于下一步（见 §15）。
+
+## 9. `specialEvents[]`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `type` | string | `spawnZombie` / `hint` / `grantSun` / `playSound` / `hugeWave` |
+| `atTick` | int | 绝对 tick（≥0）；与 `atWave` 至少填一个 |
+| `atWave` | int | 该波开始时触发（0 起） |
+| `zombie` | string | spawnZombie 的 ZOMBIE id |
+| `row` | int | spawnZombie 的行；-1 = 随机可玩行 |
+| `count` | int | spawnZombie 数量 1..50（默认 1） |
+| `value` | int | grantSun 的阳光数 1..10000 |
+| `text` | string | hint 文本 |
+| `sound` | string | playSound 的音效名 |
+
+> 执行器（表现/模拟侧）尚未接入；数据已校验并被 `LevelPlan` 暴露。
+
+## 10. `reward` / `nextLevel`
+
+```json
+"reward": { "seeds": ["SUNFLOWER"], "money": 0, "text": "" },
+"nextLevel": "1-2"
+```
+
+- `reward.seeds` 必须是已存在的 SEED id；`money` 0..999999。
+- `nextLevel` 必须指向同一数据集内存在的关卡；最后一关留空。
+- 当前 50 关只迁移了 `nextLevel` 链（1-1 → 1-2 → … → 5-10）；奖励内容待原版取证，暂为 `null`。
+
+## 11. `music` / `ui` / `presentation`
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `music.track` | string | `mainmusic` | 音乐资源名（不含扩展名） |
+| `music.loopOffsetSeconds` | number | `50.050635` | 循环起点（秒） |
+| `music.volumeDb` | number | `-6` | 目标音量 |
+| `ui.label` | string | 空 | 关卡标签文案（如 `Level 1-1`）；空 = `Level {id}` |
+| `ui.labelArt` | string | 空 | 无旗帜进度条时的标签贴图 |
+| `ui.labelArtMeter` | string | 空 | 有旗帜进度条时的标签贴图 |
+| `ui.cardPackets` | map | `{}` | SEED id → 卡面贴图覆盖（1-2 的豌豆射手） |
+| `presentation.background` | string | 空 | 背景贴图文件名；空 = 表现层按地形选 |
+| `presentation.backgroundOffsetX/Y` | int | `0` | 背景绘制偏移（逻辑像素，1-1 为 -220） |
+| `presentation.sodRows[]` | object[] | `[]` | 草皮行：`row` / `texture` / `x` / `y` |
+| `presentation.hintBand` | object? | `null` | 提示条：`y`=400、`height`=105、`hideAfterFirstZombie` |
+| `presentation.flagMeter` | string | `auto` | `auto`（首波后显示）/ `always`（1-1）/ `never` |
+| `presentation.showShovel` | bool | `false` | 是否显示铲子 |
+| `presentation.waveStartedSound` | bool | `true` | 波次开始音效（1-1 为 false） |
+| `presentation.victoryArt` | string | 空 | 胜利贴图；空 = 程序化面板 |
+| `presentation.gameOverArt` | string | 空 | 失败贴图；空 = 程序化面板 |
+
+## 12. `type` / `handler` 扩展点
+
+- 已实现：`adventure`（普通关卡）、`tutorial`（教学状态机关卡，玩法同 adventure + `tutorial`）。
+- `handler` 为空时等于 `type`；`LevelPlan.Handler` 暴露最终值，表现/模拟层按它分派。
+- 新增玩法（传送带、坚果保龄球等）：在 `LevelVocab.LevelTypes` 注册 type/handler，并实现对应 handler；加载器会明确拒绝未注册的值，而不是静默忽略。
+
+## 13. 示例一：1-1 教学关（完整）
+
+```json
+{
+  "schemaVersion": 2,
+  "index": 1,
+  "id": "1-1",
+  "area": 1,
+  "sub": 1,
+  "type": "tutorial",
+  "terrain": { "kind": "day", "rows": 5, "playableRows": [2] },
+  "startingSun": 150,
+  "seedBank": { "mode": "locked", "seeds": ["PEASHOOTER"] },
+  "allowedZombies": ["ZOMBIE"],
+  "waves": {
+    "mode": "points",
+    "count": 4,
+    "firstCountdown": 1800,
+    "points": {
+      "zombiePool": "allowedZombies",
+      "flagWaveEvery": 0,
+      "pointMultiplier": 1,
+      "budgets": [
+        { "index": 0, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 1, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 2, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 3, "isFlag": false, "basePoints": 2, "plainNormals": 0, "pointsAfterFlag": 2, "pointMultiplier": 1, "pointsAfterMultiplier": 2, "introZombie": null, "forcedZombies": [], "missingZombies": ["ZOMBIE"], "pointsAfterMissing": 1, "spendBudget": 1 }
+      ]
+    }
+  },
+  "firstCountdownReplay": 1800,
+  "tutorial": {
+    "enabled": true,
+    "requiredPlants": 2,
+    "blockSpawningStates": [1, 2, 3],
+    "steps": [
+      { "state": 1, "trigger": "levelStart", "action": "hint", "highlight": "seedbank" },
+      { "state": 2, "trigger": "plantSelected", "action": "hint", "highlight": "lawn" },
+      { "state": 3, "trigger": "plantPlaced", "action": "none", "onEnter": { "sunCountdownTicks": 200 } },
+      { "state": 1, "trigger": "cardReady", "action": "hint", "highlight": "seedbank" },
+      { "state": 4, "trigger": "plantPlaced", "action": "none", "onEnter": { "zombieCountdownTicks": 100, "zombieCountdownStartTicks": 100 } }
+    ]
+  },
+  "music": { "track": "mainmusic" },
+  "ui": { "label": "Level 1-1", "labelArt": "level_label_1_1.png", "labelArtMeter": "level_label_1_1_meter.png" },
+  "presentation": {
+    "background": "background1unsodded.jpg",
+    "backgroundOffsetX": -220,
+    "sodRows": [ { "row": 2, "texture": "sod1row_masked.png", "x": 19, "y": 265 } ],
+    "hintBand": { "y": 400, "height": 105, "hideAfterFirstZombie": true },
+    "flagMeter": "always",
+    "waveStartedSound": false,
+    "victoryArt": "victory_1_1.png",
+    "gameOverArt": "gameover_1_2.png"
+  },
+  "nextLevel": "1-2"
+}
+```
+
+## 14. 示例二：1-2 普通关（完整 waves）
+
+```json
+{
+  "schemaVersion": 2,
+  "index": 2,
+  "id": "1-2",
+  "area": 1,
+  "sub": 2,
+  "type": "adventure",
+  "terrain": { "kind": "day", "rows": 5 },
+  "startingSun": 50,
+  "seedBank": { "mode": "locked", "capacity": 10, "seeds": ["PEASHOOTER", "SUNFLOWER"] },
+  "allowedZombies": ["ZOMBIE"],
+  "waves": {
+    "mode": "points",
+    "count": 6,
+    "firstCountdown": 5000,
+    "points": {
+      "flagWaves": [5],
+      "flagWaveEvery": 0,
+      "zombiePool": "allowedZombies",
+      "pointMultiplier": 1,
+      "budgets": [
+        { "index": 0, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 1, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 2, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 1, "pointsAfterMultiplier": 1, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 1, "spendBudget": 1 },
+        { "index": 3, "isFlag": false, "basePoints": 2, "plainNormals": 0, "pointsAfterFlag": 2, "pointMultiplier": 1, "pointsAfterMultiplier": 2, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 2, "spendBudget": 2 },
+        { "index": 4, "isFlag": false, "basePoints": 2, "plainNormals": 0, "pointsAfterFlag": 2, "pointMultiplier": 1, "pointsAfterMultiplier": 2, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 2, "spendBudget": 2 },
+        { "index": 5, "isFlag": true, "basePoints": 2, "plainNormals": 2, "pointsAfterFlag": 2, "pointMultiplier": 1, "pointsAfterMultiplier": 2, "introZombie": null, "forcedZombies": ["ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE"], "missingZombies": [], "pointsAfterMissing": 2, "spendBudget": 2 }
+      ]
+    }
+  },
+  "firstCountdownReplay": 1800,
+  "ui": { "label": "Level 1-2", "labelArt": "level_label_1_2.png", "cardPackets": { "PEASHOOTER": "packet_peashooter_1_2.png" } },
+  "presentation": { "victoryArt": "victory_1_2.png", "gameOverArt": "gameover_1_2.png" },
+  "nextLevel": "1-3"
+}
+```
+
+## 15. 示例三：未来新关卡 6-1（选卡 + 预算 + 特殊事件 + 奖励）
+
+```json
+{
+  "schemaVersion": 2,
+  "index": 51,
+  "id": "6-1",
+  "area": 6,
+  "sub": 1,
+  "type": "adventure",
+  "displayName": "6-1",
+  "terrain": { "kind": "fog", "rows": 6, "playableRows": [0, 1, 2, 3, 4, 5] },
+  "startingSun": 50,
+  "seedBank": {
+    "mode": "chooser",
+    "capacity": 10,
+    "chooser": {
+      "required": 10,
+      "pool": ["PEASHOOTER", "SUNFLOWER", "WALL_NUT", "SNOW_PEA", "REPEATER", "CHERRY_BOMB", "POTATO_MINE", "CHOMPER", "LILY_PAD", "SQUASH"]
+    }
+  },
+  "allowedZombies": ["ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE"],
+  "waves": {
+    "mode": "points",
+    "count": 3,
+    "firstCountdown": 1800,
+    "points": {
+      "pointMultiplier": 2,
+      "flagWaves": [2],
+      "zombiePool": "allowedZombies",
+      "budgets": [
+        { "index": 0, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 2, "pointsAfterMultiplier": 2, "introZombie": null, "forcedZombies": [], "missingZombies": [], "pointsAfterMissing": 2, "spendBudget": 2 },
+        { "index": 1, "isFlag": false, "basePoints": 1, "plainNormals": 0, "pointsAfterFlag": 1, "pointMultiplier": 2, "pointsAfterMultiplier": 2, "introZombie": "CONEHEAD_ZOMBIE", "forcedZombies": ["CONEHEAD_ZOMBIE"], "missingZombies": [], "pointsAfterMissing": 0, "spendBudget": 0 },
+        { "index": 2, "isFlag": true, "basePoints": 2, "plainNormals": 2, "pointsAfterFlag": 2, "pointMultiplier": 2, "pointsAfterMultiplier": 4, "introZombie": null, "forcedZombies": ["ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE"], "missingZombies": ["CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE"], "pointsAfterMissing": 0, "spendBudget": 0 }
+      ]
+    }
+  },
+  "tutorial": null,
+  "specialEvents": [
+    { "type": "grantSun", "atTick": 1500, "value": 25 },
+    { "type": "hint", "atWave": 1, "text": "A new zombie appears!" },
+    { "type": "spawnZombie", "atWave": 2, "zombie": "CONEHEAD_ZOMBIE", "row": -1, "count": 1 }
+  ],
+  "reward": { "seeds": ["JALAPENO"], "money": 0, "text": "New plant unlocked!" },
+  "nextLevel": "6-2",
+  "music": { "track": "mainmusic" },
+  "ui": { "label": "Level 6-1" },
+  "presentation": { "background": "background6.jpg", "flagMeter": "auto", "showShovel": true, "gameOverArt": "gameover_1_2.png" }
+}
+```
+
+> 该示例要能加载，必须同时提供 `6-2.json`（否则 `nextLevel` 校验失败）；新建关卡时把 `nextLevel` 留空即可。
+
+## 16. C# 运行时 API
+
+```csharp
+// 数据模型（src/Data/LevelDefinition.cs）
+LevelDefinition { SchemaVersion, Index, Id, Area, Sub, Type, Handler, Terrain, StartingSun, SeedBank,
+                  AllowedZombies, Waves, FirstCountdownReplay, Tutorial, SpecialEvents, Reward,
+                  NextLevel, Music, Ui, Presentation }
+
+// 加载（src/Data/LevelLoader.cs）
+LevelCatalog LevelLoader.Load(LevelLoadOptions? options = null);
+bool LevelLoader.TryLoad(LevelLoadOptions?, out LevelCatalog, out IReadOnlyList<LevelProblem>);
+LevelCatalog LevelLoader.LoadDirectory(string dir);
+LevelCatalog LevelLoader.LoadFile(string file);
+void LevelLoader.ConfigureExternalOverrides(string? file, string? dir);
+
+// 解释（src/Data/LevelInterpreter.cs）
+LevelPlan LevelInterpreter.Interpret(LevelDefinition definition, GameData data);
+LevelPlan LevelInterpreter.Interpret(LevelDef legacyLevel, GameData data);   // 旧 levels.json 兼容
+LevelDefinition LevelInterpreter.FromLegacy(LevelDef legacyLevel, GameData data);
+
+// 运行时计划
+LevelPlan { Definition, Index, Id, DisplayName, Handler, Terrain, Rows, PlayableRows, StartingSun,
+            CardSelection, Cards, ChooserRequired, ChooserPoolSeedIndices, Waves, Tutorial,
+            IsSingleLane, PrimaryRow }
+LevelWaveSchedule { Mode, WaveCount, FirstCountdownTicks, FirstCountdownReplayTicks,
+                    ScriptWaves, Points, Flags, HugeWaves, HugeWaveWarningTicks,
+                    HugeWaveTriggerCountdown, Health*..., IsScript, IsFlagWave(i), IsHugeWave(i) }
+ResolvedPointRules { PointMultiplier, Budgets, BasePoints, ..., AllowedZombieTypeIndices }
+PlannedWaveBudget { Index, IsFlag, BasePoints, PlainNormals, PointsAfterFlag, PointMultiplier,
+                    PointsAfterMultiplier, IntroZombieTypeIndex, ForcedZombieTypeIndices,
+                    MissingZombieTypeIndices, PointsAfterMissing, SpendBudget }
+TutorialPlan { Enabled, RequiredPlants, BlockSpawningStates, Steps, BlocksSpawning(state) }
+
+// 世界（src/Simulation/World.cs）
+World.Level        // 旧平铺投影（LevelDef），表现层过渡用
+World.Definition   // 完整 schema 定义（总是非空；旧数据会由 FromLegacy 合成）
+World.Plan         // 解释器输出：行/卡槽/波次/教学
+
+// 波次预算合成器（src/Simulation/WaveBudgetComposer.cs）——已验证 wave-re 测试向量，尚未接入 WaveDirector
+IReadOnlyList<IReadOnlyList<int>> WaveBudgetComposer.Compose(ResolvedPointRules rules,
+    IReadOnlyDictionary<int, ZombieDef> zombiesByTypeIndex, Mt19937 rng);
+```
+
+> `LevelDef` 的平铺字段（`WaveCount`/`AvailableSeedCount`/`Waves` 等）只是兼容投影；新代码应读 `World.Plan` / `World.Definition`。
+
+## 17. 从旧 `levels.json` 迁移
+
+迁移脚本：`tools/levelmigrate/migrate_levels.py`（一次性工具，可重放）。
+
+```powershell
+# 旧文件已从仓库移除，可从历史版本恢复：
+git show HEAD:src/Data/GameData/levels.json > $env:TEMP\legacy-levels.json
+python tools/levelmigrate/migrate_levels.py \
+  --legacy $env:TEMP\legacy-levels.json \
+  --data src/Data/GameData \
+  --proposal-dir <wave-re>/data/level_definition_proposal \
+  --out src/Data/Levels --force
+```
+
+| 旧 `levels.json` | 新 schema v2 |
+| --- | --- |
+| `index` / `id` / `area` / `sub` | 同名 |
+| `background` | `terrain.kind` |
+| `rows` | `terrain.rows` |
+| `playableRows` | `terrain.playableRows` |
+| `startingSun` | `startingSun` |
+| `firstWaveCountdownTicks` | `waves.firstCountdown` |
+| `waveCount` | `waves.count` |
+| `availableSeedCount` + 植物序号顺序 | `seedBank.seeds`（显式 SEED id，最多 10） |
+| `allowedZombies` | `allowedZombies` |
+| `waves[]`（显式） | `waves.mode = "script"` + `script[]` |
+| —（新增） | `firstCountdownReplay`、`points.*`、`budgets[]`、`tutorial` |
+
+- `GameData.Waves` / `waves.json` 仍保留，仅用于兼容校验：`waves.json[i]` 必须等于对应关卡的 `waves.count`；新代码不要再写它。
+- 旧聚合 `levels.json` 仍可作为 Mod overlay 被 `GameDataLoader.LoadFromDirectory` 读取（无定义时由 `LevelInterpreter.FromLegacy` 合成），但新关卡请用一关一文件。
+
+## 18. 未决项 / 下一步
+
+1. **WaveDirector 最终生成接入**（已留接口）：用 `WaveBudgetComposer` 替换 points 模式的内部分配，按 `forcedZombies → missingZombies → spendBudget` 消费；行选择需要 `PickRowForNewZombie` 的平滑权重插值（`FUN_005115C0` 未逐行转写）与 `lastMoweredWave` 状态；行/变体/x 的 RNG 顺序为 row `RandFloat` → variant `Rand(5)` → x `Rand(40)`，且 `ZombieInitialize` 的 RNG 需要与波次序列分离才能对上 spawn 测试向量。
+2. **11-50 关 `budgets[]`**：wave-re 本轮只交付 1-10；11-50 当前只有公式参数与倍率（倍率已按二进制分支写入），预算待补。
+3. **选卡/解锁进度**：50 关目前都是 `locked`，卡槽取"前 N 个植物"（seedIndex 顺序）；原版按解锁顺序与选卡界面，待进度系统数据。
+4. **1-1 单行**：wave-re 波次提案的 `terrain.playableRows` 为空；本项目在 1-1 JSON 里显式写 `[2]`，没有代码特例。
+5. **奖励**：`reward` 字段已支持，但 1-10 之后的原始奖励/解锁顺序未取证，迁移数据暂为 `null`。
+6. **表现素材**：各区域背景、失败/胜利贴图、教学箭头/文案不在数据内，`presentation` 只给资源名；缺失时表现层回退程序化绘制。
+7. **specialEvents 执行器**：数据已校验并暴露，尚无消费者。
+8. **MT19937**：`NextUInt32` 保持标准 32 位参考向量；游戏内 `NextBelow`/`NextFloatRange` 已按原版 31 位掩码实现。`NextDouble` 仅保留给非波次用途。
+
+## 19. 表现层硬编码替换清单（给战斗代理）
+
+本轮不修改 `src/Presentation/Battle/BattleScene.cs`。以下关卡相关常量/分支应改为读取 `World.Plan` / `World.Definition`（`UpdateHint`、`DrawBackground`、`DrawHudText`、`DrawModal`、`HandleClick`、`PrepareDemo`、`RunSelfTest` 等）：
+
+| 现有硬编码（标识符） | 替换为 |
+| --- | --- |
+| `_levelIndex` 默认 1、`--level` clamp 1..50 | 关卡目录按 `index`/`id` 查找；`World.Plan.Index/Id` |
+| `BackgroundCropX = 220`、`DrawBackground` 单行判断 | `presentation.background`、`presentation.backgroundOffsetX/Y` |
+| `sod1row_masked.png` + `(19,265)` | `presentation.sodRows[]` |
+| `HintBandY = 400`、`HintBandHeight = 105`、`_hintBandVisible` 判断 | `presentation.hintBand`（`y/height/hideAfterFirstZombie`） |
+| `_levelIndex != 1` 才播 wave_started | `presentation.waveStartedSound` |
+| 胜利后 `_levelIndex is 1 or 2` 才进下一关 | `World.Definition.NextLevel` |
+| `_levelIndex >= 5` 才显示铲子 | `presentation.showShovel` |
+| `RequiredChooserCount = AvailableSeedCount`、选卡池 | `seedBank.mode == "chooser"` + `chooser.required/pool`（`Plan.ChooserRequired/ChooserPoolSeedIndices`） |
+| `_levelIndex == 2` 的 `packet_peashooter_1_2.png` | `ui.cardPackets` |
+| 关卡标签 `_levelIndex switch` + `$"Level 1-{Sub}"` | `ui.label`、`ui.labelArt`、`ui.labelArtMeter` |
+| `IsFlagMeterVisible => _levelIndex == 1 || CurrentWave > 0` | `presentation.flagMeter`（`always`/`auto`/`never`） |
+| `victory_1_1.png` / `victory_1_2.png` 分支 | `presentation.victoryArt` |
+| `gameover_1_2.png` 常量 | `presentation.gameOverArt` |
+| `BgmLoopOffset = 50.050635`、`mainmusic.ogg` 路径 | `music.track`、`music.loopOffsetSeconds`、`music.volumeDb` |
+| Demo/SelfTest 里按 `_levelIndex == 2/3` 摆植物、断言卡槽 | 按 `World.Plan.Cards` / `PlayableRows` / `seedBank` 生成，不按 id 分支 |
+| `StartLevel()` 里自动填卡 | 已由 `World.InitializeSeedBank` 按 `Plan.Cards` 完成；选卡模式用 `World.SetCard` |
+| 1-1 单行教学文案/箭头 | `tutorial.steps[]`（`LevelPlan.Tutorial`）；UI 文案可本地化，数据只给状态/触发/高亮 |
+
+> `World.Level`（`LevelDef`）仍可用作过渡；新代码优先 `World.Plan` / `World.Definition`。

@@ -1,0 +1,431 @@
+using System.Text.Json.Nodes;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+public class LevelSchemaTests
+{
+    private static GameData Data => GameDataLoader.LoadEmbedded();
+
+    [Fact]
+    public void EmbeddedBaseline_LoadsFiftyV2Levels()
+    {
+        var data = Data;
+
+        Assert.Equal(50, data.Levels.Count);
+        for (var i = 0; i < data.Levels.Count; i++)
+        {
+            var level = data.Levels[i];
+            Assert.Equal(i + 1, level.Index);
+            Assert.True(level.Definition.IsDefined, $"level {level.Id} has no schema definition");
+            Assert.Equal(LevelDefinition.CurrentSchemaVersion, level.Definition.SchemaVersion);
+        }
+
+        Assert.Equal("1-1", data.GetLevel(1).Id);
+        Assert.Equal("5-10", data.GetLevel(50).Id);
+    }
+
+    [Fact]
+    public void EmbeddedCatalog_ReportsOneSourcePerLevel()
+    {
+        var catalog = LevelLoader.Load(new LevelLoadOptions());
+
+        Assert.Equal(50, catalog.Levels.Count);
+        foreach (var level in catalog.Levels)
+        {
+            Assert.True(catalog.Sources.ContainsKey(level.Index));
+            Assert.StartsWith("res://src/Data/Levels/", catalog.Sources[level.Index], StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void GhidraWaveData_IsPresentInMigratedLevels()
+    {
+        var data = Data;
+
+        var level1 = data.GetLevel(1).Definition;
+        Assert.Equal("tutorial", level1.Type);
+        Assert.Equal(4, level1.Waves.Count);
+        Assert.Equal(1800, level1.Waves.FirstCountdown);
+        Assert.Equal(1800, level1.FirstCountdownReplay);
+        Assert.Equal(0, level1.Waves.Points!.FlagWaveEvery);
+        Assert.Equal(new[] { 1, 1, 1, 1 }, level1.Waves.Points.Budgets.Select(budget => budget.SpendBudget).ToArray());
+
+        var level2 = data.GetLevel(2).Definition;
+        Assert.Equal(5000, level2.Waves.FirstCountdown);
+        Assert.Equal(1800, level2.FirstCountdownReplay);
+        var finalBudget = level2.Waves.Points!.Budgets[5];
+        Assert.Equal(5, finalBudget.Index);
+        Assert.True(finalBudget.IsFlag);
+        Assert.Equal(new[] { "ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE" }, finalBudget.ForcedZombies.ToArray());
+
+        Assert.Equal(4.0, data.GetLevel(5).Definition.Waves.Points!.PointMultiplier);
+        Assert.Equal(3.0, data.GetLevel(10).Definition.Waves.Points!.PointMultiplier);
+        Assert.Equal(3.0, data.GetLevel(20).Definition.Waves.Points!.PointMultiplier);
+        Assert.Equal(2.0, data.GetLevel(45).Definition.Waves.Points!.PointMultiplier);
+        Assert.Equal(20, data.GetLevel(10).Definition.Waves.Count);
+    }
+
+    [Fact]
+    public void Tutorial_1_1_IsAStateMachine()
+    {
+        var tutorial = Data.GetLevel(1).Definition.Tutorial;
+
+        Assert.NotNull(tutorial);
+        Assert.Equal(2, tutorial!.RequiredPlants);
+        Assert.Equal(new[] { 1, 2, 3 }, tutorial.BlockSpawningStates.ToArray());
+        Assert.Equal(5, tutorial.Steps.Count);
+
+        var refreshStep = Assert.Single(tutorial.Steps, step => step.State == 3);
+        Assert.Equal(200, refreshStep.OnEnter!.SunCountdownTicks);
+
+        var last = tutorial.Steps[^1];
+        Assert.Equal(4, last.State);
+        Assert.Equal(100, last.OnEnter!.ZombieCountdownTicks);
+        Assert.Equal(100, last.OnEnter!.ZombieCountdownStartTicks);
+    }
+
+    [Fact]
+    public void SeedBanks_AreExplicitSeedIdLists()
+    {
+        var data = Data;
+
+        Assert.Equal(new[] { "PEASHOOTER" }, data.GetLevel(1).Definition.SeedBank.Seeds.ToArray());
+        Assert.Equal(new[] { "PEASHOOTER", "SUNFLOWER" }, data.GetLevel(2).Definition.SeedBank.Seeds.ToArray());
+        Assert.Equal(3, data.GetLevel(3).Definition.SeedBank.Seeds.Count);
+        Assert.Equal("CHERRY_BOMB", data.GetLevel(3).Definition.SeedBank.Seeds[2]);
+        Assert.Equal(9, data.GetLevel(11).Definition.SeedBank.Seeds.Count);
+    }
+
+    [Fact]
+    public void Presentation_IsDataDriven()
+    {
+        var data = Data;
+        var level1 = data.GetLevel(1).Definition.Presentation;
+        Assert.Equal("background1unsodded.jpg", level1.Background);
+        Assert.Equal(-220, level1.BackgroundOffsetX);
+        var sod = Assert.Single(level1.SodRows);
+        Assert.Equal(2, sod.Row);
+        Assert.Equal("sod1row_masked.png", sod.Texture);
+        Assert.Equal("always", level1.FlagMeter);
+        Assert.False(level1.WaveStartedSound);
+        Assert.NotNull(level1.HintBand);
+        Assert.True(level1.HintBand!.HideAfterFirstZombie);
+
+        Assert.Equal("auto", data.GetLevel(2).Definition.Presentation.FlagMeter);
+        Assert.True(data.GetLevel(5).Definition.Presentation.ShowShovel);
+        Assert.False(data.GetLevel(4).Definition.Presentation.ShowShovel);
+    }
+
+    [Fact]
+    public void UiLabels_AndCardPackets_AreDataDriven()
+    {
+        var data = Data;
+
+        Assert.Equal("Level 1-2", data.GetLevel(2).Definition.Ui.Label);
+        Assert.Equal("level_label_1_2.png", data.GetLevel(2).Definition.Ui.LabelArt);
+        Assert.Equal("packet_peashooter_1_2.png", data.GetLevel(2).Definition.Ui.CardPackets["PEASHOOTER"]);
+        Assert.Equal("Level 2-1", data.GetLevel(11).Definition.Ui.Label);
+        Assert.Equal("Level 5-10", data.GetLevel(50).Definition.Ui.Label);
+    }
+
+    [Fact]
+    public void NextLevel_ChainIsComplete()
+    {
+        var data = Data;
+
+        for (var i = 0; i < data.Levels.Count - 1; i++)
+        {
+            Assert.Equal(data.Levels[i + 1].Id, data.Levels[i].Definition.NextLevel);
+        }
+
+        Assert.Equal(string.Empty, data.Levels[^1].Definition.NextLevel);
+    }
+
+    [Fact]
+    public void CustomLevelFile_LoadsAndRunsWithoutRebuild()
+    {
+        using var temp = new TempDirectory();
+        var path = LevelJsonTestHelper.WriteFile(LevelJsonTestHelper.DefaultLevel(), temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+        Assert.Equal(51, data.Levels.Count);
+
+        var level = data.GetLevel(51);
+        Assert.Equal("6-1", level.Id);
+        Assert.Equal(6, level.Rows);
+        Assert.Equal(4, level.PlayableRows.Count);
+
+        var world = new World(data, 51, 7);
+        Assert.Equal(6, world.Layout.Rows);
+        Assert.Equal(4, world.PlayableRows.Count);
+        Assert.Equal(100, world.Sun);
+        Assert.Equal(2, world.Plan.Cards.Count);
+
+        for (var i = 0; i < 10; i++)
+        {
+            world.Step();
+        }
+
+        Assert.True(world.AliveZombieCount() > 0);
+    }
+
+    [Fact]
+    public void CustomLevelFile_OverridesAnExistingLevel()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel(index: 1, id: "1-1", area: 1, sub: 1);
+        level["startingSun"] = 999;
+        level["seedBank"] = new JsonObject
+        {
+            ["mode"] = "locked",
+            ["seeds"] = new JsonArray("WALL_NUT"),
+        };
+        level["waves"] = new JsonObject
+        {
+            ["mode"] = "points",
+            ["count"] = 4,
+            ["firstCountdown"] = 50,
+            ["points"] = new JsonObject { ["zombiePool"] = "allowedZombies", ["flagWaveEvery"] = 0 },
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+
+        Assert.Equal(50, data.Levels.Count);
+        Assert.Equal(999, data.GetLevel(1).StartingSun);
+        Assert.Equal(999, data.GetLevel(1).Definition.StartingSun);
+        var world = new World(data, 1, 1);
+        Assert.Equal(999, world.Sun);
+        Assert.Single(world.Plan.Cards);
+        Assert.Equal(SimCombat.SeedWallNut, world.Plan.Cards[0].SeedIndex);
+    }
+
+    [Fact]
+    public void CustomLevelDirectory_OverlaysByIndex()
+    {
+        using var temp = new TempDirectory();
+        var overrideLevel = LevelJsonTestHelper.DefaultLevel(index: 11, id: "2-1", area: 2, sub: 1);
+        overrideLevel["startingSun"] = 321;
+        // Must agree with the legacy waves table (2-1 has 10 waves) for the runnable game data.
+        ((JsonObject)overrideLevel["waves"]!)["count"] = 10;
+        LevelJsonTestHelper.WriteFile(overrideLevel, temp.Path, "2-1.json");
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { DirectoryPath = temp.Path });
+
+        Assert.Equal(50, data.Levels.Count);
+        Assert.Equal(321, data.GetLevel(11).StartingSun);
+    }
+
+    [Fact]
+    public void UnknownField_IsRejectedWithFileAndPath()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["bogusField"] = true;
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        var problem = Assert.Single(exception.Problems);
+        Assert.Contains("bogusField", problem.Message, StringComparison.Ordinal);
+        Assert.Equal(path, problem.Source);
+    }
+
+    [Fact]
+    public void MissingRequiredField_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level.Remove("startingSun");
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems,
+            problem => (problem.Path + " " + problem.Message).Contains("startingSun", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void UnsupportedSchemaVersion_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["schemaVersion"] = 99;
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem =>
+            problem.Path == "$.schemaVersion" && problem.Message.Contains("99", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void UnknownSeedId_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["seedBank"] = new JsonObject
+        {
+            ["mode"] = "locked",
+            ["seeds"] = new JsonArray("NOT_A_PLANT"),
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<GameDataValidationException>(() =>
+            GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path }));
+
+        Assert.Contains(exception.Errors, error => error.Contains("NOT_A_PLANT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void UnknownZombieInBudget_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["waves"] = new JsonObject
+        {
+            ["mode"] = "points",
+            ["count"] = 1,
+            ["firstCountdown"] = 10,
+            ["points"] = new JsonObject
+            {
+                ["zombiePool"] = "allowedZombies",
+                ["flagWaveEvery"] = 0,
+                ["budgets"] = new JsonArray(BudgetJson(0, isFlag: false, forced: new JsonArray("NOT_A_ZOMBIE"))),
+            },
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<GameDataValidationException>(() =>
+            GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path }));
+
+        Assert.Contains(exception.Errors, error => error.Contains("NOT_A_ZOMBIE", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BudgetFlagMismatch_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["waves"] = new JsonObject
+        {
+            ["mode"] = "points",
+            ["count"] = 2,
+            ["firstCountdown"] = 10,
+            ["points"] = new JsonObject
+            {
+                ["zombiePool"] = "allowedZombies",
+                ["flagWaves"] = new JsonArray(1),
+                ["budgets"] = new JsonArray(
+                    BudgetJson(0, isFlag: true),
+                    BudgetJson(1, isFlag: true)),
+            },
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem => problem.Message.Contains("isFlag", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ScriptFirstCountdownMismatch_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["waves"] = new JsonObject
+        {
+            ["mode"] = "script",
+            ["count"] = 2,
+            ["firstCountdown"] = 50,
+            ["script"] = new JsonArray(
+                new JsonObject { ["countdown"] = 10, ["zombies"] = new JsonArray("ZOMBIE") },
+                new JsonObject { ["countdown"] = 20, ["zombies"] = new JsonArray("ZOMBIE") }),
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem => problem.Message.Contains("firstCountdown", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PointsPoolWithoutAllowedZombies_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["allowedZombies"] = new JsonArray();
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem =>
+            (problem.Path + " " + problem.Message).Contains("zombiePool", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NextLevelMustExist()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["nextLevel"] = "9-9";
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        // The loader validates nextLevel references while building the catalog.
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem =>
+            problem.Path == "$.nextLevel" && problem.Message.Contains("9-9", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void UnknownTutorialTrigger_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultLevel();
+        level["tutorial"] = new JsonObject
+        {
+            ["enabled"] = true,
+            ["steps"] = new JsonArray(new JsonObject
+            {
+                ["state"] = 1,
+                ["trigger"] = "nope",
+                ["action"] = "hint",
+            }),
+        };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        Assert.Contains(exception.Problems, problem => problem.Message.Contains("nope", StringComparison.Ordinal));
+    }
+
+    private static JsonObject BudgetJson(int index, bool isFlag, JsonArray? forced = null) =>
+        new()
+        {
+            ["index"] = index,
+            ["isFlag"] = isFlag,
+            ["basePoints"] = 1,
+            ["plainNormals"] = 0,
+            ["pointsAfterFlag"] = 1,
+            ["pointMultiplier"] = 1,
+            ["pointsAfterMultiplier"] = 1,
+            ["introZombie"] = null,
+            ["forcedZombies"] = forced ?? new JsonArray(),
+            ["missingZombies"] = new JsonArray(),
+            ["pointsAfterMissing"] = 1,
+            ["spendBudget"] = 1,
+        };
+}

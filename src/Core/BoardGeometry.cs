@@ -122,9 +122,15 @@ public static class BoardGeometry
 public readonly struct BoardLayout : IEquatable<BoardLayout>
 {
     public BoardLayout(TerrainKind terrain)
+        : this(terrain, BoardGeometry.RowsFor(terrain))
+    {
+    }
+
+    /// <summary>Explicit row count (level data may override the per-terrain default).</summary>
+    public BoardLayout(TerrainKind terrain, int rows)
     {
         Terrain = terrain;
-        Rows = BoardGeometry.RowsFor(terrain);
+        Rows = Math.Clamp(rows, 1, BoardGeometry.MaxRows);
     }
 
     public TerrainKind Terrain { get; }

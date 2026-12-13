@@ -20,7 +20,8 @@
     <EmbeddedResource Include="..\Data\GameData\plants.json" LogicalName="PVZGodotZP.Data.plants.json" />
     <EmbeddedResource Include="..\Data\GameData\zombies.json" LogicalName="PVZGodotZP.Data.zombies.json" />
     <EmbeddedResource Include="..\Data\GameData\waves.json" LogicalName="PVZGodotZP.Data.waves.json" />
-    <EmbeddedResource Include="..\Data\GameData\levels.json" LogicalName="PVZGodotZP.Data.levels.json" />
+    <!-- One JSON per level (src/Data/Levels/*.json). %(Filename) keeps the level id as the resource name. -->
+    <EmbeddedResource Include="..\Data\Levels\*.json" LogicalName="PVZGodotZP.Data.Levels.%(Filename).json" />
   </ItemGroup>
 
 </Project>

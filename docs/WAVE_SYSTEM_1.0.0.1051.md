@@ -239,8 +239,8 @@ Smooth(w,a,b):
 
 数据样例位于本机：`work/pvz_research/wave-re/data/levels/1-5.json`（1-1..1-10 各一份）。
 
-> **现有 `LevelDefinition` 需增量字段**：`waves.points.pointMultiplier`、`waves.points.budgets[]`（逐波 base/flag/强制/补齐/spendBudget）、`waves.firstCountdownReplay`、`tutorial.requiredPlants`/`blockSpawningStates`/`onEnter` 计数。
-> 兼容样例：`work/pvz_research/wave-re/data/level_definition_proposal/1-5.json`；字段建议见 `data/README.md`。未扩展前，现有加载器会拒绝这些未知字段。
+> **这些字段已并入项目 schema v2**：`waves.points.pointMultiplier`、`waves.points.budgets[]`（逐波 base/flag/强制/补齐/spendBudget）、顶层 `firstCountdownReplay`、`tutorial.requiredPlants`/`blockSpawningStates`/`onEnter` 计数。
+> 关卡文件位于 `src/Data/Levels/*.json`，加载/校验/解释见 **docs/LEVEL_FORMAT.md**；`WaveDirector` 的最终消费接入仍待办。
 
 ```json
 {

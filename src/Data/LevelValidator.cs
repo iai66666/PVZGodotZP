@@ -1,0 +1,1106 @@
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Data;
+
+/// <summary>
+/// 关卡 schema 校验：结构/取值范围（<see cref="ValidateStructure"/>）、目录级一致性
+/// （<see cref="ValidateCatalog"/>）与跨表引用（<see cref="ValidateReferences"/>）。
+/// 所有错误都带「来源#JSON路径」，可直接定位到文件与字段。
+/// </summary>
+public static class LevelValidator
+{
+    private const int MaxTickValue = 10_000_000;
+
+    public static void ValidateStructure(LevelDefinition? definition, string source, List<LevelProblem> problems)
+    {
+        if (definition is null)
+        {
+            problems.Add(new LevelProblem(source, "$", "level definition is null"));
+            return;
+        }
+
+        if (definition.SchemaVersion != LevelDefinition.CurrentSchemaVersion)
+        {
+            problems.Add(new LevelProblem(source, "$.schemaVersion",
+                $"unsupported schemaVersion {definition.SchemaVersion}; expected {LevelDefinition.CurrentSchemaVersion} (see docs/LEVEL_FORMAT.md)"));
+        }
+
+        if (definition.Index < 1)
+        {
+            problems.Add(new LevelProblem(source, "$.index", "index must be >= 1"));
+        }
+
+        if (string.IsNullOrWhiteSpace(definition.Id))
+        {
+            problems.Add(new LevelProblem(source, "$.id", "id must not be empty"));
+        }
+
+        if (definition.Area < 0)
+        {
+            problems.Add(new LevelProblem(source, "$.area", "area must be >= 0"));
+        }
+
+        if (definition.Sub < 1)
+        {
+            problems.Add(new LevelProblem(source, "$.sub", "sub must be >= 1"));
+        }
+
+        if (definition.FirstCountdownReplay is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.firstCountdownReplay",
+                $"firstCountdownReplay {definition.FirstCountdownReplay} outside 0..{MaxTickValue}"));
+        }
+
+        if (!LevelVocab.Contains(LevelVocab.LevelTypes, definition.Type))
+        {
+            problems.Add(new LevelProblem(source, "$.type",
+                $"unknown level type '{definition.Type}'; known: {LevelVocab.Allowed(LevelVocab.LevelTypes)} " +
+                "(register a new mode in LevelVocab.LevelTypes and add a handler)"));
+        }
+
+        if (!string.IsNullOrEmpty(definition.Handler) && !LevelVocab.Contains(LevelVocab.LevelTypes, definition.Handler))
+        {
+            problems.Add(new LevelProblem(source, "$.handler",
+                $"unknown handler '{definition.Handler}'; known: {LevelVocab.Allowed(LevelVocab.LevelTypes)}"));
+        }
+
+        if (definition.StartingSun is < 0 or > 9999)
+        {
+            problems.Add(new LevelProblem(source, "$.startingSun",
+                $"startingSun {definition.StartingSun} outside 0..9999"));
+        }
+
+        var rows = ValidateTerrain(definition, source, problems);
+        ValidateSeedBank(definition, source, problems);
+        ValidateAllowedZombies(definition, source, problems);
+        ValidateWaves(definition, source, problems);
+        ValidateTutorial(definition, source, problems);
+        ValidateSpecialEvents(definition, source, rows, problems);
+        ValidateReward(definition, source, problems);
+        ValidateMusic(definition, source, problems);
+        ValidateUi(definition, source, problems);
+        ValidatePresentation(definition, source, rows, problems);
+    }
+
+    public static void ValidateCatalog(LevelCatalog catalog, List<LevelProblem> problems)
+    {
+        if (catalog.Levels.Count == 0)
+        {
+            // Do not pile a generic catalog error on top of the concrete parse/validation
+            // problem that caused every file to be rejected.
+            if (problems.Count == 0)
+            {
+                problems.Add(new LevelProblem("<catalog>", "$", "at least one level is required"));
+            }
+
+            return;
+        }
+
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var level in catalog.Levels)
+        {
+            if (string.IsNullOrEmpty(level.Id))
+            {
+                continue;
+            }
+
+            if (ids.TryGetValue(level.Id, out var otherIndex))
+            {
+                problems.Add(new LevelProblem(catalog.Sources[level.Index], "$.id",
+                    $"duplicate level id '{level.Id}' also used by index {otherIndex}"));
+            }
+            else
+            {
+                ids[level.Id] = level.Index;
+            }
+        }
+
+        foreach (var level in catalog.Levels)
+        {
+            if (!string.IsNullOrEmpty(level.NextLevel) && !catalog.IndexById.ContainsKey(level.NextLevel))
+            {
+                problems.Add(new LevelProblem(catalog.Sources[level.Index], "$.nextLevel",
+                    $"nextLevel '{level.NextLevel}' does not exist in the loaded catalog"));
+            }
+        }
+    }
+
+    public static void ValidateReferences(
+        LevelDefinition definition,
+        string source,
+        IReadOnlyDictionary<string, PlantDef> plants,
+        IReadOnlyDictionary<string, ZombieDef> zombies,
+        IReadOnlySet<string> levelIds,
+        List<LevelProblem> problems)
+    {
+        if (definition.SeedBank is not null)
+        {
+            for (var i = 0; i < definition.SeedBank.Seeds.Count; i++)
+            {
+                CheckPlant(definition.SeedBank.Seeds[i], $"$.seedBank.seeds[{i}]", source, plants, problems);
+            }
+
+            if (definition.SeedBank.Chooser is not null)
+            {
+                for (var i = 0; i < definition.SeedBank.Chooser.Pool.Count; i++)
+                {
+                    CheckPlant(definition.SeedBank.Chooser.Pool[i], $"$.seedBank.chooser.pool[{i}]", source, plants, problems);
+                }
+            }
+        }
+
+        for (var i = 0; i < definition.AllowedZombies.Count; i++)
+        {
+            var id = definition.AllowedZombies[i];
+            if (!zombies.TryGetValue(id, out var zombie))
+            {
+                problems.Add(new LevelProblem(source, $"$.allowedZombies[{i}]", $"unknown zombie id '{id}'"));
+            }
+            else if (zombie.PickWeight <= 0)
+            {
+                problems.Add(new LevelProblem(source, $"$.allowedZombies[{i}]",
+                    $"zombie '{id}' has pickWeight 0 and cannot be drawn by the point generator (use waves.script for scripted spawns)"));
+            }
+        }
+
+        if (definition.Waves is not null)
+        {
+            for (var i = 0; i < definition.Waves.Script.Count; i++)
+            {
+                var wave = definition.Waves.Script[i];
+                for (var j = 0; j < wave.Zombies.Count; j++)
+                {
+                    var id = wave.Zombies[j];
+                    if (!zombies.ContainsKey(id))
+                    {
+                        problems.Add(new LevelProblem(source, $"$.waves.script[{i}].zombies[{j}]", $"unknown zombie id '{id}'"));
+                    }
+                }
+            }
+
+            if (definition.Waves.Points is not null)
+            {
+                var points = definition.Waves.Points;
+                CheckZombie(points.FlagPlainZombie, "$.waves.points.flagPlainZombie", source, zombies, problems);
+                CheckZombie(points.FlagZombie, "$.waves.points.flagZombie", source, zombies, problems);
+                CheckZombie(points.Introduction?.Zombie, "$.waves.points.introduction.zombie", source, zombies, problems);
+
+                for (var i = 0; i < points.Budgets.Count; i++)
+                {
+                    var budget = points.Budgets[i];
+                    var path = $"$.waves.points.budgets[{budget.Index}]";
+                    CheckZombie(budget.IntroZombie, path + ".introZombie", source, zombies, problems);
+                    for (var j = 0; j < budget.ForcedZombies.Count; j++)
+                    {
+                        CheckZombie(budget.ForcedZombies[j], $"{path}.forcedZombies[{j}]", source, zombies, problems);
+                    }
+
+                    for (var j = 0; j < budget.MissingZombies.Count; j++)
+                    {
+                        CheckZombie(budget.MissingZombies[j], $"{path}.missingZombies[{j}]", source, zombies, problems);
+                    }
+                }
+            }
+        }
+
+        for (var i = 0; i < definition.SpecialEvents.Count; i++)
+        {
+            var specialEvent = definition.SpecialEvents[i];
+            if (string.Equals(specialEvent.Type, "spawnZombie", StringComparison.Ordinal))
+            {
+                CheckZombie(specialEvent.Zombie, $"$.specialEvents[{i}].zombie", source, zombies, problems);
+            }
+        }
+
+        if (definition.Reward is not null)
+        {
+            for (var i = 0; i < definition.Reward.Seeds.Count; i++)
+            {
+                CheckPlant(definition.Reward.Seeds[i], $"$.reward.seeds[{i}]", source, plants, problems);
+            }
+        }
+
+        if (definition.Ui is not null)
+        {
+            var index = 0;
+            foreach (var key in definition.Ui.CardPackets.Keys)
+            {
+                CheckPlant(key, $"$.ui.cardPackets[{index}]", source, plants, problems);
+                index++;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(definition.NextLevel) && !levelIds.Contains(definition.NextLevel))
+        {
+            problems.Add(new LevelProblem(source, "$.nextLevel",
+                $"nextLevel '{definition.NextLevel}' does not exist"));
+        }
+    }
+
+    private static int ValidateTerrain(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Terrain is null)
+        {
+            problems.Add(new LevelProblem(source, "$.terrain", "terrain is required"));
+            return BoardGeometry.MaxRows;
+        }
+
+        var known = LevelInterpreter.TryParseTerrain(definition.Terrain.Kind, out var terrain);
+        if (!known)
+        {
+            problems.Add(new LevelProblem(source, "$.terrain.kind",
+                $"unknown terrain kind '{definition.Terrain.Kind}'; known: {LevelVocab.Allowed(LevelVocab.TerrainKinds)}"));
+        }
+
+        if (definition.Terrain.Rows is < 0 or > BoardGeometry.MaxRows)
+        {
+            problems.Add(new LevelProblem(source, "$.terrain.rows",
+                $"rows {definition.Terrain.Rows} outside 0..{BoardGeometry.MaxRows} (0 = derive from kind)"));
+        }
+
+        var rows = LevelInterpreter.EffectiveRows(definition.Terrain.Kind, definition.Terrain.Rows);
+        var seen = new HashSet<int>();
+        for (var i = 0; i < definition.Terrain.PlayableRows.Count; i++)
+        {
+            var row = definition.Terrain.PlayableRows[i];
+            if (row < 0 || row >= rows)
+            {
+                problems.Add(new LevelProblem(source, $"$.terrain.playableRows[{i}]",
+                    $"row {row} outside 0..{rows - 1}"));
+            }
+            else if (!seen.Add(row))
+            {
+                problems.Add(new LevelProblem(source, $"$.terrain.playableRows[{i}]", $"duplicate playable row {row}"));
+            }
+        }
+
+        return rows;
+    }
+
+    private static void ValidateSeedBank(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.SeedBank is null)
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank", "seedBank is required"));
+            return;
+        }
+
+        var bank = definition.SeedBank;
+        if (!LevelVocab.Contains(LevelVocab.SeedBankModes, bank.Mode))
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank.mode",
+                $"unknown seed bank mode '{bank.Mode}'; known: {LevelVocab.Allowed(LevelVocab.SeedBankModes)}"));
+        }
+
+        if (bank.Capacity is < 1 or > SimConstants.SeedBankCapacity)
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank.capacity",
+                $"capacity {bank.Capacity} outside 1..{SimConstants.SeedBankCapacity}"));
+        }
+
+        var capacity = Math.Clamp(bank.Capacity, 1, SimConstants.SeedBankCapacity);
+        if (string.Equals(bank.Mode, "chooser", StringComparison.Ordinal))
+        {
+            if (bank.Seeds.Count > 0)
+            {
+                problems.Add(new LevelProblem(source, "$.seedBank.seeds",
+                    "chooser mode uses seedBank.chooser.pool; seedBank.seeds is only for locked/auto"));
+            }
+
+            if (bank.Chooser is null)
+            {
+                problems.Add(new LevelProblem(source, "$.seedBank.chooser", "required when seedBank.mode=chooser"));
+                return;
+            }
+
+            if (bank.Chooser.Required < 1 || bank.Chooser.Required > capacity)
+            {
+                problems.Add(new LevelProblem(source, "$.seedBank.chooser.required",
+                    $"required {bank.Chooser.Required} outside 1..{capacity}"));
+            }
+
+            CheckUniqueStrings(bank.Chooser.Pool, "$.seedBank.chooser.pool", source, problems);
+            if (bank.Chooser.Pool.Count > 0 && bank.Chooser.Required > bank.Chooser.Pool.Count)
+            {
+                problems.Add(new LevelProblem(source, "$.seedBank.chooser.required",
+                    $"required {bank.Chooser.Required} exceeds chooser pool size {bank.Chooser.Pool.Count}"));
+            }
+
+            return;
+        }
+
+        if (bank.Chooser is not null)
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank.chooser", "only valid when seedBank.mode=chooser"));
+        }
+
+        if (bank.Seeds.Count == 0)
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank.seeds", "at least one seed id is required for locked/auto mode"));
+        }
+
+        if (bank.Seeds.Count > capacity)
+        {
+            problems.Add(new LevelProblem(source, "$.seedBank.seeds",
+                $"seeds count {bank.Seeds.Count} exceeds capacity {capacity}"));
+        }
+
+        CheckUniqueStrings(bank.Seeds, "$.seedBank.seeds", source, problems);
+    }
+
+    private static void ValidateAllowedZombies(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        CheckUniqueStrings(definition.AllowedZombies, "$.allowedZombies", source, problems);
+    }
+
+    private static void ValidateWaves(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Waves is null)
+        {
+            problems.Add(new LevelProblem(source, "$.waves", "waves is required"));
+            return;
+        }
+
+        var waves = definition.Waves;
+        if (!LevelVocab.Contains(LevelVocab.WaveModes, waves.Mode))
+        {
+            problems.Add(new LevelProblem(source, "$.waves.mode",
+                $"unknown wave mode '{waves.Mode}'; known: {LevelVocab.Allowed(LevelVocab.WaveModes)}"));
+        }
+
+        if (waves.Count is < 1 or > SimConstants.MaxZombieWaves)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.count",
+                $"count {waves.Count} outside 1..{SimConstants.MaxZombieWaves}"));
+        }
+
+        if (waves.FirstCountdown is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.firstCountdown",
+                $"firstCountdown {waves.FirstCountdown} outside 0..{MaxTickValue}"));
+        }
+
+
+
+        if (waves.HugeWave is null)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.hugeWave", "must not be null"));
+        }
+        else if (waves.HugeWave.WarningTicks is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.hugeWave.warningTicks",
+                $"warningTicks {waves.HugeWave.WarningTicks} outside 0..{MaxTickValue}"));
+        }
+        else if (waves.HugeWave.TriggerAtCountdown is < 0 or > 100_000)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.hugeWave.triggerAtCountdown",
+                $"triggerAtCountdown {waves.HugeWave.TriggerAtCountdown} outside 0..100000"));
+        }
+
+        ValidateHealthAdvance(waves.HealthAdvance, "$.waves.healthAdvance", source, problems);
+
+        if (string.Equals(waves.Mode, "script", StringComparison.Ordinal))
+        {
+            if (waves.Points is not null)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.points", "only valid when waves.mode=points"));
+            }
+
+            if (waves.Script.Count != waves.Count)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.script",
+                    $"script has {waves.Script.Count} waves but waves.count is {waves.Count}"));
+            }
+
+            if (waves.Script.Count > 0 && waves.Script[0].Countdown != waves.FirstCountdown)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.script[0].countdown",
+                    $"first script wave countdown {waves.Script[0].Countdown} must equal waves.firstCountdown {waves.FirstCountdown}"));
+            }
+
+            for (var i = 0; i < waves.Script.Count; i++)
+            {
+                var wave = waves.Script[i];
+                if (wave.Countdown is < 0 or > MaxTickValue)
+                {
+                    problems.Add(new LevelProblem(source, $"$.waves.script[{i}].countdown",
+                        $"countdown {wave.Countdown} outside 0..{MaxTickValue}"));
+                }
+
+                if (wave.Zombies.Count > SimConstants.MaxZombiesInWave)
+                {
+                    problems.Add(new LevelProblem(source, $"$.waves.script[{i}].zombies",
+                        $"{wave.Zombies.Count} zombies exceeds the {SimConstants.MaxZombiesInWave} per-wave limit"));
+                }
+
+                for (var j = 0; j < wave.Zombies.Count; j++)
+                {
+                    if (string.IsNullOrWhiteSpace(wave.Zombies[j]))
+                    {
+                        problems.Add(new LevelProblem(source, $"$.waves.script[{i}].zombies[{j}]", "zombie id must not be empty"));
+                    }
+                }
+            }
+
+            return;
+        }
+
+        if (string.Equals(waves.Mode, "points", StringComparison.Ordinal))
+        {
+            if (waves.Script.Count > 0)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.script", "only valid when waves.mode=script"));
+            }
+
+            if (waves.Points is null)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.points", "required when waves.mode=points"));
+                return;
+            }
+
+            ValidatePoints(definition, waves, source, problems);
+        }
+    }
+
+    private static void ValidatePoints(LevelDefinition definition, LevelWavesDefinition waves, string source, List<LevelProblem> problems)
+    {
+        var points = waves.Points!;
+        if (points.BasePoints is < 1 or > 100)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.basePoints", $"basePoints {points.BasePoints} outside 1..100"));
+        }
+
+        if (points.PointsEveryWaves is < 1 or > 100)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.pointsEveryWaves",
+                $"pointsEveryWaves {points.PointsEveryWaves} outside 1..100"));
+        }
+
+        if (points.PointsStep is < 0 or > 100)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.pointsStep", $"pointsStep {points.PointsStep} outside 0..100"));
+        }
+
+        if (points.MaxZombiesPerWave is < 1 or > SimConstants.MaxZombiesInWave)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.maxZombiesPerWave",
+                $"maxZombiesPerWave {points.MaxZombiesPerWave} outside 1..{SimConstants.MaxZombiesInWave}"));
+        }
+
+        if (points.FlagWaveEvery is < 0 or > 100)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.flagWaveEvery",
+                $"flagWaveEvery {points.FlagWaveEvery} outside 0..100"));
+        }
+
+        if (points.FlagPointMultiplier is < 1 or > 10)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.flagPointMultiplier",
+                $"flagPointMultiplier {points.FlagPointMultiplier} outside 1..10"));
+        }
+
+        if (points.FlagPlainZombieCap is < 0 or > SimConstants.MaxZombiesInWave)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.flagPlainZombieCap",
+                $"flagPlainZombieCap {points.FlagPlainZombieCap} outside 0..{SimConstants.MaxZombiesInWave}"));
+        }
+
+        if (points.FlagPlainZombieCap > 0 && string.IsNullOrWhiteSpace(points.FlagPlainZombie))
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.flagPlainZombie",
+                "required when flagPlainZombieCap > 0"));
+        }
+
+        var seenFlags = new HashSet<int>();
+        for (var i = 0; i < points.FlagWaves.Count; i++)
+        {
+            var index = points.FlagWaves[i];
+            if (index < 0 || index >= waves.Count)
+            {
+                problems.Add(new LevelProblem(source, $"$.waves.points.flagWaves[{i}]",
+                    $"flag wave index {index} outside 0..{waves.Count - 1}"));
+            }
+            else if (!seenFlags.Add(index))
+            {
+                problems.Add(new LevelProblem(source, $"$.waves.points.flagWaves[{i}]", $"duplicate flag wave index {index}"));
+            }
+        }
+
+        foreach (var pair in points.PointsByWave)
+        {
+            if (!int.TryParse(pair.Key, out var waveIndex))
+            {
+                problems.Add(new LevelProblem(source, $"$.waves.points.pointsByWave['{pair.Key}']",
+                    "key must be a wave index (0-based integer)"));
+                continue;
+            }
+
+            if (waveIndex < 0 || waveIndex >= waves.Count)
+            {
+                problems.Add(new LevelProblem(source, $"$.waves.points.pointsByWave['{pair.Key}']",
+                    $"wave index {waveIndex} outside 0..{waves.Count - 1}"));
+            }
+
+            if (pair.Value is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, $"$.waves.points.pointsByWave['{pair.Key}']",
+                    $"points {pair.Value} outside 0..1000"));
+            }
+        }
+
+        if (points.Countdown is null)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.countdown", "must not be null"));
+        }
+        else
+        {
+            if (points.Countdown.Normal is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.points.countdown.normal",
+                    $"normal {points.Countdown.Normal} outside 0..{MaxTickValue}"));
+            }
+
+            if (points.Countdown.RandomRange is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.points.countdown.randomRange",
+                    $"randomRange {points.Countdown.RandomRange} outside 0..{MaxTickValue}"));
+            }
+
+            if (points.Countdown.AfterFlag is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.points.countdown.afterFlag",
+                    $"afterFlag {points.Countdown.AfterFlag} outside 0..{MaxTickValue}"));
+            }
+        }
+
+        if (points.Introduction is null)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.introduction", "must not be null"));
+        }
+
+        if (!LevelVocab.Contains(LevelVocab.ZombiePoolStrategies, points.ZombiePool))
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.zombiePool",
+                $"unknown pool strategy '{points.ZombiePool}'; known: {LevelVocab.Allowed(LevelVocab.ZombiePoolStrategies)}"));
+        }
+
+        if (string.Equals(points.ZombiePool, "allowedZombies", StringComparison.Ordinal) &&
+            definition.AllowedZombies.Count == 0)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.zombiePool",
+                "pool strategy allowedZombies requires a non-empty allowedZombies list; " +
+                "use \"autoByStartingLevel\" for levels that have no explicit list yet"));
+        }
+
+        if (points.PointMultiplier is < 0.1 or > 100)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.pointMultiplier",
+                $"pointMultiplier {points.PointMultiplier} outside 0.1..100"));
+        }
+
+        ValidateBudgets(waves, source, problems);
+    }
+
+    private static void ValidateBudgets(LevelWavesDefinition waves, string source, List<LevelProblem> problems)
+    {
+        var points = waves.Points!;
+        if (points.Budgets.Count == 0)
+        {
+            return;
+        }
+
+        if (points.Budgets.Count != waves.Count)
+        {
+            problems.Add(new LevelProblem(source, "$.waves.points.budgets",
+                $"budgets has {points.Budgets.Count} entries but waves.count is {waves.Count}"));
+        }
+
+        var seen = new HashSet<int>();
+        foreach (var budget in points.Budgets)
+        {
+            var path = $"$.waves.points.budgets[{budget.Index}]";
+            if (budget.Index < 0 || budget.Index >= waves.Count)
+            {
+                problems.Add(new LevelProblem(source, path + ".index",
+                    $"index {budget.Index} outside 0..{waves.Count - 1}"));
+            }
+            else if (!seen.Add(budget.Index))
+            {
+                problems.Add(new LevelProblem(source, path + ".index", $"duplicate budget index {budget.Index}"));
+            }
+
+            if (budget.BasePoints is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, path + ".basePoints", $"basePoints {budget.BasePoints} outside 0..1000"));
+            }
+
+            if (budget.PlainNormals is < 0 or > SimConstants.MaxZombiesInWave)
+            {
+                problems.Add(new LevelProblem(source, path + ".plainNormals",
+                    $"plainNormals {budget.PlainNormals} outside 0..{SimConstants.MaxZombiesInWave}"));
+            }
+
+            // pointsAfterFlag / pointsAfterMultiplier / pointsAfterMissing are the reverse-engineered
+            // accounting trace: they may go negative when forced cost exceeds the budget (e.g. 1-8
+            // final wave). Only spendBudget (the operative value) must be non-negative.
+            if (budget.PointsAfterFlag is < -1_000_000 or > 1_000_000)
+            {
+                problems.Add(new LevelProblem(source, path + ".pointsAfterFlag",
+                    $"pointsAfterFlag {budget.PointsAfterFlag} outside -1000000..1000000"));
+            }
+
+            if (budget.PointMultiplier is < 0.1 or > 100)
+            {
+                problems.Add(new LevelProblem(source, path + ".pointMultiplier",
+                    $"pointMultiplier {budget.PointMultiplier} outside 0.1..100"));
+            }
+
+            if (budget.PointsAfterMultiplier is < -1_000_000 or > 1_000_000)
+            {
+                problems.Add(new LevelProblem(source, path + ".pointsAfterMultiplier",
+                    $"pointsAfterMultiplier {budget.PointsAfterMultiplier} outside -1000000..1000000"));
+            }
+
+            if (budget.PointsAfterMissing is < -1_000_000 or > 1_000_000)
+            {
+                problems.Add(new LevelProblem(source, path + ".pointsAfterMissing",
+                    $"pointsAfterMissing {budget.PointsAfterMissing} outside -1000000..1000000"));
+            }
+
+            if (budget.SpendBudget is < 0 or > 1_000_000)
+            {
+                problems.Add(new LevelProblem(source, path + ".spendBudget",
+                    $"spendBudget {budget.SpendBudget} outside 0..1000000"));
+            }
+
+            if (budget.ForcedZombies.Count > SimConstants.MaxZombiesInWave ||
+                budget.MissingZombies.Count > SimConstants.MaxZombiesInWave)
+            {
+                problems.Add(new LevelProblem(source, path,
+                    $"forced+missing zombies exceed the {SimConstants.MaxZombiesInWave} per-wave limit"));
+            }
+
+            CheckEntries(budget.ForcedZombies, path + ".forcedZombies", source, problems);
+            CheckEntries(budget.MissingZombies, path + ".missingZombies", source, problems);
+
+            var expectedFlag = ResolveExpectedFlag(points, budget.Index);
+            if (expectedFlag.HasValue && expectedFlag.Value != budget.IsFlag)
+            {
+                problems.Add(new LevelProblem(source, path + ".isFlag",
+                    $"isFlag {budget.IsFlag} disagrees with flagWaves/flagWaveEvery (expected {expectedFlag.Value})"));
+            }
+        }
+    }
+
+    private static bool? ResolveExpectedFlag(LevelPointRulesDefinition points, int waveIndex)
+    {
+        if (points.FlagWaves.Count > 0)
+        {
+            return points.FlagWaves.Contains(waveIndex);
+        }
+
+        if (points.FlagWaveEvery > 0)
+        {
+            return waveIndex % points.FlagWaveEvery == points.FlagWaveEvery - 1;
+        }
+
+        return null;
+    }
+
+    private static void CheckEntries(List<string> values, string path, string source, List<LevelProblem> problems)
+    {
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(values[i]))
+            {
+                problems.Add(new LevelProblem(source, $"{path}[{i}]", "zombie id must not be empty"));
+            }
+        }
+    }
+
+    private static void ValidateHealthAdvance(
+        LevelHealthAdvanceDefinition? health,
+        string path,
+        string source,
+        List<LevelProblem> problems)
+    {
+        if (health is null)
+        {
+            problems.Add(new LevelProblem(source, path, "must not be null"));
+            return;
+        }
+
+        if (health.MinFraction is < 0 or > 1)
+        {
+            problems.Add(new LevelProblem(source, path + ".minFraction", $"minFraction {health.MinFraction} outside 0..1"));
+        }
+
+        if (health.MaxFraction is < 0 or > 1)
+        {
+            problems.Add(new LevelProblem(source, path + ".maxFraction", $"maxFraction {health.MaxFraction} outside 0..1"));
+        }
+
+        if (health.MinFraction > health.MaxFraction)
+        {
+            problems.Add(new LevelProblem(source, path + ".minFraction", "minFraction must be <= maxFraction"));
+        }
+
+        if (health.FloorCountdown is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, path + ".floorCountdown",
+                $"floorCountdown {health.FloorCountdown} outside 0..{MaxTickValue}"));
+        }
+
+        if (health.MinElapsedTicks is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, path + ".minElapsedTicks",
+                $"minElapsedTicks {health.MinElapsedTicks} outside 0..{MaxTickValue}"));
+        }
+    }
+
+    private static void ValidateTutorial(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Tutorial is null)
+        {
+            return;
+        }
+
+        if (definition.Tutorial.RequiredPlants is < 0 or > 10)
+        {
+            problems.Add(new LevelProblem(source, "$.tutorial.requiredPlants",
+                $"requiredPlants {definition.Tutorial.RequiredPlants} outside 0..10"));
+        }
+
+        var blockStates = new HashSet<int>();
+        for (var i = 0; i < definition.Tutorial.BlockSpawningStates.Count; i++)
+        {
+            var state = definition.Tutorial.BlockSpawningStates[i];
+            if (state is < 0 or > 255)
+            {
+                problems.Add(new LevelProblem(source, $"$.tutorial.blockSpawningStates[{i}]",
+                    $"state {state} outside 0..255"));
+            }
+            else if (!blockStates.Add(state))
+            {
+                problems.Add(new LevelProblem(source, $"$.tutorial.blockSpawningStates[{i}]",
+                    $"duplicate state {state}"));
+            }
+        }
+
+        for (var i = 0; i < definition.Tutorial.Steps.Count; i++)
+        {
+            var step = definition.Tutorial.Steps[i];
+            var path = $"$.tutorial.steps[{i}]";
+
+            if (step.State is < 0 or > 255)
+            {
+                problems.Add(new LevelProblem(source, path + ".state", $"state {step.State} outside 0..255"));
+            }
+
+            if (step.OnEnter is not null)
+            {
+                CheckOptionalTick(step.OnEnter.SunCountdownTicks, path + ".onEnter.sunCountdownTicks", source, problems);
+                CheckOptionalTick(step.OnEnter.ZombieCountdownTicks, path + ".onEnter.zombieCountdownTicks", source, problems);
+                CheckOptionalTick(step.OnEnter.ZombieCountdownStartTicks, path + ".onEnter.zombieCountdownStartTicks", source, problems);
+            }
+            if (!LevelVocab.Contains(LevelVocab.TutorialTriggers, step.Trigger))
+            {
+                problems.Add(new LevelProblem(source, path + ".trigger",
+                    $"unknown trigger '{step.Trigger}'; known: {LevelVocab.Allowed(LevelVocab.TutorialTriggers)}"));
+            }
+
+            if (!LevelVocab.Contains(LevelVocab.TutorialActions, step.Action))
+            {
+                problems.Add(new LevelProblem(source, path + ".action",
+                    $"unknown action '{step.Action}'; known: {LevelVocab.Allowed(LevelVocab.TutorialActions)}"));
+            }
+
+            if (!LevelVocab.Contains(LevelVocab.TutorialHighlights, step.Highlight))
+            {
+                problems.Add(new LevelProblem(source, path + ".highlight",
+                    $"unknown highlight '{step.Highlight}'; known: <empty>, {LevelVocab.Allowed(LevelVocab.TutorialHighlights)}"));
+            }
+
+            if (string.Equals(step.Trigger, "tick", StringComparison.Ordinal) && step.AtTick < 0)
+            {
+                problems.Add(new LevelProblem(source, path + ".atTick", "required when trigger=tick"));
+            }
+
+            if (step.AtTick >= 0 && step.AtTick > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, path + ".atTick", $"atTick {step.AtTick} outside 0..{MaxTickValue}"));
+            }
+
+            if (string.Equals(step.Trigger, "waveStarted", StringComparison.Ordinal) && definition.Waves is not null &&
+                (step.AtWave < 0 || step.AtWave >= definition.Waves.Count))
+            {
+                problems.Add(new LevelProblem(source, path + ".atWave",
+                    $"atWave {step.AtWave} outside 0..{definition.Waves.Count - 1}"));
+            }
+
+        }
+    }
+
+    private static void CheckOptionalTick(int? value, string path, string source, List<LevelProblem> problems)
+    {
+        if (value is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, path, $"tick value {value} outside 0..{MaxTickValue}"));
+        }
+    }
+
+    private static void ValidateSpecialEvents(
+        LevelDefinition definition,
+        string source,
+        int rows,
+        List<LevelProblem> problems)
+    {
+        for (var i = 0; i < definition.SpecialEvents.Count; i++)
+        {
+            var specialEvent = definition.SpecialEvents[i];
+            var path = $"$.specialEvents[{i}]";
+            if (!LevelVocab.Contains(LevelVocab.SpecialEventTypes, specialEvent.Type))
+            {
+                problems.Add(new LevelProblem(source, path + ".type",
+                    $"unknown event type '{specialEvent.Type}'; known: {LevelVocab.Allowed(LevelVocab.SpecialEventTypes)}"));
+                continue;
+            }
+
+            if (specialEvent.AtTick < 0 && specialEvent.AtWave < 0)
+            {
+                problems.Add(new LevelProblem(source, path, "needs atTick >= 0 or atWave >= 0"));
+            }
+
+            if (specialEvent.AtTick > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, path + ".atTick", $"atTick {specialEvent.AtTick} outside 0..{MaxTickValue}"));
+            }
+
+            if (specialEvent.AtWave >= 0 && definition.Waves is not null && specialEvent.AtWave >= definition.Waves.Count)
+            {
+                problems.Add(new LevelProblem(source, path + ".atWave",
+                    $"atWave {specialEvent.AtWave} outside 0..{definition.Waves.Count - 1}"));
+            }
+
+            switch (specialEvent.Type)
+            {
+                case "spawnZombie":
+                    if (string.IsNullOrWhiteSpace(specialEvent.Zombie))
+                    {
+                        problems.Add(new LevelProblem(source, path + ".zombie", "required for spawnZombie"));
+                    }
+
+                    if (specialEvent.Count is < 1 or > SimConstants.MaxZombiesInWave)
+                    {
+                        problems.Add(new LevelProblem(source, path + ".count",
+                            $"count {specialEvent.Count} outside 1..{SimConstants.MaxZombiesInWave}"));
+                    }
+
+                    if (specialEvent.Row < -1 || specialEvent.Row >= rows)
+                    {
+                        problems.Add(new LevelProblem(source, path + ".row",
+                            $"row {specialEvent.Row} outside -1..{rows - 1}"));
+                    }
+
+                    break;
+                case "hint":
+                    if (string.IsNullOrWhiteSpace(specialEvent.Text))
+                    {
+                        problems.Add(new LevelProblem(source, path + ".text", "required for hint"));
+                    }
+
+                    break;
+                case "grantSun":
+                    if (specialEvent.Value is < 1 or > 10_000)
+                    {
+                        problems.Add(new LevelProblem(source, path + ".value",
+                            $"value {specialEvent.Value} outside 1..10000"));
+                    }
+
+                    break;
+                case "playSound":
+                    if (string.IsNullOrWhiteSpace(specialEvent.Sound))
+                    {
+                        problems.Add(new LevelProblem(source, path + ".sound", "required for playSound"));
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static void ValidateReward(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Reward is null)
+        {
+            return;
+        }
+
+        CheckUniqueStrings(definition.Reward.Seeds, "$.reward.seeds", source, problems);
+        if (definition.Reward.Money is < 0 or > 999_999)
+        {
+            problems.Add(new LevelProblem(source, "$.reward.money",
+                $"money {definition.Reward.Money} outside 0..999999"));
+        }
+    }
+
+    private static void ValidateMusic(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Music is null)
+        {
+            problems.Add(new LevelProblem(source, "$.music", "must not be null"));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(definition.Music.Track))
+        {
+            problems.Add(new LevelProblem(source, "$.music.track", "track must not be empty"));
+        }
+
+        if (definition.Music.LoopOffsetSeconds is < 0 or > 86_400)
+        {
+            problems.Add(new LevelProblem(source, "$.music.loopOffsetSeconds",
+                $"loopOffsetSeconds {definition.Music.LoopOffsetSeconds} outside 0..86400"));
+        }
+
+        if (definition.Music.VolumeDb is < -80 or > 24)
+        {
+            problems.Add(new LevelProblem(source, "$.music.volumeDb",
+                $"volumeDb {definition.Music.VolumeDb} outside -80..24"));
+        }
+    }
+
+    private static void ValidateUi(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        if (definition.Ui is null)
+        {
+            problems.Add(new LevelProblem(source, "$.ui", "must not be null"));
+            return;
+        }
+
+        foreach (var pair in definition.Ui.CardPackets)
+        {
+            var path = $"$.ui.cardPackets['{pair.Key}']";
+            if (string.IsNullOrWhiteSpace(pair.Key))
+            {
+                problems.Add(new LevelProblem(source, path, "seed id must not be empty"));
+            }
+
+            if (string.IsNullOrWhiteSpace(pair.Value))
+            {
+                problems.Add(new LevelProblem(source, path, "texture file must not be empty"));
+            }
+        }
+    }
+
+    private static void ValidatePresentation(
+        LevelDefinition definition,
+        string source,
+        int rows,
+        List<LevelProblem> problems)
+    {
+        if (definition.Presentation is null)
+        {
+            problems.Add(new LevelProblem(source, "$.presentation", "must not be null"));
+            return;
+        }
+
+        var presentation = definition.Presentation;
+        if (presentation.BackgroundOffsetX is < -10_000 or > 10_000)
+        {
+            problems.Add(new LevelProblem(source, "$.presentation.backgroundOffsetX",
+                $"backgroundOffsetX {presentation.BackgroundOffsetX} outside -10000..10000"));
+        }
+
+        if (presentation.BackgroundOffsetY is < -10_000 or > 10_000)
+        {
+            problems.Add(new LevelProblem(source, "$.presentation.backgroundOffsetY",
+                $"backgroundOffsetY {presentation.BackgroundOffsetY} outside -10000..10000"));
+        }
+
+        for (var i = 0; i < presentation.SodRows.Count; i++)
+        {
+            var sod = presentation.SodRows[i];
+            var path = $"$.presentation.sodRows[{i}]";
+            if (sod.Row < 0 || sod.Row >= rows)
+            {
+                problems.Add(new LevelProblem(source, path + ".row", $"row {sod.Row} outside 0..{rows - 1}"));
+            }
+
+            if (string.IsNullOrWhiteSpace(sod.Texture))
+            {
+                problems.Add(new LevelProblem(source, path + ".texture", "texture must not be empty"));
+            }
+        }
+
+        if (presentation.HintBand is not null)
+        {
+            if (presentation.HintBand.Y is < -1000 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, "$.presentation.hintBand.y",
+                    $"y {presentation.HintBand.Y} outside -1000..1000"));
+            }
+
+            if (presentation.HintBand.Height is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, "$.presentation.hintBand.height",
+                    $"height {presentation.HintBand.Height} outside 0..1000"));
+            }
+        }
+
+        if (!LevelVocab.Contains(LevelVocab.FlagMeterModes, presentation.FlagMeter))
+        {
+            problems.Add(new LevelProblem(source, "$.presentation.flagMeter",
+                $"unknown flagMeter mode '{presentation.FlagMeter}'; known: {LevelVocab.Allowed(LevelVocab.FlagMeterModes)}"));
+        }
+    }
+
+    private static void CheckUniqueStrings(
+        List<string> values,
+        string path,
+        string source,
+        List<LevelProblem> problems)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < values.Count; i++)
+        {
+            var value = values[i];
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                problems.Add(new LevelProblem(source, $"{path}[{i}]", "value must not be empty"));
+                continue;
+            }
+
+            if (!seen.Add(value))
+            {
+                problems.Add(new LevelProblem(source, $"{path}[{i}]", $"duplicate value '{value}'"));
+            }
+        }
+    }
+
+    private static void CheckPlant(
+        string id,
+        string path,
+        string source,
+        IReadOnlyDictionary<string, PlantDef> plants,
+        List<LevelProblem> problems)
+    {
+        if (!plants.ContainsKey(id))
+        {
+            problems.Add(new LevelProblem(source, path, $"unknown seed id '{id}'"));
+        }
+    }
+
+    private static void CheckZombie(
+        string? id,
+        string path,
+        string source,
+        IReadOnlyDictionary<string, ZombieDef> zombies,
+        List<LevelProblem> problems)
+    {
+        if (!string.IsNullOrEmpty(id) && !zombies.ContainsKey(id))
+        {
+            problems.Add(new LevelProblem(source, path, $"unknown zombie id '{id}'"));
+        }
+    }
+}

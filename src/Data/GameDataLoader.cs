@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PVZGodotZP.Core;
-using PVZGodotZP.Simulation;
 
 namespace PVZGodotZP.Data;
 
@@ -19,14 +18,17 @@ public sealed class GameDataValidationException : Exception
 
 /// <summary>
 /// Loads the baseline 1.0.0.1051 tables from embedded JSON, a directory, or a priority stack of
-/// directories (the last one wins per entry). The priority stack is the seed of the future Mod pipeline.
+/// directories (the last one wins per entry). Level data is loaded from one JSON per level
+/// (embedded <c>PVZGodotZP.Data.Levels.*.json</c>, directory <c>&lt;data&gt;/Levels/*.json</c>, or the
+/// legacy aggregate <c>levels.json</c> for mod compatibility).
 /// </summary>
 public static class GameDataLoader
 {
     private const string PlantsResource = "PVZGodotZP.Data.plants.json";
     private const string ZombiesResource = "PVZGodotZP.Data.zombies.json";
     private const string WavesResource = "PVZGodotZP.Data.waves.json";
-    private const string LevelsResource = "PVZGodotZP.Data.levels.json";
+    private const string LegacyLevelsFileName = "levels.json";
+    private const string LevelsDirectoryName = "Levels";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -36,19 +38,24 @@ public static class GameDataLoader
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static GameData LoadEmbedded()
+    /// <summary>Loads the embedded baseline. External <c>--level-file</c>/<c>--level-dir</c> overrides apply.</summary>
+    public static GameData LoadEmbedded() => LoadEmbedded(LevelLoader.CreateDefaultOptions());
+
+    /// <summary>Loads the embedded baseline with explicit level sources (embedded / directory / single file).</summary>
+    public static GameData LoadEmbedded(LevelLoadOptions levelOptions)
     {
+        ArgumentNullException.ThrowIfNull(levelOptions);
         var assembly = typeof(GameDataLoader).Assembly;
         var plants = ReadEmbedded<PlantsFile>(assembly, PlantsResource);
         var zombies = ReadEmbedded<ZombiesFile>(assembly, ZombiesResource);
         var waves = ReadEmbedded<WavesFile>(assembly, WavesResource);
-        var levels = ReadEmbedded<LevelsFile>(assembly, LevelsResource);
+        var catalog = LevelLoader.Load(levelOptions);
 
         var data = Build(
             plants.VersionProfile,
             plants.Plants,
             zombies.Zombies,
-            levels.Levels,
+            ProjectLevels(catalog, zombies.Zombies),
             waves.Waves);
 
         Validate(data);
@@ -66,13 +73,13 @@ public static class GameDataLoader
         var plants = ReadFile<PlantsFile>(Path.Combine(directory, "plants.json"));
         var zombies = ReadFile<ZombiesFile>(Path.Combine(directory, "zombies.json"));
         var waves = ReadFile<WavesFile>(Path.Combine(directory, "waves.json"));
-        var levels = ReadFile<LevelsFile>(Path.Combine(directory, "levels.json"));
+        var levels = ReadLevelsFromDirectory(directory, zombies.Zombies);
 
         var data = Build(
             plants.VersionProfile,
             plants.Plants,
             zombies.Zombies,
-            levels.Levels,
+            levels,
             waves.Waves);
 
         Validate(data);
@@ -123,7 +130,7 @@ public static class GameDataLoader
             levels[level.Index] = level;
         }
 
-        var waves = overlay.Waves.Count == 50 ? overlay.Waves : baseData.Waves;
+        var waves = overlay.Waves.Count == baseData.Waves.Count ? overlay.Waves : baseData.Waves;
 
         return Build(
             overlay.VersionProfile,
@@ -170,10 +177,26 @@ public static class GameDataLoader
             }
         }
 
-        if (data.Levels.Count != 50)
+        ValidateLevels(data, errors);
+
+        if (errors.Count > 0)
         {
-            errors.Add($"Expected 50 levels, got {data.Levels.Count}.");
+            throw new GameDataValidationException(errors);
         }
+    }
+
+    private static void ValidateLevels(GameData data, List<string> errors)
+    {
+        if (data.Levels.Count == 0)
+        {
+            errors.Add("At least one level is required.");
+            return;
+        }
+
+        var plantsById = data.Plants.ToDictionary(plant => plant.Id, StringComparer.Ordinal);
+        var zombiesById = data.Zombies.ToDictionary(zombie => zombie.Id, StringComparer.Ordinal);
+        var levelIds = new HashSet<string>(data.Levels.Select(level => level.Id), StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
 
         for (var i = 0; i < data.Levels.Count; i++)
         {
@@ -183,14 +206,24 @@ public static class GameDataLoader
                 errors.Add($"Level at position {i} has index {level.Index}; expected {i + 1}.");
             }
 
-            if (level.WaveCount != data.Waves[i])
+            if (string.IsNullOrWhiteSpace(level.Id) || !ids.Add(level.Id))
+            {
+                errors.Add($"Duplicate or empty level id '{level.Id}'.");
+            }
+
+            if (level.WaveCount is < 1 or > SimConstants.MaxZombieWaves)
+            {
+                errors.Add($"Level {level.Id} waveCount {level.WaveCount} is outside 1..{SimConstants.MaxZombieWaves}.");
+            }
+
+            if (i < data.Waves.Count && level.WaveCount != data.Waves[i])
             {
                 errors.Add($"Level {level.Id} waveCount {level.WaveCount} != wave table {data.Waves[i]}.");
             }
 
-            if (level.Rows != BoardGeometry.RowsFor(level.Background))
+            if (level.Rows is < 1 or > BoardGeometry.MaxRows)
             {
-                errors.Add($"Level {level.Id} rows {level.Rows} does not match terrain {level.Background}.");
+                errors.Add($"Level {level.Id} rows {level.Rows} is outside 1..{BoardGeometry.MaxRows}.");
             }
 
             if (level.PlayableRows.Count > 0)
@@ -221,7 +254,7 @@ public static class GameDataLoader
 
             foreach (var zombieId in level.AllowedZombies)
             {
-                var zombie = data.Zombies.FirstOrDefault(z => z.Id == zombieId);
+                var zombie = data.Zombies.FirstOrDefault(item => item.Id == zombieId);
                 if (zombie is null || zombie.PickWeight <= 0)
                 {
                     errors.Add($"Level {level.Id} allow list references invalid/zero-weight zombie '{zombieId}'.");
@@ -256,13 +289,63 @@ public static class GameDataLoader
                     }
                 }
             }
+
+            if (!level.Definition.IsDefined)
+            {
+                continue;
+            }
+
+            var source = $"level {level.Id}";
+            var levelProblems = new List<LevelProblem>();
+            LevelValidator.ValidateStructure(level.Definition, source, levelProblems);
+            LevelValidator.ValidateReferences(level.Definition, source, plantsById, zombiesById, levelIds, levelProblems);
+            foreach (var problem in levelProblems)
+            {
+                errors.Add(problem.ToString());
+            }
+
+            if (level.Definition.Index != level.Index)
+            {
+                errors.Add($"{source}: definition index {level.Definition.Index} does not match projected index {level.Index}.");
+            }
+
+            if (level.Definition.Waves is not null && level.Definition.Waves.Count != level.WaveCount)
+            {
+                errors.Add($"{source}: definition wave count {level.Definition.Waves.Count} does not match projected waveCount {level.WaveCount}.");
+            }
         }
+    }
 
-
-        if (errors.Count > 0)
+    private static IReadOnlyList<LevelDef> ReadLevelsFromDirectory(string directory, IReadOnlyList<ZombieDef> zombies)
+    {
+        var legacyPath = Path.Combine(directory, LegacyLevelsFileName);
+        if (File.Exists(legacyPath))
         {
-            throw new GameDataValidationException(errors);
+            return ReadFile<LevelsFile>(legacyPath).Levels;
         }
+
+        var levelsDirectory = Path.Combine(directory, LevelsDirectoryName);
+        if (Directory.Exists(levelsDirectory))
+        {
+            var catalog = LevelLoader.LoadDirectory(levelsDirectory);
+            return ProjectLevels(catalog, zombies);
+        }
+
+        throw new FileNotFoundException(
+            $"Required level data not found: {legacyPath} or directory {levelsDirectory}",
+            legacyPath);
+    }
+
+    private static IReadOnlyList<LevelDef> ProjectLevels(LevelCatalog catalog, IReadOnlyList<ZombieDef> zombies)
+    {
+        var byId = zombies.ToDictionary(zombie => zombie.Id, StringComparer.Ordinal);
+        var levels = new List<LevelDef>(catalog.Levels.Count);
+        foreach (var definition in catalog.Levels)
+        {
+            levels.Add(LevelProjection.ToLevelDef(definition, byId));
+        }
+
+        return levels;
     }
 
     private static void ValidatePlants(GameData data, List<string> errors)

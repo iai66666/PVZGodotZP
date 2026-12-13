@@ -30,6 +30,40 @@ public class Mt19937Tests
         }
     }
 
+    // Original 1.0.0.1051 Rand helpers mask the tempered output to 31 bits.
+    [Fact]
+    public void Seed5489_MaskedOutput_MatchesOriginalRandMask()
+    {
+        var rng = new Mt19937(5489);
+        var expected = new uint[] { 1351727964u, 581869302u, 1742863086u, 1438850937u, 545404204u };
+
+        foreach (var value in expected)
+        {
+            Assert.Equal(value, rng.NextUInt31());
+        }
+    }
+
+    [Fact]
+    public void NextBelow_Is31BitModulo()
+    {
+        var rng = new Mt19937(5489);
+        var expected = new[] { 964, 302, 86, 937, 204 };
+
+        foreach (var value in expected)
+        {
+            Assert.Equal(value, rng.NextBelow(1000));
+        }
+    }
+
+    [Fact]
+    public void NextFloatRange_UsesOne31BitDraw()
+    {
+        var rng = new Mt19937(5489);
+
+        Assert.Equal(1351727964u / 2147483647.0, rng.NextFloatRange(1.0), 12);
+        Assert.InRange(rng.NextFloatRange(0.15), 0.0, 0.15);
+    }
+
     [Fact]
     public void SameSeed_ProducesSameSequence()
     {

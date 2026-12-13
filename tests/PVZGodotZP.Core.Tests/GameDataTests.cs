@@ -74,7 +74,7 @@ public class GameDataTests
     {
         var data = GameDataLoader.LoadEmbedded();
 
-        Assert.Equal(5, data.Waves[0]);
+        Assert.Equal(4, data.Waves[0]); // Ghidra 0x6A34E8: 1-1 has 4 waves, not the old placeholder 5.
         Assert.Equal(20, data.Waves[9]);
         Assert.Equal(30, data.Waves[49]);
     }
@@ -86,7 +86,7 @@ public class GameDataTests
 
         Assert.Equal(150, data.GetLevel(1).StartingSun);
         Assert.Equal(1, data.GetLevel(1).AvailableSeedCount);
-        Assert.Equal(5, data.GetLevel(1).WaveCount);
+        Assert.Equal(4, data.GetLevel(1).WaveCount); // Ghidra: 1-1 is 4 waves (1/1/1/2 zombies).
         Assert.Equal(TerrainKind.Day, data.GetLevel(1).Background);
         Assert.Equal(50, data.GetLevel(2).StartingSun);
         Assert.Equal(5000, data.GetLevel(2).FirstWaveCountdownTicks);

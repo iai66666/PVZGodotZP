@@ -2156,7 +2156,10 @@ public partial class BattleScene : Control
         while (noDefenseTicks++ < 12000 && noDefenseWorld.Phase == GamePhase.Playing)
             noDefenseWorld.Step();
         Check("1-1 no-defense outcome reaches loss", noDefenseWorld.Phase == GamePhase.Lost);
-        Check("1-1 explicit five zombies", noDefenseWorld.Level.Waves.Sum(wave => wave.Zombies.Count) == 5);
+        var plannedZombies = noDefenseWorld.Plan.Waves.Points!.Budgets.Sum(budget =>
+            budget.SpendBudget + budget.ForcedZombieTypeIndices.Count + budget.MissingZombieTypeIndices.Count +
+            (budget.IntroZombieTypeIndex >= 0 ? 1 : 0));
+        Check("1-1 exact five zombies", plannedZombies == 5);
         Check("audio hooks fired", _audio.Cues.Count > 0);
         GD.Print($"SELFTEST SUMMARY passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
         GetTree().Quit(failed == 0 ? 0 : 1);

@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 2,
+  "index": 1,
+  "id": "1-1",
+  "area": 1,
+  "sub": 1,
+  "type": "tutorial",
+  "terrain": {
+    "kind": "day",
+    "rows": 5,
+    "playableRows": [
+      2
+    ]
+  },
+  "startingSun": 150,
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 10,
+    "seeds": [
+      "PEASHOOTER"
+    ]
+  },
+  "allowedZombies": [
+    "ZOMBIE"
+  ],
+  "waves": {
+    "mode": "points",
+    "count": 4,
+    "firstCountdown": 1800,
+    "points": {
+      "basePoints": 1,
+      "pointsEveryWaves": 3,
+      "pointsStep": 1,
+      "maxZombiesPerWave": 50,
+      "flagWaves": [],
+      "flagWaveEvery": 0,
+      "flagPointMultiplier": 2.5,
+      "flagPlainZombieCap": 8,
+      "flagPlainZombie": "ZOMBIE",
+      "flagZombie": "FLAG_ZOMBIE",
+      "finalWaveAddAllAllowed": true,
+      "introduction": {
+        "zombie": "",
+        "addAtHalf": true,
+        "addAtFinal": true
+      },
+      "countdown": {
+        "normal": 2500,
+        "randomRange": 600,
+        "afterFlag": 4500
+      },
+      "zombiePool": "allowedZombies",
+      "pointMultiplier": 1,
+      "budgets": [
+        {
+          "index": 0,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 1,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 2,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 3,
+          "isFlag": false,
+          "basePoints": 2,
+          "plainNormals": 0,
+          "pointsAfterFlag": 2,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 2,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [
+            "ZOMBIE"
+          ],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        }
+      ]
+    },
+    "hugeWave": {
+      "warningTicks": 750,
+      "triggerAtCountdown": 5
+    },
+    "healthAdvance": {
+      "minFraction": 0.5,
+      "maxFraction": 0.65,
+      "floorCountdown": 200,
+      "minElapsedTicks": 400
+    }
+  },
+  "tutorial": {
+    "enabled": true,
+    "requiredPlants": 2,
+    "blockSpawningStates": [
+      1,
+      2,
+      3
+    ],
+    "steps": [
+      {
+        "state": 1,
+        "trigger": "levelStart",
+        "action": "hint",
+        "highlight": "seedbank"
+      },
+      {
+        "state": 2,
+        "trigger": "plantSelected",
+        "action": "hint",
+        "highlight": "lawn"
+      },
+      {
+        "state": 3,
+        "trigger": "plantPlaced",
+        "action": "none",
+        "onEnter": {
+          "sunCountdownTicks": 200
+        }
+      },
+      {
+        "state": 1,
+        "trigger": "cardReady",
+        "action": "hint",
+        "highlight": "seedbank"
+      },
+      {
+        "state": 4,
+        "trigger": "plantPlaced",
+        "action": "none",
+        "onEnter": {
+          "zombieCountdownTicks": 100,
+          "zombieCountdownStartTicks": 100
+        }
+      }
+    ]
+  },
+  "firstCountdownReplay": 1800,
+  "music": {
+    "track": "mainmusic",
+    "loopOffsetSeconds": 50.050635
+  },
+  "ui": {
+    "label": "Level 1-1",
+    "labelArt": "level_label_1_1.png",
+    "labelArtMeter": "level_label_1_1_meter.png"
+  },
+  "presentation": {
+    "background": "background1unsodded.jpg",
+    "backgroundOffsetX": -220,
+    "sodRows": [
+      {
+        "row": 2,
+        "texture": "sod1row_masked.png",
+        "x": 19,
+        "y": 265
+      }
+    ],
+    "hintBand": {
+      "y": 400,
+      "height": 105,
+      "hideAfterFirstZombie": true
+    },
+    "flagMeter": "always",
+    "waveStartedSound": false,
+    "victoryArt": "victory_1_1.png",
+    "gameOverArt": "gameover_1_2.png"
+  },
+  "nextLevel": "1-2"
+}

@@ -22,4 +22,9 @@
     <ProjectReference Include="..\..\src\Core\PVZGodotZP.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Ghidra-derived wave composition vectors (wave-re data/test_vectors.json, composition section). -->
+    <None Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

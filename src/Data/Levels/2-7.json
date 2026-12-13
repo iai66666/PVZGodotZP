@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 2,
+  "index": 17,
+  "id": "2-7",
+  "area": 2,
+  "sub": 7,
+  "type": "adventure",
+  "terrain": {
+    "kind": "night",
+    "rows": 5
+  },
+  "startingSun": 50,
+  "seedBank": {
+    "mode": "locked",
+    "seeds": [
+      "PEASHOOTER",
+      "SUNFLOWER",
+      "CHERRY_BOMB",
+      "WALL_NUT",
+      "POTATO_MINE",
+      "SNOW_PEA",
+      "CHOMPER",
+      "REPEATER",
+      "PUFF_SHROOM",
+      "SUN_SHROOM"
+    ]
+  },
+  "allowedZombies": [],
+  "waves": {
+    "mode": "points",
+    "count": 20,
+    "firstCountdown": 1800,
+    "points": {
+      "zombiePool": "autoByStartingLevel",
+      "flagWaveEvery": 10
+    }
+  },
+  "music": {
+    "track": "mainmusic",
+    "loopOffsetSeconds": 50.050635
+  },
+  "ui": {
+    "label": "Level 2-7"
+  },
+  "presentation": {
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true
+  },
+  "nextLevel": "2-8"
+}

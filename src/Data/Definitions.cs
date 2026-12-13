@@ -83,6 +83,13 @@ public sealed class LevelDef
 
     /// <summary>Explicit zombie allow list for levels 1..10 (stable ids); empty for levels not yet modelled.</summary>
     public List<string> AllowedZombies { get; set; } = new();
+
+    /// <summary>
+    /// Full schema-v1 level definition (source of truth loaded from src/Data/Levels/*.json).
+    /// Empty (<see cref="LevelDefinition.IsDefined"/> == false) for legacy levels.json records;
+    /// in that case <see cref="LevelInterpreter.FromLegacy"/> synthesizes an equivalent definition.
+    /// </summary>
+    public LevelDefinition Definition { get; set; } = new();
 }
 
 public sealed class LevelWaveDef
@@ -152,4 +159,11 @@ public sealed class GameData
         _levelsByIndex.TryGetValue(index, out var level)
             ? level
             : throw new KeyNotFoundException($"Unknown level index {index}.");
+
+    /// <summary>Schema-v1 definition of a level (synthesized from legacy fields when needed).</summary>
+    public LevelDefinition GetLevelDefinition(int index) => GetLevel(index).Definition;
+
+    public bool TryGetLevel(int index, out LevelDef level) => _levelsByIndex.TryGetValue(index, out level!);
+
+    public IReadOnlyDictionary<int, LevelDef> LevelsByIndex => _levelsByIndex;
 }

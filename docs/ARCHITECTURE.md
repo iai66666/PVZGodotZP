@@ -37,7 +37,9 @@ src/Boot/          启动、资源校验、首次运行向导
 
 ## 数据驱动与 Mod
 
-- 所有植物/僵尸/关卡/掉落/商店条目用 JSON 定义，代码只实现“行为原语”。
+- 植物/僵尸/掉落/商店条目用 JSON 表定义，代码只实现“行为原语”。
+- **关卡一关一文件**：`src/Data/Levels/{id}.json`（schema v2，见 `docs/LEVEL_FORMAT.md`）。`LevelLoader` 加载 + `LevelValidator` 校验 + `LevelInterpreter` 解释成 `LevelPlan`；模拟层与表现层只消费 `LevelPlan`/`LevelDefinition`，不按关卡 id 分支。
+- 关卡覆盖优先级：嵌入基线 < `--level-dir` < `--level-file`（按 `index` 整体替换）；`--validate-levels` 可在启动前单独校验。
 - 资源覆盖按优先级：Mod > 本地化 > 基准。
 - Mod API 先做加载/补丁/资源覆盖，稳定后再开放脚本级扩展。
 

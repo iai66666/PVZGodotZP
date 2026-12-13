@@ -17,13 +17,15 @@ public sealed class World
     {
         Data = data ?? throw new ArgumentNullException(nameof(data));
         Level = data.GetLevel(levelIndex);
-        Layout = new BoardLayout(Level.Background);
-        PlayableRows = Level.PlayableRows.Count > 0
-            ? Level.PlayableRows.Distinct().OrderBy(row => row).ToArray()
-            : Enumerable.Range(0, Layout.Rows).ToArray();
+        Definition = Level.Definition is { } candidate && candidate.IsDefined
+            ? candidate
+            : LevelInterpreter.FromLegacy(Level, data);
+        Plan = LevelInterpreter.Interpret(Definition, data);
+        Layout = new BoardLayout(Plan.Terrain, Plan.Rows);
+        PlayableRows = Plan.PlayableRows.ToArray();
         Rng = new Mt19937(seed);
         Seed = seed;
-        Sun = Level.StartingSun;
+        Sun = Plan.StartingSun;
 
         Plants = new EntityPool<PlantEntity>(EntityKind.Plant);
         Zombies = new EntityPool<ZombieEntity>(EntityKind.Zombie);
@@ -49,6 +51,13 @@ public sealed class World
 
     public GameData Data { get; }
     public LevelDef Level { get; }
+
+    /// <summary>Schema-v1 definition of the level (synthesized from legacy fields when needed).</summary>
+    public LevelDefinition Definition { get; }
+
+    /// <summary>Interpreter output: rows, seed bank, wave schedule and handler id.</summary>
+    public LevelPlan Plan { get; }
+
     public BoardLayout Layout { get; }
     public IReadOnlyList<int> PlayableRows { get; }
     public Mt19937 Rng { get; }
@@ -362,6 +371,23 @@ public sealed class World
 
     private void InitializeSeedBank()
     {
+        if (Plan.Cards.Count > 0)
+        {
+            // Data-driven bank: each slot names an explicit SEED id.
+            foreach (var card in Plan.Cards)
+            {
+                SetCard(card.Slot, card.SeedIndex, startCooldown: false);
+            }
+
+            return;
+        }
+
+        // Chooser levels start empty; the presentation passes the player's picks via SetCard.
+        if (Plan.CardSelection == CardSelectionMode.Chooser)
+        {
+            return;
+        }
+
         var count = Math.Min(Level.AvailableSeedCount, SimConstants.SeedBankCapacity);
         for (var seedIndex = 0; seedIndex < count; seedIndex++)
         {
