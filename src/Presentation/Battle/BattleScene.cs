@@ -83,6 +83,7 @@ public partial class BattleScene : Control
         FinalWave,
         Showcase,
         Chooser,
+        ChooserSelected,
         Pause,
         Win,
         Lose,
@@ -238,15 +239,30 @@ public partial class BattleScene : Control
             return;
         }
 
-        if (_demo == DemoPhase.Chooser)
+        if (_demo is DemoPhase.Chooser or DemoPhase.ChooserSelected)
         {
             if (_world?.Plan.CardSelection == CardSelectionMode.Chooser)
+            {
                 ShowSeedChooser();
+                if (_demo == DemoPhase.ChooserSelected)
+                    SelectFirstChooserForDemo();
+            }
             else
                 GD.Print("BATTLE chooser demo skipped: current level seedBank.mode is not chooser");
         }
         else if (_demo != DemoPhase.None)
         {
+            if (_screen == ScreenMode.SeedChooser &&
+                _world?.Plan.CardSelection == CardSelectionMode.Chooser)
+            {
+                var picks = ChooserPool.Take(RequiredChooserCount).ToList();
+                if (picks.Count == RequiredChooserCount)
+                {
+                    _chooserSelected.Clear();
+                    _chooserSelected.AddRange(picks);
+                    StartLevel(picks, showChooser: false);
+                }
+            }
             PrepareDemo();
         }
         if (_screen == ScreenMode.SeedChooser && _captureDelay < 0f && !string.IsNullOrWhiteSpace(_screenshotPath))
@@ -419,7 +435,7 @@ public partial class BattleScene : Control
         return _data.Levels.FirstOrDefault(level => string.Equals(level.Id, levelId, StringComparison.Ordinal));
     }
 
-    private void StartLevel(IReadOnlyList<int>? chosenSeeds = null, bool replay = false)
+    private void StartLevel(IReadOnlyList<int>? chosenSeeds = null, bool replay = false, bool showChooser = true)
     {
         ClearViews();
         if (_data == null)
@@ -453,10 +469,17 @@ public partial class BattleScene : Control
         _particles.Clear();
         _entityLayer.ProcessMode = ProcessModeEnum.Inherit;
         _world.AutoCollect = _autoCollectRequested;
-        _audio.Play("ready");
         ConfigureBgm(_world.Plan);
         UpdateHint();
         QueueRedrawAll();
+        var chooserAtStart = showChooser && _world.Plan.CardSelection == CardSelectionMode.Chooser;
+        if (chooserAtStart)
+        {
+            ShowSeedChooser();
+            return;
+        }
+        _screen = ScreenMode.Battle;
+        _audio.Play("ready");
         StartBgm();
         GD.Print($"BATTLE started level={_world.Plan.Id} sun={_world.Sun} " +
                  $"cards={ActiveCardCount()} playableRows=[{string.Join(",", _world.Plan.PlayableRows)}]");
@@ -586,6 +609,19 @@ public partial class BattleScene : Control
             if (_world.Cards[i].Active)
                 count++;
         return count;
+    }
+
+    private List<(int Slot, int SeedIndex)> ActiveCards()
+    {
+        var cards = new List<(int Slot, int SeedIndex)>();
+        if (_world == null)
+            return cards;
+        for (var i = 0; i < _world.Cards.Length; i++)
+        {
+            if (_world.Cards[i].Active)
+                cards.Add((i, _world.Cards[i].SeedIndex));
+        }
+        return cards;
     }
 
     private void ClearViews()
@@ -1224,14 +1260,21 @@ public partial class BattleScene : Control
     private IReadOnlyList<int> ChooserPool =>
         _world?.Plan.ChooserPoolSeedIndices ?? Array.Empty<int>();
 
+    private void SelectFirstChooserForDemo()
+    {
+        var pool = ChooserPool;
+        for (var i = 0; i < RequiredChooserCount && i < pool.Count; i++)
+            ToggleChooserSeed(pool[i]);
+        _chooserHint = "Selected 6 plants for the demo screenshot.";
+        _chooserLayer.QueueRedraw();
+    }
+
     private void ShowSeedChooser()
     {
         if (_world == null)
             return;
         _screen = ScreenMode.SeedChooser;
         _chooserSelected.Clear();
-        foreach (var seed in ChooserPool.Take(RequiredChooserCount))
-            _chooserSelected.Add(seed);
         _chooserHint = "";
         _paused = false;
         _levelEnded = false;
@@ -1241,6 +1284,59 @@ public partial class BattleScene : Control
         _audio.SoundEnabled = !_muteRequested && !_selfTest && _demo == DemoPhase.None;
         GD.Print($"BATTLE seed chooser level={_world.Plan.Id} required={RequiredChooserCount} " +
                  $"selected=[{string.Join(",", _chooserSelected)}]");
+    }
+
+    private void RunChooserSelfTest(LevelPlan chooserPlan, Action<string, bool> check)
+    {
+        check("chooser screen shown", _screen == ScreenMode.SeedChooser);
+        check("chooser requires six",
+            RequiredChooserCount == 6 && chooserPlan.ChooserRequired == 6);
+        check("chooser pool matches plan",
+            ChooserPool.SequenceEqual(chooserPlan.ChooserPoolSeedIndices));
+        check("chooser starts empty", _chooserSelected.Count == 0);
+        check("chooser pool cards available",
+            ChooserPool.All(seed => CardPacket(seed) != null));
+        check("chooser title assets",
+            _assets.Image("seed_chooser_background.png") != null &&
+            _assets.Image("seed_chooser_title.png") != null);
+
+        HandleChooserClick(LetRockRect.GetCenter());
+        check("chooser blocks before required",
+            _screen == ScreenMode.SeedChooser && _chooserSelected.Count == 0 &&
+            _chooserHint.Contains("Select 6"));
+
+        var pool = ChooserPool;
+        for (var i = 0; i < 5 && i < pool.Count; i++)
+            HandleChooserClick(GetChooserCellRect(i).GetCenter());
+        check("chooser keeps selection order",
+            _chooserSelected.SequenceEqual(pool.Take(5)));
+        HandleChooserClick(LetRockRect.GetCenter());
+        check("chooser still blocks at five",
+            _screen == ScreenMode.SeedChooser && _chooserSelected.Count == 5);
+
+        if (pool.Count > 5)
+            HandleChooserClick(GetChooserCellRect(5).GetCenter());
+        check("chooser accepts six", _chooserSelected.Count == 6);
+
+        if (pool.Count > 6)
+        {
+            var firstSelected = _chooserSelected[0];
+            HandleChooserClick(GetChooserCellRect(6).GetCenter());
+            check("chooser caps selection at six",
+                _chooserSelected.Count == 6 &&
+                !_chooserSelected.Contains(firstSelected) &&
+                _chooserSelected[^1] == pool[6]);
+        }
+
+        var expected = _chooserSelected.ToList();
+        HandleChooserClick(LetRockRect.GetCenter());
+        check("chooser starts battle", _screen == ScreenMode.Battle);
+        check("chooser card count", ActiveCardCount() == 6);
+        var orderOk = expected.Count == 6 && _world != null;
+        for (var i = 0; i < expected.Count; i++)
+            orderOk &= _world != null && i < _world.Cards.Length && _world.Cards[i].Active &&
+                       _world.Cards[i].SeedIndex == expected[i];
+        check("chooser selection order becomes card order", orderOk);
     }
 
     private void StartBattleWithSelection()
@@ -1257,7 +1353,7 @@ public partial class BattleScene : Control
         var chosen = _chooserSelected.ToList();
         _screen = ScreenMode.Battle;
         _chooserHint = "";
-        StartLevel(chosen);
+        StartLevel(chosen, showChooser: false);
         GD.Print($"BATTLE chooser start level={_world.Plan.Id} cards=[{string.Join(",", chosen)}]");
     }
 
@@ -1595,6 +1691,19 @@ public partial class BattleScene : Control
             AdvanceShovelTutorial(ShovelRect.GetCenter());
     }
 
+    private void CompleteChooserForSelfTest()
+    {
+        if (_screen != ScreenMode.SeedChooser ||
+            _world?.Plan.CardSelection != CardSelectionMode.Chooser)
+            return;
+        var pool = ChooserPool;
+        _chooserSelected.Clear();
+        for (var i = 0; i < RequiredChooserCount && i < pool.Count; i++)
+            _chooserSelected.Add(pool[i]);
+        _chooserHint = "";
+        StartBattleWithSelection();
+    }
+
     private void DrawMenuButton(CanvasItem canvas)
     {
         var button = _assets.Image("menu_button.png");
@@ -1869,7 +1978,7 @@ public partial class BattleScene : Control
                 : _chooserSelected.Count == required
                     ? "All set! Click LET'S ROCK."
                     : $"Select {required - _chooserSelected.Count} more plant(s) for Level {_world.Plan.Id}";
-            _fontSmall.DrawCentered(canvas, hint, new Vector2(232, 286), 0.68f, UiCream,
+            _fontSmall.DrawCentered(canvas, hint, new Vector2(232, 350), 0.68f, UiCream,
                 true, Colors.Black, 2);
             _fontSmall.DrawCentered(canvas, "The seed bank above shows your selection order.",
                 new Vector2(232, 520), 0.55f, new Color(0.92f, 0.86f, 0.7f), true, Colors.Black, 2);
@@ -2067,8 +2176,9 @@ public partial class BattleScene : Control
         if (_demo == DemoPhase.Showcase)
         {
             var showcaseRow = plan.PlayableRows.Count > 1 ? plan.PlayableRows[1] : plan.PrimaryRow;
-            for (var i = 0; i < plan.Cards.Count && i < 8; i++)
-                _world.SpawnPlant(plan.Cards[i].SeedIndex, i + 1, showcaseRow);
+            var showcaseCards = ActiveCards();
+            for (var i = 0; i < showcaseCards.Count && i < 8; i++)
+                _world.SpawnPlant(showcaseCards[i].SeedIndex, i + 1, showcaseRow);
             var zombieIds = new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "POLE_VAULTING_ZOMBIE", "BUCKETHEAD_ZOMBIE", "FLAG_ZOMBIE" };
             for (var i = 0; i < zombieIds.Length; i++)
             {
@@ -2079,7 +2189,7 @@ public partial class BattleScene : Control
             _elapsed = 0;
             _captureDelay = 1.0f;
             SyncViews(1f);
-            GD.Print($"BATTLE demo=Showcase cards={plan.Cards.Count} zombieTypes={zombieIds.Length}");
+            GD.Print($"BATTLE demo=Showcase cards={showcaseCards.Count} zombieTypes={zombieIds.Length}");
             return;
         }
         if (ShovelTutorial != null)
@@ -2089,7 +2199,8 @@ public partial class BattleScene : Control
         _world.AutoCollect = _demo is DemoPhase.Battle or DemoPhase.Win or DemoPhase.FinalWave;
         if (_demo == DemoPhase.Start)
         {
-            var firstSeed = plan.Cards.FirstOrDefault()?.SeedIndex ?? peashooter;
+            var activeForStart = ActiveCards();
+            var firstSeed = activeForStart.Count > 0 ? activeForStart[0].SeedIndex : peashooter;
             if (plan.Tutorial is not { Enabled: true })
             {
                 _world.SpawnPlant(firstSeed, 6, plan.PrimaryRow);
@@ -2104,26 +2215,27 @@ public partial class BattleScene : Control
             return;
         }
         EntityId? planted = null;
-        if (_demo == DemoPhase.Battle && plan.Cards.Count >= 2)
+        var activeBattleCards = ActiveCards();
+        if (_demo == DemoPhase.Battle && activeBattleCards.Count >= 2)
         {
             // Show the level's auto-filled bank as plants without changing its sun.
             _world.AutoCollect = false;
-            var startColumn = Math.Clamp(9 - plan.Cards.Count, 1, 6);
-            for (var i = 0; i < plan.Cards.Count; i++)
+            var startColumn = Math.Clamp(9 - activeBattleCards.Count, 1, 6);
+            for (var i = 0; i < activeBattleCards.Count; i++)
             {
                 var column = startColumn + i;
                 if (column > 8)
                     break;
-                _world.SpawnPlant(plan.Cards[i].SeedIndex, column, plan.PrimaryRow);
+                _world.SpawnPlant(activeBattleCards[i].SeedIndex, column, plan.PrimaryRow);
             }
         }
         else
         {
-            var firstSeed = plan.Cards.FirstOrDefault()?.SeedIndex ?? 0;
+            var firstSeed = activeBattleCards.Count > 0 ? activeBattleCards[0].SeedIndex : 0;
             planted = _world.TryPlant(firstSeed, 7, plan.PrimaryRow);
             if (_demo == DemoPhase.Battle && planted != null &&
                 plan.Tutorial is { Enabled: true, RequiredPlants: > 1 } &&
-                plan.Cards.Count == 1)
+                activeBattleCards.Count == 1)
             {
                 // Demo-only second plant to clear the tutorial's spawn block.
                 _world.SpawnPlant(firstSeed, 6, plan.PrimaryRow);
@@ -2287,26 +2399,32 @@ public partial class BattleScene : Control
             }
         }
 
+        if (_world.Plan.CardSelection == CardSelectionMode.Chooser)
+            RunChooserSelfTest(_world.Plan, Check);
+
         var plan = _world.Plan;
         var definition = plan.Definition;
         Check("plan loaded", _currentLevel != null && plan.Id == _currentLevel.Id && plan.Index == _currentLevel.Index);
         Check("starts directly in battle", _screen == ScreenMode.Battle);
         Check("playable rows match plan", _world.PlayableRows.SequenceEqual(plan.PlayableRows));
         Check("starting sun matches plan", _world.Sun == plan.StartingSun);
-        Check("auto-filled card count", ActiveCardCount() == plan.Cards.Count);
+        var expectedSeeds = plan.CardSelection == CardSelectionMode.Chooser
+            ? _chooserSelected.ToList()
+            : plan.Cards.Select(card => card.SeedIndex).ToList();
+        Check("card count matches plan", ActiveCardCount() == expectedSeeds.Count);
         var cardsMatch = true;
-        foreach (var expectedCard in plan.Cards)
+        for (var i = 0; i < expectedSeeds.Count; i++)
         {
-            if (expectedCard.Slot < 0 || expectedCard.Slot >= _world.Cards.Length)
+            if (i >= _world.Cards.Length)
             {
                 cardsMatch = false;
                 continue;
             }
 
-            var actualCard = _world.Cards[expectedCard.Slot];
-            cardsMatch &= actualCard.Active && actualCard.SeedIndex == expectedCard.SeedIndex;
+            var actualCard = _world.Cards[i];
+            cardsMatch &= actualCard.Active && actualCard.SeedIndex == expectedSeeds[i];
         }
-        Check("auto-filled card identities", cardsMatch);
+        Check("card identities match plan", cardsMatch);
         Check("mower count matches playable rows", _world.Mowers.Count == plan.PlayableRows.Count);
         Check("wave count matches plan", _world.Waves.NumWaves == plan.Waves.WaveCount);
         Check("first play countdown matches plan", _world.Waves.ZombieCountDown == plan.Waves.FirstCountdownTicks);
@@ -2507,12 +2625,13 @@ public partial class BattleScene : Control
                 _world.Waves.ZombieCountDown == ExpectedReplayCountdown(plan));
         }
 
-        var cheapest = plan.Cards
-            .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
-            .ThenBy(card => card.Slot)
-            .FirstOrDefault();
-        if (cheapest != null)
+        var activeForTest = ActiveCards();
+        if (activeForTest.Count > 0)
         {
+            var cheapest = activeForTest
+                .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
+                .ThenBy(card => card.Slot)
+                .First();
             var cost = _world.Data.GetPlant(cheapest.SeedIndex).Cost;
             var startingSun = _world.Sun;
             HandleClick(GetCardRect(cheapest.Slot).GetCenter());
@@ -2528,8 +2647,8 @@ public partial class BattleScene : Control
             Check("card planted on primary row", planted);
             Check("sun spent by card cost", _world.Sun == startingSun - cost);
 
-            var second = plan.Cards.FirstOrDefault(card => card.Slot != cheapest.Slot);
-            if (second != null)
+            var second = activeForTest.FirstOrDefault(card => card.Slot != cheapest.Slot);
+            if (activeForTest.Count > 1)
             {
                 HandleClick(GetCardRect(second.Slot).GetCenter());
                 Check("second card unaffordable after spend", _selectedSlot == -1);
@@ -2544,16 +2663,22 @@ public partial class BattleScene : Control
             Check("restart resets plan", _world.Plan.Id == plan.Id && _world.Tick == 0 &&
                                           _world.Sun == plan.StartingSun && _world.Plants.Count == 0);
             CompleteShovelTutorialForTest();
+            CompleteChooserForSelfTest();
             Check("restart uses firstCountdownReplay",
                 _world.Waves.ZombieCountDown == ExpectedReplayCountdown(plan));
 
             var lastRow = plan.PlayableRows[^1];
-            HandleClick(GetCardRect(cheapest.Slot).GetCenter());
+            var restartCards = ActiveCards();
+            var restartCard = restartCards
+                .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
+                .ThenBy(card => card.Slot)
+                .First();
+            HandleClick(GetCardRect(restartCard.Slot).GetCenter());
             HandleClick(GridCenter(2, lastRow));
             var lastRowPlanted = false;
             foreach (var (_, plant) in _world.Plants.Active())
             {
-                lastRowPlanted |= !plant.Dead && plant.SeedIndex == cheapest.SeedIndex &&
+                lastRowPlanted |= !plant.Dead && plant.SeedIndex == restartCard.SeedIndex &&
                                   plant.Column == 2 && plant.Row == lastRow;
             }
             Check("card planted on last playable row", lastRowPlanted);
@@ -2566,6 +2691,7 @@ public partial class BattleScene : Control
         HandleClick(LoseRestartRect.GetCenter());
         Check("lose try-again restarts same level", !_levelEnded && !_won &&
                                                      _world.Plan.Id == plan.Id && _world.Tick == 0);
+        CompleteChooserForSelfTest();
 
         var next = FindLevel(plan.Definition.NextLevel);
         if (!_skipNextSelfTest &&
@@ -2574,8 +2700,13 @@ public partial class BattleScene : Control
             _levelEnded = true;
             _won = true;
             HandleClick(EndRestartRect.GetCenter());
-            Check("victory advances to nextLevel", _screen == ScreenMode.Battle && !_levelEnded &&
-                                                   _world.Plan.Id == next.Id);
+            var nextIsChooser = string.Equals(next.Definition.SeedBank?.Mode, "chooser",
+                StringComparison.Ordinal);
+            Check("victory advances to nextLevel",
+                _world.Plan.Id == next.Id &&
+                (nextIsChooser
+                    ? _screen == ScreenMode.SeedChooser
+                    : _screen == ScreenMode.Battle && !_levelEnded));
         }
 
         GD.Print($"SELFTEST SUMMARY level={plan.Id} passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
@@ -2693,6 +2824,7 @@ public partial class BattleScene : Control
                         "battle" => DemoPhase.Battle,
                         "cooldown" => DemoPhase.Cooldown,
                         "chooser" => DemoPhase.Chooser,
+                        "chooser-selected" => DemoPhase.ChooserSelected,
                         "finalwave" => DemoPhase.FinalWave,
                         "showcase" => DemoPhase.Showcase,
                         "pause" => DemoPhase.Pause,

@@ -18,6 +18,7 @@ their JSON seedBank cards auto-filled. There is no Choose Your Plants screen in
 Screenshots:
   --demo=start|planted|battle|finalwave|cooldown|pause|win|lose
   --demo=dave|shovel (1-5 tutorial overlays)
+  --demo=chooser|chooser-selected (1-8+ Choose Your Plants; selected demo)
   --demo=showcase (all JSON cards + normal/Cone/Pole/Bucket/Flag zombies)
   --level=N --demo=...
   --self-test / --level=2 --self-test ... --level=10 --self-test
@@ -57,18 +58,41 @@ removing a spawned plant. --self-test-skip-next keeps 1-5 on 1-5.
 ## 1-6 .. 1-10
 
 All levels are JSON + local assets only; no level-id code branches.
+- 1-1..1-7 seedBank.mode=locked: fixed auto-filled cards.
 - 1-6: 5 cards; 10 waves; background1 offset -220; placeholder victory_1_6_todo;
   reward SNOW_PEA; next 1-7.
 - 1-7: 6 cards; 20 waves; placeholder victory_1_7_todo; reward CHOMPER; next 1-8.
-- 1-8: 7 cards; 10 waves; placeholder victory_1_8_todo; reward REPEATER; next 1-9;
+- 1-8: seedBank.mode=chooser, pool 7, required 6; 10 waves; placeholder
+  victory_1_8_todo; reward REPEATER; next 1-9 (also chooser);
   allowedZombies excludes POLE_VAULTING_ZOMBIE.
-- 1-9: 8 cards; 20 waves; placeholder victory_1_9_todo; reward TODO; next 1-10.
-- 1-10: 8 cards; 20 waves; placeholder victory_1_10_todo; reward TODO;
+- 1-9: chooser pool 8, required 6; 20 waves; placeholder victory_1_9_todo;
+  reward TODO; next 1-10 (also chooser).
+- 1-10: chooser pool 8, required 6; 20 waves; placeholder victory_1_10_todo; reward TODO;
   nextLevel 2-1 stays in JSON but 2-1 is not implemented/tested.
 - 1-5 reward is POTATO_MINE (matches the 1-6 seedBank progression).
-- 1-5..1-10 no chooser; 1-6..1-10 showShovel true, no Dave/shovel tutorial.
+- 1-8..1-10 use Choose Your Plants; 1-6..1-10 showShovel true, no Dave/shovel
+  tutorial.
 - Self-test transitions 1-6->1-7->1-8->1-9->1-10; 1-5 and 1-10 use
   --self-test-skip-next; no 1-6/2-1 start from those tests.
+
+## Choose Your Plants (1-8+)
+
+- World.InitializeSeedBank leaves a chooser level empty; BattleScene reads
+  Plan.CardSelection/ChooserRequired/ChooserPoolSeedIndices (from
+  seedBank.mode=chooser). No level-id branches.
+- StartLevel automatically enters SeedChooser for any chooser plan. The panel
+  shows CHOOSE YOUR PLANTS!, the pool packets, the 10-slot bank, LET'S ROCK
+  (enabled only at required count) and RANDOM.
+- Clicking a pool packet appends it to selection order; clicking a selected
+  packet removes it; when full, adding another drops the oldest. Required=6,
+  pool=7/8 for 1-8..1-10.
+- LET'S ROCK is blocked below 6 with an explicit hint. On start, the selected
+  order becomes card slot order 0..5; World receives them via StartLevel(chosen).
+- Restart/next-level for chooser plans reopens the chooser. --demo=chooser shows
+  the empty screen; --demo=chooser-selected shows six selected; board/win demos
+  auto-pick the first six pool cards.
+- Self-test covers display/pool/assets, empty start, <6 block, six selection,
+  cap at six, LET'S ROCK, count and card order.
 
 ## Plan/Definition fields consumed
 
@@ -124,8 +148,9 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - dotnet test: 150 passed / 0 failed.
 - 1-1 63/63; 1-2 53/53; 1-3 52/52; 1-4 53/53.
 - 1-5 56/56 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 53/53; 1-7 53/53; 1-8 53/53; 1-9 53/53.
-- 1-10 52/52 (skip 2-1).
+- 1-6 53/53; 1-7 53/53.
+- 1-8 67/67; 1-9 67/67 (chooser checks + card order).
+- 1-10 66/66 (chooser checks, skip 2-1).
 - Bundle checks: 8 plant reanims, 8 packets, 6 zombie reanims, flag companion,
   pole definition, normal's 12 hidden accessories, and rise/armed, idle/bite,
   shooting, run/jump, cone/bucket tracks all load.
@@ -134,7 +159,9 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - Screenshots: battle_1_1_start/planted/battle/finalwave/cooldown/pause/win/lose;
   battle_1_2/finalwave/win/lose; battle_1_3; battle_1_4_start/battle/win;
   battle_1_5_dave/shovel/start/battle/win; battle_1_6..battle_1_10 and
-  battle_1_6_win..battle_1_10_win; battle_1_10_showcase (8 cards + five zombies).
+  battle_1_6_win..battle_1_10_win; battle_1_10_showcase;
+  battle_1_8_chooser, battle_1_8_chooser_selected and
+  battle_1_9/1_10_chooser_selected.
 
 ## Known gaps / TODO
 
@@ -154,6 +181,9 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - 1-3 has no victoryArt; its fallback win restarts 1-3 (no 1-4).
 - Tutorial hint copy remains UI text; JSON tutorial text is empty.
 - ALMANAC/SHOP/Main Menu remain placeholders.
+- Choose Your Plants uses the retained local UI; ALMANAC/SHOP buttons show
+  placeholder hints. The chooser applies to any seedBank.mode=chooser plan
+  (1-8..5-10 data), not only the screenshot levels.
 - Level-specific hardcodes in BattleScene: none. Remaining constants are generic
   UI geometry, demo arrangement seed/zombie ids (REPEATER/TALL_NUT and the
   showcase zombie ids), packet filename convention, and audio fade/fallback.
