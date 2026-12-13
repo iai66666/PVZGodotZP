@@ -210,7 +210,10 @@ public partial class BattleScene : Control
         _fontHint = _assets.Font("BrianneTod32");
         _fontSmall = _assets.Font("DwarvenTodcraft18");
 
-        _soundBank = new BattleSoundBank(Path.Combine(_assets.RootPath, "sounds"));
+        var fallbackSounds = _assets.FallbackRootPath != null
+            ? Path.Combine(_assets.FallbackRootPath, "sounds")
+            : null;
+        _soundBank = new BattleSoundBank(Path.Combine(_assets.RootPath, "sounds"), fallbackSounds);
         AddChild(_soundBank);
         _audio.Bank = _soundBank;
         _audio.SoundEnabled = !_muteRequested && !_selfTest && _demo == DemoPhase.None;
@@ -477,7 +480,7 @@ public partial class BattleScene : Control
         _bgmPlayer = null;
         _bgmStream = null;
         _bgmAvailable = false;
-        var path = Path.Combine(_assets.RootPath, "sounds", "bgm", _bgmTrack + ".ogg");
+        var path = ResolveBgmPath(_bgmTrack);
         if (!File.Exists(path))
         {
             GD.Print($"BATTLE bgm unavailable: {path}");
@@ -512,6 +515,15 @@ public partial class BattleScene : Control
             _bgmAvailable = false;
             GD.PrintErr($"BATTLE bgm load failed: {ex.Message}");
         }
+    }
+
+    private string ResolveBgmPath(string track)
+    {
+        var primary = Path.Combine(_assets.RootPath, "sounds", "bgm", track + ".ogg");
+        if (File.Exists(primary) || _assets.FallbackRootPath == null)
+            return primary;
+        var fallback = Path.Combine(_assets.FallbackRootPath, "sounds", "bgm", track + ".ogg");
+        return File.Exists(fallback) ? fallback : primary;
     }
 
     private void StartBgm()
@@ -706,7 +718,8 @@ public partial class BattleScene : Control
         {
             if (!_plantViews.TryGetValue(id, out var view))
             {
-                view = new PlantView(id, plant.SeedIndex, _assets, plant.Row) { Name = $"Plant{id.Slot}" };
+                view = new PlantView(id, plant.SeedIndex, _world.Data.GetPlant(plant.SeedIndex).Id,
+                    _assets, plant.Row) { Name = $"Plant{id.Slot}" };
                 _entityLayer.AddChild(view);
                 _plantViews[id] = view;
             }
@@ -718,7 +731,8 @@ public partial class BattleScene : Control
         {
             if (!_zombieViews.TryGetValue(id, out var view))
             {
-                view = new ZombieView(id, _assets, zombie.Row, zombie.TypeIndex) { Name = $"Zombie{id.Slot}" };
+                view = new ZombieView(id, _assets, zombie.Row, zombie.TypeIndex,
+                    _world.Data.GetZombie(zombie.TypeIndex).Id) { Name = $"Zombie{id.Slot}" };
                 _entityLayer.AddChild(view);
                 _zombieViews[id] = view;
             }
@@ -2303,6 +2317,103 @@ public partial class BattleScene : Control
             _bgmStream is { Loop: true } &&
             Math.Abs(_bgmStream.LoopOffset - music.LoopOffsetSeconds) < 0.0001 &&
             Math.Abs(_bgmTargetDb - (float)music.VolumeDb) < 0.01f);
+
+        var assetManifest = _assets.Manifest;
+        var bundleReanim = _assets.BundleReanim;
+        Check("battle_all manifest present", assetManifest != null && bundleReanim != null);
+        if (assetManifest != null && bundleReanim != null)
+        {
+            foreach (var (plantId, visual) in assetManifest.Plants)
+            {
+                var loaded = false;
+                try
+                {
+                    bundleReanim.LoadDefinition(visual.Reanim);
+                    loaded = true;
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"SELFTEST bundle plant {plantId} failed: {ex.Message}");
+                }
+
+                Check($"bundle plant {plantId} loads", loaded);
+            }
+
+            foreach (var (zombieId, visual) in assetManifest.Zombies)
+            {
+                var loaded = false;
+                try
+                {
+                    bundleReanim.LoadDefinition(visual.Reanim);
+                    loaded = true;
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"SELFTEST bundle zombie {zombieId} failed: {ex.Message}");
+                }
+
+                Check($"bundle zombie {zombieId} loads", loaded);
+            }
+
+            var packetsOk = assetManifest.Plants.Count == 8 &&
+                            assetManifest.Plants.Keys.All(id => _assets.Image(
+                                "packet_" + id.Replace("_", string.Empty).ToLowerInvariant() + ".png") != null);
+            Check("bundle 8 card packets load", packetsOk);
+            Check("bundle pea shooter uses PeaShooterSingle",
+                assetManifest.Plants.TryGetValue("PEASHOOTER", out var pea) &&
+                pea.Reanim == "PeaShooterSingle");
+            Check("bundle repeater uses PeaShooter",
+                assetManifest.Plants.TryGetValue("REPEATER", out var repeater) &&
+                repeater.Reanim == "PeaShooter");
+            Check("bundle flag companion",
+                assetManifest.Zombies.TryGetValue("FLAG_ZOMBIE", out var flag) &&
+                flag.FlagCompanion is { Reanim: "Zombie_FlagPole" } &&
+                flag.VisibleTracks.Contains("Zombie_flaghand"));
+            Check("bundle normal hides 12 accessories",
+                assetManifest.Zombies.TryGetValue("ZOMBIE", out var normalZombie) &&
+                normalZombie.HiddenTracks.Count == 12);
+            var flagCompanionLoads = false;
+            try
+            {
+                if (assetManifest.Zombies.TryGetValue("FLAG_ZOMBIE", out var flagSpec) &&
+                    flagSpec.FlagCompanion is { } companionSpec)
+                {
+                    bundleReanim.LoadDefinition(companionSpec.Reanim);
+                    flagCompanionLoads = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"SELFTEST flag companion failed: {ex.Message}");
+            }
+            Check("bundle flag companion definition loads", flagCompanionLoads);
+            Check("bundle pole vaulter definition",
+                assetManifest.Zombies.TryGetValue("POLE_VAULTING_ZOMBIE", out var pole) &&
+                pole.Reanim == "Zombie_polevaulter");
+            try
+            {
+                var potato = bundleReanim.LoadDefinition("PotatoMine");
+                Check("bundle potato rise/armed animations",
+                    potato.FindAnimation("anim_rise") != null && potato.FindAnimation("anim_armed") != null);
+                var chomper = bundleReanim.LoadDefinition("Chomper");
+                Check("bundle chomper idle/bite animations",
+                    chomper.FindAnimation("anim_idle") != null && chomper.FindAnimation("anim_bite") != null);
+                var shooter = bundleReanim.LoadDefinition("PeaShooterSingle");
+                Check("bundle shooter shooting animation",
+                    shooter.FindAnimation("anim_shooting") != null);
+                var poleVaulter = bundleReanim.LoadDefinition("Zombie_polevaulter");
+                Check("bundle pole run/jump animations",
+                    poleVaulter.FindAnimation("anim_run") != null &&
+                    poleVaulter.FindAnimation("anim_jump") != null);
+                var zombie = bundleReanim.LoadDefinition("Zombie");
+                Check("bundle cone/bucket accessory tracks",
+                    zombie.FindTrack("anim_cone") != null && zombie.FindTrack("anim_bucket") != null);
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"SELFTEST bundle behavior animations failed: {ex.Message}");
+            }
+        }
 
         if (plan.Waves.Mode == WaveMode.Points && plan.Waves.Points is { } pointRules)
         {

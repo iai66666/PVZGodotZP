@@ -89,34 +89,46 @@ All levels are JSON + local assets only; no level-id code branches.
 
 ## Plant / zombie presentation
 
-Eight seeds get a distinct fallback presentation: PeaShooter, Sunflower,
-CherryBomb, WallNut, PotatoMine, SnowPea, Chomper, Repeater. The first three use
-the local reanims; the other five use distinct colored/shaped stand-ins until
-the asset-pipeline bundle arrives.
+The battle_all bundle is integrated. BattleAssets resolves the primary root in
+this order: explicit --asset-root, PVZ_BATTLE_ALL_ROOT, PVZ_BATTLE_ASSET_ROOT,
+default battle_all, then battle_1_1. Missing images/fonts/sounds and
+sounds/bgm/*.ogg fall back to battle_1_1. The classic reanim root stays the
+source for Sun/LawnMower; plant/zombie actors use BattleAssets.BundleReanim.
 
-Zombie types update the shared Zombie reanim:
-- normal: all accessories hidden;
-- Cone: anim_cone visible;
-- Bucket: anim_bucket visible;
-- Flag: Zombie_flaghand visible;
-- Pole: pole fallback line drawn, pending the pole-vaulter bundle.
-1-8's allowedZombies JSON intentionally has no pole vaulter.
+Plants (manifest seedId -> reanim/body/head/attach):
+- PEASHOOTER -> PeaShooterSingle; REPEATER -> PeaShooter (not the old Single
+  alias); SUNFLOWER/WALL_NUT/CHERRY_BOMB/POTATO_MINE/SNOW_PEA/CHOMPER use their
+  own definitions. Head plants use the manifest attach track (anim_stem).
+- Card packets use battle_all/images/packet_<plantid>.png (8 actual cards).
+- PotatoMine plays anim_rise on placement then anim_armed after simulation
+  State 1. Chomper switches idle/bite/chew from simulation State. Shooters play
+  anim_shooting on the head and return to anim_head_idle.
 
-The asset bundle contract is docs/BATTLE_ASSET_MANIFEST.md and
-src/Presentation/Battle/BattleAssetManifest.cs. It expects
-assets_local/generated/battle_all/manifest.json with seedId/zombieId ->
-reanim/animations/attachment/track mapping. BattleAssets probes the bundle
-(and PVZ_BATTLE_ALL_ROOT), but the bundle is not present yet, so the scene uses
-the local reanims plus the procedural eight-plant/special-zombie stand-ins.
+Zombies (manifest zombieId -> reanim/animation/tracks):
+- normal: hiddenTracks hides the 12 standard accessories.
+- Cone: body=Zombie, anim_cone visible; Bucket: anim_bucket visible.
+- Flag: Zombie_flaghand visible + Zombie_FlagPole companion attached to
+  Zombie_flaghand (basePose 0, drawn behind); manifest flagCompanion field.
+- Pole: separate Zombie_polevaulter; walk uses anim_run (manifest walk fallback),
+  vault uses anim_jump.
+- 1-8's allowedZombies JSON intentionally has no pole vaulter.
+
+The contract is docs/BATTLE_ASSET_MANIFEST.md and
+src/Presentation/Battle/BattleAssetManifest.cs. Self-tests load all 8 plant
+reanims, 8 card packets, all 6 zombie reanims, the flag companion/pole, and
+check the rise/armed, idle/bite, shooting and run/jump animations.
 
 ## Verification
 
 - dotnet build: 0 warnings / 0 errors.
-- dotnet test: 149 passed / 0 failed.
-- 1-1 36/36; 1-2 26/26; 1-3 25/25; 1-4 26/26.
-- 1-5 29/29 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 26/26; 1-7 26/26; 1-8 26/26; 1-9 26/26.
-- 1-10 25/25 (skip 2-1).
+- dotnet test: 150 passed / 0 failed.
+- 1-1 63/63; 1-2 53/53; 1-3 52/52; 1-4 53/53.
+- 1-5 56/56 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 53/53; 1-7 53/53; 1-8 53/53; 1-9 53/53.
+- 1-10 52/52 (skip 2-1).
+- Bundle checks: 8 plant reanims, 8 packets, 6 zombie reanims, flag companion,
+  pole definition, normal's 12 hidden accessories, and rise/armed, idle/bite,
+  shooting, run/jump, cone/bucket tracks all load.
 - --audio-test: 23 streams, warnings=0, BGM loaded/loop/offset 50.050635/-6dB.
 - Win/failure art: 1-1 vs en_15, 1-2 vs en_17, lose vs en_23 -> pixel diff 0.0/0.
 - Screenshots: battle_1_1_start/planted/battle/finalwave/cooldown/pause/win/lose;
@@ -129,12 +141,12 @@ the local reanims plus the procedural eight-plant/special-zombie stand-ins.
 - Reward/victory art for 1-4..1-10 is a local placeholder (victory_1_x_todo.png);
   reward.text marks the TODO. 1-9/1-10 rewards are still TODO. No original
   reward assets are committed.
-- New plant reanims/card packets (PotatoMine/SnowPea/Chomper/Repeater) and the
-  full Cone/Pole/Bucket/Flag assets come from the pending battle_all bundle;
-  current visuals are deliberate local stand-ins, not final art.
-- The battle_all bundle integration (manifest -> PlantView/ZombieView animation
-  selection) is scaffolded by BattleAssetManifest/BattleAssets but not enabled
-  until the bundle exists.
+- Zombie_FlagPole currently has no named animations in the bundle; the loader
+  adds anim_all and the companion uses the first/anim_all animation. The
+  manifest's Zombie_flag name is therefore a semantic label, not a playable
+  animation.
+- CherryBomb is still particle-only on explosion; the entity is removed before
+  its anim_explode can be shown.
 - 1-5 Dave art uses the full local en_32/en_31 reference frames; the second
   "But you can just call me Crazy Dave." line is not a separate frame.
 - 1-6..1-10 have no intro dialogue/hint band; their seed bank is always shown.

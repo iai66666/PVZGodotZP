@@ -9,9 +9,9 @@ namespace PVZGodotZP.Presentation.Battle;
 /// <summary>
 /// Contract for the asset-pipeline bundle at assets_local/generated/battle_all.
 /// The local manifest maps stable plant SEED ids and zombie ids to reanim
-/// definitions/animations/attachment tracks. The battle scene falls back to its
-/// built-in trio of reanims and procedural eight-plant/special-zombie stand-ins
-/// until this bundle is present.
+/// definitions/animations/attachment tracks. When the bundle is absent (or a
+/// seed/id is unmapped) the battle scene falls back to its built-in trio of
+/// reanims and procedural eight-plant/special-zombie stand-ins.
 /// </summary>
 public sealed class BattleAssetManifest
 {
@@ -93,4 +93,17 @@ public sealed class BattleZombieVisualSpec
 
     public List<string> HiddenTracks { get; set; } = new();
     public List<string> VisibleTracks { get; set; } = new();
+
+    /// <summary>Optional flag-pole companion attached to a body track (flag zombie).</summary>
+    public BattleZombieCompanionSpec? FlagCompanion { get; set; }
+}
+
+public sealed class BattleZombieCompanionSpec
+{
+    public string Reanim { get; set; } = string.Empty;
+    public string Animation { get; set; } = string.Empty;
+    public string Parent { get; set; } = string.Empty;
+    public string AttachTrack { get; set; } = string.Empty;
+    public int BasePose { get; set; }
+    public string DrawOrder { get; set; } = "behind";
 }

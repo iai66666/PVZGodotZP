@@ -38,9 +38,13 @@ public sealed partial class PlantView : BattleEntityView
 {
     public int SeedIndex { get; }
     public ReanimActor? Actor { get; }
+    public ManifestPlantActor? BundleActor { get; }
     private readonly Color _fallbackColor;
+    private bool _potatoRiseStarted;
+    private bool _potatoArmed;
+    private string _chomperAnimation = "";
 
-    public PlantView(EntityId id, int seedIndex, BattleAssets assets, int row)
+    public PlantView(EntityId id, int seedIndex, string plantId, BattleAssets assets, int row)
     {
         Id = id;
         SeedIndex = seedIndex;
@@ -57,6 +61,32 @@ public sealed partial class PlantView : BattleEntityView
             SimCombat.SeedRepeater => new Color(0.24f, 0.62f, 0.18f),
             _ => new Color(0.30f, 0.75f, 0.20f),
         };
+
+        if (assets.Manifest?.Plants.TryGetValue(plantId, out var visual) == true &&
+            assets.BundleReanim != null)
+        {
+            try
+            {
+                var bundleActor = new ManifestPlantActor(visual, assets.BundleReanim);
+                AddChild(bundleActor);
+                if (seedIndex == SimCombat.SeedPotatoMine)
+                {
+                    bundleActor.PlayBody("anim_rise", false);
+                    _potatoRiseStarted = true;
+                }
+                else
+                {
+                    bundleActor.PlayIdle();
+                }
+
+                BundleActor = bundleActor;
+                return;
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"BATTLE bundle plant failed ({plantId}): {ex.Message}");
+            }
+        }
 
         if (assets.Reanim == null)
             return;
@@ -84,19 +114,59 @@ public sealed partial class PlantView : BattleEntityView
         }
     }
 
-    public void UpdateFrom(PlantEntity plant, int tick) => Track(plant.X - 4, plant.Y - 3, tick);
+    public void UpdateFrom(PlantEntity plant, int tick)
+    {
+        Track(plant.X - 4, plant.Y - 3, tick);
+        if (BundleActor == null)
+            return;
+        if (SeedIndex == SimCombat.SeedPotatoMine)
+        {
+            if (plant.State == 0 && !_potatoRiseStarted)
+            {
+                BundleActor.PlayBody("anim_rise", false);
+                _potatoRiseStarted = true;
+            }
+            else if (plant.State == 1 && !_potatoArmed)
+            {
+                BundleActor.PlayBody("anim_armed", true);
+                _potatoArmed = true;
+            }
+        }
+        else if (SeedIndex == SimCombat.SeedChomper)
+        {
+            var animation = plant.State switch
+            {
+                1 => "anim_bite",
+                2 => "anim_chew",
+                _ => "anim_idle",
+            };
+            if (!string.Equals(animation, _chomperAnimation, StringComparison.Ordinal))
+            {
+                BundleActor.PlayBody(animation, true);
+                _chomperAnimation = animation;
+            }
+        }
+    }
 
-    public void Shoot() => Actor?.PlayShoot(1.35f);
+    public void Shoot()
+    {
+        if (BundleActor != null)
+            BundleActor.PlayShoot();
+        else
+            Actor?.PlayShoot(1.35f);
+    }
 
     public void Tick()
     {
         if (Actor?.Head is { IsFinished: true })
             Actor.PlayHead("anim_head_idle");
+        if (BundleActor?.Head is { IsFinished: true } head)
+            head.TryPlay(BundleActor.HeadIdleAnimation, true);
     }
 
     public override void _Draw()
     {
-        if (Actor != null)
+        if (Actor != null || BundleActor != null)
             return;
         switch (SeedIndex)
         {
@@ -142,18 +212,39 @@ public sealed partial class PlantView : BattleEntityView
 public sealed partial class ZombieView : BattleEntityView
 {
     public ReanimActor? Actor { get; }
+    public ManifestZombieActor? BundleActor { get; }
     public bool Dying { get; private set; }
     public bool Finished { get; private set; }
     private ZombiePhase _phase = (ZombiePhase)(-1);
     private readonly int _typeIndex;
+    private bool _poleJumping;
     private float _deathTime;
     private float _flash;
 
-    public ZombieView(EntityId id, BattleAssets assets, int row, int typeIndex)
+    public ZombieView(EntityId id, BattleAssets assets, int row, int typeIndex, string zombieId)
     {
         Id = id;
         _typeIndex = typeIndex;
         ZIndex = 15 + row * 10;
+
+        if (assets.Manifest?.Zombies.TryGetValue(zombieId, out var visual) == true &&
+            assets.BundleReanim != null)
+        {
+            try
+            {
+                var bundleActor = new ManifestZombieActor(visual, assets.BundleReanim,
+                    typeIndex == SimCombat.ZombiePoleVaulter);
+                AddChild(bundleActor);
+                bundleActor.PlayWalk();
+                BundleActor = bundleActor;
+                return;
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"BATTLE bundle zombie failed ({zombieId}): {ex.Message}");
+            }
+        }
+
         if (assets.Reanim == null)
             return;
         try
@@ -201,14 +292,29 @@ public sealed partial class ZombieView : BattleEntityView
             switch (zombie.Phase)
             {
                 case ZombiePhase.Eating:
+                    BundleActor?.PlayEat();
                     Actor?.PlayBody("anim_eat", true);
                     break;
                 case ZombiePhase.Dying:
                     BeginDeath();
                     break;
                 default:
+                    BundleActor?.PlayWalk();
                     Actor?.PlayWalk();
                     break;
+            }
+        }
+
+        if (!Dying && BundleActor != null && _typeIndex == SimCombat.ZombiePoleVaulter)
+        {
+            var jumping = zombie.VaultTicks > 0;
+            if (jumping != _poleJumping)
+            {
+                _poleJumping = jumping;
+                if (jumping)
+                    BundleActor.PlayJump();
+                else
+                    BundleActor.PlayWalk();
             }
         }
     }
@@ -219,7 +325,10 @@ public sealed partial class ZombieView : BattleEntityView
             return;
         Dying = true;
         _deathTime = 0f;
-        Actor?.PlayBody("anim_death", false, 1.5f);
+        if (BundleActor != null)
+            BundleActor.PlayDeath();
+        else
+            Actor?.PlayBody("anim_death", false, 1.5f);
     }
 
     public void Flash() => _flash = 0.08f;
@@ -249,7 +358,7 @@ public sealed partial class ZombieView : BattleEntityView
 
     public override void _Draw()
     {
-        if (Actor != null)
+        if (Actor != null || BundleActor != null)
             return;
         DrawRect(new Rect2(24, 10, 34, 90), new Color(0.55f, 0.65f, 0.5f));
         DrawCircle(new Vector2(40, 20), 16, new Color(0.75f, 0.82f, 0.62f));
