@@ -1,8 +1,11 @@
-# FontForge (PVZ 1.0 CN bitmap fonts)
+# FontForge (PVZ 1.0 CN fonts)
 
-Reads the six private Chinese bitmap fonts that ship in a Plants vs. Zombies 1.0
-Simplified-Chinese install (`font/font1.bin` ... `font6.bin` + matching `.dds`)
-and exports them as BMFont resources that Godot 4.8 can load.
+Reads the fonts that ship in a Plants vs. Zombies 1.0 Simplified-Chinese install
+and exports them as BMFont resources that Godot 4.8 can load:
+
+- `font/font1..6.bin` + `.dds` — the six white+alpha CJK bitmap atlases (`pvzfont.py`)
+- `data/*.txt` + page images — PopCap ImageFont2 descriptors, including the two pages
+  that carry baked Chinese control glyphs (`imagefont.py`, see `docs/FONT_PIPELINE_LARGE.md`)
 
 It only reads a game folder that the user already owns and writes derived files to
 a folder the user chooses. Nothing from the game is bundled with this repository.
@@ -65,5 +68,20 @@ See `docs/FONT_PIPELINE.md` for the verified details, the six sizes and the limi
 
 | file | purpose |
 | --- | --- |
-| `pvzfont.py` | parser, DDS/BC2 decoder, BMFont exporter, CPU renderer, CLI |
+| `pvzfont.py` | `.bin`/`.dds` parser, DDS/BC2 decoder, BMFont exporter, CPU renderer, CLI |
+| `imagefont.py` | ImageFont2 descriptor parser, BMFont exporter, baked control-glyph extractor |
 | `fallback_font.py` | optional extension page baked from a local TTF with matching metrics |
+
+## ImageFont2 conversion (large/UI text)
+
+```powershell
+$Data = "<CN>\data"
+python tools/fontforge/imagefont.py --data-dir $Data info --out $Out
+python tools/fontforge/imagefont.py --data-dir $Data export --out $Out/imagefonts `
+  --name HouseofTerror28 --name HouseofTerror16 --pua-remap
+# writes <stem>.fnt, <stem>_page.png and <stem>_ctrl01.png (the baked sentence)
+```
+
+`--pua-remap` moves the `U+0001` control glyph to `U+E001` so UI code can address
+it. The exporter subtracts the descriptor ascent from the glyph `yoffset` because
+ImageFont2 offsets are line-top relative while BMFont offsets are baseline relative.

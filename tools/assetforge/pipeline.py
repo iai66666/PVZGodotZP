@@ -392,7 +392,7 @@ def convert_fonts(en_dir: str, out_dir: str, quiet=False):
         ]
         for ch, w, rect, off in zip(chars, widths, rects, offsets):
             lines.append("char id=%d x=%d y=%d width=%d height=%d xoffset=%d yoffset=%d xadvance=%d page=0 chnl=15" % (
-                ord(ch), rect[0], rect[1], rect[2], rect[3], off[0], off[1], w))
+                ord(ch), rect[0], rect[1], rect[2], rect[3], off[0], off[1] - ascent, w))
         for ch, w in extra.items():
             if ch not in chars:
                 lines.append("char id=%d x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=%d page=0 chnl=15" % (ord(ch), w))
