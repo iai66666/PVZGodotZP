@@ -2,7 +2,7 @@
 
 数据定义、加载、schema 校验与解释。
 
-- `Levels/*.json`：每关一个 schema v2 定义（文档：`docs/LEVEL_FORMAT.md`），新增/修改关卡不需要重编译。
+- `Levels/*.json`：每关一个 schema v2 定义（文档：`docs/LEVEL_FORMAT.md`），新增/修改关卡不需要重编译。50 关的逐波预算来自 wave-re 的 `level_point_budgets.csv` / `allowed_levels_matrix.json` / `wave_counts.json`（886 波，见迁移脚本）。
 - `GameData/plants.json`、`zombies.json`、`waves.json`：全局表（植物 / 僵尸 / 波数兼容表）。
 - `LevelDefinition.cs`：关卡 schema 模型（v2）。
 - `LevelLoader.cs`：每关一文件的加载、覆盖与合并（嵌入资源 / 目录 / 单文件）。

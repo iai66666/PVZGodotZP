@@ -51,13 +51,17 @@ public class WaveBudgetComposerTests
     }
 
     [Fact]
-    public void ComposerReturnsEmptyWhenBudgetsAreMissing()
+    public void ComposerReturnsEmptyWhenBudgetsAreEmpty()
     {
         var data = GameDataLoader.LoadEmbedded();
-        var plan = LevelInterpreter.Interpret(data.GetLevel(11), data);
+        var rules = new ResolvedPointRules
+        {
+            Budgets = Array.Empty<PlannedWaveBudget>(),
+            AllowedZombieTypeIndices = new[] { SimCombat.ZombieNormal },
+        };
 
         var waves = WaveBudgetComposer.Compose(
-            plan.Waves.Points!,
+            rules,
             data.Zombies.ToDictionary(zombie => zombie.TypeIndex),
             new Mt19937(1));
 

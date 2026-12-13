@@ -180,6 +180,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 - 候选类型按类型索引 0..32 升序，过滤 `allowed` / `firstAllowedWave <= wave+1` / `value <= points`；每次抽取消耗 **1 次** `Rand(权重和)`，累计权重选第一个超过 roll 的候选；抽中后扣 `value`，直到点数 ≤0 或 50 只。
 - `pointsAfterFlag/pointsAfterMultiplier/pointsAfterMissing` 是逆向记账轨迹，**允许为负**（强制成本超过预算时，如 1-8 末波），只校验 −1,000,000..1,000,000；`spendBudget` 必须 ≥0。
 - 1-1 真实为 **4 波（1/1/1/2 = 5 只普通僵尸）**，没有旗帜波；1-2 为 6 波，末波 `ZOMBIE,ZOMBIE,FLAG_ZOMBIE` + 2 点补足。
+- **数据覆盖**：50 关全部有 `budgets[]`（共 886 波）。1-10 来自最终提案；11-50 来自 `level_point_budgets.csv`（608 只 forced、127 只 missing），`allowedZombies` 来自 33×50 允许矩阵，`waves.count` 来自 `wave_counts.json`，全部由 `tools/levelmigrate/migrate_levels.py` 生成。
+- CSV **不含** `plainNormals` / `pointsAfterFlag` / `pointsAfterMultiplier` / `introZombie`：迁移脚本按原版公式与 `forcedZombies` 推导这些**记账/调试字段**；运行时（`WaveBudgetComposer`）只消费 `isFlag/forcedZombies/missingZombies/spendBudget`，判定以 CSV 为准。
 
 ## 8. `tutorial`（显式教学状态机）
 
@@ -469,7 +471,12 @@ python tools/levelmigrate/migrate_levels.py \
   --legacy $env:TEMP\legacy-levels.json \
   --data src/Data/GameData \
   --proposal-dir <wave-re>/data/level_definition_proposal \
+  --budget-csv <wave-re>/data/level_point_budgets.csv \
+  --allowed-matrix <wave-re>/data/allowed_levels_matrix.json \
+  --wave-counts <wave-re>/data/wave_counts.json \
   --out src/Data/Levels --force
+
+# 只重写 11-50（保留已手工打磨的 1-10）：追加 --min-index 11 --max-index 50
 ```
 
 | 旧 `levels.json` | 新 schema v2 |
@@ -482,7 +489,8 @@ python tools/levelmigrate/migrate_levels.py \
 | `firstWaveCountdownTicks` | `waves.firstCountdown` |
 | `waveCount` | `waves.count` |
 | `availableSeedCount` + 植物序号顺序 | `seedBank.seeds`（显式 SEED id，最多 10） |
-| `allowedZombies` | `allowedZombies` |
+| `allowedZombies` | `allowedZombies`（11-50 由 33×50 允许矩阵覆盖） |
+| —（新增） | `points.budgets[]`（11-50 由 `level_point_budgets.csv` 覆盖） |
 | `waves[]`（显式） | `waves.mode = "script"` + `script[]` |
 | —（新增） | `firstCountdownReplay`、`points.*`、`budgets[]`、`tutorial` |
 
@@ -491,14 +499,15 @@ python tools/levelmigrate/migrate_levels.py \
 
 ## 18. 未决项 / 下一步
 
-1. **WaveDirector 最终生成接入**（已留接口）：用 `WaveBudgetComposer` 替换 points 模式的内部分配，按 `forcedZombies → missingZombies → spendBudget` 消费；行选择需要 `PickRowForNewZombie` 的平滑权重插值（`FUN_005115C0` 未逐行转写）与 `lastMoweredWave` 状态；行/变体/x 的 RNG 顺序为 row `RandFloat` → variant `Rand(5)` → x `Rand(40)`，且 `ZombieInitialize` 的 RNG 需要与波次序列分离才能对上 spawn 测试向量。
-2. **11-50 关 `budgets[]`**：wave-re 本轮只交付 1-10；11-50 当前只有公式参数与倍率（倍率已按二进制分支写入），预算待补。
-3. **选卡/解锁进度**：50 关目前都是 `locked`，卡槽取"前 N 个植物"（seedIndex 顺序）；原版按解锁顺序与选卡界面，待进度系统数据。
+1. **WaveDirector 生成**：battle 代理已接入 `WaveBudgetComposer`（points+有 budgets 时按 `forcedZombies → missingZombies → spendBudget` 消费）、行平滑权重与 spawn RNG 顺序（`RandFloat` → `Rand(5)` → `Rand(40)`）。**仍缺**：用 `test_vectors.json` 的 `spawn` 向量逐项对拍（composition 已 10/10 通过）。
+2. **逐波预算数据**：已齐（50 关 / 886 波，1-10 最终提案 + 11-50 CSV/矩阵/波数）。`plainNormals/pointsAfterFlag/pointsAfterMultiplier/introZombie` 为推导记账值（19 关有登场僵尸），不是 CSV 直接字段。
+3. **选卡/解锁进度**：50 关目前都是 `locked`，卡槽取"前 N 个植物"（seedIndex 顺序）；原版按解锁顺序与选卡界面，待进度系统数据（占位）。
 4. **1-1 单行**：wave-re 波次提案的 `terrain.playableRows` 为空；本项目在 1-1 JSON 里显式写 `[2]`，没有代码特例。
-5. **奖励**：`reward` 字段已支持，但 1-10 之后的原始奖励/解锁顺序未取证，迁移数据暂为 `null`。
-6. **表现素材**：各区域背景、失败/胜利贴图、教学箭头/文案不在数据内，`presentation` 只给资源名；缺失时表现层回退程序化绘制。
-7. **specialEvents 执行器**：数据已校验并暴露，尚无消费者。
+5. **奖励**：仅 1-4…1-10 有临时 `reward`（部分文本含 TODO，解锁顺序/贴图未取证）；2-1…5-10 的 `reward` 仍为空（占位）。
+6. **表现素材**：2-1…5-10 没有 `presentation.background/victoryArt`（只有 `gameOverArt` 占位）；1-x 的背景/胜利贴图也多为本地临时帧；教学箭头/文案不在数据内。
+7. **specialEvents 执行器**：数据已校验并暴露，尚无消费者；当前 50 关都没有 `specialEvents` 数据。
 8. **MT19937**：`NextUInt32` 保持标准 32 位参考向量；游戏内 `NextBelow`/`NextFloatRange` 已按原版 31 位掩码实现。`NextDouble` 仅保留给非波次用途。
+9. **CSV 派生字段**：`plainNormals` 依 `forcedZombies` 中普通僵尸计数、`pointsAfterFlag` 按原版公式、`introZombie` 按 `startingLevel` 与 forced 出现位置推导；如需逐位对拍可让 wave-re 直接输出这四列。
 
 ## 19. 表现层硬编码替换清单（给战斗代理）
 

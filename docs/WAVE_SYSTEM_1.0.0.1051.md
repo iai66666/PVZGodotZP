@@ -333,5 +333,5 @@ Smooth(w,a,b):
 
 1. 全局 RNG 的种子来源与存档是否保存 RNG 状态（需动态验证）。
 2. 点数浮点截断使用 `int()` 截断（MSVC 转换），需原版回放确认边界值。
-3. 关卡 11-50 的倍率/登场沿用同一套代码，但本轮只交付 1-10 数据。
+3. 关卡 11-50 的逐波预算/允许矩阵/波数已并入项目 `src/Data/Levels/*.json`（来源 `level_point_budgets.csv` / `allowed_levels_matrix.json` / `wave_counts.json`，共 886 波）；`plainNormals/pointsAfterFlag/pointsAfterMultiplier/introZombie` 为迁移脚本推导的记账字段。
 4. 教学 UI/箭头/提示文本、`ZombieInitialize` 的 groan/速度/动画 RNG 不在本规范内。

@@ -42,6 +42,25 @@ public class LevelSchemaTests
     }
 
     [Fact]
+    public void AllLevels_HavePreciseBudgetsAndAllowedZombies()
+    {
+        var data = Data;
+
+        foreach (var level in data.Levels)
+        {
+            var definition = level.Definition;
+            Assert.NotNull(definition.Waves.Points);
+            Assert.NotEmpty(definition.Waves.Points!.Budgets);
+            Assert.Equal(definition.Waves.Count, definition.Waves.Points.Budgets.Count);
+            Assert.NotEmpty(definition.AllowedZombies);
+            for (var waveIndex = 0; waveIndex < definition.Waves.Points.Budgets.Count; waveIndex++)
+            {
+                Assert.Equal(waveIndex, definition.Waves.Points.Budgets[waveIndex].Index);
+            }
+        }
+    }
+
+    [Fact]
     public void GhidraWaveData_IsPresentInMigratedLevels()
     {
         var data = Data;

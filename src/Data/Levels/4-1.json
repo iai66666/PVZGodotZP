@@ -25,14 +25,175 @@
       "SUN_SHROOM"
     ]
   },
-  "allowedZombies": [],
+  "allowedZombies": [
+    "ZOMBIE",
+    "CONEHEAD_ZOMBIE",
+    "JACK_IN_THE_BOX_ZOMBIE"
+  ],
   "waves": {
     "mode": "points",
     "count": 10,
     "firstCountdown": 1800,
     "points": {
-      "zombiePool": "autoByStartingLevel",
-      "flagWaveEvery": 10
+      "pointMultiplier": 1,
+      "flagWaves": [
+        9
+      ],
+      "flagWaveEvery": 0,
+      "zombiePool": "allowedZombies",
+      "budgets": [
+        {
+          "index": 0,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 1,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 2,
+          "isFlag": false,
+          "basePoints": 1,
+          "plainNormals": 0,
+          "pointsAfterFlag": 1,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 1,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 1,
+          "spendBudget": 1
+        },
+        {
+          "index": 3,
+          "isFlag": false,
+          "basePoints": 2,
+          "plainNormals": 0,
+          "pointsAfterFlag": 2,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 2,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 2,
+          "spendBudget": 2
+        },
+        {
+          "index": 4,
+          "isFlag": false,
+          "basePoints": 2,
+          "plainNormals": 0,
+          "pointsAfterFlag": 2,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 2,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 2,
+          "spendBudget": 2
+        },
+        {
+          "index": 5,
+          "isFlag": false,
+          "basePoints": 2,
+          "plainNormals": 0,
+          "pointsAfterFlag": 2,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 2,
+          "introZombie": "JACK_IN_THE_BOX_ZOMBIE",
+          "forcedZombies": [
+            "JACK_IN_THE_BOX_ZOMBIE"
+          ],
+          "missingZombies": [],
+          "pointsAfterMissing": -1,
+          "spendBudget": 0
+        },
+        {
+          "index": 6,
+          "isFlag": false,
+          "basePoints": 3,
+          "plainNormals": 0,
+          "pointsAfterFlag": 3,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 3,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 3,
+          "spendBudget": 3
+        },
+        {
+          "index": 7,
+          "isFlag": false,
+          "basePoints": 3,
+          "plainNormals": 0,
+          "pointsAfterFlag": 3,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 3,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 3,
+          "spendBudget": 3
+        },
+        {
+          "index": 8,
+          "isFlag": false,
+          "basePoints": 3,
+          "plainNormals": 0,
+          "pointsAfterFlag": 3,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 3,
+          "introZombie": null,
+          "forcedZombies": [],
+          "missingZombies": [],
+          "pointsAfterMissing": 3,
+          "spendBudget": 3
+        },
+        {
+          "index": 9,
+          "isFlag": true,
+          "basePoints": 4,
+          "plainNormals": 4,
+          "pointsAfterFlag": 5,
+          "pointMultiplier": 1,
+          "pointsAfterMultiplier": 5,
+          "introZombie": "JACK_IN_THE_BOX_ZOMBIE",
+          "forcedZombies": [
+            "ZOMBIE",
+            "ZOMBIE",
+            "ZOMBIE",
+            "ZOMBIE",
+            "FLAG_ZOMBIE",
+            "JACK_IN_THE_BOX_ZOMBIE"
+          ],
+          "missingZombies": [
+            "CONEHEAD_ZOMBIE"
+          ],
+          "pointsAfterMissing": 0,
+          "spendBudget": 0
+        }
+      ]
     }
   },
   "music": {
