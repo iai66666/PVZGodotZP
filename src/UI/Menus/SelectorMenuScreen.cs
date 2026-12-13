@@ -67,6 +67,7 @@ public partial class SelectorMenuScreen : Control
     private readonly RandomNumberGenerator _rng = new();
     private ReanimPlayer? _grass;
     private ReanimPlayer? _hand;
+    private ReanimPlayer? _handRocks;
     private MenuText? _profileName;
     private MenuText? _levelLabel;
     private MenuToast? _toast;
@@ -684,18 +685,47 @@ public partial class SelectorMenuScreen : Control
         var definition = _assets.Reanim("Zombie_hand");
         if (definition != null && definition.Animations.Count > 0)
         {
-            // User correction: do not clip the hand into a rectangular hole. Draw the whole
-            // hand above the selector background and below the tombstone/dirt foreground; its
-            // own rock tracks cover the underground arm. GameSelector.cpp draw order + clip
-            // remains the structural reference, but the ground is hidden by the reanim itself.
+            var animation = definition.Animations[0].Name;
+            // GameSelector.cpp: SetClipRect(0,0,800,560) clips the hand body/fingers;
+            // rock* tracks set mIgnoreClipRect=true and draw outside the clip. Use a
+            // transparent fragment discard (no SubViewport, no gray rectangle) for the
+            // body layer, and a separate unclipped rock-only layer above it.
             _hand = new ReanimPlayer
             {
-                Name = "ZombieHand",
+                Name = "ZombieHandBody",
                 Position = new Vector2(-70f, 10f),
                 ZIndex = 35,
             };
             AddChild(_hand);
-            _hand.Configure(definition, definition.Animations[0].Name, loop: false, speed: 1f);
+            foreach (var track in definition.Tracks)
+            {
+                if (track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
+                    _hand.HiddenTracks.Add(track.Name);
+            }
+            var shader = new Shader
+            {
+                Code = "shader_type canvas_item;\n" +
+                       "void fragment() {\n" +
+                       "    if (FRAGCOORD.y > 560.0) { discard; }\n" +
+                       "    COLOR *= texture(TEXTURE, UV);\n" +
+                       "}\n",
+            };
+            _hand.Material = new ShaderMaterial { Shader = shader };
+            _hand.Configure(definition, animation, loop: false, speed: 1f);
+
+            _handRocks = new ReanimPlayer
+            {
+                Name = "ZombieHandRocks",
+                Position = new Vector2(-70f, 10f),
+                ZIndex = 36,
+            };
+            AddChild(_handRocks);
+            foreach (var track in definition.Tracks)
+            {
+                if (!track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
+                    _handRocks.HiddenTracks.Add(track.Name);
+            }
+            _handRocks.Configure(definition, animation, loop: false, speed: 1f);
         }
         StartupFrameCapture.Mark("adventure_start");
         LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");
