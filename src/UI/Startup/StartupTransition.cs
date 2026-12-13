@@ -48,7 +48,7 @@ public partial class StartupTransition : CanvasLayer
 
     public bool IsTransitioning => _phase != Phase.Idle;
     public string? PendingLevelId => _pendingLevelId;
-    public string PlayerName { get; set; } = "REF!";
+    public string PlayerName { get; set; } = "Player";
 
     public override void _Ready()
     {

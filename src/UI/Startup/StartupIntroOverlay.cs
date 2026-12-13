@@ -30,7 +30,7 @@ public partial class StartupIntroOverlay : Control
     private IntroBoardData? _board;
     private IntroCutsceneData? _cutscene;
     private StartupStrings? _strings;
-    private string _playerName = "REF!";
+    private string _playerName = "Player";
     private Texture2D? _boardBackground;
     private Texture2D? _poolWater;
     private Texture2D? _streetBackground;

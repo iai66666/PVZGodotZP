@@ -65,18 +65,21 @@ public partial class SelectorMenuScreen : Control
     private readonly List<MenuButton> _labelButtons = new();
     private readonly RandomNumberGenerator _rng = new();
     private ReanimPlayer? _grass;
-    private SubViewport? _handViewport;
-    private TextureRect? _handClipRect;
-    private ReanimPlayer? _handClipped;
-    private ReanimPlayer? _handRocks;
+    private ReanimPlayer? _hand;
     private MenuText? _profileName;
     private MenuText? _levelLabel;
     private MenuToast? _toast;
     private OptionsOverlay? _options;
     private string _profileMode = "new";
     private string _levelText = "1-1";
-    private string _playerName = "REF!";
+    private string _playerName = "Player";
     private bool _modesUnlocked;
+    private UserProfile? _userProfile;
+    private bool _forceNewProfile;
+    private string? _nameOverride;
+    private bool _profileModeExplicit;
+    private bool _levelExplicit;
+    private bool _modesExplicit;
     private bool _autoAdventure;
     private float _autoAdventureDelay = 0.6f;
     private bool _autoAdventureTriggered;
@@ -109,6 +112,14 @@ public partial class SelectorMenuScreen : Control
         TextureFilter = TextureFilterEnum.Linear;
         _readyMsec = Time.GetTicksMsec();
         ParseStartupArgs();
+        _userProfile = UserProfileStore.LoadOrCreate(_forceNewProfile, _nameOverride);
+        _playerName = _userProfile.Name;
+        if (!_profileModeExplicit)
+            _profileMode = (_userProfile.Level > 1 || _userProfile.Unlocks.Count > 0) ? "advanced" : "new";
+        if (!_levelExplicit)
+            _levelText = $"1-{Mathf.Clamp(_userProfile.Level, 1, 50)}";
+        if (!_modesExplicit)
+            _modesUnlocked = _userProfile.Unlocks.Count > 0;
         _rng.Seed = 20261213;
 
         _assets = new StartupAssets();
@@ -171,15 +182,21 @@ public partial class SelectorMenuScreen : Control
             {
                 case "startup-profile":
                     _profileMode = value.Equals("advanced", StringComparison.OrdinalIgnoreCase) ? "advanced" : "new";
+                    _profileModeExplicit = true;
                     break;
                 case "startup-level":
                     _levelText = string.IsNullOrWhiteSpace(value) ? "1-1" : value;
+                    _levelExplicit = true;
                     break;
                 case "startup-player-name":
-                    _playerName = string.IsNullOrWhiteSpace(value) ? "REF!" : value;
+                    _nameOverride = string.IsNullOrWhiteSpace(value) ? null : value;
+                    break;
+                case "startup-new-profile":
+                    _forceNewProfile = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
                 case "startup-modes":
                     _modesUnlocked = value.Equals("unlocked", StringComparison.OrdinalIgnoreCase);
+                    _modesExplicit = true;
                     break;
                 case "startup-auto-adventure":
                     _autoAdventure = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
@@ -349,6 +366,7 @@ public partial class SelectorMenuScreen : Control
         UpdateClouds(delta);
         UpdateGrass(delta);
         UpdateFlowers();
+        UpdateProfileNamePosition();
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -357,8 +375,6 @@ public partial class SelectorMenuScreen : Control
         else if (_phase == Phase.Sign && _menu.IsFinished)
         {
             _phase = Phase.Idle;
-            if (_profileName != null)
-                _profileName.Visible = true;
             if (_levelLabel != null)
                 _levelLabel.Visible = true;
             StartupFrameCapture.Mark("idle");
@@ -399,8 +415,22 @@ public partial class SelectorMenuScreen : Control
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         CreateMenuButtons();
+        if (_profileName != null)
+        {
+            _profileName.Visible = true;
+            UpdateProfileNamePosition();
+        }
         StartupFrameCapture.Mark("sign");
         LogEvent("selector_open_done_sign");
+    }
+
+    private void UpdateProfileNamePosition()
+    {
+        if (_profileName == null || !_profileName.Visible)
+            return;
+        // The profile name is painted on woodsign2; follow its transform while the sign drops.
+        var sign = _menu.GetTrackTransform("woodsign2").Origin;
+        _profileName.Position = sign + new Vector2(112.5f, -40.8f);
     }
 
     private void CreateMenuButtons()
@@ -650,46 +680,18 @@ public partial class SelectorMenuScreen : Control
         var definition = _assets.Reanim("Zombie_hand");
         if (definition != null && definition.Animations.Count > 0)
         {
-            var animation = definition.Animations[0].Name;
-            // GameSelector.cpp: SetClipRect(0,0,BOARD_WIDTH,BOARD_HEIGHT-40) for the hand;
-            // rock* tracks set mIgnoreClipRect=true. A 800x560 SubViewport clips the hand;
-            // a second rock-only player draws outside the clip.
-            _handViewport = new SubViewport
+            // User correction: do not clip the hand into a rectangular hole. Draw the whole
+            // hand above the selector background and below the tombstone/dirt foreground; its
+            // own rock tracks cover the underground arm. GameSelector.cpp draw order + clip
+            // remains the structural reference, but the ground is hidden by the reanim itself.
+            _hand = new ReanimPlayer
             {
-                Name = "ZombieHandClip",
-                Size = new Vector2I(800, 560),
-                TransparentBg = true,
-                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
-                Disable3D = true,
-            };
-            AddChild(_handViewport);
-            _handClipped = new ReanimPlayer { Name = "ZombieHandClipped", Position = new Vector2(-70f, 10f) };
-            _handViewport.AddChild(_handClipped);
-            foreach (var track in definition.Tracks)
-            {
-                if (track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
-                    _handClipped.HiddenTracks.Add(track.Name);
-            }
-            _handClipped.Configure(definition, animation, loop: false, speed: 1f);
-            _handClipRect = new TextureRect
-            {
-                Name = "ZombieHandClipRect",
-                Texture = _handViewport.GetTexture(),
-                Position = Vector2.Zero,
-                Size = new Vector2(800f, 560f),
+                Name = "ZombieHand",
+                Position = new Vector2(-70f, 10f),
                 ZIndex = 10,
-                MouseFilter = MouseFilterEnum.Ignore,
-                TextureFilter = TextureFilterEnum.Linear,
             };
-            AddChild(_handClipRect);
-            _handRocks = new ReanimPlayer { Name = "ZombieHandRocks", Position = new Vector2(-70f, 10f), ZIndex = 11 };
-            foreach (var track in definition.Tracks)
-            {
-                if (!track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
-                    _handRocks.HiddenTracks.Add(track.Name);
-            }
-            AddChild(_handRocks);
-            _handRocks.Configure(definition, animation, loop: false, speed: 1f);
+            AddChild(_hand);
+            _hand.Configure(definition, definition.Animations[0].Name, loop: false, speed: 1f);
         }
         StartupFrameCapture.Mark("adventure_start");
         LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");

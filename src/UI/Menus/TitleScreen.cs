@@ -53,7 +53,7 @@ public partial class TitleScreen : Control
     private float _titleElapsed;
     private float _loadElapsed;
     private float _barDrawnWidth;
-    private float _loadingSeconds = 1.6f;
+    private float _loadingSeconds = 2.6f;
     private bool _loadingComplete;
     private int _nextTrigger;
     private float _breathTime;
@@ -233,12 +233,13 @@ public partial class TitleScreen : Control
         {
             _titleTicks--;
             if (_titleTicks == 0)
-                LogEvent("title_intro_done; loading starts");
-            return;
+                LogEvent("title_intro_done; bar in place");
         }
         if (_loadingComplete)
             return;
 
+        // Loading begins while the bar is still rising: the sod roll/grass moves up
+        // with the dirt bar and only continues unrolling after the bar reaches its place.
         _loadElapsed += 1f / TickRate;
         var t = Mathf.Clamp(_loadElapsed / _loadingSeconds, 0f, 1f);
         // TitleScreen.cpp: the loading bar's progress is CURVE_EASE_IN.
