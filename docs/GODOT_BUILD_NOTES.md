@@ -43,3 +43,12 @@ Godot_v4.8-stable_mono_win64.exe --path . --import
 - 500 个同纹理 Sprite2D：约 2 draw calls / 60fps。
 - 500 个不同纹理：约 501 draw calls / 60fps（RTX 4060，低端机需复测）。
 - Reanim 9 节点/11 轨道/41 关键帧的 60/100fps 测试稳定；Atlas RegionRect 换帧与 z_index 切换正常。
+
+## 6. 导出模板与 C# 导出（2026-12-13 验证）
+
+- 官方完整 mono 模板包：`https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_mono_export_templates.tpz`（约 1.18 GB）。
+- 已安装到 `%APPDATA%\Godot\export_templates\4.8.stable.mono`（Windows x64 debug/release + console + version.txt）。
+- 最小 spike 验证：`godot --path . --export-debug "Windows Desktop" build\PVZSpike.exe` exit 0；exe 可启动且 C# `_Ready` 执行。
+- **C# 项目导出必须有 `.sln`**；没有 .sln 时 Godot 可能仍 exit 0，但不导出 C# 程序集。主工程已有 `PVZGodotZP.sln`。
+- 主工程的 export preset 与 release 导出尚未接入；见任务 ops-export-main。
+
