@@ -218,6 +218,10 @@ public sealed partial class ZombieView : BattleEntityView
     private ZombiePhase _phase = (ZombiePhase)(-1);
     private readonly int _typeIndex;
     private bool _poleJumping;
+    private ZombieGaitAnimator? _gait;
+    private float _gaitX;
+    private int _gaitTick = -1;
+    private bool _gaitInitialized;
     private float _deathTime;
     private float _flash;
 
@@ -237,6 +241,7 @@ public sealed partial class ZombieView : BattleEntityView
                 AddChild(bundleActor);
                 bundleActor.PlayWalk();
                 BundleActor = bundleActor;
+                _gait = ZombieGaitAnimator.TryCreate(bundleActor.BodyDefinition);
                 return;
             }
             catch (Exception ex)
@@ -283,7 +288,31 @@ public sealed partial class ZombieView : BattleEntityView
 
     public void UpdateFrom(ZombieEntity zombie, int tick)
     {
-        Track(zombie.X, zombie.Y, tick, new Vector2(0, -40));
+        var walking = _gait != null && zombie.Phase == ZombiePhase.Walking && zombie.VaultTicks <= 0;
+        if (walking)
+        {
+            if (!_gaitInitialized)
+            {
+                _gait!.ResetVisual(zombie.X);
+                _gaitX = zombie.X;
+                _gaitInitialized = true;
+                _gaitTick = -1;
+            }
+            if (tick != _gaitTick)
+            {
+                _gait!.Speed = zombie.Speed;
+                _gaitX += _gait.Advance(zombie.ChilledTicks > 0);
+                _gaitTick = tick;
+            }
+            Track(_gaitX, zombie.Y, tick, new Vector2(0, -40));
+            BundleActor?.SeekWalkPhase(_gait!.Normalized);
+        }
+        else
+        {
+            _gaitInitialized = false;
+            _gaitTick = -1;
+            Track(zombie.X, zombie.Y, tick, new Vector2(0, -40));
+        }
         if (Dying)
             return;
         if (_phase != zombie.Phase)

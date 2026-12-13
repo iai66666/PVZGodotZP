@@ -91,10 +91,12 @@ public sealed partial class ManifestPlantActor : Node2D
 public sealed partial class ManifestZombieActor : Node2D
 {
     public ReanimPlayer Body { get; }
+    public ReanimDefinition BodyDefinition { get; }
     private readonly BattleZombieVisualSpec _spec;
     private readonly bool _pole;
     private ReanimPlayer? _companion;
     private string _companionAttach = string.Empty;
+    private bool _walkPhaseControlled;
 
     public ManifestZombieActor(BattleZombieVisualSpec spec, ReanimAssetLibrary library, bool pole)
     {
@@ -123,6 +125,7 @@ public sealed partial class ManifestZombieActor : Node2D
         }
 
         var bodyDefinition = library.LoadDefinition(spec.Reanim);
+        BodyDefinition = bodyDefinition;
         Body = new ReanimPlayer
         {
             Name = "Body",
@@ -140,7 +143,8 @@ public sealed partial class ManifestZombieActor : Node2D
     public override void _Process(double delta)
     {
         var step = (float)delta;
-        Body.Advance(step);
+        if (!_walkPhaseControlled)
+            Body.Advance(step);
         _companion?.Advance(step);
         if (_companion != null && !string.IsNullOrWhiteSpace(_companionAttach))
             _companion.OverlayTransform = Body.GetAttachOverlayTransform(_companionAttach);
@@ -150,6 +154,7 @@ public sealed partial class ManifestZombieActor : Node2D
 
     public void PlayWalk()
     {
+        _walkPhaseControlled = false;
         if (_pole && Body.TryPlay("anim_run", true))
             return;
         Body.TryPlay(_spec.WalkAnimation, true);
@@ -161,7 +166,24 @@ public sealed partial class ManifestZombieActor : Node2D
             Body.TryPlay("anim_jump", false);
     }
 
-    public void PlayEat() => Body.TryPlay(_spec.EatAnimation, true);
+    public void PlayEat()
+    {
+        _walkPhaseControlled = false;
+        Body.TryPlay(_spec.EatAnimation, true);
+    }
 
-    public void PlayDeath() => Body.TryPlay(_spec.DeathAnimation, false);
+    public void PlayDeath()
+    {
+        _walkPhaseControlled = false;
+        Body.TryPlay(_spec.DeathAnimation, false);
+    }
+
+    public void SeekWalkPhase(float normalized)
+    {
+        _walkPhaseControlled = true;
+        Body.AutoAdvance = false;
+        Body.SeekNormalized(Math.Clamp(normalized, 0f, 0.9999f));
+    }
+
+    public bool HasGroundTrack => BodyDefinition.FindTrack("_ground") != null;
 }

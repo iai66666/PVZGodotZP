@@ -106,10 +106,19 @@ Zombie speed (PickRandomSpeed @ 0x524A70):
 - SpawnZombie keeps original generation order: x (wave director) then speed.
 - normal/cone/bucket speed 0.23..0.37; <0.3 -> AnimTicksPerFrame 12, else 15.
 - flag fixed 0.45; pole 0.66..0.68; self-test covers each type.
-- Foot-planted walking/Animate remains deferred until UpdateWalking/Animate
-  evidence; no fabricated displacement.
+- UpdateWalking @0x52AA40 / Animate @0x52BCA0: simulation carries
+  AnimCounter/AnimTicksPerFrame/AnimFrames/Frame/PrevFrame.
+- ZombieGaitAnimator reads the real Zombie.json _ground frames 44..90
+  (x -9.8..40.0, net 49.8) and advances visual mX by the track delta; planted
+  windows 61..66 / 84..90 return zero delta (feet planted, body still).
+  The view seeks the reanim walk phase from the same cursor; no fixed per-frame
+  pixel. Chilled halves the gait rate.
+- self-test: _ground loads, planted window delta 0, non-planted track delta,
+  and two speeds produce different trajectories. --demo=gait renders the
+  actual reanim frames 44/50/58/61/66/70/84/90 from 1-1.
 
-HUD (GetSeedPacketPositionX @ 0x41C210, GetSeedBankExtraWidth @ 0x41C290):
+HUD (GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth @0x41C290,
+SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220):
 - fixed X: n<=7 slot*59+85; n=8 slot*54+81; n=9 slot*52+80; else slot*51+79;
   extra width 0/60/76/112/153 for n<=6/7/8/9/10.
 - card slots do not re-layout dynamically; slot shadow drawn per fixed rect.
@@ -194,11 +203,11 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 
 - dotnet build: 0 warnings / 0 errors.
 - dotnet test: 150 passed / 0 failed.
-- 1-1 76/76; 1-2 66/66; 1-3 65/65; 1-4 66/66.
-- 1-5 69/69 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 66/66; 1-7 66/66.
-- 1-8 80/80; 1-9 80/80 (chooser checks + card order).
-- 1-10 79/79 (chooser checks, skip 2-1).
+- 1-1 77/77; 1-2 67/67; 1-3 66/66; 1-4 67/67.
+- 1-5 70/70 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 67/67; 1-7 67/67.
+- 1-8 81/81; 1-9 81/81 (chooser checks + card order).
+- 1-10 80/80 (chooser checks, skip 2-1).
 - Bundle checks: 8 plant reanims, 8 packets, 6 zombie reanims, flag companion,
   pole definition, normal's 12 hidden accessories, and rise/armed, idle/bite,
   shooting, run/jump, cone/bucket tracks all load.
@@ -210,6 +219,7 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
   battle_1_5_dave/shovel/start/battle/win; battle_1_6..battle_1_10 and
   battle_1_6_win..battle_1_10_win; battle_1_10_showcase;
   battle_1_1_pause, battle_1_1_lose, battle_1_2, battle_1_8;
+  battle_1_1_gait (anim_walk frames 44/50/58/61/66/70/84/90);
   battle_1_8_chooser, battle_1_8_chooser_selected and
   battle_1_9/1_10_chooser_selected.
 
@@ -232,8 +242,9 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - Music uses bgm_layers track data + original loop/SetupVolume evidence, but the
   burst state machine is GOTY-crossed (original UpdateMusicBurst address not
   located); 32-row marks are approximated at 2.084 s.
-- Zombie foot-planted displacement/Animate remains deferred until
-  UpdateWalking/Animate evidence; only PickRandomSpeed speed/animTicks is done.
+- Zombie gait uses the real _ground track and planted windows; reanim units to
+  final pixels still has a scale boundary. Backwards walking is supported by
+  the direction math but no current zombie walks backwards.
 - Game over CutScene constants/addresses are used for timing; indirect sound
   call sites remain a boundary. Adventure GameOverDialog text stays empty.
 - Sfx IDs are exact from the registration table; some coin/puff/scream call

@@ -31,6 +31,8 @@ public sealed class ZombieSystem : ISimSystem
                 continue;
             }
 
+            Animate(zombie);
+
             if (zombie.ChilledTicks > 0)
             {
                 zombie.ChilledTicks--;
@@ -50,6 +52,25 @@ public sealed class ZombieSystem : ISimSystem
 
             UpdateWalking(world, zombie);
         }
+    }
+
+    private static void Animate(ZombieEntity zombie)
+    {
+        zombie.PrevFrame = zombie.Frame;
+        zombie.AnimCounter++;
+        if (zombie.Phase == ZombiePhase.Eating)
+        {
+            var frameLength = zombie.ChilledTicks > 0 ? 12 : 6;
+            if (zombie.AnimCounter >= zombie.AnimFrames * frameLength)
+                zombie.AnimCounter = 0;
+            zombie.Frame = zombie.AnimCounter / frameLength;
+            return;
+        }
+
+        var ticks = Math.Max(1, zombie.AnimTicksPerFrame);
+        if (zombie.AnimCounter >= zombie.AnimFrames * ticks)
+            zombie.AnimCounter = 0;
+        zombie.Frame = zombie.AnimCounter / ticks;
     }
 
     private static void UpdateWalking(World world, ZombieEntity zombie)

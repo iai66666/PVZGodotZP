@@ -84,6 +84,7 @@ public partial class BattleScene : Control
         Chooser,
         ChooserSelected,
         Pause,
+        Gait,
         Win,
         Lose,
     }
@@ -121,6 +122,7 @@ public partial class BattleScene : Control
     private BattleDrawControl _hudTextLayer = null!;
     private BattleDrawControl _chooserLayer = null!;
     private BattleDrawControl _shovelTutorialLayer = null!;
+    private BattleDrawControl _gaitPreviewLayer = null!;
     private BattleDrawControl _modalLayer = null!;
 
     // ---------------------------------------------------------------------
@@ -432,6 +434,16 @@ public partial class BattleScene : Control
         };
         AddChild(_shovelTutorialLayer);
         _shovelTutorialLayer.DrawAction = DrawShovelTutorial;
+
+        _gaitPreviewLayer = new BattleDrawControl
+        {
+            Name = "GaitPreviewLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            ZIndex = 1450,
+        };
+        AddChild(_gaitPreviewLayer);
+        _gaitPreviewLayer.DrawAction = DrawGaitPreviewLabels;
 
         _modalLayer = new BattleDrawControl
         {
@@ -2028,7 +2040,8 @@ public partial class BattleScene : Control
         }
 
         // Hint text.
-        if (!_levelEnded && !_paused && _hintBandVisible && _fontHint != null && _hint.Length > 0)
+        if (!_levelEnded && !_paused && _demo != DemoPhase.Gait &&
+            _hintBandVisible && _fontHint != null && _hint.Length > 0)
         {
             var hintBand = _world.Plan.Definition.Presentation.HintBand;
             var hintCenter = hintBand != null
@@ -2266,6 +2279,24 @@ public partial class BattleScene : Control
         }
     }
 
+    private void DrawGaitPreviewLabels(CanvasItem canvas)
+    {
+        if (_demo != DemoPhase.Gait || _fontSmall == null)
+            return;
+        var frames = new[] { 44, 50, 58, 61, 66, 70, 84, 90 };
+        _fontHint?.DrawCentered(canvas,
+            "Zombie.json anim_walk 44..90 | _ground planted 61-66 / 84-90",
+            new Vector2(400, 100), 0.55f, UiCream, true, Colors.Black, 2);
+        for (var i = 0; i < frames.Length; i++)
+        {
+            var planted = ZombieGaitAnimator.IsPlanted(frames[i]);
+            _fontSmall.DrawCentered(canvas, frames[i].ToString(CultureInfo.InvariantCulture),
+                new Vector2(58 + i * 92 + 40, 430), 0.62f,
+                planted ? new Color(1f, 0.85f, 0.25f) : UiCream,
+                true, Colors.Black, 2);
+        }
+    }
+
     private void DrawModal(CanvasItem canvas)
     {
         if (_gameOver is { Active: true })
@@ -2341,11 +2372,11 @@ public partial class BattleScene : Control
             return;
         }
 
-        DrawTitle(canvas, "PAUSED", new Vector2(400, 110));
+        DrawTitle(canvas, "GAME PAUSED", new Vector2(400, 110));
         if (_fontHint != null)
-            _fontHint.DrawCentered(canvas, "The lawn is waiting...", new Vector2(400, 158), 0.5f,
+            _fontHint.DrawCentered(canvas, "Click to resume game", new Vector2(400, 158), 0.5f,
                 new Color(0.75f, 0.78f, 0.8f));
-        DrawStoneButton(canvas, PauseResumeRect, "RESUME");
+        DrawStoneButton(canvas, PauseResumeRect, "RESUME GAME");
         DrawStoneButton(canvas, PauseRestartRect, "RESTART LEVEL");
     }
 
@@ -2406,6 +2437,39 @@ public partial class BattleScene : Control
             _captureDelay = 1.0f;
             SyncViews(1f);
             GD.Print($"BATTLE demo={_demo} shovelTutorial={_shovelTutorialStage}");
+            return;
+        }
+        if (_demo == DemoPhase.Gait)
+        {
+            var bundle = _assets.BundleReanim;
+            var zombieDef = bundle?.LoadDefinition("Zombie");
+            if (zombieDef != null)
+            {
+                var hidden = _assets.Manifest?.Zombies.TryGetValue("ZOMBIE", out var normalSpec) == true
+                    ? normalSpec.HiddenTracks
+                    : new List<string>();
+                var frames = new[] { 44, 50, 58, 61, 66, 70, 84, 90 };
+                for (var i = 0; i < frames.Length; i++)
+                {
+                    var player = new ReanimPlayer
+                    {
+                        Name = $"GaitPreview{frames[i]}",
+                        AutoAdvance = false,
+                        Position = new Vector2(58 + i * 92, 230),
+                        Scale = new Vector2(0.9f, 0.9f),
+                    };
+                    _entityLayer.AddChild(player);
+                    player.Configure(zombieDef, "anim_walk");
+                    foreach (var track in hidden)
+                        player.HiddenTracks.Add(track);
+                    player.SeekNormalized((frames[i] - ZombieGaitAnimator.StartFrame) /
+                                          (float)(ZombieGaitAnimator.EndFrame - ZombieGaitAnimator.StartFrame));
+                }
+            }
+            _clock.Reset();
+            _captureDelay = 1.0f;
+            _gaitPreviewLayer.QueueRedraw();
+            GD.Print("BATTLE demo=Gait frames=44,50,58,61,66,70,84,90");
             return;
         }
         if (_demo == DemoPhase.Showcase)
@@ -2783,6 +2847,35 @@ public partial class BattleScene : Control
             Check("bundle pole vaulter definition",
                 assetManifest.Zombies.TryGetValue("POLE_VAULTING_ZOMBIE", out var pole) &&
                 pole.Reanim == "Zombie_polevaulter");
+            var zombieDefinition = bundleReanim.LoadDefinition("Zombie");
+            var gait = ZombieGaitAnimator.TryCreate(zombieDefinition);
+            var gaitLoaded = gait != null &&
+                             Math.Abs(gait.NetDistance - ZombieGaitAnimator.Distance) < 0.1f;
+            var plantedStill = false;
+            var moving = false;
+            var speedsDiffer = false;
+            if (gait != null)
+            {
+                gait.SeekFrame(61);
+                plantedStill = Math.Abs(gait.StepFrame()) < 0.0001f;
+                gait.SeekFrame(50);
+                moving = Math.Abs(gait.StepFrame()) > 0.0001f;
+
+                var slow = new ZombieGaitAnimator(zombieDefinition) { Speed = 0.23f };
+                var fast = new ZombieGaitAnimator(zombieDefinition) { Speed = 0.37f };
+                for (var i = 0; i < 300; i++)
+                {
+                    slow.Advance();
+                    fast.Advance();
+                }
+                speedsDiffer = Math.Abs(slow.Cursor - fast.Cursor) > 0.1f &&
+                               Math.Abs(slow.VisualX - fast.VisualX) > 0.1f;
+                GD.Print($"SELFTEST gait loaded={gaitLoaded} planted={plantedStill} " +
+                         $"moving={moving} slowX={slow.VisualX:F2} fastX={fast.VisualX:F2} " +
+                         $"slowC={slow.Cursor:F2} fastC={fast.Cursor:F2}");
+            }
+            Check("zombie _ground gait platform/moving/speed",
+                gaitLoaded && plantedStill && moving && speedsDiffer);
             try
             {
                 var potato = bundleReanim.LoadDefinition("PotatoMine");
@@ -3154,6 +3247,7 @@ public partial class BattleScene : Control
                         "finalwave" => DemoPhase.FinalWave,
                         "showcase" => DemoPhase.Showcase,
                         "pause" => DemoPhase.Pause,
+                        "gait" => DemoPhase.Gait,
                         "win" => DemoPhase.Win,
                         "lose" => DemoPhase.Lose,
                         "true" => DemoPhase.Battle,

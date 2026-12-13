@@ -29,14 +29,32 @@ speed draw stays in zombie initialization, not wave composition.
 
 Test: five "zombie speed X" self-test checks (range + ticks per type).
 
-Boundary: UpdateWalking/Animate and foot-planted displacement are deferred.
+## 2b. Zombie walking (UpdateWalking @0x52AA40, Animate @0x52BCA0)
+
+Evidence: fields +0x2C mX, +0x34 mVelX, +0x38 counter, +0x40 animTicks,
++0x44 animFrames, +0x48 frame, +0x4C prevFrame; Zombie.json anim_walk
+_ground frames44..90 x=-9.8..40.0 (net49.8); planted platforms61..66/84..90.
+
+Implementation: ZombieEntity carries AnimCounter/AnimTicksPerFrame/AnimFrames/
+Frame/PrevFrame and the simulation Animate updates them (eating frameLength6/
+chilled12). ZombieGaitAnimator reads the real bundle _ground track; visual mX
+advances only by track delta, returns 0 in planted windows; the view seeks the
+reanim walk phase from the same cursor. Chilled halves gait rate. --demo=gait
+shows the actual frames 44/50/58/61/66/70/84/90.
+
+Test: "zombie _ground gait platform/moving/speed" (loads net49.8, planted delta
+0, non-planted delta nonzero, 0.23 vs 0.37 trajectories differ).
+
+Boundary: reanim units -> final pixel scale remains a runtime measurement;
+backwards direction math exists but no current zombie walks backwards.
 
 ## 3. HUD
 
-Evidence Board::GetSeedPacketPositionX @0x41C210 and
-GetSeedBankExtraWidth @0x41C290. Fixed X formulas 59/85, 54/81, 52/80, 51/79;
-extra width 0/60/76/112/153. Sun: x=34,y=78, CONTINUUMBOLD14, StringWidth
-centering; out-of-money counter%20<10 red.
+Evidence Board::GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth
+@0x41C290, SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220 at 0x4897B2.
+Fixed X formulas 59/85, 54/81, 52/80, 51/79; extra width 0/60/76/112/153.
+Sun text x=0x22 - StringWidth/2, y=0x4E, CONTINUUMBOLD14; out-of-money
+counter%20<10 red.
 
 Implementation: SeedPacketPositionX/SeedBankExtraWidth + GetCardRect fixed
 slots; slot shadows; sun center SunCounterCenter=(34,78), DrawCentered uses
@@ -46,7 +64,7 @@ Test: "seed packet X/extra width match original", "sun counter position",
 "pause dim layer above HUD/entities".
 
 Boundary: CONTINUUMBOLD14 absent from generated fonts (DwarvenTodcraft24
-fallback); original SeedBank::Draw address not located.
+fallback); packet internal shadow layer order still not line-by-line classified.
 
 ## 4. Game over
 
@@ -65,11 +83,13 @@ empty.
 
 ## 5. Pause
 
-Evidence en_05_pause_menu.png; GOTY DoPauseDialog/Board::Draw: dark layer must
-cover coins/suns/particles; bright sun ring is additive glow not selection.
+Evidence en_05_pause_menu.png; FUN_004502C0 @0x4502C0 creates GAME PAUSED /
+Resume Game / Click to resume game; dark layer must cover coins/suns/particles;
+bright sun ring is additive glow not selection.
 
 Implementation: modal layer (z above entities/HUD) draws full-screen 0.55 black,
-then pause panel; no menu-shaped hole or bright ring. Self-test asserts z order.
+then pause panel; no menu-shaped hole or bright ring. Fallback dialog text is
+GAME PAUSED / Click to resume game / RESUME GAME. Self-test asserts z order.
 Resume/Restart and panel sliders are retained.
 
 Boundary: original pause alpha/draw order not located; current full-dark order
@@ -93,7 +113,10 @@ bgmLayers=melody+drums+hihats bgmOk=True.
 Boundary: original UpdateMusicBurst address not located; behavior is explicitly
 GOTY-crossed; mark times approximated at 2.084 s.
 
-## 7. Deferred
+## 7. Remaining boundaries
 
-Zombie foot-planted walking/Animate waits for UpdateWalking/Animate addresses;
-no fabricated gait displacement.
+- Zombie _ground units -> final pixel scale; no backwards gameplay case.
+- Pause alpha/draw order.
+- Music UpdateMusicBurst original address/32-row marks.
+- Some coin/puff/scream indirect call sites.
+- CONTINUUMBOLD14 font asset and packet internal shadow layer order.
