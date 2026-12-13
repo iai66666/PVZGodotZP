@@ -75,8 +75,22 @@ public sealed class LevelDef
     public int FirstWaveCountdownTicks { get; set; }
     public int AvailableSeedCount { get; set; }
 
+    /// <summary>
+    /// Optional hand-authored wave schedule (zombie type indices + delay before the
+    /// wave). Empty for levels that still use the generated 1.0.0.1051 schedule.
+    /// </summary>
+    public List<LevelWaveDef> Waves { get; set; } = new();
+
     /// <summary>Explicit zombie allow list for levels 1..10 (stable ids); empty for levels not yet modelled.</summary>
     public List<string> AllowedZombies { get; set; } = new();
+}
+
+public sealed class LevelWaveDef
+{
+    /// <summary>Ticks to wait before this wave spawns (after the previous wave).</summary>
+    public int CountdownTicks { get; set; }
+
+    public List<int> Zombies { get; set; } = new();
 }
 
 /// <summary>Validated, in-memory view of the baseline data tables.</summary>

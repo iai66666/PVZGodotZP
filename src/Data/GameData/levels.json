@@ -12,12 +12,19 @@
       "playableRows": [
         2
       ],
-      "waveCount": 4,
+      "waveCount": 5,
       "startingSun": 150,
-      "firstWaveCountdownTicks": 1800,
+      "firstWaveCountdownTicks": 50,
       "availableSeedCount": 1,
       "allowedZombies": [
         "ZOMBIE"
+      ],
+      "waves": [
+        { "countdownTicks": 50, "zombies": [0] },
+        { "countdownTicks": 550, "zombies": [0] },
+        { "countdownTicks": 850, "zombies": [0] },
+        { "countdownTicks": 1250, "zombies": [0] },
+        { "countdownTicks": 150, "zombies": [0] }
       ]
     },
     {
@@ -33,6 +40,14 @@
       "availableSeedCount": 2,
       "allowedZombies": [
         "ZOMBIE"
+      ],
+      "waves": [
+        { "countdownTicks": 5000, "zombies": [0] },
+        { "countdownTicks": 2700, "zombies": [0] },
+        { "countdownTicks": 2700, "zombies": [0] },
+        { "countdownTicks": 2700, "zombies": [0, 0] },
+        { "countdownTicks": 2700, "zombies": [0, 0] },
+        { "countdownTicks": 3000, "zombies": [0, 0, 0, 0, 1] }
       ]
     },
     {

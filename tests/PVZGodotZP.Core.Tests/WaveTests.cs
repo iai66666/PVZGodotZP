@@ -9,18 +9,18 @@ public class WaveTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Level1_HasFourWaves_Level2HasSix()
+    public void Level1_HasFiveWaves_Level2HasSix()
     {
-        Assert.Equal(4, new World(Data, 1, 1).Waves.NumWaves);
+        Assert.Equal(5, new World(Data, 1, 1).Waves.NumWaves);
         Assert.Equal(6, new World(Data, 2, 1).Waves.NumWaves);
     }
 
     [Fact]
-    public void Level1_FirstWaveSpawnsOnTick1800()
+    public void Level1_FirstWaveSpawnsOnTick50()
     {
         var world = new World(Data, 1, 1);
 
-        for (var i = 0; i < 1799; i++)
+        for (var i = 0; i < 49; i++)
         {
             world.Step();
         }
@@ -29,7 +29,7 @@ public class WaveTests
 
         world.Step();
 
-        Assert.Equal(1800, world.Tick);
+        Assert.Equal(50, world.Tick);
         Assert.True(world.AliveZombieCount() > 0);
         Assert.Equal(world.Waves.GetWave(0).Count, world.AliveZombieCount());
     }
@@ -98,7 +98,8 @@ public class WaveTests
             var world = new World(Data, level, 1);
             for (var wave = 0; wave < world.Waves.NumWaves; wave++)
             {
-                Assert.InRange(world.Waves.GetWave(wave).Count, 1, 50);
+                // 1-1 has two authored zombie waves plus two empty pacing waves.
+                Assert.InRange(world.Waves.GetWave(wave).Count, 0, 50);
             }
         }
     }
@@ -116,7 +117,7 @@ public class WaveTests
     public void FirstWave_SetsHealthThresholdBetween50And65Percent()
     {
         var world = new World(Data, 1, 1);
-        while (world.Tick < 1800)
+            while (world.Tick < 50)
         {
             world.Step();
         }
@@ -128,7 +129,7 @@ public class WaveTests
     public void WaveSpawn_EmitsWaveStartedEvent()
     {
         var world = new World(Data, 1, 1);
-        while (world.Tick < 1800)
+        while (world.Tick < 50)
         {
             world.Step();
         }

@@ -11,9 +11,26 @@ namespace PVZGodotZP.Simulation;
 public sealed class WaveDirector
 {
     private readonly List<List<int>> _waves = new();
+    private readonly List<int> _explicitCountdowns = new();
+    private readonly bool _explicit;
 
     public WaveDirector(World world)
     {
+        CurrentLevelIndex = world.Level.Index;
+        if (world.Level.Waves.Count > 0)
+        {
+            _explicit = true;
+            NumWaves = world.Level.Waves.Count;
+            foreach (var wave in world.Level.Waves)
+            {
+                _waves.Add(new List<int>(wave.Zombies));
+                _explicitCountdowns.Add(wave.CountdownTicks);
+            }
+            ZombieCountDown = _explicitCountdowns[0];
+            ZombieCountDownStart = ZombieCountDown;
+            return;
+        }
+
         NumWaves = world.Level.WaveCount;
         Generate(world);
         ZombieCountDown = world.Level.FirstWaveCountdownTicks;
@@ -71,7 +88,7 @@ public sealed class WaveDirector
 
         ZombieCountDown--;
 
-        if (CurrentWave > 0 && ZombieCountDown > 200 &&
+        if (!_explicit && CurrentWave > 0 && ZombieCountDown > 200 &&
             ZombieCountDownStart - ZombieCountDown > 400 &&
             ZombieHealthToNextWave >= 0 &&
             SimQueries.TotalHealthInWave(world, CurrentWave - 1) <= ZombieHealthToNextWave)
@@ -101,6 +118,15 @@ public sealed class WaveDirector
             ZombieHealthToNextWave = 0;
             ZombieCountDown = 0;
             ZombieCountDownStart = 1;
+            return;
+        }
+
+        if (_explicit)
+        {
+            var fraction = 0.5 + world.Rng.NextDouble() * 0.15;
+            ZombieHealthToNextWave = (int)(fraction * ZombieHealthWaveStart);
+            ZombieCountDown = _explicitCountdowns[CurrentWave];
+            ZombieCountDownStart = ZombieCountDown;
             return;
         }
 

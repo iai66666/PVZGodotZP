@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PVZGodotZP.Core;
+using PVZGodotZP.Simulation;
 
 namespace PVZGodotZP.Data;
 
@@ -224,6 +225,35 @@ public static class GameDataLoader
                 if (zombie is null || zombie.PickWeight <= 0)
                 {
                     errors.Add($"Level {level.Id} allow list references invalid/zero-weight zombie '{zombieId}'.");
+                }
+            }
+
+            if (level.Waves.Count > 0)
+            {
+                if (level.Waves.Count != level.WaveCount)
+                {
+                    errors.Add($"Level {level.Id} explicit waves {level.Waves.Count} != waveCount {level.WaveCount}.");
+                }
+
+                foreach (var wave in level.Waves)
+                {
+                    if (wave.CountdownTicks < 0)
+                    {
+                        errors.Add($"Level {level.Id} has a negative explicit wave countdown.");
+                    }
+
+                    if (wave.Zombies.Count > SimConstants.MaxZombiesInWave)
+                    {
+                        errors.Add($"Level {level.Id} explicit wave has {wave.Zombies.Count} zombies (max {SimConstants.MaxZombiesInWave}).");
+                    }
+
+                    foreach (var typeIndex in wave.Zombies)
+                    {
+                        if (typeIndex < 0 || typeIndex >= data.Zombies.Count)
+                        {
+                            errors.Add($"Level {level.Id} explicit wave references zombie type {typeIndex} outside the table.");
+                        }
+                    }
                 }
             }
         }

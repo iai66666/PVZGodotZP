@@ -74,7 +74,7 @@ public class GameDataTests
     {
         var data = GameDataLoader.LoadEmbedded();
 
-        Assert.Equal(4, data.Waves[0]);
+        Assert.Equal(5, data.Waves[0]);
         Assert.Equal(20, data.Waves[9]);
         Assert.Equal(30, data.Waves[49]);
     }
@@ -86,7 +86,7 @@ public class GameDataTests
 
         Assert.Equal(150, data.GetLevel(1).StartingSun);
         Assert.Equal(1, data.GetLevel(1).AvailableSeedCount);
-        Assert.Equal(4, data.GetLevel(1).WaveCount);
+        Assert.Equal(5, data.GetLevel(1).WaveCount);
         Assert.Equal(TerrainKind.Day, data.GetLevel(1).Background);
         Assert.Equal(50, data.GetLevel(2).StartingSun);
         Assert.Equal(5000, data.GetLevel(2).FirstWaveCountdownTicks);
