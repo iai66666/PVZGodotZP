@@ -197,9 +197,11 @@
     "label": "Level 1-5"
   },
   "reward": {
-    "seeds": [],
+    "seeds": [
+      "POTATO_MINE"
+    ],
     "money": 0,
-    "text": "TODO: 1-5 reward art"
+    "text": "New plant: POTATO_MINE (reward art TODO)"
   },
   "presentation": {
     "background": "background1.jpg",
@@ -211,7 +213,13 @@
     },
     "gameOverArt": "gameover_1_2.png",
     "victoryArt": "victory_1_5_todo.png",
-    "showShovel": true
+    "showShovel": true,
+    "shovelTutorial": {
+      "hideSeedBank": true,
+      "introArt": "shovel_tutorial_dave_1_5.png",
+      "shovelArt": "shovel_tutorial_1_5.png",
+      "hintText": "Click on the shovel to pick it up!"
+    }
   },
   "nextLevel": "1-6"
 }

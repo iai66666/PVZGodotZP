@@ -230,8 +230,18 @@
   "ui": {
     "label": "Level 1-6"
   },
+  "reward": {
+    "seeds": [
+      "SNOW_PEA"
+    ],
+    "money": 0,
+    "text": "New plant: SNOW_PEA (reward art TODO)"
+  },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_1_6_todo.png",
     "showShovel": true
   },
   "nextLevel": "1-7"

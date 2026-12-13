@@ -74,11 +74,14 @@ public partial class BattleScene : Control
     private enum DemoPhase
     {
         None,
+        Dave,
+        Shovel,
         Start,
         Planted,
         Battle,
         Cooldown,
         FinalWave,
+        Showcase,
         Chooser,
         Pause,
         Win,
@@ -99,6 +102,14 @@ public partial class BattleScene : Control
         SeedChooser,
     }
 
+    private enum ShovelTutorialStage
+    {
+        None,
+        Dave,
+        Shovel,
+        Done,
+    }
+
     // ---------------------------------------------------------------------
     // Layers (drawn in sibling order)
     // ---------------------------------------------------------------------
@@ -109,6 +120,7 @@ public partial class BattleScene : Control
     private BattleDrawControl _hudBaseLayer = null!;
     private BattleDrawControl _hudTextLayer = null!;
     private BattleDrawControl _chooserLayer = null!;
+    private BattleDrawControl _shovelTutorialLayer = null!;
     private BattleDrawControl _modalLayer = null!;
 
     // ---------------------------------------------------------------------
@@ -159,7 +171,9 @@ public partial class BattleScene : Control
     private bool _autoCollectRequested;
     private bool _muteRequested;
     private bool _audioTest;
+    private bool _skipNextSelfTest;
     private ScreenMode _screen = ScreenMode.Battle;
+    private ShovelTutorialStage _shovelTutorialStage = ShovelTutorialStage.None;
     private readonly List<int> _chooserSelected = new();
     private string _chooserHint = "";
     private float _captureDelay = -1f;
@@ -265,6 +279,12 @@ public partial class BattleScene : Control
             UpdateCapture(delta);
             return;
         }
+        if (IsShovelTutorialActive)
+        {
+            _shovelTutorialLayer.QueueRedraw();
+            UpdateCapture(delta);
+            return;
+        }
         if (_world == null)
             return;
 
@@ -352,6 +372,16 @@ public partial class BattleScene : Control
         AddChild(_chooserLayer);
         _chooserLayer.DrawAction = DrawSeedChooser;
 
+        _shovelTutorialLayer = new BattleDrawControl
+        {
+            Name = "ShovelTutorialLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Nearest,
+            ZIndex = 1600,
+        };
+        AddChild(_shovelTutorialLayer);
+        _shovelTutorialLayer.DrawAction = DrawShovelTutorial;
+
         _modalLayer = new BattleDrawControl
         {
             Name = "ModalLayer",
@@ -409,6 +439,13 @@ public partial class BattleScene : Control
         _shovelMode = false;
         _zombieSeen = false;
         _hintBandVisible = _world.Plan.Definition.Presentation.HintBand != null;
+        var shovelTutorial = _world.Plan.Definition.Presentation.ShovelTutorial;
+        _shovelTutorialStage = shovelTutorial == null
+            ? ShovelTutorialStage.None
+            : !string.IsNullOrWhiteSpace(shovelTutorial.IntroArt)
+                ? ShovelTutorialStage.Dave
+                : ShovelTutorialStage.Shovel;
+        _shovelMode = false;
         _floatingTexts.Clear();
         _particles.Clear();
         _entityLayer.ProcessMode = ProcessModeEnum.Inherit;
@@ -681,7 +718,7 @@ public partial class BattleScene : Control
         {
             if (!_zombieViews.TryGetValue(id, out var view))
             {
-                view = new ZombieView(id, _assets, zombie.Row) { Name = $"Zombie{id.Slot}" };
+                view = new ZombieView(id, _assets, zombie.Row, zombie.TypeIndex) { Name = $"Zombie{id.Slot}" };
                 _entityLayer.AddChild(view);
                 _zombieViews[id] = view;
             }
@@ -970,6 +1007,12 @@ public partial class BattleScene : Control
     {
         if (_world == null)
             return;
+
+        if (IsShovelTutorialActive)
+        {
+            AdvanceShovelTutorial(position);
+            return;
+        }
 
         if (_levelEnded)
         {
@@ -1322,6 +1365,34 @@ public partial class BattleScene : Control
         _modalLayer.QueueRedraw();
     }
 
+    private void AdvanceShovelTutorial(Vector2 position)
+    {
+        var tutorial = ShovelTutorial;
+        if (tutorial == null)
+        {
+            _shovelTutorialStage = ShovelTutorialStage.Done;
+            return;
+        }
+
+        if (_shovelTutorialStage == ShovelTutorialStage.Dave)
+        {
+            _shovelTutorialStage = ShovelTutorialStage.Shovel;
+            _audio.Play("button");
+            _shovelTutorialLayer.QueueRedraw();
+            return;
+        }
+
+        if (_shovelTutorialStage == ShovelTutorialStage.Shovel && ShovelRect.HasPoint(position))
+        {
+            _shovelTutorialStage = ShovelTutorialStage.Done;
+            _shovelMode = true;
+            _audio.Play("shovel");
+            _shovelTutorialLayer.QueueRedraw();
+            QueueDynamicRedraws();
+            UpdateHint();
+        }
+    }
+
     private void GoToNextLevel()
     {
         var next = FindLevel(_world?.Plan.Definition.NextLevel);
@@ -1451,10 +1522,23 @@ public partial class BattleScene : Control
 
     private void DrawFallbackPacket(CanvasItem canvas, Rect2 rect, int seedIndex)
     {
-        canvas.DrawRect(rect, new Color(0.25f, 0.28f, 0.17f));
+        var accent = seedIndex switch
+        {
+            SimCombat.SeedPeashooter => new Color(0.30f, 0.75f, 0.20f),
+            SimCombat.SeedSunflower => new Color(0.95f, 0.78f, 0.18f),
+            SimCombat.SeedCherryBomb => new Color(0.80f, 0.15f, 0.12f),
+            SimCombat.SeedWallNut => new Color(0.55f, 0.34f, 0.12f),
+            SimCombat.SeedPotatoMine => new Color(0.62f, 0.42f, 0.20f),
+            SimCombat.SeedSnowPea => new Color(0.35f, 0.82f, 0.95f),
+            SimCombat.SeedChomper => new Color(0.62f, 0.30f, 0.72f),
+            SimCombat.SeedRepeater => new Color(0.24f, 0.62f, 0.18f),
+            _ => new Color(0.4f, 0.5f, 0.3f),
+        };
+        canvas.DrawRect(rect, new Color(0.18f, 0.2f, 0.12f));
         canvas.DrawRect(rect.Grow(-2), new Color(0.36f, 0.42f, 0.28f));
         canvas.DrawRect(new Rect2(rect.Position + new Vector2(4, 4), new Vector2(rect.Size.X - 8, 46)),
-            new Color(0.22f, 0.3f, 0.18f));
+            accent.Darkened(0.5f));
+        canvas.DrawCircle(rect.Position + new Vector2(25, 29), 14, accent);
         if (_fontSmall != null)
         {
             var def = _world?.Data.GetPlant(seedIndex);
@@ -1477,6 +1561,25 @@ public partial class BattleScene : Control
     }
 
     private bool IsShovelVisible => _world?.Plan.Definition.Presentation.ShowShovel == true;
+
+    private LevelShovelTutorialDefinition? ShovelTutorial =>
+        _world?.Plan.Definition.Presentation.ShovelTutorial;
+
+    private bool IsShovelTutorialActive =>
+        _shovelTutorialStage is ShovelTutorialStage.Dave or ShovelTutorialStage.Shovel;
+
+    private bool IsSeedBankHidden =>
+        ShovelTutorial is { HideSeedBank: true } && IsShovelTutorialActive;
+
+    private void CompleteShovelTutorialForTest()
+    {
+        if (!IsShovelTutorialActive)
+            return;
+        if (_shovelTutorialStage == ShovelTutorialStage.Dave)
+            AdvanceShovelTutorial(new Vector2(400, 300));
+        if (_shovelTutorialStage == ShovelTutorialStage.Shovel)
+            AdvanceShovelTutorial(ShovelRect.GetCenter());
+    }
 
     private void DrawMenuButton(CanvasItem canvas)
     {
@@ -1788,6 +1891,34 @@ public partial class BattleScene : Control
         DrawMenuButton(canvas);
     }
 
+    private void DrawShovelTutorial(CanvasItem canvas)
+    {
+        if (!IsShovelTutorialActive)
+            return;
+        var tutorial = ShovelTutorial;
+        if (tutorial == null)
+            return;
+        var artName = _shovelTutorialStage == ShovelTutorialStage.Dave
+            ? tutorial.IntroArt
+            : tutorial.ShovelArt;
+        var art = !string.IsNullOrWhiteSpace(artName) ? _assets.Image(artName) : null;
+        if (art != null)
+        {
+            canvas.DrawTextureRect(art, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
+            return;
+        }
+
+        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.06f, 0.08f, 0.05f, 0.96f));
+        if (_fontHint != null)
+        {
+            _fontHint.DrawCentered(canvas,
+                _shovelTutorialStage == ShovelTutorialStage.Dave
+                    ? "Greetings, neighbor!"
+                    : tutorial.HintText,
+                new Vector2(400, 300), 0.8f, UiCream, true, Colors.Black, 3);
+        }
+    }
+
     private void DrawModal(CanvasItem canvas)
     {
         if (!_paused && !_levelEnded)
@@ -1908,6 +2039,37 @@ public partial class BattleScene : Control
         if (_world == null)
             return;
         var plan = _world.Plan;
+        if (_demo is DemoPhase.Dave or DemoPhase.Shovel)
+        {
+            _shovelTutorialStage = _demo == DemoPhase.Dave
+                ? ShovelTutorialStage.Dave
+                : ShovelTutorialStage.Shovel;
+            _clock.Reset();
+            _captureDelay = 1.0f;
+            SyncViews(1f);
+            GD.Print($"BATTLE demo={_demo} shovelTutorial={_shovelTutorialStage}");
+            return;
+        }
+        if (_demo == DemoPhase.Showcase)
+        {
+            var showcaseRow = plan.PlayableRows.Count > 1 ? plan.PlayableRows[1] : plan.PrimaryRow;
+            for (var i = 0; i < plan.Cards.Count && i < 8; i++)
+                _world.SpawnPlant(plan.Cards[i].SeedIndex, i + 1, showcaseRow);
+            var zombieIds = new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "POLE_VAULTING_ZOMBIE", "BUCKETHEAD_ZOMBIE", "FLAG_ZOMBIE" };
+            for (var i = 0; i < zombieIds.Length; i++)
+            {
+                var typeIndex = _world.Data.GetZombie(zombieIds[i]).TypeIndex;
+                _world.SpawnZombie(typeIndex, plan.PlayableRows[i % plan.PlayableRows.Count], 680f - i * 110f);
+            }
+            _clock.Reset();
+            _elapsed = 0;
+            _captureDelay = 1.0f;
+            SyncViews(1f);
+            GD.Print($"BATTLE demo=Showcase cards={plan.Cards.Count} zombieTypes={zombieIds.Length}");
+            return;
+        }
+        if (ShovelTutorial != null)
+            _shovelTutorialStage = ShovelTutorialStage.Done;
         var normalZombie = _world.Data.GetZombie("ZOMBIE").TypeIndex;
         var peashooter = _world.Data.GetPlant("PEASHOOTER").SeedIndex;
         _world.AutoCollect = _demo is DemoPhase.Battle or DemoPhase.Win or DemoPhase.FinalWave;
@@ -1932,7 +2094,7 @@ public partial class BattleScene : Control
         {
             // Show the level's auto-filled bank as plants without changing its sun.
             _world.AutoCollect = false;
-            var startColumn = plan.Cards.Count >= 4 ? 5 : 6;
+            var startColumn = Math.Clamp(9 - plan.Cards.Count, 1, 6);
             for (var i = 0; i < plan.Cards.Count; i++)
             {
                 var column = startColumn + i;
@@ -2044,12 +2206,18 @@ public partial class BattleScene : Control
             }
             case DemoPhase.Win:
             {
+                var defender = plan.PlayableRows.Count > 1
+                    ? _world.Data.GetPlant("REPEATER").SeedIndex
+                    : peashooter;
+                var wall = _world.Data.GetPlant("TALL_NUT").SeedIndex;
                 if (plan.PlayableRows.Count > 1)
                 {
                     foreach (var row in plan.PlayableRows)
                     {
-                        foreach (var column in new[] { 1, 2, 3, 4, 5, 6, 7, 8 })
-                            _world.SpawnPlant(peashooter, column, row);
+                        foreach (var column in new[] { 6, 7, 8 })
+                            _world.SpawnPlant(wall, column, row);
+                        foreach (var column in new[] { 1, 2, 3, 4, 5 })
+                            _world.SpawnPlant(defender, column, row);
                     }
                 }
                 else
@@ -2161,6 +2329,24 @@ public partial class BattleScene : Control
             Check("script wave count matches", plan.Waves.ScriptWaves.Count == plan.Waves.WaveCount);
         }
 
+        if (ShovelTutorial is not null)
+        {
+            Check("shovel tutorial starts with Dave and hidden bank",
+                IsShovelTutorialActive && _shovelTutorialStage == ShovelTutorialStage.Dave &&
+                IsSeedBankHidden);
+            HandleClick(new Vector2(400, 300));
+            Check("shovel tutorial shows shovel stage", _shovelTutorialStage == ShovelTutorialStage.Shovel &&
+                                                       IsSeedBankHidden);
+            HandleClick(ShovelRect.GetCenter());
+            Check("shovel tutorial done restores bank",
+                !IsShovelTutorialActive && !IsSeedBankHidden && _shovelMode);
+
+            var shovelSeed = plan.Cards.First().SeedIndex;
+            _world.SpawnPlant(shovelSeed, 4, plan.PrimaryRow);
+            HandleClick(GridCenter(4, plan.PrimaryRow));
+            Check("shovel removes plant", _world.Plants.Count == 0 && !_shovelMode);
+        }
+
         if (plan.Tutorial is { Enabled: true, RequiredPlants: > 1 } tutorial)
         {
             var tutorialCard = plan.Cards
@@ -2246,6 +2432,7 @@ public partial class BattleScene : Control
             RestartLevel();
             Check("restart resets plan", _world.Plan.Id == plan.Id && _world.Tick == 0 &&
                                           _world.Sun == plan.StartingSun && _world.Plants.Count == 0);
+            CompleteShovelTutorialForTest();
             Check("restart uses firstCountdownReplay",
                 _world.Waves.ZombieCountDown == ExpectedReplayCountdown(plan));
 
@@ -2270,7 +2457,8 @@ public partial class BattleScene : Control
                                                      _world.Plan.Id == plan.Id && _world.Tick == 0);
 
         var next = FindLevel(plan.Definition.NextLevel);
-        if (!string.IsNullOrWhiteSpace(plan.Definition.Presentation.VictoryArt) && next != null)
+        if (!_skipNextSelfTest &&
+            !string.IsNullOrWhiteSpace(plan.Definition.Presentation.VictoryArt) && next != null)
         {
             _levelEnded = true;
             _won = true;
@@ -2388,11 +2576,14 @@ public partial class BattleScene : Control
                     _demo = value.ToLowerInvariant() switch
                     {
                         "planted" => DemoPhase.Planted,
+                        "dave" => DemoPhase.Dave,
+                        "shovel" => DemoPhase.Shovel,
                         "start" => DemoPhase.Start,
                         "battle" => DemoPhase.Battle,
                         "cooldown" => DemoPhase.Cooldown,
                         "chooser" => DemoPhase.Chooser,
                         "finalwave" => DemoPhase.FinalWave,
+                        "showcase" => DemoPhase.Showcase,
                         "pause" => DemoPhase.Pause,
                         "win" => DemoPhase.Win,
                         "lose" => DemoPhase.Lose,
@@ -2425,6 +2616,10 @@ public partial class BattleScene : Control
                     break;
                 case "audio-test":
                     _audioTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "self-test-skip-next":
+                case "skip-next":
+                    _skipNextSelfTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
             }
         }

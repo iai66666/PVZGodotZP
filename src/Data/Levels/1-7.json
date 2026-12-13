@@ -379,8 +379,18 @@
   "ui": {
     "label": "Level 1-7"
   },
+  "reward": {
+    "seeds": [
+      "CHOMPER"
+    ],
+    "money": 0,
+    "text": "New plant: CHOMPER (reward art TODO)"
+  },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_1_7_todo.png",
     "showShovel": true
   },
   "nextLevel": "1-8"

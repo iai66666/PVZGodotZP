@@ -232,8 +232,18 @@
   "ui": {
     "label": "Level 1-8"
   },
+  "reward": {
+    "seeds": [
+      "REPEATER"
+    ],
+    "money": 0,
+    "text": "New plant: REPEATER (reward art TODO)"
+  },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_1_8_todo.png",
     "showShovel": true
   },
   "nextLevel": "1-9"

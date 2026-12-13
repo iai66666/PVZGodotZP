@@ -467,6 +467,10 @@ public sealed class LevelPresentationDefinition
     /// <summary>是否显示铲子。</summary>
     public bool ShowShovel { get; set; }
 
+    /// <summary>Optional scripted shovel tutorial (1-5): dialogue art, shovel art,
+    /// and whether the seed bank is hidden until the shovel is picked up.</summary>
+    public LevelShovelTutorialDefinition? ShovelTutorial { get; set; }
+
     /// <summary>波次开始音效（1-1 教学关为 false）。</summary>
     public bool WaveStartedSound { get; set; } = true;
 
@@ -475,6 +479,14 @@ public sealed class LevelPresentationDefinition
 
     /// <summary>失败贴图文件名；空表示使用程序化面板。</summary>
     public string GameOverArt { get; set; } = string.Empty;
+}
+
+public sealed class LevelShovelTutorialDefinition
+{
+    public bool HideSeedBank { get; set; }
+    public string IntroArt { get; set; } = string.Empty;
+    public string ShovelArt { get; set; } = string.Empty;
+    public string HintText { get; set; } = string.Empty;
 }
 
 /// <summary>草皮行贴图。</summary>

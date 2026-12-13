@@ -50,10 +50,31 @@ public sealed class BattleAssets
         {
             Warnings.Add($"reanim root missing: {reanimRoot}");
         }
+
+        var bundleRoot = System.Environment.GetEnvironmentVariable("PVZ_BATTLE_ALL_ROOT");
+        if (string.IsNullOrWhiteSpace(bundleRoot))
+        {
+            var generatedParent = Path.GetDirectoryName(RootPath);
+            bundleRoot = Path.Combine(generatedParent ?? RootPath, "battle_all");
+        }
+        Manifest = BattleAssetManifest.TryLoad(bundleRoot);
+        if (Manifest != null)
+        {
+            try
+            {
+                BundleReanim = new ReanimAssetLibrary(bundleRoot);
+            }
+            catch (Exception ex)
+            {
+                Warnings.Add($"battle_all reanim library failed: {ex.Message}");
+            }
+        }
     }
 
     public string RootPath { get; }
     public ReanimAssetLibrary? Reanim { get; }
+    public BattleAssetManifest? Manifest { get; }
+    public ReanimAssetLibrary? BundleReanim { get; }
     public List<string> Warnings { get; } = new();
     public int CachedTextureCount => _textures.Count;
 

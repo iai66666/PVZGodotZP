@@ -32,7 +32,8 @@ public abstract partial class BattleEntityView : Node2D
     }
 }
 
-/// <summary>PeaShooter / SunFlower / WallNut. Falls back to a colored cell marker for unimplemented seeds.</summary>
+/// <summary>All eight 1-x plants. The three original reanims are used where available;
+/// the remaining seeds get a distinct local fallback until the asset bundle lands.</summary>
 public sealed partial class PlantView : BattleEntityView
 {
     public int SeedIndex { get; }
@@ -46,8 +47,14 @@ public sealed partial class PlantView : BattleEntityView
         ZIndex = 10 + row * 10;
         _fallbackColor = seedIndex switch
         {
+            SimCombat.SeedPeashooter => new Color(0.30f, 0.75f, 0.20f),
             SimCombat.SeedSunflower => new Color(0.95f, 0.78f, 0.18f),
+            SimCombat.SeedCherryBomb => new Color(0.80f, 0.15f, 0.12f),
             SimCombat.SeedWallNut => new Color(0.55f, 0.34f, 0.12f),
+            SimCombat.SeedPotatoMine => new Color(0.62f, 0.42f, 0.20f),
+            SimCombat.SeedSnowPea => new Color(0.35f, 0.82f, 0.95f),
+            SimCombat.SeedChomper => new Color(0.62f, 0.30f, 0.72f),
+            SimCombat.SeedRepeater => new Color(0.24f, 0.62f, 0.18f),
             _ => new Color(0.30f, 0.75f, 0.20f),
         };
 
@@ -91,9 +98,43 @@ public sealed partial class PlantView : BattleEntityView
     {
         if (Actor != null)
             return;
-        DrawCircle(new Vector2(40, 34), 26, _fallbackColor);
-        DrawCircle(new Vector2(40, 34), 20, _fallbackColor.Lightened(0.25f));
-        DrawRect(new Rect2(36, 50, 8, 26), _fallbackColor.Darkened(0.35f));
+        switch (SeedIndex)
+        {
+            case SimCombat.SeedCherryBomb:
+                DrawCircle(new Vector2(30, 34), 18, _fallbackColor);
+                DrawCircle(new Vector2(52, 34), 18, _fallbackColor.Lightened(0.1f));
+                DrawRect(new Rect2(38, 12, 5, 20), new Color(0.2f, 0.5f, 0.12f));
+                break;
+            case SimCombat.SeedPotatoMine:
+                DrawCircle(new Vector2(40, 46), 26, _fallbackColor);
+                DrawCircle(new Vector2(33, 38), 3, Colors.Black);
+                DrawCircle(new Vector2(47, 38), 3, Colors.Black);
+                DrawRect(new Rect2(30, 58, 20, 8), _fallbackColor.Darkened(0.25f));
+                break;
+            case SimCombat.SeedSnowPea:
+                DrawCircle(new Vector2(40, 34), 24, _fallbackColor);
+                DrawCircle(new Vector2(32, 32), 4, Colors.White);
+                DrawCircle(new Vector2(48, 32), 4, Colors.White);
+                DrawRect(new Rect2(37, 52, 6, 24), _fallbackColor.Darkened(0.3f));
+                break;
+            case SimCombat.SeedChomper:
+                DrawCircle(new Vector2(40, 38), 28, _fallbackColor);
+                DrawRect(new Rect2(20, 38, 40, 12), new Color(0.18f, 0.06f, 0.08f));
+                DrawRect(new Rect2(27, 40, 4, 8), Colors.White);
+                DrawRect(new Rect2(49, 40, 4, 8), Colors.White);
+                DrawRect(new Rect2(36, 56, 8, 20), _fallbackColor.Darkened(0.3f));
+                break;
+            case SimCombat.SeedRepeater:
+                DrawCircle(new Vector2(30, 34), 21, _fallbackColor);
+                DrawCircle(new Vector2(52, 30), 19, _fallbackColor.Lightened(0.1f));
+                DrawRect(new Rect2(36, 50, 8, 26), _fallbackColor.Darkened(0.35f));
+                break;
+            default:
+                DrawCircle(new Vector2(40, 34), 26, _fallbackColor);
+                DrawCircle(new Vector2(40, 34), 20, _fallbackColor.Lightened(0.25f));
+                DrawRect(new Rect2(36, 50, 8, 26), _fallbackColor.Darkened(0.35f));
+                break;
+        }
     }
 }
 
@@ -104,12 +145,14 @@ public sealed partial class ZombieView : BattleEntityView
     public bool Dying { get; private set; }
     public bool Finished { get; private set; }
     private ZombiePhase _phase = (ZombiePhase)(-1);
+    private readonly int _typeIndex;
     private float _deathTime;
     private float _flash;
 
-    public ZombieView(EntityId id, BattleAssets assets, int row)
+    public ZombieView(EntityId id, BattleAssets assets, int row, int typeIndex)
     {
         Id = id;
+        _typeIndex = typeIndex;
         ZIndex = 15 + row * 10;
         if (assets.Reanim == null)
             return;
@@ -118,6 +161,26 @@ public sealed partial class ZombieView : BattleEntityView
             var actor = new ReanimActor { Name = "Reanim" };
             AddChild(actor);
             actor.Configure(ReanimActorKind.Zombie, assets.Reanim);
+            if (typeIndex == SimCombat.ZombieCone)
+                actor.Body?.HiddenTracks.Remove("anim_cone");
+            else if (typeIndex == SimCombat.ZombieBucket)
+                actor.Body?.HiddenTracks.Remove("anim_bucket");
+            else if (typeIndex == SimCombat.ZombieFlag)
+                actor.Body?.HiddenTracks.Remove("Zombie_flaghand");
+
+            if (typeIndex == SimCombat.ZombiePoleVaulter)
+            {
+                AddChild(new Line2D
+                {
+                    Name = "PoleVaulterPole",
+                    Width = 4f,
+                    DefaultColor = new Color(0.48f, 0.29f, 0.12f),
+                    Antialiased = false,
+                    ZIndex = 40,
+                    Points = new[] { new Vector2(8, 126), new Vector2(82, 4) },
+                });
+            }
+
             actor.PlayWalk();
             Actor = actor;
         }

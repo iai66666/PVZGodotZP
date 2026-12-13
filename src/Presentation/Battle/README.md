@@ -1,25 +1,27 @@
-# Data-driven battle presentation (1-1 .. 1-5)
+# Data-driven battle presentation (1-1 .. 1-10)
 
 The battle scene reads level data from `World.Plan` / `World.Definition`.
 Production code has no level-id branches for labels, packets, backgrounds,
-waves, rewards, music or transitions.
+waves, rewards, transitions or the 1-5 shovel tutorial.
 
 ## Run
 
   godot --path . res://src/Scenes/BattleScene.tscn
-  godot --path . res://src/Scenes/BattleScene.tscn -- --level=2
+  godot --path . res://src/Scenes/BattleScene.tscn -- --level=6
   godot --path . res://src/Scenes/BattleScene.tscn -- --level-id=1-5
 
 Levels are loaded from src/Data/Levels/*.json. --level selects by index;
---level-id selects by id. 1-1 is a tutorial level; 1-2..1-5 start directly
-with their JSON seedBank cards auto-filled. There is no Choose Your Plants
-screen in 1-1..1-5; the chooser UI is retained for future chooser-mode levels.
+--level-id selects by id. 1-1 has its tutorial; 1-2..1-10 start directly with
+their JSON seedBank cards auto-filled. There is no Choose Your Plants screen in
+1-1..1-10; the chooser UI is retained for future chooser-mode levels.
 
 Screenshots:
   --demo=start|planted|battle|finalwave|cooldown|pause|win|lose
-  --level=2 --demo=...   --level=3 --demo=...   --level=4 --demo=...
-  --level=5 --demo=...
-  --self-test / --level=2 --self-test / --level=3 --self-test / --level=4 --self-test
+  --demo=dave|shovel (1-5 tutorial overlays)
+  --demo=showcase (all JSON cards + normal/Cone/Pole/Bucket/Flag zombies)
+  --level=N --demo=...
+  --self-test / --level=2 --self-test ... --level=10 --self-test
+  --self-test-skip-next (keep 1-5 on 1-5, keep 1-10 off 1-6/2-1)
   --audio-test
 
 ## Tutorial state machine (1-1)
@@ -33,69 +35,113 @@ LevelPlan.Tutorial is consumed by World:
 - States 1/2/3 block WaveDirector countdown; sun is blocked until state 3.
 - 1-1 waves are the four points-budget waves [1,1,1,2] = 5 zombies.
 - First play uses waves.firstCountdown; restart uses firstCountdownReplay:
-  1-1 1800/1800, 1-2 5000/1800, 1-3/1-4/1-5 1800/1800.
-- The 1-1 victory advances to 1-2 via Definition.NextLevel.
+  1-1 1800/1800, 1-2 5000/1800, 1-3..1-10 1800/1800.
+
+## Shovel tutorial (1-5)
+
+presentation.shovelTutorial is optional per level and data-driven:
+  hideSeedBank: true
+  introArt: shovel_tutorial_dave_1_5.png  (full 800x600 local reference frame)
+  shovelArt: shovel_tutorial_1_5.png      (full 800x600 local reference frame)
+  hintText: "Click on the shovel to pick it up!"
+
+BattleScene stages: Dave -> Shovel -> Done.
+- Dave: full-screen intro art; seed bank is hidden; click advances.
+- Shovel: full-screen shovel hint; seed bank is hidden; clicking the
+  ShovelRect (610,0,70,72) picks up the shovel and restores the bank.
+- Done: normal HUD, cards and shovel bank; shovel mode is selected.
+The world does not step while the tutorial overlay is active.
+The self-test covers hidden bank, both stages, shovel pick-up, and shovel
+removing a spawned plant. --self-test-skip-next keeps 1-5 on 1-5.
+
+## 1-6 .. 1-10
+
+All levels are JSON + local assets only; no level-id code branches.
+- 1-6: 5 cards; 10 waves; background1 offset -220; placeholder victory_1_6_todo;
+  reward SNOW_PEA; next 1-7.
+- 1-7: 6 cards; 20 waves; placeholder victory_1_7_todo; reward CHOMPER; next 1-8.
+- 1-8: 7 cards; 10 waves; placeholder victory_1_8_todo; reward REPEATER; next 1-9;
+  allowedZombies excludes POLE_VAULTING_ZOMBIE.
+- 1-9: 8 cards; 20 waves; placeholder victory_1_9_todo; reward TODO; next 1-10.
+- 1-10: 8 cards; 20 waves; placeholder victory_1_10_todo; reward TODO;
+  nextLevel 2-1 stays in JSON but 2-1 is not implemented/tested.
+- 1-5 reward is POTATO_MINE (matches the 1-6 seedBank progression).
+- 1-5..1-10 no chooser; 1-6..1-10 showShovel true, no Dave/shovel tutorial.
+- Self-test transitions 1-6->1-7->1-8->1-9->1-10; 1-5 and 1-10 use
+  --self-test-skip-next; no 1-6/2-1 start from those tests.
 
 ## Plan/Definition fields consumed
 
 - seedBank.mode/seeds/capacity -> World.InitializeSeedBank/HUD.
-- ui.cardPackets -> card packet overrides; otherwise packet_<seedid>.png.
+- ui.cardPackets -> packet overrides; otherwise packet_<seedid>.png; missing
+  packets use a colored local fallback card.
 - ui.label/labelArt/labelArtMeter -> level label.
 - presentation.background/backgroundOffsetX/Y -> background.
 - presentation.sodRows[] -> sod rows (1-1).
-- presentation.hintBand -> hint band/hint center.
-- presentation.showShovel -> shovel bank at (610,0,70,72); 1-5 true.
+- presentation.hintBand -> hint band/hint center (1-1/1-5).
+- presentation.showShovel -> shovel bank (610,0,70,72).
+- presentation.shovelTutorial -> 1-5 Dave/shovel stages above.
 - presentation.flagMeter -> always/auto/never.
 - presentation.victoryArt/gameOverArt -> win/lose screens.
-- presentation.waveStartedSound -> wave SFX.
 - music.track/loopOffsetSeconds/volumeDb -> BGM.
 - nextLevel -> next level on victory.
 - waves budgets -> WaveBudgetComposer; row weights/RNG as WAVE_SYSTEM.
 
-## Current levels
+## Plant / zombie presentation
 
-- 1-1: tutorial, 1 row, 1 card, 4 waves [1,1,1,2]; background1unsodded +
-  sodRows; hint band; flag meter always; victory_1_1; next 1-2.
-- 1-2: 5 rows, 2 cards, 6 waves [1,1,1,2,2,5]; first 5000/replay 1800;
-  background1 offset -220; victory_1_2; next 1-3; fail en_23.
-- 1-3: 3 cards, 8 waves [1,1,1,1,1,1,2,6]; no victoryArt (fallback restarts);
-  nextLevel JSON 1-4 is not exercised.
-- 1-4: 4 cards (Pea, Sunflower, Cherry, WallNut); 10 waves; background1
-  offset -220; placeholder victory_1_4_todo (TODO); reward JSON text TODO;
-  next 1-5.
-- 1-5: 4 cards; 8 waves; background1 offset -220; showShovel true; hint band
-  (y=540,h=60) and "Click on the shovel..." hint; placeholder
-  victory_1_5_todo (TODO); reward JSON text TODO; nextLevel 1-6 (not implemented).
-- 1-4/1-5 have no chooser; all cards come from JSON.
+Eight seeds get a distinct fallback presentation: PeaShooter, Sunflower,
+CherryBomb, WallNut, PotatoMine, SnowPea, Chomper, Repeater. The first three use
+the local reanims; the other five use distinct colored/shaped stand-ins until
+the asset-pipeline bundle arrives.
+
+Zombie types update the shared Zombie reanim:
+- normal: all accessories hidden;
+- Cone: anim_cone visible;
+- Bucket: anim_bucket visible;
+- Flag: Zombie_flaghand visible;
+- Pole: pole fallback line drawn, pending the pole-vaulter bundle.
+1-8's allowedZombies JSON intentionally has no pole vaulter.
+
+The asset bundle contract is docs/BATTLE_ASSET_MANIFEST.md and
+src/Presentation/Battle/BattleAssetManifest.cs. It expects
+assets_local/generated/battle_all/manifest.json with seedId/zombieId ->
+reanim/animations/attachment/track mapping. BattleAssets probes the bundle
+(and PVZ_BATTLE_ALL_ROOT), but the bundle is not present yet, so the scene uses
+the local reanims plus the procedural eight-plant/special-zombie stand-ins.
 
 ## Verification
 
 - dotnet build: 0 warnings / 0 errors.
-- dotnet test: 149 passed / 0 failed (includes tutorial/replay/wave-budget tests).
-- --self-test (1-1): 36/36, including tutorial block, first-plant sun=200,
-  second-plant state 4/countdown 100, first wave, replay; waves [1,1,1,2].
-- --level=2 --self-test: 26/26, replay 1800, waves [1,1,1,2,2,5], victory -> 1-3.
-- --level=3 --self-test: 25/25.
-- --level=4 --self-test: 26/26 (victory -> 1-5 placeholder).
+- dotnet test: 149 passed / 0 failed.
+- 1-1 36/36; 1-2 26/26; 1-3 25/25; 1-4 26/26.
+- 1-5 29/29 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 26/26; 1-7 26/26; 1-8 26/26; 1-9 26/26.
+- 1-10 25/25 (skip 2-1).
 - --audio-test: 23 streams, warnings=0, BGM loaded/loop/offset 50.050635/-6dB.
 - Win/failure art: 1-1 vs en_15, 1-2 vs en_17, lose vs en_23 -> pixel diff 0.0/0.
 - Screenshots: battle_1_1_start/planted/battle/finalwave/cooldown/pause/win/lose;
   battle_1_2/finalwave/win/lose; battle_1_3; battle_1_4_start/battle/win;
-  battle_1_5_start/battle/win.
+  battle_1_5_dave/shovel/start/battle/win; battle_1_6..battle_1_10 and
+  battle_1_6_win..battle_1_10_win; battle_1_10_showcase (8 cards + five zombies).
 
 ## Known gaps / TODO
 
-- 1-4/1-5 reward art is a local placeholder (victory_1_4_todo.png /
-  victory_1_5_todo.png) until reference reward frames are available; JSON
-  reward.text marks the TODO. No original reward assets are committed.
-- 1-5's Dave intro/dialogue and the original seed-bank-hiding sequence are not
-  implemented; the shovel bank and hint band are shown.
-- 1-6..1-10 are not implemented/tested. 1-5's NextLevel points at 1-6 in JSON.
-- 1-5 uses 4 JSON cards; the original tutorial frame shows the shovel before the
-  seed bank. The current HUD shows the auto-filled bank plus shovel.
+- Reward/victory art for 1-4..1-10 is a local placeholder (victory_1_x_todo.png);
+  reward.text marks the TODO. 1-9/1-10 rewards are still TODO. No original
+  reward assets are committed.
+- New plant reanims/card packets (PotatoMine/SnowPea/Chomper/Repeater) and the
+  full Cone/Pole/Bucket/Flag assets come from the pending battle_all bundle;
+  current visuals are deliberate local stand-ins, not final art.
+- The battle_all bundle integration (manifest -> PlantView/ZombieView animation
+  selection) is scaffolded by BattleAssetManifest/BattleAssets but not enabled
+  until the bundle exists.
+- 1-5 Dave art uses the full local en_32/en_31 reference frames; the second
+  "But you can just call me Crazy Dave." line is not a separate frame.
+- 1-6..1-10 have no intro dialogue/hint band; their seed bank is always shown.
+- 1-10 NextLevel 2-1 is retained in JSON; 2-1 is not implemented/tested.
 - 1-3 has no victoryArt; its fallback win restarts 1-3 (no 1-4).
 - Tutorial hint copy remains UI text; JSON tutorial text is empty.
 - ALMANAC/SHOP/Main Menu remain placeholders.
 - Level-specific hardcodes in BattleScene: none. Remaining constants are generic
-  UI geometry (card/label/FlagMeter/shovel slot), demo arrangement seed ids,
-  packet filename convention, and audio fade durations/fallbacks.
+  UI geometry, demo arrangement seed/zombie ids (REPEATER/TALL_NUT and the
+  showcase zombie ids), packet filename convention, and audio fade/fallback.

@@ -383,8 +383,16 @@
   "ui": {
     "label": "Level 1-10"
   },
+  "reward": {
+    "seeds": [],
+    "money": 0,
+    "text": "TODO: 1-10 reward art"
+  },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_1_10_todo.png",
     "showShovel": true
   },
   "nextLevel": "2-1"
