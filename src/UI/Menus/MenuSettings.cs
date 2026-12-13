@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -31,7 +32,7 @@ public static class MenuSettings
     /// <summary>Applies the persisted fullscreen flag at startup (capture runs stay windowed).</summary>
     public static void ApplySavedFullScreen()
     {
-        if (MenuCapture.Requested || !FullScreen)
+        if (MenuCapture.Requested || StartupFrameCapture.Enabled || !FullScreen)
             return;
         if (DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen)
             return;

@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -254,8 +255,14 @@ public partial class MainMenuScreen : Control
             return;
         _navigating = true;
         MenuAudio.PlayClick();
-        GD.Print("MENU adventure -> res://src/Scenes/BattleScene.tscn (1-1 unless --level overrides)");
-        GetTree().ChangeSceneToFile("res://src/Scenes/BattleScene.tscn");
+        var transition = StartupTransition.Instance;
+        if (transition == null)
+        {
+            GD.PrintErr("MENU adventure: StartupTransition autoload is missing");
+            return;
+        }
+        GD.Print("MENU adventure -> StartupTransition.RequestBattle(\"1-1\")");
+        transition.RequestBattle("1-1");
     }
 
     private void ShowLocked(string mode)

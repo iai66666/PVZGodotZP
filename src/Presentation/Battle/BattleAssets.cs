@@ -7,9 +7,8 @@ using PVZGodotZP.Presentation.Reanim;
 namespace PVZGodotZP.Presentation.Battle;
 
 /// <summary>
-/// Locates the local (git-ignored) 1-1 presentation assets and loads textures/fonts
-/// directly from disk. No exported/imported resources are required, so the assets can
-/// live outside the repository and the same code can point at any extracted EN tree.
+/// Locates the single local startup_slice root and loads textures/fonts directly
+/// from disk. No fallback root and no exported/imported resources are required.
 ///
 /// Root layout:
 ///   &lt;root&gt;/images/*.png|jpg
@@ -18,10 +17,8 @@ namespace PVZGodotZP.Presentation.Battle;
 /// </summary>
 public sealed class BattleAssets
 {
-    public const string DefaultRoot = "res://assets_local/generated/battle_1_1";
-    public const string DefaultAllRoot = "res://assets_local/generated/battle_all";
-    public const string AssetRootEnvironmentVariable = "PVZ_BATTLE_ASSET_ROOT";
-    public const string AllRootEnvironmentVariable = "PVZ_BATTLE_ALL_ROOT";
+    public const string DefaultRoot = "res://assets_local/generated/startup_slice";
+    public const string StartupRootEnvironmentVariable = "PVZ_STARTUP_ASSET_ROOT";
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, BitmapFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);
@@ -30,15 +27,13 @@ public sealed class BattleAssets
     public BattleAssets(string? explicitRoot = null)
     {
         RootPath = ResolveRoot(explicitRoot);
-        FallbackRootPath = ResolveFallbackRoot(RootPath);
         if (!Directory.Exists(RootPath))
         {
             Warnings.Add($"asset root does not exist: {RootPath}");
             return;
         }
 
-        var classicRoot = Directory.Exists(ToAbsolutePath(DefaultRoot)) ? ToAbsolutePath(DefaultRoot) : RootPath;
-        var reanimRoot = Path.Combine(classicRoot, "reanim");
+        var reanimRoot = Path.Combine(RootPath, "reanim");
         if (Directory.Exists(reanimRoot))
         {
             try
@@ -55,23 +50,21 @@ public sealed class BattleAssets
             Warnings.Add($"reanim root missing: {reanimRoot}");
         }
 
-        var bundleRoot = ResolveBundleRoot(RootPath);
-        Manifest = BattleAssetManifest.TryLoad(bundleRoot);
+        Manifest = BattleAssetManifest.TryLoad(RootPath);
         if (Manifest != null)
         {
             try
             {
-                BundleReanim = new ReanimAssetLibrary(bundleRoot);
+                BundleReanim = new ReanimAssetLibrary(RootPath);
             }
             catch (Exception ex)
             {
-                Warnings.Add($"battle_all reanim library failed: {ex.Message}");
+                Warnings.Add($"startup_slice reanim library failed: {ex.Message}");
             }
         }
     }
 
     public string RootPath { get; }
-    public string? FallbackRootPath { get; }
     public ReanimAssetLibrary? Reanim { get; }
     public BattleAssetManifest? Manifest { get; }
     public ReanimAssetLibrary? BundleReanim { get; }
@@ -91,12 +84,6 @@ public sealed class BattleAssets
         Texture2D? texture = null;
         if (File.Exists(fullPath))
             texture = TextureAbsolute(fullPath);
-        else if (FallbackRootPath != null)
-        {
-            var fallbackPath = Path.Combine(FallbackRootPath, relative);
-            if (File.Exists(fallbackPath))
-                texture = TextureAbsolute(fallbackPath);
-        }
         if (texture == null)
             WarnOnce($"missing file: {fullPath}");
         _textures[normalized] = texture;
@@ -136,12 +123,7 @@ public sealed class BattleAssets
         var fntPath = Path.Combine(RootPath, "fonts", name + ".fnt");
         BitmapFont? font = null;
         if (!File.Exists(fntPath))
-        {
-            if (FallbackRootPath == null || !File.Exists(Path.Combine(FallbackRootPath, "fonts", name + ".fnt")))
-                WarnOnce($"missing font: {fntPath}");
-            else
-                fntPath = Path.Combine(FallbackRootPath, "fonts", name + ".fnt");
-        }
+            WarnOnce($"missing font: {fntPath}");
         if (File.Exists(fntPath))
         {
             try
@@ -167,45 +149,11 @@ public sealed class BattleAssets
     {
         if (!string.IsNullOrWhiteSpace(explicitRoot))
             return ToAbsolutePath(explicitRoot);
-        var environmentRoot = System.Environment.GetEnvironmentVariable(AllRootEnvironmentVariable);
+        var environmentRoot = System.Environment.GetEnvironmentVariable(StartupRootEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(environmentRoot))
             return ToAbsolutePath(environmentRoot);
-        environmentRoot = OS.GetEnvironment(AssetRootEnvironmentVariable);
-        if (!string.IsNullOrWhiteSpace(environmentRoot))
-            return ToAbsolutePath(environmentRoot);
-        var allRoot = ToAbsolutePath(DefaultAllRoot);
-        if (Directory.Exists(allRoot))
-            return allRoot;
         return ToAbsolutePath(DefaultRoot);
     }
-
-    private static string? ResolveFallbackRoot(string primaryRoot)
-    {
-        var classic = ToAbsolutePath(DefaultRoot);
-        var all = ToAbsolutePath(DefaultAllRoot);
-        if (!PathEquals(primaryRoot, classic) && Directory.Exists(classic))
-            return classic;
-        if (!PathEquals(primaryRoot, all) && Directory.Exists(all))
-            return all;
-        return null;
-    }
-
-    private static string ResolveBundleRoot(string primaryRoot)
-    {
-        var environmentRoot = System.Environment.GetEnvironmentVariable(AllRootEnvironmentVariable);
-        if (!string.IsNullOrWhiteSpace(environmentRoot))
-            return ToAbsolutePath(environmentRoot);
-        if (string.Equals(Path.GetFileName(primaryRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                "battle_all", StringComparison.OrdinalIgnoreCase))
-            return primaryRoot;
-        var parent = Path.GetDirectoryName(primaryRoot);
-        return Path.Combine(parent ?? primaryRoot, "battle_all");
-    }
-
-    private static bool PathEquals(string a, string b) =>
-        string.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-            StringComparison.OrdinalIgnoreCase);
 
     public static string ToAbsolutePath(string path)
     {

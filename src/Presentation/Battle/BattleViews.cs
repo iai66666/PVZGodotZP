@@ -37,6 +37,7 @@ public abstract partial class BattleEntityView : Node2D
 public sealed partial class PlantView : BattleEntityView
 {
     public int SeedIndex { get; }
+    public int Row { get; }
     public ReanimActor? Actor { get; }
     public ManifestPlantActor? BundleActor { get; }
     private readonly Color _fallbackColor;
@@ -49,6 +50,7 @@ public sealed partial class PlantView : BattleEntityView
     {
         Id = id;
         SeedIndex = seedIndex;
+        Row = row;
         ZIndex = 10 + row * 10;
         _fallbackColor = seedIndex switch
         {
@@ -169,6 +171,21 @@ public sealed partial class PlantView : BattleEntityView
             BundleActor.PlayShoot();
         else
             Actor?.PlayShoot(1.35f);
+    }
+
+    /// <summary>World-space muzzle point from the head reanim, or null if absent.</summary>
+    public Vector2? GetMuzzleGlobal()
+    {
+        if (BundleActor != null)
+            return BundleActor.GetMuzzleGlobal();
+        var actor = Actor;
+        if (actor == null)
+            return null;
+        var player = actor.Head ?? actor.Body;
+        foreach (var marker in new[] { "idle_mouth", "anim_head_idle", "anim_shooting" })
+            if (player?.HasTrack(marker) == true)
+                return player.GetTrackPointGlobal(marker);
+        return null;
     }
 
     public void Tick()
@@ -458,6 +475,9 @@ public sealed partial class ProjectileView : BattleEntityView
     private readonly Texture2D? _texture;
     private readonly int _projectileType;
     private readonly ReanimPlayer? _puffPlayer;
+    private bool _muzzleActive;
+    private Vector2 _muzzleOrigin;
+    private int _muzzleStartTick;
 
     public ProjectileView(EntityId id, Texture2D? texture, int projectileType, int row,
         ReanimDefinition? puffDefinition = null)
@@ -487,8 +507,33 @@ public sealed partial class ProjectileView : BattleEntityView
         }
     }
 
-    public void UpdateFrom(ProjectileEntity projectile, int tick) =>
+    public void SetMuzzleOrigin(Vector2 origin, int tick)
+    {
+        _muzzleOrigin = origin;
+        _muzzleStartTick = tick;
+        _muzzleActive = true;
+        Previous = Current = origin;
+        LastTick = tick;
+        Position = origin;
+    }
+
+    public void UpdateFrom(ProjectileEntity projectile, int tick)
+    {
+        var target = new Vector2(projectile.X, projectile.Y + 34);
+        if (_muzzleActive)
+        {
+            if (LastTick != tick)
+            {
+                Previous = Current;
+                Current = target;
+                LastTick = tick;
+            }
+            if (tick - _muzzleStartTick >= 2)
+                _muzzleActive = false;
+            return;
+        }
         Track(projectile.X, projectile.Y + 34, tick);
+    }
 
     public override void _Draw()
     {
@@ -546,10 +591,8 @@ public sealed partial class SunView : BattleEntityView
 
     public override void _Draw()
     {
-        if (Player != null)
-            return;
-        DrawCircle(Vector2.Zero, 24, new Color(1f, 0.87f, 0.2f));
-        DrawCircle(Vector2.Zero, 18, new Color(1f, 0.96f, 0.45f));
+        // No placeholder: a missing Sun.reanim must fail the self-test instead of
+        // drawing an empty/fake sun.
     }
 }
 
@@ -586,11 +629,7 @@ public sealed partial class MowerView : BattleEntityView
 
     public override void _Draw()
     {
-        if (Player != null)
-            return;
-        DrawRect(new Rect2(-20, 0, 44, 26), new Color(0.75f, 0.1f, 0.1f));
-        DrawCircle(new Vector2(-10, 28), 8, Colors.Black);
-        DrawCircle(new Vector2(18, 28), 8, Colors.Black);
+        // No placeholder: a missing LawnMower.reanim must fail the self-test.
     }
 }
 

@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace PVZGodotZP.Presentation.Battle;
 
 /// <summary>
-/// Contract for the asset-pipeline bundle at assets_local/generated/battle_all.
+/// Contract for the single startup_slice asset root.
 /// The local manifest maps stable plant SEED ids and zombie ids to reanim
 /// definitions/animations/attachment tracks. When the bundle is absent (or a
 /// seed/id is unmapped) the battle scene falls back to its built-in trio of

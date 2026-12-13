@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://src/UI/Menus/MainMenuScreen.cs" id="1_menu"]
+[ext_resource type="Script" path="res://src/UI/Menus/SelectorMenuScreen.cs" id="1_menu"]
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3

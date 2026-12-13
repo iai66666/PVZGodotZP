@@ -84,7 +84,7 @@ public class GameDataTests
     {
         var data = GameDataLoader.LoadEmbedded();
 
-        Assert.Equal(150, data.GetLevel(1).StartingSun);
+        Assert.Equal(50, data.GetLevel(1).StartingSun);
         Assert.Equal(1, data.GetLevel(1).AvailableSeedCount);
         Assert.Equal(4, data.GetLevel(1).WaveCount); // Ghidra: 1-1 is 4 waves (1/1/1/2 zombies).
         Assert.Equal(TerrainKind.Day, data.GetLevel(1).Background);

@@ -173,6 +173,7 @@ public partial class BattleScene : Control
     private readonly Dictionary<EntityId, ProjectileView> _projectileViews = new();
     private readonly Dictionary<EntityId, SunView> _sunViews = new();
     private readonly Dictionary<EntityId, MowerView> _mowerViews = new();
+    private readonly Dictionary<EntityId, Vector2> _projectileMuzzles = new();
     private readonly List<(string Text, Vector2 Origin, float Age)> _floatingTexts = new();
 
     // ---------------------------------------------------------------------
@@ -232,10 +233,7 @@ public partial class BattleScene : Control
         _fontHint = _assets.Font("BrianneTod32");
         _fontSmall = _assets.Font("DwarvenTodcraft18");
 
-        var fallbackSounds = _assets.FallbackRootPath != null
-            ? Path.Combine(_assets.FallbackRootPath, "sounds")
-            : null;
-        _soundBank = new BattleSoundBank(Path.Combine(_assets.RootPath, "sounds"), fallbackSounds);
+        _soundBank = new BattleSoundBank(Path.Combine(_assets.RootPath, "sounds"));
         AddChild(_soundBank);
         _audio.Bank = _soundBank;
         _audio.SoundEnabled = !_muteRequested && !_selfTest && _demo == DemoPhase.None;
@@ -574,19 +572,6 @@ public partial class BattleScene : Control
         var nightTrack = string.Equals(_bgmTrack, "nightmusic", StringComparison.OrdinalIgnoreCase);
         var layerDirName = nightTrack ? "bgm_layers_night" : "bgm_layers";
         var layerDir = Path.Combine(_assets.RootPath, "sounds", layerDirName);
-        var fallbackLayerDir = !nightTrack && _assets.FallbackRootPath != null
-            ? Path.Combine(_assets.FallbackRootPath, "sounds", "bgm_layers")
-            : null;
-        var primaryComplete = Directory.Exists(layerDir) &&
-                              File.Exists(Path.Combine(layerDir, "melody.ogg")) &&
-                              File.Exists(Path.Combine(layerDir, "drums.ogg")) &&
-                              (nightTrack || File.Exists(Path.Combine(layerDir, "hihats.ogg")));
-        var fallbackComplete = fallbackLayerDir != null && Directory.Exists(fallbackLayerDir) &&
-                               File.Exists(Path.Combine(fallbackLayerDir, "melody.ogg")) &&
-                               File.Exists(Path.Combine(fallbackLayerDir, "drums.ogg")) &&
-                               File.Exists(Path.Combine(fallbackLayerDir, "hihats.ogg"));
-        if (!primaryComplete && !nightTrack && fallbackComplete)
-            layerDir = fallbackLayerDir!;
         var melodyLayer = Path.Combine(layerDir, "melody.ogg");
         var drumsLayer = Path.Combine(layerDir, "drums.ogg");
         var hihatsLayer = Path.Combine(layerDir, "hihats.ogg");
@@ -666,10 +651,9 @@ public partial class BattleScene : Control
     private string ResolveBgmPath(string track)
     {
         var primary = Path.Combine(_assets.RootPath, "sounds", "bgm", track + ".ogg");
-        if (File.Exists(primary) || _assets.FallbackRootPath == null)
-            return primary;
-        var fallback = Path.Combine(_assets.FallbackRootPath, "sounds", "bgm", track + ".ogg");
-        return File.Exists(fallback) ? fallback : primary;
+        if (!File.Exists(primary))
+            GD.PushWarning($"BATTLE missing BGM track: {primary}");
+        return primary;
     }
 
     private void StartBgm()
@@ -812,6 +796,7 @@ public partial class BattleScene : Control
         _projectileViews.Clear();
         _sunViews.Clear();
         _mowerViews.Clear();
+        _projectileMuzzles.Clear();
         _floatingTexts.Clear();
         _particles.Clear();
     }
@@ -837,8 +822,18 @@ public partial class BattleScene : Control
                 if (_plantViews.TryGetValue(evt.Source, out var shooter))
                 {
                     shooter.Shoot();
-                    var muzzle = shooter.Position + new Vector2(78, 29);
-                    _particles.SpawnBurst(muzzle, new Color(0.55f, 0.85f, 0.25f), 3, 26f, 0.25f, 2.2f);
+                    var muzzle = shooter.GetMuzzleGlobal();
+                    var projectile = FindNewestProjectile(shooter, evt.A);
+                    if (muzzle is { } muzzlePoint && projectile is { } fired)
+                    {
+                        if (_projectileViews.TryGetValue(fired.Id, out var projectileView) &&
+                            projectileView != null)
+                            projectileView.SetMuzzleOrigin(muzzlePoint, _world?.Tick ?? 0);
+                        else
+                            _projectileMuzzles[fired.Id] = muzzlePoint;
+                        _particles.SpawnBurst(muzzlePoint, new Color(0.55f, 0.85f, 0.25f),
+                            3, 26f, 0.25f, 2.2f);
+                    }
                 }
                 break;
             case SimEventType.Hit:
@@ -929,6 +924,28 @@ public partial class BattleScene : Control
         }
     }
 
+    private ProjectileEntity? FindNewestProjectile(PlantView shooter, int projectileType)
+    {
+        if (_world == null)
+            return null;
+        var targetX = shooter.Position.X + 44f;
+        ProjectileEntity? best = null;
+        var bestDistance = float.MaxValue;
+        foreach (var (_, projectile) in _world.Projectiles.Active())
+        {
+            if (projectile.Dead || projectile.Row != shooter.Row ||
+                projectile.ProjectileType != projectileType)
+                continue;
+            var distance = Mathf.Abs(projectile.X - targetX);
+            if (distance < bestDistance)
+            {
+                best = projectile;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     private void SyncViews(float alpha)
     {
         if (_world == null)
@@ -975,6 +992,8 @@ public partial class BattleScene : Control
                 _entityLayer.AddChild(view);
                 _projectileViews[id] = view;
             }
+            if (_projectileMuzzles.Remove(id, out var muzzleOrigin))
+                view.SetMuzzleOrigin(muzzleOrigin, tick);
             view.UpdateFrom(projectile, tick);
         }
         RemoveMissing(_projectileViews, _world.Projectiles);
@@ -985,9 +1004,9 @@ public partial class BattleScene : Control
                 continue;
             if (!_sunViews.TryGetValue(id, out var view))
             {
-                if (_assets.Reanim == null)
+                if (_assets.BundleReanim == null)
                     continue;
-                view = new SunView(id, _assets.Reanim, id.Slot) { Name = $"Sun{id.Slot}" };
+                view = new SunView(id, _assets.BundleReanim, id.Slot) { Name = $"Sun{id.Slot}" };
                 _entityLayer.AddChild(view);
                 _sunViews[id] = view;
             }
@@ -999,9 +1018,9 @@ public partial class BattleScene : Control
         {
             if (!_mowerViews.TryGetValue(id, out var view))
             {
-                if (_assets.Reanim == null)
+                if (_assets.BundleReanim == null)
                     continue;
-                view = new MowerView(id, _assets.Reanim, mower.Row) { Name = $"Mower{id.Slot}" };
+                view = new MowerView(id, _assets.BundleReanim, mower.Row) { Name = $"Mower{id.Slot}" };
                 _entityLayer.AddChild(view);
                 _mowerViews[id] = view;
             }
@@ -1446,7 +1465,11 @@ public partial class BattleScene : Control
         var requested = _world?.Plan.Definition.Presentation?.SeedBankSlots ?? 0;
         var active = ActiveCardCount();
         var slots = requested > 0 ? Math.Max(requested, active) : Math.Max(3, active);
-        if (slots <= 3)
+        if (slots <= 1)
+            return new SeedBankLayout(1, 0, 446, 96, 75, 72, 70, 50, 70, 610, 70, 72, false);
+        if (slots == 2)
+            return new SeedBankLayout(2, 0, 446, 96, 75, 72, 70, 50, 70, 610, 70, 72, false);
+        if (slots == 3)
             return new SeedBankLayout(3, 0, 446, 96, 75, 72, 70, 50, 70, 610, 70, 72, false);
         if (slots == 6)
             return new SeedBankLayout(6, 60, 395, 95, 59, 59, 70, 50, 70, 460, 70, 60, true);
@@ -1922,6 +1945,9 @@ public partial class BattleScene : Control
         }
         else
             canvas.DrawRect(new Rect2(0, 0, 455, 87), new Color(0.42f, 0.19f, 0.07f));
+        var sunBank = _assets.Image("SunBank.png");
+        if (sunBank != null)
+            canvas.DrawTexture(sunBank, Vector2.Zero);
 
         if (_world != null)
         {
@@ -2258,6 +2284,9 @@ public partial class BattleScene : Control
         var bank = _assets.Image("SeedBank.png");
         if (bank != null)
             canvas.DrawTextureRect(bank, new Rect2(0, 0, 446, 87), false);
+        var chooserSunBank = _assets.Image("SunBank.png");
+        if (chooserSunBank != null)
+            canvas.DrawTexture(chooserSunBank, Vector2.Zero);
         if (_fontSun != null)
             _fontSun.DrawCentered(canvas, _world.Sun.ToString(CultureInfo.InvariantCulture),
                 SunCounterCenter, 0.65f, UiInk);
@@ -2832,13 +2861,66 @@ public partial class BattleScene : Control
 
         if (_world.Plan.CardSelection == CardSelectionMode.Chooser)
             RunChooserSelfTest(_world.Plan, Check);
+        SyncViews(1f);
 
         var plan = _world.Plan;
         var definition = plan.Definition;
         Check("plan loaded", _currentLevel != null && plan.Id == _currentLevel.Id && plan.Index == _currentLevel.Index);
         Check("starts directly in battle", _screen == ScreenMode.Battle);
+        var startupValidation = Path.Combine(_assets.RootPath, "validation.json");
+        var startupValidationText = File.Exists(startupValidation)
+            ? File.ReadAllText(startupValidation)
+            : "";
+        Check("startup_slice single-root validation",
+            startupValidationText.Contains("\"singleRoot\": true", StringComparison.Ordinal) &&
+            startupValidationText.Contains("\"fallbacksAllowed\": false", StringComparison.Ordinal) &&
+            startupValidationText.Contains("\"passed\": true", StringComparison.Ordinal));
+        var startupRequired = new[]
+        {
+            "manifest.json", "images/background1unsodded.jpg", "images/sod1row_masked.png",
+            "images/packet_peashooter.png", "images/SeedBank.png", "images/SunBank.png",
+            "images/level_label_1_1.png", "images/FlagMeter.png", "images/FlagMeterParts.png",
+            "images/FlagMeterLevelProgress.png", "images/plantshadow.png",
+            "images/ProjectilePea.png", "images/menu_button.png", "images/pause_panel.png",
+            "images/victory_1_1.png", "images/gameover_1_2.png",
+            "reanim/json/Sun.json", "reanim/json/LawnMower.json",
+            "reanim/json/PeaShooterSingle.json", "reanim/json/SunFlower.json",
+            "reanim/json/Wallnut.json", "reanim/json/Zombie.json",
+            "fonts/DwarvenTodcraft12.fnt", "fonts/DwarvenTodcraft18.fnt",
+            "fonts/DwarvenTodcraft24.fnt", "fonts/HouseofTerror16.fnt",
+            "menu_background.png", "title_background.jpg", "title_logo.png", "title_sign.png",
+            "options_panel.png", "options_button.png", "options_checkbox_off.png",
+            "options_checkbox_on.png", "options_slider_knob.png", "options_slider_slot.png",
+            "menu_btn_adventure.png", "menu_btn_minigames.png",
+            "menu_btn_puzzle.png", "menu_btn_survival.png",
+            "sounds/readysetplant.ogg", "sounds/throw.ogg", "sounds/points.ogg",
+            "sounds/lawnmower.ogg", "sounds/pause.ogg", "sounds/buttonclick.ogg",
+            "reanim/json/SelectorScreen.json", "reanim/json/LoadBar_sprout.json",
+            "reanim/json/LoadBar_Zombiehead.json", "reanim/json/Zombie_hand.json",
+            "sounds/roll_in.ogg", "sounds/evillaugh.ogg", "sounds/dirt_rise.ogg",
+            "sounds/loadingbar_flower.ogg", "sounds/loadingbar_zombie.ogg",
+            "sounds/tap.ogg",
+            "sounds/bgm_layers/melody.ogg", "sounds/bgm_layers/drums.ogg",
+            "sounds/bgm_layers/hihats.ogg",
+        };
+        Check("startup_slice 1-1/menu/Sun/LawnMower files",
+            startupRequired.All(relative => File.Exists(Path.Combine(
+                _assets.RootPath, relative.Replace('/', Path.DirectorySeparatorChar)))));
         Check("playable rows match plan", _world.PlayableRows.SequenceEqual(plan.PlayableRows));
         Check("starting sun matches plan", _world.Sun == plan.StartingSun);
+        var startupBackground = definition.Presentation?.Background;
+        Check("startup background asset",
+            !string.IsNullOrWhiteSpace(startupBackground) && _assets.Image(startupBackground) != null);
+        Check("startup SunBank icon", _assets.Image("SunBank.png") != null);
+        Check("bundle Sun and LawnMower assets",
+            _assets.BundleReanim?.LoadDefinition("Sun") != null &&
+            _assets.BundleReanim?.LoadDefinition("LawnMower") != null);
+        Check("mower views textured",
+            _mowerViews.Count == _world.Mowers.Count &&
+            _mowerViews.Values.All(view => view.Player != null));
+        Check("pea muzzle track",
+            _assets.BundleReanim?.LoadDefinition("PeaShooterSingle")
+                .FindTrack("idle_mouth") != null);
         var expectedSeeds = plan.CardSelection == CardSelectionMode.Chooser
             ? _chooserSelected.ToList()
             : plan.Cards.Select(card => card.SeedIndex).ToList();
@@ -2884,6 +2966,12 @@ public partial class BattleScene : Control
         var requestedSlots = definition.Presentation?.SeedBankSlots ?? 0;
         var bankLayoutOk = requestedSlots switch
         {
+            1 => bankLayout.Slots == 1 && bankLayout.FirstCardX == 96 &&
+                 bankLayout.Pitch == 75 && bankLayout.FrameWidth == 72 &&
+                 bankLayout.ArtWidth == 50 && !bankLayout.HasShovel,
+            2 => bankLayout.Slots == 2 && bankLayout.FirstCardX == 96 &&
+                 bankLayout.Pitch == 75 && bankLayout.FrameWidth == 72 &&
+                 bankLayout.ArtWidth == 50 && !bankLayout.HasShovel,
             3 => bankLayout.Slots == 3 && bankLayout.FirstCardX == 96 &&
                  bankLayout.Pitch == 75 && bankLayout.FrameWidth == 72 &&
                  bankLayout.ArtWidth == 50 && !bankLayout.HasShovel,
@@ -2935,7 +3023,7 @@ public partial class BattleScene : Control
 
         var assetManifest = _assets.Manifest;
         var bundleReanim = _assets.BundleReanim;
-        Check("battle_all manifest present", assetManifest != null && bundleReanim != null);
+        Check("startup_slice manifest present", assetManifest != null && bundleReanim != null);
         if (assetManifest != null && bundleReanim != null)
         {
             foreach (var (plantId, visual) in assetManifest.Plants)
@@ -3174,6 +3262,7 @@ public partial class BattleScene : Control
             Check("tutorial blocks sun before planting",
                 _world.SunsFallen == 0 && _world.SkySunCountdown == initialSunCountdown);
 
+            _world.Sun += 100; // 1-1 starts at 50; the test's 100-cost first plant needs funding.
             HandleClick(GetCardRect(tutorialCard.Slot).GetCenter());
             Check("tutorial select card enters state 2", _world.TutorialState == 2);
             HandleClick(GridCenter(4, plan.PrimaryRow));
@@ -3215,6 +3304,7 @@ public partial class BattleScene : Control
                 .ThenBy(card => card.Slot)
                 .First();
             var cost = _world.Data.GetPlant(cheapest.SeedIndex).Cost;
+            _world.Sun += 100; // 1-1 starts at 50; make the selected packet affordable.
             var startingSun = _world.Sun;
             HandleClick(GetCardRect(cheapest.Slot).GetCenter());
             Check("card selected", _selectedSlot == cheapest.Slot && !_selectionSuppressed);
@@ -3255,6 +3345,7 @@ public partial class BattleScene : Control
                 .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
                 .ThenBy(card => card.Slot)
                 .First();
+            _world.Sun += 100; // 1-1 starts at 50; make the last-row packet affordable.
             HandleClick(GetCardRect(restartCard.Slot).GetCenter());
             HandleClick(GridCenter(2, lastRow));
             var lastRowPlanted = false;

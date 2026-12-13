@@ -12,6 +12,10 @@ config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 project/assembly_name="PVZGodotZP"
 
+[autoload]
+
+StartupTransition="*res://src/UI/Startup/StartupTransition.tscn"
+
 [display]
 
 window/size/viewport_width=800

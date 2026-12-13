@@ -10,11 +10,11 @@ public class CombatTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Level1_StartsWith150SunAndOneCard()
+    public void Level1_StartsWith50SunAndOneCard()
     {
         var world = new World(Data, 1, 1);
 
-        Assert.Equal(150, world.Sun);
+        Assert.Equal(50, world.Sun);
         Assert.True(world.Cards[0].Active);
         Assert.Equal(SimCombat.SeedPeashooter, world.Cards[0].SeedIndex);
         Assert.False(world.Cards[1].Active);
@@ -27,6 +27,7 @@ public class CombatTests
 
         Assert.Equal(new[] { 2 }, world.PlayableRows);
         Assert.Null(world.TryPlant(0, 0, 0));
+        world.Sun += 100; // The current peashooter costs 100; 1-1 starts with 50.
         Assert.NotNull(world.TryPlant(0, 0, 2));
 
         var mowerCount = 0;
@@ -44,6 +45,7 @@ public class CombatTests
     {
         var world = new World(Data, 1, 1);
 
+        world.Sun += 100; // 1-1 starts with 50; make the 100-cost plant affordable.
         Assert.True(world.SelectCard(0));
         var id = world.TryPlantSelected(0, 2);
 
@@ -58,16 +60,17 @@ public class CombatTests
     public void TryPlant_RepeaterCostsMoreThanStartingSun()
     {
         var world = new World(Data, 1, 1);
-        world.SetCard(1, SimCombat.SeedRepeater, startCooldown: false); // 200 > 150
+        world.SetCard(1, SimCombat.SeedRepeater, startCooldown: false); // 200 > 50
 
         Assert.Null(world.TryPlant(1, 0, 2));
-        Assert.Equal(150, world.Sun);
+        Assert.Equal(50, world.Sun);
     }
 
     [Fact]
     public void TryPlant_ExactCostIsAllowed()
     {
         var world = new World(Data, 1, 1);
+        world.Sun += 100; // 1-1 starts with 50; make 150 the exact cost.
         world.SetCard(1, SimCombat.SeedCherryBomb, startCooldown: false); // 150 == sun
 
         Assert.NotNull(world.TryPlant(1, 0, 2));

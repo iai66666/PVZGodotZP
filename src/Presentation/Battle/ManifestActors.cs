@@ -69,6 +69,20 @@ public sealed partial class ManifestPlantActor : Node2D
         Head?.TryPlay("anim_shooting", false, speed)
         ?? Body.TryPlay("anim_shooting", false, speed);
 
+    /// <summary>
+    /// Real muzzle point from the head reanimation's mouth marker (world space,
+    /// including the body anim_stem overlay). Null means the reanim was not
+    /// usable; callers must not substitute a fixed pixel offset.
+    /// </summary>
+    public Vector2? GetMuzzleGlobal()
+    {
+        var player = Head ?? Body;
+        foreach (var marker in new[] { "idle_mouth", "anim_head_idle", "anim_shooting" })
+            if (player.HasTrack(marker))
+                return player.GetTrackPointGlobal(marker);
+        return null;
+    }
+
     public bool BodyFinished => Body.IsFinished;
 
     private static ReanimPlayer CreatePlayer(ReanimDefinition definition, string animation)

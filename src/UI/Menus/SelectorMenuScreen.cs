@@ -1,0 +1,750 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Startup;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// Animated GameSelector / main menu built from the original SelectorScreen
+/// reanim plus separate cloud, grass/leaf, flower and zombie-hand reanims.
+///
+/// Evidence: PvZ-Portable GameSelector.cpp (anim_open 30fps, anim_sign 30fps,
+/// clouds 0.5fps, flowers 24fps on click, Adventure 450 ticks + hand + flash +
+/// evillaugh/losemusic/dirt_rise) and ref/pvz-remake/docs/UI.md.
+///
+/// The startup_slice root is mandatory: any missing asset shows an explicit error
+/// screen and logs; there is no static placeholder path.
+/// </summary>
+public partial class SelectorMenuScreen : Control
+{
+    private const float ReanimFps = 20f;
+    private const float MenuAnimFps = 30f;
+    private const float CloudFps = 0.5f;
+    private const float FlowerFps = 24f;
+    private const int MenuStartTicks = 450;
+    private const int MenuEvilLaughTick = 125;
+    private const int MenuFlashPeriod = 20;
+
+    private static readonly Vector2[] FlowerCenters =
+    {
+        new(765f, 483f),
+        new(663f, 455f),
+        new(701f, 439f),
+    };
+
+    private enum Phase
+    {
+        Opening,
+        Sign,
+        Idle,
+        Starting,
+        Error,
+    }
+
+    private sealed class CloudState
+    {
+        public ReanimPlayer Player = null!;
+        public string Animation = string.Empty;
+        public float WaitTicks;
+        public bool Started;
+    }
+
+    private StartupAssets _assets = null!;
+    private ReanimDefinition _selector = null!;
+    private ReanimPlayer _menu = null!;
+    private MenuFont? _font12;
+    private MenuFont? _font16;
+    private MenuFont? _font24;
+    private readonly List<CloudState> _clouds = new();
+    private readonly List<ReanimPlayer> _flowers = new();
+    private readonly List<bool> _flowerPlaying = new();
+    private readonly List<MenuButton> _buttons = new();
+    private readonly List<MenuButton> _labelButtons = new();
+    private readonly RandomNumberGenerator _rng = new();
+    private ReanimPlayer? _grass;
+    private ReanimPlayer? _hand;
+    private MenuText? _profileName;
+    private MenuText? _levelLabel;
+    private MenuToast? _toast;
+    private OptionsOverlay? _options;
+    private string _profileMode = "new";
+    private string _levelText = "1-1";
+    private string _playerName = "REF!";
+    private bool _modesUnlocked;
+    private bool _autoAdventure;
+    private float _autoAdventureDelay = 0.6f;
+    private bool _autoAdventureTriggered;
+    private float _idleElapsed;
+    private Phase _phase = Phase.Opening;
+    private float _startElapsed;
+    private int _lastStartTick = -1;
+    private float _leafCounter = 50f;
+    private bool _leafStarted;
+    private AudioStream? _bleep;
+    private AudioStream? _grave;
+    private AudioStream? _tap;
+    private AudioStream? _evilLaugh;
+    private AudioStream? _dirtRise;
+    private AudioStream? _loseMusic;
+    private AudioStream? _limbsPop;
+    private AudioStream? _buttonClick;
+    private bool _transitioning;
+    private ulong _readyMsec;
+
+    public override void _Ready()
+    {
+        MenuCapture.Parse();
+        MenuCapture.PrepareWindow();
+        StartupFrameCapture.Parse();
+        StartupFrameCapture.PrepareWindow();
+        StartupFrameCapture.Mark("open");
+        MouseFilter = MouseFilterEnum.Stop;
+        TextureFilter = TextureFilterEnum.Linear;
+        _readyMsec = Time.GetTicksMsec();
+        ParseStartupArgs();
+        _rng.Seed = 20261213;
+
+        _assets = new StartupAssets();
+        if (!_assets.Validate())
+        {
+            _phase = Phase.Error;
+            GD.PrintErr("STARTUP selector: startup_slice validation failed");
+            foreach (var error in _assets.Errors)
+                GD.PrintErr("STARTUP selector asset: " + error);
+            QueueRedraw();
+            return;
+        }
+
+        _font12 = _assets.Font("BrianneTod12");
+        _font16 = _assets.Font("BrianneTod16");
+        _font24 = _assets.Font("DwarvenTodcraft24");
+        _bleep = _assets.Sound("bleep.ogg");
+        _grave = _assets.Sound("gravebutton.ogg");
+        _tap = _assets.Sound("tap.ogg");
+        _evilLaugh = _assets.Sound("evillaugh.ogg");
+        _dirtRise = _assets.Sound("dirt_rise.ogg");
+        _loseMusic = _assets.Sound("losemusic.ogg");
+        _limbsPop = _assets.Sound("limbs_pop.ogg");
+        _buttonClick = _assets.Sound("buttonclick.ogg");
+
+        _selector = _assets.Reanim("SelectorScreen")
+                    ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
+        StartupTransition.Instance?.PreloadIntro(_assets);
+        MenuAudio.Initialize(this, _assets.MenuLayer!);
+        MenuSettings.ApplySavedFullScreen();
+        StartupTransition.Instance?.EnsureMenuMusic(_assets.Sound("menu_bgm.ogg"));
+
+        BuildSky();
+        BuildClouds();
+        BuildMenuReanim();
+        BuildGrass();
+        BuildFlowers();
+        BuildToast();
+
+        GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
+        foreach (var warning in _assets.Warnings)
+            GD.Print("STARTUP selector warning: " + warning);
+        MenuCapture.Schedule(this);
+    }
+
+    private void ParseStartupArgs()
+    {
+        var arguments = OS.GetCmdlineUserArgs();
+        foreach (var raw in arguments)
+        {
+            if (!raw.StartsWith("--", StringComparison.Ordinal))
+                continue;
+            var text = raw[2..];
+            var equals = text.IndexOf('=');
+            var key = (equals >= 0 ? text[..equals] : text).ToLowerInvariant();
+            var value = equals >= 0 ? text[(equals + 1)..] : "true";
+            switch (key)
+            {
+                case "startup-profile":
+                    _profileMode = value.Equals("advanced", StringComparison.OrdinalIgnoreCase) ? "advanced" : "new";
+                    break;
+                case "startup-level":
+                    _levelText = string.IsNullOrWhiteSpace(value) ? "1-1" : value;
+                    break;
+                case "startup-player-name":
+                    _playerName = string.IsNullOrWhiteSpace(value) ? "REF!" : value;
+                    break;
+                case "startup-modes":
+                    _modesUnlocked = value.Equals("unlocked", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "startup-auto-adventure":
+                    _autoAdventure = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "startup-auto-adventure-delay":
+                    if (float.TryParse(value, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var delay))
+                        _autoAdventureDelay = Mathf.Clamp(delay, 0f, 120f);
+                    break;
+            }
+        }
+    }
+
+    private bool IsAdvancedProfile => _profileMode.Equals("advanced", StringComparison.OrdinalIgnoreCase);
+
+    private void BuildSky()
+    {
+        var texture = _selector.GetTexture("IMAGE_REANIM_SELECTORSCREEN_BG")?.Texture;
+        if (texture == null)
+        {
+            GD.PrintErr("STARTUP selector: SelectorScreen_BG texture missing");
+            return;
+        }
+        AddChild(new TextureRect
+        {
+            Name = "Sky",
+            Texture = texture,
+            Position = Vector2.Zero,
+            Size = new Vector2(800f, 600f),
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Linear,
+        });
+    }
+
+    private void BuildClouds()
+    {
+        var anims = new[] { "anim_cloud1", "anim_cloud2", "anim_cloud4", "anim_cloud5", "anim_cloud6", "anim_cloud7" };
+        var tracks = new[] { "Cloud1", "Cloud2", "Cloud4", "Cloud5", "Cloud6", "Cloud7" };
+        for (var i = 0; i < anims.Length; i++)
+        {
+            var player = new ReanimPlayer { Name = "Cloud" + (i + 1) };
+            HideAllExcept(player, tracks[i]);
+            AddChild(player);
+            var wait = (float)_rng.RandiRange(-6000, 2000);
+            var started = wait < 0f;
+            if (started)
+            {
+                player.Configure(_selector, anims[i], loop: false, speed: CloudFps / ReanimFps);
+                player.SeekNormalized(Mathf.Clamp((-wait) / 6000f, 0f, 0.999f));
+            }
+            else
+            {
+                player.Configure(_selector, anims[i], loop: false, speed: 0f);
+            }
+            _clouds.Add(new CloudState
+            {
+                Player = player,
+                Animation = anims[i],
+                WaitTicks = wait,
+                Started = started,
+            });
+        }
+    }
+
+    private void BuildMenuReanim()
+    {
+        _menu = new ReanimPlayer { Name = "SelectorScreen" };
+        HideTrack(_menu, "SelectorScreen_BG");
+        if (IsAdvancedProfile)
+        {
+            HideTrack(_menu, "SelectorScreen_StartAdventure_button");
+            HideTrack(_menu, "SelectorScreen_StartAdventure_shadow");
+        }
+        else
+        {
+            HideTrack(_menu, "SelectorScreen_Adventure_button");
+            HideTrack(_menu, "SelectorScreen_Adventure_shadow");
+        }
+        foreach (var track in _selector.Tracks)
+        {
+            if (track.Name.StartsWith("Cloud", StringComparison.OrdinalIgnoreCase) ||
+                track.Name.StartsWith("flower", StringComparison.OrdinalIgnoreCase) ||
+                track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))
+                _menu.HiddenTracks.Add(track.Name);
+        }
+        AddChild(_menu);
+        _menu.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
+    }
+
+    private void BuildGrass()
+    {
+        var player = new ReanimPlayer { Name = "Leaves" };
+        foreach (var track in _selector.Tracks)
+        {
+            if (!track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))
+                player.HiddenTracks.Add(track.Name);
+        }
+        AddChild(player);
+        player.Configure(_selector, "anim_grass", loop: true, speed: 0f);
+        _grass = player;
+    }
+
+    private void BuildFlowers()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var player = new ReanimPlayer { Name = "Flower" + (i + 1) };
+            var keep = "flower" + (i + 1);
+            foreach (var track in _selector.Tracks)
+            {
+                if (!track.Name.Equals(keep, StringComparison.OrdinalIgnoreCase))
+                    player.HiddenTracks.Add(track.Name);
+            }
+            AddChild(player);
+            player.Configure(_selector, "anim_flower" + (i + 1), loop: false, speed: 0f);
+            _flowers.Add(player);
+            _flowerPlaying.Add(false);
+        }
+    }
+
+    private void BuildToast()
+    {
+        _toast = new MenuToast { Name = "Toast", Font = _font12 };
+        AddChild(_toast);
+    }
+
+    private static void HideTrack(ReanimPlayer player, string name)
+    {
+        player.HiddenTracks.Add(name);
+    }
+
+    private void HideAllExcept(ReanimPlayer player, string keep)
+    {
+        foreach (var track in _selector.Tracks)
+        {
+            if (!track.Name.Equals(keep, StringComparison.OrdinalIgnoreCase))
+                player.HiddenTracks.Add(track.Name);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_transitioning)
+            StartupFrameCapture.Tick(this, delta);
+        if (_phase == Phase.Error)
+        {
+            QueueRedraw();
+            return;
+        }
+
+        UpdateClouds(delta);
+        UpdateGrass(delta);
+        UpdateFlowers();
+
+        if (_phase == Phase.Opening && _menu.IsFinished)
+        {
+            BeginSignPhase();
+        }
+        else if (_phase == Phase.Sign && _menu.IsFinished)
+        {
+            _phase = Phase.Idle;
+            if (_profileName != null)
+                _profileName.Visible = true;
+            if (_levelLabel != null)
+                _levelLabel.Visible = true;
+            StartupFrameCapture.Mark("idle");
+            LogEvent("selector_idle");
+            _idleElapsed = 0f;
+        }
+        else if (_phase == Phase.Starting)
+        {
+            UpdateStartAnimation((float)delta);
+        }
+        else if (_phase == Phase.Idle && _autoAdventure && !_autoAdventureTriggered)
+        {
+            _idleElapsed += (float)delta;
+            if (_idleElapsed >= _autoAdventureDelay)
+            {
+                _autoAdventureTriggered = true;
+                LogEvent("auto_adventure_press");
+                OnAdventurePressed();
+            }
+        }
+
+        QueueRedraw();
+    }
+
+    private void BeginSignPhase()
+    {
+        _phase = Phase.Sign;
+        foreach (var name in new[]
+                 {
+                     "SelectorScreen_Adventure_button",
+                     "SelectorScreen_StartAdventure_button",
+                     "SelectorScreen_Survival_button",
+                     "SelectorScreen_Challenges_button",
+                     "SelectorScreen_Vasebreaker_button",
+                     "SelectorScreen_ZenGarden_button",
+                 })
+            _menu.HiddenTracks.Add(name);
+        _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
+        CreateMenuButtons();
+        StartupFrameCapture.Mark("sign");
+        LogEvent("selector_open_done_sign");
+    }
+
+    private void CreateMenuButtons()
+    {
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        var startTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON1");
+        var adventureTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_BUTTON");
+        var miniTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON");
+        var puzzleTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON");
+        var survivalTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON");
+
+        if (!IsAdvancedProfile && startTexture != null)
+        {
+            var start = MakeButton("StartAdventure", startTexture,
+                _assets.Texture("images/SelectorScreen_StartAdventure_Highlight.png"),
+                _menu.GetTrackTransform("SelectorScreen_StartAdventure_button").Origin, false);
+            start.Pressed += OnAdventurePressed;
+            _buttons.Add(start);
+        }
+        else if (IsAdvancedProfile && adventureTexture != null)
+        {
+            var adventure = MakeButton("Adventure", adventureTexture,
+                _assets.Texture("images/SelectorScreen_Adventure_highlight.png"),
+                _menu.GetTrackTransform("SelectorScreen_Adventure_button").Origin, false);
+            adventure.Pressed += OnAdventurePressed;
+            _buttons.Add(adventure);
+        }
+
+        if (miniTexture != null)
+        {
+            var mini = MakeButton("MiniGames", miniTexture,
+                _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
+                _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, !_modesUnlocked);
+            mini.Pressed += () => ShowLocked("Mini-Games");
+            _buttons.Add(mini);
+        }
+        if (puzzleTexture != null)
+        {
+            var puzzle = MakeButton("Puzzle", puzzleTexture,
+                _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
+                _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, !_modesUnlocked);
+            puzzle.Pressed += () => ShowLocked("Puzzle");
+            _buttons.Add(puzzle);
+        }
+        if (survivalTexture != null)
+        {
+            var survival = MakeButton("Survival", survivalTexture,
+                _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
+                _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, !_modesUnlocked);
+            survival.Pressed += () => ShowLocked("Survival");
+            _buttons.Add(survival);
+        }
+
+        var options = MakeLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
+            bgRight + new Vector2(494f, 434f), new Vector2(81f, 54f), new Vector2(0f, 15f));
+        options.Pressed += OpenOptions;
+        _labelButtons.Add(options);
+
+        var help = MakeLabelButton("HelpBag", "menu_label_help.png", "menu_label_help_hl.png",
+            bgRight + new Vector2(576f, 458f), new Vector2(48f, 55f), new Vector2(0f, 30f));
+        help.Pressed += () =>
+        {
+            _toast?.ShowMessage("Help is a placeholder in this build.");
+            GD.Print("STARTUP selector help placeholder");
+        };
+        _labelButtons.Add(help);
+
+        var quit = MakeLabelButton("QuitBag", "menu_label_quit.png", "menu_label_quit_hl.png",
+            bgRight + new Vector2(644f, 469f), new Vector2(57f, 37f), new Vector2(5f, 5f));
+        quit.Pressed += () =>
+        {
+            GD.Print("STARTUP selector quit");
+            GetTree().Quit();
+        };
+        _labelButtons.Add(quit);
+
+        _profileName = new MenuText
+        {
+            Name = "ProfileName",
+            Font = _font16,
+            Text = _playerName,
+            TextScale = 1.2f,
+            Fill = new Color(0.96f, 0.91f, 0.78f),
+            Outline = new Color(0.12f, 0.08f, 0.04f),
+            OutlinePixels = 1,
+            Alignment = HorizontalAlignment.Center,
+            Position = new Vector2(138f, 86f),
+            Size = new Vector2(60f, 20f),
+            Visible = false,
+            ZIndex = 50,
+        };
+        AddChild(_profileName);
+
+        if (IsAdvancedProfile && _font24 != null)
+        {
+            _levelLabel = new MenuText
+            {
+                Name = "LevelLabel",
+                Font = _font24,
+                Text = _levelText,
+                TextScale = 0.55f,
+                Fill = new Color(0.98f, 0.98f, 0.95f),
+                Outline = Colors.Black,
+                OutlinePixels = 1,
+                Position = new Vector2(559f, 168f),
+                Size = new Vector2(50f, 16f),
+                Visible = false,
+                ZIndex = 50,
+            };
+            AddChild(_levelLabel);
+        }
+    }
+
+    private MenuButton MakeButton(string name, Texture2D normal, Texture2D? hover, Vector2 position, bool locked)
+    {
+        var button = new MenuButton
+        {
+            Name = name,
+            Normal = normal,
+            Hover = hover,
+            Position = position,
+            Size = normal.GetSize(),
+            Locked = locked,
+            Font = _font24,
+            ZIndex = 40,
+        };
+        button.MouseEntered += () =>
+        {
+            if (!button.Locked)
+                PlaySound(_bleep);
+        };
+        button.Pressed += () => PlaySound(_grave);
+        AddChild(button);
+        return button;
+    }
+
+    private MenuButton MakeLabelButton(string name, string normalFile, string hoverFile, Vector2 position,
+        Vector2 size, Vector2 textureOffset)
+    {
+        var button = new MenuButton
+        {
+            Name = name,
+            Normal = _assets.Texture(normalFile),
+            Hover = _assets.Texture(hoverFile),
+            Position = position,
+            Size = size,
+            TextureOffset = textureOffset,
+            Font = _font12,
+            ZIndex = 40,
+        };
+        button.MouseEntered += () => PlaySound(_bleep);
+        button.Pressed += () => PlaySound(_tap);
+        AddChild(button);
+        return button;
+    }
+
+    private Texture2D? ReanimTexture(string symbol) => _selector.GetTexture(symbol)?.Texture;
+
+    private void UpdateClouds(double delta)
+    {
+        foreach (var cloud in _clouds)
+        {
+            if (!cloud.Started)
+            {
+                if (cloud.WaitTicks > 0f)
+                    cloud.WaitTicks -= (float)delta * 100f;
+                if (cloud.WaitTicks <= 0f)
+                {
+                    cloud.Started = true;
+                    cloud.Player.Play(cloud.Animation, loop: false, speed: CloudFps / ReanimFps);
+                }
+            }
+            else if (cloud.Player.IsFinished)
+            {
+                cloud.Started = false;
+                cloud.WaitTicks = (float)_rng.RandiRange(2000, 4000);
+            }
+        }
+    }
+
+    private void UpdateGrass(double delta)
+    {
+        if (_grass == null)
+            return;
+        var bg = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        _grass.Position = bg - new Vector2(71f, 41f);
+        if (!_leafStarted)
+        {
+            _leafCounter -= (float)delta * 100f;
+            if (_leafCounter <= 0f)
+            {
+                _leafStarted = true;
+                var rate = _rng.RandfRange(3f, 12f);
+                _grass.Play("anim_grass", loop: true, speed: rate / ReanimFps);
+            }
+        }
+    }
+
+    private void UpdateFlowers()
+    {
+        var bg = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        for (var i = 0; i < _flowers.Count; i++)
+        {
+            _flowers[i].Position = bg - new Vector2(71f, 41f);
+            if (_flowers[i].IsFinished && _flowerPlaying[i])
+                _flowerPlaying[i] = false;
+        }
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (_phase != Phase.Idle || @event is not InputEventMouseButton mouse ||
+            mouse.ButtonIndex != MouseButton.Left || !mouse.Pressed)
+            return;
+        for (var i = 0; i < FlowerCenters.Length; i++)
+        {
+            if (_flowerPlaying[i])
+                continue;
+            if (mouse.Position.DistanceTo(FlowerCenters[i]) < 20f)
+            {
+                _flowers[i].Play("anim_flower" + (i + 1), loop: false, speed: FlowerFps / ReanimFps);
+                _flowerPlaying[i] = true;
+                PlaySound(_limbsPop);
+                AcceptEvent();
+                return;
+            }
+        }
+    }
+
+    private void OnAdventurePressed()
+    {
+        if (_phase != Phase.Idle)
+            return;
+        _phase = Phase.Starting;
+        if (StartupTransition.Instance != null)
+            StartupTransition.Instance.PlayerName = _playerName;
+        _startElapsed = 0f;
+        _lastStartTick = -1;
+        StartupTransition.Instance?.StopMenuMusic();
+        PlayMusic(_loseMusic);
+        PlaySound(_dirtRise);
+        foreach (var button in _buttons)
+            button.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var button in _labelButtons)
+            button.MouseFilter = MouseFilterEnum.Ignore;
+
+        var definition = _assets.Reanim("Zombie_hand");
+        if (definition != null && definition.Animations.Count > 0)
+        {
+            _hand = new ReanimPlayer { Name = "ZombieHand", Position = new Vector2(-70f, 10f), ZIndex = 80 };
+            AddChild(_hand);
+            _hand.Configure(definition, definition.Animations[0].Name, loop: false, speed: 12f / Mathf.Max(1f, definition.Fps));
+        }
+        StartupFrameCapture.Mark("adventure_start");
+        LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");
+    }
+
+    private void UpdateStartAnimation(float delta)
+    {
+        _startElapsed += delta;
+        var tick = Mathf.FloorToInt(_startElapsed * 100f);
+        if (tick == _lastStartTick)
+            return;
+        _lastStartTick = tick;
+        if (tick > MenuStartTicks)
+        {
+            _transitioning = true;
+            StartupFrameCapture.Mark("adventure_done");
+            LogEvent("adventure_start_done -> RequestBattle(1-1); dynamic 1-0 overlay");
+            if (StartupTransition.Instance != null)
+                StartupTransition.Instance.RequestBattle("1-1");
+            else
+                GD.PrintErr("STARTUP selector: StartupTransition autoload missing");
+            _phase = Phase.Idle;
+            return;
+        }
+        if (tick % MenuFlashPeriod == 0)
+        {
+            var dark = (tick / MenuFlashPeriod) % 2 == 0;
+            var tint = dark ? new Color(0.31f, 0.31f, 0.31f) : Colors.White;
+            foreach (var button in _buttons)
+                button.Modulate = tint;
+        }
+        if (tick == MenuEvilLaughTick)
+            PlaySound(_evilLaugh);
+    }
+
+    private void ShowLocked(string mode)
+    {
+        _toast?.ShowMessage($"{mode} locked — progress further in Adventure.");
+        GD.Print("STARTUP selector locked mode: " + mode);
+    }
+
+    private void OpenOptions()
+    {
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
+        var menuAssets = _assets.MenuLayer;
+        if (menuAssets == null)
+        {
+            GD.PrintErr("STARTUP selector: menu asset layer missing");
+            return;
+        }
+        var overlay = new OptionsOverlay
+        {
+            Name = "OptionsOverlay",
+            Assets = menuAssets,
+        };
+        overlay.Closed = () => _options = null;
+        AddChild(overlay);
+        _options = overlay;
+    }
+
+    private void LogEvent(string message) =>
+        GD.Print($"STARTUP time_ms={Time.GetTicksMsec() - _readyMsec} event={message}");
+
+    private void PlayMusic(AudioStream? stream)
+    {
+        if (stream == null)
+            return;
+        var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Music") };
+        AddChild(player);
+        player.Finished += player.QueueFree;
+        player.Play();
+    }
+
+    private void PlaySound(AudioStream? stream)
+    {
+        if (stream == null)
+            return;
+        var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Sfx") };
+        AddChild(player);
+        player.Finished += player.QueueFree;
+        player.Play();
+    }
+
+    public override void _Draw()
+    {
+        if (_phase != Phase.Error)
+            return;
+        DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
+        var font = GetThemeDefaultFont();
+        DrawString(font, new Vector2(24f, 36f), "startup_slice validation failed", HorizontalAlignment.Left, -1, 18, Colors.White);
+        var y = 64f;
+        foreach (var error in _assets.Errors)
+        {
+            DrawString(font, new Vector2(24f, y), error, HorizontalAlignment.Left, 760f, 12, new Color(1f, 0.55f, 0.55f));
+            y += 18f;
+            if (y > 580f)
+                break;
+        }
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo)
+            return;
+        if (key.Keycode != Key.Escape)
+            return;
+        if (_phase == Phase.Error)
+        {
+            GetTree().Quit(1);
+            return;
+        }
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
+        OpenOptions();
+        GetViewport().SetInputAsHandled();
+    }
+}

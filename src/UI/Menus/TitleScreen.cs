@@ -1,88 +1,471 @@
+using System;
+using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Menus;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// Title screen (en_01): the original titlescreen.jpg, the PvZ_Logo alpha
-/// composite, and the CLICK TO START sign. Clicking or pressing Enter/Space
-/// opens MainMenu. The logo/sign fall back to drawn placeholders if the local
-/// bundle is absent.
+/// Original startup/title sequence aligned to the clean 1-1 reference video:
+///   0.00-1.85 PopCap logo on black
+///   -> titlescreen + PvZ logo drop/bounce + 314px loading bar
+///   -> 5 sprout/zombie-head trigger effects -> LOADING... -> CLICK TO START!
+///   (bar starts ~0.70s after title, loading completes ~2.55s after title).
+///
+/// All art is loaded from the strict startup_slice root (StartupAssets); a missing
+/// asset shows an explicit error screen and logs instead of a procedural fallback.
 /// </summary>
 public partial class TitleScreen : Control
 {
-    private MenuAssets _assets = null!;
-    private Texture2D? _background;
-    private Texture2D? _logo;
-    private Texture2D? _sign;
-    private MenuFont? _font24;
+    private enum Phase
+    {
+        BootLogo,
+        Title,
+        Error,
+    }
+
+    private const int TickRate = 100;
+    private const int BootLogoDurationTicks = 185;
+    private const int BootLogoFadeTicks = 50;
+    private const float BarWidth = 314f;
+    private const float BarX = 239f;
+    private const float TitleLogoDropStart = 0.10f;
+    private const float TitleLogoDropEnd = 0.28f;
+    private const float TitleLogoBounceEnd = 0.40f;
+    private const float BarRiseStart = 0.70f;
+    private const float BarRiseEnd = 0.95f;
+    private const float BarSettleEnd = 1.05f;
+    private const float LoadingStart = 0.95f;
+    private static readonly float[] LoadTriggers = { 0.11f, 0.32f, 0.54f, 0.72f, 0.91f };
+
+    private StartupAssets _assets = null!;
+    private Texture2D? _titleBackground;
+    private Texture2D? _titleLogo;
+    private Texture2D? _popcapLogo;
+    private Texture2D? _barDirt;
+    private Texture2D? _barGrass;
+    private Sprite2D? _sodRoll;
+    private MenuFont? _fontTitle;
+    private ReanimDefinition? _sproutDefinition;
+    private ReanimDefinition? _zombieHeadDefinition;
+    private AudioStream? _clickSound;
+    private AudioStream? _titleTheme;
+
+    private Phase _phase = Phase.BootLogo;
+    private int _bootTicks = BootLogoDurationTicks;
+    private float _titleElapsed;
+    private float _loadElapsed;
+    private float _barDrawnWidth;
+    private float _loadingSeconds = 1.6f;
+    private bool _loadingComplete;
+    private int _nextTrigger;
+    private float _breathTime;
+    private float _tickAccumulator;
     private bool _transitioning;
+    private bool _captureReady;
+    private float _autoClickSeconds;
+    private float _sceneElapsed;
+    private bool _autoClicked;
+    private ulong _readyMsec;
+    private readonly List<ReanimPlayer> _effects = new();
 
     public override void _Ready()
     {
         MenuCapture.Parse();
         MenuCapture.PrepareWindow();
+        StartupFrameCapture.Parse();
+        StartupFrameCapture.PrepareWindow();
+        StartupFrameCapture.Mark("boot");
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
 
-        _assets = new MenuAssets();
-        _background = _assets.Texture("title_background.jpg");
-        _logo = _assets.Texture("title_logo.png");
-        _sign = _assets.Texture("title_sign.png");
-        _font24 = _assets.Font("DwarvenTodcraft24");
-        MenuAudio.Initialize(this, _assets);
+        _readyMsec = Time.GetTicksMsec();
+        ParseStartupArgs();
+        _assets = new StartupAssets();
+        if (!_assets.Validate())
+        {
+            _phase = Phase.Error;
+            GD.PrintErr("STARTUP title: startup_slice validation failed");
+            foreach (var error in _assets.Errors)
+                GD.PrintErr("STARTUP title asset: " + error);
+            QueueRedraw();
+            return;
+        }
+
+        _titleBackground = _assets.Texture("title_background.jpg");
+        _titleLogo = _assets.Texture("title_logo.png");
+        _popcapLogo = _assets.Texture("images/PopCap_Logo.jpg");
+        _barDirt = _assets.Texture("images/LoadBar_dirt.png");
+        _barGrass = _assets.Texture("images/LoadBar_grass.png");
+        _fontTitle = _assets.Font("BrianneTod16");
+        _sproutDefinition = _assets.Reanim("LoadBar_sprout");
+        _zombieHeadDefinition = _assets.Reanim("LoadBar_Zombiehead");
+        _clickSound = _assets.Sound("buttonclick.ogg");
+        _titleTheme = _assets.Sound("menu_bgm.ogg");
+        MenuAudio.Initialize(this, _assets.MenuLayer!);
         MenuSettings.ApplySavedFullScreen();
 
-        GD.Print($"MENU title background={_background != null} logo={_logo != null} " +
-                 $"sign={_sign != null} warnings={_assets.Warnings.Count}");
+        var rollTexture = _assets.Texture("images/SodRollCap.png");
+        if (rollTexture != null)
+        {
+            _sodRoll = new Sprite2D
+            {
+                Name = "SodRoll",
+                Texture = rollTexture,
+                ZIndex = 10,
+                Visible = false,
+            };
+            AddChild(_sodRoll);
+        }
+
+        StartupTransition.Instance?.EnsureMenuMusic(_titleTheme);
+        GD.Print($"STARTUP title ready loadingSeconds={_loadingSeconds:F2} captureReady={_captureReady} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
-            GD.Print("MENU asset warning: " + warning);
-        QueueRedraw();
+            GD.Print("STARTUP title warning: " + warning);
+
+        if (_captureReady)
+            ApplyCaptureReady();
+
         MenuCapture.Schedule(this);
+    }
+
+    private void ParseStartupArgs()
+    {
+        var arguments = OS.GetCmdlineUserArgs();
+        foreach (var raw in arguments)
+        {
+            if (!raw.StartsWith("--", StringComparison.Ordinal))
+                continue;
+            var text = raw[2..];
+            var equals = text.IndexOf('=');
+            var key = (equals >= 0 ? text[..equals] : text).ToLowerInvariant();
+            var value = equals >= 0 ? text[(equals + 1)..] : "true";
+            switch (key)
+            {
+                case "startup-ready":
+                    _captureReady = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "startup-phase":
+                    if (value.Equals("title", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _phase = Phase.Title;
+                        _titleElapsed = 0f;
+                    }
+                    else if (value.Equals("ready", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _captureReady = true;
+                    }
+                    break;
+                case "startup-auto-click":
+                    if (float.TryParse(value, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var autoClick))
+                        _autoClickSeconds = Mathf.Clamp(autoClick, 0f, 120f);
+                    break;
+                case "startup-loading-seconds":
+                    if (float.TryParse(value, System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+                        _loadingSeconds = Mathf.Clamp(seconds, 0.2f, 30f);
+                    break;
+            }
+        }
+    }
+
+    private void ApplyCaptureReady()
+    {
+        _phase = Phase.Title;
+        _titleElapsed = 10f;
+        _loadingComplete = true;
+        _barDrawnWidth = BarWidth;
+        _loadElapsed = _loadingSeconds;
+        SpawnAllLoadEffects();
+        if (_sodRoll != null)
+            _sodRoll.Visible = false;
+        QueueRedraw();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_phase == Phase.Error)
+            return;
+        StartupFrameCapture.Tick(this, delta);
+        _sceneElapsed += (float)delta;
+        if (_autoClickSeconds > 0f && !_autoClicked && _loadingComplete && !_transitioning &&
+            _sceneElapsed >= _autoClickSeconds)
+        {
+            _autoClicked = true;
+            LogEvent($"auto_click at={_sceneElapsed:F2}s");
+            StartToMenu();
+        }
+        _breathTime += (float)delta;
+        _tickAccumulator += (float)delta * TickRate;
+        var ticks = 0;
+        while (_tickAccumulator >= 1f && ticks < 20)
+        {
+            _tickAccumulator -= 1f;
+            Tick();
+            ticks++;
+        }
+        QueueRedraw();
+    }
+
+    private void Tick()
+    {
+        if (_phase == Phase.BootLogo)
+        {
+            if (_bootTicks > 0)
+                _bootTicks--;
+            if (_bootTicks == 0)
+            {
+                _phase = Phase.Title;
+                _titleElapsed = 0f;
+                StartupFrameCapture.Mark("title");
+                LogEvent("boot_logo_done");
+            }
+            return;
+        }
+
+        if (_phase != Phase.Title)
+            return;
+
+        _titleElapsed += 1f / TickRate;
+        if (_loadingComplete)
+            return;
+
+        _loadElapsed = Mathf.Max(0f, _titleElapsed - LoadingStart);
+        var progress = Mathf.Clamp(_loadElapsed / _loadingSeconds, 0f, 1f);
+        _barDrawnWidth = BarWidth * progress;
+        if (_titleElapsed < LoadingStart)
+            return;
+        for (var i = _nextTrigger; i < LoadTriggers.Length; i++)
+        {
+            if (progress < LoadTriggers[i])
+                break;
+            SpawnLoadEffect(i);
+            _nextTrigger = i + 1;
+        }
+        if (progress >= 1f)
+        {
+            _loadingComplete = true;
+            _barDrawnWidth = BarWidth;
+            if (_sodRoll != null)
+                _sodRoll.Visible = false;
+            StartupFrameCapture.Mark("ready");
+            LogEvent($"loading_complete elapsed={_loadElapsed:F2}s absolute={_titleElapsed:F2}s");
+        }
+    }
+
+    private void SpawnAllLoadEffects()
+    {
+        for (var i = _nextTrigger; i < LoadTriggers.Length; i++)
+            SpawnLoadEffect(i);
+        _nextTrigger = LoadTriggers.Length;
+    }
+
+    private void SpawnLoadEffect(int index)
+    {
+        var isZombie = index == 4;
+        var definition = isZombie ? _zombieHeadDefinition : _sproutDefinition;
+        if (definition == null || definition.Animations.Count == 0)
+            return;
+        var animation = definition.FindAnimation(isZombie ? "anim_zombie" : "anim_sprout")
+                        ?? definition.Animations[0];
+        var x = LoadTriggers[index] * BarWidth + 225f;
+        var y = 511f;
+        var player = new ReanimPlayer
+        {
+            Name = (isZombie ? "LoadZombieHead" : "LoadSprout") + index,
+            ZIndex = 20,
+        };
+        AddChild(player);
+        player.Configure(definition, animation.Name, loop: false, speed: 18f / Mathf.Max(1f, definition.Fps));
+        if (index == 1 || index == 3)
+            player.Scale = new Vector2(-1f, 1f);
+        if (index == 2)
+        {
+            y -= 5f;
+            player.Scale = new Vector2(1.1f, 1.3f);
+        }
+        if (index == 4)
+            x -= 20f;
+        player.Position = new Vector2(x, y);
+        _effects.Add(player);
+        PlaySound(isZombie ? "loadingbar_zombie.ogg" : "loadingbar_flower.ogg");
+        if (isZombie)
+            PlaySound("loadingbar_flower.ogg");
+    }
+
+    private void PlaySound(string fileName)
+    {
+        var stream = _assets.Sound(fileName);
+        if (stream == null)
+            return;
+        var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Sfx") };
+        AddChild(player);
+        player.Finished += player.QueueFree;
+        player.Play();
     }
 
     public override void _Draw()
     {
-        if (_background != null)
-            DrawTextureRect(_background, new Rect2(0f, 0f, 800f, 600f), false);
-        else
-            DrawFallbackBackground();
+        DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
+        if (_phase == Phase.Error)
+        {
+            DrawErrorScreen();
+            return;
+        }
 
-        if (_logo != null)
-            DrawTextureRect(_logo, new Rect2(50f, 10f, 700f, 116f), false);
-        else if (_font24 != null)
-            _font24.DrawCenteredWithOutline(this, "PLANTS vs. ZOMBIES", new Vector2(400f, 68f),
-                1.6f, new Color(0.45f, 0.85f, 0.15f), Colors.Black, 2);
+        if (_phase == Phase.BootLogo)
+        {
+            if (_popcapLogo != null)
+            {
+                var alpha = BootLogoAlpha();
+                DrawTextureRect(_popcapLogo, new Rect2((800f - 300f) * 0.5f, (600f - 300f) * 0.5f, 300f, 300f),
+                    false, new Color(1f, 1f, 1f, alpha));
+            }
+            return;
+        }
 
-        if (_sign != null)
-            DrawTextureRect(_sign, new Rect2(245f, 455f, 320f, 145f), false);
-        else
-            DrawFallbackStartSign();
+        if (_titleBackground != null)
+            DrawTextureRect(_titleBackground, new Rect2(0f, 0f, 800f, 600f), false);
+
+        var logoY = TitleLogoY();
+        if (_titleLogo != null)
+            DrawTextureRect(_titleLogo, new Rect2(50f, logoY, 700f, 116f), false);
+
+        var buttonY = StartButtonY();
+        var grassY = buttonY - 17f;
+        if (_barDirt != null)
+            DrawTextureRect(_barDirt, new Rect2(BarX, grassY + 18f, 321f, 53f), false);
+        if (_barGrass != null)
+        {
+            if (_barDrawnWidth >= BarWidth)
+            {
+                DrawTextureRect(_barGrass, new Rect2(BarX, grassY, BarWidth, 33f), false);
+            }
+            else if (_barDrawnWidth > 0.5f)
+            {
+                DrawTextureRectRegion(_barGrass, new Rect2(BarX, grassY, _barDrawnWidth, 33f),
+                    new Rect2(0f, 0f, _barDrawnWidth, 33f), Colors.White);
+            }
+        }
+
+        UpdateSodRoll(grassY);
+
+        if (_fontTitle != null)
+        {
+            var label = _loadingComplete ? "CLICK TO START!" : "LOADING...";
+            var color = _loadingComplete
+                ? (IsStartHovered(buttonY) ? new Color(250f / 255f, 90f / 255f, 15f / 255f) : new Color(218f / 255f, 184f / 255f, 33f / 255f))
+                : new Color(218f / 255f, 184f / 255f, 33f / 255f);
+            if (_loadingComplete && !MenuCapture.Requested)
+                color.A = 0.75f + 0.25f * (0.5f + 0.5f * Mathf.Sin(_breathTime * Mathf.Pi));
+            _fontTitle.DrawCenteredWithOutline(this, label, new Vector2(BarX + BarWidth * 0.5f, buttonY + 27f),
+                1f, color, Colors.Black, 1);
+        }
     }
 
-    private void DrawFallbackBackground()
+    private float BootLogoAlpha()
     {
-        DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.11f, 0.13f, 0.1f));
-        DrawRect(new Rect2(0f, 380f, 800f, 220f), new Color(0.13f, 0.31f, 0.1f));
-        if (_font24 != null)
-            _font24.DrawCenteredWithOutline(this, "titlescreen.jpg missing", new Vector2(400f, 320f),
-                0.8f, new Color(0.95f, 0.92f, 0.8f), Colors.Black, 1);
+        if (_bootTicks < BootLogoDurationTicks - BootLogoFadeTicks)
+            return Mathf.Clamp((float)_bootTicks / BootLogoFadeTicks, 0f, 1f);
+        return Mathf.Clamp((float)(BootLogoDurationTicks - _bootTicks) / BootLogoFadeTicks, 0f, 1f);
     }
 
-    private void DrawFallbackStartSign()
+    private float TitleLogoY()
     {
-        DrawRect(new Rect2(252f, 500f, 296f, 52f), new Color(0.34f, 0.19f, 0.08f));
-        DrawRect(new Rect2(252f, 500f, 296f, 52f), new Color(0.1f, 0.06f, 0.03f), false, 3f);
-        DrawRect(new Rect2(252f, 496f, 296f, 10f), new Color(0.23f, 0.51f, 0.09f));
-        if (_font24 != null)
-            _font24.DrawCenteredWithOutline(this, "CLICK TO START!", new Vector2(400f, 526f),
-                0.7f, new Color(0.96f, 0.75f, 0.15f), Colors.Black, 1);
+        if (_titleElapsed < TitleLogoDropStart)
+            return -150f;
+        if (_titleElapsed < TitleLogoDropEnd)
+        {
+            var t = Mathf.Clamp((_titleElapsed - TitleLogoDropStart) / (TitleLogoDropEnd - TitleLogoDropStart), 0f, 1f);
+            return Mathf.Lerp(-150f, 10f, t * t);
+        }
+        if (_titleElapsed < TitleLogoBounceEnd)
+        {
+            var t = Mathf.Clamp((_titleElapsed - TitleLogoDropEnd) / (TitleLogoBounceEnd - TitleLogoDropEnd), 0f, 1f);
+            return Mathf.Lerp(10f, 15f, 1f - (1f - t) * (1f - t));
+        }
+        return 15f;
+    }
+
+    private float StartButtonY()
+    {
+        if (_titleElapsed < BarRiseStart)
+            return 650f;
+        if (_titleElapsed < BarRiseEnd)
+        {
+            var t = Mathf.Clamp((_titleElapsed - BarRiseStart) / (BarRiseEnd - BarRiseStart), 0f, 1f);
+            return Mathf.Lerp(650f, 534f, t * t);
+        }
+        if (_titleElapsed < BarSettleEnd)
+        {
+            var t = Mathf.Clamp((_titleElapsed - BarRiseEnd) / (BarSettleEnd - BarRiseEnd), 0f, 1f);
+            return Mathf.Lerp(534f, 529f, 1f - (1f - t) * (1f - t));
+        }
+        return 529f;
+    }
+
+    private float AnimateCurve(float start, float end, float value, float from, float to, CurveType type)
+    {
+        if (Mathf.IsEqualApprox(start, end))
+            return value <= end ? to : from;
+        var t = Mathf.Clamp((value - start) / (end - start), 0f, 1f);
+        t = type switch
+        {
+            CurveType.EaseIn => t * t,
+            CurveType.Bounce => 1f - (1f - t) * (1f - t),
+            _ => t,
+        };
+        return Mathf.Lerp(from, to, t);
+    }
+
+    private void UpdateSodRoll(float grassY)
+    {
+        if (_sodRoll == null)
+            return;
+        if (_barDrawnWidth >= BarWidth || _barDrawnWidth <= 0.5f)
+        {
+            _sodRoll.Visible = false;
+            return;
+        }
+        var rollLen = _barDrawnWidth * 0.94f;
+        var rotation = -rollLen / 180f * Mathf.Pi * 2f;
+        var scale = Mathf.Lerp(1f, 0.5f, _barDrawnWidth / BarWidth);
+        _sodRoll.Visible = true;
+        _sodRoll.Position = new Vector2(BarX + 11f + rollLen, grassY - 3f - 35f * scale + 35f);
+        _sodRoll.Rotation = rotation;
+        _sodRoll.Scale = new Vector2(scale, scale);
+    }
+
+    private bool IsStartHovered(float buttonY)
+    {
+        var mouse = GetLocalMousePosition();
+        return new Rect2(BarX, buttonY, BarWidth, 50f).HasPoint(mouse);
+    }
+
+    private void DrawErrorScreen()
+    {
+        var font = GetThemeDefaultFont();
+        DrawString(font, new Vector2(24f, 36f), "startup_slice validation failed", HorizontalAlignment.Left, -1, 18, Colors.White);
+        var y = 64f;
+        foreach (var error in _assets.Errors)
+        {
+            DrawString(font, new Vector2(24f, y), error, HorizontalAlignment.Left, 760f, 12, new Color(1f, 0.55f, 0.55f));
+            y += 18f;
+            if (y > 580f)
+                break;
+        }
     }
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (_phase != Phase.Title || !_loadingComplete || _transitioning)
+            return;
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left && mouse.Pressed)
         {
-            StartGame();
+            StartToMenu();
             AcceptEvent();
         }
     }
@@ -91,22 +474,32 @@ public partial class TitleScreen : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
-        if (key.Keycode == Key.Escape)
+        if (key.Keycode == Key.Escape && _phase == Phase.Error)
         {
-            GetTree().Quit();
+            GetTree().Quit(1);
             return;
         }
-        if (key.Keycode == Key.Enter || key.Keycode == Key.Space || key.Keycode == Key.KpEnter)
-            StartGame();
+        if (_phase == Phase.Title && _loadingComplete && !_transitioning &&
+            (key.Keycode == Key.Enter || key.Keycode == Key.Space))
+            StartToMenu();
     }
 
-    private void StartGame()
+    private void StartToMenu()
     {
-        if (_transitioning)
-            return;
         _transitioning = true;
-        MenuAudio.PlayClick();
-        GD.Print("MENU title -> MainMenu");
+        PlaySound("buttonclick.ogg");
+        StartupFrameCapture.Mark("click");
+        LogEvent("title_click_start_menu");
         GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+    }
+
+    private void LogEvent(string message) =>
+        GD.Print($"STARTUP time_ms={Time.GetTicksMsec() - _readyMsec} event={message}");
+
+    private enum CurveType
+    {
+        Linear,
+        EaseIn,
+        Bounce,
     }
 }

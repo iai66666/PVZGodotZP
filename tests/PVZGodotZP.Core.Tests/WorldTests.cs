@@ -10,11 +10,11 @@ public class WorldTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Level1_StartsWith150SunAndFiveRows()
+    public void Level1_StartsWith50SunAndFiveRows()
     {
         var world = new World(Data, 1, 12345);
 
-        Assert.Equal(150, world.Sun);
+        Assert.Equal(50, world.Sun);
         Assert.Equal(5, world.Layout.Rows);
         Assert.Equal(TerrainKind.Day, world.Layout.Terrain);
         Assert.Equal(0, world.Tick);

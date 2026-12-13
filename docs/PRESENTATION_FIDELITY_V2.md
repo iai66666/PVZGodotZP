@@ -59,7 +59,8 @@ Sun text x=0x22 - StringWidth/2, y=0x4E, CONTINUUMBOLD14; out-of-money
 counter%20<10 red.
 
 Implementation: presentation.seedBankSlots selects a data-driven layout:
-3-slot 96/75/frame72/art50; 6-slot area60 with first packet95/59/frame59/
+1-slot 96/frame72/art50 (1-1, one shadow); 2/3-slot 96/75/frame72/art50;
+6-slot area60 with first packet95/59/frame59/
 art50/shovel460x60; 10-slot 79/51/frame50/extra153/shovel610x72. Every visible
 slot has a frame shadow; hit uses frame, packet/cooldown uses art. Sun center
 SunCounterCenter=(34,78), DrawCentered uses BitmapFont.Measure; red flash counter.

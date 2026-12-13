@@ -35,14 +35,12 @@ public sealed partial class BattleSoundBank : Node
     private readonly Dictionary<string, AudioStream> _streams = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AudioStreamPlayer> _voices = new();
     private readonly RandomNumberGenerator _rng = new();
-    private readonly string? _fallbackRoot;
 
-    public BattleSoundBank(string soundRoot, string? fallbackRoot = null)
+    public BattleSoundBank(string soundRoot)
     {
         Name = "BattleSoundBank";
         _rng.Seed = 0x51EE5;
         SoundRoot = soundRoot;
-        _fallbackRoot = fallbackRoot;
 
         _cues["ready"] = new CueDefinition(new[] { "readysetplant.ogg" }, -5f);
         _cues["plant_placed"] = new CueDefinition(new[] { "plant.ogg", "plant2.ogg" }, -6f, 0.02f);
@@ -75,8 +73,7 @@ public sealed partial class BattleSoundBank : Node
         _cues["button"] = new CueDefinition(new[] { "buttonclick.ogg" }, -8f);
         _cues["finalfanfare"] = new CueDefinition(new[] { "finalfanfare.ogg" }, -3f);
 
-        if (!Directory.Exists(soundRoot) &&
-            (string.IsNullOrWhiteSpace(fallbackRoot) || !Directory.Exists(fallbackRoot)))
+        if (!Directory.Exists(soundRoot))
         {
             Warnings.Add($"sound root does not exist: {soundRoot}");
             return;
@@ -89,12 +86,6 @@ public sealed partial class BattleSoundBank : Node
                 if (_streams.ContainsKey(file))
                     continue;
                 var fullPath = Path.Combine(soundRoot, file);
-                if (!File.Exists(fullPath) && !string.IsNullOrWhiteSpace(_fallbackRoot))
-                {
-                    var fallbackPath = Path.Combine(_fallbackRoot, file);
-                    if (File.Exists(fallbackPath))
-                        fullPath = fallbackPath;
-                }
                 if (!File.Exists(fullPath))
                 {
                     Warnings.Add($"missing sound: {fullPath}");

@@ -30,6 +30,7 @@ public class LevelFlowTests
     public void Level1_Tutorial_FirstPlantSunThenSecondPlantCountdown100()
     {
         var world = new World(Data, 1, 1);
+        world.Sun += 100; // 1-1 starts with 50; make the first 100-cost plant testable.
         Assert.True(world.SelectCard(0));
         Assert.Equal(2, world.TutorialState);
         Assert.NotNull(world.TryPlant(0, 4, 2));
@@ -79,6 +80,7 @@ public class LevelFlowTests
     {
         var world = new World(Data, 1, 7);
         world.AutoCollect = true;
+        world.Sun += 100; // 1-1 starts with 50; seed the existing auto-play loop.
 
         while (world.Phase == GamePhase.Playing && world.Tick < 60000)
         {

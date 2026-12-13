@@ -6,7 +6,7 @@ using Godot;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// Locates and loads the local-only menu asset bundle (assets_local/generated/menu).
+/// Locates and loads menu assets from the unified startup_slice root.
 /// The bundle is produced by tools/prepare_menu_assets.py from the user's own
 /// extracted Plants vs. Zombies assets; it is never committed to the repository.
 ///
@@ -15,8 +15,8 @@ namespace PVZGodotZP.UI.Menus;
 /// </summary>
 public sealed class MenuAssets
 {
-    public const string DefaultRoot = "res://assets_local/generated/menu";
-    public const string AssetRootEnvironmentVariable = "PVZ_MENU_ASSET_ROOT";
+    public const string DefaultRoot = "res://assets_local/generated/startup_slice";
+    public const string AssetRootEnvironmentVariable = "PVZ_STARTUP_ASSET_ROOT";
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);

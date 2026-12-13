@@ -34,6 +34,8 @@ LevelPlan.Tutorial is consumed by World:
 - The second plant (RequiredPlants=2) enters state 4, sets
   ZombieCountDown=ZombieCountDownStart=100 and releases spawning.
 - States 1/2/3 block WaveDirector countdown; sun is blocked until state 3.
+- 1-1 visual start: startingSun=50, presentation.seedBankSlots=1 (one packet
+  slot/shadow, no shovel, no chooser); waves/tutorial content unchanged.
 - 1-1 waves are the four points-budget waves [1,1,1,2] = 5 zombies.
 - First play uses waves.firstCountdown; restart uses firstCountdownReplay:
   1-1 1800/1800, 1-2 5000/1800, 1-3..1-10 1800/1800.
@@ -142,6 +144,8 @@ Zombie speed (PickRandomSpeed @ 0x524A70):
 HUD (GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth @0x41C290,
 SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220):
 - presentation.seedBankSlots (data, no level-id branch):
+  1 slot (1-1): first frame 96, frame72x70, art50x70, one shadow only;
+  2/3 slots: first frame 96/pitch75 (1-2/1-3 still use 3-frame layout);
   3 slots: first frame 96, pitch75, frame72x70, art50x70 (first center132);
   6 slots: 2-1 area60..455, measured packet x95/pitch59/frame59x70/art50x70,
   shovel460x70x60;
@@ -182,7 +186,7 @@ Music (audio-music-layers/bgm_layers.json, 100 Hz):
 ## Plan/Definition fields consumed
 
 - seedBank.mode/seeds/capacity -> World.InitializeSeedBank/HUD.
-- presentation.seedBankSlots -> 3/6/10-slot HUD frame/art/shovel layout.
+- presentation.seedBankSlots -> 1/2/3/6/10-slot HUD frame/art/shovel layout.
 - ui.cardPackets -> packet overrides; otherwise packet_<seedid>.png; missing
   packets use a colored local fallback card.
 - ui.label/labelArt/labelArtMeter -> level label.
@@ -199,17 +203,19 @@ Music (audio-music-layers/bgm_layers.json, 100 Hz):
 
 ## Plant / zombie presentation
 
-The battle_all bundle is integrated. BattleAssets resolves the primary root in
-this order: explicit --asset-root, PVZ_BATTLE_ALL_ROOT, PVZ_BATTLE_ASSET_ROOT,
-default battle_all, then battle_1_1. Missing images/fonts/sounds and
-sounds/bgm/*.ogg fall back to battle_1_1. The classic reanim root stays the
-source for Sun/LawnMower; plant/zombie actors use BattleAssets.BundleReanim.
+The battle presentation uses the single startup_slice root:
+--asset-root, then PVZ_STARTUP_ASSET_ROOT, then
+res://assets_local/generated/startup_slice. There is no battle_1_1/battle_all
+fallback: missing images/fonts/sounds/BGM/reanim definitions warn and fail the
+startup/battle self-tests. Sun/LawnMower and all plant/zombie actors load from
+the same root; MenuAssets also points at startup_slice. 2-1/night is paused in
+this package and will get a separate root later.
 
 Plants (manifest seedId -> reanim/body/head/attach):
 - PEASHOOTER -> PeaShooterSingle; REPEATER -> PeaShooter (not the old Single
   alias); SUNFLOWER/WALL_NUT/CHERRY_BOMB/POTATO_MINE/SNOW_PEA/CHOMPER use their
   own definitions. Head plants use the manifest attach track (anim_stem).
-- Card packets use battle_all/images/packet_<plantid>.png (8 actual cards).
+- Card packets use startup_slice/images/packet_<plantid>.png.
 - PotatoMine plays anim_rise on placement then anim_armed after simulation
   State 1. Chomper switches idle/bite/chew from simulation State. Shooters play
   anim_shooting on the head and return to anim_head_idle.
@@ -232,7 +238,7 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 
 - dotnet build: 0 warnings / 0 errors.
 - dotnet test: 154 passed / 0 failed.
-- 1-1 83/83; 1-2 73/73; 1-3 72/72; 1-4 73/73.
+- 1-1 90/90 (headless); 1-2 73/73; 1-3 72/72; 1-4 73/73.
 - 1-5 76/76 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
 - 1-6 73/73; 1-7 73/73.
 - 1-8 88/88; 1-9 88/88 (chooser checks + card order + hidden overlay).
