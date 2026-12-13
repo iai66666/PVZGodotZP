@@ -252,6 +252,7 @@ public sealed class MowerSystem : ISimSystem
 
                 mower.Triggered = true;
                 mower.VelocityX = SimCombat.MowerSpeed;
+                world.Waves.NoteMowerUsed(mower.Row);
                 world.Events.Enqueue(new SimEvent((int)SimEventType.MowerTriggered, mower.Id, mower.Row));
             }
 

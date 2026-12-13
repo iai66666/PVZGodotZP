@@ -16,12 +16,19 @@ public sealed class WaveDirector
     private readonly List<List<int>> _waves = new();
     private readonly List<int> _countdowns = new();
     private readonly LevelWaveSchedule _schedule;
+    private readonly int[] _lastMoweredWave;
+    private readonly double[] _rowSmoothA;
+    private readonly double[] _rowSmoothB;
 
     public WaveDirector(World world)
     {
         ArgumentNullException.ThrowIfNull(world);
         _schedule = world.Plan.Waves;
         NumWaves = _schedule.WaveCount;
+        var rowCount = Math.Max(1, world.Plan.Rows);
+        _lastMoweredWave = Enumerable.Repeat(-100, rowCount).ToArray();
+        _rowSmoothA = new double[rowCount];
+        _rowSmoothB = new double[rowCount];
 
         if (_schedule.IsScript)
         {
@@ -33,7 +40,21 @@ public sealed class WaveDirector
         }
         else
         {
-            Generate(world);
+            var rules = _schedule.Points
+                ?? throw new LevelInterpretationException(world.Plan.Id, "points wave mode without point rules");
+            if (rules.Budgets.Count > 0)
+            {
+                var zombiesByTypeIndex = world.Data.Zombies.ToDictionary(zombie => zombie.TypeIndex);
+                var composed = WaveBudgetComposer.Compose(rules, zombiesByTypeIndex, world.Rng);
+                foreach (var wave in composed)
+                {
+                    _waves.Add(new List<int>(wave));
+                }
+            }
+            else
+            {
+                Generate(world);
+            }
         }
 
         ZombieCountDown = _schedule.FirstCountdownTicks;
@@ -51,6 +72,15 @@ public sealed class WaveDirector
     public int ZombieHealthWaveStart { get; private set; }
 
     public IReadOnlyList<int> GetWave(int index) => _waves[index];
+
+    /// <summary>Records which wave was active when a mower was consumed; feeds the row weight.</summary>
+    public void NoteMowerUsed(int row)
+    {
+        if (row >= 0 && row < _lastMoweredWave.Length)
+        {
+            _lastMoweredWave[row] = CurrentWave;
+        }
+    }
 
     public bool IsFlagWave(int waveIndex) => _schedule.IsFlagWave(waveIndex);
 
@@ -144,13 +174,122 @@ public sealed class WaveDirector
 
         foreach (var typeIndex in wave)
         {
-            var row = world.GetRandomPlayableRow(); // TODO: original uses a smoothed row picker.
+            var row = PickRowForNewZombie(world);
+            // Spawn RNG order from WAVE_SYSTEM: row RandFloat -> variant Rand(5) -> x Rand(40).
+            _ = world.Rng.NextBelow(5); // variant; cosmetic variants are not modelled yet
             var x = 780 + world.Rng.NextBelow(40);
             world.SpawnZombie(typeIndex, row, x, CurrentWave, isFlag);
         }
 
         world.Events.Enqueue(new SimEvent((int)SimEventType.WaveStarted, default, CurrentWave, wave.Count, isFlag ? 1 : 0));
         CurrentWave++;
+    }
+
+    private int PickRowForNewZombie(World world)
+    {
+        var rows = world.Plan.Rows;
+        var playable = world.Plan.PlayableRows;
+        if (playable.Count == 0)
+        {
+            return 0;
+        }
+
+        var weights = new double[rows];
+        double weightSum = 0;
+        for (var row = 0; row < rows; row++)
+        {
+            if (!playable.Contains(row))
+            {
+                continue;
+            }
+
+            var delta = CurrentWave - _lastMoweredWave[row];
+            var weight = delta < 2 ? 0.01 : delta == 2 ? 0.5 : 1.0;
+            weights[row] = weight;
+            weightSum += weight;
+        }
+
+        if (weightSum <= 0)
+        {
+            return playable[0];
+        }
+
+        var scale = 1.0 / weightSum;
+        var smoothed = new double[rows];
+        double smoothSum = 0;
+        for (var row = 0; row < rows; row++)
+        {
+            if (weights[row] <= 0)
+            {
+                continue;
+            }
+
+            smoothed[row] = Smooth(weights[row] * scale, _rowSmoothA[row], _rowSmoothB[row]);
+            smoothSum += smoothed[row];
+        }
+
+        var roll = smoothSum > 0 ? world.Rng.NextFloatRange(smoothSum) : 0;
+        var selected = -1;
+        var cumulative = 0.0;
+        for (var row = 0; row < rows; row++)
+        {
+            if (smoothed[row] <= 0)
+            {
+                continue;
+            }
+
+            cumulative += smoothed[row];
+            if (cumulative > roll)
+            {
+                selected = row;
+                break;
+            }
+        }
+
+        if (selected < 0)
+        {
+            selected = playable[^1];
+        }
+
+        for (var row = 0; row < rows; row++)
+        {
+            if (weights[row] <= 0)
+            {
+                continue;
+            }
+
+            _rowSmoothA[row] += 1;
+            _rowSmoothB[row] += 1;
+        }
+
+        _rowSmoothB[selected] = _rowSmoothA[selected];
+        _rowSmoothA[selected] = 0;
+        return selected;
+    }
+
+    private static double Smooth(double weight, double a, double b)
+    {
+        if (weight < 1e-6)
+        {
+            return 0;
+        }
+
+        var firstDenominator = (a + 1) - weight;
+        var first = firstDenominator <= 0 ? 100.0 : (weight / firstDenominator) * 2 + 1;
+        var secondDenominator = 2 * weight;
+        var second = secondDenominator <= 0 ? 100.0 : (((b + 1) - 2 * weight) / secondDenominator) * 2 + 1;
+        var t = first * 0.75 + second * 0.25;
+        if (t < 0.01)
+        {
+            return weight * 0.01;
+        }
+
+        if (t >= 100)
+        {
+            t = 100;
+        }
+
+        return weight * t;
     }
 
     private void Generate(World world)
@@ -163,6 +302,7 @@ public sealed class WaveDirector
         {
             var wave = new List<int>(SimConstants.MaxZombiesInWave);
             var budget = points.BasePoints + waveIndex / points.PointsEveryWaves * points.PointsStep;
+            budget = (int)(budget * points.PointMultiplier);
             if (points.PointsByWave.TryGetValue(waveIndex, out var overridePoints))
             {
                 budget = overridePoints;

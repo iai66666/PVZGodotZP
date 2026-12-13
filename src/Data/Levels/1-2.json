@@ -168,6 +168,8 @@
     }
   },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
     "victoryArt": "victory_1_2.png",
     "gameOverArt": "gameover_1_2.png"
   },
