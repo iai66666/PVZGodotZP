@@ -93,7 +93,6 @@ public partial class SelectorMenuScreen : Control
     private Phase _phase = Phase.Opening;
     private float _startElapsed;
     private int _lastStartTick = -1;
-    private float _lockedSlideTicks;
     private float _leafCounter = 50f;
     private bool _leafStarted;
     private AudioStream? _bleep;
@@ -316,7 +315,7 @@ public partial class SelectorMenuScreen : Control
 
     private void BuildGrass()
     {
-        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 20 };
+        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 31 };
         foreach (var track in _selector.Tracks)
         {
             if (!track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))
@@ -331,7 +330,7 @@ public partial class SelectorMenuScreen : Control
     {
         for (var i = 0; i < 3; i++)
         {
-            var player = new ReanimPlayer { Name = "Flower" + (i + 1), ZIndex = 21 };
+            var player = new ReanimPlayer { Name = "Flower" + (i + 1), ZIndex = 32 };
             var keep = "flower" + (i + 1);
             foreach (var track in _selector.Tracks)
             {
@@ -379,11 +378,6 @@ public partial class SelectorMenuScreen : Control
         UpdateGrass(delta);
         UpdateFlowers();
         UpdateProfileNamePosition();
-        if (_phase == Phase.Sign)
-        {
-            _lockedSlideTicks += (float)delta * 100f;
-            UpdateLockedButtonTint();
-        }
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -392,7 +386,6 @@ public partial class SelectorMenuScreen : Control
         else if (_phase == Phase.Sign && _menu.IsFinished)
         {
             _phase = Phase.Idle;
-            ApplyLockedButtonTint(1f);
             if (_levelLabel != null)
                 _levelLabel.Visible = true;
             StartupFrameCapture.Mark("idle");
@@ -432,7 +425,6 @@ public partial class SelectorMenuScreen : Control
             _menu.HiddenTracks.Add(name);
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
-        _lockedSlideTicks = 0f;
         CreateMenuButtons();
         if (_profileName != null)
         {
@@ -612,7 +604,9 @@ public partial class SelectorMenuScreen : Control
             Position = position,
             Size = normal.GetSize(),
             Locked = locked,
-            LockedTint = Colors.White,
+            LockedTint = locked
+                ? new Color(128f / 255f, 128f / 255f, 128f / 255f, 1f)
+                : Colors.White,
             Font = _font24,
             ZIndex = 40,
         };
@@ -827,25 +821,6 @@ public partial class SelectorMenuScreen : Control
         LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");
     }
 
-    private void UpdateLockedButtonTint()
-    {
-        // GameSelector.cpp SlideTo: mSlideCounter 75 -> 0, CURVE_EASE_IN_OUT.
-        var linear = Mathf.Clamp(_lockedSlideTicks / 75f, 0f, 1f);
-        var eased = linear * linear * (3f - 2f * linear);
-        ApplyLockedButtonTint(eased);
-    }
-
-    private void ApplyLockedButtonTint(float progress)
-    {
-        var tint = Colors.White.Lerp(new Color(128f / 255f, 128f / 255f, 128f / 255f), Mathf.Clamp(progress, 0f, 1f));
-        foreach (var button in _buttons)
-        {
-            if (!button.Locked)
-                continue;
-            button.LockedTint = tint;
-            button.QueueRedraw();
-        }
-    }
 
     private void UpdateStartAnimation(float delta)
     {
