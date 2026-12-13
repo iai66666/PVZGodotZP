@@ -127,6 +127,7 @@ public partial class StartupTransition : CanvasLayer
         _pendingLevelId = levelId;
         _notified = false;
         StopMenuMusic();
+        StopGroupMusic("startup_music");
         if (levelId == "1-1")
         {
             StartIntro();
@@ -141,6 +142,18 @@ public partial class StartupTransition : CanvasLayer
         _tween = CreateTween();
         _tween.TweenProperty(_fade, "color", new Color(0f, 0f, 0f, 1f), FadeOutSeconds);
         _tween.TweenCallback(Callable.From(OnFadeOutComplete));
+    }
+
+    private void StopGroupMusic(string group)
+    {
+        foreach (var node in GetTree().GetNodesInGroup(group))
+        {
+            if (node is AudioStreamPlayer player)
+            {
+                player.Stop();
+                player.QueueFree();
+            }
+        }
     }
 
     private void StartIntro()

@@ -29,15 +29,9 @@ public partial class TitleScreen : Control
     private const int TickRate = 100;
     private const int BootLogoDurationTicks = 185;
     private const int BootLogoFadeTicks = 50;
+    private const int TitleIntroTicks = 100;
     private const float BarWidth = 314f;
     private const float BarX = 239f;
-    private const float TitleLogoDropStart = 0.10f;
-    private const float TitleLogoDropEnd = 0.28f;
-    private const float TitleLogoBounceEnd = 0.40f;
-    private const float BarRiseStart = 0.70f;
-    private const float BarRiseEnd = 0.95f;
-    private const float BarSettleEnd = 1.05f;
-    private const float LoadingStart = 0.95f;
     private static readonly float[] LoadTriggers = { 0.11f, 0.32f, 0.54f, 0.72f, 0.91f };
 
     private StartupAssets _assets = null!;
@@ -55,6 +49,7 @@ public partial class TitleScreen : Control
 
     private Phase _phase = Phase.BootLogo;
     private int _bootTicks = BootLogoDurationTicks;
+    private int _titleTicks = TitleIntroTicks;
     private float _titleElapsed;
     private float _loadElapsed;
     private float _barDrawnWidth;
@@ -151,6 +146,7 @@ public partial class TitleScreen : Control
                     if (value.Equals("title", StringComparison.OrdinalIgnoreCase))
                     {
                         _phase = Phase.Title;
+                        _titleTicks = TitleIntroTicks;
                         _titleElapsed = 0f;
                     }
                     else if (value.Equals("ready", StringComparison.OrdinalIgnoreCase))
@@ -175,6 +171,7 @@ public partial class TitleScreen : Control
     private void ApplyCaptureReady()
     {
         _phase = Phase.Title;
+        _titleTicks = 0;
         _titleElapsed = 10f;
         _loadingComplete = true;
         _barDrawnWidth = BarWidth;
@@ -219,7 +216,9 @@ public partial class TitleScreen : Control
             if (_bootTicks == 0)
             {
                 _phase = Phase.Title;
+                _titleTicks = TitleIntroTicks;
                 _titleElapsed = 0f;
+                _loadElapsed = 0f;
                 StartupFrameCapture.Mark("title");
                 LogEvent("boot_logo_done");
             }
@@ -230,14 +229,21 @@ public partial class TitleScreen : Control
             return;
 
         _titleElapsed += 1f / TickRate;
+        if (_titleTicks > 0)
+        {
+            _titleTicks--;
+            if (_titleTicks == 0)
+                LogEvent("title_intro_done; loading starts");
+            return;
+        }
         if (_loadingComplete)
             return;
 
-        _loadElapsed = Mathf.Max(0f, _titleElapsed - LoadingStart);
-        var progress = Mathf.Clamp(_loadElapsed / _loadingSeconds, 0f, 1f);
+        _loadElapsed += 1f / TickRate;
+        var t = Mathf.Clamp(_loadElapsed / _loadingSeconds, 0f, 1f);
+        // TitleScreen.cpp: the loading bar's progress is CURVE_EASE_IN.
+        var progress = t * t;
         _barDrawnWidth = BarWidth * progress;
-        if (_titleElapsed < LoadingStart)
-            return;
         for (var i = _nextTrigger; i < LoadTriggers.Length; i++)
         {
             if (progress < LoadTriggers[i])
@@ -245,7 +251,7 @@ public partial class TitleScreen : Control
             SpawnLoadEffect(i);
             _nextTrigger = i + 1;
         }
-        if (progress >= 1f)
+        if (t >= 1f)
         {
             _loadingComplete = true;
             _barDrawnWidth = BarWidth;
@@ -375,35 +381,19 @@ public partial class TitleScreen : Control
 
     private float TitleLogoY()
     {
-        if (_titleElapsed < TitleLogoDropStart)
-            return -150f;
-        if (_titleElapsed < TitleLogoDropEnd)
-        {
-            var t = Mathf.Clamp((_titleElapsed - TitleLogoDropStart) / (TitleLogoDropEnd - TitleLogoDropStart), 0f, 1f);
-            return Mathf.Lerp(-150f, 10f, t * t);
-        }
-        if (_titleElapsed < TitleLogoBounceEnd)
-        {
-            var t = Mathf.Clamp((_titleElapsed - TitleLogoDropEnd) / (TitleLogoBounceEnd - TitleLogoDropEnd), 0f, 1f);
-            return Mathf.Lerp(10f, 15f, 1f - (1f - t) * (1f - t));
-        }
+        if (_titleTicks > 60)
+            return AnimateCurve(100f, 60f, _titleTicks, -150f, 10f, CurveType.EaseIn);
+        if (_titleTicks > 50)
+            return AnimateCurve(60f, 50f, _titleTicks, 10f, 15f, CurveType.Bounce);
         return 15f;
     }
 
     private float StartButtonY()
     {
-        if (_titleElapsed < BarRiseStart)
-            return 650f;
-        if (_titleElapsed < BarRiseEnd)
-        {
-            var t = Mathf.Clamp((_titleElapsed - BarRiseStart) / (BarRiseEnd - BarRiseStart), 0f, 1f);
-            return Mathf.Lerp(650f, 534f, t * t);
-        }
-        if (_titleElapsed < BarSettleEnd)
-        {
-            var t = Mathf.Clamp((_titleElapsed - BarRiseEnd) / (BarSettleEnd - BarRiseEnd), 0f, 1f);
-            return Mathf.Lerp(534f, 529f, 1f - (1f - t) * (1f - t));
-        }
+        if (_titleTicks > 10)
+            return AnimateCurve(60f, 10f, _titleTicks, 650f, 534f, CurveType.EaseIn);
+        if (_titleTicks > 0)
+            return AnimateCurve(10f, 0f, _titleTicks, 534f, 529f, CurveType.Bounce);
         return 529f;
     }
 

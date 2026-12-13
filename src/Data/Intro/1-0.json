@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "1-0",
+  "type": "intro",
+  "terrain": {
+    "kind": "pool",
+    "rows": 6
+  },
+  "terrainName": "pool",
+  "skySun": false,
+  "naturalSun": false,
+  "startingSun": 0,
+  "plants": [],
+  "zombies": [],
+  "seedBank": {
+    "mode": "locked",
+    "capacity": 0,
+    "seeds": []
+  },
+  "allowedZombies": [],
+  "waves": [],
+  "music": {
+    "track": "waterygraves",
+    "loopOffsetSeconds": 0,
+    "volumeDb": -6
+  },
+  "background": "images/background3.jpg",
+  "presentation": {
+    "background": "images/background3.jpg",
+    "backgroundOffsetX": -220,
+    "sodRows": []
+  },
+  "notes": "1-0 GAMEMODE_INTRO pool/waterygraves: empty board, no sky sun; CutScene uses background3 + pool + PvZ logo/pan/flash only; no 28/16 dynamic board."
+}

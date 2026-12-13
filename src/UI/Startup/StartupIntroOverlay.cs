@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
@@ -24,18 +25,6 @@ public partial class StartupIntroOverlay : Control
     private const float SodRowWidth = 771f;
     private const float SodRowHeight = 127f;
 
-    private sealed class BoardPlant
-    {
-        public ReanimPlayer Player = null!;
-        public Vector2 BasePosition;
-    }
-
-    private sealed class BoardZombie
-    {
-        public ReanimPlayer Player = null!;
-        public ReanimPlayer? Accessory;
-        public Vector2 BasePosition;
-    }
 
     private StartupAssets _assets = null!;
     private IntroBoardData? _board;
@@ -57,8 +46,8 @@ public partial class StartupIntroOverlay : Control
     private ColorRect? _fade;
     private AudioStream? _hugeWave;
     private AudioStream? _siren;
-    private readonly List<BoardPlant> _boardPlants = new();
-    private readonly List<BoardZombie> _boardZombies = new();
+    private AudioStream? _wateryGraves;
+    private AudioStreamPlayer? _musicPlayer;
     private readonly List<ReanimPlayer> _streetZombies = new();
     private static readonly Vector2[] StreetZombieWorldPositions =
     {
@@ -73,7 +62,6 @@ public partial class StartupIntroOverlay : Control
     private bool _done;
     private bool _flashPlayed;
     private bool _sirenPlayed;
-    private bool _boardActorsVisible;
     private bool _streetActorsVisible;
 
     public Action? Completed { get; set; }
@@ -101,8 +89,13 @@ public partial class StartupIntroOverlay : Control
         _sodDefinition = assets.Reanim("SodRoll");
         _hugeWave = assets.Sound("hugewave.ogg");
         _siren = assets.Sound("siren.ogg");
+        var wateryPath = Path.Combine(assets.RootPath, "sounds", "bgm", "waterygraves.ogg");
+        if (File.Exists(wateryPath) && new FileInfo(wateryPath).Length > 0)
+            _wateryGraves = assets.Sound("bgm/waterygraves.ogg");
+        else
+            GD.PrintErr("STARTUP intro: sounds/bgm/waterygraves.ogg missing/empty; 1-0 music pending audio-bgm");
         _started = true;
-        GD.Print($"STARTUP intro board assets plants={_board?.Plants.Count ?? 0} zombies={_board?.Zombies.Count ?? 0} fonts presents={_cutscene?.PresentsFont ?? "?"} house=HouseofTerror28");
+        GD.Print($"STARTUP intro level=1-0 pool background={_board?.Background ?? "?"} music=waterygraves fonts presents={_cutscene?.PresentsFont ?? "?"} house=HouseofTerror28");
     }
 
     public override void _Ready()
@@ -155,9 +148,28 @@ public partial class StartupIntroOverlay : Control
             Visible = false,
         };
         AddChild(_fade);
-        BuildBoardActors();
         BuildStreetActors();
+        if (_wateryGraves != null)
+        {
+            _musicPlayer = new AudioStreamPlayer
+            {
+                Name = "WateryGraves",
+                Bus = new StringName("Music"),
+                Stream = _wateryGraves,
+                VolumeDb = -6f,
+            };
+            if (_wateryGraves is AudioStreamOggVorbis ogg)
+                ogg.Loop = true;
+            AddChild(_musicPlayer);
+            _musicPlayer.Play();
+            GD.Print("STARTUP intro music=waterygraves.ogg loop=True");
+        }
         QueueRedraw();
+    }
+
+    public override void _ExitTree()
+    {
+        _musicPlayer?.Stop();
     }
 
     /// <summary>
@@ -186,54 +198,6 @@ public partial class StartupIntroOverlay : Control
         c.EndMs = 12000f;
     }
 
-    private void BuildBoardActors()
-    {
-        if (_board == null)
-            return;
-        foreach (var plant in _board.Plants)
-        {
-            var definition = _assets.Reanim(plant.Reanim);
-            if (definition == null || definition.Animations.Count == 0)
-                continue;
-            var animation = definition.FindAnimation("anim_full_idle") ?? definition.FindAnimation("anim_idle") ?? definition.Animations[0];
-            var player = new ReanimPlayer
-            {
-                Name = "IntroPlant_" + plant.GridX + "_" + plant.GridY,
-                ZIndex = 60 + plant.GridY,
-                Visible = false,
-            };
-            AddChild(player);
-            player.Configure(definition, animation.Name, loop: true, speed: 1f);
-            var basePosition = new Vector2(40f + plant.GridX * 80f, 100f + plant.GridY * 80f);
-            player.Position = basePosition;
-            _boardPlants.Add(new BoardPlant { Player = player, BasePosition = basePosition });
-        }
-
-        foreach (var zombie in _board.Zombies)
-        {
-            var definition = _assets.Reanim(zombie.Reanim);
-            if (definition == null || definition.Animations.Count == 0)
-                continue;
-            var animation = definition.FindAnimation("anim_walk") ?? definition.Animations[0];
-            var player = new ReanimPlayer
-            {
-                Name = "IntroZombie_" + zombie.Row + "_" + (int)zombie.X,
-                ZIndex = 40 + zombie.Row,
-                Visible = false,
-            };
-            AddChild(player);
-            player.HiddenTracks.Add("anim_cone");
-            player.HiddenTracks.Add("anim_bucket");
-            player.Configure(definition, animation.Name, loop: true, speed: 1f);
-            var basePosition = new Vector2(zombie.X - 180f, 100f + zombie.Row * 80f);
-            player.Position = basePosition;
-
-            // Do NOT overlay a second ReanimPlayer for cone/pail: playing anim_cone/anim_bucket
-            // draws the whole body at that animation span, producing duplicate zombies.
-            // The walk player has the accessory tracks hidden, so no fake cones/pails.
-            _boardZombies.Add(new BoardZombie { Player = player, Accessory = null, BasePosition = basePosition });
-        }
-    }
 
     private void BuildStreetActors()
     {
@@ -340,30 +304,6 @@ public partial class StartupIntroOverlay : Control
             _fade.Color = new Color(0f, 0f, 0f, t >= fadeEnd ? 0f : fadeAlpha);
         }
 
-        if (_boardActorsVisible != boardVisible)
-        {
-            _boardActorsVisible = boardVisible;
-            foreach (var plant in _boardPlants)
-                plant.Player.Visible = boardVisible;
-            foreach (var zombie in _boardZombies)
-            {
-                zombie.Player.Visible = boardVisible;
-                if (zombie.Accessory != null)
-                    zombie.Accessory.Visible = boardVisible;
-            }
-        }
-        if (boardVisible)
-        {
-            foreach (var plant in _boardPlants)
-                plant.Player.Position = plant.BasePosition + new Vector2(pan, 0f);
-            foreach (var zombie in _boardZombies)
-            {
-                var position = zombie.BasePosition + new Vector2(pan, 0f);
-                zombie.Player.Position = position;
-                if (zombie.Accessory != null)
-                    zombie.Accessory.Position = position;
-            }
-        }
 
         var houseVisible = t >= HouseStart;
         if (_streetActorsVisible != houseVisible)

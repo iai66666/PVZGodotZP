@@ -54,6 +54,7 @@ public partial class SelectorMenuScreen : Control
     private StartupAssets _assets = null!;
     private ReanimDefinition _selector = null!;
     private ReanimPlayer _menu = null!;
+    private ReanimPlayer _background = null!;
     private MenuFont? _font12;
     private MenuFont? _font16;
     private MenuFont? _font24;
@@ -64,7 +65,10 @@ public partial class SelectorMenuScreen : Control
     private readonly List<MenuButton> _labelButtons = new();
     private readonly RandomNumberGenerator _rng = new();
     private ReanimPlayer? _grass;
-    private ReanimPlayer? _hand;
+    private SubViewport? _handViewport;
+    private TextureRect? _handClipRect;
+    private ReanimPlayer? _handClipped;
+    private ReanimPlayer? _handRocks;
     private MenuText? _profileName;
     private MenuText? _levelLabel;
     private MenuToast? _toast;
@@ -90,6 +94,7 @@ public partial class SelectorMenuScreen : Control
     private AudioStream? _loseMusic;
     private AudioStream? _limbsPop;
     private AudioStream? _buttonClick;
+    private AudioStream? _rollIn;
     private bool _transitioning;
     private ulong _readyMsec;
 
@@ -128,6 +133,7 @@ public partial class SelectorMenuScreen : Control
         _loseMusic = _assets.Sound("losemusic.ogg");
         _limbsPop = _assets.Sound("limbs_pop.ogg");
         _buttonClick = _assets.Sound("buttonclick.ogg");
+        _rollIn = _assets.Sound("roll_in.ogg");
 
         _selector = _assets.Reanim("SelectorScreen")
                     ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
@@ -135,6 +141,7 @@ public partial class SelectorMenuScreen : Control
         MenuAudio.Initialize(this, _assets.MenuLayer!);
         MenuSettings.ApplySavedFullScreen();
         StartupTransition.Instance?.EnsureMenuMusic(_assets.Sound("menu_bgm.ogg"));
+        PlaySound(_rollIn);
 
         BuildSky();
         BuildClouds();
@@ -240,8 +247,23 @@ public partial class SelectorMenuScreen : Control
 
     private void BuildMenuReanim()
     {
-        _menu = new ReanimPlayer { Name = "SelectorScreen" };
+        // GameSelector.cpp draw order: background -> zombie hand -> leaves/flowers -> tombstone/foreground
+        // -> buttons (the hand must be occluded by the tombstone). Split the single selector reanim
+        // into background-only and foreground-only synchronized players so the hand can sit between.
+        _background = new ReanimPlayer { Name = "SelectorBackground", ZIndex = 0 };
+        foreach (var track in _selector.Tracks)
+        {
+            if (!track.Name.Equals("SelectorScreen_BG_Left", StringComparison.OrdinalIgnoreCase) &&
+                !track.Name.Equals("SelectorScreen_BG_Center", StringComparison.OrdinalIgnoreCase))
+                _background.HiddenTracks.Add(track.Name);
+        }
+        AddChild(_background);
+        _background.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
+
+        _menu = new ReanimPlayer { Name = "SelectorForeground", ZIndex = 30 };
         HideTrack(_menu, "SelectorScreen_BG");
+        HideTrack(_menu, "SelectorScreen_BG_Left");
+        HideTrack(_menu, "SelectorScreen_BG_Center");
         if (IsAdvancedProfile)
         {
             HideTrack(_menu, "SelectorScreen_StartAdventure_button");
@@ -265,7 +287,7 @@ public partial class SelectorMenuScreen : Control
 
     private void BuildGrass()
     {
-        var player = new ReanimPlayer { Name = "Leaves" };
+        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 20 };
         foreach (var track in _selector.Tracks)
         {
             if (!track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))
@@ -280,7 +302,7 @@ public partial class SelectorMenuScreen : Control
     {
         for (var i = 0; i < 3; i++)
         {
-            var player = new ReanimPlayer { Name = "Flower" + (i + 1) };
+            var player = new ReanimPlayer { Name = "Flower" + (i + 1), ZIndex = 21 };
             var keep = "flower" + (i + 1);
             foreach (var track in _selector.Tracks)
             {
@@ -375,6 +397,7 @@ public partial class SelectorMenuScreen : Control
                  })
             _menu.HiddenTracks.Add(name);
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
+        _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         CreateMenuButtons();
         StartupFrameCapture.Mark("sign");
         LogEvent("selector_open_done_sign");
@@ -627,9 +650,46 @@ public partial class SelectorMenuScreen : Control
         var definition = _assets.Reanim("Zombie_hand");
         if (definition != null && definition.Animations.Count > 0)
         {
-            _hand = new ReanimPlayer { Name = "ZombieHand", Position = new Vector2(-70f, 10f), ZIndex = 80 };
-            AddChild(_hand);
-            _hand.Configure(definition, definition.Animations[0].Name, loop: false, speed: 12f / Mathf.Max(1f, definition.Fps));
+            var animation = definition.Animations[0].Name;
+            // GameSelector.cpp: SetClipRect(0,0,BOARD_WIDTH,BOARD_HEIGHT-40) for the hand;
+            // rock* tracks set mIgnoreClipRect=true. A 800x560 SubViewport clips the hand;
+            // a second rock-only player draws outside the clip.
+            _handViewport = new SubViewport
+            {
+                Name = "ZombieHandClip",
+                Size = new Vector2I(800, 560),
+                TransparentBg = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                Disable3D = true,
+            };
+            AddChild(_handViewport);
+            _handClipped = new ReanimPlayer { Name = "ZombieHandClipped", Position = new Vector2(-70f, 10f) };
+            _handViewport.AddChild(_handClipped);
+            foreach (var track in definition.Tracks)
+            {
+                if (track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
+                    _handClipped.HiddenTracks.Add(track.Name);
+            }
+            _handClipped.Configure(definition, animation, loop: false, speed: 1f);
+            _handClipRect = new TextureRect
+            {
+                Name = "ZombieHandClipRect",
+                Texture = _handViewport.GetTexture(),
+                Position = Vector2.Zero,
+                Size = new Vector2(800f, 560f),
+                ZIndex = 10,
+                MouseFilter = MouseFilterEnum.Ignore,
+                TextureFilter = TextureFilterEnum.Linear,
+            };
+            AddChild(_handClipRect);
+            _handRocks = new ReanimPlayer { Name = "ZombieHandRocks", Position = new Vector2(-70f, 10f), ZIndex = 11 };
+            foreach (var track in definition.Tracks)
+            {
+                if (!track.Name.StartsWith("rock", StringComparison.OrdinalIgnoreCase))
+                    _handRocks.HiddenTracks.Add(track.Name);
+            }
+            AddChild(_handRocks);
+            _handRocks.Configure(definition, animation, loop: false, speed: 1f);
         }
         StartupFrameCapture.Mark("adventure_start");
         LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");
@@ -699,6 +759,7 @@ public partial class SelectorMenuScreen : Control
         if (stream == null)
             return;
         var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Music") };
+        player.AddToGroup("startup_music");
         AddChild(player);
         player.Finished += player.QueueFree;
         player.Play();

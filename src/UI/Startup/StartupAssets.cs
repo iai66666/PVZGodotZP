@@ -85,6 +85,7 @@ public sealed class StartupAssets
         "menu_bgm.ogg",
         "hugewave.ogg",
         "siren.ogg",
+        "bgm/waterygraves.ogg",
     };
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
