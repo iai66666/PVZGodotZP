@@ -52,16 +52,20 @@ backwards direction math exists but no current zombie walks backwards.
 
 Evidence Board::GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth
 @0x41C290, SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220 at 0x4897B2.
-Fixed X formulas 59/85, 54/81, 52/80, 51/79; extra width 0/60/76/112/153.
+ui_coords.json: 3 visible slots first_center132/pitch75/frame72x70/art50x70.
+ui_coords_night.json: 6 slots area60..455, shovel460..530 (measured first
+packet x95/pitch59); extra width 0/60/76/112/153.
 Sun text x=0x22 - StringWidth/2, y=0x4E, CONTINUUMBOLD14; out-of-money
 counter%20<10 red.
 
-Implementation: SeedPacketPositionX/SeedBankExtraWidth + GetCardRect fixed
-slots; slot shadows; sun center SunCounterCenter=(34,78), DrawCentered uses
-BitmapFont.Measure; red flash counter.
+Implementation: presentation.seedBankSlots selects a data-driven layout:
+3-slot 96/75/frame72/art50; 6-slot area60 with first packet95/59/frame59/
+art50/shovel460x60; 10-slot 79/51/frame50/extra153/shovel610x72. Every visible
+slot has a frame shadow; hit uses frame, packet/cooldown uses art. Sun center
+SunCounterCenter=(34,78), DrawCentered uses BitmapFont.Measure; red flash counter.
 
-Test: "seed packet X/extra width match original", "sun counter position",
-"pause dim layer above HUD/entities".
+Test: "seed bank slot layout matches reference", "seed bank extra width matches
+layout", "seed card frame/art rects", "sun counter position", pause z-order.
 
 Boundary: CONTINUUMBOLD14 absent from generated fonts (DwarvenTodcraft24
 fallback); packet internal shadow layer order still not line-by-line classified.

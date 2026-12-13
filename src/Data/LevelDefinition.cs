@@ -489,6 +489,9 @@ public sealed class LevelPresentationDefinition
     /// <summary>是否显示铲子。</summary>
     public bool ShowShovel { get; set; }
 
+    /// <summary>可见种子槽数量（3/4/5/6/10）；0 表示按当前卡牌数自动选择。</summary>
+    public int SeedBankSlots { get; set; }
+
     /// <summary>Optional scripted shovel tutorial (1-5): dialogue art, shovel art,
     /// and whether the seed bank is hidden until the shovel is picked up.</summary>
     public LevelShovelTutorialDefinition? ShovelTutorial { get; set; }

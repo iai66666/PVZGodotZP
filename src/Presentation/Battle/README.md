@@ -141,9 +141,15 @@ Zombie speed (PickRandomSpeed @ 0x524A70):
 
 HUD (GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth @0x41C290,
 SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220):
-- fixed X: n<=7 slot*59+85; n=8 slot*54+81; n=9 slot*52+80; else slot*51+79;
-  extra width 0/60/76/112/153 for n<=6/7/8/9/10.
-- card slots do not re-layout dynamically; slot shadow drawn per fixed rect.
+- presentation.seedBankSlots (data, no level-id branch):
+  3 slots: first frame 96, pitch75, frame72x70, art50x70 (first center132);
+  6 slots: 2-1 area60..455, measured packet x95/pitch59/frame59x70/art50x70,
+  shovel460x70x60;
+  10 slots: first79/pitch51/frame50x70, extra width153, shovel610x70x72.
+  4/5-slot legacy keeps x85/pitch59/frame50 (1-4..1-6); 1-5 shovel610.
+- every visible slot gets a frame shadow; active packet art is 50x70 at the
+  frame left; hit rect is the frame, packet/cooldown uses the art rect.
+- n<=6 extra0; 7/8/9/10 extra60/76/112/153.
 - sun counter center (34,78), centered via BitmapFont.Measure/StringWidth;
   out-of-money counter flashes red at counter%20<10.
 - CONTINUUMBOLD14 is not in the generated font bundle; DwarvenTodcraft24 is the
@@ -176,6 +182,7 @@ Music (audio-music-layers/bgm_layers.json, 100 Hz):
 ## Plan/Definition fields consumed
 
 - seedBank.mode/seeds/capacity -> World.InitializeSeedBank/HUD.
+- presentation.seedBankSlots -> 3/6/10-slot HUD frame/art/shovel layout.
 - ui.cardPackets -> packet overrides; otherwise packet_<seedid>.png; missing
   packets use a colored local fallback card.
 - ui.label/labelArt/labelArtMeter -> level label.
@@ -225,12 +232,12 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 
 - dotnet build: 0 warnings / 0 errors.
 - dotnet test: 154 passed / 0 failed.
-- 1-1 81/81; 1-2 71/71; 1-3 70/70; 1-4 71/71.
-- 1-5 74/74 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
-- 1-6 71/71; 1-7 71/71.
-- 1-8 86/86; 1-9 86/86 (chooser checks + card order + hidden overlay).
-- 1-10 85/85 (chooser checks, skip 2-1).
-- 2-1 88/88 (chooser + night world/graves + Puff 0 cost + Newspaper 270+150
+- 1-1 83/83; 1-2 73/73; 1-3 72/72; 1-4 73/73.
+- 1-5 76/76 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
+- 1-6 73/73; 1-7 73/73.
+- 1-8 88/88; 1-9 88/88 (chooser checks + card order + hidden overlay).
+- 1-10 87/87 (chooser checks, skip 2-1).
+- 2-1 90/90 (chooser + night world/graves + Puff 0 cost + Newspaper 270+150
   shield break); graves consume RNG before
   WaveDirector, so the exact composer cross-check is skipped.
 - Bundle checks: 9 plant reanims, 9 packets, 7 zombie reanims (incl. Puffshroom/

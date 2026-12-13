@@ -198,7 +198,8 @@
     "flagMeter": "always",
     "waveStartedSound": false,
     "victoryArt": "victory_1_1.png",
-    "gameOverArt": "gameover_1_2.png"
+    "gameOverArt": "gameover_1_2.png",
+    "seedBankSlots": 3
   },
   "nextLevel": "1-2",
   "reward": {

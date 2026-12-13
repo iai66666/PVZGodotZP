@@ -43,6 +43,9 @@ Data-driven from World.Plan/Definition/Terrain; no level-id branches.
 
 ## Tests / screenshots
 
+- HUD: presentation.seedBankSlots=6 for 2-1; area60..455, measured packet
+  x95/pitch59/frame59x70/art50x70, shovel460x70x60; self-test checks the six
+  slot layout, extra width0, frame/art rects, and chooser subtree hidden.
 - 2-1 self-test: chooser6 (chooser layer hidden after start), night no sky sun, 4 graves, Puff cost0,
   Newspaper270+150/shield break, night assets, night BGM.
 - Screenshots: battle_2_1_chooser, battle_2_1_start, battle_2_1,

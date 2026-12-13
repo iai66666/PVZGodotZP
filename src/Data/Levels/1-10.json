@@ -398,7 +398,8 @@
     "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
     "victoryArt": "victory_1_10_todo.png",
-    "showShovel": true
+    "showShovel": true,
+    "seedBankSlots": 10
   },
   "nextLevel": "2-1"
 }

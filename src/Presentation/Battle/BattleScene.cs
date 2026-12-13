@@ -36,13 +36,22 @@ public partial class BattleScene : Control
     private const int BoardY = 80;
     private const int CellWidth = 80;
     private const int CellHeight = 100;
-    private const int SeedSlotWidth = 50;
-    private const int SeedSlotHeight = 70;
+    private const int SeedArtWidth = 50;
+    private const int SeedArtHeight = 70;
     private const int SeedSlotY = 8;
     private static readonly Vector2 SunCounterCenter = new(34, 78);
 
     private static readonly Rect2 MenuRect = new(680, 0, 116, 28);
-    private static readonly Rect2 ShovelRect = new(610, 0, 70, 72);
+    private Rect2 ShovelRect
+    {
+        get
+        {
+            var layout = CurrentSeedBankLayout();
+            return layout.HasShovel
+                ? new Rect2(layout.ShovelX, 0, layout.ShovelWidth, layout.ShovelHeight)
+                : new Rect2(610, 0, 70, 72);
+        }
+    }
     private static readonly Rect2 PausePanel = new(195, 65, 405, 355);
     private static readonly Rect2 PauseResumeRect = new(250, 445, 300, 70);
     private static readonly Rect2 PauseRestartRect = new(280, 290, 240, 45);
@@ -1421,17 +1430,46 @@ public partial class BattleScene : Control
         _shovelMode = false;
     }
 
-    private Rect2 GetCardRect(int slot) =>
-        new(SeedPacketPositionX(slot, ActiveCardCount()), SeedSlotY, SeedSlotWidth, SeedSlotHeight);
+    private readonly record struct SeedBankLayout(
+        int Slots, int AreaX, int AreaWidth, int FirstCardX, int Pitch, int FrameWidth, int FrameHeight,
+        int ArtWidth, int ArtHeight, int ShovelX, int ShovelWidth, int ShovelHeight,
+        bool HasShovel);
 
-    /// <summary>Original Board::GetSeedPacketPositionX (0x41C210): fixed by packet count n.</summary>
-    private static int SeedPacketPositionX(int slot, int count) => count switch
+    /// <summary>
+    /// Data-driven packet layout. 3-slot values come from the original
+    /// first_center 132 / pitch 75 / frame 72x70 / art 50x70 reference; 6-slot
+    /// uses the 2-1 slot area 60..455 (first measured packet at 95, pitch 59);
+    /// 10-slot keeps the original 79/51 formula. No level-id branches.
+    /// </summary>
+    private SeedBankLayout CurrentSeedBankLayout()
     {
-        <= 7 => slot * 59 + 85,
-        8 => slot * 54 + 81,
-        9 => slot * 52 + 80,
-        _ => slot * 51 + 79,
-    };
+        var requested = _world?.Plan.Definition.Presentation?.SeedBankSlots ?? 0;
+        var active = ActiveCardCount();
+        var slots = requested > 0 ? Math.Max(requested, active) : Math.Max(3, active);
+        if (slots <= 3)
+            return new SeedBankLayout(3, 0, 446, 96, 75, 72, 70, 50, 70, 610, 70, 72, false);
+        if (slots == 6)
+            return new SeedBankLayout(6, 60, 395, 95, 59, 59, 70, 50, 70, 460, 70, 60, true);
+        if (slots >= 10)
+            return new SeedBankLayout(10, 0, 599, 79, 51, 50, 70, 50, 70, 610, 70, 72, true);
+        return new SeedBankLayout(slots, 0, 446, 85, 59, 50, 70, 50, 70, 610, 70, 72, true);
+    }
+
+    private Rect2 GetCardFrameRect(int slot)
+    {
+        var layout = CurrentSeedBankLayout();
+        return new Rect2(layout.FirstCardX + slot * layout.Pitch, SeedSlotY,
+            layout.FrameWidth, layout.FrameHeight);
+    }
+
+    private Rect2 GetCardArtRect(int slot)
+    {
+        var layout = CurrentSeedBankLayout();
+        var frame = GetCardFrameRect(slot);
+        return new Rect2(frame.Position, layout.ArtWidth, layout.ArtHeight);
+    }
+
+    private Rect2 GetCardRect(int slot) => GetCardFrameRect(slot);
 
     /// <summary>Original Board::GetSeedBankExtraWidth (0x41C290).</summary>
     private static int SeedBankExtraWidth(int count) => count switch
@@ -1534,7 +1572,11 @@ public partial class BattleScene : Control
         var expected = _chooserSelected.ToList();
         HandleChooserClick(LetRockRect.GetCenter());
         check("chooser starts battle", _screen == ScreenMode.Battle);
-        check("chooser layer hidden after start", !_chooserLayer.Visible);
+        var chooserSubtreeHidden = !_chooserLayer.IsVisibleInTree();
+        foreach (var child in _chooserLayer.GetChildren())
+            if (child is CanvasItem childItem && childItem.IsVisibleInTree())
+                chooserSubtreeHidden = false;
+        check("chooser layer and children hidden after start", chooserSubtreeHidden);
         check("chooser card count", ActiveCardCount() == 6);
         var orderOk = expected.Count == 6 && _world != null;
         for (var i = 0; i < expected.Count; i++)
@@ -1863,11 +1905,12 @@ public partial class BattleScene : Control
     private void DrawHudBase(CanvasItem canvas)
     {
         var cardCount = ActiveCardCount();
+        var layout = CurrentSeedBankLayout();
         var bank = _assets.Image("SeedBank.png");
         if (bank != null)
         {
             canvas.DrawTexture(bank, Vector2.Zero);
-            var extraWidth = SeedBankExtraWidth(cardCount);
+            var extraWidth = SeedBankExtraWidth(layout.Slots);
             if (extraWidth > 0)
             {
                 canvas.DrawRect(new Rect2(446, 0, extraWidth, 87), new Color(0.32f, 0.16f, 0.06f));
@@ -1882,9 +1925,9 @@ public partial class BattleScene : Control
 
         if (_world != null)
         {
-            for (var slot = 0; slot < cardCount; slot++)
+            for (var slot = 0; slot < layout.Slots; slot++)
             {
-                var rect = GetCardRect(slot);
+                var rect = GetCardFrameRect(slot);
                 canvas.DrawRect(new Rect2(rect.Position + new Vector2(2, 2), rect.Size),
                     new Color(0f, 0f, 0f, 0.2f));
             }
@@ -1893,7 +1936,7 @@ public partial class BattleScene : Control
                 var card = _world.Cards[slot];
                 if (!card.Active)
                     continue;
-                var rect = GetCardRect(slot);
+                var rect = GetCardArtRect(slot);
                 var packet = CardPacket(card.SeedIndex);
                 if (packet != null)
                 {
@@ -1915,7 +1958,9 @@ public partial class BattleScene : Control
                 canvas.DrawTextureRect(shovelBank, ShovelRect, false);
             var shovel = _assets.Image("Shovel.png");
             if (shovel != null)
-                canvas.DrawTextureRect(shovel, new Rect2(ShovelRect.Position + new Vector2(5, 0), new Vector2(60, 60)), false);
+                canvas.DrawTextureRect(shovel,
+                    new Rect2(ShovelRect.Position + new Vector2(5, 0),
+                        new Vector2(60, Mathf.Min(60, ShovelRect.Size.Y))), false);
         }
     }
 
@@ -2052,7 +2097,7 @@ public partial class BattleScene : Control
             var card = _world.Cards[slot];
             if (!card.Active)
                 continue;
-            var rect = GetCardRect(slot);
+            var rect = GetCardArtRect(slot);
             var selected = slot == _selectedSlot && !_selectionSuppressed;
             if (card.CooldownTicks > 0 && card.TotalCooldownTicks > 0)
             {
@@ -2222,12 +2267,13 @@ public partial class BattleScene : Control
             var packet = CardPacket(_chooserSelected[i]);
             if (packet == null)
                 continue;
-            var rect = GetCardRect(i);
-            canvas.DrawRect(new Rect2(rect.Position + new Vector2(2, 2), rect.Size),
+            var frame = GetCardFrameRect(i);
+            var rect = GetCardArtRect(i);
+            canvas.DrawRect(new Rect2(frame.Position + new Vector2(2, 2), frame.Size),
                 new Color(0f, 0f, 0f, 0.2f));
             canvas.DrawTextureRect(packet, rect, false);
-            if (rect.HasPoint(_mouse))
-                canvas.DrawRect(rect.Grow(1), new Color(1f, 0.92f, 0.35f, 0.7f), false, 2);
+            if (frame.HasPoint(_mouse))
+                canvas.DrawRect(frame.Grow(1), new Color(1f, 0.92f, 0.35f, 0.7f), false, 2);
         }
 
         var title = _assets.Image("seed_chooser_title.png");
@@ -2834,14 +2880,31 @@ public partial class BattleScene : Control
                 news is { ShieldState: ZombieShieldState.Mad } &&
                 news.Speed >= 0.89f && news.Speed <= 0.91f && shieldBroken);
         }
-        Check("seed packet X/extra width match original",
-            SeedPacketPositionX(0, 6) == 85 && SeedPacketPositionX(5, 6) == 380 &&
-            SeedPacketPositionX(0, 8) == 81 && SeedPacketPositionX(7, 8) == 459 &&
-            SeedPacketPositionX(0, 9) == 80 && SeedPacketPositionX(8, 9) == 496 &&
-            SeedPacketPositionX(0, 10) == 79 && SeedPacketPositionX(9, 10) == 538 &&
-            SeedBankExtraWidth(6) == 0 && SeedBankExtraWidth(7) == 60 &&
-            SeedBankExtraWidth(8) == 76 && SeedBankExtraWidth(9) == 112 &&
-            SeedBankExtraWidth(10) == 153);
+        var bankLayout = CurrentSeedBankLayout();
+        var requestedSlots = definition.Presentation?.SeedBankSlots ?? 0;
+        var bankLayoutOk = requestedSlots switch
+        {
+            3 => bankLayout.Slots == 3 && bankLayout.FirstCardX == 96 &&
+                 bankLayout.Pitch == 75 && bankLayout.FrameWidth == 72 &&
+                 bankLayout.ArtWidth == 50 && !bankLayout.HasShovel,
+            6 => bankLayout.Slots == 6 && bankLayout.AreaX == 60 &&
+                 bankLayout.AreaWidth == 395 && bankLayout.FirstCardX == 95 &&
+                 bankLayout.Pitch == 59 && bankLayout.FrameWidth == 59 &&
+                 bankLayout.ArtWidth == 50 && bankLayout.ShovelX == 460 &&
+                 bankLayout.ShovelHeight == 60,
+            >= 10 => bankLayout.Slots == 10 && bankLayout.FirstCardX == 79 &&
+                     bankLayout.Pitch == 51 && bankLayout.FrameWidth == 50 &&
+                     bankLayout.ArtWidth == 50 && bankLayout.ShovelX == 610 &&
+                     SeedBankExtraWidth(10) == 153,
+            _ => bankLayout.Slots >= 4 && bankLayout.Slots ==
+                 Math.Max(4, ActiveCardCount()),
+        };
+        Check("seed bank slot layout matches reference", bankLayoutOk);
+        Check("seed bank extra width matches layout",
+            SeedBankExtraWidth(bankLayout.Slots) == (bankLayout.Slots >= 10 ? 153 : 0));
+        Check("seed card frame/art rects",
+            GetCardRect(0).Size == new Vector2(bankLayout.FrameWidth, bankLayout.FrameHeight) &&
+            GetCardArtRect(0).Size == new Vector2(bankLayout.ArtWidth, bankLayout.ArtHeight));
         Check("sun counter position", SunCounterCenter == new Vector2(34, 78) && _fontSun != null);
         Check("pause dim layer above HUD/entities",
             _modalLayer.ZIndex > _hudTextLayer.ZIndex &&
