@@ -1,0 +1,32 @@
+; Engine configuration file.
+; PVZGodotZP — Godot 4.8 + C#
+config_version=5
+
+[application]
+
+config/name="PVZGodotZP"
+run/main_scene="res://src/Boot/Boot.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+
+[dotnet]
+
+project/assembly_name="PVZGodotZP"
+
+[display]
+
+window/size/viewport_width=800
+window/size/viewport_height=600
+window/size/window_width_override=1600
+window/size/window_height_override=1200
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[physics]
+
+common/physics_ticks_per_second=100
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

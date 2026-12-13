@@ -1,0 +1,31 @@
+# Godot
+.godot/
+.mono/
+*.translation
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Local original assets — NEVER commit these (copyrighted)
+assets_local/*
+!assets_local/README.md
+
+# Builds and local evidence
+build/
+exports/
+docs/evidence/
+*.pck
+*.zip
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.idea/
+
+# Local env / secrets
+.env
+.env.*
+!.env.example

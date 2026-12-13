@@ -1,0 +1,48 @@
+# 架构草案（M0 版）
+
+> 本文件会随技术侦察结果更新。核心原则：**模拟与表现分离，逻辑可无头测试，素材可替换。**
+
+## 分层
+
+```
+src/Core/          纯 C# 模拟（不引用 Godot）
+  100Hz 固定步长；确定性 RNG；实体/状态机/碰撞/波次/经济
+src/Data/          数据定义 + JSON 加载 + schema 校验
+  plants / zombies / levels / waves / drops / shop / almanac
+src/Presentation/  Godot 表现层
+  Reanim 播放器、场景、粒子、音效、镜头、渲染排序
+src/UI/            Control 界面（800×600 逻辑坐标，宽屏扩展）
+src/Modding/       资源覆盖、数据补丁、Mod API
+src/Boot/          启动、资源校验、首次运行向导
+```
+
+## 时间模型
+
+- 模拟：固定 100 Hz（`physics_ticks_per_second=100`）。
+- 渲染：默认 60 FPS，使用上一/当前模拟状态插值。
+- 表现事件（音效、粒子、动画触发）由模拟层发事件，表现层消费，不反向依赖。
+
+## 坐标系
+
+- 逻辑画布 800×600；草坪/UI 使用原版坐标。
+- 宽屏：在 800×600 逻辑区域外绘制扩展背景与 HUD；不改变草坪列/行、碰撞与波次。
+- 4:3 模式：内容居中，左右黑边（pillarbox）。
+
+## 资源管线
+
+1. `tools/PvzAssetForge` 读取 EN `main.pak`（XOR 0xF7）与 CN 解包目录。
+2. 解码 compiled reanim/particle；导出 JSON + 纹理/音频到 `assets_local/generated`。
+3. Godot 启动时校验哈希，加载本地缓存。
+4. 公开仓库只含代码与空目录说明。
+
+## 数据驱动与 Mod
+
+- 所有植物/僵尸/关卡/掉落/商店条目用 JSON 定义，代码只实现“行为原语”。
+- 资源覆盖按优先级：Mod > 本地化 > 基准。
+- Mod API 先做加载/补丁/资源覆盖，稳定后再开放脚本级扩展。
+
+## 测试
+
+- `tests/Core.Tests`：纯 C# 单元测试（伤害、冷却、波次、经济、RNG）。
+- 回放录制：输入 + 初始种子 + 关卡，可重放对比。
+- 视觉对比：本地截图对比工具，不提交素材截图。
