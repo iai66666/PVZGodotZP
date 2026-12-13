@@ -145,8 +145,8 @@ public partial class ReanimLab : Control
         var root = ReanimAssetLocator.ResolveRoot(explicitRoot, required);
         _assets = new ReanimAssetLibrary(root);
 
-        // Positions put every character's feet at y=470 with its native reanim scale
-        // (the same 1:1 scale used by the original 800x600 lawn).
+        // Feet are aligned near y=465. Plants are displayed at 1.4x and the
+        // zombie at 1.0x for lab readability; the renderer itself uses reanim units.
         var peaDefinition = args.TryGetValue("pea-def", out var peaDef) && !string.IsNullOrWhiteSpace(peaDef)
             ? peaDef
             : null;

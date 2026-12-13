@@ -27,7 +27,7 @@ var assets = new ReanimAssetLibrary(
     ReanimAssetLocator.ResolveRoot(null, "PeaShooter", "SunFlower", "Wallnut", "Zombie"));
 var actor = new ReanimActor();
 AddChild(actor);
-actor.Configure(ReanimActorKind.PeaShooter, assets); // body + head instances
+actor.Configure(ReanimActorKind.PeaShooter, assets); // default: PeaShooterSingle, body + head
 actor.PlayIdle();
 // actor.PlayBody("anim_idle"); actor.PlayHead("anim_head_idle");
 // actor.PlayShoot(); actor.PlayWalk();
