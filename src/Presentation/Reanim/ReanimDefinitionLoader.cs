@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Godot;
+
+namespace PVZGodotZP.Presentation.Reanim;
+
+/// <summary>
+/// Loads the asset-pipeline reanim JSON format (see
+/// work/pvz_research/asset-pipeline/REPORT.md section 6).
+/// Missing fields inherit the previous frame; every track is resolved to the
+/// full shared timeline up front, mirroring ReanimationLoadDefinition().
+/// </summary>
+public static class ReanimDefinitionLoader
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public static ReanimDefinition LoadFile(string path, string? name = null)
+    {
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"reanim JSON not found: {path}", path);
+        var stem = name ?? Path.GetFileNameWithoutExtension(path);
+        return Parse(File.ReadAllText(path), stem, path);
+    }
+
+    public static ReanimDefinition Parse(string json, string name, string sourcePath = "")
+    {
+        var doc = JsonSerializer.Deserialize<ReanimJsonDoc>(json, JsonOptions)
+                  ?? throw new InvalidDataException($"empty reanim JSON: {sourcePath}");
+
+        var jsonTracks = doc.Tracks ?? new List<ReanimJsonTrack>();
+        var maxFrame = -1;
+        foreach (var track in jsonTracks)
+            foreach (var kf in track.Keyframes ?? new List<ReanimJsonKeyframe>())
+                if (kf.Frame > maxFrame)
+                    maxFrame = kf.Frame;
+
+        var timelineFrames = doc.Format?.TimelineFrames ?? 0;
+        if (timelineFrames <= 0)
+            timelineFrames = maxFrame + 1;
+        if (timelineFrames <= 0)
+            throw new InvalidDataException($"reanim '{name}' has no timeline frames");
+        if (maxFrame >= timelineFrames)
+        {
+            GD.PushWarning($"reanim '{name}': keyframe {maxFrame} is outside timeline {timelineFrames}; extending timeline");
+            timelineFrames = maxFrame + 1;
+        }
+
+        var fps = doc.Format?.Fps ?? 0f;
+        if (fps <= 0f)
+            fps = 12f;
+
+        var tracks = new List<ReanimTrack>();
+        foreach (var jsonTrack in jsonTracks)
+        {
+            var frames = new ReanimFrame[timelineFrames];
+            var state = new ReanimFrame();
+            var byFrame = new Dictionary<int, ReanimJsonKeyframe>();
+            foreach (var kf in jsonTrack.Keyframes ?? new List<ReanimJsonKeyframe>())
+            {
+                if (kf.Frame < 0 || kf.Frame >= timelineFrames)
+                {
+                    GD.PushWarning($"reanim '{name}' track '{jsonTrack.Name}': frame {kf.Frame} out of range, skipped");
+                    continue;
+                }
+                byFrame[kf.Frame] = kf;
+            }
+
+            for (var i = 0; i < timelineFrames; i++)
+            {
+                if (byFrame.TryGetValue(i, out var kf))
+                {
+                    if (kf.X.HasValue) state.X = kf.X.Value;
+                    if (kf.Y.HasValue) state.Y = kf.Y.Value;
+                    if (kf.Kx.HasValue) state.Kx = kf.Kx.Value;
+                    if (kf.Ky.HasValue) state.Ky = kf.Ky.Value;
+                    if (kf.Sx.HasValue) state.Sx = kf.Sx.Value;
+                    if (kf.Sy.HasValue) state.Sy = kf.Sy.Value;
+                    if (kf.F.HasValue) state.F = kf.F.Value;
+                    if (kf.A.HasValue) state.A = kf.A.Value;
+                    if (!string.IsNullOrEmpty(kf.Image)) state.Image = kf.Image;
+                }
+
+                frames[i] = new ReanimFrame
+                {
+                    X = state.X,
+                    Y = state.Y,
+                    Kx = state.Kx,
+                    Ky = state.Ky,
+                    Sx = state.Sx,
+                    Sy = state.Sy,
+                    F = state.F,
+                    A = state.A,
+                    Image = state.Image,
+                };
+            }
+
+            tracks.Add(new ReanimTrack
+            {
+                Index = jsonTrack.Index ?? tracks.Count,
+                Name = string.IsNullOrEmpty(jsonTrack.Name) ? $"track_{tracks.Count}" : jsonTrack.Name,
+                Frames = frames,
+            });
+        }
+
+        // Draw order is track index ascending (index 0 = furthest back).
+        tracks.Sort((a, b) => a.Index.CompareTo(b.Index));
+
+        var animations = new List<ReanimAnimation>();
+        if (doc.Animations != null)
+        {
+            foreach (var (animName, span) in doc.Animations)
+            {
+                if (span == null)
+                    continue;
+                var start = Math.Clamp(span.Start, 0, timelineFrames - 1);
+                var end = Math.Clamp(span.End, 0, timelineFrames - 1);
+                if (end < start)
+                {
+                    GD.PushWarning($"reanim '{name}': animation '{animName}' has invalid span {span.Start}..{span.End}");
+                    continue;
+                }
+                animations.Add(new ReanimAnimation(animName, start, end));
+            }
+        }
+
+        // Fallback / completeness: an anim_* track is also an animation marker.
+        foreach (var track in tracks.Where(t => t.IsAnimationMarker))
+        {
+            if (animations.Any(a => a.Name.Equals(track.Name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var first = -1;
+            var last = -1;
+            for (var i = 0; i < timelineFrames; i++)
+            {
+                if (track.Frames[i].F >= 0f)
+                {
+                    if (first < 0) first = i;
+                    last = i;
+                }
+            }
+            if (first >= 0)
+                animations.Add(new ReanimAnimation(track.Name, first, last));
+        }
+
+        if (animations.Count == 0)
+        {
+            GD.PushWarning($"reanim '{name}': no animations found, adding anim_all");
+            animations.Add(new ReanimAnimation("anim_all", 0, timelineFrames - 1));
+        }
+
+        animations.Sort((a, b) =>
+        {
+            var byStart = a.StartFrame.CompareTo(b.StartFrame);
+            return byStart != 0 ? byStart : string.Compare(a.Name, b.Name, StringComparison.Ordinal);
+        });
+
+        var images = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (doc.Images != null)
+        {
+            foreach (var (symbol, path) in doc.Images)
+                if (!string.IsNullOrEmpty(path))
+                    images[symbol] = path;
+        }
+
+        return new ReanimDefinition(name, sourcePath, fps, timelineFrames, tracks, animations, images);
+    }
+
+    private sealed class ReanimJsonDoc
+    {
+        [JsonPropertyName("format")] public ReanimJsonFormat? Format { get; set; }
+        [JsonPropertyName("animations")] public Dictionary<string, ReanimJsonAnimation?>? Animations { get; set; }
+        [JsonPropertyName("images")] public Dictionary<string, string?>? Images { get; set; }
+        [JsonPropertyName("tracks")] public List<ReanimJsonTrack>? Tracks { get; set; }
+    }
+
+    private sealed class ReanimJsonFormat
+    {
+        [JsonPropertyName("fps")] public float Fps { get; set; }
+        [JsonPropertyName("timelineFrames")] public int TimelineFrames { get; set; }
+    }
+
+    private sealed class ReanimJsonAnimation
+    {
+        [JsonPropertyName("start")] public int Start { get; set; }
+        [JsonPropertyName("end")] public int End { get; set; }
+    }
+
+    private sealed class ReanimJsonTrack
+    {
+        [JsonPropertyName("index")] public int? Index { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("keyframes")] public List<ReanimJsonKeyframe>? Keyframes { get; set; }
+    }
+
+    private sealed class ReanimJsonKeyframe
+    {
+        [JsonPropertyName("frame")] public int Frame { get; set; }
+        [JsonPropertyName("x")] public float? X { get; set; }
+        [JsonPropertyName("y")] public float? Y { get; set; }
+        [JsonPropertyName("kx")] public float? Kx { get; set; }
+        [JsonPropertyName("ky")] public float? Ky { get; set; }
+        [JsonPropertyName("sx")] public float? Sx { get; set; }
+        [JsonPropertyName("sy")] public float? Sy { get; set; }
+        [JsonPropertyName("f")] public float? F { get; set; }
+        [JsonPropertyName("a")] public float? A { get; set; }
+        [JsonPropertyName("image")] public string? Image { get; set; }
+    }
+}
