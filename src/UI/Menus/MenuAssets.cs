@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// Locates and loads the local-only menu asset bundle (assets_local/generated/menu).
+/// The bundle is produced by tools/prepare_menu_assets.py from the user's own
+/// extracted Plants vs. Zombies assets; it is never committed to the repository.
+///
+/// Missing files are logged once and return null so every screen can fall back to
+/// procedural drawing instead of failing to start.
+/// </summary>
+public sealed class MenuAssets
+{
+    public const string DefaultRoot = "res://assets_local/generated/menu";
+    public const string AssetRootEnvironmentVariable = "PVZ_MENU_ASSET_ROOT";
+
+    private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MenuFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _warned = new(StringComparer.OrdinalIgnoreCase);
+
+    public MenuAssets(string? explicitRoot = null)
+    {
+        RootPath = ResolveRoot(explicitRoot);
+        if (!Directory.Exists(RootPath))
+        {
+            Warn($"asset root does not exist: {RootPath}");
+            return;
+        }
+        var entries = Directory.GetFiles(RootPath, "*", SearchOption.TopDirectoryOnly).Length;
+        GD.Print($"MENU assetRoot={RootPath} files={entries}");
+    }
+
+    public string RootPath { get; }
+    public List<string> Warnings { get; } = new();
+    public int LoadedTextureCount => _textures.Count;
+
+    /// <summary>Loads a PNG/JPG straight from disk (no Godot import step required).</summary>
+    public Texture2D? Texture(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return null;
+        var normalized = fileName.Replace('\\', '/').TrimStart('/');
+        if (_textures.TryGetValue(normalized, out var cached))
+            return cached;
+        var texture = TextureAbsolute(Path.Combine(RootPath, normalized.Replace('/', Path.DirectorySeparatorChar)));
+        _textures[normalized] = texture;
+        return texture;
+    }
+
+    public Texture2D? TextureAbsolute(string fullPath)
+    {
+        if (!File.Exists(fullPath))
+        {
+            Warn($"missing texture: {fullPath}");
+            return null;
+        }
+        try
+        {
+            var image = Godot.Image.LoadFromFile(fullPath);
+            if (image == null || image.IsEmpty())
+            {
+                Warn($"empty image: {fullPath}");
+                return null;
+            }
+            return ImageTexture.CreateFromImage(image);
+        }
+        catch (Exception exception)
+        {
+            Warn($"image load failed: {fullPath}: {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Loads a BMFont (.fnt + page PNG) shipped next to the menu assets.</summary>
+    public MenuFont? Font(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        if (_fonts.TryGetValue(name, out var cached))
+            return cached;
+        var fntPath = Path.Combine(RootPath, "fonts", name + ".fnt");
+        MenuFont? font = null;
+        if (!File.Exists(fntPath))
+        {
+            Warn($"missing font: {fntPath}");
+        }
+        else
+        {
+            try
+            {
+                font = MenuFont.Load(fntPath, this);
+            }
+            catch (Exception exception)
+            {
+                Warn($"font load failed: {fntPath}: {exception.Message}");
+            }
+        }
+        _fonts[name] = font;
+        return font;
+    }
+
+    public AudioStream? Sound(string fileName)
+    {
+        var path = Path.Combine(RootPath, fileName.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path))
+        {
+            Warn($"missing sound: {path}");
+            return null;
+        }
+        try
+        {
+            return AudioStreamOggVorbis.LoadFromFile(path);
+        }
+        catch (Exception exception)
+        {
+            Warn($"sound load failed: {path}: {exception.Message}");
+            return null;
+        }
+    }
+
+    private void Warn(string message)
+    {
+        if (!_warned.Add(message))
+            return;
+        Warnings.Add(message);
+        GD.PushWarning("[menu] " + message);
+    }
+
+    public static string ResolveRoot(string? explicitRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitRoot))
+            return ToAbsolutePath(explicitRoot);
+        var environmentRoot = OS.GetEnvironment(AssetRootEnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(environmentRoot))
+            return ToAbsolutePath(environmentRoot);
+        return ToAbsolutePath(DefaultRoot);
+    }
+
+    public static string ToAbsolutePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            path = DefaultRoot;
+        if (path.StartsWith("res://", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("user://", StringComparison.OrdinalIgnoreCase))
+            return ProjectSettings.GlobalizePath(path);
+        if (Path.IsPathRooted(path))
+            return Path.GetFullPath(path);
+        return Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
+    }
+}

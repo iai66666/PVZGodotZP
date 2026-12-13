@@ -1,0 +1,294 @@
+using System;
+using Godot;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// Main selector screen (en_03 new profile): stone Adventure/Mini-Games/Puzzle/
+/// Survival buttons, the WELCOME BACK sign, LEVEL x-y plate and the
+/// Options/Help/Quit bags. Adventure enters BattleScene (1-1 by default).
+/// Locked modes are visible, remain clickable and explain the lock.
+/// </summary>
+public partial class MainMenuScreen : Control
+{
+    private MenuAssets _assets = null!;
+    private MenuFont? _font12;
+    private MenuFont? _font24;
+    private MenuToast _toast = null!;
+    private OptionsOverlay? _options;
+    private bool _navigating;
+
+    public override void _Ready()
+    {
+        MenuCapture.Parse();
+        MenuCapture.PrepareWindow();
+        MouseFilter = MouseFilterEnum.Stop;
+        TextureFilter = TextureFilterEnum.Linear;
+
+        _assets = new MenuAssets();
+        _font12 = _assets.Font("DwarvenTodcraft12");
+        _font24 = _assets.Font("DwarvenTodcraft24");
+        MenuAudio.Initialize(this, _assets);
+        MenuSettings.ApplySavedFullScreen();
+
+        BuildBackground();
+        BuildSigns();
+        BuildButtons();
+        BuildLevelLabel();
+        BuildToast();
+
+        if (MenuCapture.UnlockedProfile)
+            GD.Print("MENU profile=unlocked requested, but Almanac/Shop/Zen are not implemented yet; using the new-profile layout");
+
+        if (MenuCapture.OpenOptionsOnStart)
+            OpenOptions();
+
+        GD.Print($"MENU main-menu layout=new level=1-1 warnings={_assets.Warnings.Count}");
+        foreach (var warning in _assets.Warnings)
+            GD.Print("MENU asset warning: " + warning);
+        MenuCapture.Schedule(this);
+
+        // Automation hook used by the verification run: press Adventure without a mouse.
+        if (MenuCapture.AutoAdventure)
+        {
+            var timer = GetTree().CreateTimer(0.6);
+            timer.Timeout += OnAdventure;
+        }
+    }
+
+    private void BuildBackground()
+    {
+        var texture = _assets.Texture("menu_background.png");
+        if (texture != null)
+        {
+            var background = new TextureRect
+            {
+                Name = "Background",
+                Texture = texture,
+                Position = Vector2.Zero,
+                Size = new Vector2(800f, 600f),
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                MouseFilter = MouseFilterEnum.Ignore,
+                TextureFilter = TextureFilterEnum.Linear,
+            };
+            AddChild(background);
+            return;
+        }
+
+        AddChild(new ColorRect
+        {
+            Name = "BackgroundFallbackSky",
+            Color = new Color(0.16f, 0.38f, 0.62f),
+            Position = Vector2.Zero,
+            Size = new Vector2(800f, 300f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+        AddChild(new ColorRect
+        {
+            Name = "BackgroundFallbackGround",
+            Color = new Color(0.13f, 0.3f, 0.09f),
+            Position = new Vector2(0f, 300f),
+            Size = new Vector2(800f, 300f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+        AddChild(new ColorRect
+        {
+            Name = "BackgroundFallbackStone",
+            Color = new Color(0.29f, 0.3f, 0.38f),
+            Position = new Vector2(390f, 35f),
+            Size = new Vector2(385f, 430f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+    }
+
+    private void BuildSigns()
+    {
+        AddTexture("WelcomeSign", "menu_sign_welcome.png", new Vector2(22f, 0f));
+        AddTexture("ProfileSign", "menu_sign_profile.png", new Vector2(25f, 126f));
+
+        // WoodSign1 bakes "WELCOME BACK," only; the profile name is drawn at
+        // runtime (a fresh profile is named "!!!" in the original game).
+        var profileName = new MenuText
+        {
+            Name = "ProfileName",
+            Font = _font12,
+            Text = "!!!",
+            TextScale = 1.2f,
+            Fill = new Color(0.96f, 0.91f, 0.78f),
+            Outline = new Color(0.12f, 0.08f, 0.04f),
+            OutlinePixels = 1,
+            Alignment = HorizontalAlignment.Center,
+            Position = new Vector2(138f, 86f),
+            Size = new Vector2(60f, 20f),
+        };
+        AddChild(profileName);
+    }
+
+    private void AddTexture(string name, string fileName, Vector2 position)
+    {
+        var texture = _assets.Texture(fileName);
+        if (texture == null)
+            return;
+        var node = new TextureRect
+        {
+            Name = name,
+            Texture = texture,
+            Position = position,
+            Size = texture.GetSize(),
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = TextureFilterEnum.Linear,
+        };
+        AddChild(node);
+    }
+
+    private void BuildButtons()
+    {
+        var adventure = CreateButton("AdventureButton", "menu_btn_adventure.png", "menu_btn_adventure_hl.png",
+            new Vector2(405f, 79f), new Vector2(330f, 120f), "ADVENTURE", locked: false);
+        adventure.Pressed += OnAdventure;
+
+        var minigames = CreateButton("MiniGamesButton", "menu_btn_minigames.png", "menu_btn_minigames_hl.png",
+            new Vector2(406f, 173f), new Vector2(326f, 133f), "MINI-GAMES", locked: true);
+        minigames.Pressed += () => ShowLocked("Mini-Games");
+
+        var puzzle = CreateButton("PuzzleButton", "menu_btn_puzzle.png", "menu_btn_puzzle_hl.png",
+            new Vector2(410f, 257f), new Vector2(286f, 122f), "PUZZLE", locked: true);
+        puzzle.Pressed += () => ShowLocked("Puzzle");
+
+        var survival = CreateButton("SurvivalButton", "menu_btn_survival.png", "menu_btn_survival_hl.png",
+            new Vector2(413f, 328f), new Vector2(266f, 123f), "SURVIVAL", locked: true);
+        survival.Pressed += () => ShowLocked("Survival");
+
+        var options = CreateLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
+            new Vector2(548f, 440f), new Vector2(90f, 100f), new Vector2(16f, 50f), "OPTIONS");
+        options.Pressed += OpenOptions;
+
+        var help = CreateLabelButton("HelpBag", "menu_label_help.png", "menu_label_help_hl.png",
+            new Vector2(636f, 460f), new Vector2(80f, 96f), new Vector2(10f, 69f), "HELP");
+        help.Pressed += () =>
+        {
+            MenuAudio.PlayClick();
+            _toast.ShowMessage("Help is a placeholder in this build.");
+            GD.Print("MENU help placeholder");
+        };
+
+        var quit = CreateLabelButton("QuitBag", "menu_label_quit.png", "menu_label_quit_hl.png",
+            new Vector2(714f, 440f), new Vector2(80f, 100f), new Vector2(6f, 75f), "QUIT");
+        quit.Pressed += () =>
+        {
+            MenuAudio.PlayClick();
+            GD.Print("MENU quit");
+            GetTree().Quit();
+        };
+    }
+
+    private MenuButton CreateButton(string name, string normalFile, string hoverFile, Vector2 position,
+        Vector2 size, string fallback, bool locked)
+    {
+        var button = new MenuButton
+        {
+            Name = name,
+            Normal = _assets.Texture(normalFile),
+            Hover = _assets.Texture(hoverFile),
+            Position = position,
+            Size = size,
+            Locked = locked,
+            FallbackText = fallback,
+            Font = _font24,
+        };
+        AddChild(button);
+        return button;
+    }
+
+    private MenuButton CreateLabelButton(string name, string normalFile, string hoverFile, Vector2 position,
+        Vector2 size, Vector2 textureOffset, string fallback)
+    {
+        var button = new MenuButton
+        {
+            Name = name,
+            Normal = _assets.Texture(normalFile),
+            Hover = _assets.Texture(hoverFile),
+            Position = position,
+            Size = size,
+            TextureOffset = textureOffset,
+            FallbackText = fallback,
+            Font = _font12,
+        };
+        AddChild(button);
+        return button;
+    }
+
+    private void BuildLevelLabel()
+    {
+        // The Adventure plate bakes "LEVEL"; only the x-y digits are dynamic.
+        // DwarvenTodcraft12 reproduces the 25x12px reference numerals (en_03).
+        var label = new MenuText
+        {
+            Name = "LevelLabel",
+            Font = _font24,
+            Text = "1-1",
+            TextScale = 0.55f,
+            Fill = new Color(0.98f, 0.98f, 0.95f),
+            Outline = Colors.Black,
+            OutlinePixels = 1,
+            Position = new Vector2(559f, 168f),
+            Size = new Vector2(50f, 16f),
+        };
+        AddChild(label);
+    }
+
+    private void BuildToast()
+    {
+        _toast = new MenuToast
+        {
+            Name = "Toast",
+            Font = _font12,
+        };
+        AddChild(_toast);
+    }
+
+    private void OnAdventure()
+    {
+        if (_navigating)
+            return;
+        _navigating = true;
+        MenuAudio.PlayClick();
+        GD.Print("MENU adventure -> res://src/Scenes/BattleScene.tscn (1-1 unless --level overrides)");
+        GetTree().ChangeSceneToFile("res://src/Scenes/BattleScene.tscn");
+    }
+
+    private void ShowLocked(string mode)
+    {
+        MenuAudio.PlayClick();
+        _toast.ShowMessage($"{mode} locked — progress further in Adventure.");
+        GD.Print($"MENU locked mode clicked: {mode}");
+    }
+
+    private void OpenOptions()
+    {
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
+        MenuAudio.PlayClick();
+        var overlay = new OptionsOverlay
+        {
+            Name = "OptionsOverlay",
+            Assets = _assets,
+        };
+        overlay.Closed = () => _options = null;
+        AddChild(overlay);
+        _options = overlay;
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo)
+            return;
+        if (key.Keycode != Key.Escape)
+            return;
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
+        OpenOptions();
+        GetViewport().SetInputAsHandled();
+    }
+}

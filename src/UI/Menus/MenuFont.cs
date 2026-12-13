@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Godot;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// Small BMFont renderer for the menu layer. The AssetForge .fnt output is a
+/// standard BMFont text file, so the menus can use the original faces without
+/// a Godot import step. All draw coordinates are ink-box based, which keeps
+/// text aligned the way the 800x600 reference captures are laid out.
+/// </summary>
+public sealed class MenuFont
+{
+    private sealed class Glyph
+    {
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+        public int XOffset;
+        public int YOffset;
+        public int XAdvance;
+    }
+
+    private readonly Dictionary<int, Glyph> _glyphs = new();
+    private readonly Dictionary<long, int> _kerning = new();
+
+    public string Name { get; private set; } = "font";
+    public Texture2D Page { get; private set; } = null!;
+    public int LineHeight { get; private set; } = 1;
+    public int Base { get; private set; }
+
+    public static MenuFont Load(string fntPath, MenuAssets assets)
+    {
+        var directory = Path.GetDirectoryName(fntPath) ?? ".";
+        var font = new MenuFont();
+        var pageFile = string.Empty;
+        var lineHeight = 0;
+        var baseLine = 0;
+        string? face = null;
+
+        foreach (var rawLine in File.ReadAllLines(fntPath))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+                continue;
+            var space = line.IndexOf(' ');
+            var tag = space < 0 ? line : line[..space];
+            var fields = ParseFields(line, space + 1);
+            switch (tag)
+            {
+                case "info":
+                    if (fields.TryGetValue("face", out var faceName))
+                        face = faceName;
+                    break;
+                case "common":
+                    if (fields.TryGetValue("lineHeight", out var lh) &&
+                        int.TryParse(lh, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lineHeightValue))
+                        lineHeight = lineHeightValue;
+                    if (fields.TryGetValue("base", out var b) &&
+                        int.TryParse(b, NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseValue))
+                        baseLine = baseValue;
+                    break;
+                case "page":
+                    if (fields.TryGetValue("file", out var file))
+                        pageFile = file;
+                    break;
+                case "char":
+                {
+                    var glyph = new Glyph
+                    {
+                        X = IntField(fields, "x"),
+                        Y = IntField(fields, "y"),
+                        Width = IntField(fields, "width"),
+                        Height = IntField(fields, "height"),
+                        XOffset = IntField(fields, "xoffset"),
+                        YOffset = IntField(fields, "yoffset"),
+                        XAdvance = IntField(fields, "xadvance"),
+                    };
+                    font._glyphs[IntField(fields, "id")] = glyph;
+                    break;
+                }
+                case "kerning":
+                {
+                    var first = IntField(fields, "first");
+                    var second = IntField(fields, "second");
+                    font._kerning[((long)first << 32) | (uint)second] = IntField(fields, "amount");
+                    break;
+                }
+            }
+        }
+
+        if (font._glyphs.Count == 0)
+            throw new InvalidDataException($"font has no glyphs: {fntPath}");
+        if (string.IsNullOrEmpty(pageFile))
+            throw new InvalidDataException($"font has no page: {fntPath}");
+        var pagePath = Path.Combine(directory, pageFile);
+        font.Page = assets.TextureAbsolute(pagePath)
+                     ?? throw new InvalidDataException($"font page missing: {pagePath}");
+        font.Name = face ?? Path.GetFileNameWithoutExtension(fntPath);
+        font.LineHeight = Math.Max(1, lineHeight);
+        font.Base = baseLine;
+        return font;
+    }
+
+    public float Measure(string text, float scale)
+    {
+        var width = 0f;
+        var previous = -1;
+        foreach (var character in text)
+        {
+            var id = (int)character;
+            if (!_glyphs.TryGetValue(id, out var glyph))
+                continue;
+            if (previous >= 0 && _kerning.TryGetValue(Key(previous, id), out var kern))
+                width += kern;
+            width += glyph.XAdvance;
+            previous = id;
+        }
+        return width * scale;
+    }
+
+    /// <summary>Ink bounds in local units, relative to the drawn text origin.</summary>
+    public (float Left, float Top, float Right, float Bottom) InkBounds(string text, float scale)
+    {
+        var left = float.MaxValue;
+        var top = float.MaxValue;
+        var right = float.MinValue;
+        var bottom = float.MinValue;
+        var pen = 0f;
+        var previous = -1;
+        foreach (var character in text)
+        {
+            var id = (int)character;
+            if (!_glyphs.TryGetValue(id, out var glyph))
+                continue;
+            if (previous >= 0 && _kerning.TryGetValue(Key(previous, id), out var kern))
+                pen += kern;
+            left = Math.Min(left, pen + glyph.XOffset);
+            right = Math.Max(right, pen + glyph.XOffset + glyph.Width);
+            top = Math.Min(top, glyph.YOffset);
+            bottom = Math.Max(bottom, glyph.YOffset + glyph.Height);
+            pen += glyph.XAdvance;
+            previous = id;
+        }
+        if (left == float.MaxValue)
+            return (0f, 0f, 0f, LineHeight * scale);
+        return (left * scale, top * scale, right * scale, bottom * scale);
+    }
+
+    /// <summary>Draws text with its ink box top-left at <paramref name="inkTopLeft"/>.</summary>
+    public void Draw(CanvasItem canvas, string text, Vector2 inkTopLeft, float scale, Color color)
+    {
+        if (string.IsNullOrEmpty(text) || _glyphs.Count == 0)
+            return;
+        var bounds = InkBounds(text, scale);
+        var originX = inkTopLeft.X - bounds.Left;
+        var originY = inkTopLeft.Y - bounds.Top;
+        var pen = 0f;
+        var previous = -1;
+        foreach (var character in text)
+        {
+            var id = (int)character;
+            if (!_glyphs.TryGetValue(id, out var glyph))
+                continue;
+            if (previous >= 0 && _kerning.TryGetValue(Key(previous, id), out var kern))
+                pen += kern;
+            if (glyph.Width > 0 && glyph.Height > 0)
+            {
+                var destination = new Rect2(
+                    originX + (pen + glyph.XOffset) * scale,
+                    originY + glyph.YOffset * scale,
+                    glyph.Width * scale,
+                    glyph.Height * scale);
+                var source = new Rect2(glyph.X, glyph.Y, glyph.Width, glyph.Height);
+                canvas.DrawTextureRectRegion(Page, destination, source, color);
+            }
+            pen += glyph.XAdvance;
+            previous = id;
+        }
+    }
+
+    public void DrawRightTop(CanvasItem canvas, string text, Vector2 rightTop, float scale, Color color)
+    {
+        var bounds = InkBounds(text, scale);
+        Draw(canvas, text, new Vector2(rightTop.X - (bounds.Right - bounds.Left), rightTop.Y), scale, color);
+    }
+
+    public void DrawCentered(CanvasItem canvas, string text, Vector2 center, float scale, Color color)
+    {
+        var bounds = InkBounds(text, scale);
+        Draw(canvas, text, center - new Vector2((bounds.Right - bounds.Left) * 0.5f, (bounds.Bottom - bounds.Top) * 0.5f), scale, color);
+    }
+
+    public void DrawWithOutline(CanvasItem canvas, string text, Vector2 inkTopLeft, float scale, Color color,
+        Color outline, int outlinePixels = 1)
+    {
+        if (outlinePixels <= 0)
+        {
+            Draw(canvas, text, inkTopLeft, scale, color);
+            return;
+        }
+        for (var dx = -outlinePixels; dx <= outlinePixels; dx++)
+        {
+            for (var dy = -outlinePixels; dy <= outlinePixels; dy++)
+            {
+                if (dx == 0 && dy == 0)
+                    continue;
+                Draw(canvas, text, inkTopLeft + new Vector2(dx, dy), scale, outline);
+            }
+        }
+        Draw(canvas, text, inkTopLeft, scale, color);
+    }
+
+    public void DrawRightTopWithOutline(CanvasItem canvas, string text, Vector2 rightTop, float scale, Color color,
+        Color outline, int outlinePixels = 1)
+    {
+        var bounds = InkBounds(text, scale);
+        DrawWithOutline(canvas, text, new Vector2(rightTop.X - (bounds.Right - bounds.Left), rightTop.Y), scale,
+            color, outline, outlinePixels);
+    }
+
+    public void DrawCenteredWithOutline(CanvasItem canvas, string text, Vector2 center, float scale, Color color,
+        Color outline, int outlinePixels = 1)
+    {
+        var bounds = InkBounds(text, scale);
+        var topLeft = center - new Vector2((bounds.Right - bounds.Left) * 0.5f, (bounds.Bottom - bounds.Top) * 0.5f);
+        DrawWithOutline(canvas, text, topLeft, scale, color, outline, outlinePixels);
+    }
+
+    private static long Key(int first, int second) => ((long)first << 32) | (uint)second;
+
+    private static int IntField(Dictionary<string, string> fields, string key) =>
+        fields.TryGetValue(key, out var text) &&
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : 0;
+
+    private static Dictionary<string, string> ParseFields(string line, int start)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (start >= line.Length)
+            return result;
+        var index = start;
+        while (index < line.Length)
+        {
+            while (index < line.Length && char.IsWhiteSpace(line[index]))
+                index++;
+            var keyStart = index;
+            while (index < line.Length && line[index] != '=')
+                index++;
+            if (index >= line.Length)
+                break;
+            var key = line[keyStart..index].Trim();
+            index++;
+            string value;
+            if (index < line.Length && line[index] == '"')
+            {
+                index++;
+                var valueStart = index;
+                while (index < line.Length && line[index] != '"')
+                    index++;
+                value = line[valueStart..index];
+                if (index < line.Length)
+                    index++;
+            }
+            else
+            {
+                var valueStart = index;
+                while (index < line.Length && !char.IsWhiteSpace(line[index]))
+                    index++;
+                value = line[valueStart..index];
+            }
+            if (key.Length > 0)
+                result[key] = value;
+        }
+        return result;
+    }
+}
