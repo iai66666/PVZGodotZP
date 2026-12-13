@@ -18,6 +18,9 @@ public sealed class World
         Data = data ?? throw new ArgumentNullException(nameof(data));
         Level = data.GetLevel(levelIndex);
         Layout = new BoardLayout(Level.Background);
+        PlayableRows = Level.PlayableRows.Count > 0
+            ? Level.PlayableRows.Distinct().OrderBy(row => row).ToArray()
+            : Enumerable.Range(0, Layout.Rows).ToArray();
         Rng = new Mt19937(seed);
         Seed = seed;
         Sun = Level.StartingSun;
@@ -47,6 +50,7 @@ public sealed class World
     public GameData Data { get; }
     public LevelDef Level { get; }
     public BoardLayout Layout { get; }
+    public IReadOnlyList<int> PlayableRows { get; }
     public Mt19937 Rng { get; }
     public uint Seed { get; }
     public EventQueue Events { get; } = new();
@@ -134,7 +138,7 @@ public sealed class World
         }
 
         var card = Cards[slot];
-        if (!card.Active || card.CooldownTicks > 0 || !Layout.InBounds(gridX, gridY))
+        if (!card.Active || card.CooldownTicks > 0 || !Layout.InBounds(gridX, gridY) || !IsPlayableRow(gridY))
         {
             return null;
         }
@@ -351,6 +355,11 @@ public sealed class World
         return count;
     }
 
+    public bool IsPlayableRow(int row) => PlayableRows.Contains(row);
+
+    public int GetRandomPlayableRow() =>
+        PlayableRows[Rng.NextBelow(PlayableRows.Count)];
+
     private void InitializeSeedBank()
     {
         var count = Math.Min(Level.AvailableSeedCount, SimConstants.SeedBankCapacity);
@@ -362,7 +371,7 @@ public sealed class World
 
     private void InitializeMowers()
     {
-        for (var row = 0; row < Layout.Rows; row++)
+        foreach (var row in PlayableRows)
         {
             SpawnMower(row);
         }

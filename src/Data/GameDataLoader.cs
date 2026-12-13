@@ -192,6 +192,22 @@ public static class GameDataLoader
                 errors.Add($"Level {level.Id} rows {level.Rows} does not match terrain {level.Background}.");
             }
 
+            if (level.PlayableRows.Count > 0)
+            {
+                foreach (var row in level.PlayableRows)
+                {
+                    if (row < 0 || row >= level.Rows)
+                    {
+                        errors.Add($"Level {level.Id} playable row {row} is outside 0..{level.Rows - 1}.");
+                    }
+                }
+
+                if (level.PlayableRows.Distinct().Count() != level.PlayableRows.Count)
+                {
+                    errors.Add($"Level {level.Id} has duplicate playable rows.");
+                }
+            }
+
             if (level.StartingSun < 0)
             {
                 errors.Add($"Level {level.Id} has negative starting sun.");

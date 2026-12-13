@@ -68,6 +68,8 @@ public sealed class LevelDef
     public int Sub { get; set; }
     public TerrainKind Background { get; set; }
     public int Rows { get; set; }
+    /// <summary>Rows that are actually sodded/playable. Empty means all rows.</summary>
+    public List<int> PlayableRows { get; set; } = new();
     public int WaveCount { get; set; }
     public int StartingSun { get; set; }
     public int FirstWaveCountdownTicks { get; set; }

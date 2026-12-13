@@ -21,18 +21,37 @@ public class CombatTests
     }
 
     [Fact]
+    public void Level1_OnlyCenterGrassRowIsPlayable()
+    {
+        var world = new World(Data, 1, 1);
+
+        Assert.Equal(new[] { 2 }, world.PlayableRows);
+        Assert.Null(world.TryPlant(0, 0, 0));
+        Assert.NotNull(world.TryPlant(0, 0, 2));
+
+        var mowerCount = 0;
+        foreach (var (_, mower) in world.Mowers.Active())
+        {
+            mowerCount++;
+            Assert.Equal(2, mower.Row);
+        }
+
+        Assert.Equal(1, mowerCount);
+    }
+
+    [Fact]
     public void TryPlant_DeductsSunStartsCooldownAndBlocksReplant()
     {
         var world = new World(Data, 1, 1);
 
         Assert.True(world.SelectCard(0));
-        var id = world.TryPlantSelected(0, 0);
+        var id = world.TryPlantSelected(0, 2);
 
         Assert.NotNull(id);
         Assert.Equal(50, world.Sun);
         Assert.Equal(750, world.Cards[0].CooldownTicks);
         Assert.Equal(1, world.Plants.Count);
-        Assert.Null(world.TryPlant(0, 1, 0));
+        Assert.Null(world.TryPlant(0, 1, 2));
     }
 
     [Fact]
@@ -41,7 +60,7 @@ public class CombatTests
         var world = new World(Data, 1, 1);
         world.SetCard(1, SimCombat.SeedRepeater, startCooldown: false); // 200 > 150
 
-        Assert.Null(world.TryPlant(1, 0, 0));
+        Assert.Null(world.TryPlant(1, 0, 2));
         Assert.Equal(150, world.Sun);
     }
 
@@ -51,7 +70,7 @@ public class CombatTests
         var world = new World(Data, 1, 1);
         world.SetCard(1, SimCombat.SeedCherryBomb, startCooldown: false); // 150 == sun
 
-        Assert.NotNull(world.TryPlant(1, 0, 0));
+        Assert.NotNull(world.TryPlant(1, 0, 2));
         Assert.Equal(0, world.Sun);
     }
 
@@ -59,10 +78,10 @@ public class CombatTests
     public void TryPlant_OccupiedCellFails()
     {
         var world = new World(Data, 1, 1);
-        world.SpawnPlant(SimCombat.SeedPeashooter, 0, 0);
+        world.SpawnPlant(SimCombat.SeedPeashooter, 0, 2);
         world.SetCard(1, SimCombat.SeedPeashooter, startCooldown: false);
 
-        Assert.Null(world.TryPlant(1, 0, 0));
+        Assert.Null(world.TryPlant(1, 0, 2));
     }
 
     [Fact]
@@ -304,10 +323,10 @@ public class CombatTests
         world.SetCard(1, SimCombat.SeedWallNut, startCooldown: false);
         world.SetCard(2, SimCombat.SeedCherryBomb, startCooldown: false);
 
-        Assert.NotNull(world.TryPlant(1, 0, 0));
+        Assert.NotNull(world.TryPlant(1, 0, 2));
         Assert.Equal(3000, world.Cards[1].CooldownTicks);
 
-        Assert.NotNull(world.TryPlant(2, 1, 0));
+        Assert.NotNull(world.TryPlant(2, 1, 2));
         Assert.Equal(5000, world.Cards[2].CooldownTicks);
     }
 
@@ -336,7 +355,7 @@ public class CombatTests
     public void Mower_TriggersOnZombieAndKillsIt()
     {
         var world = new World(Data, 1, 1);
-        var zombieId = world.SpawnZombie(SimCombat.ZombieNormal, 0, 30f);
+        var zombieId = world.SpawnZombie(SimCombat.ZombieNormal, 2, 30f);
 
         world.Step();
 

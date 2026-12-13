@@ -9,6 +9,9 @@
       "sub": 1,
       "background": "day",
       "rows": 5,
+      "playableRows": [
+        2
+      ],
       "waveCount": 4,
       "startingSun": 150,
       "firstWaveCountdownTicks": 1800,

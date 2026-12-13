@@ -126,7 +126,7 @@ public sealed class WaveDirector
 
         foreach (var typeIndex in wave)
         {
-            var row = world.Rng.NextBelow(world.Layout.Rows); // TODO: original uses a smoothed row picker.
+            var row = world.GetRandomPlayableRow(); // TODO: original uses a smoothed row picker.
             var x = 780 + world.Rng.NextBelow(40);
             world.SpawnZombie(typeIndex, row, x, CurrentWave, isFlag);
         }
