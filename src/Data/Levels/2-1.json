@@ -213,13 +213,15 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "nightmusic",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 2-1"
   },
   "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png",
     "showShovel": true
   },

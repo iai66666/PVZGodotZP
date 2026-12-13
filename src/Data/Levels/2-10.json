@@ -359,8 +359,8 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "nightmusic",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 2-10"
