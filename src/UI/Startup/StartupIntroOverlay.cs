@@ -48,16 +48,16 @@ public partial class StartupIntroOverlay : Control
     private AudioStream? _hugeWave;
     private AudioStream? _siren;
     private AudioStream? _wateryGraves;
+    private AudioStream? _chooseYourSeeds;
+    private AudioStream? _sodFoley;
     private AudioStreamPlayer? _musicPlayer;
+    private AudioStreamPlayer? _choosePlayer;
+    private AudioStreamPlayer? _sodPlayer;
     private readonly List<ReanimPlayer> _streetZombies = new();
-    private static readonly Vector2[] StreetZombieWorldPositions =
-    {
-        new(1150f, 220f),
-        new(1270f, 240f),
-        new(1150f, 340f),
-        new(1290f, 360f),
-        new(1140f, 470f),
-    };
+    private readonly List<Vector2> _streetZombieBasePositions = new();
+    private bool _streetMusicStarted;
+    private bool _sodSoundStarted;
+    private bool _chooseLoopOnly;
     private float _elapsed;
     private bool _started;
     private bool _done;
@@ -96,6 +96,28 @@ public partial class StartupIntroOverlay : Control
             _wateryGraves = assets.Sound("bgm/waterygraves.ogg");
         else
             GD.PrintErr("STARTUP intro: sounds/bgm/waterygraves.ogg missing/empty; 1-0 music pending audio-bgm");
+        foreach (var chooseName in new[]
+                 {
+                     "bgm/chooseyourseeds_loop.ogg",
+                     "bgm/chooseyourseeds.ogg",
+                     "bgm/choose_your_seeds.ogg",
+                 })
+        {
+            var choosePath = Path.Combine(assets.RootPath, "sounds", chooseName.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(choosePath) || new FileInfo(choosePath).Length == 0)
+                continue;
+            _chooseYourSeeds = assets.Sound(chooseName);
+            _chooseLoopOnly = chooseName.Contains("_loop", StringComparison.OrdinalIgnoreCase);
+            break;
+        }
+        if (_chooseYourSeeds == null)
+            GD.PushWarning("STARTUP intro: chooseyourseeds.ogg missing; 1-1 street/preview music will stay silent instead of reusing Watery Graves");
+        if (assets.HasFile("sounds/digger_zombie.ogg"))
+            _sodFoley = assets.Sound("digger_zombie.ogg");
+        else if (assets.HasFile("sounds/sodroll.ogg"))
+            _sodFoley = assets.Sound("sodroll.ogg");
+        else
+            GD.PushWarning("STARTUP intro: FOLEY_DIGGER (digger_zombie.ogg/sodroll.ogg) missing; SodRoll silent");
         _started = true;
         GD.Print($"STARTUP intro level=1-0 pool background={_board?.Background ?? "?"} music=waterygraves fonts presents={_cutscene?.PresentsFont ?? "?"} house=HouseofTerror28");
     }
@@ -172,6 +194,8 @@ public partial class StartupIntroOverlay : Control
     public override void _ExitTree()
     {
         _musicPlayer?.Stop();
+        _choosePlayer?.Stop();
+        _sodPlayer?.Stop();
     }
 
     /// <summary>
@@ -213,20 +237,45 @@ public partial class StartupIntroOverlay : Control
         var zombieDefinition = _assets.Reanim("Zombie");
         if (zombieDefinition == null || zombieDefinition.Animations.Count == 0)
             return;
-        var walk = zombieDefinition.FindAnimation("anim_walk") ?? zombieDefinition.Animations[0];
-        for (var i = 0; i < StreetZombieWorldPositions.Length; i++)
+        var idle = zombieDefinition.FindAnimation("anim_idle") ?? zombieDefinition.Animations[0];
+        // 1-1 street preview: exactly five plain ZOMBIE actors (source: PlaceStreetZombies
+        // on a 5x5 grid, idle, no cone/pail and no intro-collage 16).
+        var rng = new RandomNumberGenerator();
+        rng.Randomize();
+        var cells = new List<(int X, int Y)>();
+        while (cells.Count < 5)
         {
+            var cell = (rng.RandiRange(0, 4), rng.RandiRange(0, 4));
+            if (!cells.Contains(cell))
+                cells.Add(cell);
+        }
+        for (var i = 0; i < cells.Count; i++)
+        {
+            var cell = cells[i];
+            var basePosition = new Vector2(
+                1120f + cell.X * 44f + rng.RandfRange(-8f, 8f),
+                205f + cell.Y * 66f + rng.RandfRange(-8f, 8f));
+            _streetZombieBasePositions.Add(basePosition);
             var zombie = new ReanimPlayer
             {
                 Name = "StreetZombie" + i,
                 ZIndex = 10,
-                Position = StreetZombieWorldPositions[i],
+                Position = basePosition,
                 Visible = false,
             };
             AddChild(zombie);
-            zombie.HiddenTracks.Add("anim_cone");
-            zombie.HiddenTracks.Add("anim_bucket");
-            zombie.Configure(zombieDefinition, walk.Name, loop: true, speed: 1f);
+            // Plain ZOMBIE only: hide every accessory reanim track (screen door,
+            // flag, ducky tube, cone/bucket, whitewater) so 1-1 does not preview
+            // cone/pail/screen-door variants.
+            foreach (var accessory in new[]
+                     {
+                         "anim_cone", "anim_bucket", "anim_screendoor",
+                         "Zombie_innerarm_screendoor", "Zombie_innerarm_screendoor_hand",
+                         "Zombie_outerarm_screendoor", "Zombie_flaghand",
+                         "Zombie_duckytube", "Zombie_whitewater", "Zombie_whitewater2",
+                     })
+                zombie.HiddenTracks.Add(accessory);
+            zombie.Configure(zombieDefinition, idle.Name, loop: true, speed: 1f);
             _streetZombies.Add(zombie);
         }
     }
@@ -308,6 +357,16 @@ public partial class StartupIntroOverlay : Control
 
 
         var houseVisible = t >= HouseStart;
+        if (houseVisible && !_streetMusicStarted)
+        {
+            _streetMusicStarted = true;
+            if (_musicPlayer != null && _musicPlayer.Playing)
+            {
+                _musicPlayer.Stop();
+                GD.Print("STARTUP intro Watery Graves stopped at 1-1 street");
+            }
+            StartChooseYourSeeds();
+        }
         if (_streetActorsVisible != houseVisible)
         {
             _streetActorsVisible = houseVisible;
@@ -317,9 +376,13 @@ public partial class StartupIntroOverlay : Control
         if (houseVisible)
         {
             var cameraX = CameraX(t);
-            for (var i = 0; i < _streetZombies.Count; i++)
-                _streetZombies[i].Position = StreetZombieWorldPositions[i] + new Vector2(cameraX, 0f);
+            for (var i = 0; i < _streetZombies.Count && i < _streetZombieBasePositions.Count; i++)
+                _streetZombies[i].Position = _streetZombieBasePositions[i] + new Vector2(cameraX, 0f);
         }
+        if (!_sodSoundStarted && t >= SodStart)
+            StartSodFoley();
+        if (t >= SodEnd)
+            StopSodFoley();
 
         if (_sodRoll != null)
         {
@@ -449,17 +512,103 @@ public partial class StartupIntroOverlay : Control
         }
     }
 
+    private static readonly float[] CameraTimes = { 14.1f, 16.4f, 18.4f, 20.1f };
+    private static readonly float[] CameraValues = { 0f, -214f, -600f, -220f };
+
+    /// <summary>
+    /// One C1 cubic Hermite curve through the house/street waypoints. The old
+    /// per-segment Smooth() steps had zero velocity at every join, which read as a
+    /// visible stop mid-pan. This keeps the camera moving continuously.
+    /// </summary>
     private static float CameraX(float elapsed)
     {
-        if (elapsed < 14.9f)
-            return 0f;
-        if (elapsed < 16.4f)
-            return Mathf.Lerp(0f, -214f, Smooth((elapsed - 14.9f) / 1.5f));
-        if (elapsed < 18.4f)
-            return Mathf.Lerp(-214f, -600f, Smooth((elapsed - 16.4f) / 2.0f));
-        if (elapsed < 20.1f)
-            return Mathf.Lerp(-600f, -220f, Smooth((elapsed - 18.4f) / 1.7f));
-        return -220f;
+        if (elapsed <= CameraTimes[0])
+            return CameraValues[0];
+        if (elapsed >= CameraTimes[^1])
+            return CameraValues[^1];
+
+        var i = 0;
+        while (i < CameraTimes.Length - 2 && elapsed >= CameraTimes[i + 1])
+            i++;
+
+        var t0 = CameraTimes[i];
+        var t1 = CameraTimes[i + 1];
+        var v0 = CameraValues[i];
+        var v1 = CameraValues[i + 1];
+        var m0 = i == 0
+            ? (v1 - v0) / Mathf.Max(0.001f, t1 - t0)
+            : (CameraValues[i + 1] - CameraValues[i - 1]) / Mathf.Max(0.001f, CameraTimes[i + 1] - CameraTimes[i - 1]);
+        var m1 = i + 2 >= CameraValues.Length
+            ? (v1 - v0) / Mathf.Max(0.001f, t1 - t0)
+            : (CameraValues[i + 2] - CameraValues[i]) / Mathf.Max(0.001f, CameraTimes[i + 2] - t0);
+        var dt = Mathf.Max(0.001f, t1 - t0);
+        var u = Mathf.Clamp((elapsed - t0) / dt, 0f, 1f);
+        var u2 = u * u;
+        var u3 = u2 * u;
+        var h00 = 2f * u3 - 3f * u2 + 1f;
+        var h10 = u3 - 2f * u2 + u;
+        var h01 = -2f * u3 + 3f * u2;
+        var h11 = u3 - u2;
+        var value = h00 * v0 + h10 * dt * m0 + h01 * v1 + h11 * dt * m1;
+        return Mathf.Clamp(value, -650f, 0f);
+    }
+
+    private void StartChooseYourSeeds()
+    {
+        if (_chooseYourSeeds == null)
+        {
+            GD.PushWarning("STARTUP intro: 1-1 preview has no chooseyourseeds.ogg; music stays silent (Watery Graves not reused)");
+            return;
+        }
+        _choosePlayer = new AudioStreamPlayer
+        {
+            Name = "ChooseYourSeeds",
+            Bus = new StringName("Music"),
+            Stream = _chooseYourSeeds,
+            VolumeDb = 0f,
+        };
+        if (_chooseYourSeeds is AudioStreamOggVorbis ogg)
+        {
+            ogg.Loop = true;
+            // main chooseyourseeds.ogg = 3.599 s intro + 17.992 s loop; the _loop
+            // variant starts at the loop. Do not replay the 3.6 s intro every cycle.
+            ogg.LoopOffset = _chooseLoopOnly ? 0f : 3.598844f;
+        }
+        AddChild(_choosePlayer);
+        _choosePlayer.Play();
+        GD.Print($"STARTUP 1-1 intro music={( _chooseLoopOnly ? "chooseyourseeds_loop.ogg" : "chooseyourseeds.ogg")} loop={true} loopOffset={( _chooseLoopOnly ? 0f : 3.598844f):F6} (Watery Graves stopped)");
+    }
+
+    private void StartSodFoley()
+    {
+        _sodSoundStarted = true;
+        if (_sodFoley == null)
+        {
+            GD.PushWarning("STARTUP intro: SodRoll FOLEY_DIGGER missing");
+            return;
+        }
+        _sodPlayer = new AudioStreamPlayer
+        {
+            Name = "SodRollFoley",
+            Bus = new StringName("Sfx"),
+            Stream = _sodFoley,
+            VolumeDb = -3f,
+        };
+        if (_sodFoley is AudioStreamOggVorbis ogg)
+            ogg.Loop = true;
+        AddChild(_sodPlayer);
+        _sodPlayer.Play();
+        GD.Print("STARTUP intro sod foley=digger_zombie.ogg loop=True");
+    }
+
+    private void StopSodFoley()
+    {
+        if (_sodPlayer == null)
+            return;
+        _sodPlayer.Stop();
+        _sodPlayer.QueueFree();
+        _sodPlayer = null;
+        GD.Print("STARTUP intro sod foley stop");
     }
 
     private void PlaySound(AudioStream? stream)

@@ -95,6 +95,7 @@ public partial class BattleScene : Control
         Pause,
         Gait,
         Night,
+        Shoot,
         Win,
         Lose,
     }
@@ -340,14 +341,8 @@ public partial class BattleScene : Control
             return;
         }
 
-        var minCardCost = ActiveCards()
-            .Select(card => _world.Data.GetPlant(card.SeedIndex).Cost)
-            .DefaultIfEmpty(0)
-            .Min();
-        if (minCardCost > 0 && _world.Sun < minCardCost)
-            _sunFlashCounter++;
-        else
-            _sunFlashCounter = 0;
+        if (_sunFlashCounter > 0)
+            _sunFlashCounter--;
 
         if (!_paused && !_levelEnded)
         {
@@ -536,7 +531,8 @@ public partial class BattleScene : Control
         }
         _chooserLayer.Visible = false;
         _screen = ScreenMode.Battle;
-        _audio.Play("ready");
+        if (_world.Plan.Definition.Presentation?.ReadySetPlantSound != false)
+            _audio.Play("ready");
         StartBgm();
         GD.Print($"BATTLE started level={_world.Plan.Id} sun={_world.Sun} " +
                  $"cards={ActiveCardCount()} playableRows=[{string.Join(",", _world.Plan.PlayableRows)}]");
@@ -1143,6 +1139,8 @@ public partial class BattleScene : Control
 
     private void SetHint(string text) => _hint = text;
 
+    private void FlashSunCounterOnFailedPurchase() => _sunFlashCounter = 20;
+
     private void QueueDynamicRedraws()
     {
         _shadowLayer.QueueRedraw();
@@ -1377,7 +1375,10 @@ public partial class BattleScene : Control
                 if (card.CooldownTicks > 0)
                     SetHint("This seed packet is recharging!");
                 else if (_world.Sun < def.Cost)
+                {
                     SetHint("Not enough sun!");
+                    FlashSunCounterOnFailedPurchase();
+                }
                 else
                     SetHint("There is already a plant there!");
             }
@@ -1430,6 +1431,7 @@ public partial class BattleScene : Control
         if (_world.Sun < def.Cost)
         {
             SetHint("Not enough sun!");
+            FlashSunCounterOnFailedPurchase();
             return;
         }
         _selectedSlot = slot;
@@ -1953,8 +1955,8 @@ public partial class BattleScene : Control
         {
             for (var slot = 0; slot < layout.Slots; slot++)
             {
-                var rect = GetCardFrameRect(slot);
-                canvas.DrawRect(new Rect2(rect.Position + new Vector2(2, 2), rect.Size),
+                var rect = GetCardArtRect(slot);
+                canvas.DrawRect(new Rect2(rect.Position + new Vector2(5, 8), rect.Size),
                     new Color(0f, 0f, 0f, 0.2f));
             }
             for (var slot = 0; slot < _world.Cards.Length; slot++)
@@ -2124,7 +2126,6 @@ public partial class BattleScene : Control
             if (!card.Active)
                 continue;
             var rect = GetCardArtRect(slot);
-            var selected = slot == _selectedSlot && !_selectionSuppressed;
             if (card.CooldownTicks > 0 && card.TotalCooldownTicks > 0)
             {
                 var progress = 1f - card.CooldownTicks / (float)card.TotalCooldownTicks;
@@ -2132,11 +2133,7 @@ public partial class BattleScene : Control
                 canvas.DrawRect(new Rect2(rect.Position.X + 3, rect.Position.Y + rect.Size.Y - rect.Size.Y * progress + 3,
                     rect.Size.X - 6, Mathf.Max(0f, rect.Size.Y * progress - 6)), new Color(0.55f, 0.9f, 0.35f, 0.18f));
             }
-            if (selected)
-            {
-                canvas.DrawRect(rect.Grow(1), new Color(1f, 0.9f, 0.3f, 0.95f), false, 2);
-                canvas.DrawRect(rect.Grow(3), new Color(1f, 0.9f, 0.3f, 0.35f), false, 1);
-            }
+            // Original 1-1 picked packets lift without a bright selection ring.
         }
 
         // Sun counter.
@@ -2298,7 +2295,7 @@ public partial class BattleScene : Control
                 continue;
             var frame = GetCardFrameRect(i);
             var rect = GetCardArtRect(i);
-            canvas.DrawRect(new Rect2(frame.Position + new Vector2(2, 2), frame.Size),
+            canvas.DrawRect(new Rect2(rect.Position + new Vector2(5, 8), rect.Size),
                 new Color(0f, 0f, 0f, 0.2f));
             canvas.DrawTextureRect(packet, rect, false);
             if (frame.HasPoint(_mouse))
@@ -2462,10 +2459,6 @@ public partial class BattleScene : Control
             {
                 canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
                 canvas.DrawTextureRect(pausePanel, new Rect2(165, 40, 470, 510), false);
-                if (PauseRestartRect.HasPoint(_mouse))
-                    canvas.DrawRect(PauseRestartRect, new Color(1f, 0.92f, 0.4f, 0.35f), false, 2);
-                if (PauseResumeRect.HasPoint(_mouse))
-                    canvas.DrawRect(PauseResumeRect, new Color(1f, 0.92f, 0.4f, 0.35f), false, 2);
                 return;
             }
         }
@@ -2617,6 +2610,26 @@ public partial class BattleScene : Control
             _captureDelay = 1.0f;
             SyncViews(1f);
             GD.Print("BATTLE demo=Night puff+newspaper graves=" + _world.Graves.Count);
+            return;
+        }
+        if (_demo == DemoPhase.Shoot)
+        {
+            var pea = _world.Data.GetPlant("PEASHOOTER").SeedIndex;
+            _world.SpawnPlant(pea, 2, plan.PrimaryRow);
+            _world.SpawnPlant(pea, 4, plan.PrimaryRow);
+            _world.SpawnZombie(SimCombat.ZombieNormal, plan.PrimaryRow, 700f);
+            for (var i = 0; i < 500; i++)
+            {
+                _world.Step();
+                ConsumeEvents();
+                if (_world.Projectiles.Count > 0)
+                    break;
+            }
+            _clock.Reset();
+            _elapsed = 0;
+            _captureDelay = 0.02f;
+            SyncViews(1f);
+            GD.Print($"BATTLE demo=Shoot projectiles={_world.Projectiles.Count} views={_projectileViews.Count}");
             return;
         }
         if (_demo == DemoPhase.Showcase)
@@ -2918,6 +2931,8 @@ public partial class BattleScene : Control
         Check("mower views textured",
             _mowerViews.Count == _world.Mowers.Count &&
             _mowerViews.Values.All(view => view.Player != null));
+        Check("mower idle animation", _mowerViews.Count > 0 &&
+            _mowerViews.Values.All(view => view.Player is { AutoAdvance: false }));
         Check("pea muzzle track",
             _assets.BundleReanim?.LoadDefinition("PeaShooterSingle")
                 .FindTrack("idle_mouth") != null);
@@ -2961,6 +2976,11 @@ public partial class BattleScene : Control
                 newsDef.BodyHealth == 270 && newsDef.ShieldHealth == 150 && shieldBefore == 150 &&
                 news is { ShieldState: ZombieShieldState.Mad } &&
                 news.Speed >= 0.89f && news.Speed <= 0.91f && shieldBroken);
+        }
+        else if (plan.Terrain == TerrainKind.Day)
+        {
+            Check("day sky sun enabled",
+                _world.SkySunEnabled && _world.SkySunCountdown > 0);
         }
         var bankLayout = CurrentSeedBankLayout();
         var requestedSlots = definition.Presentation?.SeedBankSlots ?? 0;
@@ -3071,6 +3091,14 @@ public partial class BattleScene : Control
             Check("bundle pea shooter uses PeaShooterSingle",
                 assetManifest.Plants.TryGetValue("PEASHOOTER", out var pea) &&
                 pea.Reanim == "PeaShooterSingle");
+            if (assetManifest.Plants.TryGetValue("PEASHOOTER", out var muzzleSpec))
+            {
+                var muzzleActor = new ManifestPlantActor(muzzleSpec, bundleReanim);
+                AddChild(muzzleActor);
+                var muzzlePoint = muzzleActor.GetMuzzleGlobal();
+                Check("pea head muzzle global", muzzlePoint is not null);
+                muzzleActor.QueueFree();
+            }
             Check("bundle repeater uses PeaShooter",
                 assetManifest.Plants.TryGetValue("REPEATER", out var repeater) &&
                 repeater.Reanim == "PeaShooter");
@@ -3262,7 +3290,15 @@ public partial class BattleScene : Control
             Check("tutorial blocks sun before planting",
                 _world.SunsFallen == 0 && _world.SkySunCountdown == initialSunCountdown);
 
-            _world.Sun += 100; // 1-1 starts at 50; the test's 100-cost first plant needs funding.
+            Check("sun counter idle is not flashing", _sunFlashCounter == 0);
+            var savedSelfTestSun = _world.Sun;
+            _world.Sun = 0;
+            HandleClick(GetCardRect(tutorialCard.Slot).GetCenter());
+            var failedPurchaseFlash = _sunFlashCounter > 0;
+            _world.Sun = savedSelfTestSun;
+            _sunFlashCounter = 0;
+            Check("sun flashes only on failed purchase", failedPurchaseFlash);
+
             HandleClick(GetCardRect(tutorialCard.Slot).GetCenter());
             Check("tutorial select card enters state 2", _world.TutorialState == 2);
             HandleClick(GridCenter(4, plan.PrimaryRow));
@@ -3304,7 +3340,6 @@ public partial class BattleScene : Control
                 .ThenBy(card => card.Slot)
                 .First();
             var cost = _world.Data.GetPlant(cheapest.SeedIndex).Cost;
-            _world.Sun += 100; // 1-1 starts at 50; make the selected packet affordable.
             var startingSun = _world.Sun;
             HandleClick(GetCardRect(cheapest.Slot).GetCenter());
             Check("card selected", _selectedSlot == cheapest.Slot && !_selectionSuppressed);
@@ -3345,7 +3380,6 @@ public partial class BattleScene : Control
                 .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
                 .ThenBy(card => card.Slot)
                 .First();
-            _world.Sun += 100; // 1-1 starts at 50; make the last-row packet affordable.
             HandleClick(GetCardRect(restartCard.Slot).GetCenter());
             HandleClick(GridCenter(2, lastRow));
             var lastRowPlanted = false;
@@ -3514,6 +3548,7 @@ public partial class BattleScene : Control
                         "pause" => DemoPhase.Pause,
                         "gait" => DemoPhase.Gait,
                         "night" => DemoPhase.Night,
+                        "shoot" => DemoPhase.Shoot,
                         "win" => DemoPhase.Win,
                         "lose" => DemoPhase.Lose,
                         "true" => DemoPhase.Battle,

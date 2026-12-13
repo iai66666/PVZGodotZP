@@ -12,7 +12,7 @@
       2
     ]
   },
-  "startingSun": 50,
+  "startingSun": 150,
   "seedBank": {
     "mode": "locked",
     "capacity": 10,
@@ -199,7 +199,8 @@
     "waveStartedSound": false,
     "victoryArt": "victory_1_1.png",
     "gameOverArt": "gameover_1_2.png",
-    "seedBankSlots": 1
+    "seedBankSlots": 1,
+    "readySetPlantSound": false
   },
   "nextLevel": "1-2",
   "reward": {

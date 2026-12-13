@@ -489,6 +489,9 @@ public sealed class LevelPresentationDefinition
     /// <summary>是否显示铲子。</summary>
     public bool ShowShovel { get; set; }
 
+    /// <summary>首通是否播放原版 READY SET PLANT 音效（1-1 source=0）。</summary>
+    public bool ReadySetPlantSound { get; set; } = true;
+
     /// <summary>可见种子槽数量（3/4/5/6/10）；0 表示按当前卡牌数自动选择。</summary>
     public int SeedBankSlots { get; set; }
 

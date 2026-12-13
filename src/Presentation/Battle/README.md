@@ -34,8 +34,11 @@ LevelPlan.Tutorial is consumed by World:
 - The second plant (RequiredPlants=2) enters state 4, sets
   ZombieCountDown=ZombieCountDownStart=100 and releases spawning.
 - States 1/2/3 block WaveDirector countdown; sun is blocked until state 3.
-- 1-1 visual start: startingSun=50, presentation.seedBankSlots=1 (one packet
+- 1-1 visual start: startingSun=150, presentation.seedBankSlots=1 (one packet
   slot/shadow, no shovel, no chooser); waves/tutorial content unchanged.
+  readySetPlantSound=false (source: 1-1 has no Ready Set Plant banner/voice).
+  Packet shadow is offset +5/+8; one mower idles with mAnimRate=0 (view
+  AutoAdvance=false), scale0.85, cached y+19; picked packets have no bright ring.
 - 1-1 waves are the four points-budget waves [1,1,1,2] = 5 zombies.
 - First play uses waves.firstCountdown; restart uses firstCountdownReplay:
   1-1 1800/1800, 1-2 5000/1800, 1-3..1-10 1800/1800.
@@ -144,7 +147,7 @@ Zombie speed (PickRandomSpeed @ 0x524A70):
 HUD (GetSeedPacketPositionX @0x41C210, GetSeedBankExtraWidth @0x41C290,
 SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220):
 - presentation.seedBankSlots (data, no level-id branch):
-  1 slot (1-1): first frame 96, frame72x70, art50x70, one shadow only;
+  1 slot (1-1): first frame 96, frame72x70, art50x70; packet shadow +5/+8;
   2/3 slots: first frame 96/pitch75 (1-2/1-3 still use 3-frame layout);
   3 slots: first frame 96, pitch75, frame72x70, art50x70 (first center132);
   6 slots: 2-1 area60..455, measured packet x95/pitch59/frame59x70/art50x70,
@@ -155,7 +158,7 @@ SeedBank::Draw @0x489630 -> SeedPacket::Draw @0x488220):
   frame left; hit rect is the frame, packet/cooldown uses the art rect.
 - n<=6 extra0; 7/8/9/10 extra60/76/112/153.
 - sun counter center (34,78), centered via BitmapFont.Measure/StringWidth;
-  out-of-money counter flashes red at counter%20<10.
+  red flash only after a failed purchase (counter%20<10), never while idle.
 - CONTINUUMBOLD14 is not in the generated font bundle; DwarvenTodcraft24 is the
   fallback. Original SeedBank::Draw address is still a boundary.
 
@@ -187,6 +190,8 @@ Music (audio-music-layers/bgm_layers.json, 100 Hz):
 
 - seedBank.mode/seeds/capacity -> World.InitializeSeedBank/HUD.
 - presentation.seedBankSlots -> 1/2/3/6/10-slot HUD frame/art/shovel layout.
+- presentation.readySetPlantSound -> 1-1 false removes the erroneous start cue;
+  other levels default true.
 - ui.cardPackets -> packet overrides; otherwise packet_<seedid>.png; missing
   packets use a colored local fallback card.
 - ui.label/labelArt/labelArtMeter -> level label.
@@ -238,7 +243,7 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 
 - dotnet build: 0 warnings / 0 errors.
 - dotnet test: 154 passed / 0 failed.
-- 1-1 90/90 (headless); 1-2 73/73; 1-3 72/72; 1-4 73/73.
+- 1-1 95/95 (headless); 1-2 73/73; 1-3 72/72; 1-4 73/73.
 - 1-5 76/76 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
 - 1-6 73/73; 1-7 73/73.
 - 1-8 88/88; 1-9 88/88 (chooser checks + card order + hidden overlay).

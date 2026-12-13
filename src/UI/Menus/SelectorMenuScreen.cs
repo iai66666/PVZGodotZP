@@ -25,7 +25,7 @@ public partial class SelectorMenuScreen : Control
     private const float FlowerFps = 24f;
     private const int MenuStartTicks = 450;
     private const int MenuEvilLaughTick = 125;
-    private const int MenuFlashPeriod = 20;
+
 
     private static readonly Vector2[] FlowerCenters =
     {
@@ -93,6 +93,7 @@ public partial class SelectorMenuScreen : Control
     private Phase _phase = Phase.Opening;
     private float _startElapsed;
     private int _lastStartTick = -1;
+    private float _lockedSlideTicks;
     private float _leafCounter = 50f;
     private bool _leafStarted;
     private AudioStream? _bleep;
@@ -378,6 +379,11 @@ public partial class SelectorMenuScreen : Control
         UpdateGrass(delta);
         UpdateFlowers();
         UpdateProfileNamePosition();
+        if (_phase == Phase.Sign)
+        {
+            _lockedSlideTicks += (float)delta * 100f;
+            UpdateLockedButtonTint();
+        }
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -386,6 +392,7 @@ public partial class SelectorMenuScreen : Control
         else if (_phase == Phase.Sign && _menu.IsFinished)
         {
             _phase = Phase.Idle;
+            ApplyLockedButtonTint(1f);
             if (_levelLabel != null)
                 _levelLabel.Visible = true;
             StartupFrameCapture.Mark("idle");
@@ -425,6 +432,7 @@ public partial class SelectorMenuScreen : Control
             _menu.HiddenTracks.Add(name);
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
+        _lockedSlideTicks = 0f;
         CreateMenuButtons();
         if (_profileName != null)
         {
@@ -604,6 +612,7 @@ public partial class SelectorMenuScreen : Control
             Position = position,
             Size = normal.GetSize(),
             Locked = locked,
+            LockedTint = Colors.White,
             Font = _font24,
             ZIndex = 40,
         };
@@ -818,6 +827,26 @@ public partial class SelectorMenuScreen : Control
         LogEvent("adventure_start_animation (450 ticks; dynamic 1-0 follows)");
     }
 
+    private void UpdateLockedButtonTint()
+    {
+        // GameSelector.cpp SlideTo: mSlideCounter 75 -> 0, CURVE_EASE_IN_OUT.
+        var linear = Mathf.Clamp(_lockedSlideTicks / 75f, 0f, 1f);
+        var eased = linear * linear * (3f - 2f * linear);
+        ApplyLockedButtonTint(eased);
+    }
+
+    private void ApplyLockedButtonTint(float progress)
+    {
+        var tint = Colors.White.Lerp(new Color(128f / 255f, 128f / 255f, 128f / 255f), Mathf.Clamp(progress, 0f, 1f));
+        foreach (var button in _buttons)
+        {
+            if (!button.Locked)
+                continue;
+            button.LockedTint = tint;
+            button.QueueRedraw();
+        }
+    }
+
     private void UpdateStartAnimation(float delta)
     {
         _startElapsed += delta;
@@ -837,11 +866,11 @@ public partial class SelectorMenuScreen : Control
             _phase = Phase.Idle;
             return;
         }
-        if (tick % MenuFlashPeriod == 0)
+        // GameSelector.cpp: mStartingGameCounter % 20 < 10, updated at 100 Hz.
+        // 0.1 s dark / 0.1 s white (5 Hz); only Adventure flashes.
         {
-            var dark = (tick / MenuFlashPeriod) % 2 == 0;
-            var tint = dark ? new Color(0.31f, 0.31f, 0.31f) : Colors.White;
-            // GameSelector.cpp flashes only the Adventure button; locked mode stones keep their own state.
+            var dark = tick % 20 < 10;
+            var tint = dark ? new Color(80f / 255f, 80f / 255f, 80f / 255f) : Colors.White;
             if (_adventureButton != null)
                 _adventureButton.Modulate = tint;
         }

@@ -599,8 +599,9 @@ public sealed partial class SunView : BattleEntityView
 /// <summary>Lawn mower, rendered with the original LawnMower.reanim.</summary>
 public sealed partial class MowerView : BattleEntityView
 {
-    public static readonly Vector2 DrawOffset = new(4f, 50f);
+    public static readonly Vector2 DrawOffset = new(4f, 19f);
     public ReanimPlayer? Player { get; }
+    private bool _triggered;
 
     public MowerView(EntityId id, ReanimAssetLibrary library, int row)
     {
@@ -612,11 +613,12 @@ public sealed partial class MowerView : BattleEntityView
             var player = new ReanimPlayer
             {
                 Name = "MowerReanim",
-                AutoAdvance = true,
-                Scale = new Vector2(0.6f, 0.6f),
+                AutoAdvance = false,
+                Scale = new Vector2(0.85f, 0.85f),
             };
             AddChild(player);
             player.Configure(definition, "anim_normal");
+            player.SeekNormalized(0f);
             Player = player;
         }
         catch (Exception ex)
@@ -625,7 +627,19 @@ public sealed partial class MowerView : BattleEntityView
         }
     }
 
-    public void UpdateFrom(MowerEntity mower, int tick) => Track(mower.X, mower.Y, tick, DrawOffset);
+    public void UpdateFrom(MowerEntity mower, int tick)
+    {
+        if (mower.Triggered && !_triggered)
+        {
+            _triggered = true;
+            if (Player != null)
+            {
+                Player.Play("anim_normal", true);
+                Player.AutoAdvance = true;
+            }
+        }
+        Track(mower.X, mower.Y, tick, DrawOffset);
+    }
 
     public override void _Draw()
     {
