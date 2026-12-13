@@ -50,5 +50,6 @@ Godot_v4.8-stable_mono_win64.exe --path . --import
 - 已安装到 `%APPDATA%\Godot\export_templates\4.8.stable.mono`（Windows x64 debug/release + console + version.txt）。
 - 最小 spike 验证：`godot --path . --export-debug "Windows Desktop" build\PVZSpike.exe` exit 0；exe 可启动且 C# `_Ready` 执行。
 - **C# 项目导出必须有 `.sln`**；没有 .sln 时 Godot 可能仍 exit 0，但不导出 C# 程序集。主工程已有 `PVZGodotZP.sln`。
-- 主工程的 export preset 与 release 导出尚未接入；见任务 ops-export-main。
+- 主工程的 export preset、debug/release 导出与素材排除已接入：见 `docs/EXPORT.md`、`export_presets.cfg`、`scripts/export.ps1`。
+- 官方导出模板的运行时二进制以 `disable_path_overrides=yes` 编译，`--path`/位置参数场景路径会被拒绝；自动化改用 Boot 的 `--scene=res://...` 钩子。
 

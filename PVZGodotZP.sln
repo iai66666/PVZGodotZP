@@ -23,6 +23,8 @@ Global
 		Release|Any CPU = Release|Any CPU
 		Release|x64 = Release|x64
 		Release|x86 = Release|x86
+		ExportDebug|Any CPU = ExportDebug|Any CPU
+		ExportRelease|Any CPU = ExportRelease|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
@@ -37,6 +39,10 @@ Global
 		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.Release|x64.Build.0 = Debug|Any CPU
 		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.Release|x86.ActiveCfg = Debug|Any CPU
 		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.Release|x86.Build.0 = Debug|Any CPU
+		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.ExportDebug|Any CPU.ActiveCfg = ExportDebug|Any CPU
+		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.ExportDebug|Any CPU.Build.0 = ExportDebug|Any CPU
+		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.ExportRelease|Any CPU.ActiveCfg = ExportRelease|Any CPU
+		{14BA08DA-B4A7-4D4B-97D2-34B7117AD23D}.ExportRelease|Any CPU.Build.0 = ExportRelease|Any CPU
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -49,6 +55,10 @@ Global
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Release|x64.Build.0 = Release|Any CPU
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Release|x86.ActiveCfg = Release|Any CPU
 		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.Release|x86.Build.0 = Release|Any CPU
+		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.ExportDebug|Any CPU.ActiveCfg = ExportDebug|Any CPU
+		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.ExportDebug|Any CPU.Build.0 = ExportDebug|Any CPU
+		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.ExportRelease|Any CPU.ActiveCfg = ExportRelease|Any CPU
+		{1FDAC106-F96B-40E7-AC3F-A4D54B6796D9}.ExportRelease|Any CPU.Build.0 = ExportRelease|Any CPU
 		{F2CBF19D-0974-4A05-936F-88A85668729F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{F2CBF19D-0974-4A05-936F-88A85668729F}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F2CBF19D-0974-4A05-936F-88A85668729F}.Debug|x64.ActiveCfg = Debug|Any CPU

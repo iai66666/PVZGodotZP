@@ -69,6 +69,7 @@ dotnet build
 ```
 
 > 也可以使用 `scripts/build.ps1` 与 `scripts/run.ps1`（先设置 `GODOT_BIN`）。
+> Windows x64 导出见 [docs/EXPORT.md](docs/EXPORT.md)（`scripts/export.ps1`，需要 Godot 4.8 mono 导出模板）。
 > 具体的资源提取、转换与首次启动向导会在 M1 完成。
 
 ## 目录

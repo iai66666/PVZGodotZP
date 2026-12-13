@@ -8,6 +8,17 @@ public partial class Boot : Control
 
     public override void _Ready()
     {
+        // Dev/automation hook: an exported Godot template is built with
+        // disable_path_overrides=yes, so `game.exe res://scene.tscn` and `--path` abort.
+        // `game.exe -- --scene=res://...` lets self-tests pick a scene from the PCK instead.
+        var requestedScene = FindSceneOverride(OS.GetCmdlineUserArgs());
+        if (!string.IsNullOrWhiteSpace(requestedScene))
+        {
+            GD.Print($"BOOT scene override: {requestedScene}");
+            GetTree().CallDeferred("change_scene_to_file", requestedScene);
+            return;
+        }
+
         _status = GetNode<Label>("%Status");
 
         var versionInfo = Engine.GetVersionInfo();
@@ -31,5 +42,16 @@ public partial class Boot : Control
 
         _status.Text = string.Join("\n", lines);
         GD.Print(_status.Text);
+    }
+
+    private static string? FindSceneOverride(string[] args)
+    {
+        const string prefix = "--scene=";
+        foreach (var arg in args)
+        {
+            if (arg.StartsWith(prefix, StringComparison.Ordinal))
+                return arg[prefix.Length..];
+        }
+        return null;
     }
 }
