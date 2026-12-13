@@ -294,10 +294,12 @@ def cmd_all(args):
                        pipeline.load_json(os.path.join(args.out, "reanim_all", "index.json"))["animations"],
                        pipeline.load_json(os.path.join(args.out, "particles", "index.json"))["particles"])
     if args.bundle:
+        bundle_dir = args.bundle
         args.manifest = manifest_path
         args.en_dir = en
+        args.out = bundle_dir
         build_bundle(args)
-        verify_bundle(args.bundle)
+        verify_bundle(bundle_dir)
 
 
 def main(argv=None):
