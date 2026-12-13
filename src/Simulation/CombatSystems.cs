@@ -173,6 +173,11 @@ public sealed class CoinSystem : ISimSystem
             return;
         }
 
+        if (world.TutorialBlocksSun)
+        {
+            return;
+        }
+
         world.SkySunCountdown--;
         if (world.SkySunCountdown > 0)
         {

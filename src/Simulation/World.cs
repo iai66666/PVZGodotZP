@@ -12,15 +12,20 @@ public sealed class World
 {
     private const ulong FnvOffset = 14695981039346656037UL;
     private const ulong FnvPrime = 1099511628211UL;
+    private bool _tutorialSunReleased;
 
-    public World(GameData data, int levelIndex, uint seed)
+    public World(GameData data, int levelIndex, uint seed, bool replay = false)
     {
         Data = data ?? throw new ArgumentNullException(nameof(data));
+        IsReplay = replay;
         Level = data.GetLevel(levelIndex);
         Definition = Level.Definition is { } candidate && candidate.IsDefined
             ? candidate
             : LevelInterpreter.FromLegacy(Level, data);
         Plan = LevelInterpreter.Interpret(Definition, data);
+        TutorialState = Plan.Tutorial is { Enabled: true } tutorial
+            ? tutorial.Steps.FirstOrDefault(step => step.Trigger == "levelStart")?.State ?? 0
+            : 0;
         Layout = new BoardLayout(Plan.Terrain, Plan.Rows);
         PlayableRows = Plan.PlayableRows.ToArray();
         Rng = new Mt19937(seed);
@@ -62,6 +67,12 @@ public sealed class World
     public IReadOnlyList<int> PlayableRows { get; }
     public Mt19937 Rng { get; }
     public uint Seed { get; }
+    public bool IsReplay { get; }
+    public int TutorialState { get; private set; }
+    public int TutorialPlantsPlaced { get; private set; }
+    public bool TutorialBlocksSpawning =>
+        Plan.Tutorial is { Enabled: true } tutorial && tutorial.BlocksSpawning(TutorialState);
+    public bool TutorialBlocksSun => Plan.Tutorial is { Enabled: true } && !_tutorialSunReleased;
     public EventQueue Events { get; } = new();
     public SimulationPipeline Pipeline { get; }
     public WaveDirector Waves { get; }
@@ -126,6 +137,7 @@ public sealed class World
 
         SelectedCardSlot = slot;
         ShovelSelected = false;
+        TutorialOnPlantSelected();
         return true;
     }
 
@@ -237,7 +249,63 @@ public sealed class World
         });
 
         Events.Enqueue(new SimEvent((int)SimEventType.PlantPlaced, id, seedIndex, gridX, gridY));
+        TutorialOnPlantPlaced();
         return id;
+    }
+
+    private void TutorialOnPlantSelected()
+    {
+        if (Plan.Tutorial is not { Enabled: true } tutorial)
+            return;
+        var step = tutorial.Steps
+            .Where(candidate => candidate.Trigger == "plantSelected" && candidate.State > TutorialState)
+            .OrderBy(candidate => candidate.State)
+            .FirstOrDefault();
+        if (step == null)
+            return;
+        TutorialState = step.State;
+        ApplyTutorialStep(step);
+    }
+
+    private void TutorialOnPlantPlaced()
+    {
+        if (Plan.Tutorial is not { Enabled: true } tutorial)
+            return;
+        TutorialPlantsPlaced++;
+        var steps = tutorial.Steps
+            .Where(candidate => candidate.Trigger == "plantPlaced")
+            .OrderBy(candidate => candidate.State)
+            .ToList();
+        if (steps.Count == 0)
+            return;
+
+        TutorialStepPlan? step;
+        if (TutorialPlantsPlaced >= tutorial.RequiredPlants)
+            step = steps[^1];
+        else if (TutorialState < steps[0].State)
+            step = steps[0];
+        else
+            step = null;
+
+        if (step == null || step.State <= TutorialState)
+            return;
+        TutorialState = step.State;
+        ApplyTutorialStep(step);
+    }
+
+    private void ApplyTutorialStep(TutorialStepPlan step)
+    {
+        if (step.SunCountdownTicks is { } sun)
+        {
+            SkySunCountdown = sun;
+            _tutorialSunReleased = true;
+        }
+
+        if (step.ZombieCountdownTicks is { } zombieCountdown)
+        {
+            Waves.SetZombieCountdown(zombieCountdown,
+                step.ZombieCountdownStartTicks ?? zombieCountdown);
+        }
     }
 
     public void RemovePlant(PlantEntity plant, bool eaten = false)

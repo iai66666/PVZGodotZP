@@ -17,11 +17,12 @@ public class WaveTests
     }
 
     [Fact]
-    public void Level1_FirstWaveSpawnsOnTick1800()
+    public void Level1_FirstWaveSpawnsOnTutorialCountdown100()
     {
         var world = new World(Data, 1, 1);
+        UnlockLevel1Tutorial(world);
 
-        for (var i = 0; i < 1799; i++)
+        for (var i = 0; i < 99; i++)
         {
             world.Step();
         }
@@ -30,7 +31,7 @@ public class WaveTests
 
         world.Step();
 
-        Assert.Equal(1800, world.Tick);
+        Assert.Equal(100, world.Tick);
         Assert.True(world.AliveZombieCount() > 0);
         Assert.Equal(world.Waves.GetWave(0).Count, world.AliveZombieCount());
     }
@@ -118,7 +119,8 @@ public class WaveTests
     public void FirstWave_SetsHealthThresholdBetween50And65Percent()
     {
         var world = new World(Data, 1, 1);
-        while (world.Tick < 1800)
+        UnlockLevel1Tutorial(world);
+        while (world.Tick < 100)
         {
             world.Step();
         }
@@ -130,12 +132,21 @@ public class WaveTests
     public void WaveSpawn_EmitsWaveStartedEvent()
     {
         var world = new World(Data, 1, 1);
-        while (world.Tick < 1800)
+        UnlockLevel1Tutorial(world);
+        while (world.Tick < 100)
         {
             world.Step();
         }
 
         var events = world.Events.Drain();
         Assert.Contains(events, e => e.Type == (int)SimEventType.WaveStarted && e.A == 0);
+    }
+
+    private static void UnlockLevel1Tutorial(World world)
+    {
+        world.SpawnPlant(SimCombat.SeedPeashooter, 4, 2);
+        world.SpawnPlant(SimCombat.SeedPeashooter, 5, 2);
+        Assert.Equal(4, world.TutorialState);
+        Assert.Equal(100, world.Waves.ZombieCountDown);
     }
 }

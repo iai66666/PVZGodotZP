@@ -57,7 +57,9 @@ public sealed class WaveDirector
             }
         }
 
-        ZombieCountDown = _schedule.FirstCountdownTicks;
+        ZombieCountDown = world.IsReplay && _schedule.FirstCountdownReplayTicks > 0
+            ? _schedule.FirstCountdownReplayTicks
+            : _schedule.FirstCountdownTicks;
         ZombieCountDownStart = ZombieCountDown;
     }
 
@@ -73,6 +75,12 @@ public sealed class WaveDirector
 
     public IReadOnlyList<int> GetWave(int index) => _waves[index];
 
+    public void SetZombieCountdown(int countdown, int start)
+    {
+        ZombieCountDown = countdown;
+        ZombieCountDownStart = start;
+    }
+
     /// <summary>Records which wave was active when a mower was consumed; feeds the row weight.</summary>
     public void NoteMowerUsed(int row)
     {
@@ -87,6 +95,11 @@ public sealed class WaveDirector
     public void Update(World world)
     {
         if (world.Phase != GamePhase.Playing || AllWavesSpawned)
+        {
+            return;
+        }
+
+        if (world.TutorialBlocksSpawning)
         {
             return;
         }

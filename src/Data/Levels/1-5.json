@@ -196,8 +196,21 @@
   "ui": {
     "label": "Level 1-5"
   },
+  "reward": {
+    "seeds": [],
+    "money": 0,
+    "text": "TODO: 1-5 reward art"
+  },
   "presentation": {
+    "background": "background1.jpg",
+    "backgroundOffsetX": -220,
+    "hintBand": {
+      "y": 540,
+      "height": 60,
+      "hideAfterFirstZombie": true
+    },
     "gameOverArt": "gameover_1_2.png",
+    "victoryArt": "victory_1_5_todo.png",
     "showShovel": true
   },
   "nextLevel": "1-6"

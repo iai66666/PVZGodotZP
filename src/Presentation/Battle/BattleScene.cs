@@ -386,13 +386,13 @@ public partial class BattleScene : Control
         return _data.Levels.FirstOrDefault(level => string.Equals(level.Id, levelId, StringComparison.Ordinal));
     }
 
-    private void StartLevel(IReadOnlyList<int>? chosenSeeds = null)
+    private void StartLevel(IReadOnlyList<int>? chosenSeeds = null, bool replay = false)
     {
         ClearViews();
         if (_data == null)
             return;
         _currentLevel ??= ResolveInitialLevel();
-        _world = new World(_data, _currentLevel.Index, _seed);
+        _world = new World(_data, _currentLevel.Index, _seed, replay);
         if (chosenSeeds is { Count: > 0 })
         {
             for (var i = 0; i < chosenSeeds.Count && i < SimConstants.SeedBankCapacity; i++)
@@ -810,6 +810,11 @@ public partial class BattleScene : Control
         _zombieSeen = _world.AliveZombieCount() > 0;
         var hintBand = _world.Plan.Definition.Presentation.HintBand;
         _hintBandVisible = hintBand != null && !(hintBand.HideAfterFirstZombie && _zombieSeen);
+        if (IsShovelVisible && !_zombieSeen)
+        {
+            _hint = _shovelMode ? "Click on a plant to dig it up!" : "Click on the shovel to pick it up!";
+            return;
+        }
         if (_selectedSlot >= 0 && !_selectionSuppressed)
         {
             _hint = "Click on the grass to plant your seed!";
@@ -1146,6 +1151,11 @@ public partial class BattleScene : Control
     private Vector2 GridCenter(int column, int row) =>
         new(BoardX + (column + 0.5f) * CellWidth, BoardY + (row + 0.5f) * CellHeight);
 
+    private static int ExpectedReplayCountdown(LevelPlan plan) =>
+        plan.Waves.FirstCountdownReplayTicks > 0
+            ? plan.Waves.FirstCountdownReplayTicks
+            : plan.Waves.FirstCountdownTicks;
+
     // ---------------------------------------------------------------------
     // Retained Choose Your Plants flow (future chooser-mode levels only)
     // ---------------------------------------------------------------------
@@ -1308,7 +1318,7 @@ public partial class BattleScene : Control
 
     private void RestartLevel()
     {
-        StartLevel();
+        StartLevel(replay: true);
         _modalLayer.QueueRedraw();
     }
 
@@ -1329,7 +1339,7 @@ public partial class BattleScene : Control
         _levelEnded = false;
         _paused = false;
         _won = false;
-        StartLevel();
+        StartLevel(replay: true);
     }
 
     // ---------------------------------------------------------------------
@@ -1571,8 +1581,14 @@ public partial class BattleScene : Control
 
         // Hint text.
         if (!_levelEnded && !_paused && _hintBandVisible && _fontHint != null && _hint.Length > 0)
-            _fontHint.DrawCentered(canvas, _hint, new Vector2(400, 452), 0.8f,
+        {
+            var hintBand = _world.Plan.Definition.Presentation.HintBand;
+            var hintCenter = hintBand != null
+                ? new Vector2(400, hintBand.Y + hintBand.Height / 2f)
+                : new Vector2(400, 452);
+            _fontHint.DrawCentered(canvas, _hint, hintCenter, 0.8f,
                 new Color(0.976f, 0.941f, 0.667f), true, Colors.Black, 3);
+        }
 
         // Shovel cursor hint.
         if (_shovelMode && _mouseInside)
@@ -1898,8 +1914,11 @@ public partial class BattleScene : Control
         if (_demo == DemoPhase.Start)
         {
             var firstSeed = plan.Cards.FirstOrDefault()?.SeedIndex ?? peashooter;
-            _world.SpawnPlant(firstSeed, 6, plan.PrimaryRow);
-            _world.SpawnPlant(firstSeed, 7, plan.PrimaryRow);
+            if (plan.Tutorial is not { Enabled: true })
+            {
+                _world.SpawnPlant(firstSeed, 6, plan.PrimaryRow);
+                _world.SpawnPlant(firstSeed, 7, plan.PrimaryRow);
+            }
             _clock.Reset();
             _elapsed = 0;
             _captureDelay = 0.25f;
@@ -1913,13 +1932,26 @@ public partial class BattleScene : Control
         {
             // Show the level's auto-filled bank as plants without changing its sun.
             _world.AutoCollect = false;
+            var startColumn = plan.Cards.Count >= 4 ? 5 : 6;
             for (var i = 0; i < plan.Cards.Count; i++)
-                _world.SpawnPlant(plan.Cards[i].SeedIndex, 6 + i, plan.PrimaryRow);
+            {
+                var column = startColumn + i;
+                if (column > 8)
+                    break;
+                _world.SpawnPlant(plan.Cards[i].SeedIndex, column, plan.PrimaryRow);
+            }
         }
         else
         {
             var firstSeed = plan.Cards.FirstOrDefault()?.SeedIndex ?? 0;
             planted = _world.TryPlant(firstSeed, 7, plan.PrimaryRow);
+            if (_demo == DemoPhase.Battle && planted != null &&
+                plan.Tutorial is { Enabled: true, RequiredPlants: > 1 } &&
+                plan.Cards.Count == 1)
+            {
+                // Demo-only second plant to clear the tutorial's spawn block.
+                _world.SpawnPlant(firstSeed, 6, plan.PrimaryRow);
+            }
         }
         GD.Print($"BATTLE demo={_demo} autoCollect={_world.AutoCollect} planted={(planted?.ToString() ?? "direct")}");
 
@@ -1978,7 +2010,7 @@ public partial class BattleScene : Control
                 {
                     foreach (var row in plan.PlayableRows)
                     {
-                        foreach (var column in new[] { 2, 4, 6, 8 })
+                        foreach (var column in new[] { 1, 2, 3, 4, 5, 6, 7, 8 })
                             _world.SpawnPlant(peashooter, column, row);
                     }
                 }
@@ -2016,7 +2048,7 @@ public partial class BattleScene : Control
                 {
                     foreach (var row in plan.PlayableRows)
                     {
-                        foreach (var column in new[] { 2, 4, 6, 8 })
+                        foreach (var column in new[] { 1, 2, 3, 4, 5, 6, 7, 8 })
                             _world.SpawnPlant(peashooter, column, row);
                     }
                 }
@@ -2095,6 +2127,7 @@ public partial class BattleScene : Control
         Check("auto-filled card identities", cardsMatch);
         Check("mower count matches playable rows", _world.Mowers.Count == plan.PlayableRows.Count);
         Check("wave count matches plan", _world.Waves.NumWaves == plan.Waves.WaveCount);
+        Check("first play countdown matches plan", _world.Waves.ZombieCountDown == plan.Waves.FirstCountdownTicks);
 
         Check("bgm stream loaded", _bgmAvailable && _bgmStream != null);
         var music = definition.Music;
@@ -2126,6 +2159,55 @@ public partial class BattleScene : Control
         else if (plan.Waves.Mode == WaveMode.Script)
         {
             Check("script wave count matches", plan.Waves.ScriptWaves.Count == plan.Waves.WaveCount);
+        }
+
+        if (plan.Tutorial is { Enabled: true, RequiredPlants: > 1 } tutorial)
+        {
+            var tutorialCard = plan.Cards
+                .OrderBy(card => _world.Data.GetPlant(card.SeedIndex).Cost)
+                .ThenBy(card => card.Slot)
+                .First();
+            var initialSunCountdown = _world.SkySunCountdown;
+            var blockedTicks = 0;
+            while (blockedTicks++ < 2000)
+                _world.Step();
+            Check("tutorial blocks zombies before planting",
+                _world.TutorialState == 1 && _world.TutorialBlocksSpawning &&
+                _world.Waves.CurrentWave == 0 && _world.AliveZombieCount() == 0);
+            Check("tutorial blocks sun before planting",
+                _world.SunsFallen == 0 && _world.SkySunCountdown == initialSunCountdown);
+
+            HandleClick(GetCardRect(tutorialCard.Slot).GetCenter());
+            Check("tutorial select card enters state 2", _world.TutorialState == 2);
+            HandleClick(GridCenter(4, plan.PrimaryRow));
+            Check("tutorial first plant enters state 3",
+                _world.TutorialState == 3 && _world.TutorialPlantsPlaced == 1);
+            Check("tutorial first plant sets sun countdown 200",
+                _world.SkySunCountdown == 200 && !_world.TutorialBlocksSun);
+            Check("tutorial still blocks wave after one plant",
+                _world.Waves.CurrentWave == 0 && _world.AliveZombieCount() == 0);
+
+            _world.SpawnPlant(tutorialCard.SeedIndex, 5, plan.PrimaryRow);
+            Check("tutorial second plant enters state 4",
+                _world.TutorialState == 4 && _world.TutorialPlantsPlaced == 2 &&
+                !_world.TutorialBlocksSpawning);
+            Check("tutorial state 4 sets zombie countdown 100",
+                _world.Waves.ZombieCountDown == 100 && _world.Waves.ZombieCountDownStart == 100);
+            for (var tick = 0; tick < 110; tick++)
+            {
+                _world.Step();
+                ConsumeEvents();
+            }
+            Check("tutorial first wave starts after countdown",
+                _world.Waves.CurrentWave >= 1 && _world.AliveZombieCount() > 0);
+
+            RestartLevel();
+            Check("tutorial restart state 1", _world.TutorialState == 1 &&
+                                               _world.TutorialPlantsPlaced == 0 &&
+                                               _world.TutorialBlocksSpawning &&
+                                               _world.TutorialBlocksSun);
+            Check("tutorial restart uses firstCountdownReplay",
+                _world.Waves.ZombieCountDown == ExpectedReplayCountdown(plan));
         }
 
         var cheapest = plan.Cards
@@ -2164,6 +2246,8 @@ public partial class BattleScene : Control
             RestartLevel();
             Check("restart resets plan", _world.Plan.Id == plan.Id && _world.Tick == 0 &&
                                           _world.Sun == plan.StartingSun && _world.Plants.Count == 0);
+            Check("restart uses firstCountdownReplay",
+                _world.Waves.ZombieCountDown == ExpectedReplayCountdown(plan));
 
             var lastRow = plan.PlayableRows[^1];
             HandleClick(GetCardRect(cheapest.Slot).GetCenter());

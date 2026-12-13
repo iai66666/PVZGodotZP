@@ -278,7 +278,7 @@ public class CombatTests
     [Fact]
     public void SkySun_FirstSpawnIsBetween425And700Ticks()
     {
-        var world = new World(Data, 1, 1);
+        var world = new World(Data, 2, 1);
         var firstSunTick = -1;
 
         for (var i = 0; i < 800; i++)
@@ -296,7 +296,7 @@ public class CombatTests
     [Fact]
     public void CollectSun_Adds25AndRemovesCoin()
     {
-        var world = new World(Data, 1, 1);
+        var world = new World(Data, 2, 1);
         var guard = 0;
         while (world.Coins.Count == 0 && guard++ < 1000)
         {
@@ -392,7 +392,7 @@ public class CombatTests
     [Fact]
     public void SecondSkySun_UsesGrowthFormulaRange()
     {
-        var world = new World(Data, 1, 1);
+        var world = new World(Data, 2, 1);
         while (world.Coins.Count == 0)
         {
             world.Step();

@@ -10,17 +10,68 @@ public class LevelFlowTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Level1_WithoutPlanting_EventuallyLoses()
+    public void Level1_WithoutPlanting_TutorialBlocksSpawning()
     {
         var world = new World(Data, 1, 1234);
 
-        while (world.Phase == GamePhase.Playing && world.Tick < 40000)
+        while (world.Phase == GamePhase.Playing && world.Tick < 5000)
         {
             world.Step();
         }
 
-        Assert.Equal(GamePhase.Lost, world.Phase);
-        Assert.Contains(world.Events.Drain(), e => e.Type == (int)SimEventType.LevelLost);
+        Assert.Equal(GamePhase.Playing, world.Phase);
+        Assert.Equal(1, world.TutorialState);
+        Assert.True(world.TutorialBlocksSpawning);
+        Assert.Equal(0, world.AliveZombieCount());
+        Assert.Equal(0, world.SunsFallen);
+    }
+
+    [Fact]
+    public void Level1_Tutorial_FirstPlantSunThenSecondPlantCountdown100()
+    {
+        var world = new World(Data, 1, 1);
+        Assert.True(world.SelectCard(0));
+        Assert.Equal(2, world.TutorialState);
+        Assert.NotNull(world.TryPlant(0, 4, 2));
+        Assert.Equal(3, world.TutorialState);
+        Assert.Equal(200, world.SkySunCountdown);
+        Assert.True(world.TutorialBlocksSpawning);
+
+        world.SpawnPlant(SimCombat.SeedPeashooter, 5, 2);
+        Assert.Equal(4, world.TutorialState);
+        Assert.False(world.TutorialBlocksSpawning);
+        Assert.Equal(100, world.Waves.ZombieCountDown);
+        Assert.Equal(100, world.Waves.ZombieCountDownStart);
+
+        for (var i = 0; i < 100; i++)
+        {
+            world.Step();
+        }
+
+        Assert.Equal(1, world.Waves.CurrentWave);
+        Assert.True(world.AliveZombieCount() > 0);
+    }
+
+    [Fact]
+    public void FirstCountdownReplay_IsUsedOnReplayWorld()
+    {
+        var first = new World(Data, 2, 1);
+        var replay = new World(Data, 2, 1, replay: true);
+        Assert.Equal(5000, first.Waves.ZombieCountDown);
+        Assert.Equal(1800, replay.Waves.ZombieCountDown);
+        Assert.Equal(1800, new World(Data, 1, 1).Waves.ZombieCountDown);
+        Assert.Equal(1800, new World(Data, 1, 1, replay: true).Waves.ZombieCountDown);
+    }
+
+    [Fact]
+    public void Level1_WaveBudgets_ComposeFourWaves()
+    {
+        var world = new World(Data, 1, 1);
+        var counts = Enumerable.Range(0, world.Waves.NumWaves)
+            .Select(index => world.Waves.GetWave(index).Count)
+            .ToArray();
+        Assert.Equal(new[] { 1, 1, 1, 2 }, counts);
+        Assert.Equal(5, counts.Sum());
     }
 
     [Fact]
