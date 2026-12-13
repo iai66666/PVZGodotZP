@@ -59,7 +59,7 @@ public sealed class StartupLocalization
     {
         ["TITLE_LOADING"] = "加载中...",
         ["TITLE_CLICK_START"] = "点击开始",
-        ["MENU_WELCOME_BACK"] = "欢迎回来，我的邻居！",
+        ["MENU_WELCOME_BACK"] = "欢迎回来，我的朋友！",
         ["MENU_START_ADVENTURE"] = "开始冒险吧",
         ["MENU_IF_NOT_YOU"] = "如果这不是你的存档，请点我！",
         ["MENU_HELP_PLACEHOLDER"] = "帮助功能暂未实现。",
@@ -113,6 +113,7 @@ public sealed class StartupLocalization
     public ReanimDefinition? SelectorScreen { get; private set; }
     public int LocalizedReanimTextureCount { get; private set; }
     public List<string> LocalizedReanimSymbols { get; } = new();
+    public bool UsesCleanWelcomeSign { get; private set; }
     public IReadOnlyList<string> Warnings => _warnings;
 
     public static StartupLocalization Load(StartupAssets assets, string requested)
@@ -476,12 +477,31 @@ public sealed class StartupLocalization
             var reanimRoot = Path.Combine(sharedRoot, "reanim");
             if (Directory.Exists(reanimRoot))
             {
+                // Opaque CN background/cloud/tree JPEGs must never replace the EN
+                // selector background (that produced the large black center). Only
+                // alpha-bearing buttons and wood signs may be overlaid.
+                var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "SelectorScreen_Adventure_button",
+                    "SelectorScreen_Challenges_button",
+                    "SelectorScreen_StartAdventure_Button1",
+                    "SelectorScreen_Survival_button",
+                    "SelectorScreen_Vasebreaker_button",
+                    "SelectorScreen_WoodSign1",
+                    "SelectorScreen_WoodSign2",
+                };
+                var cleanWelcome = Path.Combine(reanimRoot, "SelectorScreen_WoodSign1_clean.png");
+                var useCleanWelcome = localization.IsChinese && File.Exists(cleanWelcome);
                 foreach (var file in Directory.GetFiles(reanimRoot, "*.*", SearchOption.TopDirectoryOnly))
                 {
                     var extension = Path.GetExtension(file).ToLowerInvariant();
                     if (extension != ".png" && extension != ".jpg" && extension != ".jpeg")
                         continue;
                     var fileStem = Path.GetFileNameWithoutExtension(file);
+                    if (!allowed.Contains(fileStem))
+                        continue;
+                    if (fileStem.Equals("SelectorScreen_WoodSign1", StringComparison.OrdinalIgnoreCase) && useCleanWelcome)
+                        continue;
                     var symbol = definition.ImageFiles
                         .Where(pair => string.Equals(
                             Path.GetFileNameWithoutExtension(pair.Value.Replace('\\', '/')),
@@ -498,6 +518,22 @@ public sealed class StartupLocalization
                     {
                         localization.LocalizedReanimTextureCount++;
                         localization.LocalizedReanimSymbols.Add(symbol);
+                    }
+                }
+                if (useCleanWelcome)
+                {
+                    var symbol = definition.ImageFiles
+                        .FirstOrDefault(pair => string.Equals(
+                            Path.GetFileNameWithoutExtension(pair.Value.Replace('\\', '/')),
+                            "SelectorScreen_WoodSign1",
+                            StringComparison.OrdinalIgnoreCase))
+                        .Key;
+                    var texture = localization._menuAssets.TextureAbsolute(cleanWelcome);
+                    if (!string.IsNullOrEmpty(symbol) && texture != null && definition.OverrideTexture(symbol, texture))
+                    {
+                        localization.LocalizedReanimTextureCount++;
+                        localization.LocalizedReanimSymbols.Add(symbol);
+                        localization.UsesCleanWelcomeSign = true;
                     }
                 }
             }

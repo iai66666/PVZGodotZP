@@ -72,6 +72,7 @@ public partial class SelectorMenuScreen : Control
     private SubViewport? _handViewport;
     private SubViewportContainer? _handContainer;
     private MenuText? _profileName;
+    private MenuText? _welcome;
     private MenuText? _levelLabel;
     private MenuToast? _toast;
     private OptionsOverlay? _options;
@@ -430,6 +431,11 @@ public partial class SelectorMenuScreen : Control
             _profileName.Visible = true;
             UpdateProfileNamePosition();
         }
+        if (_welcome != null)
+        {
+            _welcome.Visible = true;
+            UpdateProfileNamePosition();
+        }
         StartupFrameCapture.Mark("sign");
         LogEvent("selector_open_done_sign");
     }
@@ -442,9 +448,11 @@ public partial class SelectorMenuScreen : Control
         // "if this is not you" board). The name follows WoodSign1 while it drops.
         var sign = _menu.GetTrackTransform("woodsign1").Origin;
         var nameOffset = _localization?.IsChinese == true
-            ? new Vector2(115.1f, 115.9f)
+            ? new Vector2(116.5f, 115.9f)
             : new Vector2(115.1f, 93.9f);
         _profileName.Position = sign + nameOffset;
+        if (_welcome != null)
+            _welcome.Position = sign + new Vector2(41.5f, 72f);
     }
 
     private void CreateMenuButtons()
@@ -527,6 +535,29 @@ public partial class SelectorMenuScreen : Control
             GetTree().Quit();
         };
         _labelButtons.Add(quit);
+
+        if (_localization?.IsChinese == true && _localization.UsesCleanWelcomeSign && _font16 != null)
+        {
+            var welcomeText = _localization.Get("MENU_WELCOME_BACK");
+            var measured = _font16.Measure(welcomeText, 1f);
+            var welcomeScale = measured > 200f ? Math.Max(0.6f, 200f / measured) : 1f;
+            _welcome = new MenuText
+            {
+                Name = "WelcomeText",
+                Font = _font16,
+                Text = welcomeText,
+                TextScale = welcomeScale,
+                Fill = new Color(0.33f, 0.66f, 0.10f),
+                Outline = new Color(0.06f, 0.10f, 0.03f),
+                OutlinePixels = 1,
+                Alignment = HorizontalAlignment.Center,
+                Position = new Vector2(64f, 64f),
+                Size = new Vector2(210f, 24f),
+                Visible = false,
+                ZIndex = 50,
+            };
+            AddChild(_welcome);
+        }
 
         _profileName = new MenuText
         {

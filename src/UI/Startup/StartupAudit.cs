@@ -45,6 +45,18 @@ public partial class StartupAudit : Node
                 ok = false;
                 GD.Print("LOCALE TEST FAIL localized Options/Help/Quit images missing");
             }
+            if (!localization.UsesCleanWelcomeSign)
+            {
+                ok = false;
+                GD.Print("LOCALE TEST FAIL clean welcome sign not applied");
+            }
+            var welcomeText = localization.Get("MENU_WELCOME_BACK");
+            if (font == null || !font.Covers(welcomeText))
+            {
+                ok = false;
+                GD.Print($"LOCALE TEST FAIL welcome glyphs text={welcomeText}");
+            }
+            GD.Print($"LOCALE TEST welcome={welcomeText} width={font?.Measure(welcomeText, 1f):F1}");
             var titleLogo = localization.TitleLogo();
             if (titleLogo == null)
             {
