@@ -200,5 +200,12 @@
     "victoryArt": "victory_1_1.png",
     "gameOverArt": "gameover_1_2.png"
   },
-  "nextLevel": "1-2"
+  "nextLevel": "1-2",
+  "reward": {
+    "seeds": [
+      "SUNFLOWER"
+    ],
+    "money": 0,
+    "text": "You got a new plant!"
+  }
 }

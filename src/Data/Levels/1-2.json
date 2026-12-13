@@ -173,5 +173,12 @@
     "victoryArt": "victory_1_2.png",
     "gameOverArt": "gameover_1_2.png"
   },
-  "nextLevel": "1-3"
+  "nextLevel": "1-3",
+  "reward": {
+    "seeds": [
+      "CHERRY_BOMB"
+    ],
+    "money": 0,
+    "text": "You got a new plant!"
+  }
 }

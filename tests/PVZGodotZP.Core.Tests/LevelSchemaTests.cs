@@ -108,15 +108,36 @@ public class LevelSchemaTests
     }
 
     [Fact]
-    public void SeedBanks_AreExplicitSeedIdLists()
+    public void SeedBanks_MatchOriginalUnlockProgress()
     {
         var data = Data;
 
+        // 1-1..1-7: fixed bank, first N SeedTypes (N from GetAwardSeedForLevel).
         Assert.Equal(new[] { "PEASHOOTER" }, data.GetLevel(1).Definition.SeedBank.Seeds.ToArray());
         Assert.Equal(new[] { "PEASHOOTER", "SUNFLOWER" }, data.GetLevel(2).Definition.SeedBank.Seeds.ToArray());
         Assert.Equal(3, data.GetLevel(3).Definition.SeedBank.Seeds.Count);
         Assert.Equal("CHERRY_BOMB", data.GetLevel(3).Definition.SeedBank.Seeds[2]);
-        Assert.Equal(9, data.GetLevel(11).Definition.SeedBank.Seeds.Count);
+        Assert.Equal("locked", data.GetLevel(7).Definition.SeedBank.Mode);
+
+        // 1-8 onward: Choose Your Plants; pool = all currently unlocked seeds.
+        var level8 = data.GetLevel(8).Definition.SeedBank;
+        Assert.Equal("chooser", level8.Mode);
+        Assert.Equal(6, level8.Chooser!.Required);
+        Assert.Equal(7, level8.Chooser.Pool.Count);
+        var level11 = data.GetLevel(11).Definition.SeedBank;
+        Assert.Equal("chooser", level11.Mode);
+        Assert.Equal(6, level11.Chooser!.Required);
+        Assert.Equal(9, level11.Chooser.Pool.Count);
+        Assert.Contains("PUFF_SHROOM", level11.Chooser.Pool);
+        Assert.Equal(40, data.GetLevel(50).Definition.SeedBank.Chooser!.Pool.Count);
+
+        // Rewards follow the same unlock count: first level, shovel level, night transition, final.
+        Assert.Equal("SUNFLOWER", data.GetLevel(1).Definition.Reward!.Seeds.Single());
+        Assert.Equal("CHERRY_BOMB", data.GetLevel(2).Definition.Reward!.Seeds.Single());
+        Assert.Null(data.GetLevel(4).Definition.Reward);
+        Assert.Equal("POTATO_MINE", data.GetLevel(5).Definition.Reward!.Seeds.Single());
+        Assert.Equal("PUFF_SHROOM", data.GetLevel(10).Definition.Reward!.Seeds.Single());
+        Assert.Null(data.GetLevel(50).Definition.Reward);
     }
 
     [Fact]

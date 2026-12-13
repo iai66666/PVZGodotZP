@@ -11,19 +11,38 @@
   },
   "startingSun": 50,
   "seedBank": {
-    "mode": "locked",
-    "seeds": [
-      "PEASHOOTER",
-      "SUNFLOWER",
-      "CHERRY_BOMB",
-      "WALL_NUT",
-      "POTATO_MINE",
-      "SNOW_PEA",
-      "CHOMPER",
-      "REPEATER",
-      "PUFF_SHROOM",
-      "SUN_SHROOM"
-    ]
+    "mode": "chooser",
+    "capacity": 10,
+    "chooser": {
+      "required": 6,
+      "pool": [
+        "PEASHOOTER",
+        "SUNFLOWER",
+        "CHERRY_BOMB",
+        "WALL_NUT",
+        "POTATO_MINE",
+        "SNOW_PEA",
+        "CHOMPER",
+        "REPEATER",
+        "PUFF_SHROOM",
+        "SUN_SHROOM",
+        "FUME_SHROOM",
+        "GRAVE_BUSTER",
+        "HYPNO_SHROOM",
+        "SCAREDY_SHROOM",
+        "ICE_SHROOM",
+        "DOOM_SHROOM",
+        "LILY_PAD",
+        "SQUASH",
+        "THREEPEATER",
+        "TANGLE_KELP",
+        "JALAPENO",
+        "SPIKEWEED",
+        "TORCHWOOD",
+        "TALL_NUT",
+        "SEA_SHROOM"
+      ]
+    }
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -207,5 +226,12 @@
     "gameOverArt": "gameover_1_2.png",
     "showShovel": true
   },
-  "nextLevel": "4-2"
+  "nextLevel": "4-2",
+  "reward": {
+    "seeds": [
+      "PLANTERN"
+    ],
+    "money": 0,
+    "text": "You got a new plant!"
+  }
 }

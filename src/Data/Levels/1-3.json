@@ -201,5 +201,12 @@
     "backgroundOffsetX": -220,
     "gameOverArt": "gameover_1_2.png"
   },
-  "nextLevel": "1-4"
+  "nextLevel": "1-4",
+  "reward": {
+    "seeds": [
+      "WALL_NUT"
+    ],
+    "money": 0,
+    "text": "You got a new plant!"
+  }
 }

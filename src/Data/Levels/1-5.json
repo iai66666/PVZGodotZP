@@ -201,7 +201,7 @@
       "POTATO_MINE"
     ],
     "money": 0,
-    "text": "New plant: POTATO_MINE (reward art TODO)"
+    "text": "You got a new plant!"
   },
   "presentation": {
     "background": "background1.jpg",

@@ -94,7 +94,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `chooser.required` | int | — | chooser 模式必选张数 1..capacity |
 | `chooser.pool` | string[] | `[]` | chooser 可选卡池；空 = 全部植物 |
 
-- `locked`：固定卡槽，玩家不能换（当前 50 关全部使用该模式，保持原行为）。
+- `locked`：固定卡槽，玩家不能换（1-1..1-7 原版固定；`seeds` 按 SeedType 解锁顺序）。
+- 1-8..5-10 原版首通进入 `chooser`（`CHOOSE YOUR PLANTS`）；`capacity=10`，无卡槽升级时 `required=6`，`pool` 为当前已解锁的全部 SeedType。
 - `auto`：按数据自动填槽，无选卡界面。
 - `chooser`：进入选卡界面；`World` 初始卡槽为空，表现层把玩家选择通过 `World.SetCard` 写入。
 - 卡槽里只认 SEED id；`availableSeedCount` 这类"数量"字段已废弃。
@@ -234,7 +235,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 - `reward.seeds` 必须是已存在的 SEED id；`money` 0..999999。
 - `nextLevel` 必须指向同一数据集内存在的关卡；最后一关留空。
-- 当前 50 关只迁移了 `nextLevel` 链（1-1 → 1-2 → … → 5-10）；奖励内容待原版取证，暂为 `null`。
+- 50 关已迁移 `nextLevel` 链与 1-1..5-10 奖励；奖励按原版解锁计数差（每关只在新植物数增加时给出 1 个 SEED），无新植物的关为 `null`。
+- 原版奖励页文本键为 `[NEW_PLANT]`，植物名/说明来自 `gPlantDefs` 名称与 `[<SEED>_TOOLTIP]`；数据只存 `seeds`，文本由表现层本地化。
 
 ## 11. `music` / `ui` / `presentation`
 
@@ -488,7 +490,7 @@ python tools/levelmigrate/migrate_levels.py \
 | `startingSun` | `startingSun` |
 | `firstWaveCountdownTicks` | `waves.firstCountdown` |
 | `waveCount` | `waves.count` |
-| `availableSeedCount` + 植物序号顺序 | `seedBank.seeds`（显式 SEED id，最多 10） |
+| `availableSeedCount` + 植物序号顺序 | `seedBank.seeds`（locked）或 `seedBank.chooser.pool`（chooser） |
 | `allowedZombies` | `allowedZombies`（11-50 由 33×50 允许矩阵覆盖） |
 | —（新增） | `points.budgets[]`（11-50 由 `level_point_budgets.csv` 覆盖） |
 | `waves[]`（显式） | `waves.mode = "script"` + `script[]` |
@@ -501,9 +503,9 @@ python tools/levelmigrate/migrate_levels.py \
 
 1. **WaveDirector 生成**：battle 代理已接入 `WaveBudgetComposer`（points+有 budgets 时按 `forcedZombies → missingZombies → spendBudget` 消费）、行平滑权重与 spawn RNG 顺序（`RandFloat` → `Rand(5)` → `Rand(40)`）。**仍缺**：用 `test_vectors.json` 的 `spawn` 向量逐项对拍（composition 已 10/10 通过）。
 2. **逐波预算数据**：已齐（50 关 / 886 波，1-10 最终提案 + 11-50 CSV/矩阵/波数）。`plainNormals/pointsAfterFlag/pointsAfterMultiplier/introZombie` 为推导记账值（19 关有登场僵尸），不是 CSV 直接字段。
-3. **选卡/解锁进度**：50 关目前都是 `locked`，卡槽取"前 N 个植物"（seedIndex 顺序）；原版按解锁顺序与选卡界面，待进度系统数据（占位）。
+3. **选卡/解锁进度**：1-1..1-7 `locked`；1-8..5-10 `chooser`，`pool` 为 `GetAwardSeedForLevel` 的“前 N 个 SeedType”，`required=6`（无卡槽升级）。卡槽升级后的 `required=10` 仍需按存档进度在运行时覆盖。
 4. **1-1 单行**：wave-re 波次提案的 `terrain.playableRows` 为空；本项目在 1-1 JSON 里显式写 `[2]`，没有代码特例。
-5. **奖励**：仅 1-4…1-10 有临时 `reward`（部分文本含 TODO，解锁顺序/贴图未取证）；2-1…5-10 的 `reward` 仍为空（占位）。
+5. **奖励**：1-1..5-10 已按“解锁计数增加”填 `reward.seeds`（1-1 Sunflower、1-2 Cherry…1-10 Puff、5-8 Melon；1-4/1-9/2-4/2-9/3-4/3-9/4-4/4-9/5-9/5-10 无新植物）。奖励贴图/文本键 `[NEW_PLANT]` 仍由表现层处理。
 6. **表现素材**：2-1…5-10 没有 `presentation.background/victoryArt`（只有 `gameOverArt` 占位）；1-x 的背景/胜利贴图也多为本地临时帧；教学箭头/文案不在数据内。
 7. **specialEvents 执行器**：数据已校验并暴露，尚无消费者；当前 50 关都没有 `specialEvents` 数据。
 8. **MT19937**：`NextUInt32` 保持标准 32 位参考向量；游戏内 `NextBelow`/`NextFloatRange` 已按原版 31 位掩码实现。`NextDouble` 仅保留给非波次用途。

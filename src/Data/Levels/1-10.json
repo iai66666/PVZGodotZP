@@ -12,18 +12,21 @@
   },
   "startingSun": 50,
   "seedBank": {
-    "mode": "locked",
+    "mode": "chooser",
     "capacity": 10,
-    "seeds": [
-      "PEASHOOTER",
-      "SUNFLOWER",
-      "CHERRY_BOMB",
-      "WALL_NUT",
-      "POTATO_MINE",
-      "SNOW_PEA",
-      "CHOMPER",
-      "REPEATER"
-    ]
+    "chooser": {
+      "required": 6,
+      "pool": [
+        "PEASHOOTER",
+        "SUNFLOWER",
+        "CHERRY_BOMB",
+        "WALL_NUT",
+        "POTATO_MINE",
+        "SNOW_PEA",
+        "CHOMPER",
+        "REPEATER"
+      ]
+    }
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -384,9 +387,11 @@
     "label": "Level 1-10"
   },
   "reward": {
-    "seeds": [],
+    "seeds": [
+      "PUFF_SHROOM"
+    ],
     "money": 0,
-    "text": "TODO: 1-10 reward art"
+    "text": "You got a new plant!"
   },
   "presentation": {
     "background": "background1.jpg",
