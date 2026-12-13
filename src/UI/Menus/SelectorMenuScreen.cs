@@ -62,6 +62,7 @@ public partial class SelectorMenuScreen : Control
     private readonly List<ReanimPlayer> _flowers = new();
     private readonly List<bool> _flowerPlaying = new();
     private readonly List<MenuButton> _buttons = new();
+    private MenuButton? _adventureButton;
     private readonly List<MenuButton> _labelButtons = new();
     private readonly RandomNumberGenerator _rng = new();
     private ReanimPlayer? _grass;
@@ -428,9 +429,10 @@ public partial class SelectorMenuScreen : Control
     {
         if (_profileName == null || !_profileName.Visible)
             return;
-        // The profile name is painted on woodsign2; follow its transform while the sign drops.
-        var sign = _menu.GetTrackTransform("woodsign2").Origin;
-        _profileName.Position = sign + new Vector2(112.5f, -40.8f);
+        // Upper board is SelectorScreen_WoodSign1 ("WELCOME BACK,"), not WoodSign2 (the lower
+        // "if this is not you" board). The name follows WoodSign1 while it drops.
+        var sign = _menu.GetTrackTransform("woodsign1").Origin;
+        _profileName.Position = sign + new Vector2(115.1f, 93.9f);
     }
 
     private void CreateMenuButtons()
@@ -449,6 +451,7 @@ public partial class SelectorMenuScreen : Control
                 _menu.GetTrackTransform("SelectorScreen_StartAdventure_button").Origin, false);
             start.Pressed += OnAdventurePressed;
             _buttons.Add(start);
+            _adventureButton = start;
         }
         else if (IsAdvancedProfile && adventureTexture != null)
         {
@@ -457,6 +460,7 @@ public partial class SelectorMenuScreen : Control
                 _menu.GetTrackTransform("SelectorScreen_Adventure_button").Origin, false);
             adventure.Pressed += OnAdventurePressed;
             _buttons.Add(adventure);
+            _adventureButton = adventure;
         }
 
         if (miniTexture != null)
@@ -688,7 +692,7 @@ public partial class SelectorMenuScreen : Control
             {
                 Name = "ZombieHand",
                 Position = new Vector2(-70f, 10f),
-                ZIndex = 10,
+                ZIndex = 35,
             };
             AddChild(_hand);
             _hand.Configure(definition, definition.Animations[0].Name, loop: false, speed: 1f);
@@ -720,8 +724,9 @@ public partial class SelectorMenuScreen : Control
         {
             var dark = (tick / MenuFlashPeriod) % 2 == 0;
             var tint = dark ? new Color(0.31f, 0.31f, 0.31f) : Colors.White;
-            foreach (var button in _buttons)
-                button.Modulate = tint;
+            // GameSelector.cpp flashes only the Adventure button; locked mode stones keep their own state.
+            if (_adventureButton != null)
+                _adventureButton.Modulate = tint;
         }
         if (tick == MenuEvilLaughTick)
             PlaySound(_evilLaugh);
