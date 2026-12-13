@@ -15,6 +15,14 @@ public enum ZombiePhase
     Dying,
 }
 
+/// <summary>Breakable shield state (newspaper: Reading -> Mad when the shield breaks).</summary>
+public enum ZombieShieldState
+{
+    None,
+    Reading,
+    Mad,
+}
+
 public enum CoinMoveKind
 {
     Sky,
@@ -45,6 +53,9 @@ public enum SimEventType
     LevelLost = 13,
     Explosion = 14,
     Chomp = 15,
+
+    /// <summary>Shield destroyed. Source=zombie, A=zombie type index, B=row.</summary>
+    ShieldBroken = 16,
 }
 
 /// <summary>
@@ -62,6 +73,7 @@ public static class SimCombat
     public const int SeedSnowPea = 5;
     public const int SeedChomper = 6;
     public const int SeedRepeater = 7;
+    public const int SeedPuffShroom = 8;
 
     // ZombieType indices (stable, see zombies.json).
     public const int ZombieNormal = 0;
@@ -69,11 +81,13 @@ public static class SimCombat
     public const int ZombieCone = 2;
     public const int ZombiePoleVaulter = 3;
     public const int ZombieBucket = 4;
+    public const int ZombieNewspaper = 5;
 
     public const int PeaDamage = 20;
     public const float PeaSpeed = 3.33f;
     public const int ProjectilePea = 0;
     public const int ProjectileSnowPea = 1;
+    public const int ProjectilePuff = 2;
 
     public const int ChilledTicks = 1000;
     public const float ChilledSpeedFactor = 0.4f;

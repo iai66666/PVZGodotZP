@@ -21,6 +21,9 @@ public sealed class PlantEntity : SimEntity
     public int ActionCounter { get; set; }
     public int SecondaryCounter { get; set; }
     public EntityId TargetId { get; set; }
+
+    /// <summary>Nocturnal plant currently sleeping (day level). Presentation can draw the sleep pose.</summary>
+    public bool Sleeping { get; set; }
 }
 
 public sealed class ZombieEntity : SimEntity
@@ -43,6 +46,9 @@ public sealed class ZombieEntity : SimEntity
     public int VaultTicks { get; set; }
     public float VaultSpeed { get; set; }
     public ZombiePhase Phase { get; set; }
+
+    /// <summary>Newspaper shield state: Reading while the paper is intact, Mad after it breaks.</summary>
+    public ZombieShieldState ShieldState { get; set; }
 }
 
 public sealed class ProjectileEntity : SimEntity
@@ -69,6 +75,19 @@ public sealed class MowerEntity : SimEntity
 {
     public bool Triggered { get; set; }
     public float VelocityX { get; set; }
+}
+
+/// <summary>A gravestone occupying one board cell (spawned from Plan.Graves at board init).</summary>
+public sealed class GraveCell
+{
+    public int Column { get; init; }
+    public int Row { get; init; }
+
+    /// <summary>Presentation counter, original AddAGraveStone sets it to -Rand(50).</summary>
+    public int Counter { get; init; }
+
+    public float X { get; init; }
+    public float Y { get; init; }
 }
 
 public struct CardSlot

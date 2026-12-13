@@ -67,7 +67,9 @@
       "pickWeight": 1000,
       "bodyHealth": 270,
       "helmetHealth": 0,
-      "shieldHealth": 150
+      "shieldHealth": 150,
+      "shieldBreakSpeedMin": 0.89,
+      "shieldBreakSpeedMax": 0.91
     },
     {
       "typeIndex": 6,

@@ -13,6 +13,7 @@ public sealed class World
     private const ulong FnvOffset = 14695981039346656037UL;
     private const ulong FnvPrime = 1099511628211UL;
     private bool _tutorialSunReleased;
+    private readonly List<GraveCell> _graves = new();
 
     public World(GameData data, int levelIndex, uint seed, bool replay = false)
     {
@@ -26,6 +27,8 @@ public sealed class World
         TutorialState = Plan.Tutorial is { Enabled: true } tutorial
             ? tutorial.Steps.FirstOrDefault(step => step.Trigger == "levelStart")?.State ?? 0
             : 0;
+        IsNightLevel = Plan.Terrain is TerrainKind.Night or TerrainKind.Fog;
+        SkySunEnabled = !IsNightLevel;
         Layout = new BoardLayout(Plan.Terrain, Plan.Rows);
         PlayableRows = Plan.PlayableRows.ToArray();
         Rng = new Mt19937(seed);
@@ -48,10 +51,15 @@ public sealed class World
         Pipeline.Set(SimSystemId.Mowers, MowerSystem.Instance);
         Pipeline.Set(SimSystemId.Cards, CardCooldownSystem.Instance);
 
+        InitializeGraves();
         Waves = new WaveDirector(this);
         InitializeSeedBank();
         InitializeMowers();
-        SkySunCountdown = Rng.NextRange(SimCombat.SkySunFirstMin, SimCombat.SkySunFirstMax);
+        // Original 0x40B184: night/fog backgrounds skip the sky-sun countdown entirely,
+        // so they must not consume the RNG draw either.
+        SkySunCountdown = SkySunEnabled
+            ? Rng.NextRange(SimCombat.SkySunFirstMin, SimCombat.SkySunFirstMax)
+            : 0;
     }
 
     public GameData Data { get; }
@@ -65,6 +73,15 @@ public sealed class World
 
     public BoardLayout Layout { get; }
     public IReadOnlyList<int> PlayableRows { get; }
+
+    /// <summary>Night/fog boards have no falling sky sun (original StageIsNight).</summary>
+    public bool IsNightLevel { get; }
+
+    /// <summary>False on night/fog: World must not schedule or spawn sky sun.</summary>
+    public bool SkySunEnabled { get; }
+
+    /// <summary>Gravestones spawned at board init (empty unless the level JSON declares graves).</summary>
+    public IReadOnlyList<GraveCell> Graves => _graves;
     public Mt19937 Rng { get; }
     public uint Seed { get; }
     public bool IsReplay { get; }
@@ -159,7 +176,8 @@ public sealed class World
         }
 
         var card = Cards[slot];
-        if (!card.Active || card.CooldownTicks > 0 || !Layout.InBounds(gridX, gridY) || !IsPlayableRow(gridY))
+        if (!card.Active || card.CooldownTicks > 0 || !Layout.InBounds(gridX, gridY) || !IsPlayableRow(gridY) ||
+            IsGraveAt(gridX, gridY))
         {
             return null;
         }
@@ -356,6 +374,7 @@ public sealed class World
             AnimTicksPerFrame = animTicksPerFrame,
             FromWave = fromWave,
             Phase = ZombiePhase.Walking,
+            ShieldState = zombie.ShieldHealth > 0 ? ZombieShieldState.Reading : ZombieShieldState.None,
         });
 
         Events.Enqueue(new SimEvent((int)SimEventType.ZombieSpawned, id, typeIndex, row, fromWave));
@@ -436,8 +455,62 @@ public sealed class World
 
     public bool IsPlayableRow(int row) => PlayableRows.Contains(row);
 
+    /// <summary>True when a gravestone occupies the cell (planting is blocked).</summary>
+    public bool IsGraveAt(int column, int row)
+    {
+        foreach (var grave in _graves)
+        {
+            if (grave.Column == column && grave.Row == row)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public int GetRandomPlayableRow() =>
         PlayableRows[Rng.NextBelow(PlayableRows.Count)];
+
+    /// <summary>
+    /// Spawns the gravestones declared by Plan.Graves. Rows are random within the playable
+    /// rows and unique per column; Counter = -Rand(counterRandomRange) as in the original
+    /// AddAGraveStone (mGridItemCounter = -Rand(50)).
+    /// </summary>
+    private void InitializeGraves()
+    {
+        foreach (var site in Plan.Graves)
+        {
+            var usedRows = new HashSet<int>();
+            for (var i = 0; i < site.Count; i++)
+            {
+                var row = PickGraveRow(usedRows);
+                usedRows.Add(row);
+                var counter = site.CounterRandomRange > 0
+                    ? -Rng.NextBelow(site.CounterRandomRange)
+                    : 0;
+                _graves.Add(new GraveCell
+                {
+                    Column = site.Column,
+                    Row = row,
+                    Counter = counter,
+                    X = Layout.GridToPixelX(site.Column),
+                    Y = Layout.GridToPixelY(site.Column, row),
+                });
+            }
+        }
+    }
+
+    private int PickGraveRow(HashSet<int> usedRows)
+    {
+        var candidates = PlayableRows.Where(row => !usedRows.Contains(row)).ToArray();
+        if (candidates.Length == 0)
+        {
+            return PlayableRows[0];
+        }
+
+        return candidates[Rng.NextBelow(candidates.Length)];
+    }
 
     private void InitializeSeedBank()
     {
@@ -603,6 +676,7 @@ public sealed class World
             h = Mix(h, (ulong)zombie.FromWave);
             h = Mix(h, (ulong)zombie.EatCounter);
             h = Mix(h, (ulong)zombie.Phase);
+            h = Mix(h, (ulong)zombie.ShieldState);
             h = Mix(h, zombie.Vaulted ? 1UL : 0UL);
             h = Mix(h, zombie.Dead ? 1UL : 0UL);
         }
@@ -633,6 +707,13 @@ public sealed class World
             h = MixEntity(h, id, mower.X, mower.Y, mower.Row, mower.Column, mower.Health, mower.State);
             h = Mix(h, mower.Triggered ? 1UL : 0UL);
             h = Mix(h, mower.Dead ? 1UL : 0UL);
+        }
+
+        foreach (var grave in _graves)
+        {
+            h = Mix(h, (ulong)(uint)grave.Column);
+            h = Mix(h, (ulong)(uint)grave.Row);
+            h = Mix(h, (ulong)(uint)grave.Counter);
         }
 
         return h;

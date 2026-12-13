@@ -416,6 +416,21 @@ public static class GameDataLoader
             {
                 errors.Add($"Zombie '{zombie.Id}' has non-positive body health.");
             }
+
+            if (zombie.ShieldBreakSpeedMin.HasValue != zombie.ShieldBreakSpeedMax.HasValue)
+            {
+                errors.Add($"Zombie '{zombie.Id}' must set both shieldBreakSpeedMin and shieldBreakSpeedMax.");
+            }
+
+            if (zombie.ShieldBreakSpeedMin is < 0 or > 10 || zombie.ShieldBreakSpeedMax is < 0 or > 10)
+            {
+                errors.Add($"Zombie '{zombie.Id}' shield-break speed is outside 0..10.");
+            }
+
+            if (zombie.ShieldBreakSpeedMin > zombie.ShieldBreakSpeedMax)
+            {
+                errors.Add($"Zombie '{zombie.Id}' shieldBreakSpeedMin must be <= shieldBreakSpeedMax.");
+            }
         }
     }
 

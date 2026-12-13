@@ -98,6 +98,7 @@ public static class SimQueries
             return;
         }
 
+        var hadShield = zombie.ShieldHealth > 0;
         var remaining = damage;
         if (zombie.HelmetHealth > 0)
         {
@@ -118,12 +119,34 @@ public static class SimQueries
             zombie.Health -= remaining;
         }
 
+        if (hadShield && zombie.ShieldHealth <= 0)
+        {
+            BreakShield(world, zombie);
+        }
+
         world.Events.Enqueue(new SimEvent((int)SimEventType.Hit, zombie.Id, damage, zombie.Health, cause));
 
         if (zombie.Health <= 0)
         {
             KillZombie(world, zombie);
         }
+    }
+
+    /// <summary>
+    /// Shield destroyed: newspaper enters MAD, speed switches to the zombie's
+    /// shieldBreakSpeed range (data-driven, default keeps the current speed).
+    /// Emits ShieldBroken so the presentation can play the rip/gasp sequence.
+    /// </summary>
+    private static void BreakShield(World world, ZombieEntity zombie)
+    {
+        zombie.ShieldState = ZombieShieldState.Mad;
+        var def = world.Data.GetZombie(zombie.TypeIndex);
+        if (def.ShieldBreakSpeedMin is { } min && def.ShieldBreakSpeedMax is { } max && max >= min)
+        {
+            zombie.Speed = (float)(min + world.Rng.NextFloatRange(max - min));
+        }
+
+        world.Events.Enqueue(new SimEvent((int)SimEventType.ShieldBroken, zombie.Id, zombie.TypeIndex, zombie.Row));
     }
 
     public static void KillZombie(World world, ZombieEntity zombie)

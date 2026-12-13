@@ -22,6 +22,7 @@ public static class PlantBehaviorTable
         [SimCombat.SeedCherryBomb] = new CherryBombBehavior(),
         [SimCombat.SeedPotatoMine] = new PotatoMineBehavior(),
         [SimCombat.SeedChomper] = new ChomperBehavior(),
+        [SimCombat.SeedPuffShroom] = new ShooterBehavior(false, false, SimCombat.ProjectilePuff),
     };
 
     public static IPlantBehavior For(int seedIndex) =>
@@ -41,23 +42,34 @@ public sealed class ShooterBehavior : IPlantBehavior
 {
     private readonly bool _snow;
     private readonly bool _repeater;
+    private readonly int? _projectileType;
 
-    public ShooterBehavior(bool snow, bool repeater)
+    public ShooterBehavior(bool snow, bool repeater, int? projectileType = null)
     {
         _snow = snow;
         _repeater = repeater;
+        _projectileType = projectileType;
     }
 
     public void Update(World world, PlantEntity plant)
     {
         var def = world.Data.GetPlant(plant.SeedIndex);
 
+        // Nocturnal plants (Puff-shroom) sleep on day levels; presentation reads Sleeping.
+        if (def.Nocturnal && !world.IsNightLevel)
+        {
+            plant.Sleeping = true;
+            return;
+        }
+
+        plant.Sleeping = false;
+
         if (plant.SecondaryCounter > 0)
         {
             plant.SecondaryCounter--;
             if (plant.SecondaryCounter == 0)
             {
-                Fire(world, plant);
+                Fire(world, plant, def);
             }
         }
 
@@ -68,7 +80,7 @@ public sealed class ShooterBehavior : IPlantBehavior
 
         if (plant.ActionCounter == 0 && SimQueries.HasZombieAhead(world, plant.Row, plant.X))
         {
-            Fire(world, plant);
+            Fire(world, plant, def);
             plant.ActionCounter = def.LaunchRateTicks;
             if (_repeater)
             {
@@ -77,10 +89,12 @@ public sealed class ShooterBehavior : IPlantBehavior
         }
     }
 
-    private void Fire(World world, PlantEntity plant)
+    private void Fire(World world, PlantEntity plant, PlantDef def)
     {
-        var projectileType = _snow ? SimCombat.ProjectileSnowPea : SimCombat.ProjectilePea;
-        world.SpawnProjectile(projectileType, SimCombat.PeaDamage, plant.X + 40f, plant.Y - 5f, plant.Row);
+        var projectileType = _projectileType
+            ?? (_snow ? SimCombat.ProjectileSnowPea : SimCombat.ProjectilePea);
+        var damage = def.Damage > 0 ? def.Damage : SimCombat.PeaDamage;
+        world.SpawnProjectile(projectileType, damage, plant.X + 40f, plant.Y - 5f, plant.Row);
         world.Events.Enqueue(new SimEvent((int)SimEventType.Shoot, plant.Id, projectileType));
     }
 }

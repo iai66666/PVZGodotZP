@@ -21,6 +21,9 @@ public sealed class PlantDef
     public int Damage { get; set; }
     public string Projectile { get; set; } = "NONE";
 
+    /// <summary>Nocturnal plants sleep on day levels (Puff-shroom). Presentation reads PlantEntity.Sleeping.</summary>
+    public bool Nocturnal { get; set; }
+
     public bool IsShooter => Subclass == 1;
 }
 
@@ -42,6 +45,11 @@ public sealed class ZombieDef
     public int BodyHealth { get; set; }
     public int HelmetHealth { get; set; }
     public int ShieldHealth { get; set; }
+
+    /// <summary>Speed range after a breakable shield is destroyed (newspaper MAD: 0.89..0.91).
+    /// Null = keep the current speed when the shield breaks.</summary>
+    public double? ShieldBreakSpeedMin { get; set; }
+    public double? ShieldBreakSpeedMax { get; set; }
 
     public int TotalHealth => BodyHealth + HelmetHealth;
 }

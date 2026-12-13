@@ -188,8 +188,8 @@ public sealed class CoinSystem : ISimSystem
 
     private static void UpdateSkySpawn(World world)
     {
-        // Sky sun only falls on day levels; 1-1..1-10 are all day.
-        if (world.Layout.Terrain != TerrainKind.Day)
+        // Original 0x40B184: night/fog boards never spawn sky sun (World.SkySunEnabled).
+        if (!world.SkySunEnabled)
         {
             return;
         }

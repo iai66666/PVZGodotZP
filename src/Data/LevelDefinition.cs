@@ -38,6 +38,9 @@ public sealed class LevelDefinition
 
     [JsonRequired] public LevelTerrainDefinition Terrain { get; set; } = new();
 
+    /// <summary>Gravestone spawn sites; null/empty = no gravestones (night levels use this).</summary>
+    public LevelGravesDefinition? Graves { get; set; }
+
     [JsonRequired] public int StartingSun { get; set; }
 
     [JsonRequired] public LevelSeedBankDefinition SeedBank { get; set; } = new();
@@ -93,6 +96,25 @@ public sealed class LevelTerrainDefinition
 
     /// <summary>可种植/可出怪的行（0 起）；空表示全部行。</summary>
     public List<int> PlayableRows { get; set; } = new();
+}
+
+/// <summary>Gravestone spawn sites (schema v2). One entry per column; rows are chosen randomly at board init.</summary>
+public sealed class LevelGravesDefinition
+{
+    public List<LevelGraveColumnDefinition> Columns { get; set; } = new();
+}
+
+/// <summary>Gravestones for one board column.</summary>
+public sealed class LevelGraveColumnDefinition
+{
+    /// <summary>Board column (0..8).</summary>
+    public int Column { get; set; }
+
+    /// <summary>Number of gravestones in this column (1..rows).</summary>
+    public int Count { get; set; } = 1;
+
+    /// <summary>Animation counter = -Rand(CounterRandomRange); original uses 50.</summary>
+    public int CounterRandomRange { get; set; } = 50;
 }
 
 /// <summary>开局卡槽（seed bank）。</summary>

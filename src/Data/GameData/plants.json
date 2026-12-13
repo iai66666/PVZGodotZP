@@ -100,7 +100,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PUFF"
+      "projectile": "PUFF",
+      "nocturnal": true
     },
     {
       "seedIndex": 9,

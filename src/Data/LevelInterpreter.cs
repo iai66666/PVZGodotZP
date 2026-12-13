@@ -26,6 +26,14 @@ public enum WaveMode
     Points,
 }
 
+/// <summary>Gravestone site resolved from the level JSON (rows are picked at board init).</summary>
+public sealed class GraveSitePlan
+{
+    public int Column { get; init; }
+    public int Count { get; init; }
+    public int CounterRandomRange { get; init; } = 50;
+}
+
 /// <summary>开局卡槽里的一张卡。</summary>
 public sealed class PlannedCard
 {
@@ -132,6 +140,10 @@ public sealed class LevelPlan
     public TerrainKind Terrain { get; init; }
     public int Rows { get; init; }
     public IReadOnlyList<int> PlayableRows { get; init; } = Array.Empty<int>();
+
+    /// <summary>Gravestone sites to spawn at board init (empty = none).</summary>
+    public IReadOnlyList<GraveSitePlan> Graves { get; init; } = Array.Empty<GraveSitePlan>();
+
     public int StartingSun { get; init; }
     public CardSelectionMode CardSelection { get; init; }
     public IReadOnlyList<PlannedCard> Cards { get; init; } = Array.Empty<PlannedCard>();
@@ -229,6 +241,7 @@ public static class LevelInterpreter
             Terrain = terrain,
             Rows = rows,
             PlayableRows = playableRows,
+            Graves = ResolveGraves(definition),
             StartingSun = definition.StartingSun,
             CardSelection = selectionMode,
             Cards = cards,
@@ -389,6 +402,32 @@ public static class LevelInterpreter
         }
 
         return Enumerable.Range(0, rows).ToArray();
+    }
+
+    private static IReadOnlyList<GraveSitePlan> ResolveGraves(LevelDefinition definition)
+    {
+        if (definition.Graves is null || definition.Graves.Columns.Count == 0)
+        {
+            return Array.Empty<GraveSitePlan>();
+        }
+
+        var sites = new List<GraveSitePlan>(definition.Graves.Columns.Count);
+        foreach (var column in definition.Graves.Columns)
+        {
+            if (column.Count <= 0)
+            {
+                continue;
+            }
+
+            sites.Add(new GraveSitePlan
+            {
+                Column = column.Column,
+                Count = column.Count,
+                CounterRandomRange = Math.Max(0, column.CounterRandomRange),
+            });
+        }
+
+        return sites;
     }
 
     private static IReadOnlyList<PlannedCard> ResolveCards(

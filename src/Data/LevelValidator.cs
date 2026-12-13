@@ -71,6 +71,7 @@ public static class LevelValidator
         }
 
         var rows = ValidateTerrain(definition, source, problems);
+        ValidateGraves(definition, source, rows, problems);
         ValidateSeedBank(definition, source, problems);
         ValidateAllowedZombies(definition, source, problems);
         ValidateWaves(definition, source, problems);
@@ -275,6 +276,56 @@ public static class LevelValidator
         }
 
         return rows;
+    }
+
+    private static void ValidateGraves(LevelDefinition definition, string source, int rows, List<LevelProblem> problems)
+    {
+        if (definition.Graves is null)
+        {
+            return;
+        }
+
+        if (definition.Graves.Columns.Count == 0)
+        {
+            problems.Add(new LevelProblem(source, "$.graves.columns", "must not be empty when graves is present"));
+            return;
+        }
+
+        var perColumn = new Dictionary<int, int>();
+        for (var i = 0; i < definition.Graves.Columns.Count; i++)
+        {
+            var site = definition.Graves.Columns[i];
+            var path = $"$.graves.columns[{i}]";
+            if (site.Column < 0 || site.Column >= BoardGeometry.Columns)
+            {
+                problems.Add(new LevelProblem(source, path + ".column",
+                    $"column {site.Column} outside 0..{BoardGeometry.Columns - 1}"));
+            }
+
+            if (site.Count is < 1 or > 50)
+            {
+                problems.Add(new LevelProblem(source, path + ".count", $"count {site.Count} outside 1..50"));
+            }
+
+            if (site.CounterRandomRange is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, path + ".counterRandomRange",
+                    $"counterRandomRange {site.CounterRandomRange} outside 0..1000"));
+            }
+
+            var column = site.Column;
+            perColumn.TryGetValue(column, out var existing);
+            perColumn[column] = existing + site.Count;
+        }
+
+        foreach (var pair in perColumn)
+        {
+            if (pair.Value > rows)
+            {
+                problems.Add(new LevelProblem(source, "$.graves.columns",
+                    $"column {pair.Key} requests {pair.Value} gravestones but the board has only {rows} rows"));
+            }
+        }
     }
 
     private static void ValidateSeedBank(LevelDefinition definition, string source, List<LevelProblem> problems)

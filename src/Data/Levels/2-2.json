@@ -35,6 +35,22 @@
     "BUCKETHEAD_ZOMBIE",
     "NEWSPAPER_ZOMBIE"
   ],
+  "graves": {
+    "columns": [
+      {
+        "column": 6,
+        "count": 1
+      },
+      {
+        "column": 7,
+        "count": 1
+      },
+      {
+        "column": 8,
+        "count": 2
+      }
+    ]
+  },
   "waves": {
     "mode": "points",
     "count": 20,
