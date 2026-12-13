@@ -1,9 +1,15 @@
 # Tools
 
-计划：
+## assetforge
 
-- `PvzAssetForge`：读取 EN `main.pak`、CN 解包目录，解码 compiled reanim/particle，生成本地素材缓存与哈希清单。
-- `ReanimInspector`：动画预览/字段校验。
-- `ReferenceCompare`：原版与 Godot 截图的本地对比工具。
+`tools/assetforge` 是资源提取/转换工具（Python 3.10+，Pillow + numpy）：
 
-这些工具只处理用户指定的原版安装，不附带素材，也不下载素材。
+- 读取 EN `main.pak`（XOR 0xF7）并逐条校验 size/sha256；
+- 解码 `compiled/reanim`、`compiled/particles` 与 trail；
+- 转换 PopCap ImageFont 为 BMFont；
+- 转换 CN GBK LawnStrings 为 UTF-8；
+- 生成 `assets_local/generated/reanim_test` 本地测试包（4 角色 + Award 粒子）。
+
+用法见 [assetforge/README.md](assetforge/README.md) 与 [docs/ASSET_PIPELINE.md](../docs/ASSET_PIPELINE.md)。
+
+工具只处理用户指定的原版安装，不附带素材，也不联网下载素材；`assets_local/` 被 Git 忽略。

@@ -20,6 +20,11 @@ docs/evidence/
 *.pck
 *.zip
 
+# Python tools
+__pycache__/
+*.py[cod]
+.venv/
+
 # OS / editor
 Thumbs.db
 .DS_Store
