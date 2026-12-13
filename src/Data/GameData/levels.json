@@ -12,7 +12,10 @@
       "waveCount": 4,
       "startingSun": 150,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 1
+      "availableSeedCount": 1,
+      "allowedZombies": [
+        "ZOMBIE"
+      ]
     },
     {
       "index": 2,
@@ -24,7 +27,10 @@
       "waveCount": 6,
       "startingSun": 50,
       "firstWaveCountdownTicks": 5000,
-      "availableSeedCount": 2
+      "availableSeedCount": 2,
+      "allowedZombies": [
+        "ZOMBIE"
+      ]
     },
     {
       "index": 3,
@@ -36,7 +42,11 @@
       "waveCount": 8,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 3
+      "availableSeedCount": 3,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 4,
@@ -48,7 +58,11 @@
       "waveCount": 10,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 4
+      "availableSeedCount": 4,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 5,
@@ -60,7 +74,11 @@
       "waveCount": 8,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 4
+      "availableSeedCount": 4,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 6,
@@ -72,7 +90,12 @@
       "waveCount": 10,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 5
+      "availableSeedCount": 5,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE",
+        "POLE_VAULTING_ZOMBIE"
+      ]
     },
     {
       "index": 7,
@@ -84,7 +107,12 @@
       "waveCount": 20,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 6
+      "availableSeedCount": 6,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE",
+        "POLE_VAULTING_ZOMBIE"
+      ]
     },
     {
       "index": 8,
@@ -96,7 +124,13 @@
       "waveCount": 10,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 7
+      "availableSeedCount": 7,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE",
+        "POLE_VAULTING_ZOMBIE",
+        "BUCKETHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 9,
@@ -108,7 +142,13 @@
       "waveCount": 20,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 8
+      "availableSeedCount": 8,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE",
+        "POLE_VAULTING_ZOMBIE",
+        "BUCKETHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 10,
@@ -120,7 +160,13 @@
       "waveCount": 20,
       "startingSun": 50,
       "firstWaveCountdownTicks": 1800,
-      "availableSeedCount": 8
+      "availableSeedCount": 8,
+      "allowedZombies": [
+        "ZOMBIE",
+        "CONEHEAD_ZOMBIE",
+        "POLE_VAULTING_ZOMBIE",
+        "BUCKETHEAD_ZOMBIE"
+      ]
     },
     {
       "index": 11,

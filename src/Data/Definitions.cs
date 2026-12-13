@@ -72,6 +72,9 @@ public sealed class LevelDef
     public int StartingSun { get; set; }
     public int FirstWaveCountdownTicks { get; set; }
     public int AvailableSeedCount { get; set; }
+
+    /// <summary>Explicit zombie allow list for levels 1..10 (stable ids); empty for levels not yet modelled.</summary>
+    public List<string> AllowedZombies { get; set; } = new();
 }
 
 /// <summary>Validated, in-memory view of the baseline data tables.</summary>

@@ -201,7 +201,17 @@ public static class GameDataLoader
             {
                 errors.Add($"Level {level.Id} availableSeedCount {level.AvailableSeedCount} is outside 1..40.");
             }
+
+            foreach (var zombieId in level.AllowedZombies)
+            {
+                var zombie = data.Zombies.FirstOrDefault(z => z.Id == zombieId);
+                if (zombie is null || zombie.PickWeight <= 0)
+                {
+                    errors.Add($"Level {level.Id} allow list references invalid/zero-weight zombie '{zombieId}'.");
+                }
+            }
         }
+
 
         if (errors.Count > 0)
         {

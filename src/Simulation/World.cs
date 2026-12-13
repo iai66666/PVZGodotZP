@@ -4,8 +4,9 @@ using PVZGodotZP.Data;
 namespace PVZGodotZP.Simulation;
 
 /// <summary>
-/// Minimal deterministic world container for the 1.0.0.1051 baseline.
-/// Holds the pools, economy, card slots and event queue; combat systems are added later.
+/// Deterministic 1.0.0.1051 level world. Owns entity pools, economy, cards, waves and events.
+/// The tick pipeline runs in the fixed order plants -> zombies -> projectiles -> coins -> mowers -> cards,
+/// then the wave director advances (matching the original board update order).
 /// </summary>
 public sealed class World
 {
@@ -30,12 +31,17 @@ public sealed class World
         Cards = new CardSlot[SimConstants.SeedBankCapacity];
 
         Pipeline = new SimulationPipeline();
-        Pipeline.Set(SimSystemId.Plants, NoOpSystem.Instance);
-        Pipeline.Set(SimSystemId.Zombies, NoOpSystem.Instance);
-        Pipeline.Set(SimSystemId.Projectiles, NoOpSystem.Instance);
-        Pipeline.Set(SimSystemId.Coins, NoOpSystem.Instance);
-        Pipeline.Set(SimSystemId.Mowers, NoOpSystem.Instance);
+        Pipeline.Set(SimSystemId.Plants, PlantSystem.Instance);
+        Pipeline.Set(SimSystemId.Zombies, ZombieSystem.Instance);
+        Pipeline.Set(SimSystemId.Projectiles, ProjectileSystem.Instance);
+        Pipeline.Set(SimSystemId.Coins, CoinSystem.Instance);
+        Pipeline.Set(SimSystemId.Mowers, MowerSystem.Instance);
         Pipeline.Set(SimSystemId.Cards, CardCooldownSystem.Instance);
+
+        Waves = new WaveDirector(this);
+        InitializeSeedBank();
+        InitializeMowers();
+        SkySunCountdown = Rng.NextRange(SimCombat.SkySunFirstMin, SimCombat.SkySunFirstMax);
     }
 
     public GameData Data { get; }
@@ -45,9 +51,19 @@ public sealed class World
     public uint Seed { get; }
     public EventQueue Events { get; } = new();
     public SimulationPipeline Pipeline { get; }
+    public WaveDirector Waves { get; }
 
     public int Tick { get; private set; }
     public int Sun { get; set; }
+    public GamePhase Phase { get; private set; } = GamePhase.Playing;
+
+    public int SunsCollected { get; private set; }
+    public int SunsFallen { get; internal set; }
+    public int SkySunCountdown { get; internal set; }
+    public bool AutoCollect { get; set; }
+
+    public int SelectedCardSlot { get; private set; } = -1;
+    public bool ShovelSelected { get; private set; }
 
     public EntityPool<PlantEntity> Plants { get; }
     public EntityPool<ZombieEntity> Zombies { get; }
@@ -59,8 +75,16 @@ public sealed class World
 
     public void Step()
     {
+        if (Phase != GamePhase.Playing)
+        {
+            return;
+        }
+
         Tick++;
         Pipeline.Run(this);
+        Waves.Update(this);
+        CheckLevelEnd();
+        SweepDead();
     }
 
     public void SetCard(int slot, int seedIndex, bool startCooldown = true)
@@ -80,6 +104,95 @@ public sealed class World
         };
     }
 
+    public bool SelectCard(int slot)
+    {
+        if (slot is < 0 or >= SimConstants.SeedBankCapacity || !Cards[slot].Active)
+        {
+            return false;
+        }
+
+        SelectedCardSlot = slot;
+        ShovelSelected = false;
+        return true;
+    }
+
+    public void SelectShovel()
+    {
+        ShovelSelected = true;
+        SelectedCardSlot = -1;
+    }
+
+    public EntityId? TryPlantSelected(int gridX, int gridY) =>
+        SelectedCardSlot >= 0 ? TryPlant(SelectedCardSlot, gridX, gridY) : null;
+
+    /// <summary>Plants the card in <paramref name="slot"/> if ready, affordable and the cell is free.</summary>
+    public EntityId? TryPlant(int slot, int gridX, int gridY)
+    {
+        if (Phase != GamePhase.Playing || slot is < 0 or >= SimConstants.SeedBankCapacity)
+        {
+            return null;
+        }
+
+        var card = Cards[slot];
+        if (!card.Active || card.CooldownTicks > 0 || !Layout.InBounds(gridX, gridY))
+        {
+            return null;
+        }
+
+        if (SimQueries.FindPlantAt(this, gridX, gridY) is not null)
+        {
+            return null;
+        }
+
+        var def = Data.GetPlant(card.SeedIndex);
+        if (Sun < def.Cost)
+        {
+            return null;
+        }
+
+        var id = SpawnPlant(card.SeedIndex, gridX, gridY);
+        Sun -= def.Cost;
+
+        ref var slotRef = ref Cards[slot];
+        slotRef.CooldownTicks = def.RechargeTicks;
+        slotRef.TotalCooldownTicks = def.RechargeTicks;
+        SelectedCardSlot = -1;
+        return id;
+    }
+
+    public bool TryShovel(int gridX, int gridY)
+    {
+        if (Phase != GamePhase.Playing)
+        {
+            return false;
+        }
+
+        var plant = SimQueries.FindPlantAt(this, gridX, gridY);
+        if (plant is null)
+        {
+            return false;
+        }
+
+        RemovePlant(plant);
+        Plants.Free(plant.Id);
+        return true;
+    }
+
+    public bool CollectSun(EntityId id)
+    {
+        if (!Coins.TryGet(id, out var coin) || coin.Dead || coin.CoinType != 0)
+        {
+            return false;
+        }
+
+        Sun += coin.Value;
+        SunsCollected++;
+        coin.Dead = true;
+        Coins.Free(coin.Id);
+        Events.Enqueue(new SimEvent((int)SimEventType.SunCollected, coin.Id, coin.Value));
+        return true;
+    }
+
     public EntityId SpawnPlant(int seedIndex, int gridX, int gridY)
     {
         if (!Layout.InBounds(gridX, gridY))
@@ -88,9 +201,17 @@ public sealed class World
         }
 
         var plant = Data.GetPlant(seedIndex);
-        return Plants.Allocate(id => new PlantEntity
+        var counter = seedIndex switch
         {
-            Id = id,
+            SimCombat.SeedSunflower => Rng.NextRange(SimCombat.SunflowerMin, SimCombat.SunflowerMax + 1),
+            SimCombat.SeedCherryBomb => SimCombat.CherryFuseTicks,
+            SimCombat.SeedPotatoMine => SimCombat.PotatoArmTicks,
+            _ => 0,
+        };
+
+        var id = Plants.Allocate(entityId => new PlantEntity
+        {
+            Id = entityId,
             SeedIndex = seedIndex,
             Column = gridX,
             Row = gridY,
@@ -98,10 +219,26 @@ public sealed class World
             Y = Layout.GridToPixelY(gridX, gridY),
             Health = plant.Health,
             MaxHealth = plant.Health,
+            ActionCounter = counter,
+            SecondaryCounter = 0,
         });
+
+        Events.Enqueue(new SimEvent((int)SimEventType.PlantPlaced, id, seedIndex, gridX, gridY));
+        return id;
     }
 
-    public EntityId SpawnZombie(int typeIndex, int row, int? x = null)
+    public void RemovePlant(PlantEntity plant, bool eaten = false)
+    {
+        if (plant.Dead)
+        {
+            return;
+        }
+
+        plant.Dead = true;
+        Events.Enqueue(new SimEvent((int)SimEventType.PlantRemoved, plant.Id, eaten ? 1 : 0, plant.SeedIndex));
+    }
+
+    public EntityId SpawnZombie(int typeIndex, int row, float? x = null, int fromWave = -1, bool flagWave = false)
     {
         if (row < 0 || row >= Layout.Rows)
         {
@@ -110,9 +247,21 @@ public sealed class World
 
         var zombie = Data.GetZombie(typeIndex);
         var startX = x ?? 780 + Rng.NextBelow(40);
-        return Zombies.Allocate(id => new ZombieEntity
+        if (flagWave)
         {
-            Id = id,
+            startX += 40f;
+        }
+
+        var speed = typeIndex switch
+        {
+            SimCombat.ZombieFlag => 0.45f,
+            SimCombat.ZombiePoleVaulter => 0.66f + (float)Rng.NextDouble() * 0.02f,
+            _ => 0.23f + (float)Rng.NextDouble() * 0.14f,
+        };
+
+        var id = Zombies.Allocate(entityId => new ZombieEntity
+        {
+            Id = entityId,
             TypeIndex = typeIndex,
             Row = row,
             X = startX,
@@ -121,7 +270,13 @@ public sealed class World
             MaxHealth = zombie.BodyHealth,
             HelmetHealth = zombie.HelmetHealth,
             ShieldHealth = zombie.ShieldHealth,
+            Speed = speed,
+            FromWave = fromWave,
+            Phase = ZombiePhase.Walking,
         });
+
+        Events.Enqueue(new SimEvent((int)SimEventType.ZombieSpawned, id, typeIndex, row, fromWave));
+        return id;
     }
 
     public EntityId SpawnProjectile(int projectileType, int damage, float x, float y, int row) =>
@@ -133,6 +288,7 @@ public sealed class World
             X = x,
             Y = y,
             Row = row,
+            VelocityX = SimCombat.PeaSpeed,
         });
 
     public EntityId SpawnCoin(int coinType, int value, float x, float y) =>
@@ -143,6 +299,26 @@ public sealed class World
             Value = value,
             X = x,
             Y = y,
+            TargetY = y,
+            CoinState = CoinState.Idle,
+            LifeTicks = SimCombat.SunLifeTicks,
+        });
+
+    /// <summary>Spawns a falling sun (sky or plant motion). Value is 25 in the 1.0.0.1051 baseline.</summary>
+    public EntityId SpawnSun(float x, float y, CoinMoveKind motion, float targetY, float velocityY, float velocityX, float gravity, int value) =>
+        Coins.Allocate(id => new CoinEntity
+        {
+            Id = id,
+            CoinType = 0,
+            Value = value,
+            X = x,
+            Y = y,
+            TargetY = targetY,
+            VelocityY = velocityY,
+            VelocityX = velocityX,
+            Gravity = gravity,
+            Motion = motion,
+            CoinState = CoinState.Falling,
         });
 
     public EntityId SpawnMower(int row)
@@ -156,23 +332,142 @@ public sealed class World
         {
             Id = id,
             Row = row,
-            X = 0,
-            Y = BoardGeometry.GetPosYBasedOnRow(0, row, Layout.Terrain),
+            X = SimCombat.MowerReadyX,
+            Y = BoardGeometry.GetPosYBasedOnRow(SimCombat.MowerReadyX, row, Layout.Terrain),
         });
     }
 
+    public int AliveZombieCount()
+    {
+        var count = 0;
+        foreach (var (_, zombie) in Zombies.Active())
+        {
+            if (!zombie.Dead)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private void InitializeSeedBank()
+    {
+        var count = Math.Min(Level.AvailableSeedCount, SimConstants.SeedBankCapacity);
+        for (var seedIndex = 0; seedIndex < count; seedIndex++)
+        {
+            SetCard(seedIndex, seedIndex, startCooldown: false);
+        }
+    }
+
+    private void InitializeMowers()
+    {
+        for (var row = 0; row < Layout.Rows; row++)
+        {
+            SpawnMower(row);
+        }
+    }
+
+    private void CheckLevelEnd()
+    {
+        if (Phase != GamePhase.Playing)
+        {
+            return;
+        }
+
+        foreach (var (_, zombie) in Zombies.Active())
+        {
+            if (zombie.Dead || zombie.X >= SimCombat.HouseX)
+            {
+                continue;
+            }
+
+            if (!HasMowerInRow(zombie.Row))
+            {
+                Phase = GamePhase.Lost;
+                Events.Enqueue(new SimEvent((int)SimEventType.LevelLost, default, zombie.TypeIndex, zombie.Row));
+                return;
+            }
+        }
+
+        if (Waves.AllWavesSpawned && AliveZombieCount() == 0)
+        {
+            Phase = GamePhase.Won;
+            Events.Enqueue(new SimEvent((int)SimEventType.LevelWon, default, Level.Index));
+        }
+    }
+
+    private bool HasMowerInRow(int row)
+    {
+        foreach (var (_, mower) in Mowers.Active())
+        {
+            if (!mower.Dead && mower.Row == row)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void SweepDead()
+    {
+        Sweep(Plants);
+        Sweep(Zombies);
+        Sweep(Projectiles);
+        Sweep(Coins);
+        Sweep(Mowers);
+    }
+
+    private static void Sweep<T>(EntityPool<T> pool) where T : class
+    {
+        List<EntityId>? dead = null;
+        foreach (var (id, entity) in pool.Active())
+        {
+            if (entity is SimEntity simEntity && simEntity.Dead)
+            {
+                (dead ??= new List<EntityId>()).Add(id);
+            }
+        }
+
+        if (dead is null)
+        {
+            return;
+        }
+
+        foreach (var id in dead)
+        {
+            pool.Free(id);
+        }
+    }
+
     /// <summary>
-    /// Deterministic FNV-1a state hash over tick, economy, RNG and every active entity in fixed
-    /// kind/slot order. Used by replay tests; not a save format.
+    /// Deterministic FNV-1a state hash over tick, economy, RNG, wave state and every active entity
+    /// in fixed kind/slot order. Used by replay tests; not a save format.
     /// </summary>
     public ulong StateHash()
     {
         var h = FnvOffset;
         h = Mix(h, (ulong)Tick);
         h = Mix(h, (ulong)Sun);
+        h = Mix(h, (ulong)Phase);
         h = Mix(h, (ulong)Layout.Terrain);
         h = Mix(h, (ulong)Layout.Rows);
         h = Mix(h, Rng.StateHash());
+
+        h = Mix(h, (ulong)SunsCollected);
+        h = Mix(h, (ulong)SunsFallen);
+        h = Mix(h, (ulong)SkySunCountdown);
+        h = Mix(h, (ulong)(SelectedCardSlot + 1));
+        h = Mix(h, ShovelSelected ? 1UL : 0UL);
+
+        h = Mix(h, (ulong)Waves.CurrentWave);
+        h = Mix(h, (ulong)Waves.NumWaves);
+        h = Mix(h, (ulong)Waves.ZombieCountDown);
+        h = Mix(h, (ulong)Waves.ZombieCountDownStart);
+        h = Mix(h, (ulong)Waves.HugeWaveCountDown);
+        h = Mix(h, (ulong)Waves.ZombieHealthToNextWave);
+        h = Mix(h, (ulong)Waves.ZombieHealthWaveStart);
 
         for (var i = 0; i < Cards.Length; i++)
         {
@@ -187,6 +482,9 @@ public sealed class World
         {
             h = MixEntity(h, id, plant.X, plant.Y, plant.Row, plant.Column, plant.Health, plant.State);
             h = Mix(h, (ulong)plant.SeedIndex);
+            h = Mix(h, (ulong)plant.ActionCounter);
+            h = Mix(h, (ulong)plant.SecondaryCounter);
+            h = Mix(h, plant.Dead ? 1UL : 0UL);
         }
 
         foreach (var (id, zombie) in Zombies.Active())
@@ -195,6 +493,13 @@ public sealed class World
             h = Mix(h, (ulong)zombie.TypeIndex);
             h = Mix(h, (ulong)zombie.HelmetHealth);
             h = Mix(h, (ulong)zombie.ShieldHealth);
+            h = Mix(h, BitConverter.SingleToUInt32Bits(zombie.Speed));
+            h = Mix(h, (ulong)zombie.ChilledTicks);
+            h = Mix(h, (ulong)zombie.FromWave);
+            h = Mix(h, (ulong)zombie.EatCounter);
+            h = Mix(h, (ulong)zombie.Phase);
+            h = Mix(h, zombie.Vaulted ? 1UL : 0UL);
+            h = Mix(h, zombie.Dead ? 1UL : 0UL);
         }
 
         foreach (var (id, projectile) in Projectiles.Active())
@@ -202,19 +507,27 @@ public sealed class World
             h = MixEntity(h, id, projectile.X, projectile.Y, projectile.Row, projectile.Column, projectile.Health, projectile.State);
             h = Mix(h, (ulong)projectile.ProjectileType);
             h = Mix(h, (ulong)projectile.Damage);
+            h = Mix(h, BitConverter.SingleToUInt32Bits(projectile.VelocityX));
+            h = Mix(h, projectile.Dead ? 1UL : 0UL);
         }
 
         foreach (var (id, coin) in Coins.Active())
         {
             h = MixEntity(h, id, coin.X, coin.Y, coin.Row, coin.Column, coin.Health, coin.State);
-            h = Mix(h, (ulong)coin.CoinType);
             h = Mix(h, (ulong)coin.Value);
+            h = Mix(h, BitConverter.SingleToUInt32Bits(coin.TargetY));
+            h = Mix(h, BitConverter.SingleToUInt32Bits(coin.VelocityY));
+            h = Mix(h, (ulong)coin.Motion);
+            h = Mix(h, (ulong)coin.CoinState);
+            h = Mix(h, (ulong)coin.LifeTicks);
+            h = Mix(h, coin.Dead ? 1UL : 0UL);
         }
 
         foreach (var (id, mower) in Mowers.Active())
         {
             h = MixEntity(h, id, mower.X, mower.Y, mower.Row, mower.Column, mower.Health, mower.State);
             h = Mix(h, mower.Triggered ? 1UL : 0UL);
+            h = Mix(h, mower.Dead ? 1UL : 0UL);
         }
 
         return h;
