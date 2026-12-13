@@ -67,6 +67,7 @@ dotnet build
 & 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe' --headless --path . --import
 ```
 
+> 也可以使用 `scripts/build.ps1` 与 `scripts/run.ps1`（先设置 `GODOT_BIN`）。
 > 具体的资源提取、转换与首次启动向导会在 M1 完成。
 
 ## 目录
