@@ -483,6 +483,7 @@ public partial class BattleScene : Control
     private void StartLevel(IReadOnlyList<int>? chosenSeeds = null, bool replay = false, bool showChooser = true)
     {
         ClearViews();
+        _chooserLayer.Visible = false;
         if (_data == null)
             return;
         _currentLevel ??= ResolveInitialLevel();
@@ -526,6 +527,7 @@ public partial class BattleScene : Control
             ShowSeedChooser();
             return;
         }
+        _chooserLayer.Visible = false;
         _screen = ScreenMode.Battle;
         _audio.Play("ready");
         StartBgm();
@@ -1473,6 +1475,7 @@ public partial class BattleScene : Control
     {
         if (_world == null)
             return;
+        _chooserLayer.Visible = true;
         _screen = ScreenMode.SeedChooser;
         _chooserSelected.Clear();
         _chooserHint = "";
@@ -1531,6 +1534,7 @@ public partial class BattleScene : Control
         var expected = _chooserSelected.ToList();
         HandleChooserClick(LetRockRect.GetCenter());
         check("chooser starts battle", _screen == ScreenMode.Battle);
+        check("chooser layer hidden after start", !_chooserLayer.Visible);
         check("chooser card count", ActiveCardCount() == 6);
         var orderOk = expected.Count == 6 && _world != null;
         for (var i = 0; i < expected.Count; i++)

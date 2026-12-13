@@ -43,7 +43,7 @@ Data-driven from World.Plan/Definition/Terrain; no level-id branches.
 
 ## Tests / screenshots
 
-- 2-1 self-test: chooser6, night no sky sun, 4 graves, Puff cost0,
+- 2-1 self-test: chooser6 (chooser layer hidden after start), night no sky sun, 4 graves, Puff cost0,
   Newspaper270+150/shield break, night assets, night BGM.
 - Screenshots: battle_2_1_chooser, battle_2_1_start, battle_2_1,
   battle_2_1_night (Puff+Newspaper+graves), battle_2_1_win.

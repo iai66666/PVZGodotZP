@@ -228,9 +228,9 @@ check the rise/armed, idle/bite, shooting and run/jump animations.
 - 1-1 81/81; 1-2 71/71; 1-3 70/70; 1-4 71/71.
 - 1-5 74/74 (Dave hidden bank, shovel stage/pickup/remove, skip 1-6).
 - 1-6 71/71; 1-7 71/71.
-- 1-8 85/85; 1-9 85/85 (chooser checks + card order).
-- 1-10 84/84 (chooser checks, skip 2-1).
-- 2-1 87/87 (chooser + night world/graves + Puff 0 cost + Newspaper 270+150
+- 1-8 86/86; 1-9 86/86 (chooser checks + card order + hidden overlay).
+- 1-10 85/85 (chooser checks, skip 2-1).
+- 2-1 88/88 (chooser + night world/graves + Puff 0 cost + Newspaper 270+150
   shield break); graves consume RNG before
   WaveDirector, so the exact composer cross-check is skipped.
 - Bundle checks: 9 plant reanims, 9 packets, 7 zombie reanims (incl. Puffshroom/
