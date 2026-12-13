@@ -183,7 +183,15 @@ public sealed class BitmapFont
         Color? outlineColor = null,
         int outlinePixels = 2)
     {
-        var position = new Vector2(center.X - Measure(text, scale) / 2f, center.Y - LineHeight * scale / 2f);
+        var (inkTop, inkBottom) = InkBounds(text, scale);
+        if (outline)
+        {
+            inkTop -= outlinePixels;
+            inkBottom += outlinePixels;
+        }
+        var position = new Vector2(
+            center.X - Measure(text, scale) / 2f,
+            center.Y - (inkTop + inkBottom) / 2f);
         if (outline)
             DrawWithOutline(canvas, text, position, scale, color, outlineColor ?? Colors.Black, outlinePixels);
         else
@@ -199,8 +207,32 @@ public sealed class BitmapFont
         Color outline,
         int outlinePixels = 2)
     {
-        var position = new Vector2(center.X - Measure(text, scale) / 2f, center.Y - LineHeight * scale / 2f);
+        var (inkTop, inkBottom) = InkBounds(text, scale);
+        var position = new Vector2(
+            center.X - Measure(text, scale) / 2f,
+            center.Y - (inkTop + inkBottom) / 2f);
         DrawBoldWithOutline(canvas, text, position, scale, color, outline, outlinePixels);
+    }
+
+    /// <summary>
+    /// Vertical ink extent of a single line in font units, relative to the drawing origin.
+    /// AssetForge now writes standard BMFont yoffsets (offsetY - ascent); centering the
+    /// line box alone would push text up by one ascent.
+    /// </summary>
+    private (float Top, float Bottom) InkBounds(string text, float scale)
+    {
+        var top = float.MaxValue;
+        var bottom = float.MinValue;
+        foreach (var ch in text)
+        {
+            if (!_glyphs.TryGetValue((int)ch, out var glyph))
+                continue;
+            top = Math.Min(top, glyph.YOffset);
+            bottom = Math.Max(bottom, glyph.YOffset + glyph.Height);
+        }
+        if (top == float.MaxValue)
+            return (0f, LineHeight * scale);
+        return (top * scale, bottom * scale);
     }
 
     /// <summary>Thicker fill than <see cref="DrawWithOutline"/> (used by the small level label).</summary>

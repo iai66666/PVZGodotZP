@@ -35,9 +35,9 @@ public partial class BattleScene : Control
     private const int BoardY = 80;
     private const int CellWidth = 80;
     private const int CellHeight = 100;
-    private const int SeedSlotStartX = 96;
-    private const int SeedSlotStride = 75;
-    private const int SeedSlotWidth = 72;
+    private const int SeedSlotStartX = 95;
+    private const int SeedSlotStride = 59;
+    private const int SeedSlotWidth = 50;
     private const int SeedSlotHeight = 70;
     private const int SeedSlotY = 8;
     private const int BackgroundCropX = 220;
@@ -49,10 +49,12 @@ public partial class BattleScene : Control
     private static readonly Rect2 MenuRect = new(680, 0, 116, 28);
     private static readonly Rect2 ShovelRect = new(470, 8, 70, 72);
     private static readonly Rect2 PausePanel = new(195, 65, 405, 355);
-    private static readonly Rect2 PauseResumeRect = new(315, 205, 180, 36);
-    private static readonly Rect2 PauseRestartRect = new(315, 257, 180, 36);
+    private static readonly Rect2 PauseResumeRect = new(250, 445, 300, 70);
+    private static readonly Rect2 PauseRestartRect = new(280, 290, 240, 45);
     private static readonly Rect2 EndPanel = new(170, 120, 460, 330);
-    private static readonly Rect2 EndRestartRect = new(320, 354, 160, 38);
+    private static readonly Rect2 EndRestartRect = new(330, 505, 140, 35);
+    private static readonly Rect2 LoseRestartRect = new(320, 360, 160, 40);
+    private static readonly Rect2 FallbackRestartRect = new(320, 354, 160, 38);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -66,6 +68,7 @@ public partial class BattleScene : Control
         Planted,
         Battle,
         Cooldown,
+        FinalWave,
         Pause,
         Win,
         Lose,
@@ -135,11 +138,14 @@ public partial class BattleScene : Control
     private bool _keepOpen;
     private bool _selfTest;
     private bool _autoCollectRequested;
+    private bool _muteRequested;
+    private bool _audioTest;
     private float _captureDelay = -1f;
     private float _framesSinceReady;
     private bool _captureQueued;
     private bool _captured;
     private readonly BattleAudioHooks _audio = new();
+    private BattleSoundBank? _soundBank;
 
     public override void _Ready()
     {
@@ -155,6 +161,11 @@ public partial class BattleScene : Control
         _fontSun = _assets.Font("DwarvenTodcraft24");
         _fontHint = _assets.Font("BrianneTod32");
         _fontSmall = _assets.Font("DwarvenTodcraft18");
+
+        _soundBank = new BattleSoundBank(Path.Combine(_assets.RootPath, "sounds"));
+        AddChild(_soundBank);
+        _audio.Bank = _soundBank;
+        _audio.SoundEnabled = !_muteRequested && !_selfTest && _demo == DemoPhase.None;
 
         try
         {
@@ -185,6 +196,14 @@ public partial class BattleScene : Control
         }
 
         GD.Print($"BATTLE assetRoot={_assets.RootPath} textures={_assets.CachedTextureCount} warnings={_assets.Warnings.Count}");
+        GD.Print($"BATTLE soundRoot={_soundBank.SoundRoot} streams={_soundBank.LoadedStreamCount} warnings={_soundBank.Warnings.Count} enabled={_audio.SoundEnabled}");
+        foreach (var warning in _soundBank.Warnings.Take(10))
+            GD.Print($"BATTLE sound warning: {warning}");
+        if (_audioTest)
+        {
+            RunAudioTest();
+            return;
+        }
         foreach (var warning in _assets.Warnings.Take(20))
             GD.Print($"BATTLE asset warning: {warning}");
         GD.Print($"BATTLE level={_levelIndex} levelId={_world?.Level.Id} seed={_seed} playableRows=[{string.Join(",", _world?.PlayableRows ?? Array.Empty<int>())}]");
@@ -292,11 +311,12 @@ public partial class BattleScene : Control
         _selectionSuppressed = false;
         _shovelMode = false;
         _zombieSeen = false;
-        _hintBandVisible = true;
+        _hintBandVisible = _world.PlayableRows.Count == 1;
         _floatingTexts.Clear();
         _particles.Clear();
         _entityLayer.ProcessMode = ProcessModeEnum.Inherit;
         _world.AutoCollect = _autoCollectRequested;
+        _audio.Play("ready");
         UpdateHint();
         QueueRedrawAll();
         GD.Print($"BATTLE started level={_world.Level.Id} sun={_world.Sun} cards={ActiveCardCount()} playableRows=[{string.Join(",", _world.PlayableRows)}]");
@@ -375,6 +395,15 @@ public partial class BattleScene : Control
                     _particles.SpawnBurst(dead.Position + new Vector2(45, 66), new Color(0.45f, 0.4f, 0.3f), 7, 55f, 0.5f, 3f);
                 }
                 break;
+            case SimEventType.ZombieSpawned:
+                _audio.Play("zombie_spawned");
+                break;
+            case SimEventType.PlantPlaced:
+                _audio.Play("plant_placed");
+                if (_plantViews.TryGetValue(evt.Source, out var placedView))
+                    _particles.SpawnBurst(placedView.Position + new Vector2(40, 66),
+                        new Color(0.5f, 0.42f, 0.25f), 5, 26f, 0.35f, 2.3f);
+                break;
             case SimEventType.PlantRemoved:
                 _audio.Play("plant_removed");
                 if (_plantViews.TryGetValue(evt.Source, out var removed))
@@ -393,6 +422,7 @@ public partial class BattleScene : Control
                 UpdateHint();
                 break;
             case SimEventType.HugeWave:
+                _audio.Play("huge_wave");
                 SetHint("A huge wave of zombies is approaching!");
                 break;
             case SimEventType.MowerTriggered:
@@ -400,7 +430,7 @@ public partial class BattleScene : Control
                 _particles.SpawnBurst(new Vector2(24, 378), new Color(0.55f, 0.52f, 0.45f), 6, 32f, 0.5f, 3f);
                 break;
             case SimEventType.LevelWon:
-                _audio.Play("level_won");
+                _audio.Play("win");
                 _won = true;
                 _levelEnded = true;
                 _hintBandVisible = false;
@@ -409,7 +439,7 @@ public partial class BattleScene : Control
                 GD.Print($"BATTLE won level={_world?.Level.Id} tick={_world?.Tick} sun={_world?.Sun}");
                 break;
             case SimEventType.LevelLost:
-                _audio.Play("level_lost");
+                _audio.Play("lose");
                 _won = false;
                 _levelEnded = true;
                 _hintBandVisible = false;
@@ -569,7 +599,7 @@ public partial class BattleScene : Control
         if (_world == null || _paused || _levelEnded)
             return;
         _zombieSeen = _world.AliveZombieCount() > 0;
-        _hintBandVisible = !(_levelIndex == 1 && _zombieSeen);
+        _hintBandVisible = _world.PlayableRows.Count == 1 && !(_levelIndex == 1 && _zombieSeen);
         if (_selectedSlot >= 0 && !_selectionSuppressed)
         {
             _hint = "Click on the grass to plant your seed!";
@@ -664,6 +694,7 @@ public partial class BattleScene : Control
                 if (_levelEnded || _paused)
                     return;
                 _shovelMode = !_shovelMode;
+                _audio.Play("shovel");
                 _selectionSuppressed = false;
                 if (_shovelMode)
                     _selectedSlot = -1;
@@ -696,8 +727,15 @@ public partial class BattleScene : Control
 
         if (_levelEnded)
         {
-            if (EndRestartRect.HasPoint(position))
+            var victoryArt = _assets.Image("victory_1_1.png") != null;
+            var restartRect = _won
+                ? (_levelIndex == 1 && victoryArt ? EndRestartRect : FallbackRestartRect)
+                : LoseRestartRect;
+            if (restartRect.HasPoint(position))
+            {
+                _audio.Play("button");
                 RestartLevel();
+            }
             return;
         }
         if (_paused)
@@ -716,6 +754,7 @@ public partial class BattleScene : Control
         if (_showShovel && ShovelRect.HasPoint(position))
         {
             _shovelMode = !_shovelMode;
+            _audio.Play("shovel");
             if (_shovelMode)
                 _selectedSlot = -1;
             return;
@@ -837,6 +876,7 @@ public partial class BattleScene : Control
         _selectionSuppressed = false;
         _shovelMode = false;
         _world.SelectCard(slot);
+        _audio.Play("card");
         SetHint("Click on the grass to plant your seed!");
     }
 
@@ -857,6 +897,7 @@ public partial class BattleScene : Control
         if (_levelEnded)
             return;
         _paused = !_paused;
+        _audio.Play(_paused ? "pause" : "button");
         _entityLayer.ProcessMode = _paused ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
         _modalLayer.QueueRedraw();
     }
@@ -948,9 +989,7 @@ public partial class BattleScene : Control
                 if (!card.Active)
                     continue;
                 var rect = GetCardRect(slot);
-                var packet = card.SeedIndex == SimCombat.SeedPeashooter
-                    ? _assets.Image("packet_peashooter.png")
-                    : null;
+                var packet = CardPacket(card.SeedIndex);
                 if (packet != null)
                 {
                     canvas.DrawTextureRect(packet, rect, false);
@@ -985,9 +1024,18 @@ public partial class BattleScene : Control
         {
             var def = _world?.Data.GetPlant(seedIndex);
             var cost = def?.Cost.ToString(CultureInfo.InvariantCulture) ?? "?";
-            _fontSmall.DrawCentered(canvas, cost, new Vector2(rect.Position.X + 36, rect.Position.Y + 60),
+            _fontSmall.DrawCentered(canvas, cost, new Vector2(rect.Position.X + 25, rect.Position.Y + 60),
                 0.62f, UiCream);
         }
+    }
+
+    private Texture2D? CardPacket(int seedIndex)
+    {
+        if (seedIndex == SimCombat.SeedPeashooter)
+            return _assets.Image(_levelIndex == 2 ? "packet_peashooter_1_2.png" : "packet_peashooter.png");
+        if (seedIndex == SimCombat.SeedSunflower)
+            return _assets.Image("packet_sunflower.png");
+        return null;
     }
 
     private void DrawMenuButton(CanvasItem canvas)
@@ -1073,18 +1121,21 @@ public partial class BattleScene : Control
         }
 
         // Level label.
-        if (_fontSmall != null)
+        DrawFlagMeter(canvas);
+        var meterVisible = _world.Waves.CurrentWave > 0;
+        var labelName = _levelIndex == 2
+            ? (meterVisible ? "level_label_1_2_meter.png" : "level_label_1_2.png")
+            : (meterVisible ? "level_label_1_1_meter.png" : "level_label_1_1.png");
+        var label = _assets.Image(labelName);
+        if (label != null)
         {
-            var label = _levelIndex == 1 ? _assets.Image("level_label_1_1.png") : null;
-            if (label != null)
-            {
-                canvas.DrawTextureRect(label, new Rect2(705, 572, 95, 28), false);
-            }
-            else
-            {
-                _fontSmall.DrawWithOutline(canvas, $"Level 1-{_world.Level.Sub}",
-                    new Vector2(715, 574), 0.75f, new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
-            }
+            canvas.DrawTextureRect(label,
+                meterVisible ? new Rect2(518, 572, 82, 28) : new Rect2(705, 572, 95, 28), false);
+        }
+        else if (_fontSmall != null)
+        {
+            _fontSmall.DrawWithOutline(canvas, $"Level 1-{_world.Level.Sub}",
+                new Vector2(715, 574), 0.75f, new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
 
         // Hint text.
@@ -1114,6 +1165,51 @@ public partial class BattleScene : Control
         }
     }
 
+    /// <summary>
+    /// Original FlagMeter, shown after the first wave. The bar frame and its green
+    /// interior are separate rows in FlagMeter.png; the zombie head is a static
+    /// decoration at the left and the brain flag marks the current progress.
+    /// Measured from en_14 / en_27: frame at (600,576), plaque at (637,589),
+    /// level label shifts from (705,572) to (518,572) when the meter appears.
+    /// </summary>
+    private void DrawFlagMeter(CanvasItem canvas)
+    {
+        if (_world == null || _world.Waves.CurrentWave <= 0)
+            return;
+        var frame = _assets.Image("FlagMeter.png");
+        var parts = _assets.Image("FlagMeterParts.png");
+        var plaque = _assets.Image("FlagMeterLevelProgress.png");
+        const float meterX = 600f;
+        const float meterY = 576f;
+        var progress = Mathf.Clamp(_world.Waves.CurrentWave / (float)Mathf.Max(1, _world.Waves.NumWaves), 0f, 1f);
+
+        if (frame != null)
+        {
+            canvas.DrawTextureRectRegion(frame, new Rect2(meterX, meterY, 158, 22),
+                new Rect2(0, 0, 158, 22));
+            var fillWidth = 150f * progress;
+            if (fillWidth > 1f)
+            {
+                canvas.DrawTextureRectRegion(frame,
+                    new Rect2(meterX + 4, meterY + 8, fillWidth, 10),
+                    new Rect2(4, 36, fillWidth, 10));
+            }
+        }
+        if (plaque != null)
+            canvas.DrawTextureRect(plaque, new Rect2(637, meterY + 13, 86, 11), false);
+        if (parts != null)
+        {
+            canvas.DrawTextureRectRegion(parts, new Rect2(meterX, meterY - 7, 26, 30),
+                new Rect2(0, 0, 22, 25));
+            if (_levelIndex > 1)
+            {
+                var flagX = meterX + 2f + (158f - 52f) * progress;
+                canvas.DrawTextureRectRegion(parts, new Rect2(flagX, meterY - 26, 30, 25),
+                    new Rect2(45, 0, 30, 25));
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------
     // Modal overlay
     // ---------------------------------------------------------------------
@@ -1121,6 +1217,49 @@ public partial class BattleScene : Control
     {
         if (!_paused && !_levelEnded)
             return;
+
+        if (_levelEnded && _won && _levelIndex == 1)
+        {
+            var victory = _assets.Image("victory_1_1.png");
+            if (victory != null)
+            {
+                canvas.DrawTextureRect(victory, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
+                if (EndRestartRect.HasPoint(_mouse))
+                    canvas.DrawRect(EndRestartRect.Grow(2), new Color(1f, 0.92f, 0.4f, 0.55f), false, 2);
+                return;
+            }
+        }
+
+        if (_paused)
+        {
+            var pausePanel = _assets.Image("pause_panel.png");
+            if (pausePanel != null)
+            {
+                canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
+                canvas.DrawTextureRect(pausePanel, new Rect2(165, 40, 470, 510), false);
+                if (PauseRestartRect.HasPoint(_mouse))
+                    canvas.DrawRect(PauseRestartRect, new Color(1f, 0.92f, 0.4f, 0.35f), false, 2);
+                if (PauseResumeRect.HasPoint(_mouse))
+                    canvas.DrawRect(PauseResumeRect, new Color(1f, 0.92f, 0.4f, 0.35f), false, 2);
+                return;
+            }
+        }
+
+        if (_levelEnded && !_won)
+        {
+            var gameOverPanel = _assets.Image("gameover_panel.png");
+            if (gameOverPanel != null)
+            {
+                canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
+                canvas.DrawTextureRect(gameOverPanel, new Rect2(165, 40, 470, 510), false);
+                DrawTitle(canvas, "THE ZOMBIES ATE YOUR BRAINS!", new Vector2(400, 220), 0.62f);
+                if (_fontHint != null)
+                    _fontHint.DrawCentered(canvas, "The zombies reached your house. Try again!",
+                        new Vector2(400, 266), 0.45f, UiCream);
+                DrawStoneButton(canvas, LoseRestartRect, "TRY AGAIN");
+                return;
+            }
+        }
 
         canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
         var panel = _levelEnded ? EndPanel : PausePanel;
@@ -1131,14 +1270,14 @@ public partial class BattleScene : Control
 
         if (_levelEnded)
         {
-            var title = _won ? "LEVEL 1-1 COMPLETE!" : "THE ZOMBIES ATE YOUR BRAINS!";
+            var title = _won ? $"LEVEL {_world?.Level.Id} COMPLETE!" : "THE ZOMBIES ATE YOUR BRAINS!";
             var subtitle = _won
                 ? "Your lawn survived the first wave."
                 : "The zombies reached your house. Try again!";
             DrawTitle(canvas, title, new Vector2(400, 176));
             if (_fontHint != null)
                 _fontHint.DrawCentered(canvas, subtitle, new Vector2(400, 222), 0.5f, UiCream);
-            DrawStoneButton(canvas, EndRestartRect, "PLAY AGAIN");
+            DrawStoneButton(canvas, _won ? FallbackRestartRect : LoseRestartRect, "PLAY AGAIN");
             return;
         }
 
@@ -1150,10 +1289,10 @@ public partial class BattleScene : Control
         DrawStoneButton(canvas, PauseRestartRect, "RESTART LEVEL");
     }
 
-    private void DrawTitle(CanvasItem canvas, string text, Vector2 center)
+    private void DrawTitle(CanvasItem canvas, string text, Vector2 center, float scale = 0.78f)
     {
         if (_fontHint != null)
-            _fontHint.DrawCentered(canvas, text, center, 0.78f, UiCream, true, Colors.Black, 3);
+            _fontHint.DrawCentered(canvas, text, center, scale, UiCream, true, Colors.Black, 3);
     }
 
     private void DrawStoneButton(CanvasItem canvas, Rect2 rect, string label)
@@ -1168,13 +1307,39 @@ public partial class BattleScene : Control
     // ---------------------------------------------------------------------
     // Demo / screenshot verification
     // ---------------------------------------------------------------------
+    private async void RunAudioTest()
+    {
+        _audio.SoundEnabled = true;
+        foreach (var cue in new[] { "plant_placed", "shoot", "hit", "zombie_spawned", "sun_collected", "mower", "win" })
+        {
+            _audio.Play(cue);
+            await ToSignal(GetTree().CreateTimer(0.12), SceneTreeTimer.SignalName.Timeout);
+        }
+        await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+        GD.Print($"AUDIO TEST streams={_soundBank?.LoadedStreamCount} playing={_soundBank?.PlayingVoiceCount} " +
+                 $"warnings={_soundBank?.Warnings.Count} cues={_audio.Cues.Count}");
+        GetTree().Quit();
+    }
+
     private void PrepareDemo()
     {
         if (_world == null)
             return;
-        _world.AutoCollect = _demo is DemoPhase.Battle or DemoPhase.Win;
-        var planted = _world.TryPlant(0, 7, 2);
-        GD.Print($"BATTLE demo={_demo} autoCollect={_world.AutoCollect} planted={(planted?.ToString() ?? "null")}");
+        _world.AutoCollect = _demo is DemoPhase.Battle or DemoPhase.Win or DemoPhase.FinalWave;
+        EntityId? planted = null;
+        if (_levelIndex == 2 && _demo == DemoPhase.Battle)
+        {
+            // Direct-battle 1-2 demo: keep the starting 50 sun visible and show
+            // both seed packets plus a sunflower/peashooter pair.
+            _world.AutoCollect = false;
+            _world.SpawnPlant(SimCombat.SeedSunflower, 6, 2);
+            _world.SpawnPlant(SimCombat.SeedPeashooter, 7, 2);
+        }
+        else
+        {
+            planted = _world.TryPlant(0, 7, 2);
+        }
+        GD.Print($"BATTLE demo={_demo} autoCollect={_world.AutoCollect} planted={(planted?.ToString() ?? "direct")}");
 
         var ticks = 0;
         switch (_demo)
@@ -1204,7 +1369,8 @@ public partial class BattleScene : Control
             }
             case DemoPhase.Battle:
             {
-                while (ticks++ < 6000)
+                var maxTicks = _levelIndex == 2 ? 9000 : 6000;
+                while (ticks++ < maxTicks)
                 {
                     _world.Step();
                     ConsumeEvents();
@@ -1221,6 +1387,18 @@ public partial class BattleScene : Control
                     }
                     if (visibleZombie)
                         break;
+                }
+                break;
+            }
+            case DemoPhase.FinalWave:
+            {
+                foreach (var column in new[] { 2, 3, 4, 5, 6, 8 })
+                    _world.SpawnPlant(SimCombat.SeedPeashooter, column, 2);
+                while (ticks++ < 30000 && _world.Phase == GamePhase.Playing &&
+                       _world.Waves.CurrentWave < _world.Waves.NumWaves)
+                {
+                    _world.Step();
+                    ConsumeEvents();
                 }
                 break;
             }
@@ -1291,6 +1469,40 @@ public partial class BattleScene : Control
             }
         }
 
+        if (_levelIndex == 2)
+        {
+            Check("1-2 five playable rows", _world.PlayableRows.Count == 5);
+            Check("1-2 two cards", ActiveCardCount() == 2 &&
+                                  _world.Cards[0].SeedIndex == SimCombat.SeedPeashooter &&
+                                  _world.Cards[1].SeedIndex == SimCombat.SeedSunflower);
+            Check("1-2 starts at 50 sun", _world.Sun == 50);
+            Check("1-2 five mowers", _world.Mowers.Count == 5);
+
+            HandleClick(GetCardRect(1).GetCenter());
+            Check("1-2 sunflower card selected", _selectedSlot == 1 && !_selectionSuppressed);
+            HandleClick(new Vector2(520, 320));
+            Check("1-2 sunflower planted col6 row2", _world.Plants.Count == 1 && _world.Sun == 0);
+            foreach (var (_, plant) in _world.Plants.Active())
+                Check("1-2 sunflower grid", plant.SeedIndex == SimCombat.SeedSunflower &&
+                                            plant.Column == 6 && plant.Row == 2);
+
+            HandleClick(GetCardRect(0).GetCenter());
+            Check("1-2 peashooter unaffordable", _selectedSlot == -1);
+
+            RestartLevel();
+            Check("1-2 restart resets sun", _world.Sun == 50 && _world.Plants.Count == 0 && _world.Tick == 0);
+            HandleClick(GetCardRect(1).GetCenter());
+            HandleClick(new Vector2(200, 530));
+            var row4 = false;
+            foreach (var (_, plant) in _world.Plants.Active())
+                row4 |= plant.Column == 2 && plant.Row == 4;
+            Check("1-2 plants on row 4", row4);
+            Check("1-2 audio hooks", _audio.Cues.Count > 0);
+            GD.Print($"SELFTEST SUMMARY level=1-2 passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
+            GetTree().Quit(failed == 0 ? 0 : 1);
+            return;
+        }
+
         HandleClick(new Vector2(132, 43));
         Check("card selected from click", _selectedSlot == 0 && !_selectionSuppressed);
 
@@ -1329,10 +1541,17 @@ public partial class BattleScene : Control
 
         RestartLevel();
         Check("restart resets level", _world.Sun == 150 && _world.Plants.Count == 0 && _world.Tick == 0);
+        HandleClick(new Vector2(700, 10));
+        HandleClick(PauseRestartRect.GetCenter());
+        Check("pause restart button", !_paused && _world.Sun == 150 && _world.Tick == 0);
         _levelEnded = true;
         _won = true;
         HandleClick(EndRestartRect.GetCenter());
         Check("play-again overlay restarts", !_levelEnded && !_won && _world.Tick == 0 && _world.Sun == 150);
+        _levelEnded = true;
+        _won = false;
+        HandleClick(LoseRestartRect.GetCenter());
+        Check("lose try-again restarts", !_levelEnded && !_won && _world.Tick == 0 && _world.Sun == 150);
         Check("audio hooks fired", _audio.Cues.Count > 0);
         GD.Print($"SELFTEST SUMMARY passed={passed} failed={failed} audioCues={_audio.Cues.Count}");
         GetTree().Quit(failed == 0 ? 0 : 1);
@@ -1444,6 +1663,7 @@ public partial class BattleScene : Control
                         "planted" => DemoPhase.Planted,
                         "battle" => DemoPhase.Battle,
                         "cooldown" => DemoPhase.Cooldown,
+                        "finalwave" => DemoPhase.FinalWave,
                         "pause" => DemoPhase.Pause,
                         "win" => DemoPhase.Win,
                         "lose" => DemoPhase.Lose,
@@ -1471,6 +1691,12 @@ public partial class BattleScene : Control
                 case "auto-collect":
                     _autoCollectRequested = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
+                case "mute":
+                    _muteRequested = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
+                case "audio-test":
+                    _audioTest = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
+                    break;
             }
         }
     }
@@ -1492,13 +1718,17 @@ internal partial class BattleDrawNode : Node2D
     public override void _Draw() => DrawAction?.Invoke(this);
 }
 
-/// <summary>Presentation-side sound/music hook. The vertical slice only records cues; audio is stubbed.</summary>
+/// <summary>Presentation-side sound hook. Cue counts are kept for validation; the bank plays the Ogg.</summary>
 public sealed class BattleAudioHooks
 {
     public Dictionary<string, int> Cues { get; } = new(StringComparer.Ordinal);
+    public BattleSoundBank? Bank { get; set; }
+    public bool SoundEnabled { get; set; } = true;
 
     public void Play(string cue)
     {
         Cues[cue] = Cues.TryGetValue(cue, out var count) ? count + 1 : 1;
+        if (SoundEnabled)
+            Bank?.Play(cue);
     }
 }
