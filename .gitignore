@@ -17,6 +17,7 @@ assets_local/*
 build/
 release/
 shots/
+work/
 exports/
 docs/evidence/
 *.pck
