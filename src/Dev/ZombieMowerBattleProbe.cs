@@ -95,9 +95,11 @@ public partial class ZombieMowerBattleProbe : Node
         killBattleTick = _runtime.BattleTick;
         GD.Print($"R6 BATTLE PROBE killTick={killBattleTick} x={actor.State.X:F1} y={actor.State.Y:F1} squashTicks={actor.State.MowerSquashTicks} deathStarted={actor.State.DeathStarted}");
 
-        // The mower hit is applied inside LevelRuntime.Step before the bridge ticks actors, so the
-        // first observable squash cursor is already tick 1 (tick 0 is the hit itself in that Step).
-        int[] samples = { 1, 12, 25, 37, 50, 75, 99 };
+        // LevelRuntime.Step order: Bridge.Tick (zombies) first, then AdvanceMowers. The hit tick T
+        // leaves the squash cursor at 0 (MowDown creates the overlay after zombies updated);
+        // T+1..T+101 are overlay/body updates; T+102 is UpdateMowered DropHead/DropArm/DieWithLoot.
+        int[] samples = { 1, 12, 25, 37, 50, 62, 75, 99, 101, 102 };
+        var actorHandle = actor.State.Handle;
         GD.Print($"R6 BATTLE PROBE firstObservedSquashTick={actor.State.MowerSquashTicks}");
         foreach (var target in samples)
         {
@@ -108,7 +110,7 @@ public partial class ZombieMowerBattleProbe : Node
                 for (var i = 0; i < due; i++)
                 {
                     _runtime.Step();
-                    if (actor.State.MowerSquashTicks >= target)
+                    if (actor.State.MowerSquashTicks >= target || actor.State.RemoveRequested)
                         break;
                 }
             }
@@ -120,31 +122,56 @@ public partial class ZombieMowerBattleProbe : Node
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            var ok = Save(outDir, fps, target);
+            var ok = Save(outDir, fps, $"r8_mower_battle_{fps}_t{target:D2}.png");
             var ov = actor.Sprite?.Body?.OverlayTransform ?? Transform2D.Identity;
-            GD.Print($"R6 BATTLE PROBE shot fps={fps} squashTick={target} battle={_runtime.BattleTick} x={actor.State.X:F2} " +
+            GD.Print($"R8 BATTLE PROBE shot fps={fps} squashTick={actor.State.MowerSquashTicks} battle={_runtime.BattleTick} x={actor.State.X:F2} " +
+                     $"frame={actor.State.MowerSquashFrame:F3} cursor={actor.State.WalkLocalFrame:F3} " +
                      $"overlayX={ov.X.X:F4} overlayY={ov.Y.X:F4} origin=({ov.Origin.X:F2},{ov.Origin.Y:F2}) ok={ok}");
         }
 
-        // Advance to the removal tick (100) and confirm the actor leaves the battle snapshots.
+        // Press the final UpdateMowered tick if the sample loop stopped just before it.
         guard = 0;
-        while (!actor.State.RemoveRequested && guard++ < 3000 && _runtime.Phase == LevelPhase.Battle)
-        {
-            var due = clock.Advance(1d / fps);
-            for (var i = 0; i < due; i++)
-                _runtime.Step();
-        }
+        while (!actor.State.RemoveRequested && guard++ < 10 && _runtime.Phase == LevelPhase.Battle)
+            _runtime.Step();
+        var removed = actor.State.RemoveRequested;
+        var removedTicks = actor.State.MowerSquashTicks;
+        var removedPhase = actor.State.Phase;
+        var hitDrops = actor.State.ArmDropped && actor.State.HeadDropped;
+        var removedAtBattleTick = _runtime.BattleTick;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var aliveSnapshots = 0;
         if (_runtime.Bridge is IActorCombatBridge combat)
         {
             foreach (var s in combat.SnapshotActors())
-                if (s.IsZombie && s.Handle == (int)actor.State.Handle)
+                if (s.IsZombie && s.Handle == actorHandle)
                     aliveSnapshots++;
         }
-        GD.Print($"R6 BATTLE PROBE removed={actor.State.RemoveRequested} squashTicks={actor.State.MowerSquashTicks} " +
-                 $"phase={actor.State.Phase} snapshotsLeft={aliveSnapshots} battleTick={_runtime.BattleTick}");
+        var particlesAfterDrop = 0;
+        foreach (var n in GetTree().GetNodesInGroup("zombie_limb_particle"))
+            if (n is Node2D p2 && GodotObject.IsInstanceValid(p2) && !p2.IsQueuedForDeletion())
+                particlesAfterDrop++;
+        GD.Print($"R8 BATTLE PROBE removed={removed} squashTicks={removedTicks} phase={removedPhase} drops={hitDrops} " +
+                 $"snapshotsLeft={aliveSnapshots} limbParticles={particlesAfterDrop} battleTick={removedAtBattleTick}");
+        // Post-drop frames: the zombie body is gone; the MOWERED_ZOMBIE_HEAD/ARM particles fly up-left.
+        int[] extraTicks = { 2, 6, 12, 24 };
+        var previousExtra = 0;
+        foreach (var extra in extraTicks)
+        {
+            for (var i = previousExtra; i < extra; i++)
+                _runtime.Step();
+            previousExtra = extra;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var aliveNow = 0;
+            foreach (var n in GetTree().GetNodesInGroup("zombie_limb_particle"))
+                if (n is Node2D p2 && GodotObject.IsInstanceValid(p2) && !p2.IsQueuedForDeletion())
+                    aliveNow++;
+            var ok = Save(outDir, fps, $"r8_mower_battle_{fps}_t{removedTicks + extra:D3}.png");
+            GD.Print($"R8 BATTLE PROBE post-drop fps={fps} extra={extra} particles={aliveNow} ok={ok}");
+        }
         GetTree().Quit();
     }
 
@@ -165,14 +192,14 @@ public partial class ZombieMowerBattleProbe : Node
         return null;
     }
 
-    private bool Save(string directory, int fps, int target)
+    private bool Save(string directory, int fps, string fileName)
     {
         var image = GetViewport().GetTexture().GetImage();
         if (image is null)
             return false;
         if (image.GetWidth() != 800 || image.GetHeight() != 600)
             image.Resize(800, 600, Image.Interpolation.Bilinear);
-        var path = System.IO.Path.Combine(directory, $"r6_mower_battle_{fps}_t{target:D2}.png");
+        var path = System.IO.Path.Combine(directory, fileName);
         var error = image.SavePng(path);
         GD.Print($"R6 BATTLE PROBE png {path} error={error}");
         return error == Error.Ok;

@@ -19,7 +19,7 @@ public sealed class LimbParticleState
     private readonly float _spinSpeedAtSpawn;
     private readonly float _collisionSpinAtSpawn;
 
-    private LimbParticleState(LimbParticleDefinition definition, float x, float y,
+    private LimbParticleState(LimbParticleDefinition definition, float x, float y, float groundY,
         float vx, float vy, float spinSpeedAtSpawn, float collisionSpinAtSpawn)
     {
         _definition = definition;
@@ -27,7 +27,7 @@ public sealed class LimbParticleState
         Y = y;
         VX = vx;
         VY = vy;
-        _groundY = y + definition.GroundOffsetY;
+        _groundY = groundY;
         _spinSpeedAtSpawn = spinSpeedAtSpawn;
         _collisionSpinAtSpawn = collisionSpinAtSpawn;
     }
@@ -83,7 +83,12 @@ public sealed class LimbParticleState
         var collisionSpin = definition.CollisionSpinMin +
                             (definition.CollisionSpinMax - definition.CollisionSpinMin) * collisionRandom;
 
-        return new LimbParticleState(definition, x, y, vx, vy, spinSpeed, collisionSpin);
+        // Original: particle position = systemCenter + emitterOffset; FIELD_GROUND_CONSTRAINT
+        // compares against systemCenter.y + y (the emitter origin, not the offset position).
+        var startX = x + definition.EmitterOffsetX;
+        var startY = y + definition.EmitterOffsetY;
+        var groundY = y + definition.GroundOffsetY;
+        return new LimbParticleState(definition, startX, startY, groundY, vx, vy, spinSpeed, collisionSpin);
     }
 
     /// <summary>One original 100 Hz particle update.</summary>

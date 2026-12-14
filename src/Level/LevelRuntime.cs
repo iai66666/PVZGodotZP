@@ -182,6 +182,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _battleSun;
     private int _selectedCard = -1;
     private int _skySunCountdown;
+    // Board::mNumSunsFallen: only sky suns (not sunflower suns / collected coins).
+    private int _skySunsFallen;
     private int _waveIndex;
     private int _waveCountdown;
     private int _waveCountdownStart;
@@ -212,15 +214,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private const float MowerAttackHeight = 80f;
     private const float MowerYOffset = 23f; // mPosY = GetPosYBasedOnRow(mPosX+40,row) + 23
 
-    // source-r6 §6：Board::ZombiesWon → CutScene::StartZombiesWon/UpdateZombiesWon。普通僵尸
-    // mPosX<=-100 触发；mCutsceneTime 单位 ms，每 100Hz tick +10，总 11000 ms：
-    //   0      停乐并播 LOSEMUSIC，菜单隐藏；
-    //   1500<t<=3500  Board 右移 0→220（CalcPosition EASE_IN_OUT）露房子；
-    //   5775/5900ms  各播一次 chomp（本机 1.0.0.1051 常量）；
-    //   6000ms  创建 ZombiesWon reanim @x=-220, rate=12, PLAY_ONCE_AND_HOLD, fullscreen 染黑，
-    //           播 scream；
-    //   7000/8000ms  SetShakeOverride;
-    //   11000ms  SetFramesForLayer(anim_screen) + GameOverDialog。
+    // source-r8（local 1.0.0.1051 机器码 0x43c476..0x43c62b 重新校准，Ghidra 的旧 int* 指针
+    // 算术把常量显示成 -100/-225，实际字节偏移是 -0x190/-0x384）：Board::ZombiesWon →
+    // CutScene::StartZombiesWon/UpdateZombiesWon。普通僵尸 mPosX<=-100 且 mHasHead 才触发
+    // （Zombie_CheckForBoardEdge 0x52b280）；mCutsceneTime 单位 ms，每 100Hz tick +10，总 11000 ms：
+    //   t==0           StopAllMusic + StopAllZombieSounds + SOUND_LOSEMUSIC，菜单隐藏；
+    //   1500<t<=3500   Board 右移 0→220（CalcPosition EASE_IN_OUT）露房子；
+    //   t==5100, 5600  两次严格相等 PlayFoley(FOLEY_CHOMP)：[0x6aa284]-0x384 / -0x190，
+    //                  [0x6aa284]=[0x6a5004]+2500=3500+2500=6000；
+    //   t==6000        创建 ZombiesWon reanim @x=-220, rate=12, PLAY_ONCE_AND_HOLD, fullscreen
+    //                  染黑，随后 PlayFoley(FOLEY_SCREAM)（eax=0x55）；
+    //   t==7000/8000   SetShakeOverride;
+    //   t==11000       SetFramesForLayer(anim_screen) + GameOverDialog。
     // 僵尸不换专用动画：WalkIntoHouse 强制 row2/y290 并继续 anim_walk。
     private bool _houseEntryActive;
     private int _houseEntryTicks; // mCutsceneTime: ms (10 per 100Hz Step)
@@ -232,8 +237,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private bool _houseEntryScreamPlayed;
     private const int HouseEntryPanStartMs = 1500;
     private const int HouseEntryPanEndMs = 3500;
-    private const int HouseEntryChomp1Ms = 5775;
-    private const int HouseEntryChomp2Ms = 5900;
+    private const int HouseEntryChomp1Ms = 5100; // 6000 - 0x384 (900)
+    private const int HouseEntryChomp2Ms = 5600; // 6000 - 0x190 (400)
     private const int HouseEntryScreamMs = 6000;
     private const int HouseEntryShakeStartMs = 7000;
     private const int HouseEntryShakeEndMs = 8000;
@@ -242,6 +247,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private const float HouseEntryBoardOffset = 220f;
     private const float ZombieBoardEdgeX = -100f; // Zombie::CheckForBoardEdge ordinary zombie
     private const float HouseEntryWalkPixelsPerMs = 0.03f; // 0.3 px per 100Hz tick
+    // Zombie::CheckForBoardEdge (source-r8 0x52b280): only a zombie with mHasHead!=0 starts
+    // ZombiesWon. A headless zombie (mHasHead==0) does NOT trigger the loss cutscene; once
+    // mX <= edge+70 it takes TakeDamage(1800, 9) instead. ActorSnapshot carries no head
+    // flag, so the bridge's HeadDropped scene event records the handle here.
+    private const float ZombieHeadlessEdgeDamageRange = 70f;
+    private readonly HashSet<int> _headDroppedHandles = new();
 
     // Level award (CoinType::COIN_FINAL_SEED_PACKET): the new-plant packet is thrown
     // by the last zombie, falls on the lawn and is clicked; it then flies to the
@@ -268,6 +279,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int Sun => _battleSun;
     public IReadOnlyList<BattleCardState> BattleCards => _battleCards;
     public IReadOnlyList<SunToken> Suns => _suns;
+    /// <summary>Number of natural sky suns that have fallen this battle (original mNumSunsFallen).</summary>
+    public int SkySunsFallen => _skySunsFallen;
+    /// <summary>Ticks until the next sky sun drop (mSunCountDown after the last spawn).</summary>
+    public int SkySunCountdown => _skySunCountdown;
     public IReadOnlyList<BattleProjectile> Projectiles => _projectiles;
     public int SelectedCard => _selectedCard;
     public int PlantsPlaced => _plantsPlaced;
@@ -513,9 +528,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // FUN_004586E0: a zombie whose GetZombieRect overlaps GetLawnMowerAttackRect
                 // by >0 triggers LawnMower::MowZombie. Its READY branch is StartMower() +
                 // mChompCounter = 25 + zombie->MowDown() (no early x<40 trigger).
+                // READY (state==1) skips a still-living zombie whose head is gone
+                // (mHasHead==0): Zombie::MowDown drops the head only at T+102. The
+                // Running (state==2) branch below deliberately does NOT apply this gate.
                 foreach (var snapshot in combat.SnapshotActors())
                 {
-                    if (!MowerOverlapsZombie(mower, snapshot))
+                    if (snapshot.HeadDropped || !MowerOverlapsZombie(mower, snapshot))
                         continue;
                     StartMower(mower, snapshot.X);
                     mower.ChompTicks = 25;
@@ -593,7 +611,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void MowZombie(MowerRuntime mower, ActorSnapshot snapshot, IActorCombatBridge combat)
     {
         // LawnMower::MowZombie (FUN_00458540): FOLEY_SPLAT + Zombie::MowDown. The Mower
-        // damage starts the 100-tick LawnMoweredZombie locator overlay (Actors unchanged).
+        // damage starts the LawnMoweredZombie locator overlay: T+1..T+101 overlay updates
+        // (mAnimTime 0->1), T+102 UpdateMowered DropHead/DropArm -> DieWithLoot (zombie-r8).
         combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
         Audio.PlaySfx("splat.ogg", -4f);
         mower.Kills++;
@@ -933,6 +952,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
 
         _skySunCountdown = _rng.NextRange(425, 701);
+        _skySunsFallen = 0;
+        _plantingParticles.Clear();
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
@@ -1036,6 +1057,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _selectedCard = -1;
         _plantsPlaced++;
         Audio.PlayCue("plant_placed");
+        // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
+        // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
+        // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
+        _plantingParticles.Spawn(BoardGeometry.GridToPixelX(gridX) + 41f,
+            BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f, gridY);
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
         OnPlantPlaced();
@@ -1083,7 +1109,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _waveCountdown = Math.Min(_waveCountdown, 99);
         // 原版教学状态 4：zombieCountdown = zombieCountdownStart = 100，血量提前按新起点算。
         _waveCountdownStart = _waveCountdown;
-        _skySunCountdown = 425 + _rng.NextBelow(526);
+        // Keep the same countdown curve if the tutorial path is enabled later.
+        _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
         GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
 
@@ -1133,6 +1160,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
 
         UpdateSuns();
+        // Original Board::Update ticks the particle systems before projectiles;
+        // planting particles are spawned in the click handler and already had one
+        // constructor Update, so this advances existing effects once per 100 Hz tick.
+        _plantingParticles.Advance();
         // Original Board::Update calls mEffectSystem->Update() before projectiles, so this
         // advances existing impact particles first; a projectile hit then spawns a new
         // system already advanced once by its constructor (first draw = t=0).
@@ -1192,13 +1223,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         if (--_skySunCountdown > 0)
             return;
-        var row = Plan.PlayableRows.Count > 0
-            ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
-            : 0;
-        var x = 60 + _rng.NextBelow(680);
-        var targetY = BoardGeometry.GridToPixelY(0, row, Plan.Terrain) + 60;
-        _suns.Add(new SunToken(_nextSunId++, x, -40f, targetY, 0.67f, 25, 0, true, false));
-        _skySunCountdown = 425 + _rng.NextBelow(526);
+        // Board::UpdateSunSpawn (source-r8 §C1; PvZ-Portable Board.cpp L5232-5239):
+        //   n++ ; countdown = min(950, 425 + n*10) + Rand(275)
+        //   AddCoin(RandRangeInt(100,649), 60, COIN_SUN, COIN_MOTION_FROM_SKY)
+        // Coin.cpp L318-323 for COIN_MOTION_FROM_SKY: mGroundY = Rand(250) + 300.
+        // Match the original RNG consumption order: countdown draw, then x, then groundY.
+        // No playable-row draw is consumed for sky sun (the old row/x/ground draws were wrong).
+        _skySunsFallen++;
+        _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
+        var x = 100 + _rng.NextBelow(550);
+        var targetY = 300 + _rng.NextBelow(250);
+        _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false));
     }
 
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
@@ -1511,7 +1546,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         foreach (var snapshot in combat.SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X > ZombieBoardEdgeX)
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            // source-r8 Zombie::CheckForBoardEdge (0x52b280):
+            //   if (mX <= edge && mHasHead)        -> Board::ZombiesWon (0x413400)
+            //   if (mX <= edge+70 && !mHasHead)    -> TakeDamage(1800, 9)
+            // A headless zombie therefore never starts the loss cutscene; it is finished
+            // 70px past the ordinary board edge (before reaching edge -100).
+            if (_headDroppedHandles.Contains(snapshot.Handle))
+            {
+                if (snapshot.X <= ZombieBoardEdgeX + ZombieHeadlessEdgeDamageRange)
+                    combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
+                continue;
+            }
+            if (snapshot.X > ZombieBoardEdgeX)
                 continue;
             if (MowerPhaseFor(snapshot.Row) is MowerPhase.Idle or MowerPhase.Running or MowerPhase.Intro)
                 continue;
@@ -1531,10 +1579,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseEntryChompCount = 0;
         _houseEntryScreamPlayed = false;
         _selectedCard = -1;             // RefreshSeedPacketFromCursor
-        // CutScene::StartZombiesWon: StopAllMusic + SOUND_LOSEMUSIC, menu button hidden.
-        // SFX stay live (user rule).
-        Audio.StopMusic(0.5f);
-        Audio.PlayCue("lose");
+        // CutScene::StartZombiesWon (0x43c3c0): StopAllMusic + StopAllZombieSounds +
+        // SOUND_LOSEMUSIC at mCutsceneTime==0, menu button hidden. SFX voices stay live.
+        PlayStartZombiesWonMusic();
         GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row}->2 " +
                  $"x={zombie.X:F1} (WalkIntoHouse; anim_walk continues, LOSEMUSIC starts now)");
         // Zombie::WalkIntoHouse keeps the real actor alive in mZombies (frozen board).
@@ -1563,27 +1610,27 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _boardShiftX = HouseEntryBoardOffset;
         }
 
-        // Local 1.0.0.1051 constants: chomp at 6000-225=5775 and 6000-100=5900 ms.
-        // Note: mCutsceneTime only takes multiples of 10, so 5775 is reached at 5780
-        // with a >= threshold (the source's exact ==5775 could never fire otherwise).
-        if (t >= HouseEntryChomp1Ms && _houseEntryChompCount == 0)
+        // source-r8: machine code at 0x43c476 loads mCutsceneTime and compares it (strict ==)
+        // with [0x6aa284]-0x384 = 5100 and [0x6aa284]-0x190 = 5600. Both are multiples of the
+        // +10 ms step, so both hit. (Ghidra's int* pointer arithmetic displayed the old
+        // -100/-225 element counts; the byte immediates are -0x384/-0x190.) Each hit calls
+        // PlayFoley(FOLEY_CHOMP, id 5): random chomp/chomp2 variant, not a fixed chomp.ogg.
+        if ((t == HouseEntryChomp1Ms || t == HouseEntryChomp2Ms) && _houseEntryChompCount < 2)
         {
-            _houseEntryChompCount = 1;
-            Audio.PlaySfx("chomp.ogg", -6f);
-        }
-        if (t >= HouseEntryChomp2Ms && _houseEntryChompCount == 1)
-        {
-            _houseEntryChompCount = 2;
-            Audio.PlaySfx("chomp.ogg", -6f);
+            _houseEntryChompCount++;
+            Audio.PlayCue("chomp");
+            GD.Print($"LEVEL house entry chomp #{_houseEntryChompCount}/2 FOLEY_CHOMP(id=5) t={t}ms");
         }
 
-        if (t >= HouseEntryScreamMs && !_houseEntryScreamPlayed)
+        // source-r8 0x43c5db..0x43c62b: at t==6000, after the ZombiesWon reanim is created
+        // and SetFramesForLayer("ZombiesWon") ran, PlayFoley(FOLEY_SCREAM, id 0x55).
+        if (t == HouseEntryScreamMs && !_houseEntryScreamPlayed)
         {
             _houseEntryScreamPlayed = true;
             // Reanim object itself is created by LevelScene from HouseEntryReanimFrame;
             // source also plays FOLEY_SCREAM at this exact ms.
             Audio.PlayCue("scream");
-            GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream t={t}ms");
+            GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream FOLEY_SCREAM(id=0x55) t={t}ms");
         }
 
         if (t == HouseEntryShakeStartMs)
@@ -1750,7 +1797,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _winMusicStarted = true;
         // Board::FadeOutLevel: StopAllMusic then FOLEY_WINMUSIC.
         Audio.StopMusic(0.5f);
-        Audio.PlaySfx("winmusic.ogg", -3f);
+        // PlayCue("win") is the one persistent SOUND_WINMUSIC path. The old extra
+        // PlaySfx("winmusic.ogg", -3f) started the same OGG a second time in the SFX pool.
         Audio.PlayCue("win");
     }
 
@@ -1781,10 +1829,21 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // In real play the row's mower has already been spent before a house entry.
         if (_mowers.TryGetValue(row, out var mower))
             mower.Phase = MowerPhase.Finished;
-        Audio.StopMusic(0.5f);
-        Audio.PlayCue("lose");
+        PlayStartZombiesWonMusic();
         GD.Print($"LEVEL house entry TEST start row={row}->2 startX={startX:F1}");
         return true;
+    }
+
+    /// <summary>
+    /// CutScene::StartZombiesWon (0x43c3c0): StopAllMusic, StopAllZombieSounds, then
+    /// PlaySample(SOUND_LOSEMUSIC) — once at mCutsceneTime==0 (not at 6000 ms).
+    /// The runtime has no per-zombie groan stream to flush here; SFX voices stay live.
+    /// </summary>
+    private void PlayStartZombiesWonMusic()
+    {
+        Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+        GD.Print("LEVEL house entry t=0 StartZombiesWon -> StopAllMusic + SOUND_LOSEMUSIC (lose)");
     }
 
     /// <summary>Test/demo hook: real zombie walk-in (mower already spent) to exercise BeginHouseEntry.</summary>
@@ -1854,6 +1913,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public void Report(ActorSceneEvent sceneEvent)
     {
         _actorEvents.Add(sceneEvent);
+        if (string.Equals(sceneEvent.Kind, "HeadDropped", StringComparison.Ordinal))
+            _headDroppedHandles.Add(sceneEvent.ActorId);
     }
 
     public void PlayCue(string cue)

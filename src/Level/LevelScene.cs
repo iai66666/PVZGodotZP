@@ -100,6 +100,26 @@ public partial class LevelScene : Control
     private const int ChooserCellWidth = 84;
     private const int ChooserCellHeight = 80;
 
+    // AwardScreen (assets-r6 §5; r6_native_ui manifest screens.award): native 800x600
+    // page, screen-space. Positions/colours are the measured native DrawBottom/DrawAwardSeed.
+    //   title baseline y=58 @ x=400 gold (213,159,43); name baseline y=326 white;
+    //   tooltip rect (285,360,230,90) ink (40,50,90); large packet 100x140 at (350,129);
+    //   primary button (324,500,156,42); fade = white 255->0 over 180 updates.
+    private static readonly Rect2 AwardPrimaryRect = new(324, 500, 156, 42);
+    // SeedPacket_Larger.png is the already-2x packet (100x140; normal packet 50x70). The
+    // reference code's Graphics.SetScale(2,2) does NOT enlarge DrawImageF; it only feeds the
+    // cost matrix and the cached-plant offset. Drawing it at 200x280 covers the plant-name
+    // plaque and tooltip (r8b visual audit of captured AwardScreen), so the native rect is
+    // exactly the 100x140 asset at (350,129), centered in the 200-wide green window.
+    private static readonly Rect2 AwardPacketRect = new(350, 129, 100, 140);
+    private static readonly Rect2 AwardDescriptionRect = new(285, 360, 230, 90);
+    // SeedPacketDrawSeed: the cached plant (120x120 with -20,-20 padding, drawn at -20,-20)
+    // resolves to reanim origin (x + 2*5, y + 2*(8+1)) = (360,147), real plant mScale 1.0.
+    private static readonly Vector2 AwardPlantOrigin = new(360f, 147f);
+    private static readonly Color AwardGold = new(213f / 255f, 159f / 255f, 43f / 255f, 1f);
+    private static readonly Color AwardDescriptionInk = new(40f / 255f, 50f / 255f, 90f / 255f, 1f);
+    private const int AwardScreenFadeTicks = 180;
+
     private LevelAssets _assets = null!;
     private GameData _data = null!;
     private LevelDefinition _definition = null!;
@@ -137,6 +157,11 @@ public partial class LevelScene : Control
     private LevelDrawLayer _awardLayer = null!;
     private LevelDrawLayer _awardRaysLayer = null!;
     private LevelDrawLayer _awardStarsLayer = null!;
+    private LevelDrawLayer _awardScreenLayer = null!;
+    private Node2D _awardScreenPlantLayer = null!;
+    private LevelDrawLayer _awardButtonGlowLayer = null!;
+    private LevelDrawLayer _awardScreenFadeLayer = null!;
+    private ProjectileParticleLayer? _plantingParticleLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
     private Node2D _pauseZombieLayer = null!;
@@ -179,6 +204,12 @@ public partial class LevelScene : Control
     private LevelAwardParticles? _awardParticles;
     private bool _awardEffectStarted;
     private Vector2 _awardStarOrigin;
+    private LevelPlantPoseView? _awardPlantPose;
+    private bool _awardNextLevelRequested;
+    private string _awardNextLevelId = string.Empty;
+    private bool _awardCompletionPersisted;
+    private bool _awardSaveFailed;
+    private int _awardSavedLevel;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
     private readonly Dictionary<int, ReanimPlayer> _sunViews = new();
@@ -190,6 +221,8 @@ public partial class LevelScene : Control
     private bool _notified;
     private bool _startApplied;
     private string _levelId = "1-1";
+    // Fallback only for hosts without the StartupTransition autoload (normal play uses it).
+    private static string? _fallbackPendingLevelId;
     private bool _levelFromArgs;
     private string _playerName = "Player";
     private uint _seed = 20261213;
@@ -215,6 +248,7 @@ public partial class LevelScene : Control
     private bool _demoPauseOpened;
     private bool _demoAwardStarted;
     private bool _demoAwardCollected;
+    private bool _demoNextLevelClicked;
     private bool _demoMowerStarted;
     private bool _demoHouseStarted;
     private Vector2? _demoPointer;
@@ -236,8 +270,12 @@ public partial class LevelScene : Control
         ProcessMode = ProcessModeEnum.Always;
         MouseFilter = MouseFilterEnum.Stop;
         ParseArguments(OS.GetCmdlineUserArgs());
-        if (!_levelFromArgs)
-            _levelId = StartupTransition.ConsumePendingLevelId() ?? _levelId;
+        // A pending navigation request (e.g. AwardScreen NEXT LEVEL -> 1-2) always wins,
+        // even when this scene was launched with an explicit --level for automation.
+        var pendingLevelId = StartupTransition.ConsumePendingLevelId() ?? _fallbackPendingLevelId;
+        _fallbackPendingLevelId = null;
+        if (!string.IsNullOrWhiteSpace(pendingLevelId))
+            _levelId = pendingLevelId;
         Engine.MaxFps = _maxFps;
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
@@ -398,6 +436,18 @@ public partial class LevelScene : Control
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
         ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
+        // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
+        // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
+        // tie-broken after the projectile particles; HudLayer (root z50) is added later
+        // in tree order, so it still draws on top of the dirt.
+        _plantingParticleLayer = new ProjectileParticleLayer
+        {
+            Name = "PlantingParticles",
+            ZIndex = 45,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.PlantingParticles.RenderItems,
+        };
+        _entityRoot.AddChild(_plantingParticleLayer);
         // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
         // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
         // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
@@ -472,6 +522,36 @@ public partial class LevelScene : Control
         };
         AddChild(_awardStarsLayer);
 
+        // Native AwardScreen page: drawn only in LevelPhase.Won (screen space, no board
+        // shift). Background/text/button normal layer z64, 2x packet's real plant pose
+        // z64 (added after -> above packet bg), additive hover glow z65, and the native
+        // fullscreen white fade z66 on top of everything (incl. buttons).
+        _awardScreenLayer = new LevelDrawLayer
+        {
+            Name = "AwardScreenLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 64,
+            DrawAction = DrawAwardScreen, Visible = false,
+        };
+        AddChild(_awardScreenLayer);
+        _awardScreenPlantLayer = new Node2D
+        {
+            Name = "AwardScreenPlantLayer", ZIndex = 64, Visible = false,
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(_awardScreenPlantLayer);
+        _awardButtonGlowLayer = new LevelDrawLayer
+        {
+            Name = "AwardButtonGlowLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 65,
+            DrawAction = DrawAwardScreenGlow, Visible = false,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        AddChild(_awardButtonGlowLayer);
+        _awardScreenFadeLayer = new LevelDrawLayer
+        {
+            Name = "AwardScreenFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 66,
+            DrawAction = DrawAwardScreenFade, Visible = false,
+        };
+        AddChild(_awardScreenFadeLayer);
+
         // source-r6 §6: ZombiesWon reanim render order = RENDER_LAYER_SCREEN_FADE (above UI,
         // below dialogs). z66 dark fullscreen fade → z67 reanim at (-220,0) → z68 GameOverDialog.
         _cutsceneDarkLayer = new LevelDrawLayer
@@ -511,10 +591,12 @@ public partial class LevelScene : Control
                      _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
+                     _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
                  })
             layer.ProcessMode = ProcessModeEnum.Always;
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
         _zombiesWonLayer.ProcessMode = ProcessModeEnum.Always;
+        _awardScreenPlantLayer.ProcessMode = ProcessModeEnum.Always;
     }
 
     private void RebuildActorsAndRuntime()
@@ -527,6 +609,12 @@ public partial class LevelScene : Control
         _mowerNodes.Clear();
         _sodRoll?.QueueFree();
         _sodRoll = null;
+        _awardNextLevelRequested = false;
+        _awardNextLevelId = string.Empty;
+        _awardCompletionPersisted = false;
+        _awardSaveFailed = false;
+        _awardParticles = null;
+        _awardEffectStarted = false;
         ResetHouseEntryVisual();
         _bridge.Clear();
 
@@ -546,6 +634,7 @@ public partial class LevelScene : Control
         BuildPauseDialogZombie();
         BuildZombiesWonCutscene();
         BuildPlantPoseViews();
+        BuildAwardPlantPose();
         _sodParticles.Origin = new Vector2(
             _definition.Lawn?.Particles.FirstOrDefault()?.X ?? 35,
             _definition.Lawn?.Particles.FirstOrDefault()?.Y ?? 348);
@@ -557,6 +646,7 @@ public partial class LevelScene : Control
         if (!_startApplied && !string.IsNullOrWhiteSpace(_startPhase))
             ApplyStartPhase(_startPhase);
         _startApplied = true;
+        UpdateAwardScreenVisuals();
     }
 
     private List<Actor> ActivePreviewActors()
@@ -852,13 +942,20 @@ public partial class LevelScene : Control
         var actor = _houseEntryActor!;
         var state = actor.State;
         var ms = _runtime.HouseEntryTicks; // mCutsceneTime ms
-        var walkTicks = Math.Max(0, ms / 10 - 150); // first tick at 1510ms; strict t>1500
+        // source-r8 §A.1.5 / r8-fidelity-gaps E: while t<=1500 Zombie::Update still runs
+        // mZombieAge++ / Animate / UpdateReanim every tick, it only skips
+        // UpdateZombieWalking. The visible pose at 1510ms must therefore carry 151 ticks of
+        // gait-frame phase, while the X displacement only starts at the first t>1500 tick.
+        // Split the animation clock from the movement clock: animTicks advances the carried
+        // frame/cursor from t=0; moveTicks (= animTicks-150) accumulates _ground X only.
+        var animTicks = Math.Max(0, ms / 10);
+        var moveTicks = Math.Max(0, animTicks - 150); // first displacement tick at 1510ms
         actor.Visible = ms > 1500;
         state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
         state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
         (float X, int Frame, float Cursor) gait = state.Definition.Walk is { } walk
             ? AdvanceHouseEntryGait(walk, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
-                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, walkTicks)
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, animTicks, moveTicks)
             : (X: _houseEntryWalkStartX, Frame: _houseEntryWalkStartFrame, Cursor: _houseEntryWalkStartCursor);
         var x = gait.X;
         state.X = x;
@@ -885,18 +982,25 @@ public partial class LevelScene : Control
     ///  - WalkLocalFrame advances rate/100 * (FrameCount-1)/FrameCount and wraps at
     ///    FrameCount-1 (REANIM_LOOP frame-time, not a FrameCount-step cursor).
     /// WalkFrame is the 'before' integer frame (0..FrameCount-2); WalkFrameCursor its fraction.
+    /// animTicks advances the gait clock every tick from cutscene t=0; only the last
+    /// moveTicks of those ticks apply the _ground X displacement (r8 E: hidden 1500ms still
+    /// animates, first ShowZombieWalking at 1510ms is already 151 anim ticks into the walk).
     /// </summary>
     private static (float X, int Frame, float Cursor) AdvanceHouseEntryGait(
-        WalkDefinition walk, string animation, int frame, float cursor, float x, float rate, int ticks)
+        WalkDefinition walk, string animation, int frame, float cursor, float x, float rate,
+        int animTicks, int moveTicks)
     {
         var ground = walk.GroundFor(animation);
         var span = walk.FrameCount - 1f;
-        if (ticks <= 0 || rate <= 0f || span <= 0f || ground.Count < walk.FrameCount)
+        if (animTicks <= 0 || rate <= 0f || span <= 0f || ground.Count < walk.FrameCount)
             return (x, frame, cursor);
-        for (var i = 0; i < ticks; i++)
+        moveTicks = Math.Clamp(moveTicks, 0, animTicks);
+        var firstMoveTick = animTicks - moveTicks;
+        for (var i = 0; i < animTicks; i++)
         {
             var before = Math.Clamp(frame, 0, walk.FrameCount - 2);
-            x -= (ground[before + 1] - ground[before]) * walk.PixelsPerUnit * (rate / 100f);
+            if (i >= firstMoveTick)
+                x -= (ground[before + 1] - ground[before]) * walk.PixelsPerUnit * (rate / 100f);
             var position = before + cursor + rate / 100f * (span / walk.FrameCount);
             while (position >= span)
                 position -= span;
@@ -1232,6 +1336,80 @@ public partial class LevelScene : Control
     }
 
     /// <summary>
+    /// Builds the large-packet AwardScreen real plant art from the actor/reanim pipeline.
+    /// r6-native-ui-assets §5.1: 2x SeedPacketDrawSeed uses Plant::DrawSeedType (real
+    /// reanim, mScale=0.5*2=1.0), NOT packet_plants.png (that is the 1x upgrade-cel path).
+    /// Packet origin (350,129) + 2*(5,8+1) = (360,147). 1-1 reward = SUNFLOWER -> P_02
+    /// -> SunFlower anim_idle first pose. Posed in screen space above AwardScreenLayer.
+    /// </summary>
+    private void BuildAwardPlantPose()
+    {
+        _awardPlantPose?.QueueFree();
+        _awardPlantPose = null;
+        if (_awardScreenPlantLayer == null || _assets.ReanimLibrary == null)
+            return;
+        var seedId = _definition.Reward?.Seeds.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(seedId))
+            return;
+        PlantDef plant;
+        try
+        {
+            plant = _data.GetPlant(seedId);
+            _actorCatalog ??= ActorCatalog.LoadEmbedded();
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL award plant data failed seed={seedId}: {exception.Message}");
+            return;
+        }
+        if (!_bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId) ||
+            !ActorId.TryParse(actorId, out var actorKey) ||
+            !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
+            return;
+        var pose = new LevelPlantPoseView { Name = "AwardPlantPose", Visible = false };
+        _awardScreenPlantLayer.AddChild(pose);
+        try
+        {
+            pose.Configure(definition, _assets.ReanimLibrary);
+            pose.Tint = Colors.White;
+            pose.SetPosePosition(AwardPlantOrigin);
+            _awardPlantPose = pose;
+            GD.Print($"LEVEL award screen plant pose actor={actorId} seed={seedId} " +
+                     $"origin=({AwardPlantOrigin.X},{AwardPlantOrigin.Y}) anim={pose.Body?.CurrentAnimation?.Name}");
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL award plant pose failed actor={actorId}: {exception.Message}");
+            pose.ClearPose();
+            pose.QueueFree();
+        }
+    }
+
+    /// <summary>Show/hide the native AwardScreen layers for LevelPhase.Won and keep them repainting.</summary>
+    private void UpdateAwardScreenVisuals()
+    {
+        if (_awardScreenLayer == null)
+            return;
+        var won = _runtime != null && _runtime.Phase == LevelPhase.Won;
+        _awardScreenLayer.Visible = won;
+        _awardButtonGlowLayer.Visible = won;
+        _awardScreenPlantLayer.Visible = won;
+        _awardScreenFadeLayer.Visible = won && _runtime!.AwardScreenTicks < AwardScreenFadeTicks;
+        if (_awardPlantPose != null)
+        {
+            var showPose = won && _awardPlantPose.IsConfigured;
+            if (_awardPlantPose.Visible != showPose)
+                _awardPlantPose.Visible = showPose;
+        }
+        if (!won)
+            return;
+        _awardScreenLayer.QueueRedraw();
+        _awardButtonGlowLayer.QueueRedraw();
+        if (_awardScreenFadeLayer.Visible)
+            _awardScreenFadeLayer.QueueRedraw();
+    }
+
+    /// <summary>
     /// PlantDrawHeightOffset(board=null, plant=null, seed, -1, -1) for the cursor preview.
     /// Only the special-cased seed types add an offset; P_01 Peashooter is 0.
     /// </summary>
@@ -1442,6 +1620,7 @@ public partial class LevelScene : Control
         UpdatePlantCursorPreview();
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
+        UpdateAwardScreenVisuals();
         _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
@@ -1682,6 +1861,15 @@ public partial class LevelScene : Control
             }
             return;
         }
+        if (_runtime.Phase == LevelPhase.Won)
+        {
+            if (button.ButtonIndex == MouseButton.Left)
+            {
+                HandleAwardScreenClick(button.Position);
+                AcceptEvent();
+            }
+            return;
+        }
         if (button.ButtonIndex != MouseButton.Left)
             return;
         AcceptEvent();
@@ -1706,6 +1894,114 @@ public partial class LevelScene : Control
             _audio.StopMusic(0.3f);
             GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // AwardScreen input / NEXT LEVEL persistence
+    // ---------------------------------------------------------------------
+    /// <summary>AwardScreen::MouseUp: primary GameButton starts the next level. Only the
+    /// visible NEXT LEVEL! stone button is active for 1-1 (the MAIN MENU button is hidden
+    /// for an unfinished adventure with level<=3, so there is no extra click target).</summary>
+    private void HandleAwardScreenClick(Vector2 position)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+            return;
+        if (!AwardPrimaryRect.HasPoint(position))
+            return;
+        GD.Print($"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
+        // AwardScreen::MouseDown plays SOUND_TAP for the primary/menu buttons.
+        _audio.PlaySfx("tap.ogg", -8f);
+        ActivateAwardScreenNext("click");
+    }
+
+    /// <summary>AwardScreen::KeyDown: Space / Return start the primary button. Esc does the
+    /// same on early levels because the menu button is hidden+disabled there (source
+    /// AwardScreen.cpp L450-470).</summary>
+    private void HandleAwardScreenKey(Key keycode)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+            return;
+        if (keycode is not (Key.Space or Key.Enter or Key.KpEnter or Key.Escape))
+            return;
+        ActivateAwardScreenNext("key:" + keycode);
+    }
+
+    private string ResolveNextLevelId() =>
+        string.IsNullOrWhiteSpace(_definition.NextLevel) ? string.Empty : _definition.NextLevel.Trim();
+
+    /// <summary>UserProfile.Level is the next level number shown by the selector as 1-{Level}.</summary>
+    private int ResolveNextLevelOrdinal()
+    {
+        var nextId = ResolveNextLevelId();
+        var dash = nextId.LastIndexOf('-');
+        if (dash >= 0 && dash + 1 < nextId.Length &&
+            int.TryParse(nextId[(dash + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ordinal))
+            return Math.Clamp(ordinal, 1, 50);
+        return Math.Clamp(_definition.Index + 1, 1, 50);
+    }
+
+    /// <summary>The NEXT LEVEL button's single atomic action: write the completion to
+    /// UserProfileStore (Level = next playable ordinal; reward seed IDs added to Unlocks),
+    /// then route through StartupTransition.RequestBattle. A not-yet-migrated target still
+    /// gets its own explicit LevelScene 'rebuild in progress' screen; the button is never dead.</summary>
+    private bool ActivateAwardScreenNext(string source)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+            return false;
+        _awardSaveFailed = false;
+        var nextLevelId = ResolveNextLevelId();
+        var nextOrdinal = ResolveNextLevelOrdinal();
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            var previousLevel = profile.Level;
+            var added = new List<string>();
+            if (nextOrdinal > profile.Level)
+                profile.Level = nextOrdinal;
+            foreach (var seed in _definition.Reward?.Seeds ?? new List<string>())
+            {
+                var unlock = seed.Trim().ToUpperInvariant();
+                if (unlock.Length == 0 ||
+                    profile.Unlocks.Any(existing => string.Equals(existing, unlock, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                profile.Unlocks.Add(unlock);
+                added.Add(unlock);
+            }
+            UserProfileStore.Save(profile);
+            _awardSavedLevel = profile.Level;
+            _awardCompletionPersisted = true;
+            _awardNextLevelId = nextLevelId;
+            GD.Print($"LEVEL award NEXT LEVEL saved source={source} level {previousLevel}->{profile.Level} " +
+                     $"unlocks=[{string.Join(",", profile.Unlocks)}] added=[{string.Join(",", added)}] " +
+                     $"next={nextLevelId} path={ProjectSettings.GlobalizePath(UserProfileStore.ProfilePath)}");
+        }
+        catch (Exception exception)
+        {
+            _awardSaveFailed = true;
+            _awardCompletionPersisted = false;
+            GD.PrintErr($"LEVEL award NEXT LEVEL save failed: {exception.Message}");
+            return false;
+        }
+        _awardNextLevelRequested = true;
+        if (_selfTest)
+        {
+            GD.Print($"LEVEL award NEXT LEVEL selftest: persist+route recorded next={nextLevelId} " +
+                     $"level={_awardSavedLevel}");
+            return true;
+        }
+        // Leaving AwardScreen: the persistent win cue belongs to this screen only.
+        GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+        var transition = StartupTransition.Instance;
+        if (transition != null && !transition.IsTransitioning && !string.IsNullOrWhiteSpace(nextLevelId))
+        {
+            transition.RequestBattle(nextLevelId);
+            return true;
+        }
+        // Hosts/tests without the autoload: hand the requested level id to the next scene.
+        _fallbackPendingLevelId = nextLevelId;
+        _audio.StopMusic(0.2f);
+        GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
+        return true;
     }
 
     private void HandleBattleClick(Vector2 position)
@@ -1796,6 +2092,17 @@ public partial class LevelScene : Control
                 AcceptEvent();
                 return;
             }
+        }
+        if (_runtime.Phase == LevelPhase.Won)
+        {
+            // AwardScreen::KeyDown (source): Space/Return start the primary button;
+            // Escape does the same for early levels where the menu button is hidden.
+            if (key.Keycode is Key.Space or Key.Enter or Key.KpEnter or Key.Escape)
+            {
+                HandleAwardScreenKey(key.Keycode);
+                AcceptEvent();
+            }
+            return;
         }
         switch (key.Keycode)
         {
@@ -2632,7 +2939,7 @@ public partial class LevelScene : Control
             var raysEnabled = MenuSettings.Acceleration3D;
             _awardParticles.Start(_awardStarOrigin, _runtime.Tick, includeRays: raysEnabled);
             GD.Print($"LEVEL award pickup STARBURST at ({_awardStarOrigin.X:F1},{_awardStarOrigin.Y:F1}) " +
-                     $"order=coin+1; AwardRay1..8 attached order=coin-1 raysEnabled={raysEnabled}");
+                     $"order=coin+1; AwardPickup(AwardRay1..8 + AwardGlow + AwardFlash1..4) attached order=coin-1 raysEnabled={raysEnabled}");
         }
         if (!_runtime.LevelAwardActive && !_runtime.LevelAwardCollecting)
             _awardEffectStarted = false;
@@ -2648,6 +2955,11 @@ public partial class LevelScene : Control
         // fixed centre (x + 25, y + 35). The old 25*scale/35*scale centre drifted 25/35 px
         // to the right/bottom at scale 2.
         var center = LevelAwardPacketCenter(_runtime.LevelAwardX, _runtime.LevelAwardY);
+        // Award.xml emitters 8/12 (flags=256 ADDITIVE): AwardGlow + AwardFlash1 are drawn
+        // before the rays on this additive layer; non-additive AwardFlash2..4 (flags=0)
+        // are drawn by DrawAward on the normal-blend packet layer.
+        _awardParticles.DrawAdditiveGlowAndFlash(canvas, _runtime.Tick, center,
+            _assets.Texture("AwardGlow.png"));
         _awardParticles.DrawRays(canvas, _runtime.Tick, center,
             _assets.Texture("AwardRays1.png"), _assets.Texture("AwardRays2.png"));
     }
@@ -2676,6 +2988,11 @@ public partial class LevelScene : Control
         var x = _runtime.LevelAwardX;
         var y = _runtime.LevelAwardY;
         var scale = _runtime.LevelAwardScale;
+        // AwardFlash2..4 have particleFlags=0 (normal alpha blend, not additive) and
+        // must stay below the packet / above the rays. AwardGlow.png is their image.
+        if (_awardParticles != null && _runtime.LevelAwardCollecting)
+            _awardParticles.DrawNormalFlashes(canvas, _runtime.Tick,
+                LevelAwardPacketCenter(x, y), _assets.Texture("AwardGlow.png"));
         var pulse = 0.9f + 0.1f * Mathf.Sin(_runtime.LevelAwardAge * 0.12f);
         var glow = _assets.Texture("AwardPickupGlow.png");
         if (glow != null && (_runtime.LevelAwardLanded || _runtime.LevelAwardCollecting))
@@ -2787,18 +3104,39 @@ public partial class LevelScene : Control
                              "stars age0=+0 ticks");
                 }
                 break;
+            case "planting":
+                // Deterministic PARTICLE_PLANTING evidence: plant at battle tick 120 (the
+                // particle constructor already ran Update #1 and the 30-tick burst starts).
+                if (!_demoCardSelected && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 120)
+                {
+                    _demoCardSelected = true;
+                    var planted = _runtime.TryPlant(0, 4, 2);
+                    GD.Print($"LEVEL demo planting tick={_runtime.Tick} battle={_runtime.BattleTick} " +
+                             $"grid=(4,2) planted={planted} particleEffects={_runtime.PlantingParticles.ActiveEffects} " +
+                             $"origin=({_runtime.PlantingParticles.LastSpawnX:F0},{_runtime.PlantingParticles.LastSpawnY:F0})");
+                }
+                break;
             case "award":
             case "award-drop":
+            case "next-level":
                 if (!_demoAwardStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
                 {
                     _demoAwardStarted = true;
                     _runtime.StartLevelAwardForTest(400f, 240f);
                 }
-                else if (_demo == "award" && _demoAwardStarted && !_demoAwardCollected && _runtime.LevelAwardLanded &&
+                else if ((_demo is "award" or "next-level") && _demoAwardStarted && !_demoAwardCollected && _runtime.LevelAwardLanded &&
                          _runtime.LevelAwardLandedTicks >= 45)
                 {
                     _demoAwardCollected = true;
                     _runtime.CollectLevelAward();
+                }
+                // Deterministic real-input-path evidence: after the AwardScreen fade, click
+                // its native primary button and let StartupTransition route to the next level.
+                if (_demo == "next-level" && _runtime.Phase == LevelPhase.Won &&
+                    _runtime.AwardScreenTicks >= 200 && !_demoNextLevelClicked)
+                {
+                    _demoNextLevelClicked = true;
+                    HandleAwardScreenClick(AwardPrimaryRect.GetCenter());
                 }
                 break;
         }
@@ -3291,36 +3629,201 @@ public partial class LevelScene : Control
             DrawChooser(canvas);
         else if (_runtime.ReadyBannerVisible)
             DrawReady(canvas);
-        else if (_runtime.Phase == LevelPhase.Won)
-            DrawEnd(canvas, _definition.Presentation?.VictoryArt,
-                _loc.Text("WIN", "LEVEL COMPLETE!"));
+        // LevelPhase.Won is drawn by the native AwardScreen layers (z64..66):
+        // AwardScreen_Back.jpg + live text + 2x packet + buttons + white fade. There is
+        // no victory bitmap/screenshot fallback in this scene any more (r8 A / D-023).
         // LevelPhase.Lost is drawn by the native GameOverDialog layer (z68) on top of the
         // ZombiesWon screen-fade reanim (z67) — never by a screenshot GameOverArt texture.
     }
 
-    private void DrawEnd(CanvasItem canvas, string? artName, string fallback)
+    // ---------------------------------------------------------------------
+    // Native AwardScreen (assets-r6 §5; r6_native_ui manifest screens.award)
+    // ---------------------------------------------------------------------
+    private string AwardSeedId =>
+        !string.IsNullOrWhiteSpace(_runtime.LevelAwardSeedId)
+            ? _runtime.LevelAwardSeedId
+            : _definition.Reward?.Seeds.FirstOrDefault() ?? string.Empty;
+
+    private static string AwardTitleFor(LevelLocalization loc) =>
+        loc.Text("NEW_PLANT", loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!");
+
+    private static string AwardNextLevelLabelFor(LevelLocalization loc) =>
+        loc.Text("NEXT_LEVEL_BUTTON", loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
+
+    private static (string En, string Zh) AwardPlantNameFallback(string seedId) => seedId switch
     {
-        var art = !string.IsNullOrWhiteSpace(artName) ? _assets.Texture(artName) : null;
-        if (art != null)
+        "SUNFLOWER" => ("Sunflower", "向日葵"),
+        "CHERRY_BOMB" => ("Cherry Bomb", "樱桃炸弹"),
+        _ => (CultureInfo.InvariantCulture.TextInfo.ToTitleCase(seedId.Replace('_', ' ').ToLowerInvariant()), seedId),
+    };
+
+    private static (string En, string Zh) AwardTooltipFallback(string seedId) => seedId switch
+    {
+        // Native r6_en/en/properties/LawnStrings.txt L10-11 and CN LawnStrings.json.
+        "SUNFLOWER" => ("Gives you additional sun", "提供你额外的阳光"),
+        "CHERRY_BOMB" => ("Blows up all zombies in an area", "炸掉一定区域内的所有僵尸"),
+        _ => (string.Empty, string.Empty),
+    };
+
+    private static string AwardPlantNameFor(LevelLocalization loc, string seedId)
+    {
+        var fallback = AwardPlantNameFallback(seedId);
+        return loc.Text(seedId, loc.IsChinese ? fallback.Zh : fallback.En);
+    }
+
+    private static string AwardDescriptionFor(LevelLocalization loc, string seedId)
+    {
+        var fallback = AwardTooltipFallback(seedId);
+        return loc.Text(seedId + "_TOOLTIP", loc.IsChinese ? fallback.Zh : fallback.En);
+    }
+
+    /// <summary>
+    /// AwardScreen::DrawAwardSeed / DrawBottom (GOTY ref AwardScreen.cpp L264-286) with
+    /// assets-r6 measurements: full native background, three live localized strings, and
+    /// the 2x seed packet drawn with SeedPacket_Larger + real SunFlower reanim (z64 sibling)
+    /// + Pico129 cost. Fade and hover glow live on separate layers above this one.
+    /// </summary>
+    private void DrawAwardScreen(CanvasItem canvas)
+    {
+        if (_runtime.Phase != LevelPhase.Won)
+            return;
+        var back = _assets.Texture("AwardScreen_Back.jpg");
+        if (back != null)
+            canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
+        else
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.62f, 0.42f, 0.25f));
+
+        var seedId = AwardSeedId;
+        // Title: DwarvenTodcraft24 @ baseline (400,58), gold 213,159,43; CN cn36.
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
+        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc), 400f, 58f, 1f, AwardGold);
+
+        // Plant name: DwarvenTodcraft18Yellow (white) @ baseline (400,326); CN cn19.
+        var nameFont = _loc.IsChinese
+            ? _assets.Font("cn19") ?? _assets.Font("cn24b") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft18Yellow") ?? _fontSmall;
+        DrawFontBaselineCentered(canvas, nameFont, AwardPlantNameFor(_loc, seedId), 400f, 326f, 1f, Colors.White);
+
+        // Tooltip: BrianneTod16 / cn15, deep blue 40,50,90, wrapped in (285,360,230,90),
+        // centered horizontally and vertically.
+        var descFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
+            : _assets.Font("BrianneTod16") ?? _fontSmall;
+        if (descFont != null)
         {
-            canvas.DrawTextureRect(art, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
+            var lines = WrapTooltipLines(descFont, AwardDescriptionFor(_loc, seedId), AwardDescriptionRect.Size.X);
+            var lineHeight = Math.Max(1, descFont.LineHeight);
+            var blockHeight = lines.Count * lineHeight;
+            var top = AwardDescriptionRect.Position.Y + (AwardDescriptionRect.Size.Y - blockHeight) * 0.5f;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].Length == 0)
+                    continue;
+                descFont.DrawCentered(canvas, lines[i],
+                    new Vector2(AwardDescriptionRect.Position.X + AwardDescriptionRect.Size.X * 0.5f,
+                        top + (i + 0.5f) * lineHeight), 1f, AwardDescriptionInk);
+            }
+        }
+
+        // Native large packet (SeedPacket_Larger 100x140) + cost only when the real reanim
+        // pose is configured; the plant art itself is our z64 LevelPlantPoseView child. If that path is
+        // unavailable fall back to the native 1x packet sheets instead of blank art.
+        var poseReady = _awardPlantPose != null && _awardPlantPose.IsConfigured;
+        var larger = poseReady ? _assets.Texture("SeedPacket_Larger.png") : null;
+        if (larger != null)
+        {
+            canvas.DrawTextureRect(larger, AwardPacketRect, false, Colors.White);
+            // SeedPacket.cpp L586-602: Pico129 black, 2x nearest matrix; origin
+            // (350+2*(32-StringWidth(cost)), 129+2*64); DrawSeedPacket cost text.
+            var cost = PlantCost(seedId);
+            if (_fontPrice != null)
+            {
+                var costX = AwardPacketRect.Position.X + 2f * (32f - _fontPrice.Measure(cost, 1f));
+                var costBaseline = AwardPacketRect.Position.Y + 2f * 64f;
+                DrawFontBaseline(canvas, _fontPrice, cost, costX, costBaseline, 2f, Colors.Black);
+            }
         }
         else
         {
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.72f));
-            _fontHint?.DrawCenteredWithOutline(canvas, fallback, new Vector2(400, 280), 0.9f,
-                UiCream, Colors.Black, 3);
+            DrawAwardPacketFallback(canvas, seedId);
         }
 
-        // AwardScreen ctor: mFadeInCounter=180; Draw fills white with alpha
-        // AnimateCurve(180,0,counter,255,0), so the award page starts black and
-        // fades in over 1.8 s after the packet flight.
-        if (_runtime.Phase == LevelPhase.Won)
+        // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42);
+        // label DwarvenTodcraft15 / cn15 in gold; text offset y=-1 => baseline y+27.
+        var button = _assets.Texture("SeedChooser_Button.png");
+        if (button != null)
+            canvas.DrawTextureRect(button, AwardPrimaryRect, false, Colors.White);
+        else
+            canvas.DrawRect(AwardPrimaryRect, new Color(0.45f, 0.32f, 0.13f));
+        var labelFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc),
+            AwardPrimaryRect.Position.X + AwardPrimaryRect.Size.X * 0.5f,
+            AwardPrimaryRect.Position.Y + 27f, 1f, AwardGold);
+    }
+
+    /// <summary>Native-only fallback for the 2x packet if the actor/reanim pose is unavailable.</summary>
+    private void DrawAwardPacketFallback(CanvasItem canvas, string seedId)
+    {
+        var full = CardPacket(seedId);
+        if (full != null)
         {
-            var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / 180f, 0f, 1f);
-            if (fade > 0.001f)
-                canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, fade));
+            canvas.DrawTextureRect(full, AwardPacketRect, false, Colors.White);
+            return;
         }
+        // assets-r6 native 1x SeedPacket sheets: seeds.png (9 cels of 50x70; cel 2 =
+        // normal day green packet) and packet_plants.png (13 cels of 50x70 for the
+        // upgrade/non-reanim seed types, SeedPacket.cpp L228-285). Drawn 2x here only
+        // when no per-plant packet/reanim exists; the normal Award path above is
+        // SeedPacket_Larger.png + real SunFlower reanim per r6-native-ui-assets §5.1.
+        var seeds = _assets.Texture("seeds.png");
+        if (seeds != null)
+            canvas.DrawTextureRectRegion(seeds, AwardPacketRect, new Rect2(2 * 50f, 0f, 50f, 70f));
+        var plants = _assets.Texture("packet_plants.png");
+        if (plants == null)
+            return;
+        var cel = seedId switch
+        {
+            "POTATO_MINE" => 0,
+            "CHOMPER" => 1,
+            "HYPNO_SHROOM" => 2,
+            "WALL_NUT" => 3,
+            "BLOVER" => 4,
+            "PUMPKIN" => 5,
+            "TWIN_SUNFLOWER" => 6,
+            "COB_CANNON" => 7,
+            "CABBAGE_PULT" => 8,
+            "KERNEL_PULT" => 9,
+            "MELON_PULT" => 10,
+            "WINTER_MELON" => 11,
+            "SPIKEROCK" => 12,
+            _ => -1,
+        };
+        if (cel >= 0)
+            canvas.DrawTextureRectRegion(plants, AwardPacketRect, new Rect2(cel * 50f, 0f, 50f, 70f));
+    }
+
+    /// <summary>GameButton hover overlay: normal image stays, additive Glow layered above.</summary>
+    private void DrawAwardScreenGlow(CanvasItem canvas)
+    {
+        if (_runtime.Phase != LevelPhase.Won || !AwardPrimaryRect.HasPoint(GetLocalMousePosition()))
+            return;
+        var glow = _assets.Texture("SeedChooser_Button_Glow.png");
+        if (glow != null)
+            canvas.DrawTextureRect(glow, AwardPrimaryRect, false, Colors.White);
+    }
+
+    /// <summary>AwardScreen::Draw final FillRect: white (normal plant award) alpha 255->0 over 180 updates.</summary>
+    private void DrawAwardScreenFade(CanvasItem canvas)
+    {
+        if (_runtime.Phase != LevelPhase.Won)
+            return;
+        var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / (float)AwardScreenFadeTicks, 0f, 1f);
+        if (fade > 0.001f)
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(1f, 1f, 1f, fade));
     }
 
     private void DrawChooser(CanvasItem canvas)
@@ -3493,6 +3996,11 @@ public partial class LevelScene : Control
     private void RunSelfTest()
     {
         GD.Print("LEVEL SELFTEST begin");
+        // Never touch the player's real user://profile.json while exercising NEXT LEVEL.
+        var selftestProfileBefore = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
+        var selftestProfilePath = Path.Combine(Path.GetTempPath(), $"pvz-level-selftest-{System.Environment.ProcessId}.json");
+        try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfilePath);
         Check("definition is schema v3", _definition.SchemaVersion == 3);
         Check("1-1 intro/lawn/chooser/ready sections present",
             _definition.Intro != null && _definition.Lawn != null &&
@@ -3964,9 +4472,25 @@ public partial class LevelScene : Control
             MathF.Abs(_runtime.MowerX(2) - expectedMowerX) < 0.01f);
         for (var i = 0; i < 76; i++)
             _runtime.Step();
+        // zombie-r8 (source-r8 UpdateMowered/Reanimation::Update): the overlay is updated at
+        // T+1..T+101 (mAnimTime reaches 1.0 on the 101st update -> mLoopCount=1); only the
+        // T+102 UpdateMowered start runs DropHead->DropArm->DieWithLoot (RemoveRequested).
+        var squashAt100 = mowerVictim != null && GodotObject.IsInstanceValid(mowerVictim) &&
+            mowerVictim.State.MowerSquashTicks == 100 && !mowerVictim.State.RemoveRequested &&
+            mowerVictim.State.MowerSquashFrame > 6.9f && mowerVictim.State.MowerSquashFrame < 7f;
+        Check("LawnMoweredZombie overlay still updating at T+100 (mAnimTime<1, frame<7, not removed)",
+            squashAt100);
+        _runtime.Step(); // T+101: last overlay update; mLoopCount=1 but removal is next tick
+        var squashAt101 = mowerVictim != null && GodotObject.IsInstanceValid(mowerVictim) &&
+            mowerVictim.State.MowerSquashTicks == 101 && !mowerVictim.State.RemoveRequested &&
+            mowerVictim.State.MowerSquashFrame == 7f;
+        Check("LawnMoweredZombie at T+101 reaches mAnimTime==1/frame 7 (loopCount=1), actor still present",
+            squashAt101);
+        _runtime.Step(); // T+102: DropHead/DropArm -> DieWithLoot -> RemoveRequested
         var squashGone = mowerVictim == null || !GodotObject.IsInstanceValid(mowerVictim) ||
-                         (mowerVictim.State.MowerSquashTicks == 100 && mowerVictim.State.RemoveRequested);
-        Check("LawnMoweredZombie squash advances 100 ticks then the bridge removes the actor", squashGone);
+                         (mowerVictim.State.MowerSquashTicks == 102 && mowerVictim.State.RemoveRequested);
+        Check("LawnMoweredZombie at T+102 runs DropHead/DropArm->DieWithLoot and the bridge removes the actor",
+            squashGone && squashAt101);
 
         // A second overlap while already TRIGGERED sets chomp=50: tick1 49 -> 3.1473,
         // tick25 reaches 1.0, tick50 recovers to 3.33 (no flat crawl, no instant snap).
@@ -3990,6 +4514,7 @@ public partial class LevelScene : Control
         // ---- r7 house-entry / ZombiesWon cutscene (real frozen actor + door masks) ----
         RebuildActorsAndRuntime();
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var houseAudioStart = _audio.CueLog.Count;
         Check("fresh battle runtime for ZombiesWon cutscene", _runtime.Phase == LevelPhase.Battle &&
             !_houseDoorTopLayer.Visible);
         Check("day-lawn GameOver door bottom/top masks are in the runtime bundle",
@@ -4018,23 +4543,45 @@ public partial class LevelScene : Control
         while (_runtime.HouseEntryTicks < 1500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         UpdateHouseEntryZombie();
+        (float X, int Frame, float Cursor) expectedHidden = houseActor?.State.Definition.Walk is { } walkHidden
+            ? AdvanceHouseEntryGait(walkHidden, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 150, 0)
+            : default;
         Check("cutscene holds at 1500 ms before pan and zombie stays hidden",
             _runtime.HouseEntryTicks == 1500 && _runtime.BoardShiftX == 0f &&
             houseActor != null && !houseActor.Visible &&
+            Math.Abs(houseActor.State.X - _houseEntryWalkStartX) < 0.0001f &&
+            houseActor.State.WalkFrame == expectedHidden.Frame &&
+            Math.Abs(houseActor.State.WalkFrameCursor - expectedHidden.Cursor) < 0.001f &&
+            (houseActor.State.WalkFrame != _houseEntryWalkStartFrame ||
+             Math.Abs(houseActor.State.WalkFrameCursor - _houseEntryWalkStartCursor) > 0.001f));
+        Check("r8 E: hidden 1500 ms advances the walk gait clock without moving X",
+            houseActor != null && houseActor.State.WalkFrame == expectedHidden.Frame &&
+            Math.Abs(houseActor.State.WalkFrameCursor - expectedHidden.Cursor) < 0.001f &&
             Math.Abs(houseActor.State.X - _houseEntryWalkStartX) < 0.0001f);
         _runtime.Step(); // 1510 ms: first ShowZombieWalking && UpdateZombieWalking tick
         UpdateHouseEntryZombie();
         (float X, int Frame, float Cursor) expectedFirst = houseActor?.State.Definition.Walk is { } walkFirst
             ? AdvanceHouseEntryGait(walkFirst, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
-                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 1)
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 151, 1)
             : default;
+        (float X, int Frame, float Cursor) oldFrozenClockFirst = houseActor?.State.Definition.Walk is { } walkOld
+            ? AdvanceHouseEntryGait(walkOld, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 1, 1)
+            : default;
+        Check("r8 E: 1510 ms carrier phase is 151 animation ticks (not the old frozen 1-tick phase)",
+            (expectedFirst.Frame != oldFrozenClockFirst.Frame ||
+             Math.Abs(expectedFirst.Cursor - oldFrozenClockFirst.Cursor) > 0.001f) &&
+            Math.Abs(expectedFirst.X - oldFrozenClockFirst.X) > 0.0001f);
         Check("1510 ms: ShowZombieWalking shows the real anim_walk/_ground tick from the carried frame",
             houseActor != null && houseActor.Visible && _houseEntryWalkAnimation is "anim_walk" or "anim_walk2" &&
             houseActor.Sprite?.Body?.CurrentAnimation?.Name == _houseEntryWalkAnimation &&
             Math.Abs(houseActor.State.X - expectedFirst.X) < 0.001f &&
             houseActor.State.WalkFrame == expectedFirst.Frame &&
             Math.Abs(houseActor.State.WalkFrameCursor - expectedFirst.Cursor) < 0.001f &&
-            houseActor.State.X < _houseEntryWalkStartX &&
+            // With the carried 151-tick gait phase the first moving tick's _ground delta is ~0,
+            // so X is allowed to stay at startX here; later ticks (2500ms check) must walk left.
+            houseActor.State.X <= _houseEntryWalkStartX + 0.0001f &&
             Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f &&
             houseActor.ZIndex == 21);
         while (_runtime.HouseEntryTicks < 2500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
@@ -4043,7 +4590,7 @@ public partial class LevelScene : Control
         UpdateHouseEntryZombie();
         (float X, int Frame, float Cursor) expectedMid = houseActor?.State.Definition.Walk is { } walkMid
             ? AdvanceHouseEntryGait(walkMid, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
-                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 100)
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 250, 100)
             : default;
         Check("house-entry board pan mid = 110px (double smoothstep)",
             _runtime.HouseEntryTicks == 2500 && Math.Abs(_runtime.BoardShiftX - 110f) < 0.01f);
@@ -4069,20 +4616,61 @@ public partial class LevelScene : Control
         Check("house-entry board shift reaches 220 at 3500 ms; clipped actor x is board-relative",
             _runtime.BoardShiftX == 220f && houseActor != null && houseActor.Visible &&
             houseActor.State.X < -123f);
-        while (_runtime.HouseEntryTicks < 5900 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+        // source-r8 (machine code 0x43c476..0x43c62b): the two chomps are strict
+        // mCutsceneTime == 6000-900 (5100) and == 6000-400 (5600), then scream at 6000.
+        // The old 5775/5900 numbers were Ghidra int* pointer-arithmetic element counts.
+        while (_runtime.HouseEntryTicks < 5090 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
-        Check("local 1.0.0.1051 chomp x2 (constants 5775/5900; fires at 5780/5900)",
-            _runtime.HouseEntryChompCount == 2 && _runtime.HouseEntryTicks == 5900);
-        while (_runtime.HouseEntryTicks < 6000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+        var cuesBeforeChomp = _audio.CueLog.Skip(houseAudioStart).ToList();
+        Check("house entry: t=0 StartZombiesWon played losemusic once; no chomp/scream before 5100",
+            _runtime.HouseEntryTicks == 5090 && _runtime.HouseEntryChompCount == 0 &&
+            !_runtime.HouseEntryScreamPlayed && !_runtime.HouseEntryScreenLayer &&
+            cuesBeforeChomp.Count(cue => cue == "lose") == 1 &&
+            cuesBeforeChomp.Count(cue => cue == "chomp") == 0 &&
+            cuesBeforeChomp.Count(cue => cue == "scream") == 0);
+        _runtime.Step(); // 5100
+        var cuesAtFirstChomp = _audio.CueLog.Skip(houseAudioStart).ToList();
+        Check("first FOLEY_CHOMP fires at exactly 5100 ms (chomp cue #1 of 2)",
+            _runtime.HouseEntryTicks == 5100 && _runtime.HouseEntryChompCount == 1 &&
+            cuesAtFirstChomp.Count(cue => cue == "chomp") == 1 &&
+            cuesAtFirstChomp.Count(cue => cue == "scream") == 0 &&
+            _runtime.HouseEntryReanimFrame == -1);
+        while (_runtime.HouseEntryTicks < 5590 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
+        Check("no second chomp during 5110..5590 (only one chomp so far)",
+            _runtime.HouseEntryTicks == 5590 && _runtime.HouseEntryChompCount == 1 &&
+            _audio.CueLog.Skip(houseAudioStart).Count(cue => cue == "chomp") == 1);
+        _runtime.Step(); // 5600
+        var cuesAfterSecondChomp = _audio.CueLog.Skip(houseAudioStart).ToList();
+        Check("second FOLEY_CHOMP fires at exactly 5600 ms (chomp cue #2 of 2)",
+            _runtime.HouseEntryTicks == 5600 && _runtime.HouseEntryChompCount == 2 &&
+            cuesAfterSecondChomp.Count(cue => cue == "chomp") == 2 &&
+            cuesAfterSecondChomp.Count(cue => cue == "scream") == 0 &&
+            !_runtime.HouseEntryScreamPlayed);
+        while (_runtime.HouseEntryTicks < 5990 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("scream is still pending at 5990 ms (strict ==6000 guard)",
+            _runtime.HouseEntryTicks == 5990 && _runtime.HouseEntryChompCount == 2 &&
+            !_runtime.HouseEntryScreamPlayed &&
+            _audio.CueLog.Skip(houseAudioStart).Count(cue => cue == "scream") == 0);
+        _runtime.Step(); // 6000
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateZombiesWonCutscene();
+        var houseCues = _audio.CueLog.Skip(houseAudioStart).ToList();
+        var firstChompCue = houseCues.IndexOf("chomp");
+        var secondChompCue = houseCues.LastIndexOf("chomp");
         Check("6000 ms ZombiesWon reanim starts at (-220,0) + scream",
             _runtime.HouseEntryScreamPlayed && _runtime.HouseEntryReanimFrame == 0 &&
             _zombiesWonReanim != null && _zombiesWonReanim.Visible &&
             _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" && _cutsceneDarkLayer.Visible &&
             _zombiesWonReanim.Position == new Vector2(-220f, 0f) &&
             _zombiesWonLayer.Position == new Vector2(220f, 0f));
+        Check("house-entry audio once each: lose@0 -> chomp@5100 -> chomp@5600 -> scream@6000",
+            houseCues.Count(cue => cue == "lose") == 1 &&
+            houseCues.Count(cue => cue == "chomp") == 2 &&
+            houseCues.Count(cue => cue == "scream") == 1 &&
+            houseCues.IndexOf("lose") < firstChompCue && firstChompCue < secondChompCue &&
+            secondChompCue < houseCues.IndexOf("scream"));
         while (_runtime.HouseEntryTicks < 7000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         ApplyBoardShift(_runtime.BoardShiftX);
@@ -4132,7 +4720,376 @@ public partial class LevelScene : Control
         Check("GameOver title ink is centred in the dialog (<=1px)",
             gameOverFont != null && MathF.Abs(gameOverInkCenterX - GameOverDialogRect.GetCenter().X) <= 1f);
 
+        // ---- r8 Zombie::CheckForBoardEdge (0x52b280): mHasHead gate ----
+        // A headless zombie does not call Board::ZombiesWon; at mX <= edge+70 (-30 for
+        // Z_01) it takes TakeDamage(1800, 9). Z_01 splits at body health < 270/3 = 90.
+        RebuildActorsAndRuntime();
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("headless gate: fresh battle runtime spawns real Z_01 at x=-10 (row2 mower spent)",
+            _runtime.SpawnHouseEntryZombieForTest(-10f, 2));
+        var headlessCombat = _bridge as IActorCombatBridge;
+        var headlessHandle = headlessCombat?.SnapshotActors().FirstOrDefault(s => s.IsZombie && s.IsAlive).Handle ?? 0;
+        var headlessDamaged = headlessCombat != null &&
+            !headlessCombat.ApplyDamageToActor(headlessHandle, 190, DamageKind.Normal);
+        var headlessSnap = headlessCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == headlessHandle) ?? default;
+        Check("headless gate: Z_01 at 80/270 health is alive with HeadDropped event recorded",
+            headlessHandle != 0 && headlessDamaged && headlessSnap.IsAlive && headlessSnap.Health == 80 &&
+            _runtime.ActorEvents.Any(e => e.Kind == "HeadDropped" && e.ActorId == headlessHandle));
+        var headlessLastAliveX = float.NaN;
+        var headlessGuard = 0;
+        while (headlessGuard++ < 300 && _runtime.Phase == LevelPhase.Battle && !_runtime.HouseEntryActive)
+        {
+            var snap = headlessCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == headlessHandle) ?? default;
+            if (!snap.IsAlive)
+                break;
+            headlessLastAliveX = snap.X;
+            _runtime.Step();
+        }
+        var headlessAfter = headlessCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == headlessHandle) ?? default;
+        Check("headless gate: headless zombie never triggers ZombiesWon; TakeDamage(1800) at edge+70 kills it",
+            !_runtime.HouseEntryActive && _runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryHandle == 0 &&
+            _runtime.HouseEntryChompCount == 0 && !headlessAfter.IsAlive &&
+            headlessLastAliveX > -30f && headlessLastAliveX <= -29.5f &&
+            _runtime.ActorEvents.Any(e => e.Kind == "Died" && e.ActorId == headlessHandle));
+
+        // =====================================================================
+        // r8b-level-gaps (task r8b-level-gaps): P0/P1/P2 acceptance
+        // =====================================================================
+
+        // ---- r8 C1: sky sun parameters (Board::UpdateSunSpawn / Coin from sky) ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r8bSkyInitialCountdown = _runtime.SkySunCountdown + 10;
+        var r8bSkySpawns = new List<(float X, float Y, float TargetY, int Countdown)>();
+        var r8bSkyGuard = 0;
+        while (r8bSkySpawns.Count < 3 && r8bSkyGuard++ < 5000 && _runtime.Phase == LevelPhase.Battle)
+        {
+            var r8bSkyBefore = _runtime.SkySunsFallen;
+            _runtime.Step();
+            if (_runtime.SkySunsFallen > r8bSkyBefore)
+            {
+                var r8bFreshSun = _runtime.Suns.Where(s => s.Falling && s.Value == 25)
+                    .OrderByDescending(s => s.Id).FirstOrDefault();
+                r8bSkySpawns.Add((r8bFreshSun.X, r8bFreshSun.Y, r8bFreshSun.TargetY, _runtime.SkySunCountdown));
+            }
+        }
+        Check("C1 sky sun: initial countdown RandRangeInt(425,700) and three sky suns spawned in battle",
+            r8bSkyInitialCountdown is >= 425 and <= 700 && r8bSkySpawns.Count == 3);
+        var r8bSkyGeometryOk = r8bSkySpawns.Count == 3;
+        var r8bSkyCountdownOk = r8bSkySpawns.Count == 3;
+        for (var i = 0; i < r8bSkySpawns.Count; i++)
+        {
+            var s = r8bSkySpawns[i];
+            var n = i + 1;
+            var lower = Math.Min(950, 425 + n * 10);
+            r8bSkyGeometryOk &= s.X >= 100f && s.X <= 649f && MathF.Abs(s.X - MathF.Round(s.X)) < 1e-4f &&
+                                s.Y == 60f &&
+                                s.TargetY >= 300f && s.TargetY <= 549f &&
+                                MathF.Abs(s.TargetY - MathF.Round(s.TargetY)) < 1e-4f;
+            r8bSkyCountdownOk &= s.Countdown >= lower && s.Countdown <= lower + 274;
+        }
+        Check("C1 sky sun: spawn x=100..649, y=60, targetY=300..549 (integers, no row dependence)",
+            r8bSkyGeometryOk);
+        Check("C1 sky sun: next countdown = min(950,425+n*10)+Rand(275), n=1..3",
+            r8bSkyCountdownOk);
+
+        // ---- r8 D / A / I: win music once, native AwardScreen, NEXT LEVEL persistence ----
+        if (File.Exists(selftestProfilePath))
+            File.Delete(selftestProfilePath);
+        var r8bCleanProfile = UserProfileStore.LoadOrCreate();
+        Check("r8b selftest profile is isolated from real user://profile.json",
+            string.Equals(UserProfileStore.ProfilePath, selftestProfilePath, StringComparison.OrdinalIgnoreCase) &&
+            r8bCleanProfile.Level == 1 && r8bCleanProfile.Unlocks.Count == 0);
+
+        var r8bBack = _assets.Texture("AwardScreen_Back.jpg");
+        var r8bLarge = _assets.Texture("SeedPacket_Larger.png");
+        var r8bPlantSheet = _assets.Texture("packet_plants.png");
+        var r8bSeedSheet = _assets.Texture("seeds.png");
+        var r8bGlow = _assets.Texture("AwardGlow.png");
+        Check("A native AwardScreen r6 assets present: Back 800x600, packet sheets, buttons, fonts",
+            r8bBack != null && r8bBack.GetSize() == new Vector2(800, 600) &&
+            r8bLarge != null && r8bLarge.GetSize() == new Vector2(100, 140) &&
+            r8bPlantSheet != null && r8bPlantSheet.GetSize() == new Vector2(650, 70) &&
+            r8bSeedSheet != null && r8bSeedSheet.GetSize() == new Vector2(450, 70) &&
+            _assets.Texture("SeedChooser_Button.png")?.GetSize() == new Vector2(156, 42) &&
+            _assets.Texture("SeedChooser_Button_Glow.png")?.GetSize() == new Vector2(156, 42) &&
+            _assets.Texture("SeedChooser_Button_Disabled.png")?.GetSize() == new Vector2(156, 42) &&
+            _assets.Font("DwarvenTodcraft24") != null && _assets.Font("DwarvenTodcraft18Yellow") != null &&
+            _assets.Font("DwarvenTodcraft15") != null && _assets.Font("BrianneTod16") != null &&
+            _assets.Font("Pico129") != null && _assets.Font("cn36") != null && _assets.Font("cn19") != null &&
+            _assets.Font("cn15") != null);
+        Check("A AwardScreen source geometry: title/name/tooltip/2x packet/button",
+            AwardPrimaryRect == new Rect2(324, 500, 156, 42) &&
+            AwardPacketRect == new Rect2(350, 129, 100, 140) &&
+            AwardDescriptionRect == new Rect2(285, 360, 230, 90) &&
+            AwardPlantOrigin == new Vector2(360f, 147f) && AwardScreenFadeTicks == 180);
+        Check("A 1-1 data has no screenshot fields; nextLevel=1-2 and reward SUNFLOWER",
+            string.IsNullOrEmpty(_definition.Presentation?.VictoryArt) &&
+            string.IsNullOrEmpty(_definition.Presentation?.GameOverArt) &&
+            _definition.NextLevel == "1-2" &&
+            _definition.Reward?.Seeds.SequenceEqual(new[] { "SUNFLOWER" }) == true);
+        var r8bVictoryRemaining =
+            ProjectSettings.GlobalizePath("res://assets_local/generated/startup_slice/images/victory_1_1.png");
+        var r8bVictoryBattleAll =
+            ProjectSettings.GlobalizePath("res://assets_local/generated/battle_all/images/victory_1_1.png");
+        var r8bVictoryBattle11 =
+            ProjectSettings.GlobalizePath("res://assets_local/generated/battle_1_1/images/victory_1_1.png");
+        var r8bVictoryImportedDir = ProjectSettings.GlobalizePath("res://.godot/imported");
+        var r8bVictoryImported = Directory.Exists(r8bVictoryImportedDir) &&
+            Directory.EnumerateFiles(r8bVictoryImportedDir, "victory_1_1.png*").Any();
+        Check("A victory_1_1.png copies + import cache deleted; Texture() cannot load it",
+            !File.Exists(r8bVictoryRemaining) && !File.Exists(r8bVictoryBattleAll) &&
+            !File.Exists(r8bVictoryBattle11) && !r8bVictoryImported &&
+            _assets.Texture("victory_1_1.png") == null);
+
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("A/Battle: AwardScreen layers + real SunFlower pose stay hidden before Won",
+            !_awardScreenLayer.Visible && !_awardScreenPlantLayer.Visible && !_awardButtonGlowLayer.Visible &&
+            !_awardScreenFadeLayer.Visible && _awardPlantPose != null && _awardPlantPose.IsConfigured &&
+            !_awardPlantPose.Visible && _awardPlantPose.Body?.CurrentAnimation?.Name == "anim_idle" &&
+            _awardPlantPose.Position == AwardPlantOrigin);
+
+        var r8bWinCueStart = _audio.CueLog.Count;
+        var r8bAwardStarted = _runtime.StartLevelAwardForTest(400f, 240f);
+        var r8bAwardCollected = _runtime.CollectLevelAward();
+        var r8bWinCues = _audio.CueLog.Skip(r8bWinCueStart).ToList();
+        Check("D winmusic: StartWinMusic plays PlayCue(win) once; no extra sfx:winmusic.ogg",
+            r8bAwardStarted && r8bAwardCollected &&
+            r8bWinCues.Count(cue => cue == "win") == 1 &&
+            r8bWinCues.Count(cue => cue == "sfx:winmusic.ogg") == 0);
+
+        // r8 I: AwardGlow/AwardFlash1..4 (Award.xml) become live with the pickup particle system.
+        var r8bAccelerationBefore = MenuSettings.Acceleration3D;
+        MenuSettings.Acceleration3D = true;
+        UpdateAwardParticles();
+        var r8bParticleStartTick = _runtime.Tick;
+        MenuSettings.Acceleration3D = r8bAccelerationBefore;
+        Check("I AwardGlow: AwardGlow.png 32x32 and glow/flash emitters armed at pickup",
+            _awardParticles != null && _awardParticles.RaysEnabled && r8bGlow != null &&
+            r8bGlow.GetSize() == new Vector2(32, 32) &&
+            _awardParticles.StarCount == 50 && _awardParticles.RayCount == 32 &&
+            !_awardParticles.GlowAliveAt(r8bParticleStartTick) &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick) == 1);
+        Check("I AwardGlow: systemAge 270..1499 only (spawnMinActive 1 at t>0.18 of dur 1500)",
+            !_awardParticles!.GlowAliveAt(r8bParticleStartTick + 269) &&
+            _awardParticles.GlowAliveAt(r8bParticleStartTick + 270) &&
+            _awardParticles.GlowAliveAt(r8bParticleStartTick + 1499) &&
+            !_awardParticles.GlowAliveAt(r8bParticleStartTick + 1500));
+        Check("I AwardFlash1..4: births 0/80/120/160, durations 30/40/40/40 (one or zero alive as specified)",
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 0) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 29) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 30) == 0 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 79) == 0 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 80) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 119) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 120) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 159) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 160) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 199) == 1 &&
+            _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 200) == 0);
+
+        var r8bWonGuard = 0;
+        while (_runtime.Phase == LevelPhase.Battle && r8bWonGuard++ < 800)
+            _runtime.Step();
+        UpdateAwardScreenVisuals();
+        Check("A AwardScreen reaches Won after the 600-tick award flight; no extra winmusic launch at completion",
+            _runtime.Phase == LevelPhase.Won && _runtime.AwardScreenTicks == 0 &&
+            _audio.CueLog.Skip(r8bWinCueStart).Count(cue => cue == "win") == 1 &&
+            _audio.CueLog.Skip(r8bWinCueStart).Count(cue => cue == "sfx:winmusic.ogg") == 0);
+        Check("A Won draws native AwardScreen layers (background/text/packet/button), never victory screenshot",
+            _awardScreenLayer.Visible && _awardScreenPlantLayer.Visible && _awardButtonGlowLayer.Visible &&
+            _awardScreenFadeLayer.Visible && _awardPlantPose != null && _awardPlantPose.Visible &&
+            _awardPlantPose.Body?.CurrentAnimation?.Name == "anim_idle" &&
+            _awardPlantPose.Position == AwardPlantOrigin && _overlayLayer.DrawAction != null);
+        _runtime.Step();
+        UpdateAwardScreenVisuals();
+        var r8bFadeAt1 = _awardScreenFadeLayer.Visible && _runtime.AwardScreenTicks == 1;
+        for (var i = 0; i < 179; i++)
+            _runtime.Step();
+        UpdateAwardScreenVisuals();
+        Check("A AwardScreen fade: white overlay 180 updates (visible tick1, gone at 180, buttons usable)",
+            r8bFadeAt1 && _runtime.AwardScreenTicks == 180 && !_awardScreenFadeLayer.Visible &&
+            _awardScreenLayer.Visible && _awardButtonGlowLayer.Visible);
+
+        // Localized live copy: both native EN and CN (LawnStrings.json) through LevelLocalization.
+        var r8bLocBefore = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
+        var r8bEnProfilePath = selftestProfilePath + ".en.json";
+        var r8bZhProfilePath = selftestProfilePath + ".zh.json";
+        File.WriteAllText(r8bEnProfilePath, "{\"Name\":\"Player\",\"Language\":\"en\",\"Level\":1,\"Unlocks\":[]}");
+        File.WriteAllText(r8bZhProfilePath, "{\"Name\":\"Player\",\"Language\":\"zh-Hans\",\"Level\":1,\"Unlocks\":[]}");
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", r8bEnProfilePath);
+        var r8bEnLoc = new LevelLocalization(_assets);
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", r8bZhProfilePath);
+        var r8bZhLoc = new LevelLocalization(_assets);
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", r8bLocBefore ?? selftestProfilePath);
+        try { File.Delete(r8bEnProfilePath); File.Delete(r8bZhProfilePath); } catch { }
+        Check("A CN/EN AwardScreen live copy: title, Sunflower, tooltip, NEXT LEVEL! (native strings)",
+            !r8bEnLoc.IsChinese && r8bZhLoc.IsChinese &&
+            AwardTitleFor(r8bEnLoc) == "YOU GOT A NEW PLANT!" &&
+            AwardTitleFor(r8bZhLoc) == "你得到一株新植物！" &&
+            AwardPlantNameFor(r8bEnLoc, "SUNFLOWER") == "Sunflower" &&
+            AwardPlantNameFor(r8bZhLoc, "SUNFLOWER") == "向日葵" &&
+            AwardDescriptionFor(r8bEnLoc, "SUNFLOWER") == "Gives you additional sun" &&
+            AwardDescriptionFor(r8bZhLoc, "SUNFLOWER") == "提供你额外的阳光" &&
+            AwardNextLevelLabelFor(r8bEnLoc) == "NEXT LEVEL!" &&
+            AwardNextLevelLabelFor(r8bZhLoc) == "下一关！");
+
+        var r8bOutsideCuesBefore = _audio.CueLog.Count;
+        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(10f, 10f) });
+        var r8bProfileAfterOutside = UserProfileStore.LoadOrCreate();
+        Check("A clicking outside NEXT LEVEL! does not save/route or advance profile",
+            !_awardNextLevelRequested && !_awardCompletionPersisted && !_awardSaveFailed &&
+            r8bProfileAfterOutside.Level == 1 && r8bProfileAfterOutside.Unlocks.Count == 0 &&
+            _audio.CueLog.Count == r8bOutsideCuesBefore);
+
+        var r8bClickCuesBefore = _audio.CueLog.Count;
+        // Exercise the real _GuiInput Won branch (left click at the native primary rect).
+        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
+        var r8bPersistedProfile = UserProfileStore.LoadOrCreate();
+        var r8bRawProfile = File.Exists(selftestProfilePath) ? File.ReadAllText(selftestProfilePath) : string.Empty;
+        var r8bClickCues = _audio.CueLog.Skip(r8bClickCuesBefore).ToList();
+        Check("A NEXT LEVEL click saves UserProfileStore: Level 2 + SUNFLOWER unlock, records nextLevel=1-2",
+            _awardNextLevelRequested && _awardCompletionPersisted && !_awardSaveFailed &&
+            _awardSavedLevel == 2 && _awardNextLevelId == "1-2" &&
+            r8bPersistedProfile.Level == 2 && r8bPersistedProfile.Unlocks.Contains("SUNFLOWER") &&
+            r8bRawProfile.Contains("SUNFLOWER") && r8bRawProfile.Contains("\"Level\"") &&
+            r8bClickCues.Count(cue => cue == "sfx:tap.ogg") == 1);
+        HandleAwardScreenClick(AwardPrimaryRect.GetCenter());
+        var r8bRepeatProfile = UserProfileStore.LoadOrCreate();
+        Check("A NEXT LEVEL is idempotent: repeated click does not duplicate unlock or restart save",
+            r8bRepeatProfile.Level == 2 && r8bRepeatProfile.Unlocks.Count(unlock => unlock == "SUNFLOWER") == 1 &&
+            _audio.CueLog.Skip(r8bClickCuesBefore).Count(cue => cue == "sfx:tap.ogg") == 1);
+        Check("A nextLevel 1-2 resolves and is an explicit not-migrated LevelScene route (never a dead button)",
+            LevelSceneRoute.IsPendingMigration(_awardNextLevelId) && !LevelSceneRoute.IsImplemented(_awardNextLevelId) &&
+            ResolveLevel(_awardNextLevelId).Id == "1-2" &&
+            _runtime.Phase == LevelPhase.Won);
+
+        // Keyboard activation (AwardScreen::KeyDown): fresh clean profile/runtime, Enter at Won.
+        if (File.Exists(selftestProfilePath))
+            File.Delete(selftestProfilePath);
+        var r8bKeyCleanProfile = UserProfileStore.LoadOrCreate();
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r8bKeyStart = _runtime.StartLevelAwardForTest(400f, 240f) && _runtime.CollectLevelAward();
+        var r8bKeyGuard = 0;
+        while (_runtime.Phase == LevelPhase.Battle && r8bKeyGuard++ < 800)
+            _runtime.Step();
+        var r8bKeyReady = r8bKeyCleanProfile.Level == 1 && r8bKeyCleanProfile.Unlocks.Count == 0 &&
+            r8bKeyStart && _runtime.Phase == LevelPhase.Won && !_awardNextLevelRequested;
+        var r8bEnterKey = new InputEventKey { Keycode = Key.Enter, Pressed = true };
+        _UnhandledKeyInput(r8bEnterKey);
+        var r8bKeyProfile = UserProfileStore.LoadOrCreate();
+        Check("A Enter on AwardScreen activates NEXT LEVEL (keyboard) and persists Level 2 + SUNFLOWER + next=1-2",
+            r8bKeyReady && _awardNextLevelRequested && _awardCompletionPersisted && _awardSavedLevel == 2 &&
+            _awardNextLevelId == "1-2" && r8bKeyProfile.Level == 2 &&
+            r8bKeyProfile.Unlocks.Contains("SUNFLOWER"));
+
+        // ---- r8 F: mower READY must skip an alive zombie with mHasHead==0; Running still mows it ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r8bMowerCombat = _bridge as IActorCombatBridge;
+        Check("F mower: fresh battle row2 mower READY at x=-21", _runtime.Phase == LevelPhase.Battle &&
+            _runtime.MowerPhaseFor(2) == MowerPhase.Idle && MathF.Abs(_runtime.MowerX(2) + 21f) < 0.01f);
+        var r8bFHeadlessSpawned = _runtime.SpawnZombieAtForTest("Z_01", -10f, 2);
+        var r8bFHeadless = r8bFHeadlessSpawned && r8bMowerCombat != null
+            ? r8bMowerCombat.SnapshotActors().FirstOrDefault(s => s.IsZombie && s.IsAlive && s.Row == 2).Handle
+            : 0;
+        if (r8bFHeadless != 0 && r8bMowerCombat != null)
+            r8bMowerCombat.ApplyDamageToActor(r8bFHeadless, 190, DamageKind.Normal);
+        var r8bFSnapBefore = r8bMowerCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == r8bFHeadless) ?? default;
+        Check("F mower: ActorSnapshot.HeadDropped exposed (Z_01 at 80/270 is alive, head gone, overlapping READY mower)",
+            r8bFHeadless != 0 && r8bFSnapBefore.IsAlive && r8bFSnapBefore.Health == 80 &&
+            r8bFSnapBefore.HeadDropped && r8bFSnapBefore.X + 36f < _runtime.MowerX(2) + 50f);
+        _runtime.Step();
+        var r8bFSnapAfterSkip = r8bMowerCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == r8bFHeadless) ?? default;
+        Check("F mower: READY skips HeadDropped living zombie (mower stays Idle, zombie keeps walking, no HouseEntry)",
+            _runtime.MowerPhaseFor(2) == MowerPhase.Idle && _runtime.MowerKills(2) == 0 &&
+            r8bFSnapAfterSkip.IsAlive && r8bFSnapAfterSkip.X < r8bFSnapBefore.X && !_runtime.HouseEntryActive);
+        var r8bFHeadedSpawned = _runtime.SpawnZombieAtForTest("Z_01", -10f, 2);
+        _runtime.Step();
+        var r8bFHeadlessAfterMow = r8bMowerCombat?.SnapshotActors().FirstOrDefault(s => s.Handle == r8bFHeadless) ?? default;
+        Check("F mower: once Running, MowZombie still mows the headless zombie (state2 has no hasHead gate)",
+            r8bFHeadedSpawned && _runtime.MowerPhaseFor(2) == MowerPhase.Running &&
+            _runtime.MowerKills(2) == 2 && !r8bFHeadlessAfterMow.IsAlive &&
+            _audio.CueLog.Skip(0).Any(cue => cue == "mower"));
+
+        // ---- r8 G: PARTICLE_PLANTING (Planting.xml) on TryPlant at cell+(41,74) ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r8bPlantCuesBefore = _audio.CueLog.Count;
+        var r8bPlantSunBefore = _runtime.Sun;
+        var r8bPlantOk = _runtime.TryPlant(0, 2, 2);
+        var r8bPlantParticles = _runtime.PlantingParticles;
+        var r8bPlantItems0 = r8bPlantParticles.RenderItems.ToList();
+        Check("G planting: TryPlant keeps plant_placed cue and spends 100 sun",
+            r8bPlantOk && _runtime.Sun == r8bPlantSunBefore - 100 &&
+            _audio.CueLog.Skip(r8bPlantCuesBefore).Contains("plant_placed"));
+        Check("G planting: PARTICLE_PLANTING emits at GridToPixel(2,2)+(41,74)=(241,354), 8 particles/30 ticks",
+            r8bPlantParticles.LastSpawnX == 241f && r8bPlantParticles.LastSpawnY == 354f &&
+            r8bPlantParticles.LastSpawnRow == 2 && r8bPlantParticles.SpawnedEffects == 1 &&
+            r8bPlantParticles.ActiveEffects == 1 && r8bPlantParticles.ActiveParticles == 8 &&
+            r8bPlantParticles.TotalParticlesSpawned == 8 &&
+            PlantingParticleSystem.SystemDurationTicks == 30 && PlantingParticleSystem.ParticleDurationTicks == 30 &&
+            PlantingParticleSystem.ParticlesPerEffect == 8);
+        Check("G planting: first draw is t=0 after constructor Update: 8 dirt cels from dirtsmall.png (40x40, row0, random cel)",
+            r8bPlantItems0.Count == 8 &&
+            r8bPlantItems0.All(s => s.Texture == "dirtsmall.png" && s.CelX >= 0 && s.CelX < 320 &&
+                s.CelX % 40 == 0 && s.CelY == 0 && s.CelWidth == 40 && s.CelHeight == 40 &&
+                s.Alpha == 1f && s.Scale >= 0.7f && s.Scale <= 0.9f &&
+                MathF.Abs(s.X - 241f) < 6f && MathF.Abs(s.Y - 354f) < 6f));
+        Check("G planting: particle draw layer installed (RENDER_LAYER_TOP analogue, dirtsmall texture)",
+            _plantingParticleLayer != null && _plantingParticleLayer.GetParent() == _entityRoot &&
+            _plantingParticleLayer.ZIndex == 45 && _plantingParticleLayer.Source != null &&
+            _plantingParticleLayer.TextureResolver?.Invoke("dirtsmall.png") != null);
+
+        _runtime.Step(); // effect age 1
+        var r8bPlantItems1 = r8bPlantParticles.RenderItems.ToList();
+        Check("G planting: one 100Hz tick advances positions once, random fixed cel and scale stay constant",
+            r8bPlantParticles.ActiveEffects == 1 && r8bPlantItems1.Count == 8 &&
+            (r8bPlantItems1[0].X != r8bPlantItems0[0].X || r8bPlantItems1[0].Y != r8bPlantItems0[0].Y) &&
+            r8bPlantItems1[0].CelX == r8bPlantItems0[0].CelX &&
+            r8bPlantItems1[0].Scale == r8bPlantItems0[0].Scale &&
+            r8bPlantItems1[0].Alpha == 1f);
+        for (var i = 0; i < 23; i++)
+            _runtime.Step(); // age 24
+        var r8bPlantItems24 = r8bPlantParticles.RenderItems.ToList();
+        Check("G planting: system alpha stays 1 through systemAge 24 (t=24/29 < .85)",
+            r8bPlantParticles.ActiveEffects == 1 && r8bPlantItems24.Count == 8 &&
+            r8bPlantItems24.All(s => s.Alpha == 1f));
+        _runtime.Step(); // age 25: fade begins linearly .85 -> 1
+        var r8bPlantItems25 = r8bPlantParticles.RenderItems.ToList();
+        var r8bPlantExpected25 = 1f - ((25f / 29f) - 0.85f) / 0.15f;
+        Check("G planting: systemAlpha fades linearly after t=.85 (age25 alpha .91954)",
+            r8bPlantParticles.ActiveEffects == 1 && r8bPlantItems25.Count == 8 &&
+            r8bPlantItems25.All(s => MathF.Abs(s.Alpha - r8bPlantExpected25) < 1e-4f));
+        for (var i = 0; i < 4; i++)
+            _runtime.Step(); // ages 26..29
+        Check("G planting: at systemAge 29 (t=1, alpha 0) no drawable items remain but system is still held until next tick",
+            r8bPlantParticles.ActiveEffects == 1 && r8bPlantParticles.ActiveParticles == 8 &&
+            r8bPlantParticles.RenderItems.Count == 0 && r8bPlantParticles.SpawnedEffects == 1);
+        _runtime.Step(); // age 30: system retires
+        Check("G planting: retired on the 30th update (0 effects / 0 particles / 0 render items)",
+            r8bPlantParticles.SpawnedEffects == 1 && r8bPlantParticles.ActiveEffects == 0 &&
+            r8bPlantParticles.ActiveParticles == 0 && r8bPlantParticles.RenderItems.Count == 0);
+
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r8bReplayPlanted = _runtime.TryPlant(0, 2, 2);
+        var r8bPlantReplayItems = _runtime.PlantingParticles.RenderItems.ToList();
+        Check("G planting: deterministic independent stream (fresh runtime same tick => identical 8 render items)",
+            r8bReplayPlanted && r8bPlantReplayItems.Count == 8 && r8bPlantItems0.SequenceEqual(r8bPlantReplayItems));
+
+
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
+        try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
     }
 
@@ -4377,7 +5334,17 @@ public partial class LevelSodParticleNode : Node2D
 ///   （前 10% 为 CURVE_EASE_IN 二次曲线），alpha 0.7→0.9（前 50%）；spawnMinActive 曲线
 ///   Ray1..4 1@0.01→4@0.20（出生 15/110/205/300 tick），Ray5..8 1@0.02→4@0.21（30/125/220/315）。
 /// 纯 logic-tick 驱动（100Hz），30/60 fps 与 SeekTo 结果一致。
-/// 未画：AwardGlow / AwardFlash1..4（r6 已解码数值，但属视觉增强，待后续补）。
+/// 同系统还有 AwardGlow / AwardFlash1..4（r6 已解码，r8b 补画；见下方常量）：
+///   AwardGlow (emitter8, flags256 additive, IMAGE_AWARDGLOW 32x32)：systemDuration 未设
+///     回退 particleDuration=1500；spawnMinActive 在 t=0.18 起 1 个（systemAge 270）；
+///     particleAlpha/RGB 全 1、无 spin；scale 0.1→150 @t0.25 EASE_IN（之后保持 150）。
+///   AwardFlash1 (emitter12, flags256 additive)：systemDuration 回退 30；age0 生 1 个，
+///     dur30，scale 1→25 linear，particleRGB(1,1,0.5)，alpha .6（t≤.5）→0，brightness .5
+///     （PvzpParticle.cpp GetRenderParams: brightness 同时乘 RGB 与 alpha）。
+///   AwardFlash2..4 (emitter11/10/9, flags0 normal blend)：systemDuration200；分别
+///     age80/120/160（t=.4/.6/.8）生 1 个，dur40，scale1→25 linear，RGB(1,1,.8)，
+///     alpha .2（t≤.5）→0，brightness1。Flash1 画在 additive AwardRaysLayer；
+///     Flash2..4 画在普通混合的 AwardLayer、卡包之下（源 render order coin-1）。
 /// </summary>
 public sealed class LevelAwardParticles
 {
@@ -4411,6 +5378,12 @@ public sealed class LevelAwardParticles
     // Raw spawnMinActive curve crossings of integer 1,2,3,4 (100 Hz ticks, systemDuration 1500).
     private static readonly int[] RayBirthsLow = { 15, 110, 205, 300 };   // Ray1..4: 1@0.01 -> 4@0.20
     private static readonly int[] RayBirthsHigh = { 30, 125, 220, 315 };  // Ray5..8: 1@0.02 -> 4@0.21
+    // Award.xml emitter8/12/11/10/9. AwardGlow birth: first systemAge with t>0.18 over
+    // systemDuration 1500 (t=age/(1500-1)) => 270. Flashes: ceil(t*199) for t=.4/.6/.8.
+    public const int AwardGlowBirthTick = 270;
+    public const int AwardGlowSystemTicks = 1500;
+    public static readonly int[] AwardFlashBirthTicks = { 0, 80, 120, 160 }; // Flash1..4
+    public static readonly int[] AwardFlashDurations = { 30, 40, 40, 40 };
 
     private readonly Mt19937 _rng = new(0x5EED5EEDu);
     private readonly List<StarParticle> _stars = new();
@@ -4421,6 +5394,27 @@ public sealed class LevelAwardParticles
     public bool RaysEnabled { get; private set; }
     public int StarCount => _stars.Count;
     public int RayCount => _rays.Count;
+
+    /// <summary>AwardGlow emitter8 is alive for systemAge 270..1499; gated by 3D option like all of Award.xml.</summary>
+    public bool GlowAliveAt(int nowTick) =>
+        RaysEnabled && nowTick - _startTick >= AwardGlowBirthTick && nowTick - _startTick < AwardGlowSystemTicks;
+
+    /// <summary>Number of AwardFlash1..4 particles alive at this tick (r8 I).</summary>
+    public int ActiveFlashCountAt(int nowTick)
+    {
+        if (!RaysEnabled)
+            return 0;
+        var systemAge = nowTick - _startTick;
+        if (systemAge < 0)
+            return 0;
+        var count = 0;
+        for (var i = 0; i < AwardFlashBirthTicks.Length; i++)
+        {
+            if (systemAge >= AwardFlashBirthTicks[i] && systemAge < AwardFlashBirthTicks[i] + AwardFlashDurations[i])
+                count++;
+        }
+        return count;
+    }
 
     public void Start(Vector2 systemCenter, int startTick, bool includeRays = true)
     {
@@ -4488,6 +5482,69 @@ public sealed class LevelAwardParticles
             TintB = emitter == 0 ? (float)_rng.NextFloatRange(0.4f)
                 : emitter == 1 ? 0.6f + (float)_rng.NextFloatRange(0.2f) : 0f,
         };
+    }
+
+    private static void DrawCenteredAwardGlow(CanvasItem canvas, Texture2D glow, Vector2 center,
+        float scale, Color color)
+    {
+        var width = glow.GetWidth() * scale;
+        var height = glow.GetHeight() * scale;
+        canvas.DrawTextureRect(glow,
+            new Rect2(center.X - width * 0.5f, center.Y - height * 0.5f, width, height), false, color);
+    }
+
+    /// <summary>Additive part (flags=256): AwardGlow (emitter8) + AwardFlash1 (emitter12).</summary>
+    public void DrawAdditiveGlowAndFlash(CanvasItem canvas, int nowTick, Vector2 center, Texture2D? glow)
+    {
+        if (!RaysEnabled || glow == null)
+            return;
+        var systemAge = nowTick - _startTick;
+        if (systemAge < 0)
+            return;
+        // AwardGlow emitter8: spawnMinActive 0 -> 1 at t>0.18 (age270); scale
+        // 0.1@0 -> 150@t0.25 CURVE_EASE_IN (quadratic) then hold; no spin; white alpha1.
+        if (systemAge >= AwardGlowBirthTick && systemAge < AwardGlowSystemTicks)
+        {
+            var t = (systemAge - AwardGlowBirthTick) / (float)(AwardGlowSystemTicks - 1);
+            var u = Mathf.Clamp(t / 0.25f, 0f, 1f);
+            var scale = 0.1f + (150f - 0.1f) * u * u;
+            DrawCenteredAwardGlow(canvas, glow, center, scale, Colors.White);
+        }
+
+        // AwardFlash1 emitter12: flags256 additive, age0 spawn, dur30; scale1->25 linear;
+        // RGB(1,1,.5), alpha .6 until t=.5 then linear 0; brightness .5 multiplies both
+        // colour and alpha (PvzpParticle.cpp GetRenderParams L903-908).
+        if (systemAge < AwardFlashDurations[0])
+        {
+            var t = systemAge / (float)(AwardFlashDurations[0] - 1);
+            var scale = 1f + 24f * t;
+            var alpha = t <= 0.5f ? 0.6f : Mathf.Lerp(0.6f, 0f, (t - 0.5f) / 0.5f);
+            const float brightness = 0.5f;
+            DrawCenteredAwardGlow(canvas, glow, center, scale,
+                new Color(brightness, brightness, 0.5f * brightness, alpha * brightness));
+        }
+    }
+
+    /// <summary>Normal alpha-blend part (flags=0): AwardFlash2..4 (emitters11/10/9), systemDuration 200.</summary>
+    public void DrawNormalFlashes(CanvasItem canvas, int nowTick, Vector2 center, Texture2D? glow)
+    {
+        if (!RaysEnabled || glow == null)
+            return;
+        var systemAge = nowTick - _startTick;
+        if (systemAge < 0 || systemAge >= 200)
+            return;
+        for (var i = 1; i <= 3; i++)
+        {
+            var birth = AwardFlashBirthTicks[i];
+            var duration = AwardFlashDurations[i];
+            if (systemAge < birth || systemAge >= birth + duration)
+                continue;
+            var t = (systemAge - birth) / (float)(duration - 1);
+            var scale = 1f + 24f * t;
+            // particleAlpha: .2 for t<=.5, then linear to 0 at t=1; RGB(1,1,.8), brightness1.
+            var alpha = t <= 0.5f ? 0.2f : Mathf.Lerp(0.2f, 0f, (t - 0.5f) / 0.5f);
+            DrawCenteredAwardGlow(canvas, glow, center, scale, new Color(1f, 1f, 0.8f, alpha));
+        }
     }
 
     public void DrawRays(CanvasItem canvas, int nowTick, Vector2 center,

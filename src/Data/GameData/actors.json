@@ -108,7 +108,9 @@
         {
           "type": "shooter",
           "params": {
-            "burstCount": 1
+            "burstCount": 1,
+            "launchRate": 150,
+            "launchResetJitter": 15
           }
         }
       ],
@@ -377,7 +379,9 @@
         {
           "type": "shooter",
           "params": {
-            "burstCount": 1
+            "burstCount": 1,
+            "launchRate": 150,
+            "launchResetJitter": 15
           }
         }
       ],
@@ -506,7 +510,9 @@
           "type": "shooter",
           "params": {
             "burstCount": 2,
-            "burstIntervalTicks": 15
+            "burstIntervalTicks": 15,
+            "launchRate": 150,
+            "launchResetJitter": 15
           }
         }
       ],
@@ -573,7 +579,9 @@
           "type": "shooter",
           "params": {
             "burstCount": 1,
-            "nocturnal": true
+            "nocturnal": true,
+            "launchRate": 150,
+            "launchResetJitter": 15
           }
         }
       ],
@@ -1954,7 +1962,8 @@
       },
       "mowerSquash": {
         "rateFps": 8.0,
-        "durationTicks": 100,
+        "updateTicks": 101,
+        "durationTicks": 102,
         "frames": [
           { "x": 0.0, "y": 0.0, "kx": 0.0, "ky": 0.0, "sx": 1.0010000467300415, "sy": 1.0 },
           { "x": 70.80000305175781, "y": -7.900000095367432, "kx": 32.599998474121094, "ky": 32.599998474121094, "sx": 0.9990000128746033, "sy": 0.9990000128746033 },
@@ -1965,7 +1974,51 @@
           { "x": 181.8000030517578, "y": 110.5999984741211, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.44699999690055847, "sy": 1.031000018119812 },
           { "x": 184.89999389648438, "y": 119.80000305175781, "kx": 97.80000305175781, "ky": 97.80000305175781, "sx": 0.2630000114440918, "sy": 1.0420000553131104 }
         ],
-        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). UpdateMowered waits for the 8-frame loop to finish (8 frames / 8 fps = 100 ticks), then drops head/arm and DieWithLoot removes the zombie; no anim_death, normal DropArm/DropHead thresholds or corpse fade. Cross-check: PvZ-Portable LawnMower::MowZombie → Zombie::MowDown; Zombie.cpp UpdateMowered (near PHASE_ZOMBIE_MOWERED)."
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 (constant -> no delta), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. UpdateGameObjects zombies loop precedes mowers: hit tick T only creates the overlay (animTime=0); T+1..T+101 update; T+102 UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP), so updateTicks=101, durationTicks=102. No anim_death / corpse fade. Cross-check PvZ-Portable Zombie::UpdateMowered."
       },
       "components": [
         {

@@ -149,8 +149,6 @@
     ],
     "flagMeter": "always",
     "waveStartedSound": false,
-    "victoryArt": "victory_1_1.png",
-    "gameOverArt": "gameover_1_2.png",
     "seedBankSlots": 1,
     "readySetPlantSound": true
   },

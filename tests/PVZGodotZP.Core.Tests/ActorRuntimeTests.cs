@@ -124,9 +124,13 @@ public class ActorRuntimeTests
         var shots = RunShooterAtFps(fps, seconds: 10, out var ticks);
 
         Assert.Equal(1000, ticks);
-        // P_01: FindTargetAndFire at tick 1, mShootingCounter 35 fires on the 35th
-        // animation tick (counter==1), then the next launch starts after 150 ticks.
-        Assert.Equal(new long[] { 35, 185, 335, 485, 635, 785, 935 }, shots);
+        // Local 1.0.0.1051 Plant::UpdateShooter 0x45F8A0: mLaunchCounter--; when <=0
+        // it resets to mLaunchRate - Rand(15) (136..150 for mLaunchRate 150) and calls
+        // FindTargetAndFire. Seed 1234 rolls 144 (launch tick 144) then 144,137,138,139,139,146;
+        // the shooting animation still releases at FireTick=34 elapsed ticks (+34).
+        Assert.Equal(new long[] { 178, 322, 459, 597, 736, 875 }, shots);
+        for (var i = 1; i < shots.Count; i++)
+            Assert.InRange(shots[i] - shots[i - 1], 136, 150);
     }
 
     [Fact]
@@ -141,14 +145,25 @@ public class ActorRuntimeTests
 
         var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
 
-        // The first 34 ticks only play the shooting animation; Fire happens on tick 35.
-        for (var i = 0; i < 34; i++)
+        // PlantInitialize 0x45DEAD: first mLaunchCounter = Rand(mLaunchRate+1) = Rand(151).
+        // Seed 7 rolls 41: no shot before launch tick 41, the anim_shooting counter then
+        // runs 34 ticks and releases at tick 75. The reset at tick 41 is 150-Rand(15)=143,
+        // so the second launch is tick 184 and its release is tick 218.
+        var referenceRng = new Mt19937(7);
+        var initialCounter = referenceRng.NextBelow(151);
+        var firstLaunchTick = Math.Max(1, initialCounter);
+        var firstFireTick = firstLaunchTick + 34;
+        Assert.Equal(41, firstLaunchTick);
+        Assert.Equal(75, firstFireTick);
+        while (host.Tick < firstFireTick - 1)
         {
             host.Tick++;
             actor.SetVisualMuzzle(7f, 8f);
             ActorSimulation.Step(actor, host);
+            Assert.Empty(host.Projectiles);
         }
 
+        Assert.Equal(74, host.Tick);
         Assert.Empty(host.Projectiles);
         Assert.True(actor.ShotActive);
 
@@ -163,8 +178,12 @@ public class ActorRuntimeTests
         Assert.Equal(34, actor.ShotTick);
         Assert.True(actor.ShotFrame >= definition.Shoot!.FireFrame);
 
-        // Second launch starts at tick 151, fires at tick 185; muzzle moved between shots.
-        while (host.Projectiles.Count < 2 && host.Tick < 400)
+        // Second launch is the first reset value (143) after the first launch: tick 184.
+        var resetCounter = 150 - referenceRng.NextBelow(15);
+        Assert.Equal(143, resetCounter);
+        var secondFireTick = firstLaunchTick + resetCounter + 34;
+        Assert.Equal(218, secondFireTick);
+        while (host.Projectiles.Count < 2 && host.Tick < secondFireTick + 10)
         {
             host.Tick++;
             actor.SetVisualMuzzle(11f, 12f);
@@ -172,7 +191,7 @@ public class ActorRuntimeTests
         }
 
         Assert.Equal(2, host.Projectiles.Count);
-        Assert.Equal(185, host.Tick);
+        Assert.Equal(secondFireTick, host.Tick);
         Assert.Equal(34, host.Events.Last(e => e.Type == ActorEventType.Shot).A);
         Assert.Equal(51f, host.Projectiles[1].X, 3);
         Assert.Equal(292f, host.Projectiles[1].Y, 3);
@@ -338,11 +357,18 @@ public class ActorRuntimeTests
             Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
         };
         var battle = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, aiEnabled: true, battleHost);
-        for (var i = 0; i < 35; i++)
+        // Seed 1 -> initial launch counter 134, shot animation releases at tick 134+34=168.
+        var referenceRng = new Mt19937(1);
+        var expectedFireTick = referenceRng.NextBelow(151) + 34;
+        Assert.Equal(168, expectedFireTick);
+        for (var i = 0; i < expectedFireTick - 1; i++)
         {
             battleHost.Tick++;
             ActorSimulation.Step(battle, battleHost);
         }
+        Assert.Empty(battleHost.Projectiles);
+        battleHost.Tick++;
+        ActorSimulation.Step(battle, battleHost);
         Assert.Single(battleHost.Projectiles);
     }
 

@@ -172,6 +172,7 @@ public sealed class ReanimAssetLibrary
                     var image = Image.LoadFromFile(path);
                     if (image == null || image.IsEmpty())
                         throw new InvalidDataException("Image.LoadFromFile returned an empty image");
+                    SandAlphaEdges(image);
                     texture = ImageTexture.CreateFromImage(image);
                     _texturesByPath[path] = texture;
                 }
@@ -284,6 +285,76 @@ public sealed class ReanimAssetLibrary
             }
             break;
         }
+    }
+
+    /// <summary>
+    /// Original alpha-edge sanding: Reanimation::ReanimBltMatrix (0x472190) calls
+    /// 0x512C60 when an image has RENDERIMAGEFLAG_SANDING (0x1000); per alpha==0 pixel it
+    /// calls 0x512AC0 (AverageNearByPixels). PvZ PNGs store white/unrelated RGB in fully
+    /// transparent pixels; reanim tracks are scaled (zombie 0.8) and sampled bilinearly,
+    /// so those stray RGB values bleed into outlines as light seams between limbs.
+    /// 0x512AC0 averages ONLY the two neighbouring rows (dy = -1 and +1, dx = -1..1;
+    /// same-row neighbours are skipped), only neighbours with alpha != 0; if none exist
+    /// it returns 0. Only RGB changes, alpha stays 0. One pass.
+    /// </summary>
+    public static void SandAlphaEdges(Image image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (image.IsCompressed())
+            image.Decompress();
+        if (image.GetFormat() != Image.Format.Rgba8)
+            image.Convert(Image.Format.Rgba8);
+        var width = image.GetWidth();
+        var height = image.GetHeight();
+        if (width <= 0 || height <= 0)
+            return;
+        var pixels = image.GetData();
+        var stride = width * 4;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var offset = y * stride + x * 4;
+                if (pixels[offset + 3] != 0)
+                    continue;
+                var red = 0;
+                var green = 0;
+                var blue = 0;
+                var count = 0;
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    if (dy == 0)
+                        continue;
+                    var ny = y + dy;
+                    if ((uint)ny >= (uint)height)
+                        continue;
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        var nx = x + dx;
+                        if ((uint)nx >= (uint)width)
+                            continue;
+                        var neighbour = ny * stride + nx * 4;
+                        if (pixels[neighbour + 3] == 0)
+                            continue;
+                        red += pixels[neighbour];
+                        green += pixels[neighbour + 1];
+                        blue += pixels[neighbour + 2];
+                        count++;
+                    }
+                }
+                if (count == 0)
+                {
+                    pixels[offset] = 0;
+                    pixels[offset + 1] = 0;
+                    pixels[offset + 2] = 0;
+                    continue;
+                }
+                pixels[offset] = (byte)(red / count);
+                pixels[offset + 1] = (byte)(green / count);
+                pixels[offset + 2] = (byte)(blue / count);
+            }
+        }
+        image.SetData(width, height, false, Image.Format.Rgba8, pixels);
     }
 }
 

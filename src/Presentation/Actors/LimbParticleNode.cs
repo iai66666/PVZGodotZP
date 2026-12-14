@@ -15,8 +15,23 @@ public partial class LimbParticleNode : Node2D
     private Texture2D? _texture;
     private LimbParticleState? _state;
     private double _accumulator;
+    private IActorHost? _tickHost;
+    private int _spawnHostTick;
 
     public bool ManualStep { get; set; }
+
+    /// <summary>
+    /// Mower DropHead/DropArm particles outlive the zombie (DieWithLoot removes it on the
+    /// same tick). The original particles live in the app particle system and step once per
+    /// 100 Hz board tick; mirror that by sampling the host's Tick in _Process so the
+    /// trajectory stays tied to the simulation cursor rather than render delta.
+    /// </summary>
+    public void ConfigureTickDriven(IActorHost host, int spawnHostTick)
+    {
+        _tickHost = host;
+        _spawnHostTick = spawnHostTick;
+        ManualStep = false;
+    }
     public LimbParticleState? State => _state;
     public bool Finished => _state is null || _state.Expired;
 
@@ -49,6 +64,15 @@ public partial class LimbParticleNode : Node2D
     {
         if (ManualStep || _state is null || _state.Expired)
             return;
+        if (_tickHost is not null)
+        {
+            // SpawnParticle -> UpdateParticle runs once on the spawn tick; afterwards one
+            // step per 100 Hz host tick. Render FPS only decides when we sample the age.
+            var targetAge = Math.Max(1, _tickHost.Tick - _spawnHostTick + 1);
+            while (!_state.Expired && _state.Age < targetAge)
+                StepTick();
+            return;
+        }
         _accumulator += delta * 100d;
         var steps = (int)Math.Floor(_accumulator);
         _accumulator -= steps;

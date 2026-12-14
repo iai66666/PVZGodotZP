@@ -21,6 +21,25 @@ public sealed partial class PlantActor : Actor
         if (Sprite is null)
             return;
 
+        // Plant::Die (GOTY Plant.cpp:4932-4965): mDead=true and RemoveEffects(); there is
+        // no death animation, no corpse clip and no fade. ActorSimulation sets
+        // RemoveRequested on the lethal chew tick, so hide immediately and never draw
+        // the legacy idle corpse while waiting for the bridge to free the handle.
+        if (!State.IsAlive || State.RemoveRequested ||
+            State.Phase is ActorPhase.Dying or ActorPhase.Dead)
+        {
+            Sprite.SetShadowVisible(false);
+            Sprite.Visible = false;
+            return;
+        }
+
+        // Plant::UpdateReanimColor (GOTY Plant.cpp:2701-2706): mEatenFlashCountdown>0
+        // adds a second additive pass with gray = clamp(mEatenFlashCountdown*3, 0, 255).
+        var flashGray = State.EatenFlashCountdown > 0
+            ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
+            : 0f;
+        Sprite.SetExtraAdditive(flashGray);
+
         var id = State.Definition.LegacyId;
         if (State.Sleeping)
         {
@@ -128,15 +147,33 @@ public sealed partial class ZombieActor : Actor
         // The simulation sets these state flags; the actual particle must be spawned from
         // the current reanim track pose, so it happens on the next visual sync. Reading the
         // state (rather than only the scene event) also keeps preview/headless paths exact.
-        if (State.ArmDropped && !_armDropVisualApplied)
+        // Normal damage thresholds drop Arm then Head (UpdateDamageStates); UpdateMowered
+        // calls DropHead then DropArm at the end of the mower squash.
+        if (State.MowerSquashStarted)
         {
-            _armDropVisualApplied = true;
-            ApplyArmDrop();
+            if (State.HeadDropped && !_headDropVisualApplied)
+            {
+                _headDropVisualApplied = true;
+                ApplyHeadDrop();
+            }
+            if (State.ArmDropped && !_armDropVisualApplied)
+            {
+                _armDropVisualApplied = true;
+                ApplyArmDrop();
+            }
         }
-        if (State.HeadDropped && !_headDropVisualApplied)
+        else
         {
-            _headDropVisualApplied = true;
-            ApplyHeadDrop();
+            if (State.ArmDropped && !_armDropVisualApplied)
+            {
+                _armDropVisualApplied = true;
+                ApplyArmDrop();
+            }
+            if (State.HeadDropped && !_headDropVisualApplied)
+            {
+                _headDropVisualApplied = true;
+                ApplyHeadDrop();
+            }
         }
 
         if (State.IsPreview || !State.AiEnabled)
@@ -151,11 +188,11 @@ public sealed partial class ZombieActor : Actor
             if (State.MowerSquashStarted && State.Definition.MowerSquash is { } mowerSquash)
             {
                 // Zombie::MowDown → PHASE_ZOMBIE_MOWERED: the body is tipped back and
-                // flattened by the LawnMoweredZombie locator overlay (8 frames @ 8 fps).
-                // It is never combined with anim_death / corpse fade; after 100 ticks
-                // the simulation removes the actor (UpdateMowered → DieWithLoot).
+                // flattened by the LawnMoweredZombie locator overlay. Never combined with
+                // anim_death / corpse fade. T+1..T+101 keep updating overlay+body; T+102
+                // UpdateMowered drops MOWERED head/arm and DieWithLoot removes the actor.
                 Sprite.SetDeathAlpha(1f);
-                Sprite.SeekMowerSquashFrame(mowerSquash, State.MowerSquashFrame);
+                Sprite.SeekMowerSquashFrame(mowerSquash, State.MowerSquashFrame, State.WalkLocalFrame);
                 return;
             }
             if (State.Definition.Death is not null && State.DeathStarted)
@@ -264,6 +301,8 @@ public sealed partial class ZombieActor : Actor
                 _limbParticles.RemoveAt(i);
                 continue;
             }
+            if (!particle.ManualStep)
+                continue; // mower drop particles follow Host.Tick on their own
             particle.StepTick();
         }
     }
@@ -278,7 +317,11 @@ public sealed partial class ZombieActor : Actor
             !string.IsNullOrWhiteSpace(damageStates.ArmUpperImage))
             Sprite.SetTrackImageOverride(damageStates.ArmUpperTrack, damageStates.ArmUpperImage);
 
-        SpawnLimbParticle(damageStates.ArmParticle, damageStates.ArmTrack, new Vector2(45f, -37f));
+        var mowerDrop = State.MowerSquashStarted;
+        var particle = mowerDrop
+            ? State.Definition.MowerSquash?.ArmParticle ?? damageStates.ArmParticle
+            : damageStates.ArmParticle;
+        SpawnLimbParticle(particle, damageStates.ArmTrack, new Vector2(45f, -37f), tickDriven: mowerDrop);
     }
 
     private void ApplyHeadDrop()
@@ -290,10 +333,14 @@ public sealed partial class ZombieActor : Actor
         // before ApplyVisualState on every frame, so a non-locked hide would be undone by
         // SetVariant(true) on the very next sync and the tongue would pop back on.
         Sprite.HideTracksWithPrefixLocked(damageStates.HeadHidePrefixes);
-        SpawnLimbParticle(damageStates.HeadParticle, damageStates.HeadTrack, new Vector2(11f, -75f));
+        var mowerDrop = State.MowerSquashStarted;
+        var particle = mowerDrop
+            ? State.Definition.MowerSquash?.HeadParticle ?? damageStates.HeadParticle
+            : damageStates.HeadParticle;
+        SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
     }
 
-    private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback)
+    private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback, bool tickDriven = false)
     {
         if (spec is null || Sprite is null)
             return;
@@ -305,8 +352,11 @@ public sealed partial class ZombieActor : Actor
         }
 
         var local = fallback;
+        // Original GetTrackPosition returns GetTrackMatrix().translation, which includes the
+        // track image's half-cel pivot: the particle starts at the visible part's centre
+        // (under the mower overlay for UpdateMowered's DropHead/DropArm), not its top-left.
         if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
-            local = body.GetTrackPointLocal(track);
+            local = body.GetTrackCenterLocal(track);
 
         var world = IsInsideTree() && Sprite.IsInsideTree()
             ? Sprite.ToGlobal(local)
@@ -315,9 +365,11 @@ public sealed partial class ZombieActor : Actor
         var node = new LimbParticleNode
         {
             Name = $"LimbParticle_{track}",
-            ManualStep = true,
+            ManualStep = !tickDriven,
         };
         node.Configure(texture, LimbParticleState.Spawn(spec, world.X, world.Y, _limbRng));
+        if (tickDriven)
+            node.ConfigureTickDriven(Host, Host.Tick);
 
         var parent = GetParent();
         if (parent is not null)
@@ -332,14 +384,11 @@ public sealed partial class ZombieActor : Actor
         }
 
         node.ZIndex = ZIndex + 1;
-        // Do not advance here: OnSimulationTick advances every live particle once for
-        // this 100 Hz tick, matching SpawnParticle -> UpdateParticle on the spawn tick.
+        // Manual particles are advanced by OnSimulationTick once per 100 Hz actor tick.
+        // Tick-driven particles (mower DropHead/DropArm) sample Host.Tick themselves and
+        // intentionally survive the zombie: DieWithLoot removes the actor on the same tick
+        // while the original particles live on in the app particle system. The parent
+        // (entity layer) frees them on level teardown; they QueueFree when Expired.
         _limbParticles.Add(node);
-
-        TreeExiting += () =>
-        {
-            if (GodotObject.IsInstanceValid(node))
-                node.QueueFree();
-        };
     }
 }

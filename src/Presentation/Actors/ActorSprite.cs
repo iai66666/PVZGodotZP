@@ -25,6 +25,9 @@ public abstract partial class ActorSprite : Node2D
     private Vector2 _lastMuzzle;
     private bool _hasMuzzle;
     private bool _shootPlaying;
+    private ReanimPlayer? _shootPlayer;
+    private float _lastShootFrame = float.NaN;
+    private float _lastWalkSeekFrame = float.NaN;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     private float _bodySpeed = 1f;
@@ -137,6 +140,18 @@ public abstract partial class ActorSprite : Node2D
             _shadow.Visible = visible;
     }
 
+    /// <summary>
+    /// Original Plant::UpdateReanimColor -> Reanimation::mEnableExtraAdditiveDraw/
+    /// mExtraAdditiveColor: an additive grey pass over the whole plant (body + attached
+    /// head) with channel clamp(mEatenFlashCountdown*3, 0, 255)/255. 0 disables it.
+    /// </summary>
+    public void SetExtraAdditive(float strength)
+    {
+        Body?.SetExtraAdditive(strength);
+        Head?.SetExtraAdditive(strength);
+        Companion?.SetExtraAdditive(strength);
+    }
+
     public override void _Process(double delta)
     {
         // ReanimPlayer advances itself in its own _Process when AutoAdvance is true.
@@ -163,6 +178,10 @@ public abstract partial class ActorSprite : Node2D
         if (_shootPlaying && (Head is { IsFinished: true } || (Head is null && Body is { IsFinished: true })))
         {
             _shootPlaying = false;
+            // Plant::UpdateShooting: StartBlend(20) before returning the shooting layer
+            // to anim_head_idle. The layer is auto-advancing here, so Advance(delta)
+            // decrements the blend counter at the source's 100 Hz rate.
+            (_shootPlayer ?? Head ?? Body)?.StartBlend(20);
             PlayIdle();
         }
 
@@ -348,6 +367,12 @@ public abstract partial class ActorSprite : Node2D
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
+        // Zombie::StartWalkAnim(20) -> PlayZombieReanim(..., blendTime=20): leaving eat/jump
+        // captures the current pose, then blends into anim_walk over 20 source updates.
+        // The initial battle walk is already playing from OnBound, so spawn does not blend.
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched)
+            Body.StartBlend(20);
         if (!PlayBody(animation, true))
             return false;
         Body.AutoAdvance = false;
@@ -355,6 +380,11 @@ public abstract partial class ActorSprite : Node2D
         // WalkLocalFrame is already an animation-local frame position in the original
         // REANIM_LOOP frame-time space (0..FrameCount-1); seek it directly.
         Body.SeekFramePosition(localFrame);
+        // One blend tick per new 100 Hz walk cursor value (SyncVisualFrame can run several
+        // times for the same simulation tick at 60/144 FPS).
+        if (!switched && Math.Abs(localFrame - _lastWalkSeekFrame) > 0.0001f)
+            Body.StepBlendTick();
+        _lastWalkSeekFrame = localFrame;
         return true;
     }
 
@@ -390,6 +420,11 @@ public abstract partial class ActorSprite : Node2D
 
         var fps = player.Definition?.Fps ?? 12f;
         var speed = shoot.Rate / Math.Max(0.001f, fps);
+        // Plant::FindTargetAndFire: aHeadReanim->StartBlend(20) then anim_shooting.
+        // Snapshot the current idle pose before PlayHead/PlayBody resets the clip.
+        var switched = !string.Equals(player.CurrentAnimation?.Name, shoot.Animation, StringComparison.OrdinalIgnoreCase);
+        if (switched)
+            player.StartBlend(20);
         var played = ReferenceEquals(player, Head)
             ? PlayHead(shoot.Animation, false, speed)
             : PlayBody(shoot.Animation, false, speed);
@@ -402,8 +437,19 @@ public abstract partial class ActorSprite : Node2D
         else
             _bodySeekControlled = true;
         _shootPlaying = true;
+        _shootPlayer = player;
         var count = Math.Max(1f, player.CurrentAnimation?.FrameCount ?? 1f);
         player.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        // The shooting cursor is driven by the 100 Hz ShotTick, not Advance(delta);
+        // consume one blend tick per new source frame (SyncVisualFrame can run more
+        // than once for the same tick at high render FPS). The switch tick itself is
+        // the StartBlend snapshot (factor 1.0), matching Reanimation::Update order.
+        if (!switched)
+        {
+            if (float.IsNaN(_lastShootFrame) || Math.Abs(localFrame - _lastShootFrame) > 0.0001f)
+                player.StepBlendTick();
+        }
+        _lastShootFrame = localFrame;
         return true;
     }
 
@@ -474,16 +520,19 @@ public abstract partial class ActorSprite : Node2D
 
     /// <summary>
     /// Zombie::MowDown / PHASE_ZOMBIE_MOWERED: multiply the LawnMoweredZombie locator
-    /// overlay (source frame = ticks * 8 fps / 100) into the body reanim. The overlay tips
-    /// the whole body backwards and flattens it (sx 1.001 → 0.263, kx → 97.8°) while the
-    /// body pose is held at the frame it was hit on; PLAY_ONCE_AND_HOLD, no normal death.
+    /// overlay (source frame = mAnimTime * 7 from the 100 Hz state cursor) into the body
+    /// reanim. The overlay tips the whole body backwards and flattens it. The body reanim
+    /// is NOT frozen: 0x52C310 keeps updating both overlay and body (walk clip/cursor), so
+    /// the caller passes the continued REANIM_LOOP frame position. PLAY_ONCE_AND_HOLD, no
+    /// normal death.
     /// </summary>
-    public bool SeekMowerSquashFrame(MowerSquashDefinition spec, float sourceFrame)
+    public bool SeekMowerSquashFrame(MowerSquashDefinition spec, float sourceFrame, float bodyLocalFrame)
     {
         if (Body is null)
             return false;
         _bodySeekControlled = true;
         Body.AutoAdvance = false;
+        Body.SeekFramePosition(bodyLocalFrame);
         var f = spec.FrameAt(sourceFrame);
         Body.OverlayTransform = ReanimPlayer.BuildMatrix(f.X, f.Y, f.Kx, f.Ky, f.Sx, f.Sy);
         Body.QueueRedraw();

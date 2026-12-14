@@ -193,6 +193,8 @@ public partial class AudioDirector : Node
         ["hit"] = new(new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, -15f, 0.08f),
         ["zombie_spawned"] = new(new[] { "groan.ogg", "groan2.ogg", "groan3.ogg" }, -11f, 0.06f),
         ["zombie_died"] = new(new[] { "limbs_pop.ogg" }, -8f, 0.04f),
+        // r8b: Zombie::EatPlant health<=0 -> PlaySample(SOUND_GULP) (GOTY Zombie.cpp:7117).
+        ["gulp"] = new(new[] { "gulp.ogg" }, -7f),
         ["sun_collected"] = new(new[] { "points.ogg" }, -9f, 0.03f),
         ["coin_collected"] = new(new[] { "coin.ogg" }, -9f, 0.03f),
         ["puff"] = new(new[] { "puff.ogg" }, -12f, 0.03f),

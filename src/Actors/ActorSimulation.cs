@@ -64,6 +64,9 @@ public static class ActorSimulation
     {
         if (actor is null || host is null)
             return;
+        // Plant::Animate runs every 100 Hz update and decrements the eaten countdowns,
+        // including the flash timer that fades the additive grey after a chew stops.
+        actor.TickEatenCountdowns();
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
@@ -92,6 +95,9 @@ public static class ActorSimulation
         {
             actor.MarkDying();
             actor.BeginDeath(host);
+            // Plants have no death clip/timeline: Plant::Die sets mDead immediately.
+            if (actor.IsPlant)
+                actor.RequestRemove();
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
@@ -101,10 +107,35 @@ public static class ActorSimulation
     {
         if (actor is null || host is null)
             return;
+        if (actor.IsPlant)
+        {
+            // Plant::Die (GOTY Plant.cpp:4932-4965) has no animation/fade; the board drops
+            // the dead plant on this update. Never run the legacy 200-tick corpse fallback.
+            if (!actor.RemoveRequested)
+                actor.RequestRemove();
+            return;
+        }
         if (actor.MowerSquashStarted)
         {
             if (!actor.AdvanceMowerSquash())
                 return;
+            // UpdateMowered: DropHead(0), DropArm(0), DieWithLoot. Both drops play
+            // FOLEY_LIMBS_POP in the original (same cue as the normal damage thresholds).
+            var cue = actor.Definition.DamageStates?.SoundCue;
+            if (actor.ConsumeHeadDropPending())
+            {
+                host.ReportActorEvent(new ActorEvent(
+                    ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+                if (cue is { Length: > 0 } headCue)
+                    host.PlayCue(headCue);
+            }
+            if (actor.ConsumeArmDropPending())
+            {
+                host.ReportActorEvent(new ActorEvent(
+                    ActorEventType.ArmDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+                if (cue is { Length: > 0 } armCue)
+                    host.PlayCue(armCue);
+            }
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
             return;
@@ -134,6 +165,20 @@ public static class ActorSimulation
 
         // Original DropArm/DropHead both play FOLEY_LIMBS_POP at the threshold-crossing tick.
         // The visual handler turns these events into the arm/head particle at the next sync.
+        if (died && actor.IsPlant)
+        {
+            // Zombie::EatPlant (GOTY Zombie.cpp:7115-7121): health<=0 -> SOUND_GULP, then
+            // Plant::Die() (mDead=true; no death reanim). Removing the plant here lets the
+            // actor bridge drop its handle at the end of this same tick instead of waiting
+            // for the 200-tick legacy expiry.
+            if (kind == DamageKind.Eaten)
+                host.PlayCue("gulp");
+            actor.RequestRemove();
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+            return true;
+        }
+
         if (actor.ConsumeArmDropPending())
         {
             host.ReportActorEvent(new ActorEvent(

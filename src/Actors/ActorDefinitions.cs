@@ -38,6 +38,8 @@ public enum DamageKind
     Chomp,
     /// <summary>Lawn mower run-over (Zombie::MowDown → PHASE_ZOMBIE_MOWERED), not a normal death.</summary>
     Mower,
+    /// <summary>Zombie chew (Zombie::EatPlant DAMAGE_PER_EAT): plants flash and die immediately.</summary>
+    Eaten,
 }
 
 public sealed class ActorsFile
@@ -111,9 +113,9 @@ public sealed class ActorDefinition
     public DeathDefinition? Death { get; set; }
 
     /// <summary>
-    /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE at 8 fps,
-    /// PLAY_ONCE_AND_HOLD, then UpdateMowered drops the limbs and removes the zombie).
-    /// Null keeps the normal-death fallback.
+    /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE, mAnimRate 8,
+    /// PLAY_ONCE_AND_HOLD; 101 overlay updates then UpdateMowered at T+102 drops the MOWERED
+    /// head/arm particles and removes the zombie). Null keeps the normal-death fallback.
     /// </summary>
     public MowerSquashDefinition? MowerSquash { get; set; }
 
@@ -338,6 +340,11 @@ public sealed class LimbParticleDefinition
     public float CollisionSpinMax { get; set; } = -6f;
     public float CollisionSpinStopAt { get; set; } = 0.4f;
 
+    /// <summary>emitterOffsetX/Y: added to the spawned particle position only; the ground
+    /// constraint stays relative to the emitter origin (MoweredZombieArm: +30, ground 0).</summary>
+    public float EmitterOffsetX { get; set; }
+    public float EmitterOffsetY { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 }
 
@@ -383,23 +390,46 @@ public sealed class DeathDefinition
 }
 
 /// <summary>
-/// Original Zombie::MowDown → PHASE_ZOMBIE_MOWERED contract. The game adds
-/// REANIM_LAWN_MOWERED_ZOMBIE at 8 fps as PLAY_ONCE_AND_HOLD. That reanim has no
+/// Original Zombie::MowDown → PHASE_ZOMBIE_MOWERED contract (source-r8). The game adds
+/// REANIM_LAWN_MOWERED_ZOMBIE with mAnimRate=8.0f, PLAY_ONCE_AND_HOLD. That reanim has no
 /// images of its own: its single locator track (8 frames, source fps 12, timeline 0..7)
-/// is an overlay matrix multiplied into the zombie body, tipping it back/flattening it.
-/// After the overlay holds (8 frames / 8 fps = 100 ticks) Zombie::UpdateMowered drops
-/// head/arm and removes the zombie. Frames below are raw locator transforms with
-/// missing fields inherited as documented by the asset extractor.
+/// is an overlay matrix multiplied into the still-animating zombie body, tipping it back
+/// and flattening it. GetFrameTime uses mFrameCount-1=7 intervals, so the source cursor is
+/// mAnimTime*7. mAnimTime += 0.01f per 100 Hz update: 100 updates = 0.99999934 (&lt;1),
+/// the 101st = 1.009999 &gt;1 sets mLoopCount=1 and clamps mAnimTime=1.0. UpdateMowered
+/// runs at the start of T+102: DropHead(0), DropArm(0) (MOWERED particles), DieWithLoot.
+/// Frames below are raw locator transforms with missing fields inherited.
 /// </summary>
 public sealed class MowerSquashDefinition
 {
     /// <summary>Playback rate of the overlay (Zombie::MowDown sets mAnimRate = 8.0f).</summary>
     public float RateFps { get; set; } = 8f;
 
-    /// <summary>Ticks the overlay plays before head/arm drop and removal (8 / 8 fps = 100).</summary>
-    public int DurationTicks { get; set; } = 100;
+    /// <summary>
+    /// Reanim updates required for mLoopCount to become 1. Each tick mAnimTime += 0.01f * 8 / 8
+    /// (0.01f) and GetFrameTime uses mFrameCount-1=7 intervals. float32 accumulation after
+    /// 100 updates is 0.99999934 (&lt; 1.0); the 101st update reaches 1.009999 &gt; 1.0, so the
+    /// original Reanimation::Update (strict &gt;) sets mLoopCount=1 and clamps mAnimTime=1.0.
+    /// </summary>
+    public int UpdateTicks { get; set; } = 101;
+
+    /// <summary>
+    /// Ticks from the hit tick T (MowDown creates the overlay after that tick's zombie update)
+    /// until Zombie::Update at T+102 sees mLoopCount &gt; 0 and runs DropHead, DropArm,
+    /// DieNoLoot, DropLoot. T+1..T+101 are the 101 overlay/body updates.
+    /// </summary>
+    public int DurationTicks { get; set; } = 102;
 
     public List<MowerSquashFrame> Frames { get; set; } = new();
+
+    /// <summary>UpdateMowered at the end of the squash: DropHead(0) spawns
+    /// PARTICLE_MOWERED_ZOMBIE_HEAD (particles/MoweredZombieHead.xml) at anim_head1.</summary>
+    public LimbParticleDefinition? HeadParticle { get; set; }
+
+    /// <summary>UpdateMowered DropArm(0) spawns PARTICLE_MOWERED_ZOMBIE_ARM
+    /// (particles/MoweredZombieArm.xml) at Zombie_outerarm_lower.</summary>
+    public LimbParticleDefinition? ArmParticle { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 
     /// <summary>Linearly interpolate the overlay locator transform at a source frame (0..frameCount-1).</summary>
@@ -457,7 +487,11 @@ public sealed class ShootDefinition
     /// <summary>Original mShootingCounter at FindTargetAndFire.</summary>
     public int Counter { get; set; } = 35;
 
-    /// <summary>Optional second launch delay from the same launch counter (Repeater source: 150-25=125).</summary>
+    /// <summary>
+    /// Optional Repeater second-launch delay from the reset value: the secondary shot starts when
+    /// mLaunchCounter reaches mLaunchRate - SecondaryStartDelayTicks (local 0x45F8A0 checks
+    /// counter==25; with mLaunchRate=150 that is 150-25=125).
+    /// </summary>
     public int SecondaryStartDelayTicks { get; set; }
 
     /// <summary>Fire when the 100 Hz counter reaches 1; equals Counter-1 elapsed ticks.</summary>

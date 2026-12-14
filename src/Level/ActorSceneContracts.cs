@@ -78,7 +78,8 @@ public readonly record struct ActorSnapshot(
     float Y,
     int Row,
     int Health,
-    bool IsAlive);
+    bool IsAlive,
+    bool HeadDropped = false);
 
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
 public interface IActorCombatBridge

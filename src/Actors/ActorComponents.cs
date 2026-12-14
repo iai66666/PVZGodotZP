@@ -65,23 +65,41 @@ public sealed class ShooterComponent : IActorComponent
     private readonly ProjectileDefinition _projectile;
     private readonly ShootDefinition? _shoot;
     private readonly int _burstCount;
-    private readonly int _burstIntervalTicks;
     private readonly bool _nocturnal;
+    // Local 1.0.0.1051: Plant::PlantInitialize 0x45DCB9..0x45DCE7 copies mLaunchRate from
+    // the plant definition table at 0x69F2B0 (entry size 36, field +0x1C); entry 0
+    // (PEASHOOTER) holds 0x96 = 150. Its +0x18 flag is 1, so Plant::Update calls
+    // UpdateShooter 0x45F8A0 (0x4633F6), NOT the sun-producer routine 0x45F9A0.
+    private readonly int _launchRate;
+    private readonly int _launchResetJitter;
+    // Repeater's second shot is fired by UpdateShooter when mLaunchCounter reaches 25
+    // (0x45F935..0x45F975: cmp [esi+0x58],0x19; seedType 7). The counter resets to
+    // 150-Rand(15), so the gap after the first launch is reset-25 = 111..125 ticks,
+    // not the old fixed 125-tick burst timer.
+    private readonly int _secondaryLaunchCounter;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
         _projectile = catalog.GetProjectile(actor.Projectile);
         _shoot = actor.Shoot;
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
-        _burstIntervalTicks = Math.Max(1, definition.GetInt("burstIntervalTicks", 1));
         _nocturnal = definition.GetBool("nocturnal", false);
+        _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
+        _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
+        _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
+            ? Math.Max(1, _launchRate - _shoot.SecondaryStartDelayTicks)
+            : 0;
     }
 
     public string Type => "shooter";
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
-        actor.AttackCooldown = 0;
+        // Plant::PlantInitialize 0x45DEAD..0x45DEEA: every shooter that is not a sun
+        // producer rolls mLaunchCounter = Rand(mLaunchRate + 1) -> 0..150 for P_01.
+        // (The halved first interval belongs to plant types 1/0x29/9, the sun producers
+        // handled by UpdateProductionPlant 0x45F9A0; it is not the shooter path.)
+        actor.AttackCooldown = _shoot is null ? 0 : context.Rng.NextBelow(_launchRate + 1);
         actor.ProjectileDefinition = _projectile;
         actor.ShotActive = false;
         actor.ShotTick = 0;
@@ -99,35 +117,57 @@ public sealed class ShooterComponent : IActorComponent
 
         actor.Sleeping = false;
 
-        // Original UpdateShooter decrements mLaunchCounter every tick, independently
-        // of the shooting animation. UpdateShooting (the counter below) owns Fire.
-        if (actor.AttackCooldown > 0)
-            actor.AttackCooldown--;
-
-        if (actor.BurstRemaining > 0)
+        if (_shoot is null)
         {
-            if (actor.BurstTimer > 0)
-                actor.BurstTimer--;
-            if (actor.BurstTimer <= 0 && !actor.ShotActive)
-            {
-                actor.BurstRemaining--;
-                StartShot(actor, context, secondary: true);
-                return;
-            }
-        }
-
-        if (_shoot is not null && actor.ShotActive)
-        {
-            AdvanceShot(actor, context);
+            TickLegacy(actor, context);
             return;
         }
 
+        // Plant::Update 0x46323E calls UpdateShooting (mShootingCounter--) BEFORE
+        // UpdateShooter (0x45F8A0, mLaunchCounter--). Advance the running shot animation
+        // first so its release is ordered exactly like the source.
+        if (actor.ShotActive)
+            AdvanceShot(actor, context);
+
+        // Plant::UpdateShooter 0x45F8A9..0x45F8CA:
+        //     mLaunchCounter--;
+        //     if (mLaunchCounter <= 0) mLaunchCounter = mLaunchRate - Rand(15);
+        // The counter resets whether or not a target exists and consumes Rand(15) on
+        // every expiry; mLaunchRate=150 -> every reset is 136..150 ticks.
+        actor.AttackCooldown--;
+        if (actor.AttackCooldown <= 0)
+        {
+            actor.AttackCooldown = _launchRate - context.Rng.NextBelow(_launchResetJitter);
+            actor.BurstRemaining = 0;
+            // 0x45F90F..0x45F917: default FindTargetAndFire(this, board, 0). @0x45EF10
+            // returns false without starting anything when the row has no target.
+            if (!actor.ShotActive && context.Host.TryGetZombieTarget(actor, out _))
+                StartShot(actor, context);
+            return;
+        }
+
+        // 0x45F935..0x45F975: when mLaunchCounter reaches 25 a Repeater fires its
+        // second shot (seedType 7/0x34), SplitPea its secondary pea (seedType 0x1c).
+        if (_secondaryLaunchCounter > 0 && actor.BurstRemaining > 0 &&
+            actor.AttackCooldown == _secondaryLaunchCounter &&
+            !actor.ShotActive && context.Host.TryGetZombieTarget(actor, out _))
+        {
+            actor.BurstRemaining--;
+            StartShot(actor, context, secondary: true);
+        }
+    }
+
+    /// <summary>Legacy interval fallback for data-only shooters without a Shoot contract.</summary>
+    private void TickLegacy(ActorInstance actor, ActorContext context)
+    {
+        if (actor.AttackCooldown > 0)
+            actor.AttackCooldown--;
         if (actor.AttackCooldown > 0)
             return;
         if (!context.Host.TryGetZombieTarget(actor, out _))
             return;
-
-        StartShot(actor, context);
+        FireImmediate(actor, context);
+        actor.AttackCooldown = Math.Max(1, actor.Definition.AttackInterval);
     }
 
     private void StartShot(ActorInstance actor, ActorContext context, bool secondary = false)
@@ -144,14 +184,10 @@ public sealed class ShooterComponent : IActorComponent
         actor.ShotTick = 0;
         actor.ShotFrame = 0f;
         actor.ShotReleasePending = false;
-        actor.AttackCooldown = Math.Max(1, actor.Definition.AttackInterval);
+        // FindTargetAndFire only starts the shooting animation/counter; it does not
+        // touch mLaunchCounter. The cadence counter is owned by the UpdateShooter block.
         if (!secondary && _burstCount > 1)
-        {
             actor.BurstRemaining = _burstCount - 1;
-            actor.BurstTimer = _shoot.SecondaryStartDelayTicks > 0
-                ? _shoot.SecondaryStartDelayTicks
-                : _burstIntervalTicks;
-        }
         context.Report(ActorEventType.ShotStarted, 0, _shoot.Counter, 0, 0, actor.X, actor.Y);
     }
 
@@ -462,7 +498,9 @@ public sealed class WalkerComponent : IActorComponent
             if (actor.AttackCooldown > 0)
                 return;
 
-            context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Normal);
+            // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks the
+            // plant-side feedback (mRecentlyEatenCountdown / mEatenFlashCountdown / gulp).
+            context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
             context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
             actor.AttackCooldown = _eatIntervalTicks;
             return;

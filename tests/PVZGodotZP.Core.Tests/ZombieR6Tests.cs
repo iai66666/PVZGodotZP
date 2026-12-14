@@ -18,8 +18,22 @@ public class ZombieR6Tests
         var mower = zombie.MowerSquash;
         Assert.NotNull(mower);
         Assert.Equal(8f, mower!.RateFps, 3);
-        Assert.Equal(100, mower.DurationTicks);
+        // source-r8 (0x471bc0/0x472d90/0x52ae60): 101 float32 updates until mLoopCount>0,
+        // then UpdateMowered removes on the following tick T+102.
+        Assert.Equal(101, mower.UpdateTicks);
+        Assert.Equal(102, mower.DurationTicks);
         Assert.Equal(8, mower.Frames.Count);
+        Assert.NotNull(mower.HeadParticle);
+        Assert.NotNull(mower.ArmParticle);
+        Assert.Equal(190f, mower.HeadParticle!.LaunchAngleMin, 3);
+        Assert.Equal(220f, mower.HeadParticle.LaunchAngleMax, 3);
+        Assert.Equal(0f, mower.HeadParticle.GroundOffsetY, 3);
+        Assert.Equal(0.3f, mower.HeadParticle.SpinSpeedStopAt, 3);
+        Assert.Equal(190f, mower.ArmParticle!.LaunchAngleMin, 3);
+        Assert.Equal(3.4f, mower.ArmParticle.LaunchSpeed, 3);
+        Assert.Equal(15f, mower.ArmParticle.CollisionSpinMin, 3);
+        Assert.Equal(30f, mower.ArmParticle.EmitterOffsetX, 3);
+        Assert.Equal(0f, mower.ArmParticle.GroundOffsetY, 3);
         // Raw locator keyframes from compiled/reanim/LawnMoweredZombie.reanim.compiled.
         Assert.Equal(0f, mower.Frames[0].X, 3);
         Assert.Equal(1.001f, mower.Frames[0].Sx, 3);
@@ -58,22 +72,42 @@ public class ZombieR6Tests
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Died && e.ActorHandle == 1);
         Assert.DoesNotContain(host.Events, e => e.Type is ActorEventType.ArmDropped or ActorEventType.HeadDropped);
 
-        for (var tick = 1; tick <= 99; tick++)
+        var expectedTime = 0f;
+        for (var tick = 1; tick <= 101; tick++)
         {
+            var xBefore = zombie.X;
+            var walkBefore = zombie.WalkLocalFrame;
             host.Tick++;
             ActorSimulation.Step(zombie, host);
             Assert.False(zombie.RemoveRequested);
             Assert.Equal(tick, zombie.MowerSquashTicks);
-            Assert.Equal(tick * 0.08f, zombie.MowerSquashFrame, 3);
+            expectedTime += 0.01f;
+            // The 101st update overflows 1.0 and Reanimation::Update clamps mAnimTime to 1.0.
+            Assert.Equal(MathF.Min(1f, expectedTime), zombie.MowerAnimTime, 5);
+            // GetFrameTime for PLAY_ONCE_AND_HOLD uses FrameCount-1 = 7 intervals.
+            Assert.Equal(MathF.Min(1f, expectedTime) * 7f, zombie.MowerSquashFrame, 3);
+            // The body reanim keeps walking (0x52C310); world X does not move.
+            Assert.Equal(xBefore, zombie.X, 3);
+            Assert.NotEqual(walkBefore, zombie.WalkLocalFrame);
+            Assert.False(zombie.ArmDropped);
+            Assert.False(zombie.HeadDropped);
+            Assert.DoesNotContain(host.Events, e => e.Type is ActorEventType.ArmDropped or ActorEventType.HeadDropped);
         }
 
-        // 8 frames / 8 fps = exactly 100 ticks of squash; then UpdateMowered removes it.
-        Assert.Equal(7.92f, zombie.MowerSquashFrame, 3);
+        // 100 updates = 0.99999934 < 1; the 101st reaches 1.009999 (>1 strict) and clamps
+        // to 1.0, so at T+102 UpdateMowered sees mLoopCount > 0 and drops both limbs.
+        Assert.True(expectedTime > 1f);
+        Assert.Equal(7f, zombie.MowerSquashFrame, 3);
         host.Tick++;
         ActorSimulation.Step(zombie, host);
         Assert.True(zombie.RemoveRequested);
         Assert.Equal(ActorPhase.Dead, zombie.Phase);
+        Assert.True(zombie.ArmDropped && zombie.HeadDropped);
+        Assert.Equal(102, zombie.MowerSquashTicks);
         Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.Removed && e.ActorHandle == 1));
+        Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.HeadDropped && e.ActorHandle == 1));
+        Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.ArmDropped && e.ActorHandle == 1));
+        Assert.Equal(2, host.Cues.FindAll(c => c == "zombie_died").Count);
     }
 
     [Fact]
@@ -141,22 +175,22 @@ public class ZombieR6Tests
                 {
                     host.Tick = (int)clock.Tick;
                     ActorSimulation.Step(zombie, host);
-                    if (zombie.MowerSquashStarted && zombie.MowerSquashTicks is 0 or 12 or 25 or 37 or 50 or 62 or 75 or 99 or 100)
-                        samples.Add($"{zombie.MowerSquashTicks}:{zombie.MowerSquashFrame:0.0000}");
+                    if (zombie.MowerSquashStarted && zombie.MowerSquashTicks is 0 or 12 or 25 or 37 or 50 or 62 or 75 or 99 or 100 or 101 or 102)
+                        samples.Add($"{zombie.MowerSquashTicks}:{zombie.MowerAnimTime:0.0000000}/{zombie.MowerSquashFrame:0.0000}");
                     if (zombie.RemoveRequested && removedTick < 0)
                         removedTick = zombie.MowerSquashTicks;
                 }
             }
 
-            Assert.Equal(100, removedTick);
-            Assert.Equal(100, zombie.MowerSquashTicks);
+            Assert.Equal(102, removedTick);
+            Assert.Equal(102, zombie.MowerSquashTicks);
             snapshots[r] = string.Join("|", samples);
         }
 
         Assert.Equal(snapshots[0], snapshots[1]);
         Assert.Equal(snapshots[0], snapshots[2]);
-        Assert.Contains("99:7.9200", snapshots[0]);
-        Assert.Contains("100:8.0000", snapshots[0]);
+        Assert.Contains("100:0.9999993/7.0000", snapshots[0]);
+        Assert.Contains("101:1.0000000/7.0000", snapshots[0]);
     }
 
     [Fact]
@@ -235,6 +269,7 @@ public class ZombieR6Tests
         public Mt19937 Rng { get; }
         public ActorTarget? Plant { get; set; }
         public List<ActorEvent> Events { get; } = new();
+        public List<string> Cues { get; } = new();
         public float GetRowY(int row) => 80f + row * 100f;
         public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
         public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
@@ -248,6 +283,6 @@ public class ZombieR6Tests
         public void SunRequest(ActorInstance source, int value, float x, float y) { }
         public void ChompRequest(ActorInstance source, ActorTarget target) { }
         public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
-        public void PlayCue(string cue) { }
+        public void PlayCue(string cue) => Cues.Add(cue);
     }
 }

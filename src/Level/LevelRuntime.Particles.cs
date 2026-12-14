@@ -13,9 +13,12 @@ namespace PVZGodotZP.Level;
 public sealed partial class LevelRuntime
 {
     private readonly ProjectileParticleSystem _projectileParticles = new();
+    private readonly PlantingParticleSystem _plantingParticles = new();
 
     /// <summary>Original 100 Hz impact particle pool (pure simulation; LevelScene draws RenderItems).</summary>
     public ProjectileParticleSystem ProjectileParticles => _projectileParticles;
+    /// <summary>Original PARTICLE_PLANTING pool (Board::DoPlantingEffects at grid+(41,74)).</summary>
+    public PlantingParticleSystem PlantingParticles => _plantingParticles;
 
     public int ProjectileHitCount { get; private set; }
     public ProjectileHitRecord? LastProjectileHit { get; private set; }
@@ -76,6 +79,219 @@ public sealed partial class LevelRuntime
         _projectileParticles.Spawn(kind, splatX, splatY, projectile.Row);
     }
 }
+
+/// <summary>
+/// Original PARTICLE_PLANTING (compiled/particles/Planting.xml, 1.0.0.1051).
+/// Pure deterministic 100 Hz simulation; LevelScene only draws RenderItems.
+/// Emitter: BOX at the caller's (GridToPixelX+41, GridToPixelY+74), IMAGE_DIRTSMALL
+/// (dirtsmall.png 320x80 -> 8 columns x 2 rows of 40x40; row 0), IMAGE_FRAMES=8,
+/// mAnimated=0 / no animationRate track -> each particle keeps one random dirt cel.
+/// systemDuration=30, spawnMinActive=8 at t=0 (8 particles, no spawnRate), particle
+/// duration=30, launchSpeed=300..500 *0.01 = 3..5 px/tick, launchAngle=110..250 deg
+/// (0 deg points down: x=sin*a, y=cos*a), radius/box/offset 0, particle fields
+/// FRICTION x=y=0.08 (v*=0.92/tick) then ACCELERATION y=8 (vy+=0.08/tick^2),
+/// particleScale=0.7..0.9, spinSpeed=-520..520 deg/s *0.01 = +-5.2 deg/tick with
+/// PARTICLE_RANDOM_LAUNCH_SPIN (flags=1), systemAlpha=1 until t=0.85 then linear 0
+/// at t=1 (source-r6 §9.1 field semantics; r8-fidelity-gaps G). The system's
+/// constructor calls Update() once (systemAge -1 -> 0) and spawns the 8 particles,
+/// each of which also performs one immediate UpdateParticle (age 0 -> 1); subsequent
+/// 100 Hz Advance calls tick it again, and it is retired on the 30th Advance.
+/// </summary>
+public sealed class PlantingParticleSystem
+{
+    public const int SystemDurationTicks = 30;
+    public const int ParticleDurationTicks = 30;
+    public const int ParticlesPerEffect = 8;
+    public const int CelWidth = 40;
+    public const int CelHeight = 40;
+    public const int CelCount = 8;
+    public const string TextureName = "dirtsmall.png";
+
+    private sealed class PlantingParticle
+    {
+        public float X;
+        public float Y;
+        public float VelocityX;
+        public float VelocityY;
+        public float Spin;
+        public float SpinSpeedUnit;
+        public float ScaleUnit;
+        public float TimeValue;
+        public int Age;
+        public int Cel;
+    }
+
+    private sealed class PlantingEffect
+    {
+        public int Age;
+        public int Row;
+        public bool Dead;
+        public readonly List<PlantingParticle> Particles = new();
+    }
+
+    private readonly List<PlantingEffect> _effects = new();
+    private readonly List<ProjectileParticleSprite> _render = new();
+    private readonly Mt19937 _rng;
+    private bool _renderDirty = true;
+
+    public PlantingParticleSystem(uint seed = 0x504C414Eu) => _rng = new Mt19937(seed);
+
+    /// <summary>Number of PARTICLE_PLANTING systems spawned since the last Clear().</summary>
+    public int SpawnedEffects { get; private set; }
+    /// <summary>Total dirt particles created (8 per spawned effect).</summary>
+    public int TotalParticlesSpawned { get; private set; }
+    public int ActiveEffects => _effects.Count;
+    public float LastSpawnX { get; private set; }
+    public float LastSpawnY { get; private set; }
+    public int LastSpawnRow { get; private set; }
+    public int ActiveParticles
+    {
+        get
+        {
+            var count = 0;
+            foreach (var effect in _effects)
+                count += effect.Particles.Count;
+            return count;
+        }
+    }
+
+    public IReadOnlyList<ProjectileParticleSprite> RenderItems
+    {
+        get
+        {
+            if (_renderDirty)
+                RebuildRenderItems();
+            return _render;
+        }
+    }
+
+    public void Clear()
+    {
+        _effects.Clear();
+        _render.Clear();
+        _renderDirty = true;
+        SpawnedEffects = 0;
+        TotalParticlesSpawned = 0;
+    }
+
+    /// <summary>PvzpParticleInitializeFromDef: the constructor performs the first Update().</summary>
+    public void Spawn(float x, float y, int row = 0)
+    {
+        var effect = new PlantingEffect { Row = row };
+        LastSpawnX = x;
+        LastSpawnY = y;
+        LastSpawnRow = row;
+        _effects.Add(effect);
+        SpawnedEffects++;
+        for (var i = 0; i < ParticlesPerEffect; i++)
+            SpawnParticle(effect, x, y, i, ParticlesPerEffect);
+        TotalParticlesSpawned += ParticlesPerEffect;
+        _renderDirty = true;
+    }
+
+    /// <summary>Advance every live effect by one original 100 Hz update and retire dead systems.</summary>
+    public void Advance()
+    {
+        for (var i = _effects.Count - 1; i >= 0; i--)
+        {
+            var effect = _effects[i];
+            effect.Age++;
+            if (effect.Age >= SystemDurationTicks)
+            {
+                // PvzpParticleEmitter::Update: age >= duration sets aDie, deletes the
+                // held particles (age 30 >= 30) and then DeleteNonCrossFading removes
+                // anything spawned in that same final UpdateSpawning pass.
+                effect.Dead = true;
+                effect.Particles.Clear();
+                _effects.RemoveAt(i);
+                continue;
+            }
+
+            foreach (var particle in effect.Particles)
+                UpdateParticle(particle);
+            // spawnMinActive is 8 for every t and no particle is removed before the
+            // system dies, so UpdateSpawning has nothing more to add after t=0.
+        }
+        _renderDirty = true;
+    }
+
+    private void SpawnParticle(PlantingEffect effect, float x, float y, int index, int count)
+    {
+        _ = index;
+        _ = count;
+        // PvzpParticleEmitter::SpawnParticle: launchSpeedInterp and launchAngleInterp are
+        // independent uniform [0,1] draws; the emitter is a zero-size BOX at (x,y).
+        var launchSpeed = (300f + (float)_rng.NextFloatRange(200f)) * 0.01f;
+        var launchAngle = (110f + (float)_rng.NextFloatRange(140f)) * (MathF.PI / 180f);
+        var cel = _rng.NextBelow(CelCount); // mAnimated=0 -> random fixed cel
+        var spin = (float)_rng.NextFloatRange(MathF.Tau); // PARTICLE_RANDOM_LAUNCH_SPIN (1)
+        var particle = new PlantingParticle
+        {
+            X = x,
+            Y = y,
+            VelocityX = MathF.Sin(launchAngle) * launchSpeed,
+            VelocityY = MathF.Cos(launchAngle) * launchSpeed,
+            Spin = spin,
+            // particleSpinSpeed -520..520 -> *0.01 deg per update; particleScale 0.7..0.9.
+            SpinSpeedUnit = (float)_rng.NextFloatRange(1f),
+            ScaleUnit = (float)_rng.NextFloatRange(1f),
+            Cel = cel,
+            Age = 0,
+            TimeValue = 0f,
+        };
+        effect.Particles.Add(particle);
+        UpdateParticle(particle); // SpawnParticle ends with UpdateParticle(aParticle)
+    }
+
+    private static void UpdateParticle(PlantingParticle particle)
+    {
+        var t = particle.Age / (float)(ParticleDurationTicks - 1);
+        particle.TimeValue = t;
+        // particleFields order from Planting.json: FIELD_FRICTION (0.08,0.08) then
+        // FIELD_ACCELERATION (x empty=0, y=8 -> +0.08 px/tick), then position += velocity.
+        particle.VelocityX *= 1f - 0.08f;
+        particle.VelocityY *= 1f - 0.08f;
+        particle.VelocityY += 0.01f * 8f;
+        particle.X += particle.VelocityX;
+        particle.Y += particle.VelocityY;
+        var spinSpeed = (-520f + 1040f * particle.SpinSpeedUnit) * 0.01f;
+        particle.Spin += spinSpeed * (MathF.PI / 180f);
+        particle.Age++;
+    }
+
+    private static float SystemAlpha(float t)
+    {
+        // systemAlpha track: 1.0 at t=0.85 -> 0.0 at t=1.0 (linear); 1 before.
+        if (t <= 0.85f)
+            return 1f;
+        return Math.Clamp(1f - (t - 0.85f) / 0.15f, 0f, 1f);
+    }
+
+    private void RebuildRenderItems()
+    {
+        _renderDirty = false;
+        _render.Clear();
+        foreach (var effect in _effects)
+        {
+            if (effect.Dead || effect.Age < 0 || effect.Age >= SystemDurationTicks)
+                continue;
+            var systemTime = effect.Age / (float)(SystemDurationTicks - 1);
+            var systemAlpha = SystemAlpha(systemTime);
+            if (systemAlpha <= 0f)
+                continue;
+            foreach (var particle in effect.Particles)
+            {
+                if (particle.TimeValue >= 1f)
+                    continue;
+                var scale = 0.7f + 0.2f * particle.ScaleUnit;
+                _render.Add(new ProjectileParticleSprite(TextureName,
+                    particle.Cel * CelWidth, 0, CelWidth, CelHeight,
+                    particle.X, particle.Y, scale, particle.Spin, systemAlpha, effect.Row));
+            }
+        }
+    }
+}
+
 
 /// <summary>Observable hit evidence for self-tests and the dev 30/60/144 harness.</summary>
 public readonly record struct ProjectileHitRecord(

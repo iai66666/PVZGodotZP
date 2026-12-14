@@ -470,7 +470,8 @@ public partial class ZombieR7Probe : Node2D
 
     private void ProbeMowerSquash()
     {
-        var targets = new HashSet<int> { 0, 12, 25, 37, 50, 62, 75, 99, 100 };
+        // r8 timing: 0 at T, updates 1..101 (frame = animTime*7), removal/drop at T+102.
+        var targets = new HashSet<int> { 0, 12, 25, 37, 50, 62, 75, 99, 100, 101, 102 };
         var perFps = new Dictionary<int, Dictionary<int, string>>();
         foreach (var fps in FpsSet)
         {
@@ -496,6 +497,7 @@ public partial class ZombieR7Probe : Node2D
 
             var clock = new ActorFrameClock();
             var snaps = new Dictionary<int, string>();
+            var limbDropBeforeEnd = false;
             void Record()
             {
                 var t = a.State.MowerSquashTicks;
@@ -513,20 +515,29 @@ public partial class ZombieR7Probe : Node2D
                 {
                     host.Tick = (int)clock.Tick;
                     a.Tick(host);
+                    if (a.State.MowerSquashTicks < 102 && (a.State.ArmDropped || a.State.HeadDropped || host.Cues.Count > 0))
+                        limbDropBeforeEnd = true;
                     Record();
                 }
                 if (steps == 0) a.SyncVisualFrame();
             }
             perFps[fps] = snaps;
-            Check($"mower {fps}fps: overlay driven at ticks 0/12/25/37/50/62/75/99 and removed at 100",
-                snaps.Count == targets.Count && a.State.RemoveRequested && a.State.Phase == ActorPhase.Dead && a.State.MowerSquashTicks == 100,
+            Check($"mower {fps}fps: overlay driven at ticks 0/12/25/37/50/62/75/99/100/101 and removed at 102",
+                snaps.Count == targets.Count && a.State.RemoveRequested && a.State.Phase == ActorPhase.Dead && a.State.MowerSquashTicks == 102,
                 $"snapshotTicks=[{string.Join(",", snaps.Keys.OrderBy(v => v))}] squashTicks={a.State.MowerSquashTicks} remove={a.State.RemoveRequested} phase={a.State.Phase}");
-            Check($"mower {fps}fps: body frozen (AutoAdvance=false), cursor/alpha/walk clip held",
-                !body.AutoAdvance && Math.Abs(body.Cursor - cursorBeforeSquash) < 0.001f && Math.Abs(a.Sprite.Modulate.A - 1f) < 1e-4f && body.CurrentAnimation?.Name == a.State.WalkAnimation,
-                $"cursor={body.Cursor:F4}/{cursorBeforeSquash:F4} alpha={a.Sprite.Modulate.A:F2} anim={body.CurrentAnimation?.Name}");
-            Check($"mower {fps}fps: no limb drop / no normal death / no zombie_died cue during squash",
-                !a.State.DeathStarted && !a.State.ArmDropped && !a.State.HeadDropped && !host.Cues.Contains("zombie_died"),
-                $"deathStarted={a.State.DeathStarted} cues=[{string.Join(",", host.Cues)}]");
+            Check($"mower {fps}fps: body keeps walking at the 100 Hz cursor (0x52C310, not frozen), alpha 1, walk clip held",
+                !body.AutoAdvance && Math.Abs(body.Cursor - a.State.WalkLocalFrame) < 0.001f && body.Cursor != cursorBeforeSquash &&
+                Math.Abs(a.Sprite.Modulate.A - 1f) < 1e-4f && body.CurrentAnimation?.Name == a.State.WalkAnimation,
+                $"cursor={body.Cursor:F4} state.WalkLocalFrame={a.State.WalkLocalFrame:F4} before={cursorBeforeSquash:F4} alpha={a.Sprite.Modulate.A:F2} anim={body.CurrentAnimation?.Name}");
+            // r8: UpdateMowered now runs at the 100th tick: DropHead, DropArm (MOWERED particles)
+            // then DieWithLoot. No normal anim_death; both limbs survive (not dropped) until then.
+            var za = (ZombieActor)a;
+            Check($"mower {fps}fps: no limb drop/normal death before tick 100; at 100 DropHead+DropArm use MOWERED particles then remove",
+                !a.State.DeathStarted && !limbDropBeforeEnd && a.State.ArmDropped && a.State.HeadDropped &&
+                host.Cues.FindAll(c => c == "zombie_died").Count == 2 && za.LimbParticles.Count == 2 &&
+                za.LimbParticles.All(p => p.State != null && Math.Abs(p.State.Definition.LaunchAngleMin - 190f) < 0.01f &&
+                    p.State.Definition.GroundOffsetY == 0f && p.State.Definition.EmitterOffsetX >= 0f),
+                $"deathStarted={a.State.DeathStarted} beforeEnd={limbDropBeforeEnd} arm={a.State.ArmDropped} head={a.State.HeadDropped} cues=[{string.Join(",", host.Cues)}] particles={za.LimbParticles.Count}");
             a.QueueFree();
         }
 
@@ -542,11 +553,11 @@ public partial class ZombieR7Probe : Node2D
         }
         Check("mower squash overlay identical at 30/60/144 for every sampled tick", same, diff);
 
-        // Matrix value checks at tick 50 (source frame 4) and tick 99 (frame 7.92).
-        var frame4 = _catalog.GetZombie(0).MowerSquash!.FrameAt(4f);
-        var frame792 = _catalog.GetZombie(0).MowerSquash!.FrameAt(7.92f);
-        Log($"mower expected f4 origin=({frame4.X:F4},{frame4.Y:F4}) sx={frame4.Sx:F4} sy={frame4.Sy:F4} kx={frame4.Kx:F2}");
-        Log($"mower expected f7.92 origin=({frame792.X:F4},{frame792.Y:F4}) sx={frame792.Sx:F4} sy={frame792.Sy:F4} kx={frame792.Kx:F2}");
+        // Matrix value checks at tick 50 (animTime 0.5 -> frame 3.5) and tick 101 (animTime 1 -> frame 7).
+        var frame35 = _catalog.GetZombie(0).MowerSquash!.FrameAt(3.5f);
+        var frame7 = _catalog.GetZombie(0).MowerSquash!.FrameAt(7f);
+        Log($"mower expected f3.5 origin=({frame35.X:F4},{frame35.Y:F4}) sx={frame35.Sx:F4} sy={frame35.Sy:F4} kx={frame35.Kx:F2}");
+        Log($"mower expected f7 origin=({frame7.X:F4},{frame7.Y:F4}) sx={frame7.Sx:F4} sy={frame7.Sy:F4} kx={frame7.Kx:F2}");
         Log("mower clocks: " + string.Join(" | ", FpsSet.Select(f => $"fps{f}=[{string.Join("; ", perFps[f].OrderBy(kv => kv.Key).Select(kv => kv.Key + ":" + kv.Value))}]")));
     }
 

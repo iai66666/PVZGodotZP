@@ -48,6 +48,13 @@ public sealed class ActorInstance
     public int State { get; set; }
     public int StateTimer { get; set; }
 
+    // Zombie::EatPlant (GOTY Zombie.cpp:7105-7120) sets mRecentlyEatenCountdown=50 on every
+    // chew and the plant's AnimateChewEffect refreshes mEatenFlashCountdown=max(...,25).
+    // Plant::Animate decrements both once per 100 Hz tick; Plant::UpdateReanimColor draws
+    // an extra additive pass with grayness clamp(mEatenFlashCountdown*3, 0, 255).
+    public int RecentlyEatenCountdown { get; set; }
+    public int EatenFlashCountdown { get; set; }
+
     public bool Sleeping { get; set; }
     public bool Variant { get; set; }
     public bool Vaulted { get; set; }
@@ -84,18 +91,47 @@ public sealed class ActorInstance
     public int MowerSquashTicks { get; private set; }
     public bool IsMowerSquashed => MowerSquashStarted;
 
-    /// <summary>Source frame cursor of the LawnMoweredZombie overlay (ticks * 8 fps / 100).</summary>
+    /// <summary>
+    /// LawnMoweredZombie's mAnimTime (0..1). Original Reanimation::Update adds
+    /// 0.01 * mAnimRate / mFrameCount = 0.01 per 100 Hz update and clamps to 1.0 once it
+    /// exceeds 1.0 (float32 accumulation: 100 updates = 0.99999934, 101 = &gt; 1).
+    /// </summary>
+    public float MowerAnimTime
+    {
+        get
+        {
+            if (!MowerSquashStarted || Definition.MowerSquash is not { } mower)
+                return 0f;
+            var updateTicks = Math.Max(1, mower.UpdateTicks);
+            if (MowerSquashTicks >= updateTicks)
+                return 1f;
+            var frames = Math.Max(1, mower.Frames.Count);
+            var step = mower.RateFps * 0.01f / frames;
+            var time = 0f;
+            for (var i = 0; i < MowerSquashTicks; i++)
+                time += step;
+            return Math.Min(1f, time);
+        }
+    }
+
+    /// <summary>
+    /// Source frame cursor of the LawnMoweredZombie locator. GetFrameTime uses the
+    /// non-full-last-frame interval count mFrameCount-1 (7) for PLAY_ONCE_AND_HOLD, so
+    /// localFrame = mAnimTime * 7 (not ticks * 8 / 100 which reached frame 7 at 87.5 ticks).
+    /// </summary>
     public float MowerSquashFrame
     {
         get
         {
             if (!MowerSquashStarted || Definition.MowerSquash is not { } mower)
                 return 0f;
-            return MowerSquashTicks * mower.RateFps / 100f;
+            return MowerAnimTime * Math.Max(0, mower.Frames.Count - 1);
         }
     }
 
-    public int MowerDurationTicks => Definition.MowerSquash?.DurationTicks ?? 100;
+    /// <summary>Ticks of overlay update so far (0 at T .. 101 at T+101, 102 once removed).</summary>
+    public int MowerUpdateTicks => Definition.MowerSquash?.UpdateTicks ?? 101;
+    public int MowerDurationTicks => Definition.MowerSquash?.DurationTicks ?? 102;
 
     /// <summary>True only for actors that opted into the source death/damage contract.</summary>
     public bool HasOriginalDeathTimeline => Definition?.Death is not null;
@@ -154,6 +190,8 @@ public sealed class ActorInstance
         AttackCooldown = 0;
         BurstRemaining = 0;
         BurstTimer = 0;
+        RecentlyEatenCountdown = 0;
+        EatenFlashCountdown = 0;
         State = 0;
         StateTimer = 0;
         Sleeping = false;
@@ -246,6 +284,15 @@ public sealed class ActorInstance
         ChillSpeedFactor = Math.Clamp(speedFactor, 0.05f, 1f);
     }
 
+    /// <summary>Plant::Animate decrements both eaten countdowns once per 100 Hz update.</summary>
+    public void TickEatenCountdowns()
+    {
+        if (RecentlyEatenCountdown > 0)
+            RecentlyEatenCountdown--;
+        if (EatenFlashCountdown > 0)
+            EatenFlashCountdown--;
+    }
+
     /// <summary>
     /// Applies shield, then helmet, then body damage. Returns true when the body died.
     /// The threshold checks are the original UpdateDamageStates order: arm first, then
@@ -275,6 +322,14 @@ public sealed class ActorInstance
         if (remaining > 0)
         {
             Health -= remaining;
+        }
+
+        // Eating feedback is applied even on the lethal chew (Zombie::EatPlant sets
+        // mRecentlyEatenCountdown=50 before the health<=0 -> SOUND_GULP + Die branch).
+        if (kind == DamageKind.Eaten && IsPlant)
+        {
+            RecentlyEatenCountdown = 50;
+            EatenFlashCountdown = Math.Max(EatenFlashCountdown, 25);
         }
 
         // MowDown replaces the whole death path: it does not run the arm/head
@@ -406,20 +461,64 @@ public sealed class ActorInstance
     }
 
     /// <summary>
-    /// UpdateMowered: the overlay plays PLAY_ONCE_AND_HOLD for DurationTicks (100); when
-    /// it finishes the zombie drops its limbs and is removed (DieWithLoot). Returns true
-    /// on the tick the scene should remove this actor.
+    /// UpdateMowered timing (EN 1.0.0.1051 0x52AE60/0x533F10): Zombie::Update starts with
+    /// UpdateMowered (checks mower reanim mLoopCount &gt; 0) and ends with UpdateReanim, which
+    /// keeps updating both the overlay and the zombie body. MowDown happens during the
+    /// mower loop after the zombie loop at tick T: T+1..T+101 each advance the overlay
+    /// once; at the end of T+101 mLoopCount becomes 1 and the start of T+102 runs
+    /// DropHead(0), DropArm(0), DieWithLoot. Returns true on the removal tick.
     /// </summary>
     public bool AdvanceMowerSquash()
     {
         if (!MowerSquashStarted || RemoveRequested)
             return false;
-        MowerSquashTicks++;
-        if (MowerSquashTicks < MowerDurationTicks)
+        if (MowerSquashTicks < MowerUpdateTicks)
+        {
+            MowerSquashTicks++;
+            // 0x52C310: both overlay and body reanim keep being updated each tick.
+            // The body keeps its walk clip/rate; only the world X movement stops.
+            AdvanceMowerBodyAnimation();
             return false;
+        }
+        // Source order: DropHead(0); DropArm(0); DieWithLoot().
+        if (Definition.DamageStates is not null)
+        {
+            if (!HeadDropped)
+            {
+                HeadDropped = true;
+                HeadDropPending = true;
+            }
+            if (!ArmDropped)
+            {
+                ArmDropped = true;
+                ArmDropPending = true;
+            }
+        }
+        MowerSquashTicks = Math.Max(MowerSquashTicks + 1, MowerDurationTicks);
         RemoveRequested = true;
         Phase = ActorPhase.Dead;
         return true;
+    }
+
+    /// <summary>
+    /// Continue the REANIM_LOOP walk cursor at mWalkRateFps while the mower overlay plays.
+    /// Same frame-time step as WalkerComponent.AdvanceGait (rate/100 * (FrameCount-1)/FrameCount,
+    /// wrap at FrameCount-1) but without any world X movement.
+    /// </summary>
+    private void AdvanceMowerBodyAnimation()
+    {
+        var walk = Definition.Walk;
+        if (walk is null || walk.FrameCount <= 1 || WalkRateFps <= 0f)
+            return;
+        var span = walk.FrameCount - 1f;
+        var position = WalkLocalFrame + WalkRateFps / 100f * (span / walk.FrameCount);
+        while (position >= span)
+            position -= span;
+        while (position < 0f)
+            position += span;
+        var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        WalkFrame = before;
+        WalkFrameCursor = position - before;
     }
 
     /// <summary>Original draw luminance: alpha = clamp(255*mZombieFade/10, 0, 255).</summary>

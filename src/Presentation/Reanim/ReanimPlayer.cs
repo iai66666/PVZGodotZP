@@ -23,6 +23,19 @@ public partial class ReanimPlayer : Node2D
     private float _speed = 1f;
     private bool _loop = true;
     private bool _paused;
+    private Transform2D _overlayTransform = Transform2D.Identity;
+    private ReanimPlayer? _additivePass;
+    private float _extraAdditive;
+    private TrackBlendState[]? _trackBlends;
+    private float _blendTickAccumulator;
+
+    /// <summary>Per-track StartBlend snapshot: ReanimatorTrackInstance::mBlendTransform/Counter/Time.</summary>
+    private sealed class TrackBlendState
+    {
+        public float X, Y, Kx, Ky, Sx, Sy, Alpha = 1f;
+        public int Counter;
+        public int Time;
+    }
 
     public ReanimDefinition? Definition => _definition;
     public ReanimAnimation? CurrentAnimation => _animation;
@@ -31,7 +44,15 @@ public partial class ReanimPlayer : Node2D
     public bool AutoAdvance { get; set; } = true;
 
     /// <summary>Applied in this player's local space before every track matrix (used by the head layer).</summary>
-    public Transform2D OverlayTransform { get; set; } = Transform2D.Identity;
+    public Transform2D OverlayTransform
+    {
+        get => _overlayTransform;
+        set
+        {
+            _overlayTransform = value;
+            SyncAdditivePass();
+        }
+    }
 
     /// <summary>Multiplied into every track's alpha/RGB.</summary>
     public Color Tint { get; set; } = Colors.White;
@@ -104,6 +125,7 @@ public partial class ReanimPlayer : Node2D
         IsFinished = false;
         IsPlaying = true;
         QueueRedraw();
+        SyncAdditivePass();
     }
 
     public void Pause()
@@ -127,6 +149,7 @@ public partial class ReanimPlayer : Node2D
             return;
         _cursor = Mathf.Clamp(normalized, 0f, 0.999999f) * Mathf.Max(1f, _animation.FrameCount - 0.0001f);
         QueueRedraw();
+        SyncAdditivePass();
     }
 
     /// <summary>
@@ -142,13 +165,23 @@ public partial class ReanimPlayer : Node2D
         var limit = _loop ? Mathf.Max(0f, _animation.FrameCount - 1f) : _animation.FrameCount;
         _cursor = Mathf.Clamp(framePosition, 0f, Mathf.Max(0f, limit - 0.0001f));
         QueueRedraw();
+        SyncAdditivePass();
     }
 
     /// <summary>Advance playback by delta seconds. Loops wrap; one-shots hold the last frame.</summary>
     public void Advance(float delta)
     {
-        if (_animation == null || !IsPlaying || _paused || IsFinished)
+        if (_animation == null)
             return;
+        // Reanimation::Update decrements every track's mBlendCounter once per 100 Hz
+        // update. Auto-advanced players receive real time; convert it to source ticks.
+        if (!_paused && delta > 0f && HasActiveBlend)
+            ConsumeBlendTime(delta * 100f);
+        if (!IsPlaying || _paused || IsFinished)
+        {
+            SyncAdditivePass();
+            return;
+        }
         var count = _animation.FrameCount;
         if (count <= 0)
             return;
@@ -165,6 +198,7 @@ public partial class ReanimPlayer : Node2D
             if (count <= 1)
             {
                 _cursor = 0f;
+                SyncAdditivePass();
                 return;
             }
             var span = count - 1f;
@@ -189,12 +223,15 @@ public partial class ReanimPlayer : Node2D
                 IsFinished = true;
             }
         }
+        SyncAdditivePass();
     }
 
     public override void _Process(double delta)
     {
         if (AutoAdvance)
             Advance((float)delta);
+        else
+            SyncAdditivePass();
         QueueRedraw();
     }
 
@@ -217,6 +254,7 @@ public partial class ReanimPlayer : Node2D
             return false;
         TrackImageOverrides[trackName] = imageSymbol;
         QueueRedraw();
+        SyncAdditivePass();
         return true;
     }
 
@@ -257,13 +295,24 @@ public partial class ReanimPlayer : Node2D
 
         var start = track.Frames[Mathf.Clamp(before, 0, track.Frames.Length - 1)];
         var end = track.Frames[Mathf.Clamp(after, 0, track.Frames.Length - 1)];
-        return BuildMatrix(
-            Mathf.Lerp(start.X, end.X, fraction),
-            Mathf.Lerp(start.Y, end.Y, fraction),
-            Mathf.Lerp(start.Kx, end.Kx, fraction),
-            Mathf.Lerp(start.Ky, end.Ky, fraction),
-            Mathf.Lerp(start.Sx, end.Sx, fraction),
-            Mathf.Lerp(start.Sy, end.Sy, fraction));
+        var x = Mathf.Lerp(start.X, end.X, fraction);
+        var y = Mathf.Lerp(start.Y, end.Y, fraction);
+        var kx = Mathf.Lerp(start.Kx, end.Kx, fraction);
+        var ky = Mathf.Lerp(start.Ky, end.Ky, fraction);
+        var sx = Mathf.Lerp(start.Sx, end.Sx, fraction);
+        var sy = Mathf.Lerp(start.Sy, end.Sy, fraction);
+        if (!basePose && HasActiveBlend)
+        {
+            // Reanimation::GetCurrentTransform blends the current (new) transform toward
+            // the StartBlend snapshot; attach overlays and muzzle sampling must see it.
+            var f = start.F;
+            if (TruncateDisappearingFrames && start.F >= 0f && end.F < 0f && fraction > 0f)
+                f = -1f;
+            var alpha = 1f;
+            TryApplyBlend(IndexOfTrack(track), Mathf.RoundToInt(f),
+                ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
+        }
+        return BuildMatrix(x, y, kx, ky, sx, sy);
     }
 
     /// <summary>
@@ -299,6 +348,24 @@ public partial class ReanimPlayer : Node2D
         return basePose ? point : OverlayTransform.BasisXform(point) + OverlayTransform.Origin;
     }
 
+    /// <summary>
+    /// Image centre of the track at the current time: the original GetTrackMatrix() applies
+    /// the track's half-cel pivot before the transform, so GetTrackPosition() returns this
+    /// point. Used by DropHead/DropArm particle spawning (including the mower overlay pose).
+    /// </summary>
+    public Vector2 GetTrackCenterLocal(string trackName)
+    {
+        if (_definition?.FindTrack(trackName) is not { } track)
+            throw new ArgumentException($"track '{trackName}' not found in '{_definition?.Name ?? "<none>"}'", nameof(trackName));
+        var (before, _, _) = CurrentPair();
+        var frame = track.Frames[Mathf.Clamp(before, 0, track.Frames.Length - 1)];
+        var info = string.IsNullOrEmpty(frame.Image) ? null : _definition.GetTexture(frame.Image);
+        var halfCel = info is null
+            ? Vector2.Zero
+            : new Vector2(info.CelWidth * 0.5f, info.CelHeight * 0.5f);
+        return GetTrackPointLocal(trackName, halfCel);
+    }
+
     /// <summary>Track origin in world space (node transform included).</summary>
     public Vector2 GetTrackPointGlobal(string trackName, Vector2 localOffset = default, bool basePose = false) =>
         ToGlobal(GetTrackPointLocal(trackName, localOffset, basePose));
@@ -324,6 +391,257 @@ public partial class ReanimPlayer : Node2D
         return names;
     }
 
+    /// <summary>Normalized gray channel currently used by the extra additive pass (0 = off).</summary>
+    public float ExtraAdditiveStrength => _extraAdditive;
+
+    /// <summary>True when this player currently has a visible extra additive child pass.</summary>
+    public bool HasExtraAdditivePass => _additivePass is { Visible: true };
+
+    /// <summary>
+    /// Original Reanimation::mEnableExtraAdditiveDraw / mExtraAdditiveColor: after the
+    /// normal pass, draw every visible track a second time with additive blending and a
+    /// grey tint. Plant::UpdateReanimColor (GOTY Plant.cpp:2701-2706) sets the gray to
+    /// clamp(mEatenFlashCountdown*3, 0, 255); strength is that value / 255. 0 turns it off.
+    /// The secondary pass is a lightweight child ReanimPlayer in additive blend mode that
+    /// mirrors animation, cursor, overlay, hidden tracks and image overrides.
+    /// </summary>
+    public void SetExtraAdditive(float strength)
+    {
+        _extraAdditive = Mathf.Clamp(strength, 0f, 1f);
+        if (_extraAdditive <= 0f)
+        {
+            if (_additivePass != null)
+                _additivePass.Visible = false;
+            return;
+        }
+        if (_definition == null || _animation == null)
+            return;
+        EnsureAdditivePass();
+        _additivePass!.Modulate = new Color(_extraAdditive, _extraAdditive, _extraAdditive, 1f);
+        _additivePass.Visible = true;
+        SyncAdditivePass();
+    }
+
+    private void EnsureAdditivePass()
+    {
+        if (_additivePass != null)
+            return;
+        var pass = new ReanimPlayer
+        {
+            Name = "ExtraAdditivePass",
+            AutoAdvance = false,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        pass.Configure(_definition!, _animation!.Name, _loop, _speed);
+        AddChild(pass);
+        pass.SetProcess(false);
+        _additivePass = pass;
+    }
+
+    /// <summary>Keep the additive pass at the same pose as this player without advancing it.</summary>
+    private void SyncAdditivePass()
+    {
+        var pass = _additivePass;
+        if (pass is null || _extraAdditive <= 0f || !GodotObject.IsInstanceValid(pass))
+            return;
+        pass._definition = _definition;
+        pass._animation = _animation;
+        pass._cursor = _cursor;
+        pass._speed = _speed;
+        pass._loop = _loop;
+        pass._paused = _paused;
+        pass.IsPlaying = IsPlaying;
+        pass.IsFinished = IsFinished;
+        pass._overlayTransform = _overlayTransform;
+        pass.TruncateDisappearingFrames = TruncateDisappearingFrames;
+        pass._trackBlends = _trackBlends; // read-only mirror; the owner advances the blend ticks
+        pass._blendTickAccumulator = 0f;
+        pass.HiddenTracks.Clear();
+        foreach (var track in HiddenTracks)
+            pass.HiddenTracks.Add(track);
+        pass.TrackImageOverrides.Clear();
+        foreach (var pair in TrackImageOverrides)
+            pass.TrackImageOverrides[pair.Key] = pair.Value;
+        pass.QueueRedraw();
+    }
+
+    /// <summary>True while any track has an active StartBlend interpolation.</summary>
+    public bool HasActiveBlend
+    {
+        get
+        {
+            if (_trackBlends is null)
+                return false;
+            foreach (var state in _trackBlends)
+                if (state.Counter > 0)
+                    return true;
+            return false;
+        }
+    }
+
+    /// <summary>Remaining source ticks of the longest active track blend (0 = none).</summary>
+    public int MaxBlendCounter
+    {
+        get
+        {
+            var max = 0;
+            if (_trackBlends is not null)
+                foreach (var state in _trackBlends)
+                    if (state.Counter > max) max = state.Counter;
+            return max;
+        }
+    }
+
+    /// <summary>Remaining blend ticks of one track (list index), for acceptance probes.</summary>
+    public int TrackBlendCounter(int trackIndex) =>
+        _trackBlends is not null && trackIndex >= 0 && trackIndex < _trackBlends.Length
+            ? _trackBlends[trackIndex].Counter
+            : 0;
+
+    /// <summary>
+    /// Original Reanimation::StartBlend(blendTicks) (Reanimator.cpp:1083-1100): snapshot
+    /// the current transform of every track that is on a visible frame. After the caller
+    /// switches animation, drawing blends from the new pose toward this recorded pose
+    /// with factor mBlendCounter/mBlendTime; every 100 Hz update decrements the counter.
+    /// Plant::FindTargetAndFire calls aHeadReanim-&gt;StartBlend(20) before entering
+    /// anim_shooting, and Plant::UpdateShooting calls it again before anim_head_idle.
+    /// </summary>
+    public bool StartBlend(int blendTicks)
+    {
+        if (_definition is null || _animation is null || blendTicks <= 0)
+            return false;
+        var count = _definition.Tracks.Count;
+        if (count == 0)
+            return false;
+        if (_trackBlends is null || _trackBlends.Length != count)
+        {
+            _trackBlends = new TrackBlendState[count];
+            for (var i = 0; i < count; i++)
+                _trackBlends[i] = new TrackBlendState();
+        }
+        var (before, after, fraction) = CurrentPair();
+        for (var i = 0; i < count; i++)
+        {
+            var track = _definition.Tracks[i];
+            var frameBefore = track.Frames[Mathf.Clamp(before, 0, track.Frames.Length - 1)];
+            var frameAfter = track.Frames[Mathf.Clamp(after, 0, track.Frames.Length - 1)];
+            var f = frameBefore.F;
+            if (TruncateDisappearingFrames && frameBefore.F >= 0f && frameAfter.F < 0f && fraction > 0f)
+                f = -1f;
+            var cel = Mathf.RoundToInt(f);
+            var state = _trackBlends[i];
+            if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image) ||
+                _definition.GetTexture(frameBefore.Image) is null)
+            {
+                state.Counter = 0;
+                state.Time = 0;
+                continue;
+            }
+            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
+            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
+            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
+            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
+            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
+            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
+            var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction);
+            // StartBlend records GetCurrentTransform(), i.e. a blend already in progress
+            // is folded into the new snapshot before its counter is restarted.
+            if (state.Counter > 0 && state.Time > 0)
+            {
+                var oldFactor = Mathf.Clamp(state.Counter / (float)state.Time, 0f, 1f);
+                BlendTrackValues(ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha, state, oldFactor);
+            }
+            state.X = x;
+            state.Y = y;
+            state.Kx = kx;
+            state.Ky = ky;
+            state.Sx = sx;
+            state.Sy = sy;
+            state.Alpha = alpha;
+            state.Time = blendTicks;
+            state.Counter = blendTicks;
+        }
+        _blendTickAccumulator = 0f;
+        QueueRedraw();
+        SyncAdditivePass();
+        return true;
+    }
+
+    /// <summary>
+    /// One 100 Hz Reanimation::Update tick for a seek-driven player (head anim_shooting
+    /// whose cursor is driven from the simulation's ShotTick rather than Advance(delta)).
+    /// </summary>
+    public void StepBlendTick()
+    {
+        if (_paused || !HasActiveBlend)
+            return;
+        DecrementBlend(1);
+        QueueRedraw();
+        SyncAdditivePass();
+    }
+
+    private void ConsumeBlendTime(float sourceTicks)
+    {
+        _blendTickAccumulator += sourceTicks;
+        var ticks = (int)_blendTickAccumulator;
+        if (ticks <= 0)
+            return;
+        _blendTickAccumulator -= ticks;
+        DecrementBlend(ticks);
+    }
+
+    private void DecrementBlend(int ticks)
+    {
+        if (_trackBlends is null || ticks <= 0)
+            return;
+        foreach (var state in _trackBlends)
+            if (state.Counter > 0)
+                state.Counter = Math.Max(0, state.Counter - ticks);
+    }
+
+    private bool TryApplyBlend(int trackIndex, int cel, ref float x, ref float y, ref float kx,
+        ref float ky, ref float sx, ref float sy, ref float alpha)
+    {
+        if (cel < 0 || _trackBlends is null || trackIndex < 0 || trackIndex >= _trackBlends.Length)
+            return false;
+        var state = _trackBlends[trackIndex];
+        if (state.Counter <= 0 || state.Time <= 0)
+            return false;
+        var factor = Mathf.Clamp(state.Counter / (float)state.Time, 0f, 1f);
+        BlendTrackValues(ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha, state, factor);
+        return true;
+    }
+
+    /// <summary>Reanimator::BlendTransform: linear lerp of x/y/scale/alpha/skew toward the recorded pose.</summary>
+    private static void BlendTrackValues(ref float x, ref float y, ref float kx, ref float ky,
+        ref float sx, ref float sy, ref float alpha, TrackBlendState old, float factor)
+    {
+        x = Mathf.Lerp(x, old.X, factor);
+        y = Mathf.Lerp(y, old.Y, factor);
+        sx = Mathf.Lerp(sx, old.Sx, factor);
+        sy = Mathf.Lerp(sy, old.Sy, factor);
+        alpha = Mathf.Lerp(alpha, old.Alpha, factor);
+        // When the recorded skew differs by more than 180 degrees from the new one, the
+        // original ignores (collapses to the new value) instead of rotating the long way.
+        var oldKx = old.Kx;
+        while (oldKx > kx + 180f) oldKx = kx;
+        while (oldKx < kx - 180f) oldKx = kx;
+        var oldKy = old.Ky;
+        while (oldKy > ky + 180f) oldKy = ky;
+        while (oldKy < ky - 180f) oldKy = ky;
+        kx = Mathf.Lerp(kx, oldKx, factor);
+        ky = Mathf.Lerp(ky, oldKy, factor);
+    }
+
+    private int IndexOfTrack(ReanimTrack track)
+    {
+        if (_definition is not null)
+            for (var i = 0; i < _definition.Tracks.Count; i++)
+                if (ReferenceEquals(_definition.Tracks[i], track))
+                    return i;
+        return -1;
+    }
+
     public override void _Draw()
     {
         LastDrawnPartCount = 0;
@@ -336,8 +654,9 @@ public partial class ReanimPlayer : Node2D
         tint.A *= Mathf.Clamp(Opacity, 0f, 1f);
         var drawn = 0;
 
-        foreach (var track in _definition.Tracks)
+        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
         {
+            var track = _definition.Tracks[trackIndex];
             if (HiddenTracks.Contains(track.Name))
                 continue;
 
@@ -357,7 +676,17 @@ public partial class ReanimPlayer : Node2D
             if (info == null)
                 continue;
 
-            var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction) * tint.A;
+            var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction);
+            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
+            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
+            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
+            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
+            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
+            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
+            // StartBlend: blend the new clip's pose toward the recorded old transform.
+            if (HasActiveBlend)
+                TryApplyBlend(trackIndex, cel, ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
+            alpha *= tint.A;
             if (alpha <= 0.001f)
                 continue;
 
@@ -365,18 +694,13 @@ public partial class ReanimPlayer : Node2D
             if (cel < 0)
                 cel += info.Columns;
 
-            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
-            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
-            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
-            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
-            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
-            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
-
             var rx = -Mathf.DegToRad(kx);
             var ry = -Mathf.DegToRad(ky);
             var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
             var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
-            // PVZ reanim images use the top-left corner as the anchor.
+            // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
+            // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
+            // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
             var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
 
             var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
