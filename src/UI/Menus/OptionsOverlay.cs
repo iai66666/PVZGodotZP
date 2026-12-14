@@ -219,7 +219,8 @@ public partial class OptionsOverlay : Control
         }
 
         // NewOptionsDialog::Draw labels: right-aligned, baseline local 145/177/212/249
-        // (+5/+10/+15/+20 from mFromGameSelector), colour RGB(107,109,145).
+        // (+5/+10/+15/+20 from mFromGameSelector); exe colour RGB(107,109,145): EN draws
+        // 145, CN uses the effective gdi42 fill RGB(107,109,144) (see CnLabelColor).
         if (Localization?.IsChinese == true)
         {
             // CN exe literals 0x268378/0x268380/0x26838c/0x26839c are padded with trailing
