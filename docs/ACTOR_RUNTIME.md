@@ -177,15 +177,18 @@ src/Presentation/Actors/
 (196.1, 307.4) 相差 <1px（旧 head 轨+缩放偏移的中心约 (208, 321)，低约 15px）。
 `PuffShroom_head` 等非豌豆族仍按旧轨空间计算，待各自 source 公式补齐。
 
-### 6.1 影子契约（2026-12-14 source-r4）
+### 6.1 影子契约（2026-12-14 source-r4，r5 校正 top-left）
 
-- 植物：`Plant::DrawShadow` 默认 `IMAGE_PLANTSHADOW` 以 (mX-3, mY+51) 为中心（白天
-  type 0），在 body 之前、同一 plant render order 绘制。`plantshadow.png` 86x36、纯黑
-  alpha 128。LevelRuntime 的植物 origin 为 rowY-3，所以 actor-local 锚点 = (-3, 54)。
-- 僵尸：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 以 (mPosX+23, mPosY+92)
-  为中心，z = `RENDER_LAYER_GROUND+3`，在所有 plant/zombie 之下；因此不在 ActorSprite
-  内画，而由 `ActorSceneBridge` 安装的 `GroundShadowLayer` 在世界坐标绘制
-  （battle 用 rowY+92，street preview 用 actor origin+92；死亡/移除即隐藏）。
+- 植物：`Plant::DrawShadow` 默认 `IMAGE_PLANTSHADOW` 以 **top-left** (mX-3, mY+51)
+  绘制（白天 type 0；`FUN_005127C0` 的矩阵 m02/m12 就是该点，缩放从图左上角开始），
+  在 body 之前、同一 plant render order 绘制。`plantshadow.png` 86x36，暗部 alpha 128，
+  椭圆已烘在图内 (alpha bbox x=12..75, y=4..31)。actor origin 即 mX/mY，所以 actor-local
+  top-left = (-3, 51)。
+- 僵尸：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 以 **top-left**
+  (mPosX+23, mPosY+92) 绘制，z = `RENDER_LAYER_GROUND+3`，在所有 plant/zombie 之下；
+  因此不在 ActorSprite 内画，而由 `ActorSceneBridge` 安装的 `GroundShadowLayer` 在
+  世界坐标绘制（battle 与 street preview 均用 actor origin `state.Y` + 92；battle 的
+  actor origin 已是 rowY-40，不能再加一次 rowY；死亡/移除即隐藏）。
 - 豌豆投射物：`Projectile::DrawShadow` 用 `IMAGE_PEA_SHADOWS`（2 cel：白天/夜晚，
   21x9），锚在 `(mPosX, rowY+40)`，**不是飞行高度 mPosY**；雪豌豆 x-1、scale 1.3。
   同样由 `GroundShadowLayer` 在 ground 层绘制；豌豆图 source 为

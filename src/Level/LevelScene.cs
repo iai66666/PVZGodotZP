@@ -40,14 +40,37 @@ public partial class LevelScene : Control
 
     // en_05/cn_12 pause menu: the MENU tombstone is a 470x510 crop at (165,40).
     private static readonly Rect2 PausePanelRect = new(165, 40, 470, 510);
-    private static readonly Rect2 PauseRestartRect = new(298, 349, 212, 37);
-    private static readonly Rect2 PauseMainMenuRect = new(298, 387, 212, 37);
-    private static readonly Rect2 PauseBackToGameRect = new(218, 440, 366, 74);
+    // source-r5: options menu image 423x498 @ (188,51); rects are menu-local
+    // restart (107,284,209,46), main (107,327,209,46), back (30,381).
+    // VIEW_ALMANAC (107,241,209,46) is only shown after adventure completion or
+    // level>=15, so 1-1/1-2 correctly have no almanac slot (en_05/cn_12 match).
+    private static readonly Rect2 PauseRestartRect = new(295, 335, 209, 46);
+    private static readonly Rect2 PauseMainMenuRect = new(295, 378, 209, 46);
+    private static readonly Rect2 PauseBackToGameRect = new(218, 432, 360, 100);
+    // Source RESTART_LEVEL opens DIALOG_CONFIRM_RESTART (RESTART / CANCEL). The
+    // confirm reuses the pause dialog frame; the two hit rects split its bottom plate.
+    private static readonly Rect2 ConfirmRestartYesRect = new(253, 422, 138, 47);
+    private static readonly Rect2 ConfirmRestartNoRect = new(399, 422, 138, 47);
 
-    // GAME PAUSED dialog: LawnApp::DoPauseDialog (Space). 420x317 stone frame,
-    // centred at (190,142); one footer Resume button.
-    private static readonly Rect2 PauseDialogRect = new(190, 142, 420, 317);
-    private static readonly Rect2 PauseDialogButtonRect = new(250, 377, 300, 46);
+    // GAME PAUSED dialog: LawnApp::DoPauseDialog (Space). source-r5 measured
+    // 413x418 @ (193,91) for 1.0.0.1051 (dialog.CalcSize with mSpaceAfterHeader=155).
+    // Widget order: panel -> title/body -> zombie -> button.
+    // The original reanim is REANIM_ZOMBIE_NEWSPAPER at dialog+(144,129); per the
+    // user request we use a normal Z_01 for now, aligned so its visible bbox sits on
+    // the original newspaper zombie's bbox and its feet stay on the same floor.
+    private static readonly Rect2 PauseDialogRect = new(193, 91, 413, 418);
+    private static readonly Vector2 PauseDialogTitleCenter = new(398, 189);
+    private static readonly Vector2 PauseDialogBodyCenter = new(393, 377);
+    private static readonly Vector2 PauseDialogOriginalZombieAnchor = new(337, 220); // (144,129)
+    // Z_01 visible ink at scale 1.03 lands on the original zombie bbox
+    // (x 343..417 vs 335..425, y 230..352); origin is the source anchor (144,129).
+    private static readonly Vector2 PauseDialogZombieOrigin = new(337, 223);
+    private const float PauseDialogZombieScale = 1.03f;
+    private static readonly Rect2 PauseDialogButtonRect = new(247, 420, 295, 51);
+    private static readonly Vector2 PauseDialogButtonCenter = new(393, 448);
+    // Fallback when pause_dialog.png is absent: the previously accepted 420x317 frame.
+    private static readonly Rect2 LegacyPauseDialogRect = new(190, 142, 420, 317);
+    private static readonly Rect2 LegacyPauseDialogButtonRect = new(250, 377, 300, 46);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -84,7 +107,16 @@ public partial class LevelScene : Control
     private LevelDrawLayer _tooltipLayer = null!;
     private LevelDrawLayer _overlayLayer = null!;
     private LevelDrawLayer _awardLayer = null!;
+    private LevelDrawLayer _awardRaysLayer = null!;
+    private LevelDrawLayer _awardStarsLayer = null!;
     private LevelDrawLayer _pauseLayer = null!;
+    private LevelDrawLayer _pauseTextLayer = null!;
+    private Node2D _pauseZombieLayer = null!;
+    private ReanimPlayer? _pauseDialogZombie;
+    private ReanimPlayer? _houseEntryZombie;
+    private LevelAwardParticles? _awardParticles;
+    private bool _awardEffectStarted;
+    private Vector2 _awardStarOrigin;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
     private readonly Dictionary<int, ReanimPlayer> _sunViews = new();
@@ -110,12 +142,15 @@ public partial class LevelScene : Control
     private LevelDrawLayer? _notMigratedLayer;
     private bool _paused;
     private bool _pauseDialog;
+    private bool _confirmRestart;
     private bool _treePaused;
     private string _demo = string.Empty;
     private bool _demoCardSelected;
     private bool _demoPauseOpened;
     private bool _demoAwardStarted;
     private bool _demoAwardCollected;
+    private bool _demoMowerStarted;
+    private bool _demoHouseStarted;
     // Source SeedPacket::MouseDown sets mOutOfMoneyCounter=70 on a failed purchase;
     // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
     private int _sunMoneyFlashUntilTick = -1;
@@ -310,22 +345,58 @@ public partial class LevelScene : Control
         AddChild(_overlayLayer);
 
         // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
-        // the falling/growing award packet is above the bank and suns. The pause MENU
-        // is the topmost widget (Source: board options dialog above everything).
+        // the falling/growing award packet is above the bank and suns.
+        // Source §8: star burst order = coin.order + 1 (above the packet), award rays
+        // order = coin.order - 1 (below the packet); both are additive particles.
+        _awardRaysLayer = new LevelDrawLayer
+        {
+            Name = "AwardRaysLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 61,
+            DrawAction = DrawAwardRays,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        AddChild(_awardRaysLayer);
+
         _awardLayer = new LevelDrawLayer { Name = "AwardLayer", MouseFilter = MouseFilterEnum.Ignore };
         _awardLayer.ZIndex = 62;
         _awardLayer.DrawAction = DrawAward;
         AddChild(_awardLayer);
 
+        _awardStarsLayer = new LevelDrawLayer
+        {
+            Name = "AwardStarsLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZIndex = 63,
+            DrawAction = DrawAwardStars,
+            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+        };
+        AddChild(_awardStarsLayer);
+
+        // Space GAME PAUSED widget order (source): panel -> title/body -> zombie -> button.
+        // Keep the zombie in its own Node2D between the panel and the text/button layers.
+        _pauseZombieLayer = new Node2D { Name = "PauseZombieLayer", ZIndex = 71 };
+        AddChild(_pauseZombieLayer);
+
         _pauseLayer = new LevelDrawLayer { Name = "PauseLayer", MouseFilter = MouseFilterEnum.Ignore };
         _pauseLayer.ZIndex = 70;
-        _pauseLayer.DrawAction = DrawPauseMenu;
+        _pauseLayer.DrawAction = DrawPauseBack;
         AddChild(_pauseLayer);
+
+        _pauseTextLayer = new LevelDrawLayer { Name = "PauseTextLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _pauseTextLayer.ZIndex = 72;
+        _pauseTextLayer.DrawAction = DrawPauseFront;
+        AddChild(_pauseTextLayer);
 
         // Draw nodes must keep repainting while the tree is paused (the pause panel
         // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
-        foreach (var layer in new[] { _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer, _awardLayer, _pauseLayer })
+        foreach (var layer in new[]
+                 {
+                     _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
+                     _awardRaysLayer, _awardLayer, _awardStarsLayer, _pauseLayer, _pauseTextLayer,
+                 })
             layer.ProcessMode = ProcessModeEnum.Always;
+        _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
     }
 
     private void RebuildActorsAndRuntime()
@@ -352,6 +423,8 @@ public partial class LevelScene : Control
         _projectileLayer.Texture = _assets.Texture("ProjectilePea.png");
         BuildMowerNodes();
         BuildSodRollNode();
+        BuildPauseDialogZombie();
+        BuildHouseEntryZombie();
         _sodParticles.Origin = new Vector2(
             _definition.Lawn?.Particles.FirstOrDefault()?.X ?? 35,
             _definition.Lawn?.Particles.FirstOrDefault()?.Y ?? 348);
@@ -397,6 +470,141 @@ public partial class LevelScene : Control
                 player.QueueFree();
             }
         }
+    }
+
+    /// <summary>
+    /// Space GAME PAUSED 窗内僵尸。source-r5 证明原版是 REANIM_ZOMBIE_NEWSPAPER
+    /// （唯一一只，挂在 LawnDialog 的 ReanimationWidget 上，暂停时仍在动）。
+    /// 用户本轮要求先放普通 Z_01 且暂停时不动，所以这里用 Zombie/anim_idle 的第 0 帧，
+    /// AutoAdvance=false；位置按原版读报僵尸的可见 bbox 对齐（origin (337,220) 的
+    /// 原版锚点换算成 Z_01 的 bbox）。
+    /// </summary>
+    private void BuildPauseDialogZombie()
+    {
+        _pauseDialogZombie?.QueueFree();
+        _pauseDialogZombie = null;
+        var definition = _assets.Reanim("Zombie");
+        if (definition == null)
+        {
+            _assets.Warnings.Add("pause dialog zombie reanim 'Zombie' missing");
+            return;
+        }
+
+        var player = new ReanimPlayer
+        {
+            Name = "PauseDialogZombie",
+            Position = PauseDialogZombieOrigin,
+            Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale),
+            ZIndex = 0,
+            AutoAdvance = false,
+            Visible = false,
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        foreach (var track in new[]
+                 {
+                     "Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket",
+                     "Zombie_flaghand", "Zombie_innerarm_screendoor", "Zombie_duckytube",
+                     "Zombie_whitewater", "Zombie_whitewater2", "Zombie_innerarm_screendoor_hand",
+                     "Zombie_outerarm_screendoor", "anim_screendoor",
+                 })
+            player.HiddenTracks.Add(track);
+        _pauseZombieLayer.AddChild(player);
+        try
+        {
+            player.Configure(definition, "anim_idle", loop: true, speed: 1f);
+            player.Pause();
+            player.SeekNormalized(0f);
+            _pauseDialogZombie = player;
+            GD.Print($"LEVEL pause dialog zombie reanim=Zombie anim_idle frame=0 " +
+                     $"origin=({PauseDialogZombieOrigin.X},{PauseDialogZombieOrigin.Y}) " +
+                     $"scale={PauseDialogZombieScale} (frozen)");
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL pause dialog zombie configure failed: {exception.Message}");
+            player.QueueFree();
+        }
+    }
+
+    /// <summary>
+    /// 进家动画实体：原版 WalkIntoHouse 把僵尸强制到 row2/y290 并继续 anim_walk，
+    /// 由 CutScene 播 chomp/scream/震屏。本场景没有独立 CutScene，因此用一个
+    /// ReanimPlayer 在房子门口重放同一段 anim_walk（runtime 的 250-tick 序列驱动），
+    /// 音效/音乐由 LevelRuntime 负责。
+    /// </summary>
+    private void BuildHouseEntryZombie()
+    {
+        _houseEntryZombie?.QueueFree();
+        _houseEntryZombie = null;
+        if (_entityLayer == null)
+            return;
+        var definition = _assets.Reanim("Zombie");
+        if (definition == null)
+        {
+            _assets.Warnings.Add("house entry zombie reanim 'Zombie' missing");
+            return;
+        }
+        var player = new ReanimPlayer
+        {
+            Name = "HouseEntryZombie",
+            AutoAdvance = false,
+            Visible = false,
+            ProcessMode = ProcessModeEnum.Pausable,
+        };
+        foreach (var track in new[]
+                 {
+                     "Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket",
+                     "Zombie_flaghand", "Zombie_innerarm_screendoor", "Zombie_duckytube",
+                     "Zombie_whitewater", "Zombie_whitewater2", "Zombie_innerarm_screendoor_hand",
+                     "Zombie_outerarm_screendoor", "anim_screendoor",
+                 })
+            player.HiddenTracks.Add(track);
+        _entityLayer.AddChild(player);
+        try
+        {
+            player.Configure(definition, "anim_walk", loop: true, speed: 1f);
+            player.Pause();
+            player.SeekNormalized(0f);
+            _houseEntryZombie = player;
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL house entry zombie configure failed: {exception.Message}");
+            player.QueueFree();
+        }
+    }
+
+    private void UpdateHouseEntryZombie()
+    {
+        if (_houseEntryZombie == null)
+            return;
+        var active = _runtime.HouseEntryActive && _runtime.Phase == LevelPhase.Battle;
+        _houseEntryZombie.Visible = active;
+        if (!active)
+            return;
+        var row = _runtime.HouseEntryRow;
+        if (row < 0)
+            row = 2;
+        var ticks = _runtime.HouseEntryTicks;
+        // WalkIntoHouse: continued anim_walk at the normal zombie walk speed.
+        var x = 40f - 0.3f * ticks;
+        var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain) - 40f;
+        _houseEntryZombie.Position = new Vector2(x, y);
+        _houseEntryZombie.ZIndex = row * 10 + 1;
+        // Z_01 anim_walk is 47 frames over a 166-tick stride at speed 0.3 (49.8
+        // reanim-unit ground distance). Deterministic in the fixed tick.
+        _houseEntryZombie.SeekNormalized((ticks * 0.283f % 47f) / 47f);
+    }
+
+    private void UpdatePauseDialogZombie()
+    {
+        if (_pauseDialogZombie == null)
+            return;
+        _pauseDialogZombie.Visible = _paused && _pauseDialog && !_confirmRestart;
+        if (!_pauseDialogZombie.Visible)
+            return;
+        _pauseDialogZombie.Position = PauseDialogZombieOrigin;
+        _pauseDialogZombie.Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale);
     }
 
     private void BuildSodRollNode()
@@ -500,8 +708,14 @@ public partial class LevelScene : Control
         _hudLayer.QueueRedraw();
         _tooltipLayer.QueueRedraw();
         _overlayLayer.QueueRedraw();
+        UpdateAwardParticles();
         _awardLayer.QueueRedraw();
+        _awardRaysLayer.QueueRedraw();
+        _awardStarsLayer.QueueRedraw();
         _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+        UpdatePauseDialogZombie();
+        UpdateHouseEntryZombie();
         _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
@@ -538,6 +752,10 @@ public partial class LevelScene : Control
             // the previous -26/0 placement; the car bottom then sits on the turf bottom
             // and the source shadow anchor (mPosX-7, mPosY+47) stays under the body.
             player.Position = new Vector2(drawX - camera - MowerScreenOffsetX, drawY - MowerScreenOffsetY);
+            // Source FUN_004586E0: idle holds the cached pose; triggered advances
+            // anim_normal at rate 70 (0.7 frame/tick). Drive it from the fixed tick
+            // so 30/60 fps captures and SeekTo show the same wheel frame.
+            player.SeekNormalized(Mathf.Clamp(_runtime.MowerAnimFrame(row) / 17f, 0f, 0.9999f));
         }
 
         if (_sodRoll != null)
@@ -649,6 +867,7 @@ public partial class LevelScene : Control
             if (@event is InputEventMouseMotion)
             {
                 _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
                 return;
             }
             if (@event is InputEventMouseButton pauseButton && pauseButton.Pressed)
@@ -706,11 +925,12 @@ public partial class LevelScene : Control
             SetPaused(!_paused);
             return;
         }
-        if (_runtime.LevelAwardActive)
+        // Coin::MouseDown for COIN_FINAL_SEED_PACKET: the packet is clickable, but its
+        // presence must NOT lock the board (user rule: suns/planting still work while
+        // the victory packet is falling/landed). Only the packet click returns early.
+        if (_runtime.LevelAwardActive && LevelAwardHitRect().HasPoint(position))
         {
-            // Coin::MouseDown for COIN_FINAL_SEED_PACKET: click it before anything else.
-            if (LevelAwardHitRect().HasPoint(position))
-                _runtime.CollectLevelAward();
+            _runtime.CollectLevelAward();
             return;
         }
         if (_runtime.CollectSunAt(position))
@@ -757,7 +977,18 @@ public partial class LevelScene : Control
         if (_paused)
         {
             if (key.Keycode is Key.Escape or Key.Space)
-                SetPaused(false);
+            {
+                if (_confirmRestart)
+                {
+                    _confirmRestart = false;
+                    _pauseLayer.QueueRedraw();
+                    _pauseTextLayer.QueueRedraw();
+                }
+                else
+                {
+                    SetPaused(false);
+                }
+            }
             AcceptEvent();
             return;
         }
@@ -827,7 +1058,17 @@ public partial class LevelScene : Control
         if (@event is InputEventKey key && key.Pressed && !key.Echo &&
             key.Keycode is Key.Escape or Key.Space)
         {
-            SetPaused(false);
+            if (_confirmRestart)
+            {
+                // Esc/Space cancels the restart confirmation, stays paused.
+                _confirmRestart = false;
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+            }
+            else
+            {
+                SetPaused(false);
+            }
             GetViewport().SetInputAsHandled();
         }
     }
@@ -908,15 +1149,15 @@ public partial class LevelScene : Control
     }
 
     // ---------------------------------------------------------------------
-    // Pause MENU (Source: in-level options dialog, en_05/cn_12)
+    // Pause MENU / GAME PAUSED (Source: en_05/cn_12 + source-r5 §9.2/§9.3)
     // ---------------------------------------------------------------------
-    private void DrawPauseMenu(CanvasItem canvas)
+    private void DrawPauseBack(CanvasItem canvas)
     {
         if (!_paused)
             return;
-        if (_pauseDialog)
+        if (_pauseDialog || _confirmRestart)
         {
-            DrawPauseDialog(canvas);
+            DrawPauseDialogBack(canvas);
             return;
         }
         var panel = _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png");
@@ -940,75 +1181,159 @@ public partial class LevelScene : Control
             PauseMainMenuRect.GetCenter(), 0.7f, UiCream);
     }
 
-    /// <summary>
-    /// LawnApp::DoPauseDialog (Space): a centred stone dialog with GAME PAUSED /
-    /// Click to resume game / Resume Game. Board+0x164 is set by the original, so
-    /// every entity update stops; GetTree().Paused reproduces that here.
-    /// </summary>
-    private void DrawPauseDialog(CanvasItem canvas)
+    /// <summary>Dialog panel only; the frozen zombie (Node2D) draws above it.</summary>
+    private void DrawPauseDialogBack(CanvasItem canvas)
     {
-        var frame = _assets.Texture("dialog_pause.png");
+        var frame = _assets.Texture("pause_dialog.png");
         if (frame != null)
-            canvas.DrawTextureRect(frame, PauseDialogRect, false);
-        else
         {
-            canvas.DrawRect(PauseDialogRect, new Color(0.16f, 0.17f, 0.22f, 0.98f));
-            canvas.DrawRect(PauseDialogRect, new Color(0.45f, 0.46f, 0.6f), false, 4f);
+            canvas.DrawTextureRect(frame, PauseDialogRect, false);
+            return;
         }
 
+        // Legacy accepted dialog (420x317) fallback.
+        frame = _assets.Texture("dialog_pause.png");
+        if (frame != null)
+        {
+            canvas.DrawTextureRect(frame, LegacyPauseDialogRect, false);
+            return;
+        }
+        canvas.DrawRect(PauseDialogRect, new Color(0.16f, 0.17f, 0.22f, 0.98f));
+        canvas.DrawRect(PauseDialogRect, new Color(0.45f, 0.46f, 0.6f), false, 4f);
+    }
+
+    /// <summary>Title, body and Resume Game text — drawn above the dialog zombie.</summary>
+    private void DrawPauseFront(CanvasItem canvas)
+    {
+        if (!_paused)
+            return;
+        if (_confirmRestart)
+        {
+            DrawRestartConfirmFront(canvas);
+            return;
+        }
+        if (!_pauseDialog)
+            return;
+        var tallDialog = _assets.Texture("pause_dialog.png") != null;
+        var titleCenter = tallDialog ? PauseDialogTitleCenter : new Vector2(400, 222);
+        var bodyCenter = tallDialog ? PauseDialogBodyCenter : new Vector2(400, 286);
+        var buttonCenter = tallDialog ? PauseDialogButtonCenter : LegacyPauseDialogButtonRect.GetCenter();
         var title = _loc.IsChinese ? _loc.Text("GAME_PAUSED", "游戏暂停") : "GAME PAUSED";
         var body = _loc.IsChinese ? _loc.Text("CLICK_TO_RESUME", "点击返回游戏") : "Click to resume game";
         var button = _loc.IsChinese ? _loc.Text("RESUME_GAME", "返回游戏") : "Resume Game";
         var titleFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
-        titleFont?.DrawCenteredWithOutline(canvas, title, new Vector2(400, 222),
-            _loc.IsChinese ? 1.25f : 1.35f,
+        // Source HUD font for the .1051 GAME PAUSED title is a gold 18 px serif.
+        titleFont?.DrawCenteredWithOutline(canvas, title, titleCenter,
+            _loc.IsChinese ? 0.95f : 1.0f,
             new Color(0.906f, 0.706f, 0.322f), Colors.Black, 2);
-        _fontSmall?.DrawCenteredWithOutline(canvas, body, new Vector2(400, 286),
-            _loc.IsChinese ? 0.95f : 0.9f,
-            new Color(0.96f, 0.93f, 0.78f), Colors.Black, 2);
+        _fontSmall?.DrawCenteredWithOutline(canvas, body, bodyCenter,
+            _loc.IsChinese ? 0.78f : 0.72f,
+            new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
 
-        var left = _assets.Texture("button_left.png");
-        var middle = _assets.Texture("button_middle.png");
-        var right = _assets.Texture("button_right.png");
-        var buttonRect = PauseDialogButtonRect;
-        if (left != null && middle != null && right != null)
+        if (!tallDialog)
         {
-            canvas.DrawTexture(left, buttonRect.Position);
-            for (var x = buttonRect.Position.X + 36f; x < buttonRect.End.X - 35f; x += 46f)
-                canvas.DrawTexture(middle, new Vector2(x, buttonRect.Position.Y));
-            canvas.DrawTexture(right, new Vector2(buttonRect.End.X - 35f, buttonRect.Position.Y));
+            var left = _assets.Texture("button_left.png");
+            var middle = _assets.Texture("button_middle.png");
+            var right = _assets.Texture("button_right.png");
+            var buttonRect = LegacyPauseDialogButtonRect;
+            if (left != null && middle != null && right != null)
+            {
+                canvas.DrawTexture(left, buttonRect.Position);
+                for (var x = buttonRect.Position.X + 36f; x < buttonRect.End.X - 35f; x += 46f)
+                    canvas.DrawTexture(middle, new Vector2(x, buttonRect.Position.Y));
+                canvas.DrawTexture(right, new Vector2(buttonRect.End.X - 35f, buttonRect.Position.Y));
+            }
+            else
+            {
+                canvas.DrawRect(buttonRect, new Color(0.3f, 0.31f, 0.4f));
+            }
         }
-        else
-        {
-            canvas.DrawRect(buttonRect, new Color(0.3f, 0.31f, 0.4f));
-        }
-        _fontSmall?.DrawCenteredWithOutline(canvas, button, buttonRect.GetCenter(),
-            _loc.IsChinese ? 1.1f : 1.0f,
+        _fontSmall?.DrawCenteredWithOutline(canvas, button, buttonCenter,
+            _loc.IsChinese ? 1.0f : 0.95f,
             new Color(0.12f, 0.82f, 0.12f), Colors.Black, 2);
+    }
+
+    /// <summary>Source DIALOG_CONFIRM_RESTART: YES = RESTART, NO = CANCEL.</summary>
+    private void DrawRestartConfirmFront(CanvasItem canvas)
+    {
+        var tall = _assets.Texture("pause_dialog.png") != null;
+        var titleCenter = tall ? PauseDialogTitleCenter : new Vector2(400, 222);
+        var bodyCenter = tall ? PauseDialogBodyCenter : new Vector2(400, 286);
+        var titleFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
+        var title = _loc.IsChinese ? "要重新开始关卡吗？" : "Restart level?";
+        var body = _loc.IsChinese ? "当前关卡进度将丢失" : "Current level progress will be lost";
+        var yes = _loc.IsChinese ? "重新开始" : "RESTART";
+        var no = _loc.IsChinese ? "取消" : "CANCEL";
+        titleFont?.DrawCenteredWithOutline(canvas, title, titleCenter,
+            _loc.IsChinese ? 0.9f : 0.95f, new Color(0.906f, 0.706f, 0.322f), Colors.Black, 2);
+        _fontSmall?.DrawCenteredWithOutline(canvas, body, bodyCenter,
+            _loc.IsChinese ? 0.78f : 0.7f, new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
+        if (!tall)
+        {
+            canvas.DrawRect(new Rect2(250, 420, 138, 46), new Color(0.3f, 0.31f, 0.4f));
+            canvas.DrawRect(new Rect2(397, 420, 138, 46), new Color(0.3f, 0.31f, 0.4f));
+        }
+        _fontSmall?.DrawCenteredWithOutline(canvas, yes, ConfirmRestartYesRect.GetCenter(),
+            _loc.IsChinese ? 0.9f : 0.8f, new Color(0.12f, 0.82f, 0.12f), Colors.Black, 2);
+        _fontSmall?.DrawCenteredWithOutline(canvas, no, ConfirmRestartNoRect.GetCenter(),
+            _loc.IsChinese ? 0.9f : 0.8f, new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
     }
 
     private void HandlePauseClick(Vector2 position)
     {
-        if (_pauseDialog)
+        if (_confirmRestart)
         {
-            if (PauseDialogRect.HasPoint(position))
+            if (ConfirmRestartYesRect.HasPoint(position))
+            {
+                GD.Print($"LEVEL pause menu RESTART confirm YES click=({position.X:F0},{position.Y:F0})");
+                _confirmRestart = false;
                 SetPaused(false);
+                RestartLevel();
+            }
+            else if (ConfirmRestartNoRect.HasPoint(position) || PauseDialogRect.HasPoint(position) == false)
+            {
+                GD.Print($"LEVEL pause menu RESTART confirm CANCEL click=({position.X:F0},{position.Y:F0})");
+                _confirmRestart = false;
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+            }
             return;
         }
+        if (_pauseDialog)
+        {
+            // "Click to resume game": the whole modal is the hit target (source dialog).
+            if (PauseDialogRect.HasPoint(position))
+            {
+                GD.Print($"LEVEL pause dialog resume click=({position.X:F0},{position.Y:F0})");
+                SetPaused(false);
+            }
+            return;
+        }
+
         if (PauseBackToGameRect.HasPoint(position))
         {
+            GD.Print($"LEVEL pause menu BACK_TO_GAME click=({position.X:F0},{position.Y:F0})");
             SetPaused(false);
             return;
         }
         if (PauseRestartRect.HasPoint(position))
         {
-            SetPaused(false);
-            RestartLevel();
+            GD.Print($"LEVEL pause menu RESTART_LEVEL click=({position.X:F0},{position.Y:F0}) -> confirm");
+            _confirmRestart = true;
+            _audio.PlaySfx("buttonclick.ogg", -6f);
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+            UpdatePauseDialogZombie();
             return;
         }
         if (PauseMainMenuRect.HasPoint(position))
         {
+            GD.Print($"LEVEL pause menu MAIN_MENU click=({position.X:F0},{position.Y:F0})");
             SetPaused(false);
+            _audio.PlaySfx("buttonclick.ogg", -6f);
+            // Source MAIN_MENU: QUIT board result -> back to main. Keep the global
+            // music stopped until MainMenu/Title starts its own track; SFX keep playing.
+            _audio.StopMusic(0.3f);
             GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
         }
     }
@@ -1021,9 +1346,12 @@ public partial class LevelScene : Control
             return;
         _paused = paused;
         _pauseDialog = paused && dialog;
+        _confirmRestart = false;
         _treePaused = paused;
         GetTree().Paused = paused;
         _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+        UpdatePauseDialogZombie();
         if (paused)
         {
             _audio.PlaySfx("pause.ogg", -4f);
@@ -1039,8 +1367,12 @@ public partial class LevelScene : Control
 
     private void RestartLevel()
     {
+        // Source RESTART_LEVEL: StopAllMusic + CancelPausedFoley, then restart the
+        // same level/game mode. There is no saved profile state in this slice.
         GetTree().Paused = false;
         _treePaused = false;
+        _audio.StopMusic(0.2f);
+        GD.Print("LEVEL RESTART_LEVEL -> reload scene");
         var current = GetTree().CurrentScene;
         if (current == this || current == GetParent())
             GetTree().ReloadCurrentScene();
@@ -1063,6 +1395,41 @@ public partial class LevelScene : Control
         var scale = _runtime.LevelAwardScale;
         return new Rect2(_runtime.LevelAwardX, _runtime.LevelAwardY,
             SeedPacketWidth * scale, SeedPacketHeight * scale).Grow(4f);
+    }
+
+    private void UpdateAwardParticles()
+    {
+        if (_runtime.LevelAwardCollecting && !_awardEffectStarted)
+        {
+            _awardEffectStarted = true;
+            _awardParticles = new LevelAwardParticles();
+            _awardStarOrigin = new Vector2(_runtime.LevelAwardX + 30f, _runtime.LevelAwardY + 30f);
+            _awardParticles.Start(_awardStarOrigin, _runtime.Tick);
+            GD.Print($"LEVEL award pickup STARBURST at ({_awardStarOrigin.X:F1},{_awardStarOrigin.Y:F1}) " +
+                     "order=coin+1; AwardRay1..8 attached order=coin-1");
+        }
+        if (!_runtime.LevelAwardActive && !_runtime.LevelAwardCollecting)
+            _awardEffectStarted = false;
+    }
+
+    /// <summary>PARTICLE_SEED_PACKET_PICKUP: AwardRay1..8 below the packet (order-1).</summary>
+    private void DrawAwardRays(CanvasItem canvas)
+    {
+        if (_awardParticles == null || !_runtime.LevelAwardCollecting)
+            return;
+        var scale = _runtime.LevelAwardScale;
+        var center = new Vector2(_runtime.LevelAwardX + 25f * scale, _runtime.LevelAwardY + 35f * scale);
+        _awardParticles.DrawRays(canvas, _runtime.Tick, center,
+            _assets.Texture("AwardRays1.png"), _assets.Texture("AwardRays2.png"));
+    }
+
+    /// <summary>PARTICLE_STARBURST: 50 star particles above the packet (order+1).</summary>
+    private void DrawAwardStars(CanvasItem canvas)
+    {
+        if (_awardParticles == null || !_runtime.LevelAwardCollecting)
+            return;
+        _awardParticles.DrawStars(canvas, _runtime.Tick,
+            _assets.Texture("Star40.png"), _assets.Texture("AwardRays_star.png"));
     }
 
     private void DrawAward(CanvasItem canvas)
@@ -1134,6 +1501,22 @@ public partial class LevelScene : Control
                     _demoPauseOpened = true;
                 }
                 break;
+            case "mower":
+                if (!_demoMowerStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
+                {
+                    _demoMowerStarted = true;
+                    _runtime.SpawnZombieAtForTest("Z_01", 70f, 2);
+                    GD.Print("LEVEL demo mower: spawned Z_01 at x=70 row=2");
+                }
+                break;
+            case "house-entry":
+                if (!_demoHouseStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
+                {
+                    _demoHouseStarted = true;
+                    // Real path: a Z_01 with the row's mower spent walks past x=40.
+                    _runtime.SpawnHouseEntryZombieForTest(41f, 2);
+                }
+                break;
             case "award":
             case "award-drop":
                 if (!_demoAwardStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
@@ -1159,6 +1542,13 @@ public partial class LevelScene : Control
     private int ActiveCardCount => _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0
         ? _runtime.BattleCards.Count
         : ActiveCards().Count;
+
+    /// <summary>
+    /// Source NewOptionsDialog: VIEW_ALMANAC is only visible when CanShowAlmanac()
+    /// (HasFinishedAdventure() or mLevel>=15, and not intro/zen/tree). 1-1/1-2 have
+    /// no almanac slot; this project also has no Almanac screen yet, so no fake button.
+    /// </summary>
+    private bool IsAlmanacSlotVisible => false;
 
     private int BankSlotCount()
     {
@@ -1894,10 +2284,17 @@ public partial class LevelScene : Control
         Check("seed bank still hidden during sod", _runtime.SeedBankSlideOffsetY < -1f);
         Check("mower hidden during sod", !_runtime.IsMowerVisible(2));
 
-        _runtime.SeekTo(8300);
+        // Mower intro is 100 updates (= 1000 timeline ms) from MowerStartTick; the
+        // midpoint is +500 ms, not +50 ms (TimelineTick advances 10 per 100 Hz step).
+        _runtime.SeekTo(8700);
+        Check("mower rolling in follows source EASE_IN_OUT",
+            _runtime.MowerPhaseFor(2) == MowerPhase.Intro &&
+            _runtime.IsMowerVisible(2) && _runtime.MowerX(2) < -89f && _runtime.MowerX(2) > -92f);
+        _runtime.SeekTo(9200);
         Check("seed bank slid in", Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f);
-        Check("mower rolling in", _runtime.IsMowerVisible(2) &&
-            Math.Abs(_runtime.MowerX(2) - LevelSceneMath.MowerIntroX(8300, 8200)) < 0.01f);
+        Check("mower idle at -21 after 100-tick roll-in",
+            _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
+            Math.Abs(_runtime.MowerX(2) + 21f) < 0.01f);
         Check("sod complete", Math.Abs(_runtime.SodProgress - 1f) < 0.001f);
 
         Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
@@ -1995,7 +2392,20 @@ public partial class LevelScene : Control
         Check("pause menu panel asset present",
             _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png") != null);
         Check("GAME PAUSED dialog asset and Space mode present",
+            _assets.Texture("pause_dialog.png") != null &&
             _assets.Texture("dialog_pause.png") != null);
+        Check("GAME PAUSED source rect 413x418 @ (193,91)",
+            PauseDialogRect == new Rect2(193, 91, 413, 418));
+        Check("pause dialog Z_01 present for Space mode",
+            _pauseDialogZombie != null && _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+            !_pauseDialogZombie.AutoAdvance &&
+            Math.Abs(_pauseDialogZombie.Scale.X - PauseDialogZombieScale) < 1e-4f);
+        Check("ESC menu source button rects",
+            PauseRestartRect == new Rect2(295, 335, 209, 46) &&
+            PauseMainMenuRect == new Rect2(295, 378, 209, 46) &&
+            PauseBackToGameRect == new Rect2(218, 432, 360, 100));
+        Check("no VIEW_ALMANAC in 1-1 tombstone (source CanShowAlmanac false)",
+            !IsAlmanacSlotVisible);
         var tickBeforePause = _runtime.Tick;
         SetPaused(true, dialog: true);
         AdvanceRuntime(1.0);
@@ -2006,6 +2416,10 @@ public partial class LevelScene : Control
         Check("resume clears tree pause", !GetTree().Paused && _runtime.Tick == tickBeforePause);
         SetPaused(true, dialog: false);
         Check("ESC Menu pause opens the options tombstone", _paused && !_pauseDialog && GetTree().Paused);
+        HandlePauseClick(PauseRestartRect.GetCenter());
+        Check("RESTART opens the source confirmation", _paused && _confirmRestart && !_pauseDialog);
+        HandlePauseClick(ConfirmRestartNoRect.GetCenter());
+        Check("confirm CANCEL closes confirmation and stays paused", _paused && !_confirmRestart);
         SetPaused(false);
 
         Check("1-1 reward seed is SUNFLOWER",
@@ -2015,7 +2429,20 @@ public partial class LevelScene : Control
         for (var i = 0; i < 300 && !_runtime.LevelAwardLanded; i++)
             _runtime.Step();
         Check("level award lands on the lawn", _runtime.LevelAwardLanded && !_runtime.LevelAwardCollecting);
-        Check("level award can be clicked/collected", _runtime.CollectLevelAward() && _runtime.LevelAwardCollecting);
+        // User rule: the victory packet must not lock input. Click a sun while the
+        // packet is active; the click must collect the sun (not return early).
+        _runtime.SpawnSun(25, 300f, 500f);
+        var awardBefore = _runtime.LevelAwardCollecting;
+        HandleBattleClick(new Vector2(300f, 500f));
+        Check("award packet does not lock sun/plant input",
+            !awardBefore && _runtime.Suns.Any(sun => sun.Collected));
+        Check("level award can be clicked/collected", _runtime.CollectLevelAward() &&
+            _runtime.LevelAwardCollecting);
+        UpdateAwardParticles();
+        Check("award pickup spawns STARBURST + AwardRay particles",
+            _awardParticles != null && _awardEffectStarted &&
+            _assets.Texture("Star40.png") != null && _assets.Texture("AwardRays_star.png") != null &&
+            _assets.Texture("AwardRays1.png") != null && _assets.Texture("AwardRays2.png") != null);
         for (var i = 0; i < 650; i++)
             _runtime.Step();
         Check("packet flight/growth hands over to the award screen",
@@ -2248,6 +2675,184 @@ public partial class LevelSodParticleNode : Node2D
                 new Color(1f, 1f, 1f, alpha));
         }
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+}
+
+/// <summary>
+/// 胜利奖励卡包拾取粒子（source-r5 §8 + decoded Starburst/Award definitions）：
+/// - PARTICLE_STARBURST = Starburst.xml：3 个 emitter（25 橙星 / 20 白星 / 5 星芒），
+///   寿命 50 tick，launchSpeed 500..1800 → 5..18 px/tick，半径 1..75，friction 0.05/ tick，
+///   y 加速度 0.005/tick，spin ±720°/tick 渐降到 ±90，additive；
+///   系统在 (coin.x+30, coin.y+30)、order=coin+1。
+/// - PARTICLE_SEED_PACKET_PICKUP = Award.xml：AwardRay1..8（AwardRays1/2 交替，
+///   additive，寿命 1500，scale 0.4→10，spin −41..−70°/tick），attached 到卡包中心、
+///   order=coin−1。AwardGlow/AwardFlash 发射器已解码但 systemDuration 语义未定，
+///   本轮不伪造其数值（见报告）。
+/// 纯 tick 驱动，30/60 fps 与 SeekTo 结果一致。
+/// </summary>
+public sealed class LevelAwardParticles
+{
+    private sealed class StarParticle
+    {
+        public int Emitter;
+        public Vector2 Position;
+        public Vector2 Velocity;
+        public float Spin;
+        public float SpinStart;
+        public float SpinEnd;
+        public float Scale;
+        public int Life;
+        public float TintR;
+        public float TintG;
+        public float TintB;
+    }
+
+    private sealed class RayParticle
+    {
+        public int Emitter;
+        public int BirthTick;
+        public float Spin;
+        public float SpinSpeed;
+        public float Brightness;
+        public int Life = 1500;
+    }
+
+    private readonly Mt19937 _rng = new(0x5EED5EEDu);
+    private readonly List<StarParticle> _stars = new();
+    private readonly List<RayParticle> _rays = new();
+    private int _startTick;
+
+    public void Start(Vector2 systemCenter, int startTick)
+    {
+        _startTick = startTick;
+        _stars.Clear();
+        _rays.Clear();
+
+        // Starburst.xml emitter 0/1/2 -> spawnMinActive 25/20/5 at t=0.
+        for (var i = 0; i < 25; i++)
+            _stars.Add(CreateStar(0, systemCenter));
+        for (var i = 0; i < 20; i++)
+            _stars.Add(CreateStar(1, systemCenter));
+        for (var i = 0; i < 5; i++)
+            _stars.Add(CreateStar(2, systemCenter));
+
+        // AwardRay1..8: spawnMinActive 1 at t=0.02 and 4 at t=0.21 of the 1500-tick
+        // particle life -> four births per emitter. The eight rays are laid out at
+        // 45° steps (the source fan), then spin per emitter.
+        for (var emitter = 0; emitter < 8; emitter++)
+        {
+            var bright = 0.1f + emitter % 4 * 0.1f;
+            foreach (var birth in new[] { 30, 120, 220, 315 })
+            {
+                _rays.Add(new RayParticle
+                {
+                    Emitter = emitter,
+                    BirthTick = birth,
+                    Spin = Mathf.DegToRad(emitter * 45f),
+                    SpinSpeed = Mathf.DegToRad(-41f - (float)_rng.NextFloatRange(29f)),
+                    Brightness = bright,
+                });
+            }
+        }
+
+        GD.Print($"LEVEL award particles start star={_stars.Count} rays={_rays.Count} tick={startTick}");
+    }
+
+    private StarParticle CreateStar(int emitter, Vector2 center)
+    {
+        var angle = (float)_rng.NextFloatRange(Mathf.Tau);
+        var radius = 1f + (float)_rng.NextFloatRange(74f);
+        var speed = (500f + (float)_rng.NextFloatRange(1300f)) * 0.01f;
+        // sp=0 spinSpeed random 720..-720 (per tick); at t=0.8 random -90..90.
+        var spinStart = Mathf.DegToRad(-720f + (float)_rng.NextFloatRange(1440f));
+        var spinEnd = Mathf.DegToRad(-90f + (float)_rng.NextFloatRange(180f));
+        return new StarParticle
+        {
+            Emitter = emitter,
+            Position = center + new Vector2(Mathf.Sin(angle) * radius, Mathf.Cos(angle) * radius),
+            Velocity = new Vector2(Mathf.Sin(angle) * speed, Mathf.Cos(angle) * speed),
+            Spin = (float)_rng.NextFloatRange(Mathf.Tau), // PARTICLE_RANDOM_LAUNCH_SPIN
+            SpinStart = spinStart,
+            SpinEnd = spinEnd,
+            Scale = 0.1f + (float)_rng.NextFloatRange(0.2f),
+            Life = 50,
+            TintR = 1f,
+            TintG = emitter == 0 ? 0.9f : emitter == 1 ? 1f : 0.6f + (float)_rng.NextFloatRange(0.1f),
+            TintB = emitter == 0 ? (float)_rng.NextFloatRange(0.4f)
+                : emitter == 1 ? 0.6f + (float)_rng.NextFloatRange(0.2f) : 0f,
+        };
+    }
+
+    public void DrawRays(CanvasItem canvas, int nowTick, Vector2 center,
+        Texture2D? rays1, Texture2D? rays2)
+    {
+        if (rays1 == null && rays2 == null)
+            return;
+        foreach (var ray in _rays)
+        {
+            var age = nowTick - _startTick - ray.BirthTick;
+            if (age < 0 || age >= ray.Life)
+                continue;
+            var t = age / (ray.Life - 1f);
+            var scale = t < 0.1f ? Mathf.Lerp(0.4f, 10f, t / 0.1f) : 10f;
+            var alpha = t < 0.5f ? Mathf.Lerp(0.7f, 0.9f, t / 0.5f) : 0.9f;
+            var texture = ray.Emitter is 2 or 3 or 6 or 7 ? rays2 : rays1;
+            if (texture == null)
+                continue;
+            var tint = new Color(ray.Brightness, ray.Brightness, ray.Brightness, alpha);
+            var width = texture.GetWidth() * scale;
+            var height = texture.GetHeight() * scale;
+            canvas.DrawSetTransform(center, ray.Spin + ray.SpinSpeed * age, Vector2.One);
+            canvas.DrawTextureRect(texture,
+                new Rect2(-width * 0.5f, -height * 0.5f, width, height), false, tint);
+        }
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    public void DrawStars(CanvasItem canvas, int nowTick, Texture2D? star40, Texture2D? raysStar)
+    {
+        foreach (var star in _stars)
+        {
+            var age = nowTick - _startTick;
+            if (age < 0 || age >= star.Life)
+                continue;
+            // Simulate the original per-tick field order: friction -> acceleration ->
+            // position. At most 50 steps, so a closed-form loop is cheap.
+            var x = star.Position.X;
+            var y = star.Position.Y;
+            var vx = star.Velocity.X;
+            var vy = star.Velocity.Y;
+            var spin = star.Spin;
+            var t = age / (star.Life - 1f);
+            for (var step = 0; step <= age; step++)
+            {
+                var u = star.Life <= 1 ? 0f : step / (star.Life - 1f);
+                var spinSpeed = u <= 0.8f
+                    ? Mathf.Lerp(star.SpinStart, star.SpinEnd, u / 0.8f)
+                    : star.SpinEnd;
+                spin += spinSpeed;
+                vx *= 0.95f;       // FIELD_FRICTION 5%
+                vy *= 0.95f;
+                vy += 0.005f;      // FIELD_ACCELERATION y=0.5 * 0.01
+                x += vx;
+                y += vy;
+            }
+
+            var alpha = t <= 0.8f ? 1f : Mathf.Clamp(1f - (t - 0.8f) / 0.2f, 0f, 1f);
+            var texture = star.Emitter == 2 ? raysStar : star40;
+            if (texture == null)
+                continue;
+            var red = star.TintR;
+            var green = star.TintG;
+            var blue = star.TintB;
+            var width = texture.GetWidth() * star.Scale;
+            var height = texture.GetHeight() * star.Scale;
+            canvas.DrawSetTransform(new Vector2(x, y), spin, Vector2.One);
+            canvas.DrawTextureRect(texture,
+                new Rect2(-width * 0.5f, -height * 0.5f, width, height), false,
+                new Color(red, green, blue, alpha));
+        }
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 }
 

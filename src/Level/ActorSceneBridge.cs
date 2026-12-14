@@ -53,8 +53,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     }
 
     /// <summary>
-    /// Board::Draw ground-layer shadows (RENDER_LAYER_GROUND+3): zombie plantshadow at
-    /// (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX, rowY+40). The layer sits
+    /// Board::Draw ground-layer shadows (RENDER_LAYER_GROUND+3): zombie plantshadow top-left
+    /// at (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX, rowY+40). The layer sits
     /// under EntityRoot so every shadow is below plants/zombies and never follows flight Y.
     /// </summary>
     private void InstallGroundShadows()
@@ -87,13 +87,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (state.Definition.Shadow is not { } shadow ||
                 !string.Equals(shadow.Layer, "ground", System.StringComparison.OrdinalIgnoreCase))
                 continue;
-            // Battle zombies are anchored to the row ground (mPosY = GridToPixelY); the
-            // intro street preview places each actor at an arbitrary slot position, so the
-            // same source offset is applied to the actor origin instead of a row.
-            var baseY = state.IsPreview
-                ? state.Y
-                : BoardGeometry.GridToPixelY(0, state.Row, layout.Terrain);
-            _groundShadowItems.Add(new GroundShadowItem(state.X + shadow.OffsetX, baseY + shadow.OffsetY,
+            // Zombie::DrawShadow offsets from mPosY, and this actor's origin *is* mPosY
+            // (both battle rowY-40 and street preview slots). Using the row's GridToPixelY
+            // here would drop the shadow another 40 px below the feet.
+            _groundShadowItems.Add(new GroundShadowItem(state.X + shadow.OffsetX, state.Y + shadow.OffsetY,
                 shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie));
         }
 

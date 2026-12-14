@@ -4,7 +4,7 @@ using Godot;
 
 namespace PVZGodotZP.Presentation.Combat;
 
-/// <summary>One ground shadow in world space (already resolved to the row's lawn Y).</summary>
+/// <summary>One ground shadow's source top-left point in world space.</summary>
 public readonly record struct GroundShadowItem(
     float X,
     float Y,
@@ -14,9 +14,9 @@ public readonly record struct GroundShadowItem(
 
 public enum GroundShadowKind
 {
-    /// <summary>Zombie::DrawShadow: IMAGE_PLANTSHADOW centered at (mPosX+23, mPosY+92), ground layer.</summary>
+    /// <summary>Zombie::DrawShadow: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92), ground layer.</summary>
     Zombie,
-    /// <summary>Projectile::DrawShadow: IMAGE_PEA_SHADOWS cel 0 at (mPosX, lawnY+40), not the flight Y.</summary>
+    /// <summary>Projectile::DrawShadow: IMAGE_PEA_SHADOWS cel 0 top-left at (mPosX, lawnY+40), not the flight Y.</summary>
     Pea,
     /// <summary>Snow pea shadow: same anchor, x-1, scale 1.3.</summary>
     SnowPea,
@@ -51,7 +51,7 @@ public partial class GroundShadowLayer : Node2D
                 case GroundShadowKind.Zombie:
                     if (PlantShadow is null)
                         continue;
-                    DrawCentered(PlantShadow, item);
+                    DrawTopLeft(PlantShadow, item);
                     break;
                 case GroundShadowKind.Pea:
                 case GroundShadowKind.SnowPea:
@@ -63,11 +63,17 @@ public partial class GroundShadowLayer : Node2D
         }
     }
 
-    private void DrawCentered(Texture2D texture, in GroundShadowItem item)
+    /// <summary>
+    /// FUN_005127C0 builds a scale matrix with m02/m12 = the passed point, so the image is
+    /// anchored by its top-left, not its center. plantshadow.png already bakes the ellipse
+    /// inside an 86x36 canvas (alpha bbox x=12..75,y=4..31); centering would shift every
+    /// shadow 43 px left and 18 px up.
+    /// </summary>
+    private void DrawTopLeft(Texture2D texture, in GroundShadowItem item)
     {
         var size = new Vector2(texture.GetWidth(), texture.GetHeight())
                    * new Vector2(item.ScaleX, item.ScaleY);
-        DrawTextureRect(texture, new Rect2(new Vector2(item.X, item.Y) - size * 0.5f, size), false);
+        DrawTextureRect(texture, new Rect2(new Vector2(item.X, item.Y), size), false);
     }
 
     private void DrawPeaCel(in GroundShadowItem item)

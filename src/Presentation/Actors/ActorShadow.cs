@@ -6,10 +6,11 @@ using Godot;
 namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
-/// Source plant/zombie ground shadow (IMAGE_PLANTSHADOW, 86x36). Plant::DrawShadow and
-/// Zombie::DrawShadow both draw the image centered on an anchor, so this node draws the
-/// texture centered at its local Position. The actor-local anchor and relative z live in
-/// actors.json (ShadowDefinition) because the LevelScene spawn origin differs by kind.
+/// Source plant ground shadow (IMAGE_PLANTSHADOW, 86x36). Plant::DrawShadow draws the
+/// image top-left at (mX-3, mY+51) (FUN_005127C0 builds a scale matrix whose translation
+/// is that point), so this node treats its local Position as the texture top-left and
+/// scales from there. The actor-local anchor and relative z live in actors.json
+/// (ShadowDefinition).
 /// </summary>
 public partial class ActorShadow : Node2D
 {
@@ -23,7 +24,10 @@ public partial class ActorShadow : Node2D
         if (Texture is null)
             return;
         var size = new Vector2(Texture.GetWidth(), Texture.GetHeight()) * ShadowScale;
-        DrawTextureRect(Texture, new Rect2(-size * 0.5f, size), false);
+        // Source draws the 86x36 image from its top-left; its baked ellipse is already
+        // offset inside the image (alpha bbox x=12..75), so centering here would move the
+        // shadow 43 px left / 18 px up.
+        DrawTextureRect(Texture, new Rect2(Vector2.Zero, size), false);
     }
 
     /// <summary>

@@ -215,6 +215,7 @@ public partial class AudioDirector : Node
 
     public MusicState? CurrentMusic => _state;
     public bool IsMusicPlaying => _music is { Playing: true };
+    public bool IsMusicPaused => _musicPaused;
     public double MusicPositionSeconds => _music?.GetPlaybackPosition() ?? 0d;
     public int LoadedCueCount => Cues.Count;
 
@@ -261,6 +262,11 @@ public partial class AudioDirector : Node
     private int _clickCursor;
     private AudioStream? _clickStream;
     private bool _uiClickWarned;
+    // In-level pause (GetTree().Paused) freezes only the music streams. SFX
+    // voices are intentionally left alone so the pause click and any menu
+    // feedback keep playing. StreamPaused preserves the song clock, so
+    // unpausing resumes at the exact position instead of restarting/muting.
+    private bool _musicPaused;
 
     public override void _Ready()
     {
@@ -285,6 +291,7 @@ public partial class AudioDirector : Node
 
     public override void _Process(double delta)
     {
+        SyncTreePause();
         if (_fades.Count == 0) return;
         List<AudioStreamPlayer>? done = null;
         foreach (var pair in _fades)
@@ -333,7 +340,8 @@ public partial class AudioDirector : Node
         }
         ApplyLoop(stream, state);
 
-        if (_state != null && !state.RestartIfSame && _music is { Playing: true } &&
+        if (_state != null && !state.RestartIfSame && _music != null &&
+            (_music.Playing || _music.StreamPaused) &&
             string.Equals(_state.Track, state.Track, StringComparison.OrdinalIgnoreCase) &&
             Math.Abs(_state.LoopOffsetSeconds - state.LoopOffsetSeconds) < 0.0001)
         {
@@ -358,6 +366,7 @@ public partial class AudioDirector : Node
         _music.Stream = stream;
         _music.VolumeDb = SilentDb;
         _music.Play((float)state.StartAtSeconds);
+        _music.StreamPaused = _musicPaused;
         FadeTo(_music, Mathf.DbToLinear(state.VolumeDb), state.FadeSeconds);
         _state = state;
         StartLayers(state);
@@ -405,10 +414,35 @@ public partial class AudioDirector : Node
         _burst.Reset();
     }
 
+    /// <summary>
+    /// Freezes/resumes only the BGM and its layers via StreamPaused: the song
+    /// clock and volume are preserved (no restart, no mute), and SFX voices are
+    /// never touched. Idempotent; called by the tree-pause watcher below.
+    /// </summary>
     public void PauseMusic(bool paused)
     {
-        if (_music != null) _music.StreamPaused = paused;
-        foreach (var layer in _layers.Values) layer.StreamPaused = paused;
+        if (_musicPaused == paused) return;
+        _musicPaused = paused;
+        if (_music != null && GodotObject.IsInstanceValid(_music)) _music.StreamPaused = paused;
+        foreach (var layer in _layers.Values)
+            if (GodotObject.IsInstanceValid(layer)) layer.StreamPaused = paused;
+        // Crossfade/stop tails still sound after _music/_layers move on; freeze
+        // them too so the whole Music bus goes quiet on the pause frame.
+        foreach (var fading in _fades.Keys)
+            if (GodotObject.IsInstanceValid(fading)) fading.StreamPaused = paused;
+        GD.Print($"[AUDIO] music {(paused ? "paused" : "resumed")} " +
+                 $"track={_state?.Track ?? "-"} pos={MusicPositionSeconds:F2}s sfx=live");
+    }
+
+    /// <summary>
+    /// Mirrors the scene-tree pause (in-level ESC menu / GAME PAUSED) onto the
+    /// music streams only. The Director is ProcessMode.Always, so this runs
+    /// while the tree is paused; SFX players never enter this path.
+    /// </summary>
+    private void SyncTreePause()
+    {
+        var paused = GetTree().Paused;
+        if (_musicPaused != paused) PauseMusic(paused);
     }
 
     public void DuckMusic(float targetDb, float fadeSeconds = 0.25f)
@@ -578,7 +612,7 @@ public partial class AudioDirector : Node
             player.Stream = stream;
             player.VolumeDb = layer.VolumeDb;
             player.Play((float)state.StartAtSeconds);
-            if (_music != null) player.StreamPaused = _music.StreamPaused;
+            player.StreamPaused = _musicPaused;
             _layers[layer.Track] = player;
             FadeTo(player, Mathf.DbToLinear(layer.VolumeDb), state.FadeSeconds);
             if (AudioVerbose)

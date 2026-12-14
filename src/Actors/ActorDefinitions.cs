@@ -155,8 +155,8 @@ public sealed class MuzzleDefinition
 }
 
 /// <summary>
-/// Source shadow contract. Plant::DrawShadow draws IMAGE_PLANTSHADOW centered at
-/// (mX-3, mY+51) before the body; Zombie::DrawShadow draws it centered at
+/// Source shadow contract. Plant::DrawShadow draws IMAGE_PLANTSHADOW top-left at
+/// (mX-3, mY+51) before the body; Zombie::DrawShadow draws it top-left at
 /// (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3. Actor-local anchors live in the
 /// data because the scene spawns actors at slightly different origins (plant y-3,
 /// zombie y-40), documented in each evidence string.
@@ -173,7 +173,7 @@ public sealed class ShadowDefinition
     /// <summary>Image relative to the asset root (images/ prefix added when missing).</summary>
     public string Texture { get; set; } = "plantshadow.png";
 
-    /// <summary>Anchor in actor-local pixels; the image is drawn centered on it.</summary>
+    /// <summary>Source image top-left in actor-local pixels (FUN_005127C0 translation).</summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
 

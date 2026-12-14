@@ -63,11 +63,11 @@
       "shadow": {
         "texture": "plantshadow.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51), day type 0, drawn before the body; LevelRuntime plants at rowY-3, so the actor-local anchor is (-3, 51+3)"
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW top-left at (mX-3, mY+51), day type 0, drawn before the body; the actor origin is mX/mY, so the local top-left is exactly (-3, 51); FUN_005127C0 translates to this point and scales from the image top-left"
       },
       "shoot": {
         "layer": "head",
@@ -332,11 +332,11 @@
       "shadow": {
         "texture": "plantshadow.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51) for day; actor-local anchor includes the scene's rowY-3 plant origin"
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW top-left at (mX-3, mY+51) for day; the actor origin is mX/mY, so the local top-left is exactly (-3, 51)"
       },
       "shoot": {
         "layer": "head",
@@ -459,11 +459,11 @@
       "shadow": {
         "texture": "plantshadow.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51) for day; actor-local anchor includes the scene's rowY-3 plant origin"
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW top-left at (mX-3, mY+51) for day; the actor origin is mX/mY, so the local top-left is exactly (-3, 51)"
       },
       "shoot": {
         "layer": "head",
@@ -1703,7 +1703,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; FUN_005127C0 translates to this point and scales from the image top-left; GroundShadowLayer draws it in world space from the actor origin (mPosY = state.Y, rowY-40 in battle)"
       },
       "walk": {
         "animation": "anim_walk",
@@ -1997,7 +1997,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; FUN_005127C0 translates to this point and scales from the image top-left; GroundShadowLayer draws it in world space from the actor origin (mPosY = state.Y, rowY-40 in battle)"
       },
       "walk": {
         "animation": "anim_walk",
@@ -2168,7 +2168,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; FUN_005127C0 translates to this point and scales from the image top-left; GroundShadowLayer draws it in world space from the actor origin (mPosY = state.Y, rowY-40 in battle)"
       },
       "walk": {
         "animation": "anim_walk",
@@ -2339,7 +2339,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; FUN_005127C0 translates to this point and scales from the image top-left; GroundShadowLayer draws it in world space from the actor origin (mPosY = state.Y, rowY-40 in battle)"
       },
       "walk": {
         "animation": "anim_walk",

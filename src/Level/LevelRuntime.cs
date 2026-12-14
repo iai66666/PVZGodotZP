@@ -27,6 +27,21 @@ public enum LevelTutorialStage
 }
 
 /// <summary>
+/// 原版 LawnMower 状态机（FUN_00458000 / FUN_004586E0）：
+/// 0 入场滚动 -160 → -21（100 tick，smoothstep 调用两次）；1 待机（reanim 不推进）；
+/// 2 触发后向右 3.33 px/tick 滚动并以 anim_normal 轮子动画辗压同行僵尸；
+/// 3 越过 x=800 后隐藏（原版 FUN_00458D10）。
+/// </summary>
+public enum MowerPhase
+{
+    Hidden,
+    Intro,
+    Idle,
+    Running,
+    Finished,
+}
+
+/// <summary>
 /// LevelScene 的唯一时间线/阶段机。Intro(街道相机) → 可选选卡(等待) → LawnLay(铺草+推车/卡槽入场)
 /// → 可选 ReadySetPlant → Battle。相机/铺草/音乐/音效全部由 LevelDefinition v3 驱动，不按关卡 id 分支。
 ///
@@ -112,6 +127,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             : hasSod ? LevelPhase.LawnLay
             : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
             : LevelPhase.Battle;
+        InitializeMowers();
         LogPhase(Phase, "constructor");
 
         if (Phase == LevelPhase.Battle)
@@ -181,7 +197,37 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _nextProjectileId = 1;
     private bool _tutorialBlocks;
     private LevelTutorialStage _tutorialStage = LevelTutorialStage.None;
-    private bool _mowerUsed;
+
+    // 原版 LawnMower（FUN_00458000 / FUN_004586E0 / FUN_00458A80）：
+    // 每行一辆；入场 -160 → -21，待机静止，触发后 3.33 px/tick 向右并辗压同行僵尸。
+    private readonly Dictionary<int, MowerRuntime> _mowers = new();
+    private const float MowerSpeed = 3.33f;
+    private const int MowerIntroTicks = 100;
+    private const float MowerIntroFrom = -160f;
+    private const float MowerIntroTo = -21f;
+    private const float MowerRightBoundary = 800f;
+    // 触发阈值沿用已验收的 1-1 行为（僵尸 x<40）；原版 mower 触发点见 source-r5。
+    private const float MowerTriggerX = 40f;
+
+    // 原版 Board::ZombiesWon → CutScene::UpdateZombiesWon：进家不是瞬间失败，
+    // 僵尸先继续走 anim_walk 进入房子，再按序播 chomp/scream，最后才出 GAME OVER。
+    // 本场景没有独立 CutScene，因此把可观测的进家状态与音效时序留在 runtime。
+    private bool _houseEntryActive;
+    private int _houseEntryTicks;
+    private int _houseEntryRow = -1;
+    private int _houseEntryHandle;
+    private bool _houseEntryScreamPlayed;
+    private bool _houseEntryChomp1Played;
+    private bool _houseEntryChomp2Played;
+    private const int HouseEntryChomp1Tick = 60;
+    private const int HouseEntryChomp2Tick = 120;
+    private const int HouseEntryScreamTick = 200;
+    private const int HouseEntryLoseTick = 250;
+    // Source threshold is mPosX <= -100 (ordinary zombie). This slice has no CutScene
+    // camera pan, so the walk-in starts at the house wall (40) to stay visible; the
+    // source threshold is documented in the report. The visual walker is driven by
+    // LevelScene at 0.3 px/tick over the 250-tick sequence.
+    private const float HouseEntryStartX = 40f;
 
     // Level award (CoinType::COIN_FINAL_SEED_PACKET): the new-plant packet is thrown
     // by the last zombie, falls on the lawn and is clicked; it then flies to the
@@ -238,7 +284,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         LevelTutorialStage.Completed => "ADVICE_ZOMBIE_ONSLAUGHT",
         _ => string.Empty,
     };
-    public bool MowerUsed => _mowerUsed;
+    /// <summary>任一推车已经触发（原版 mower 一旦滚出就消失，不再保护该行）。</summary>
+    public bool MowerUsed => _mowers.Values.Any(mower =>
+        mower.Phase is MowerPhase.Running or MowerPhase.Finished);
+    public bool HouseEntryActive => _houseEntryActive;
+    public int HouseEntryTicks => _houseEntryTicks;
+    public int HouseEntryRow => _houseEntryRow;
     public bool AutoDemo { get; set; }
 
     public bool LevelAwardActive => _levelAwardActive;
@@ -334,17 +385,142 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
     }
 
-    public bool IsMowerVisible(int row)
+    public MowerPhase MowerPhaseFor(int row) =>
+        _mowers.TryGetValue(row, out var mower) ? mower.Phase : MowerPhase.Hidden;
+
+    public bool IsMowerVisible(int row) =>
+        MowerPhaseFor(row) is MowerPhase.Intro or MowerPhase.Idle or MowerPhase.Running;
+
+    public float MowerX(int row) =>
+        _mowers.TryGetValue(row, out var mower) ? mower.X : MowerIntroFrom;
+
+    /// <summary>
+    /// 原版 FUN_004586E0：状态 2/3 每 tick 调用 FUN_00471BC0 推进 reanim；车轮在
+    /// anim_normal 的 0..16 帧上每帧转 22°，12 fps。这里给 LevelScene 一个确定性的
+    /// 帧号（0..16），30/60 fps 截图与 SeekTo 都不依赖墙钟。
+    /// </summary>
+    public float MowerAnimFrame(int row)
     {
-        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
-            return false;
-        return TimelineTick >= MowerStartTick(row);
+        if (!_mowers.TryGetValue(row, out var mower) || mower.Phase != MowerPhase.Running)
+            return 0f;
+        // Source: trigger sets reanim rate 70 (frames/s at 100 Hz => 0.7 frame/tick),
+        // anim_normal 0..16 @ 20 fps. Deterministic so SeekTo/screenshots match.
+        return mower.RunTicks * 0.7f % 17f;
     }
 
-    public float MowerX(int row)
+    private void InitializeMowers()
     {
-        var start = MowerStartTick(row);
-        return TimelineTick < start ? -80f : LevelSceneMath.MowerIntroX(TimelineTick, start);
+        _mowers.Clear();
+        foreach (var row in Plan.PlayableRows)
+        {
+            _mowers[row] = new MowerRuntime
+            {
+                Row = row,
+                Phase = MowerPhase.Hidden,
+                X = MowerIntroFrom,
+            };
+        }
+    }
+
+    /// <summary>
+    /// 原版 FUN_004586E0 状态 0：mCounter/100 做两次 smoothstep，mPosX = e*139-160；
+    /// counter==100 切状态 1（待机，reanim 不推进）。入场在 LawnLay/Ready 阶段就开始，
+    /// 所以不能等 InitializeBattle。
+    /// </summary>
+    private void AdvanceMowers()
+    {
+        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            return;
+        foreach (var mower in _mowers.Values)
+        {
+            if (mower.Phase == MowerPhase.Hidden)
+            {
+                var start = MowerStartTick(mower.Row);
+                if (TimelineTick < start)
+                    continue;
+                // SeekTo/--start-phase may jump past the 100-tick intro; keep the
+                // deterministic curve instead of snapping to idle.
+                var elapsed = (int)((TimelineTick - start) / 10f);
+                mower.Phase = MowerPhase.Intro;
+                mower.IntroTicks = Math.Max(0, elapsed);
+                mower.X = MowerIntroFrom;
+            }
+
+            if (mower.Phase != MowerPhase.Intro)
+                continue;
+            mower.IntroTicks++;
+            var t = Math.Clamp(mower.IntroTicks / (float)MowerIntroTicks, 0f, 1f);
+            var eased = t * t * (3f - 2f * t);
+            eased = eased * eased * (3f - 2f * eased);
+            mower.X = MowerIntroFrom + (MowerIntroTo - MowerIntroFrom) * eased;
+            if (mower.IntroTicks >= MowerIntroTicks)
+            {
+                mower.Phase = MowerPhase.Idle;
+                mower.X = MowerIntroTo;
+            }
+        }
+
+        if (Phase != LevelPhase.Battle || Bridge is not IActorCombatBridge combat)
+            return;
+        AdvanceMowerCombat(combat);
+    }
+
+    private void AdvanceMowerCombat(IActorCombatBridge combat)
+    {
+        foreach (var mower in _mowers.Values)
+        {
+            if (mower.Phase == MowerPhase.Idle)
+            {
+                foreach (var snapshot in combat.SnapshotActors())
+                {
+                    if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != mower.Row)
+                        continue;
+                    if (snapshot.X >= MowerTriggerX)
+                        continue;
+                    mower.Phase = MowerPhase.Running;
+                    mower.RunTicks = 0;
+                    Audio.PlayCue("mower");
+                    GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={snapshot.X:F1} " +
+                             $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
+                    break;
+                }
+            }
+
+            if (mower.Phase != MowerPhase.Running)
+                continue;
+            mower.RunTicks++;
+            // FUN_004586E0: chompCounter slows the mower through CURVE_BOUNCE_SLOW_MIDDLE
+            // (speed 3.33 -> 1.0 after a kill). One kill gives chomp=25; a full row 50.
+            var speed = MowerSpeed;
+            if (mower.ChompTicks > 0)
+            {
+                mower.ChompTicks--;
+                speed = 1f;
+            }
+            mower.X += speed;
+            mower.AnimFrame = MowerAnimFrame(mower.Row);
+            // 原版 FUN_004586E0：车体与僵尸 rect 相交就压死（mower 起点 x≈-21，
+            // 僵尸一旦进入车头 +80 范围立即判定；同一 tick 可清掉一整行）。
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != mower.Row)
+                    continue;
+                if (snapshot.X < mower.X - 30f || snapshot.X > mower.X + 90f)
+                    continue;
+                combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
+                Audio.PlaySfx("splat.ogg", -4f);
+                mower.ChompTicks = 25;
+                mower.Kills++;
+                GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1}");
+            }
+
+            if (mower.X > MowerRightBoundary)
+            {
+                mower.Phase = MowerPhase.Finished;
+                mower.X = MowerRightBoundary;
+                GD.Print($"LEVEL mower finished row={mower.Row} kills={mower.Kills} tick={BattleTick}");
+            }
+        }
     }
 
     public float MowerStartTick(int row)
@@ -396,6 +572,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
         Tick++;
         Bridge.Tick(Tick);
+        AdvanceMowers();
 
         switch (Phase)
         {
@@ -657,9 +834,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveZombieHandles.Clear();
         _plantsPlaced = 0;
         _selectedCard = -1;
-        _mowerUsed = false;
         _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
         _tutorialStage = _tutorialBlocks ? LevelTutorialStage.PickUp : LevelTutorialStage.None;
+        _houseEntryActive = false;
+        _houseEntryTicks = 0;
+        _houseEntryRow = -1;
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
@@ -1200,29 +1379,120 @@ public sealed partial class LevelRuntime : IActorSceneHost
         return (int)((min + _rng.NextFloatRange(max - min)) * waveHealth);
     }
 
+    /// <summary>
+    /// 原版 Board::ZombiesWon：僵尸越过房子触发 WalkIntoHouse，而不是立即失败。
+    /// 有推车的行由 <see cref="AdvanceMowerCombat"/> 先处理；无推车才进入进家序列。
+    /// </summary>
     private void UpdateLoseCheck()
     {
         if (Bridge is not IActorCombatBridge combat)
             return;
-        foreach (var snapshot in combat.SnapshotActors())
+        if (_houseEntryActive)
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X >= 40f)
-                continue;
-            if (!_mowerUsed)
-            {
-                _mowerUsed = true;
-                Audio.PlayCue("mower");
-                foreach (var other in combat.SnapshotActors())
-                {
-                    if (other.IsZombie && other.IsAlive && other.Row == snapshot.Row)
-                        combat.ApplyDamageToActor(other.Handle, 1800, DamageKind.Normal);
-                }
-                GD.Print($"LEVEL mower triggered row={snapshot.Row}");
-                return;
-            }
-            LoseLevel();
+            UpdateHouseEntry(combat);
             return;
         }
+
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X >= HouseEntryStartX)
+                continue;
+            // 该行还有待机/正在滚动的推车：推车处理，不进家。
+            if (MowerPhaseFor(snapshot.Row) is MowerPhase.Idle or MowerPhase.Running or MowerPhase.Intro)
+                continue;
+            BeginHouseEntry(snapshot);
+            return;
+        }
+    }
+
+    private void BeginHouseEntry(ActorSnapshot zombie)
+    {
+        _houseEntryActive = true;
+        _houseEntryTicks = 0;
+        _houseEntryRow = zombie.Row;
+        _houseEntryHandle = zombie.Handle;
+        _houseEntryScreamPlayed = false;
+        _houseEntryChomp1Played = false;
+        _houseEntryChomp2Played = false;
+        // StartZombiesWon (source): immediately StopAllMusic + SOUND_LOSEMUSIC, then
+        // the walk-in/cutscene. SFX are not stopped (user rule).
+        Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+        GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row} " +
+                 $"x={zombie.X:F1} (WalkIntoHouse; LOSEMUSIC starts now)");
+        // The actual board actor is replaced by LevelScene's walk-in visual; removing
+        // it avoids two zombies on screen during the compressed cutscene.
+        Bridge.Remove(new ActorSceneHandle(zombie.Handle, zombie.ActorId, zombie.X, zombie.Y,
+            zombie.Row, true));
+        // The actor is gone; the rest of the sequence is timer-driven (the LevelScene
+        // walk-in visual replaces it, exactly as WalkIntoHouse forces the cutscene zombie).
+        _houseEntryHandle = 0;
+    }
+
+    /// <summary>
+    /// 压缩的进家序列（本场景没有独立 CutScene 场景，所以只保留原版可观测的
+    /// 顺序：走 anim_walk 进房子 → chomp → scream → GAME OVER）。原版
+    /// CutScene::UpdateZombiesWon 的完整 11000 tick 时序见 docs/source-r5。
+    /// </summary>
+    private void UpdateHouseEntry(IActorCombatBridge combat)
+    {
+        _houseEntryTicks++;
+        ActorSnapshot? zombie = null;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (snapshot.Handle != _houseEntryHandle)
+                continue;
+            zombie = snapshot;
+            break;
+        }
+
+        if (_houseEntryHandle == 0)
+        {
+            // Demo hook (no spawned actor): timer-only sequence.
+            zombie = new ActorSnapshot(0, "Z_01", true, false, 40f - 0.3f * _houseEntryTicks, 240f,
+                _houseEntryRow, 270, true);
+        }
+        else if (zombie is not { IsZombie: true, IsAlive: true })
+        {
+            // 进家途中被植物打死：取消失败序列。
+            _houseEntryActive = false;
+            GD.Print($"LEVEL house entry cancelled handle={_houseEntryHandle} (zombie died)");
+            return;
+        }
+
+        if (!_houseEntryChomp1Played && _houseEntryTicks >= HouseEntryChomp1Tick)
+        {
+            _houseEntryChomp1Played = true;
+            Audio.PlaySfx("chomp.ogg", -6f);
+        }
+        if (!_houseEntryChomp2Played && _houseEntryTicks >= HouseEntryChomp2Tick)
+        {
+            _houseEntryChomp2Played = true;
+            Audio.PlaySfx("chomp2.ogg", -6f);
+        }
+        if (!_houseEntryScreamPlayed && _houseEntryTicks >= HouseEntryScreamTick)
+        {
+            _houseEntryScreamPlayed = true;
+            Audio.PlayCue("scream");
+            GD.Print($"LEVEL house entry scream handle={_houseEntryHandle} tick={_houseEntryTicks}");
+        }
+
+        // 走出屏幕左侧（进入房子）或时序结束 → CutScene → GAME OVER。
+        if (_houseEntryTicks >= HouseEntryLoseTick || zombie.Value.X < -60f)
+        {
+            GD.Print($"LEVEL zombie entered house handle={_houseEntryHandle} row={_houseEntryRow} " +
+                     $"x={zombie.Value.X:F1} ticks={_houseEntryTicks}");
+            _houseEntryActive = false;
+            EnterGameOver();
+        }
+    }
+
+    private void EnterGameOver()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        Phase = LevelPhase.Lost;
+        LogPhase(Phase, "zombie entered the house");
     }
 
     private void WinLevel()
@@ -1379,6 +1649,47 @@ public sealed partial class LevelRuntime : IActorSceneHost
         LogPhase(Phase, "all waves cleared");
     }
 
+    /// <summary>Test/demo hook: run the compressed WalkIntoHouse sequence without an actor.</summary>
+    public bool StartHouseEntryForTest(int row = 2)
+    {
+        if (_houseEntryActive || Phase != LevelPhase.Battle)
+            return false;
+        _houseEntryActive = true;
+        _houseEntryTicks = 0;
+        _houseEntryRow = row;
+        _houseEntryHandle = 0;
+        _houseEntryScreamPlayed = false;
+        _houseEntryChomp1Played = false;
+        _houseEntryChomp2Played = false;
+        // In real play the row's mower has already been spent before a house entry.
+        if (_mowers.TryGetValue(row, out var mower))
+            mower.Phase = MowerPhase.Finished;
+        Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+        GD.Print($"LEVEL house entry TEST start row={row}");
+        return true;
+    }
+
+    /// <summary>Test/demo hook: real zombie walk-in (mower already spent) to exercise BeginHouseEntry.</summary>
+    public bool SpawnHouseEntryZombieForTest(float x = 41f, int row = 2)
+    {
+        if (Phase != LevelPhase.Battle)
+            return false;
+        if (_mowers.TryGetValue(row, out var mower))
+            mower.Phase = MowerPhase.Finished;
+        return SpawnZombieAtForTest("Z_01", x, row);
+    }
+
+    /// <summary>Test/demo hook: spawn a live zombie at a given x/row (mower/entry evidence).</summary>
+    public bool SpawnZombieAtForTest(string actorId, float x, int row)
+    {
+        if (Phase != LevelPhase.Battle)
+            return false;
+        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row,
+            true, false, string.Empty, Array.Empty<string>()));
+        return handle.Id != 0;
+    }
+
     /// <summary>Module test hook: place the reward packet exactly as the last zombie would.</summary>
     public bool StartLevelAwardForTest(float x, float y)
     {
@@ -1478,3 +1789,19 @@ public readonly record struct BattleProjectile(
     int Row,
     float VelocityX,
     int Damage);
+
+/// <summary>
+/// 原版 LawnMower 的运行时状态（FUN_00458000 / FUN_004586E0）：
+/// mPosX/mPosY、mCounter（入场 0..100）、状态、击杀数。
+/// </summary>
+public sealed class MowerRuntime
+{
+    public int Row;
+    public MowerPhase Phase = MowerPhase.Hidden;
+    public float X = -160f;
+    public int IntroTicks;
+    public int RunTicks;
+    public int ChompTicks;
+    public int Kills;
+    public float AnimFrame;
+}
