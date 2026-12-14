@@ -89,6 +89,8 @@ public sealed class ActorDefinition
     public ShootDefinition? Shoot { get; set; }
     /// <summary>Zombie _ground gait contract (original UpdateAnimSpeed / UpdateWalking).</summary>
     public WalkDefinition? Walk { get; set; }
+    /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
+    public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
     public AttachmentDefinition? Attachment { get; set; }
     public AppearanceDefinition? Appearance { get; set; }
@@ -239,6 +241,9 @@ public sealed class ShootDefinition
 public sealed class WalkDefinition
 {
     public string Animation { get; set; } = "anim_walk";
+    /// <summary>Second walk loop (anim_walk2); original StartWalkAnim picks it on Rand(2)==0.</summary>
+    public string AlternativeAnimation { get; set; } = string.Empty;
+    public float VariantChance { get; set; } = 0.5f;
     public int StartFrame { get; set; } = 44;
     public int EndFrame { get; set; } = 90;
     public int FrameCount { get; set; } = 47;
@@ -271,6 +276,25 @@ public sealed class WalkPlantedRange
 {
     public int StartFrame { get; set; }
     public int EndFrame { get; set; }
+}
+
+/// <summary>
+/// Original Zombie::LoadReanim off-board idle: if Rand(4)>0 and anim_idle2 exists,
+/// play anim_idle2 at 12..24 fps; otherwise anim_idle at 12..18 fps; random start time.
+/// The same variants are used by preview and by a battle actor with AI disabled;
+/// there is no preview-only animation.
+/// </summary>
+public sealed class IdleDefinition
+{
+    public string Animation { get; set; } = "anim_idle";
+    public string VariantAnimation { get; set; } = "anim_idle2";
+    public float VariantChance { get; set; } = 0.75f;
+    public float AnimationRateMin { get; set; } = 12f;
+    public float AnimationRateMax { get; set; } = 18f;
+    public float VariantRateMin { get; set; } = 12f;
+    public float VariantRateMax { get; set; } = 24f;
+    public float StartTimeMax { get; set; } = 0.99f;
+    public string Evidence { get; set; } = string.Empty;
 }
 
 public sealed class ComponentDefinition

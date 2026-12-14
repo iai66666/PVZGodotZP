@@ -77,6 +77,8 @@ public abstract partial class Actor : Node2D
         IdleAnimationOverride = idleAnimation;
         Name = $"Actor_{state.ActorId.Value}_{state.Handle}";
         Position = new Vector2(state.X, state.Y);
+        if (state.IsPreview)
+            ActorSimulation.ChooseIdle(state, host);
 
         if (state.Definition.Reanim is { } visual)
         {
@@ -87,7 +89,7 @@ public abstract partial class Actor : Node2D
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
-            if (!string.IsNullOrWhiteSpace(idleAnimation))
+            if (!state.IsZombie && !string.IsNullOrWhiteSpace(idleAnimation))
                 Sprite.PlayBody(idleAnimation, true, force: true);
             if (Sprite.TryGetMuzzleLocal(out var muzzle))
                 state.SetVisualMuzzle(muzzle.X, muzzle.Y);
@@ -118,6 +120,11 @@ public abstract partial class Actor : Node2D
             return;
 
         Position = new Vector2(State.X, State.Y);
+        if (!State.IsPreview)
+        {
+            // Original layers: plant 302000 < zombie 303000; projectile layer lives above both.
+            ZIndex = State.Row * 10 + (State.IsZombie ? 1 : 0);
+        }
         Sprite?.SetVariant(State.Variant);
 
         ApplyVisualState();
@@ -164,6 +171,9 @@ public abstract partial class Actor : Node2D
     public void Remove() => ActorSimulation.Remove(State, Host);
 
     public void SetAiEnabled(bool enabled) => AiEnabled = enabled;
+
+    /// <summary>Choose the same original idle variant for a battle actor whose AI is disabled.</summary>
+    public void EnsureIdle() => ActorSimulation.ChooseIdle(State, Host);
 
     public virtual void OnShot() { }
 
@@ -213,8 +223,8 @@ public abstract partial class Actor : Node2D
         if (handle == 0)
             handle = Interlocked.Increment(ref _nextHandle);
 
-        var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column, aiEnabled, host);
-        state.IsPreview = isPreview;
+        var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column,
+            aiEnabled, host, isPreview);
 
         Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
         actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);

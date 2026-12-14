@@ -16,6 +16,16 @@ public enum LevelPhase
     Lost,
 }
 
+/// <summary>1-1 原版教程状态：PICK_UP → PLANT → REFRESH → COMPLETED。</summary>
+public enum LevelTutorialStage
+{
+    None,
+    PickUp,
+    Plant,
+    Refresh,
+    Completed,
+}
+
 /// <summary>
 /// LevelScene 的唯一时间线/阶段机。Intro(街道相机) → 可选选卡(等待) → LawnLay(铺草+推车/卡槽入场)
 /// → 可选 ReadySetPlant → Battle。相机/铺草/音乐/音效全部由 LevelDefinition v3 驱动，不按关卡 id 分支。
@@ -162,6 +172,7 @@ public sealed class LevelRuntime : IActorSceneHost
     private int _nextSunId = 1;
     private int _nextProjectileId = 1;
     private bool _tutorialBlocks;
+    private LevelTutorialStage _tutorialStage = LevelTutorialStage.None;
     private bool _mowerUsed;
 
     public int Sun => _battleSun;
@@ -174,6 +185,17 @@ public sealed class LevelRuntime : IActorSceneHost
     public int WaveCount => Plan.Waves.WaveCount;
     public int WaveCountdown => _waveCountdown;
     public bool TutorialBlocksSpawning => _tutorialBlocks;
+    public LevelTutorialStage TutorialStage => _tutorialStage;
+    public string TutorialHintKey => _tutorialStage switch
+    {
+        LevelTutorialStage.PickUp => _plantsPlaced == 0
+            ? "ADVICE_CLICK_PEASHOOTER"
+            : "ADVICE_ENOUGH_SUN",
+        LevelTutorialStage.Plant => "ADVICE_CLICK_ON_GRASS",
+        LevelTutorialStage.Refresh => "ADVICE_PLANTED_PEASHOOTER",
+        LevelTutorialStage.Completed => "ADVICE_ZOMBIE_ONSLAUGHT",
+        _ => string.Empty,
+    };
     public bool MowerUsed => _mowerUsed;
     public bool AutoDemo { get; set; }
 
@@ -547,6 +569,7 @@ public sealed class LevelRuntime : IActorSceneHost
         _selectedCard = -1;
         _mowerUsed = false;
         _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
+        _tutorialStage = _tutorialBlocks ? LevelTutorialStage.PickUp : LevelTutorialStage.None;
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
@@ -583,6 +606,8 @@ public sealed class LevelRuntime : IActorSceneHost
         if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
             return false;
         _selectedCard = slot;
+        if (_tutorialStage == LevelTutorialStage.PickUp)
+            _tutorialStage = LevelTutorialStage.Plant;
         Audio.PlayCue("card");
         return true;
     }
@@ -620,6 +645,8 @@ public sealed class LevelRuntime : IActorSceneHost
         _selectedCard = -1;
         _plantsPlaced++;
         Audio.PlayCue("plant_placed");
+        if (_tutorialStage == LevelTutorialStage.PickUp)
+            _tutorialStage = LevelTutorialStage.Plant;
         OnPlantPlaced();
         GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +
                  $"plantsPlaced={_plantsPlaced}");
@@ -641,24 +668,30 @@ public sealed class LevelRuntime : IActorSceneHost
 
     private void OnPlantPlaced()
     {
-        if (!_tutorialBlocks || Plan.Tutorial is not { Enabled: true } tutorial)
+        if (!_tutorialBlocks || _tutorialStage == LevelTutorialStage.None ||
+            Plan.Tutorial is not { Enabled: true } tutorial)
             return;
-        if (_plantsPlaced == 1)
+        if (_tutorialStage == LevelTutorialStage.Plant && _plantsPlaced == 1)
         {
             var first = tutorial.Steps.FirstOrDefault(step => step.SunCountdownTicks is not null);
             if (first?.SunCountdownTicks is { } sunTicks)
-                _skySunCountdown = Math.Min(_skySunCountdown, sunTicks);
+                _skySunCountdown = Math.Max(1, sunTicks);
+            _tutorialStage = LevelTutorialStage.Refresh;
+            GD.Print($"LEVEL tutorial PICK_UP -> PLANT -> REFRESH sunCountDown={_skySunCountdown}");
+            return;
         }
         if (_plantsPlaced < tutorial.RequiredPlants)
             return;
         _tutorialBlocks = false;
+        _tutorialStage = LevelTutorialStage.Completed;
         var release = tutorial.Steps.FirstOrDefault(step =>
             step.Trigger == "plantPlaced" && step.ZombieCountdownTicks is not null);
         if (release?.ZombieCountdownTicks is { } zombieTicks)
-            _waveCountdown = Math.Min(_waveCountdown, zombieTicks);
+            _waveCountdown = Math.Min(_waveCountdown, Math.Max(1, zombieTicks));
         else
-            _waveCountdown = Math.Min(_waveCountdown, 100);
-        GD.Print($"LEVEL tutorial complete plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
+            _waveCountdown = Math.Min(_waveCountdown, 99);
+        _skySunCountdown = 425 + _rng.NextBelow(526);
+        GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
 
     /// <summary>点击阳光：只加阳光，不生成 +25 文本/粒子（用户 bug 约束）。</summary>
@@ -673,6 +706,9 @@ public sealed class LevelRuntime : IActorSceneHost
                 continue;
             // Coin::UpdateCollected: fly to (15,0); AddSunMoney only after distance < 8.
             _suns[i] = sun with { Collected = true };
+            // User requirement: the pickup sound must fire at the mouse click, not after
+            // the flight; the sun value is still added only when the flight completes.
+            Audio.PlayCue("sun_collected");
             return true;
         }
         return false;
@@ -692,6 +728,12 @@ public sealed class LevelRuntime : IActorSceneHost
         {
             if (card.CooldownTicks > 0)
                 card.CooldownTicks--;
+        }
+        if (_tutorialStage == LevelTutorialStage.Refresh &&
+            (_battleCards.Count == 0 || _battleCards[0].CooldownTicks <= 0))
+        {
+            _tutorialStage = LevelTutorialStage.PickUp;
+            GD.Print("LEVEL tutorial REFRESH -> PICK_UP");
         }
 
         UpdateSuns();
@@ -717,7 +759,6 @@ public sealed class LevelRuntime : IActorSceneHost
                     _battleSun += sun.Value;
                     _suns.RemoveAt(i);
                     SunCollectedCount++;
-                    Audio.PlayCue("sun_collected");
                     continue;
                 }
                 _suns[i] = sun with { X = sun.X + dx / 21f, Y = sun.Y + dy / 21f };
@@ -744,6 +785,11 @@ public sealed class LevelRuntime : IActorSceneHost
             _suns[i] = sun;
         }
 
+        // Tutorial PICK_UP/PLANT before the first plant: no random sky sun.
+        if (_tutorialBlocks && _plantsPlaced == 0 &&
+            _tutorialStage is LevelTutorialStage.PickUp or LevelTutorialStage.Plant)
+            return;
+
         if (--_skySunCountdown > 0)
             return;
         var row = Plan.PlayableRows.Count > 0
@@ -768,10 +814,18 @@ public sealed class LevelRuntime : IActorSceneHost
         }
 
         if (_plantsPlaced == 0 && BattleTick >= 10)
+        {
+            if (_tutorialStage == LevelTutorialStage.PickUp && _battleCards.Count > 0)
+                SelectBattleCard(0);
             TryPlant(0, 1, 2);
+        }
         else if (_plantsPlaced == 1 && _battleSun >= 100 && _battleCards.Count > 0 &&
                  _battleCards[0].CooldownTicks <= 0)
+        {
+            if (_tutorialStage == LevelTutorialStage.PickUp)
+                SelectBattleCard(0);
             TryPlant(0, 3, 2);
+        }
     }
 
     private void UpdateProjectiles()

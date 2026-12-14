@@ -68,17 +68,28 @@ public sealed class ActorInstance
 
     /// <summary>_ground gait cursor in animation-local frames (0..FrameCount).</summary>
     public bool GaitDriven { get; set; }
+    public string WalkAnimation { get; set; } = string.Empty;
     public float WalkFrameCursor { get; set; }
     public int WalkFrame { get; set; }
     public float WalkRateFps { get; set; }
     public float WalkDeltaX { get; set; }
+    /// <summary>Absolute animation-local frame: integer _ground frame + sub-frame cursor.</summary>
+    public float WalkLocalFrame => WalkFrame + WalkFrameCursor;
+
+    /// <summary>Randomized original idle variant (anim_idle / anim_idle2).</summary>
+    public string IdleAnimation { get; set; } = string.Empty;
+    public float IdleRateFps { get; set; }
+    public float IdleStartNormalized { get; set; }
+    public bool IdleChosen { get; set; }
+    public bool IdleSeeked { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
 
-    public void Initialize(ActorDefinition definition, long handle, float x, float y, int row, int column, bool aiEnabled)
+    public void Initialize(ActorDefinition definition, long handle, float x, float y, int row, int column,
+        bool aiEnabled, bool isPreview = false)
     {
         ArgumentNullException.ThrowIfNull(definition);
         Definition = definition;
@@ -88,6 +99,7 @@ public sealed class ActorInstance
         Row = row;
         Column = column;
         AiEnabled = aiEnabled;
+        IsPreview = isPreview;
         Phase = ActorPhase.Idle;
         RemoveRequested = false;
         AgeTicks = 0;
@@ -121,10 +133,16 @@ public sealed class ActorInstance
         ShotReleasePending = false;
         ShotsFired = 0;
         GaitDriven = false;
+        WalkAnimation = definition.Walk?.Animation ?? string.Empty;
         WalkFrameCursor = 0f;
         WalkFrame = definition.Walk?.StartFrame ?? 0;
         WalkRateFps = 0f;
         WalkDeltaX = 0f;
+        IdleAnimation = string.Empty;
+        IdleRateFps = 0f;
+        IdleStartNormalized = 0f;
+        IdleChosen = false;
+        IdleSeeked = false;
         _components.Clear();
     }
 

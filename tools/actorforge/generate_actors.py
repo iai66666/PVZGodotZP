@@ -290,6 +290,8 @@ def walk_block(visual):
     planted = [{"startFrame": a, "endFrame": b} for a, b in PLANTED_RANGES.get(body, [])]
     return {
         "animation": animation_name,
+        "alternativeAnimation": "anim_walk2" if "anim_walk2" in data.get("animations", {}) else "",
+        "variantChance": 0.5,
         "startFrame": first,
         "endFrame": last,
         "frameCount": len(values),
@@ -376,6 +378,30 @@ def zombie_visual(name: str):
     return reanim
 
 
+def idle_block(visual):
+    if visual is None:
+        return None
+    data = load_reanim(visual["body"])
+    if data is None:
+        return None
+    animations = data.get("animations", {})
+    if "anim_idle" not in animations:
+        return None
+    variant = "anim_idle2" if "anim_idle2" in animations else ""
+    return {
+        "animation": "anim_idle",
+        "variantAnimation": variant,
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; "
+                    "else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)",
+    }
+
+
 def main() -> None:
     plants_file = json.loads((DATA / "plants.json").read_text(encoding="utf-8"))
     zombies_file = json.loads((DATA / "zombies.json").read_text(encoding="utf-8"))
@@ -444,6 +470,7 @@ def main() -> None:
         zombie = zombies_by_id[name]
         visual = zombie_visual(name)
         walk = walk_block(visual)
+        idle = idle_block(visual)
         speed = ZOMBIE_SPEED.get(name, (0.30, 0.23, 0.37))
         represented = name in ZOMBIE_SPEED
         components = [
@@ -495,6 +522,7 @@ def main() -> None:
             "projectile": "NONE",
             "muzzle": None,
             "walk": walk,
+            "idle": idle,
             "reanim": visual,
             "attachment": None,
             "appearance": appearance,

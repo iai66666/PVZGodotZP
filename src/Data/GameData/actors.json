@@ -1668,6 +1668,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "anim_walk2",
+        "variantChance": 0.5,
         "startFrame": 44,
         "endFrame": 90,
         "frameCount": 47,
@@ -1734,6 +1736,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "anim_idle2",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie",
@@ -1815,6 +1828,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "anim_walk2",
+        "variantChance": 0.5,
         "startFrame": 44,
         "endFrame": 90,
         "frameCount": 47,
@@ -1881,6 +1896,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "anim_idle2",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie",
@@ -1964,6 +1990,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "anim_walk2",
+        "variantChance": 0.5,
         "startFrame": 44,
         "endFrame": 90,
         "frameCount": 47,
@@ -2030,6 +2058,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "anim_idle2",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie",
@@ -2113,6 +2152,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "anim_walk2",
+        "variantChance": 0.5,
         "startFrame": 44,
         "endFrame": 90,
         "frameCount": 47,
@@ -2179,6 +2220,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "anim_idle2",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie",
@@ -2267,6 +2319,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_run",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
         "startFrame": 13,
         "endFrame": 49,
         "frameCount": 37,
@@ -2314,6 +2368,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie_polevaulter",
@@ -2389,6 +2454,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
         "startFrame": 25,
         "endFrame": 71,
         "frameCount": 47,
@@ -2446,6 +2513,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie_paper",
@@ -2521,6 +2599,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "anim_walk2",
+        "variantChance": 0.5,
         "startFrame": 44,
         "endFrame": 90,
         "frameCount": 47,
@@ -2587,6 +2667,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "anim_idle2",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie",
@@ -2669,6 +2760,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
         "startFrame": 21,
         "endFrame": 50,
         "frameCount": 30,
@@ -2709,6 +2802,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie_football",
@@ -2779,6 +2883,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -2830,6 +2935,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -2881,6 +2987,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -2933,6 +3040,8 @@
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
         "startFrame": 22,
         "endFrame": 58,
         "frameCount": 37,
@@ -2980,6 +3089,17 @@
         "scale": 1.0,
         "pixelsPerUnit": 2.127659574468085,
         "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+      },
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
       "reanim": {
         "body": "Zombie_snorkle",
@@ -3049,6 +3169,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3100,6 +3221,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3151,6 +3273,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3202,6 +3325,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3253,6 +3377,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3304,6 +3429,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3355,6 +3481,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3406,6 +3533,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3457,6 +3585,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3508,6 +3637,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3559,6 +3689,17 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": {
+        "animation": "anim_idle",
+        "variantAnimation": "",
+        "variantChance": 0.75,
+        "animationRateMin": 12.0,
+        "animationRateMax": 18.0,
+        "variantRateMin": 12.0,
+        "variantRateMax": 24.0,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
+      },
       "reanim": {
         "body": "Zombie_catapult",
         "head": "",
@@ -3627,6 +3768,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3678,6 +3820,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3729,6 +3872,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3780,6 +3924,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3831,6 +3976,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3882,6 +4028,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3933,6 +4080,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -3984,6 +4132,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -4035,6 +4184,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {
@@ -4086,6 +4236,7 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "idle": null,
       "reanim": null,
       "attachment": null,
       "appearance": {

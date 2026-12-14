@@ -35,8 +35,8 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
   "schemaVersion": 3,
   "background": { "texture": "background1unsodded.jpg", "offsetX": -220, "offsetY": 0, "cameraX": 0 },
   "intro": {
-    "durationTicks": 4000,
-    "camera": { "easing": "easeInOut", "keyframes": [{"tick":0,"x":-220}, {"tick":2000,"x":380}, {"tick":4000,"x":0}] },
+    "durationTicks": 8550,
+    "camera": { "easing": "easeInOut", "keyframes": [{"tick":0,"x":-220}, {"tick":1500,"x":-220}, {"tick":3500,"x":380}, {"tick":4500,"x":380}, {"tick":6000,"x":0}] },
     "streetZombies": { "type": "Z_01", "count": 5, "gridColumns": 5, "gridRows": 5,
                        "originX": 830, "originY": 70, "stepX": 56, "stepY": 90,
                        "oddColumnYOffset": 30, "jitterX": 15, "jitterY": 15,
@@ -50,7 +50,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
   "lawn": {
     "unsoddedRows": [0,1,3,4],
     "sodRows": [{"row":2,"texture":"sod1row_masked.png","x":19,"y":265,"width":771,"height":127}],
-    "sodRoll": {"startTick":4000,"endTick":6000,"reanim":"SodRoll","x":0,"y":0,"layer":"top","order":0,
+    "sodRoll": {"startTick":6000,"endTick":8000,"reanim":"SodRoll","x":0,"y":0,"layer":"top","order":0,
                 "foley":"digger_zombie.ogg","foleyVolumeDb":-3},
     "particles": [{"effect":"sod_roll","x":35,"y":348,"layer":"top","order":1}]
   },
@@ -64,12 +64,12 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 ```
 
 **时间单位**：`tick` 字段沿用原版 CutScene 时间轴（100 Hz 每次 +10，等价毫秒）。
-1-1 预览 Intro 4000 ms（4.0 s）：0-2000 ms 连续右移、2000-4000 ms 连续回草坪（无驻留/停顿）；
+1-1 预览 Intro 6000 ms：0-1500 ms 停房屋，1500-3500 ms 右移街道，3500-4500 ms 停 1000t 看 5 只 Z_01，4500-6000 ms 回 0；
 4000-6000 ms 铺草、6000-6250 ms 卡槽滑入、6200-6450 ms mower 滑入、6550 ms Ready；
 6550-8380 ms ReadySetPlant，8380 ms Battle。Intro 结束与 SOD start 同为 4000，无空档。
 
 **相机**（源常数 BOARD_OFFSET=220、BOARD_IMAGE_WIDTH_OFFSET=1180、800 宽）：
-舞台相机 -220 → 380（600 px / 2000 ms，EASE_IN_OUT）→ 0（380 px / 2000 ms，EASE_IN_OUT）。
+舞台相机 -220 → 380（600 px / 2000 ms，EASE_IN_OUT）→ 0（380 px / 1500 ms，EASE_IN_OUT），街道停 1000t。
 逐段 `smoothstep`（原版 AnimateCurve EASE_IN_OUT），不是固定速度线性；分段中点的峰值速度
 是平均速度的 1.5 倍（0.45 px/ms / 0.38 px/ms）。`LevelSceneMath.CameraTrack` 与自测覆盖。
 
@@ -114,7 +114,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 
 | bug | 实现 | 证据 |
 | --- | --- | --- |
-| 相机平滑/速度 | 连续 EASE_IN_OUT + 600/2000、380/2000，Intro 4.0 s 无驻留 | 自测 camera speeds；flow30/60 phase 时间一致 |
+| 相机平滑/速度 | 1500-3500 右移、3500-4500 街道停、4500-6000 左移，EASE_IN_OUT | 自测 camera speeds；flow30/60 phase 时间一致 |
 | 预览音乐曲首 | startAt=0 + loopOffset 3.598844 | 日志 `fromStart=True`；AudioDirector 合同 |
 | 1-0 Watery 淡出 | 11.0 s 起 3.0 s 归零；14.1 s handoff StopMusic(0.8) | 日志 `music fade-out 3.0 s (11.0 -> 14.0)` / `handoff` |
 | hugewave 跨阶段 | AudioDirector persistent 槽；LevelRuntime 不自持 player | 自测 hugewave cue 2 次跨 Intro/Battle |
@@ -153,7 +153,7 @@ dotnet test tests\PVZGodotZP.Core.Tests\PVZGodotZP.Core.Tests.csproj
 `--level-file=shots/level_1_1_optional.json --start-tick=6000`（选卡等待），
 `--start-phase=ready --auto-chooser`（READY）。1-1 本身已按用户要求内置 Ready 设计覆盖。
 
-当前验证：`dotnet test` 128/128；`LevelScene --selftest` 54/0；flow60r13 558 帧 / flow30r13 559 帧，Intro 约 3.8-3.9 s（camera 4000 ms，连续 EASE 无驻留），Battle 30.2–56.0 s。SOD 粒子锚定 SodRollCap 前缘（roll layer 30 + child 0，particles 31 才真正在上面），草皮边界取 capX；WaveMeter 只用原版 FlagMeter/FlagMeterParts/FlagMeterLevelProgress，1-1 无旗；小推车保留 source shadow anchor，另补可见椭圆阴影。
+当前验证：`dotnet test` 130/130；`LevelScene --selftest` 56/0；flow30r13/flow60r13 各 558 帧，Intro 21.96–27.87（camera 6000ms，含 1000t 街道停），Battle 32.3–56.0s。价格用 source-composed packet；小推车 EASE 入场、front≈-15、底对齐 rowY+42、大部分屏外；教程 PICK_UP→PLANT→REFRESH→PICK_UP→COMPLETED（400/99，hints 不循环）；Ready 中/英单一语言；SOD 原版 roll clip，粒子在卷草，战斗无残留；WaveMeter 原版资源。
 
 ## 9. 边界
 

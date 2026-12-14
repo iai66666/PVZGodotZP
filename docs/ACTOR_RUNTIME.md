@@ -239,6 +239,24 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
   Z_01 30/60/144fps 6s 终点 X = 555.7451（同一 _ground cursor）
 ```
 
+## 8.2 层级与 Z_01 多 idle / walk2（source2）
+
+证据：`work/pvz_research/rebuild/hud-anim-source2.md` §8/§9。
+
+- 原版 render layer：`PROJECTILE=305000` > `ZOMBIE=303000` > `PLANT=302000`（数值越大越靠前）。
+  本项目：battle `Actor.ZIndex = row*10 + (zombie ? 1 : 0)`；`_projectileLayer` 相对 EntityRoot 的 Z=44
+  （EntityRoot Z=5 → 全局 49），HUD=50、Overlay=60；预览不覆盖 bridge 的 z。
+- 豌豆子弹仍用 FireFrame 当前 muzzle 的 X/Y；层级修复只改绘制顺序，不改弹道逻辑。
+- Z_01 预览 idle（`Zombie::LoadReanim` off-board）：75% `anim_idle2` rate `RandRangeFloat(12,24)`，
+  25% `anim_idle` rate `RandRangeFloat(12,18)`，`mAnimTime=RandRangeFloat(0,0.99)`。
+- 上棋盘 `StartWalkAnim`：`Rand(2)==0` 用 `anim_walk2`，否则 `anim_walk`（50/50）；
+  `PickRandomSpeed` 0.23..0.37；`UpdateAnimSpeed` 仍用 `_ground` 距离算 rate。
+- 预览和 AI 禁用使用同一套 `IdleDefinition`，`Actor.Bind`/`ZombieActor` 不再有单独 preview 动画；
+  预览速度取 `IdleRateFps / reanim.fps`，随机 `IdleStartNormalized`。
+
+验收：ActorAnimationAcceptance 额外检查 idle2/idle 约 75/25、rate 范围、walk2/walk 约 50/50、
+视觉 cursor 与 `State.WalkLocalFrame` 一致；总计 checks=4332 failures=0。
+
 ## 9. 与 LevelScene 的接口（解耦）
 
 `src/Level/ActorSceneBridge.cs`（level-runtime 负责）实现 `IActorHost`：
@@ -319,17 +337,18 @@ src/Presentation/Reanim/*。
 
 ```
 dotnet build PVZGodotZP.csproj                 0 warnings / 0 errors
-dotnet test  PVZGodotZP.Core.Tests             128 passed / 0 failed
+dotnet test  PVZGodotZP.Core.Tests             130 passed / 0 failed
 godot --headless --path . res://src/Scenes/LevelScene.tscn -- --selftest
-                                               52 passed / 0 failed（5 个 Z_01 预览 + 2 个 P_01 +
+                                               56 passed / 0 failed（5 个 Z_01 预览 + 2 个 P_01 +
                                                1 个 Z_01 战斗；投射物/伤害/死亡事件已到 host）
 godot --headless --path . res://src/Dev/ActorSmoke.tscn
                                                P_01 head=true muzzle=true moved=true（60 帧）
 godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
-                                               checks=3947 failures=0；
+                                               checks=4332 failures=0；
                                                P_01 30/60/144fps shots=[35,185,...,935]；
                                                muzzle 从帧0到 FireFrame 移动；
-                                               Z_01 30/60/144fps 6s X=555.7451（同一 _ground cursor）
+                                               Z_01 30/60/144fps 6s X=555.7451（同一 _ground cursor）；
+                                               Z_01 idle2/idle 约75/25、rate 范围、walk2/walk 约50/50
 ```
 
 `src/Dev/ActorSmoke.tscn` 是 headless 冒烟工具（60 帧后自退），用于验证同一 `Actor.Spawn`

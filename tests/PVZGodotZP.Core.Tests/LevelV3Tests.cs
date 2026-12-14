@@ -37,7 +37,7 @@ public class LevelV3Tests
         Assert.Equal("locked", level.SeedBank.Mode);
         Assert.Equal(new[] { "PEASHOOTER" }, level.SeedBank.Seeds);
         Assert.Equal(150, level.StartingSun);
-        Assert.Equal(4000, level.Intro.DurationTicks);
+        Assert.Equal(8550, level.Intro.DurationTicks);
     }
 
     [Fact]
@@ -88,28 +88,32 @@ public class LevelV3Tests
     {
         var keyframes = Level11.Intro!.Camera.Keyframes;
         Assert.Equal("easeInOut", Level11.Intro.Camera.Easing);
-        Assert.Equal(new[] { 0, 2000, 4000 }, keyframes.Select(frame => frame.Tick));
-        Assert.Equal(new[] { -220f, 380f, 0f }, keyframes.Select(frame => frame.X));
+        Assert.Equal(new[] { 0, 1500, 3500, 4500, 6000 }, keyframes.Select(frame => frame.Tick));
+        Assert.Equal(new[] { -220f, -220f, 380f, 380f, 0f }, keyframes.Select(frame => frame.X));
         var track = new LevelSceneMath.CameraTrack(keyframes, Level11.Intro.Camera.Easing);
 
         Assert.Equal(-220f, track.Evaluate(0));
-        Assert.Equal(380f, track.Evaluate(2000));
-        Assert.Equal(0f, track.Evaluate(4000));
+        Assert.Equal(-220f, track.Evaluate(1500));
+        Assert.Equal(380f, track.Evaluate(3500));
+        Assert.Equal(380f, track.Evaluate(4500));
+        Assert.Equal(0f, track.Evaluate(6000));
 
         // EASE_IN_OUT midpoint of the 600 px right pan.
-        Assert.Equal(80f, track.Evaluate(1000), 3);
+        Assert.Equal(80f, track.Evaluate(2500), 3);
         // EASE_IN_OUT midpoint of the 380 px left pan back to the battle camera.
-        Assert.Equal(190f, track.Evaluate(3000), 3);
+        Assert.Equal(190f, track.Evaluate(5250), 3);
 
-        // Average speeds: 600 px / 2000 tick right, 380 px / 2000 tick left.
-        Assert.Equal(0.30f, track.AverageSpeed(0, 2000), 4);
-        Assert.Equal(-380f / 2000f, track.AverageSpeed(2000, 4000), 4);
+        // Average speeds: 600 px / 2000 tick right, 380 px / 1500 tick left.
+        Assert.Equal(0.30f, track.AverageSpeed(1500, 3500), 4);
+        Assert.Equal(-380f / 1500f, track.AverageSpeed(4500, 6000), 4);
         // Peak speed at the middle of an ease-in-out segment is 1.5x the average.
-        Assert.Equal(0.45f, track.Speed(1000), 4);
-        Assert.Equal(0f, track.Speed(2000));
+        Assert.Equal(0.45f, track.Speed(2500), 4);
+        Assert.Equal(0f, track.Speed(1500));
+        Assert.Equal(0f, track.Speed(4500));
 
         // Continuous value across segment joins (no teleport at the pan turnaround).
-        Assert.InRange(Math.Abs(track.Evaluate(1999) - track.Evaluate(2000)), 0f, 0.02f);
+        Assert.InRange(Math.Abs(track.Evaluate(3499) - track.Evaluate(3500)), 0f, 0.02f);
+        Assert.InRange(Math.Abs(track.Evaluate(4499) - track.Evaluate(4500)), 0f, 0.02f);
     }
 
     [Fact]
@@ -125,8 +129,8 @@ public class LevelV3Tests
         Assert.Equal(771, sod.Width);
         Assert.Equal(127, sod.Height);
         Assert.Equal(new[] { 2 }, Level11.Terrain.PlayableRows);
-        Assert.Equal(4000, lawn.SodRoll!.StartTick);
-        Assert.Equal(6000, lawn.SodRoll.EndTick);
+        Assert.Equal(6000, lawn.SodRoll!.StartTick);
+        Assert.Equal(8000, lawn.SodRoll.EndTick);
         Assert.Equal("SodRoll", lawn.SodRoll.Reanim);
         Assert.Equal(0, lawn.SodRoll.Order);
         Assert.Equal("digger_zombie.ogg", lawn.SodRoll.Foley);
@@ -137,9 +141,9 @@ public class LevelV3Tests
         Assert.Equal("top", particle.Layer);
         Assert.Equal(1, particle.Order);
 
-        Assert.Equal(0f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(0, 4000, 6000, 4000), 771));
-        Assert.Equal(385.5f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(500, 4000, 6000, 5000), 771), 3);
-        Assert.Equal(771f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(1000, 4000, 6000, 6000), 771));
+        Assert.Equal(0f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(0, 6000, 8000, 6000), 771));
+        Assert.Equal(385.5f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(500, 6000, 8000, 7000), 771), 3);
+        Assert.Equal(771f, LevelSceneMath.SodRevealWidth(LevelSceneMath.SodProgress(1000, 6000, 8000, 8000), 771));
     }
 
     [Fact]
@@ -161,9 +165,9 @@ public class LevelV3Tests
         Assert.Equal((6f, 19f), LevelSceneMath.MowerIdleDrawAnchor(0f, 0f));
         Assert.Equal(0.85f, LevelSceneMath.MowerIdleScale);
         Assert.Equal(303f, LevelSceneMath.MowerRowY(280));
-        Assert.Equal(-80f, LevelSceneMath.MowerIntroX(6200, 6200));
-        Assert.Equal(-21f, LevelSceneMath.MowerIntroX(6450, 6200));
-        Assert.Equal(-21f, LevelSceneMath.MowerIntroX(7000, 6200));
+        Assert.Equal(-80f, LevelSceneMath.MowerIntroX(8200, 8200));
+        Assert.Equal(-21f, LevelSceneMath.MowerIntroX(8450, 8200));
+        Assert.Equal(-21f, LevelSceneMath.MowerIntroX(9000, 8200));
     }
 
     [Fact]

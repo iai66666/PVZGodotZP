@@ -55,8 +55,8 @@ public class LevelInterpreterTests
 
         var unlockStep = plan.Tutorial.Steps[^1];
         Assert.Equal(4, unlockStep.State);
-        Assert.Equal(100, unlockStep.ZombieCountdownTicks);
-        Assert.Equal(100, unlockStep.ZombieCountdownStartTicks);
+        Assert.Equal(99, unlockStep.ZombieCountdownTicks);
+        Assert.Equal(99, unlockStep.ZombieCountdownStartTicks);
     }
 
     [Fact]

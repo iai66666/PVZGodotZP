@@ -409,6 +409,13 @@ public sealed class WalkerComponent : IActorComponent
             : _speedMin;
 
         actor.GaitDriven = _walk is not null;
+        if (_walk is not null && !actor.IsPreview)
+        {
+            actor.WalkAnimation = _walk.Animation;
+            if (!string.IsNullOrWhiteSpace(_walk.AlternativeAnimation) &&
+                context.Rng.NextBelow(2) == 0)
+                actor.WalkAnimation = _walk.AlternativeAnimation;
+        }
         actor.WalkFrameCursor = 0f;
         actor.WalkFrame = 0;
         actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed) ?? 0f;

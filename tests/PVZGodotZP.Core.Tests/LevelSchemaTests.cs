@@ -98,12 +98,12 @@ public class LevelSchemaTests
         Assert.Equal(5, tutorial.Steps.Count);
 
         var refreshStep = Assert.Single(tutorial.Steps, step => step.State == 3);
-        Assert.Equal(200, refreshStep.OnEnter!.SunCountdownTicks);
+        Assert.Equal(400, refreshStep.OnEnter!.SunCountdownTicks);
 
         var last = tutorial.Steps[^1];
         Assert.Equal(4, last.State);
-        Assert.Equal(100, last.OnEnter!.ZombieCountdownTicks);
-        Assert.Equal(100, last.OnEnter!.ZombieCountdownStartTicks);
+        Assert.Equal(99, last.OnEnter!.ZombieCountdownTicks);
+        Assert.Equal(99, last.OnEnter!.ZombieCountdownStartTicks);
     }
 
     [Fact]

@@ -390,6 +390,19 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} shooter must declare shoot animation/counter (no fixed-tick fallback).");
         }
 
+        if (actor.Idle is { } idle)
+        {
+            if (string.IsNullOrWhiteSpace(idle.Animation))
+                errors.Add($"{actor.Id} idle.animation must not be empty.");
+            if (idle.AnimationRateMin <= 0f || idle.AnimationRateMax < idle.AnimationRateMin)
+                errors.Add($"{actor.Id} idle animation rate range is invalid.");
+            if (!string.IsNullOrWhiteSpace(idle.VariantAnimation) &&
+                (idle.VariantRateMin <= 0f || idle.VariantRateMax < idle.VariantRateMin))
+                errors.Add($"{actor.Id} idle variant rate range is invalid.");
+            if (idle.StartTimeMax is <= 0f or > 1f)
+                errors.Add($"{actor.Id} idle.startTimeMax must be in (0,1].");
+        }
+
         if (actor.Walk is { } walk)
         {
             if (walk.FrameCount < 2 || walk.GroundX.Count != walk.FrameCount)

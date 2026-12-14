@@ -205,6 +205,7 @@ public partial class AudioDirector : Node
     private readonly Dictionary<string, AudioStream> _streams = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _assetRoots = new();
     private readonly HashSet<string> _missingSfxWarned = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly bool AudioVerbose = OS.GetEnvironment("PVZ_AUDIO_DEBUG") == "1";
     private readonly Burst _burst = new();
     private readonly RandomNumberGenerator _rng = new();
     private int _sfxCursor;
@@ -515,12 +516,31 @@ public partial class AudioDirector : Node
 
     public void PlaySfx(string id, float volumeDb = 0f, float pitch = 1f)
     {
-        PlaySfx(LoadSfxStream(id), volumeDb, pitch);
+        var stream = LoadSfxStream(id);
+        if (AudioVerbose)
+            GD.Print($"[AUDIO] sfx id={id} path={ResolveSfxPath(id)} stream={stream != null} " +
+                     $"vol={volumeDb:F1}dB pitch={pitch:F2}");
+        PlaySfx(stream, volumeDb, pitch);
     }
+
+    /// <summary>
+    /// GodotObject.Call-friendly alias. Godot binds one method per name and the
+    /// AudioStream/string PlaySfx overloads are ambiguous through Call; the
+    /// LevelAudioBridge must use this unique name so Ready/foley cues are audible.
+    /// </summary>
+    public void PlaySfxById(string id, float volumeDb = 0f, float pitch = 1f) =>
+        PlaySfx(id, volumeDb, pitch);
+
+    /// <summary>GodotObject.Call-friendly alias for the persistent slot (no overload ambiguity).</summary>
+    public void PlaySfxPersistentById(string id, float volumeDb = 0f) =>
+        PlaySfxPersistent(id, volumeDb);
 
     public void PlaySfxPersistent(string id, float volumeDb = 0f)
     {
-        PlaySfxPersistent(LoadSfxStream(id), id, volumeDb);
+        var stream = LoadSfxStream(id);
+        if (AudioVerbose)
+            GD.Print($"[AUDIO] persistent id={id} path={ResolveSfxPath(id)} stream={stream != null} vol={volumeDb:F1}dB");
+        PlaySfxPersistent(stream, id, volumeDb);
     }
 
     public void PlaySfxPersistent(AudioStream? stream, string key, float volumeDb = 0f)
@@ -544,6 +564,8 @@ public partial class AudioDirector : Node
         var stream = LoadSfxStream(file);
         if (stream == null) return;
         var pitch = def.PitchJitter > 0f ? 1f + _rng.RandfRange(-def.PitchJitter, def.PitchJitter) : 1f;
+        if (AudioVerbose)
+            GD.Print($"[AUDIO] cue={cue} file={file} stream={stream != null} vol={def.VolumeDb:F1}dB");
         if (cue is "huge_wave" or "win" or "lose" or "finalfanfare")
             PlaySfxPersistent(stream, cue, def.VolumeDb);
         else

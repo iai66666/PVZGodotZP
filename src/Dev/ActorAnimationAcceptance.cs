@@ -48,6 +48,7 @@ public partial class ActorAnimationAcceptance : Node2D
         var gait144 = RunZombie(catalog, library, 144);
         Check(Math.Abs(gait30 - gait60) < 0.001f, $"Z_01 final X differs 30/60: {gait30:F4} vs {gait60:F4}");
         Check(Math.Abs(gait30 - gait144) < 0.001f, $"Z_01 final X differs 30/144: {gait30:F4} vs {gait144:F4}");
+        CheckIdleAndWalkVariants(catalog, library);
 
         GD.Print($"ACTOR ANIM acceptance done checks={_checks} failures={_failures} " +
                 $"shots30=[{string.Join(",", shots30)}] shots60=[{string.Join(",", shots60)}] " +
@@ -140,10 +141,10 @@ public partial class ActorAnimationAcceptance : Node2D
                 if (body is null)
                     continue;
 
-                Check(body.CurrentAnimation?.Name == walk.Animation,
-                    "Z_01 body is not playing anim_walk");
-                Check(Math.Abs(body.Cursor - actor.State.WalkFrameCursor) < 0.15f,
-                    $"Z_01 visual _ground cursor {body.Cursor:F2} != state cursor {actor.State.WalkFrameCursor:F2}");
+                Check(body.CurrentAnimation?.Name == actor.State.WalkAnimation,
+                    $"Z_01 body animation {body.CurrentAnimation?.Name} != {actor.State.WalkAnimation}");
+                Check(Math.Abs(body.Cursor - actor.State.WalkLocalFrame) < 0.15f,
+                    $"Z_01 visual _ground cursor {body.Cursor:F2} != state cursor {actor.State.WalkLocalFrame:F2}");
                 checkedVisual++;
 
                 var frameChanged = actor.State.WalkFrame != lastFrame;
@@ -171,6 +172,56 @@ public partial class ActorAnimationAcceptance : Node2D
         Check(checkedVisual > 100, "Z_01 visual cursor was not sampled");
         Check(actor.WorldX < 700f, "Z_01 did not move");
         return actor.WorldX;
+    }
+
+    private void CheckIdleAndWalkVariants(ActorCatalog catalog, Presentation.Reanim.ReanimAssetLibrary library)
+    {
+        var host = new Host(31);
+        var idle2 = 0;
+        var idle = 0;
+        for (var i = 0; i < 80; i++)
+        {
+            var actor = Actor.Spawn(ActorId.Parse("Z_01"), catalog, library, 1000f, 200f, 2,
+                aiEnabled: false, isPreview: true, host: host, handle: 100 + i);
+            actor.SyncVisualFrame();
+            Check(actor.State.IdleChosen, "Z_01 preview has no idle variant");
+            Check(actor.Sprite?.Body?.CurrentAnimation?.Name == actor.State.IdleAnimation,
+                $"Z_01 idle visual {actor.Sprite?.Body?.CurrentAnimation?.Name} != {actor.State.IdleAnimation}");
+            var expectedSpeed = actor.State.IdleRateFps / Math.Max(0.001f, actor.Sprite?.BodyDefinition?.Fps ?? 12f);
+            Check(actor.Sprite?.Body is not null && Math.Abs(actor.Sprite.Body.Speed - expectedSpeed) < 0.01f,
+                "Z_01 preview idle speed does not match source rate");
+            if (actor.State.IdleAnimation == "anim_idle2")
+            {
+                idle2++;
+                Check(actor.State.IdleRateFps is >= 12f and <= 24f, "idle2 rate outside 12..24");
+            }
+            else
+            {
+                idle++;
+                Check(actor.State.IdleAnimation == "anim_idle", "unknown idle animation");
+                Check(actor.State.IdleRateFps is >= 12f and <= 18f, "idle rate outside 12..18");
+            }
+        }
+        Check(idle2 is >= 50 and <= 70, $"idle2 count {idle2}/80 != 75%");
+        Check(idle is >= 10 and <= 30, $"idle count {idle}/80 != 25%");
+
+        var walkHost = new Host(32);
+        var walk2 = 0;
+        var walk = 0;
+        for (var i = 0; i < 80; i++)
+        {
+            var actor = Actor.Spawn(ActorId.Parse("Z_01"), catalog, library, 800f, 240f, 2,
+                aiEnabled: true, isPreview: false, host: walkHost, handle: 200 + i);
+            if (actor.State.WalkAnimation == "anim_walk2")
+                walk2++;
+            else
+            {
+                walk++;
+                Check(actor.State.WalkAnimation == "anim_walk", "unknown walk animation");
+            }
+        }
+        Check(walk2 is >= 25 and <= 55, $"walk2 count {walk2}/80 != 50%");
+        Check(walk is >= 25 and <= 55, $"walk count {walk}/80 != 50%");
     }
 
     private void Check(bool condition, string message)

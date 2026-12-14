@@ -223,7 +223,10 @@ public partial class LevelScene : Control
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
-        _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 10 };
+        // Original render order: projectile 305000 > zombie 303000 > plant 302000.
+        // EntityRoot Z=5, actor battle Z=row*10+kind, so 44 keeps projectiles above
+        // actors and below HUD (50).
+        _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
         _sunLayer = new Node2D { Name = "SunLayer", ZIndex = 20 };
         _entityRoot.AddChild(_sunLayer);
@@ -331,9 +334,7 @@ public partial class LevelScene : Control
         {
             Name = "SodRoll",
             Position = new Vector2(roll.X, roll.Y),
-            // The parent SodRollLayer already has ZIndex=30. Keep this at 0 so the
-            // particle node (31) is truly above the reanim; child ZIndex values are
-            // relative to the parent in Godot.
+            // Parent SodRollLayer is z=30; child stays 0 so particles (z=31) are above.
             ZIndex = 0,
             Visible = false,
             AutoAdvance = false,
@@ -420,8 +421,7 @@ public partial class LevelScene : Control
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _overlayLayer.QueueRedraw();
-        if (_runtime.SodParticlesActive)
-            _sodParticles.QueueRedraw();
+        _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
         StartupFrameCapture.Tick(this, delta);
@@ -445,7 +445,9 @@ public partial class LevelScene : Control
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
-            player.Position = new Vector2(drawX - camera, drawY);
+            // Reanim content extends ~60 px to the right of the transform origin. Shift
+            // the node so the visible car front ends near x=-15 and never covers grass.
+            player.Position = new Vector2(drawX - camera - 26f, drawY + 10f);
         }
 
         if (_sodRoll != null)
@@ -460,13 +462,15 @@ public partial class LevelScene : Control
         }
 
         _sodParticles.Active = _runtime.SodParticlesActive;
+        _sodParticles.Visible = _sodParticles.Active;
         if (_runtime.SodParticlesActive)
         {
             _sodParticles.Progress = _runtime.SodProgress;
             if (_sodRoll != null)
             {
                 var cap = _sodRoll.GetTrackPointGlobal("SodRollCap");
-                _sodParticles.Emitter = new Vector2(cap.X + 4f, cap.Y - 35f);
+                var roll = _sodRoll.GetTrackPointGlobal("SodRoll");
+                _sodParticles.Emitter = new Vector2(roll.X + 8f, cap.Y - 35f);
             }
         }
     }
@@ -496,6 +500,9 @@ public partial class LevelScene : Control
                 _sunViews[sun.Id] = view;
             }
             view.Position = new Vector2(sun.X, sun.Y);
+            // Collected sun must be visible above the seed bank while it flies to
+            // (15,0); falling/landed suns stay below the HUD but above lawn actors.
+            view.ZIndex = sun.Collected ? 80 : 20;
             if (sun.Collected)
             {
                 var distance = new Vector2(sun.X, sun.Y).DistanceTo(new Vector2(15f, 0f));
@@ -701,14 +708,13 @@ public partial class LevelScene : Control
                 var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
                 var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
                 var reveal = LevelSceneMath.SodRevealWidth(progress, width);
-                // SodRollCap is the front/bottom edge of the rolled strip; the grass
-                // reveal ends there, i.e. visually through the roll.
+                // Keep the hard clip edge under the SodRollCap (roll middle) so the
+                // original reanim covers the seam.
                 if (progress > 0f && _sodRoll != null && _runtime.SodRollVisible)
                 {
-                    var capX = _sodRoll.GetTrackPointGlobal("SodRollCap").X;
-                    // +20 puts the grass cut through the middle of the cap/roll instead
-                    // of at its left edge.
-                    reveal = Math.Clamp(capX - 8f - row.X, 0f, width);
+                    var rollX = _sodRoll.GetTrackPointGlobal("SodRoll").X;
+                    if (rollX > row.X + 1f)
+                        reveal = Math.Clamp(rollX + 10f - row.X, 0f, width);
                 }
                 if (reveal <= 0.5f)
                     continue;
@@ -729,27 +735,14 @@ public partial class LevelScene : Control
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var (shadowX, shadowY) = LevelSceneMath.MowerShadowAnchor(_runtime.MowerX(row), mowerY);
-            // PvzpDrawImageCelCenterScaledF: the source shadow anchor is the CENTER of
-            // plantshadow.png, not its top-left. Top-left made the shadow hide under the mower.
             var center = new Vector2(shadowX - _runtime.CameraX, shadowY);
-            // The current mower reanim silhouette is centered slightly right of the
-            // cached anchor; draw the original plantshadow cel under that silhouette so
-            // the shadow is actually visible instead of being clipped off-screen.
-            var visibleCenter = center + new Vector2(43f, 40f);
-            var visibleSize = new Vector2(120f, 50f);
-            // The reanim silhouette is wider than the cached mower anchor; add a soft
-            // original-style shadow under its visible base so it cannot disappear.
-            var soft = center + new Vector2(50f, 32f);
-            canvas.DrawSetTransform(soft, 0f, new Vector2(1.6f, 0.55f));
-            for (var ring = 0; ring < 4; ring++)
-                canvas.DrawCircle(Vector2.Zero, 34f - ring * 5f, new Color(0f, 0f, 0f, 0.13f));
-            canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+            // PvzpDrawImageCelCenterScaledF: source anchor is the center of plantshadow.png.
+            var size = new Vector2(86f, 36f);
             if (shadow != null)
-                canvas.DrawTextureRect(shadow,
-                    new Rect2(visibleCenter - visibleSize * 0.5f, visibleSize), false,
+                canvas.DrawTextureRect(shadow, new Rect2(center - size * 0.5f, size), false,
                     new Color(0f, 0f, 0f, 0.38f));
             else
-                canvas.DrawCircle(visibleCenter, 28, new Color(0f, 0f, 0f, 0.28f));
+                canvas.DrawCircle(center, 18, new Color(0f, 0f, 0f, 0.28f));
         }
     }
 
@@ -937,11 +930,23 @@ public partial class LevelScene : Control
                 return;
             }
             canvas.DrawRect(new Rect2(0, hintBand.Y, ReferenceWidth, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
-            var hint = _runtime.SelectedCard >= 0
-                ? _loc.Text("ADVICE_CLICK_ON_GRASS", "Click on the grass to plant your seed!")
-                : _runtime.AliveZombieCount > 0
-                    ? _loc.Text("ADVICE_CLICK_ON_SUN", "Collect sun and defend your lawn!")
-                    : _loc.Text("ADVICE_CLICK_SEED_PACKET", "Click on a seed packet to pick it up!");
+            var hintKey = _runtime.TutorialStage != LevelTutorialStage.None
+                ? _runtime.TutorialHintKey
+                : _runtime.SelectedCard >= 0
+                    ? "ADVICE_CLICK_ON_GRASS"
+                    : _runtime.AliveZombieCount > 0
+                        ? "ADVICE_CLICK_ON_SUN"
+                        : "ADVICE_CLICK_SEED_PACKET";
+            var fallback = hintKey switch
+            {
+                "ADVICE_CLICK_PEASHOOTER" => "Click the Peashooter seed packet!",
+                "ADVICE_PLANTED_PEASHOOTER" => "Nice work!",
+                "ADVICE_ENOUGH_SUN" => "Sun is coming. Collect it for your next plant!",
+                "ADVICE_ZOMBIE_ONSLAUGHT" => "A huge wave of zombies is approaching!",
+                "ADVICE_CLICK_ON_GRASS" => "Click on the grass to plant your seed!",
+                _ => "Click on a seed packet to pick it up!",
+            };
+            var hint = _loc.Text(hintKey, fallback);
             _fontHint.DrawCenteredWithOutline(canvas, hint,
                 new Vector2(400, hintBand.Y + hintBand.Height / 2f), 0.8f,
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
@@ -1117,14 +1122,33 @@ public partial class LevelScene : Control
         if (ready == null)
             return;
         var elapsed = Math.Max(0, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick);
-        var bannerName = elapsed switch
+        var center = new Vector2(ready.X, ready.Y);
+        var phase = elapsed switch
         {
-            < 600 => ready.BannerReady,
-            < 1200 => ready.BannerSet,
+            < 600 => 0,
+            < 1200 => 1,
+            _ => 2,
+        };
+        if (_loc.IsChinese)
+        {
+            // Chinese mode: no English READY/SET/PLANT reanim. Main word cn-like font,
+            // subtitle in the small Chinese font; never both languages.
+            var words = new[] { "准备", "安放", "种植" };
+            _fontHint?.DrawCenteredWithOutline(canvas, words[phase], center, 1.5f,
+                new Color(0.92f, 0.10f, 0.08f), Colors.Black, 3);
+            if (_fontSmall != null && !string.IsNullOrEmpty(ready.TextZh))
+                _fontSmall.DrawCenteredWithOutline(canvas, ready.TextZh,
+                    new Vector2(center.X, ready.SubtitleY), 1.35f, UiCream, Colors.Black, 2);
+            return;
+        }
+
+        var bannerName = phase switch
+        {
+            0 => ready.BannerReady,
+            1 => ready.BannerSet,
             _ => ready.BannerPlant,
         };
         var banner = _assets.Texture(bannerName);
-        var center = new Vector2(ready.X, ready.Y);
         if (banner != null)
         {
             canvas.DrawTextureRect(banner,
@@ -1133,15 +1157,10 @@ public partial class LevelScene : Control
         }
         else
         {
-            _fontHint?.DrawCenteredWithOutline(canvas,
-                _loc.IsChinese ? "准备！安放！种植！" : "READY! SET! PLANT!",
-                center, 1f, UiCream, Colors.Black, 3);
+            var english = new[] { "READY!", "SET!", "PLANT!" };
+            _fontHint?.DrawCenteredWithOutline(canvas, english[phase], center, 1f,
+                UiCream, Colors.Black, 3);
         }
-
-        var subtitle = _loc.IsChinese ? ready.TextZh : ready.TextEn;
-        if (_fontHint != null && !string.IsNullOrEmpty(subtitle))
-            _fontHint.DrawCenteredWithOutline(canvas, subtitle,
-                new Vector2(center.X, ready.SubtitleY), 0.8f, UiCream, Colors.Black, 3);
     }
 
     private Rect2 ChooserCellRect(int index) =>
@@ -1243,14 +1262,17 @@ public partial class LevelScene : Control
         var camera = new LevelSceneMath.CameraTrack(_definition.Intro!.Camera.Keyframes, _definition.Intro.Camera.Easing);
         Check("camera source path -220 -> 380 -> 0",
             Math.Abs(camera.Evaluate(0) + 220) < 0.01f &&
-            Math.Abs(camera.Evaluate(2000) - 380) < 0.01f &&
-            Math.Abs(camera.Evaluate(4000)) < 0.01f);
-        Check("camera speeds 0.30 / -0.19 px per tick (no dwell)",
-            Math.Abs(camera.AverageSpeed(0, 2000) - 0.30f) < 0.0001f &&
-            Math.Abs(camera.AverageSpeed(2000, 4000) + 380f / 2000f) < 0.0001f &&
-            Math.Abs(camera.Speed(1000) - 0.45f) < 0.0001f);
-        Check("intro camera total 4.0 s and no lawn gap",
-            _runtime.IntroEndTick == 4000 && _runtime.SodStartTick == _runtime.IntroEndTick);
+            Math.Abs(camera.Evaluate(1500) + 220) < 0.01f &&
+            Math.Abs(camera.Evaluate(3500) - 380) < 0.01f &&
+            Math.Abs(camera.Evaluate(4500) - 380) < 0.01f &&
+            Math.Abs(camera.Evaluate(6000)) < 0.01f);
+        Check("camera speeds 0.30 / -0.2533 px per tick with 1000t street hold",
+            Math.Abs(camera.AverageSpeed(1500, 3500) - 0.30f) < 0.0001f &&
+            Math.Abs(camera.AverageSpeed(4500, 6000) + 380f / 1500f) < 0.0001f &&
+            Math.Abs(camera.Speed(2500) - 0.45f) < 0.0001f &&
+            Math.Abs(camera.Evaluate(3500) - camera.Evaluate(4500)) < 0.01f);
+        Check("intro/sod source timeline 6000",
+            _runtime.IntroEndTick == 6000 && _runtime.SodStartTick == 6000);
 
         Check("sod particles render above SodRoll",
             LevelSceneMath.SodRenderZ("top", 1) > LevelSceneMath.SodRenderZ("top", 0) &&
@@ -1267,18 +1289,18 @@ public partial class LevelScene : Control
         _runtime.TriggerHugeWave();
         Check("hugewave cue persistent recorded", _audio.CueLog.Contains("persistent:hugewave") && _runtime.HugeWaveCueCount == 1);
 
-        _runtime.SeekTo(5000);
+        _runtime.SeekTo(7000);
         Check("lawn lay phase after intro", _runtime.Phase == LevelPhase.LawnLay);
-        Check("sod progress 50% at tick 5000", Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f);
-        Check("mower row2 enters at tick 6200", Math.Abs(_runtime.MowerStartTick(2) - 6200f) < 0.5f);
+        Check("sod progress 50% at tick 7000", Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f);
+        Check("mower row2 enters at tick 8200", Math.Abs(_runtime.MowerStartTick(2) - 8200f) < 0.5f);
         Check("SodRoll visible while rolling", _runtime.SodRollVisible);
         Check("seed bank still hidden during sod", _runtime.SeedBankSlideOffsetY < -1f);
         Check("mower hidden during sod", !_runtime.IsMowerVisible(2));
 
-        _runtime.SeekTo(6300);
+        _runtime.SeekTo(8300);
         Check("seed bank slid in", Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f);
         Check("mower rolling in", _runtime.IsMowerVisible(2) &&
-            Math.Abs(_runtime.MowerX(2) - LevelSceneMath.MowerIntroX(6300, 6200)) < 0.01f);
+            Math.Abs(_runtime.MowerX(2) - LevelSceneMath.MowerIntroX(8300, 8200)) < 0.01f);
         Check("sod complete", Math.Abs(_runtime.SodProgress - 1f) < 0.001f);
 
         Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
@@ -1298,6 +1320,9 @@ public partial class LevelScene : Control
             _audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)));
         _runtime.SeekTo(_runtime.BattleStartTick + 100);
         Check("battle phase", _runtime.Phase == LevelPhase.Battle);
+        Check("tutorial starts PICK_UP with specific hint",
+            _runtime.TutorialStage == LevelTutorialStage.PickUp &&
+            _runtime.TutorialHintKey == "ADVICE_CLICK_PEASHOOTER");
         Check("phase log Intro->LawnLay->Ready->Battle",
             _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
@@ -1337,6 +1362,9 @@ public partial class LevelScene : Control
             combatBridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive) >= 2);
         Check("battle first Z_01 wave spawned", _runtime.WaveIndex >= 1 &&
             _bridge.SpawnRequests.Any(request => request.ActorId == "Z_01" && !request.IsPreview));
+        Check("tutorial reaches COMPLETED without looping hint",
+            _runtime.TutorialStage == LevelTutorialStage.Completed &&
+            _runtime.TutorialHintKey == "ADVICE_ZOMBIE_ONSLAUGHT");
         Check("wave meter visible after first wave", IsFlagMeterVisible());
         Check("battle projectile/damage events reached host",
             _runtime.ActorEvents.Any(sceneEvent => sceneEvent.Kind == "Damaged" || sceneEvent.Kind == "Died"));

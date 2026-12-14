@@ -25,6 +25,8 @@ public abstract partial class ActorSprite : Node2D
     private bool _shootPlaying;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
+    private float _bodySpeed = 1f;
+    private float _headSpeed = 1f;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
 
     public ReanimPlayer? Body { get; private set; }
@@ -190,10 +192,18 @@ public abstract partial class ActorSprite : Node2D
         _bodySeekControlled = false;
         Body.AutoAdvance = true;
         if (!force && string.Equals(_bodyAnimation, animation, StringComparison.Ordinal))
+        {
+            if (Math.Abs(_bodySpeed - speed) > 0.0001f)
+            {
+                Body.Speed = speed;
+                _bodySpeed = speed;
+            }
             return true;
+        }
         if (!Body.TryPlay(animation, loop, speed))
             return false;
         _bodyAnimation = animation;
+        _bodySpeed = speed;
         return true;
     }
 
@@ -204,10 +214,18 @@ public abstract partial class ActorSprite : Node2D
         _headSeekControlled = false;
         Head.AutoAdvance = true;
         if (!force && string.Equals(_headAnimation, animation, StringComparison.Ordinal))
+        {
+            if (Math.Abs(_headSpeed - speed) > 0.0001f)
+            {
+                Head.Speed = speed;
+                _headSpeed = speed;
+            }
             return true;
+        }
         if (!Head.TryPlay(animation, loop, speed))
             return false;
         _headAnimation = animation;
+        _headSpeed = speed;
         return true;
     }
 
@@ -245,6 +263,17 @@ public abstract partial class ActorSprite : Node2D
             return;
         _bodySeekControlled = false;
         if (Body is not null) Body.AutoAdvance = true;
+    }
+
+    /// <summary>Start an idle variant and seek to the original random mAnimTime once.</summary>
+    public bool PlayBodyNormalized(string animation, float normalized, float speed)
+    {
+        if (!PlayBody(animation, true, speed))
+            return false;
+        if (Body is null)
+            return false;
+        Body.SeekNormalized(Mathf.Clamp(normalized, 0f, 0.9999f));
+        return true;
     }
 
     /// <summary>Seek the shooting layer to the original counter's current animation frame.</summary>

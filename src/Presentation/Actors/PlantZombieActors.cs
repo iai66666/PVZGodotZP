@@ -84,7 +84,13 @@ public sealed partial class ZombieActor : Actor
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
-    protected override void OnBound() => Sprite?.PlayWalk();
+    protected override void OnBound()
+    {
+        if (State.IsPreview || !State.AiEnabled)
+            ApplyIdleVariant();
+        else
+            Sprite?.PlayWalk();
+    }
 
     public override void _Process(double delta)
     {
@@ -103,11 +109,9 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
 
-        if (State.IsPreview)
+        if (State.IsPreview || !State.AiEnabled)
         {
-            Sprite.EndWalkSeek();
-            if (!string.IsNullOrWhiteSpace(IdleAnimationOverride))
-                Sprite.PlayBody(IdleAnimationOverride, true);
+            ApplyIdleVariant();
             return;
         }
 
@@ -144,7 +148,7 @@ public sealed partial class ZombieActor : Actor
                 _vaulting = false;
                 if (State.GaitDriven && State.Definition.Walk is { } walk)
                 {
-                    Sprite.SeekWalkFrame(walk.Animation, State.WalkFrameCursor);
+                    Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame);
                     break;
                 }
                 Sprite.EndWalkSeek();
@@ -153,6 +157,31 @@ public sealed partial class ZombieActor : Actor
                 else
                     Sprite.PlayWalk();
                 break;
+        }
+    }
+
+    private void ApplyIdleVariant()
+    {
+        if (Sprite is null)
+            return;
+        Sprite.EndWalkSeek();
+        EnsureIdle();
+        if (!State.IdleChosen)
+        {
+            Sprite.PlayIdle();
+            return;
+        }
+
+        var fps = Sprite.BodyDefinition?.Fps ?? 12f;
+        var speed = State.IdleRateFps / Math.Max(0.001f, fps);
+        if (!State.IdleSeeked)
+        {
+            Sprite.PlayBodyNormalized(State.IdleAnimation, State.IdleStartNormalized, speed);
+            State.IdleSeeked = true;
+        }
+        else
+        {
+            Sprite.PlayBody(State.IdleAnimation, true, speed);
         }
     }
 

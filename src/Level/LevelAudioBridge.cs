@@ -95,7 +95,7 @@ public sealed class LevelAudioBridge
             WarnMissing("PlaySfxPersistent " + id);
             return;
         }
-        _director.Call("PlaySfxPersistent", id, volumeDb);
+        _director.Call("PlaySfxPersistentById", id, volumeDb);
     }
 
     public void PlaySfx(string id, float volumeDb = 0f, float pitch = 1f)
@@ -106,7 +106,7 @@ public sealed class LevelAudioBridge
             WarnMissing("PlaySfx " + id);
             return;
         }
-        _director.Call("PlaySfx", id, volumeDb, pitch);
+        _director.Call("PlaySfxById", id, volumeDb, pitch);
     }
 
     public void TickMusicBurst(int zombiesOnScreen, int ticks, bool paused, bool hugeWave)

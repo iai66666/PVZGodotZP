@@ -205,6 +205,64 @@ public class ActorRuntimeTests
     }
 
     [Fact]
+    public void ZombiePreviewIdleVariantsMatchSource()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(20261214);
+        var idle2 = 0;
+        var idle = 0;
+
+        for (var i = 0; i < 1000; i++)
+        {
+            var actor = ActorSimulation.Spawn(catalog, zombie, i, 1000f, 200f, 2, 0,
+                aiEnabled: false, host, isPreview: true);
+            Assert.True(actor.IdleChosen);
+            Assert.InRange(actor.IdleStartNormalized, 0f, 0.99f);
+            if (actor.IdleAnimation == "anim_idle2")
+            {
+                idle2++;
+                Assert.InRange(actor.IdleRateFps, 12f, 24f);
+            }
+            else
+            {
+                Assert.Equal("anim_idle", actor.IdleAnimation);
+                idle++;
+                Assert.InRange(actor.IdleRateFps, 12f, 18f);
+            }
+        }
+
+        Assert.InRange(idle2, 700, 800);
+        Assert.InRange(idle, 200, 300);
+    }
+
+    [Fact]
+    public void ZombieWalkVariantsAreFiftyFifty()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(77);
+        var walk2 = 0;
+        var walk = 0;
+
+        for (var i = 0; i < 400; i++)
+        {
+            var actor = ActorSimulation.Spawn(catalog, zombie, i, 800f, 280f, 2, 0,
+                aiEnabled: true, host);
+            if (actor.WalkAnimation == "anim_walk2")
+                walk2++;
+            else
+            {
+                Assert.Equal("anim_walk", actor.WalkAnimation);
+                walk++;
+            }
+        }
+
+        Assert.InRange(walk2, 160, 240);
+        Assert.InRange(walk, 160, 240);
+    }
+
+    [Fact]
     public void TongueVariant_MatchesTheOriginalRand5Rule()
     {
         var catalog = Catalog;
@@ -218,6 +276,7 @@ public class ActorRuntimeTests
             // Spawn order: variant (!Rand(5)) first, then WalkerComponent's speed range draw.
             var expectedVariant = reference.NextBelow(5) == 0;
             reference.NextFloatRange(0.37f - 0.23f);
+            reference.NextBelow(2); // StartWalkAnim walk2/walk variant
             Assert.Equal(expectedVariant, actor.Variant);
         }
 

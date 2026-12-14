@@ -238,7 +238,9 @@ public static class LevelSceneMath
         const float from = -80f;
         const float to = -21f;
         var progress = Math.Clamp((tick - startTick) / (float)duration, 0f, 1f);
-        return from + (to - from) * progress;
+        // Source CalcPosition uses CURVE_EASE_IN_OUT for the mower roll-in.
+        var eased = progress * progress * (3f - 2f * progress);
+        return from + (to - from) * eased;
     }
 
     /// <summary>铺草 reanim/粒子的渲染层基础值；reanim order 0，粒子 order 1（粒子在上）。</summary>

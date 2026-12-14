@@ -18,14 +18,15 @@ public static class ActorSimulation
         int row,
         int column,
         bool aiEnabled,
-        IActorHost host)
+        IActorHost host,
+        bool isPreview = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(host);
 
         var actor = new ActorInstance();
-        actor.Initialize(definition, handle, x, y, row, column, aiEnabled);
+        actor.Initialize(definition, handle, x, y, row, column, aiEnabled, isPreview);
         var context = new ActorContext(actor, host);
 
         // Original order: Board::AddZombieInRow rolls !Rand(5) before ZombieInitialize;
@@ -48,6 +49,11 @@ public static class ActorSimulation
 
         foreach (var component in created)
             component.OnSpawn(actor, context);
+
+        // Original LoadReanim only runs the idle variant roll off-board. Preview/AI-disabled
+        // actors use the same variants; battle on-board zombies start walking instead.
+        if (isPreview)
+            ChooseIdle(actor, host);
 
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Spawned, actor.Handle, actor.ActorId, 0, definition.LegacyIndex, row, 0, x, y));
@@ -99,6 +105,21 @@ public static class ActorSimulation
         }
 
         return died;
+    }
+
+    /// <summary>Choose the original off-board idle variant once (same Actor for preview and AI-disabled battle).</summary>
+    public static void ChooseIdle(ActorInstance actor, IActorHost host)
+    {
+        if (actor.IdleChosen || actor.Definition.Idle is not { } idle)
+            return;
+
+        var useVariant = !string.IsNullOrWhiteSpace(idle.VariantAnimation) && host.Rng.NextBelow(4) > 0;
+        actor.IdleAnimation = useVariant ? idle.VariantAnimation : idle.Animation;
+        var min = useVariant ? idle.VariantRateMin : idle.AnimationRateMin;
+        var max = useVariant ? idle.VariantRateMax : idle.AnimationRateMax;
+        actor.IdleRateFps = min + (float)host.Rng.NextFloatRange(Math.Max(0f, max - min));
+        actor.IdleStartNormalized = (float)host.Rng.NextFloatRange(idle.StartTimeMax);
+        actor.IdleChosen = true;
     }
 
     public static void ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);

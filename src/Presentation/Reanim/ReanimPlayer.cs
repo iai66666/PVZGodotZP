@@ -50,6 +50,13 @@ public partial class ReanimPlayer : Node2D
 
     public float Cursor => _cursor;
 
+    /// <summary>Playback rate multiplier (definition FPS * Speed). Used by actor idle/walk variants.</summary>
+    public float Speed
+    {
+        get => _speed;
+        set => _speed = value;
+    }
+
     public void Configure(ReanimDefinition definition, string initialAnimation, bool loop = true, float speed = 1f)
     {
         _definition = definition;
