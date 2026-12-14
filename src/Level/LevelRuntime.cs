@@ -367,7 +367,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int LevelAwardLandedTicks => _levelAwardLandedTicks;
     public int AwardScreenTicks { get; private set; }
 
-    /// <summary>Board::DrawFadeOut: 0 until collect tick 400, then black to 1 at tick 600.</summary>
+    /// <summary>Board::DrawFadeOut: 0 until collect tick 400, then 0→1 linearly to collect tick 600.
+    /// The fill is white for normal levels and black only for the paper-note levels 9/19/29/39/49.</summary>
     public float LevelAwardFadeAlpha
     {
         get
@@ -547,7 +548,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // Running (state==2) branch below deliberately does NOT apply this gate.
                 foreach (var snapshot in combat.SnapshotActors())
                 {
-                    if (snapshot.HeadDropped || !MowerOverlapsZombie(mower, snapshot))
+                    if (snapshot.HeadDropped || snapshot.MowerSquashStarted ||
+                        !MowerOverlapsZombie(mower, snapshot))
                         continue;
                     StartMower(mower, snapshot.X);
                     mower.ChompTicks = 25;
@@ -563,7 +565,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // touches another zombie calls MowZombie's TRIGGERED branch (chomp=50).
             foreach (var snapshot in combat.SnapshotActors())
             {
-                if (!MowerOverlapsZombie(mower, snapshot))
+                // LawnMower::Update's TRIGGERED branch skips dead/MOWERED zombies too.
+                // A squash lasts 102 ticks after health has already reached zero, so the
+                // overlap test must use the sticky MOWERED state rather than re-triggering
+                // MowZombie (which would reset ChompTicks to 50 every tick).
+                if (snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
                     continue;
                 mower.ChompTicks = 50;
                 MowZombie(mower, snapshot, combat);
@@ -600,7 +606,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
     {
-        if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != mower.Row)
+        if (!zombie.IsZombie || !zombie.IsAlive || zombie.MowerSquashStarted ||
+            zombie.Row != mower.Row)
             return false;
         var rowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
         var mowerY = rowTop + MowerYOffset;
@@ -965,8 +972,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             }
         }
 
+        // Local Board::Initialize 0x40b1ac..0x40b1bb: 425 + Rand(276), then n=0.
         _skySunCountdown = _rng.NextRange(425, 701);
         _skySunsFallen = 0;
+        GD.Print($"LEVEL sky sun init n={_skySunsFallen} countdown={_skySunCountdown} seed={_seed}");
         _plantingParticles.Clear();
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
@@ -1306,17 +1315,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         if (--_skySunCountdown > 0)
             return;
-        // Board::UpdateSunSpawn (source-r8 §C1; PvZ-Portable Board.cpp L5232-5239):
-        //   n++ ; countdown = min(950, 425 + n*10) + Rand(275)
-        //   AddCoin(RandRangeInt(100,649), 60, COIN_SUN, COIN_MOTION_FROM_SKY)
-        // Coin.cpp L318-323 for COIN_MOTION_FROM_SKY: mGroundY = Rand(250) + 300.
-        // Match the original RNG consumption order: countdown draw, then x, then groundY.
-        // No playable-row draw is consumed for sky sun (the old row/x/ground draws were wrong).
+        // Local 1.0.0.1051 Board::UpdateSunSpawning (0x413a70; spawn path 0x413b85..0x413bec):
+        //   x = Rand(550) + 100                      (draw x FIRST)
+        //   n++ ; countdown = min(950, 425 + n*10) + Rand(275)   (draw timer SECOND)
+        //   AddCoin(x, 60, COIN_SUN, FROM_SKY)
+        // Coin ctor 0x430706 (motion 0): mVelY=0.67, mVelX=0, mGroundY = Rand(250) + 300
+        //   (draw targetY THIRD). No playable-row draw is consumed for a sky sun.
+        // r8b had the first two draws swapped, which fed the timer a different draw from
+        // the shared stream (the GOTY reference draws the timer before x; local does not).
+        var x = 100 + _rng.NextBelow(550);
         _skySunsFallen++;
         _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
-        var x = 100 + _rng.NextBelow(550);
         var targetY = 300 + _rng.NextBelow(250);
         _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false));
+        GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} nextCountdown={_skySunCountdown}");
     }
 
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>

@@ -157,6 +157,7 @@ public partial class LevelScene : Control
     private LevelDrawLayer _awardLayer = null!;
     private LevelDrawLayer _awardRaysLayer = null!;
     private LevelDrawLayer _awardStarsLayer = null!;
+    private LevelDrawLayer _awardFadeLayer = null!;
     private LevelDrawLayer _awardScreenLayer = null!;
     private Node2D _awardScreenPlantLayer = null!;
     private LevelDrawLayer _awardButtonGlowLayer = null!;
@@ -532,6 +533,16 @@ public partial class LevelScene : Control
         };
         AddChild(_awardStarsLayer);
 
+        // Board::DrawFadeOut is a RENDER_LAYER_SCREEN_FADE item: it sits above the whole
+        // board, HUD and every pickup particle (incl. the 2x award packet), but below the
+        // native AwardScreen page that replaces the board at collect tick 600 (r12).
+        _awardFadeLayer = new LevelDrawLayer
+        {
+            Name = "AwardFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 63,
+            DrawAction = DrawAwardFade,
+        };
+        AddChild(_awardFadeLayer);
+
         // Native AwardScreen page: drawn only in LevelPhase.Won (screen space, no board
         // shift). Background/text/button normal layer z64, 2x packet's real plant pose
         // z64 (added after -> above packet bg), additive hover glow z65, and the native
@@ -599,7 +610,7 @@ public partial class LevelScene : Control
         foreach (var layer in new[]
                  {
                      _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
-                     _awardRaysLayer, _awardLayer, _awardStarsLayer, _pauseLayer, _pauseTextLayer,
+                     _awardRaysLayer, _awardLayer, _awardStarsLayer, _awardFadeLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                      _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
                  })
@@ -1689,6 +1700,7 @@ public partial class LevelScene : Control
         _awardLayer.QueueRedraw();
         _awardRaysLayer.QueueRedraw();
         _awardStarsLayer.QueueRedraw();
+        _awardFadeLayer.QueueRedraw();
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
         UpdatePauseDialogZombie(delta);
@@ -3139,11 +3151,80 @@ public partial class LevelScene : Control
             _assets.Texture("Star40.png"), _assets.Texture("AwardRays_star.png"));
     }
 
-    private void DrawAward(CanvasItem canvas)
+    /// <summary>Native Board::DrawFadeOut (r12 source): for the last 200 ticks of the
+    /// level the screen fills RGB(255,255,255) on normal levels — alpha 0→255 linearly
+    /// as the board fade counter runs 600→400 — then the AwardScreen continues from
+    /// full white and fades its own white overlay 255→0 over 180 updates. Only the
+    /// paper-note levels 9/19/29/39/49 fill black RGBA(0,0,0,alpha). The native fade is
+    /// a RENDER_LAYER_SCREEN_FADE item above the whole board/HUD and pickup particles.</summary>
+    private void DrawAwardFade(CanvasItem canvas)
     {
         var fade = _runtime.LevelAwardFadeAlpha;
-        if (fade > 0.001f)
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, fade));
+        if (fade <= 0.001f)
+            return;
+        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), LevelAwardFadeColor(fade));
+    }
+
+    // ---- r12: native PARTICLE_SEED_PACKET (particles/SeedPacket.xml) ----
+    public const int SeedPacketArrowDurationTicks = 40;
+    public const int SeedPacketGlowDurationTicks = 100;
+    public const float SeedPacketArrowBobPixels = 10f;
+    public static readonly Color SeedPacketArrowTint = new(1f, 0.9f, 0.4f, 1f);
+
+    /// <summary>SeedPacket.xml emitter 0 (DownArrow) particle field POSITION y: 0→10→0 over
+    /// the 40-tick looping particle, both halves CURVE_EASE_IN_OUT_WEAK (= S(t)=3t²−2t³),
+    /// driven by particleTimeValue = age/(duration−1) as in the native particle engine.</summary>
+    public static float SeedPacketArrowBobOffset(int systemAge)
+    {
+        if (systemAge < 0)
+            return 0f;
+        var age = systemAge % SeedPacketArrowDurationTicks;
+        var t = age / (float)(SeedPacketArrowDurationTicks - 1);
+        var f = t <= 0.5f ? t * 2f : (1f - t) * 2f;
+        return SeedPacketArrowBobPixels * (3f * f * f - 2f * f * f * f);
+    }
+
+    /// <summary>Coin::UpdateFall: AddTodParticle(mPosX + mWidth/2, mPosY + mHeight/2 − 60, 0, PARTICLE_SEED_PACKET).</summary>
+    private static Vector2 SeedPacketPickupOrigin(float packetX, float packetY) =>
+        new(packetX + SeedPacketWidth * 0.5f, packetY + SeedPacketHeight * 0.5f - 60f);
+
+    /// <summary>SeedPacket particle is attached when the reward packet lands and detached on Collect.</summary>
+    private bool SeedPacketPickupParticleVisible =>
+        _runtime.LevelAwardActive && _runtime.LevelAwardLanded && !_runtime.LevelAwardCollecting;
+
+    /// <summary>Native SeedPacket.xml (both emitters flags 24 = SYSTEM_LOOPS | PARTICLE_LOOPS):
+    ///   emitter 0 DownArrow.png 32×26 centered on the system origin, RGB(1,.9,.4), alpha 1,
+    ///     scale 1, particleDuration 40 → POSITION y 0→10→0, loops every 40 ticks.
+    ///   emitter 1 SeedPacketGlow.png 120×145 centered at origin+(0,62) (emitterOffsetY 62),
+    ///     white alpha 1, scale 1, particleDuration 100, behind/around the packet card.</summary>
+    private void DrawSeedPacketPickupParticle(CanvasItem canvas, float x, float y)
+    {
+        if (!SeedPacketPickupParticleVisible)
+            return;
+        var origin = SeedPacketPickupOrigin(x, y);
+        // SeedPacket.xml emitter order: 0 = DownArrow, 1 = SeedPacketGlow (glow drawn after arrow).
+        var arrow = _assets.Texture("DownArrow.png");
+        if (arrow != null)
+        {
+            var aw = arrow.GetWidth();
+            var ah = arrow.GetHeight();
+            var ac = origin + new Vector2(0f, SeedPacketArrowBobOffset(_runtime.LevelAwardLandedTicks));
+            canvas.DrawTextureRect(arrow, new Rect2(ac.X - aw * 0.5f, ac.Y - ah * 0.5f, aw, ah),
+                false, SeedPacketArrowTint);
+        }
+        var glow = _assets.Texture("SeedPacketGlow.png");
+        if (glow != null)
+        {
+            var gw = glow.GetWidth();
+            var gh = glow.GetHeight();
+            var gc = origin + new Vector2(0f, 62f);
+            canvas.DrawTextureRect(glow, new Rect2(gc.X - gw * 0.5f, gc.Y - gh * 0.5f, gw, gh),
+                false, Colors.White);
+        }
+    }
+
+    private void DrawAward(CanvasItem canvas)
+    {
         if (!_runtime.LevelAwardActive)
             return;
 
@@ -3155,17 +3236,11 @@ public partial class LevelScene : Control
         if (_awardParticles != null && _runtime.LevelAwardCollecting)
             _awardParticles.DrawNormalFlashes(canvas, _runtime.Tick,
                 LevelAwardPacketCenter(x, y), _assets.Texture("AwardGlow.png"));
-        var pulse = 0.9f + 0.1f * Mathf.Sin(_runtime.LevelAwardAge * 0.12f);
-        var glow = _assets.Texture("AwardPickupGlow.png");
-        if (glow != null && (_runtime.LevelAwardLanded || _runtime.LevelAwardCollecting))
-        {
-            // PARTICLE_SEED_PACKET uses IMAGE_AWARDPICKUPGLOW; keep it behind/around
-            // the clickable packet (Coin::UpdateFall anchors the particle on the coin).
-            var size = new Vector2(190f * pulse, 190f * pulse);
-            var center = new Vector2(x + SeedPacketWidth * 0.5f, y + SeedPacketHeight * 0.5f);
-            canvas.DrawTextureRect(glow, new Rect2(center - size * 0.5f, size), false,
-                new Color(1f, 1f, 1f, 0.95f));
-        }
+        // r12: native PARTICLE_SEED_PACKET (SeedPacket.xml) — bouncing yellow DownArrow +
+        // SeedPacketGlow above/around the reward packet while it is landed and waiting to
+        // be picked up. Coin::Collect detaches the whole system (no arrow when collecting,
+        // and never on the AwardScreen page).
+        DrawSeedPacketPickupParticle(canvas, x, y);
 
         var packet = CardPacket(_runtime.LevelAwardSeedId);
         if (packet == null)
@@ -3853,6 +3928,14 @@ public partial class LevelScene : Control
         !string.IsNullOrWhiteSpace(_runtime.LevelAwardSeedId)
             ? _runtime.LevelAwardSeedId
             : _definition.Reward?.Seeds.FirstOrDefault() ?? string.Empty;
+
+    /// <summary>Native paper-note reward levels (global ordinal 9/19/29/39/49): their board
+    /// fade is black; every other level uses the white Board::DrawFadeOut fill.</summary>
+    private static bool IsPaperNoteRewardLevel(int ordinal) => ordinal is 9 or 19 or 29 or 39 or 49;
+    private bool IsPaperNoteAwardLevel => IsPaperNoteRewardLevel(_definition.Index);
+    private Color LevelAwardFadeColor(float alpha) => IsPaperNoteAwardLevel
+        ? new Color(0f, 0f, 0f, alpha)
+        : new Color(1f, 1f, 1f, alpha);
 
     private static string AwardTitleFor(LevelLocalization loc) =>
         loc.Text("NEW_PLANT", loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!");
@@ -4699,6 +4782,29 @@ public partial class LevelScene : Control
         for (var i = 0; i < 300 && !_runtime.LevelAwardLanded; i++)
             _runtime.Step();
         Check("level award lands on the lawn", _runtime.LevelAwardLanded && !_runtime.LevelAwardCollecting);
+        // ---- r12: native PARTICLE_SEED_PACKET (SeedPacket.xml) on the landed reward packet ----
+        var r12Arrow = _assets.Texture("DownArrow.png");
+        var r12SeedGlow = _assets.Texture("SeedPacketGlow.png");
+        Check("r12 SeedPacket particle assets: DownArrow 32x26, SeedPacketGlow 120x145",
+            r12Arrow != null && r12Arrow.GetSize() == new Vector2(32, 26) &&
+            r12SeedGlow != null && r12SeedGlow.GetSize() == new Vector2(120, 145));
+        Check("r12 SeedPacket particle live when landed & not collecting; origin = packet top-left + (25, -25)",
+            SeedPacketPickupParticleVisible && _runtime.LevelAwardActive && _runtime.LevelAwardLanded &&
+            _runtime.LevelAwardLandedTicks == 0 &&
+            SeedPacketPickupOrigin(_runtime.LevelAwardX, _runtime.LevelAwardY) ==
+                new Vector2(_runtime.LevelAwardX + 25f, _runtime.LevelAwardY - 25f));
+        Check("r12 SeedPacket DownArrow bob: 0→10→0 over 40-tick loop, EASE_IN_OUT_WEAK S(t)=3t²−2t³, tint(1,.9,.4)",
+            SeedPacketArrowDurationTicks == 40 && SeedPacketGlowDurationTicks == 100 &&
+            SeedPacketArrowBobOffset(0) == 0f && SeedPacketArrowBobOffset(39) == 0f &&
+            SeedPacketArrowBobOffset(40) == 0f && SeedPacketArrowBobOffset(45) == SeedPacketArrowBobOffset(5) &&
+            Math.Abs(SeedPacketArrowBobOffset(5) - 1.63523f) < 0.002f &&
+            Math.Abs(SeedPacketArrowBobOffset(10) - 5.19227f) < 0.002f &&
+            Math.Abs(SeedPacketArrowBobOffset(19) - 9.98061f) < 0.005f &&
+            SeedPacketArrowBobOffset(5) < SeedPacketArrowBobOffset(10) &&
+            SeedPacketArrowBobOffset(10) < SeedPacketArrowBobOffset(19) &&
+            SeedPacketArrowBobOffset(30) < SeedPacketArrowBobOffset(20) &&
+            SeedPacketArrowBobOffset(39) < SeedPacketArrowBobOffset(30) &&
+            SeedPacketArrowTint == new Color(1f, 0.9f, 0.4f, 1f));
         // User rule: the victory packet must not lock input. Click a sun while the
         // packet is active; the click must collect the sun (not return early).
         _runtime.SpawnSun(25, 300f, 500f);
@@ -4708,6 +4814,8 @@ public partial class LevelScene : Control
             !awardBefore && _runtime.Suns.Any(sun => sun.Collected));
         Check("level award can be clicked/collected", _runtime.CollectLevelAward() &&
             _runtime.LevelAwardCollecting);
+        Check("r12 SeedPacket arrow/glow detaches on Collect (collecting draws only Award.xml pickup)",
+            !SeedPacketPickupParticleVisible && _runtime.LevelAwardCollecting);
         UpdateAwardParticles();
         Check("award pickup spawns STARBURST + AwardRay particles",
             _awardParticles != null && _awardEffectStarted &&
@@ -5192,6 +5300,31 @@ public partial class LevelScene : Control
             _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 160) == 1 &&
             _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 199) == 1 &&
             _awardParticles.ActiveFlashCountAt(r8bParticleStartTick + 200) == 0);
+
+        // ---- r12: native Board::DrawFadeOut is WHITE on normal levels (was black) ----
+        var r12FadeLayerWired = _awardFadeLayer != null && _awardFadeLayer.DrawAction == DrawAwardFade &&
+            _awardFadeLayer.ZIndex >= _awardStarsLayer.ZIndex && _awardFadeLayer.ZIndex < _awardScreenLayer.ZIndex &&
+            _awardFadeLayer.GetIndex() > _awardStarsLayer.GetIndex() &&
+            _awardFadeLayer.GetIndex() < _awardScreenLayer.GetIndex();
+        for (var r12Step = 0; r12Step < 399; r12Step++)
+            _runtime.Step();
+        var r12FadeAt399 = _runtime.LevelAwardFadeAlpha;
+        _runtime.Step(); // collect tick 400: fade starts
+        var r12FadeAt400 = _runtime.LevelAwardFadeAlpha;
+        for (var r12Step = 0; r12Step < 100; r12Step++)
+            _runtime.Step(); // collect tick 500: half way
+        var r12FadeAt500 = _runtime.LevelAwardFadeAlpha;
+        var r12FadeColor500 = LevelAwardFadeColor(r12FadeAt500);
+        Check("r12 board fade: DrawFadeOut is WHITE for 1-1, linear alpha 0→0.5→1 over collect ticks 400..600",
+            r12FadeLayerWired && _runtime.Phase == LevelPhase.Battle &&
+            r12FadeAt399 == 0f && r12FadeAt400 == 0f &&
+            Math.Abs(r12FadeAt500 - 0.5f) < 0.0001f &&
+            r12FadeColor500 == new Color(1f, 1f, 1f, 0.5f) &&
+            LevelAwardFadeColor(1f) == new Color(1f, 1f, 1f, 1f));
+        Check("r12 board fade: black only for native paper-note levels 9/19/29/39/49; 1-1 is white",
+            !IsPaperNoteAwardLevel &&
+            new[] { 9, 19, 29, 39, 49 }.All(IsPaperNoteRewardLevel) &&
+            new[] { 1, 8, 10, 18, 20, 28, 30, 38, 40, 48, 50 }.All(n => !IsPaperNoteRewardLevel(n)));
 
         var r8bWonGuard = 0;
         while (_runtime.Phase == LevelPhase.Battle && r8bWonGuard++ < 800)

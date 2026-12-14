@@ -79,7 +79,9 @@ public readonly record struct ActorSnapshot(
     int Row,
     int Health,
     bool IsAlive,
-    bool HeadDropped = false);
+    bool HeadDropped = false,
+    /// <summary>Sticky source PHASE_ZOMBIE_MOWERED flag; once set, mowers must not re-trigger MowZombie.</summary>
+    bool MowerSquashStarted = false);
 
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
 public interface IActorCombatBridge

@@ -44,10 +44,15 @@ public static class UserProfileStore
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
-        var requestedLanguage = StartupLanguage.Normalize(
-            string.IsNullOrWhiteSpace(languageOverride)
-                ? StartupLanguage.DetectOsLanguage()
-                : languageOverride);
+        // --locale / --startup-locale is a session-only presentation override.
+        // It must never be written to profile.json: tests used it for one run, and
+        // persisting it made the next plain launch think the user had saved that
+        // language. Only an OS-detected first-run value or an explicit SetLanguage()
+        // call is persisted.
+        var sessionLanguage = string.IsNullOrWhiteSpace(languageOverride)
+            ? null
+            : StartupLanguage.Normalize(languageOverride);
+        var detectedLanguage = StartupLanguage.Normalize(StartupLanguage.DetectOsLanguage());
 
         if (!forceNew && File.Exists(path))
         {
@@ -58,15 +63,10 @@ public static class UserProfileStore
                 {
                     var changed = false;
                     var originalName = loaded.Name;
-                    if (!string.IsNullOrWhiteSpace(languageOverride) || string.IsNullOrWhiteSpace(loaded.Language))
+                    if (string.IsNullOrWhiteSpace(loaded.Language))
                     {
-                        var nextLanguage = string.IsNullOrWhiteSpace(languageOverride) ? requestedLanguage : languageOverride!;
-                        nextLanguage = StartupLanguage.Normalize(nextLanguage);
-                        if (!string.Equals(loaded.Language, nextLanguage, StringComparison.OrdinalIgnoreCase))
-                        {
-                            loaded.Language = nextLanguage;
-                            changed = true;
-                        }
+                        loaded.Language = detectedLanguage;
+                        changed = true;
                     }
                     Normalize(loaded);
                     if (!string.Equals(originalName, loaded.Name, StringComparison.Ordinal))
@@ -74,7 +74,7 @@ public static class UserProfileStore
                     if (changed)
                         Save(loaded);
                     GD.Print($"PROFILE loaded name={loaded.Name} language={loaded.Language} level={loaded.Level} unlocks={loaded.Unlocks.Count} path={path}");
-                    return loaded;
+                    return WithSessionLanguage(loaded, sessionLanguage, path);
                 }
             }
             catch (Exception exception)
@@ -83,12 +83,11 @@ public static class UserProfileStore
             }
         }
 
-        var language = requestedLanguage;
         var profile = new UserProfile
         {
             Name = SanitizeName(string.IsNullOrWhiteSpace(newProfileName) ? "Player" : newProfileName,
                 "new profile"),
-            Language = language,
+            Language = detectedLanguage,
             Level = 1,
             Unlocks = new List<string>(),
             AdventureFinished = false,
@@ -96,10 +95,31 @@ public static class UserProfileStore
         Normalize(profile);
         Save(profile);
         GD.Print($"PROFILE created name={profile.Name} language={profile.Language} level={profile.Level} path={path}");
-        return profile;
+        return WithSessionLanguage(profile, sessionLanguage, path);
     }
 
-    /// <summary>Switch locale later; the setting persists until changed again.</summary>
+    /// <summary>
+    /// Applies a command-line language to this run only. When an override is active
+    /// the caller gets a copy so a later Save/SetLanguage on the persisted profile
+    /// cannot accidentally leak the ephemeral CLI value into profile.json.
+    /// </summary>
+    private static UserProfile WithSessionLanguage(UserProfile persisted, string? sessionLanguage, string path)
+    {
+        if (string.IsNullOrEmpty(sessionLanguage) ||
+            string.Equals(persisted.Language, sessionLanguage, StringComparison.OrdinalIgnoreCase))
+            return persisted;
+        GD.Print($"PROFILE session locale={sessionLanguage} (command-line override; not saved) persisted={persisted.Language} path={path}");
+        return new UserProfile
+        {
+            Name = persisted.Name,
+            Language = sessionLanguage,
+            Level = persisted.Level,
+            Unlocks = new List<string>(persisted.Unlocks),
+            AdventureFinished = persisted.AdventureFinished,
+        };
+    }
+
+    /// <summary>Explicit user language choice; the only path that persists a language change.</summary>
     public static void SetLanguage(UserProfile profile, string language)
     {
         profile.Language = StartupLanguage.Normalize(language);

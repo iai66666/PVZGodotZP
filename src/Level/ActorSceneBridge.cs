@@ -412,7 +412,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             var state = actor.State;
             list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
-                state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped));
+                state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
+                state.MowerSquashStarted));
         }
         return list;
     }

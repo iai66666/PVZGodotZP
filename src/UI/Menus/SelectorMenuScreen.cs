@@ -27,6 +27,8 @@ public partial class SelectorMenuScreen : Control
     private const float FlowerFps = 24f;
     private const int MenuStartTicks = 450;
     private const int MenuEvilLaughTick = 125;
+    private const string ProfileNameSignTrack = "woodsign1";
+    private const string ProfileNameSignAnimation = "anim_sign";
 
 
     private static readonly Vector2[] FlowerCenters =
@@ -319,6 +321,11 @@ public partial class SelectorMenuScreen : Control
                 _menu.HiddenTracks.Add(track.Name);
         }
         AddChild(_menu);
+        // The player name samples woodsign1 every frame. Advance this child before
+        // SelectorMenuScreen._Process (lower priority runs first) so the name is placed
+        // from the same cursor pose that SelectorForeground draws in this rendered frame.
+        // Without it the parent would read the previous frame's board pose (1-frame lag).
+        _menu.ProcessPriority = -10;
         _menu.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
 
         // Locked mode stones are already dark while the tombstone is still rising.
@@ -487,15 +494,36 @@ public partial class SelectorMenuScreen : Control
         LogEvent("selector_open_done_sign");
     }
 
+    /// <summary>
+    /// Rest-pose matrix of the upper wood sign: the last frame of anim_sign.
+    /// Original GameSelector sets mFrameBasePose to that frame, so the original
+    /// GetAttachmentOverlayMatrix("woodsign1") is current * rest^-1: identity at rest and
+    /// the sign's live translation/scale delta while it drops in and settles.
+    /// </summary>
+    private Transform2D ProfileNameSignRestTransform()
+    {
+        var definition = _menu.Definition;
+        var track = definition?.FindTrack(ProfileNameSignTrack);
+        if (definition == null || track == null || track.Frames.Length == 0)
+            return Transform2D.Identity;
+        var animation = definition.FindAnimation(ProfileNameSignAnimation);
+        var frameIndex = animation?.EndFrame ?? _menu.CurrentGlobalFrame;
+        var frame = track.Frames[Mathf.Clamp(frameIndex, 0, track.Frames.Length - 1)];
+        return ReanimPlayer.BuildMatrix(frame.X, frame.Y, frame.Kx, frame.Ky, frame.Sx, frame.Sy);
+    }
+
     private void UpdateProfileNamePosition()
     {
         // Upper board is SelectorScreen_WoodSign1 (the welcome sign), not WoodSign2.
-        var sign = _menu.GetTrackTransform("woodsign1").Origin;
+        // SelectorForeground has already advanced this frame (see BuildMenuReanim).
+        var sign = _menu.GetTrackTransform(ProfileNameSignTrack);
         if (_profileName != null && _profileName.Visible && _profileName.Font != null)
         {
             // GameSelector.cpp:579-591: FONT_BRIANNETOD16, RGB(255,245,200), no outline,
-            // string = playerName + '!', x = 170.5 - int(StringWidth/2), y = 102.5.
-            // The pen position is in screen space (not added to the sign origin).
+            // string = playerName + '!', x = 170.5 - int(StringWidth/2), y = 102.5, drawn as
+            // PvzpDrawStringMatrix(GetAttachmentOverlayMatrix(woodsign1) * Translate(pen)).
+            // The pen below is that original rest-pose offset; the overlay carries the whole
+            // text with the board (font-r9 had replaced it with a fixed screen position).
             var font = _profileName.Font;
             var text = _profileName.Text;
             var scale = _profileName.TextScale;
@@ -505,10 +533,19 @@ public partial class SelectorMenuScreen : Control
             // MenuFont.Draw positions the *ink box* top-left. Convert the original pen top-left
             // (glyph bearings included) so the visible pixels land on the original baseline.
             var bounds = font.InkBounds(text, scale);
-            _profileName.Position = pen + new Vector2(bounds.Left, bounds.Top);
+            var restInkTopLeft = pen + new Vector2(bounds.Left, bounds.Top);
+            var overlay = sign * ProfileNameSignRestTransform().AffineInverse();
+            _profileName.Position = overlay * restInkTopLeft;
+            // The sign only translates and scales vertically here (kx=ky=0, sx=1); the
+            // original glyph quads receive the same matrix, so the name squashes with the
+            // board during its settle bounce and is exactly 1:1 again at the rest pose.
+            var basisX = overlay.X;
+            var basisY = overlay.Y;
+            _profileName.Rotation = basisX.Angle();
+            _profileName.Scale = new Vector2(basisX.Length(), basisY.Length() * Mathf.Sign(basisX.Cross(basisY)));
         }
         if (_welcome != null)
-            _welcome.Position = sign + new Vector2(41.5f, 72f);
+            _welcome.Position = sign.Origin + new Vector2(41.5f, 72f);
     }
 
     private void CreateMenuButtons()
