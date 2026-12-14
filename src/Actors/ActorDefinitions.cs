@@ -336,6 +336,15 @@ public sealed class LimbParticleDefinition
     public float SpinSpeedMax { get; set; } = 720f;
     public float SpinSpeedStopAt { get; set; } = 0.4f;
 
+    /// <summary>
+    /// Original particleSpinAngle track (constant degrees). PvzpParticle::SpawnParticle starts
+    /// mSpinPosition at 0; the first UpdateParticle adds (spinSpeed + spinAngle - lastAngle),
+    /// where lastAngle for mParticleLastTimeValue=-1 evaluates to 0. MoweredZombieArm has
+    /// constant -90 (the upright sleeve/hand texture is laid sideways when launched); every
+    /// other limb particle defaults to 0. This is in addition to, not a replacement for, SpinSpeed.
+    /// </summary>
+    public float SpinAngleDegrees { get; set; }
+
     public float Scale { get; set; } = 0.8f;
 
     /// <summary>systemAlpha is 1 until this normalized time, then linearly to 0 at 1.</summary>

@@ -27,6 +27,7 @@ public class ZombieR8Tests
         Assert.Equal(-720f, head.SpinSpeedMin, 3);
         Assert.Equal(720f, head.SpinSpeedMax, 3);
         Assert.Equal(0.3f, head.SpinSpeedStopAt, 3);
+        Assert.Equal(0f, head.SpinAngleDegrees, 3); // particleSpinAngle default/empty track
         Assert.Equal(0.8f, head.Scale, 3);
         Assert.Equal(0.95f, head.AlphaHoldUntil, 3);
         Assert.Equal(0.3f, head.CollisionReflect, 3);
@@ -46,6 +47,7 @@ public class ZombieR8Tests
         Assert.Equal(-360f, arm.SpinSpeedMin, 3);
         Assert.Equal(-180f, arm.SpinSpeedMax, 3);
         Assert.Equal(0.4f, arm.SpinSpeedStopAt, 3);
+        Assert.Equal(-90f, arm.SpinAngleDegrees, 3); // particleSpinAngle constant, r10
         Assert.Equal(0.8f, arm.Scale, 3);
         Assert.Equal(0.9f, arm.AlphaHoldUntil, 3);
         Assert.Equal(0.5f, arm.CollisionReflect, 3);
@@ -71,7 +73,14 @@ public class ZombieR8Tests
         Assert.Equal(0f, state.Spin, 5);
         state.Step();
         Assert.True(state.X < 130f, "vx<0 moves left on first tick");
-        Assert.True(state.Spin < 0f, "spinSpeed -360..-180 deg/s -> negative spin after first tick");
+        // r10: original mSpinPosition is negative counter-clockwise-space radians. The first
+        // update also applies particleSpinAngle -90 (lastTime=-1 -> 0), so the arm is laid
+        // sideways at launch, with another -1.8..-3.6 deg from spinSpeed.
+        Assert.True(state.Spin < -MathF.PI * 0.5f, "spinAngle -90 + negative spinSpeed after first tick");
+        Assert.InRange(MathF.Abs(state.Spin) * 180f / MathF.PI, 91.8f, 93.7f);
+        // Godot's Node2D.Rotation is clockwise-positive, opposite to mSpinPosition.
+        Assert.Equal(-state.Spin, state.GodotRotation, 5);
+        Assert.True(state.GodotRotation > MathF.PI * 0.5f, "arm renders ~92deg clockwise (laid sideways)");
         var maxY = state.Y;
         var minY = state.Y;
         for (var i = 0; i < 200 && !state.Expired; i++)

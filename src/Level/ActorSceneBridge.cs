@@ -212,15 +212,33 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                     (finished ??= new List<long>()).Add(handle);
             }
         }
-        if (finished == null)
-            return;
-        foreach (var handle in finished)
+        if (finished != null)
         {
-            if (_actors.Remove(handle, out var actor) && GodotObject.IsInstanceValid(actor))
-                actor.QueueFree();
-            _dyingTicks.Remove(handle);
+            foreach (var handle in finished)
+            {
+                if (_actors.Remove(handle, out var actor) && GodotObject.IsInstanceValid(actor))
+                    actor.QueueFree();
+                _dyingTicks.Remove(handle);
+            }
+            _activeCount = _actors.Count;
         }
-        _activeCount = _actors.Count;
+        // r10: mower DropHead/DropArm particles live in the app particle system, not on
+        // the actor, and update once per 100 Hz board tick. Advance tick-driven limb
+        // particles at the end of every bridge tick so the spawn tick renders age 1
+        // (PvzpParticleEmitter::SpawnParticle's immediate UpdateParticle) and a frame that
+        // consumes several ticks never leaves them one frame behind.
+        SyncTickDrivenLimbParticles(tick);
+    }
+
+    private void SyncTickDrivenLimbParticles(int tick)
+    {
+        if (_entityLayer is null)
+            return;
+        foreach (var child in _entityLayer.GetChildren())
+        {
+            if (child is LimbParticleNode { ManualStep: false } particle && GodotObject.IsInstanceValid(particle))
+                particle.SyncToHostTick(tick);
+        }
     }
 
     public void Clear()

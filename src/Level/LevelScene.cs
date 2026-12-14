@@ -2356,6 +2356,62 @@ public partial class LevelScene : Control
             scale, color, outline, pixels);
     }
 
+    // ---------------------------------------------------------------------
+    // CN 1.0 bitmap-font drawing (source-r10 matrix match against cn_12_pause_menu.png):
+    // - Options labels and stone buttons are font6 (cn19); the 360x100 Back-to-Game
+    //   button is font3 (cn36); cn12/cn15/cn24 are NOT used by these widgets;
+    // - gdi42 advances by cell_w (cn19 hanzi 20, space 5; cn36 hanzi 36), while the
+    //   project's exported BMFont xadvance is cell_w + 1, so subtract 1 for each glyph;
+    // - the decoration is a black copy of the glyph alpha painted before the coloured
+    //   glyph (no full outline): font6 labels shift (+1,+1); the Inset-style green
+    //   buttons are GDI-outlined with RGB(0,214,0) and their glyph alpha shifted
+    //   (-2,-1) (cn_12 reconstruction matches at MAE 0.12-0.17/255);
+    // - effective fill colours from cn_12 pixel fit: options labels RGB(107,109,144)
+    //   (exe requests 145; gdi42 renders blue -1), button green RGB(0,214,0).
+    //   All anchors below are the native glyph-cell top-left
+    //   measured from cn_12 (advance=cell_w, extra=0).
+    // ---------------------------------------------------------------------
+    private static readonly Color CnLabelColor = new(107f / 255f, 109f / 255f, 144f / 255f, 1f);
+    private static readonly Color CnGreen = new(0f, 214f / 255f, 0f, 1f);
+    // Bright/hover green: the available original CN reference has no hovered button; pure
+    // (0,255,0) follows the EN Inset normal->Bright ramp (196 -> 233) applied to G=214.
+    private static readonly Color CnGreenHover = new(0f, 1f, 0f, 1f);
+
+    private static void DrawCnGlyphPass(CanvasItem canvas, MenuFont font, string text, float penX,
+        float cellTop, Color color)
+    {
+        var pen = penX;
+        foreach (var character in text)
+        {
+            var one = character.ToString();
+            if (character != ' ' && character != '\t' && character != '\n' && character != '\r')
+            {
+                var bounds = font.InkBounds(one, 1f);
+                // MenuFont.Draw places the ink-box top-left: passing the native cell top
+                // reproduces the gdi42 cell origin (exported cn19 base=18, native ascent=20).
+                font.Draw(canvas, one, new Vector2(pen + bounds.Left, cellTop), 1f, color);
+            }
+            pen += Math.Max(1f, font.Measure(one, 1f) - 1f);
+        }
+    }
+
+    private static void DrawCnGlyphText(CanvasItem canvas, MenuFont? font, string text, float penX,
+        float cellTop, Color fill, float shadowDx = 1f, float shadowDy = 1f)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        DrawCnGlyphPass(canvas, font, text, penX + shadowDx, cellTop + shadowDy, Colors.Black);
+        DrawCnGlyphPass(canvas, font, text, penX, cellTop, fill);
+    }
+
+    private static float CnNativeWidth(MenuFont font, string text)
+    {
+        var width = 0f;
+        foreach (var character in text)
+            width += Math.Max(1f, font.Measure(character.ToString(), 1f) - 1f);
+        return width;
+    }
+
     private void DrawPauseBack(CanvasItem canvas)
     {
         if (!_paused)
@@ -2468,13 +2524,27 @@ public partial class LevelScene : Control
 
         if (_loc.IsChinese)
         {
-            // No green-inset CN BMFont exists: tint cn19 glyphs like the localized client's
-            // green stone-button labels (same colors r5 validated against the CN reference).
+            // CN 1.0 stone buttons: font6 (cn19) at cell_w advance, pure green fill with
+            // the native (-2,-1) black Inset glyph shadow. cn_12 anchors: 重新开始 (361,344),
+            // 主菜单 (370,387); other stone buttons use the same centring rule as the
+            // original DrawStoneButton x = left + (width - textW)/2 + 1.
             var cnFont = _assets.Font("cn19") ?? _assets.Font("DwarvenTodcraft18GreenInset");
-            var fill = hover || down ? new Color(0.32f, 1f, 0.24f) : new Color(0.18f, 0.9f, 0.18f);
-            DrawFontBaselineCenteredWithOutline(canvas, cnFont, label,
-                rect.Position.X + rect.Size.X * 0.5f + (down ? 1f : 0f),
-                rect.Position.Y + (down ? 1f : 0f) + 27f, 1f, fill, Colors.Black, 1);
+            if (cnFont == null)
+                return;
+            var fill = hover || down ? CnGreenHover : CnGreen;
+            var nativeWidth = CnNativeWidth(cnFont, label);
+            float penX;
+            if (rect == PauseRestartRect)
+                penX = 361f;
+            else if (rect == PauseMainMenuRect)
+                penX = 370f;
+            else if (rect == TopRightMenuButtonRect)
+                penX = 719f; // cn_12 top-right '菜单' native cell anchor (cell top rect.y+9 = -1)
+            else
+                penX = rect.Position.X + (rect.Size.X - nativeWidth) * 0.5f + 1f;
+            // cn_12 cell tops 344/387 = rect.y + 9; down keeps the original +1/+1 shift.
+            var cellTop = rect.Position.Y + 9f + (down ? 1f : 0f);
+            DrawCnGlyphText(canvas, cnFont, label, penX + (down ? 1f : 0f), cellTop, fill, -2f, -1f);
             return;
         }
 
@@ -2506,14 +2576,28 @@ public partial class LevelScene : Control
 
         var mouse = GetLocalMousePosition();
         var labelFontEn = _assets.Font("DwarvenTodcraft18");
-        var labelFont = _loc.IsChinese ? _assets.Font("cn15") ?? labelFontEn : labelFontEn;
+        // CN 1.0 labels are font6 (exported cn19), not cn15/OptionsFont.
+        var labelFont = _loc.IsChinese ? _assets.Font("cn19") ?? labelFontEn : labelFontEn;
         // NewOptionsDialog::Draw: aTextColor(107,109,145); right-aligned baselines, dialog-local
         // slider labels x=186 @140/167; checkbox labels x=274 @197/229 (in-game, +deltas apply).
         var labelColor = new Color(107f / 255f, 109f / 255f, 145f / 255f, 1f);
-        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "音乐" : "Music", 186f, 140f, labelColor);
-        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "音效" : "Sound FX", 186f, 167f, labelColor);
-        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "3D 加速" : "3D Acceleration", 274f, 197f, labelColor);
-        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "全屏" : "Full Screen", 274f, 229f, labelColor);
+        if (_loc.IsChinese)
+        {
+            // cn_12 native cell anchors (pen x / cell top y). The original GBK strings
+            // carry trailing spaces ('音乐 ', '音效    ', '3D 加速        ', '全屏       ')
+            // and gdi42's StringWidth shifts the right-aligned pens to these positions.
+            DrawCnGlyphText(canvas, labelFont, "音乐", 330f, 171f, CnLabelColor);
+            DrawCnGlyphText(canvas, labelFont, "音效", 303f, 198f, CnLabelColor);
+            DrawCnGlyphText(canvas, labelFont, "3D 加速", 328f, 228f, CnLabelColor);
+            DrawCnGlyphText(canvas, labelFont, "全屏", 364f, 260f, CnLabelColor);
+        }
+        else
+        {
+            DrawOptionsLabel(canvas, labelFont, "Music", 186f, 140f, labelColor);
+            DrawOptionsLabel(canvas, labelFont, "Sound FX", 186f, 167f, labelColor);
+            DrawOptionsLabel(canvas, labelFont, "3D Acceleration", 274f, 197f, labelColor);
+            DrawOptionsLabel(canvas, labelFont, "Full Screen", 274f, 229f, labelColor);
+        }
 
         DrawOptionSlider(canvas, OptionsMusicSliderRect, SliderSettingValue(0));
         DrawOptionSlider(canvas, OptionsSfxSliderRect, SliderSettingValue(1));
@@ -2595,11 +2679,14 @@ public partial class LevelScene : Control
             var cnFont = _assets.Font("cn36");
             if (cnFont == null)
                 return;
-            var fill = hover || down ? new Color(0.36f, 1f, 0.24f) : new Color(0.2f, 0.9f, 0.2f);
-            var cnBaseline = rect.Position.Y + offsetY +
-                             (rect.Size.Y - cnFont.Base / 6 - 1 + cnFont.Base) / 2f;
-            DrawFontBaselineCenteredWithOutline(canvas, cnFont, label,
-                rect.Position.X + rect.Size.X * 0.5f + offsetX, cnBaseline, 1f, fill, Colors.Black, 2);
+            // CN 1.0: font3 (cn36) at cell_w advance. cn_12 '返回游戏' native cell top-left
+            // is (325,461): block centre x=397, cell top = rect.y+offsetY(-5)+34. Same
+            // black (-2,-1) glyph-alpha shadow and pure RGB(0,214,0) fill as the buttons.
+            var fill = hover || down ? CnGreenHover : CnGreen;
+            var penX = rect.Position.X + rect.Size.X * 0.5f - 1f -
+                       CnNativeWidth(cnFont, label) * 0.5f + (offsetX + 2f);
+            var cellTop = rect.Position.Y + offsetY + 34f;
+            DrawCnGlyphText(canvas, cnFont, label, penX, cellTop, fill, -2f, -1f);
             return;
         }
         var font = _assets.Font(hover || down ? "DwarvenTodcraft36BrightGreenInset" : "DwarvenTodcraft36GreenInset");

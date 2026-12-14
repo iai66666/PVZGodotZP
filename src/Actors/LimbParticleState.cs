@@ -18,6 +18,7 @@ public sealed class LimbParticleState
     private readonly float _groundY;
     private readonly float _spinSpeedAtSpawn;
     private readonly float _collisionSpinAtSpawn;
+    private float _lastSpinAngleDegrees;
 
     private LimbParticleState(LimbParticleDefinition definition, float x, float y, float groundY,
         float vx, float vy, float spinSpeedAtSpawn, float collisionSpinAtSpawn)
@@ -36,7 +37,14 @@ public sealed class LimbParticleState
     public float Y { get; private set; }
     public float VX { get; private set; }
     public float VY { get; private set; }
+    /// <summary>
+    /// Reanimation-space spin in radians, matching PvzpParticle::mSpinPosition. The original
+    /// particle matrix uses m00=cos(rad), m01=+sin(rad), m10=-sin(rad), m11=cos(rad); in
+    /// Godot's y-down space that is Node2D rotation <c>-Spin</c> (clockwise-positive).
+    /// </summary>
     public float Spin { get; private set; }
+    /// <summary>Rotation to assign to a Godot Node2D drawing the original texture upright.</summary>
+    public float GodotRotation => -Spin;
     public float SpinVelocity { get; private set; }
     public int Age { get; private set; }
 
@@ -116,9 +124,17 @@ public sealed class LimbParticleState
         X += VX;
         Y += VY;
 
-        // mSpinPosition += DEG_TO_RAD(spinSpeed * 0.01) + mSpinVelocity.
+        // PvzpParticle::UpdateParticle:
+        //   mSpinPosition += DEG_TO_RAD(spinSpeed * 0.01 + spinAngle - lastSpinAngle)
+        //                    + mSpinVelocity
+        // FloatTrackEvaluateFromLastTime(lastTime=-1) is 0, so the first update applies the
+        // constant particleSpinAngle once (MoweredZombieArm: -90 degrees); later updates
+        // apply its delta (zero for a constant track). Mower head/other particles default 0.
+        var spinAngle = _definition.SpinAngleDegrees;
+        var spinAngleDelta = spinAngle - _lastSpinAngleDegrees;
+        _lastSpinAngleDegrees = spinAngle;
         var spinSpeed = SpinSpeedAt(t) * 0.01f;
-        Spin += spinSpeed * MathF.PI / 180f + SpinVelocity;
+        Spin += (spinSpeed + spinAngleDelta) * MathF.PI / 180f + SpinVelocity;
 
         Age++;
     }

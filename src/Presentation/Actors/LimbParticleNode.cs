@@ -44,6 +44,14 @@ public partial class LimbParticleNode : Node2D
         _tickHost = host;
         _spawnHostTick = spawnHostTick;
         ManualStep = false;
+        // r10: PvzpParticleEmitter::SpawnParticle ends with UpdateParticle(aParticle)
+        // (PvzpParticle.cpp:468), so the original's very first rendered frame is already
+        // age 1 with launch speed, gravity and particleSpinAngle applied. Godot does not
+        // call _Process on a node added during the current frame's process pass; without
+        // this explicit spawn update the head/arm are shown once at the raw emitter
+        // centre, upright and stationary (looks like the zombie is still there).
+        if (_state is { Expired: false, Age: 0 })
+            StepTick();
     }
     public LimbParticleState? State => _state;
     public bool Finished => _state is null || _state.Expired;
@@ -56,6 +64,22 @@ public partial class LimbParticleNode : Node2D
         ZAsRelative = true;
         ApplyTransform();
         QueueRedraw();
+    }
+
+    /// <summary>
+    /// Bring this tick-driven particle up to the original's state after the given host
+    /// tick: age = hostTick - spawnHostTick + 1. Called once per Bridge.Tick as well as
+    /// from _Process so a particle created during the tick (or when several 100 Hz ticks
+    /// execute inside one rendered frame) never lags behind the simulation until the next
+    /// render frame.
+    /// </summary>
+    public void SyncToHostTick(int nowHostTick)
+    {
+        if (ManualStep || _state is null || _tickHost is null)
+            return;
+        var targetAge = Math.Max(1, nowHostTick - _spawnHostTick + 1);
+        while (!_state.Expired && _state.Age < targetAge)
+            StepTick();
     }
 
     public void StepTick()
@@ -83,9 +107,7 @@ public partial class LimbParticleNode : Node2D
         {
             // SpawnParticle -> UpdateParticle runs once on the spawn tick; afterwards one
             // step per 100 Hz host tick. Render FPS only decides when we sample the age.
-            var targetAge = Math.Max(1, _tickHost.Tick - _spawnHostTick + 1);
-            while (!_state.Expired && _state.Age < targetAge)
-                StepTick();
+            SyncToHostTick(_tickHost.Tick);
             return;
         }
         _accumulator += delta * 100d;
@@ -100,7 +122,9 @@ public partial class LimbParticleNode : Node2D
         if (_state is null)
             return;
         Position = new Vector2(_state.X, _state.Y);
-        Rotation = _state.Spin;
+        // PvzpScaleRotateTransformMatrix uses m01=+sin, m10=-sin: original mSpinPosition
+        // radians are mathematically opposite to Godot's clockwise Node2D.Rotation.
+        Rotation = _state.GodotRotation;
         Scale = new Vector2(_state.Scale, _state.Scale);
     }
 
