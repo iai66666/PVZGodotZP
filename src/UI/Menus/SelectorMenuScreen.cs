@@ -56,6 +56,7 @@ public partial class SelectorMenuScreen : Control
     private StartupLocalization? _localization;
     private ReanimDefinition _selector = null!;
     private ReanimPlayer _menu = null!;
+    private ReanimPlayer? _lockedPreview;
     private ReanimPlayer _background = null!;
     private MenuFont? _font12;
     private MenuFont? _font16;
@@ -312,6 +313,37 @@ public partial class SelectorMenuScreen : Control
         }
         AddChild(_menu);
         _menu.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
+
+        // Locked mode stones are already dark while the tombstone is still rising.
+        // The original selector reanim draws those three tracks; hide them from the
+        // normal menu and draw only those tracks in a constant 128-grey preview.
+        if (!_modesUnlocked)
+        {
+            foreach (var lockedTrack in new[]
+                     {
+                         "SelectorScreen_Survival_button",
+                         "SelectorScreen_Challenges_button",
+                         "SelectorScreen_ZenGarden_button",
+                     })
+                HideTrack(_menu, lockedTrack);
+
+            _lockedPreview = new ReanimPlayer
+            {
+                Name = "LockedModePreview",
+                ZIndex = 30,
+                Tint = new Color(128f / 255f, 128f / 255f, 128f / 255f, 1f),
+                Modulate = Colors.White,
+            };
+            foreach (var track in _selector.Tracks)
+            {
+                if (!track.Name.Equals("SelectorScreen_Survival_button", StringComparison.OrdinalIgnoreCase) &&
+                    !track.Name.Equals("SelectorScreen_Challenges_button", StringComparison.OrdinalIgnoreCase) &&
+                    !track.Name.Equals("SelectorScreen_ZenGarden_button", StringComparison.OrdinalIgnoreCase))
+                    _lockedPreview.HiddenTracks.Add(track.Name);
+            }
+            AddChild(_lockedPreview);
+            _lockedPreview.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
+        }
     }
 
     private void BuildGrass()
@@ -426,6 +458,8 @@ public partial class SelectorMenuScreen : Control
             _menu.HiddenTracks.Add(name);
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
+        if (_lockedPreview != null)
+            _lockedPreview.Visible = false;
         CreateMenuButtons();
         if (_profileName != null)
         {
