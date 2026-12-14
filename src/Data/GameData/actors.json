@@ -51,13 +51,23 @@
       "attackInterval": 150,
       "projectile": "PEA",
       "muzzle": {
-        "follow": "head",
-        "track": "idle_mouth",
-        "offsetX": 31.5,
-        "offsetY": 24.5,
-        "fallbackX": 40,
-        "fallbackY": -5,
-        "evidence": "docs/PRESENTATION_FIDELITY_V2.md; Plant::Fire + GetPeaHeadOffset (original muzzle = stem + (24,-33)); track is sampled every frame by the Actor sprite"
+        "follow": "body",
+        "track": "anim_stem",
+        "offsetX": 24.0,
+        "offsetY": -33.0,
+        "offsetInPixels": true,
+        "fallbackX": 64.0,
+        "fallbackY": 13.0,
+        "evidence": "Plant.cpp Plant::Fire: aOriginX=mX+GetPeaHeadOffset().x+24, aOriginY=mY+GetPeaHeadOffset().y-33; GetPeaHeadOffset only returns body anim_stem mTransX/mTransY (not scaled by the track's 0.555), so the offsets are raw board pixels; Projectile::Draw uses the 28x28 image top-left at mPos, so the pea centre lands on the mouth tip"
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 54.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51), day type 0, drawn before the body; LevelRuntime plants at rowY-3, so the actor-local anchor is (-3, 51+3)"
       },
       "shoot": {
         "layer": "head",
@@ -310,13 +320,23 @@
       "attackInterval": 150,
       "projectile": "SNOW_PEA",
       "muzzle": {
-        "follow": "head",
-        "track": "SnowPea_mouth",
-        "offsetX": 31.5,
-        "offsetY": 24.5,
-        "fallbackX": 40,
-        "fallbackY": -5,
-        "evidence": "docs/PRESENTATION_FIDELITY_V2.md; Plant::Fire + GetPeaHeadOffset (original muzzle = stem + (24,-33)); track is sampled every frame by the Actor sprite"
+        "follow": "body",
+        "track": "anim_stem",
+        "offsetX": 24.0,
+        "offsetY": -33.0,
+        "offsetInPixels": true,
+        "fallbackX": 64.0,
+        "fallbackY": 13.0,
+        "evidence": "Plant.cpp Plant::Fire: SNOW_PEA uses the same +24,-33 body anim_stem muzzle as P_01; GetPeaHeadOffset returns raw mTransX/mTransY"
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 54.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51) for day; actor-local anchor includes the scene's rowY-3 plant origin"
       },
       "shoot": {
         "layer": "head",
@@ -427,13 +447,23 @@
       "attackInterval": 150,
       "projectile": "PEA",
       "muzzle": {
-        "follow": "head",
-        "track": "idle_mouth",
-        "offsetX": 31.5,
-        "offsetY": 24.5,
-        "fallbackX": 40,
-        "fallbackY": -5,
-        "evidence": "docs/PRESENTATION_FIDELITY_V2.md; Plant::Fire + GetPeaHeadOffset (original muzzle = stem + (24,-33)); track is sampled every frame by the Actor sprite"
+        "follow": "body",
+        "track": "anim_stem",
+        "offsetX": 24.0,
+        "offsetY": -33.0,
+        "offsetInPixels": true,
+        "fallbackX": 64.0,
+        "fallbackY": 13.0,
+        "evidence": "Plant.cpp Plant::Fire: REPEATER uses the same +24,-33 body anim_stem muzzle as P_01; GetPeaHeadOffset returns raw mTransX/mTransY"
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 54.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow: IMAGE_PLANTSHADOW centred at (mX-3, mY+51) for day; actor-local anchor includes the scene's rowY-3 plant origin"
       },
       "shoot": {
         "layer": "head",
@@ -1666,6 +1696,15 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 23.0,
+        "offsetY": 92.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",
@@ -1951,6 +1990,15 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 23.0,
+        "offsetY": 92.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",
@@ -2113,6 +2161,15 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 23.0,
+        "offsetY": 92.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",
@@ -2275,6 +2332,15 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 23.0,
+        "offsetY": 92.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "Zombie::DrawShadow normal branch: IMAGE_PLANTSHADOW centred at (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3; GroundShadowLayer draws it in world space so it stays below every actor and does not inherit the scene rowY-40 actor origin"
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",

@@ -26,11 +26,28 @@ public partial class LevelScene : Control
     private const int SeedPacketY = 8;
     private const int SeedPacketWidth = 50;
     private const int SeedPacketHeight = 70;
+    // Source SeedPacket::Draw: cooldown darkens 68*percentDark+2 px; a selected
+    // packet is Deactivate()d (mRefreshTime=0), so percentDark=1 and the whole card
+    // is darkened. There is no selection outline.
+    private static readonly Color CardDarkTint = new(64 / 255f, 64 / 255f, 64 / 255f, 1f);
     // ReanimPlayer transform-origin correction so its content lands on the original
     // cached-mower ink bbox. Calibrated against en_24 row2: x=0..43, y=331..380.
     private const float MowerScreenOffsetX = 14f;
     private const float MowerScreenOffsetY = 1f;
+    private const float MowerShadowWidth = 86f;
+    private const float MowerShadowHeight = 36f;
     private static readonly Rect2 MenuRect = new(681, 0, 117, 28);
+
+    // en_05/cn_12 pause menu: the MENU tombstone is a 470x510 crop at (165,40).
+    private static readonly Rect2 PausePanelRect = new(165, 40, 470, 510);
+    private static readonly Rect2 PauseRestartRect = new(298, 349, 212, 37);
+    private static readonly Rect2 PauseMainMenuRect = new(298, 387, 212, 37);
+    private static readonly Rect2 PauseBackToGameRect = new(218, 440, 366, 74);
+
+    // GAME PAUSED dialog: LawnApp::DoPauseDialog (Space). 420x317 stone frame,
+    // centred at (190,142); one footer Resume button.
+    private static readonly Rect2 PauseDialogRect = new(190, 142, 420, 317);
+    private static readonly Rect2 PauseDialogButtonRect = new(250, 377, 300, 46);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -66,6 +83,8 @@ public partial class LevelScene : Control
     private LevelDrawLayer _hudLayer = null!;
     private LevelDrawLayer _tooltipLayer = null!;
     private LevelDrawLayer _overlayLayer = null!;
+    private LevelDrawLayer _awardLayer = null!;
+    private LevelDrawLayer _pauseLayer = null!;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
     private readonly Dictionary<int, ReanimPlayer> _sunViews = new();
@@ -90,6 +109,13 @@ public partial class LevelScene : Control
     private bool _notMigrated;
     private LevelDrawLayer? _notMigratedLayer;
     private bool _paused;
+    private bool _pauseDialog;
+    private bool _treePaused;
+    private string _demo = string.Empty;
+    private bool _demoCardSelected;
+    private bool _demoPauseOpened;
+    private bool _demoAwardStarted;
+    private bool _demoAwardCollected;
     // Source SeedPacket::MouseDown sets mOutOfMoneyCounter=70 on a failed purchase;
     // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
     private int _sunMoneyFlashUntilTick = -1;
@@ -103,6 +129,9 @@ public partial class LevelScene : Control
     public override void _Ready()
     {
         Name = "LevelScene";
+        // The scene keeps processing while _paused so the pause MENU stays live;
+        // all gameplay nodes inherit Pausable and freeze with GetTree().Paused.
+        ProcessMode = ProcessModeEnum.Always;
         MouseFilter = MouseFilterEnum.Stop;
         ParseArguments(OS.GetCmdlineUserArgs());
         if (!_levelFromArgs)
@@ -225,9 +254,13 @@ public partial class LevelScene : Control
         AddChild(_mowerShadowLayer);
 
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
+        _decorLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_decorLayer);
 
         _entityRoot = new Node2D { Name = "EntityRoot", ZIndex = 5 };
+        // Explicit Pausable (not Inherit) because LevelScene itself is Always so the
+        // pause MENU stays live; every gameplay/reanim node under here must stop.
+        _entityRoot.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
@@ -247,6 +280,7 @@ public partial class LevelScene : Control
         // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
         // Godot only needs the relative order; particles are +1 and draw on top.
         _sodRollLayer = new Node2D { Name = "SodRollLayer", ZIndex = 30 };
+        _sodRollLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_sodRollLayer);
 
         _sodParticles = new LevelSodParticleNode
@@ -254,6 +288,7 @@ public partial class LevelScene : Control
             Name = "SodParticles",
             ZIndex = 31, // source 400001
             Origin = new Vector2(35f, 348f),
+            ProcessMode = ProcessModeEnum.Pausable,
         };
         AddChild(_sodParticles);
 
@@ -273,6 +308,24 @@ public partial class LevelScene : Control
         _overlayLayer.ZIndex = 60;
         _overlayLayer.DrawAction = DrawOverlay;
         AddChild(_overlayLayer);
+
+        // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
+        // the falling/growing award packet is above the bank and suns. The pause MENU
+        // is the topmost widget (Source: board options dialog above everything).
+        _awardLayer = new LevelDrawLayer { Name = "AwardLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _awardLayer.ZIndex = 62;
+        _awardLayer.DrawAction = DrawAward;
+        AddChild(_awardLayer);
+
+        _pauseLayer = new LevelDrawLayer { Name = "PauseLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _pauseLayer.ZIndex = 70;
+        _pauseLayer.DrawAction = DrawPauseMenu;
+        AddChild(_pauseLayer);
+
+        // Draw nodes must keep repainting while the tree is paused (the pause panel
+        // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
+        foreach (var layer in new[] { _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer, _awardLayer, _pauseLayer })
+            layer.ProcessMode = ProcessModeEnum.Always;
     }
 
     private void RebuildActorsAndRuntime()
@@ -434,8 +487,8 @@ public partial class LevelScene : Control
             return;
         }
         _frames++;
-        if (!_paused)
-            _runtime.Advance(delta);
+        AdvanceRuntime(delta);
+        HandleDemoHooks();
         if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
             ConfirmChooser(AllChooserPool());
         _entityRoot.Position = new Vector2(-_runtime.CameraX, 0f);
@@ -447,6 +500,8 @@ public partial class LevelScene : Control
         _hudLayer.QueueRedraw();
         _tooltipLayer.QueueRedraw();
         _overlayLayer.QueueRedraw();
+        _awardLayer.QueueRedraw();
+        _pauseLayer.QueueRedraw();
         _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
@@ -457,6 +512,13 @@ public partial class LevelScene : Control
             _notified = true;
             GetNodeOrNull<Node>("/root/StartupTransition")?.Call("NotifyBattleReady");
         }
+    }
+
+    /// <summary>Gameplay tick advancement, gated by the pause MENU.</summary>
+    private void AdvanceRuntime(double delta)
+    {
+        if (!_paused)
+            _runtime.Advance(delta);
     }
 
     private void UpdateDecorNodes()
@@ -582,6 +644,23 @@ public partial class LevelScene : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (_paused)
+        {
+            if (@event is InputEventMouseMotion)
+            {
+                _pauseLayer.QueueRedraw();
+                return;
+            }
+            if (@event is InputEventMouseButton pauseButton && pauseButton.Pressed)
+            {
+                if (pauseButton.ButtonIndex == MouseButton.Left)
+                    HandlePauseClick(pauseButton.Position);
+                else if (pauseButton.ButtonIndex == MouseButton.Right)
+                    SetPaused(false);
+                AcceptEvent();
+            }
+            return;
+        }
         if (@event is InputEventMouseMotion motion)
         {
             _ = motion;
@@ -624,12 +703,14 @@ public partial class LevelScene : Control
     {
         if (MenuRect.HasPoint(position))
         {
-            _paused = !_paused;
+            SetPaused(!_paused);
             return;
         }
-        if (_paused)
+        if (_runtime.LevelAwardActive)
         {
-            _paused = false;
+            // Coin::MouseDown for COIN_FINAL_SEED_PACKET: click it before anything else.
+            if (LevelAwardHitRect().HasPoint(position))
+                _runtime.CollectLevelAward();
             return;
         }
         if (_runtime.CollectSunAt(position))
@@ -673,6 +754,13 @@ public partial class LevelScene : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_paused)
+        {
+            if (key.Keycode is Key.Escape or Key.Space)
+                SetPaused(false);
+            AcceptEvent();
+            return;
+        }
         if (_notMigrated)
         {
             if (key.Keycode is Key.Escape or Key.Enter or Key.Space)
@@ -687,7 +775,9 @@ public partial class LevelScene : Control
             case Key.Escape:
                 if (_runtime.Phase == LevelPhase.Battle)
                 {
-                    _paused = !_paused;
+                    // LawnApp: ESC opens the in-level options MENU (en_05), not the
+                    // GAME PAUSED dialog; both freeze the board.
+                    SetPaused(true, dialog: false);
                     AcceptEvent();
                     return;
                 }
@@ -707,6 +797,14 @@ public partial class LevelScene : Control
             }
             case Key.Space:
             case Key.Enter:
+                if (_runtime.Phase == LevelPhase.Battle)
+                {
+                    // LawnApp::DoPauseDialog: Space shows GAME PAUSED and Board+0x164
+                    // freezes every entity update.
+                    SetPaused(true, dialog: true);
+                    AcceptEvent();
+                    return;
+                }
                 if (_runtime.Phase == LevelPhase.Intro)
                     _runtime.SkipIntro();
                 else if (_runtime.Phase == LevelPhase.LawnLay)
@@ -717,6 +815,20 @@ public partial class LevelScene : Control
                     ConfirmChooser(AllChooserPool());
                 AcceptEvent();
                 break;
+        }
+    }
+
+    /// <summary>While GetTree().Paused is set, _UnhandledKeyInput is not delivered to
+    /// Pausable nodes; this Always node still gets _Input and can close the MENU.</summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (!_paused)
+            return;
+        if (@event is InputEventKey key && key.Pressed && !key.Echo &&
+            key.Keycode is Key.Escape or Key.Space)
+        {
+            SetPaused(false);
+            GetViewport().SetInputAsHandled();
         }
     }
 
@@ -776,15 +888,266 @@ public partial class LevelScene : Control
                 continue;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
-            var (shadowX, shadowY) = LevelSceneMath.MowerShadowAnchor(_runtime.MowerX(row), mowerY);
-            var center = new Vector2(shadowX - _runtime.CameraX, shadowY);
-            // PvzpDrawImageCelCenterScaledF: source anchor is the center of plantshadow.png.
-            var size = new Vector2(86f, 36f);
+            var rect = MowerShadowRect(_runtime.MowerX(row), mowerY, _runtime.CameraX);
+            // Source FUN_00458a80@0x458a80 calls the cel-scaled draw helper with
+            // (mPosX-7, mPosY-yOffset+47); that helper treats the pair as the cel's
+            // TOP-LEFT, not its centre (PvzpDrawImageCelScaledF). Centring it here
+            // pushed the 86x36 shadow off-screen behind the mower. The texture is
+            // already a translucent grey shadow, so draw it untinted at 1:1.
             if (shadow != null)
-                canvas.DrawTextureRect(shadow, new Rect2(center - size * 0.5f, size), false,
-                    new Color(0f, 0f, 0f, 0.38f));
+                canvas.DrawTextureRect(shadow, rect, false, Colors.White);
             else
-                canvas.DrawCircle(center, 18, new Color(0f, 0f, 0f, 0.28f));
+                canvas.DrawCircle(rect.GetCenter(), 18, new Color(0f, 0f, 0f, 0.28f));
+        }
+    }
+
+    private static Rect2 MowerShadowRect(float mowerX, float mowerY, float cameraX)
+    {
+        var (shadowX, shadowY) = LevelSceneMath.MowerShadowAnchor(mowerX, mowerY);
+        return new Rect2(shadowX - cameraX, shadowY, MowerShadowWidth, MowerShadowHeight);
+    }
+
+    // ---------------------------------------------------------------------
+    // Pause MENU (Source: in-level options dialog, en_05/cn_12)
+    // ---------------------------------------------------------------------
+    private void DrawPauseMenu(CanvasItem canvas)
+    {
+        if (!_paused)
+            return;
+        if (_pauseDialog)
+        {
+            DrawPauseDialog(canvas);
+            return;
+        }
+        var panel = _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png");
+        if (panel != null)
+        {
+            canvas.DrawTextureRect(panel, PausePanelRect, false);
+            return;
+        }
+
+        // Texture-free fallback; only used if the generated pause_panel.png is absent.
+        var rect = new Rect2(188, 60, 423, 480);
+        canvas.DrawRect(rect, new Color(0.18f, 0.18f, 0.25f, 0.97f));
+        canvas.DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 2f)), new Color(0.38f, 0.39f, 0.52f));
+        _fontHint?.DrawCenteredWithOutline(canvas, _loc.Text("PAUSED", "MENU"),
+            new Vector2(400, 130), 1.0f, UiCream, Colors.Black, 3);
+        _fontSmall?.DrawCentered(canvas, _loc.Text("RESUME_GAME", "Back to Game"),
+            PauseBackToGameRect.GetCenter(), 0.8f, UiCream);
+        _fontSmall?.DrawCentered(canvas, _loc.Text("RESTART_LEVEL", "Restart Level"),
+            PauseRestartRect.GetCenter(), 0.7f, UiCream);
+        _fontSmall?.DrawCentered(canvas, _loc.Text("MAIN_MENU_BUTTON", "Main Menu"),
+            PauseMainMenuRect.GetCenter(), 0.7f, UiCream);
+    }
+
+    /// <summary>
+    /// LawnApp::DoPauseDialog (Space): a centred stone dialog with GAME PAUSED /
+    /// Click to resume game / Resume Game. Board+0x164 is set by the original, so
+    /// every entity update stops; GetTree().Paused reproduces that here.
+    /// </summary>
+    private void DrawPauseDialog(CanvasItem canvas)
+    {
+        var frame = _assets.Texture("dialog_pause.png");
+        if (frame != null)
+            canvas.DrawTextureRect(frame, PauseDialogRect, false);
+        else
+        {
+            canvas.DrawRect(PauseDialogRect, new Color(0.16f, 0.17f, 0.22f, 0.98f));
+            canvas.DrawRect(PauseDialogRect, new Color(0.45f, 0.46f, 0.6f), false, 4f);
+        }
+
+        var title = _loc.IsChinese ? _loc.Text("GAME_PAUSED", "游戏暂停") : "GAME PAUSED";
+        var body = _loc.IsChinese ? _loc.Text("CLICK_TO_RESUME", "点击返回游戏") : "Click to resume game";
+        var button = _loc.IsChinese ? _loc.Text("RESUME_GAME", "返回游戏") : "Resume Game";
+        var titleFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
+        titleFont?.DrawCenteredWithOutline(canvas, title, new Vector2(400, 222),
+            _loc.IsChinese ? 1.25f : 1.35f,
+            new Color(0.906f, 0.706f, 0.322f), Colors.Black, 2);
+        _fontSmall?.DrawCenteredWithOutline(canvas, body, new Vector2(400, 286),
+            _loc.IsChinese ? 0.95f : 0.9f,
+            new Color(0.96f, 0.93f, 0.78f), Colors.Black, 2);
+
+        var left = _assets.Texture("button_left.png");
+        var middle = _assets.Texture("button_middle.png");
+        var right = _assets.Texture("button_right.png");
+        var buttonRect = PauseDialogButtonRect;
+        if (left != null && middle != null && right != null)
+        {
+            canvas.DrawTexture(left, buttonRect.Position);
+            for (var x = buttonRect.Position.X + 36f; x < buttonRect.End.X - 35f; x += 46f)
+                canvas.DrawTexture(middle, new Vector2(x, buttonRect.Position.Y));
+            canvas.DrawTexture(right, new Vector2(buttonRect.End.X - 35f, buttonRect.Position.Y));
+        }
+        else
+        {
+            canvas.DrawRect(buttonRect, new Color(0.3f, 0.31f, 0.4f));
+        }
+        _fontSmall?.DrawCenteredWithOutline(canvas, button, buttonRect.GetCenter(),
+            _loc.IsChinese ? 1.1f : 1.0f,
+            new Color(0.12f, 0.82f, 0.12f), Colors.Black, 2);
+    }
+
+    private void HandlePauseClick(Vector2 position)
+    {
+        if (_pauseDialog)
+        {
+            if (PauseDialogRect.HasPoint(position))
+                SetPaused(false);
+            return;
+        }
+        if (PauseBackToGameRect.HasPoint(position))
+        {
+            SetPaused(false);
+            return;
+        }
+        if (PauseRestartRect.HasPoint(position))
+        {
+            SetPaused(false);
+            RestartLevel();
+            return;
+        }
+        if (PauseMainMenuRect.HasPoint(position))
+        {
+            SetPaused(false);
+            GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+        }
+    }
+
+    private void SetPaused(bool paused, bool dialog = false)
+    {
+        if (_paused == paused)
+            return;
+        if (paused && _runtime.Phase != LevelPhase.Battle)
+            return;
+        _paused = paused;
+        _pauseDialog = paused && dialog;
+        _treePaused = paused;
+        GetTree().Paused = paused;
+        _pauseLayer.QueueRedraw();
+        if (paused)
+        {
+            _audio.PlaySfx("pause.ogg", -4f);
+            GD.Print($"LEVEL pause OPEN mode={(_pauseDialog ? "dialog" : "menu")} " +
+                     $"battle={_runtime.BattleTick} treePaused={GetTree().Paused}");
+        }
+        else
+        {
+            _audio.PlaySfx("buttonclick.ogg", -6f);
+            GD.Print($"LEVEL pause CLOSE battle={_runtime.BattleTick} treePaused={GetTree().Paused}");
+        }
+    }
+
+    private void RestartLevel()
+    {
+        GetTree().Paused = false;
+        _treePaused = false;
+        var current = GetTree().CurrentScene;
+        if (current == this || current == GetParent())
+            GetTree().ReloadCurrentScene();
+        else
+            GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_treePaused)
+            GetTree().Paused = false;
+        _treePaused = false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Level award packet (Source: CoinType::COIN_FINAL_SEED_PACKET)
+    // ---------------------------------------------------------------------
+    private Rect2 LevelAwardHitRect()
+    {
+        var scale = _runtime.LevelAwardScale;
+        return new Rect2(_runtime.LevelAwardX, _runtime.LevelAwardY,
+            SeedPacketWidth * scale, SeedPacketHeight * scale).Grow(4f);
+    }
+
+    private void DrawAward(CanvasItem canvas)
+    {
+        var fade = _runtime.LevelAwardFadeAlpha;
+        if (fade > 0.001f)
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, fade));
+        if (!_runtime.LevelAwardActive)
+            return;
+
+        var x = _runtime.LevelAwardX;
+        var y = _runtime.LevelAwardY;
+        var scale = _runtime.LevelAwardScale;
+        var pulse = 0.9f + 0.1f * Mathf.Sin(_runtime.LevelAwardAge * 0.12f);
+        var glow = _assets.Texture("AwardPickupGlow.png");
+        if (glow != null && (_runtime.LevelAwardLanded || _runtime.LevelAwardCollecting))
+        {
+            // PARTICLE_SEED_PACKET uses IMAGE_AWARDPICKUPGLOW; keep it behind/around
+            // the clickable packet (Coin::UpdateFall anchors the particle on the coin).
+            var size = new Vector2(190f * pulse, 190f * pulse);
+            var center = new Vector2(x + SeedPacketWidth * 0.5f, y + SeedPacketHeight * 0.5f);
+            canvas.DrawTextureRect(glow, new Rect2(center - size * 0.5f, size), false,
+                new Color(1f, 1f, 1f, 0.95f));
+        }
+
+        var packet = CardPacket(_runtime.LevelAwardSeedId);
+        if (packet == null)
+            return;
+        var w = SeedPacketWidth * scale;
+        var h = SeedPacketHeight * scale;
+        // Coin::Draw: DrawSeedPacket at 0.5*(mWidth - mScale*mWidth) + mPosX etc.
+        var rect = new Rect2(x + (SeedPacketWidth - w) * 0.5f, y + (SeedPacketHeight - h) * 0.5f, w, h);
+        canvas.DrawTextureRect(packet, rect, false, Colors.White);
+    }
+
+    private void HandleDemoHooks()
+    {
+        if (string.IsNullOrWhiteSpace(_demo) || _notMigrated)
+            return;
+        switch (_demo)
+        {
+            case "select-card":
+                if (!_demoCardSelected && _runtime.Phase == LevelPhase.Battle &&
+                    _runtime.SeedBankSlideOffsetY > -0.5f)
+                {
+                    _runtime.SelectBattleCard(0);
+                    _demoCardSelected = true;
+                    GD.Print("LEVEL demo select-card selected slot 0");
+                }
+                break;
+            case "pause":
+                if (!_demoPauseOpened && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 150)
+                {
+                    SetPaused(true, dialog: true);
+                    _demoPauseOpened = true;
+                }
+                break;
+            case "pause-late":
+                if (!_demoPauseOpened && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 2500)
+                {
+                    SetPaused(true, dialog: true);
+                    _demoPauseOpened = true;
+                }
+                break;
+            case "options":
+                if (!_demoPauseOpened && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 150)
+                {
+                    SetPaused(true, dialog: false);
+                    _demoPauseOpened = true;
+                }
+                break;
+            case "award":
+            case "award-drop":
+                if (!_demoAwardStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
+                {
+                    _demoAwardStarted = true;
+                    _runtime.StartLevelAwardForTest(400f, 240f);
+                }
+                else if (_demo == "award" && _demoAwardStarted && !_demoAwardCollected && _runtime.LevelAwardLanded &&
+                         _runtime.LevelAwardLandedTicks >= 45)
+                {
+                    _demoAwardCollected = true;
+                    _runtime.CollectLevelAward();
+                }
+                break;
         }
     }
 
@@ -919,18 +1282,22 @@ public partial class LevelScene : Control
                     }
                 }
 
-                if (card.Cooldown > 0 && card.Recharge > 0)
+                var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
+                var darkHeight = CardDarkHeight(selected, card.Cooldown, card.Recharge);
+                if (darkHeight > 0f)
                 {
-                    var ratio = card.Cooldown / (float)card.Recharge;
-                    var darkHeight = Mathf.Clamp(68f * ratio + 2f, 0f, 70f);
-                    canvas.DrawRect(new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight),
-                        new Color(0f, 0f, 0f, 0.55f));
+                    // Source SeedPacket::Draw redraws the packet cel colorized RGB(64,64,64)
+                    // clipped to the cooldown height; a selected packet uses the same
+                    // pass at fraction 1.0 (full card), never a DrawRect/outline.
+                    var darkRect = new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight);
+                    if (packet != null)
+                        canvas.DrawTextureRectRegion(packet, darkRect,
+                            new Rect2(0f, 0f, art.Size.X, darkHeight), CardDarkTint);
+                    else
+                        canvas.DrawRect(darkRect, new Color(0.25f, 0.25f, 0.25f, 0.9f));
                 }
                 // Unaffordable packets were already grayed above with the source 128
                 // colorize; a failed click only adds the buzzer + sun-counter flash.
-
-                if (card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex)
-                    canvas.DrawRect(art.Grow(1), new Color(1f, 0.92f, 0.35f, 0.8f), false, 2);
             }
 
             if (_fontSun != null)
@@ -950,7 +1317,6 @@ public partial class LevelScene : Control
 
         if (_runtime.Phase != LevelPhase.Battle)
         {
-            DrawPauseOverlay(canvas);
             return;
         }
 
@@ -976,7 +1342,6 @@ public partial class LevelScene : Control
         {
             if (hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0)
             {
-                DrawPauseOverlay(canvas);
                 return;
             }
             canvas.DrawRect(new Rect2(0, hintBand.Y, ReferenceWidth, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
@@ -1001,12 +1366,26 @@ public partial class LevelScene : Control
                 new Vector2(400, hintBand.Y + hintBand.Height / 2f), 0.8f,
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
         }
-        DrawPauseOverlay(canvas);
     }
 
     /// <summary>SeedBank::Draw: red while mOutOfMoneyCounter &gt; 0 and counter%20 &lt; 10.</summary>
     private static bool SunMoneyFlashOn(int remainingTicks) =>
         remainingTicks > 0 && remainingTicks % 20 < 10;
+
+    /// <summary>
+    /// SeedPacket::Draw darkening: cooldown uses 68*percentDark+2 px; selecting a
+    /// packet calls Deactivate() (mRefreshTime=0) so the whole 70 px card darkens.
+    /// The original has no selection outline.
+    /// </summary>
+    private static float CardDarkHeight(bool selected, int cooldownTicks, int rechargeTicks)
+    {
+        if (selected)
+            return SeedPacketHeight;
+        if (cooldownTicks <= 0 || rechargeTicks <= 0)
+            return 0f;
+        var ratio = cooldownTicks / (float)rechargeTicks;
+        return Mathf.Clamp(68f * ratio + 2f, 0f, SeedPacketHeight);
+    }
 
     private bool SunMoneyIsRed() => SunMoneyFlashOn(_sunMoneyFlashUntilTick - _runtime.Tick);
 
@@ -1165,17 +1544,6 @@ public partial class LevelScene : Control
             new Vector2(739, 10), 1.0f, new Color(0.25f, 0.95f, 0.2f), Colors.Black, 2);
     }
 
-    private void DrawPauseOverlay(CanvasItem canvas)
-    {
-        if (!_paused)
-            return;
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
-        _fontHint?.DrawCenteredWithOutline(canvas, _loc.Text("PAUSED", "PAUSED"),
-            new Vector2(400, 280), 1.0f, UiCream, Colors.Black, 3);
-        _fontSmall?.DrawCentered(canvas, _loc.Text("CLICK_TO_RESUME", "Click to resume"),
-            new Vector2(400, 330), 0.8f, UiCream);
-    }
-
     private void DrawFlagMeter(CanvasItem canvas)
     {
         if (!IsFlagMeterVisible())
@@ -1268,11 +1636,23 @@ public partial class LevelScene : Control
         if (art != null)
         {
             canvas.DrawTextureRect(art, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false);
-            return;
         }
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.72f));
-        _fontHint?.DrawCenteredWithOutline(canvas, fallback, new Vector2(400, 280), 0.9f,
-            UiCream, Colors.Black, 3);
+        else
+        {
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.72f));
+            _fontHint?.DrawCenteredWithOutline(canvas, fallback, new Vector2(400, 280), 0.9f,
+                UiCream, Colors.Black, 3);
+        }
+
+        // AwardScreen ctor: mFadeInCounter=180; Draw fills white with alpha
+        // AnimateCurve(180,0,counter,255,0), so the award page starts black and
+        // fades in over 1.8 s after the packet flight.
+        if (_runtime.Phase == LevelPhase.Won)
+        {
+            var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / 180f, 0f, 1f);
+            if (fade > 0.001f)
+                canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, fade));
+        }
     }
 
     private void DrawChooser(CanvasItem canvas)
@@ -1294,7 +1674,15 @@ public partial class LevelScene : Control
             else
                 canvas.DrawRect(cell.Grow(-3), new Color(0.16f, 0.12f, 0.08f));
             if (selected.Contains(plant))
-                canvas.DrawRect(cell.Grow(-2), new Color(1f, 0.92f, 0.35f, 0.9f), false, 2);
+            {
+                // SeedChooserScreen draws chosen seeds as the same RGB(64,64,64)
+                // darkened packet in the grid, not outlined.
+                var packetRect = new Rect2(cell.Position + new Vector2(17, 5), new Vector2(50, 70));
+                if (packet != null)
+                    canvas.DrawTextureRect(packet, packetRect, false, CardDarkTint);
+                else
+                    canvas.DrawRect(packetRect, new Color(0.25f, 0.25f, 0.25f, 0.9f));
+            }
         }
         var required = RequiredChooserCount();
         if (_fontSmall != null)
@@ -1598,6 +1986,41 @@ public partial class LevelScene : Control
             _runtime.Step();
         Check("sun arrives then adds money", _runtime.Sun >= sunBefore + 25);
 
+        Check("mower shadow is source top-left cel rect",
+            MowerShadowRect(10f, 300f, 0f) == new Rect2(3f, 347f, MowerShadowWidth, MowerShadowHeight));
+        Check("selected packet uses full cooldown dark, no outline",
+            CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
+            CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&
+            Math.Abs(CardDarkHeight(selected: false, cooldownTicks: 375, rechargeTicks: 750) - 36f) < 0.01f);
+        Check("pause menu panel asset present",
+            _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png") != null);
+        Check("GAME PAUSED dialog asset and Space mode present",
+            _assets.Texture("dialog_pause.png") != null);
+        var tickBeforePause = _runtime.Tick;
+        SetPaused(true, dialog: true);
+        AdvanceRuntime(1.0);
+        Check("Space GAME PAUSED freezes all entity updates",
+            _runtime.Tick == tickBeforePause && _paused && _pauseDialog && GetTree().Paused &&
+            ProcessMode == ProcessModeEnum.Always);
+        SetPaused(false);
+        Check("resume clears tree pause", !GetTree().Paused && _runtime.Tick == tickBeforePause);
+        SetPaused(true, dialog: false);
+        Check("ESC Menu pause opens the options tombstone", _paused && !_pauseDialog && GetTree().Paused);
+        SetPaused(false);
+
+        Check("1-1 reward seed is SUNFLOWER",
+            _definition.Reward?.Seeds.FirstOrDefault() == "SUNFLOWER");
+        Check("level award drops at the last zombie", _runtime.StartLevelAwardForTest(400f, 240f) &&
+            _runtime.LevelAwardActive && _runtime.LevelAwardSeedId == "SUNFLOWER");
+        for (var i = 0; i < 300 && !_runtime.LevelAwardLanded; i++)
+            _runtime.Step();
+        Check("level award lands on the lawn", _runtime.LevelAwardLanded && !_runtime.LevelAwardCollecting);
+        Check("level award can be clicked/collected", _runtime.CollectLevelAward() && _runtime.LevelAwardCollecting);
+        for (var i = 0; i < 650; i++)
+            _runtime.Step();
+        Check("packet flight/growth hands over to the award screen",
+            _runtime.Phase == LevelPhase.Won && _runtime.AwardScreenTicks > 0);
+
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
     }
@@ -1660,6 +2083,9 @@ public partial class LevelScene : Control
                     break;
                 case "auto-chooser":
                     _autoChooser = true;
+                    break;
+                case "demo":
+                    _demo = value.Trim().ToLowerInvariant();
                     break;
                 case "max-fps":
                     if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fps))

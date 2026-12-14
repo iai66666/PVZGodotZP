@@ -85,7 +85,8 @@ public abstract partial class Actor : Node2D
             Sprite = CreateSprite();
             Sprite.Name = "Sprite";
             AddChild(Sprite);
-            Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance, state.Definition.Attachment, state.Definition.Muzzle);
+            Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance,
+                state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow);
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
@@ -126,6 +127,7 @@ public abstract partial class Actor : Node2D
             ZIndex = State.Row * 10 + (State.IsZombie ? 1 : 0);
         }
         Sprite?.SetVariant(State.Variant);
+        Sprite?.SetShadowVisible(State.IsAlive);
 
         ApplyVisualState();
 

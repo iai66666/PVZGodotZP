@@ -12,6 +12,13 @@ public interface IMuzzleSpace
 {
     bool HasTrack(string track);
     ActorPoint GetTrackPointLocal(string track, float offsetX, float offsetY);
+
+    /// <summary>
+    /// Track translation only (no track-space offset). Used by the original
+    /// Plant::GetPeaHeadOffset contract, where Plant::Fire adds raw board-pixel offsets
+    /// after mTransX/mTransY instead of scaling them through the track matrix.
+    /// </summary>
+    ActorPoint GetTrackOriginLocal(string track);
 }
 
 /// <summary>
@@ -39,7 +46,15 @@ public static class MuzzleSolver
             return false;
         }
 
-        point = space.GetTrackPointLocal(muzzle.Track, muzzle.OffsetX, muzzle.OffsetY);
+        // Plant::GetPeaHeadOffset returns only the current track translation; Plant::Fire
+        // then adds (24,-33) in board pixels (P_01/P_06/P_08). Applying those through the
+        // stem matrix would scale them by 0.555 and put the pea below the mouth.
+        point = muzzle.OffsetInPixels
+            ? OriginPlusPixels(space.GetTrackOriginLocal(muzzle.Track), muzzle.OffsetX, muzzle.OffsetY)
+            : space.GetTrackPointLocal(muzzle.Track, muzzle.OffsetX, muzzle.OffsetY);
         return true;
     }
+
+    private static ActorPoint OriginPlusPixels(ActorPoint origin, float offsetX, float offsetY) =>
+        new(origin.X + offsetX, origin.Y + offsetY);
 }

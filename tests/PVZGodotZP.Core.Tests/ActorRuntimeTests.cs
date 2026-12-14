@@ -205,6 +205,26 @@ public class ActorRuntimeTests
     }
 
     [Fact]
+    public void MuzzleSolver_PixelOffsetsAreNotScaledByTheTrack()
+    {
+        // Plant::GetPeaHeadOffset returns only anim_stem's mTransX/mTransY; Plant::Fire then
+        // adds (24,-33) board pixels. The stem's 0.555 track scale must not shrink them.
+        var body = new FakeTrackSpace("anim_stem") { Point = new ActorPoint(42f, 46f) };
+        var muzzle = new MuzzleDefinition
+        {
+            Follow = "body",
+            Track = "anim_stem",
+            OffsetX = 24f,
+            OffsetY = -33f,
+            OffsetInPixels = true,
+        };
+
+        Assert.True(MuzzleSolver.TryResolve(muzzle, null, body, out var point));
+        Assert.Equal(66f, point.X, 3);
+        Assert.Equal(13f, point.Y, 3);
+    }
+
+    [Fact]
     public void ZombiePreviewIdleVariantsMatchSource()
     {
         var catalog = Catalog;
@@ -484,6 +504,7 @@ public class ActorRuntimeTests
         public bool HasTrack(string trackName) => string.Equals(trackName, Track, StringComparison.Ordinal);
         public ActorPoint GetTrackPointLocal(string trackName, float offsetX, float offsetY) =>
             new(Point.X + offsetX, Point.Y + offsetY);
+        public ActorPoint GetTrackOriginLocal(string trackName) => Point;
     }
 
     private sealed class RecordingHost : IActorHost

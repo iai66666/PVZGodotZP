@@ -3,6 +3,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Combat;
 
 namespace PVZGodotZP.Level;
 
@@ -20,6 +21,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     private readonly ActorCatalog? _catalog;
     private Node2D? _entityLayer;
     private IActorSceneHost? _host;
+    private GroundShadowLayer? _groundShadows;
+    private readonly List<GroundShadowItem> _groundShadowItems = new();
     private int _activeCount;
 
     public ActorSceneBridge(LevelAssets assets)
@@ -46,6 +49,74 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     {
         _entityLayer = entityLayer;
         _host = host;
+        InstallGroundShadows();
+    }
+
+    /// <summary>
+    /// Board::Draw ground-layer shadows (RENDER_LAYER_GROUND+3): zombie plantshadow at
+    /// (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX, rowY+40). The layer sits
+    /// under EntityRoot so every shadow is below plants/zombies and never follows flight Y.
+    /// </summary>
+    private void InstallGroundShadows()
+    {
+        if (_entityLayer?.GetParent() is not { } entityRoot)
+            return;
+        entityRoot.GetNodeOrNull<GroundShadowLayer>("GroundShadowLayer")?.QueueFree();
+        _groundShadows = new GroundShadowLayer
+        {
+            Name = "GroundShadowLayer",
+            ZIndex = -3,
+            PlantShadow = _assets.Texture("plantshadow.png"),
+            PeaShadow = _assets.Texture("pea_shadows.png"),
+            Source = BuildGroundShadowItems,
+        };
+        entityRoot.AddChild(_groundShadows);
+    }
+
+    private IReadOnlyList<GroundShadowItem> BuildGroundShadowItems()
+    {
+        _groundShadowItems.Clear();
+        var layout = _host?.Layout ?? new BoardLayout(TerrainKind.Day, 5);
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsZombie || !state.IsAlive)
+                continue;
+            if (state.Definition.Shadow is not { } shadow ||
+                !string.Equals(shadow.Layer, "ground", System.StringComparison.OrdinalIgnoreCase))
+                continue;
+            // Battle zombies are anchored to the row ground (mPosY = GridToPixelY); the
+            // intro street preview places each actor at an arbitrary slot position, so the
+            // same source offset is applied to the actor origin instead of a row.
+            var baseY = state.IsPreview
+                ? state.Y
+                : BoardGeometry.GridToPixelY(0, state.Row, layout.Terrain);
+            _groundShadowItems.Add(new GroundShadowItem(state.X + shadow.OffsetX, baseY + shadow.OffsetY,
+                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie));
+        }
+
+        if (_host is LevelRuntime runtime)
+        {
+            foreach (var projectile in runtime.Projectiles)
+            {
+                var rowY = BoardGeometry.GridToPixelY(0, projectile.Row, layout.Terrain);
+                switch (projectile.ProjectileId)
+                {
+                    case "PEA":
+                        _groundShadowItems.Add(new GroundShadowItem(projectile.X, rowY + 40f,
+                            1f, 1f, GroundShadowKind.Pea));
+                        break;
+                    case "SNOW_PEA":
+                        _groundShadowItems.Add(new GroundShadowItem(projectile.X - 1f, rowY + 40f,
+                            1.3f, 1.3f, GroundShadowKind.SnowPea));
+                        break;
+                }
+            }
+        }
+
+        return _groundShadowItems;
     }
 
     public ActorSceneHandle Spawn(ActorSpawnRequest request)
@@ -166,6 +237,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         _activeCount = 0;
         _entityLayer = null;
         _host = null;
+        _groundShadows = null;
     }
 
     // IActorHost -----------------------------------------------------------------

@@ -277,9 +277,9 @@ public partial class SelectorMenuScreen : Control
 
     private void BuildMenuReanim()
     {
-        // GameSelector.cpp draw order: background -> zombie hand -> leaves/flowers -> tombstone/foreground
-        // -> buttons (the hand must be occluded by the tombstone). Split the single selector reanim
-        // into background-only and foreground-only synchronized players so the hand can sit between.
+        // GameSelector.cpp draw order: background -> tombstone/foreground -> zombie hand
+        // -> leaves/flowers -> buttons. Split the single selector reanim into background-only
+        // and foreground-only synchronized players so the hand can sit above the tombstone.
         _background = new ReanimPlayer { Name = "SelectorBackground", ZIndex = 0 };
         foreach (var track in _selector.Tracks)
         {
@@ -348,7 +348,10 @@ public partial class SelectorMenuScreen : Control
 
     private void BuildGrass()
     {
-        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 31 };
+        // GameSelector::DrawOverlay draws the hand first and the leaf reanim after it
+        // (hand -> leaves -> flowers), so the grass/leaf foreground must cover the
+        // hand's rock/dirt particles (ZIndex 35 body, 36 rocks).
+        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 37 };
         foreach (var track in _selector.Tracks)
         {
             if (!track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))

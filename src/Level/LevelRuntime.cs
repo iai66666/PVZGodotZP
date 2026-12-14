@@ -183,6 +183,28 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private LevelTutorialStage _tutorialStage = LevelTutorialStage.None;
     private bool _mowerUsed;
 
+    // Level award (CoinType::COIN_FINAL_SEED_PACKET): the new-plant packet is thrown
+    // by the last zombie, falls on the lawn and is clicked; it then flies to the
+    // screen middle while growing to 2x before the AwardScreen appears.
+    private bool _levelAwardActive;
+    private bool _levelAwardLanded;
+    private bool _levelAwardCollecting;
+    private bool _winMusicStarted;
+    private string _levelAwardSeedId = string.Empty;
+    private float _levelAwardX;
+    private float _levelAwardY;
+    private float _levelAwardVelX;
+    private float _levelAwardVelY;
+    private float _levelAwardGroundY;
+    private float _levelAwardScale = 1f;
+    private int _levelAwardAge;
+    private int _levelAwardLandedTicks;
+    private int _levelAwardCollectTicks;
+    private float _levelAwardCollectStartX;
+    private float _levelAwardCollectStartY;
+    private float _lastZombieX = 400f;
+    private float _lastZombieY = 240f;
+
     public int Sun => _battleSun;
     public IReadOnlyList<BattleCardState> BattleCards => _battleCards;
     public IReadOnlyList<SunToken> Suns => _suns;
@@ -218,6 +240,30 @@ public sealed partial class LevelRuntime : IActorSceneHost
     };
     public bool MowerUsed => _mowerUsed;
     public bool AutoDemo { get; set; }
+
+    public bool LevelAwardActive => _levelAwardActive;
+    public bool LevelAwardLanded => _levelAwardLanded;
+    public bool LevelAwardCollecting => _levelAwardCollecting;
+    public bool LevelAwardAutoCollect { get; set; }
+    public string LevelAwardSeedId => _levelAwardSeedId;
+    public float LevelAwardX => _levelAwardX;
+    public float LevelAwardY => _levelAwardY;
+    public float LevelAwardScale => _levelAwardScale;
+    public int LevelAwardAge => _levelAwardAge;
+    public int LevelAwardLandedTicks => _levelAwardLandedTicks;
+    public int AwardScreenTicks { get; private set; }
+
+    /// <summary>Board::DrawFadeOut: 0 until collect tick 400, then black to 1 at tick 600.</summary>
+    public float LevelAwardFadeAlpha
+    {
+        get
+        {
+            if (!_levelAwardCollecting)
+                return 0f;
+            var t = Math.Clamp((_levelAwardCollectTicks - 400) / 200f, 0f, 1f);
+            return t; // Board::DrawFadeOut uses CURVE_LINEAR
+        }
+    }
 
     /// <summary>
     /// Sun flight endpoint in board/screen coordinates. LevelScene sets this to the
@@ -332,7 +378,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     public void Advance(double deltaSeconds)
     {
-        if (Phase is LevelPhase.Chooser or LevelPhase.Won or LevelPhase.Lost)
+        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
             return;
         _clock.Advance(deltaSeconds, _ => Step());
     }
@@ -340,8 +386,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
     public void Step()
     {
-        if (Phase is LevelPhase.Chooser or LevelPhase.Won or LevelPhase.Lost)
+        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
             return;
+        if (Phase == LevelPhase.Won)
+        {
+            // AwardScreen::Draw fades in over its mFadeInCounter (180 ticks).
+            AwardScreenTicks++;
+            return;
+        }
         Tick++;
         Bridge.Tick(Tick);
 
@@ -764,6 +816,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (Phase != LevelPhase.Battle)
             return;
 
+        TrackLastAliveZombie();
+        UpdateLevelAward();
+
         foreach (var card in _battleCards)
         {
             if (card.CooldownTicks > 0)
@@ -848,6 +903,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
     private void UpdateAutoDemo()
     {
+        if (_levelAwardActive && _levelAwardLanded && !_levelAwardCollecting && _levelAwardLandedTicks >= 60)
+        {
+            CollectLevelAward();
+            return;
+        }
         for (var i = 0; i < _suns.Count; i++)
         {
             var sun = _suns[i];
@@ -922,6 +982,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     private void UpdateWaves()
     {
+        if (_levelAwardActive)
+            return;
         // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
         if (_finalWaveCueCountdown > 0)
         {
@@ -1165,12 +1227,168 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void WinLevel()
     {
+        if (Phase != LevelPhase.Battle || _levelAwardActive)
+            return;
+        var seedId = Definition.Reward?.Seeds.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(seedId))
+        {
+            CompleteLevel();
+            return;
+        }
+        // Zombie::TrySpawnLevelAward: coin at the defeated zombie's rect centre;
+        // CoinMotion::COIN_MOTION_COIN throws it up, it then falls with gravity.
+        BeginLevelAward(seedId, _lastZombieX + 40f, _lastZombieY + 20f);
+    }
+
+    private void TrackLastAliveZombie()
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            _lastZombieX = snapshot.X;
+            _lastZombieY = snapshot.Y;
+        }
+    }
+
+    private void BeginLevelAward(string seedId, float x, float y)
+    {
+        if (_levelAwardActive || string.IsNullOrWhiteSpace(seedId))
+            return;
+        _levelAwardActive = true;
+        _levelAwardLanded = false;
+        _levelAwardCollecting = false;
+        _levelAwardSeedId = seedId;
+        _levelAwardX = x;
+        _levelAwardY = y;
+        _levelAwardVelX = -0.5f + (float)_rng.NextFloatRange(1.0);
+        _levelAwardVelY = -3.0f - (float)_rng.NextFloatRange(2.0);
+        // Coin::CoinInitialize: ground = clamp(y+45+Rand(20),80,521) then -30 for
+        // COIN_FINAL_SEED_PACKET.
+        _levelAwardGroundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
+        _levelAwardScale = 1f;
+        _levelAwardAge = 0;
+        _levelAwardLandedTicks = 0;
+        _levelAwardCollectTicks = 0;
+        _levelAwardCollectStartX = x;
+        _levelAwardCollectStartY = y;
+        // Zombie::TrySpawnLevelAward plays FOLEY_SPAWN_SUN (SOUND_THROW, pitch range 10).
+        Audio.PlaySfx("throw.ogg", -8f, 0.9f + (float)_rng.NextFloatRange(0.2));
+        GD.Print($"LEVEL level award dropped seed={seedId} x={x:F1} y={y:F1} " +
+                 $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
+    }
+
+    private void UpdateLevelAward()
+    {
+        if (!_levelAwardActive)
+            return;
+        _levelAwardAge++;
+        if (_levelAwardCollecting)
+        {
+            _levelAwardCollectTicks++;
+            var moveT = Math.Clamp(_levelAwardCollectTicks / 350f, 0f, 1f);
+            var moveEase = 1f - (1f - moveT) * (1f - moveT); // CURVE_EASE_OUT
+            _levelAwardX = _levelAwardCollectStartX + (400f - 25f - _levelAwardCollectStartX) * moveEase;
+            _levelAwardY = _levelAwardCollectStartY + (200f - 35f - _levelAwardCollectStartY) * moveEase;
+            var growT = Math.Clamp(_levelAwardCollectTicks / 400f, 0f, 1f);
+            var growEase = growT * growT * (3f - 2f * growT); // CURVE_EASE_IN_OUT
+            _levelAwardScale = 1.01f + (2.0f - 1.01f) * growEase;
+            if (_levelAwardCollectTicks == 300)
+                Audio.PlaySfx("lightfill.ogg", -5f);
+            if (_levelAwardCollectTicks >= 600)
+            {
+                _levelAwardActive = false;
+                _levelAwardCollecting = false;
+                CompleteLevel();
+            }
+            return;
+        }
+
+        if (!_levelAwardLanded)
+        {
+            if (_levelAwardY + _levelAwardVelY < _levelAwardGroundY)
+            {
+                _levelAwardY += _levelAwardVelY;
+                _levelAwardVelY += 0.15f; // CoinMotion::COIN_MOTION_COIN gravity
+                _levelAwardX += _levelAwardVelX;
+                if (_levelAwardX > 800f - 50f)
+                {
+                    _levelAwardX = 800f - 50f;
+                    _levelAwardVelX = -0.4f - (float)_rng.NextFloatRange(0.4);
+                }
+                else if (_levelAwardX < 0f)
+                {
+                    _levelAwardX = 0f;
+                    _levelAwardVelX = 0.4f + (float)_rng.NextFloatRange(0.4);
+                }
+            }
+            else
+            {
+                _levelAwardY = _levelAwardGroundY;
+                _levelAwardX = MathF.Round(_levelAwardX);
+                _levelAwardLanded = true;
+                _levelAwardLandedTicks = 0;
+                GD.Print($"LEVEL level award landed x={_levelAwardX:F0} y={_levelAwardY:F0} " +
+                         $"age={_levelAwardAge} (PARTICLE_SEED_PACKET glow)");
+            }
+            return;
+        }
+
+        _levelAwardLandedTicks++;
+        if (LevelAwardAutoCollect && _levelAwardLandedTicks >= 60)
+            CollectLevelAward();
+    }
+
+    /// <summary>Coin::MouseDown for the level award: SeedLift + Tap2, start board fade.</summary>
+    public bool CollectLevelAward()
+    {
+        if (!_levelAwardActive || _levelAwardCollecting || Phase != LevelPhase.Battle)
+            return false;
+        _levelAwardCollecting = true;
+        _levelAwardCollectTicks = 0;
+        _levelAwardCollectStartX = _levelAwardX;
+        _levelAwardCollectStartY = _levelAwardY;
+        Audio.PlaySfx("seedlift.ogg", -3f);
+        Audio.PlaySfx("tap2.ogg", -6f);
+        StartWinMusic();
+        GD.Print($"LEVEL level award collected seed={_levelAwardSeedId} " +
+                 $"from=({_levelAwardCollectStartX:F1},{_levelAwardCollectStartY:F1}) -> (375,165)");
+        return true;
+    }
+
+    private void StartWinMusic()
+    {
+        if (_winMusicStarted)
+            return;
+        _winMusicStarted = true;
+        // Board::FadeOutLevel: StopAllMusic then FOLEY_WINMUSIC.
+        Audio.StopMusic(0.5f);
+        Audio.PlaySfx("winmusic.ogg", -3f);
+        Audio.PlayCue("win");
+    }
+
+    private void CompleteLevel()
+    {
         if (Phase != LevelPhase.Battle)
             return;
+        StartWinMusic();
         Phase = LevelPhase.Won;
+        AwardScreenTicks = 0;
         LogPhase(Phase, "all waves cleared");
-        Audio.StopMusic(0.5f);
-        Audio.PlayCue("win");
+    }
+
+    /// <summary>Module test hook: place the reward packet exactly as the last zombie would.</summary>
+    public bool StartLevelAwardForTest(float x, float y)
+    {
+        if (_levelAwardActive || Phase != LevelPhase.Battle)
+            return false;
+        var seedId = Definition.Reward?.Seeds.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(seedId))
+            return false;
+        BeginLevelAward(seedId, x, y);
+        return true;
     }
 
     private void LoseLevel()

@@ -16,6 +16,8 @@ public abstract partial class ActorSprite : Node2D
     private ReanimVisualDefinition? _visual;
     private MuzzleDefinition? _muzzle;
     private AppearanceDefinition? _appearance;
+    private ShadowDefinition? _shadowSpec;
+    private ActorShadow? _shadow;
     private string _bodyAnimation = string.Empty;
     private string _headAnimation = string.Empty;
     private string _attachmentTrack = string.Empty;
@@ -43,14 +45,22 @@ public abstract partial class ActorSprite : Node2D
         bool isZombie,
         AppearanceDefinition? appearance,
         AttachmentDefinition? attachment,
-        MuzzleDefinition? muzzle)
+        MuzzleDefinition? muzzle,
+        ShadowDefinition? shadow = null)
     {
         _visual = visual;
         _appearance = appearance;
         _muzzle = muzzle;
+        _shadowSpec = shadow;
         _attachmentTrack = attachment?.Track ?? string.Empty;
         Position = new Vector2(visual.OffsetX, visual.OffsetY);
         Scale = new Vector2(visual.ScaleX, visual.ScaleY);
+
+        // Plant::DrawShadow is painted before the plant body at the same render order;
+        // adding the shadow first keeps that exact order. Zombie::DrawShadow uses
+        // RENDER_LAYER_GROUND+3, i.e. below the plant/zombie layers (data z = -2).
+        if (!isZombie)
+            BuildShadow(library);
 
         BodyDefinition = library.LoadDefinition(visual.Body);
         Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
@@ -79,6 +89,9 @@ public abstract partial class ActorSprite : Node2D
             AddChild(Companion);
         }
 
+        if (isZombie)
+            BuildShadow(library);
+
         ApplyHiddenTracks();
         SetVariant(false);
 
@@ -90,6 +103,38 @@ public abstract partial class ActorSprite : Node2D
         }
 
         SetProcess(true);
+    }
+
+    private void BuildShadow(ReanimAssetLibrary library)
+    {
+        if (_shadowSpec is not { } spec || string.IsNullOrWhiteSpace(spec.Texture))
+            return;
+        if (string.Equals(spec.Layer, "ground", StringComparison.OrdinalIgnoreCase))
+            return;
+        var texture = ActorShadow.LoadTexture(library.RootPath, spec.Texture);
+        if (texture is null)
+        {
+            GD.PrintErr($"ActorSprite: shadow texture '{spec.Texture}' not found for {Name}");
+            return;
+        }
+
+        _shadow = new ActorShadow
+        {
+            Name = "Shadow",
+            Texture = texture,
+            ShadowScale = new Vector2(spec.ScaleX, spec.ScaleY),
+            Position = new Vector2(spec.OffsetX, spec.OffsetY),
+            ZIndex = spec.ZIndex,
+        };
+        AddChild(_shadow);
+        QueueRedraw();
+    }
+
+    /// <summary>Hide the shadow while dying/dead (Zombie::HasShadow is false in PHASE_ZOMBIE_DYING).</summary>
+    public void SetShadowVisible(bool visible)
+    {
+        if (_shadow is not null)
+            _shadow.Visible = visible;
     }
 
     public override void _Process(double delta)
@@ -508,6 +553,13 @@ public abstract partial class ActorSprite : Node2D
         public ActorPoint GetTrackPointLocal(string track, float offsetX, float offsetY)
         {
             var local = player.GetTrackPointLocal(track, new Vector2(offsetX, offsetY));
+            var scaled = new Vector2(local.X * owner.Scale.X, local.Y * owner.Scale.Y);
+            return new ActorPoint(owner.Position.X + scaled.X, owner.Position.Y + scaled.Y);
+        }
+
+        public ActorPoint GetTrackOriginLocal(string track)
+        {
+            var local = player.GetTrackPointLocal(track, Vector2.Zero);
             var scaled = new Vector2(local.X * owner.Scale.X, local.Y * owner.Scale.Y);
             return new ActorPoint(owner.Position.X + scaled.X, owner.Position.Y + scaled.Y);
         }

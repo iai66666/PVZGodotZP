@@ -85,6 +85,8 @@ public sealed class ActorDefinition
     public string Projectile { get; set; } = "NONE";
 
     public MuzzleDefinition? Muzzle { get; set; }
+    /// <summary>Optional source shadow (IMAGE_PLANTSHADOW). Null = no shadow for this actor.</summary>
+    public ShadowDefinition? Shadow { get; set; }
     /// <summary>Shooting animation/counter contract (original Plant::FindTargetAndFire / UpdateShooting).</summary>
     public ShootDefinition? Shoot { get; set; }
     /// <summary>Zombie _ground gait contract (original UpdateAnimSpeed / UpdateWalking).</summary>
@@ -130,13 +132,56 @@ public sealed class MuzzleDefinition
     /// <summary>Reanim track name, e.g. idle_mouth / SnowPea_mouth / PuffShroom_head.</summary>
     public string Track { get; set; } = string.Empty;
 
-    /// <summary>Offset in the track's source-image pixels (applied through the track matrix).</summary>
+    /// <summary>
+    /// Offset applied through the track matrix (track units) by default. With
+    /// <see cref="OffsetInPixels"/> it is added after the track translation in board pixels,
+    /// exactly like Plant::Fire's mX + GetPeaHeadOffset().x + 24 / mY + offsetY - 33.
+    /// </summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
+
+    /// <summary>
+    /// Original Plant::GetPeaHeadOffset returns only mTransX/mTransY; Plant::Fire then adds
+    /// raw pixel offsets (24,-33). That must not be scaled by the anim_stem track's 0.555
+    /// scale, so this mode resolves the track origin and adds OffsetX/Y directly.
+    /// </summary>
+    public bool OffsetInPixels { get; set; }
 
     /// <summary>Fallback local point when no visual layer is bound (headless simulation).</summary>
     public float FallbackX { get; set; } = 40f;
     public float FallbackY { get; set; } = -5f;
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Source shadow contract. Plant::DrawShadow draws IMAGE_PLANTSHADOW centered at
+/// (mX-3, mY+51) before the body; Zombie::DrawShadow draws it centered at
+/// (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3. Actor-local anchors live in the
+/// data because the scene spawns actors at slightly different origins (plant y-3,
+/// zombie y-40), documented in each evidence string.
+/// </summary>
+public sealed class ShadowDefinition
+{
+    /// <summary>
+    /// "actor" draws inside the actor sprite (plants, before the body); "ground" is
+    /// collected by the scene's ground-shadow layer (zombies/projectiles) so it stays
+    /// below every actor, matching RENDER_LAYER_GROUND+3.
+    /// </summary>
+    public string Layer { get; set; } = "actor";
+
+    /// <summary>Image relative to the asset root (images/ prefix added when missing).</summary>
+    public string Texture { get; set; } = "plantshadow.png";
+
+    /// <summary>Anchor in actor-local pixels; the image is drawn centered on it.</summary>
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+
+    public float ScaleX { get; set; } = 1f;
+    public float ScaleY { get; set; } = 1f;
+
+    /// <summary>Relative z. Plants draw the shadow before the body (0); zombies sit below the plant layer (-2).</summary>
+    public int ZIndex { get; set; }
 
     public string Evidence { get; set; } = string.Empty;
 }

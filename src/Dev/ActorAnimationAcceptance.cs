@@ -77,9 +77,14 @@ public partial class ActorAnimationAcceptance : Node2D
         var lastCount = 0;
         long simulationTick = 0;
         var shotStartMuzzle = new Vector2(actor.State.MuzzleLocalX, actor.State.MuzzleLocalY);
+        // This harness drives the fixed 100 Hz counter synchronously, so ActorSprite._Process
+        // never runs; advance the body reanim once per render frame the way the real loop does.
+        // P_01's source muzzle is body anim_stem + (24,-33), so the body idle must keep moving.
+        var bodyPlayer = actor.Sprite?.Body;
 
         for (var frame = 0; frame < fps * 10; frame++)
         {
+            bodyPlayer?.Advance((float)(1.0 / fps));
             var steps = clock.Advance(1d / fps);
             for (var step = 0; step < steps; step++)
             {

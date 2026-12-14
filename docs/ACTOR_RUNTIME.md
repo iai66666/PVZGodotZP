@@ -150,7 +150,7 @@ src/Presentation/Actors/
   豌豆射手均在第 1/151/.../901 tick 发射（`ActorRuntimeTests`）。
 - 动画由 `ReanimPlayer.Advance(deltaSeconds)` 按真实秒推进；尾帧插值不改变逻辑 tick。
 
-## 6. Muzzle 契约（每帧跟随头部真实轨）
+## 6. Muzzle 契约（每帧跟随真实轨；豌豆族用 body anim_stem + 原始像素偏移）
 
 原版 `Plant::Fire` 对豌豆的枪口是 `mX + GetPeaHeadOffset().x + 24`、`mY + headOffset.y - 33`，
 `GetPeaHeadOffset` 取的是 body 的 `anim_stem`（Plant.cpp:3673-3691, 4589-4595）。本实现把它
@@ -164,8 +164,35 @@ src/Presentation/Actors/
 4. 单测 `MuzzleSolver_FollowsTheTrackOnEveryFrame` 用移动的假轨道逐帧断言；
    `ShooterUsesTheVisualMuzzleEveryFrame` 断言发射请求使用当前帧锚点。
 
-已知边界：`idle_mouth`/`SnowPea_mouth` 的 offset 是从嘴部图 35x49 的右侧中心推算的初值，
-需要用原版逐帧截图继续校准；`PuffShroom_head` 同理标 TODO。
+2026-12-14 校正（source-r4）：1.0.0.1051 的 `Plant::GetPeaHeadOffset` 只返回 **body
+`anim_stem` 的 mTransX/mTransY**，随后 `Plant::Fire` 直接加 **raw board pixels**：
+`aOriginX = mX + stemX + 24`、`aOriginY = mY + stemY - 33`。这不是 head `idle_mouth`
+轨坐标，也不能把 (24,-33) 乘进 `anim_stem` 的 0.555 缩放（乘进去会让豌豆低约 15px）。
+因此 `MuzzleDefinition` 增加 `offsetInPixels`：`MuzzleSolver` 先取轨平移
+（`GetTrackOriginLocal`），再加原始像素偏移。P_01/P_06/P_08 的 JSON 均为
+`follow=body, track=anim_stem, offset=(24,-33), offsetInPixels=true`。
+
+实测（1-1 row2，battle tick 2736，发射后 1 tick）：muzzle world = (181.6, 292.7)；
+28x28 豌豆图 top-left 在 mPosX/mPosY，所以豌豆中心 (195.6, 306.7) 与原版嘴尖
+(196.1, 307.4) 相差 <1px（旧 head 轨+缩放偏移的中心约 (208, 321)，低约 15px）。
+`PuffShroom_head` 等非豌豆族仍按旧轨空间计算，待各自 source 公式补齐。
+
+### 6.1 影子契约（2026-12-14 source-r4）
+
+- 植物：`Plant::DrawShadow` 默认 `IMAGE_PLANTSHADOW` 以 (mX-3, mY+51) 为中心（白天
+  type 0），在 body 之前、同一 plant render order 绘制。`plantshadow.png` 86x36、纯黑
+  alpha 128。LevelRuntime 的植物 origin 为 rowY-3，所以 actor-local 锚点 = (-3, 54)。
+- 僵尸：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 以 (mPosX+23, mPosY+92)
+  为中心，z = `RENDER_LAYER_GROUND+3`，在所有 plant/zombie 之下；因此不在 ActorSprite
+  内画，而由 `ActorSceneBridge` 安装的 `GroundShadowLayer` 在世界坐标绘制
+  （battle 用 rowY+92，street preview 用 actor origin+92；死亡/移除即隐藏）。
+- 豌豆投射物：`Projectile::DrawShadow` 用 `IMAGE_PEA_SHADOWS`（2 cel：白天/夜晚，
+  21x9），锚在 `(mPosX, rowY+40)`，**不是飞行高度 mPosY**；雪豌豆 x-1、scale 1.3。
+  同样由 `GroundShadowLayer` 在 ground 层绘制；豌豆图 source 为
+  `asset-pipeline/en/images/pea_shadows.png`（运行时 `images/pea_shadows.png`）。
+- 层级：ground shadow layer 挂在 EntityRoot、z=-3（在背景/推车影之上、所有 actor 之下）；
+  植物影子仍在 plant actor 内、body 之前。mower 影子沿用 LevelSceneMath
+  (mPosX-7, mPosY+47)，未改。
 
 ## 7. 随机外观（舌头 20%，无随机头发，无胡子）
 

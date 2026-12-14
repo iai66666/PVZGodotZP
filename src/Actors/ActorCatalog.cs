@@ -284,6 +284,16 @@ public sealed class ActorCatalog
 
     private void ValidateVisual(ActorDefinition actor, List<string> errors)
     {
+        if (actor.Shadow is { } shadow)
+        {
+            if (string.IsNullOrWhiteSpace(shadow.Texture))
+                errors.Add($"{actor.Id} shadow.texture must not be empty.");
+            if (shadow.ScaleX <= 0f || shadow.ScaleY <= 0f)
+                errors.Add($"{actor.Id} shadow scale must be > 0.");
+            if (shadow.Layer is not ("actor" or "ground"))
+                errors.Add($"{actor.Id} shadow.layer must be 'actor' or 'ground'.");
+        }
+
         var visual = actor.Reanim;
         if (visual is null)
         {
