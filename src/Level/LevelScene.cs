@@ -193,9 +193,15 @@ public partial class LevelScene : Control
     // y=250 in our origin), is NOT drawn until CutScene::ShowZombieWalking (>1500ms)
     // and is clipped to board x>=-123 (SetupDrawZombieWon day/night clip rect).
     private Actor? _houseEntryActor;
+    // source-r9 local 1.0.0.1051: during SCENE_ZOMBIES_WON only the winning zombie
+    // (mFromWave == -4) and the cutscene layers keep animating; Plant::Update, ordinary
+    // Zombie::Update, LawnMower, coins, projectiles and particles early-return. The level
+    // freezes the presentation-side auto clocks of everything except the bound winner.
+    private bool _houseAnimationsFrozen;
     private Control _houseEntryClip = null!;
     private GroundShadowLayer? _houseShadowLayer;
     private Func<IReadOnlyList<GroundShadowItem>>? _houseShadowOriginalSource;
+    private Func<IReadOnlyList<GroundShadowItem>>? _houseShadowWrapper;
     private string _houseEntryWalkAnimation = "anim_walk";
     private float _houseEntryWalkRate;
     private int _houseEntryWalkStartFrame;
@@ -471,6 +477,10 @@ public partial class LevelScene : Control
         AddChild(_sodParticles);
 
         _hudLayer = new LevelDrawLayer { Name = "HudLayer", MouseFilter = MouseFilterEnum.Ignore };
+        // Original 800x600 software blit is integer 1:1; keep the HUD (seed bank, flag meter,
+        // 25x25 zombie-head cel, baked text) pixel-crisp when the 800x600 canvas is scaled
+        // to the 1600x1200 window instead of linear-filtering the tiny sprites.
+        _hudLayer.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         _hudLayer.ZIndex = 50;
         _hudLayer.DrawAction = DrawHud;
         AddChild(_hudLayer);
@@ -823,15 +833,71 @@ public partial class LevelScene : Control
         if (_houseEntryActor != null && GodotObject.IsInstanceValid(_houseEntryActor))
             _houseEntryActor.Visible = false;
         _houseEntryActor = null;
+        // GroundShadowLayer outlives a runtime rebuild under EntityRoot: restore its
+        // original source before dropping the wrapper. Otherwise the next cutscene
+        // would capture HouseEntryShadowSource as its own "original" and recurse.
+        if (_houseShadowLayer != null && GodotObject.IsInstanceValid(_houseShadowLayer) &&
+            _houseShadowWrapper != null && ReferenceEquals(_houseShadowLayer.Source, _houseShadowWrapper))
+            _houseShadowLayer.Source = _houseShadowOriginalSource;
         _houseShadowLayer = null;
         _houseShadowOriginalSource = null;
+        _houseShadowWrapper = null;
         _houseEntryWalkAnimation = "anim_walk";
         _houseEntryWalkRate = 0f;
         _houseEntryWalkStartFrame = 0;
         _houseEntryWalkStartCursor = 0f;
         _houseEntryWalkStartX = 0f;
+        _houseAnimationsFrozen = false;
         if (_houseDoorTopLayer != null)
             _houseDoorTopLayer.Visible = false;
+    }
+
+    /// <summary>
+    /// House-entry scene gate (source-r9 1.0.0.1051): freeze the auto-advancing presentation
+    /// of every field object except the cutscene winner. The runtime already stops
+    /// Bridge.Tick / AdvanceMowers / particles while _houseEntryActive; what still runs is
+    /// Godot _Process: plant idle reanims, sun reanims, tick-driven limb particles. Actor
+    /// SetAnimationsFrozen covers its Body/Head/Companion players (zombie-r9 API); the sun
+    /// players and LimbParticleNodes are Level-owned and are frozen explicitly here.
+    /// The winner was reparented to HouseEntryClip before this runs and is driven by
+    /// UpdateHouseEntryZombie, so it is never frozen. HouseEntry only leads to Lost, so
+    /// these objects stay frozen behind the GameOver dialog like the original cutscene
+    /// board; RebuildActorsAndRuntime resets the flag for a fresh runtime.
+    /// </summary>
+    private void EnsureHouseEntryAnimationsFrozen()
+    {
+        if (_houseAnimationsFrozen)
+            return;
+        _houseAnimationsFrozen = true;
+        var actors = 0;
+        foreach (var child in _entityLayer.GetChildren())
+        {
+            if (child is Actor actor && GodotObject.IsInstanceValid(actor) &&
+                !ReferenceEquals(actor, _houseEntryActor))
+            {
+                actor.SetAnimationsFrozen(true);
+                actors++;
+            }
+        }
+        var suns = 0;
+        foreach (var view in _sunViews.Values)
+        {
+            if (!GodotObject.IsInstanceValid(view))
+                continue;
+            view.SetFrozen(true);
+            suns++;
+        }
+        var particles = 0;
+        foreach (var node in GetTree().GetNodesInGroup("zombie_limb_particle"))
+        {
+            if (node is LimbParticleNode particle && GodotObject.IsInstanceValid(particle))
+            {
+                particle.SetFrozen(true);
+                particles++;
+            }
+        }
+        GD.Print($"LEVEL house entry field animations frozen actors={actors} suns={suns} " +
+                 $"limbParticles={particles} (winner kept running handle={_runtime.HouseEntryHandle})");
     }
 
     private Actor? FindHouseEntryActor(int handle)
@@ -858,11 +924,14 @@ public partial class LevelScene : Control
         // behind the clip/mask. Wrap the bridge's source to drop only that one zombie
         // shadow while the cutscene owns it (other zombies/plants keep their shadows).
         var shadowLayer = _entityRoot.GetNodeOrNull<GroundShadowLayer>("GroundShadowLayer");
-        if (shadowLayer != null && !ReferenceEquals(shadowLayer, _houseShadowLayer))
+        if (shadowLayer != null && !ReferenceEquals(shadowLayer.Source, _houseShadowWrapper))
         {
             _houseShadowLayer = shadowLayer;
             _houseShadowOriginalSource = shadowLayer.Source;
-            shadowLayer.Source = HouseEntryShadowSource;
+            // Keep one delegate instance so a reset can restore the original and a
+            // second walk-in never wraps HouseEntryShadowSource inside itself.
+            _houseShadowWrapper ??= HouseEntryShadowSource;
+            shadowLayer.Source = _houseShadowWrapper;
         }
         var state = actor.State;
         _houseEntryWalkAnimation = string.IsNullOrWhiteSpace(state.WalkAnimation) ? "anim_walk" : state.WalkAnimation;
@@ -925,6 +994,8 @@ public partial class LevelScene : Control
         var handle = _runtime.HouseEntryHandle;
         if (!active || handle == 0)
         {
+            if (_runtime.HouseEntryActive)
+                EnsureHouseEntryAnimationsFrozen();
             if (_houseEntryActor != null && GodotObject.IsInstanceValid(_houseEntryActor))
                 _houseEntryActor.Visible = false;
             return;
@@ -938,6 +1009,10 @@ public partial class LevelScene : Control
                 return;
             BindHouseEntryActor(found);
         }
+        // The real winner (mFromWave == -4) keeps running through UpdateHouseEntryZombie's
+        // tick-driven walk; freeze every OTHER field actor/sun/particle exactly once now
+        // that the winner has been reparented out of EntityLayer into HouseEntryClip.
+        EnsureHouseEntryAnimationsFrozen();
 
         var actor = _houseEntryActor!;
         var state = actor.State;
@@ -3528,27 +3603,24 @@ public partial class LevelScene : Control
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(words);
     }
 
+    // Original Board ctor (r9-assets §2.1, Board.cpp:214-235): mMenuButton is a
+    // GameButton with mDrawStoneButton=true, label [MENU_BUTTON], Resize(681,-10,117,46).
+    // GameButton::Draw -> DrawStoneButton uses FONT_DWARVENTODCRAFT18GREENINSET
+    // (BRIGHTGREENINSET on hover), white text, three stone slices. There is no
+    // baked menu_button image in the original asset set - the old EN path drew one
+    // (116x28 at y=0) and the old CN path hand-assembled wrong slices and cn12 text.
+    private static readonly Rect2 TopRightMenuButtonRect = new(681, -10, 117, 46);
+
     private void DrawMenuButton(CanvasItem canvas)
     {
-        if (!_loc.IsChinese)
-        {
-            var menu = _assets.Texture("menu_button.png");
-            if (menu != null)
-                canvas.DrawTextureRect(menu, new Rect2(681, 0, 116, 28), false);
-            return;
-        }
-
-        var left = _assets.Texture("button_left.png");
-        var middle = _assets.Texture("button_middle.png");
-        var right = _assets.Texture("button_right.png");
-        if (left == null || middle == null || right == null)
-            return;
-        canvas.DrawTexture(left, new Vector2(681, -10));
-        for (var x = 681 + 36; x < 681 + 81; x += 46)
-            canvas.DrawTexture(middle, new Vector2(x, -10));
-        canvas.DrawTexture(right, new Vector2(681 + 81, -10));
-        _fontSmall?.DrawCenteredWithOutline(canvas, _loc.Text("MENU_BUTTON", "菜单"),
-            new Vector2(739, 10), 1.0f, new Color(0.25f, 0.95f, 0.2f), Colors.Black, 2);
+        var label = (_loc.Text("MENU_BUTTON", _loc.IsChinese ? "菜单" : "Menu") ?? string.Empty).Trim();
+        // This layer is board-shifted during ZombiesWon; convert the scene-space pointer.
+        var pointer = _demoPointer ?? (GetLocalMousePosition() - _hudLayer.Position);
+        // Hit/visual area clipped by the top edge: original widget starts at y=-10.
+        var hit = new Rect2(681, 0, 117, 36);
+        var hover = hit.HasPoint(pointer);
+        var down = _pauseLeftHeld && hover;
+        DrawStoneButton(canvas, TopRightMenuButtonRect, label, down, hover);
     }
 
     private void DrawFlagMeter(CanvasItem canvas)
@@ -3560,31 +3632,82 @@ public partial class LevelScene : Control
         var plaque = _assets.TextureLocalized("FlagMeterLevelProgress.png");
         const float meterX = 600f;
         const float meterY = 575f;
-        var progress = Mathf.Clamp(_runtime.WaveIndex / (float)Math.Max(1, _runtime.WaveCount), 0f, 1f);
+        // Board::DrawProgressMeter (r9): the native 0..150 mProgressMeterWidth counter
+        // replaces the old discrete WaveIndex/WaveCount stair steps. The frame is the
+        // 158x27 cel 0; the progress strip is cel 1 cropped from its right edge.
+        var width = _runtime.ProgressMeterWidth;
         if (frame != null)
         {
             canvas.DrawTextureRectRegion(frame, new Rect2(meterX, meterY, 158, 27), new Rect2(0, 0, 158, 27));
-            var clip = 143f * progress;
-            if (clip > 1f)
+            // PvzpAnimateCurve linear + FloatRoundToInt (round half up, positive).
+            var clip = FlagMeterClipWidth(width);
+            if (clip > 0)
             {
-                var source = new Rect2(158 - clip - 7, 27, clip, 27);
-                var destination = new Rect2(158 - clip + 593, meterY, clip, 27);
+                var source = FlagMeterFillSourceRect(clip);
+                var destination = FlagMeterFillDstRect(clip);
                 canvas.DrawTextureRectRegion(frame, destination, source);
             }
         }
         if (plaque != null)
             canvas.DrawTextureRect(plaque, new Rect2(638, 589, 86, 11), false);
+        if (_runtime.ProgressMeterHasFlags && parts != null)
+        {
+            // Flag waves (never 1-1): cel 1 = pole at y=571, cel 2 = cloth at y=572-height.
+            // aHeight=14 once passed, animated 0..14 by mFlagRaiseCounter on the raise tick.
+            var perFlag = Math.Max(1, _runtime.ProgressMeterWavesPerFlag);
+            var numFlagWaves = _runtime.WaveCount / perFlag;
+            for (var flagWave = 1; flagWave <= numFlagWaves; flagWave++)
+            {
+                var totalAtFlag = flagWave * perFlag;
+                var height = 0f;
+                if (totalAtFlag < _runtime.WaveIndex)
+                    height = 14f;
+                else if (totalAtFlag == _runtime.WaveIndex)
+                    // PvzpAnimateCurve(100, 0, mFlagRaiseCounter, 0, 14): counter 100 -> height 0,
+                    // counter 0 -> height 14 (the flag rises as the counter counts down).
+                    height = 14f * Mathf.Clamp(100 - _runtime.FlagRaiseCounter, 0, 100) / 100f;
+                var posX = 748f + (606f - 748f) * totalAtFlag / Math.Max(1, _runtime.WaveCount);
+                canvas.DrawTextureRectRegion(parts, new Rect2(posX, 571f, 25f, 25f),
+                    new Rect2(25f, 0f, 25f, 25f));
+                canvas.DrawTextureRectRegion(parts, new Rect2(posX, 572f - height, 25f, 25f),
+                    new Rect2(50f, 0f, 25f, 25f));
+            }
+        }
         if (parts != null)
         {
-            var headProgress = 135f * progress;
-            canvas.DrawTextureRectRegion(parts, new Rect2(738 - headProgress, 572, 22, 25),
-                new Rect2(0, 0, 22, 25));
+            // Original DrawImageCel(IMAGE_FLAGMETERPARTS, aCelWidth - aHeadProgress + 580,
+            // 572, 0, 0). FlagMeterParts.png is 75x25 / cols=3 -> three 25x25 cels; the
+            // zombie head is cel 0 and must be drawn FULL 25x25 (old code cropped it to
+            // 22x25 -> the right 3 px of the head/ear were cut).
+            var headProgress = FlagMeterHeadAdvance(width);
+            canvas.DrawTextureRectRegion(parts, FlagMeterHeadDstRect(headProgress), FlagMeterHeadSourceRect);
         }
-        // 1-1 / first adventure level: no flags on the progress meter.
     }
 
+    // Board::DrawProgressMeter integer geometry (source-r9 local 0x417500; assets-r9 §3.3).
+    // PvzpAnimateCurve(0,150,p,0,143/135,LINEAR) + FloatRoundToInt for positive input.
+    internal static int FlagMeterClipWidth(int width) =>
+        (int)MathF.Floor(143f * Mathf.Clamp(width, 0, 150) / 150f + 0.5f);
+
+    internal static int FlagMeterHeadAdvance(int width) =>
+        (int)MathF.Floor(135f * Mathf.Clamp(width, 0, 150) / 150f + 0.5f);
+
+    // FlagMeter.png is 158x54: row0 cel = frame (0,0,158,27); row1 = green fill. The
+    // fill clip takes the right-most clip columns: src (158-clip-7,27,clip,27),
+    // dst (158-clip+593,575,clip,27) -> right edge fixed at x=751.
+    internal static Rect2 FlagMeterFrameSourceRect => new(0, 0, 158, 27);
+    internal static Rect2 FlagMeterFrameDstRect => new(600, 575, 158, 27);
+    internal static Rect2 FlagMeterFillSourceRect(int clip) => new(158 - clip - 7, 27, clip, 27);
+    internal static Rect2 FlagMeterFillDstRect(int clip) => new(158 - clip + 593, 575, clip, 27);
+    internal static Rect2 FlagMeterPlaqueRect => new(638, 589, 86, 11);
+    // FlagMeterParts.png is 75x25 = 3 columns x 1 row of 25x25 cels (cel0 zombie head,
+    // cel1 flagpole, cel2 flag cloth). The native draw is cel0 full 25x25 at
+    // (158-headProgress+580, 572) = (738-headProgress, 572).
+    internal static Rect2 FlagMeterHeadSourceRect => new(0, 0, 25, 25);
+    internal static Rect2 FlagMeterHeadDstRect(int headAdvance) => new(738 - headAdvance, 572, 25, 25);
+
     private bool IsFlagMeterVisible() =>
-        _runtime.Phase == LevelPhase.Battle && _runtime.WaveIndex > 0;
+        _runtime.Phase == LevelPhase.Battle && _runtime.ProgressMeterWidth > 0;
 
     private Texture2D? CardPacket(string seedId)
     {
@@ -3869,54 +3992,146 @@ public partial class LevelScene : Control
         canvas.DrawRect(LetRockRect, new Color(0.55f, 0.25f, 0.1f), false, 2);
     }
 
+    // REANIM_READYSETPLANT (compiled/reanim/StartReadySetPlant.reanim.compiled, 369 B,
+    // sha256 a4d86b7f…, byte-identical EN/CN; assets_local/generated/r9-assets/ready/
+    // StartReadySetPlant.frames.json): fps 12, timeline 22 frames, image 300x133,
+    // anchor AddReanimation(400,324), draw order Plant,Set,Ready. Each track is an image
+    // TOP-LEFT at (x,y) relative to the anchor; scale pivot is that top-left corner.
+    //   Ready frames 0..5:   (-147.2,-63.7,s1.00) -> (-161.9,-72.1,s1.10), hidden at 6
+    //   Set   frames 6..11:  (-150.3,-63.3,s1.00) -> (-165.4,-71.6,s1.10), hidden at 12
+    //   Plant frames 12..21: (-192.9,-91.4,s1.30) constant
+    // The old code drew only the FIRST frame of each phase at fixed scale for the whole
+    // phase (no 2%/frame growth, no drift), which is why Ready/Set looked too small and
+    // misplaced. Sample every frame linearly, exactly like the original reanim.
+    private static readonly Vector3[] ReadyBannerTrack =
+    {
+        new(-147.2f, -63.7f, 1.00f),
+        new(-150.1f, -65.4f, 1.02f),
+        new(-153.1f, -67.0f, 1.04f),
+        new(-156.0f, -68.7f, 1.06f),
+        new(-159.0f, -70.4f, 1.08f),
+        new(-161.9f, -72.1f, 1.10f),
+    };
+
+    private static readonly Vector3[] SetBannerTrack =
+    {
+        new(-150.3f, -63.3f, 1.00f),
+        new(-153.3f, -64.9f, 1.02f),
+        new(-156.3f, -66.6f, 1.04f),
+        new(-159.3f, -68.3f, 1.06f),
+        new(-162.3f, -70.0f, 1.08f),
+        new(-165.4f, -71.6f, 1.10f),
+    };
+
+    private const float ReadyBannerPlantOffsetX = -192.9f;
+    private const float ReadyBannerPlantOffsetY = -91.4f;
+    private const float ReadyBannerPlantScale = 1.30f;
+    private const int ReadyBannerEndFrames = 22;
+
+    private static Vector3 SampleReadyBannerTrack(Vector3[] keyframes, float localFrame)
+    {
+        var last = keyframes.Length - 1;
+        localFrame = Mathf.Clamp(localFrame, 0f, last);
+        var a = Mathf.Min((int)MathF.Floor(localFrame), last);
+        var b = Mathf.Min(a + 1, last);
+        var t = localFrame - a;
+        var va = keyframes[a];
+        var vb = keyframes[b];
+        return new Vector3(va.X + (vb.X - va.X) * t, va.Y + (vb.Y - va.Y) * t, va.Z + (vb.Z - va.Z) * t);
+    }
+
+    /// <summary>
+    /// One REANIM_READYSETPLANT pose at cutscene elapsed ms: texture name + anchor offset + scale.
+    /// Local 1.0.0.1051 (source-r9, fresh Ghidra):
+    ///  - Reanimation::Update 0x471BC0 runs once per 100 Hz tick: mAnimTime += mAnimRate * 0.01 /
+    ///    mFrameCount (rate=12 from definition.fps, frameCount=22). Float32 accumulation is
+    ///    observable (tick 44 -> pos 5.040, not exactly 5.0).
+    ///  - GetFrameTime 0x472D90 maps mAnimTime over mFrameCount-1=21 intervals: pos = animTime*21,
+    ///    before=floor(pos), frac=pos-before; the sample is linear between before and before+1.
+    ///  - TruncateDisappearingFrames=true: when before is visible, after is the f=-1 blank and
+    ///    frac&gt;0, the track is hidden for that whole interval. Ready is visible only for pos &lt; 5
+    ///    (ticks 0..43 = 0..430 ms), then hidden 440..520 ms; Set first appears at tick 53
+    ///    (pos 6.071 = 530 ms), stays visible to tick 96 (960 ms), hidden 970..1040 ms; Plant
+    ///    starts at tick 105 (1050 ms) and holds to the 1830 ms cutscene end. Rounded frame tables
+    ///    that switch at 500/1000 ms are wrong by 30-50 ms and show the 1.10 frames (5/11) that
+    ///    the local float32 clock never lands on exactly.
+    ///  - CutScene ends the banner at DurationTicks=1830 ms; beyond that this returns !Visible.
+    /// </summary>
+    internal static (string BannerName, Vector2 Offset, float Scale, bool Visible) ReadyBannerPoseAt(
+        LevelReadySetPlantDefinition ready, int elapsedMs)
+    {
+        if (elapsedMs >= Math.Max(1, ready.DurationTicks))
+            return (string.Empty, Vector2.Zero, 1f, false);
+        if (elapsedMs < 0)
+            elapsedMs = 0;
+        var ticks = elapsedMs / 10; // 100 Hz reanimation updates since AddReanimation
+        var animTime = 0f;
+        const float step = 12f * 0.01f / ReadyBannerEndFrames; // mAnimRate * 0.01 / mFrameCount
+        for (var i = 0; i < ticks; i++)
+            animTime += step;
+        var pos = animTime * (ReadyBannerEndFrames - 1); // GetFrameTime: span = mFrameCount-1
+        var before = (int)MathF.Floor(pos);
+        var frac = pos - before;
+        // Ready track: visible frames 0..5, f=-1 from frame 6 (truncate disappearing interval 5->6).
+        if (before <= 4)
+        {
+            var k = SampleReadyBannerTrack(ReadyBannerTrack, pos);
+            return (ready.BannerReady, new Vector2(k.X, k.Y), k.Z, true);
+        }
+        if (before == 5)
+        {
+            if (frac > 0f)
+                return (string.Empty, Vector2.Zero, 1f, false);
+            var k5 = ReadyBannerTrack[5];
+            return (ready.BannerReady, new Vector2(k5.X, k5.Y), k5.Z, true);
+        }
+        // Set track: f=-1 until frame 6, visible 6..11, f=-1 from 12. The hidden->visible
+        // transition only appears once before becomes the visible keyframe (pos >= 6).
+        if (before <= 10)
+        {
+            var k = SampleReadyBannerTrack(SetBannerTrack, before - 6 + frac);
+            return (ready.BannerSet, new Vector2(k.X, k.Y), k.Z, true);
+        }
+        if (before == 11)
+        {
+            if (frac > 0f)
+                return (string.Empty, Vector2.Zero, 1f, false);
+            var k11 = SetBannerTrack[5];
+            return (ready.BannerSet, new Vector2(k11.X, k11.Y), k11.Z, true);
+        }
+        // Plant frames 12..21 hold one constant transform until the cutscene ends.
+        return (ready.BannerPlant, new Vector2(ReadyBannerPlantOffsetX, ReadyBannerPlantOffsetY),
+            ReadyBannerPlantScale, true);
+    }
+
     private void DrawReady(CanvasItem canvas)
     {
         var ready = _definition.ReadySetPlant;
         if (ready == null)
             return;
         var elapsed = Math.Max(0, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick);
-        // Source: CutScene.cpp AddReanimation(400,324, ..., REANIM_READYSETPLANT);
-        // reanim x/y are top-left offsets from that anchor. 12 fps, 22 frames:
-        // Ready 0..5 (0..500 ms), Set 6..11 (500..1000 ms), Plant 12..21 (1000..1833 ms).
-        // The first visible frame of each segment gives these static anchors.
-        var anchor = new Vector2(ready.X, ready.Y);
-        var phase = elapsed switch
-        {
-            < 500 => 0,
-            < 1000 => 1,
-            _ => 2,
-        };
-        var topLeft = phase switch
-        {
-            0 => anchor + new Vector2(-147.2f, -63.7f),  // (252.8,260.3)
-            1 => anchor + new Vector2(-150.3f, -63.3f),  // (249.7,260.7)
-            _ => anchor + new Vector2(-192.9f, -91.4f),  // (207.1,232.6)
-        };
-        var scale = phase == 2 ? 1.3f : 1.0f;
-
-        var bannerName = phase switch
-        {
-            0 => ready.BannerReady,
-            1 => ready.BannerSet,
-            _ => ready.BannerPlant,
-        };
+        var pose = ReadyBannerPoseAt(ready, elapsed);
+        if (!pose.Visible)
+            return;
+        var topLeft = new Vector2(ready.X, ready.Y) + pose.Offset;
         // Single language: CN install ships real localized art in reanim/ (not a font
         // overprint). CN must never fall back to the English art or to drawn text.
         var bannerPath = _loc.IsChinese
-            ? "locale/cn_shared/reanim/" + bannerName
-            : bannerName;
+            ? "locale/cn_shared/reanim/" + pose.BannerName
+            : pose.BannerName;
         var banner = _assets.Texture(bannerPath);
         if (banner != null)
         {
             canvas.DrawTextureRect(banner,
-                new Rect2(topLeft, new Vector2(banner.GetWidth() * scale, banner.GetHeight() * scale)),
+                new Rect2(topLeft, new Vector2(banner.GetWidth() * pose.Scale, banner.GetHeight() * pose.Scale)),
                 false);
         }
         else if (!_loc.IsChinese)
         {
+            var phase = pose.BannerName == ready.BannerReady ? 0 : pose.BannerName == ready.BannerSet ? 1 : 2;
             var english = new[] { "READY!", "SET!", "PLANT!" };
             _fontHint?.DrawCenteredWithOutline(canvas, english[phase],
-                topLeft + new Vector2(150f, 66.5f), 1f,
+                topLeft + new Vector2(150f * pose.Scale, 66.5f * pose.Scale), pose.Scale,
                 UiCream, Colors.Black, 3);
         }
     }
@@ -5087,6 +5302,208 @@ public partial class LevelScene : Control
             r8bReplayPlanted && r8bPlantReplayItems.Count == 8 && r8bPlantItems0.SequenceEqual(r8bPlantReplayItems));
 
 
+        // ---- r9: REANIM_READYSETPLANT true per-frame reanim (fps12 / 22 frames) ----
+        static bool r9Near(float a, float b, float eps = 0.01f) => MathF.Abs(a - b) <= eps;
+        var r9ReadyDef = _definition.ReadySetPlant!;
+        var r9ReadyEn = _assets.Texture(r9ReadyDef.BannerReady);
+        var r9ReadyCn = _assets.Texture("locale/cn_shared/reanim/" + r9ReadyDef.BannerReady);
+        var r9Pose0 = ReadyBannerPoseAt(r9ReadyDef, 0);
+        var r9Rect0 = new Rect2(new Vector2(r9ReadyDef.X, r9ReadyDef.Y) + r9Pose0.Offset,
+            new Vector2(300f, 133f) * r9Pose0.Scale);
+        Check("r9 ready f0: StartReady at (252.8,260.3) 300x133 scale 1.00",
+            r9Pose0.Visible && r9Pose0.BannerName == r9ReadyDef.BannerReady &&
+            r9Near(r9Pose0.Offset.X, -147.2f) && r9Near(r9Pose0.Offset.Y, -63.7f) && r9Near(r9Pose0.Scale, 1f) &&
+            r9Near(r9Rect0.Position.X, 252.8f) && r9Near(r9Rect0.Position.Y, 260.3f) &&
+            r9Near(r9Rect0.Size.X, 300f) && r9Near(r9Rect0.Size.Y, 133f));
+        // Local 1.0.0.1051 tick sampling: 100Hz, float32 mAnimTime += 12*0.01/22, GetFrameTime
+        // pos = animTime*(22-1), with disappearing-frame truncation (source-r9 0x471BC0/0x472D90).
+        var r9Pose40 = ReadyBannerPoseAt(r9ReadyDef, 40); // n=4, pos .4582, Ready frames 0->1
+        Check("r9 ready tick4 (40ms): pos0.4582 -> (-148.5287,-64.4789) s1.00916",
+            r9Pose40.Visible && r9Pose40.BannerName == r9ReadyDef.BannerReady &&
+            r9Near(r9Pose40.Offset.X, -148.5287f) && r9Near(r9Pose40.Offset.Y, -64.4789f) &&
+            r9Near(r9Pose40.Scale, 1.00916f, 0.0002f));
+        var r9Pose250 = ReadyBannerPoseAt(r9ReadyDef, 250); // n=25, pos 2.8636 before2
+        var r9Rect250 = new Rect2(new Vector2(r9ReadyDef.X, r9ReadyDef.Y) + r9Pose250.Offset,
+            new Vector2(300f, 133f) * r9Pose250.Scale);
+        Check("r9 ready tick25 (250ms): pos2.8636 -> (244.395,255.532) 317.18x140.62 s1.05727",
+            r9Pose250.Visible && r9Pose250.BannerName == r9ReadyDef.BannerReady &&
+            r9Near(r9Pose250.Scale, 1.05727f, 0.0002f) &&
+            r9Near(r9Rect250.Position.X, 244.395f, 0.02f) && r9Near(r9Rect250.Position.Y, 255.532f, 0.02f) &&
+            r9Near(r9Rect250.Size.X, 317.182f, 0.05f) && r9Near(r9Rect250.Size.Y, 140.617f, 0.05f));
+        var r9Pose430 = ReadyBannerPoseAt(r9ReadyDef, 430); // n=43, pos 4.9255 last visible Ready tick
+        var r9Pose440 = ReadyBannerPoseAt(r9ReadyDef, 440); // n=44, pos 5.040: before=5 ->6 blank
+        var r9Pose500 = ReadyBannerPoseAt(r9ReadyDef, 500); // n=50, pos 5.727 still truncated
+        var r9Pose520 = ReadyBannerPoseAt(r9ReadyDef, 520); // n=52, pos 5.956 still truncated
+        Check("r9 ready tick43 (430ms, pos4.9255) is last visible; ticks44/50/52 (440/500/520ms) truncated hidden",
+            r9Pose430.Visible && r9Pose430.BannerName == r9ReadyDef.BannerReady &&
+            r9Near(r9Pose430.Offset.X, -161.6838f, 0.02f) && r9Near(r9Pose430.Scale, 1.09851f, 0.0002f) &&
+            !r9Pose440.Visible && !r9Pose500.Visible && !r9Pose520.Visible);
+        var r9Pose530 = ReadyBannerPoseAt(r9ReadyDef, 530); // n=53, pos 6.0709 Set f6 first visible
+        Check("r9 set tick53 (530ms): pos6.0709 -> StartSet (-150.5127,-63.4135) s1.00142 (not at 500ms)",
+            r9Pose530.Visible && r9Pose530.BannerName == r9ReadyDef.BannerSet &&
+            r9Near(r9Pose530.Offset.X, -150.5127f, 0.02f) && r9Near(r9Pose530.Offset.Y, -63.4135f, 0.02f) &&
+            r9Near(r9Pose530.Scale, 1.00142f, 0.0002f));
+        var r9Pose750 = ReadyBannerPoseAt(r9ReadyDef, 750); // n=75, pos 8.5909 before8 frac.5909
+        Check("r9 set tick75 (750ms): pos8.5909 -> (-158.0727,-67.6045) s1.05182",
+            r9Pose750.Visible && r9Pose750.BannerName == r9ReadyDef.BannerSet &&
+            r9Near(r9Pose750.Scale, 1.05182f, 0.0003f) &&
+            r9Near(r9Pose750.Offset.X, -158.0727f, 0.02f) && r9Near(r9Pose750.Offset.Y, -67.6045f, 0.02f));
+        var r9Pose960 = ReadyBannerPoseAt(r9ReadyDef, 960); // n=96, pos 10.9964 last visible Set tick
+        var r9Pose970 = ReadyBannerPoseAt(r9ReadyDef, 970); // n=97, pos 11.1109 before11 ->12 blank
+        var r9Pose1040 = ReadyBannerPoseAt(r9ReadyDef, 1040); // n=104, pos 11.9127 still truncated
+        Check("r9 set tick96 (960ms, pos10.9964) last visible s1.09993; ticks97/104 (970/1040ms) truncated hidden",
+            r9Pose960.Visible && r9Pose960.BannerName == r9ReadyDef.BannerSet &&
+            r9Near(r9Pose960.Scale, 1.09993f, 0.0002f) &&
+            r9Near(r9Pose960.Offset.X, -165.3887f, 0.02f) && !r9Pose970.Visible && !r9Pose1040.Visible);
+        var r9Pose1050 = ReadyBannerPoseAt(r9ReadyDef, 1050); // n=105, pos12.0273 Plant f12 first visible
+        var r9Pose1800 = ReadyBannerPoseAt(r9ReadyDef, 1800);
+        Check("r9 plant tick105..180 (1050..1800ms): StartPlant f12..21 (207.1,232.6) 390x172.9 s1.30",
+            r9Pose1050.Visible && r9Pose1050.BannerName == r9ReadyDef.BannerPlant &&
+            r9Near(r9Pose1050.Offset.X, -192.9f) && r9Near(r9Pose1050.Offset.Y, -91.4f) &&
+            r9Near(r9Pose1050.Scale, 1.30f) && r9Near(r9ReadyDef.X + r9Pose1050.Offset.X, 207.1f) &&
+            r9Near(r9ReadyDef.Y + r9Pose1050.Offset.Y, 232.6f) &&
+            r9Near(300f * r9Pose1050.Scale, 390f) && r9Near(133f * r9Pose1050.Scale, 172.9f) &&
+            r9Pose1800.Visible && r9Pose1800.Scale == r9Pose1050.Scale &&
+            r9Pose1800.Offset == r9Pose1050.Offset);
+        Check("r9 ready: cutscene banner ends at DurationTicks 1830ms (1830ms and beyond not drawn)",
+            !ReadyBannerPoseAt(r9ReadyDef, 1830).Visible && !ReadyBannerPoseAt(r9ReadyDef, 1840).Visible);
+        Check("r9 ready: EN/CN 300x133 localized art both exist and are distinct",
+            r9ReadyEn != null && r9ReadyCn != null &&
+            r9ReadyEn.GetSize() == new Vector2(300, 133) && r9ReadyCn.GetSize() == new Vector2(300, 133) &&
+            !ReferenceEquals(r9ReadyEn, r9ReadyCn));
+
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick);
+        var r9ReadyAt0 = _runtime.Phase == LevelPhase.ReadySetPlant && _runtime.ReadyBannerVisible &&
+            _runtime.TimelineTick - _runtime.ReadySetPlantStartTick == 0;
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 250);
+        Check("r9 ready runtime: StartTick..+250ms stays ReadySetPlant and elapsed drives the pose",
+            r9ReadyAt0 && _runtime.Phase == LevelPhase.ReadySetPlant &&
+            _runtime.TimelineTick - _runtime.ReadySetPlantStartTick == 250 &&
+            ReadyBannerPoseAt(r9ReadyDef, 250).Scale > ReadyBannerPoseAt(r9ReadyDef, 0).Scale);
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 1050);
+        Check("r9 ready runtime: +1050ms switches to Plant banner (after the 970..1040 gap); +1830ms enters Battle",
+            _runtime.Phase == LevelPhase.ReadySetPlant &&
+            ReadyBannerPoseAt(r9ReadyDef, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick).BannerName ==
+                r9ReadyDef.BannerPlant);
+        _runtime.SeekTo(_runtime.BattleStartTick);
+        Check("r9 ready runtime: battle starts at ReadyStart+durationTicks(1830)",
+            _runtime.Phase == LevelPhase.Battle &&
+            _runtime.BattleStartTick - _runtime.ReadySetPlantStartTick == r9ReadyDef.DurationTicks);
+
+        // ---- r9: FlagMeter continuous Board::mProgressMeterWidth + 25x25 head ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("r9 flag meter: hidden at p=0 before first wave; 1-1 has no flags; 4 waves per flag",
+            _runtime.ProgressMeterWidth == 0 && !IsFlagMeterVisible() &&
+            !_runtime.ProgressMeterHasFlags && _runtime.ProgressMeterWavesPerFlag == _runtime.WaveCount &&
+            _runtime.WaveCount == 4);
+        var r9WaveGuard = 0;
+        while (_runtime.WaveIndex == 0 && r9WaveGuard++ < 5000)
+            _runtime.Step();
+        var r9AfterSpawnWidth = _runtime.ProgressMeterWidth;
+        Check("r9 flag meter: first wave spawns; meter starts near 0, not at the old 38/150 stair step",
+            _runtime.WaveIndex == 1 && r9AfterSpawnWidth >= 0 && r9AfterSpawnWidth <= 2 &&
+            r9AfterSpawnWidth != (int)MathF.Floor(150f * _runtime.WaveIndex / _runtime.WaveCount + 0.5f));
+        var r9PrevWidth = r9AfterSpawnWidth;
+        var r9DistinctWidths = new HashSet<int> { r9PrevWidth };
+        var r9StepDeltaOk = true;
+        var r9CadenceOk = true;
+        var r9At20 = 0;
+        var r9At5 = 0;
+        var r9Over50 = false;
+        var r9Monotonic = true;
+        for (var i = 0; i < 900 && _runtime.WaveIndex == 1; i++)
+        {
+            _runtime.Step();
+            var w = _runtime.ProgressMeterWidth;
+            if (w < r9PrevWidth)
+                r9Monotonic = false;
+            if (w - r9PrevWidth > 1)
+                r9StepDeltaOk = false;
+            if (w > r9PrevWidth)
+            {
+                if (_runtime.BattleTick % 20 == 0)
+                    r9At20++;
+                else if (_runtime.BattleTick % 5 == 0)
+                    r9At5++;
+                else
+                    r9CadenceOk = false;
+            }
+            if (w > 50)
+                r9Over50 = true;
+            r9DistinctWidths.Add(w);
+            r9PrevWidth = w;
+        }
+        Check("r9 flag meter: continuous 0..50 during wave 1 (distinct>=10, +1 max, monotonic, %20/%5 cadence)",
+            r9Monotonic && r9StepDeltaOk && r9CadenceOk && !r9Over50 &&
+            r9DistinctWidths.Count >= 10 && r9At20 > 0 && r9PrevWidth > 4 && _runtime.WaveIndex == 1 &&
+            r9PrevWidth < (int)MathF.Floor(150f * 1 / 4f + 0.5f));
+        Check("r9 flag meter: visible once p>0 (HasProgressMeter), still continuous mid-wave",
+            _runtime.ProgressMeterWidth == r9PrevWidth && r9PrevWidth > 0 && IsFlagMeterVisible() &&
+            _runtime.ProgressMeterWidth != (int)MathF.Floor(150f * _runtime.WaveIndex / _runtime.WaveCount + 0.5f) - 0 &&
+            _runtime.ProgressMeterWidth < 50);
+        Check("r9 flag meter geometry: frame 158x27@ (600,575); fill p150 src(8,27,143,27) dst(608,575,143,27)",
+            FlagMeterFrameSourceRect == new Rect2(0, 0, 158, 27) && FlagMeterFrameDstRect == new Rect2(600, 575, 158, 27) &&
+            FlagMeterClipWidth(0) == 0 && FlagMeterClipWidth(75) == 72 && FlagMeterClipWidth(150) == 143 &&
+            FlagMeterFillSourceRect(143) == new Rect2(8, 27, 143, 27) &&
+            FlagMeterFillDstRect(143) == new Rect2(608, 575, 143, 27) &&
+            FlagMeterPlaqueRect == new Rect2(638, 589, 86, 11));
+        Check("r9 flag meter head: full 25x25 cel0 source(0,0,25,25); x=738-headAdvance, y=572; never scaled",
+            _assets.Texture("FlagMeterParts.png")?.GetSize() == new Vector2(75, 25) &&
+            FlagMeterHeadSourceRect == new Rect2(0, 0, 25, 25) &&
+            FlagMeterHeadAdvance(0) == 0 && FlagMeterHeadAdvance(75) == 68 && FlagMeterHeadAdvance(150) == 135 &&
+            FlagMeterHeadDstRect(0) == new Rect2(738, 572, 25, 25) &&
+            FlagMeterHeadDstRect(135) == new Rect2(603, 572, 25, 25));
+
+        // ---- r9: top-right MENU is the native stone button in both locales ----
+        Check("r9 top-right MENU: stone button source rect (681,-10,117,46), 18 GreenInset/Bright fonts",
+            TopRightMenuButtonRect == new Rect2(681, -10, 117, 46) &&
+            _assets.Font("DwarvenTodcraft18GreenInset") != null &&
+            _assets.Font("DwarvenTodcraft18BrightGreenInset") != null &&
+            _assets.Texture("button_left.png")?.GetSize() == new Vector2(36, 46) &&
+            _assets.Texture("button_middle.png")?.GetSize() == new Vector2(46, 46) &&
+            _assets.Texture("button_right.png")?.GetSize() == new Vector2(35, 46) &&
+            !string.IsNullOrWhiteSpace(_loc.Text("MENU_BUTTON", "Menu")));
+
+        // ---- r9: house-entry freezes every field animation except the winner ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r9FreezePlant = _runtime.TryPlant(0, 4, 2);
+        var r9PlantActor = _entityLayer.GetChildren().OfType<Actor>()
+            .LastOrDefault(actor => GodotObject.IsInstanceValid(actor) && actor.State.IsPlant && actor.State.IsAlive);
+        _runtime.SpawnSun(25, 400f, 200f);
+        SyncSunViews();
+        var r9FreezeSun = _sunViews.Values.FirstOrDefault();
+        var r9FreezeLimb = new LimbParticleNode { Name = "R9FreezeLimbProbe" };
+        _entityRoot.AddChild(r9FreezeLimb);
+        r9FreezeLimb.AddToGroup("zombie_limb_particle");
+        var r9FreezeSpawned = _runtime.SpawnHouseEntryZombieForTest(-99f, 2);
+        var r9FreezeGuard = 0;
+        while (!_runtime.HouseEntryActive && r9FreezeGuard++ < 30)
+            _runtime.Step();
+        UpdateHouseEntryZombie();
+        var r9FreezeWinner = _houseEntryActor;
+        var r9FieldActors = _entityLayer.GetChildren().OfType<Actor>()
+            .Where(actor => GodotObject.IsInstanceValid(actor)).ToList();
+        Check("r9 house entry freeze: non-winner Actors frozen, winner not frozen and still the bound walker",
+            r9FreezePlant && r9FreezeSpawned && _runtime.HouseEntryActive && r9FreezeWinner != null &&
+            r9PlantActor != null && r9FieldActors.Contains(r9PlantActor) &&
+            r9FieldActors.Count >= 1 && r9FieldActors.All(actor => actor.AnimationsFrozen) &&
+            !r9FreezeWinner.AnimationsFrozen && ReferenceEquals(r9FreezeWinner, _houseEntryActor) &&
+            r9FreezeWinner.GetParent() == _houseEntryClip &&
+            r9FreezeWinner.Sprite?.Body != null && !r9FreezeWinner.Sprite.Body.IsFrozen &&
+            (r9FreezeWinner.Sprite?.Head == null || !r9FreezeWinner.Sprite.Head.IsFrozen) &&
+            (r9FreezeWinner.Sprite?.Companion == null || !r9FreezeWinner.Sprite.Companion.IsFrozen));
+        Check("r9 house entry freeze: plant reanim, sun reanim and limb particle auto clocks are frozen",
+            r9FreezePlant && r9PlantActor?.Sprite?.Body != null && r9PlantActor.Sprite.Body.IsFrozen &&
+            (r9PlantActor.Sprite?.Head == null || r9PlantActor.Sprite.Head.IsFrozen) &&
+            (r9PlantActor.Sprite?.Companion == null || r9PlantActor.Sprite.Companion.IsFrozen) &&
+            r9FreezeSun != null && r9FreezeSun.IsFrozen && r9FreezeLimb.IsFrozen && _houseAnimationsFrozen);
+        r9FreezeLimb.QueueFree();
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

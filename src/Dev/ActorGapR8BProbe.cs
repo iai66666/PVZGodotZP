@@ -218,8 +218,13 @@ public partial class ActorGapR8BProbe : Node2D
         var died = ActorSimulation.ApplyDamage(actor.State, 4, DamageKind.Eaten, host);
         Check(!died && actor.State.IsAlive && !actor.State.RemoveRequested, "first 4-damage chew must not kill a 300 HP plant");
         Check(actor.State.Health == 296, $"health after first chew {actor.State.Health} != 296");
-        Check(actor.State.EatenFlashCountdown == 25, $"EatenFlashCountdown after chew {actor.State.EatenFlashCountdown} != 25");
+        // r9: EatPlant only sets mRecentlyEatenCountdown=50. The flash is refreshed by
+        // Zombie::AnimateChewEffect at reanim timed events, not by the 4-tick bite.
+        Check(actor.State.EatenFlashCountdown == 0, $"EatenDamage must not refresh flash (countdown {actor.State.EatenFlashCountdown})");
         Check(actor.State.RecentlyEatenCountdown == 50, $"RecentlyEatenCountdown after chew {actor.State.RecentlyEatenCountdown} != 50");
+        // Deliver the target-plant ChewEffect exactly as ActorSceneBridge.ReportActorEvent does.
+        actor.OnActorEvent(new ActorEvent(ActorEventType.ChewEffect, actor.State.Handle, actor.State.ActorId, 0, 25, 0, 0, actor.State.X, actor.State.Y));
+        Check(actor.State.EatenFlashCountdown == 25, $"EatenFlashCountdown after ChewEffect {actor.State.EatenFlashCountdown} != 25");
         actor.SyncVisualFrame();
         Check(sprite.Visible, "plant must stay visible while alive");
         var expectedStrength = 75f / 255f;

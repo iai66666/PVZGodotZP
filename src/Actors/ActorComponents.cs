@@ -419,6 +419,8 @@ public sealed class VaultComponent : IActorComponent
 
 public sealed class WalkerComponent : IActorComponent
 {
+    private static readonly float[] DefaultEatTimedEvents = { 0.14f, 0.68f };
+    private static readonly float[] PoleVaultEatTimedEvents = { 0.38f, 0.80f };
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
     private readonly float _speedMin;
@@ -491,18 +493,30 @@ public sealed class WalkerComponent : IActorComponent
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
                 actor.WalkFrameCursor = 0f;
+                actor.EatAnimTime = 0f;
+                actor.EatAnimLastTime = -1f;
                 return;
             }
 
-            actor.AttackCooldown--;
-            if (actor.AttackCooldown > 0)
+            // Zombie::UpdateEating @0x52F629: a headless zombie cannot chew. The
+            // bleed roll in ActorSimulation.Step finishes it; do not keep eating.
+            if (actor.HeadDropped)
                 return;
 
-            // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks the
-            // plant-side feedback (mRecentlyEatenCountdown / mEatenFlashCountdown / gulp).
-            context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
-            context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
-            actor.AttackCooldown = _eatIntervalTicks;
+            actor.AttackCooldown--;
+            if (actor.AttackCooldown <= 0)
+            {
+                // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
+                // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
+                context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
+                context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
+                actor.AttackCooldown = _eatIntervalTicks;
+            }
+            // Source order inside Zombie::Update: UpdatePlaying/UpdateEating -> Animate
+            // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
+            // (0x52C310 -> 0x471BC0, advances normalized mAnimTime by rate*0.01/N).
+            CheckEatTimedEvents(actor, context);
+            AdvanceEatReanim(actor);
             return;
         }
 
@@ -554,9 +568,84 @@ public sealed class WalkerComponent : IActorComponent
         // Attack animation starts at its own frame 0; the walker no longer moves while eating.
         actor.Phase = ActorPhase.Attacking;
         actor.AttackCooldown = _eatIntervalTicks;
+        actor.EatAnimTime = 0f;
+        actor.EatAnimLastTime = -1f;
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
+        // StartEating (s) -> Animate (mLastFrameTime=-1, nothing fires) -> UpdateReanim:
+        // the entry tick advances the eat clip once to .009 and stores mLastFrameTime=0.
+        AdvanceEatReanim(actor);
+    }
+
+    /// <summary>
+    /// Local 1.0.0.1051 Zombie::UpdateAnimSpeed 0x52F050: eating non-special zombies use
+    /// mAnimRate 36.0f (0x679558); UpdateReanim->Reanimation::Update adds animRate*0.01/N
+    /// to normalized mAnimTime per 100Hz tick. At tick s+1 Animate 0x52BCA0 checks the
+    /// interval [last=0, current=.009) completed by tick s; s+16 checks [.135,.144) and
+    /// is the first default timed event (.14). Final UpdateReanim then moves to .153.
+    /// </summary>
+    private static void CheckEatTimedEvents(ActorInstance actor, ActorContext context)
+    {
+        if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
+            return;
+        var frames = visual.EatFrameCount;
+        if (frames <= 0 || actor.Definition.EatAnimationRateFps <= 0f)
+            return;
+        var last = actor.EatAnimLastTime;
+        var current = actor.EatAnimTime;
+        if (last < 0f)
+            return; // first Animate after StartEating: mLastFrameTime = -1
+        // Normal Z_01..Z_04/Z_07 timed events; pole vaulting (legacy type 3) uses
+        // 0x67A108/0x679664 = 0.38/0.80 instead of the default 0x67A10C/0x679644.
+        var fired = false;
+        var events = actor.Definition.LegacyIndex == 3 ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
+        if (current >= last)
+        {
+            // Normal interval [last, current), inclusive-left/exclusive-right.
+            foreach (var threshold in events)
+                if (threshold >= last && threshold < current)
+                    fired = true;
+        }
+        else
+        {
+            // Loop wrap: [last,1) union [0,current).
+            foreach (var threshold in events)
+                if (threshold >= last || threshold < current)
+                    fired = true;
+        }
+        if (!fired)
+            return;
+        // AnimateChewSound: FOLEY_CHOMP id 5; AudioDirector's existing `chomp` cue is
+        // the random chomp.ogg/chomp2.ogg pair. AnimateChewEffect: plant flash = max(old,25).
+        context.Cue("chomp");
+        // AnimateChewEffect needs a live chew target (FindPlantTarget); on a lethal-chew
+        // tick the plant is already gone, so the sound still plays but no ChewEffect is sent.
+        if (!context.Host.TryGetPlantTarget(actor, out var food))
+            return;
+        context.Host.ReportActorEvent(new ActorEvent(
+            ActorEventType.ChewEffect, food.Handle, food.ActorId, actor.Handle, 25, 0, 0, food.X, food.Y));
+    }
+
+    /// <summary>
+    /// Reanimation::Update 0x471BC0: mLastFrameTime = current mAnimTime, then
+    /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
+    /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
+    /// </summary>
+    private static void AdvanceEatReanim(ActorInstance actor)
+    {
+        if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
+            return;
+        var frames = visual.EatFrameCount;
+        var step = actor.Definition.EatAnimationRateFps * 0.01f / frames;
+        if (frames <= 0 || step <= 0f)
+            return;
+        var current = actor.EatAnimTime;
+        actor.EatAnimLastTime = current;
+        var next = current + step;
+        while (next >= 1f)
+            next -= 1f;
+        actor.EatAnimTime = next;
     }
 
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>

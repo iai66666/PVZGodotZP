@@ -203,17 +203,21 @@ public class ActorGapR8BTests
         Assert.Equal(new long[] { 169, 288, 313, 425, 450, 563, 588, 702, 727 }, shots);
     }
     [Fact]
-    public void EatenCountdown_FlashesAt25_AndDecaysOncePer100HzTick()
+    public void EatenCountdown_ChewEffectRefreshesFlash_AndDecaysOncePer100HzTick()
     {
         var catalog = Catalog;
         var host = new TestHost(5);
         var plant = ActorSimulation.Spawn(catalog, catalog.GetPlant(0), 1, 200f, 280f, 2, 2, true, host);
         var died = ActorSimulation.ApplyDamage(plant, 4, DamageKind.Eaten, host);
         Assert.False(died);
-        Assert.Equal(25, plant.EatenFlashCountdown);
+        // EatPlant only sets mRecentlyEatenCountdown=50; the white flash is refreshed
+        // by Zombie::AnimateChewEffect at reanim timed events, not by the 4-tick bite.
+        Assert.Equal(0, plant.EatenFlashCountdown);
         Assert.Equal(50, plant.RecentlyEatenCountdown);
         Assert.True(plant.IsAlive);
         Assert.False(plant.RemoveRequested);
+        plant.RefreshEatenFlash();
+        Assert.Equal(25, plant.EatenFlashCountdown);
         for (var tick = 1; tick <= 10; tick++)
         {
             host.Tick = tick;
@@ -236,8 +240,10 @@ public class ActorGapR8BTests
         Assert.Equal(0, plant.RecentlyEatenCountdown);
         // A second chew refreshes both counters.
         ActorSimulation.ApplyDamage(plant, 4, DamageKind.Eaten, host);
-        Assert.Equal(25, plant.EatenFlashCountdown);
+        Assert.Equal(0, plant.EatenFlashCountdown);
         Assert.Equal(50, plant.RecentlyEatenCountdown);
+        plant.RefreshEatenFlash();
+        Assert.Equal(25, plant.EatenFlashCountdown);
         Assert.True(plant.IsAlive);
     }
 
@@ -267,12 +273,10 @@ public class ActorGapR8BTests
             Assert.Equal(296, plant.Health);
             Assert.Equal(ActorPhase.Idle, plant.Phase);
             Assert.False(plant.RemoveRequested || plant.DeathStarted);
-            // Zombie::EatPlant set both counters at the bite; the tick's Animate decrement
-            // is only applied by the plant's own next Step, so they are still fresh here.
-            Assert.Equal(25, plant.EatenFlashCountdown);
+            // Zombie::EatPlant sets mRecentlyEatenCountdown=50; the 4-tick bite does NOT
+            // refresh the white flash. That follows the eat reanim timed events only.
+            Assert.Equal(0, plant.EatenFlashCountdown);
             Assert.Equal(50, plant.RecentlyEatenCountdown);
-            // Additive grey = clamp(countdown*3,0,255), used by PlantActor/ReanimPlayer.
-            Assert.Equal(75f / 255f, Math.Clamp(plant.EatenFlashCountdown * 3f, 0f, 255f) / 255f, 4);
         }
 
         Assert.True(firstBiteChecked);
@@ -307,6 +311,10 @@ public class ActorGapR8BTests
         // Further damage on the removed plant is ignored and never repeats the gulp.
         Assert.False(ActorSimulation.ApplyDamage(plant, 4, DamageKind.Eaten, host));
         Assert.Equal(1, host.Cues.Count(c => c == "gulp"));
+        // Chomp sounds and ChewEffect target events arrive in pairs on the reanim beat;
+        // the 4-tick bite cadence never emits a chomp by itself.
+        Assert.True(host.Events.Count(e => e.Type == ActorEventType.ChewEffect) > 0);
+        Assert.Equal(host.Events.Count(e => e.Type == ActorEventType.ChewEffect), host.Cues.Count(c => c == "chomp"));
     }
 
     [Fact]
@@ -380,7 +388,14 @@ public class ActorGapR8BTests
         public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) { }
         public void SunRequest(ActorInstance source, int value, float x, float y) { }
         public void ChompRequest(ActorInstance source, ActorTarget target) { }
-        public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
+        public void ReportActorEvent(in ActorEvent evt)
+        {
+            Events.Add(evt);
+            // ActorSceneBridge.ReportActorEvent dispatches to the Actor named by
+            // evt.ActorHandle; ChewEffect carries the TARGET PLANT handle.
+            if (evt.Type == ActorEventType.ChewEffect && Instances.TryGetValue(evt.ActorHandle, out var target))
+                target.RefreshEatenFlash(evt.A > 0 ? evt.A : 25, Tick);
+        }
         public void PlayCue(string cue) => Cues.Add(cue);
     }
 }

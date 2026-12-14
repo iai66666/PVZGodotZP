@@ -198,7 +198,9 @@ public partial class AudioDirector : Node
         ["sun_collected"] = new(new[] { "points.ogg" }, -9f, 0.03f),
         ["coin_collected"] = new(new[] { "coin.ogg" }, -9f, 0.03f),
         ["puff"] = new(new[] { "puff.ogg" }, -12f, 0.03f),
-        ["chomp"] = new(new[] { "chomp.ogg", "chomp2.ogg" }, -7f, 0.03f),
+        // r9: Zombie::AnimateChewSound 0x52B940 -> FOLEY_CHOMP(id 5); random chomp/chomp2,
+        // source pitch range is 0 (no pitch jitter). Eating timed events are driven by the actor.
+        ["chomp"] = new(new[] { "chomp.ogg", "chomp2.ogg" }, -7f),
         ["scream"] = new(new[] { "scream.ogg" }, -3f),
         ["newspaper_rip"] = new(new[] { "newspaper_rip.ogg" }, -7f),
         ["mower"] = new(new[] { "lawnmower.ogg" }, -4f),

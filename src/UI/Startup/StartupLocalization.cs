@@ -490,8 +490,13 @@ public sealed class StartupLocalization
                     "SelectorScreen_WoodSign1",
                     "SelectorScreen_WoodSign2",
                 };
+                // CN 原版 WoodSign1.png already bakes the localized green welcome line
+                // ("欢迎回来，我的朋友！") in its native face/size.  The generated clean
+                // plate is only a fallback for bundles that lack that original CN art;
+                // preferring it made SelectorMenuScreen paint cn19 over the wood sign.
+                var bakedWelcome = Path.Combine(reanimRoot, "SelectorScreen_WoodSign1.png");
                 var cleanWelcome = Path.Combine(reanimRoot, "SelectorScreen_WoodSign1_clean.png");
-                var useCleanWelcome = localization.IsChinese && File.Exists(cleanWelcome);
+                var useCleanWelcome = localization.IsChinese && !File.Exists(bakedWelcome) && File.Exists(cleanWelcome);
                 foreach (var file in Directory.GetFiles(reanimRoot, "*.*", SearchOption.TopDirectoryOnly))
                 {
                     var extension = Path.GetExtension(file).ToLowerInvariant();

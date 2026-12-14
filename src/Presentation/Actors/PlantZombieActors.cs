@@ -219,7 +219,17 @@ public sealed partial class ZombieActor : Actor
                 if (_paperBroken)
                     Sprite.PlayEatNoPaper();
                 else
-                    Sprite.PlayEat();
+                {
+                    // Zombie::UpdateAnimSpeed 0x52F050: eating Z_01 uses 36fps (3x the
+                    // clip's stored 12fps). The walker advances normalized mAnimTime on
+                    // the fixed 100Hz tick; render FPS only samples that cursor.
+                    var eatRate = State.Definition.EatAnimationRateFps;
+                    var fps = Sprite.BodyDefinition?.Fps ?? 12f;
+                    var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
+                    if (State.Definition.Reanim is not { EatFrameCount: > 0 } ||
+                        !Sprite.SeekEatFrame(State.EatAnimTime, eatSpeed))
+                        Sprite.PlayEat(eatSpeed);
+                }
                 break;
             case ActorPhase.Vaulting:
                 Sprite.EndWalkSeek();

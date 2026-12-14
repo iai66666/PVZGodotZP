@@ -24,6 +24,8 @@ public abstract partial class Actor : Node2D
     public ActorSprite? Sprite { get; private set; }
     public string? IdleAnimationOverride { get; private set; }
     private bool _wasShotActive;
+    private bool _animationsFrozen;
+    public bool AnimationsFrozen => _animationsFrozen;
 
     public long Handle => State.Handle;
     public ActorId ActorId => State.ActorId;
@@ -108,6 +110,8 @@ public abstract partial class Actor : Node2D
     public override void _Process(double delta)
     {
         _ = delta;
+        if (_animationsFrozen)
+            return;
         SyncVisualFrame();
     }
 
@@ -118,6 +122,8 @@ public abstract partial class Actor : Node2D
     public void SyncVisualFrame()
     {
         if (State is null)
+            return;
+        if (_animationsFrozen)
             return;
 
         Position = new Vector2(State.X, State.Y);
@@ -179,6 +185,22 @@ public abstract partial class Actor : Node2D
 
     public void SetAiEnabled(bool enabled) => AiEnabled = enabled;
 
+    /// <summary>
+    /// House-entry gate: Plant::Update 0x463E40 and normal Zombie::Update 0x52AE60 return
+    /// immediately when the app scene is SCENE_ZOMBIES_WON; only the winner zombie
+    /// (mFromWave == -4) and cutscene layers keep advancing. The game scene owns the
+    /// actual gate (bridge.Tick stops); this freezes the presentation-side auto clocks
+    /// that are otherwise driven by Godot _Process (plant idle reanim, companions, flash
+    /// visuals) and preserves every cursor for an optional unfreeze.
+    /// </summary>
+    public void SetAnimationsFrozen(bool frozen)
+    {
+        if (_animationsFrozen == frozen)
+            return;
+        _animationsFrozen = frozen;
+        Sprite?.SetAnimationsFrozen(frozen);
+    }
+
     /// <summary>Choose the same original idle variant for a battle actor whose AI is disabled.</summary>
     public void EnsureIdle() => ActorSimulation.ChooseIdle(State, Host);
 
@@ -209,6 +231,13 @@ public abstract partial class Actor : Node2D
                 break;
             case ActorEventType.HeadDropped:
                 OnHeadDropped();
+                break;
+            case ActorEventType.ChewEffect:
+                // Target-plant event emitted at the zombie eat reanim timed events
+                // (AnimateChewEffect 0x52BB40). Only the 25-tick additive countdown is
+                // refreshed here; the 4-tick EatPlant bite already set RecentlyEaten.
+                State.RefreshEatenFlash(evt.A > 0 ? evt.A : 25, Host.Tick);
+                ApplyVisualState();
                 break;
         }
     }

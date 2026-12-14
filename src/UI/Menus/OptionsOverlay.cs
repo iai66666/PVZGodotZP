@@ -5,10 +5,15 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// en_04 Options page: the original MENU gravestone (423x498 at 188,51) with
-/// Music/Sound FX sliders, 3D Acceleration / Full Screen checkboxes and OK.
-/// Reused by the main menu overlay and by the standalone OptionsMenu scene, so
-/// a future pause-menu hook can open the same node over LevelScene.
+/// Native NewOptionsDialog for the main-menu Options overlay (r9 font/texture fix).
+/// Opens with mFromGameSelector=true, so the +5/+10/+15/+20 offsets apply. The old
+/// overlay faked the labels with DwarvenTodcraft24 scaled to 0.70/0.72 and an outlined
+/// 24px OK caption; the original EN labels are DwarvenTodcraft18 (RGB 107,109,145, no
+/// outline) right-aligned at dialog-local (186,145)/(186,177)/(274,212)/(274,249), the
+/// OK caption is DwarvenTodcraft36GreenInset/BrightGreenInset white, and sliders,
+/// checkboxes and the big button use the native r6/r9 images at their source rects.
+/// CN keeps the project mapping cn15 labels / cn36 OK caption. All pixels are drawn
+/// from the original option assets in the shared startup_slice bundle.
 /// </summary>
 public partial class OptionsOverlay : Control
 {
@@ -17,14 +22,37 @@ public partial class OptionsOverlay : Control
     public bool Standalone;
     public Action? Closed;
 
-    private MenuFont? _font24;
-    private bool _closed;
+    private MenuFont? _labelFont;
+    private MenuFont? _okFontEn;
+    private MenuFont? _okFontHoverEn;
+    private MenuFont? _okFontCn;
+    private Texture2D? _panel;
+    private Texture2D? _slot;
+    private Texture2D? _knob;
+    private Texture2D? _checkboxOff;
+    private Texture2D? _checkboxOn;
+    private Texture2D? _okNormal;
+    private Texture2D? _okDownTexture;
 
+    private bool _closed;
+    private bool _okDown;
+    private int _activeSlider = -1;
+    private bool _dragging;
+    private float _dragRelX;
+
+    // NewOptionsDialog: panel at (188,51); widget rects local (199,116)/(199,143)/(283,175)/
+    // (284,206)/(30,381) plus mFromGameSelector offsets +5,+10,+15,+20 (source r9-assets §2).
     private static readonly Vector2 PanelPosition = new(188f, 51f);
     private static readonly Vector2 PanelSize = new(423f, 498f);
-    private static readonly Color LabelColor = new(0.44f, 0.44f, 0.59f);
-    private static readonly Color LabelOutline = new(0.055f, 0.06f, 0.09f);
-    private static readonly Color OkGreen = new(0.03f, 0.73f, 0.04f);
+    private static readonly Rect2 MusicSliderRect = new(387f, 51f + 116f + 5f, 135f, 40f);
+    private static readonly Rect2 SfxSliderRect = new(387f, 51f + 143f + 10f, 135f, 40f);
+    private static readonly Rect2 AccelCheckboxRect = new(188f + 283f, 51f + 175f + 15f, 46f, 45f);
+    private static readonly Rect2 FullCheckboxRect = new(188f + 284f, 51f + 206f + 20f, 46f, 45f);
+    private static readonly Rect2 OkButtonRect = new(188f + 30f, 51f + 381f, 360f, 100f);
+    private const float SliderTrackWidth = 135f;
+    private const float SliderKnobWidth = 22f;
+    private const float SliderKnobTravel = SliderTrackWidth - SliderKnobWidth;
+    private static readonly Color LabelColor = new(107f / 255f, 109f / 255f, 145f / 255f, 1f);
 
     public override void _Ready()
     {
@@ -32,192 +60,281 @@ public partial class OptionsOverlay : Control
         Position = Vector2.Zero;
         Size = new Vector2(800f, 600f);
         MouseFilter = MouseFilterEnum.Stop;
-        TextureFilter = TextureFilterEnum.Linear;
+        TextureFilter = TextureFilterEnum.Nearest;
         ZIndex = 3000;
 
-        _font24 = Localization?.OptionsFont ?? Localization?.Font ?? Assets.Font("DwarvenTodcraft24");
+        var chinese = Localization?.IsChinese == true;
+        // EN labels: FONT_DWARVENTODCRAFT18 (NOT the 24px dialog header). CN mapping: cn15.
+        _labelFont = chinese
+            ? Localization?.OptionsFont ?? Localization?.Font
+            : Assets.Font("DwarvenTodcraft18");
+        _okFontEn = Assets.Font("DwarvenTodcraft36GreenInset");
+        _okFontHoverEn = Assets.Font("DwarvenTodcraft36BrightGreenInset") ?? _okFontEn;
+        _okFontCn = chinese ? Localization?.BigFont ?? Localization?.Font : null;
 
-        BuildPanel();
-        BuildLabels();
-        BuildSliders();
-        BuildCheckboxes();
-        BuildOk();
+        _panel = Localization?.OptionsPanel() ?? Assets.Texture("options_panel.png");
+        _slot = Assets.Texture("options_sliderslot.png") ?? Assets.Texture("options_slider_slot.png");
+        _knob = Assets.Texture("options_sliderknob2.png") ?? Assets.Texture("options_slider_knob.png");
+        _checkboxOff = Assets.Texture("options_checkbox0.png") ?? Assets.Texture("options_checkbox_off.png");
+        _checkboxOn = Assets.Texture("options_checkbox1.png") ?? Assets.Texture("options_checkbox_on.png");
+        _okNormal = Assets.Texture("options_backtogamebutton0.png") ?? Assets.Texture("options_button.png");
+        _okDownTexture = Assets.Texture("options_backtogamebutton2.png") ?? Assets.Texture("options_button_down.png");
+        if (_labelFont == null)
+            GD.PushWarning("MENU options: no label font available");
 
         GD.Print($"MENU options open music={MenuSettings.MusicVolume:F2} sfx={MenuSettings.SfxVolume:F2} " +
-                 $"3d={MenuSettings.Acceleration3D} fullscreen={MenuSettings.FullScreen}");
-    }
-
-    private void BuildPanel()
-    {
-        var texture = Localization?.OptionsPanel() ?? Assets.Texture("options_panel.png");
-        if (texture != null)
-        {
-            var panel = new TextureRect
-            {
-                Name = "OptionsPanel",
-                Texture = texture,
-                Position = PanelPosition,
-                Size = PanelSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                MouseFilter = MouseFilterEnum.Ignore,
-                TextureFilter = TextureFilterEnum.Linear,
-            };
-            AddChild(panel);
-            return;
-        }
-        var fallback = new ColorRect
-        {
-            Name = "OptionsPanelFallback",
-            Color = new Color(0.16f, 0.17f, 0.24f, 1f),
-            Position = PanelPosition,
-            Size = PanelSize,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        AddChild(fallback);
-        var border = new ColorRect
-        {
-            Name = "OptionsPanelBorder",
-            Color = new Color(0.38f, 0.39f, 0.52f, 1f),
-            Position = PanelPosition,
-            Size = new Vector2(PanelSize.X, 3f),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        AddChild(border);
-    }
-
-    private void BuildLabels()
-    {
-        if (_font24 == null)
-            return;
-        // DwarvenTodcraft24 at 0.7/0.72 reproduces the reference ink widths
-        // (Music 58px, Sound FX 98px, 3D Acceleration 165px, Full Screen 117px).
-        AddLabel(L("OPTIONS_MUSIC", "Music"), new Vector2(272f, 178f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
-        AddLabel(L("OPTIONS_SFX", "Sound FX"), new Vector2(272f, 210f), new Vector2(100f, 24f), HorizontalAlignment.Right, 0.7f);
-        AddLabel(L("OPTIONS_3D", "3D Acceleration"), new Vector2(286f, 250f), new Vector2(172f, 22f), HorizontalAlignment.Right, 0.72f);
-        AddLabel(L("OPTIONS_FULLSCREEN", "Full Screen"), new Vector2(334f, 287f), new Vector2(124f, 22f), HorizontalAlignment.Right, 0.72f);
+                 $"3d={MenuSettings.Acceleration3D} fullscreen={MenuSettings.FullScreen} " +
+                 $"labels={_labelFont?.Name ?? "none"} okFont={(_okFontCn ?? _okFontEn)?.Name ?? "none"} " +
+                 "fromGameSelector=true (native text metrics)");
     }
 
     private string L(string key, string fallback) => Localization?.Get(key, fallback) ?? fallback;
 
-    private void AddLabel(string text, Vector2 position, Vector2 size, HorizontalAlignment alignment, float scale)
+    private static float SettingValue(int slider) =>
+        Mathf.Clamp(slider == 0 ? MenuSettings.MusicVolume : MenuSettings.SfxVolume, 0f, 1f);
+
+    private static void ApplySlider(int slider, float value)
     {
-        var label = new MenuText
-        {
-            Name = "Label_" + text.Replace(' ', '_'),
-            Font = _font24,
-            Text = text,
-            TextScale = Localization?.IsChinese == true ? 1.0f : scale,
-            Fill = LabelColor,
-            Outline = LabelOutline,
-            OutlinePixels = 1,
-            Alignment = alignment,
-            Position = position,
-            Size = size,
-        };
-        AddChild(label);
+        value = Mathf.Clamp(value, 0f, 1f);
+        if (slider == 0)
+            MenuAudio.SetMusicVolume(value);
+        else
+            MenuAudio.SetSfxVolume(value);
     }
 
-    private void BuildSliders()
+    private static void SaveSettings()
     {
-        var slot = Assets.Texture("options_slider_slot.png");
-        var knob = Assets.Texture("options_slider_knob.png");
-
-        var music = new MenuSlider
-        {
-            Name = "MusicSlider",
-            Slot = slot,
-            Knob = knob,
-            Position = new Vector2(387f, 177f),
-            Size = new Vector2(135f, 29f),
-            SlotOffset = new Vector2(0f, 11f),
-            KnobOffset = Vector2.Zero,
-            SlotWidth = 135f,
-        };
-        music.SetValue(MenuSettings.MusicVolume);
-        music.Changed += value => MenuAudio.SetMusicVolume(value);
-        music.DragEnded += MenuSettings.Save;
-        AddChild(music);
-
-        var sfx = new MenuSlider
-        {
-            Name = "SfxSlider",
-            Slot = slot,
-            Knob = knob,
-            Position = new Vector2(386f, 209f),
-            Size = new Vector2(135f, 29f),
-            SlotOffset = new Vector2(0f, 11f),
-            KnobOffset = Vector2.Zero,
-            SlotWidth = 135f,
-        };
-        sfx.SetValue(MenuSettings.SfxVolume);
-        sfx.Changed += value => MenuAudio.SetSfxVolume(value);
-        sfx.DragEnded += MenuSettings.Save;
-        AddChild(sfx);
+        try { MenuSettings.Save(); }
+        catch (Exception exception) { GD.PushWarning($"MENU options save failed: {exception.Message}"); }
     }
 
-    private void BuildCheckboxes()
+    private static void DrawBaseline(CanvasItem canvas, MenuFont? font, string text, float originX,
+        float baselineY, float scale, Color color)
     {
-        var off = Assets.Texture("options_checkbox_off.png");
-        var on = Assets.Texture("options_checkbox_on.png");
-
-        var acceleration = new MenuCheckbox
-        {
-            Name = "Acceleration3DCheckbox",
-            Off = off,
-            On = on,
-            Position = new Vector2(471f, 241f),
-            Size = new Vector2(42f, 39f),
-        };
-        acceleration.SetChecked(MenuSettings.Acceleration3D);
-        acceleration.Changed += value =>
-        {
-            MenuSettings.Acceleration3D = value;
-            MenuSettings.Save();
-            MenuAudio.PlayClick();
-            GD.Print($"MENU 3D acceleration toggled: {value} (placeholder, renderer stays gl_compatibility)");
-        };
-        AddChild(acceleration);
-
-        var fullscreen = new MenuCheckbox
-        {
-            Name = "FullScreenCheckbox",
-            Off = off,
-            On = on,
-            Position = new Vector2(472f, 277f),
-            Size = new Vector2(42f, 39f),
-        };
-        fullscreen.SetChecked(MenuSettings.FullScreen);
-        fullscreen.Changed += value =>
-        {
-            MenuSettings.FullScreen = value;
-            MenuSettings.Save();
-            MenuAudio.PlayClick();
-            ApplyFullScreen(value);
-        };
-        AddChild(fullscreen);
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top), scale, color);
     }
 
-    private void BuildOk()
+    private static void DrawBaselineRight(CanvasItem canvas, MenuFont? font, string text, float rightX,
+        float baselineY, Color color)
     {
-        var normal = Assets.Texture("options_button.png");
-        var down = Assets.Texture("options_button_down.png");
-        var ok = new MenuButton
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        DrawBaseline(canvas, font, text, rightX - font.Measure(text, 1f), baselineY, 1f, color);
+    }
+
+    private static void DrawBaselineCenteredWithOutline(CanvasItem canvas, MenuFont? font, string text,
+        float centerX, float baselineY, float scale, Color color, Color outline, int pixels)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.DrawWithOutline(canvas, text,
+            new Vector2(centerX - font.Measure(text, scale) * 0.5f + bounds.Left, baselineY + bounds.Top),
+            scale, color, outline, pixels);
+    }
+
+    private static void DrawBaselineCentered(CanvasItem canvas, MenuFont? font, string text,
+        float centerX, float baselineY, float scale, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        DrawBaseline(canvas, font, text, centerX - font.Measure(text, scale) * 0.5f, baselineY, scale, color);
+    }
+
+    public override void _Draw()
+    {
+        if (_panel != null)
         {
-            Name = "OkButton",
-            Normal = normal,
-            Down = down,
-            Position = new Vector2(218f, 432f),
-            Size = new Vector2(360f, 100f),
-            OverlayText = L("OPTIONS_OK", "OK"),
-            OverlayFont = _font24,
-            OverlayColor = OkGreen,
-            OverlayOutline = Colors.Black,
-            OverlayOutlinePixels = 2,
-            OverlayScale = Localization?.IsChinese == true ? 1.2f : 1.4f,
-            OverlayCenter = new Vector2(177f, 48f),
-        };
-        ok.Pressed += CloseDialog;
-        AddChild(ok);
+            // The native composite panels are already 423x498; draw them 1:1 at the
+            // dialog origin. (options_panel.png is the old EN composite of the same
+            // bytes as options_panel_en.png; CN comes from Localization.OptionsPanel().)
+            DrawTextureRect(_panel, new Rect2(PanelPosition, PanelSize), false);
+        }
+        else
+        {
+            DrawRect(new Rect2(PanelPosition, PanelSize), new Color(0.16f, 0.17f, 0.24f, 1f));
+            DrawRect(new Rect2(PanelPosition, PanelSize), new Color(0.38f, 0.39f, 0.52f, 1f), false, 3f);
+        }
+
+        // NewOptionsDialog::Draw labels: right-aligned, baseline local 145/177/212/249
+        // (+5/+10/+15/+20 from mFromGameSelector), colour RGB(107,109,145), no outline.
+        DrawBaselineRight(this, _labelFont, L("OPTIONS_MUSIC", "Music"),
+            PanelPosition.X + 186f, PanelPosition.Y + 140f + 5f, LabelColor);
+        DrawBaselineRight(this, _labelFont, L("OPTIONS_SFX", "Sound FX"),
+            PanelPosition.X + 186f, PanelPosition.Y + 167f + 10f, LabelColor);
+        DrawBaselineRight(this, _labelFont, L("OPTIONS_3D", "3D Acceleration"),
+            PanelPosition.X + 274f, PanelPosition.Y + 197f + 15f, LabelColor);
+        DrawBaselineRight(this, _labelFont, L("OPTIONS_FULLSCREEN", "Full Screen"),
+            PanelPosition.X + 274f, PanelPosition.Y + 229f + 20f, LabelColor);
+
+        DrawSlider(0, MusicSliderRect);
+        DrawSlider(1, SfxSliderRect);
+        DrawCheckbox(AccelCheckboxRect, MenuSettings.Acceleration3D);
+        DrawCheckbox(FullCheckboxRect, MenuSettings.FullScreen);
+        DrawOkButton();
+    }
+
+    private void DrawSlider(int slider, Rect2 rect)
+    {
+        if (_slot != null)
+            DrawTextureRectRegion(_slot, new Rect2(rect.Position.X, rect.Position.Y + 15f, SliderTrackWidth, 10f),
+                new Rect2(0f, 0f, SliderTrackWidth, 10f));
+        else
+            DrawRect(new Rect2(rect.Position.X, rect.Position.Y + 15f, SliderTrackWidth, 10f), new Color(0.2f, 0.2f, 0.3f));
+        var value = SettingValue(slider);
+        var knobX = Mathf.FloorToInt(Mathf.Clamp(value, 0f, 1f) * SliderKnobTravel);
+        if (_knob != null)
+            DrawTextureRect(_knob, new Rect2(rect.Position.X + knobX, rect.Position.Y + 5f, _knob.GetWidth(), _knob.GetHeight()), false);
+        else
+            DrawRect(new Rect2(rect.Position.X + knobX, rect.Position.Y + 5f, SliderKnobWidth, 29f), new Color(0.55f, 0.56f, 0.7f));
+    }
+
+    private void DrawCheckbox(Rect2 rect, bool on)
+    {
+        var image = on ? _checkboxOn : _checkboxOff;
+        if (image != null)
+            DrawTextureRect(image, new Rect2(rect.Position, image.GetSize()), false);
+        else
+            DrawRect(new Rect2(rect.Position, new Vector2(42f, 39f)), on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
+    }
+
+    private void DrawOkButton()
+    {
+        var hover = OkButtonRect.HasPoint(GetLocalMousePosition());
+        var down = _okDown && hover;
+        var texture = down && _okDownTexture != null ? _okDownTexture : _okNormal;
+        if (texture != null)
+            DrawTextureRect(texture, OkButtonRect, false);
+        else
+            DrawRect(OkButtonRect, new Color(0.3f, 0.31f, 0.4f));
+
+        var label = L("OPTIONS_OK", "OK");
+        // NewLawnButton: normal/hover caption offset (-2,-5); pressed button image ...2
+        // with text at (-2,-4) (mTranslateY=0 + down +1). Font -> BrightGreenInset on
+        // hover/down; normal -> DwarvenTodcraft36GreenInset, white #FFFFFF.
+        var offsetX = -2f;
+        var offsetY = down ? -4f : -5f;
+        if (Localization?.IsChinese == true)
+        {
+            var cnFont = _okFontCn;
+            if (cnFont == null)
+                return;
+            var fill = hover || down ? new Color(0.36f, 1f, 0.24f) : new Color(0.2f, 0.9f, 0.2f);
+            var cnBaseline = OkButtonRect.Position.Y + offsetY +
+                             (OkButtonRect.Size.Y - cnFont.Base / 6f - 1f + cnFont.Base) / 2f;
+            DrawBaselineCenteredWithOutline(this, cnFont, label,
+                OkButtonRect.Position.X + OkButtonRect.Size.X * 0.5f + offsetX, cnBaseline, 1f,
+                fill, Colors.Black, 2);
+            return;
+        }
+        var font = hover || down ? _okFontHoverEn : _okFontEn;
+        if (font == null)
+            return;
+        var baseline = OkButtonRect.Position.Y + offsetY +
+                       (OkButtonRect.Size.Y - font.Base / 6f - 1f + font.Base) / 2f;
+        DrawBaselineCentered(this, font, label,
+            OkButtonRect.Position.X + offsetX + OkButtonRect.Size.X * 0.5f, baseline, 1f, Colors.White);
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            if (_activeSlider >= 0 && _dragging)
+            {
+                var rect = _activeSlider == 0 ? MusicSliderRect : SfxSliderRect;
+                var xLocal = motion.Position.X - rect.Position.X;
+                ApplySlider(_activeSlider, (xLocal - _dragRelX) / SliderKnobTravel);
+            }
+            QueueRedraw();
+            AcceptEvent();
+            return;
+        }
+        if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
+            return;
+        if (mouse.Pressed)
+        {
+            var position = mouse.Position;
+            var slider = MusicSliderRect.HasPoint(position) ? 0 : SfxSliderRect.HasPoint(position) ? 1 : -1;
+            if (slider >= 0)
+            {
+                var rect = slider == 0 ? MusicSliderRect : SfxSliderRect;
+                var xLocal = position.X - rect.Position.X;
+                var knobX = Mathf.FloorToInt(SettingValue(slider) * SliderKnobTravel);
+                _activeSlider = slider;
+                if (xLocal >= knobX && xLocal < knobX + SliderKnobWidth)
+                {
+                    // Slider::MouseDown on the thumb: start dragging, value changes on drag.
+                    _dragging = true;
+                    _dragRelX = xLocal - knobX;
+                }
+                else
+                {
+                    // Slider::MouseDown on the bar: SetValue(x / mWidth), mWidth = 135.
+                    _dragging = false;
+                    ApplySlider(slider, xLocal / SliderTrackWidth);
+                }
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (AccelCheckboxRect.HasPoint(position))
+            {
+                MenuSettings.Acceleration3D = !MenuSettings.Acceleration3D;
+                SaveSettings();
+                MenuAudio.PlayClick();
+                GD.Print($"MENU 3D acceleration toggled: {MenuSettings.Acceleration3D} (placeholder, renderer stays gl_compatibility)");
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (FullCheckboxRect.HasPoint(position))
+            {
+                MenuSettings.FullScreen = !MenuSettings.FullScreen;
+                SaveSettings();
+                MenuAudio.PlayClick();
+                ApplyFullScreen(MenuSettings.FullScreen);
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (OkButtonRect.HasPoint(position))
+            {
+                _okDown = true;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            return;
+        }
+
+        // Mouse-up.
+        if (_activeSlider >= 0)
+        {
+            var slider = _activeSlider;
+            _activeSlider = -1;
+            _dragging = false;
+            // Slider::MouseUp -> SliderVal(final); Sound FX slider also plays buttonclick.
+            ApplySlider(slider, SettingValue(slider));
+            SaveSettings();
+            if (slider == 1)
+                MenuAudio.PlayClick();
+            QueueRedraw();
+            AcceptEvent();
+            return;
+        }
+        if (_okDown)
+        {
+            _okDown = false;
+            var inside = OkButtonRect.HasPoint(mouse.Position);
+            QueueRedraw();
+            if (inside)
+                CloseDialog();
+            AcceptEvent();
+        }
     }
 
     private void ApplyFullScreen(bool enabled)

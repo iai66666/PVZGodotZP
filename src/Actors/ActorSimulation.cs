@@ -66,7 +66,7 @@ public static class ActorSimulation
             return;
         // Plant::Animate runs every 100 Hz update and decrements the eaten countdowns,
         // including the flash timer that fades the additive grey after a chew stops.
-        actor.TickEatenCountdowns();
+        actor.TickEatenCountdowns(host.Tick);
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
@@ -83,6 +83,13 @@ public static class ActorSimulation
         var context = new ActorContext(actor, host);
         foreach (var component in actor.Components)
             component.Tick(actor, context);
+
+        // Zombie::UpdatePlaying @0x52B4D0..0x52B551 (local 1.0.0.1051): after the
+        // normal updates, a headless zombie rolls global Rand(5) once per 100Hz tick;
+        // on 0 it takes an extra TakeDamage(flags=9): 1 body HP for an ordinary zombie
+        // (10 for type 0x13, 3 when mBodyMaxHealth >= 500). This happens in addition to
+        // projectiles, so a headless Z_01 loses ~20 HP/s (mean 5 ticks per point).
+        TryHeadlessBleed(actor, host);
 
         // Headless path: a visual-bound actor releases at the rendered frame; a pure
         // simulation releases on the same FireTick/Frame contract immediately.
@@ -150,6 +157,8 @@ public static class ActorSimulation
     public static bool ApplyDamage(ActorInstance actor, int amount, DamageKind kind, IActorHost host)
     {
         var died = actor.ApplyDamage(amount, kind);
+        if (kind == DamageKind.Eaten && actor.IsPlant)
+            actor.RecentlyEatenSetTick = host.Tick;
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y));
 
@@ -221,6 +230,24 @@ public static class ActorSimulation
     }
 
     public static void ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
+
+    /// <summary>
+    /// Local Zombie::UpdatePlaying 0x52B4D0..0x52B551. Ordinary living headless zombies
+    /// (Z_01: max body health 270 &lt; 500) take 1 extra body damage when Rand(5)==0. The
+    /// roll uses the shared host RNG exactly like the original global Sexy::Rand(5); it
+    /// therefore stays part of board RNG consumption.
+    /// </summary>
+    private static void TryHeadlessBleed(ActorInstance actor, IActorHost host)
+    {
+        if (!actor.IsZombie || !actor.HeadDropped || !actor.IsAlive)
+            return;
+        if (host.Rng.NextBelow(5) != 0)
+            return;
+        var damage = actor.Definition.LegacyIndex == 0x13 ? 10 : 1;
+        if (actor.MaxHealth >= 500)
+            damage = 3;
+        ApplyDamage(actor, damage, DamageKind.Normal, host);
+    }
 
     /// <summary>
     /// Releases the pending shot at the animation frame where the original counter hits 1.

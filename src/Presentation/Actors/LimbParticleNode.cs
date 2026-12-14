@@ -17,8 +17,21 @@ public partial class LimbParticleNode : Node2D
     private double _accumulator;
     private IActorHost? _tickHost;
     private int _spawnHostTick;
+    private bool _frozen;
 
     public bool ManualStep { get; set; }
+    public bool IsFrozen => _frozen;
+
+    /// <summary>House-entry freeze (source particles update only when scene==3):
+    /// stops the _Process tick sampling/accumulator without losing state. Explicit
+    /// StepTick from a cutscene remains available.</summary>
+    public void SetFrozen(bool frozen)
+    {
+        if (_frozen == frozen)
+            return;
+        _frozen = frozen;
+        SetProcess(!frozen);
+    }
 
     /// <summary>
     /// Mower DropHead/DropArm particles outlive the zombie (DieWithLoot removes it on the
@@ -62,6 +75,8 @@ public partial class LimbParticleNode : Node2D
 
     public override void _Process(double delta)
     {
+        if (_frozen)
+            return;
         if (ManualStep || _state is null || _state.Expired)
             return;
         if (_tickHost is not null)

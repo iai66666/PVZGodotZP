@@ -129,6 +129,13 @@ public sealed class ActorDefinition
     [JsonIgnore]
     public ActorId Key => ActorId.Parse(Id);
 
+    /// <summary>Zombie::UpdateAnimSpeed @0x52F050 (local 1.0.0.1051): eating non-special
+    /// zombies use reanim rate 36.0 fps ([0x679558]); the seven special types listed at
+    /// 0x52F105..0x52F158 use 20.0 fps ([0x679508]).</summary>
+    [JsonIgnore]
+    public float EatAnimationRateFps =>
+        LegacyIndex is 3 or 0x10 or 0x18 or 0x11 or 0xf or 0xb or 0x13 ? 20f : 36f;
+
     public ComponentDefinition? FindComponent(string type) =>
         Components.Find(c => string.Equals(c.Type, type, StringComparison.OrdinalIgnoreCase));
 
@@ -212,6 +219,10 @@ public sealed class ReanimVisualDefinition
     public string Walk { get; set; } = "anim_walk";
     public string Eat { get; set; } = "anim_eat";
     public string Death { get; set; } = "anim_death";
+    /// <summary>Frame count of the default eat clip (source anim_eat). Needed by the
+    /// fixed-100Hz chew clock: mAnimTime += mAnimRate * 0.01 / frameCount, timed events
+    /// at normalized 0.14 and 0.68. 0 = unknown bundle clip; caller falls back to old seek.</summary>
+    public int EatFrameCount { get; set; }
 
     public float ScaleX { get; set; } = 1f;
     public float ScaleY { get; set; } = 1f;

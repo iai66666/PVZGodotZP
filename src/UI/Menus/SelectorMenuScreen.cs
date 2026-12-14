@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Audio;
@@ -76,6 +77,7 @@ public partial class SelectorMenuScreen : Control
     private MenuText? _profileName;
     private MenuText? _welcome;
     private MenuText? _levelLabel;
+    private MenuLevelNumbers? _levelDigits;
     private MenuToast? _toast;
     private OptionsOverlay? _options;
     private string _profileMode = "new";
@@ -127,7 +129,12 @@ public partial class SelectorMenuScreen : Control
         if (!_profileModeExplicit)
             _profileMode = (_userProfile.Level > 1 || _userProfile.Unlocks.Count > 0) ? "advanced" : "new";
         if (!_levelExplicit)
-            _levelText = $"1-{Mathf.Clamp(_userProfile.Level, 1, 50)}";
+        {
+            // UserProfile.Level is the 1..50 Adventure ordinal; the plate shows stage-sub
+            // (11 -> 2-1, 21 -> 3-1, ...), which is also the form the digit atlas parses.
+            var levelOrdinal = Mathf.Clamp(_userProfile.Level, 1, 50);
+            _levelText = $"{(levelOrdinal - 1) / 10 + 1}-{(levelOrdinal - 1) % 10 + 1}";
+        }
         if (!_modesExplicit)
             _modesUnlocked = _userProfile.Unlocks.Count > 0;
         _rng.Seed = 20261213;
@@ -424,6 +431,8 @@ public partial class SelectorMenuScreen : Control
             _phase = Phase.Idle;
             if (_levelLabel != null)
                 _levelLabel.Visible = true;
+            if (_levelDigits != null)
+                _levelDigits.Visible = true;
             StartupFrameCapture.Mark("idle");
             LogEvent("selector_idle");
             _idleElapsed = 0f;
@@ -480,13 +489,24 @@ public partial class SelectorMenuScreen : Control
 
     private void UpdateProfileNamePosition()
     {
-        if (_profileName == null || !_profileName.Visible)
-            return;
-        // Upper board is SelectorScreen_WoodSign1 ("WELCOME BACK,"), not WoodSign2 (the lower
-        // "if this is not you" board). The name follows WoodSign1 while it drops.
+        // Upper board is SelectorScreen_WoodSign1 (the welcome sign), not WoodSign2.
         var sign = _menu.GetTrackTransform("woodsign1").Origin;
-        // Player names are ASCII-only and use the original English menu font/size.
-        _profileName.Position = sign + new Vector2(116.5f, 93.9f);
+        if (_profileName != null && _profileName.Visible && _profileName.Font != null)
+        {
+            // GameSelector.cpp:579-591: FONT_BRIANNETOD16, RGB(255,245,200), no outline,
+            // string = playerName + '!', x = 170.5 - int(StringWidth/2), y = 102.5.
+            // The pen position is in screen space (not added to the sign origin).
+            var font = _profileName.Font;
+            var text = _profileName.Text;
+            var scale = _profileName.TextScale;
+            var measured = font.Measure(text, scale);
+            var anchor = _localization?.IsChinese == true ? 161f : 170.5f;
+            var pen = new Vector2(anchor - (int)(measured * 0.5f), 102.5f);
+            // MenuFont.Draw positions the *ink box* top-left. Convert the original pen top-left
+            // (glyph bearings included) so the visible pixels land on the original baseline.
+            var bounds = font.InkBounds(text, scale);
+            _profileName.Position = pen + new Vector2(bounds.Left, bounds.Top);
+        }
         if (_welcome != null)
             _welcome.Position = sign + new Vector2(41.5f, 72f);
     }
@@ -595,41 +615,82 @@ public partial class SelectorMenuScreen : Control
             AddChild(_welcome);
         }
 
+        // GameSelector.cpp:579-591 — player name + '!' in FONT_BRIANNETOD16, RGB(255,245,200),
+        // scale 1:1 and no outline. (The old 1.2x centred/outlined label was neither face nor size.)
         _profileName = new MenuText
         {
             Name = "ProfileName",
             Font = _assets.Font("BrianneTod16") ?? _font16,
-            Text = _playerName,
-            TextScale = 1.2f,
-            Fill = new Color(0.96f, 0.91f, 0.78f),
-            Outline = new Color(0.12f, 0.08f, 0.04f),
-            OutlinePixels = 1,
-            Alignment = HorizontalAlignment.Center,
-            Position = new Vector2(138f, 86f),
-            Size = new Vector2(60f, 20f),
+            Text = _playerName + "!",
+            TextScale = 1f,
+            Fill = new Color(1f, 245f / 255f, 200f / 255f),
+            OutlinePixels = 0,
+            Alignment = HorizontalAlignment.Left,
+            Position = new Vector2(150f, 89f),
+            Size = new Vector2(1f, 1f),
             Visible = false,
             ZIndex = 50,
         };
         AddChild(_profileName);
 
-        if (IsAdvancedProfile && _font24 != null)
+        if (IsAdvancedProfile)
         {
-            _levelLabel = new MenuText
+            // LEVEL x-y is the SelectorScreen_LevelNumbers art strip, not a text font.
+            // "LEVEL" and the tiny tick are already baked into the CN/EN Adventure stone.
+            var levelNumbers = _localization?.Texture("images/SelectorScreen_LevelNumbers.png")
+                               ?? _assets.Texture("SelectorScreen_LevelNumbers.png");
+            if (levelNumbers != null && TryParseLevelPlate(_levelText, out var stage, out var sub))
             {
-                Name = "LevelLabel",
-                Font = _font24,
-                Text = _levelText,
-                TextScale = _localization?.IsChinese == true ? 0.8f : 0.55f,
-                Fill = new Color(0.98f, 0.98f, 0.95f),
-                Outline = Colors.Black,
-                OutlinePixels = 1,
-                Position = new Vector2(559f, 168f),
-                Size = new Vector2(50f, 16f),
-                Visible = false,
-                ZIndex = 50,
-            };
-            AddChild(_levelLabel);
+                _levelDigits = new MenuLevelNumbers
+                {
+                    Name = "LevelNumbers",
+                    Digits = levelNumbers,
+                    Stage = stage,
+                    Sub = sub,
+                    Tint = Colors.White,
+                    Position = bgRight,
+                    Visible = false,
+                    ZIndex = 50,
+                };
+                AddChild(_levelDigits);
+            }
+            else if (_font24 != null)
+            {
+                // Only for non "stage-sub" command-line overrides or a missing digit strip.
+                _levelLabel = new MenuText
+                {
+                    Name = "LevelLabelFallback",
+                    Font = _font24,
+                    Text = _levelText,
+                    TextScale = _localization?.IsChinese == true ? 0.8f : 0.55f,
+                    Fill = new Color(0.98f, 0.98f, 0.95f),
+                    Outline = Colors.Black,
+                    OutlinePixels = 1,
+                    Position = new Vector2(559f, 168f),
+                    Size = new Vector2(50f, 16f),
+                    Visible = false,
+                    ZIndex = 50,
+                };
+                AddChild(_levelLabel);
+            }
         }
+    }
+
+    private static bool TryParseLevelPlate(string text, out int stage, out int sub)
+    {
+        stage = 1;
+        sub = 1;
+        var parts = text.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length != 2)
+            return false;
+        if (!int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var stageValue) ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var subValue))
+            return false;
+        if (stageValue < 1 || stageValue > 6 || subValue < 1 || subValue > 10)
+            return false;
+        stage = stageValue;
+        sub = subValue;
+        return true;
     }
 
     private MenuButton MakeButton(string name, Texture2D normal, Texture2D? hover, Vector2 position, bool locked)

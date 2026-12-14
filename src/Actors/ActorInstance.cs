@@ -54,6 +54,29 @@ public sealed class ActorInstance
     // an extra additive pass with grayness clamp(mEatenFlashCountdown*3, 0, 255).
     public int RecentlyEatenCountdown { get; set; }
     public int EatenFlashCountdown { get; set; }
+    /// <summary>Host tick of the last refresh. Plant::Animate runs before the zombies in
+    /// the original UpdateGameObjects order, so an event authored later in tick N must not
+    /// be decremented again later in that same tick by a bridge whose actor order differs.</summary>
+    public int RecentlyEatenSetTick { get; set; } = -1;
+    public int EatenFlashSetTick { get; set; } = -1;
+
+    /// <summary>Zombie::AnimateChewEffect refresh point (0x52BB40): max(old, 25).
+    /// Triggered by the ChewEffect event at the eat reanim timed events, never by the
+    /// 4-tick EatPlant damage itself.</summary>
+    public void RefreshEatenFlash(int ticks = 25, int hostTick = -1)
+    {
+        EatenFlashCountdown = Math.Max(EatenFlashCountdown, ticks);
+        EatenFlashSetTick = hostTick;
+    }
+
+    /// <summary>Normalized eat-reanim mAnimTime in [0,1), advanced one 100Hz source tick
+    /// at a time by WalkerComponent (rate 36fps / 40-frame anim_eat for Z_01).</summary>
+    public float EatAnimTime { get; set; }
+
+    /// <summary>Previous tick's animTime (source Reanimation::mLastFrameTime).
+    /// Zombie::Animate runs before UpdateReanim, so timed events test the already
+    /// completed [EatAnimLastTime, EatAnimTime) interval; -1 = clip just started.</summary>
+    public float EatAnimLastTime { get; set; } = -1f;
 
     public bool Sleeping { get; set; }
     public bool Variant { get; set; }
@@ -192,6 +215,10 @@ public sealed class ActorInstance
         BurstTimer = 0;
         RecentlyEatenCountdown = 0;
         EatenFlashCountdown = 0;
+        RecentlyEatenSetTick = -1;
+        EatenFlashSetTick = -1;
+        EatAnimTime = 0f;
+        EatAnimLastTime = -1f;
         State = 0;
         StateTimer = 0;
         Sleeping = false;
@@ -284,12 +311,15 @@ public sealed class ActorInstance
         ChillSpeedFactor = Math.Clamp(speedFactor, 0.05f, 1f);
     }
 
-    /// <summary>Plant::Animate decrements both eaten countdowns once per 100 Hz update.</summary>
-    public void TickEatenCountdowns()
+    /// <summary>Plant::Animate decrements both eaten countdowns once per 100 Hz update.
+    /// A countdown written by an event during hostTick N is already the post-Animate value
+    /// in the original plant-before-zombie order, so it skips one decrement when this
+    /// bridge happens to visit its plant after the zombie in the same tick.</summary>
+    public void TickEatenCountdowns(int hostTick = -1)
     {
-        if (RecentlyEatenCountdown > 0)
+        if (RecentlyEatenCountdown > 0 && !(hostTick >= 0 && RecentlyEatenSetTick == hostTick))
             RecentlyEatenCountdown--;
-        if (EatenFlashCountdown > 0)
+        if (EatenFlashCountdown > 0 && !(hostTick >= 0 && EatenFlashSetTick == hostTick))
             EatenFlashCountdown--;
     }
 
@@ -329,7 +359,6 @@ public sealed class ActorInstance
         if (kind == DamageKind.Eaten && IsPlant)
         {
             RecentlyEatenCountdown = 50;
-            EatenFlashCountdown = Math.Max(EatenFlashCountdown, 25);
         }
 
         // MowDown replaces the whole death path: it does not run the arm/head

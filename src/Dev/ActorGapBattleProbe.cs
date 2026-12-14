@@ -113,24 +113,43 @@ public partial class ActorGapBattleProbe : Node
         Check(reached, $"first chew never landed (health={plantState.Health})");
         var firstBiteTick = _runtime.BattleTick;
         Check(plantState.Health == 296, $"first bite health {plantState.Health} != 296");
-        // The bridge may visit the zombie before the plant in the same tick, in which case
-        // Plant::Animate already decremented the freshly set counters once (24 / 49).
+        // r9: the 4-tick EatPlant bite sets only mRecentlyEatenCountdown=50. White flash
+        // is refreshed later at the anim_eat timed event (AnimateChewEffect / ChewEffect).
         var flashAtBite = plantState.EatenFlashCountdown;
-        Check(flashAtBite is >= 22 and <= 25, $"first bite EatenFlashCountdown {flashAtBite} outside 22..25");
+        Check(flashAtBite == 0, $"first bite must not refresh EatenFlashCountdown (got {flashAtBite})");
         Check(plantState.RecentlyEatenCountdown is >= 46 and <= 50, $"first bite RecentlyEatenCountdown {plantState.RecentlyEatenCountdown} outside 46..50");
         Check(plant.Sprite is { Visible: true }, "plant should still be visible after first chew");
-        var expectedStrength = Mathf.Clamp(flashAtBite * 3f, 0f, 255f) / 255f;
-        Check(Math.Abs((plant.Sprite?.Body?.ExtraAdditiveStrength ?? 0f) - expectedStrength) < 0.002f,
-            $"first bite additive strength {plant.Sprite?.Body?.ExtraAdditiveStrength:F4} != {expectedStrength:F4} (flash={flashAtBite})");
-        Check(plant.Sprite?.Body?.HasExtraAdditivePass == true && plant.Sprite?.Head?.HasExtraAdditivePass == true,
-            "first bite additive pass not active on body+head");
+        Check((plant.Sprite?.Body?.ExtraAdditiveStrength ?? 0f) == 0f,
+            $"first bite additive strength {plant.Sprite?.Body?.ExtraAdditiveStrength:F4} != 0");
         Check(_runtime.Audio.CueLog.Skip(cueStart).Count(c => c == "gulp") == 0, "gulp should not play on a non-lethal chew");
-        await Capture(outDir, "bite1_flash");
         GD.Print($"R8B BATTLE firstBite fps={_fps} battleTick={firstBiteTick} health={plantState.Health} flash={plantState.EatenFlashCountdown} recent={plantState.RecentlyEatenCountdown} add={plant.Sprite?.Body?.ExtraAdditiveStrength:F4} visible={plant.Sprite?.Visible} gulp={_runtime.Audio.CueLog.Skip(cueStart).Count(c => c == "gulp")}");
+        // First chomp + white flash occur on the same eat-reanim timed event.
+        reached = await DriveUntil(() => _runtime!.Audio.CueLog.Skip(cueStart).Count(c => c == "chomp") >= 1, 80);
+        Check(reached, "first chomp timed event never fired while eating");
+        var firstChompTick = _runtime.BattleTick;
+        var flashAtChomp = plantState.EatenFlashCountdown;
+        Check(flashAtChomp is >= 22 and <= 25, $"first chomp EatenFlashCountdown {flashAtChomp} outside 22..25");
+        Check(_runtime.Audio.CueLog.Skip(cueStart).Count(c => c == "chomp") == 1, "first chew beat should emit exactly one chomp");
+        var expectedStrength = Mathf.Clamp(flashAtChomp * 3f, 0f, 255f) / 255f;
+        Check(Math.Abs((plant.Sprite?.Body?.ExtraAdditiveStrength ?? 0f) - expectedStrength) < 0.002f,
+            $"chomp additive strength {plant.Sprite?.Body?.ExtraAdditiveStrength:F4} != {expectedStrength:F4} (flash={flashAtChomp})");
+        Check(plant.Sprite?.Body?.HasExtraAdditivePass == true && plant.Sprite?.Head?.HasExtraAdditivePass == true,
+            "chomp additive pass not active on body+head");
+        Check(_runtime.Audio.CueLog.Skip(cueStart).Count(c => c == "gulp") == 0, "gulp should still be silent on the first chomp");
+        await Capture(outDir, "bite1_flash");
+        GD.Print($"R8B BATTLE firstChomp fps={_fps} battleTick={firstChompTick} health={plantState.Health} flash={flashAtChomp} recent={plantState.RecentlyEatenCountdown} add={plant.Sprite?.Body?.ExtraAdditiveStrength:F4}");
 
         reached = await DriveUntil(() => plantState.Health == 4, 700);
         Check(reached, $"plant never reached last-alive 4 HP (health={plantState.Health})");
-        Check(plantState.EatenFlashCountdown is >= 22 and <= 25, $"last-alive flash countdown {plantState.EatenFlashCountdown} outside 22..25 right after bite");
+        var lastAliveFlash = plantState.EatenFlashCountdown;
+        Check(lastAliveFlash is >= 0 and <= 25, $"last-alive flash countdown {lastAliveFlash} outside 0..25");
+        var lastAliveStrength = Mathf.Clamp(lastAliveFlash * 3f, 0f, 255f) / 255f;
+        Check(Math.Abs((plant.Sprite?.Body?.ExtraAdditiveStrength ?? 0f) - lastAliveStrength) < 0.002f,
+            $"last-alive additive strength {plant.Sprite?.Body?.ExtraAdditiveStrength:F4} != {lastAliveStrength:F4} (flash={lastAliveFlash})");
+        Check(lastAliveFlash > 0
+            ? plant.Sprite?.Body?.HasExtraAdditivePass == true && plant.Sprite?.Head?.HasExtraAdditivePass == true
+            : plant.Sprite?.Body?.HasExtraAdditivePass != true && plant.Sprite?.Head?.HasExtraAdditivePass != true,
+            "last-alive additive pass visibility does not match the countdown");
         Check(plant.Sprite is { Visible: true }, "plant should still be visible at 4 HP");
         Check(_runtime.Audio.CueLog.Skip(cueStart).Count(c => c == "gulp") == 0, "gulp should still be silent at 4 HP");
         var lastAliveTick = _runtime.BattleTick;

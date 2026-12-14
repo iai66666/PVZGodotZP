@@ -21,6 +21,10 @@ public enum ActorEventType
     Died,
     Removed,
     StateChanged,
+    /// <summary>Zombie::AnimateChewEffect (0x52BB40): refresh the target plant's
+    /// mEatenFlashCountdown to max(old, 25). ActorHandle is the PLANT handle so the scene
+    /// bridge's existing ReportActorEvent dispatch reaches the plant Actor.OnActorEvent.</summary>
+    ChewEffect,
 }
 
 /// <summary>Presentation-facing event. The LevelScene bridge maps this to its own event queue.</summary>

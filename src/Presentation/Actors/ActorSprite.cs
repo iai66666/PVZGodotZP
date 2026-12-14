@@ -28,6 +28,7 @@ public abstract partial class ActorSprite : Node2D
     private ReanimPlayer? _shootPlayer;
     private float _lastShootFrame = float.NaN;
     private float _lastWalkSeekFrame = float.NaN;
+    private float _lastEatNormalized = float.NaN;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     private float _bodySpeed = 1f;
@@ -41,6 +42,23 @@ public abstract partial class ActorSprite : Node2D
     public ReanimVisualDefinition? Visual => _visual;
     public bool HasMuzzle => _hasMuzzle;
     public Vector2 MuzzleLocal => _lastMuzzle;
+    public bool AnimationsFrozen { get; private set; }
+
+    /// <summary>
+    /// Scene-gate freeze for house-entry (Plant::Update 0x463E40 / Zombie::Update 0x52AE60
+    /// skip non-winners while app scene != SCENE_PLAYING). Stops the body/head/companion
+    /// auto-advance and this sprite's per-frame attachment work; the cursor is preserved.
+    /// </summary>
+    public void SetAnimationsFrozen(bool frozen)
+    {
+        if (AnimationsFrozen == frozen)
+            return;
+        AnimationsFrozen = frozen;
+        Body?.SetFrozen(frozen);
+        Head?.SetFrozen(frozen);
+        Companion?.SetFrozen(frozen);
+        SetProcess(!frozen);
+    }
 
     public void Configure(
         ReanimVisualDefinition visual,
@@ -492,6 +510,34 @@ public abstract partial class ActorSprite : Node2D
 
     public bool PlayEat(float speed = 1f) =>
         _visual is not null && PlayBody(_visual.Eat, true, speed);
+
+    /// <summary>
+    /// Drive anim_eat from the fixed 100Hz normalized mAnimTime (source rate 36fps for
+    /// Z_01, 40-frame anim_eat). StartEating -> PlayZombieReanim(..., blend=20): the
+    /// first tick snapshots the previous pose, later ticks consume one blend tick in
+    /// step with the simulation cursor. Cursor = normalized * (FrameCount-1), exactly
+    /// Reanimation::GetFrameTime(REANIM_LOOP).
+    /// </summary>
+    public bool SeekEatFrame(float normalizedTime, float speed = 1f, string? animation = null)
+    {
+        if (Body is null || _visual is null)
+            return false;
+        animation = string.IsNullOrWhiteSpace(animation) ? _visual.Eat : animation;
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched)
+            Body.StartBlend(20);
+        if (!PlayBody(animation!, true, speed))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        var wrapped = normalizedTime - MathF.Floor(normalizedTime);
+        Body.SeekFramePosition(Mathf.Clamp(wrapped, 0f, 0.99999f) * Math.Max(0f, count - 1f));
+        if (!switched && (float.IsNaN(_lastEatNormalized) || Math.Abs(wrapped - _lastEatNormalized) > 0.000001f))
+            Body.StepBlendTick();
+        _lastEatNormalized = wrapped;
+        return true;
+    }
 
     public bool PlayDeath(float speed = 1f)
     {

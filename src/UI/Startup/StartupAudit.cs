@@ -45,10 +45,14 @@ public partial class StartupAudit : Node
                 ok = false;
                 GD.Print("LOCALE TEST FAIL localized Options/Help/Quit images missing");
             }
-            if (!localization.UsesCleanWelcomeSign)
+            // CN 1.0 ships its own baked green welcome lettering in WoodSign1.png;
+            // the generated clean plate is a fallback only.  Keep the native art and
+            // the original BrianneTod16 player name instead of redrawing it in cn19.
+            if (localization.UsesCleanWelcomeSign ||
+                !localization.LocalizedReanimSymbols.Contains("IMAGE_REANIM_SELECTORSCREEN_WOODSIGN1"))
             {
                 ok = false;
-                GD.Print("LOCALE TEST FAIL clean welcome sign not applied");
+                GD.Print("LOCALE TEST FAIL native CN welcome sign not applied");
             }
             var welcomeText = localization.Get("MENU_WELCOME_BACK");
             if (font == null || !font.Covers(welcomeText))

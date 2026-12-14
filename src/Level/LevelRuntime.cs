@@ -194,6 +194,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _waveIncomingCount;
     private bool _finalWaveAnnounced;
     private readonly Dictionary<int, List<int>> _waveZombieHandles = new();
+    // Board::UpdateProgressMeter (source-r9 local 1.0.0.1051; GOTY Board.cpp:5447-5506):
+    // the HUD meter is a continuous 0..150 counter, NOT WaveIndex/WaveCount. It only
+    // starts once the first wave has spawned (mCurrentWave != 0 -> mProgressMeterWidth>0
+    // -> HasProgressMeter). Flags use the extra 12px slots and a 100-tick raise counter.
+    private int _progressMeterWidth;
+    private int _flagRaiseCounter;
     private int _plantsPlaced;
     private int _nextSunId = 1;
     private int _nextProjectileId = 1;
@@ -295,6 +301,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ZombieHealthWaveStart => _zombieHealthWaveStart;
     /// <summary>下一波提前触发阈值（原版 mZombieHealthToNextWave；-1 = 未设置）。</summary>
     public int ZombieHealthToNextWave => _zombieHealthToNextWave;
+    /// <summary>Original Board::mProgressMeterWidth: continuous 0..150 HUD progress (0 = hidden).</summary>
+    public int ProgressMeterWidth => _progressMeterWidth;
+    /// <summary>Original Board::mFlagRaiseCounter (FLAG_RAISE_TIME=100): flag raise animation on a flag wave.</summary>
+    public int FlagRaiseCounter => _flagRaiseCounter;
+    /// <summary>Original Board::ProgressMeterHasFlags: 1-1 first-time adventure draws no flags.</summary>
+    public bool ProgressMeterHasFlags => Plan.Waves.Flags.Any(flag => flag);
+    /// <summary>Original Board::GetNumWavesPerFlag: first-time adventure &lt;10 waves -> mNumWaves, else 10.</summary>
+    public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
     public int HugeWaveCountdown => _hugeWaveCountdown;
     /// <summary>Number of original NextWaveComing triggers (5 ticks before each spawn).</summary>
@@ -957,6 +971,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
+        _progressMeterWidth = 0;
+        _flagRaiseCounter = 0;
         _hugeWaveCountdown = 0;
         _finalWaveCueCountdown = 0;
         _zombieHealthWaveStart = 0;
@@ -1172,7 +1188,74 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
+        // Board::UpdateGame calls UpdateProgressMeter() after UpdateZombieSpawning() in
+        // the same 100Hz tick. Board::mMainCounter maps to BattleTick (both increment once
+        // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).
+        UpdateProgressMeter();
         UpdateLoseCheck();
+    }
+
+    /// <summary>
+    /// Board::UpdateProgressMeter (GOTY Board.cpp:5447-5506; local 1.0.0.1051 confirmed
+    /// by source-r9): visible after the first wave spawn; current-wave start is
+    /// (mCurrentWave-1)*total/(mNumWaves-1), the next is mCurrentWave*total/(mNumWaves-1);
+    /// inter-wave fraction is max(countdown elapsed fraction, wave-health damage fraction);
+    /// length = round(lerp(current,next,fraction)), and the bar catches up +1 every 20
+    /// ticks (every 5 when more than one wave length behind). Never a stair-step
+    /// WaveIndex/WaveCount jump. For 1-1 the first-time-adventure flag test is false, so
+    /// total=150 and no flags are drawn (ProgressMeterHasFlags false).
+    /// </summary>
+    private void UpdateProgressMeter()
+    {
+        if (_waveIndex == 0 || WaveCount <= 0)
+            return;
+        if (_flagRaiseCounter > 0)
+            _flagRaiseCounter--;
+        const int totalWidth = 150;
+        var numWavesPerFlag = ProgressMeterWavesPerFlag;
+        var hasFlags = ProgressMeterHasFlags;
+        var widthBudget = totalWidth;
+        if (hasFlags)
+            widthBudget -= 12 * WaveCount / numWavesPerFlag;
+        if (WaveCount <= 1)
+        {
+            // Not reachable for the migrated 1-1 (4 waves); keep the single-wave edge safe.
+            if (BattleTick % 20 == 0 && _progressMeterWidth < totalWidth)
+                _progressMeterWidth++;
+            return;
+        }
+        var waveLength = widthBudget / (WaveCount - 1);
+        var currentWaveLength = (_waveIndex - 1) * widthBudget / (WaveCount - 1);
+        var nextWaveLength = _waveIndex * widthBudget / (WaveCount - 1);
+        if (hasFlags)
+        {
+            var extraLength = _waveIndex / numWavesPerFlag * 12;
+            currentWaveLength += extraLength;
+            nextWaveLength += extraLength;
+        }
+
+        var fraction = _waveCountdownStart > 0
+            ? (_waveCountdownStart - _waveCountdown) / (float)_waveCountdownStart
+            : 0f;
+        if (_zombieHealthToNextWave != -1)
+        {
+            var healthCurrent = TotalZombiesHealthInWave(_waveIndex - 1);
+            var damageTarget = _zombieHealthWaveStart - _zombieHealthToNextWave;
+            if (damageTarget < 1)
+                damageTarget = 1;
+            var healthFraction = (damageTarget - healthCurrent + _zombieHealthToNextWave) / (float)damageTarget;
+            fraction = MathF.Max(healthFraction, fraction);
+        }
+        // Local 0x41443D..0x41448D rounds half away from zero (positive: floor(x + 0.5)),
+        // not MathF.Round's banker's rounding. The product can be negative only on a
+        // malformed state; floor(x + 0.5) also matches half-up for the positive range here.
+        var scaled = (nextWaveLength - currentWaveLength) * fraction;
+        var rounded = scaled >= 0f ? (int)MathF.Floor(scaled + 0.5f) : (int)MathF.Ceiling(scaled - 0.5f);
+        var length = Math.Clamp(currentWaveLength + rounded, 1, totalWidth);
+        var delta = length - _progressMeterWidth;
+        // adjust every 20cs, or every 5cs when more than a wave length behind
+        if ((delta > waveLength && BattleTick % 5 == 0) || (delta > 0 && BattleTick % 20 == 0))
+            _progressMeterWidth++;
     }
 
     private void UpdateSuns()
@@ -1457,6 +1540,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         // 原版 SpawnZombieWave 之后记账：本波存活总血、下一波提前阈值、下一段间隔。
         _zombieHealthWaveStart = TotalZombiesHealthInWave(waveIndex);
+        if (isFlag)
+            _flagRaiseCounter = 100; // FLAG_RAISE_TIME (Board::SpawnZombieWave)
         int countdown;
         if (isFlag)
         {

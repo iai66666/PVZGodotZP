@@ -28,6 +28,7 @@ public partial class ReanimPlayer : Node2D
     private float _extraAdditive;
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
+    private bool _frozen;
 
     /// <summary>Per-track StartBlend snapshot: ReanimatorTrackInstance::mBlendTransform/Counter/Time.</summary>
     private sealed class TrackBlendState
@@ -42,6 +43,20 @@ public partial class ReanimPlayer : Node2D
     public bool IsPlaying { get; private set; }
     public bool IsFinished { get; private set; }
     public bool AutoAdvance { get; set; } = true;
+    /// <summary>Source scene gate helper (house-entry ZombiesWon freezes non-winners):
+    /// while frozen neither Advance() nor _Process changes the cursor, blend counters or
+    /// shoot pose. Explicit Seek calls remain available to cutscene-owned players.</summary>
+    public bool IsFrozen => _frozen;
+
+    public void SetFrozen(bool frozen)
+    {
+        if (_frozen == frozen)
+            return;
+        _frozen = frozen;
+        SetProcess(!frozen);
+        QueueRedraw();
+        SyncAdditivePass();
+    }
 
     /// <summary>Applied in this player's local space before every track matrix (used by the head layer).</summary>
     public Transform2D OverlayTransform
@@ -172,6 +187,8 @@ public partial class ReanimPlayer : Node2D
     public void Advance(float delta)
     {
         if (_animation == null)
+            return;
+        if (_frozen)
             return;
         // Reanimation::Update decrements every track's mBlendCounter once per 100 Hz
         // update. Auto-advanced players receive real time; convert it to source ticks.
