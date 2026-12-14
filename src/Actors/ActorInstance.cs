@@ -77,6 +77,26 @@ public sealed class ActorInstance
     /// <summary>Original mZombieFade: -1 before the death clip completes, then 100 (land).</summary>
     public int CorpseFade { get; private set; } = -1;
 
+    // Original mower kill (Zombie::MowDown → PHASE_ZOMBIE_MOWERED). The normal death
+    // clip is not started; the body is driven by the LawnMoweredZombie locator overlay
+    // for 100 ticks (8 frames @ 8 fps), then the zombie is removed.
+    public bool MowerSquashStarted { get; private set; }
+    public int MowerSquashTicks { get; private set; }
+    public bool IsMowerSquashed => MowerSquashStarted;
+
+    /// <summary>Source frame cursor of the LawnMoweredZombie overlay (ticks * 8 fps / 100).</summary>
+    public float MowerSquashFrame
+    {
+        get
+        {
+            if (!MowerSquashStarted || Definition.MowerSquash is not { } mower)
+                return 0f;
+            return MowerSquashTicks * mower.RateFps / 100f;
+        }
+    }
+
+    public int MowerDurationTicks => Definition.MowerSquash?.DurationTicks ?? 100;
+
     /// <summary>True only for actors that opted into the source death/damage contract.</summary>
     public bool HasOriginalDeathTimeline => Definition?.Death is not null;
     public bool HasOriginalDamageStates => Definition?.DamageStates is not null;
@@ -179,6 +199,8 @@ public sealed class ActorInstance
         DeathAnimationTicks = 0;
         DeathTicks = 0;
         CorpseFade = -1;
+        MowerSquashStarted = false;
+        MowerSquashTicks = 0;
         _components.Clear();
     }
 
@@ -253,7 +275,10 @@ public sealed class ActorInstance
             Health -= remaining;
         }
 
-        if (Definition.DamageStates is { } damageStates)
+        // MowDown replaces the whole death path: it does not run the arm/head
+        // critical thresholds (those belong to PlayDeathAnim / DropHead / DropArm).
+        var mowerKill = kind == DamageKind.Mower && Definition.MowerSquash is not null;
+        if (Definition.DamageStates is { } damageStates && !mowerKill)
         {
             if (!ArmDropped && BodyHealth > 0 &&
                 BodyHealth < (BodyMaxHealth * damageStates.ArmNumerator) / damageStates.ArmDenominator)
@@ -303,7 +328,7 @@ public sealed class ActorInstance
     /// </summary>
     public void BeginDeath(IActorHost host)
     {
-        if (DeathStarted || Definition.Death is not { } death)
+        if (DeathStarted || MowerSquashStarted || Definition.Death is not { } death)
             return;
 
         DeathStarted = true;
@@ -355,6 +380,41 @@ public sealed class ActorInstance
         if (CorpseFade != 0)
             return false;
 
+        RemoveRequested = true;
+        Phase = ActorPhase.Dead;
+        return true;
+    }
+
+    /// <summary>
+    /// Zombie::MowDown: enter PHASE_ZOMBIE_MOWERED with the body overlay driven from
+    /// tick 0. Health is already zero; no normal death clip/fade is started.
+    /// </summary>
+    public bool BeginMowerSquash()
+    {
+        if (MowerSquashStarted || Definition.MowerSquash is not { } mower || RemoveRequested)
+            return false;
+        MowerSquashStarted = true;
+        MowerSquashTicks = 0;
+        DeathStarted = false;
+        DeathAnimation = string.Empty;
+        CorpseFade = -1;
+        Health = 0;
+        Phase = ActorPhase.Dying;
+        return true;
+    }
+
+    /// <summary>
+    /// UpdateMowered: the overlay plays PLAY_ONCE_AND_HOLD for DurationTicks (100); when
+    /// it finishes the zombie drops its limbs and is removed (DieWithLoot). Returns true
+    /// on the tick the scene should remove this actor.
+    /// </summary>
+    public bool AdvanceMowerSquash()
+    {
+        if (!MowerSquashStarted || RemoveRequested)
+            return false;
+        MowerSquashTicks++;
+        if (MowerSquashTicks < MowerDurationTicks)
+            return false;
         RemoveRequested = true;
         Phase = ActorPhase.Dead;
         return true;

@@ -143,6 +143,16 @@ public sealed partial class ZombieActor : Actor
         if (State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
             Sprite.EndWalkSeek();
+            if (State.MowerSquashStarted && State.Definition.MowerSquash is { } mowerSquash)
+            {
+                // Zombie::MowDown → PHASE_ZOMBIE_MOWERED: the body is tipped back and
+                // flattened by the LawnMoweredZombie locator overlay (8 frames @ 8 fps).
+                // It is never combined with anim_death / corpse fade; after 100 ticks
+                // the simulation removes the actor (UpdateMowered → DieWithLoot).
+                Sprite.SetDeathAlpha(1f);
+                Sprite.SeekMowerSquashFrame(mowerSquash, State.MowerSquashFrame);
+                return;
+            }
             if (State.Definition.Death is not null && State.DeathStarted)
             {
                 // PLAY_ONCE_AND_HOLD, driven by the 100 Hz DeathTicks cursor: the same

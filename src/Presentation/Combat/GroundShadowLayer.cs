@@ -14,7 +14,12 @@ public readonly record struct GroundShadowItem(
 
 public enum GroundShadowKind
 {
-    /// <summary>Zombie::DrawShadow: IMAGE_PLANTSHADOW top-left at (mPosX+23, mPosY+92), ground layer.</summary>
+    /// <summary>
+    /// Zombie::DrawShadow normal branch: world top-left (mPosX+23, mPosY+92) for scale 1. The
+    /// bridge supplies actor-local anchors (state.X + shadow.offsetX, state.Y + shadow.offsetY);
+    /// for Z_01..Z_04 that is (+8,+100), because state is the reanim overlay origin at
+    /// (mPosX+15, mPosY-8) (Zombie::UpdateReanim FUN_0052C310). Ground layer below every actor.
+    /// </summary>
     Zombie,
     /// <summary>Projectile::DrawShadow: IMAGE_PEA_SHADOWS cel 0 top-left at (mPosX, lawnY+40), not the flight Y.</summary>
     Pea,

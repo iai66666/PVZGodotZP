@@ -209,25 +209,36 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // 触发阈值沿用已验收的 1-1 行为（僵尸 x<40）；原版 mower 触发点见 source-r5。
     private const float MowerTriggerX = 40f;
 
-    // 原版 Board::ZombiesWon → CutScene::UpdateZombiesWon：进家不是瞬间失败，
-    // 僵尸先继续走 anim_walk 进入房子，再按序播 chomp/scream，最后才出 GAME OVER。
-    // 本场景没有独立 CutScene，因此把可观测的进家状态与音效时序留在 runtime。
+    // source-r6 §6：Board::ZombiesWon → CutScene::StartZombiesWon/UpdateZombiesWon。普通僵尸
+    // mPosX<=-100 触发；mCutsceneTime 单位 ms，每 100Hz tick +10，总 11000 ms：
+    //   0      停乐并播 LOSEMUSIC，菜单隐藏；
+    //   1500<t<=3500  Board 右移 0→220（CalcPosition EASE_IN_OUT）露房子；
+    //   5775/5900ms  各播一次 chomp（本机 1.0.0.1051 常量）；
+    //   6000ms  创建 ZombiesWon reanim @x=-220, rate=12, PLAY_ONCE_AND_HOLD, fullscreen 染黑，
+    //           播 scream；
+    //   7000/8000ms  SetShakeOverride;
+    //   11000ms  SetFramesForLayer(anim_screen) + GameOverDialog。
+    // 僵尸不换专用动画：WalkIntoHouse 强制 row2/y290 并继续 anim_walk。
     private bool _houseEntryActive;
-    private int _houseEntryTicks;
+    private int _houseEntryTicks; // mCutsceneTime: ms (10 per 100Hz Step)
     private int _houseEntryRow = -1;
     private int _houseEntryHandle;
+    private float _houseEntryStartX = -100f;
+    private float _boardShiftX;
+    private int _houseEntryChompCount;
     private bool _houseEntryScreamPlayed;
-    private bool _houseEntryChomp1Played;
-    private bool _houseEntryChomp2Played;
-    private const int HouseEntryChomp1Tick = 60;
-    private const int HouseEntryChomp2Tick = 120;
-    private const int HouseEntryScreamTick = 200;
-    private const int HouseEntryLoseTick = 250;
-    // Source threshold is mPosX <= -100 (ordinary zombie). This slice has no CutScene
-    // camera pan, so the walk-in starts at the house wall (40) to stay visible; the
-    // source threshold is documented in the report. The visual walker is driven by
-    // LevelScene at 0.3 px/tick over the 250-tick sequence.
-    private const float HouseEntryStartX = 40f;
+    private const int HouseEntryPanStartMs = 1500;
+    private const int HouseEntryPanEndMs = 3500;
+    private const int HouseEntryChomp1Ms = 5775;
+    private const int HouseEntryChomp2Ms = 5900;
+    private const int HouseEntryScreamMs = 6000;
+    private const int HouseEntryShakeStartMs = 7000;
+    private const int HouseEntryShakeEndMs = 8000;
+    private const int HouseEntryScreenMs = 11000;
+    private const int HouseEntryLoseTick = HouseEntryScreenMs;
+    private const float HouseEntryBoardOffset = 220f;
+    private const float ZombieBoardEdgeX = -100f; // Zombie::CheckForBoardEdge ordinary zombie
+    private const float HouseEntryWalkPixelsPerMs = 0.03f; // 0.3 px per 100Hz tick
 
     // Level award (CoinType::COIN_FINAL_SEED_PACKET): the new-plant packet is thrown
     // by the last zombie, falls on the lawn and is clicked; it then flies to the
@@ -288,8 +299,27 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool MowerUsed => _mowers.Values.Any(mower =>
         mower.Phase is MowerPhase.Running or MowerPhase.Finished);
     public bool HouseEntryActive => _houseEntryActive;
+    /// <summary>CutScene mCutsceneTime in ms (0..11000).</summary>
     public int HouseEntryTicks => _houseEntryTicks;
     public int HouseEntryRow => _houseEntryRow;
+    public float HouseEntryStartX => _houseEntryStartX;
+    /// <summary>Board::Move x offset: 0→220 during 1500..3500 ms, then stays 220.</summary>
+    public float BoardShiftX => _boardShiftX;
+    public bool HouseEntryScreenLayer => _houseEntryActive && _houseEntryTicks >= HouseEntryScreamMs;
+    public bool HouseEntryShakeActive => _houseEntryActive && _houseEntryTicks is >= HouseEntryShakeStartMs and < HouseEntryShakeEndMs;
+    public int HouseEntryChompCount => _houseEntryChompCount;
+    public bool HouseEntryScreamPlayed => _houseEntryScreamPlayed;
+    public int HouseEntryReanimFrame
+    {
+        get
+        {
+            if (!_houseEntryActive || _houseEntryTicks < HouseEntryScreamMs) return -1;
+            // REANIM_ZOMBIES_WON mAnimRate=12 fps from 6000ms; 24 frames then hold until 11000ms.
+            return Math.Min(23, (_houseEntryTicks - HouseEntryScreamMs) * 12 / 1000);
+        }
+    }
+    /// <summary>mCutsceneTime>=11000: SetFramesForLayer("anim_screen") (single frame 24).</summary>
+    public bool HouseEntryScreenShown => _houseEntryTicks >= HouseEntryScreenMs;
     public bool AutoDemo { get; set; }
 
     public bool LevelAwardActive => _levelAwardActive;
@@ -507,7 +537,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                     continue;
                 if (snapshot.X < mower.X - 30f || snapshot.X > mower.X + 90f)
                     continue;
-                combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
+                combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
                 Audio.PlaySfx("splat.ogg", -4f);
                 mower.ChompTicks = 25;
                 mower.Kills++;
@@ -571,6 +601,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         }
         Tick++;
+        if (_houseEntryActive)
+        {
+            // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the
+            // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
+            UpdateHouseEntry();
+            return;
+        }
         Bridge.Tick(Tick);
         AdvanceMowers();
 
@@ -886,7 +923,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool TryPlantSelected(int gridX, int gridY) =>
         _selectedCard >= 0 && TryPlant(_selectedCard, gridX, gridY);
 
-    public bool TryPlant(int slot, int gridX, int gridY)
+    /// <summary>CursorPreview::Update: only show the translucent plant when
+    /// Board::CanPlantAt(gridX, gridY, seed) == PLANTING_OK (same predicate as TryPlant).</summary>
+    public bool CanPlantSelectedAt(int gridX, int gridY) =>
+        _selectedCard >= 0 && CanPlant(_selectedCard, gridX, gridY);
+
+    private bool CanPlant(int slot, int gridX, int gridY)
     {
         if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
             return false;
@@ -897,11 +939,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         if (!Plan.PlayableRows.Contains(gridY) || string.IsNullOrEmpty(card.ActorId))
             return false;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        return FindPlantSnapshotAt(plantX, gridY) == null;
+    }
+
+    public bool TryPlant(int slot, int gridX, int gridY)
+    {
+        if (!CanPlant(slot, gridX, gridY))
+            return false;
+        var card = _battleCards[slot];
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        if (FindPlantSnapshotAt(plantX, gridY) != null)
-            return false;
-
         var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
         var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY - 3f, gridY,
             true, false, string.Empty, Array.Empty<string>()));
@@ -1380,24 +1428,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     /// <summary>
-    /// 原版 Board::ZombiesWon：僵尸越过房子触发 WalkIntoHouse，而不是立即失败。
-    /// 有推车的行由 <see cref="AdvanceMowerCombat"/> 先处理；无推车才进入进家序列。
+    /// Zombie::CheckForBoardEdge (普通僵尸 mPosX &lt;= -100) → Board::ZombiesWon → WalkIntoHouse。
+    /// 有推车的行由 AdvanceMowerCombat 先处理（推车触发/压扁），不进家。
     /// </summary>
     private void UpdateLoseCheck()
     {
-        if (Bridge is not IActorCombatBridge combat)
+        if (Bridge is not IActorCombatBridge combat || _houseEntryActive)
             return;
-        if (_houseEntryActive)
-        {
-            UpdateHouseEntry(combat);
-            return;
-        }
-
         foreach (var snapshot in combat.SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X >= HouseEntryStartX)
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X > ZombieBoardEdgeX)
                 continue;
-            // 该行还有待机/正在滚动的推车：推车处理，不进家。
             if (MowerPhaseFor(snapshot.Row) is MowerPhase.Idle or MowerPhase.Running or MowerPhase.Intro)
                 continue;
             BeginHouseEntry(snapshot);
@@ -1409,84 +1450,82 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         _houseEntryActive = true;
         _houseEntryTicks = 0;
-        _houseEntryRow = zombie.Row;
+        _houseEntryRow = 2;             // WalkIntoHouse: day lawn forces row 2 / mPosY=290
         _houseEntryHandle = zombie.Handle;
+        _houseEntryStartX = zombie.X;
+        _boardShiftX = 0f;
+        _houseEntryChompCount = 0;
         _houseEntryScreamPlayed = false;
-        _houseEntryChomp1Played = false;
-        _houseEntryChomp2Played = false;
-        // StartZombiesWon (source): immediately StopAllMusic + SOUND_LOSEMUSIC, then
-        // the walk-in/cutscene. SFX are not stopped (user rule).
+        _selectedCard = -1;             // RefreshSeedPacketFromCursor
+        // CutScene::StartZombiesWon: StopAllMusic + SOUND_LOSEMUSIC, menu button hidden.
+        // SFX stay live (user rule).
         Audio.StopMusic(0.5f);
         Audio.PlayCue("lose");
-        GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row} " +
-                 $"x={zombie.X:F1} (WalkIntoHouse; LOSEMUSIC starts now)");
-        // The actual board actor is replaced by LevelScene's walk-in visual; removing
-        // it avoids two zombies on screen during the compressed cutscene.
+        GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row}->2 " +
+                 $"x={zombie.X:F1} (WalkIntoHouse; anim_walk continues, LOSEMUSIC starts now)");
+        // The board actor is replaced by LevelScene's walk-in copy (same Z_01 anim_walk,
+        // continuing left from startX) so it can be drawn during the cutscene.
         Bridge.Remove(new ActorSceneHandle(zombie.Handle, zombie.ActorId, zombie.X, zombie.Y,
             zombie.Row, true));
-        // The actor is gone; the rest of the sequence is timer-driven (the LevelScene
-        // walk-in visual replaces it, exactly as WalkIntoHouse forces the cutscene zombie).
         _houseEntryHandle = 0;
     }
 
-    /// <summary>
-    /// 压缩的进家序列（本场景没有独立 CutScene 场景，所以只保留原版可观测的
-    /// 顺序：走 anim_walk 进房子 → chomp → scream → GAME OVER）。原版
-    /// CutScene::UpdateZombiesWon 的完整 11000 tick 时序见 docs/source-r5。
-    /// </summary>
-    private void UpdateHouseEntry(IActorCombatBridge combat)
+    /// <summary>CutScene::UpdateZombiesWon — one 100Hz Step, mCutsceneTime += 10 (ms).</summary>
+    private void UpdateHouseEntry()
     {
-        _houseEntryTicks++;
-        ActorSnapshot? zombie = null;
-        foreach (var snapshot in combat.SnapshotActors())
+        _houseEntryTicks += 10;
+        var t = _houseEntryTicks;
+
+        // 1500 < t <= 3500: mBoard->Move(CalcPosition(1500,3500,0,220),0);
+        // CalcPosition = PvzpAnimateCurve(..., CURVE_EASE_IN_OUT) = S(S(u)).
+        if (t > HouseEntryPanStartMs && t <= HouseEntryPanEndMs)
         {
-            if (snapshot.Handle != _houseEntryHandle)
-                continue;
-            zombie = snapshot;
-            break;
+            var u = Math.Clamp((t - HouseEntryPanStartMs) / (float)(HouseEntryPanEndMs - HouseEntryPanStartMs), 0f, 1f);
+            var eased = u * u * (3f - 2f * u);
+            eased = eased * eased * (3f - 2f * eased);
+            _boardShiftX = HouseEntryBoardOffset * eased;
+        }
+        else if (t > HouseEntryPanEndMs)
+        {
+            _boardShiftX = HouseEntryBoardOffset;
         }
 
-        if (_houseEntryHandle == 0)
+        // Local 1.0.0.1051 constants: chomp at 6000-225=5775 and 6000-100=5900 ms.
+        // Note: mCutsceneTime only takes multiples of 10, so 5775 is reached at 5780
+        // with a >= threshold (the source's exact ==5775 could never fire otherwise).
+        if (t >= HouseEntryChomp1Ms && _houseEntryChompCount == 0)
         {
-            // Demo hook (no spawned actor): timer-only sequence.
-            zombie = new ActorSnapshot(0, "Z_01", true, false, 40f - 0.3f * _houseEntryTicks, 240f,
-                _houseEntryRow, 270, true);
-        }
-        else if (zombie is not { IsZombie: true, IsAlive: true })
-        {
-            // 进家途中被植物打死：取消失败序列。
-            _houseEntryActive = false;
-            GD.Print($"LEVEL house entry cancelled handle={_houseEntryHandle} (zombie died)");
-            return;
-        }
-
-        if (!_houseEntryChomp1Played && _houseEntryTicks >= HouseEntryChomp1Tick)
-        {
-            _houseEntryChomp1Played = true;
+            _houseEntryChompCount = 1;
             Audio.PlaySfx("chomp.ogg", -6f);
         }
-        if (!_houseEntryChomp2Played && _houseEntryTicks >= HouseEntryChomp2Tick)
+        if (t >= HouseEntryChomp2Ms && _houseEntryChompCount == 1)
         {
-            _houseEntryChomp2Played = true;
-            Audio.PlaySfx("chomp2.ogg", -6f);
-        }
-        if (!_houseEntryScreamPlayed && _houseEntryTicks >= HouseEntryScreamTick)
-        {
-            _houseEntryScreamPlayed = true;
-            Audio.PlayCue("scream");
-            GD.Print($"LEVEL house entry scream handle={_houseEntryHandle} tick={_houseEntryTicks}");
+            _houseEntryChompCount = 2;
+            Audio.PlaySfx("chomp.ogg", -6f);
         }
 
-        // 走出屏幕左侧（进入房子）或时序结束 → CutScene → GAME OVER。
-        if (_houseEntryTicks >= HouseEntryLoseTick || zombie.Value.X < -60f)
+        if (t >= HouseEntryScreamMs && !_houseEntryScreamPlayed)
         {
-            GD.Print($"LEVEL zombie entered house handle={_houseEntryHandle} row={_houseEntryRow} " +
-                     $"x={zombie.Value.X:F1} ticks={_houseEntryTicks}");
+            _houseEntryScreamPlayed = true;
+            // Reanim object itself is created by LevelScene from HouseEntryReanimFrame;
+            // source also plays FOLEY_SCREAM at this exact ms.
+            Audio.PlayCue("scream");
+            GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream t={t}ms");
+        }
+
+        if (t == HouseEntryShakeStartMs)
+            GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,1.0) t={t}ms");
+        if (t == HouseEntryShakeEndMs)
+            GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,0.0) t={t}ms");
+
+        if (t >= HouseEntryScreenMs)
+        {
+            GD.Print($"LEVEL house entry anim_screen + GameOverDialog t={t}ms row={_houseEntryRow} " +
+                     $"startX={_houseEntryStartX:F1}");
             _houseEntryActive = false;
             EnterGameOver();
         }
     }
-
     private void EnterGameOver()
     {
         if (Phase != LevelPhase.Battle)
@@ -1618,6 +1657,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         _levelAwardCollecting = true;
         _levelAwardCollectTicks = 0;
+        // FadeOutLevel -> RefreshSeedPacketFromCursor: a plant held in the cursor is
+        // dropped when the victory packet is collected.
+        _selectedCard = -1;
         _levelAwardCollectStartX = _levelAwardX;
         _levelAwardCollectStartY = _levelAwardY;
         Audio.PlaySfx("seedlift.ogg", -3f);
@@ -1649,29 +1691,31 @@ public sealed partial class LevelRuntime : IActorSceneHost
         LogPhase(Phase, "all waves cleared");
     }
 
-    /// <summary>Test/demo hook: run the compressed WalkIntoHouse sequence without an actor.</summary>
-    public bool StartHouseEntryForTest(int row = 2)
+    /// <summary>Test/demo hook: run the full 11000 ms source WalkIntoHouse cutscene without an actor.</summary>
+    public bool StartHouseEntryForTest(int row = 2, float startX = -100f)
     {
         if (_houseEntryActive || Phase != LevelPhase.Battle)
             return false;
         _houseEntryActive = true;
         _houseEntryTicks = 0;
-        _houseEntryRow = row;
+        _houseEntryRow = 2;             // WalkIntoHouse forces row 2 / y 290
         _houseEntryHandle = 0;
+        _houseEntryStartX = startX;
+        _boardShiftX = 0f;
+        _houseEntryChompCount = 0;
         _houseEntryScreamPlayed = false;
-        _houseEntryChomp1Played = false;
-        _houseEntryChomp2Played = false;
+        _selectedCard = -1;
         // In real play the row's mower has already been spent before a house entry.
         if (_mowers.TryGetValue(row, out var mower))
             mower.Phase = MowerPhase.Finished;
         Audio.StopMusic(0.5f);
         Audio.PlayCue("lose");
-        GD.Print($"LEVEL house entry TEST start row={row}");
+        GD.Print($"LEVEL house entry TEST start row={row}->2 startX={startX:F1}");
         return true;
     }
 
     /// <summary>Test/demo hook: real zombie walk-in (mower already spent) to exercise BeginHouseEntry.</summary>
-    public bool SpawnHouseEntryZombieForTest(float x = 41f, int row = 2)
+    public bool SpawnHouseEntryZombieForTest(float x = -99f, int row = 2)
     {
         if (Phase != LevelPhase.Battle)
             return false;

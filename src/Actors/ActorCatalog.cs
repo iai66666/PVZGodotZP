@@ -424,6 +424,26 @@ public sealed class ActorCatalog
             if (walk.PlantedRanges.Any(r => r.StartFrame < walk.StartFrame || r.EndFrame > walk.EndFrame || r.EndFrame < r.StartFrame))
                 errors.Add($"{actor.Id} walk planted range is outside the animation.");
         }
+
+        if (actor.MowerSquash is { } mower)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} mowerSquash is zombie-only.");
+            if (mower.RateFps <= 0f)
+                errors.Add($"{actor.Id} mowerSquash.rateFps must be > 0.");
+            if (mower.DurationTicks <= 0)
+                errors.Add($"{actor.Id} mowerSquash.durationTicks must be > 0.");
+            if (mower.Frames.Count < 2)
+                errors.Add($"{actor.Id} mowerSquash needs the full LawnMoweredZombie locator track.");
+            foreach (var frame in mower.Frames)
+            {
+                if (!float.IsFinite(frame.X) || !float.IsFinite(frame.Y) ||
+                    !float.IsFinite(frame.Kx) || !float.IsFinite(frame.Ky) ||
+                    !float.IsFinite(frame.Sx) || !float.IsFinite(frame.Sy) ||
+                    frame.Sx <= 0f || frame.Sy <= 0f)
+                    errors.Add($"{actor.Id} mowerSquash has a non-finite/negative-scale frame.");
+            }
+        }
     }
 
     private static void ValidateAppearance(ActorDefinition actor, List<string> errors)

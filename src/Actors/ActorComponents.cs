@@ -404,17 +404,12 @@ public sealed class WalkerComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _vault = actor.GetComponent<VaultComponent>();
-        actor.Speed = _speedMax > _speedMin
-            ? _speedMin + (float)context.Rng.NextFloatRange(_speedMax - _speedMin)
-            : _speedMin;
+        PickRandomSpeed(actor, context.Host);
 
         actor.GaitDriven = _walk is not null;
         if (_walk is not null && !actor.IsPreview)
         {
-            actor.WalkAnimation = _walk.Animation;
-            if (!string.IsNullOrWhiteSpace(_walk.AlternativeAnimation) &&
-                context.Rng.NextBelow(2) == 0)
-                actor.WalkAnimation = _walk.AlternativeAnimation;
+            RollWalkAnimation(actor, context.Host);
         }
         actor.WalkFrameCursor = 0f;
         actor.WalkFrame = 0;
@@ -447,6 +442,16 @@ public sealed class WalkerComponent : IActorComponent
             actor.WalkDeltaX = 0f;
             if (!context.Host.TryGetPlantTarget(actor, out var food))
             {
+                // Zombie::StopEating -> StartWalkAnim(20): PickRandomSpeed() again and
+                // Rand(2)==0 → anim_walk2 / else anim_walk. The walk clip and speed are
+                // re-rolled every time a zombie resumes walking after a meal, so one
+                // zombie visibly alternates between the two source gaits.
+                if (_walk is not null)
+                {
+                    PickRandomSpeed(actor, context.Host);
+                    RollWalkAnimation(actor, context.Host);
+                    actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                }
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
                 actor.WalkFrameCursor = 0f;
@@ -513,6 +518,24 @@ public sealed class WalkerComponent : IActorComponent
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
+    }
+
+    /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
+    private void PickRandomSpeed(ActorInstance actor, IActorHost host)
+    {
+        actor.Speed = _speedMax > _speedMin
+            ? _speedMin + (float)host.Rng.NextFloatRange(_speedMax - _speedMin)
+            : _speedMin;
+    }
+
+    /// <summary>StartWalkAnim's default branch: Rand(2)==0 and anim_walk2 exists → anim_walk2, else anim_walk.</summary>
+    private void RollWalkAnimation(ActorInstance actor, IActorHost host)
+    {
+        if (_walk is null)
+            return;
+        actor.WalkAnimation = _walk.Animation;
+        if (!string.IsNullOrWhiteSpace(_walk.AlternativeAnimation) && host.Rng.NextBelow(2) == 0)
+            actor.WalkAnimation = _walk.AlternativeAnimation;
     }
 
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)

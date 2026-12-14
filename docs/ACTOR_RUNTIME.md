@@ -184,11 +184,13 @@ src/Presentation/Actors/
   在 body 之前、同一 plant render order 绘制。`plantshadow.png` 86x36，暗部 alpha 128，
   椭圆已烘在图内 (alpha bbox x=12..75, y=4..31)。actor origin 即 mX/mY，所以 actor-local
   top-left = (-3, 51)。
-- 僵尸：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 以 **top-left**
-  (mPosX+23, mPosY+92) 绘制，z = `RENDER_LAYER_GROUND+3`，在所有 plant/zombie 之下；
-  因此不在 ActorSprite 内画，而由 `ActorSceneBridge` 安装的 `GroundShadowLayer` 在
-  世界坐标绘制（battle 与 street preview 均用 actor origin `state.Y` + 92；battle 的
-  actor origin 已是 rowY-40，不能再加一次 rowY；死亡/移除即隐藏）。
+- 僵尸（source-r6 最终值）：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 世界 **top-left**
+  = (mPosX+23, mPosY+92)，z = `RENDER_LAYER_GROUND+3`；但 `Zombie::UpdateReanim` 把 reanim overlay
+  原点放在 (mPosX+15, mPosY−8)（scale 1），而 Actor 的 Position=(state.X,state.Y) 就是该原点，
+  所以 actor-local top-left = **(+8, +100)**（Z_01..Z_04，普通 DrawShadow 分支）。
+  `actors.json` shadow.offsetX=8 / offsetY=100；`GroundShadowLayer` 仍画 `state.X+offsetX,
+  state.Y+offsetY`（battle 的 state.Y=rowY−40；死亡/移除即隐藏）。source-r5 的“中心锚点”已撤回。
+  推导：`Graphics::DrawImageCel` (0x5127C0) 加半个 cel，`BltMatrix` 顶点是 ±cel/2 → 传入 (x,y) 是左上角。
 - 豌豆投射物：`Projectile::DrawShadow` 用 `IMAGE_PEA_SHADOWS`（2 cel：白天/夜晚，
   21x9），锚在 `(mPosX, rowY+40)`，**不是飞行高度 mPosY**；雪豌豆 x-1、scale 1.3。
   同样由 `GroundShadowLayer` 在 ground 层绘制；豌豆图 source 为
@@ -295,6 +297,58 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
 
 验收：ActorAnimationAcceptance 额外检查 idle2/idle 约 75/25、rate 范围、walk2/walk 约 50/50、
 视觉 cursor 与 `State.WalkLocalFrame` 一致；总计 checks=5931 failures=0。
+
+## 8.3 source-r6：多步态 / idle / mower 压扁 / 僵尸影子最终值（2026-12-14）
+
+证据：`work/pvz_research/rebuild/source-r6.md`（EN 1.0.0.1051 反汇编 `Zombie::UpdateReanim` FUN_0052C310、
+`Zombie::DrawShadow` FUN_005340C0、`Graphics::DrawImageCel` FUN_005127C0；解包 `LawnMoweredZombie.reanim.compiled`）。
+
+### 步态与 idle
+
+- Z_01 的 `Zombie.reanim` 只有两条真 walk：`anim_walk` 44..90（前倾/低头摆头，kx 0..20°级）与
+  `anim_walk2` 91..137（头更直/双手在前；用户所说“仰头走”对应这条），各 47 帧、各用自己的 `_ground`
+  （−9.8..40.0，diff=49.8）。`anim_idle`(0..28) / `anim_idle2`(29..43) 仅 off-board 预览/AI 禁用使用
+  （75% idle2 rate12..24 / 25% idle rate12..18，startTime 0..0.99）；`anim_head2` 不是 walk 变体。
+- `StartWalkAnim`：先 `PickRandomSpeed()`（0.23..0.37），再 `Rand(2)==0`（Flag 强 walk2、PeaHead 强 walk）
+  → walk2，否则 walk。上棋盘时和 **StopEating 后恢复行走时**都会重 roll。实现：`WalkerComponent.OnSpawn`
+  一次；`Attacking → Walking`（植物目标消失）时再次 `PickRandomSpeed` + `RollWalkAnimation` 并清零
+  `WalkFrame/WalkFrameCursor`（原版 `StartWalkAnim(20)` 的 20 帧混合未做，直接切 clip）。
+- 30/60/144：`WalkerComponent.AdvanceGait` 仍按 100 Hz tick 推进 `_ground`；`ZombieR6Tests` 用参考
+  Mt19937 逐项对拍 spawn/resume 的 RNG 序列与最终 speed/clip/rate。
+
+### mower 压扁（Zombie::MowDown → PHASE_ZOMBIE_MOWERED）
+
+- 原版不是 `anim_death`：`Zombie::MowDown` 加 `REANIM_LAWN_MOWERED_ZOMBIE`（`LawnMoweredZombie.reanim`，
+  205B，1 条 locator 轨，无图片、无动画名），`mAnimRate=8.0`、`PLAY_ONCE_AND_HOLD`，把它的 attachment
+  overlay 乘到当前 body reanim。EN 1.0.0.1051 解包 8 个源帧（fps 字段 12 只是 reanim 自身帧率，播放rate=8）：
+  kx 0→32.6→65.2→97.8°（向后倒），sx 1.001→1→0.815→0.631→0.447→0.263（压扁），sy→1.042，
+  x→184.9，y→119.8。loop 结束（8 帧 / 8 fps = **100 tick**）后 `UpdateMowered` DropHead/DropArm/DieWithLoot
+  移除；不走普通死亡 DropArm/DropHead 阈值、`anim_death`、尸体淡出。
+- 数据：`actors.json` Z_01 `mowerSquash`（rateFps 8、durationTicks 100、8 帧原始 locator 值；缺省字段按
+  原版继承规则展开）。`DamageKind.Mower` → `ActorInstance.BeginMowerSquash/AdvanceMowerSquash`；
+  `ActorSprite.SeekMowerSquashFrame` 把插值后的 `ReanimPlayer.BuildMatrix` 写进 `Body.OverlayTransform`；
+  `ZombieActor.ApplyVisualState` 在 Dying 分支优先走它。未做 MoweredZombieHead/Arm 粒子（runtime bundle
+  暂无该图/粒子），100 tick 后直接移除。
+- `LevelRuntime.AdvanceMowerCombat` 的 1800 伤害由 level-r6 改传 `DamageKind.Mower`；其它伤害仍 Normal 走原
+  `anim_death`。无 mowerSquash 数据的僵尸传 Mower 时回落普通死亡。
+- 验证：`ZombieR6Tests`（mower 语义/100 tick/30-60-144 timeline 一致/吃完重 roll RNG 对拍）；
+  Godot `ZombieR6Probe` → `work/r6/r6_zombie_walk_variants.png`、`r6_zombie_idle_variants.png`、
+  `r6_zombie_mower_squash.png`、`r6_zombie_mower_fps.png`。最终 build：Core 155/155、
+  ActorAnimationAcceptance 5931/0、LevelScene selftest 113/0；真实战斗端到端 mower 在 30/60/144 的
+  等 tick 截图 SHA-256 完全一致（battle tick 227 命中，100 tick 后移除）。
+
+### 影子最终值（top-left；actor-local）
+
+- `Graphics::DrawImageCel` (0x5127C0) 的 m02 = celW*0.5*scale + x + transX；SexyApp `BltMatrix` 顶点是
+  ±cel/2 → 实际左上角就是传入 (x,y)。source-r5 的“中心锚点”结论错，actor-r5 的 top-left 对；本轮错位来自
+  actor origin 与原版 mPos 基准差。
+- 世界 top-left = (mPosX+23, mPosY+92)（Z_01..Z_04，scale 1、altitude 0、普通 body reanim 且非倒走）。
+  `Zombie::UpdateReanim` 的 reanim overlay 原点 = (mPosX+15, mPosY−8)：`anOffsetX=imageOffsetX+15.0`，
+  `anOffsetY=imageOffsetY+bodyY−28.0+20.0`，`m02=anOffsetX+30−30*scale`，`m12=anOffsetY+120−120*scale`。
+  本项目 Actor Position 就是该 reanim overlay 原点 → actor-local top-left = (23−15, 92+8) = **(8, 100)**。
+- `actors.json` Z_01..Z_04 `shadow.offsetX=8.0, offsetY=100.0`；`GroundShadowLayer` 仍直接画
+  `state.X+offsetX / state.Y+offsetY`，无需改桥。植物影子 `ActorShadow` 保持 (-3,51)（同一 top-left 结论）。
+- 未覆盖：特殊僵尸各自的 DrawShadow 分支偏移（撑杆/橄榄球等）、夜间 plantshadow2、池水 shadow（沿用原状）。
 
 ## 9. 与 LevelScene 的接口（解耦）
 

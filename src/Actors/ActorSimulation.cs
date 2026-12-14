@@ -101,6 +101,14 @@ public static class ActorSimulation
     {
         if (actor is null || host is null)
             return;
+        if (actor.MowerSquashStarted)
+        {
+            if (!actor.AdvanceMowerSquash())
+                return;
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
+            return;
+        }
         if (!actor.AdvanceDeathTimeline())
             return;
         host.ReportActorEvent(new ActorEvent(
@@ -113,6 +121,16 @@ public static class ActorSimulation
         var died = actor.ApplyDamage(amount, kind);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y));
+
+        // Zombie::MowDown is selected by the damage source, not by health thresholds:
+        // no DropArm/DropHead, no anim_death; the body plays the LawnMoweredZombie overlay
+        // and UpdateMowered removes it when the overlay finishes.
+        if (died && kind == DamageKind.Mower && actor.BeginMowerSquash())
+        {
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+            return true;
+        }
 
         // Original DropArm/DropHead both play FOLEY_LIMBS_POP at the threshold-crossing tick.
         // The visual handler turns these events into the arm/head particle at the next sync.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Combat;
@@ -38,19 +39,38 @@ public partial class LevelScene : Control
     private const float MowerShadowHeight = 36f;
     private static readonly Rect2 MenuRect = new(681, 0, 117, 28);
 
-    // en_05/cn_12 pause menu: the MENU tombstone is a 470x510 crop at (165,40).
-    private static readonly Rect2 PausePanelRect = new(165, 40, 470, 510);
-    // source-r5: options menu image 423x498 @ (188,51); rects are menu-local
+    // Native options menu: assets-r6 options_panel_*.png 423x498 @ (188,51);
+    // rects are menu-local
     // restart (107,284,209,46), main (107,327,209,46), back (30,381).
     // VIEW_ALMANAC (107,241,209,46) is only shown after adventure completion or
     // level>=15, so 1-1/1-2 correctly have no almanac slot (en_05/cn_12 match).
     private static readonly Rect2 PauseRestartRect = new(295, 335, 209, 46);
     private static readonly Rect2 PauseMainMenuRect = new(295, 378, 209, 46);
     private static readonly Rect2 PauseBackToGameRect = new(218, 432, 360, 100);
-    // Source RESTART_LEVEL opens DIALOG_CONFIRM_RESTART (RESTART / CANCEL). The
-    // confirm reuses the pause dialog frame; the two hit rects split its bottom plate.
-    private static readonly Rect2 ConfirmRestartYesRect = new(253, 422, 138, 47);
-    private static readonly Rect2 ConfirmRestartNoRect = new(399, 422, 138, 47);
+    // Source RESTART_LEVEL opens DIALOG_CONFIRM_RESTART (RESTART / CANCEL). It is a
+    // generic LawnDialog (same 13 native dialog tiles + 2 stone buttons), NOT a second
+    // copy of the pause box: assets-r6 manifest screens.restart = 413x308 @ (193,146)
+    // (visible tile extent 413x310).
+    private static readonly Rect2 RestartConfirmDialogRect = new(193, 146, 413, 310);
+    private static readonly Rect2 ConfirmRestartYesRect = new(224, 374, 163, 46);
+    private static readonly Rect2 ConfirmRestartNoRect = new(400, 374, 163, 46);
+
+    // Native NewOptionsDialog widgets (assets-r6 manifest screens.options, in-game deltas).
+    // Screen = panel origin (188,51) + local rects from NewOptionsDialog::Resize.
+    private static readonly Vector2 OptionsOrigin = new(188, 51);
+    private static readonly Rect2 OptionsMusicSliderRect = new(387, 167, 135, 40);
+    private static readonly Rect2 OptionsSfxSliderRect = new(387, 194, 135, 40);
+    private static readonly Rect2 OptionsAccelerationCheckRect = new(471, 226, 46, 45);
+    private static readonly Rect2 OptionsFullscreenCheckRect = new(472, 257, 46, 45);
+    private const float OptionsSliderWidth = 135f;
+    private const float OptionsSliderKnobWidth = 22f;
+
+    // source-r6 §6: GameOverDialog = LawnDialog 320x254 centered; contentInsets.top += 15
+    // (empty message), header baseline local 122, footer button [TRY_AGAIN] local
+    // (49,174,209,46) -> screen (289,347); main-menu stone button screen (635,-10,163,46).
+    private static readonly Rect2 GameOverDialogRect = new(240, 173, 320, 254);
+    private static readonly Rect2 GameOverTryAgainRect = new(289, 347, 209, 46);
+    private static readonly Rect2 GameOverMenuRect = new(635, -10, 163, 46);
 
     // GAME PAUSED dialog: LawnApp::DoPauseDialog (Space). source-r5 measured
     // 413x418 @ (193,91) for 1.0.0.1051 (dialog.CalcSize with mSpaceAfterHeader=155).
@@ -59,18 +79,13 @@ public partial class LevelScene : Control
     // user request we use a normal Z_01 for now, aligned so its visible bbox sits on
     // the original newspaper zombie's bbox and its feet stay on the same floor.
     private static readonly Rect2 PauseDialogRect = new(193, 91, 413, 418);
-    private static readonly Vector2 PauseDialogTitleCenter = new(398, 189);
-    private static readonly Vector2 PauseDialogBodyCenter = new(393, 377);
-    private static readonly Vector2 PauseDialogOriginalZombieAnchor = new(337, 220); // (144,129)
     // Z_01 visible ink at scale 1.03 lands on the original zombie bbox
     // (x 343..417 vs 335..425, y 230..352); origin is the source anchor (144,129).
     private static readonly Vector2 PauseDialogZombieOrigin = new(337, 223);
     private const float PauseDialogZombieScale = 1.03f;
-    private static readonly Rect2 PauseDialogButtonRect = new(247, 420, 295, 51);
-    private static readonly Vector2 PauseDialogButtonCenter = new(393, 448);
-    // Fallback when pause_dialog.png is absent: the previously accepted 420x317 frame.
-    private static readonly Rect2 LegacyPauseDialogRect = new(190, 142, 420, 317);
-    private static readonly Rect2 LegacyPauseDialogButtonRect = new(250, 377, 300, 46);
+    // LawnDialog::Resize single footer button local (50,336,301,46) on the 413x418
+    // dialog at (193,91) -> screen (243,427,301,46).
+    private static readonly Rect2 PauseDialogButtonRect = new(243, 427, 301, 46);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -112,6 +127,18 @@ public partial class LevelScene : Control
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
     private Node2D _pauseZombieLayer = null!;
+    // source-r6 §6 ZombiesWon cutscene layers: dark fullscreen fade, reanim at (-220,0), GameOverDialog.
+    private LevelDrawLayer _cutsceneDarkLayer = null!;
+    private Node2D _zombiesWonLayer = null!;
+    private ReanimPlayer? _zombiesWonReanim;
+    private LevelDrawLayer _gameOverLayer = null!;
+    private Node2D _plantPreviewLayer = null!;
+    private Node2D _plantCursorLayer = null!;
+    private LevelPlantPoseView? _plantGridPreview;
+    private LevelPlantPoseView? _plantCursorGhost;
+    private string _plantPoseActorId = string.Empty;
+    private ActorCatalog? _actorCatalog;
+    private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
     private ReanimPlayer? _pauseDialogZombie;
     private ReanimPlayer? _houseEntryZombie;
     private LevelAwardParticles? _awardParticles;
@@ -144,6 +171,10 @@ public partial class LevelScene : Control
     private bool _pauseDialog;
     private bool _confirmRestart;
     private bool _treePaused;
+    private bool _pauseLeftHeld;
+    private int _pauseSliderActive = -1;
+    private bool _pauseSliderDragging;
+    private float _pauseSliderRelX;
     private string _demo = string.Empty;
     private bool _demoCardSelected;
     private bool _demoPauseOpened;
@@ -151,6 +182,7 @@ public partial class LevelScene : Control
     private bool _demoAwardCollected;
     private bool _demoMowerStarted;
     private bool _demoHouseStarted;
+    private Vector2? _demoPointer;
     // Source SeedPacket::MouseDown sets mOutOfMoneyCounter=70 on a failed purchase;
     // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
     private int _sunMoneyFlashUntilTick = -1;
@@ -177,6 +209,8 @@ public partial class LevelScene : Control
             StartupFrameCapture.PrepareWindow();
 
         _assets = new LevelAssets();
+        // Options widgets read the same persisted settings as the menu screens.
+        MenuSettings.EnsureLoaded();
         _fontSun = _assets.SunFont;
         _loc = _assets.Localization;
         _fontHint = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.HintFont;
@@ -288,6 +322,11 @@ public partial class LevelScene : Control
         _mowerShadowLayer.DrawAction = DrawMowerShadows;
         AddChild(_mowerShadowLayer);
 
+        // Source CursorPreview::Draw runs at the object's default render order (below
+        // plants/zombies): between the ground layers (z1) and the mower/entity layers.
+        _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = 3 };
+        AddChild(_plantPreviewLayer);
+
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
         _decorLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_decorLayer);
@@ -344,6 +383,12 @@ public partial class LevelScene : Control
         _overlayLayer.DrawAction = DrawOverlay;
         AddChild(_overlayLayer);
 
+        // Source CursorObject::Draw is the last thing Board::Draw paints: above the
+        // tooltip/overlays, below the pause dialogs (z70+). The ghost is a frozen
+        // first-frame plant pose that follows the mouse while a seed is lifted.
+        _plantCursorLayer = new Node2D { Name = "PlantCursorLayer", ZIndex = 65, ProcessMode = ProcessModeEnum.Always };
+        AddChild(_plantCursorLayer);
+
         // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
         // the falling/growing award packet is above the bank and suns.
         // Source §8: star burst order = coin.order + 1 (above the packet), award rays
@@ -373,6 +418,23 @@ public partial class LevelScene : Control
         };
         AddChild(_awardStarsLayer);
 
+        // source-r6 §6: ZombiesWon reanim render order = RENDER_LAYER_SCREEN_FADE (above UI,
+        // below dialogs). z66 dark fullscreen fade → z67 reanim at (-220,0) → z68 GameOverDialog.
+        _cutsceneDarkLayer = new LevelDrawLayer
+        {
+            Name = "CutsceneDarkLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 66,
+            DrawAction = DrawZombiesWonDark, Visible = false,
+        };
+        AddChild(_cutsceneDarkLayer);
+        _zombiesWonLayer = new Node2D { Name = "ZombiesWonLayer", ZIndex = 67, Visible = false };
+        AddChild(_zombiesWonLayer);
+        _gameOverLayer = new LevelDrawLayer
+        {
+            Name = "GameOverLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 68,
+            DrawAction = DrawGameOverDialog, Visible = false,
+        };
+        AddChild(_gameOverLayer);
+
         // Space GAME PAUSED widget order (source): panel -> title/body -> zombie -> button.
         // Keep the zombie in its own Node2D between the panel and the text/button layers.
         _pauseZombieLayer = new Node2D { Name = "PauseZombieLayer", ZIndex = 71 };
@@ -394,9 +456,11 @@ public partial class LevelScene : Control
                  {
                      _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _pauseLayer, _pauseTextLayer,
+                     _cutsceneDarkLayer, _gameOverLayer,
                  })
             layer.ProcessMode = ProcessModeEnum.Always;
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
+        _zombiesWonLayer.ProcessMode = ProcessModeEnum.Always;
     }
 
     private void RebuildActorsAndRuntime()
@@ -425,6 +489,8 @@ public partial class LevelScene : Control
         BuildSodRollNode();
         BuildPauseDialogZombie();
         BuildHouseEntryZombie();
+        BuildZombiesWonCutscene();
+        BuildPlantPoseViews();
         _sodParticles.Origin = new Vector2(
             _definition.Lawn?.Particles.FirstOrDefault()?.X ?? 35,
             _definition.Lawn?.Particles.FirstOrDefault()?.Y ?? 348);
@@ -475,9 +541,10 @@ public partial class LevelScene : Control
     /// <summary>
     /// Space GAME PAUSED 窗内僵尸。source-r5 证明原版是 REANIM_ZOMBIE_NEWSPAPER
     /// （唯一一只，挂在 LawnDialog 的 ReanimationWidget 上，暂停时仍在动）。
-    /// 用户本轮要求先放普通 Z_01 且暂停时不动，所以这里用 Zombie/anim_idle 的第 0 帧，
-    /// AutoAdvance=false；位置按原版读报僵尸的可见 bbox 对齐（origin (337,220) 的
-    /// 原版锚点换算成 Z_01 的 bbox）。
+    /// 用户暂用普通 Z_01；暂停时对话框自己的时钟必须继续推进（r6 用户实测：不能冻结），
+    /// 所以 Zombie/anim_idle 循环由 LevelScene._Process 的 delta 手动 Advance，
+    /// AutoAdvance=false（30/60 fps 下时间总和一致）。位置按原版读报僵尸的可见
+    /// bbox 对齐（origin (337,220) 的原版锚点换算成 Z_01 的 bbox）。
     /// </summary>
     private void BuildPauseDialogZombie()
     {
@@ -515,9 +582,9 @@ public partial class LevelScene : Control
             player.Pause();
             player.SeekNormalized(0f);
             _pauseDialogZombie = player;
-            GD.Print($"LEVEL pause dialog zombie reanim=Zombie anim_idle frame=0 " +
+            GD.Print($"LEVEL pause dialog zombie reanim=Zombie anim_idle loop " +
                      $"origin=({PauseDialogZombieOrigin.X},{PauseDialogZombieOrigin.Y}) " +
-                     $"scale={PauseDialogZombieScale} (frozen)");
+                     $"scale={PauseDialogZombieScale} (dialog clock while paused)");
         }
         catch (Exception exception)
         {
@@ -582,29 +649,369 @@ public partial class LevelScene : Control
         _houseEntryZombie.Visible = active;
         if (!active)
             return;
-        var row = _runtime.HouseEntryRow;
-        if (row < 0)
-            row = 2;
-        var ticks = _runtime.HouseEntryTicks;
-        // WalkIntoHouse: continued anim_walk at the normal zombie walk speed.
-        var x = 40f - 0.3f * ticks;
-        var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain) - 40f;
-        _houseEntryZombie.Position = new Vector2(x, y);
-        _houseEntryZombie.ZIndex = row * 10 + 1;
-        // Z_01 anim_walk is 47 frames over a 166-tick stride at speed 0.3 (49.8
-        // reanim-unit ground distance). Deterministic in the fixed tick.
+        var ms = _runtime.HouseEntryTicks; // mCutsceneTime ms
+        // WalkIntoHouse (source-r6 §6): no dedicated reanim; the zombie keeps anim_walk
+        // moving left at 0.3 px/tick from its trigger position, forced to row 2 / y=290
+        // (PZP mPosY; our zombie origin is 40 px above that -> 250) and ZOMBIE layer row 2.
+        var x = _runtime.HouseEntryStartX - 0.3f * (ms / 10f);
+        _houseEntryZombie.Position = new Vector2(x, 250f);
+        _houseEntryZombie.ZIndex = 2 * 10 + 1;
+        // Z_01 anim_walk is 47 frames over a 49.8 reanim-unit ground distance; one 100Hz
+        // Step advances 0.3 px -> 0.283 reanim units. Deterministic in the fixed tick.
+        var ticks = ms / 10f;
         _houseEntryZombie.SeekNormalized((ticks * 0.283f % 47f) / 47f);
     }
 
-    private void UpdatePauseDialogZombie()
+    /// <summary>
+    /// source-r6 §6: REANIM_ZOMBIES_WON at x=-220, mAnimRate=12, PLAY_ONCE_AND_HOLD. The
+    /// decoded JSON only has the anim_screen marker [24..24]; the cutscene first plays the
+    /// image track range 0..23 ("ZombiesWon"), then switches to anim_screen at 11000 ms.
+    /// </summary>
+    private void BuildZombiesWonCutscene()
+    {
+        _zombiesWonReanim?.QueueFree();
+        _zombiesWonReanim = null;
+        _cutsceneDarkLayer.Visible = false;
+        _zombiesWonLayer.Visible = false;
+        _gameOverLayer.Visible = false;
+        var source = _assets.Reanim("ZombiesWon");
+        if (source == null)
+        {
+            _assets.Warnings.Add("ZombiesWon reanim missing; house-entry brain screen disabled");
+            return;
+        }
+        var cutsceneDefinition = WithExtraAnimations(source, new ReanimAnimation("ZombiesWonFull", 0, 23));
+        var player = new ReanimPlayer
+        {
+            Name = "ZombiesWonReanim",
+            Position = new Vector2(-220f, 0f),
+            AutoAdvance = false,
+            Visible = false,
+        };
+        _zombiesWonLayer.AddChild(player);
+        try
+        {
+            player.Configure(cutsceneDefinition, "ZombiesWonFull", loop: false, speed: 1f);
+            player.Pause();
+            player.SeekNormalized(0f);
+            _zombiesWonReanim = player;
+            GD.Print($"LEVEL ZombiesWon cutscene reanim ready tracks={cutsceneDefinition.Tracks.Count} " +
+                     $"fps={cutsceneDefinition.Fps} images={cutsceneDefinition.ImageFiles.Count} pos=(-220,0)");
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL ZombiesWon reanim configure failed: {exception.Message}");
+            player.QueueFree();
+        }
+    }
+
+    private static ReanimDefinition WithExtraAnimations(ReanimDefinition source, params ReanimAnimation[] extra)
+    {
+        var animations = new List<ReanimAnimation>(source.Animations);
+        foreach (var animation in extra)
+        {
+            if (source.FindAnimation(animation.Name) == null)
+                animations.Add(animation);
+        }
+        var clone = new ReanimDefinition(source.Name + "#cutscene", source.SourcePath, source.Fps,
+            source.TimelineFrames, source.Tracks, animations, source.ImageFiles);
+        foreach (var symbol in source.ImageFiles.Keys)
+        {
+            if (source.GetTexture(symbol) is { } info)
+                clone.SetTexture(symbol, info);
+        }
+        return clone;
+    }
+
+    private void UpdateZombiesWonCutscene()
+    {
+        var lost = _runtime.Phase == LevelPhase.Lost;
+        var active = _runtime.HouseEntryActive && _runtime.Phase == LevelPhase.Battle;
+        var ticks = _runtime.HouseEntryTicks;
+        var inReanim = active && ticks >= 6000;
+        _gameOverLayer.Visible = lost;
+        _cutsceneDarkLayer.Visible = inReanim && _zombiesWonReanim != null;
+        if (_zombiesWonReanim == null)
+            return;
+        var show = lost || inReanim;
+        _zombiesWonReanim.Visible = show;
+        _zombiesWonLayer.Visible = show;
+        if (!show)
+            return;
+
+        // 6000ms..10990ms: play image track frames 0..23 at rate 12 (1.2 frames per Step).
+        // 11000ms SetFramesForLayer("anim_screen"): the decoded JSON has no image part for
+        // that marker frame (only anim_screen f=0 + fullscreen fades; parts = ZombiesWon
+        // 0..23), so the final screen keeps the full-size last image frame (23) and hides the
+        // fullscreen black fade (anim_screen layer no longer includes fullscreen tracks).
+        if (!string.Equals(_zombiesWonReanim.CurrentAnimation?.Name, "ZombiesWonFull", StringComparison.Ordinal))
+        {
+            _zombiesWonReanim.Play("ZombiesWonFull", false, 1f);
+            _zombiesWonReanim.Pause();
+        }
+        if (lost)
+        {
+            _zombiesWonReanim.SeekNormalized(0.9999f);
+        }
+        else
+        {
+            var frame = Math.Clamp(_runtime.HouseEntryReanimFrame, 0, 23);
+            _zombiesWonReanim.SeekNormalized(Mathf.Clamp(frame / 24f, 0f, 0.9999f));
+        }
+
+        // Reanimation::mShakeOverride: 7000–8000 ms; deterministic shake (same at 30/60 fps).
+        var position = new Vector2(-220f, 0f);
+        if (_runtime.HouseEntryShakeActive)
+            position += new Vector2(Mathf.Sin(_runtime.Tick * 1.9f), Mathf.Sin(_runtime.Tick * 2.7f)) * 1.5f;
+        _zombiesWonReanim.Position = position;
+        _zombiesWonReanim.QueueRedraw();
+        _cutsceneDarkLayer.QueueRedraw();
+    }
+
+    /// <summary>
+    /// ZombiesWon fullscreen / fullscreen2 tint-only tracks: two black quads whose alpha
+    /// goes 0→0.5 over frames 0..11 (rate 12). No image is attached to them; ReanimPlayer
+    /// skips tint-only tracks, so the combined black alpha is drawn here.
+    /// </summary>
+    private static readonly float[] FullscreenTrackAlpha = { 0f, 0.05f, 0.09f, 0.14f, 0.18f, 0.23f, 0.27f, 0.32f, 0.36f, 0.41f, 0.45f, 0.5f };
+
+    private void DrawZombiesWonDark(CanvasItem canvas)
+    {
+        var frames = Mathf.Clamp((_runtime.HouseEntryTicks - 6000) / 1000f * 12f, 0f, 24f);
+        var key = Mathf.Min(frames, FullscreenTrackAlpha.Length - 1f);
+        var index = (int)MathF.Floor(key);
+        var fraction = key - index;
+        var a = index >= FullscreenTrackAlpha.Length - 1
+            ? FullscreenTrackAlpha[^1]
+            : Mathf.Lerp(FullscreenTrackAlpha[index], FullscreenTrackAlpha[index + 1], fraction);
+        // fullscreen and fullscreen2 both draw black with this alpha -> combined coverage.
+        var combined = 1f - (1f - a) * (1f - a);
+        if (combined > 0.001f)
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, combined));
+    }
+
+    /// <summary>
+    /// GameOverDialog (FUN_00457BC0 / source-r6 §6): native LawnDialog 320x254 @(240,173)
+    /// with [GAME_OVER] header, empty body, [TRY_AGAIN] footer stone button and the
+    /// [MAIN_MENU_BUTTON] stone button at screen (635,-10,163,46). Replaces the old
+    /// screenshot-like GameOverArt on LevelPhase.Lost.
+    /// </summary>
+    private void DrawGameOverDialog(CanvasItem canvas)
+    {
+        if (_runtime.Phase != LevelPhase.Lost)
+            return;
+        DrawNativeDialogFrame(canvas, GameOverDialogRect);
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var title = (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var centerX = GameOverDialogRect.Position.X + GameOverDialogRect.Size.X * 0.5f;
+        // contentInsets.top 35+15 (empty message) + 45 + ascent 27 = local baseline 122.
+        var baseline = GameOverDialogRect.Position.Y + 122f;
+        if (_loc.IsChinese)
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, baseline, 1f, ink, Colors.Black, 1);
+        else
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, baseline, 1f, ink);
+
+        var mouse = GetLocalMousePosition();
+        var tryAgain = (_loc.Text("TRY_AGAIN", _loc.IsChinese ? "再次尝试" : "Try Again") ?? "").Trim();
+        var mainMenu = (_loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "Main Menu") ?? "").Trim();
+        var tryHover = GameOverTryAgainRect.HasPoint(mouse);
+        var menuHover = GameOverMenuRect.HasPoint(mouse);
+        DrawStoneButton(canvas, GameOverTryAgainRect, tryAgain, _pauseLeftHeld && tryHover, tryHover);
+        DrawStoneButton(canvas, GameOverMenuRect, mainMenu, _pauseLeftHeld && menuHover, menuHover);
+    }
+
+    private void UpdatePauseDialogZombie(double delta)
     {
         if (_pauseDialogZombie == null)
             return;
-        _pauseDialogZombie.Visible = _paused && _pauseDialog && !_confirmRestart;
-        if (!_pauseDialogZombie.Visible)
+        var visible = _paused && _pauseDialog && !_confirmRestart;
+        if (_pauseDialogZombie.Visible != visible)
+        {
+            _pauseDialogZombie.Visible = visible;
+            if (visible)
+            {
+                // LawnDialog's ReanimationWidget gets a fresh AddReanimation on every
+                // DoPauseDialog: restart anim_idle at frame 0 and let it run on the dialog
+                // clock while the board/runtime stays frozen.
+                _pauseDialogZombie.SeekNormalized(0f);
+                _pauseDialogZombie.Resume();
+            }
+            else
+            {
+                _pauseDialogZombie.Pause();
+            }
+        }
+        if (!visible)
             return;
         _pauseDialogZombie.Position = PauseDialogZombieOrigin;
         _pauseDialogZombie.Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale);
+        // AutoAdvance=false: the level scene owns the clock (it runs Always while the
+        // tree is paused). Accumulating delta keeps 30/60 fps at the same anim time.
+        _pauseDialogZombie.Advance((float)Math.Max(0d, delta));
+    }
+
+    /// <summary>
+    /// 选中种子包后的鼠标虚影 + 可种草地格预览（source-r6：CursorObject / CursorPreview）。
+    /// 原版 DrawSeedType 对 reanim 植物绘制 ReanimatorCache 的缓存帧：body anim_idle
+    /// 第 0 帧 + 附着在 anim_stem 上的 head anim_head_idle 第 0 帧。两者都是静止的
+    /// ReanimPlayer（AutoAdvance=false），所以 30/60 fps 截出来的姿态完全一致。
+    /// </summary>
+    private void BuildPlantPoseViews()
+    {
+        _plantGridPreview?.QueueFree();
+        _plantCursorGhost?.QueueFree();
+        _plantGridPreview = null;
+        _plantCursorGhost = null;
+        _plantPoseActorId = string.Empty;
+        if (_plantPreviewLayer == null || _plantCursorLayer == null)
+            return;
+        _plantGridPreview = new LevelPlantPoseView { Name = "PlantGridPreview", Visible = false };
+        _plantPreviewLayer.AddChild(_plantGridPreview);
+        _plantCursorGhost = new LevelPlantPoseView { Name = "PlantCursorGhost", Visible = false };
+        _plantCursorLayer.AddChild(_plantCursorGhost);
+    }
+
+    private void EnsurePlantPose(string actorId)
+    {
+        if (_plantCursorGhost == null || _plantGridPreview == null)
+            return;
+        if (string.Equals(_plantPoseActorId, actorId, StringComparison.Ordinal) &&
+            _plantCursorGhost.IsConfigured && _plantGridPreview.IsConfigured)
+            return;
+        _plantPoseActorId = actorId;
+        _plantCursorGhost.ClearPose();
+        _plantGridPreview.ClearPose();
+        if (_assets.ReanimLibrary == null)
+            return;
+        try
+        {
+            _actorCatalog ??= ActorCatalog.LoadEmbedded();
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL plant pose catalog failed: {exception.Message}");
+            return;
+        }
+        if (!ActorId.TryParse(actorId, out var actorKey) ||
+            !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
+            return;
+        try
+        {
+            _plantCursorGhost.Configure(definition, _assets.ReanimLibrary);
+            _plantCursorGhost.Tint = Colors.White;
+            _plantGridPreview.Configure(definition, _assets.ReanimLibrary);
+            // CursorPreview::Draw: SetColorizeImages(true) + SetColor(255,255,255,100).
+            _plantGridPreview.Tint = new Color(1f, 1f, 1f, 100f / 255f);
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL plant pose configure failed actor={actorId}: {exception.Message}");
+            _plantCursorGhost.ClearPose();
+            _plantGridPreview.ClearPose();
+        }
+    }
+
+    /// <summary>
+    /// PlantDrawHeightOffset(board=null, plant=null, seed, -1, -1) for the cursor preview.
+    /// Only the special-cased seed types add an offset; P_01 Peashooter is 0.
+    /// </summary>
+    private static float PlantCursorHeightOffset(string seedId)
+    {
+        var key = seedId.Replace("SEED_", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
+        return key switch
+        {
+            "FLOWERPOT" => 26f,
+            "LILYPAD" => 25f,
+            "STARFRUIT" => 10f,
+            "TANGLEKELP" => 24f,
+            "SEASHROOM" => 28f,
+            "INSTANT_COFFEE" => -20f,
+            "PUMPKINSHELL" => 15f,
+            "PUFFSHROOM" => 5f,
+            "SCAREDYSHROOM" => -14f,
+            "GRAVEBUSTER" => -40f,
+            _ => 0f,
+        };
+    }
+
+    /// <summary>CursorObject::Draw CURSOR_TYPE_PLANT_FROM_BANK offsets for DrawSeedType.</summary>
+    private static Vector2 PlantCursorDrawOffset(string seedId)
+    {
+        var key = seedId.Replace("SEED_", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
+        var offsetX = -10f;
+        var offsetY = PlantCursorHeightOffset(seedId) - 10f;
+        if (key is "GRAVEBUSTER" or "KERNELPULT" or "COBCANNON" or "MELONPULT" or "WINTERMELON")
+            offsetY += 30f;
+        offsetY -= 15f;
+        return new Vector2(offsetX, offsetY);
+    }
+
+    private void UpdatePlantCursorPreview(Vector2? forcedMouse = null)
+    {
+        if (_plantCursorGhost == null || _plantGridPreview == null)
+            return;
+        var selected = _runtime.SelectedCard;
+        var active = !_paused && _runtime.Phase == LevelPhase.Battle && !_runtime.HouseEntryActive &&
+                     selected >= 0 && selected < _runtime.BattleCards.Count && _runtime.LevelAwardFadeAlpha <= 0.001f &&
+                     _runtime.SeedBankSlideOffsetY > -70f;
+        if (!active)
+        {
+            _plantCursorGhost.Visible = false;
+            _plantGridPreview.Visible = false;
+            return;
+        }
+
+        var card = _runtime.BattleCards[selected];
+        EnsurePlantPose(card.ActorId);
+        if (!_plantCursorGhost.IsConfigured)
+        {
+            _plantCursorGhost.Visible = false;
+            _plantGridPreview.Visible = false;
+            return;
+        }
+
+        var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
+        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        {
+            _plantCursorGhost.Visible = false;
+            _plantGridPreview.Visible = false;
+            return;
+        }
+
+        // CursorObject::Update: mX = mouseX - 25, mY = mouseY - 35; DrawSeedType adds
+        // (-10, heightOffset - 25 [+30 flying]) in the original 800x600 board space.
+        var seedKey = _data.GetPlant(card.SeedId).Id;
+        var drawOffset = PlantCursorDrawOffset(seedKey);
+        _plantCursorGhost.SetPosePosition(mouse + new Vector2(-25f, -35f) + drawOffset);
+        _plantCursorGhost.Visible = true;
+
+        // CursorPreview::Update: grid = PlantingPixelToGridX/Y(mouse); show only when
+        // Board::CanPlantAt(gridX, gridY, seed) == PLANTING_OK.
+        var gridX = -1;
+        var gridY = -1;
+        if (mouse.X >= BoardX && mouse.X < BoardX + BoardGeometry.Columns * CellWidth &&
+            mouse.Y >= BoardY && mouse.Y < BoardY + _plan.Rows * CellHeight)
+        {
+            gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(mouse.X));
+            gridY = BoardGeometry.PixelToGridY((int)mouse.X, (int)MathF.Floor(mouse.Y), _plan.Terrain, _plan.Rows);
+        }
+        if (gridX >= 0 && gridY >= 0 && _runtime.CanPlantSelectedAt(gridX, gridY))
+        {
+            // CursorPreview::Update uses GridToPixelX/Y; our runtime spawns the real plant
+            // at rowY-3 (ActorSceneBridge alignment), so the preview uses the same spawn
+            // origin to be pixel-identical with the plant that appears on click.
+            var cell = new Vector2(BoardGeometry.GridToPixelX(gridX),
+                BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) - 3f);
+            _plantGridPreview.Position = cell;
+            _plantGridPreview.Visible = true;
+        }
+        else
+        {
+            _plantGridPreview.Visible = false;
+        }
     }
 
     private void BuildSodRollNode()
@@ -699,7 +1106,7 @@ public partial class LevelScene : Control
         HandleDemoHooks();
         if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
             ConfirmChooser(AllChooserPool());
-        _entityRoot.Position = new Vector2(-_runtime.CameraX, 0f);
+        ApplyBoardShift(_runtime.BoardShiftX);
         UpdateDecorNodes();
         SyncSunViews();
         _projectileLayer.QueueRedraw();
@@ -714,8 +1121,10 @@ public partial class LevelScene : Control
         _awardStarsLayer.QueueRedraw();
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
-        UpdatePauseDialogZombie();
+        UpdatePauseDialogZombie(delta);
+        UpdatePlantCursorPreview();
         UpdateHouseEntryZombie();
+        UpdateZombiesWonCutscene();
         _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
@@ -726,6 +1135,29 @@ public partial class LevelScene : Control
             _notified = true;
             GetNodeOrNull<Node>("/root/StartupTransition")?.Call("NotifyBattleReady");
         }
+    }
+
+    /// <summary>
+    /// CutScene::UpdateZombiesWon → mBoard->Move(0→220, 0) during 1500..3500 ms (source-r6).
+    /// The whole board widget (stage/sod/entities/decor/HUD/tooltip/overlays/award/preview)
+    /// shifts right; the cursor ghost and dialogs stay in screen space. 0 = no-op.
+    /// </summary>
+    private void ApplyBoardShift(float shift)
+    {
+        var offset = new Vector2(shift, 0f);
+        _stageLayer.Position = offset;
+        _mowerShadowLayer.Position = offset;
+        _sodRollLayer.Position = offset;
+        _sodParticles.Position = offset;
+        _plantPreviewLayer.Position = offset;
+        _decorLayer.Position = offset;
+        _entityRoot.Position = new Vector2(-_runtime.CameraX + shift, 0f);
+        _hudLayer.Position = offset;
+        _tooltipLayer.Position = offset;
+        _overlayLayer.Position = offset;
+        _awardRaysLayer.Position = offset;
+        _awardLayer.Position = offset;
+        _awardStarsLayer.Position = offset;
     }
 
     /// <summary>Gameplay tick advancement, gated by the pause MENU.</summary>
@@ -864,18 +1296,24 @@ public partial class LevelScene : Control
     {
         if (_paused)
         {
-            if (@event is InputEventMouseMotion)
+            if (@event is InputEventMouseMotion pauseMotion)
             {
-                _pauseLayer.QueueRedraw();
-                _pauseTextLayer.QueueRedraw();
+                HandlePausePointerMove(pauseMotion.Position);
                 return;
             }
-            if (@event is InputEventMouseButton pauseButton && pauseButton.Pressed)
+            if (@event is InputEventMouseButton pauseButton)
             {
                 if (pauseButton.ButtonIndex == MouseButton.Left)
-                    HandlePauseClick(pauseButton.Position);
-                else if (pauseButton.ButtonIndex == MouseButton.Right)
+                {
+                    if (pauseButton.Pressed)
+                        HandlePausePress(pauseButton.Position);
+                    else
+                        HandlePauseRelease(pauseButton.Position);
+                }
+                else if (pauseButton.ButtonIndex == MouseButton.Right && pauseButton.Pressed)
+                {
                     SetPaused(false);
+                }
                 AcceptEvent();
             }
             return;
@@ -913,9 +1351,39 @@ public partial class LevelScene : Control
             }
             return;
         }
+        if (_runtime.Phase == LevelPhase.Lost)
+        {
+            if (button.ButtonIndex == MouseButton.Left)
+            {
+                HandleLostClick(button.Position);
+                AcceptEvent();
+            }
+            return;
+        }
         if (button.ButtonIndex != MouseButton.Left)
             return;
         AcceptEvent();
+    }
+
+    /// <summary>GameOverDialog buttons (source-r6 §6): [TRY_AGAIN] footer and [MAIN_MENU_BUTTON].</summary>
+    private void HandleLostClick(Vector2 position)
+    {
+        if (_runtime.Phase != LevelPhase.Lost)
+            return;
+        if (GameOverTryAgainRect.HasPoint(position))
+        {
+            GD.Print($"LEVEL game over TRY_AGAIN click=({position.X:F0},{position.Y:F0})");
+            _pauseLeftHeld = false;
+            RestartLevel();
+            return;
+        }
+        if (GameOverMenuRect.HasPoint(position))
+        {
+            GD.Print($"LEVEL game over MAIN_MENU click=({position.X:F0},{position.Y:F0})");
+            _pauseLeftHeld = false;
+            _audio.StopMusic(0.3f);
+            GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+        }
     }
 
     private void HandleBattleClick(Vector2 position)
@@ -976,19 +1444,7 @@ public partial class LevelScene : Control
             return;
         if (_paused)
         {
-            if (key.Keycode is Key.Escape or Key.Space)
-            {
-                if (_confirmRestart)
-                {
-                    _confirmRestart = false;
-                    _pauseLayer.QueueRedraw();
-                    _pauseTextLayer.QueueRedraw();
-                }
-                else
-                {
-                    SetPaused(false);
-                }
-            }
+            HandlePausedKey(key.Keycode);
             AcceptEvent();
             return;
         }
@@ -1000,6 +1456,24 @@ public partial class LevelScene : Control
                 AcceptEvent();
             }
             return;
+        }
+        if (_runtime.Phase == LevelPhase.Lost)
+        {
+            // GameOverDialog::KeyDown: Space/Return = [TRY_AGAIN]; Esc = main menu.
+            if (key.Keycode is Key.Space or Key.Enter)
+            {
+                GD.Print("LEVEL game over TRY_AGAIN key");
+                RestartLevel();
+                AcceptEvent();
+                return;
+            }
+            if (key.Keycode == Key.Escape)
+            {
+                _audio.StopMusic(0.3f);
+                GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+                AcceptEvent();
+                return;
+            }
         }
         switch (key.Keycode)
         {
@@ -1055,22 +1529,8 @@ public partial class LevelScene : Control
     {
         if (!_paused)
             return;
-        if (@event is InputEventKey key && key.Pressed && !key.Echo &&
-            key.Keycode is Key.Escape or Key.Space)
-        {
-            if (_confirmRestart)
-            {
-                // Esc/Space cancels the restart confirmation, stays paused.
-                _confirmRestart = false;
-                _pauseLayer.QueueRedraw();
-                _pauseTextLayer.QueueRedraw();
-            }
-            else
-            {
-                SetPaused(false);
-            }
+        if (@event is InputEventKey key && key.Pressed && !key.Echo && HandlePausedKey(key.Keycode))
             GetViewport().SetInputAsHandled();
-        }
     }
 
     // ---------------------------------------------------------------------
@@ -1149,60 +1609,294 @@ public partial class LevelScene : Control
     }
 
     // ---------------------------------------------------------------------
-    // Pause MENU / GAME PAUSED (Source: en_05/cn_12 + source-r5 §9.2/§9.3)
+    // Native pause UI (assets-r6: r6_native_ui.json screens.options/pause/restart)
+    // Draws ONLY original extracted images/fonts: the former pause_panel/pause_dialog
+    // screenshot cutouts are no longer referenced anywhere in this scene.
     // ---------------------------------------------------------------------
+    private static void DrawFontBaseline(CanvasItem canvas, MenuFont? font, string text, float originX,
+        float baselineY, float scale, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top), scale, color);
+    }
+
+    private static void DrawFontBaselineCentered(CanvasItem canvas, MenuFont? font, string text, float centerX,
+        float baselineY, float scale, Color color)
+    {
+        if (font == null)
+            return;
+        DrawFontBaseline(canvas, font, text, centerX - font.Measure(text, scale) * 0.5f, baselineY, scale, color);
+    }
+
+    private static void DrawFontBaselineCenteredWithOutline(CanvasItem canvas, MenuFont? font, string text,
+        float centerX, float baselineY, float scale, Color color, Color outline, int pixels)
+    {
+        if (font == null)
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.DrawWithOutline(canvas, text,
+            new Vector2(centerX - font.Measure(text, scale) * 0.5f + bounds.Left, baselineY + bounds.Top),
+            scale, color, outline, pixels);
+    }
+
     private void DrawPauseBack(CanvasItem canvas)
     {
         if (!_paused)
             return;
-        if (_pauseDialog || _confirmRestart)
+        if (_confirmRestart)
         {
-            DrawPauseDialogBack(canvas);
+            DrawNativeDialogFrame(canvas, RestartConfirmDialogRect);
             return;
         }
-        var panel = _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png");
+        if (_pauseDialog)
+        {
+            DrawNativeDialogFrame(canvas, PauseDialogRect);
+            return;
+        }
+        DrawOptionsMenu(canvas);
+    }
+
+    /// <summary>
+    /// LawnDialog::Draw: 13 original dialog tiles. top row y=45 (topleft 107 / topmiddle 93 xN /
+    /// topright 120); center rows 54 high starting y=142; bottom row from y=142+N*54
+    /// (bottomleft 107x112 / bottommiddle 93x114 xN / bottomright 120x114); header plaque
+    /// 187x64 centered at ((w-187)/2 - 5, 0). Repeat counts follow the source formulas.
+    /// </summary>
+    private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog)
+    {
+        var tl = _assets.Texture("dialog_topleft.png");
+        var tm = _assets.Texture("dialog_topmiddle.png");
+        var tr = _assets.Texture("dialog_topright.png");
+        var cl = _assets.Texture("dialog_centerleft.png");
+        var cm = _assets.Texture("dialog_centermiddle.png");
+        var cr = _assets.Texture("dialog_centerright.png");
+        var bl = _assets.Texture("dialog_bottomleft.png");
+        var bm = _assets.Texture("dialog_bottommiddle.png");
+        var br = _assets.Texture("dialog_bottomright.png");
+        var header = _assets.Texture("dialog_header.png");
+        if (tl == null || tm == null || tr == null || cl == null || cm == null || cr == null ||
+            bl == null || bm == null || br == null)
+        {
+            canvas.DrawRect(dialog, new Color(0.16f, 0.17f, 0.22f, 0.98f));
+            canvas.DrawRect(dialog, new Color(0.45f, 0.46f, 0.6f), false, 4f);
+            return;
+        }
+
+        var dx = dialog.Position.X;
+        var dy = dialog.Position.Y;
+        var width = Mathf.RoundToInt(dialog.Size.X);
+        const int headerOffset = 45;
+        var repeatX = Math.Max(0, (width - tl.GetWidth() - tr.GetWidth()) / tm.GetWidth());
+        var topY = dy + headerOffset;
+        var x = dx;
+        canvas.DrawTexture(tl, new Vector2(x, topY));
+        x += tl.GetWidth();
+        for (var i = 0; i < repeatX; i++)
+        {
+            canvas.DrawTexture(tm, new Vector2(x, topY));
+            x += tm.GetWidth();
+        }
+        canvas.DrawTexture(tr, new Vector2(x, topY));
+
+        var rightX = dx + tl.GetWidth() + repeatX * tm.GetWidth();
+        var centerY = topY + tl.GetHeight();
+        var bottomRowHeight = bl.GetHeight();
+        var repeatY = Math.Max(0,
+            (Mathf.RoundToInt(dialog.Size.Y) - tl.GetHeight() - bottomRowHeight - headerOffset) / cl.GetHeight());
+        for (var r = 0; r < repeatY; r++)
+        {
+            canvas.DrawTexture(cl, new Vector2(dx, centerY));
+            for (var i = 0; i < repeatX; i++)
+                canvas.DrawTexture(cm, new Vector2(dx + cl.GetWidth() + i * cm.GetWidth(), centerY));
+            canvas.DrawTexture(cr, new Vector2(rightX, centerY));
+            centerY += cl.GetHeight();
+        }
+
+        canvas.DrawTexture(bl, new Vector2(dx, centerY));
+        for (var i = 0; i < repeatX; i++)
+            canvas.DrawTexture(bm, new Vector2(dx + bl.GetWidth() + i * bm.GetWidth(), centerY));
+        canvas.DrawTexture(br, new Vector2(rightX, centerY));
+        if (header != null)
+            canvas.DrawTexture(header, new Vector2(dx + (width - header.GetWidth()) / 2 - 5, dy));
+    }
+
+    /// <summary>
+    /// DrawStoneButton (Lawn/Widget/GameButton.cpp): button_left/middle/right (36/46/35 x46)
+    /// repeated across the rect; down state uses button_down_* shifted +1x and font+1/+1;
+    /// hover switches to DwarvenTodcraft18BrightGreenInset; normal uses ...18GreenInset.
+    /// </summary>
+    private void DrawStoneButton(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover)
+    {
+        var prefix = down ? "button_down_" : "button_";
+        var left = _assets.Texture(prefix + "left.png");
+        var middle = _assets.Texture(prefix + "middle.png");
+        var right = _assets.Texture(prefix + "right.png");
+        var x = rect.Position.X + (down ? 1f : 0f);
+        if (left != null && middle != null && right != null)
+        {
+            canvas.DrawTexture(left, new Vector2(x, rect.Position.Y));
+            x += left.GetWidth();
+            var repeat = Math.Max(0, (int)((rect.Size.X - left.GetWidth() - right.GetWidth()) / middle.GetWidth()));
+            for (var i = 0; i < repeat; i++)
+            {
+                canvas.DrawTexture(middle, new Vector2(x, rect.Position.Y));
+                x += middle.GetWidth();
+            }
+            canvas.DrawTexture(right, new Vector2(x, rect.Position.Y));
+        }
+        else
+        {
+            canvas.DrawRect(rect, new Color(0.3f, 0.31f, 0.4f));
+        }
+
+        if (_loc.IsChinese)
+        {
+            // No green-inset CN BMFont exists: tint cn19 glyphs like the localized client's
+            // green stone-button labels (same colors r5 validated against the CN reference).
+            var cnFont = _assets.Font("cn19") ?? _assets.Font("DwarvenTodcraft18GreenInset");
+            var fill = hover || down ? new Color(0.32f, 1f, 0.24f) : new Color(0.18f, 0.9f, 0.18f);
+            DrawFontBaselineCenteredWithOutline(canvas, cnFont, label,
+                rect.Position.X + rect.Size.X * 0.5f + (down ? 1f : 0f),
+                rect.Position.Y + (down ? 1f : 0f) + 27f, 1f, fill, Colors.Black, 1);
+            return;
+        }
+
+        var font = _assets.Font(hover || down ? "DwarvenTodcraft18BrightGreenInset" : "DwarvenTodcraft18GreenInset");
+        if (font == null)
+            return;
+        var textWidth = font.Measure(label, 1f);
+        // (height - ascent/6 - 1 + ascent)/2 - 4 : integer ascent/6; = y+27 for 46-high buttons.
+        var baseline = rect.Position.Y + (down ? 1f : 0f) +
+                       (rect.Size.Y - font.Base / 6 - 1 + font.Base) / 2f - 4f;
+        DrawFontBaseline(canvas, font, label,
+            rect.Position.X + (down ? 1f : 0f) + (rect.Size.X - textWidth) * 0.5f + 1f, baseline, 1f, Colors.White);
+    }
+
+    private void DrawOptionsMenu(CanvasItem canvas)
+    {
+        var panelRect = new Rect2(OptionsOrigin, new Vector2(423f, 498f));
+        var panel = _assets.Texture(_loc.IsChinese ? "options_panel_cn.png" : "options_panel_en.png")
+                    ?? _assets.Texture("options_panel.png");
         if (panel != null)
         {
-            canvas.DrawTextureRect(panel, PausePanelRect, false);
-            return;
+            canvas.DrawTextureRect(panel, panelRect, false);
+        }
+        else
+        {
+            canvas.DrawRect(panelRect, new Color(0.2f, 0.2f, 0.28f, 0.98f));
+            canvas.DrawRect(panelRect, new Color(0.38f, 0.39f, 0.52f), false, 3f);
         }
 
-        // Texture-free fallback; only used if the generated pause_panel.png is absent.
-        var rect = new Rect2(188, 60, 423, 480);
-        canvas.DrawRect(rect, new Color(0.18f, 0.18f, 0.25f, 0.97f));
-        canvas.DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 2f)), new Color(0.38f, 0.39f, 0.52f));
-        _fontHint?.DrawCenteredWithOutline(canvas, _loc.Text("PAUSED", "MENU"),
-            new Vector2(400, 130), 1.0f, UiCream, Colors.Black, 3);
-        _fontSmall?.DrawCentered(canvas, _loc.Text("RESUME_GAME", "Back to Game"),
-            PauseBackToGameRect.GetCenter(), 0.8f, UiCream);
-        _fontSmall?.DrawCentered(canvas, _loc.Text("RESTART_LEVEL", "Restart Level"),
-            PauseRestartRect.GetCenter(), 0.7f, UiCream);
-        _fontSmall?.DrawCentered(canvas, _loc.Text("MAIN_MENU_BUTTON", "Main Menu"),
-            PauseMainMenuRect.GetCenter(), 0.7f, UiCream);
+        var mouse = GetLocalMousePosition();
+        var labelFontEn = _assets.Font("DwarvenTodcraft18");
+        var labelFont = _loc.IsChinese ? _assets.Font("cn15") ?? labelFontEn : labelFontEn;
+        // NewOptionsDialog::Draw: aTextColor(107,109,145); right-aligned baselines, dialog-local
+        // slider labels x=186 @140/167; checkbox labels x=274 @197/229 (in-game, +deltas apply).
+        var labelColor = new Color(107f / 255f, 109f / 255f, 145f / 255f, 1f);
+        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "音乐" : "Music", 186f, 140f, labelColor);
+        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "音效" : "Sound FX", 186f, 167f, labelColor);
+        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "3D 加速" : "3D Acceleration", 274f, 197f, labelColor);
+        DrawOptionsLabel(canvas, labelFont, _loc.IsChinese ? "全屏" : "Full Screen", 274f, 229f, labelColor);
+
+        DrawOptionSlider(canvas, OptionsMusicSliderRect, SliderSettingValue(0));
+        DrawOptionSlider(canvas, OptionsSfxSliderRect, SliderSettingValue(1));
+        DrawOptionCheckbox(canvas, OptionsAccelerationCheckRect, MenuSettings.Acceleration3D);
+        DrawOptionCheckbox(canvas, OptionsFullscreenCheckRect, MenuSettings.FullScreen);
+
+        // In-level NewOptionsDialog: VIEW_ALMANAC hidden on 1-1 (CanShowAlmanac false);
+        // mRestartButton @ local y284, mBackToMainButton @ y327, 209x46 stone buttons.
+        var restartLabel = (_loc.Text("RESTART_LEVEL", _loc.IsChinese ? "重新开始" : "Restart Level") ?? "").Trim();
+        var mainMenuLabel = (_loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "Main Menu") ?? "").Trim();
+        DrawStoneButton(canvas, PauseRestartRect, restartLabel,
+            _pauseLeftHeld && PauseRestartRect.HasPoint(mouse), PauseRestartRect.HasPoint(mouse));
+        DrawStoneButton(canvas, PauseMainMenuRect, mainMenuLabel,
+            _pauseLeftHeld && PauseMainMenuRect.HasPoint(mouse), PauseMainMenuRect.HasPoint(mouse));
+        DrawOptionsBackToGameButton(canvas, mouse);
     }
 
-    /// <summary>Dialog panel only; the frozen zombie (Node2D) draws above it.</summary>
-    private void DrawPauseDialogBack(CanvasItem canvas)
+    private void DrawOptionsLabel(CanvasItem canvas, MenuFont? font, string text, float localRightX,
+        float localBaselineY, Color color)
     {
-        var frame = _assets.Texture("pause_dialog.png");
-        if (frame != null)
-        {
-            canvas.DrawTextureRect(frame, PauseDialogRect, false);
+        if (font == null)
             return;
-        }
-
-        // Legacy accepted dialog (420x317) fallback.
-        frame = _assets.Texture("dialog_pause.png");
-        if (frame != null)
-        {
-            canvas.DrawTextureRect(frame, LegacyPauseDialogRect, false);
-            return;
-        }
-        canvas.DrawRect(PauseDialogRect, new Color(0.16f, 0.17f, 0.22f, 0.98f));
-        canvas.DrawRect(PauseDialogRect, new Color(0.45f, 0.46f, 0.6f), false, 4f);
+        var width = font.Measure(text, 1f);
+        DrawFontBaseline(canvas, font, text, OptionsOrigin.X + localRightX - width,
+            OptionsOrigin.Y + localBaselineY, 1f, color);
     }
 
-    /// <summary>Title, body and Resume Game text — drawn above the dialog zombie.</summary>
+    /// <summary>Slider::Draw: 3-slice track 135x10 at widget y+15; 22x29 knob at floor(val*113),5.</summary>
+    private void DrawOptionSlider(CanvasItem canvas, Rect2 rect, float value)
+    {
+        var track = _assets.Texture("options_sliderslot.png");
+        var knob = _assets.Texture("options_sliderknob2.png");
+        if (track != null)
+        {
+            // The extracted 135x10 slot is already the exact 3-slice composite; drawing it 1:1
+            // at widget-local (0,15) is pixel-equivalent to Slider::Draw's 45/45/45 tiling.
+            canvas.DrawTextureRectRegion(track,
+                new Rect2(rect.Position.X, rect.Position.Y + 15f, OptionsSliderWidth, 10f),
+                new Rect2(0f, 0f, OptionsSliderWidth, 10f));
+        }
+        if (knob != null)
+        {
+            var knobX = Mathf.FloorToInt(Mathf.Clamp(value, 0f, 1f) * (OptionsSliderWidth - OptionsSliderKnobWidth));
+            canvas.DrawTexture(knob, new Vector2(rect.Position.X + knobX, rect.Position.Y + 5f));
+        }
+    }
+
+    /// <summary>Checkbox::Draw: IMAGE_OPTIONS_CHECKBOX0/1 (42x39) at widget top-left; image only, no hover.</summary>
+    private void DrawOptionCheckbox(CanvasItem canvas, Rect2 rect, bool on)
+    {
+        var image = _assets.Texture(on ? "options_checkbox1.png" : "options_checkbox0.png");
+        if (image != null)
+            canvas.DrawTexture(image, rect.Position);
+        else
+            canvas.DrawRect(new Rect2(rect.Position, new Vector2(42f, 39f)),
+                on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.2f, 0.25f));
+    }
+
+    /// <summary>
+    /// NewLawnButton (mBackToGameButton): 360x100 IMAGE_OPTIONS_BACKTOGAMEBUTTON0, down = ...2
+    /// (no bitmap change on hover, only font -> ...36BrightGreenInset); text offsets
+    /// normal/hover (-2,-5), down (0,1). No scale/tween in the original.
+    /// </summary>
+    private void DrawOptionsBackToGameButton(CanvasItem canvas, Vector2 mouse)
+    {
+        var rect = PauseBackToGameRect;
+        var hover = rect.HasPoint(mouse);
+        var down = _pauseLeftHeld && hover;
+        var texture = _assets.Texture(down ? "options_backtogamebutton2.png" : "options_backtogamebutton0.png");
+        if (texture != null)
+            canvas.DrawTextureRect(texture, rect, false);
+        else
+            canvas.DrawRect(rect, new Color(0.3f, 0.31f, 0.4f));
+        var label = (_loc.Text("BACK_TO_GAME", _loc.IsChinese ? "返回游戏" : "Back To Game") ?? "").Trim();
+        var offsetX = down ? 0f : -2f;
+        var offsetY = down ? 1f : -5f;
+        if (_loc.IsChinese)
+        {
+            var cnFont = _assets.Font("cn36");
+            if (cnFont == null)
+                return;
+            var fill = hover || down ? new Color(0.36f, 1f, 0.24f) : new Color(0.2f, 0.9f, 0.2f);
+            var cnBaseline = rect.Position.Y + offsetY +
+                             (rect.Size.Y - cnFont.Base / 6 - 1 + cnFont.Base) / 2f;
+            DrawFontBaselineCenteredWithOutline(canvas, cnFont, label,
+                rect.Position.X + rect.Size.X * 0.5f + offsetX, cnBaseline, 1f, fill, Colors.Black, 2);
+            return;
+        }
+        var font = _assets.Font(hover || down ? "DwarvenTodcraft36BrightGreenInset" : "DwarvenTodcraft36GreenInset");
+        if (font == null)
+            return;
+        var width = font.Measure(label, 1f);
+        var baseline = rect.Position.Y + offsetY + (rect.Size.Y - font.Base / 6 - 1 + font.Base) / 2f;
+        DrawFontBaseline(canvas, font, label, rect.Position.X + offsetX + (rect.Size.X - width) * 0.5f,
+            baseline, 1f, Colors.White);
+    }
+
+    /// <summary>Title, body and the footer stone button — drawn above the dialog zombie.</summary>
     private void DrawPauseFront(CanvasItem canvas)
     {
         if (!_paused)
@@ -1213,70 +1907,211 @@ public partial class LevelScene : Control
             return;
         }
         if (!_pauseDialog)
-            return;
-        var tallDialog = _assets.Texture("pause_dialog.png") != null;
-        var titleCenter = tallDialog ? PauseDialogTitleCenter : new Vector2(400, 222);
-        var bodyCenter = tallDialog ? PauseDialogBodyCenter : new Vector2(400, 286);
-        var buttonCenter = tallDialog ? PauseDialogButtonCenter : LegacyPauseDialogButtonRect.GetCenter();
-        var title = _loc.IsChinese ? _loc.Text("GAME_PAUSED", "游戏暂停") : "GAME PAUSED";
-        var body = _loc.IsChinese ? _loc.Text("CLICK_TO_RESUME", "点击返回游戏") : "Click to resume game";
-        var button = _loc.IsChinese ? _loc.Text("RESUME_GAME", "返回游戏") : "Resume Game";
-        var titleFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
-        // Source HUD font for the .1051 GAME PAUSED title is a gold 18 px serif.
-        titleFont?.DrawCenteredWithOutline(canvas, title, titleCenter,
-            _loc.IsChinese ? 0.95f : 1.0f,
-            new Color(0.906f, 0.706f, 0.322f), Colors.Black, 2);
-        _fontSmall?.DrawCenteredWithOutline(canvas, body, bodyCenter,
-            _loc.IsChinese ? 0.78f : 0.72f,
-            new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
+            return; // Options widget painting lives in DrawOptionsMenu (back layer).
 
-        if (!tallDialog)
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var bodyFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var title = (_loc.Text("GAME_PAUSED", _loc.IsChinese ? "游戏暂停" : "GAME PAUSED") ?? "").Trim();
+        var body = (_loc.Text("CLICK_TO_RESUME", _loc.IsChinese ? "点击返回游戏" : "Click to resume game") ?? "").Trim();
+        var centerX = PauseDialogRect.Position.X + PauseDialogRect.Size.X * 0.5f;
+        // LawnDialog::Draw header baseline = dialogTop + 45 + ascent(DwarvenTodcraft24) = +107.
+        // Body: aFontY=271 + vertical center offset -> local baseline 274/275 (assets-r6).
+        if (_loc.IsChinese)
         {
-            var left = _assets.Texture("button_left.png");
-            var middle = _assets.Texture("button_middle.png");
-            var right = _assets.Texture("button_right.png");
-            var buttonRect = LegacyPauseDialogButtonRect;
-            if (left != null && middle != null && right != null)
-            {
-                canvas.DrawTexture(left, buttonRect.Position);
-                for (var x = buttonRect.Position.X + 36f; x < buttonRect.End.X - 35f; x += 46f)
-                    canvas.DrawTexture(middle, new Vector2(x, buttonRect.Position.Y));
-                canvas.DrawTexture(right, new Vector2(buttonRect.End.X - 35f, buttonRect.Position.Y));
-            }
-            else
-            {
-                canvas.DrawRect(buttonRect, new Color(0.3f, 0.31f, 0.4f));
-            }
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, PauseDialogRect.Position.Y + 107f,
+                1f, ink, Colors.Black, 1);
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX, PauseDialogRect.Position.Y + 275f,
+                1f, ink, Colors.Black, 1);
         }
-        _fontSmall?.DrawCenteredWithOutline(canvas, button, buttonCenter,
-            _loc.IsChinese ? 1.0f : 0.95f,
-            new Color(0.12f, 0.82f, 0.12f), Colors.Black, 2);
+        else
+        {
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, PauseDialogRect.Position.Y + 107f, 1f, ink);
+            DrawFontBaselineCentered(canvas, bodyFont, body, centerX, PauseDialogRect.Position.Y + 275f, 1f, ink);
+        }
+
+        var resume = (_loc.Text("RESUME_GAME", _loc.IsChinese ? "返回游戏" : "Resume Game") ?? "").Trim();
+        var hover = PauseDialogButtonRect.HasPoint(GetLocalMousePosition());
+        DrawStoneButton(canvas, PauseDialogButtonRect, resume, _pauseLeftHeld && hover, hover);
     }
 
-    /// <summary>Source DIALOG_CONFIRM_RESTART: YES = RESTART, NO = CANCEL.</summary>
+    /// <summary>
+    /// DIALOG_CONFIRM_RESTART (assets-r6 screens.restart): generic LawnDialog 413x308 @
+    /// (193,146), YES/NO stone buttons; title [RESTART_LEVEL_HEADER], body [RESTART_LEVEL_BODY].
+    /// </summary>
     private void DrawRestartConfirmFront(CanvasItem canvas)
     {
-        var tall = _assets.Texture("pause_dialog.png") != null;
-        var titleCenter = tall ? PauseDialogTitleCenter : new Vector2(400, 222);
-        var bodyCenter = tall ? PauseDialogBodyCenter : new Vector2(400, 286);
-        var titleFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
-        var title = _loc.IsChinese ? "要重新开始关卡吗？" : "Restart level?";
-        var body = _loc.IsChinese ? "当前关卡进度将丢失" : "Current level progress will be lost";
-        var yes = _loc.IsChinese ? "重新开始" : "RESTART";
-        var no = _loc.IsChinese ? "取消" : "CANCEL";
-        titleFont?.DrawCenteredWithOutline(canvas, title, titleCenter,
-            _loc.IsChinese ? 0.9f : 0.95f, new Color(0.906f, 0.706f, 0.322f), Colors.Black, 2);
-        _fontSmall?.DrawCenteredWithOutline(canvas, body, bodyCenter,
-            _loc.IsChinese ? 0.78f : 0.7f, new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
-        if (!tall)
+        var dialog = RestartConfirmDialogRect;
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var bodyFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var title = (_loc.Text("RESTART_LEVEL_HEADER", _loc.IsChinese ? "重新开始本关？" : "Restart Level?") ?? "").Trim();
+        var body = (_loc.Text("RESTART_LEVEL_BODY", _loc.IsChinese
+            ? "你想要重新尝试本关吗？"
+            : "Do you want to try this level \nagain from the beginning?") ?? "");
+        var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+        var titleBaseline = dialog.Position.Y + 107f;
+        if (_loc.IsChinese)
         {
-            canvas.DrawRect(new Rect2(250, 420, 138, 46), new Color(0.3f, 0.31f, 0.4f));
-            canvas.DrawRect(new Rect2(397, 420, 138, 46), new Color(0.3f, 0.31f, 0.4f));
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline, 1f, ink, Colors.Black, 1);
+            // CN body is one line: vertically re-center it in the same area as the EN 2 lines.
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, body, centerX, dialog.Position.Y + 147f,
+                1f, ink, Colors.Black, 1);
         }
-        _fontSmall?.DrawCenteredWithOutline(canvas, yes, ConfirmRestartYesRect.GetCenter(),
-            _loc.IsChinese ? 0.9f : 0.8f, new Color(0.12f, 0.82f, 0.12f), Colors.Black, 2);
-        _fontSmall?.DrawCenteredWithOutline(canvas, no, ConfirmRestartNoRect.GetCenter(),
-            _loc.IsChinese ? 0.9f : 0.8f, new Color(0.93f, 0.88f, 0.64f), Colors.Black, 2);
+        else
+        {
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
+            var bodyLines = body.Replace("\r", string.Empty).Split('\n');
+            // EN: two baselines, local 135 and 159 (line spacing 24).
+            for (var i = 0; i < bodyLines.Length; i++)
+                DrawFontBaselineCentered(canvas, bodyFont, bodyLines[i], centerX,
+                    dialog.Position.Y + 135f + i * 24f, 1f, ink);
+        }
+
+        var mouse = GetLocalMousePosition();
+        var yesLabel = _loc.IsChinese ? "重来" : "RESTART";
+        var noLabel = _loc.IsChinese ? "取消" : "CANCEL";
+        var yesHover = ConfirmRestartYesRect.HasPoint(mouse);
+        var noHover = ConfirmRestartNoRect.HasPoint(mouse);
+        DrawStoneButton(canvas, ConfirmRestartYesRect, yesLabel, _pauseLeftHeld && yesHover, yesHover);
+        DrawStoneButton(canvas, ConfirmRestartNoRect, noLabel, _pauseLeftHeld && noHover, noHover);
+    }
+
+    /// <summary>
+    /// Mouse press inside the paused UI. Sliders need the original press/drag/release
+    /// lifecycle; buttons/checkboxes activate on press like LawnStoneButton / Checkbox.
+    /// </summary>
+    private void HandlePausePress(Vector2 position)
+    {
+        _pauseLeftHeld = true;
+        if (!_confirmRestart && !_pauseDialog)
+        {
+            var slider = OptionsMusicSliderRect.HasPoint(position) ? 0
+                : OptionsSfxSliderRect.HasPoint(position) ? 1 : -1;
+            if (slider >= 0)
+            {
+                var rect = slider == 0 ? OptionsMusicSliderRect : OptionsSfxSliderRect;
+                var knobX = Mathf.FloorToInt(SliderSettingValue(slider) * (OptionsSliderWidth - OptionsSliderKnobWidth));
+                var xLocal = position.X - rect.Position.X;
+                _pauseSliderActive = slider;
+                if (xLocal >= knobX && xLocal < knobX + OptionsSliderKnobWidth)
+                {
+                    // Slider::MouseDown on the thumb: start dragging; value changes on drag.
+                    _pauseSliderDragging = true;
+                    _pauseSliderRelX = xLocal - knobX;
+                }
+                else
+                {
+                    // Slider::MouseDown on the bar: SetValue(x / mWidth) with mWidth=135 (not 113).
+                    _pauseSliderDragging = false;
+                    ApplySliderSetting(slider, xLocal / OptionsSliderWidth);
+                }
+                _pauseLayer.QueueRedraw();
+                return;
+            }
+        }
+        HandlePauseClick(position);
+    }
+
+    private void HandlePausePointerMove(Vector2 position)
+    {
+        if (_pauseSliderActive >= 0 && _pauseSliderDragging)
+        {
+            var rect = _pauseSliderActive == 0 ? OptionsMusicSliderRect : OptionsSfxSliderRect;
+            var xLocal = position.X - rect.Position.X;
+            // Slider::MouseDrag: mVal = (x - mRelX) / (mWidth - mThumbWidth) = /113, clamped.
+            ApplySliderSetting(_pauseSliderActive, (xLocal - _pauseSliderRelX) / (OptionsSliderWidth - OptionsSliderKnobWidth));
+        }
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+    }
+
+    private void HandlePauseRelease(Vector2 position)
+    {
+        _ = position;
+        _pauseLeftHeld = false;
+        if (_pauseSliderActive >= 0)
+        {
+            var slider = _pauseSliderActive;
+            _pauseSliderActive = -1;
+            _pauseSliderDragging = false;
+            // Slider::MouseUp -> SliderVal(final); the Sound FX slider also plays buttonclick.
+            ApplySliderSetting(slider, SliderSettingValue(slider));
+            PersistMenuSettings();
+            if (slider == 1)
+                _audio.PlaySfx("buttonclick.ogg", -6f);
+        }
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+    }
+
+    private static float SliderSettingValue(int slider) =>
+        Mathf.Clamp(slider == 0 ? MenuSettings.MusicVolume : MenuSettings.SfxVolume, 0f, 1f);
+
+    private static void ApplySliderSetting(int slider, float value)
+    {
+        value = Mathf.Clamp(value, 0f, 1f);
+        // MenuAudio updates the persisted MenuSettings value AND the shared Music/Sfx bus
+        // volumes that AudioDirector plays through, so the change is audible immediately.
+        if (slider == 0) MenuAudio.SetMusicVolume(value);
+        else MenuAudio.SetSfxVolume(value);
+    }
+
+    private static void PersistMenuSettings()
+    {
+        try
+        {
+            MenuSettings.Save();
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL options save failed: {exception.Message}");
+        }
+    }
+
+    /// <summary>NewOptionsDialog::CheckboxChecked: old .1051 applies both checkboxes at close;
+    /// this remake applies/persists immediately (and keeps the value picked up on next run).</summary>
+    private void ToggleAcceleration3D()
+    {
+        MenuSettings.Acceleration3D = !MenuSettings.Acceleration3D;
+        PersistMenuSettings();
+        _audio.PlaySfx("buttonclick.ogg", -6f);
+        GD.Print($"LEVEL options 3D acceleration toggled: {MenuSettings.Acceleration3D} " +
+                 "(3D-only award pickup rays follow this flag; renderer stays GL Compatibility)");
+        _pauseLayer.QueueRedraw();
+    }
+
+    private void ToggleFullscreen()
+    {
+        MenuSettings.FullScreen = !MenuSettings.FullScreen;
+        PersistMenuSettings();
+        _audio.PlaySfx("buttonclick.ogg", -6f);
+        ApplyFullscreenSetting(MenuSettings.FullScreen);
+        _pauseLayer.QueueRedraw();
+    }
+
+    private void ApplyFullscreenSetting(bool enabled)
+    {
+        // Never disturb the window while a 30/60 fps capture is running; the value is still
+        // persisted and applied on the next normal launch (StartupTransition/MenuScreen call
+        // MenuSettings.ApplySavedFullScreen).
+        var capture = StartupFrameCapture.Enabled || _screenshotPath != null || MenuCapture.Requested ||
+                      DisplayServer.GetName() == "headless";
+        if (capture)
+        {
+            GD.Print($"LEVEL options fullscreen={enabled} (apply suppressed for capture/headless; persisted)");
+            return;
+        }
+        DisplayServer.WindowSetMode(enabled ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
+        GD.Print($"LEVEL options fullscreen={enabled} mode={DisplayServer.WindowGetMode()}");
     }
 
     private void HandlePauseClick(Vector2 position)
@@ -1287,10 +2122,11 @@ public partial class LevelScene : Control
             {
                 GD.Print($"LEVEL pause menu RESTART confirm YES click=({position.X:F0},{position.Y:F0})");
                 _confirmRestart = false;
+                _pauseLeftHeld = false;
                 SetPaused(false);
                 RestartLevel();
             }
-            else if (ConfirmRestartNoRect.HasPoint(position) || PauseDialogRect.HasPoint(position) == false)
+            else if (ConfirmRestartNoRect.HasPoint(position) || !RestartConfirmDialogRect.HasPoint(position))
             {
                 GD.Print($"LEVEL pause menu RESTART confirm CANCEL click=({position.X:F0},{position.Y:F0})");
                 _confirmRestart = false;
@@ -1301,7 +2137,7 @@ public partial class LevelScene : Control
         }
         if (_pauseDialog)
         {
-            // "Click to resume game": the whole modal is the hit target (source dialog).
+            // "Click to resume game": the whole modal is the hit target (r5 accepted behavior).
             if (PauseDialogRect.HasPoint(position))
             {
                 GD.Print($"LEVEL pause dialog resume click=({position.X:F0},{position.Y:F0})");
@@ -1320,22 +2156,73 @@ public partial class LevelScene : Control
         {
             GD.Print($"LEVEL pause menu RESTART_LEVEL click=({position.X:F0},{position.Y:F0}) -> confirm");
             _confirmRestart = true;
+            _pauseLeftHeld = false;
             _audio.PlaySfx("buttonclick.ogg", -6f);
             _pauseLayer.QueueRedraw();
             _pauseTextLayer.QueueRedraw();
-            UpdatePauseDialogZombie();
+            UpdatePauseDialogZombie(0.0);
             return;
         }
         if (PauseMainMenuRect.HasPoint(position))
         {
             GD.Print($"LEVEL pause menu MAIN_MENU click=({position.X:F0},{position.Y:F0})");
+            _pauseLeftHeld = false;
             SetPaused(false);
             _audio.PlaySfx("buttonclick.ogg", -6f);
             // Source MAIN_MENU: QUIT board result -> back to main. Keep the global
             // music stopped until MainMenu/Title starts its own track; SFX keep playing.
             _audio.StopMusic(0.3f);
             GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+            return;
         }
+        if (OptionsAccelerationCheckRect.HasPoint(position))
+        {
+            ToggleAcceleration3D();
+            return;
+        }
+        if (OptionsFullscreenCheckRect.HasPoint(position))
+        {
+            ToggleFullscreen();
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Keyboard while paused. Native LawnDialog::KeyDown: Space/Return/y = YES/footer,
+    /// Esc/n = NO when present (pause dialog has only the footer button, so Esc resumes).
+    /// NewOptionsDialog: Space/Return = OK, Esc = CANCEL (both = back to game).
+    /// </summary>
+    private bool HandlePausedKey(Key keycode)
+    {
+        if (!_paused)
+            return false;
+        if (_confirmRestart)
+        {
+            if (keycode is Key.Y or Key.Space or Key.Enter)
+            {
+                GD.Print("LEVEL pause menu RESTART confirm YES key");
+                _confirmRestart = false;
+                _pauseLeftHeld = false;
+                SetPaused(false);
+                RestartLevel();
+                return true;
+            }
+            if (keycode is Key.Escape or Key.N)
+            {
+                // Esc/N cancels the restart confirmation and stays paused (r5 accepted).
+                _confirmRestart = false;
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+                return true;
+            }
+            return false;
+        }
+        if (keycode is Key.Escape or Key.Space or Key.Enter)
+        {
+            SetPaused(false);
+            return true;
+        }
+        return false;
     }
 
     private void SetPaused(bool paused, bool dialog = false)
@@ -1347,11 +2234,15 @@ public partial class LevelScene : Control
         _paused = paused;
         _pauseDialog = paused && dialog;
         _confirmRestart = false;
+        _pauseLeftHeld = false;
+        _pauseSliderActive = -1;
+        _pauseSliderDragging = false;
         _treePaused = paused;
         GetTree().Paused = paused;
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
-        UpdatePauseDialogZombie();
+        UpdatePauseDialogZombie(0.0);
+        UpdatePlantCursorPreview();
         if (paused)
         {
             _audio.PlaySfx("pause.ogg", -4f);
@@ -1364,7 +2255,6 @@ public partial class LevelScene : Control
             GD.Print($"LEVEL pause CLOSE battle={_runtime.BattleTick} treePaused={GetTree().Paused}");
         }
     }
-
     private void RestartLevel()
     {
         // Source RESTART_LEVEL: StopAllMusic + CancelPausedFoley, then restart the
@@ -1404,9 +2294,12 @@ public partial class LevelScene : Control
             _awardEffectStarted = true;
             _awardParticles = new LevelAwardParticles();
             _awardStarOrigin = new Vector2(_runtime.LevelAwardX + 30f, _runtime.LevelAwardY + 30f);
-            _awardParticles.Start(_awardStarOrigin, _runtime.Tick);
+            // Coin::Collect: STARBURST always; PARTICLE_SEED_PACKET_PICKUP (Award rays) only
+            // when Is3DAccelerated() -> the in-level Options 3D Acceleration setting gates them.
+            var raysEnabled = MenuSettings.Acceleration3D;
+            _awardParticles.Start(_awardStarOrigin, _runtime.Tick, includeRays: raysEnabled);
             GD.Print($"LEVEL award pickup STARBURST at ({_awardStarOrigin.X:F1},{_awardStarOrigin.Y:F1}) " +
-                     "order=coin+1; AwardRay1..8 attached order=coin-1");
+                     $"order=coin+1; AwardRay1..8 attached order=coin-1 raysEnabled={raysEnabled}");
         }
         if (!_runtime.LevelAwardActive && !_runtime.LevelAwardCollecting)
             _awardEffectStarted = false;
@@ -1415,7 +2308,7 @@ public partial class LevelScene : Control
     /// <summary>PARTICLE_SEED_PACKET_PICKUP: AwardRay1..8 below the packet (order-1).</summary>
     private void DrawAwardRays(CanvasItem canvas)
     {
-        if (_awardParticles == null || !_runtime.LevelAwardCollecting)
+        if (_awardParticles == null || !_runtime.LevelAwardCollecting || !_awardParticles.RaysEnabled)
             return;
         var scale = _runtime.LevelAwardScale;
         var center = new Vector2(_runtime.LevelAwardX + 25f * scale, _runtime.LevelAwardY + 35f * scale);
@@ -1480,6 +2373,21 @@ public partial class LevelScene : Control
                     GD.Print("LEVEL demo select-card selected slot 0");
                 }
                 break;
+            case "pick-preview":
+                // Deterministic 30/60 fps evidence for the seed cursor ghost + lawn preview:
+                // same selection path as a click, with a fixed virtual pointer over cell (4,2).
+                if (!_demoCardSelected && _runtime.Phase == LevelPhase.Battle &&
+                    _runtime.BattleTick >= 60 && _runtime.SeedBankSlideOffsetY > -0.5f)
+                {
+                    _runtime.CollectSun(Math.Max(0, 100 - _runtime.Sun));
+                    if (_runtime.SelectBattleCard(0))
+                    {
+                        _demoCardSelected = true;
+                        _demoPointer = new Vector2(360f, 300f);
+                        GD.Print("LEVEL demo pick-preview selected slot 0 pointer=(360,300) grid=(4,2)");
+                    }
+                }
+                break;
             case "pause":
                 if (!_demoPauseOpened && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 150)
                 {
@@ -1501,6 +2409,14 @@ public partial class LevelScene : Control
                     _demoPauseOpened = true;
                 }
                 break;
+            case "restart-confirm":
+                if (!_demoPauseOpened && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 150)
+                {
+                    SetPaused(true, dialog: false);
+                    _demoPauseOpened = true;
+                    HandlePauseClick(PauseRestartRect.GetCenter());
+                }
+                break;
             case "mower":
                 if (!_demoMowerStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
                 {
@@ -1513,8 +2429,22 @@ public partial class LevelScene : Control
                 if (!_demoHouseStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
                 {
                     _demoHouseStarted = true;
-                    // Real path: a Z_01 with the row's mower spent walks past x=40.
-                    _runtime.SpawnHouseEntryZombieForTest(41f, 2);
+                    // Real path: a Z_01 with the row's mower spent walks to the source board
+                    // edge x<=-100 (spawned just at the edge to keep the capture short).
+                    _runtime.SpawnHouseEntryZombieForTest(-99f, 2);
+                }
+                break;
+            case "award-burst":
+                // Deterministic award-pickup particle evidence: start + collect in the same
+                // frame at battle tick 60, so the STARBURST/AwardRay ages are known exactly.
+                if (!_demoAwardStarted && _runtime.Phase == LevelPhase.Battle && _runtime.BattleTick >= 60)
+                {
+                    _demoAwardStarted = true;
+                    _demoAwardCollected = true;
+                    _runtime.StartLevelAwardForTest(400f, 240f);
+                    _runtime.CollectLevelAward();
+                    GD.Print($"LEVEL demo award-burst collect tick={_runtime.Tick} battle={_runtime.BattleTick} " +
+                             "stars age0=+0 ticks");
                 }
                 break;
             case "award":
@@ -2015,9 +2945,8 @@ public partial class LevelScene : Control
         else if (_runtime.Phase == LevelPhase.Won)
             DrawEnd(canvas, _definition.Presentation?.VictoryArt,
                 _loc.Text("WIN", "LEVEL COMPLETE!"));
-        else if (_runtime.Phase == LevelPhase.Lost)
-            DrawEnd(canvas, _definition.Presentation?.GameOverArt,
-                _loc.Text("LOSE", "ZOMBIES ATE YOUR BRAINS!"));
+        // LevelPhase.Lost is drawn by the native GameOverDialog layer (z68) on top of the
+        // ZombiesWon screen-fade reanim (z67) — never by a screenshot GameOverArt texture.
     }
 
     private void DrawEnd(CanvasItem canvas, string? artName, string fallback)
@@ -2389,13 +3318,37 @@ public partial class LevelScene : Control
             CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
             CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&
             Math.Abs(CardDarkHeight(selected: false, cooldownTicks: 375, rechargeTicks: 750) - 36f) < 0.01f);
-        Check("pause menu panel asset present",
-            _assets.Texture(_loc.IsChinese ? "pause_panel_cn.png" : "pause_panel.png") != null);
-        Check("GAME PAUSED dialog asset and Space mode present",
-            _assets.Texture("pause_dialog.png") != null &&
-            _assets.Texture("dialog_pause.png") != null);
+        // r6: the pause/restart/options UI is drawn only from the native assets-r6 pack
+        // (r6_native_ui.json). The old screenshot cutouts pause_panel*.png / pause_dialog.png
+        // are no longer referenced by this scene.
+        Check("native Options panel + widget assets present (no screenshot cutout)",
+            _assets.Texture("options_panel_cn.png") != null && _assets.Texture("options_panel_en.png") != null &&
+            _assets.Texture("options_sliderslot.png") != null && _assets.Texture("options_sliderknob2.png") != null &&
+            _assets.Texture("options_checkbox0.png") != null && _assets.Texture("options_checkbox1.png") != null &&
+            _assets.Texture("button_left.png") != null && _assets.Texture("button_middle.png") != null &&
+            _assets.Texture("button_right.png") != null && _assets.Texture("button_down_left.png") != null &&
+            _assets.Texture("options_backtogamebutton0.png") != null &&
+            _assets.Texture("options_backtogamebutton2.png") != null);
+        Check("native LawnDialog 13 tiles + header + inset fonts present",
+            _assets.Texture("dialog_header.png") != null && _assets.Texture("dialog_topleft.png") != null &&
+            _assets.Texture("dialog_topmiddle.png") != null && _assets.Texture("dialog_topright.png") != null &&
+            _assets.Texture("dialog_centerleft.png") != null && _assets.Texture("dialog_centermiddle.png") != null &&
+            _assets.Texture("dialog_centerright.png") != null && _assets.Texture("dialog_bottomleft.png") != null &&
+            _assets.Texture("dialog_bottommiddle.png") != null && _assets.Texture("dialog_bottomright.png") != null &&
+            _assets.Font("DwarvenTodcraft24") != null && _assets.Font("DwarvenTodcraft18GreenInset") != null &&
+            _assets.Font("DwarvenTodcraft18BrightGreenInset") != null);
         Check("GAME PAUSED source rect 413x418 @ (193,91)",
-            PauseDialogRect == new Rect2(193, 91, 413, 418));
+            PauseDialogRect == new Rect2(193, 91, 413, 418) &&
+            PauseDialogButtonRect == new Rect2(243, 427, 301, 46));
+        Check("Restart confirm uses the native LawnDialog box (not the pause box)",
+            RestartConfirmDialogRect == new Rect2(193, 146, 413, 310) &&
+            ConfirmRestartYesRect == new Rect2(224, 374, 163, 46) &&
+            ConfirmRestartNoRect == new Rect2(400, 374, 163, 46));
+        Check("native Options widgets use source screen rects",
+            OptionsMusicSliderRect == new Rect2(387, 167, 135, 40) &&
+            OptionsSfxSliderRect == new Rect2(387, 194, 135, 40) &&
+            OptionsAccelerationCheckRect == new Rect2(471, 226, 46, 45) &&
+            OptionsFullscreenCheckRect == new Rect2(472, 257, 46, 45));
         Check("pause dialog Z_01 present for Space mode",
             _pauseDialogZombie != null && _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
             !_pauseDialogZombie.AutoAdvance &&
@@ -2412,15 +3365,112 @@ public partial class LevelScene : Control
         Check("Space GAME PAUSED freezes all entity updates",
             _runtime.Tick == tickBeforePause && _paused && _pauseDialog && GetTree().Paused &&
             ProcessMode == ProcessModeEnum.Always);
+        // r6 user bug: the dialog zombie must keep playing anim_idle while the board is
+        // frozen. It runs on the dialog clock (LevelScene._Process delta), not the board tick.
+        var zombieCursorAtOpen = _pauseDialogZombie?.Cursor ?? -1f;
+        UpdatePauseDialogZombie(0.5);
+        var zombieCursorAfter = _pauseDialogZombie?.Cursor ?? -1f;
+        Check("GAME PAUSED dialog zombie anim_idle runs on the dialog clock while board frozen",
+            _pauseDialogZombie != null && _pauseDialogZombie.Visible &&
+            _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+            zombieCursorAfter != zombieCursorAtOpen && _runtime.Tick == tickBeforePause);
         SetPaused(false);
         Check("resume clears tree pause", !GetTree().Paused && _runtime.Tick == tickBeforePause);
+        var zombieCursorAtClose = _pauseDialogZombie?.Cursor ?? -1f;
+        UpdatePauseDialogZombie(0.5);
+        Check("GAME PAUSED dialog zombie clock stops when the dialog is closed",
+            _pauseDialogZombie != null && _pauseDialogZombie.Cursor == zombieCursorAtClose &&
+            !_pauseDialogZombie.Visible);
         SetPaused(true, dialog: false);
         Check("ESC Menu pause opens the options tombstone", _paused && !_pauseDialog && GetTree().Paused);
+        // Options widgets: sliders drive the shared Music/Sfx buses and persist; checkboxes
+        // toggle + persist. Snapshot and restore the user's real settings afterwards.
+        var savedMusic = MenuSettings.MusicVolume;
+        var savedSfx = MenuSettings.SfxVolume;
+        var saved3D = MenuSettings.Acceleration3D;
+        var savedFull = MenuSettings.FullScreen;
+        var musicBus = AudioServer.GetBusIndex(new StringName("Music"));
+        var sfxBus = AudioServer.GetBusIndex(new StringName("Sfx"));
+        var musicTrackClick = new Vector2(OptionsMusicSliderRect.Position.X + 20f, OptionsMusicSliderRect.Position.Y + 20f);
+        HandlePausePress(musicTrackClick);
+        HandlePauseRelease(musicTrackClick);
+        Check("Options Music slider track click sets x/135 and the Music bus follows",
+            musicBus >= 0 && Math.Abs(MenuSettings.MusicVolume - 20f / 135f) < 0.005f &&
+            Math.Abs(AudioServer.GetBusVolumeDb(musicBus) - 20f * MathF.Log10(MenuSettings.MusicVolume)) < 0.05f);
+        var knobX0 = Mathf.FloorToInt(MenuSettings.MusicVolume * (OptionsSliderWidth - OptionsSliderKnobWidth));
+        var knobGrab = new Vector2(OptionsMusicSliderRect.Position.X + knobX0 + 4f, OptionsMusicSliderRect.Position.Y + 10f);
+        HandlePausePress(knobGrab);
+        var knobDrag = new Vector2(OptionsMusicSliderRect.Position.X + 4f + 0.8f * (OptionsSliderWidth - OptionsSliderKnobWidth),
+            OptionsMusicSliderRect.Position.Y + 10f);
+        HandlePausePointerMove(knobDrag);
+        HandlePauseRelease(knobDrag);
+        Check("Options Music slider drag uses (x-relX)/113",
+            Math.Abs(MenuSettings.MusicVolume - 0.8f) < 0.005f &&
+            Math.Abs(AudioServer.GetBusVolumeDb(musicBus) - 20f * MathF.Log10(0.8f)) < 0.05f);
+        var sfxTrackClick = new Vector2(OptionsSfxSliderRect.Position.X + 67.5f, OptionsSfxSliderRect.Position.Y + 20f);
+        HandlePausePress(sfxTrackClick);
+        HandlePauseRelease(sfxTrackClick);
+        Check("Options Sound FX slider sets SfxVolume and the Sfx bus follows",
+            sfxBus >= 0 && Math.Abs(MenuSettings.SfxVolume - 0.5f) < 0.01f &&
+            Math.Abs(AudioServer.GetBusVolumeDb(sfxBus) - 20f * MathF.Log10(MenuSettings.SfxVolume)) < 0.05f);
+        HandlePauseClick(OptionsAccelerationCheckRect.GetCenter());
+        Check("Options 3D Acceleration checkbox toggles and saves",
+            MenuSettings.Acceleration3D == !saved3D);
+        HandlePauseClick(OptionsAccelerationCheckRect.GetCenter());
+        HandlePauseClick(OptionsFullscreenCheckRect.GetCenter());
+        Check("Options Full Screen checkbox toggles and saves", MenuSettings.FullScreen == !savedFull);
+        HandlePauseClick(OptionsFullscreenCheckRect.GetCenter());
+        Check("Options checkboxes toggle back",
+            MenuSettings.Acceleration3D == saved3D && MenuSettings.FullScreen == savedFull);
+        var persisted = new ConfigFile();
+        var persistedError = persisted.Load("user://menu_settings.cfg");
+        Check("Options values persist to user://menu_settings.cfg",
+            persistedError == Error.Ok &&
+            Math.Abs((float)persisted.GetValue("audio", "music", -1.0).AsDouble() - 0.8f) < 0.005f &&
+            Math.Abs((float)persisted.GetValue("audio", "sfx", -1.0).AsDouble() - 0.5f) < 0.02f &&
+            persisted.GetValue("video", "acceleration3d", !saved3D).AsBool() == saved3D &&
+            persisted.GetValue("video", "fullscreen", !savedFull).AsBool() == savedFull);
+        ApplySliderSetting(0, savedMusic);
+        ApplySliderSetting(1, savedSfx);
+        MenuSettings.Acceleration3D = saved3D;
+        MenuSettings.FullScreen = savedFull;
+        PersistMenuSettings();
+        Check("Options settings restored after selftest",
+            Math.Abs(MenuSettings.MusicVolume - savedMusic) < 1e-5f &&
+            Math.Abs(MenuSettings.SfxVolume - savedSfx) < 1e-5f);
         HandlePauseClick(PauseRestartRect.GetCenter());
         Check("RESTART opens the source confirmation", _paused && _confirmRestart && !_pauseDialog);
         HandlePauseClick(ConfirmRestartNoRect.GetCenter());
         Check("confirm CANCEL closes confirmation and stays paused", _paused && !_confirmRestart);
         SetPaused(false);
+
+        // r6: seed packet cursor ghost + lawn cell planting preview (CursorObject /
+        // CursorPreview, DrawSeedType cached pose = body anim_idle + head anim_head_idle).
+        _runtime.CollectSun(100);
+        Check("seed packet selection lifts a plant cursor ghost", _runtime.SelectBattleCard(0) &&
+            _runtime.SelectedCard == 0);
+        UpdatePlantCursorPreview(new Vector2(360f, 330f));
+        Check("plant cursor ghost uses CursorObject offsets and the P_01 idle pose",
+            _plantCursorGhost != null && _plantCursorGhost.Visible && _plantCursorGhost.IsConfigured &&
+            _plantCursorGhost.Position == new Vector2(360f - 35f, 330f - 60f) &&
+            _plantCursorGhost.Body?.CurrentAnimation?.Name == "anim_idle" &&
+            _plantCursorGhost.Head?.CurrentAnimation?.Name == "anim_head_idle");
+        Check("planting preview shows the translucent plant on a free playable cell",
+            _plantGridPreview != null && _plantGridPreview.Visible &&
+            _plantGridPreview.Position == new Vector2(360f, 280f - 3f) &&
+            Math.Abs(_plantGridPreview.Tint.A - 100f / 255f) < 0.001f &&
+            _runtime.CanPlantSelectedAt(4, 2) && !_runtime.CanPlantSelectedAt(1, 2));
+        UpdatePlantCursorPreview(new Vector2(160f, 330f));
+        Check("planting preview hides on an occupied cell while the ghost remains",
+            _plantGridPreview != null && !_plantGridPreview.Visible && _plantCursorGhost!.Visible);
+        UpdatePlantCursorPreview(new Vector2(360f, 520f));
+        Check("planting preview hides on a non-playable row",
+            _plantGridPreview != null && !_plantGridPreview.Visible && _plantCursorGhost!.Visible);
+        _runtime.CancelBattleSelection();
+        UpdatePlantCursorPreview(new Vector2(360f, 330f));
+        Check("plant cursor ghost and grid preview hide when the selection is cleared",
+            _plantCursorGhost != null && !_plantCursorGhost.Visible &&
+            _plantGridPreview != null && !_plantGridPreview.Visible);
 
         Check("1-1 reward seed is SUNFLOWER",
             _definition.Reward?.Seeds.FirstOrDefault() == "SUNFLOWER");
@@ -2447,6 +3497,65 @@ public partial class LevelScene : Control
             _runtime.Step();
         Check("packet flight/growth hands over to the award screen",
             _runtime.Phase == LevelPhase.Won && _runtime.AwardScreenTicks > 0);
+        Check("3D acceleration gates the Award rays (PARTICLE_SEED_PACKET_PICKUP only if on)",
+            _awardParticles != null && _awardParticles.RaysEnabled == MenuSettings.Acceleration3D &&
+            (_awardParticles.RaysEnabled ? _awardParticles.RayCount == 32 : _awardParticles.RayCount == 0));
+
+        // ---- r6 house-entry / ZombiesWon cutscene (source-r6 §6; fresh battle runtime) ----
+        RebuildActorsAndRuntime();
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("fresh battle runtime for ZombiesWon cutscene", _runtime.Phase == LevelPhase.Battle);
+        Check("house-entry cutscene starts (source -100 board edge)",
+            _runtime.StartHouseEntryForTest(2, -100f) && _runtime.HouseEntryActive && _runtime.BoardShiftX == 0f);
+        while (_runtime.HouseEntryTicks < 1500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("cutscene holds at 1500 ms before pan", _runtime.HouseEntryTicks == 1500 && _runtime.BoardShiftX == 0f);
+        while (_runtime.HouseEntryTicks < 2500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("house-entry board pan mid = 110px (double smoothstep)",
+            _runtime.HouseEntryTicks == 2500 && Math.Abs(_runtime.BoardShiftX - 110f) < 0.01f);
+        UpdateHouseEntryZombie();
+        Check("WalkIntoHouse keeps anim_walk on row 2 at y=250 (PZP 290-40), moves left from startX",
+            _houseEntryZombie != null && _houseEntryZombie.Visible &&
+            Math.Abs(_houseEntryZombie.Position.X + 175f) < 0.01f && _houseEntryZombie.Position.Y == 250f &&
+            _houseEntryZombie.ZIndex == 21 && _houseEntryZombie.CurrentAnimation?.Name == "anim_walk");
+        while (_runtime.HouseEntryTicks < 3500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("house-entry board shift reaches 220 at 3500 ms", _runtime.BoardShiftX == 220f);
+        while (_runtime.HouseEntryTicks < 5900 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("local 1.0.0.1051 chomp x2 (constants 5775/5900; fires at 5780/5900)",
+            _runtime.HouseEntryChompCount == 2 && _runtime.HouseEntryTicks == 5900);
+        while (_runtime.HouseEntryTicks < 6000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        UpdateZombiesWonCutscene();
+        Check("6000 ms ZombiesWon reanim starts at (-220,0) + scream",
+            _runtime.HouseEntryScreamPlayed && _runtime.HouseEntryReanimFrame == 0 &&
+            _zombiesWonReanim != null && _zombiesWonReanim.Visible &&
+            _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" && _cutsceneDarkLayer.Visible &&
+            _zombiesWonReanim.Position == new Vector2(-220f, 0f));
+        while (_runtime.HouseEntryTicks < 7000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("7000 ms shake on, reanim frame 12",
+            _runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 12);
+        while (_runtime.HouseEntryTicks < 8000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        Check("8000 ms shake off, reanim holds final image frame 23",
+            !_runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 23 &&
+            _runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryActive);
+        while (_runtime.HouseEntryTicks < 11000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+            _runtime.Step();
+        UpdateZombiesWonCutscene();
+        UpdateHouseEntryZombie();
+        Check("11000 ms -> native GameOver layer over held ZombiesWon frame (no dark fade)",
+            _runtime.Phase == LevelPhase.Lost && !_runtime.HouseEntryActive &&
+            _runtime.HouseEntryScreenShown && _gameOverLayer.Visible && _zombiesWonReanim != null &&
+            _zombiesWonReanim.Visible && _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" &&
+            !_cutsceneDarkLayer.Visible && _houseEntryZombie != null && !_houseEntryZombie.Visible);
+        Check("GameOverDialog native geometry 320x254 @ (240,173) + buttons",
+            GameOverDialogRect == new Rect2(240, 173, 320, 254) &&
+            GameOverTryAgainRect == new Rect2(289, 347, 209, 46) &&
+            GameOverMenuRect == new Rect2(635, -10, 163, 46));
 
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
@@ -2679,16 +3788,21 @@ public partial class LevelSodParticleNode : Node2D
 }
 
 /// <summary>
-/// 胜利奖励卡包拾取粒子（source-r5 §8 + decoded Starburst/Award definitions）：
-/// - PARTICLE_STARBURST = Starburst.xml：3 个 emitter（25 橙星 / 20 白星 / 5 星芒），
-///   寿命 50 tick，launchSpeed 500..1800 → 5..18 px/tick，半径 1..75，friction 0.05/ tick，
-///   y 加速度 0.005/tick，spin ±720°/tick 渐降到 ±90，additive；
-///   系统在 (coin.x+30, coin.y+30)、order=coin+1。
-/// - PARTICLE_SEED_PACKET_PICKUP = Award.xml：AwardRay1..8（AwardRays1/2 交替，
-///   additive，寿命 1500，scale 0.4→10，spin −41..−70°/tick），attached 到卡包中心、
-///   order=coin−1。AwardGlow/AwardFlash 发射器已解码但 systemDuration 语义未定，
-///   本轮不伪造其数值（见报告）。
-/// 纯 tick 驱动，30/60 fps 与 SeekTo 结果一致。
+/// 原版粒子（assets-r6 解码 JSON：r6_native_ui/particles/Starburst.json + Award.json）。
+/// - PARTICLE_STARBURST：3 emitter（STAR40×2 + AWARDRAYS_STAR），spawnMinActive 25/20/5，
+///   system/particleDuration 50 次 100Hz 更新；半径 1..75、launchSpeed 500..1800 ×0.01 →
+///   5..18 px/tick；FIELD_FRICTION 1 x/y=0.05 → v*=0.95/tick（无 ×0.01）；FIELD_ACCELERATION
+///   y=0.5 → vy+=0.005/tick；scale 0.1..0.3；spinSpeed 原始 -720..720 → 0.8 时 -90..90，每秒单位
+///   ×0.01°/tick（r6 修正：v5 曾把 °/s 当 °/tick，旋转快 100 倍）；alpha 0.8 前 1，之后线性到 0。
+///   系统在 (coin.x+30, coin.y+30)，order=coin+1；寿命 0.5 s。
+/// - PARTICLE_SEED_PACKET_PICKUP = Award.xml（3D 加速时 attached，order=coin-1，位置=卡包中心）：
+///   AwardRay1..8：rays1/2 交替（Ray1,2,5,6=1；Ray3,4,7,8=2），初始 spinAngle
+///   0/180/90/270 重复，brightness 0.1/0.2/0.3/0.4 重复；Ray1..4 spinSpeed -30..-60，
+///   Ray5..8 -41..-70（均为 原始°/s ×0.01 = °/100Hz tick）；寿命 1500；scale 0.4→10
+///   （前 10% 为 CURVE_EASE_IN 二次曲线），alpha 0.7→0.9（前 50%）；spawnMinActive 曲线
+///   Ray1..4 1@0.01→4@0.20（出生 15/110/205/300 tick），Ray5..8 1@0.02→4@0.21（30/125/220/315）。
+/// 纯 logic-tick 驱动（100Hz），30/60 fps 与 SeekTo 结果一致。
+/// 未画：AwardGlow / AwardFlash1..4（r6 已解码数值，但属视觉增强，待后续补）。
 /// </summary>
 public sealed class LevelAwardParticles
 {
@@ -2717,18 +3831,30 @@ public sealed class LevelAwardParticles
         public int Life = 1500;
     }
 
+    // Raw Award.xml ray angles (degrees): AwardRay1..8 = 0,180,90,270,0,180,90,270.
+    private static readonly float[] RaySpinAngleDeg = { 0f, 180f, 90f, 270f, 0f, 180f, 90f, 270f };
+    // Raw spawnMinActive curve crossings of integer 1,2,3,4 (100 Hz ticks, systemDuration 1500).
+    private static readonly int[] RayBirthsLow = { 15, 110, 205, 300 };   // Ray1..4: 1@0.01 -> 4@0.20
+    private static readonly int[] RayBirthsHigh = { 30, 125, 220, 315 };  // Ray5..8: 1@0.02 -> 4@0.21
+
     private readonly Mt19937 _rng = new(0x5EED5EEDu);
     private readonly List<StarParticle> _stars = new();
     private readonly List<RayParticle> _rays = new();
     private int _startTick;
 
-    public void Start(Vector2 systemCenter, int startTick)
+    /// <summary>PARTICLE_SEED_PACKET_PICKUP only exists while 3D Acceleration is on (source).</summary>
+    public bool RaysEnabled { get; private set; }
+    public int StarCount => _stars.Count;
+    public int RayCount => _rays.Count;
+
+    public void Start(Vector2 systemCenter, int startTick, bool includeRays = true)
     {
         _startTick = startTick;
+        RaysEnabled = includeRays;
         _stars.Clear();
         _rays.Clear();
 
-        // Starburst.xml emitter 0/1/2 -> spawnMinActive 25/20/5 at t=0.
+        // Starburst.json emitter 0/1/2 -> spawnMinActive 25/20/5 at t=0, circle radius 1..75.
         for (var i = 0; i < 25; i++)
             _stars.Add(CreateStar(0, systemCenter));
         for (var i = 0; i < 20; i++)
@@ -2736,26 +3862,32 @@ public sealed class LevelAwardParticles
         for (var i = 0; i < 5; i++)
             _stars.Add(CreateStar(2, systemCenter));
 
-        // AwardRay1..8: spawnMinActive 1 at t=0.02 and 4 at t=0.21 of the 1500-tick
-        // particle life -> four births per emitter. The eight rays are laid out at
-        // 45° steps (the source fan), then spin per emitter.
-        for (var emitter = 0; emitter < 8; emitter++)
+        if (includeRays)
         {
-            var bright = 0.1f + emitter % 4 * 0.1f;
-            foreach (var birth in new[] { 30, 120, 220, 315 })
+            for (var emitter = 0; emitter < 8; emitter++)
             {
-                _rays.Add(new RayParticle
+                var bright = 0.1f + emitter % 4 * 0.1f;
+                // AwardRay1..4 (-30..-60 raw) / AwardRay5..8 (-41..-70 raw), in °/s; the engine
+                // multiplies particleSpinSpeed by 0.01 per 100 Hz update (PvzpParticle.cpp L654).
+                var spinMin = emitter < 4 ? -60f : -70f;
+                var spinMax = emitter < 4 ? -30f : -41f;
+                var births = emitter < 4 ? RayBirthsLow : RayBirthsHigh;
+                foreach (var birth in births)
                 {
-                    Emitter = emitter,
-                    BirthTick = birth,
-                    Spin = Mathf.DegToRad(emitter * 45f),
-                    SpinSpeed = Mathf.DegToRad(-41f - (float)_rng.NextFloatRange(29f)),
-                    Brightness = bright,
-                });
+                    _rays.Add(new RayParticle
+                    {
+                        Emitter = emitter,
+                        BirthTick = birth,
+                        Spin = Mathf.DegToRad(RaySpinAngleDeg[emitter]),
+                        SpinSpeed = Mathf.DegToRad((spinMin + (float)_rng.NextFloatRange(spinMax - spinMin)) * 0.01f),
+                        Brightness = bright,
+                    });
+                }
             }
         }
 
-        GD.Print($"LEVEL award particles start star={_stars.Count} rays={_rays.Count} tick={startTick}");
+        GD.Print($"LEVEL award particles start star={_stars.Count} rays={_rays.Count} " +
+                 $"raysEnabled={RaysEnabled} (3D acceleration) tick={startTick}");
     }
 
     private StarParticle CreateStar(int emitter, Vector2 center)
@@ -2763,15 +3895,15 @@ public sealed class LevelAwardParticles
         var angle = (float)_rng.NextFloatRange(Mathf.Tau);
         var radius = 1f + (float)_rng.NextFloatRange(74f);
         var speed = (500f + (float)_rng.NextFloatRange(1300f)) * 0.01f;
-        // sp=0 spinSpeed random 720..-720 (per tick); at t=0.8 random -90..90.
-        var spinStart = Mathf.DegToRad(-720f + (float)_rng.NextFloatRange(1440f));
-        var spinEnd = Mathf.DegToRad(-90f + (float)_rng.NextFloatRange(180f));
+        // particleSpinSpeed raw -720..720 → ±90 at t=0.8, in °/s; ×0.01 gives °/100Hz tick.
+        var spinStart = Mathf.DegToRad((-720f + (float)_rng.NextFloatRange(1440f)) * 0.01f);
+        var spinEnd = Mathf.DegToRad((-90f + (float)_rng.NextFloatRange(180f)) * 0.01f);
         return new StarParticle
         {
             Emitter = emitter,
             Position = center + new Vector2(Mathf.Sin(angle) * radius, Mathf.Cos(angle) * radius),
             Velocity = new Vector2(Mathf.Sin(angle) * speed, Mathf.Cos(angle) * speed),
-            Spin = (float)_rng.NextFloatRange(Mathf.Tau), // PARTICLE_RANDOM_LAUNCH_SPIN
+            Spin = (float)_rng.NextFloatRange(Mathf.Tau), // PARTICLE_RANDOM_LAUNCH_SPIN (flag bit 0)
             SpinStart = spinStart,
             SpinEnd = spinEnd,
             Scale = 0.1f + (float)_rng.NextFloatRange(0.2f),
@@ -2786,7 +3918,7 @@ public sealed class LevelAwardParticles
     public void DrawRays(CanvasItem canvas, int nowTick, Vector2 center,
         Texture2D? rays1, Texture2D? rays2)
     {
-        if (rays1 == null && rays2 == null)
+        if (!RaysEnabled || (rays1 == null && rays2 == null))
             return;
         foreach (var ray in _rays)
         {
@@ -2794,7 +3926,11 @@ public sealed class LevelAwardParticles
             if (age < 0 || age >= ray.Life)
                 continue;
             var t = age / (ray.Life - 1f);
-            var scale = t < 0.1f ? Mathf.Lerp(0.4f, 10f, t / 0.1f) : 10f;
+            // particleScale track: 0.4 @0 (CURVE_EASE_IN → quadratic) to 10.0 @0.1, linear after?
+            // (track ends at 0.1; after last node the last value 10 holds).
+            var scale = t < 0.1f
+                ? 0.4f + (10f - 0.4f) * Mathf.Pow(t / 0.1f, 2f)
+                : 10f;
             var alpha = t < 0.5f ? Mathf.Lerp(0.7f, 0.9f, t / 0.5f) : 0.9f;
             var texture = ray.Emitter is 2 or 3 or 6 or 7 ? rays2 : rays1;
             if (texture == null)
@@ -2802,7 +3938,9 @@ public sealed class LevelAwardParticles
             var tint = new Color(ray.Brightness, ray.Brightness, ray.Brightness, alpha);
             var width = texture.GetWidth() * scale;
             var height = texture.GetHeight() * scale;
-            canvas.DrawSetTransform(center, ray.Spin + ray.SpinSpeed * age, Vector2.One);
+            // Spin at age a: initial particleSpinAngle + spinSpeedPerTick*(a+1); spinSpeed is already
+            // ×0.01°/tick. v5 used the raw °/s as °/tick (100× too fast).
+            canvas.DrawSetTransform(center, ray.Spin + ray.SpinSpeed * (age + 1), Vector2.One);
             canvas.DrawTextureRect(texture,
                 new Rect2(-width * 0.5f, -height * 0.5f, width, height), false, tint);
         }
@@ -2817,7 +3955,7 @@ public sealed class LevelAwardParticles
             if (age < 0 || age >= star.Life)
                 continue;
             // Simulate the original per-tick field order: friction -> acceleration ->
-            // position. At most 50 steps, so a closed-form loop is cheap.
+            // position. At most 50 steps, so the loop is cheap and exact at any render fps.
             var x = star.Position.X;
             var y = star.Position.Y;
             var vx = star.Velocity.X;
@@ -2827,11 +3965,12 @@ public sealed class LevelAwardParticles
             for (var step = 0; step <= age; step++)
             {
                 var u = star.Life <= 1 ? 0f : step / (star.Life - 1f);
+                // particleSpinSpeed: -720..720 → ±90 at t=0.8; ×0.01 → °/tick (was 100× too fast).
                 var spinSpeed = u <= 0.8f
                     ? Mathf.Lerp(star.SpinStart, star.SpinEnd, u / 0.8f)
                     : star.SpinEnd;
                 spin += spinSpeed;
-                vx *= 0.95f;       // FIELD_FRICTION 5%
+                vx *= 0.95f;       // FIELD_FRICTION x=0.05 -> v *= 1-0.05 (no ×0.01 for friction)
                 vy *= 0.95f;
                 vy += 0.005f;      // FIELD_ACCELERATION y=0.5 * 0.01
                 x += vx;
@@ -2874,4 +4013,97 @@ public partial class LevelProjectileLayer : Node2D
                 DrawCircle(new Vector2(projectile.X, projectile.Y), 8f, new Color(0.55f, 0.9f, 0.2f));
         }
     }
+}
+
+/// <summary>
+/// Frozen first-frame plant pose used by the seed cursor ghost and the lawn-cell
+/// planting preview. Mirrors ReanimatorCache::MakeCachedPlantFrame: the body layer
+/// plays <c>anim_idle</c> and, for two-layer plants (Peashooter ...), the head layer
+/// plays <c>anim_head_idle</c> over the body's attachment track (anim_stem).
+/// </summary>
+public partial class LevelPlantPoseView : Node2D
+{
+    private Vector2 _visualOffset;
+    public ReanimPlayer? Body { get; private set; }
+    public ReanimPlayer? Head { get; private set; }
+    public bool IsConfigured => Body != null;
+
+    private Color _tint = Colors.White;
+    public Color Tint
+    {
+        get => _tint;
+        set
+        {
+            _tint = value;
+            if (Body != null) Body.Tint = value;
+            if (Head != null) Head.Tint = value;
+        }
+    }
+
+    public void ClearPose()
+    {
+        if (Body != null) { Body.QueueFree(); Body = null; }
+        if (Head != null) { Head.QueueFree(); Head = null; }
+        _visualOffset = Vector2.Zero;
+        Visible = false;
+    }
+
+    public void Configure(ActorDefinition definition, ReanimAssetLibrary library)
+    {
+        ClearPose();
+        var visual = definition.Reanim;
+        if (visual == null || string.IsNullOrWhiteSpace(visual.Body))
+            return;
+
+        var bodyDefinition = library.LoadDefinition(visual.Body);
+        var bodyAnimation = bodyDefinition.FindAnimation(visual.BodyIdle)?.Name
+                            ?? bodyDefinition.FirstAnimation?.Name;
+        if (bodyAnimation == null)
+            return;
+        Body = new ReanimPlayer { Name = "Body", AutoAdvance = false };
+        AddChild(Body);
+        Body.Configure(bodyDefinition, bodyAnimation, true, 1f);
+        Body.Pause();
+        Body.SeekNormalized(0f);
+        foreach (var track in visual.HiddenTracks)
+            Body.HiddenTracks.Add(track);
+
+        // ActorSprite creates the Head layer only when the actor has an attachment
+        // (Peashooter: Attachment.Track = anim_stem). Head shares the body definition
+        // unless Reanim.Head names another one.  See ActorSprite.Configure.
+        if (definition.Attachment is { Track.Length: > 0 } attachment)
+        {
+            ReanimDefinition? headDefinition = null;
+            try
+            {
+                headDefinition = string.IsNullOrWhiteSpace(visual.Head)
+                    ? bodyDefinition
+                    : library.LoadDefinition(visual.Head);
+            }
+            catch (Exception)
+            {
+                headDefinition = null;
+            }
+            var headAnimation = headDefinition?.FindAnimation(visual.HeadIdle);
+            if (headDefinition != null && headAnimation != null)
+            {
+                Head = new ReanimPlayer { Name = "Head", AutoAdvance = false };
+                AddChild(Head);
+                Head.Configure(headDefinition, headAnimation.Name, true, 1f);
+                Head.Pause();
+                Head.SeekNormalized(0f);
+                foreach (var track in visual.HiddenTracks)
+                    Head.HiddenTracks.Add(track);
+                if (Body.HasTrack(attachment.Track))
+                    Head.OverlayTransform = Body.GetAttachOverlayTransform(attachment.Track, headAnimation.StartFrame);
+            }
+        }
+
+        _visualOffset = new Vector2(visual.OffsetX, visual.OffsetY);
+        Scale = new Vector2(visual.ScaleX, visual.ScaleY);
+        Visible = false;
+    }
+
+    /// <summary>Place the pose at its logical board origin (actor OriginX/Y before visual offsets).</summary>
+    public void SetPosePosition(Vector2 origin) => Position = origin + _visualOffset;
 }

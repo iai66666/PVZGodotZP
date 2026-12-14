@@ -36,6 +36,8 @@ public enum DamageKind
     Chill,
     Explosion,
     Chomp,
+    /// <summary>Lawn mower run-over (Zombie::MowDown → PHASE_ZOMBIE_MOWERED), not a normal death.</summary>
+    Mower,
 }
 
 public sealed class ActorsFile
@@ -108,6 +110,13 @@ public sealed class ActorDefinition
     /// <summary>Original death contract (PlayDeathAnim/UpdateDeath). Null keeps the legacy path.</summary>
     public DeathDefinition? Death { get; set; }
 
+    /// <summary>
+    /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE at 8 fps,
+    /// PLAY_ONCE_AND_HOLD, then UpdateMowered drops the limbs and removes the zombie).
+    /// Null keeps the normal-death fallback.
+    /// </summary>
+    public MowerSquashDefinition? MowerSquash { get; set; }
+
     public List<ComponentDefinition> Components { get; set; } = new();
 
     public ActorImplementationStatus Status { get; set; } = ActorImplementationStatus.DataOnly;
@@ -155,11 +164,13 @@ public sealed class MuzzleDefinition
 }
 
 /// <summary>
-/// Source shadow contract. Plant::DrawShadow draws IMAGE_PLANTSHADOW top-left at
-/// (mX-3, mY+51) before the body; Zombie::DrawShadow draws it top-left at
-/// (mPosX+23, mPosY+92) on RENDER_LAYER_GROUND+3. Actor-local anchors live in the
-/// data because the scene spawns actors at slightly different origins (plant y-3,
-/// zombie y-40), documented in each evidence string.
+/// Source shadow contract. IMAGE_PLANTSHADOW is passed to Graphics::DrawImageCel
+/// (0x5127C0) as the image TOP-LEFT: the function adds half a cel to its SexyApp
+/// matrix, whose BltMatrix vertices are ±cel/2, so the image starts at the passed
+/// (x,y) and scales from there. Plant::DrawShadow passes (mX-3, mY+51) before the
+/// body; Zombie::DrawShadow passes (mPosX+23, mPosY+92) [Z_01, scale 1, daytime]
+/// on RENDER_LAYER_GROUND+3. Actor-local anchors live in the data because the scene
+/// spawns actors at slightly different origins (plant y-3, zombie y-40).
 /// </summary>
 public sealed class ShadowDefinition
 {
@@ -173,7 +184,7 @@ public sealed class ShadowDefinition
     /// <summary>Image relative to the asset root (images/ prefix added when missing).</summary>
     public string Texture { get; set; } = "plantshadow.png";
 
-    /// <summary>Source image top-left in actor-local pixels (FUN_005127C0 translation).</summary>
+    /// <summary>Source image top-left in actor-local pixels (what DrawImageCel receives).</summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
 
@@ -369,6 +380,60 @@ public sealed class DeathDefinition
         string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
             ? AlternativeAnimationFrames
             : AnimationFrames;
+}
+
+/// <summary>
+/// Original Zombie::MowDown → PHASE_ZOMBIE_MOWERED contract. The game adds
+/// REANIM_LAWN_MOWERED_ZOMBIE at 8 fps as PLAY_ONCE_AND_HOLD. That reanim has no
+/// images of its own: its single locator track (8 frames, source fps 12, timeline 0..7)
+/// is an overlay matrix multiplied into the zombie body, tipping it back/flattening it.
+/// After the overlay holds (8 frames / 8 fps = 100 ticks) Zombie::UpdateMowered drops
+/// head/arm and removes the zombie. Frames below are raw locator transforms with
+/// missing fields inherited as documented by the asset extractor.
+/// </summary>
+public sealed class MowerSquashDefinition
+{
+    /// <summary>Playback rate of the overlay (Zombie::MowDown sets mAnimRate = 8.0f).</summary>
+    public float RateFps { get; set; } = 8f;
+
+    /// <summary>Ticks the overlay plays before head/arm drop and removal (8 / 8 fps = 100).</summary>
+    public int DurationTicks { get; set; } = 100;
+
+    public List<MowerSquashFrame> Frames { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>Linearly interpolate the overlay locator transform at a source frame (0..frameCount-1).</summary>
+    public MowerSquashFrame FrameAt(float sourceFrame)
+    {
+        if (Frames.Count == 0)
+            return new MowerSquashFrame();
+        if (Frames.Count == 1)
+            return Frames[0];
+        var t = Math.Clamp(sourceFrame, 0f, Frames.Count - 1);
+        var i = Math.Min(Frames.Count - 2, (int)MathF.Floor(t));
+        var f = t - i;
+        var a = Frames[i];
+        var b = Frames[i + 1];
+        return new MowerSquashFrame
+        {
+            X = a.X + (b.X - a.X) * f,
+            Y = a.Y + (b.Y - a.Y) * f,
+            Kx = a.Kx + (b.Kx - a.Kx) * f,
+            Ky = a.Ky + (b.Ky - a.Ky) * f,
+            Sx = a.Sx + (b.Sx - a.Sx) * f,
+            Sy = a.Sy + (b.Sy - a.Sy) * f,
+        };
+    }
+}
+
+public sealed class MowerSquashFrame
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Kx { get; set; }
+    public float Ky { get; set; }
+    public float Sx { get; set; } = 1f;
+    public float Sy { get; set; } = 1f;
 }
 
 /// <summary>

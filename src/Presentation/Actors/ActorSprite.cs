@@ -450,6 +450,24 @@ public abstract partial class ActorSprite : Node2D
         return true;
     }
 
+    /// <summary>
+    /// Zombie::MowDown / PHASE_ZOMBIE_MOWERED: multiply the LawnMoweredZombie locator
+    /// overlay (source frame = ticks * 8 fps / 100) into the body reanim. The overlay tips
+    /// the whole body backwards and flattens it (sx 1.001 → 0.263, kx → 97.8°) while the
+    /// body pose is held at the frame it was hit on; PLAY_ONCE_AND_HOLD, no normal death.
+    /// </summary>
+    public bool SeekMowerSquashFrame(MowerSquashDefinition spec, float sourceFrame)
+    {
+        if (Body is null)
+            return false;
+        _bodySeekControlled = true;
+        Body.AutoAdvance = false;
+        var f = spec.FrameAt(sourceFrame);
+        Body.OverlayTransform = ReanimPlayer.BuildMatrix(f.X, f.Y, f.Kx, f.Ky, f.Sx, f.Sy);
+        Body.QueueRedraw();
+        return true;
+    }
+
     /// <summary>Original mZombieFade alpha applied to the whole reanim.</summary>
     public void SetDeathAlpha(float alpha)
     {
