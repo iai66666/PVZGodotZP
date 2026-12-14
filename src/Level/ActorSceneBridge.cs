@@ -130,7 +130,15 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             {
                 _dyingTicks.TryGetValue(handle, out var ticks);
                 _dyingTicks[handle] = ticks + 1;
-                if (ticks > 200 || actor.State.RemoveRequested)
+                // Z_01 owns the source death timeline (death clip + 100-tick mZombieFade);
+                // it asks for removal itself. Legacy actors keep the old 200-tick fallback.
+                var remove = actor.State.RemoveRequested;
+                if (!remove)
+                {
+                    var limit = actor.State.HasOriginalDeathTimeline ? 600 : 200;
+                    remove = ticks > limit;
+                }
+                if (remove)
                     (finished ??= new List<long>()).Add(handle);
             }
         }

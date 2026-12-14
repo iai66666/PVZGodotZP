@@ -33,7 +33,7 @@ public enum LevelTutorialStage
 /// 预览 Actor 与战斗 Actor 走同一个 <see cref="IActorSceneBridge"/>：intro 生成时 AiEnabled=false、
 /// idle；intro 结束按数据移除或启用 AI。投射物池与伤害回调归 LevelScene（本类只发请求）。
 /// </summary>
-public sealed class LevelRuntime : IActorSceneHost
+public sealed partial class LevelRuntime : IActorSceneHost
 {
     private readonly SimClock _clock = new();
     private readonly Mt19937 _rng;
@@ -168,6 +168,14 @@ public sealed class LevelRuntime : IActorSceneHost
     private int _skySunCountdown;
     private int _waveIndex;
     private int _waveCountdown;
+    private int _waveCountdownStart;
+    private int _hugeWaveCountdown;
+    private int _finalWaveCueCountdown;
+    private int _zombieHealthWaveStart;
+    private int _zombieHealthToNextWave = -1;
+    private int _waveIncomingCount;
+    private bool _finalWaveAnnounced;
+    private readonly Dictionary<int, List<int>> _waveZombieHandles = new();
     private int _plantsPlaced;
     private int _nextSunId = 1;
     private int _nextProjectileId = 1;
@@ -184,6 +192,18 @@ public sealed class LevelRuntime : IActorSceneHost
     public int WaveIndex => _waveIndex;
     public int WaveCount => Plan.Waves.WaveCount;
     public int WaveCountdown => _waveCountdown;
+    /// <summary>本轮波次倒计时起点（原版 mZombieCountDownStart）；血量提前按 elapsed 判断。</summary>
+    public int WaveCountdownStart => _waveCountdownStart;
+    /// <summary>本波生成时的存活总血（原版 mZombieHealthWaveStart）。</summary>
+    public int ZombieHealthWaveStart => _zombieHealthWaveStart;
+    /// <summary>下一波提前触发阈值（原版 mZombieHealthToNextWave；-1 = 未设置）。</summary>
+    public int ZombieHealthToNextWave => _zombieHealthToNextWave;
+    /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
+    public int HugeWaveCountdown => _hugeWaveCountdown;
+    /// <summary>Number of original NextWaveComing triggers (5 ticks before each spawn).</summary>
+    public int WaveIncomingCount => _waveIncomingCount;
+    /// <summary>True once the original final-wave announcement fired (HUD-owned banner/sound).</summary>
+    public bool FinalWaveAnnounced => _finalWaveAnnounced;
     public bool TutorialBlocksSpawning => _tutorialBlocks;
     public LevelTutorialStage TutorialStage => _tutorialStage;
     public string TutorialHintKey => _tutorialStage switch
@@ -554,6 +574,7 @@ public sealed class LevelRuntime : IActorSceneHost
         _battleCards.Clear();
         _suns.Clear();
         _projectiles.Clear();
+        _projectileParticles.Clear();
         _battleSun = Plan.StartingSun;
         var index = 0;
         if (_chooserSelected.Count > 0)
@@ -573,7 +594,15 @@ public sealed class LevelRuntime : IActorSceneHost
 
         _skySunCountdown = _rng.NextRange(425, 701);
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
+        _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
+        _hugeWaveCountdown = 0;
+        _finalWaveCueCountdown = 0;
+        _zombieHealthWaveStart = 0;
+        _zombieHealthToNextWave = -1;
+        _waveIncomingCount = 0;
+        _finalWaveAnnounced = false;
+        _waveZombieHandles.Clear();
         _plantsPlaced = 0;
         _selectedCard = -1;
         _mowerUsed = false;
@@ -699,6 +728,8 @@ public sealed class LevelRuntime : IActorSceneHost
             _waveCountdown = Math.Min(_waveCountdown, Math.Max(1, zombieTicks));
         else
             _waveCountdown = Math.Min(_waveCountdown, 99);
+        // 原版教学状态 4：zombieCountdown = zombieCountdownStart = 100，血量提前按新起点算。
+        _waveCountdownStart = _waveCountdown;
         _skySunCountdown = 425 + _rng.NextBelow(526);
         GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
@@ -746,6 +777,10 @@ public sealed class LevelRuntime : IActorSceneHost
         }
 
         UpdateSuns();
+        // Original Board::Update calls mEffectSystem->Update() before projectiles, so this
+        // advances existing impact particles first; a projectile hit then spawns a new
+        // system already advanced once by its constructor (first draw = t=0).
+        AdvanceProjectileParticles();
         UpdateProjectiles();
         if (AutoDemo)
             UpdateAutoDemo();
@@ -851,19 +886,25 @@ public sealed class LevelRuntime : IActorSceneHost
                 continue;
             }
 
+            var peaFamily = ProjectileCollision.IsPeaFamily(projectile.ProjectileId);
             ActorSnapshot? hit = null;
             foreach (var snapshot in combat.SnapshotActors())
             {
                 if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
                     continue;
-                if (Math.Abs(snapshot.X - x) > 34f)
+                // Original GetProjectileRect vs GetZombieRect. For a forward pea this is
+                // x + 40 >= zombieX + 36 (x >= zombieX - 4); the old |zombieX - x| <= 34
+                // culled the pea ~30 px before contact (the "air wall").
+                if (!ProjectileCollision.OverlapsZombieBody(x, snapshot.X, peaFamily))
+                    continue;
+                if (hit is { } previous && snapshot.X >= previous.X)
                     continue;
                 hit = snapshot;
-                break;
             }
             if (hit is { } zombie)
             {
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                SpawnProjectileHitParticles(projectile, x, zombie);
                 Audio.PlayCue("hit");
                 _projectiles.RemoveAt(i);
                 continue;
@@ -872,8 +913,27 @@ public sealed class LevelRuntime : IActorSceneHost
         }
     }
 
+    /// <summary>
+    /// 原版 Board::UpdateZombieSpawning 的波次节奏（1.0.0.1051 §7）：
+    /// huge-wave 警告冻结倒计时；上一波剩余血降到 rand(0.5,0.65)*本波血 之后，
+    /// 只要已过 400 tick 就把倒计时压到 200 tick（“不拖”的动态提前），
+    /// 否则普通波 2500+Rand(600)、旗帜波之后 4500。每 tick 顺序与原版一致：
+    /// 警告 → 倒计时-- → 血量提前 → 5 tick 触发 → 0 生成。
+    /// </summary>
     private void UpdateWaves()
     {
+        // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
+        if (_finalWaveCueCountdown > 0)
+        {
+            _finalWaveCueCountdown--;
+            if (_finalWaveCueCountdown == 0)
+            {
+                _finalWaveAnnounced = true;
+                GD.Print($"LEVEL final wave announced wave={_waveIndex}/{WaveCount} tick={BattleTick} " +
+                         "(banner/sound are HUD-owned; state exposed on LevelRuntime)");
+            }
+        }
+
         if (AliveZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
         {
             WinLevel();
@@ -883,12 +943,143 @@ public sealed class LevelRuntime : IActorSceneHost
             return;
         if (_tutorialBlocks)
             return;
-        if (--_waveCountdown > 0)
+
+        var waves = Plan.Waves;
+
+        // 原版 mHugeWaveCountDown：警告期间不推进出怪倒计时。
+        if (_hugeWaveCountdown > 0)
+        {
+            _hugeWaveCountdown--;
+            if (_hugeWaveCountdown == 0)
+            {
+                NextWaveComing();
+                _waveCountdown = 1;
+            }
+            else
+            {
+                var warning = Math.Max(1, waves.HugeWaveWarningTicks);
+                if (_hugeWaveCountdown == Math.Max(0, warning - 25))
+                {
+                    // 原版在 mHugeWaveCountDown == 725（750-25）播放 SOUND_HUGE_WAVE。
+                    TriggerHugeWave();
+                }
+                else if (_hugeWaveCountdown == Math.Max(0, warning - 350))
+                {
+                    // Grasswalk 音乐在 400（750-350）进入 huge burst。
+                    Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
+                }
+            }
             return;
+        }
+
+        _waveCountdown--;
+
+        var floor = Math.Clamp(waves.HealthFloorCountdown, 1, 100_000);
+        var elapsed = _waveCountdownStart - _waveCountdown;
+        if (_waveCountdown > floor &&
+            elapsed > Math.Max(0, waves.HealthMinElapsedTicks) &&
+            _zombieHealthToNextWave >= 0)
+        {
+            var waveHealth = TotalZombiesHealthInWave(_waveIndex - 1);
+            if (waveHealth <= _zombieHealthToNextWave)
+            {
+                _waveCountdown = floor;
+                GD.Print($"LEVEL wave advance battle={BattleTick} health={waveHealth} " +
+                         $"threshold={_zombieHealthToNextWave} elapsed={elapsed} -> countdown={_waveCountdown}");
+            }
+        }
+
+        var trigger = Math.Clamp(waves.HugeWaveTriggerCountdown, 1, 100_000);
+        if (_waveCountdown == trigger)
+        {
+            if (waves.IsFlagWave(_waveIndex) || waves.IsHugeWave(_waveIndex))
+            {
+                _hugeWaveCountdown = Math.Max(1, waves.HugeWaveWarningTicks);
+                GD.Print($"LEVEL huge wave warning battle={BattleTick} wave={_waveIndex + 1}/{WaveCount} " +
+                         $"ticks={_hugeWaveCountdown} flag={waves.IsFlagWave(_waveIndex)}");
+                return;
+            }
+            NextWaveComing();
+        }
+
+        if (_waveCountdown > 0)
+            return;
+
         SpawnWave(_waveIndex);
     }
 
+    /// <summary>
+    /// 原版 Board::NextWaveComing：生成前 5 tick 的提示点（第一波 awoga、旗帜波 siren、
+    /// 最后一波 final wave）。HUD 横幅/音效归 HUD/Audio，本类只推进可观测状态。
+    /// </summary>
+    private void NextWaveComing()
+    {
+        _waveIncomingCount++;
+        var incoming = _waveIndex;
+        var isFinal = incoming + 1 >= WaveCount;
+        GD.Print($"LEVEL next wave coming battle={BattleTick} wave={incoming + 1}/{WaveCount} " +
+                 $"final={isFinal} flag={Plan.Waves.IsFlagWave(incoming)}");
+        if (isFinal)
+        {
+            // 原版 AddReanimation(REANIM_FINAL_WAVE) 后 60 tick 播 SOUND_FINALWAVE。
+            _finalWaveCueCountdown = 60;
+        }
+    }
+
     private void SpawnWave(int waveIndex)
+    {
+        var typeIndices = BuildWaveZombieTypes(waveIndex);
+        var spawned = new List<int>(typeIndices.Count);
+        foreach (var typeIndex in typeIndices)
+        {
+            if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
+                continue;
+            var row = Plan.PlayableRows.Count > 0
+                ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
+                : 0;
+            var x = 780 + _rng.NextBelow(40);
+            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
+                string.Empty, Array.Empty<string>()));
+            if (handle.Id != 0)
+                spawned.Add(handle.Id);
+        }
+        _waveZombieHandles[waveIndex] = spawned;
+        _waveIndex++;
+
+        var waves = Plan.Waves;
+        var points = waves.Points;
+        var isFlag = waves.IsFlagWave(waveIndex);
+        var isHuge = waves.IsHugeWave(waveIndex);
+        // 旗帜/大波音效由 750-tick 警告期在 725 播放（原版）；只有未启用警告的脚本波在此补。
+        if ((isHuge || isFlag) && waves.HugeWaveTriggerCountdown <= 0)
+            TriggerHugeWave();
+        if (Definition.Presentation?.WaveStartedSound != false)
+            Audio.PlayCue("wave_started");
+        Audio.PlayCue("zombie_spawned");
+
+        // 原版 SpawnZombieWave 之后记账：本波存活总血、下一波提前阈值、下一段间隔。
+        _zombieHealthWaveStart = TotalZombiesHealthInWave(waveIndex);
+        int countdown;
+        if (isFlag)
+        {
+            _zombieHealthToNextWave = 0;
+            countdown = Math.Max(1, points?.AfterFlagCountdown ?? 4500);
+        }
+        else
+        {
+            _zombieHealthToNextWave = RollHealthThreshold(_zombieHealthWaveStart);
+            var range = Math.Max(1, points?.CountdownRandomRange ?? 600);
+            countdown = Math.Max(1, (points?.NormalCountdown ?? 2500) + _rng.NextBelow(range));
+        }
+        _waveCountdown = countdown;
+        _waveCountdownStart = countdown;
+        GD.Print($"LEVEL wave battle={BattleTick} wave={_waveIndex}/{WaveCount} zombies={spawned.Count} " +
+                 $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +
+                 $"threshold={_zombieHealthToNextWave} nextCountdown={_waveCountdown} " +
+                 $"start={_waveCountdownStart}");
+    }
+
+    private List<int> BuildWaveZombieTypes(int waveIndex)
     {
         var typeIndices = new List<int>();
         var points = Plan.Waves.Points;
@@ -913,33 +1104,38 @@ public sealed class LevelRuntime : IActorSceneHost
 
         if (typeIndices.Count == 0)
             typeIndices.Add(0);
-        foreach (var typeIndex in typeIndices)
+        return typeIndices;
+    }
+
+    /// <summary>
+    /// 原版 Board::TotalZombiesHealthInWave：只统计该波仍未死亡僵尸的当前血量
+    /// （原版 = mBodyHealth + mHelmHealth；ActorSnapshot 暴露 body 血量，1-1 的 Z_01 无头盔）。
+    /// </summary>
+    private int TotalZombiesHealthInWave(int waveIndex)
+    {
+        if (waveIndex < 0 || Bridge is not IActorCombatBridge combat ||
+            !_waveZombieHandles.TryGetValue(waveIndex, out var handles) || handles.Count == 0)
+            return 0;
+        var total = 0;
+        foreach (var snapshot in combat.SnapshotActors())
         {
-            if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
                 continue;
-            var row = Plan.PlayableRows.Count > 0
-                ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
-                : 0;
-            var x = 780 + _rng.NextBelow(40);
-            Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
-                string.Empty, Array.Empty<string>()));
+            if (handles.Contains(snapshot.Handle))
+                total += Math.Max(0, snapshot.Health);
         }
-        _waveIndex++;
-        var isFlag = points?.Budgets.ElementAtOrDefault(waveIndex)?.IsFlag == true;
-        var huge = Plan.Waves.HugeWaves.ElementAtOrDefault(waveIndex);
-        if (huge || isFlag)
-            TriggerHugeWave();
-        if (Definition.Presentation?.WaveStartedSound != false)
-            Audio.PlayCue("wave_started");
-        Audio.PlayCue("zombie_spawned");
-        var countdown = isFlag
-            ? (points?.AfterFlagCountdown ?? 4500)
-            : (points?.NormalCountdown ?? 2500) + (points is { CountdownRandomRange: > 0 }
-                ? _rng.NextBelow(points.CountdownRandomRange + 1)
-                : 0);
-        _waveCountdown = countdown;
-        GD.Print($"LEVEL wave={_waveIndex}/{WaveCount} zombies={typeIndices.Count} huge={huge || isFlag} " +
-                 $"nextCountdown={_waveCountdown}");
+        return total;
+    }
+
+    /// <summary>原版 RandRangeFloat(0.5,0.65) * 本波总血 → int；每次一次 31-bit RNG draw。</summary>
+    private int RollHealthThreshold(int waveHealth)
+    {
+        if (waveHealth <= 0)
+            return 0;
+        var waves = Plan.Waves;
+        var min = Math.Clamp(waves.HealthMinFraction, 0.0, 1.0);
+        var max = Math.Clamp(waves.HealthMaxFraction, min, 1.0);
+        return (int)((min + _rng.NextFloatRange(max - min)) * waveHealth);
     }
 
     private void UpdateLoseCheck()

@@ -23,6 +23,10 @@ public sealed class ActorInstance
 
     public int MaxHealth { get; private set; }
     public int Health { get; private set; }
+
+    /// <summary>Original Zombie::mBodyMaxHealth / mBodyHealth aliases (shield/helmet excluded).</summary>
+    public int BodyMaxHealth => MaxHealth;
+    public int BodyHealth => Health;
     public int HelmetHealth { get; set; }
     public int ShieldHealth { get; set; }
     public int HelmetMaxHealth { get; set; }
@@ -54,6 +58,28 @@ public sealed class ActorInstance
     public bool HasVisualMuzzle { get; private set; }
     public float MuzzleLocalX { get; private set; }
     public float MuzzleLocalY { get; private set; }
+
+    // Original critical damage state (Zombie::UpdateDamageStates @0x52A470). These
+    // fields are only used when Definition.DamageStates is present (currently Z_01).
+    public bool ArmDropped { get; private set; }
+    public bool HeadDropped { get; private set; }
+    public bool ArmDropPending { get; private set; }
+    public bool HeadDropPending { get; private set; }
+
+    // Original death timeline (Zombie::PlayDeathAnim @0x533240 / UpdateDeath). These
+    // fields are only active when Definition.Death is present (currently Z_01).
+    public bool DeathStarted { get; private set; }
+    public string DeathAnimation { get; private set; } = string.Empty;
+    public float DeathRateFps { get; private set; }
+    public int DeathAnimationTicks { get; private set; }
+    public int DeathTicks { get; private set; }
+
+    /// <summary>Original mZombieFade: -1 before the death clip completes, then 100 (land).</summary>
+    public int CorpseFade { get; private set; } = -1;
+
+    /// <summary>True only for actors that opted into the source death/damage contract.</summary>
+    public bool HasOriginalDeathTimeline => Definition?.Death is not null;
+    public bool HasOriginalDamageStates => Definition?.DamageStates is not null;
 
     /// <summary>True after the Godot Actor/Sprite is bound; visual release owns the shot event.</summary>
     public bool VisualBound { get; set; }
@@ -143,6 +169,16 @@ public sealed class ActorInstance
         IdleStartNormalized = 0f;
         IdleChosen = false;
         IdleSeeked = false;
+        ArmDropped = false;
+        HeadDropped = false;
+        ArmDropPending = false;
+        HeadDropPending = false;
+        DeathStarted = false;
+        DeathAnimation = string.Empty;
+        DeathRateFps = 0f;
+        DeathAnimationTicks = 0;
+        DeathTicks = 0;
+        CorpseFade = -1;
         _components.Clear();
     }
 
@@ -186,7 +222,12 @@ public sealed class ActorInstance
         ChillSpeedFactor = Math.Clamp(speedFactor, 0.05f, 1f);
     }
 
-    /// <summary>Applies shield, then helmet, then body damage. Returns true when the body died.</summary>
+    /// <summary>
+    /// Applies shield, then helmet, then body damage. Returns true when the body died.
+    /// The threshold checks are the original UpdateDamageStates order: arm first, then
+    /// head, both before PlayDeathAnim. The arm requires the remaining body health to be
+    /// greater than zero (a single lethal hit can skip the arm but still drops the head).
+    /// </summary>
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal)
     {
         if (amount <= 0 || !IsAlive)
@@ -212,6 +253,23 @@ public sealed class ActorInstance
             Health -= remaining;
         }
 
+        if (Definition.DamageStates is { } damageStates)
+        {
+            if (!ArmDropped && BodyHealth > 0 &&
+                BodyHealth < (BodyMaxHealth * damageStates.ArmNumerator) / damageStates.ArmDenominator)
+            {
+                ArmDropped = true;
+                ArmDropPending = true;
+            }
+
+            if (!HeadDropped &&
+                BodyHealth < (BodyMaxHealth * damageStates.HeadNumerator) / damageStates.HeadDenominator)
+            {
+                HeadDropped = true;
+                HeadDropPending = true;
+            }
+        }
+
         if (Health <= 0)
         {
             Health = 0;
@@ -220,6 +278,100 @@ public sealed class ActorInstance
         }
 
         return false;
+    }
+
+    public bool ConsumeArmDropPending()
+    {
+        if (!ArmDropPending)
+            return false;
+        ArmDropPending = false;
+        return true;
+    }
+
+    public bool ConsumeHeadDropPending()
+    {
+        if (!HeadDropPending)
+            return false;
+        HeadDropPending = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Zombie::PlayDeathAnim selection. The rate is RandRangeFloat(24, 30); Rand(100) &gt; 50
+    /// chooses anim_death2 when the alternative exists, otherwise anim_death. The clip is
+    /// driven by 100 Hz ticks from 0 to frameCount, so 30/60/144 rendering cannot change it.
+    /// </summary>
+    public void BeginDeath(IActorHost host)
+    {
+        if (DeathStarted || Definition.Death is not { } death)
+            return;
+
+        DeathStarted = true;
+        var useAlternative = !string.IsNullOrWhiteSpace(death.AlternativeAnimation) &&
+                             host.Rng.NextBelow(100) > death.AlternativeThreshold;
+        DeathAnimation = useAlternative ? death.AlternativeAnimation : death.Animation;
+        DeathRateFps = death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
+        var frames = death.FramesFor(DeathAnimation);
+        DeathAnimationTicks = Math.Max(1, (int)MathF.Ceiling(frames / MathF.Max(1f, DeathRateFps) * 100f));
+        DeathTicks = 0;
+        CorpseFade = -1;
+    }
+
+    /// <summary>Frame cursor of the original one-shot death clip (0 .. frameCount-1).</summary>
+    public float DeathAnimationFrame
+    {
+        get
+        {
+            if (Definition.Death is not { } death || string.IsNullOrEmpty(DeathAnimation))
+                return 0f;
+            var last = Math.Max(0f, death.FramesFor(DeathAnimation) - 1f);
+            return Math.Min(last, DeathTicks * DeathRateFps / 100f);
+        }
+    }
+
+    /// <summary>
+    /// UpdateDeath/Update: once the clip has held its last frame, mZombieFade starts at
+    /// 100 and decrements once per 100 Hz tick; at 0 the zombie is removed (DieNoLoot).
+    /// Returns true on the tick that asks the scene to remove this actor.
+    /// </summary>
+    public bool AdvanceDeathTimeline()
+    {
+        if (!HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
+            return false;
+
+        DeathTicks++;
+        if (DeathTicks < DeathAnimationTicks)
+            return false;
+
+        if (CorpseFade < 0)
+        {
+            CorpseFade = Definition.Death!.HoldTicks;
+            // The original UpdateDeath sets the fade and the same Update tick decrements it.
+        }
+
+        if (CorpseFade > 0)
+            CorpseFade--;
+
+        if (CorpseFade != 0)
+            return false;
+
+        RemoveRequested = true;
+        Phase = ActorPhase.Dead;
+        return true;
+    }
+
+    /// <summary>Original draw luminance: alpha = clamp(255*mZombieFade/10, 0, 255).</summary>
+    public float CorpseAlpha
+    {
+        get
+        {
+            if (CorpseFade < 0)
+                return 1f;
+            var divisor = Definition.Death?.FadeAlphaTicks ?? 10;
+            if (divisor <= 0)
+                return 1f; // optional hold mode: data sets FadeAlphaTicks=0
+            return Math.Clamp(CorpseFade / (float)divisor, 0f, 1f);
+        }
     }
 
     public void RequestRemove()

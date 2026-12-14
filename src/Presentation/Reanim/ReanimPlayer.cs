@@ -42,6 +42,12 @@ public partial class ReanimPlayer : Node2D
     /// <summary>Track names that are never drawn (e.g. zombie cone/bucket/screendoor parts).</summary>
     public HashSet<string> HiddenTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Optional original SetImageOverride: track name -&gt; reanim image symbol. Used by
+    /// Zombie::SetupReanimForLostArm (Zombie_outerarm_upper -&gt; IMAGE_..._UPPER2).
+    /// </summary>
+    public Dictionary<string, string> TrackImageOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Engine flag for skipping the blend into a disappearing cel.</summary>
     public bool TruncateDisappearingFrames { get; set; }
 
@@ -163,6 +169,15 @@ public partial class ReanimPlayer : Node2D
     }
 
     public bool HasTrack(string trackName) => _definition?.FindTrack(trackName) != null;
+
+    public bool SetTrackImageOverride(string trackName, string imageSymbol)
+    {
+        if (_definition?.FindTrack(trackName) is null || _definition.GetTexture(imageSymbol) is null)
+            return false;
+        TrackImageOverrides[trackName] = imageSymbol;
+        QueueRedraw();
+        return true;
+    }
 
     /// <summary>True when the track would currently submit a visible quad (respects hidden-track rules).</summary>
     public bool IsTrackVisibleNow(string trackName)
@@ -295,6 +310,9 @@ public partial class ReanimPlayer : Node2D
                 continue;
 
             var info = _definition.GetTexture(frameBefore.Image);
+            if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
+                _definition.GetTexture(overrideSymbol) is { } overrideInfo)
+                info = overrideInfo;
             if (info == null)
                 continue;
 

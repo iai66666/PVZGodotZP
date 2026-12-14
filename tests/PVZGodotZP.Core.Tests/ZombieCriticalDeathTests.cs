@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+/// <summary>
+/// Original critical HP / death / limb-drop contract for Z_01 (r3-critical-death).
+/// A evidence: Zombie::UpdateDamageStates @0x52A470, DropArm @0x529EF0,
+/// DropHead @0x529A30, PlayDeathAnim @0x533240, Update fade @0x52AFB0.
+/// </summary>
+public class ZombieCriticalDeathTests
+{
+    private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
+
+    [Fact]
+    public void Z01_CarriesSourceDamageAndDeathContracts_OnlyZ01OptsIn()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+
+        var damage = Assert.IsType<DamageStateDefinition>(zombie.DamageStates);
+        Assert.Equal(2, damage.ArmNumerator);
+        Assert.Equal(3, damage.ArmDenominator);
+        Assert.Equal(1, damage.HeadNumerator);
+        Assert.Equal(3, damage.HeadDenominator);
+        Assert.Equal("anim_head1", damage.HeadTrack);
+        Assert.Contains("anim_head", damage.HeadHidePrefixes);
+        Assert.Contains("anim_hair", damage.HeadHidePrefixes);
+        Assert.Contains("anim_tongue", damage.HeadHidePrefixes);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_OUTERARM_UPPER2", damage.ArmUpperImage);
+        Assert.Equal("zombie_died", damage.SoundCue);
+        Assert.NotNull(damage.HeadParticle);
+        Assert.Equal(180, damage.HeadParticle!.DurationTicks);
+        Assert.Equal(90f, damage.HeadParticle.GroundOffsetY);
+        Assert.Equal(0.17f, damage.HeadParticle.GravityPerTick, 3);
+        Assert.Equal(3.3f, damage.HeadParticle.LaunchSpeed, 3);
+        Assert.NotNull(damage.ArmParticle);
+        Assert.Equal(60, damage.ArmParticle!.DurationTicks);
+        Assert.Equal(60f, damage.ArmParticle.GroundOffsetY);
+
+        var death = Assert.IsType<DeathDefinition>(zombie.Death);
+        Assert.Equal("anim_death", death.Animation);
+        Assert.Equal(39, death.AnimationFrames);
+        Assert.Equal("anim_death2", death.AlternativeAnimation);
+        Assert.Equal(33, death.AlternativeAnimationFrames);
+        // A evidence: PlayDeathAnim overrides the 12 fps clip rate with 24..30 fps;
+        // death2 is chosen 50% of the time; after the clip holds, mZombieFade=100 ticks
+        // and the draw alpha is clamp(255*fade/10).
+        Assert.Equal(50, death.AlternativeThreshold);
+        Assert.Equal(24f, death.RateMin);
+        Assert.Equal(30f, death.RateMax);
+        Assert.Equal(100, death.HoldTicks);
+        Assert.Equal(10, death.FadeAlphaTicks);
+
+        // User scope: do not spread the new mechanics to the other 32 zombies.
+        Assert.All(catalog.Zombies.Skip(1), other =>
+        {
+            Assert.Null(other.DamageStates);
+            Assert.Null(other.Death);
+        });
+    }
+
+    [Fact]
+    public void CriticalThresholds_DropArmThenHead_WithLimbsPopCue()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(20261214);
+        var actor = ActorSimulation.Spawn(catalog, zombie, 1, 700f, 280f, 2, 0, true, host);
+
+        Assert.False(ActorSimulation.ApplyDamage(actor, 91, DamageKind.Normal, host));
+        Assert.Equal(179, actor.Health);
+        Assert.True(actor.ArmDropped);
+        Assert.False(actor.HeadDropped);
+        Assert.Single(host.Events, e => e.Type == ActorEventType.ArmDropped);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.HeadDropped);
+        Assert.Single(host.Cues);
+        Assert.Equal("zombie_died", host.Cues[0]);
+
+        Assert.False(ActorSimulation.ApplyDamage(actor, 90, DamageKind.Normal, host));
+        Assert.Equal(89, actor.Health);
+        Assert.True(actor.HeadDropped);
+        Assert.Single(host.Events, e => e.Type == ActorEventType.HeadDropped);
+        Assert.Equal(2, host.Cues.Count);
+        Assert.Equal("zombie_died", host.Cues[1]);
+
+        Assert.True(ActorSimulation.ApplyDamage(actor, 89, DamageKind.Normal, host));
+        Assert.Equal(0, actor.Health);
+        Assert.Equal(ActorPhase.Dying, actor.Phase);
+        Assert.True(actor.DeathStarted);
+        Assert.Equal(ActorEventType.Died, host.Events[^1].Type);
+    }
+
+    [Fact]
+    public void SingleLethalHit_DropsHeadButNotArm()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(11);
+        var actor = ActorSimulation.Spawn(catalog, zombie, 1, 700f, 280f, 2, 0, true, host);
+
+        Assert.True(ActorSimulation.ApplyDamage(actor, 2000, DamageKind.Explosion, host));
+        Assert.True(actor.HeadDropped);
+        Assert.False(actor.ArmDropped);
+        Assert.Equal(0, actor.Health);
+        Assert.Equal(ActorPhase.Dying, actor.Phase);
+        Assert.Single(host.Cues);
+    }
+
+    [Fact]
+    public void ThresholdsAreStrictlyBelowTwoThirdsAndOneThird()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(12);
+        var actor = ActorSimulation.Spawn(catalog, zombie, 1, 700f, 280f, 2, 0, true, host);
+
+        ActorSimulation.ApplyDamage(actor, 90, DamageKind.Normal, host); // 180 == 2/3 * 270
+        Assert.Equal(180, actor.Health);
+        Assert.False(actor.ArmDropped);
+        Assert.False(actor.HeadDropped);
+
+        ActorSimulation.ApplyDamage(actor, 90, DamageKind.Normal, host); // 90 == 1/3 * 270
+        Assert.Equal(90, actor.Health);
+        Assert.True(actor.ArmDropped); // 90 < 180
+        Assert.False(actor.HeadDropped); // 90 is not < 90
+
+        ActorSimulation.ApplyDamage(actor, 1, DamageKind.Normal, host); // 89 < 90
+        Assert.Equal(89, actor.Health);
+        Assert.True(actor.HeadDropped);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void DeathTimeline_HasSameTicksAtEveryRenderRate(int fps)
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(99);
+        var actor = ActorSimulation.Spawn(catalog, zombie, 1, 700f, 280f, 2, 0, true, host);
+        ActorSimulation.ApplyDamage(actor, 2000, DamageKind.Explosion, host);
+
+        var death = zombie.Death!;
+        var expectedAnimTicks = (int)Math.Ceiling(
+            death.FramesFor(actor.DeathAnimation) / (double)actor.DeathRateFps * 100d);
+        Assert.Equal(expectedAnimTicks, actor.DeathAnimationTicks);
+
+        var clock = new ActorFrameClock();
+        var frames = 0;
+        var fadeStartStep = -1;
+        var removedStep = -1;
+        var fade99 = -1;
+        var fade10 = -1;
+        var fade5 = -1;
+        var fade1 = -1;
+        var step = 0;
+
+        // Render cadence must not affect the fixed 100 Hz actor ticks.
+        while (removedStep < 0 && frames < fps * 8)
+        {
+            var ticks = clock.Advance(1d / fps);
+            for (var i = 0; i < ticks; i++)
+            {
+                step++;
+                host.Tick = step;
+                ActorSimulation.Step(actor, host);
+                if (actor.CorpseFade >= 0 && fadeStartStep < 0)
+                {
+                    fadeStartStep = step;
+                    fade99 = actor.CorpseFade;
+                }
+                if (actor.CorpseFade == 10) fade10 = step;
+                if (actor.CorpseFade == 5) fade5 = step;
+                if (actor.CorpseFade == 1) fade1 = step;
+                if (actor.RemoveRequested)
+                {
+                    removedStep = step;
+                    break;
+                }
+            }
+            frames++;
+        }
+
+        Assert.True(fadeStartStep > 0, "death fade never started");
+        Assert.Equal(expectedAnimTicks, fadeStartStep);
+        var expectedRemoved = death.HoldTicks <= 0 ? fadeStartStep : fadeStartStep + death.HoldTicks - 1;
+        Assert.Equal(expectedRemoved, removedStep);
+        if (death.HoldTicks > 0)
+        {
+            Assert.Equal(99, fade99);
+            Assert.True(fade10 > 0 && fade5 > fade10 && fade1 > fade5);
+        }
+        Assert.Equal(ActorPhase.Dead, actor.Phase);
+        Assert.Equal(1, host.Events.Count(e => e.Type == ActorEventType.Removed));
+    }
+
+    [Fact]
+    public void DeathRateAndClip_AreSelectedAtTheDeathTick()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(424242);
+        var alternatives = 0;
+        const int count = 300;
+
+        for (var i = 0; i < count; i++)
+        {
+            var actor = ActorSimulation.Spawn(catalog, zombie, i + 1, 700f, 280f, 2, 0, true, host);
+            ActorSimulation.ApplyDamage(actor, 2000, DamageKind.Explosion, host);
+            Assert.InRange(actor.DeathRateFps, 24f, 30f);
+            Assert.Contains(actor.DeathAnimation, new[] { "anim_death", "anim_death2" });
+            if (actor.DeathAnimation == "anim_death2")
+                alternatives++;
+        }
+
+        Assert.InRange(alternatives, 100, 200);
+    }
+
+    [Fact]
+    public void LimbParticle_UsesOriginalTickPhysics_AndEndsAt180()
+    {
+        var head = new LimbParticleDefinition
+        {
+            DurationTicks = 180,
+            GravityPerTick = 0.17f,
+            GroundOffsetY = 90f,
+            LaunchSpeed = 3.3f,
+            LaunchAngleMin = 150f,
+            LaunchAngleMax = 185f,
+            SpinSpeedMin = -720f,
+            SpinSpeedMax = 720f,
+            SpinSpeedStopAt = 0.4f,
+            Scale = 0.8f,
+            AlphaHoldUntil = 0.95f,
+            CollisionReflect = 0.3f,
+            CollisionReflectFadeStart = 0.4f,
+            CollisionReflectStopAt = 0.5f,
+            CollisionSpinMin = -3f,
+            CollisionSpinMax = -6f,
+            CollisionSpinStopAt = 0.4f,
+        };
+
+        var a = LimbParticleState.Spawn(head, 100f, 100f, new Mt19937(7));
+        var b = LimbParticleState.Spawn(head, 100f, 100f, new Mt19937(7));
+        var maxY = a.Y;
+        float landingAge = -1f;
+
+        for (var tick = 0; tick < 180; tick++)
+        {
+            a.Step();
+            b.Step();
+            Assert.Equal(a.X, b.X, 4);
+            Assert.Equal(a.Y, b.Y, 4);
+            Assert.Equal(a.Spin, b.Spin, 4);
+            maxY = Math.Max(maxY, a.Y);
+            if (landingAge < 0 && a.Y >= 189.99f)
+                landingAge = tick;
+            // FIELD_GROUND_CONSTRAINT is applied before position += velocity, so the
+            // original can overshoot the ground by up to one tick of velocity.
+            Assert.InRange(a.Y, double.NegativeInfinity, 195f);
+        }
+
+        Assert.True(landingAge > 0, "head never reached the 90 px ground constraint");
+        Assert.True(maxY <= 195f);
+        Assert.True(a.Expired);
+        Assert.Equal(0f, a.Alpha, 4);
+        Assert.Equal(0.8f, a.Scale, 3);
+
+        var arm = new LimbParticleDefinition
+        {
+            DurationTicks = 60,
+            GravityPerTick = 0.15f,
+            GroundOffsetY = 60f,
+            LaunchSpeed = 0.4f,
+            LaunchAngleMin = 90f,
+            LaunchAngleMax = 185f,
+            SpinSpeedMin = 0f,
+            SpinSpeedMax = 360f,
+            SpinSpeedStopAt = 0.4f,
+            Scale = 0.8f,
+            AlphaHoldUntil = 0.9f,
+            CollisionReflect = 0.5f,
+            CollisionReflectFadeStart = 2f,
+            CollisionReflectStopAt = 3f,
+            CollisionSpinMin = 3f,
+            CollisionSpinMax = 6f,
+            CollisionSpinStopAt = 2f,
+        };
+        var armState = LimbParticleState.Spawn(arm, 100f, 200f, new Mt19937(9));
+        for (var tick = 0; tick < 60; tick++)
+            armState.Step();
+        Assert.True(armState.Expired);
+        Assert.InRange(armState.Y, double.NegativeInfinity, 260.001f);
+    }
+
+    private sealed class RecordingHost : IActorHost
+    {
+        public RecordingHost(uint seed) => Rng = new Mt19937(seed);
+        public int Tick { get; set; }
+        public bool IsNight { get; set; } = true;
+        public Mt19937 Rng { get; }
+        public List<ActorEvent> Events { get; } = new();
+        public List<string> Cues { get; } = new();
+        public float GetRowY(int row) => 80f + row * 100f;
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) { }
+        public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) { }
+        public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) { }
+        public void SunRequest(ActorInstance source, int value, float x, float y) { }
+        public void ChompRequest(ActorInstance source, ActorTarget target) { }
+        public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
+        public void PlayCue(string cue) => Cues.Add(cue);
+    }
+}

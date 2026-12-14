@@ -153,6 +153,7 @@ public abstract partial class Actor : Node2D
         ActorSimulation.Step(State, Host);
         // Animation drives the release even in a headless SeekTo loop where no _Process runs.
         SyncVisualFrame();
+        OnSimulationTick();
     }
 
     public void Tick(IActorHost host)
@@ -160,7 +161,11 @@ public abstract partial class Actor : Node2D
         Host = host ?? throw new ArgumentNullException(nameof(host));
         ActorSimulation.Step(State, Host);
         SyncVisualFrame();
+        OnSimulationTick();
     }
+
+    /// <summary>After the fixed 100 Hz step/sync; subclasses advance tick-driven particles.</summary>
+    protected virtual void OnSimulationTick() { }
 
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal) =>
         ActorSimulation.ApplyDamage(State, amount, kind, Host);
@@ -179,6 +184,12 @@ public abstract partial class Actor : Node2D
 
     public virtual void OnShieldBroken() { }
 
+    /// <summary>Original DropArm; the scene bridge forwards the simulation event.</summary>
+    public virtual void OnArmDropped() { }
+
+    /// <summary>Original DropHead; the scene bridge forwards the simulation event.</summary>
+    public virtual void OnHeadDropped() { }
+
     public virtual void OnActorEvent(in ActorEvent evt)
     {
         if (evt.ActorHandle != State.Handle)
@@ -190,6 +201,12 @@ public abstract partial class Actor : Node2D
                 break;
             case ActorEventType.Died:
                 ApplyVisualState();
+                break;
+            case ActorEventType.ArmDropped:
+                OnArmDropped();
+                break;
+            case ActorEventType.HeadDropped:
+                OnHeadDropped();
                 break;
         }
     }

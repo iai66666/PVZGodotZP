@@ -64,9 +64,13 @@ public static class ActorSimulation
     {
         if (actor is null || host is null)
             return;
-        if (!actor.AiEnabled || actor.IsPreview)
-            return;
+        // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
+        {
+            StepDeath(actor, host);
+            return;
+        }
+        if (!actor.AiEnabled || actor.IsPreview)
             return;
 
         actor.AgeTicks++;
@@ -87,9 +91,20 @@ public static class ActorSimulation
         if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying)
         {
             actor.MarkDying();
+            actor.BeginDeath(host);
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
+    }
+
+    public static void StepDeath(ActorInstance actor, IActorHost host)
+    {
+        if (actor is null || host is null)
+            return;
+        if (!actor.AdvanceDeathTimeline())
+            return;
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
     }
 
     /// <summary>Applies damage and reports the scene events consistently (battle and preview).</summary>
@@ -98,8 +113,28 @@ public static class ActorSimulation
         var died = actor.ApplyDamage(amount, kind);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y));
+
+        // Original DropArm/DropHead both play FOLEY_LIMBS_POP at the threshold-crossing tick.
+        // The visual handler turns these events into the arm/head particle at the next sync.
+        if (actor.ConsumeArmDropPending())
+        {
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.ArmDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+            if (actor.Definition.DamageStates?.SoundCue is { Length: > 0 } armCue)
+                host.PlayCue(armCue);
+        }
+
+        if (actor.ConsumeHeadDropPending())
+        {
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
+            if (actor.Definition.DamageStates?.SoundCue is { Length: > 0 } headCue)
+                host.PlayCue(headCue);
+        }
+
         if (died)
         {
+            actor.BeginDeath(host);
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }

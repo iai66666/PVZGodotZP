@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Presentation.Actors;
 
@@ -81,11 +83,20 @@ public sealed partial class ZombieActor : Actor
     private bool _vaulting;
     private bool _gasping;
     private double _gaspSeconds;
+    private bool _armDropVisualApplied;
+    private bool _headDropVisualApplied;
+    private readonly List<LimbParticleNode> _limbParticles = new();
+    // The original particle system uses its own rand() stream, not the board/wave MT
+    // stream. A local deterministic stream keeps limb visuals from shifting wave RNG.
+    private readonly Mt19937 _limbRng = new(0x9E3779B9u);
+
+    public IReadOnlyList<LimbParticleNode> LimbParticles => _limbParticles;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
     protected override void OnBound()
     {
+        _limbRng.Seed(unchecked((uint)State.Handle * 2654435761u + (uint)(State.Row + 2) * 97u));
         if (State.IsPreview || !State.AiEnabled)
             ApplyIdleVariant();
         else
@@ -109,6 +120,20 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
 
+        // The simulation sets these state flags; the actual particle must be spawned from
+        // the current reanim track pose, so it happens on the next visual sync. Reading the
+        // state (rather than only the scene event) also keeps preview/headless paths exact.
+        if (State.ArmDropped && !_armDropVisualApplied)
+        {
+            _armDropVisualApplied = true;
+            ApplyArmDrop();
+        }
+        if (State.HeadDropped && !_headDropVisualApplied)
+        {
+            _headDropVisualApplied = true;
+            ApplyHeadDrop();
+        }
+
         if (State.IsPreview || !State.AiEnabled)
         {
             ApplyIdleVariant();
@@ -118,7 +143,17 @@ public sealed partial class ZombieActor : Actor
         if (State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
             Sprite.EndWalkSeek();
-            Sprite.PlayDeath();
+            if (State.Definition.Death is not null && State.DeathStarted)
+            {
+                // PLAY_ONCE_AND_HOLD, driven by the 100 Hz DeathTicks cursor: the same
+                // source frame at 30/60/144 render FPS.
+                Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame);
+                Sprite.SetDeathAlpha(State.CorpseAlpha);
+            }
+            else
+            {
+                Sprite.PlayDeath();
+            }
             return;
         }
 
@@ -194,5 +229,97 @@ public sealed partial class ZombieActor : Actor
         _gaspSeconds = 0.4d; // presentation-only bridge; original newspaper gasp timing TODO
         Sprite?.SetPaperVisible(false);
         Sprite?.PlayPaperGasp();
+    }
+
+    protected override void OnSimulationTick()
+    {
+        for (var i = _limbParticles.Count - 1; i >= 0; i--)
+        {
+            var particle = _limbParticles[i];
+            if (!GodotObject.IsInstanceValid(particle) || particle.IsQueuedForDeletion())
+            {
+                _limbParticles.RemoveAt(i);
+                continue;
+            }
+            if (particle.Finished)
+            {
+                particle.QueueFree();
+                _limbParticles.RemoveAt(i);
+                continue;
+            }
+            particle.StepTick();
+        }
+    }
+
+    private void ApplyArmDrop()
+    {
+        if (Sprite is null || State.Definition.DamageStates is not { } damageStates)
+            return;
+
+        Sprite.HideTracks(damageStates.ArmHideTracks);
+        if (!string.IsNullOrWhiteSpace(damageStates.ArmUpperTrack) &&
+            !string.IsNullOrWhiteSpace(damageStates.ArmUpperImage))
+            Sprite.SetTrackImageOverride(damageStates.ArmUpperTrack, damageStates.ArmUpperImage);
+
+        SpawnLimbParticle(damageStates.ArmParticle, damageStates.ArmTrack, new Vector2(45f, -37f));
+    }
+
+    private void ApplyHeadDrop()
+    {
+        if (Sprite is null || State.Definition.DamageStates is not { } damageStates)
+            return;
+
+        Sprite.HideTracksWithPrefix(damageStates.HeadHidePrefixes);
+        SpawnLimbParticle(damageStates.HeadParticle, damageStates.HeadTrack, new Vector2(11f, -75f));
+    }
+
+    private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback)
+    {
+        if (spec is null || Sprite is null)
+            return;
+        var texture = LimbParticleTextures.Load(spec.Image);
+        if (texture is null)
+        {
+            GD.PushWarning($"ZOMBIE limb particle texture missing: {spec.Image}");
+            return;
+        }
+
+        var local = fallback;
+        if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
+            local = body.GetTrackPointLocal(track);
+
+        var world = IsInsideTree() && Sprite.IsInsideTree()
+            ? Sprite.ToGlobal(local)
+            : new Vector2(State.X, State.Y) + Sprite.Position + local;
+
+        var node = new LimbParticleNode
+        {
+            Name = $"LimbParticle_{track}",
+            ManualStep = true,
+        };
+        node.Configure(texture, LimbParticleState.Spawn(spec, world.X, world.Y, _limbRng));
+
+        var parent = GetParent();
+        if (parent is not null)
+        {
+            parent.AddChild(node);
+            node.GlobalPosition = world;
+        }
+        else
+        {
+            AddChild(node);
+            node.Position = world - new Vector2(State.X, State.Y);
+        }
+
+        node.ZIndex = ZIndex + 1;
+        // Do not advance here: OnSimulationTick advances every live particle once for
+        // this 100 Hz tick, matching SpawnParticle -> UpdateParticle on the spawn tick.
+        _limbParticles.Add(node);
+
+        TreeExiting += () =>
+        {
+            if (GodotObject.IsInstanceValid(node))
+                node.QueueFree();
+        };
     }
 }

@@ -95,6 +95,17 @@ public sealed class ActorDefinition
     public AttachmentDefinition? Attachment { get; set; }
     public AppearanceDefinition? Appearance { get; set; }
 
+    /// <summary>
+    /// Original body damage thresholds. Zombie::UpdateDamageStates @0x52A470:
+    /// mBodyHealth &lt; 2/3 mBodyMaxHealth drops the arm (and mBodyHealth must be &gt; 0);
+    /// mBodyHealth &lt; 1/3 mBodyMaxHealth drops the head. Only actors with this block
+    /// opt into the behaviour; every other zombie keeps the legacy path.
+    /// </summary>
+    public DamageStateDefinition? DamageStates { get; set; }
+
+    /// <summary>Original death contract (PlayDeathAnim/UpdateDeath). Null keeps the legacy path.</summary>
+    public DeathDefinition? Death { get; set; }
+
     public List<ComponentDefinition> Components { get; set; } = new();
 
     public ActorImplementationStatus Status { get; set; } = ActorImplementationStatus.DataOnly;
@@ -192,6 +203,127 @@ public sealed class AppearanceDefinition
     public List<string> ForcedHiddenTracks { get; set; } = new();
 
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Original critical body-damage state. Evidence: Zombie::UpdateDamageStates @0x52A470,
+/// Zombie::DropArm @0x529EF0, Zombie::DropHead @0x529A30 (EN 1.0.0.1051).
+/// </summary>
+public sealed class DamageStateDefinition
+{
+    /// <summary>mBodyHealth &lt; ArmNumerator/ArmDenominator * max, and health &gt; 0.</summary>
+    public int ArmNumerator { get; set; } = 2;
+    public int ArmDenominator { get; set; } = 3;
+
+    /// <summary>mBodyHealth &lt; HeadNumerator/HeadDenominator * max (0 included).</summary>
+    public int HeadNumerator { get; set; } = 1;
+    public int HeadDenominator { get; set; } = 3;
+
+    /// <summary>Track used for the arm particle origin (original "Zombie_outerarm_lower").</summary>
+    public string ArmTrack { get; set; } = "Zombie_outerarm_lower";
+    public List<string> ArmHideTracks { get; set; } = new();
+
+    /// <summary>Original SetImageOverride("Zombie_outerarm_upper", IMAGE_..._UPPER2).</summary>
+    public string ArmUpperTrack { get; set; } = string.Empty;
+    public string ArmUpperImage { get; set; } = string.Empty;
+
+    /// <summary>Track used for the head particle origin (original "anim_head1").</summary>
+    public string HeadTrack { get; set; } = "anim_head1";
+    public List<string> HeadHidePrefixes { get; set; } = new();
+
+    /// <summary>Original FOLEY_LIMBS_POP; the project cue maps to limbs_pop.ogg.</summary>
+    public string SoundCue { get; set; } = "zombie_died";
+
+    public LimbParticleDefinition? HeadParticle { get; set; }
+    public LimbParticleDefinition? ArmParticle { get; set; }
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Exact particle contract for PARTICLE_ZOMBIE_HEAD / PARTICLE_ZOMBIE_ARM
+/// (particles/ZombieHead.xml.compiled and ZombieArm.xml.compiled). The original
+/// particle update runs at the board's 100 Hz tick: fields, then position += velocity,
+/// then spin; see PvzpParticle.cpp UpdateParticle (GOTY cross-check).
+/// </summary>
+public sealed class LimbParticleDefinition
+{
+    public string Image { get; set; } = string.Empty;
+    public int DurationTicks { get; set; } = 180;
+
+    /// <summary>FIELD_ACCELERATION y * 0.01 per tick (17 -&gt; 0.17 px/tick^2).</summary>
+    public float GravityPerTick { get; set; } = 0.17f;
+
+    /// <summary>FIELD_GROUND_CONSTRAINT y: ground = spawnY + this.</summary>
+    public float GroundOffsetY { get; set; } = 90f;
+
+    /// <summary>launchSpeed * 0.01 (330 -&gt; 3.3 px/tick).</summary>
+    public float LaunchSpeed { get; set; } = 3.3f;
+    public float LaunchAngleMin { get; set; } = 150f;
+    public float LaunchAngleMax { get; set; } = 185f;
+
+    /// <summary>mParticleSpinSpeed * 0.01 degrees per tick, linearly to zero at the stop time.</summary>
+    public float SpinSpeedMin { get; set; } = -720f;
+    public float SpinSpeedMax { get; set; } = 720f;
+    public float SpinSpeedStopAt { get; set; } = 0.4f;
+
+    public float Scale { get; set; } = 0.8f;
+
+    /// <summary>systemAlpha is 1 until this normalized time, then linearly to 0 at 1.</summary>
+    public float AlphaHoldUntil { get; set; } = 0.95f;
+
+    /// <summary>collisionReflect: value until FadeStart, linearly to 0 at StopAt.</summary>
+    public float CollisionReflect { get; set; } = 0.3f;
+    public float CollisionReflectFadeStart { get; set; } = 0.4f;
+    public float CollisionReflectStopAt { get; set; } = 0.5f;
+
+    /// <summary>collisionSpin / 1000: random value in [min,max] until StopAt, then 0.</summary>
+    public float CollisionSpinMin { get; set; } = -3f;
+    public float CollisionSpinMax { get; set; } = -6f;
+    public float CollisionSpinStopAt { get; set; } = 0.4f;
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Original death contract. PlayDeathAnim @0x533240: default rate RandRangeFloat(24,30),
+/// Rand(100) &gt; 50 chooses anim_death2 when the track exists, PlayReanim(...,
+/// PLAY_ONCE_AND_HOLD). UpdateDeath sets mZombieFade=100 (pool 10); Update decrements it
+/// every 100 Hz tick and DieNoLoot()s at 0; draw alpha = clamp(255*fade/10, 0, 255).
+/// </summary>
+public sealed class DeathDefinition
+{
+    public string Animation { get; set; } = "anim_death";
+    public int AnimationFrames { get; set; } = 39;
+
+    public string AlternativeAnimation { get; set; } = "anim_death2";
+    public int AlternativeAnimationFrames { get; set; } = 33;
+
+    /// <summary>Rand(100) &gt; this chooses the alternative clip (original 50).</summary>
+    public int AlternativeThreshold { get; set; } = 50;
+
+    public float RateMin { get; set; } = 24f;
+    public float RateMax { get; set; } = 30f;
+
+    /// <summary>
+    /// mZombieFade initial value on land (original 100 ticks = 1 s); 0 removes the actor
+    /// on the tick the death clip finishes (optional hold-only mode).
+    /// </summary>
+    public int HoldTicks { get; set; } = 100;
+    public int PoolHoldTicks { get; set; } = 10;
+
+    /// <summary>
+    /// Original draw uses 255*fade/10, so only the last 10 ticks visually fade.
+    /// 0 disables alpha fading entirely.
+    /// </summary>
+    public int FadeAlphaTicks { get; set; } = 10;
+
+    public string Evidence { get; set; } = string.Empty;
+
+    public int FramesFor(string animation) =>
+        string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
+            ? AlternativeAnimationFrames
+            : AnimationFrames;
 }
 
 /// <summary>

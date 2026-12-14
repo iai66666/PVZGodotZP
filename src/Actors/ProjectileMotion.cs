@@ -23,6 +23,35 @@ public sealed class ProjectileInstance
 
 public readonly record struct ProjectileTarget(long Handle, float X, float Y, int Row, bool Alive);
 
+/// <summary>
+/// Original 1.0.0.1051 projectile/zombie hit boxes (Lawn/Projectile.cpp, Lawn/Zombie.cpp):
+/// mPosX/mPosY is the top-left of the 28x28 projectile image; the collision body is 40x40.
+/// Pea-family projectiles extend 15 px to the left: Rect(mX-15, mY, 40+15, 40).
+/// A normal zombie body is Rect(mX+36, mY+bodyY, 42, 115). Collision uses overlap &gt;= 0,
+/// so the first forward-pea contact is mX + 40 == zombieX + 36, i.e. mX == zombieX - 4.
+/// </summary>
+public static class ProjectileCollision
+{
+    public const float BodySize = 40f;
+    public const float PeaLeftExtend = 15f;
+    public const float ZombieBodyLeft = 36f;
+    public const float ZombieBodyWidth = 42f;
+    public const float ZombieBodyHeight = 115f;
+
+    public static bool IsPeaFamily(string? projectileId) =>
+        string.Equals(projectileId, "PEA", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(projectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(projectileId, "ZOMBIE_PEA", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Horizontal overlap of GetProjectileRect() with GetZombieRect().</summary>
+    public static bool OverlapsZombieBody(float projectileX, float zombieX, bool peaFamily)
+    {
+        var left = projectileX - (peaFamily ? PeaLeftExtend : 0f);
+        var right = projectileX + BodySize;
+        return right >= zombieX + ZombieBodyLeft && left <= zombieX + ZombieBodyLeft + ZombieBodyWidth;
+    }
+}
+
 /// <summary>Generic straight-line projectile component (pea/snow pea/puff share it).</summary>
 public static class ProjectileMotion
 {
@@ -43,18 +72,20 @@ public static class ProjectileMotion
         out ProjectileTarget hit)
     {
         hit = default;
-        var bestDistance = float.MaxValue;
+        var bestX = float.MaxValue;
+        var peaFamily = ProjectileCollision.IsPeaFamily(projectile.Definition.Id);
         foreach (var target in targets)
         {
             if (!target.Alive || target.Row != projectile.Row)
                 continue;
-            var distance = Math.Abs(target.X - projectile.X);
-            if (distance > projectile.Definition.HitRadius || distance >= bestDistance)
+            if (!ProjectileCollision.OverlapsZombieBody(projectile.X, target.X, peaFamily))
                 continue;
-            bestDistance = distance;
+            if (target.X >= bestX)
+                continue;
+            bestX = target.X;
             hit = target;
         }
 
-        return bestDistance < float.MaxValue;
+        return bestX < float.MaxValue;
     }
 }

@@ -14,6 +14,10 @@ public enum ActorEventType
     Explosion,
     Chomp,
     Damaged,
+    /// <summary>mBodyHealth &lt; 2/3 max: original DropArm (particle + FOLEY_LIMBS_POP).</summary>
+    ArmDropped,
+    /// <summary>mBodyHealth &lt; 1/3 max: original DropHead (head particle + FOLEY_LIMBS_POP).</summary>
+    HeadDropped,
     Died,
     Removed,
     StateChanged,

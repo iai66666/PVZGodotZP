@@ -2,6 +2,7 @@ using System.Globalization;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -25,6 +26,10 @@ public partial class LevelScene : Control
     private const int SeedPacketY = 8;
     private const int SeedPacketWidth = 50;
     private const int SeedPacketHeight = 70;
+    // ReanimPlayer transform-origin correction so its content lands on the original
+    // cached-mower ink bbox. Calibrated against en_24 row2: x=0..43, y=331..380.
+    private const float MowerScreenOffsetX = 14f;
+    private const float MowerScreenOffsetY = 1f;
     private static readonly Rect2 MenuRect = new(681, 0, 117, 28);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
@@ -59,6 +64,7 @@ public partial class LevelScene : Control
     private Node2D _sodRollLayer = null!;
     private LevelSodParticleNode _sodParticles = null!;
     private LevelDrawLayer _hudLayer = null!;
+    private LevelDrawLayer _tooltipLayer = null!;
     private LevelDrawLayer _overlayLayer = null!;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
@@ -84,7 +90,9 @@ public partial class LevelScene : Control
     private bool _notMigrated;
     private LevelDrawLayer? _notMigratedLayer;
     private bool _paused;
-    private int _sunFlashCounter;
+    // Source SeedPacket::MouseDown sets mOutOfMoneyCounter=70 on a failed purchase;
+    // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
+    private int _sunMoneyFlashUntilTick = -1;
     private bool _mute;
     private int _maxFps = 60;
     private int _selftestFailures;
@@ -228,6 +236,7 @@ public partial class LevelScene : Control
         // actors and below HUD (50).
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
+        ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
         // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
         // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
         // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
@@ -252,6 +261,13 @@ public partial class LevelScene : Control
         _hudLayer.ZIndex = 50;
         _hudLayer.DrawAction = DrawHud;
         AddChild(_hudLayer);
+
+        // Board::Draw paints mToolTip last, above suns/UI. Keep it above SunLayer's
+        // effective z=56 but below the pause/Ready overlay (z=60).
+        _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _tooltipLayer.ZIndex = 58;
+        _tooltipLayer.DrawAction = DrawTooltip;
+        AddChild(_tooltipLayer);
 
         _overlayLayer = new LevelDrawLayer { Name = "OverlayLayer", MouseFilter = MouseFilterEnum.Ignore };
         _overlayLayer.ZIndex = 60;
@@ -420,8 +436,6 @@ public partial class LevelScene : Control
         _frames++;
         if (!_paused)
             _runtime.Advance(delta);
-        if (_sunFlashCounter > 0)
-            _sunFlashCounter--;
         if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
             ConfirmChooser(AllChooserPool());
         _entityRoot.Position = new Vector2(-_runtime.CameraX, 0f);
@@ -431,6 +445,7 @@ public partial class LevelScene : Control
         _stageLayer.QueueRedraw();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
+        _tooltipLayer.QueueRedraw();
         _overlayLayer.QueueRedraw();
         _sodParticles.QueueRedraw();
 
@@ -456,11 +471,11 @@ public partial class LevelScene : Control
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
-            // Reanim content extends ~60 px to the right of the transform origin. Shift
-            // the node so the visible car front ends near x=-15 and never covers grass.
-            // Y is the source cached anchor (mPosY+19); the previous +10 made the wheel
-            // bottoms sit 10-11 px below the reference lawn rows.
-            player.Position = new Vector2(drawX - camera - 26f, drawY);
+            // Reanim content extends right of the transform origin. With the reference
+            // row2 ink bbox (0..43,331..380) this offset is 14 px right and 1 px up from
+            // the previous -26/0 placement; the car bottom then sits on the turf bottom
+            // and the source shadow anchor (mPosX-7, mPosY+47) stays under the body.
+            player.Position = new Vector2(drawX - camera - MowerScreenOffsetX, drawY - MowerScreenOffsetY);
         }
 
         if (_sodRoll != null)
@@ -571,6 +586,7 @@ public partial class LevelScene : Control
         {
             _ = motion;
             _hudLayer.QueueRedraw();
+            _tooltipLayer.QueueRedraw();
             _overlayLayer.QueueRedraw();
             return;
         }
@@ -623,7 +639,7 @@ public partial class LevelScene : Control
         {
             if (!CardArtRect(i).Grow(4).HasPoint(position))
                 continue;
-            _runtime.SelectBattleCard(i);
+            SelectBattleCardFromInput(i);
             return;
         }
 
@@ -634,6 +650,23 @@ public partial class LevelScene : Control
             return;
         if (_runtime.SelectedCard >= 0)
             _runtime.TryPlantSelected(gridX, gridY);
+    }
+
+    /// <summary>
+    /// SeedPacket::MouseDown: a failed lift plays SOUND_BUZZER; only the
+    /// out-of-money branch also sets mOutOfMoneyCounter=70.
+    /// </summary>
+    private void SelectBattleCardFromInput(int slot)
+    {
+        if (slot < 0 || slot >= _runtime.BattleCards.Count)
+            return;
+        if (_runtime.SelectBattleCard(slot))
+            return;
+
+        var card = _runtime.BattleCards[slot];
+        _audio.PlaySfx("buzzer.ogg", -8f);
+        if (_runtime.Sun < card.Cost)
+            _sunMoneyFlashUntilTick = _runtime.Tick + 70;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -667,7 +700,7 @@ public partial class LevelScene : Control
             {
                 if (_runtime.Phase == LevelPhase.Battle)
                 {
-                    _runtime.SelectBattleCard((int)key.Keycode - (int)Key.Key1);
+                    SelectBattleCardFromInput((int)key.Keycode - (int)Key.Key1);
                     AcceptEvent();
                 }
                 break;
@@ -860,10 +893,16 @@ public partial class LevelScene : Control
                 // baked outline; a separate offset rect made the card look like it had a
                 // black drop shadow inside the bank.
 
+                // Source SeedPacket::Draw: insufficient sun (CanTakeSunMoney false)
+                // colorizes the whole packet with grayness 128, alpha untouched.
+                var unaffordable = _runtime.Phase == LevelPhase.Battle && card.Cost > 0 &&
+                                   _runtime.Sun < card.Cost;
+                var packetTint = unaffordable ? new Color(128 / 255f, 128 / 255f, 128 / 255f) : Colors.White;
+
                 var packet = CardPacket(card.SeedId);
                 if (packet != null)
                 {
-                    canvas.DrawTextureRect(packet, art, false);
+                    canvas.DrawTextureRect(packet, art, false, packetTint);
                 }
                 else
                 {
@@ -887,8 +926,8 @@ public partial class LevelScene : Control
                     canvas.DrawRect(new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight),
                         new Color(0f, 0f, 0f, 0.55f));
                 }
-                // Do not dim affordable/unselected packets. Source SeedBank::Draw only
-                // flashes the packet when a click fails; it has no "always dark" state.
+                // Unaffordable packets were already grayed above with the source 128
+                // colorize; a failed click only adds the buzzer + sun-counter flash.
 
                 if (card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex)
                     canvas.DrawRect(art.Grow(1), new Color(1f, 0.92f, 0.35f, 0.8f), false, 2);
@@ -903,7 +942,7 @@ public partial class LevelScene : Control
                 // (39,73.5) is the same glyph placement (pixel-verified vs EN/CN 1-1).
                 _fontSun.DrawCentered(canvas, sun.ToString(CultureInfo.InvariantCulture),
                     new Vector2(SeedBankX + 39, 73.5f + bankOffset), 1.0f,
-                    _sunFlashCounter > 0 ? new Color(0.75f, 0f, 0f) : Colors.Black);
+                    SunMoneyIsRed() ? new Color(1f, 0f, 0f) : Colors.Black);
             }
 
             DrawMenuButton(canvas);
@@ -963,6 +1002,144 @@ public partial class LevelScene : Control
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
         }
         DrawPauseOverlay(canvas);
+    }
+
+    /// <summary>SeedBank::Draw: red while mOutOfMoneyCounter &gt; 0 and counter%20 &lt; 10.</summary>
+    private static bool SunMoneyFlashOn(int remainingTicks) =>
+        remainingTicks > 0 && remainingTicks % 20 < 10;
+
+    private bool SunMoneyIsRed() => SunMoneyFlashOn(_sunMoneyFlashUntilTick - _runtime.Tick);
+
+    private int HoveredCardSlot()
+    {
+        if (_runtime.Phase != LevelPhase.Battle || _runtime.SeedBankSlideOffsetY < -70f)
+            return -1;
+        var mouse = GetLocalMousePosition();
+        if (!new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(mouse))
+            return -1;
+        var count = Math.Min(_runtime.BattleCards.Count, BankSlotCount());
+        for (var slot = 0; slot < count; slot++)
+        {
+            if (CardArtRect(slot).HasPoint(mouse))
+                return slot;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Board::UpdateToolTip: the tooltip is refreshed on every 100 Hz board update
+    /// (no hover delay), centered under the packet at y=packet+70, fill #FFFFC8,
+    /// 1 px black border, FONT_PICO129 body. A seed packet has an empty title; the
+    /// label is the plant name and the red warning is only WAITING_FOR_SEED /
+    /// NOT_ENOUGH_SUN.
+    /// </summary>
+    private void DrawTooltip(CanvasItem canvas)
+    {
+        if (_paused)
+            return;
+        var slot = HoveredCardSlot();
+        if (slot < 0)
+            return;
+
+        var card = _runtime.BattleCards[slot];
+        var font = _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
+        if (font == null)
+            return;
+        // PICO129 LayerSetAscent=12; the CN cn12 atlas is also a 12 px font.
+        const int ascent = 12;
+        var name = CardDisplayName(card.SeedId);
+        string warning;
+        if (card.CooldownTicks > 0)
+            warning = _loc.Text("WAITING_FOR_SEED", "Recharging...");
+        else if (_runtime.Sun < card.Cost)
+            warning = _loc.Text("NOT_ENOUGH_SUN", "Not enough sun!");
+        else
+            warning = string.Empty;
+
+        var maxWidth = Math.Max(font.Measure(name, 1f), font.Measure(warning, 1f));
+        var wrapWidth = Math.Max(maxWidth - 30f, 100f);
+        var lines = WrapTooltipLines(font, name, wrapWidth);
+        foreach (var line in lines)
+            maxWidth = Math.Max(maxWidth, font.Measure(line, 1f));
+
+        var width = maxWidth + 10f;
+        var height = 6f;
+        if (warning.Length > 0)
+            height += ascent + 2f;
+        height += lines.Count * ascent + lines.Count * 2f - 2f;
+
+        var art = CardArtRect(slot);
+        var x = Mathf.Clamp(art.Position.X + (SeedPacketWidth - width) * 0.5f, 0f,
+            ReferenceWidth - width);
+        var y = Mathf.Clamp(art.End.Y, 0f, ReferenceHeight - height);
+        var rect = new Rect2(x, y, width, height);
+        canvas.DrawRect(rect, new Color(1f, 1f, 200 / 255f));
+        canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+
+        var penY = y + 1f;
+        if (warning.Length > 0)
+        {
+            DrawTooltipLine(canvas, font, warning, x, width, penY, ascent + 2f, new Color(1f, 0f, 0f));
+            penY += ascent + 2f;
+        }
+        foreach (var line in lines)
+        {
+            DrawTooltipLine(canvas, font, line, x, width, penY, ascent + 2f, Colors.Black);
+            penY += ascent + 2f;
+        }
+    }
+
+    private static void DrawTooltipLine(CanvasItem canvas, MenuFont font, string text, float boxX,
+        float boxWidth, float lineTop, float lineHeight, Color color)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        // Source ToolTipWidget::Draw centers the string by advance width on a baseline
+        // one ascent below the line top. Center the ink box in the same line slot so
+        // the CN 12 px atlas (yoffset=-10) stays inside the cream box.
+        font.DrawCentered(canvas, text, new Vector2(boxX + boxWidth * 0.5f, lineTop + lineHeight * 0.5f),
+            1f, color);
+    }
+
+    private static List<string> WrapTooltipLines(MenuFont font, string text, float wrapWidth)
+    {
+        var result = new List<string>();
+        foreach (var paragraph in text.Split('\n'))
+        {
+            if (font.Measure(paragraph, 1f) <= wrapWidth)
+            {
+                result.Add(paragraph);
+                continue;
+            }
+            var line = string.Empty;
+            foreach (var character in paragraph)
+            {
+                var candidate = line + character;
+                if (line.Length > 0 && font.Measure(candidate, 1f) > wrapWidth)
+                {
+                    result.Add(line);
+                    line = character == ' ' ? string.Empty : character.ToString();
+                }
+                else
+                {
+                    line = candidate;
+                }
+            }
+            if (line.Length > 0)
+                result.Add(line);
+        }
+        if (result.Count == 0)
+            result.Add(string.Empty);
+        return result;
+    }
+
+    private string CardDisplayName(string seedId)
+    {
+        var localized = _loc.Text(seedId, string.Empty);
+        if (!string.IsNullOrEmpty(localized) && !string.Equals(localized, seedId, StringComparison.Ordinal))
+            return localized;
+        var words = seedId.Replace('_', ' ').ToLowerInvariant();
+        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(words);
     }
 
     private void DrawMenuButton(CanvasItem canvas)
@@ -1307,6 +1484,11 @@ public partial class LevelScene : Control
         Check("mower idle cached +6/+19 scale 0.85",
             LevelSceneMath.MowerIdleDrawAnchor(10f, 300f) == (16f, 319f) &&
             Math.Abs(LevelSceneMath.MowerIdleScale - 0.85f) < 1e-6);
+        Check("sun money flash is 70 ticks, red windows counter%20<10",
+            !SunMoneyFlashOn(70) && SunMoneyFlashOn(69) && SunMoneyFlashOn(60) &&
+            !SunMoneyFlashOn(59) && SunMoneyFlashOn(49) && !SunMoneyFlashOn(39) &&
+            SunMoneyFlashOn(29) && !SunMoneyFlashOn(19) && SunMoneyFlashOn(9) &&
+            !SunMoneyFlashOn(0));
         Check("card packet is the bright CN bank art (not the dark flash capture)",
             _definition.Ui!.CardPackets.TryGetValue("PEASHOOTER", out var packetName) &&
             packetName == "packet_peashooter_cn.png" &&
@@ -1656,7 +1838,7 @@ public partial class LevelProjectileLayer : Node2D
         foreach (var projectile in Source())
         {
             if (Texture != null)
-                DrawTextureRect(Texture, new Rect2(projectile.X - 14f, projectile.Y - 14f, 28f, 28f), false);
+                DrawTextureRect(Texture, new Rect2(projectile.X, projectile.Y, 28f, 28f), false);
             else
                 DrawCircle(new Vector2(projectile.X, projectile.Y), 8f, new Color(0.55f, 0.9f, 0.2f));
         }

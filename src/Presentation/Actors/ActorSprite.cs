@@ -173,6 +173,43 @@ public abstract partial class ActorSprite : Node2D
             HideTrack(track);
     }
 
+    /// <summary>Original ReanimShowPrefix(prefix, HIDDEN): hide anim_head/anim_hair/anim_tongue.</summary>
+    public void HideTracksWithPrefix(IEnumerable<string>? prefixes)
+    {
+        if (prefixes is null)
+            return;
+        foreach (var prefix in prefixes)
+        {
+            if (string.IsNullOrWhiteSpace(prefix))
+                continue;
+            foreach (var track in EnumerateTrackNames(Body))
+            {
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    HideTrack(track);
+            }
+            foreach (var track in EnumerateTrackNames(Head))
+            {
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    HideTrack(track);
+            }
+            foreach (var track in EnumerateTrackNames(Companion))
+            {
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    HideTrack(track);
+            }
+        }
+    }
+
+    public bool SetTrackImageOverride(string track, string imageSymbol)
+    {
+        if (string.IsNullOrWhiteSpace(track) || string.IsNullOrWhiteSpace(imageSymbol))
+            return false;
+        var changed = Body?.SetTrackImageOverride(track, imageSymbol) ?? false;
+        changed |= Head?.SetTrackImageOverride(track, imageSymbol) ?? false;
+        changed |= Companion?.SetTrackImageOverride(track, imageSymbol) ?? false;
+        return changed;
+    }
+
     /// <summary>External preview hide list: persistent even if the appearance variant tries to reveal the track.</summary>
     public void HideTracksLocked(IEnumerable<string>? tracks)
     {
@@ -349,6 +386,38 @@ public abstract partial class ActorSprite : Node2D
             return false;
         EndAllSeek();
         return PlayBody(_visual.Death, false, speed);
+    }
+
+    /// <summary>
+    /// Seek the original one-shot death clip from the 100 Hz state cursor. The clip is
+    /// PLAY_ONCE_AND_HOLD, so the cursor stops at the last source frame.
+    /// </summary>
+    public bool SeekDeathFrame(string animation, float localFrame)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (!PlayBody(animation, false, 1f))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        return true;
+    }
+
+    /// <summary>Original mZombieFade alpha applied to the whole reanim.</summary>
+    public void SetDeathAlpha(float alpha)
+    {
+        Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+    }
+
+    private static IEnumerable<string> EnumerateTrackNames(ReanimPlayer? player)
+    {
+        if (player?.Definition is { } definition)
+        {
+            foreach (var track in definition.Tracks)
+                yield return track.Name;
+        }
     }
 
     public void SetPaperVisible(bool visible)
