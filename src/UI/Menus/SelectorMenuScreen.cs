@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -907,6 +908,12 @@ public partial class SelectorMenuScreen : Control
     {
         if (stream == null)
             return;
+        // Global SFX pool: the selector's one-shots survive the RequestBattle scene change.
+        if (AudioDirector.Instance != null)
+        {
+            AudioDirector.Instance.PlaySfx(stream);
+            return;
+        }
         var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Sfx") };
         AddChild(player);
         player.Finished += player.QueueFree;

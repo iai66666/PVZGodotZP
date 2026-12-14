@@ -100,14 +100,13 @@ pwsh ./scripts/pck-list.ps1 build\PVZGodotZP.pck -Summary
 
 `assets_local/` 已在 `.gitignore` 中，仓库与发布包都不应包含原版图片、音频、reanim、字体或文本。
 
-## 5. 外部素材根（1-1 战斗场景）
+## 5. 外部素材根（LevelScene）
 
-战斗场景默认从 `res://assets_local/generated/battle_1_1` 读取素材。公开构建不包含该目录，
-因此需要由用户在本机提供自己的素材根，按以下优先级解析：
+LevelScene 复用已验收的 `startup_slice` 素材根（`MenuAssets`/`ReanimAssetLibrary`），默认
+`res://assets_local/generated/startup_slice`。公开构建不包含该目录，需要用户在本机提供：
 
-1. 命令行 `--asset-root=<path>`
-2. 环境变量 `PVZ_BATTLE_ASSET_ROOT`
-3. `res://assets_local/generated/battle_1_1`
+1. 环境变量 `PVZ_STARTUP_ASSET_ROOT`
+2. `res://assets_local/generated/startup_slice`
 
 路径接受 `res://`、`user://`、绝对路径和相对路径（相对仓库根）。
 运行时通过 `Image.LoadFromFile` 直接读磁盘，所以**导出后的游戏可以用绝对路径加载外部素材**，
@@ -118,18 +117,18 @@ pwsh ./scripts/pck-list.ps1 build\PVZGodotZP.pck -Summary
 开发/自动化钩子 `--scene=res://...`，在 Boot 启动后切换到指定场景，因此导出后的自测命令写成：
 
 ```powershell
-$root = "D:\all\项目\PVZGodotZP\assets_local\generated\battle_1_1"
+$root = "D:\all\项目\PVZGodotZP\assets_local\generated\startup_slice"
 
 # 方式一：命令行参数
-.\build\PVZGodotZP.console.exe --headless -- --scene=res://src/Scenes/BattleScene.tscn --self-test --asset-root=$root
+.\build\PVZGodotZP.console.exe --headless -- --scene=res://src/Scenes/LevelScene.tscn --selftest
 
 # 方式二：环境变量
-$env:PVZ_BATTLE_ASSET_ROOT = $root
-.\build\PVZGodotZP.console.exe --headless -- --scene=res://src/Scenes/BattleScene.tscn --self-test
+$env:PVZ_STARTUP_ASSET_ROOT = $root
+.\build\PVZGodotZP.console.exe --headless -- --scene=res://src/Scenes/LevelScene.tscn --selftest
 ```
 
-`--self-test` 会驱动真实的点击/种植/收集阳光/铲子/暂停/重开路径，最后打印
-`SELFTEST SUMMARY passed=N failed=0` 并以退出码 0 结束；失败时退出码为 1。
+`--selftest` 会驱动 LevelScene 相机/街道/铺草/1-1 战斗路径，最后打印
+`LEVEL SELFTEST done passes=N failures=0` 并以退出码 0 结束；失败时退出码为 1。
 Reanim 调试场景另有 `PVZ_REANIM_ASSET_ROOT`（见 `src/Presentation/Reanim/README.md`）。
 
 ## 6. 验证清单
@@ -159,13 +158,15 @@ pwsh ./scripts/pck-list.ps1 build\PVZGodotZP.pck -Filter "assets_local*"
 - **PCK 独立**：`binary_format/embed_pck=false`，`.pck` 必须与 exe 同目录；改名/移动时要一起移动。
 - **C# 源码**：`dotnet/include_scripts_content=false` 不把 `.cs` 源码打进 PCK；但 `data_*\PVZGodotZP.dll`
   是托管程序集，仍可被反编译，不能当作源码保护。
-- **公开构建无素材**：Boot 场景可启动；BattleScene 需要用户提供 `--asset-root` 或
-  `PVZ_BATTLE_ASSET_ROOT`，否则只显示缺素材告警，不是发布缺陷。
+- **公开构建无素材**：Boot 场景可启动；LevelScene 需要 startup_slice 素材根（`PVZ_STARTUP_ASSET_ROOT` 或本地生成目录），否则显示缺素材告警，不是发布缺陷。
 - **测试工程不参与导出**：`.sln` 的 `ExportDebug`/`ExportRelease` 只映射主工程与 Core，
   `dotnet build PVZGodotZP.sln -c ExportRelease` 会出现 MSB4121（测试工程未映射）警告，属预期。
 - **构建产物不提交**：`build/`、`exports/`、`*.pck`、`*.zip`、`docs/evidence/` 均已在 `.gitignore`。
 
 ## 8. 实测记录（2026-12-13，本机）
+
+> 历史记录：下表为旧 `BattleScene --self-test` 时期的导出实测；旧场景已按审计删除。
+> 新 LevelScene 的 1-1 自测见 `docs/LEVEL_SCENE.md`（40 PASS/0 FAIL）。
 
 环境：Godot `4.8.stable.mono.official.6b1d9928d`、.NET SDK `10.0.405`、Windows x64；
 模板目录 `%APPDATA%\Godot\export_templates\4.8.stable.mono`。

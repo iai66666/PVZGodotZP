@@ -13,6 +13,7 @@
     <Compile Remove="src/Core/**/*.cs" />
     <Compile Remove="src/Data/**/*.cs" />
     <Compile Remove="src/Simulation/**/*.cs" />
+    <Compile Remove="src/Actors/**/*.cs" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 

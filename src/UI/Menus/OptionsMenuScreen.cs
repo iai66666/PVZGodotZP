@@ -7,7 +7,7 @@ namespace PVZGodotZP.UI.Menus;
 /// pause hook. It draws the selector background behind the same OptionsOverlay
 /// used by the main menu, matching final/en_04_options.png.
 ///
-/// The BattleScene is intentionally untouched; a pause integration can add this
+/// The LevelScene can later host this as an in-battle pause overlay; a pause integration can add this
 /// scene (or just an OptionsOverlay child) without changing the menu code.
 /// </summary>
 public partial class OptionsMenuScreen : Control

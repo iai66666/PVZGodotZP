@@ -1,0 +1,332 @@
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Presentation.Actors;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>
+/// actor-runtime 的场景适配器：把 ActorCatalog + Godot Actor/Sprite 接到 LevelScene。
+/// 预览与战斗都走 Actor.Spawn 的同一条路径；预览只是 aiEnabled=false + isPreview=true。
+/// 场景只管 entityLayer 挂点、每 tick 推进、伤害/投射物请求转发；Actor 自己持世界坐标与状态。
+/// </summary>
+public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge
+{
+    private readonly Dictionary<long, Actor> _actors = new();
+    private readonly Dictionary<long, int> _dyingTicks = new();
+    private readonly List<ActorSpawnRequest> _requests = new();
+    private readonly LevelAssets _assets;
+    private readonly ActorCatalog? _catalog;
+    private Node2D? _entityLayer;
+    private IActorSceneHost? _host;
+    private int _activeCount;
+
+    public ActorSceneBridge(LevelAssets assets)
+    {
+        _assets = assets;
+        try
+        {
+            _catalog = ActorCatalog.LoadEmbedded();
+        }
+        catch (Exception exception)
+        {
+            Error = exception.Message;
+            GD.PrintErr($"LEVEL actor catalog failed: {exception.Message}");
+        }
+    }
+
+    public string Name => "actor-runtime";
+    public string? Error { get; }
+    public bool RendersVisuals => _catalog != null && _assets.ReanimLibrary != null;
+    public int ActiveCount => _activeCount;
+    public IReadOnlyList<ActorSpawnRequest> SpawnRequests => _requests;
+
+    public void Initialize(Node2D entityLayer, IActorSceneHost host)
+    {
+        _entityLayer = entityLayer;
+        _host = host;
+    }
+
+    public ActorSceneHandle Spawn(ActorSpawnRequest request)
+    {
+        if (!RendersVisuals || _host == null || _entityLayer == null ||
+            !ActorId.TryParse(request.ActorId, out var id))
+        {
+            return default;
+        }
+
+        try
+        {
+            var actor = Actor.Spawn(
+                id,
+                _catalog!,
+                _assets.ReanimLibrary!,
+                request.WorldX,
+                request.WorldY,
+                request.Row,
+                column: 0,
+                aiEnabled: request.AiEnabled,
+                isPreview: request.IsPreview,
+                host: this,
+                idleAnimation: request.IdleAnimation,
+                hideTracks: request.HideTracks,
+                parent: _entityLayer);
+            actor.State.IsPreview = request.IsPreview;
+            actor.State.AiEnabled = request.AiEnabled;
+            if (request.IsPreview)
+            {
+                // ZombieActor.OnBound plays walk; preview must stay in place on the idle loop.
+                actor.Sprite?.PlayBody(request.IdleAnimation, true, force: true);
+                actor.ZIndex = 5 + (int)Math.Clamp(request.WorldY / 20f, 0f, 40f);
+            }
+            else
+            {
+                actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
+            }
+            _actors[actor.Handle] = actor;
+            _requests.Add(request);
+            _activeCount = _actors.Count;
+            GD.Print($"LEVEL actor spawned id={id} handle={actor.Handle} x={request.WorldX:F1} " +
+                     $"y={request.WorldY:F1} row={request.Row} ai={request.AiEnabled} preview={request.IsPreview}");
+            return new ActorSceneHandle((int)actor.Handle, id.ToString(), request.WorldX, request.WorldY,
+                request.Row, request.AiEnabled);
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL actor spawn failed id={request.ActorId}: {exception}");
+            return default;
+        }
+    }
+
+    public void SetAiEnabled(ActorSceneHandle handle, bool enabled)
+    {
+        if (_actors.TryGetValue(handle.Id, out var actor))
+            actor.SetAiEnabled(enabled);
+    }
+
+    public void Remove(ActorSceneHandle handle)
+    {
+        if (!_actors.Remove(handle.Id, out var actor))
+            return;
+        if (GodotObject.IsInstanceValid(actor))
+        {
+            actor.Remove();
+            actor.QueueFree();
+        }
+        _activeCount = _actors.Count;
+    }
+
+    public void Tick(int tick)
+    {
+        _ = tick;
+        List<long>? finished = null;
+        foreach (var (handle, actor) in _actors)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            actor.Tick(this);
+            if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.State.RemoveRequested)
+            {
+                _dyingTicks.TryGetValue(handle, out var ticks);
+                _dyingTicks[handle] = ticks + 1;
+                if (ticks > 200 || actor.State.RemoveRequested)
+                    (finished ??= new List<long>()).Add(handle);
+            }
+        }
+        if (finished == null)
+            return;
+        foreach (var handle in finished)
+        {
+            if (_actors.Remove(handle, out var actor) && GodotObject.IsInstanceValid(actor))
+                actor.QueueFree();
+            _dyingTicks.Remove(handle);
+        }
+        _activeCount = _actors.Count;
+    }
+
+    public void Clear()
+    {
+        foreach (var actor in _actors.Values)
+        {
+            if (GodotObject.IsInstanceValid(actor))
+                actor.QueueFree();
+        }
+        _actors.Clear();
+        _dyingTicks.Clear();
+        _requests.Clear();
+        _activeCount = 0;
+        _entityLayer = null;
+        _host = null;
+    }
+
+    // IActorHost -----------------------------------------------------------------
+    public int TickValue => _host?.Tick ?? 0;
+    int IActorHost.Tick => _host?.Tick ?? 0;
+    public bool IsNight => _host?.Layout.Terrain is TerrainKind.Night or TerrainKind.Fog;
+    public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
+
+    public float GetRowY(int row)
+    {
+        var layout = _host?.Layout ?? new BoardLayout(TerrainKind.Day, 5);
+        var clamped = Math.Clamp(row, 0, layout.Rows - 1);
+        // Zombie reanim origin sits 40 px above the row baseline in the original view.
+        return BoardGeometry.GridToPixelY(0, clamped, layout.Terrain) - 40f;
+    }
+
+    public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
+                continue;
+            if (other.State.Row != actor.Row || other.State.X < actor.X - 20f)
+                continue;
+            if (best == null || other.State.X < best.X)
+                best = other.State;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health);
+        return true;
+    }
+
+    public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsPlant || !other.State.IsAlive)
+                continue;
+            if (other.State.Row != actor.Row || other.State.X > actor.X + 20f ||
+                actor.X - other.State.X > 60f)
+                continue;
+            if (best == null || other.State.X > best.X)
+                best = other.State;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health);
+        return true;
+    }
+
+    public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
+        int row, int direction)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage));
+    }
+
+    public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
+    {
+        if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))
+        {
+            if (ActorSimulation.ApplyDamage(victim.State, damage, kind, this))
+                GD.Print($"LEVEL actor died handle={target.Handle} by {source.ActorId}");
+        }
+        _host?.Report(new ActorSceneEvent("damage", (int)source.Handle, damage, source.ActorId.ToString()));
+    }
+
+    public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows)
+    {
+        var centerX = source.X;
+        var centerY = source.Y;
+        var radiusX = Math.Max(60f, (radiusColumns + 1) * 80f);
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            if (Math.Abs(snapshot.Row - source.Row) > Math.Max(0, radiusRows))
+                continue;
+            if (Math.Abs(snapshot.X - centerX) > radiusX)
+                continue;
+            ApplyDamageToActor(snapshot.Handle, damage, DamageKind.Explosion);
+        }
+        _host?.Report(new ActorSceneEvent("explosion", (int)source.Handle, damage,
+            $"r={radiusColumns}x{radiusRows}"));
+        _ = centerY;
+    }
+
+    public void SunRequest(ActorInstance source, int value, float x, float y)
+    {
+        _host?.SpawnSun(value, x, y);
+        _host?.Report(new ActorSceneEvent("sun", (int)source.Handle, value, $"{x:F1},{y:F1}"));
+    }
+
+    public void ChompRequest(ActorInstance source, ActorTarget target)
+    {
+        if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))
+            ActorSimulation.ApplyDamage(victim.State, 1800, DamageKind.Chomp, this);
+        _host?.Report(new ActorSceneEvent("chomp", (int)source.Handle, (int)target.Handle, source.ActorId.ToString()));
+    }
+
+    public void ReportActorEvent(in ActorEvent evt)
+    {
+        if (_actors.TryGetValue(evt.ActorHandle, out var actor) && GodotObject.IsInstanceValid(actor))
+            actor.OnActorEvent(evt);
+        _host?.Report(new ActorSceneEvent(evt.Type.ToString(), (int)evt.ActorHandle, evt.A, evt.ActorId.ToString()));
+    }
+
+    public void PlayCue(string cue) => _host?.PlayCue(cue);
+
+    // IActorSceneBridge extras ---------------------------------------------------
+    public bool TryGetActorIdForSeed(int seedIndex, out string actorId)
+    {
+        actorId = string.Empty;
+        try
+        {
+            if (_catalog == null)
+                return false;
+            actorId = _catalog.GetPlant(seedIndex).Id;
+            return true;
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    public bool TryGetActorIdForZombie(int typeIndex, out string actorId)
+    {
+        actorId = string.Empty;
+        try
+        {
+            if (_catalog == null)
+                return false;
+            actorId = _catalog.GetZombie(typeIndex).Id;
+            return true;
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    // IActorCombatBridge ---------------------------------------------------------
+    public IReadOnlyList<ActorSnapshot> SnapshotActors()
+    {
+        var list = new List<ActorSnapshot>(_actors.Count);
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
+                state.X, state.Y, state.Row, state.Health, state.IsAlive));
+        }
+        return list;
+    }
+
+    public bool ApplyDamageToActor(int handle, int damage, DamageKind kind)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        var died = ActorSimulation.ApplyDamage(actor.State, damage, kind, this);
+        if (died)
+            GD.Print($"LEVEL actor died handle={handle} damage={damage}");
+        return died;
+    }
+}

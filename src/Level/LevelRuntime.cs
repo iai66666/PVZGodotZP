@@ -1,0 +1,984 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+
+namespace PVZGodotZP.Level;
+
+public enum LevelPhase
+{
+    Intro,
+    Chooser,
+    LawnLay,
+    ReadySetPlant,
+    Battle,
+    Won,
+    Lost,
+}
+
+/// <summary>
+/// LevelScene 的唯一时间线/阶段机。Intro(街道相机) → 可选选卡(等待) → LawnLay(铺草+推车/卡槽入场)
+/// → 可选 ReadySetPlant → Battle。相机/铺草/音乐/音效全部由 LevelDefinition v3 驱动，不按关卡 id 分支。
+///
+/// 预览 Actor 与战斗 Actor 走同一个 <see cref="IActorSceneBridge"/>：intro 生成时 AiEnabled=false、
+/// idle；intro 结束按数据移除或启用 AI。投射物池与伤害回调归 LevelScene（本类只发请求）。
+/// </summary>
+public sealed class LevelRuntime : IActorSceneHost
+{
+    private readonly SimClock _clock = new();
+    private readonly Mt19937 _rng;
+    private readonly uint _seed;
+    private readonly List<ActorSceneHandle> _previewHandles = new();
+    private readonly List<ActorProjectileRequest> _projectileRequests = new();
+    private readonly List<ActorSceneEvent> _actorEvents = new();
+    private readonly List<string> _phaseLog = new();
+    private readonly LevelSceneMath.CameraTrack? _cameraTrack;
+    private readonly int _introEndTick;
+    private readonly int _sodStartTick;
+    private readonly int _sodEndTick;
+    private readonly int _lawnEndTick;
+    private readonly int _readyStartTick;
+    private readonly int _battleStartTick;
+    private bool _previewSpawned;
+    private bool _previewRemoved;
+    private bool _previewFadeTriggered;
+    private bool _battleMusicStarted;
+    private bool _readyCuePlayed;
+    private bool _sodFoleyPlayed;
+    private string _houseLabel = string.Empty;
+
+    public LevelRuntime(
+        GameData data,
+        LevelDefinition definition,
+        LevelPlan plan,
+        LevelAssets assets,
+        LevelAudioBridge audio,
+        IActorSceneBridge bridge,
+        Node2D entityLayer,
+        uint seed = 20261213,
+        string playerName = "Player")
+    {
+        Data = data;
+        Definition = definition;
+        Plan = plan;
+        Assets = assets;
+        Audio = audio;
+        Bridge = bridge;
+        _seed = seed;
+        _rng = new Mt19937(seed);
+        Bridge.Initialize(entityLayer, this);
+
+        var intro = definition.Intro;
+        _cameraTrack = intro?.Camera.Keyframes is { Count: > 0 } keyframes
+            ? new LevelSceneMath.CameraTrack(keyframes, intro.Camera.Easing)
+            : null;
+        _introEndTick = _cameraTrack?.LastTick ?? 0;
+        _sodStartTick = definition.Lawn?.SodRoll?.StartTick ?? _introEndTick;
+        _sodEndTick = definition.Lawn?.SodRoll?.EndTick ?? _sodStartTick;
+        var hasSod = definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
+        _lawnEndTick = hasSod ? Math.Max(_introEndTick, _sodEndTick) + 550 : _introEndTick;
+        _readyStartTick = _lawnEndTick;
+        var ready = definition.ReadySetPlant;
+        _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
+        _houseLabel = string.IsNullOrWhiteSpace(intro?.HouseLabel?.TextKey)
+            ? string.Empty
+            : assets.PlayerHouse(playerName);
+
+        if (intro?.StreetZombies is { Count: > 0 } street)
+        {
+            StreetSlots = LevelSceneMath.CreateStreetZombieSlots(
+                street.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
+                street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
+                _rng);
+            SpawnPreviewActors(street);
+        }
+        else
+        {
+            StreetSlots = Array.Empty<LevelSceneMath.StreetZombieSlot>();
+        }
+
+        Phase = _introEndTick > 0 && intro != null ? LevelPhase.Intro
+            : ChooserEnabled ? LevelPhase.Chooser
+            : hasSod ? LevelPhase.LawnLay
+            : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
+            : LevelPhase.Battle;
+        LogPhase(Phase, "constructor");
+
+        if (Phase == LevelPhase.Battle)
+            StartBattle();
+        else
+            StartPreviewMusic();
+    }
+
+    public GameData Data { get; }
+    public LevelDefinition Definition { get; }
+    public LevelPlan Plan { get; }
+    public LevelAssets Assets { get; }
+    public LevelAudioBridge Audio { get; }
+    public IActorSceneBridge Bridge { get; }
+    public LevelPhase Phase { get; private set; }
+    public int Tick { get; private set; }
+    public int TimelineTick { get; private set; }
+    public int BattleTick { get; private set; }
+    public uint Seed => _seed;
+
+    public IReadOnlyList<LevelSceneMath.StreetZombieSlot> StreetSlots { get; }
+    public IReadOnlyList<ActorSceneHandle> PreviewHandles => _previewHandles;
+    public IReadOnlyList<ActorProjectileRequest> ProjectileRequests => _projectileRequests;
+    public IReadOnlyList<ActorSceneEvent> ActorEvents => _actorEvents;
+    public IReadOnlyList<string> PhaseLog => _phaseLog;
+    public bool PreviewSpawned => _previewSpawned;
+    public bool PreviewRemoved => _previewRemoved;
+
+    public int IntroEndTick => _introEndTick;
+    public int SodStartTick => _sodStartTick;
+    public int SodEndTick => _sodEndTick;
+    public int LawnEndTick => _lawnEndTick;
+    public int ReadySetPlantStartTick => _readyStartTick;
+    public int BattleStartTick => _battleStartTick;
+    public bool ChooserEnabled => Definition.Chooser is { Enabled: true } || Plan.CardSelection == CardSelectionMode.Chooser;
+    public bool ReadySetPlantEnabled => Definition.ReadySetPlant is { Enabled: true };
+    public bool HasSod => Definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
+    public bool BattleMusicStarted => _battleMusicStarted;
+    public bool PreviewMusicFaded => _previewFadeTriggered;
+    public int HugeWaveCueCount { get; private set; }
+    public int SunCollectedCount { get; private set; }
+    public int SunFloatingTextCount { get; private set; }
+    public int SunParticleBurstCount { get; private set; }
+    public string HouseLabel => _houseLabel;
+    public IReadOnlyList<string> ChooserSelected => _chooserSelected;
+
+    private readonly List<string> _chooserSelected = new();
+    private readonly List<BattleCardState> _battleCards = new();
+    private readonly List<SunToken> _suns = new();
+    private readonly List<BattleProjectile> _projectiles = new();
+    private readonly List<ActorSceneHandle> _plantHandles = new();
+    private int _battleSun;
+    private int _selectedCard = -1;
+    private int _skySunCountdown;
+    private int _waveIndex;
+    private int _waveCountdown;
+    private int _plantsPlaced;
+    private int _nextSunId = 1;
+    private int _nextProjectileId = 1;
+    private bool _tutorialBlocks;
+    private bool _mowerUsed;
+
+    public int Sun => _battleSun;
+    public IReadOnlyList<BattleCardState> BattleCards => _battleCards;
+    public IReadOnlyList<SunToken> Suns => _suns;
+    public IReadOnlyList<BattleProjectile> Projectiles => _projectiles;
+    public int SelectedCard => _selectedCard;
+    public int PlantsPlaced => _plantsPlaced;
+    public int WaveIndex => _waveIndex;
+    public int WaveCount => Plan.Waves.WaveCount;
+    public int WaveCountdown => _waveCountdown;
+    public bool TutorialBlocksSpawning => _tutorialBlocks;
+    public bool MowerUsed => _mowerUsed;
+    public bool AutoDemo { get; set; }
+
+    public int AliveZombieCount
+    {
+        get
+        {
+            if (Bridge is not IActorCombatBridge combat)
+                return 0;
+            var count = 0;
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (snapshot.IsZombie && snapshot.IsAlive)
+                    count++;
+            }
+            return count;
+        }
+    }
+
+    public float CameraX
+    {
+        get
+        {
+            if (Phase == LevelPhase.Intro && _cameraTrack != null)
+                return _cameraTrack.Evaluate(TimelineTick);
+            return _cameraTrack?.Evaluate(_introEndTick) ?? 0f;
+        }
+    }
+
+    public float BattleCameraX => Definition.Background?.CameraX ?? 0f;
+
+    public float SodProgress
+    {
+        get
+        {
+            if (Definition.Lawn?.SodRoll == null)
+                return 0f;
+            if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+                return 0f;
+            return LevelSceneMath.SodProgress(0, SodStartTick, SodEndTick, Math.Min(TimelineTick, SodEndTick));
+        }
+    }
+
+    public bool SodRollVisible =>
+        Definition.Lawn?.SodRoll != null &&
+        TimelineTick >= SodStartTick && TimelineTick < SodEndTick &&
+        Phase is not (LevelPhase.Intro or LevelPhase.Chooser);
+
+    public bool SodParticlesActive => SodRollVisible;
+
+    public float SeedBankSlideOffsetY
+    {
+        get
+        {
+            if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+                return -87f;
+            var start = HasSod ? SodEndTick : _lawnEndTick;
+            var end = start + 250;
+            if (TimelineTick <= start)
+                return -87f;
+            if (TimelineTick >= end)
+                return 0f;
+            return Mathf.Lerp(-87f, 0f, (TimelineTick - start) / 250f);
+        }
+    }
+
+    public bool IsMowerVisible(int row)
+    {
+        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            return false;
+        return TimelineTick >= MowerStartTick(row);
+    }
+
+    public float MowerX(int row)
+    {
+        var start = MowerStartTick(row);
+        return TimelineTick < start ? -80f : LevelSceneMath.MowerIntroX(TimelineTick, start);
+    }
+
+    public float MowerStartTick(int row)
+    {
+        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            return int.MaxValue;
+        var sodEnd = HasSod ? SodEndTick : _lawnEndTick;
+        var start = sodEnd + (6300 - 50 * row) - 6000;
+        return Math.Max(0, Math.Min(start, _battleStartTick - 100));
+    }
+
+    public float HouseLabelAlpha
+    {
+        get
+        {
+            var label = Definition.Intro?.HouseLabel;
+            if (label == null || Phase is not (LevelPhase.Intro or LevelPhase.Chooser))
+                return 0f;
+            if (TimelineTick <= label.FadeOutTick)
+                return 1f;
+            var duration = Math.Max(1, label.FadeDurationTicks);
+            var t = Math.Clamp((TimelineTick - label.FadeOutTick) / (float)duration, 0f, 1f);
+            return 1f - t * t * (3f - 2f * t);
+        }
+    }
+
+    public bool ReadyBannerVisible =>
+        Phase == LevelPhase.ReadySetPlant && Definition.ReadySetPlant is { Enabled: true };
+
+    public bool ChooserOpen => Phase == LevelPhase.Chooser;
+
+    public void Advance(double deltaSeconds)
+    {
+        if (Phase is LevelPhase.Chooser or LevelPhase.Won or LevelPhase.Lost)
+            return;
+        _clock.Advance(deltaSeconds, _ => Step());
+    }
+
+    /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
+    public void Step()
+    {
+        if (Phase is LevelPhase.Chooser or LevelPhase.Won or LevelPhase.Lost)
+            return;
+        Tick++;
+        Bridge.Tick(Tick);
+
+        switch (Phase)
+        {
+            case LevelPhase.Intro:
+                TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
+                AdvanceAudioTimeline();
+                if (TimelineTick >= _introEndTick)
+                    EnterAfterIntro();
+                break;
+            case LevelPhase.LawnLay:
+                TimelineTick += 10;
+                AdvanceAudioTimeline();
+                if (TimelineTick >= _lawnEndTick)
+                    EnterReadyOrBattle();
+                break;
+            case LevelPhase.ReadySetPlant:
+                TimelineTick += 10;
+                if (!_readyCuePlayed)
+                {
+                    _readyCuePlayed = true;
+                    var ready = Definition.ReadySetPlant;
+                    if (ready is { Enabled: true })
+                        Audio.PlaySfx(ready.Cue, 0f);
+                }
+                if (TimelineTick >= _battleStartTick)
+                    StartBattle();
+                break;
+            case LevelPhase.Battle:
+                TimelineTick = Math.Max(TimelineTick, _battleStartTick);
+                BattleTick++;
+                UpdateBattle();
+                Audio.TickMusicBurst(Bridge.ActiveCount, BattleTick, false, false);
+                break;
+        }
+    }
+
+    private void AdvanceAudioTimeline()
+    {
+        var music = Definition.Intro?.Music;
+        if (!_previewFadeTriggered && music is { FadeOutStartTick: >= 0 } && TimelineTick >= music.FadeOutStartTick)
+        {
+            _previewFadeTriggered = true;
+            Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
+            GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={music.FadeOutTicks / 1000f:F2}s");
+        }
+
+        if (!_sodFoleyPlayed && HasSod && TimelineTick >= SodStartTick)
+        {
+            _sodFoleyPlayed = true;
+            var foley = Definition.Lawn?.SodRoll?.Foley;
+            if (!string.IsNullOrWhiteSpace(foley))
+                Audio.PlaySfx(foley, (float)(Definition.Lawn?.SodRoll?.FoleyVolumeDb ?? -3));
+            GD.Print($"LEVEL sod start tick={TimelineTick} foley={foley}");
+        }
+    }
+
+    private void EnterAfterIntro()
+    {
+        if (ChooserEnabled)
+        {
+            Phase = LevelPhase.Chooser;
+            LogPhase(Phase, "intro end -> chooser wait");
+            return;
+        }
+        if (HasSod)
+        {
+            Phase = LevelPhase.LawnLay;
+            LogPhase(Phase, "intro end -> lawn lay");
+            return;
+        }
+        EnterReadyOrBattle();
+    }
+
+    public void ConfirmChooser(IReadOnlyList<string> selected)
+    {
+        if (Phase != LevelPhase.Chooser)
+            return;
+        _chooserSelected.Clear();
+        _chooserSelected.AddRange(selected);
+        if (HasSod)
+        {
+            Phase = LevelPhase.LawnLay;
+            LogPhase(Phase, "chooser confirmed -> lawn lay");
+        }
+        else
+        {
+            EnterReadyOrBattle();
+        }
+    }
+
+    private void EnterReadyOrBattle()
+    {
+        if (Definition.ReadySetPlant is { Enabled: true })
+        {
+            Phase = LevelPhase.ReadySetPlant;
+            LogPhase(Phase, "lawn lay done -> ready set plant");
+            return;
+        }
+        StartBattle();
+    }
+
+    private void StartBattle()
+    {
+        Phase = LevelPhase.Battle;
+        TimelineTick = Math.Max(TimelineTick, _battleStartTick);
+        LogPhase(Phase, "battle start");
+        if (_previewSpawned && !_previewRemoved)
+        {
+            var remove = Definition.Intro?.StreetZombies?.RemoveWhenIntroEnds ?? true;
+            foreach (var handle in _previewHandles)
+            {
+                if (remove)
+                    Bridge.Remove(handle);
+                else
+                    Bridge.SetAiEnabled(handle, true);
+            }
+            if (remove)
+                _previewRemoved = true;
+        }
+        if (!_battleMusicStarted)
+        {
+            _battleMusicStarted = true;
+            InitializeBattle();
+            var music = Definition.Music;
+            Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+            GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
+        }
+    }
+
+    private void SpawnPreviewActors(LevelStreetZombiesDefinition street)
+    {
+        _previewSpawned = true;
+        foreach (var slot in StreetSlots)
+        {
+            var request = new ActorSpawnRequest(
+                street.Type,
+                slot.X,
+                slot.Y,
+                -2,
+                street.AiEnabled,
+                true,
+                street.IdleAnimation,
+                street.HideTracks);
+            _previewHandles.Add(Bridge.Spawn(request));
+        }
+        GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} " +
+                 $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
+                 $"hideTracks={street.HideTracks.Count}");
+    }
+
+    private void StartPreviewMusic()
+    {
+        var music = Definition.Intro?.Music;
+        if (music == null)
+            return;
+        if (music.FromStart)
+            Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
+                music.FadeInTicks / 1000f, 0.0);
+        else
+            Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
+                music.FadeInTicks / 1000f, music.LoopOffsetSeconds);
+        GD.Print($"LEVEL preview music track={music.Track} fromStart={music.FromStart} " +
+                 $"loopOffset={music.LoopOffsetSeconds:F6}");
+    }
+
+    /// <summary>把时间线快进到指定 tick（截图/自测）；保持阶段切换与音频事件顺序。</summary>
+    public void SeekTo(int timelineTick)
+    {
+        if (timelineTick < 0)
+            return;
+        var guard = 0;
+        while (TimelineTick < timelineTick && Phase != LevelPhase.Battle && guard++ < 1_000_000)
+            Step();
+        // A target beyond the battle start seeks inside the battle timeline (100 Hz ticks).
+        if (Phase is LevelPhase.Battle or LevelPhase.Won or LevelPhase.Lost && timelineTick > _battleStartTick)
+        {
+            var battleTarget = timelineTick - _battleStartTick;
+            guard = 0;
+            while (BattleTick < battleTarget && Phase == LevelPhase.Battle && guard++ < 1_000_000)
+                Step();
+        }
+    }
+
+    public void SkipIntro()
+    {
+        if (Phase == LevelPhase.Intro)
+        {
+            TimelineTick = _introEndTick;
+            EnterAfterIntro();
+        }
+    }
+
+    public void SkipToBattle()
+    {
+        var guard = 0;
+        while (Phase != LevelPhase.Battle && guard++ < 1_000_000)
+            Step();
+    }
+
+    public void TriggerHugeWave()
+    {
+        HugeWaveCueCount++;
+        Audio.PlaySfxPersistent("hugewave", -8f);
+        GD.Print($"LEVEL hugewave cue count={HugeWaveCueCount} phase={Phase} (persistent across phases)");
+    }
+
+    /// <summary>阳光收集：按用户 bug 要求不生成 +25 文本/粒子。</summary>
+    public void CollectSun(int value)
+    {
+        _ = value;
+        SunCollectedCount++;
+        // Intentionally no floating text / particle burst (LevelSceneMath.SunCollect).
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Battle (1-1 slice; Actor runtime owns actors, LevelScene owns pools)
+    // ---------------------------------------------------------------------
+    private void InitializeBattle()
+    {
+        _battleCards.Clear();
+        _suns.Clear();
+        _projectiles.Clear();
+        _battleSun = Plan.StartingSun;
+        var index = 0;
+        if (_chooserSelected.Count > 0)
+        {
+            foreach (var seedId in _chooserSelected)
+            {
+                AddBattleCard(index++, seedId);
+            }
+        }
+        else
+        {
+            foreach (var card in Plan.Cards)
+            {
+                AddBattleCard(index++, card.SeedId);
+            }
+        }
+
+        _skySunCountdown = _rng.NextRange(425, 701);
+        _waveCountdown = Plan.Waves.FirstCountdownTicks;
+        _waveIndex = 0;
+        _plantsPlaced = 0;
+        _selectedCard = -1;
+        _mowerUsed = false;
+        _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
+        GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
+                 $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
+    }
+
+    private void AddBattleCard(int slot, string seedId)
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+            return;
+        try
+        {
+            var plant = Data.GetPlant(seedId);
+            Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId);
+            _battleCards.Add(new BattleCardState
+            {
+                Slot = slot,
+                SeedId = plant.Id,
+                SeedIndex = plant.SeedIndex,
+                ActorId = actorId,
+                Cost = plant.Cost,
+                RechargeTicks = plant.RechargeTicks,
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            GD.PrintErr($"LEVEL battle card unknown seed '{seedId}'");
+        }
+    }
+
+    public bool SelectBattleCard(int slot)
+    {
+        if (slot < 0 || slot >= _battleCards.Count)
+            return false;
+        var card = _battleCards[slot];
+        if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
+            return false;
+        _selectedCard = slot;
+        Audio.PlayCue("card");
+        return true;
+    }
+
+    public void CancelBattleSelection() => _selectedCard = -1;
+
+    public bool TryPlantSelected(int gridX, int gridY) =>
+        _selectedCard >= 0 && TryPlant(_selectedCard, gridX, gridY);
+
+    public bool TryPlant(int slot, int gridX, int gridY)
+    {
+        if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
+            return false;
+        var card = _battleCards[slot];
+        if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
+            return false;
+        if (gridX is < 0 or >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
+            return false;
+        if (!Plan.PlayableRows.Contains(gridY) || string.IsNullOrEmpty(card.ActorId))
+            return false;
+
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        if (FindPlantSnapshotAt(plantX, gridY) != null)
+            return false;
+
+        var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY - 3f, gridY,
+            true, false, string.Empty, Array.Empty<string>()));
+        if (handle.Id == 0)
+            return false;
+
+        _plantHandles.Add(handle);
+        _battleSun -= card.Cost;
+        card.CooldownTicks = card.RechargeTicks;
+        _selectedCard = -1;
+        _plantsPlaced++;
+        Audio.PlayCue("plant_placed");
+        OnPlantPlaced();
+        GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +
+                 $"plantsPlaced={_plantsPlaced}");
+        return true;
+    }
+
+    private ActorSnapshot? FindPlantSnapshotAt(float plantX, int row)
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return null;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (snapshot.IsPlant && snapshot.IsAlive && snapshot.Row == row &&
+                Math.Abs(snapshot.X - plantX) < 30f)
+                return snapshot;
+        }
+        return null;
+    }
+
+    private void OnPlantPlaced()
+    {
+        if (!_tutorialBlocks || Plan.Tutorial is not { Enabled: true } tutorial)
+            return;
+        if (_plantsPlaced == 1)
+        {
+            var first = tutorial.Steps.FirstOrDefault(step => step.SunCountdownTicks is not null);
+            if (first?.SunCountdownTicks is { } sunTicks)
+                _skySunCountdown = Math.Min(_skySunCountdown, sunTicks);
+        }
+        if (_plantsPlaced < tutorial.RequiredPlants)
+            return;
+        _tutorialBlocks = false;
+        var release = tutorial.Steps.FirstOrDefault(step =>
+            step.Trigger == "plantPlaced" && step.ZombieCountdownTicks is not null);
+        if (release?.ZombieCountdownTicks is { } zombieTicks)
+            _waveCountdown = Math.Min(_waveCountdown, zombieTicks);
+        else
+            _waveCountdown = Math.Min(_waveCountdown, 100);
+        GD.Print($"LEVEL tutorial complete plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
+    }
+
+    /// <summary>点击阳光：只加阳光，不生成 +25 文本/粒子（用户 bug 约束）。</summary>
+    public bool CollectSunAt(Vector2 position)
+    {
+        for (var i = 0; i < _suns.Count; i++)
+        {
+            var sun = _suns[i];
+            if (new Vector2(sun.X, sun.Y).DistanceTo(position) > 34f)
+                continue;
+            _battleSun += sun.Value;
+            _suns.RemoveAt(i);
+            SunCollectedCount++;
+            Audio.PlayCue("sun_collected");
+            return true;
+        }
+        return false;
+    }
+
+    public void SpawnSun(int value, float worldX, float worldY)
+    {
+        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false));
+    }
+
+    private void UpdateBattle()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+
+        foreach (var card in _battleCards)
+        {
+            if (card.CooldownTicks > 0)
+                card.CooldownTicks--;
+        }
+
+        UpdateSuns();
+        UpdateProjectiles();
+        if (AutoDemo)
+            UpdateAutoDemo();
+        UpdateWaves();
+        UpdateLoseCheck();
+    }
+
+    private void UpdateSuns()
+    {
+        for (var i = _suns.Count - 1; i >= 0; i--)
+        {
+            var sun = _suns[i];
+            if (sun.Falling)
+            {
+                var y = sun.Y + (sun.VelocityY <= 0f ? 0.67f : sun.VelocityY);
+                if (y >= sun.TargetY)
+                    sun = sun with { Y = sun.TargetY, Falling = false };
+                else
+                    sun = sun with { Y = y };
+            }
+            else
+            {
+                sun = sun with { Age = sun.Age + 1 };
+            }
+
+            if (!sun.Falling && sun.Age > 750)
+            {
+                _suns.RemoveAt(i);
+                continue;
+            }
+            _suns[i] = sun;
+        }
+
+        if (--_skySunCountdown > 0)
+            return;
+        var row = Plan.PlayableRows.Count > 0
+            ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
+            : 0;
+        var x = 60 + _rng.NextBelow(680);
+        var targetY = BoardGeometry.GridToPixelY(0, row, Plan.Terrain) + 60;
+        _suns.Add(new SunToken(_nextSunId++, x, -40f, targetY, 0.67f, 25, 0, true));
+        _skySunCountdown = 425 + _rng.NextBelow(526);
+    }
+
+    /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
+    private void UpdateAutoDemo()
+    {
+        for (var i = _suns.Count - 1; i >= 0; i--)
+        {
+            var sun = _suns[i];
+            if (sun.Falling || sun.Age < 5)
+                continue;
+            _battleSun += sun.Value;
+            _suns.RemoveAt(i);
+            SunCollectedCount++;
+            Audio.PlayCue("sun_collected");
+        }
+
+        if (_plantsPlaced == 0 && BattleTick >= 10)
+            TryPlant(0, 1, 2);
+        else if (_plantsPlaced == 1 && _battleSun >= 100 && _battleCards.Count > 0 &&
+                 _battleCards[0].CooldownTicks <= 0)
+            TryPlant(0, 3, 2);
+    }
+
+    private void UpdateProjectiles()
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        for (var i = _projectiles.Count - 1; i >= 0; i--)
+        {
+            var projectile = _projectiles[i];
+            var x = projectile.X + projectile.VelocityX;
+            if (x > 900f || x < -80f)
+            {
+                _projectiles.RemoveAt(i);
+                continue;
+            }
+
+            ActorSnapshot? hit = null;
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
+                    continue;
+                if (Math.Abs(snapshot.X - x) > 34f)
+                    continue;
+                hit = snapshot;
+                break;
+            }
+            if (hit is { } zombie)
+            {
+                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                Audio.PlayCue("hit");
+                _projectiles.RemoveAt(i);
+                continue;
+            }
+            _projectiles[i] = projectile with { X = x };
+        }
+    }
+
+    private void UpdateWaves()
+    {
+        if (AliveZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
+        {
+            WinLevel();
+            return;
+        }
+        if (_waveIndex >= WaveCount)
+            return;
+        if (_tutorialBlocks)
+            return;
+        if (--_waveCountdown > 0)
+            return;
+        SpawnWave(_waveIndex);
+    }
+
+    private void SpawnWave(int waveIndex)
+    {
+        var typeIndices = new List<int>();
+        var points = Plan.Waves.Points;
+        if (points?.Budgets.ElementAtOrDefault(waveIndex) is { } budget)
+        {
+            typeIndices.AddRange(budget.ForcedZombieTypeIndices);
+            typeIndices.AddRange(budget.MissingZombieTypeIndices);
+            var spend = budget.SpendBudget;
+            var pool = points.AllowedZombieTypeIndices;
+            var guard = 0;
+            while (spend > 0 && pool.Count > 0 && guard++ < 100)
+            {
+                var type = pool[_rng.NextBelow(pool.Count)];
+                typeIndices.Add(type);
+                spend -= Math.Max(1, Data.GetZombie(type).Value);
+            }
+        }
+        else if (Plan.Waves.ScriptWaves.ElementAtOrDefault(waveIndex) is { } scriptWave)
+        {
+            typeIndices.AddRange(scriptWave.ZombieTypeIndices);
+        }
+
+        if (typeIndices.Count == 0)
+            typeIndices.Add(0);
+        foreach (var typeIndex in typeIndices)
+        {
+            if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
+                continue;
+            var row = Plan.PlayableRows.Count > 0
+                ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
+                : 0;
+            var x = 780 + _rng.NextBelow(40);
+            Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
+                string.Empty, Array.Empty<string>()));
+        }
+        _waveIndex++;
+        var isFlag = points?.Budgets.ElementAtOrDefault(waveIndex)?.IsFlag == true;
+        var huge = Plan.Waves.HugeWaves.ElementAtOrDefault(waveIndex);
+        if (huge || isFlag)
+            TriggerHugeWave();
+        if (Definition.Presentation?.WaveStartedSound != false)
+            Audio.PlayCue("wave_started");
+        Audio.PlayCue("zombie_spawned");
+        var countdown = isFlag
+            ? (points?.AfterFlagCountdown ?? 4500)
+            : (points?.NormalCountdown ?? 2500) + (points is { CountdownRandomRange: > 0 }
+                ? _rng.NextBelow(points.CountdownRandomRange + 1)
+                : 0);
+        _waveCountdown = countdown;
+        GD.Print($"LEVEL wave={_waveIndex}/{WaveCount} zombies={typeIndices.Count} huge={huge || isFlag} " +
+                 $"nextCountdown={_waveCountdown}");
+    }
+
+    private void UpdateLoseCheck()
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.X >= 40f)
+                continue;
+            if (!_mowerUsed)
+            {
+                _mowerUsed = true;
+                Audio.PlayCue("mower");
+                foreach (var other in combat.SnapshotActors())
+                {
+                    if (other.IsZombie && other.IsAlive && other.Row == snapshot.Row)
+                        combat.ApplyDamageToActor(other.Handle, 1800, DamageKind.Normal);
+                }
+                GD.Print($"LEVEL mower triggered row={snapshot.Row}");
+                return;
+            }
+            LoseLevel();
+            return;
+        }
+    }
+
+    private void WinLevel()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        Phase = LevelPhase.Won;
+        LogPhase(Phase, "all waves cleared");
+        Audio.StopMusic(0.5f);
+        Audio.PlayCue("win");
+    }
+
+    private void LoseLevel()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        Phase = LevelPhase.Lost;
+        LogPhase(Phase, "zombie reached the house");
+        Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+    }
+
+    private static float GetRowYForRow(LevelPlan plan, int row) =>
+        BoardGeometry.GridToPixelY(0, row, plan.Terrain) - 40f;
+
+    private void LogPhase(LevelPhase phase, string reason)
+    {
+        _phaseLog.Add($"{Tick}:{phase}:{reason}");
+        GD.Print($"LEVEL phase={phase} tick={Tick} timeline={TimelineTick} battle={BattleTick} reason={reason}");
+    }
+
+    // IActorSceneHost -----------------------------------------------------------------
+    public BoardLayout Layout => new(Plan.Terrain, Plan.Rows);
+    public Mt19937 Rng => _rng;
+
+    public PlantTarget? TryFindPlantTarget(float worldX, int row) => null;
+
+    public void SpawnProjectile(ActorProjectileRequest request)
+    {
+        _projectileRequests.Add(request);
+        _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
+            request.Row, request.VelocityX, request.Damage));
+    }
+
+    public void Report(ActorSceneEvent sceneEvent)
+    {
+        _actorEvents.Add(sceneEvent);
+    }
+
+    public void PlayCue(string cue)
+    {
+        // Actor 组件的 cue 名是原型名；AudioDirector 的验收 cue 表用 shoot。
+        cue = cue switch
+        {
+            "throw" => "shoot",
+            "snow_pea" => "shoot",
+            _ => cue,
+        };
+        Audio.PlayCue(cue);
+    }
+
+    public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);
+}
+
+/// <summary>战斗卡槽状态（由 LevelDefinition seedBank / chooser 选择生成）。</summary>
+public sealed class BattleCardState
+{
+    public int Slot { get; init; }
+    public string SeedId { get; init; } = string.Empty;
+    public int SeedIndex { get; init; }
+    public string ActorId { get; init; } = string.Empty;
+    public int Cost { get; init; }
+    public int RechargeTicks { get; init; }
+    public int CooldownTicks { get; set; }
+    public bool Active => !string.IsNullOrEmpty(ActorId);
+    public bool Ready => Active && CooldownTicks <= 0;
+}
+
+/// <summary>场内阳光（落下的天空阳光或植物产出的阳光）。</summary>
+public readonly record struct SunToken(
+    int Id,
+    float X,
+    float Y,
+    float TargetY,
+    float VelocityY,
+    int Value,
+    int Age,
+    bool Falling);
+
+/// <summary>LevelScene 投射物池的一项（Actor 只发请求，命中/移动在本类）。</summary>
+public readonly record struct BattleProjectile(
+    int Id,
+    string ProjectileId,
+    float X,
+    float Y,
+    int Row,
+    float VelocityX,
+    int Damage);

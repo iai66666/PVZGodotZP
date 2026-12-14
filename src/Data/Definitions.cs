@@ -13,6 +13,8 @@ public sealed class PlantDef
 {
     public int SeedIndex { get; set; }
     public string Id { get; set; } = string.Empty;
+    /// <summary>Unified actor id P_01..P_49 (mirrors actors.json; empty in legacy mod overlays).</summary>
+    public string ActorId { get; set; } = string.Empty;
     public int Cost { get; set; }
     public int RechargeTicks { get; set; }
     public int Subclass { get; set; }
@@ -38,6 +40,8 @@ public sealed class ZombieDef
 {
     public int TypeIndex { get; set; }
     public string Id { get; set; } = string.Empty;
+    /// <summary>Unified actor id Z_01..Z_33 (mirrors actors.json; empty in legacy mod overlays).</summary>
+    public string ActorId { get; set; } = string.Empty;
     public int Value { get; set; }
     public int StartingLevel { get; set; }
     public int FirstAllowedWave { get; set; }

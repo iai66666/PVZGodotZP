@@ -4,6 +4,7 @@
   "source": "local static table (see docs/TECH_BASELINE_1.0.0.1051.md)",
   "plants": [
     {
+      "actorId": "P_01",
       "seedIndex": 0,
       "id": "PEASHOOTER",
       "cost": 100,
@@ -15,6 +16,7 @@
       "projectile": "PEA"
     },
     {
+      "actorId": "P_02",
       "seedIndex": 1,
       "id": "SUNFLOWER",
       "cost": 50,
@@ -26,6 +28,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_03",
       "seedIndex": 2,
       "id": "CHERRY_BOMB",
       "cost": 150,
@@ -37,6 +40,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_04",
       "seedIndex": 3,
       "id": "WALL_NUT",
       "cost": 50,
@@ -48,6 +52,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_05",
       "seedIndex": 4,
       "id": "POTATO_MINE",
       "cost": 25,
@@ -59,6 +64,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_06",
       "seedIndex": 5,
       "id": "SNOW_PEA",
       "cost": 175,
@@ -70,6 +76,7 @@
       "projectile": "SNOW_PEA"
     },
     {
+      "actorId": "P_07",
       "seedIndex": 6,
       "id": "CHOMPER",
       "cost": 150,
@@ -81,6 +88,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_08",
       "seedIndex": 7,
       "id": "REPEATER",
       "cost": 200,
@@ -92,6 +100,7 @@
       "projectile": "PEA"
     },
     {
+      "actorId": "P_09",
       "seedIndex": 8,
       "id": "PUFF_SHROOM",
       "cost": 0,
@@ -104,6 +113,7 @@
       "nocturnal": true
     },
     {
+      "actorId": "P_10",
       "seedIndex": 9,
       "id": "SUN_SHROOM",
       "cost": 25,
@@ -115,6 +125,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_11",
       "seedIndex": 10,
       "id": "FUME_SHROOM",
       "cost": 75,
@@ -126,6 +137,7 @@
       "projectile": "FUME"
     },
     {
+      "actorId": "P_12",
       "seedIndex": 11,
       "id": "GRAVE_BUSTER",
       "cost": 75,
@@ -137,6 +149,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_13",
       "seedIndex": 12,
       "id": "HYPNO_SHROOM",
       "cost": 75,
@@ -148,6 +161,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_14",
       "seedIndex": 13,
       "id": "SCAREDY_SHROOM",
       "cost": 25,
@@ -159,6 +173,7 @@
       "projectile": "PUFF"
     },
     {
+      "actorId": "P_15",
       "seedIndex": 14,
       "id": "ICE_SHROOM",
       "cost": 75,
@@ -170,6 +185,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_16",
       "seedIndex": 15,
       "id": "DOOM_SHROOM",
       "cost": 125,
@@ -181,6 +197,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_17",
       "seedIndex": 16,
       "id": "LILY_PAD",
       "cost": 25,
@@ -192,6 +209,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_18",
       "seedIndex": 17,
       "id": "SQUASH",
       "cost": 50,
@@ -203,6 +221,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_19",
       "seedIndex": 18,
       "id": "THREEPEATER",
       "cost": 325,
@@ -214,6 +233,7 @@
       "projectile": "PEA"
     },
     {
+      "actorId": "P_20",
       "seedIndex": 19,
       "id": "TANGLE_KELP",
       "cost": 25,
@@ -225,6 +245,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_21",
       "seedIndex": 20,
       "id": "JALAPENO",
       "cost": 125,
@@ -236,6 +257,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_22",
       "seedIndex": 21,
       "id": "SPIKEWEED",
       "cost": 100,
@@ -247,6 +269,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_23",
       "seedIndex": 22,
       "id": "TORCHWOOD",
       "cost": 175,
@@ -258,6 +281,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_24",
       "seedIndex": 23,
       "id": "TALL_NUT",
       "cost": 125,
@@ -269,6 +293,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_25",
       "seedIndex": 24,
       "id": "SEA_SHROOM",
       "cost": 0,
@@ -280,6 +305,7 @@
       "projectile": "PUFF"
     },
     {
+      "actorId": "P_26",
       "seedIndex": 25,
       "id": "PLANTERN",
       "cost": 25,
@@ -291,6 +317,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_27",
       "seedIndex": 26,
       "id": "CACTUS",
       "cost": 125,
@@ -302,6 +329,7 @@
       "projectile": "SPIKE"
     },
     {
+      "actorId": "P_28",
       "seedIndex": 27,
       "id": "BLOVER",
       "cost": 100,
@@ -313,6 +341,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_29",
       "seedIndex": 28,
       "id": "SPLIT_PEA",
       "cost": 125,
@@ -324,6 +353,7 @@
       "projectile": "PEA"
     },
     {
+      "actorId": "P_30",
       "seedIndex": 29,
       "id": "STARFRUIT",
       "cost": 125,
@@ -335,6 +365,7 @@
       "projectile": "STAR"
     },
     {
+      "actorId": "P_31",
       "seedIndex": 30,
       "id": "PUMPKIN",
       "cost": 125,
@@ -346,6 +377,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_32",
       "seedIndex": 31,
       "id": "MAGNET_SHROOM",
       "cost": 100,
@@ -357,6 +389,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_33",
       "seedIndex": 32,
       "id": "CABBAGE_PULT",
       "cost": 100,
@@ -368,6 +401,7 @@
       "projectile": "CABBAGE"
     },
     {
+      "actorId": "P_34",
       "seedIndex": 33,
       "id": "FLOWER_POT",
       "cost": 25,
@@ -379,6 +413,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_35",
       "seedIndex": 34,
       "id": "KERNEL_PULT",
       "cost": 100,
@@ -390,6 +425,7 @@
       "projectile": "KERNEL"
     },
     {
+      "actorId": "P_36",
       "seedIndex": 35,
       "id": "COFFEE_BEAN",
       "cost": 75,
@@ -401,6 +437,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_37",
       "seedIndex": 36,
       "id": "GARLIC",
       "cost": 50,
@@ -412,6 +449,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_38",
       "seedIndex": 37,
       "id": "UMBRELLA_LEAF",
       "cost": 100,
@@ -423,6 +461,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_39",
       "seedIndex": 38,
       "id": "MARIGOLD",
       "cost": 50,
@@ -434,6 +473,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_40",
       "seedIndex": 39,
       "id": "MELON_PULT",
       "cost": 300,
@@ -445,6 +485,7 @@
       "projectile": "MELON"
     },
     {
+      "actorId": "P_41",
       "seedIndex": 40,
       "id": "GATLING_PEA",
       "cost": 250,
@@ -456,6 +497,7 @@
       "projectile": "PEA"
     },
     {
+      "actorId": "P_42",
       "seedIndex": 41,
       "id": "TWIN_SUNFLOWER",
       "cost": 150,
@@ -467,6 +509,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_43",
       "seedIndex": 42,
       "id": "GLOOM_SHROOM",
       "cost": 150,
@@ -478,6 +521,7 @@
       "projectile": "FUME"
     },
     {
+      "actorId": "P_44",
       "seedIndex": 43,
       "id": "CATTAIL",
       "cost": 225,
@@ -489,6 +533,7 @@
       "projectile": "SPIKE"
     },
     {
+      "actorId": "P_45",
       "seedIndex": 44,
       "id": "WINTER_MELON",
       "cost": 200,
@@ -500,6 +545,7 @@
       "projectile": "WINTER_MELON"
     },
     {
+      "actorId": "P_46",
       "seedIndex": 45,
       "id": "GOLD_MAGNET",
       "cost": 50,
@@ -511,6 +557,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_47",
       "seedIndex": 46,
       "id": "SPIKEROCK",
       "cost": 125,
@@ -522,6 +569,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_48",
       "seedIndex": 47,
       "id": "COB_CANNON",
       "cost": 500,
@@ -533,6 +581,7 @@
       "projectile": "NONE"
     },
     {
+      "actorId": "P_49",
       "seedIndex": 48,
       "id": "IMITATER",
       "cost": 0,

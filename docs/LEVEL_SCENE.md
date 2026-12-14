@@ -1,0 +1,154 @@
+# LevelScene / LevelRuntime（1-1 统一切片）
+
+> 状态：1-1 已从标题→Adventure→1-0→LevelScene→预览→铺草→战斗跑通（30/60 fps GUI 验收，中文 HUD/街景）。
+> 旧 BattleScene/旧 Simulation 已按 legacy-audit C 类删除；本文件记录新架构接口、数据与验收命令。
+
+## 1. 目标与结构
+
+一个场景同时拥有 **预览与关卡**，不再使用独立的 preview overlay：
+
+```
+Intro(街道/房屋相机) → 可选选卡(等待) → LawnLay(铺草) → 可选 READY SET PLANT → Battle
+```
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/Level/LevelScene.cs` | Godot 场景根：阶段绘制/输入/阳光/投射物/HUD/截帧/自测 |
+| `src/Level/LevelRuntime.cs` | 时间线 + 阶段机；相机 keyframe、铺草、音乐事件、战斗池（阳光/投射物/波次/卡槽） |
+| `src/Level/ActorSceneContracts.cs` | `IActorSceneBridge`/`IActorSceneHost`/`IActorCombatBridge` 契约 |
+| `src/Level/ActorSceneBridge.cs` | actor-runtime 适配器：Actor.Spawn、Tick、伤害/查询、预览/战斗同路径 |
+| `src/Level/LevelAudioBridge.cs` | 全局 AudioDirector 薄桥（不 new 场景内 BGM player） |
+| `src/Level/LevelAssets.cs` | 复用 startup_slice：MenuAssets/ReanimAssetLibrary/StartupStrings |
+| `src/Level/LevelSceneRoute.cs` | 过渡期路由：所有关卡 → LevelScene；1-1 完整流程，其余显示“重建中” |
+| `src/Data/LevelSceneMath.cs` | 纯 C# 相机/街道/铺草/推车锚点/阳光反馈常量（Core 测试覆盖） |
+| `src/Data/Levels/1-1.json` | schema v3 数据（相机/街道/铺草/chooser/ready/音乐） |
+
+载入：`StartupTransition.RequestBattle("1-1")` 在 1-0 overlay 到 14.1 s 时切到
+`res://src/Scenes/LevelScene.tscn`；overlay 的 1-1 街道段不再绘制（只负责 1-0 与音频淡出）。
+
+## 2. 数据（schema v3）
+
+v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
+
+```jsonc
+{
+  "schemaVersion": 3,
+  "background": { "texture": "background1unsodded.jpg", "offsetX": -220, "offsetY": 0, "cameraX": 0 },
+  "intro": {
+    "durationTicks": 8550,
+    "camera": { "easing": "easeInOut", "keyframes": [{"tick":0,"x":-220}, {"tick":1500,"x":-220}, {"tick":3500,"x":380}, {"tick":4500,"x":380}, {"tick":6000,"x":0}] },
+    "streetZombies": { "type": "Z_01", "count": 5, "gridColumns": 5, "gridRows": 5,
+                       "originX": 830, "originY": 70, "stepX": 56, "stepY": 90,
+                       "oddColumnYOffset": 30, "jitterX": 15, "jitterY": 15,
+                       "idleAnimation": "anim_idle", "aiEnabled": false,
+                       "removeWhenIntroEnds": true, "hideTracks": ["Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket"] },
+    "houseLabel": { "textKey": "PLAYERS_HOUSE", "x": 385, "y": 500, "fadeOutTick": 2900, "fadeDurationTicks": 800, "scale": 0.85 },
+    "music": { "track": "chooseyourseeds", "fromStart": true, "loopOffsetSeconds": 3.598844,
+               "fadeOutStartTick": 6550, "fadeOutTicks": 200 },
+    "hugeWaveSound": "hugewave.ogg", "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [0,1,3,4],
+    "sodRows": [{"row":2,"texture":"sod1row_masked.png","x":19,"y":265,"width":771,"height":127}],
+    "sodRoll": {"startTick":6000,"endTick":8000,"reanim":"SodRoll","x":0,"y":0,"layer":"top","order":0,
+                "foley":"digger_zombie.ogg","foleyVolumeDb":-3},
+    "particles": [{"effect":"sod_roll","x":35,"y":348,"layer":"top","order":1}]
+  },
+  "chooser": { "enabled": false },
+  "readySetPlant": { "enabled": false, "durationTicks": 1830, "cue": "readysetplant.ogg", "x":400, "y":324 }
+}
+```
+
+**时间单位**：`tick` 字段沿用原版 CutScene 时间轴（100 Hz 每次 +10，等价毫秒）。
+1-1 总长 8550（8.55 s）；相机 0-1500 ms 保持、1500-3500 ms 右移、4500-6000 ms 左移、
+6000-8000 ms 铺草、8000-8250 ms 卡槽滑入、8200-8450 ms mower 滑入。
+
+**相机**（源常数 BOARD_OFFSET=220、BOARD_IMAGE_WIDTH_OFFSET=1180、800 宽）：
+舞台相机 -220 → 380（600 px / 2000 ms，EASE_IN_OUT）→ 0（380 px / 1500 ms，EASE_IN_OUT）。
+逐段 `smoothstep`（原版 AnimateCurve EASE_IN_OUT），不是固定速度线性；分段中点的峰值速度
+是平均速度的 1.5 倍（0.45 px/ms / 0.38 px/ms）。`LevelSceneMath.CameraTrack` 与自测覆盖。
+
+## 3. Actor 运行时接入
+
+- 预览/战斗同一入口：`Actor.Spawn(id, catalog, reanim, x, y, row, aiEnabled, isPreview, ...)`。
+  预览：`aiEnabled=false, isPreview=true, idleAnimation="anim_idle"`，5 只 Z_01 按 JSON 5x5
+  distinct 落点；intro 结束按 `removeWhenIntroEnds` 移除（原版 RemoveCutsceneZombies）。
+- 位置/状态由 ActorInstance 持有；LevelScene 只把 Actor 挂到 entityLayer、每 tick 调 `Tick(host)`。
+- `IActorHost`：目标查询、投射物请求、伤害请求、阳光请求、爆炸/啃咬、事件、cue。
+- 投射物池归 LevelRuntime：Actor 发 `SpawnProjectileRequest`，运行时移动/命中并回调
+  `ApplyDamageToActor`；僵尸吃植物、P_01 射击、Z_01 行走/死亡都走同一 Actor 状态。
+- 预览也可被子弹伤害：`Actor.ApplyDamage` 不检查 IsPreview。
+
+## 4. 1-1 战斗切片（P_01 / Z_01）
+
+- 卡槽来自 `seedBank`（1-1 locked PEASHOOTER，100 阳光，750 tick 冷却）。
+- 阳光：天空阳光 425-950 ms 后落下；收集 +25，**不生成 +25 文本/粒子**（用户 bug 约束）。
+- 教程：种 2 株后解除出怪阻断，首波倒计时 100 tick（数据 tutorial.onEnter）。
+- 波次：读取 `waves.points.budgets` 的 forced/missing/spendBudget；1-1 每波 Z_01 1-2 只，
+  x=780+Rand(40)、随机可玩行；间隔 2500+Rand(600)。
+- 小推车：行 2，mower x=-21、y=rowY+23；阴影 x-7/y+47，idle draw +6/+19 scale 0.85。
+- 胜负：僵尸到 x<40 触发小推车；无推车则 Lost；所有波清空 Won。
+
+## 5. 本地化
+
+- `LevelLocalization` 接 `StartupLocalization` + 中文 `LawnStrings.json`；英文回退。
+- 街景 `PLAYERS_HOUSE`、HUD `关卡 1-1`、点击种子/草地/阳光、选卡标题/按钮、READY、胜负文案均走本地化。
+- 中文使用 cn24b/cn12 字体；数字阳光计数器仍用 DwarvenTodcraft24。
+
+## 6. 音频
+
+- 全局 `/root/AudioDirector`（audio-bgm）：不 new 场景内 BGM player。
+- 1-1 预览：`PlayMusic("chooseyourseeds", loopOffset=3.598844, startAt=0, fade=0.6)`，
+  **从曲首**播放，前奏只播一次；6550 ms 时 StopMusic(0.2 s)。
+- 1-0 Watery：source 10890 ms 淡出 250 ms；14.1 s 交接再 StopMusic(0.8)。
+- 战斗音乐：`PlayMusic(mainmusic, 50.050635, -6, 0.5)`，分层/ burst 由 AudioDirector 接管。
+- hugewave/siren 走持久槽 / 全局池，跨场景不截断。persistent 槽语义（audio-bgm 确认）：同一 key 再次触发会重启该槽（新事件覆盖旧 tail），但不会因 scene free 停止；正常 1-0/1-1 时序里 Intro 与 Battle 的 hugewave 不重叠。若将来需要两段同时叠响，应使用 PlaySfx 全局池或不同 key。
+- 自测在 Intro/Battle 各触发一次只验证 cue/persistent 路径，不把它当作 tail 叠加重叠验收。
+
+## 7. 用户 bug 覆盖
+
+| bug | 实现 | 证据 |
+| --- | --- | --- |
+| 相机平滑/速度 | 分段 EASE_IN_OUT + 源距离 600/2000、380/1500 | 自测 camera speeds；flow30/60 phase 时间一致 |
+| 预览音乐曲首 | startAt=0 + loopOffset 3.598844 | 日志 `fromStart=True`；AudioDirector 合同 |
+| 1-0 Watery 淡出 | 11.0 s fade 250 ms；14.1 s handoff StopMusic(0.8) | 日志 `music fade-out 250 ms` / `handoff` |
+| hugewave 跨阶段 | AudioDirector persistent 槽；LevelRuntime 不自持 player | 自测 hugewave cue 2 次跨 Intro/Battle |
+| 铺草粒子层级 | reanim order 0、粒子 order 1，均在 top 层；粒子 Z 更高 | 自测 SodRenderZ；json 校验 order 关系 |
+| 未铺草坪 | unsoddedRows [0,1,3,4]；仅 row2 sod | 自测/截图 |
+| 小推车阴影锚点 | x-7 / y+47，idle +6/+19 scale 0.85 | 自测 Mower*；截图 mower |
+| 阳光收集无 +25/粒子 | `CollectSunAt` 只加阳光/cue | 自测 SunCollect 常量 + 计数 0 |
+| 卡槽阴影贴合 | art 同尺寸 +5/+8，底部不超过 87 px bank | 自测 card shadow fits |
+| 选卡/Ready 时机 | 可选 chooser 在 Intro 后等待；Ready 在 LawnLay 后 | optional fixture 截图 |
+| 选卡 1-1 无需 | chooser.enabled=false；readySetPlant.enabled=false | 自测 |
+
+## 8. 验收命令
+
+```powershell
+# 编译/测试
+dotnet build PVZGodotZP.csproj
+dotnet test tests\PVZGodotZP.Core.Tests\PVZGodotZP.Core.Tests.csproj
+
+# LevelScene 自测（GUI，800x600）
+& $env:GODOT_BIN --path . --resolution 800x600 -- \
+  --scene=res://src/Scenes/LevelScene.tscn --selftest
+
+# 完整标题→Adventure→1-0→LevelScene→1-1 战斗（30/60 fps；capture 10 fps）
+& $env:GODOT_BIN --path . --resolution 800x600 -- \
+  --scene=res://src/Scenes/TitleScene.tscn \
+  --startup-ready --startup-auto-click=0.8 \
+  --startup-auto-adventure --startup-auto-adventure-delay=0.8 \
+  --auto-demo --max-fps=30 \
+  --capture-dir=shots/flow30 --capture-fps=10 --capture-seconds=56
+```
+
+可选选卡/Ready 用 `shots/level_1_1_optional.json` 覆盖 + `--auto-chooser`：
+`--level-file=shots/level_1_1_optional.json --start-tick=6000`（选卡等待），
+`--start-phase=ready --auto-chooser`（READY）。
+
+## 9. 边界
+
+- 旧 BattleScene/Simulation 已删除；`LevelSceneRoute` 只实现 1-1，其余关卡进入 LevelScene 后显示“关卡重建中”，没有旧入口。
+- 选卡 UI 是程序化简化面板，不是原版 Selector 美术；1-1 不使用。
+- 战斗只覆盖 1-1 的 P_01/Z_01；其余植物/僵尸组件虽在 actors.json，但未逐关接入。
+- 出怪/阳光/冷却公式来自数据与已知常量；逐帧 source 校准留给后续。
+- 1-0 overlay 属于已验收 A 类，保留其旧街道段代码但 handoff 模式下不执行；新 LevelScene 不再使用这段表现。

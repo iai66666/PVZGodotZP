@@ -11,6 +11,14 @@ public partial class Boot : Control
     {
         var args = OS.GetCmdlineUserArgs();
 
+        // Global frame-rate cap for the 30/60 fps GUI acceptance runs (title/menu/1-0 all use it).
+        var maxFpsArg = FindArgValue(args, "--max-fps");
+        if (int.TryParse(maxFpsArg, out var maxFps) && maxFps is >= 10 and <= 240)
+        {
+            Engine.MaxFps = maxFps;
+            GD.Print($"BOOT maxFps={Engine.MaxFps}");
+        }
+
         // External level overrides: `-- --level-file=path` replaces/extends a single level,
         // `-- --level-dir=path` overlays a directory of per-level JSON files. Both work
         // without rebuilding the game (see docs/LEVEL_FORMAT.md).

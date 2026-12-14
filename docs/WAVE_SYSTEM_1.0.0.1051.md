@@ -1,3 +1,6 @@
+> **数据仍有效 / 运行时已迁移**：旧 WaveDirector 已删除；新 LevelRuntime 1-1 直接消费 budgets，
+> 其余关卡迁移见 `docs/LEVEL_SCENE.md`。以下是 1.0.0.1051 反编译证据摘要。
+
 # 出怪系统规范（PVZ 1.0.0.1051）
 
 > 本文是从 **1.0.0.1051 可执行文件静态反编译** 得到的事实与公式，用于 `LevelLoader` / `WaveDirector` 的数据驱动实现。

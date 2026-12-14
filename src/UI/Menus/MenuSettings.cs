@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -133,6 +134,12 @@ public static class MenuAudio
 
     public static void PlayClick()
     {
+        // Global autoload: a click still plays while the scene is being replaced.
+        if (AudioDirector.Instance != null)
+        {
+            AudioDirector.Instance.PlayUiClick();
+            return;
+        }
         if (_click == null || _player == null || !GodotObject.IsInstanceValid(_player))
             return;
         _player.Stream = _click;

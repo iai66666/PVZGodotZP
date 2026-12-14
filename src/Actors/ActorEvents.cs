@@ -1,0 +1,69 @@
+using System;
+
+namespace PVZGodotZP.Actors;
+
+public enum ActorEventType
+{
+    Spawned,
+    Shot,
+    SunProduced,
+    Explosion,
+    Chomp,
+    Damaged,
+    Died,
+    Removed,
+    StateChanged,
+}
+
+/// <summary>Presentation-facing event. The LevelScene bridge maps this to its own event queue.</summary>
+public readonly record struct ActorEvent(
+    ActorEventType Type,
+    long ActorHandle,
+    ActorId ActorId,
+    long TargetHandle,
+    int A,
+    int B,
+    int C,
+    float X,
+    float Y);
+
+/// <summary>A target exposed by the scene bridge (world-space position + current health).</summary>
+public readonly record struct ActorTarget(
+    long Handle,
+    ActorId ActorId,
+    float X,
+    float Y,
+    int Row,
+    int Health);
+
+public readonly record struct SunRequest(
+    long ActorHandle,
+    int Value,
+    float X,
+    float Y);
+
+public readonly record struct ExplosionRequest(
+    long ActorHandle,
+    int Damage,
+    int RadiusColumns,
+    int RadiusRows,
+    float X,
+    float Y,
+    int Row);
+
+public readonly record struct ChompRequest(
+    long ActorHandle,
+    long TargetHandle,
+    float X,
+    float Y,
+    int Row);
+
+public readonly record struct ProjectileRequest(
+    long OwnerHandle,
+    ActorId OwnerActorId,
+    string ProjectileId,
+    int Damage,
+    float X,
+    float Y,
+    int Row,
+    int Direction);

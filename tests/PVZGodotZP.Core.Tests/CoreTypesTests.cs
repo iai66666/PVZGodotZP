@@ -1,5 +1,4 @@
 using PVZGodotZP.Core;
-using PVZGodotZP.Simulation;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;

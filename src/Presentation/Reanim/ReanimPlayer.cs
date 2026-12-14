@@ -214,6 +214,20 @@ public partial class ReanimPlayer : Node2D
         return current * basePose.AffineInverse();
     }
 
+    /// <summary>Attach delta relative to an explicit frame; the head layer must use
+    /// the head animation's start frame, not the body animation's start frame.</summary>
+    public Transform2D GetAttachOverlayTransform(string attachTrackName, int baseFrame)
+    {
+        if (_definition?.FindTrack(attachTrackName) is not { } track)
+            throw new ArgumentException($"track '{attachTrackName}' not found in '{_definition?.Name ?? "<none>"}'", nameof(attachTrackName));
+
+        var current = GetTrackTransform(attachTrackName, basePose: false);
+        var before = track.Frames[Mathf.Clamp(baseFrame, 0, track.Frames.Length - 1)];
+        var after = track.Frames[Mathf.Clamp(baseFrame + 1, 0, track.Frames.Length - 1)];
+        var basePose = BuildMatrix(before.X, before.Y, before.Kx, before.Ky, before.Sx, before.Sy);
+        return current * basePose.AffineInverse();
+    }
+
     /// <summary>Track origin in this node's local draw space (overlay applied unless base pose is requested).</summary>
     public Vector2 GetTrackPointLocal(string trackName, Vector2 localOffset = default, bool basePose = false)
     {

@@ -1,3 +1,5 @@
+> **已过时（historical）**：旧 BattleScene 已删除；夜晚表现待迁入新 LevelScene/Actor 运行时。
+
 # 2-1 night presentation
 
 Data-driven from World.Plan/Definition/Terrain; no level-id branches.

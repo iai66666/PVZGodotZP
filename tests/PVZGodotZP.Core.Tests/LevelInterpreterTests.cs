@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
+using PVZGodotZP.Core;
 using PVZGodotZP.Data;
-using PVZGodotZP.Simulation;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -185,14 +185,15 @@ public class LevelInterpreterTests
     }
 
     [Fact]
-    public void World_ExposesDefinitionAndPlan()
+    public void LevelDefinition_ExposesPlan()
     {
-        var world = new World(Data, 3, 1);
+        var level = Data.GetLevel(3);
+        var plan = LevelInterpreter.Interpret(level, Data);
 
-        Assert.Equal("1-3", world.Definition.Id);
-        Assert.Equal("1-3", world.Plan.Id);
-        Assert.Equal(8, world.Plan.Waves.WaveCount);
-        Assert.Equal(world.Plan.Rows, world.Layout.Rows);
-        Assert.Equal(world.Plan.PlayableRows.Count, world.PlayableRows.Count);
+        Assert.Equal("1-3", level.Definition.Id);
+        Assert.Equal("1-3", plan.Id);
+        Assert.Equal(8, plan.Waves.WaveCount);
+        Assert.Equal(BoardGeometry.RowsFor(plan.Terrain), plan.Rows);
+        Assert.Equal(5, plan.PlayableRows.Count);
     }
 }

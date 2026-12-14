@@ -1,0 +1,293 @@
+# Actor runtime（植物/僵尸统一 JSON + Sprite/Actor）
+
+> 状态：设计 + 首批实现。旧 `World/CombatSystems/PlantBehaviors/Entities` 未删除；等
+> level-runtime 把 `BattleScene.tscn` 入口切到新 `LevelScene` 后，由 lead 按
+> `work/pvz_research/rebuild/legacy-audit.md` 统一删除。本文所有“删除”均为迁移目标，不是本次已执行。
+
+## 1. 目标与边界
+
+- 植物/僵尸全部由 `src/Data/GameData/actors.json` 配置；代码只实现通用组件。
+- 统一 ID：植物 `P_01..P_49`，僵尸 `Z_01..Z_33`；旧 `SEED_*` / `ZOMBIE_*` 只作为迁移别名。
+- 所有角色继承同一 `Actor` 基类；视觉基类为 `ActorSprite`（不另写每植物/每僵尸 View）。
+- 预览和战斗使用同一个 `Actor`；`AiEnabled=false` / `IsPreview=true` 只关闭 AI，不改视觉/伤害路径。
+- 通用射手：`ShooterComponent` + `ProjectileDefinition`，不再按植物写射子弹类。
+- 与关卡运行时解耦：Actor 只依赖 `IActorHost`；不引用 `LevelScene`、`World`、`BattleScene`。
+- 不启动 GUI 作为验收：先 `dotnet build` + xUnit；GUI 由 lead/level-runtime 后续接入。
+
+## 2. 统一 ID 契约
+
+| 类别 | ID 规则 | 示例 |
+|---|---|---|
+| 植物 | `P_{seedIndex+1:00}`，数组顺序 = seedIndex | `P_01 PEASHOOTER`、`P_02 SUNFLOWER`、`P_03 CHERRY_BOMB` |
+| 僵尸 | `Z_NN` 按原版登场顺序，`legacyIndex` 保留 1.0.0.1051 ZombieType | `Z_01 ZOMBIE`、`Z_02 CONEHEAD_ZOMBIE`、`Z_03 BUCKETHEAD_ZOMBIE`、`Z_04 FLAG_ZOMBIE` |
+
+`legacyIndex` 只用于旧数据/波次迁移：植物 `seedIndex`、僵尸 `ZombieType`。新代码按 `ActorId`/
+`ActorCatalog` 取定义；关卡 JSON 的 `allowedZombies` 等旧字段继续用 `legacyId`，由
+`ActorCatalog.TryGetByLegacyId` 转换，迁移完成后再换。
+
+`plants.json` / `zombies.json` 的每条记录也已带 `actorId`（由 `tools/actorforge/generate_actors.py`
+同步生成），因此旧 `GameData` 管线读取 `PlantDef.ActorId` / `ZombieDef.ActorId` 即可拿到统一 ID，
+不需要先加载 `actors.json`；两边由测试 `LegacyTablesCarryTheSameUnifiedIds` 对拍。
+
+完整性由 `ActorCatalog.Validate()` 强制：49 植物、33 僵尸、ID 连续、`legacyIndex` 0..n-1
+无重复、组件/投射物引用可解析。
+
+## 3. JSON schema（src/Data/GameData/actors.json）
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "versionProfile": "1.0.0.1051",
+  "projectiles": [
+    { "id": "PEA", "damage": 20, "speed": 3.33, "hitRadius": 30, "maxX": 900,
+      "image": "images/ProjectilePea.png", "tint": "#FFFFFFFF",
+      "evidence": "TECH_BASELINE §10: 3.33 px/tick, 20 damage" }
+  ],
+  "plants": [
+    {
+      "actorId": "P_01", "kind": "plant", "legacyId": "PEASHOOTER", "legacyIndex": 0,
+      "health": 300, "damage": 20, "speed": 0.0, "attackInterval": 150,
+      "projectile": "PEA",
+      "muzzle": { "follow": "head", "track": "idle_mouth",
+                  "offsetX": 31.5, "offsetY": 24.5,
+                  "fallbackX": 40, "fallbackY": -5 },
+      "reanim": { "body": "PeaShooterSingle", "head": "",
+                   "bodyIdle": "anim_idle", "headIdle": "anim_head_idle",
+                   "shoot": "anim_shooting", "hiddenTracks": [], "visibleTracks": [] },
+      "attachment": { "target": "head", "track": "anim_stem" },
+      "appearance": null,
+      "components": [
+        { "type": "health" },
+        { "type": "shooter", "params": { "burstCount": 1 } }
+      ],
+      "status": "implemented",
+      "evidence": "plants.json; Plant::FindTargetAndFire/Plant::Fire"
+    }
+  ],
+  "zombies": [
+    {
+      "actorId": "Z_01", "kind": "zombie", "legacyId": "ZOMBIE", "legacyIndex": 0,
+      "health": 270, "damage": 4, "speed": 0.30,
+      "speedMin": 0.23, "speedMax": 0.37, "attackInterval": 4,
+      "reanim": { "body": "Zombie", "walk": "anim_walk", "eat": "anim_eat",
+                   "death": "anim_death",
+                   "hiddenTracks": ["Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket"] },
+      "appearance": { "variantChance": 0.2, "variantTracks": ["anim_tongue"],
+                      "forcedHiddenTracks": ["Zombie_mustache"] },
+      "components": [
+        { "type": "health" },
+        { "type": "armor", "params": { "helmetHealth": 0, "shieldHealth": 0 } },
+        { "type": "walker", "params": { "speedMin": 0.23, "speedMax": 0.37, "eatDamage": 4, "eatIntervalTicks": 4 } }
+      ],
+      "status": "implemented"
+    }
+  ]
+}
+```
+
+字段要点：
+
+| 字段 | 语义 |
+|---|---|
+| `health` / `damage` | 本体生命 / 有效伤害（爆炸/秒杀作物填实际值，例如樱桃 1800） |
+| `speed` / `speedMin` / `speedMax` | 名义速度（px/100Hz tick）与 PickRandomSpeed 范围；植物为 0 |
+| `attackInterval` | 射击/啃食/产阳光间隔，单位 100 Hz tick |
+| `projectile` | 投射物 id；`NONE` = 非射手 |
+| `muzzle.follow/track/offset` | 真实动画轨锚点；follow=head 时用头部层（含 anim_stem overlay） |
+| `reanim` | body/head 定义、idle/shoot/walk/eat/death 动画、隐藏/显示轨、报纸/旗杆附属 |
+| `attachment.track` | 双层植物的头附着轨；空 `reanim.head` 表示复用 body 定义 |
+| `appearance` | 原版 !Rand(5) → 舌头；没有随机 hair |
+| `components` | 通用行为组合；同一组件被所有角色复用 |
+| `status` | `implemented`（数值/视觉/行为有证据）或 `dataOnly`（数值有、视觉/特殊行为 TODO） |
+| `evidence` | 证据指针，失败时不接受“看起来差不多” |
+
+### 3.1 组件清单（唯一实现入口 src/Actors/ActorComponents.cs）
+
+| type | 适用 | 参数 | 对应旧专用逻辑 |
+|---|---|---|---|
+| `health` | 全部 | 无（生命在 health 字段） | PlantEntity.Health / ZombieEntity.Health |
+| `armor` | 僵尸 | helmetHealth / shieldHealth | 路障、铁桶、报纸、铁门护甲 |
+| `shooter` | 射手植物 | burstCount / burstIntervalTicks / nocturnal | ShooterBehavior |
+| `sunProducer` | 向日葵等 | intervalMinTicks / intervalMaxTicks / sunValue | SunflowerBehavior |
+| `fuseExplosion` | 樱桃等 | fuseTicks / damage / 半径 | CherryBombBehavior |
+| `proximityMine` | 土豆雷 | armTicks / triggerRadiusX / damage / 半径 | PotatoMineBehavior |
+| `meleeConsume` | 大嘴花 | biteTicks / digestTicks / rangeX | ChomperBehavior |
+| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks | ZombieSystem.UpdateWalking/UpdateEating |
+| `vault` | 撑杆 | durationTicks / landOffsetX | ZombieSystem.UpdateVault（TypeIndex==Pole 特判） |
+
+## 4. 类与文件
+
+```
+src/Data/GameData/actors.json          唯一角色数据表
+src/Actors/
+  ActorId.cs                            P_01/Z_01 解析与顺序契约
+  ActorDefinitions.cs                   JSON DTO + Muzzle/Reanim/Attachment/Appearance
+  ActorCatalog.cs                       加载/索引/严格校验（embedded resource）
+  ActorInstance.cs                      Actor 运行时状态（位置/血量/护甲/组件）
+  ActorComponents.cs                    health/armor/shooter/walker/vault/... 通用组件
+  ActorSimulation.cs                    Spawn/Step/ApplyDamage/Remove
+  ActorContext.cs                       per-tick host 视图
+  IActorHost.cs                         场景唯一接口 + NullActorHost
+  Muzzle.cs                             纯 muzzle 求解（可单测）
+  ActorFrameClock.cs                    100 Hz fixed step + render alpha
+  ProjectileMotion.cs                   通用直线投射物运动/命中
+
+src/Presentation/Actors/
+  ActorSprite.cs                        Sprite 基类（reanim body/head/attachment/appearance/muzzle）
+  Actor.cs                              Actor 基类 + Spawn/预览/伤害/AI 开关
+  PlantZombieActors.cs                  PlantActor/ZombieActor（只做状态→动画映射）
+```
+
+依赖方向：`Presentation.Actors -> Actors -> Core`；`Actors` 不引用 Godot。
+
+## 5. 时间模型与 30/60 FPS
+
+- 模拟固定 100 Hz（`ActorFrameClock.StepSeconds=0.01`）；渲染帧只消费整数 tick。
+- `ActorFrameClock.Advance(delta)` 返回本帧消费的 tick 数；`Alpha` 给插值。
+- 射击/啃食计时全部按 tick，不按 `_Process` 次数；30/60/144 FPS 下 10 秒均为 1000 tick，
+  豌豆射手均在第 1/151/.../901 tick 发射（`ActorRuntimeTests`）。
+- 动画由 `ReanimPlayer.Advance(deltaSeconds)` 按真实秒推进；尾帧插值不改变逻辑 tick。
+
+## 6. Muzzle 契约（每帧跟随头部真实轨）
+
+原版 `Plant::Fire` 对豌豆的枪口是 `mX + GetPeaHeadOffset().x + 24`、`mY + headOffset.y - 33`，
+`GetPeaHeadOffset` 取的是 body 的 `anim_stem`（Plant.cpp:3673-3691, 4589-4595）。本实现把它
+一般化为 `muzzle.follow/track/offset`：
+
+1. `ActorSprite` 每个渲染帧调用 `MuzzleSolver.TryResolve`；head 空间使用 `ReanimPlayer`
+   的当前轨矩阵 + `Head.OverlayTransform`（由 body `anim_stem` 驱动），因此嘴部随头部摆动。
+2. 采样结果写入 `ActorInstance.SetVisualMuzzle(local)`；下一次 `ShooterComponent` 发射时用
+   `actor.X + MuzzleLocalX, actor.Y + MuzzleLocalY`。
+3. 无视觉层（headless）时用 `muzzle.fallbackX/Y`；不会退化成硬编码屏幕坐标。
+4. 单测 `MuzzleSolver_FollowsTheTrackOnEveryFrame` 用移动的假轨道逐帧断言；
+   `ShooterUsesTheVisualMuzzleEveryFrame` 断言发射请求使用当前帧锚点。
+
+已知边界：`idle_mouth`/`SnowPea_mouth` 的 offset 是从嘴部图 35x49 的右侧中心推算的初值，
+需要用原版逐帧截图继续校准；`PuffShroom_head` 同理标 TODO。
+
+## 7. 随机外观（舌头 20%，无随机头发，无胡子）
+
+证据（source-supplement.md §1）：
+
+- `Board::AddZombieInRow`：`bool aVariant = !Rand(5)` → 20%。
+- `ZombieInitialize`：`if (mVariant) ReanimShowPrefix("anim_tongue", RENDER_GROUP_NORMAL)`；
+  `SetupReanimLayers` 默认 `anim_tongue` hidden。
+- `SetupReanimLayers` 默认 `Zombie_mustache` hidden；只有 `mMustacheMode`（打字彩蛋）才 `EnableMustache`。
+- `anim_hair` 只在 cone/pail/screendoor 等类型显式 hidden；**没有“随机换发型”原版/GOTY 证据**。
+
+实现：
+
+- `AppearanceDefinition.VariantChance` 只允许 0 或 0.2；`ActorSimulation.Spawn` 用
+  `host.Rng.NextBelow(5) == 0`，顺序在 `PickRandomSpeed` 之前（与 Board→ZombieInitialize 一致）。
+- `variantTracks` 只允许 `anim_tongue`；`ActorCatalog` 拒绝 `anim_hair`/`Zombie_mustache`。
+- `ActorSprite` 始终隐藏 `Zombie_mustache`；`variant=true` 时只显示舌头轨。
+- 头发按类型处理：cone/bucket/football 的 `hiddenTracks` 包含 `anim_hair`；普通僵尸默认显示。
+
+## 8. 预览 = 战斗（同一 Actor）
+
+```csharp
+// 战斗：LevelScene/ActorSceneBridge 每 tick 调 actor.Tick(host)
+var battle = Actor.Spawn(ActorId.Parse("P_01"), catalog, assets, x, y, row,
+    aiEnabled: true, host: bridge, handle: id, parent: entityLayer);
+
+// 预览：同一 Actor 类，只关 AI；可覆盖 idle/隐藏轨
+var preview = Actor.Spawn(ActorId.Parse("Z_01"), catalog, assets, x, y, row: 2,
+    aiEnabled: false, isPreview: true, host: new NullActorHost(seed),
+    idleAnimation: "anim_idle", hideTracks: new[] { "anim_tongue", "Zombie_mustache" },
+    parent: previewLayer);
+```
+
+`Actor.IsPreview`/`AiEnabled` 只影响 `ActorSimulation.Step`；`ApplyDamage`、`ApplyChill`、
+`Remove`、`OnActorEvent` 在预览中同样可用（子弹可伤害预览 Actor）。
+
+## 9. 与 LevelScene 的接口（解耦）
+
+`src/Level/ActorSceneBridge.cs`（level-runtime 负责）实现 `IActorHost`：
+
+```csharp
+public interface IActorHost {
+    int Tick { get; }
+    bool IsNight { get; }
+    Mt19937 Rng { get; }
+    float GetRowY(int row);
+    bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target);
+    bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target);
+    void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+                               float x, float y, int row, int direction);
+    void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind);
+    void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows);
+    void SunRequest(ActorInstance source, int value, float x, float y);
+    void ChompRequest(ActorInstance source, ActorTarget target);
+    void ReportActorEvent(in ActorEvent evt);
+    void PlayCue(string cue);
+}
+```
+
+职责分界：
+
+- Actor 自己持 WorldX/WorldY/Row/AiEnabled/Phase/Health；LevelScene 不搬位置，每 tick 调
+  `actor.Tick(host)` 或 `bridge.Tick(tick)` 批量调用。
+- 投射物池归 LevelScene：射手只发 `SpawnProjectileRequest`；LevelScene 用 `ProjectileMotion`
+  推进/命中，命中后回调 `actor.ApplyDamage`（预览也走同一路径）。
+- 爆炸/产阳光/啃食由 host 请求落地；事件用于音效/粒子/HUD，不反向依赖模拟。
+- `Actor.Spawn` 是唯一生成入口，预览和战斗参数只差 `aiEnabled/isPreview/idleAnimation/hideTracks`。
+
+## 10. 证据 → 实现 → 测试
+
+| 项 | 证据 | 实现 | 测试 |
+|---|---|---|---|
+| 统一 ID/49+33 | 旧 plants.json/zombies.json；用户 ID 契约 | ActorCatalog.Validate | Catalog_UsesUnifiedIdsInIntroductionOrder |
+| 舌头 20% | !Rand(5)；mVariant | ActorSimulation.Spawn | TongueVariant_MatchesTheOriginalRand5Rule |
+| 无随机 hair | source-supplement §1 | catalog 拒绝 anim_hair variant | Catalog_HasNoRandomHairAndNoMustache |
+| 无胡子 | SetupReanimLayers hidden；仅 mMustacheMode | ActorSprite 始终隐藏 | 同上 |
+| 豌豆 150 tick | baseline §10 | ShooterComponent + JSON | ShooterShotTicks_AreFrameRateIndependent (30/60/144) |
+| muzzle 跟随头 | Plant::Fire/GetPeaHeadOffset | MuzzleSolver + ActorSprite | MuzzleSolver... / ShooterUsesTheVisualMuzzle... |
+| 僵尸速度 0.23..0.37 | PickRandomSpeed @0x524A70 | WalkerComponent + JSON | 组件测试 |
+| 啃食 4HP/4tick | baseline §10 | WalkerComponent | WalkerMovesAndEatsThroughGenericComponents |
+| 撑杆 60 tick/落点 | baseline §10 (TODO exact) | WalkerComponent + VaultComponent | PoleVaulterVaultsAndLandsAheadOfThePlant |
+| 预览=战斗 | 用户要求 | 同一 Actor.Spawn | PreviewAndBattleUseTheSameActorState_OnlyAiFlagDiffers |
+| 30/60 固定步 | 100 Hz 基线 | ActorFrameClock | FrameClock_ConsumesTheSameTicksAtAnyRenderRate |
+
+## 11. 旧代码迁移/删除清单（2026-12-14 已执行）
+
+依据 work/pvz_research/rebuild/legacy-audit.md；下列旧文件已物理删除，不保留空壳。
+
+| 旧文件 | 旧专用逻辑 | 迁移到 | 状态 |
+|---|---|---|---|
+| src/Simulation/PlantBehaviors.cs | ShooterBehavior/SunflowerBehavior/CherryBombBehavior/PotatoMineBehavior/ChomperBehavior | ActorComponents.cs 的 shooter/sunProducer/fuseExplosion/proximityMine/meleeConsume | 新组件在 LevelScene 跑通 + 对拍 |
+| src/Simulation/CombatSystems.cs | PlantSystem 查表、ZombieSystem 撑杆特判/Animate/Eating、ProjectileSystem 寒冰特判 | ActorSimulation + walker/shooter/ProjectileMotion | LevelScene 替换旧 World |
+| src/Simulation/Entities.cs | PlantEntity.SeedIndex、ZombieEntity.TypeIndex 及每类字段 | ActorInstance + ActorDefinition | 旧 World 删除时 |
+| src/Simulation/World.cs | 旧 100Hz world/tick 顺序 | 新 runtime（level-runtime） | 场景入口替换后 |
+| src/Simulation/CombatTypes.cs/Systems.cs/SimQueries.cs | 旧战斗类型/系统/查询 | 保留 Core 常量/RNG/几何；实体查询由 host 提供 | 旧 World 删除时 |
+| src/Presentation/Battle/BattleViews.cs | PlantView/ZombieView 每 seed/type 分支与 fallback | PlantActor/ZombieActor + JSON | LevelScene 接管表现 |
+| src/Presentation/Battle/ManifestActors.cs | 旧 manifest/fallback actors | ActorSprite + actors.json | 同上 |
+| src/Presentation/Battle/BattleScene.cs 等 | 旧 Battle 总控 | LevelScene | lead 统一提交删除 |
+
+保留：src/Core/*（Mt19937/SimClock/SimConstants/BoardGeometry/ZOrder）、src/Data/* 数据管线、
+src/Presentation/Reanim/*。
+
+## 12. 已知 TODO / 边界
+
+- 视觉映射 13 植物/10 僵尸；其余 40 植物/26 僵尸是 `dataOnly`（其中 4 植物/3 僵尸已有 visual，
+  但行为/数值仍未逐项验收），evidence 里标 TODO，不凭记忆补图。
+- P_01/P_06/P_08 的 muzzle offset 初值来自嘴图尺寸，需原版逐帧截图校准。
+- Newspaper 断纸后的 anim_gasp 时长、MAD 速度 0.89..0.91 尚未进新组件。
+- 特殊僵尸（矿工/蹦极/气球/巨人/Boss 等）只有通用 walker/armor 数据，特殊行为 TODO。
+- 非射手/特殊植物行为除首批 8 个外仍是 dataOnly。
+- 旧 ZombieGaitAnimator 的 _ground 步态公式尚未迁入新 ZombieActor（当前只用 anim_walk）。
+
+## 13. 已执行验证（2026-12-14）
+
+```
+dotnet build PVZGodotZP.csproj                 0 warnings / 0 errors
+dotnet test  PVZGodotZP.Core.Tests             126 passed / 0 failed（旧 Simulation 测试已随代码删除）
+godot --headless --path . res://src/Scenes/LevelScene.tscn -- --selftest
+                                               40 passed / 0 failed（5 个 Z_01 预览 + 2 个 P_01 +
+                                               1 个 Z_01 战斗；投射物/伤害/死亡事件已到 host）
+godot --headless --path . res://src/Dev/ActorSmoke.tscn
+                                               P_01 head=true muzzle=true shotHold=true；
+                                               muzzle local (70.28,24.86)->(64.40,18.36)（60 帧）
+```
+
+`src/Dev/ActorSmoke.tscn` 是 headless 冒烟工具（60 帧后自退），用于验证同一 `Actor.Spawn`
+路径确实加载了 PeaShooterSingle/Zombie、头部层和逐帧移动的 muzzle；不是生产场景。

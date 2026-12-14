@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Startup;
@@ -50,12 +51,11 @@ public partial class StartupIntroOverlay : Control
     private AudioStream? _wateryGraves;
     private AudioStream? _chooseYourSeeds;
     private AudioStream? _sodFoley;
-    private AudioStreamPlayer? _musicPlayer;
-    private AudioStreamPlayer? _choosePlayer;
     private AudioStreamPlayer? _sodPlayer;
     private readonly List<ReanimPlayer> _streetZombies = new();
     private readonly List<Vector2> _streetZombieBasePositions = new();
     private bool _streetMusicStarted;
+    private bool _musicFaded;
     private bool _sodSoundStarted;
     private bool _chooseLoopOnly;
     private float _elapsed;
@@ -96,10 +96,12 @@ public partial class StartupIntroOverlay : Control
             _wateryGraves = assets.Sound("bgm/waterygraves.ogg");
         else
             GD.PrintErr("STARTUP intro: sounds/bgm/waterygraves.ogg missing/empty; 1-0 music pending audio-bgm");
+        // Prefer the full tune (order 0x7A intro + 0x7B loop): the preview must start
+        // from the track start. The loop-only file is a fallback when the intro file is absent.
         foreach (var chooseName in new[]
                  {
-                     "bgm/chooseyourseeds_loop.ogg",
                      "bgm/chooseyourseeds.ogg",
+                     "bgm/chooseyourseeds_loop.ogg",
                      "bgm/choose_your_seeds.ogg",
                  })
         {
@@ -175,26 +177,16 @@ public partial class StartupIntroOverlay : Control
         BuildStreetActors();
         if (_wateryGraves != null)
         {
-            _musicPlayer = new AudioStreamPlayer
-            {
-                Name = "WateryGraves",
-                Bus = new StringName("Music"),
-                Stream = _wateryGraves,
-                VolumeDb = -6f,
-            };
-            if (_wateryGraves is AudioStreamOggVorbis ogg)
-                ogg.Loop = true;
-            AddChild(_musicPlayer);
-            _musicPlayer.Play();
-            GD.Print("STARTUP intro music=waterygraves.ogg loop=True");
+            AudioDirector.Instance?.PlayMusicStream(_wateryGraves, "waterygraves", 0, -6f, 0.8f);
+            GD.Print("STARTUP intro music=waterygraves.ogg loop=True owner=AudioDirector");
         }
         QueueRedraw();
     }
 
     public override void _ExitTree()
     {
-        _musicPlayer?.Stop();
-        _choosePlayer?.Stop();
+        // Music and one-shot SFX belong to the AudioDirector autoload: never stop them
+        // here, or a sound still playing at the scene hand-off is cut.
         _sodPlayer?.Stop();
     }
 
@@ -286,6 +278,17 @@ public partial class StartupIntroOverlay : Control
             return;
         StartupFrameCapture.Tick(this, delta);
         _elapsed += (float)delta;
+        // Unified LevelScene hand-off: the new LevelScene owns the 1-1 street preview from
+        // HouseStart (14.1 s). Stop this overlay at that exact frame instead of waiting for
+        // HouseEnd (22.9 s), otherwise the old street preview would render twice.
+        if (StartupTransition.Instance?.UseLevelSceneStreetHandoff == true && _elapsed >= HouseStart)
+        {
+            _done = true;
+            Visible = false;
+            GD.Print($"STARTUP 1-0 handoff -> LevelScene elapsed={_elapsed:F2}s (street preview owned by LevelScene)");
+            Completed?.Invoke();
+            return;
+        }
         UpdateIntroActors();
         QueueRedraw();
         if (_elapsed >= HouseEnd)
@@ -340,13 +343,26 @@ public partial class StartupIntroOverlay : Control
             if (!_flashPlayed && flashAge >= 0f)
             {
                 _flashPlayed = true;
-                PlaySound(_hugeWave);
+                // 6.568 s one-shot started in the 1-0 cutscene: must survive the scene hand-off.
+                if (AudioDirector.Instance != null)
+                    AudioDirector.Instance.PlaySfxPersistent(_hugeWave, "hugewave");
+                else
+                    PlaySound(_hugeWave);
             }
         }
         if (!_sirenPlayed && t >= _cutscene.SirenMs / 1000f)
         {
             _sirenPlayed = true;
-            PlaySound(_siren);
+            AudioDirector.Instance?.PlaySfx(_siren);
+            PlaySoundFallback(_siren);
+        }
+        // Source TimeIntro_FadeOut (10890 ms) starts mMusic->FadeOut(250). The runtime
+        // remap keeps the fade at 11.0 s; fade the Watery Graves music, not just stop it.
+        if (!_musicFaded && t >= _cutscene.FadeOutStartMs / 1000f)
+        {
+            _musicFaded = true;
+            AudioDirector.Instance?.StopMusic(0.25f);
+            GD.Print("STARTUP intro music fade-out 250 ms (source TimeIntro_FadeOut)");
         }
         if (_fade != null)
         {
@@ -360,12 +376,15 @@ public partial class StartupIntroOverlay : Control
         if (houseVisible && !_streetMusicStarted)
         {
             _streetMusicStarted = true;
-            if (_musicPlayer != null && _musicPlayer.Playing)
-            {
-                _musicPlayer.Stop();
-                GD.Print("STARTUP intro Watery Graves stopped at 1-1 street");
-            }
-            StartChooseYourSeeds();
+            // Source fades Watery at 10.89 s; by 14.1 s it must be gone. The new
+            // LevelScene owns the 1-1 street preview music (level-runtime); the legacy
+            // legacy direct-to-battle path (removed) still started chooseyourseeds here.
+            AudioDirector.Instance?.StopMusic(0.8f);
+            GD.Print("STARTUP intro Watery Graves stopped at 1-1 street (AudioDirector)");
+            if (StartupTransition.Instance?.UseLevelSceneStreetHandoff == true)
+                GD.Print("STARTUP 1-1 street preview music handed off to LevelScene; overlay stays silent");
+            else
+                StartChooseYourSeeds();
         }
         if (_streetActorsVisible != houseVisible)
         {
@@ -560,23 +579,10 @@ public partial class StartupIntroOverlay : Control
             GD.PushWarning("STARTUP intro: 1-1 preview has no chooseyourseeds.ogg; music stays silent (Watery Graves not reused)");
             return;
         }
-        _choosePlayer = new AudioStreamPlayer
-        {
-            Name = "ChooseYourSeeds",
-            Bus = new StringName("Music"),
-            Stream = _chooseYourSeeds,
-            VolumeDb = 0f,
-        };
-        if (_chooseYourSeeds is AudioStreamOggVorbis ogg)
-        {
-            ogg.Loop = true;
-            // main chooseyourseeds.ogg = 3.599 s intro + 17.992 s loop; the _loop
-            // variant starts at the loop. Do not replay the 3.6 s intro every cycle.
-            ogg.LoopOffset = _chooseLoopOnly ? 0f : 3.598844f;
-        }
-        AddChild(_choosePlayer);
-        _choosePlayer.Play();
-        GD.Print($"STARTUP 1-1 intro music={( _chooseLoopOnly ? "chooseyourseeds_loop.ogg" : "chooseyourseeds.ogg")} loop={true} loopOffset={( _chooseLoopOnly ? 0f : 3.598844f):F6} (Watery Graves stopped)");
+        var loopOffset = _chooseLoopOnly ? 0.0 : 3.598844;
+        // Preview starts at the track start (order 0x7A intro), then loops at order 0x7B.
+        AudioDirector.Instance?.PlayMusicStream(_chooseYourSeeds, "chooseyourseeds", loopOffset, -6f, 0.6f);
+        GD.Print($"STARTUP 1-1 intro music={(_chooseLoopOnly ? "chooseyourseeds_loop.ogg" : "chooseyourseeds.ogg")} owner=AudioDirector startAt=0 loopOffset={loopOffset:F6} (Watery Graves stopped)");
     }
 
     private void StartSodFoley()
@@ -615,10 +621,22 @@ public partial class StartupIntroOverlay : Control
     {
         if (stream == null)
             return;
+        // Global SFX pool: keeps playing after this overlay is freed.
+        if (AudioDirector.Instance != null)
+        {
+            AudioDirector.Instance.PlaySfx(stream);
+            return;
+        }
         var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Sfx") };
         AddChild(player);
         player.Finished += player.QueueFree;
         player.Play();
+    }
+
+    private void PlaySoundFallback(AudioStream? stream)
+    {
+        if (AudioDirector.Instance == null)
+            PlaySound(stream);
     }
 
     private static float Smooth(float t)

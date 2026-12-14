@@ -1,0 +1,407 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace PVZGodotZP.Actors;
+
+public sealed class ActorDataException : Exception
+{
+    public ActorDataException(IReadOnlyList<string> errors, string? source = null)
+        : base((source is null ? "Actor data validation failed" : $"Actor data validation failed ({source})") +
+               ":" + Environment.NewLine + string.Join(Environment.NewLine, errors))
+    {
+        Errors = errors;
+    }
+
+    public IReadOnlyList<string> Errors { get; }
+}
+
+/// <summary>
+/// Loads and validates the unified actor catalog (src/Data/GameData/actors.json).
+/// The catalog is pure data: it has no Godot, World, BattleScene or LevelScene reference.
+/// </summary>
+public sealed class ActorCatalog
+{
+    public const string EmbeddedResource = "PVZGodotZP.Data.actors.json";
+    public const int ExpectedPlantCount = 49;
+    public const int ExpectedZombieCount = 33;
+
+    public static readonly IReadOnlySet<string> KnownComponentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "health",
+        "shooter",
+        "sunProducer",
+        "fuseExplosion",
+        "proximityMine",
+        "meleeConsume",
+        "walker",
+        "armor",
+        "vault",
+    };
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    private readonly Dictionary<string, ActorDefinition> _byLegacyId = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, ActorDefinition> _plantsBySeedIndex = new();
+    private readonly Dictionary<int, ActorDefinition> _zombiesByTypeIndex = new();
+    private readonly Dictionary<string, ProjectileDefinition> _projectiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ActorDefinition> _byActorId = new(StringComparer.Ordinal);
+    private readonly List<string> _warnings = new();
+
+    private ActorCatalog(ActorsFile file, string sourceName)
+    {
+        SourceName = sourceName;
+        SchemaVersion = file.SchemaVersion;
+        VersionProfile = file.VersionProfile;
+        Source = file.Source;
+        Plants = file.Plants;
+        Zombies = file.Zombies;
+        ProjectileDefinitions = file.Projectiles;
+
+        foreach (var projectile in file.Projectiles)
+        {
+            _projectiles[projectile.Id] = projectile;
+        }
+
+        foreach (var actor in file.Plants.Concat(file.Zombies))
+        {
+            _byActorId[actor.Id] = actor;
+            if (!string.IsNullOrWhiteSpace(actor.LegacyId))
+            {
+                _byLegacyId[actor.LegacyId] = actor;
+            }
+        }
+
+        foreach (var plant in file.Plants)
+        {
+            _plantsBySeedIndex[plant.LegacyIndex] = plant;
+        }
+
+        foreach (var zombie in file.Zombies)
+        {
+            _zombiesByTypeIndex[zombie.LegacyIndex] = zombie;
+        }
+    }
+
+    public string SourceName { get; }
+    public int SchemaVersion { get; }
+    public string VersionProfile { get; }
+    public string Source { get; }
+    public IReadOnlyList<ActorDefinition> Plants { get; }
+    public IReadOnlyList<ActorDefinition> Zombies { get; }
+    public IReadOnlyList<ProjectileDefinition> ProjectileDefinitions { get; }
+    public IReadOnlyList<string> Warnings => _warnings;
+    public IEnumerable<ActorDefinition> All => Plants.Concat(Zombies);
+
+    public static ActorCatalog LoadEmbedded()
+    {
+        var assembly = typeof(ActorCatalog).Assembly;
+        using var stream = assembly.GetManifestResourceStream(EmbeddedResource)
+            ?? throw new ActorDataException(new[] { $"embedded resource '{EmbeddedResource}' is missing" });
+        using var reader = new StreamReader(stream);
+        return FromJson(reader.ReadToEnd(), EmbeddedResource);
+    }
+
+    public static ActorCatalog LoadFromFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("actor catalog not found", path);
+        }
+
+        return FromJson(File.ReadAllText(path), path);
+    }
+
+    public static ActorCatalog FromJson(string json, string sourceName = "<memory>")
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        ActorsFile? file;
+        try
+        {
+            file = JsonSerializer.Deserialize<ActorsFile>(json, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new ActorDataException(new[] { "invalid JSON: " + ex.Message }, sourceName);
+        }
+
+        if (file is null)
+        {
+            throw new ActorDataException(new[] { "empty JSON document" }, sourceName);
+        }
+
+        var catalog = new ActorCatalog(file, sourceName);
+        catalog.Validate();
+        return catalog;
+    }
+
+    public ActorDefinition GetPlant(int seedIndex) =>
+        _plantsBySeedIndex.TryGetValue(seedIndex, out var plant)
+            ? plant
+            : throw new KeyNotFoundException($"Unknown plant seed index {seedIndex}.");
+
+    public ActorDefinition GetZombie(int typeIndex) =>
+        _zombiesByTypeIndex.TryGetValue(typeIndex, out var zombie)
+            ? zombie
+            : throw new KeyNotFoundException($"Unknown zombie type index {typeIndex}.");
+
+    public ActorDefinition Get(string actorId) =>
+        _byActorId.TryGetValue(actorId, out var actor)
+            ? actor
+            : throw new KeyNotFoundException($"Unknown actor id '{actorId}'.");
+
+    public bool TryGet(ActorId id, out ActorDefinition actor) =>
+        _byActorId.TryGetValue(id.ToString(), out actor!);
+
+    public bool TryGetByLegacyId(string legacyId, out ActorDefinition actor) =>
+        _byLegacyId.TryGetValue(legacyId, out actor!);
+
+    public bool TryGetProjectile(string id, out ProjectileDefinition projectile) =>
+        _projectiles.TryGetValue(id, out projectile!);
+
+    public ProjectileDefinition GetProjectile(string id) =>
+        _projectiles.TryGetValue(id, out var projectile)
+            ? projectile
+            : throw new KeyNotFoundException($"Unknown projectile '{id}'.");
+
+    /// <summary>Normalizes and validates an actor id string (used by level/actor references).</summary>
+    public ActorId ResolveActorId(string text) => ActorId.Parse(text);
+
+    private void Validate()
+    {
+        var errors = new List<string>();
+
+        if (SchemaVersion != 1)
+            errors.Add($"schemaVersion must be 1, got {SchemaVersion}.");
+        if (string.IsNullOrWhiteSpace(VersionProfile))
+            errors.Add("versionProfile must not be empty.");
+        if (string.IsNullOrWhiteSpace(Source))
+            errors.Add("source must not be empty (evidence pointer).");
+
+        if (Plants.Count != ExpectedPlantCount)
+            errors.Add($"Expected {ExpectedPlantCount} plants, got {Plants.Count}.");
+        if (Zombies.Count != ExpectedZombieCount)
+            errors.Add($"Expected {ExpectedZombieCount} zombies, got {Zombies.Count}.");
+
+        ValidateProjectiles(errors);
+        ValidateActors(Plants, ActorKind.Plant, 'P', ExpectedPlantCount, errors);
+        ValidateActors(Zombies, ActorKind.Zombie, 'Z', ExpectedZombieCount, errors);
+        ValidateIndexCoverage(Plants, 0, ExpectedPlantCount, "plant", errors);
+        ValidateIndexCoverage(Zombies, 0, ExpectedZombieCount, "zombie", errors);
+
+        foreach (var actor in All)
+        {
+            if (actor.Status == ActorImplementationStatus.DataOnly && actor.Reanim is not null)
+            {
+                _warnings.Add($"{actor.Id} ({actor.LegacyId}) is data-only but has a visual mapping; visual fidelity is TODO.");
+            }
+        }
+
+        if (errors.Count > 0)
+            throw new ActorDataException(errors, SourceName);
+    }
+
+    private void ValidateProjectiles(List<string> errors)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var projectile in ProjectileDefinitions)
+        {
+            if (string.IsNullOrWhiteSpace(projectile.Id))
+                errors.Add("projectile with empty id");
+            else if (!ids.Add(projectile.Id))
+                errors.Add($"duplicate projectile id '{projectile.Id}'");
+            if (projectile.Speed <= 0f)
+                errors.Add($"projectile '{projectile.Id}' speed must be > 0");
+            if (projectile.Damage < 0)
+                errors.Add($"projectile '{projectile.Id}' damage must be >= 0");
+            if (projectile.ChillTicks < 0)
+                errors.Add($"projectile '{projectile.Id}' chillTicks must be >= 0");
+            if (projectile.ChillSpeedFactor is <= 0f or > 1f)
+                errors.Add($"projectile '{projectile.Id}' chillSpeedFactor must be (0,1]");
+        }
+    }
+
+    private void ValidateActors(
+        IReadOnlyList<ActorDefinition> actors,
+        ActorKind expectedKind,
+        char expectedPrefix,
+        int expectedCount,
+        List<string> errors)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var legacyIds = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var i = 0; i < actors.Count; i++)
+        {
+            var actor = actors[i];
+            var expectedId = $"{expectedPrefix}_{i + 1:00}";
+
+            if (!string.Equals(actor.Id, expectedId, StringComparison.Ordinal))
+                errors.Add($"actor at position {i} has id '{actor.Id}', expected '{expectedId}' (order is the unified id contract).");
+            if (!ActorId.TryParse(actor.Id, out var parsed) || parsed.Series != (expectedPrefix == 'P' ? ActorSeries.Plant : ActorSeries.Zombie))
+                errors.Add($"actor id '{actor.Id}' is not a valid {expectedPrefix}_NN id.");
+            if (!ids.Add(actor.Id))
+                errors.Add($"duplicate actor id '{actor.Id}'.");
+            if (actor.Kind != expectedKind)
+                errors.Add($"{actor.Id} kind is {actor.Kind}, expected {expectedKind}.");
+            if (string.IsNullOrWhiteSpace(actor.LegacyId))
+                errors.Add($"{actor.Id} legacyId must not be empty.");
+            else if (!legacyIds.Add(actor.LegacyId))
+                errors.Add($"duplicate legacyId '{actor.LegacyId}'.");
+            if (actor.Health <= 0)
+                errors.Add($"{actor.Id} health must be > 0.");
+            if (actor.Damage < 0)
+                errors.Add($"{actor.Id} damage must be >= 0.");
+            if (actor.AttackInterval < 0)
+                errors.Add($"{actor.Id} attackInterval must be >= 0.");
+            if (actor.Speed < 0)
+                errors.Add($"{actor.Id} speed must be >= 0.");
+            if (actor.SpeedMax > 0f && actor.SpeedMin > actor.SpeedMax)
+                errors.Add($"{actor.Id} speedMin must be <= speedMax.");
+            if (actor.SpeedMax > 0f && (actor.Speed < actor.SpeedMin || actor.Speed > actor.SpeedMax))
+                errors.Add($"{actor.Id} speed {actor.Speed} is outside [{actor.SpeedMin}, {actor.SpeedMax}].");
+
+            ValidateVisual(actor, errors);
+            ValidateComponents(actor, errors);
+            ValidateAppearance(actor, errors);
+        }
+
+        if (actors.Count == expectedCount && ids.Count != expectedCount)
+            errors.Add($"expected {expectedCount} unique {expectedKind} ids, got {ids.Count}.");
+    }
+
+    private void ValidateVisual(ActorDefinition actor, List<string> errors)
+    {
+        var visual = actor.Reanim;
+        if (visual is null)
+        {
+            if (actor.Status == ActorImplementationStatus.Implemented && actor.HasComponent("shooter"))
+                errors.Add($"{actor.Id} is an implemented shooter but has no reanim visual.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(visual.Body))
+            errors.Add($"{actor.Id} reanim.body must not be empty when reanim is present.");
+        if (visual.VisibleTracks.Any(t => string.Equals(t, "Zombie_mustache", StringComparison.OrdinalIgnoreCase)))
+            errors.Add($"{actor.Id} must never show Zombie_mustache (cheat-only track).");
+
+        if (actor.Attachment is { } attachment)
+        {
+            if (string.IsNullOrWhiteSpace(attachment.Track))
+                errors.Add($"{actor.Id} attachment.track must not be empty.");
+            // Empty reanim.head means "reuse reanim.body" (PeaShooter/SnowPea/Repeater);
+            // the Godot sprite resolves it at load time.
+        }
+
+        if (actor.HasComponent("shooter"))
+        {
+            if (actor.Muzzle is null)
+                errors.Add($"{actor.Id} shooter is missing muzzle config.");
+            else
+            {
+                if (string.IsNullOrWhiteSpace(actor.Muzzle.Track))
+                    errors.Add($"{actor.Id} muzzle.track must not be empty.");
+                if (actor.Muzzle.Follow is not ("head" or "body"))
+                    errors.Add($"{actor.Id} muzzle.follow must be 'head' or 'body'.");
+            }
+        }
+    }
+
+    private void ValidateComponents(ActorDefinition actor, List<string> errors)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var component in actor.Components)
+        {
+            if (!KnownComponentTypes.Contains(component.Type))
+            {
+                errors.Add($"{actor.Id} unknown component '{component.Type}'.");
+                continue;
+            }
+
+            if (!seen.Add(component.Type))
+                errors.Add($"{actor.Id} duplicate component '{component.Type}'.");
+
+            switch (component.Type.ToLowerInvariant())
+            {
+                case "shooter":
+                    if (actor.Projectile is "" or "NONE")
+                        errors.Add($"{actor.Id} shooter requires a projectile id.");
+                    else if (!_projectiles.ContainsKey(actor.Projectile))
+                        errors.Add($"{actor.Id} references unknown projectile '{actor.Projectile}'.");
+                    if (actor.AttackInterval <= 0)
+                        errors.Add($"{actor.Id} shooter attackInterval must be > 0.");
+                    break;
+                case "walker":
+                    if (actor.Kind != ActorKind.Zombie)
+                        errors.Add($"{actor.Id} walker component is zombie-only.");
+                    break;
+                case "sunProducer":
+                    if (component.GetInt("intervalMinTicks", 0) <= 0 || component.GetInt("intervalMaxTicks", 0) < component.GetInt("intervalMinTicks", 0))
+                        errors.Add($"{actor.Id} sunProducer needs valid intervalMinTicks/intervalMaxTicks.");
+                    break;
+                case "fuseExplosion":
+                    if (component.GetInt("fuseTicks", 0) <= 0)
+                        errors.Add($"{actor.Id} fuseExplosion needs fuseTicks > 0.");
+                    break;
+                case "proximityMine":
+                    if (component.GetInt("armTicks", 0) <= 0)
+                        errors.Add($"{actor.Id} proximityMine needs armTicks > 0.");
+                    break;
+                case "meleeConsume":
+                    if (component.GetInt("biteTicks", 0) <= 0 || component.GetInt("digestTicks", 0) <= 0)
+                        errors.Add($"{actor.Id} meleeConsume needs biteTicks/digestTicks > 0.");
+                    break;
+            }
+        }
+
+        if (actor.HasComponent("shooter") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} shooter must also declare health.");
+    }
+
+    private static void ValidateAppearance(ActorDefinition actor, List<string> errors)
+    {
+        var appearance = actor.Appearance;
+        if (appearance is null)
+            return;
+
+        if (appearance.VariantChance is not (0f or 0.2f))
+            errors.Add($"{actor.Id} variantChance must be 0 or 0.2 (original !Rand(5)); got {appearance.VariantChance}.");
+        if (appearance.VariantTracks.Any(t => string.Equals(t, "anim_hair", StringComparison.OrdinalIgnoreCase)))
+            errors.Add($"{actor.Id} must not randomize anim_hair: no original evidence for random hair.");
+        if (appearance.VariantTracks.Any(t => string.Equals(t, "Zombie_mustache", StringComparison.OrdinalIgnoreCase)))
+            errors.Add($"{actor.Id} must not randomize Zombie_mustache.");
+        if (appearance.VariantChance > 0f && actor.Kind != ActorKind.Zombie)
+            errors.Add($"{actor.Id} random appearance is zombie-only.");
+    }
+
+    private static void ValidateIndexCoverage(
+        IReadOnlyList<ActorDefinition> actors,
+        int min,
+        int count,
+        string label,
+        List<string> errors)
+    {
+        var seen = new HashSet<int>();
+        foreach (var actor in actors)
+        {
+            if (actor.LegacyIndex < min || actor.LegacyIndex >= min + count)
+                errors.Add($"{actor.Id} legacyIndex {actor.LegacyIndex} is outside {min}..{min + count - 1}.");
+            else if (!seen.Add(actor.LegacyIndex))
+                errors.Add($"{actor.Id} duplicate legacy {label} index {actor.LegacyIndex}.");
+        }
+
+        if (seen.Count != count)
+            errors.Add($"expected {count} unique legacy {label} indices, got {seen.Count}.");
+    }
+}

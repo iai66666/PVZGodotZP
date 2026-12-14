@@ -1,0 +1,380 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+public class ActorRuntimeTests
+{
+    private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
+
+    [Fact]
+    public void Catalog_UsesUnifiedIdsInIntroductionOrder()
+    {
+        var catalog = Catalog;
+
+        Assert.Equal(49, catalog.Plants.Count);
+        Assert.Equal(33, catalog.Zombies.Count);
+
+        for (var i = 0; i < catalog.Plants.Count; i++)
+            Assert.Equal($"P_{i + 1:00}", catalog.Plants[i].Id);
+
+        for (var i = 0; i < catalog.Zombies.Count; i++)
+            Assert.Equal($"Z_{i + 1:00}", catalog.Zombies[i].Id);
+
+        Assert.Equal("P_01", catalog.GetPlant(0).Id);
+        Assert.Equal("PEASHOOTER", catalog.GetPlant(0).LegacyId);
+        Assert.Equal("P_02", catalog.GetPlant(1).Id);
+        Assert.Equal("SUNFLOWER", catalog.GetPlant(1).LegacyId);
+        Assert.Equal("Z_01", catalog.GetZombie(0).Id);
+        Assert.Equal("ZOMBIE", catalog.GetZombie(0).LegacyId);
+        Assert.Equal("Z_02", catalog.GetZombie(2).Id);
+        Assert.Equal("CONEHEAD_ZOMBIE", catalog.GetZombie(2).LegacyId);
+        Assert.Equal(2, catalog.GetZombie(2).LegacyIndex);
+    }
+
+    [Fact]
+    public void LegacyTablesCarryTheSameUnifiedIds()
+    {
+        var data = GameDataLoader.LoadEmbedded();
+        Assert.Equal("P_01", data.GetPlant(0).ActorId);
+        Assert.Equal("P_02", data.GetPlant(1).ActorId);
+        Assert.Equal("Z_01", data.GetZombie(0).ActorId);
+        Assert.Equal("Z_02", data.GetZombie(2).ActorId);
+    }
+
+    [Fact]
+    public void Catalog_HasNoRandomHairAndNoMustache()
+    {
+        var catalog = Catalog;
+
+        foreach (var zombie in catalog.Zombies)
+        {
+            Assert.NotNull(zombie.Appearance);
+            Assert.Equal(0.2f, zombie.Appearance!.VariantChance, 3);
+            Assert.Equal(new[] { "anim_tongue" }, zombie.Appearance.VariantTracks);
+            Assert.DoesNotContain(zombie.Appearance.VariantTracks, t => t.Equals("anim_hair", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("Zombie_mustache", zombie.Appearance.ForcedHiddenTracks);
+
+            if (zombie.Reanim is not null)
+                Assert.DoesNotContain(zombie.Reanim.VisibleTracks, t => t.Equals("Zombie_mustache", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void Catalog_ShootersHaveRealMuzzleTracks()
+    {
+        var catalog = Catalog;
+        var shooters = catalog.Plants.Where(p => p.HasComponent("shooter")).ToList();
+
+        Assert.NotEmpty(shooters);
+        foreach (var shooter in shooters)
+        {
+            Assert.NotNull(shooter.Muzzle);
+            Assert.False(string.IsNullOrWhiteSpace(shooter.Muzzle!.Track));
+            Assert.Contains(shooter.Muzzle.Follow, new[] { "head", "body" });
+            Assert.True(catalog.TryGetProjectile(shooter.Projectile, out _));
+        }
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void ShooterShotTicks_AreFrameRateIndependent(int fps)
+    {
+        var shots = RunShooterAtFps(fps, seconds: 10, out var ticks);
+
+        Assert.Equal(1000, ticks);
+        Assert.Equal(new long[] { 1, 151, 301, 451, 601, 751, 901 }, shots);
+    }
+
+    [Fact]
+    public void ShooterUsesTheVisualMuzzleEveryFrame()
+    {
+        var catalog = Catalog;
+        var definition = catalog.GetPlant(0);
+        var host = new RecordingHost(7)
+        {
+            Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
+        };
+
+        var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
+        actor.SetVisualMuzzle(7f, 8f);
+        ActorSimulation.Step(actor, host);
+
+        var first = Assert.Single(host.Projectiles);
+        Assert.Equal(47f, first.X, 3);
+        Assert.Equal(288f, first.Y, 3);
+
+        // Cooldown reaches zero at tick 151; the muzzle moved between frames.
+        for (var i = 0; i < 149; i++)
+        {
+            host.Tick++;
+            actor.SetVisualMuzzle(9f, 10f);
+            ActorSimulation.Step(actor, host);
+        }
+
+        host.Tick++;
+        actor.SetVisualMuzzle(11f, 12f);
+        ActorSimulation.Step(actor, host);
+
+        Assert.Equal(2, host.Projectiles.Count);
+        var second = host.Projectiles[1];
+        Assert.Equal(51f, second.X, 3);
+        Assert.Equal(292f, second.Y, 3);
+    }
+
+    [Fact]
+    public void MuzzleSolver_FollowsTheTrackOnEveryFrame()
+    {
+        var head = new FakeTrackSpace("idle_mouth");
+        var muzzle = new MuzzleDefinition
+        {
+            Follow = "head",
+            Track = "idle_mouth",
+            OffsetX = 2f,
+            OffsetY = 3f,
+            FallbackX = 40f,
+            FallbackY = -5f,
+        };
+
+        for (var frame = 0; frame < 20; frame++)
+        {
+            head.Point = new ActorPoint(10f + frame, 20f + frame * 2f);
+            Assert.True(MuzzleSolver.TryResolve(muzzle, head, null, out var point));
+            Assert.Equal(head.Point.X + 2f, point.X, 3);
+            Assert.Equal(head.Point.Y + 3f, point.Y, 3);
+        }
+
+        Assert.False(MuzzleSolver.TryResolve(muzzle, new FakeTrackSpace("other"), null, out var fallback));
+        Assert.Equal(new ActorPoint(40f, -5f), fallback);
+    }
+
+    [Fact]
+    public void TongueVariant_MatchesTheOriginalRand5Rule()
+    {
+        var catalog = Catalog;
+        var zombie = catalog.GetZombie(0);
+        var host = new RecordingHost(123456);
+        var reference = new Mt19937(123456);
+
+        for (var i = 0; i < 200; i++)
+        {
+            var actor = ActorSimulation.Spawn(catalog, zombie, i, 780f, 280f, 2, 0, true, host);
+            // Spawn order: variant (!Rand(5)) first, then WalkerComponent's speed range draw.
+            var expectedVariant = reference.NextBelow(5) == 0;
+            reference.NextFloatRange(0.37f - 0.23f);
+            Assert.Equal(expectedVariant, actor.Variant);
+        }
+
+        var count = 0;
+        const int samples = 10000;
+        for (var i = 0; i < samples; i++)
+        {
+            var actor = ActorSimulation.Spawn(catalog, zombie, i, 780f, 280f, 2, 0, true, host);
+            if (actor.Variant)
+                count++;
+        }
+
+        Assert.InRange(count, 1850, 2150); // 20% +/- 1.5%
+    }
+
+    [Fact]
+    public void PreviewAndBattleUseTheSameActorState_OnlyAiFlagDiffers()
+    {
+        var catalog = Catalog;
+        var definition = catalog.GetPlant(0);
+        var previewHost = new RecordingHost(1)
+        {
+            Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
+        };
+        var preview = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, aiEnabled: false, previewHost);
+        preview.IsPreview = true;
+
+        for (var i = 0; i < 200; i++)
+        {
+            previewHost.Tick++;
+            ActorSimulation.Step(preview, previewHost);
+        }
+
+        Assert.Empty(previewHost.Projectiles);
+        Assert.Equal(definition.Health, preview.Health);
+
+        var battleHost = new RecordingHost(1)
+        {
+            Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
+        };
+        var battle = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, aiEnabled: true, battleHost);
+        ActorSimulation.Step(battle, battleHost);
+        Assert.Single(battleHost.Projectiles);
+    }
+
+    [Fact]
+    public void WalkerMovesAndEatsThroughGenericComponents()
+    {
+        var catalog = Catalog;
+        var zombieDef = catalog.GetZombie(0);
+        var host = new RecordingHost(9);
+        var zombie = ActorSimulation.Spawn(catalog, zombieDef, 1, 700f, 280f, 2, 0, true, host);
+
+        for (var i = 0; i < 100; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(zombie, host);
+        }
+
+        Assert.True(zombie.X < 700f);
+        Assert.Equal(ActorPhase.Walking, zombie.Phase);
+
+        host.Plant = new ActorTarget(42, ActorId.Plant(4), 600f, 280f, 2, 4000);
+        zombie.X = 610f;
+        for (var i = 0; i < 5; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(zombie, host);
+        }
+
+        Assert.NotEmpty(host.DamageRequests);
+        Assert.Equal(4, host.DamageRequests[0].Damage);
+    }
+
+    [Fact]
+    public void PoleVaulterVaultsAndLandsAheadOfThePlant()
+    {
+        var catalog = Catalog;
+        var zombieDef = catalog.GetZombie(3); // legacy ZombieType index 3 = pole vaulter
+        var host = new RecordingHost(3)
+        {
+            Plant = new ActorTarget(42, ActorId.Plant(4), 500f, 280f, 2, 300),
+        };
+        var zombie = ActorSimulation.Spawn(catalog, zombieDef, 1, 600f, 280f, 2, 0, true, host);
+
+        host.Tick++;
+        ActorSimulation.Step(zombie, host);
+        Assert.Equal(ActorPhase.Vaulting, zombie.Phase);
+        Assert.Equal(60, zombie.VaultTicks);
+
+        for (var i = 0; i < 60; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(zombie, host);
+        }
+
+        Assert.True(zombie.Vaulted);
+        Assert.Equal(400f, zombie.X, 1);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void FrameClock_ConsumesTheSameTicksAtAnyRenderRate(int fps)
+    {
+        var clock = new ActorFrameClock();
+        for (var frame = 0; frame < fps * 10; frame++)
+            clock.Advance(1d / fps);
+
+        Assert.Equal(1000, clock.Tick);
+        Assert.InRange(clock.Alpha, 0f, 1f);
+    }
+
+    private static List<long> RunShooterAtFps(int fps, int seconds, out long finalTick)
+    {
+        var catalog = Catalog;
+        var definition = catalog.GetPlant(0);
+        var host = new RecordingHost(1234)
+        {
+            Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
+        };
+        var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
+        var clock = new ActorFrameClock();
+        var shots = new List<long>();
+        var lastCount = 0;
+        long simulationTick = 0;
+
+        var frames = fps * seconds;
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var steps = clock.Advance(1d / fps);
+            for (var step = 0; step < steps; step++)
+            {
+                simulationTick++;
+                host.Tick = (int)simulationTick;
+                ActorSimulation.Step(actor, host);
+                if (host.Projectiles.Count != lastCount)
+                {
+                    lastCount = host.Projectiles.Count;
+                    shots.Add(simulationTick);
+                }
+            }
+        }
+
+        finalTick = clock.Tick;
+        return shots;
+    }
+
+    private sealed class FakeTrackSpace(string track) : IMuzzleSpace
+    {
+        public string Track { get; } = track;
+        public ActorPoint Point { get; set; }
+        public bool HasTrack(string trackName) => string.Equals(trackName, Track, StringComparison.Ordinal);
+        public ActorPoint GetTrackPointLocal(string trackName, float offsetX, float offsetY) =>
+            new(Point.X + offsetX, Point.Y + offsetY);
+    }
+
+    private sealed class RecordingHost : IActorHost
+    {
+        public RecordingHost(uint seed) => Rng = new Mt19937(seed);
+
+        public int Tick { get; set; }
+        public bool IsNight { get; set; } = true;
+        public Mt19937 Rng { get; }
+        public ActorTarget? Zombie { get; set; }
+        public ActorTarget? Plant { get; set; }
+        public List<ProjectileRequest> Projectiles { get; } = new();
+        public List<ActorEvent> Events { get; } = new();
+        public List<(ActorInstance Source, ActorTarget Target, int Damage)> DamageRequests { get; } = new();
+        public List<SunRequest> Suns { get; } = new();
+        public List<ExplosionRequest> Explosions { get; } = new();
+        public List<ChompRequest> Chomps { get; } = new();
+        public List<string> Cues { get; } = new();
+
+        public float GetRowY(int row) => 80f + row * 100f;
+
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
+        {
+            target = Zombie.GetValueOrDefault();
+            return Zombie.HasValue;
+        }
+
+        public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
+        {
+            target = Plant.GetValueOrDefault();
+            return Plant.HasValue;
+        }
+
+        public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) =>
+            Projectiles.Add(new ProjectileRequest(owner.Handle, owner.ActorId, projectile.Id, projectile.Damage, x, y, row, direction));
+
+        public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) =>
+            DamageRequests.Add((source, target, damage));
+
+        public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) =>
+            Explosions.Add(new ExplosionRequest(source.Handle, damage, radiusColumns, radiusRows, source.X, source.Y, source.Row));
+
+        public void SunRequest(ActorInstance source, int value, float x, float y) =>
+            Suns.Add(new SunRequest(source.Handle, value, x, y));
+
+        public void ChompRequest(ActorInstance source, ActorTarget target) =>
+            Chomps.Add(new ChompRequest(source.Handle, target.Handle, source.X, source.Y, source.Row));
+
+        public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
+
+        public void PlayCue(string cue) => Cues.Add(cue);
+    }
+}

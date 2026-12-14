@@ -1,3 +1,6 @@
+> **已过时（historical，pre-level-runtime-rebuild）**：文中 BattleScene/BattleViews/WaveDirector/ZombieGaitAnimator/
+> GameOverCutscene 已删除；实现映射见 `docs/LEVEL_SCENE.md` 与 `docs/ACTOR_RUNTIME.md`。以下保留为证据摘要。
+
 # Presentation fidelity v2 — evidence → implementation → test
 
 Evidence: work/pvz_research/evidence/presentation.md

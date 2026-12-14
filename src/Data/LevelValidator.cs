@@ -19,10 +19,12 @@ public static class LevelValidator
             return;
         }
 
-        if (definition.SchemaVersion != LevelDefinition.CurrentSchemaVersion)
+        if (!Array.Exists(LevelDefinition.SupportedSchemaVersions,
+                version => version == definition.SchemaVersion))
         {
             problems.Add(new LevelProblem(source, "$.schemaVersion",
-                $"unsupported schemaVersion {definition.SchemaVersion}; expected {LevelDefinition.CurrentSchemaVersion} (see docs/LEVEL_FORMAT.md)"));
+                $"unsupported schemaVersion {definition.SchemaVersion}; expected one of " +
+                $"{string.Join(",", LevelDefinition.SupportedSchemaVersions)} (see docs/LEVEL_FORMAT.md)"));
         }
 
         if (definition.Index < 1)
@@ -81,6 +83,7 @@ public static class LevelValidator
         ValidateMusic(definition, source, problems);
         ValidateUi(definition, source, problems);
         ValidatePresentation(definition, source, rows, problems);
+        ValidateV3(definition, source, rows, problems);
     }
 
     public static void ValidateCatalog(LevelCatalog catalog, List<LevelProblem> problems)
@@ -1125,6 +1128,415 @@ public static class LevelValidator
             if (!seen.Add(value))
             {
                 problems.Add(new LevelProblem(source, $"{path}[{i}]", $"duplicate value '{value}'"));
+            }
+        }
+    }
+
+    private static void ValidateV3(
+        LevelDefinition definition,
+        string source,
+        int rows,
+        List<LevelProblem> problems)
+    {
+        if (definition.SchemaVersion < 3)
+        {
+            return;
+        }
+
+        if (definition.Background is { } background)
+        {
+            if (string.IsNullOrWhiteSpace(background.Texture))
+            {
+                problems.Add(new LevelProblem(source, "$.background.texture",
+                    "texture must not be empty when background is present"));
+            }
+
+            if (background.OffsetX is < -10_000 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, "$.background.offsetX",
+                    $"offsetX {background.OffsetX} outside -10000..10000"));
+            }
+
+            if (background.OffsetY is < -10_000 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, "$.background.offsetY",
+                    $"offsetY {background.OffsetY} outside -10000..10000"));
+            }
+        }
+
+        if (definition.Intro is { } intro)
+        {
+            ValidateIntro(intro, source, problems);
+        }
+
+        if (definition.Lawn is { } lawn)
+        {
+            ValidateLawn(lawn, definition, source, rows, problems);
+        }
+
+        if (definition.Chooser is { } chooser)
+        {
+            if (chooser.Enabled &&
+                !string.Equals(definition.SeedBank?.Mode, "chooser", StringComparison.Ordinal))
+            {
+                problems.Add(new LevelProblem(source, "$.chooser.enabled",
+                    "chooser.enabled requires seedBank.mode='chooser'"));
+            }
+
+            if (chooser.Required is < 0 or > 10)
+            {
+                problems.Add(new LevelProblem(source, "$.chooser.required",
+                    $"required {chooser.Required} outside 0..10"));
+            }
+
+            CheckUniqueStrings(chooser.Pool, "$.chooser.pool", source, problems);
+            if (!string.IsNullOrWhiteSpace(chooser.Music) &&
+                !chooser.Music.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) &&
+                chooser.Music.Contains(' '))
+            {
+                problems.Add(new LevelProblem(source, "$.chooser.music",
+                    "music must be a track id or .ogg file name"));
+            }
+        }
+
+        if (string.Equals(definition.SeedBank?.Mode, "chooser", StringComparison.Ordinal) &&
+            definition.Chooser is not { Enabled: true })
+        {
+            problems.Add(new LevelProblem(source, "$.chooser",
+                "seedBank.mode='chooser' requires chooser.enabled=true for schema v3"));
+        }
+
+        if (definition.ReadySetPlant is { } ready)
+        {
+            if (ready.Enabled && ready.DurationTicks is <= 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.readySetPlant.durationTicks",
+                    $"durationTicks {ready.DurationTicks} outside 1..{MaxTickValue}"));
+            }
+
+            if (ready.Enabled && string.IsNullOrWhiteSpace(ready.Cue))
+            {
+                problems.Add(new LevelProblem(source, "$.readySetPlant.cue",
+                    "cue must not be empty when readySetPlant.enabled=true"));
+            }
+        }
+    }
+
+    private static void ValidateIntro(
+        LevelIntroDefinition intro,
+        string source,
+        List<LevelProblem> problems)
+    {
+        if (intro.Camera is null)
+        {
+            problems.Add(new LevelProblem(source, "$.intro.camera", "must not be null"));
+            return;
+        }
+
+        if (!LevelVocab.Contains(LevelVocab.CameraEasings, intro.Camera.Easing))
+        {
+            problems.Add(new LevelProblem(source, "$.intro.camera.easing",
+                $"unknown easing '{intro.Camera.Easing}'; known: {LevelVocab.Allowed(LevelVocab.CameraEasings)}"));
+        }
+
+        var keyframes = intro.Camera.Keyframes;
+        if (keyframes.Count < 2)
+        {
+            problems.Add(new LevelProblem(source, "$.intro.camera.keyframes",
+                "at least two keyframes are required"));
+        }
+
+        for (var i = 0; i < keyframes.Count; i++)
+        {
+            var frame = keyframes[i];
+            var path = $"$.intro.camera.keyframes[{i}]";
+            if (frame.Tick is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, path + ".tick",
+                    $"tick {frame.Tick} outside 0..{MaxTickValue}"));
+            }
+
+            if (i == 0 && frame.Tick != 0)
+            {
+                problems.Add(new LevelProblem(source, path + ".tick",
+                    "the first camera keyframe must start at tick 0"));
+            }
+
+            if (i > 0 && frame.Tick <= keyframes[i - 1].Tick)
+            {
+                problems.Add(new LevelProblem(source, path + ".tick",
+                    $"tick {frame.Tick} must be greater than the previous keyframe {keyframes[i - 1].Tick}"));
+            }
+
+            if (float.IsNaN(frame.X) || frame.X is < -10_000 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, path + ".x",
+                    $"x {frame.X} outside -10000..10000"));
+            }
+        }
+
+        if (intro.DurationTicks is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.intro.durationTicks",
+                $"durationTicks {intro.DurationTicks} outside 0..{MaxTickValue}"));
+        }
+
+        if (intro.StreetZombies is { } street)
+        {
+            if (string.IsNullOrWhiteSpace(street.Type))
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.type",
+                    "type must not be empty"));
+            }
+
+            if (street.Count is < 0 or > 10)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.count",
+                    $"count {street.Count} outside 0..10 (original preview capacity)"));
+            }
+
+            if (street.GridColumns is < 1 or > 5 || street.GridRows is < 1 or > 5)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.grid",
+                    "gridColumns/gridRows must be 1..5 (original 5x5 street grid)"));
+            }
+
+            if (street.Count > street.GridColumns * street.GridRows)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.count",
+                    "count exceeds the grid cell count"));
+            }
+
+            if (street.OriginX is < -10_000 or > 10_000 || street.OriginY is < -10_000 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.origin",
+                    "originX/originY outside -10000..10000"));
+            }
+
+            if (street.StepX is < 0 or > 1000 || street.StepY is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.step",
+                    "stepX/stepY outside 0..1000"));
+            }
+
+            if (street.JitterX is < 0 or > 1000 || street.JitterY is < 0 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.jitter",
+                    "jitterX/jitterY outside 0..1000"));
+            }
+
+            if (string.IsNullOrWhiteSpace(street.IdleAnimation))
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.idleAnimation",
+                    "idleAnimation must not be empty"));
+            }
+
+            CheckUniqueStrings(street.HideTracks, "$.intro.streetZombies.hideTracks", source, problems);
+        }
+
+        if (intro.HouseLabel is { } label)
+        {
+            if (label.X is < 0 or > 800 || label.Y is < 0 or > 600)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.houseLabel",
+                    "x/y outside the 800x600 logical canvas"));
+            }
+
+            if (label.FadeOutTick is < 0 or > MaxTickValue ||
+                label.FadeDurationTicks is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.houseLabel",
+                    "fadeOutTick/fadeDurationTicks outside 0..MaxTickValue"));
+            }
+        }
+
+        if (intro.Music is { } music)
+        {
+            if (string.IsNullOrWhiteSpace(music.Track))
+            {
+                problems.Add(new LevelProblem(source, "$.intro.music.track", "track must not be empty"));
+            }
+
+            if (music.Track.Contains(' ') ||
+                music.Track.StartsWith("res://", StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add(new LevelProblem(source, "$.intro.music.track",
+                    "track must be a track id (chooseyourseeds) or an .ogg file name"));
+            }
+
+            if (music.LoopOffsetSeconds is < 0 or > 86_400)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.music.loopOffsetSeconds",
+                    $"loopOffsetSeconds {music.LoopOffsetSeconds} outside 0..86400"));
+            }
+
+            if (music.FadeInTicks is < 0 or > MaxTickValue ||
+                music.FadeOutTicks is < 0 or > MaxTickValue ||
+                music.FadeOutStartTick is < -1 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.music.fade",
+                    "fadeInTicks/fadeOutTicks must be 0..MaxTickValue and fadeOutStartTick -1..MaxTickValue"));
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(intro.HugeWaveSound) ||
+            !intro.HugeWaveSound.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+        {
+            problems.Add(new LevelProblem(source, "$.intro.hugeWaveSound",
+                "hugeWaveSound must be an .ogg file name"));
+        }
+
+        if (string.IsNullOrWhiteSpace(intro.SirenSound) ||
+            !intro.SirenSound.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+        {
+            problems.Add(new LevelProblem(source, "$.intro.sirenSound",
+                "sirenSound must be an .ogg file name"));
+        }
+    }
+
+    private static void ValidateLawn(
+        LevelLawnDefinition lawn,
+        LevelDefinition definition,
+        string source,
+        int rows,
+        List<LevelProblem> problems)
+    {
+        var sodded = new HashSet<int>();
+        foreach (var row in lawn.UnsoddedRows)
+        {
+            if (row < 0 || row >= rows)
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.unsoddedRows",
+                    $"row {row} outside 0..{rows - 1}"));
+            }
+        }
+
+        CheckUniqueInts(lawn.UnsoddedRows, "$.lawn.unsoddedRows", source, problems);
+
+        for (var i = 0; i < lawn.SodRows.Count; i++)
+        {
+            var sod = lawn.SodRows[i];
+            var path = $"$.lawn.sodRows[{i}]";
+            if (sod.Row < 0 || sod.Row >= rows)
+            {
+                problems.Add(new LevelProblem(source, path + ".row",
+                    $"row {sod.Row} outside 0..{rows - 1}"));
+            }
+            else if (!sodded.Add(sod.Row))
+            {
+                problems.Add(new LevelProblem(source, path + ".row",
+                    $"row {sod.Row} appears more than once"));
+            }
+
+            if (string.IsNullOrWhiteSpace(sod.Texture))
+            {
+                problems.Add(new LevelProblem(source, path + ".texture", "texture must not be empty"));
+            }
+
+            if (sod.X is < -10_000 or > 10_000 || sod.Y is < -10_000 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, path,
+                    "x/y outside -10000..10000"));
+            }
+
+            if (sod.Width is < 0 or > 10_000 || sod.Height is < 0 or > 10_000)
+            {
+                problems.Add(new LevelProblem(source, path,
+                    "width/height must be 0 (natural) or <= 10000"));
+            }
+        }
+
+        foreach (var unsodded in lawn.UnsoddedRows)
+        {
+            if (sodded.Contains(unsodded))
+            {
+                problems.Add(new LevelProblem(source, "$.lawn",
+                    $"row {unsodded} is both unsodded and sodded"));
+            }
+        }
+
+        foreach (var playable in definition.Terrain?.PlayableRows ?? new List<int>())
+        {
+            if (lawn.SodRows.Count > 0 && !sodded.Contains(playable))
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.sodRows",
+                    $"playable row {playable} has no sod row"));
+            }
+        }
+
+        if (lawn.SodRoll is { } sodRoll)
+        {
+            if (sodRoll.StartTick is < 0 or > MaxTickValue ||
+                sodRoll.EndTick is <= 0 or > MaxTickValue ||
+                sodRoll.EndTick <= sodRoll.StartTick)
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.sodRoll",
+                    "startTick/endTick must satisfy 0 <= startTick < endTick <= MaxTickValue"));
+            }
+
+            if (string.IsNullOrWhiteSpace(sodRoll.Reanim))
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.sodRoll.reanim",
+                    "reanim must not be empty"));
+            }
+
+            if (!LevelVocab.Contains(LevelVocab.RenderLayerNames, sodRoll.Layer))
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.sodRoll.layer",
+                    $"unknown layer '{sodRoll.Layer}'; known: {LevelVocab.Allowed(LevelVocab.RenderLayerNames)}"));
+            }
+
+            if (sodRoll.Foley is not "" && !sodRoll.Foley.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add(new LevelProblem(source, "$.lawn.sodRoll.foley",
+                    "foley must be an .ogg file name"));
+            }
+        }
+
+        for (var i = 0; i < lawn.Particles.Count; i++)
+        {
+            var particle = lawn.Particles[i];
+            var path = $"$.lawn.particles[{i}]";
+            if (string.IsNullOrWhiteSpace(particle.Effect))
+            {
+                problems.Add(new LevelProblem(source, path + ".effect", "effect must not be empty"));
+            }
+
+            if (!LevelVocab.Contains(LevelVocab.RenderLayerNames, particle.Layer))
+            {
+                problems.Add(new LevelProblem(source, path + ".layer",
+                    $"unknown layer '{particle.Layer}'; known: {LevelVocab.Allowed(LevelVocab.RenderLayerNames)}"));
+            }
+        }
+
+        // Original 1-1 layering: reanim order 0, particle order 1 on RENDER_LAYER_TOP.
+        if (lawn.SodRoll is { } roll)
+        {
+            foreach (var particle in lawn.Particles)
+            {
+                if (string.Equals(particle.Layer, roll.Layer, StringComparison.Ordinal) &&
+                    particle.Order <= roll.Order)
+                {
+                    problems.Add(new LevelProblem(source, "$.lawn.particles",
+                        "sod particles must render after the SodRoll (order > sodRoll.order)"));
+                }
+            }
+        }
+    }
+
+    private static void CheckUniqueInts(
+        List<int> values,
+        string path,
+        string source,
+        List<LevelProblem> problems)
+    {
+        var seen = new HashSet<int>();
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (!seen.Add(values[i]))
+            {
+                problems.Add(new LevelProblem(source, $"{path}[{i}]",
+                    $"duplicate value {values[i]}"));
             }
         }
     }

@@ -13,8 +13,16 @@ public sealed class LevelDefinition
     /// <remarks>
     /// v2 = 对齐 wave-re 逆向提案：waves.points.pointMultiplier / budgets[]、waves.firstCountdownReplay、
     /// tutorial.requiredPlants / blockSpawningStates / steps[].state / onEnter。
+    ///
+    /// v3 = 统一 LevelScene 的关卡开局描述（全部可选，旧 v2 关卡继续有效）：
+    /// background / intro（相机 keyframe、街道预览僵尸、预览音乐、hugewave）、
+    /// lawn（unsoddedRows / sodRows / sodRoll / 粒子）、chooser、readySetPlant。
+    /// 新增字段只描述数据，不允许按关卡 id 在代码里分支。
     /// </remarks>
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
+
+    /// <summary>加载器接受的 schema 版本；新关卡写 v3，既有 49 关仍是 v2 并继续加载。</summary>
+    public static readonly int[] SupportedSchemaVersions = { 2, 3 };
 
     [JsonRequired] public int SchemaVersion { get; set; }
 
@@ -71,6 +79,21 @@ public sealed class LevelDefinition
     public LevelUiDefinition Ui { get; set; } = new();
 
     public LevelPresentationDefinition Presentation { get; set; } = new();
+
+    /// <summary>v3：背景贴图与其舞台偏移（缺省时回落到 <see cref="Presentation"/>）。</summary>
+    public LevelBackgroundDefinition? Background { get; set; }
+
+    /// <summary>v3：关卡开局 intro（相机、街道预览、音乐、hugewave）。null 表示直接铺草。</summary>
+    public LevelIntroDefinition? Intro { get; set; }
+
+    /// <summary>v3：草坪铺设（未铺草行、草皮行、SodRoll、粒子）。null 表示背景已铺好。</summary>
+    public LevelLawnDefinition? Lawn { get; set; }
+
+    /// <summary>v3：可选选卡弹窗流程；1-1 显式关闭。</summary>
+    public LevelChooserFlowDefinition? Chooser { get; set; }
+
+    /// <summary>v3：可选 READY SET PLANT；1-1 原版 source 为关闭。</summary>
+    public LevelReadySetPlantDefinition? ReadySetPlant { get; set; }
 
     /// <summary>是否是一个真正加载过的定义（手工构造的空对象返回 false）。</summary>
     [JsonIgnore]
@@ -254,7 +277,7 @@ public sealed class LevelPointRulesDefinition
 /// 逐波点数预算（1.0.0.1051 逆向）。字段与 wave-re 提案一致。
 /// 接最终生成时的顺序：forcedZombies → missingZombies → 剩余 spendBudget 做加权补足；
 /// basePoints/pointsAfterFlag/pointsAfterMultiplier/pointsAfterMissing 是逆向记账轨迹，
-/// 供对拍与调试，WaveDirector 以 forcedZombies/missingZombies/spendBudget 为准。
+/// 供对拍与调试；运行时以 forcedZombies/missingZombies/spendBudget 为准。
 /// </summary>
 public sealed class LevelWaveBudgetDefinition
 {
@@ -345,7 +368,7 @@ public sealed class LevelTutorialDefinition
     /// <summary>需要种下多少株植物才进入完成状态（1-1 = 2）。</summary>
     public int RequiredPlants { get; set; }
 
-    /// <summary>这些教学状态下 WaveDirector 不推进出怪倒计时（1-1 = [1,2,3]）。</summary>
+    /// <summary>这些教学状态下出怪倒计时不推进（1-1 = [1,2,3]）。</summary>
     public List<int> BlockSpawningStates { get; set; } = new();
 
     public List<LevelTutorialStepDefinition> Steps { get; set; } = new();
@@ -531,6 +554,12 @@ public sealed class LevelSodRowDefinition
 
     /// <summary>绘制 Y（逻辑像素）。</summary>
     public int Y { get; set; }
+
+    /// <summary>绘制宽度；0 表示使用贴图原始宽度。</summary>
+    public int Width { get; set; }
+
+    /// <summary>绘制高度；0 表示使用贴图原始高度。</summary>
+    public int Height { get; set; }
 }
 
 /// <summary>提示条参数。</summary>
@@ -542,6 +571,252 @@ public sealed class LevelHintBandDefinition
 
     /// <summary>首个僵尸出现后隐藏（1-1 教学）。</summary>
     public bool HideAfterFirstZombie { get; set; }
+}
+
+// ---------------------------------------------------------------------------
+// schema v3：LevelScene 开局数据（全部可选；旧 v2 关卡不受影响）
+// ---------------------------------------------------------------------------
+
+/// <summary>v3 背景：贴图 + 舞台偏移。舞台坐标 x=0 是战斗相机左边缘。</summary>
+public sealed class LevelBackgroundDefinition
+{
+    /// <summary>相对素材根 images/ 的文件名。</summary>
+    public string Texture { get; set; } = string.Empty;
+
+    /// <summary>背景贴图的舞台 X（原版 day 为 -220，即 IMAGE_BACKGROUND1 的 -BOARD_OFFSET）。</summary>
+    public int OffsetX { get; set; }
+
+    /// <summary>背景贴图的舞台 Y。</summary>
+    public int OffsetY { get; set; }
+
+    /// <summary>战斗相机 X（舞台坐标）；默认 0。</summary>
+    public int CameraX { get; set; }
+}
+
+/// <summary>v3 关卡开局 intro：相机路径、街道预览、预览音乐、跨阶段音效。</summary>
+public sealed class LevelIntroDefinition
+{
+    /// <summary>相机 keyframe（tick 相对 intro 开始）。</summary>
+    public LevelCameraDefinition Camera { get; set; } = new();
+
+    /// <summary>街道预览僵尸；null 表示没有街道预览。</summary>
+    public LevelStreetZombiesDefinition? StreetZombies { get; set; }
+
+    /// <summary>玩家房屋字幕；null 表示不显示。</summary>
+    public LevelHouseLabelDefinition? HouseLabel { get; set; }
+
+    /// <summary>预览音乐；null 表示沿用 1-0 音乐。</summary>
+    public LevelPreviewMusicDefinition? Music { get; set; }
+
+    /// <summary>跨阶段 hugewave 音效文件（cutscene 音效不随音乐淡出）。</summary>
+    public string HugeWaveSound { get; set; } = "hugewave.ogg";
+
+    /// <summary>跨阶段 siren 音效文件。</summary>
+    public string SirenSound { get; set; } = "siren.ogg";
+
+    /// <summary>intro 总长（tick）；0 = 由相机/铺草/READY 配置推导。</summary>
+    public int DurationTicks { get; set; }
+}
+
+/// <summary>相机 keyframe 轨道。</summary>
+public sealed class LevelCameraDefinition
+{
+    /// <summary>linear / easeInOut（原版 AnimateCurve EASE_IN_OUT）。</summary>
+    public string Easing { get; set; } = "easeInOut";
+
+    public List<LevelCameraKeyframeDefinition> Keyframes { get; set; } = new();
+}
+
+/// <summary>一个相机关键帧；X 为舞台相机坐标。</summary>
+public sealed class LevelCameraKeyframeDefinition
+{
+    public int Tick { get; set; }
+
+    public float X { get; set; }
+}
+
+/// <summary>街道预览僵尸：类型/数量/5x5 随机落点/隐藏附件。</summary>
+public sealed class LevelStreetZombiesDefinition
+{
+    /// <summary>Actor 目录 id（1-1 = Z_01，普通僵尸；不会随机 cone/pail）。</summary>
+    public string Type { get; set; } = "Z_01";
+
+    /// <summary>预览数量（1..10）。</summary>
+    public int Count { get; set; }
+
+    /// <summary>落点网格列数（原版 5）。</summary>
+    public int GridColumns { get; set; } = 5;
+
+    /// <summary>落点网格行数（原版 5）。</summary>
+    public int GridRows { get; set; } = 5;
+
+    /// <summary>网格 (0,0) 的舞台 X（原版 830）。</summary>
+    public int OriginX { get; set; } = 830;
+
+    /// <summary>网格 (0,0) 的舞台 Y（原版 70）。</summary>
+    public int OriginY { get; set; } = 70;
+
+    /// <summary>网格 X 步长（原版 56）。</summary>
+    public int StepX { get; set; } = 56;
+
+    /// <summary>网格 Y 步长（原版 90）。</summary>
+    public int StepY { get; set; } = 90;
+
+    /// <summary>奇数列 Y 偏移（原版 +30）。</summary>
+    public int OddColumnYOffset { get; set; } = 30;
+
+    /// <summary>X 抖动上限（原版 Rand(15)，含 0..14）。</summary>
+    public int JitterX { get; set; } = 15;
+
+    /// <summary>Y 抖动上限（原版 Rand(15)，含 0..14）。</summary>
+    public int JitterY { get; set; } = 15;
+
+    /// <summary>预览 idle 动画名。</summary>
+    public string IdleAnimation { get; set; } = "anim_idle";
+
+    /// <summary>intro 结束时移除预览实体（原版 RemoveCutsceneZombies；新架构默认 true）。</summary>
+    public bool RemoveWhenIntroEnds { get; set; } = true;
+
+    /// <summary>预览期间关闭 AI。</summary>
+    public bool AiEnabled { get; set; }
+
+    /// <summary>需要隐藏的 reanim 轨道（正常游戏无胡子/舌头；1-1 无 cone/pail）。</summary>
+    public List<string> HideTracks { get; set; } = new();
+}
+
+/// <summary>玩家房屋字幕。</summary>
+public sealed class LevelHouseLabelDefinition
+{
+    /// <summary>LawnStrings key（原版 [PLAYERS_HOUSE]）。</summary>
+    public string TextKey { get; set; } = "PLAYERS_HOUSE";
+
+    public int X { get; set; } = 385;
+    public int Y { get; set; } = 500;
+
+    /// <summary>开始淡出的 intro tick。</summary>
+    public int FadeOutTick { get; set; } = 2900;
+
+    /// <summary>淡出时长（tick）。</summary>
+    public int FadeDurationTicks { get; set; } = 800;
+
+    /// <summary>绘制缩放。</summary>
+    public float Scale { get; set; } = 0.85f;
+}
+
+/// <summary>预览音乐（1-1 = chooseyourseeds.ogg，从曲首播放，之后按 loopOffset 循环）。</summary>
+public sealed class LevelPreviewMusicDefinition
+{
+    public string Track { get; set; } = "bgm/chooseyourseeds.ogg";
+
+    /// <summary>true = 从 0 秒播放；false = 直接用 loopOffset 起播。</summary>
+    public bool FromStart { get; set; } = true;
+
+    /// <summary>循环起点（秒）；chooseyourseeds = 3.598844（3.6 s 前奏只播一次）。</summary>
+    public double LoopOffsetSeconds { get; set; } = 3.598844;
+
+    public double VolumeDb { get; set; }
+
+    /// <summary>淡入 tick（0 = 立即滿音量）。</summary>
+    public int FadeInTicks { get; set; }
+
+    /// <summary>开始淡出的 intro tick（-1 = 不淡出）。</summary>
+    public int FadeOutStartTick { get; set; } = -1;
+
+    /// <summary>淡出时长（tick）。</summary>
+    public int FadeOutTicks { get; set; } = 200;
+}
+
+/// <summary>v3 草坪铺设：未铺草行、草皮行、SodRoll 与粒子。</summary>
+public sealed class LevelLawnDefinition
+{
+    /// <summary>保持未铺草（泥土）的行；1-1 = [0,1,3,4]。</summary>
+    public List<int> UnsoddedRows { get; set; } = new();
+
+    /// <summary>草皮行（随 sodRoll 从左到右显现）。</summary>
+    public List<LevelSodRowDefinition> SodRows { get; set; } = new();
+
+    /// <summary>SodRoll 动画/音效；null 表示直接铺好。</summary>
+    public LevelSodRollDefinition? SodRoll { get; set; }
+
+    /// <summary>铺草粒子。</summary>
+    public List<LevelLawnParticleDefinition> Particles { get; set; } = new();
+}
+
+/// <summary>SodRoll 铺草卷。</summary>
+public sealed class LevelSodRollDefinition
+{
+    public int StartTick { get; set; }
+
+    public int EndTick { get; set; }
+
+    /// <summary>reanim 定义名（SodRoll）。</summary>
+    public string Reanim { get; set; } = "SodRoll";
+
+    /// <summary>屏幕/舞台 X（原版 AddReanimation(0,0)）。</summary>
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    /// <summary>渲染层：top / lawn / ground。原版 RENDER_LAYER_TOP。</summary>
+    public string Layer { get; set; } = "top";
+
+    /// <summary>层内顺序；原版 reanim order 0、粒子 order 1。</summary>
+    public int Order { get; set; }
+
+    /// <summary>铺草 foley（原版 FOLEY_DIGGER = digger_zombie.ogg）。</summary>
+    public string Foley { get; set; } = "digger_zombie.ogg";
+
+    public double FoleyVolumeDb { get; set; } = -3;
+}
+
+/// <summary>铺草粒子。</summary>
+public sealed class LevelLawnParticleDefinition
+{
+    /// <summary>粒子效果 id（sod_roll）。</summary>
+    public string Effect { get; set; } = "sod_roll";
+
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    /// <summary>渲染层：top / lawn / ground。</summary>
+    public string Layer { get; set; } = "top";
+
+    public int Order { get; set; } = 1;
+}
+
+/// <summary>v3 选卡弹窗流程；1-1 显式 enabled=false。</summary>
+public sealed class LevelChooserFlowDefinition
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>必须选几张；0 = 沿用 seedBank.chooser.required。</summary>
+    public int Required { get; set; }
+
+    /// <summary>可选卡池；空 = 沿用 seedBank.chooser.pool。</summary>
+    public List<string> Pool { get; set; } = new();
+
+    /// <summary>选卡背景音乐；空 = 沿用 intro.music。</summary>
+    public string Music { get; set; } = string.Empty;
+}
+
+/// <summary>v3 READY SET PLANT；1-1 原版 source=0（关闭），但可配置。</summary>
+public sealed class LevelReadySetPlantDefinition
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>横幅时长（原版 TimeReadySetPlantEnd - Start = 1830 tick）。</summary>
+    public int DurationTicks { get; set; } = 1830;
+
+    /// <summary>音效文件（sounds/readysetplant.ogg）。</summary>
+    public string Cue { get; set; } = "readysetplant.ogg";
+
+    /// <summary>reanim 定义名；空 = 使用程序化 READY SET PLANT 文字绘制。</summary>
+    public string Reanim { get; set; } = string.Empty;
+
+    public int X { get; set; } = 400;
+
+    public int Y { get; set; } = 324;
 }
 
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>
@@ -558,6 +833,10 @@ public static class LevelVocab
     public static readonly string[] ZombiePoolStrategies = { "allowedZombies", "autoByStartingLevel" };
 
     public static readonly string[] FlagMeterModes = { "auto", "always", "never" };
+
+    public static readonly string[] CameraEasings = { "linear", "easeInOut" };
+
+    public static readonly string[] RenderLayerNames = { "ground", "lawn", "top" };
 
     public static readonly string[] TutorialTriggers =
     {

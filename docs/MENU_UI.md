@@ -1,7 +1,7 @@
 # 菜单 UI（标题 / 主菜单 / 设置）
 
-800×600 逻辑画布下的标题画面、主菜单与 Options 页。其余玩法代码（尤其是
-`src/Presentation/Battle`、`src/Presentation/Reanim`、`src/Scenes/BattleScene.tscn`）未修改。
+800×600 逻辑画布下的标题画面、主菜单与 Options 页。本文件对应的启动/菜单保持验收版本；
+战斗入口已切到新 `src/Level/LevelScene.cs`（旧 BattleScene 已删除），Reanim 运行时保留。
 
 ## 新增文件
 
@@ -72,7 +72,7 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
 .\scripts\run_menu.ps1 -Scene menu   -Screenshot work\main_menu.png
 .\scripts\run_menu.ps1 -Scene menu   -OpenOptions -Screenshot work\options.png
 
-# 进入 Adventure（由 BattleScene 处理 1-1；--level / --level-id 会继续透传）
+# 进入 Adventure（由新 LevelScene 处理 1-1；其他关卡显示“重建中”）
 .\scripts\run_menu.ps1 -Scene menu -Level 3
 ```
 
@@ -80,7 +80,7 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
 
 - 标题页：鼠标左键 / Enter / Space → MainMenu；Esc 退出。
 - 主菜单：
-  - Adventure → `res://src/Scenes/BattleScene.tscn`，默认 1-1。
+  - Adventure → `res://src/Scenes/LevelScene.tscn`，默认 1-1；未迁移关卡显示“关卡重建中”。
   - Mini-Games / Puzzle / Survival：保留原版锁定灰度，可点击，弹出
     `... locked — progress further in Adventure.` 提示，不切换场景。
   - Options：打开 en_04 的 MENU 石牌选项页；Esc 也可打开。
@@ -125,8 +125,8 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
   标题 0.20 / 99.1%；主菜单 8.59 / 86.2%；Options 10.36 / 82.2%。
   主菜单与 Options 的误差主要来自未实现的云/草/叶动画、新档 1-1 对 1-2、
   参考 Options 背景是解锁档（START ADVENTURE）以及滑条初值不同。
-- Adventure 自动化：`--auto-adventure` 运行日志显示 `MENU adventure -> ...`，
-  随后 BattleScene 启动 `level=1 levelId=1-1` 并输出 800×600 截图。
+- Adventure 自动化：`--auto-adventure` / `--startup-auto-adventure` 运行日志显示 `STARTUP RequestBattle(1-1)`，
+  随后 1-0 overlay → LevelScene 启动 `level=1-1` 并输出 800×600 截图。
 - 音频：`MENU audio buses music=1 sfx=2 click=True`。
 - 截图日志：`MENU SCREENSHOT raw=800x600 window=(800, 600) viewport=(800, 600)`，
   没有经过缩放。
@@ -145,6 +145,5 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
   全屏切换被抑制。全屏设置会被持久化并在下次非截图启动时恢复。
   Music 总线已建好，但原版菜单音乐是 MO3，没有可播放的 OGG，因此当前没有 BGM；
   点击音走 Sfx 总线。
-- 暂停菜单集成：没有修改 BattleScene；`OptionsMenu.tscn`/`OptionsOverlay` 可直接
-  在战斗场景里实例化作为后续 Esc 暂停页，当前只作为独立场景验证。
+- 暂停菜单集成：`OptionsMenu.tscn`/`OptionsOverlay` 可在新 LevelScene 里实例化作为后续 Esc 暂停页；当前只作为独立场景验证。
 - 原版素材不进入 Git；仓库仅包含生成脚本与 UI 代码。

@@ -45,13 +45,14 @@ $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 - [x] 工程骨架与仓库初始化
 - [x] 原版资源导入 / Reanim 动画管线
 - [x] 数据驱动关卡 JSON + LevelInterpreter（每关一文件）
-- [x] 1-1 ~ 1-10 可玩（本地素材；1-8 起选卡；原版点数/步态/音效/动态音乐）
+- [x] **1-1 新 LevelScene 可玩**（统一 Intro 街道预览→可选选卡→铺草→可选 READY→P_01/Z_01 战斗；30/60 fps GUI 验收）
+- [ ] 1-2 ~ 5-10 迁移到新 LevelScene（入口显示“关卡重建中”，不回到旧 BattleScene）
 - [ ] 2-1 ~ 2-10 夜晚区域（进行中）
 - [ ] 冒险 50 关
 - [ ] 图鉴 / 商店
 - [ ] 还原度验收
 
-路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+新关卡架构见 [docs/LEVEL_SCENE.md](docs/LEVEL_SCENE.md)、Actor 运行时见 [docs/ACTOR_RUNTIME.md](docs/ACTOR_RUNTIME.md)。旧 BattleScene/旧 Simulation 已按审计删除；路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 开发
 
@@ -77,9 +78,11 @@ dotnet build
 
 ```
 src/Boot/         启动场景与诊断
-src/Core/         纯 C# 模拟核心（无 Godot 依赖）
-src/Data/         数据定义、加载与校验
-src/Presentation/ 动画、场景、音效等表现层
+src/Core/         纯 C# 常量/几何/RNG/时钟（无 Godot 依赖）
+src/Data/         数据定义、加载、校验、schema v2/v3
+src/Level/        统一 LevelScene/LevelRuntime、Actor 场景桥、HUD/本地化
+src/Actors/       ActorCatalog/组件/纯状态机（无场景依赖）
+src/Presentation/ Reanim 运行时、Actor Sprite 等表现层
 src/UI/           菜单、HUD、图鉴、商店
 src/Modding/      资源覆盖与 Mod API
 assets_local/     本地导入素材（被 .gitignore 忽略）

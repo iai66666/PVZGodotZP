@@ -15,6 +15,7 @@ project/assembly_name="PVZGodotZP"
 [autoload]
 
 StartupTransition="*res://src/UI/Startup/StartupTransition.tscn"
+AudioDirector="*res://src/UI/Audio/AudioDirector.tscn"
 
 [display]
 

@@ -1,3 +1,6 @@
+> **部分历史（pre-level-runtime-rebuild）**：旧 Simulation/BattleScene 已删除；数据与常量仍有效，
+> 运行时入口见 `docs/LEVEL_SCENE.md`。
+
 # 1.0.0.1051 技术基线（公开版）
 
 > 本文只记录**事实、公式与数据来源**，不含原版素材、文本或第三方实现代码。

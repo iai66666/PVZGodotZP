@@ -7,7 +7,7 @@ namespace PVZGodotZP.UI.Menus;
 /// <summary>
 /// Main selector screen (en_03 new profile): stone Adventure/Mini-Games/Puzzle/
 /// Survival buttons, the WELCOME BACK sign, LEVEL x-y plate and the
-/// Options/Help/Quit bags. Adventure enters BattleScene (1-1 by default).
+/// Options/Help/Quit bags. Adventure enters the unified LevelScene (1-1 by default).
 /// Locked modes are visible, remain clickable and explain the lock.
 /// </summary>
 public partial class MainMenuScreen : Control

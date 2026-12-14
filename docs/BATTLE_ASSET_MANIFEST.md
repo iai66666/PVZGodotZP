@@ -1,3 +1,6 @@
+> **已过时（historical）**：本文描述的 `BattleAssetManifest`/`BattleAssets` 已按 legacy-audit 删除；
+> 新 Actor 视觉契约见 `docs/ACTOR_RUNTIME.md`，关卡场景见 `docs/LEVEL_SCENE.md`。以下内容仅作历史证据。
+
 # Battle asset bundle manifest (asset-pipeline contract)
 
 Primary runtime bundle (Git-ignored):

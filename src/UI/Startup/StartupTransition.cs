@@ -1,20 +1,20 @@
 using Godot;
+using PVZGodotZP.Level;
+using PVZGodotZP.UI.Audio;
 
 namespace PVZGodotZP.UI.Startup;
 
 /// <summary>
 /// Persistent startup/level transition owner (autoload).
 ///
-/// Fixed interface agreed with the battle owner:
+/// Fixed interface:
 ///   StartupTransition.Instance.RequestBattle(string levelId)
 ///   StartupTransition.Instance.NotifyBattleReady()
 ///
-/// BattleScene is intentionally untouched. The optional static
-/// ConsumePendingLevelId() is available for the battle owner to adopt; the
-/// transition fades back in either when NotifyBattleReady() is called or when
-/// the BattleScene is detected after a short safety delay (logged, not silent).
-/// 1-1 uses the measured clean-reference 1-0 overlay (22.9s) before BattleScene;
-/// other levels keep the generic fade. No BattleScene changes are required.
+/// All level entries go to the unified LevelScene. 1-1 uses the measured 1-0
+/// overlay through 14.1 s and hands the street preview to LevelScene; other
+/// levels keep the generic fade and LevelScene shows the “rebuild in progress”
+/// screen. The old BattleScene scene no longer exists.
 /// </summary>
 public partial class StartupTransition : CanvasLayer
 {
@@ -49,6 +49,12 @@ public partial class StartupTransition : CanvasLayer
     public bool IsTransitioning => _phase != Phase.Idle;
     public string? PendingLevelId => _pendingLevelId;
     public string PlayerName { get; set; } = "Player";
+
+    /// <summary>
+    /// New LevelScene owns the 1-1 street preview music (level-runtime sets this true).
+    /// When false the legacy path keeps starting chooseyourseeds inside the intro overlay.
+    /// </summary>
+    public bool UseLevelSceneStreetHandoff { get; set; }
 
     public override void _Ready()
     {
@@ -116,7 +122,7 @@ public partial class StartupTransition : CanvasLayer
         GD.Print("STARTUP intro assets preloaded from main menu");
     }
 
-    /// <summary>Starts the measured 1-0 intro or the generic fade to BattleScene.</summary>
+    /// <summary>Starts the measured 1-0 intro (1-1) or the generic fade to LevelScene.</summary>
     public void RequestBattle(string levelId)
     {
         if (_phase != Phase.Idle)
@@ -125,6 +131,7 @@ public partial class StartupTransition : CanvasLayer
             return;
         }
         _pendingLevelId = levelId;
+        UseLevelSceneStreetHandoff = LevelSceneRoute.IsImplemented(levelId);
         _notified = false;
         StopMenuMusic();
         StopGroupMusic("startup_music");
@@ -196,12 +203,15 @@ public partial class StartupTransition : CanvasLayer
         _intro = null;
         _phase = Phase.WaitingForBattle;
         _waitElapsed = 0f;
-        GD.Print("STARTUP 1-0 done -> res://src/Scenes/BattleScene.tscn");
-        GetTree().ChangeSceneToFile("res://src/Scenes/BattleScene.tscn");
+        // Crossfade/fade the 1-0/1-1 intro music out instead of hard-cutting it when the
+        // overlay is freed; LevelScene BGM fades in on its own.
+        AudioDirector.Instance?.StopMusic(0.8f);
+        GD.Print($"STARTUP 1-0 done -> {LevelSceneRoute.ScenePath} (level={_pendingLevelId ?? "?"})");
+        GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
         overlay?.QueueFree();
     }
 
-    /// <summary>BattleScene calls this once its first frame is ready.</summary>
+    /// <summary>LevelScene calls this once its first frame is ready.</summary>
     public void NotifyBattleReady()
     {
         if (_phase != Phase.WaitingForBattle && _phase != Phase.FadingOut)
@@ -243,18 +253,18 @@ public partial class StartupTransition : CanvasLayer
             return;
         _waitElapsed += (float)delta;
         var scene = GetTree().CurrentScene;
-        if (scene != null && scene.Name == "BattleScene")
+        if (scene != null && scene.Name == "LevelScene")
         {
             if (!_notified && _waitElapsed >= AutoDetectDelaySeconds)
             {
-                GD.Print("STARTUP BattleScene detected without NotifyBattleReady; fading in (interface warning)");
+                GD.Print("STARTUP LevelScene detected without NotifyBattleReady; fading in (interface warning)");
                 NotifyBattleReady();
             }
             return;
         }
         if (_waitElapsed > AutoDetectTimeoutSeconds)
         {
-            GD.PrintErr($"STARTUP failed to reach BattleScene within {AutoDetectTimeoutSeconds:F1}s; hiding fade");
+            GD.PrintErr($"STARTUP failed to reach LevelScene within {AutoDetectTimeoutSeconds:F1}s; hiding fade");
             _phase = Phase.FadingIn;
             _tween?.Kill();
             _tween = CreateTween();
@@ -269,8 +279,8 @@ public partial class StartupTransition : CanvasLayer
             return;
         _phase = Phase.WaitingForBattle;
         _waitElapsed = 0f;
-        GD.Print("STARTUP changing scene to res://src/Scenes/BattleScene.tscn");
-        GetTree().ChangeSceneToFile("res://src/Scenes/BattleScene.tscn");
+        GD.Print($"STARTUP changing scene to {LevelSceneRoute.ScenePath}");
+        GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
     }
 
     private void OnFadeInComplete()

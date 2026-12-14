@@ -14,11 +14,13 @@
   <ItemGroup>
     <Compile Include="..\Data\**\*.cs" LinkBase="Data" />
     <Compile Include="..\Simulation\**\*.cs" LinkBase="Simulation" />
+    <Compile Include="..\Actors\**\*.cs" LinkBase="Actors" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="..\Data\GameData\plants.json" LogicalName="PVZGodotZP.Data.plants.json" />
     <EmbeddedResource Include="..\Data\GameData\zombies.json" LogicalName="PVZGodotZP.Data.zombies.json" />
+    <EmbeddedResource Include="..\Data\GameData\actors.json" LogicalName="PVZGodotZP.Data.actors.json" />
     <EmbeddedResource Include="..\Data\GameData\waves.json" LogicalName="PVZGodotZP.Data.waves.json" />
     <!-- One JSON per level (src/Data/Levels/*.json). %(Filename) keeps the level id as the resource name. -->
     <EmbeddedResource Include="..\Data\Levels\*.json" LogicalName="PVZGodotZP.Data.Levels.%(Filename).json" />

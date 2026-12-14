@@ -4,6 +4,7 @@
   "source": "local static table (see docs/TECH_BASELINE_1.0.0.1051.md)",
   "zombies": [
     {
+      "actorId": "Z_01",
       "typeIndex": 0,
       "id": "ZOMBIE",
       "value": 1,
@@ -15,6 +16,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_04",
       "typeIndex": 1,
       "id": "FLAG_ZOMBIE",
       "value": 1,
@@ -26,6 +28,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_02",
       "typeIndex": 2,
       "id": "CONEHEAD_ZOMBIE",
       "value": 2,
@@ -37,6 +40,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_05",
       "typeIndex": 3,
       "id": "POLE_VAULTING_ZOMBIE",
       "value": 2,
@@ -48,6 +52,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_03",
       "typeIndex": 4,
       "id": "BUCKETHEAD_ZOMBIE",
       "value": 4,
@@ -59,6 +64,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_06",
       "typeIndex": 5,
       "id": "NEWSPAPER_ZOMBIE",
       "value": 2,
@@ -72,6 +78,7 @@
       "shieldBreakSpeedMax": 0.91
     },
     {
+      "actorId": "Z_07",
       "typeIndex": 6,
       "id": "SCREEN_DOOR_ZOMBIE",
       "value": 4,
@@ -83,6 +90,7 @@
       "shieldHealth": 1100
     },
     {
+      "actorId": "Z_08",
       "typeIndex": 7,
       "id": "FOOTBALL_ZOMBIE",
       "value": 7,
@@ -94,6 +102,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_09",
       "typeIndex": 8,
       "id": "DANCING_ZOMBIE",
       "value": 5,
@@ -105,6 +114,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_10",
       "typeIndex": 9,
       "id": "BACKUP_DANCER",
       "value": 1,
@@ -116,6 +126,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_11",
       "typeIndex": 10,
       "id": "DUCKY_TUBE_ZOMBIE",
       "value": 1,
@@ -127,6 +138,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_12",
       "typeIndex": 11,
       "id": "SNORKEL_ZOMBIE",
       "value": 3,
@@ -138,6 +150,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_13",
       "typeIndex": 12,
       "id": "ZOMBONI",
       "value": 7,
@@ -149,6 +162,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_14",
       "typeIndex": 13,
       "id": "ZOMBIE_BOBSLED_TEAM",
       "value": 3,
@@ -160,6 +174,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_15",
       "typeIndex": 14,
       "id": "DOLPHIN_RIDER_ZOMBIE",
       "value": 3,
@@ -171,6 +186,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_16",
       "typeIndex": 15,
       "id": "JACK_IN_THE_BOX_ZOMBIE",
       "value": 3,
@@ -182,6 +198,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_17",
       "typeIndex": 16,
       "id": "BALLOON_ZOMBIE",
       "value": 2,
@@ -193,6 +210,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_18",
       "typeIndex": 17,
       "id": "DIGGER_ZOMBIE",
       "value": 4,
@@ -204,6 +222,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_19",
       "typeIndex": 18,
       "id": "POGO_ZOMBIE",
       "value": 4,
@@ -215,6 +234,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_20",
       "typeIndex": 19,
       "id": "ZOMBIE_YETI",
       "value": 4,
@@ -226,6 +246,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_21",
       "typeIndex": 20,
       "id": "BUNGEE_ZOMBIE",
       "value": 3,
@@ -237,6 +258,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_22",
       "typeIndex": 21,
       "id": "LADDER_ZOMBIE",
       "value": 4,
@@ -248,6 +270,7 @@
       "shieldHealth": 500
     },
     {
+      "actorId": "Z_23",
       "typeIndex": 22,
       "id": "CATAPULT_ZOMBIE",
       "value": 5,
@@ -259,6 +282,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_24",
       "typeIndex": 23,
       "id": "GARGANTUAR",
       "value": 10,
@@ -270,6 +294,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_25",
       "typeIndex": 24,
       "id": "IMP",
       "value": 10,
@@ -281,6 +306,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_26",
       "typeIndex": 25,
       "id": "BOSS",
       "value": 10,
@@ -292,6 +318,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_27",
       "typeIndex": 26,
       "id": "ZOMBIE_PEA_HEAD",
       "value": 1,
@@ -303,6 +330,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_28",
       "typeIndex": 27,
       "id": "ZOMBIE_WALLNUT_HEAD",
       "value": 4,
@@ -314,6 +342,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_29",
       "typeIndex": 28,
       "id": "ZOMBIE_JALAPENO_HEAD",
       "value": 3,
@@ -325,6 +354,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_30",
       "typeIndex": 29,
       "id": "ZOMBIE_GATLING_HEAD",
       "value": 3,
@@ -336,6 +366,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_31",
       "typeIndex": 30,
       "id": "ZOMBIE_SQUASH_HEAD",
       "value": 3,
@@ -347,6 +378,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_32",
       "typeIndex": 31,
       "id": "ZOMBIE_TALLNUT_HEAD",
       "value": 4,
@@ -358,6 +390,7 @@
       "shieldHealth": 0
     },
     {
+      "actorId": "Z_33",
       "typeIndex": 32,
       "id": "REDEYE_GARGANTUAR",
       "value": 10,

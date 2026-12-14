@@ -1,4 +1,4 @@
-# 关卡 JSON 格式（schema v2）
+# 关卡 JSON 格式（schema v2/v3）
 
 > 状态：**已落地**。每关一个 JSON 文件 + 关卡解释器；新增/修改关卡不需要重编译。
 > 数据来源：`src/Data/Levels/*.json`；字段与 wave-re 的 Ghidra 逆向提案一致（`work/pvz_research/wave-re/data/level_definition_proposal`）。
@@ -259,6 +259,31 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `presentation.victoryArt` | string | 空 | 胜利贴图；空 = 程序化面板 |
 | `presentation.gameOverArt` | string | 空 | 失败贴图；空 = 程序化面板 |
 
+### 11.1 schema v3：`background` / `intro` / `lawn` / `chooser` / `readySetPlant`
+
+v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接受 `schemaVersion` 2 或 3，
+新关卡建议写 3。运行时入口见 `docs/LEVEL_SCENE.md`。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `background` | object? | `texture` / `offsetX` / `offsetY` / `cameraX`；缺省回落 `presentation` |
+| `intro.camera.easing` | string | `linear` / `easeInOut`（原版 AnimateCurve EASE_IN_OUT） |
+| `intro.camera.keyframes[]` | object[] | `tick` + `x`；tick 严格递增、首帧为 0；单位为原版 CutScene 时间（100 Hz 每步 +10，等价 ms） |
+| `intro.durationTicks` | int | 0 = 由相机/铺草/READY 推导；1-1 = 8550 |
+| `intro.streetZombies` | object? | `type`（ActorId，如 Z_01）/`count`/`gridColumns`/`gridRows`/`originX`/`originY`/`stepX`/`stepY`/`oddColumnYOffset`/`jitterX`/`jitterY`/`idleAnimation`/`aiEnabled`/`removeWhenIntroEnds`/`hideTracks` |
+| `intro.houseLabel` | object? | `textKey`（PLAYERS_HOUSE）/`x`/`y`/`fadeOutTick`/`fadeDurationTicks`/`scale` |
+| `intro.music` | object? | `track`（AudioDirector 曲 id）/`fromStart`/`loopOffsetSeconds`/`volumeDb`/`fadeInTicks`/`fadeOutStartTick`/`fadeOutTicks` |
+| `intro.hugeWaveSound` / `intro.sirenSound` | string | 跨阶段 cutscene 音效（持久槽） |
+| `lawn.unsoddedRows[]` | int[] | 保持泥土的行；1-1 = [0,1,3,4] |
+| `lawn.sodRows[]` | object[] | `row`/`texture`/`x`/`y`/`width`/`height`；playableRows 必须都有草皮 |
+| `lawn.sodRoll` | object? | `startTick`/`endTick`/`reanim`/`x`/`y`/`layer`/`order`/`foley`/`foleyVolumeDb` |
+| `lawn.particles[]` | object[] | `effect`/`x`/`y`/`layer`/`order`；同层 order 必须大于 SodRoll（原版 0/1） |
+| `chooser` | object? | `enabled`/`required`/`pool`/`music`；enabled=true 时 seedBank.mode 必须为 chooser；1-1 enabled=false |
+| `readySetPlant` | object? | `enabled`/`durationTicks`/`cue`/`reanim`/`x`/`y`；1-1 enabled=false（source 无 READY SET PLANT） |
+
+校验（`LevelValidator.ValidateV3`）：相机首帧 0/严格递增/范围、街道 5x5 去重与容量、
+铺草行范围/playableRows 覆盖/同层粒子 order、chooser 与 seedBank 一致性、READY 时长/音效。
+
 ## 12. `type` / `handler` 扩展点
 
 - 已实现：`adventure`（普通关卡）、`tutorial`（教学状态机关卡，玩法同 adventure + `tutorial`）。
@@ -450,17 +475,17 @@ PlannedWaveBudget { Index, IsFlag, BasePoints, PlainNormals, PointsAfterFlag, Po
                     MissingZombieTypeIndices, PointsAfterMissing, SpendBudget }
 TutorialPlan { Enabled, RequiredPlants, BlockSpawningStates, Steps, BlocksSpawning(state) }
 
-// 世界（src/Simulation/World.cs）
-World.Level        // 旧平铺投影（LevelDef），表现层过渡用
-World.Definition   // 完整 schema 定义（总是非空；旧数据会由 FromLegacy 合成）
-World.Plan         // 解释器输出：行/卡槽/波次/教学
+// LevelScene（src/Level/LevelRuntime.cs）
+LevelRuntime.Definition // 完整 schema 定义
+LevelRuntime.Plan       // 解释器输出：行/卡槽/波次/教学
+LevelRuntime.CameraX / SodProgress / SeedBankSlideOffsetY / BattleCards / Sun / Suns / Projectiles
 
-// 波次预算合成器（src/Simulation/WaveBudgetComposer.cs）——已验证 wave-re 测试向量，尚未接入 WaveDirector
+// 波次预算合成器（src/Simulation/WaveBudgetComposer.cs）——wave-re 测试向量回归；LevelScene 1-1 直接消费 budgets[]
 IReadOnlyList<IReadOnlyList<int>> WaveBudgetComposer.Compose(ResolvedPointRules rules,
     IReadOnlyDictionary<int, ZombieDef> zombiesByTypeIndex, Mt19937 rng);
 ```
 
-> `LevelDef` 的平铺字段（`WaveCount`/`AvailableSeedCount`/`Waves` 等）只是兼容投影；新代码应读 `World.Plan` / `World.Definition`。
+> `LevelDef` 的平铺字段（`WaveCount`/`AvailableSeedCount`/`Waves` 等）只是兼容投影；新代码应读 `LevelRuntime.Plan` / `LevelDefinition`。
 
 ## 17. 从旧 `levels.json` 迁移
 
@@ -501,7 +526,7 @@ python tools/levelmigrate/migrate_levels.py \
 
 ## 18. 未决项 / 下一步
 
-1. **WaveDirector 生成**：battle 代理已接入 `WaveBudgetComposer`（points+有 budgets 时按 `forcedZombies → missingZombies → spendBudget` 消费）、行平滑权重与 spawn RNG 顺序（`RandFloat` → `Rand(5)` → `Rand(40)`）。**仍缺**：用 `test_vectors.json` 的 `spawn` 向量逐项对拍（composition 已 10/10 通过）。
+1. **波次生成**：旧 WaveDirector 已删除；新 LevelRuntime 1-1 按 `forcedZombies → missingZombies → spendBudget` 消费 budgets。其余关卡的逐波/行平滑/生成顺序迁移到新运行时仍需后续对拍。
 2. **逐波预算数据**：已齐（50 关 / 886 波，1-10 最终提案 + 11-50 CSV/矩阵/波数）。`plainNormals/pointsAfterFlag/pointsAfterMultiplier/introZombie` 为推导记账值（19 关有登场僵尸），不是 CSV 直接字段。
 3. **选卡/解锁进度**：1-1..1-7 `locked`；1-8..5-10 `chooser`，`pool` 为 `GetAwardSeedForLevel` 的“前 N 个 SeedType”，`required=6`（无卡槽升级）。卡槽升级后的 `required=10` 仍需按存档进度在运行时覆盖。
 4. **1-1 单行**：wave-re 波次提案的 `terrain.playableRows` 为空；本项目在 1-1 JSON 里显式写 `[2]`，没有代码特例。
@@ -511,28 +536,7 @@ python tools/levelmigrate/migrate_levels.py \
 8. **MT19937**：`NextUInt32` 保持标准 32 位参考向量；游戏内 `NextBelow`/`NextFloatRange` 已按原版 31 位掩码实现。`NextDouble` 仅保留给非波次用途。
 9. **CSV 派生字段**：`plainNormals` 依 `forcedZombies` 中普通僵尸计数、`pointsAfterFlag` 按原版公式、`introZombie` 按 `startingLevel` 与 forced 出现位置推导；如需逐位对拍可让 wave-re 直接输出这四列。
 
-## 19. 表现层硬编码替换清单（给战斗代理）
+## 19. 表现层（旧清单已随 BattleScene 删除）
 
-本轮不修改 `src/Presentation/Battle/BattleScene.cs`。以下关卡相关常量/分支应改为读取 `World.Plan` / `World.Definition`（`UpdateHint`、`DrawBackground`、`DrawHudText`、`DrawModal`、`HandleClick`、`PrepareDemo`、`RunSelfTest` 等）：
-
-| 现有硬编码（标识符） | 替换为 |
-| --- | --- |
-| `_levelIndex` 默认 1、`--level` clamp 1..50 | 关卡目录按 `index`/`id` 查找；`World.Plan.Index/Id` |
-| `BackgroundCropX = 220`、`DrawBackground` 单行判断 | `presentation.background`、`presentation.backgroundOffsetX/Y` |
-| `sod1row_masked.png` + `(19,265)` | `presentation.sodRows[]` |
-| `HintBandY = 400`、`HintBandHeight = 105`、`_hintBandVisible` 判断 | `presentation.hintBand`（`y/height/hideAfterFirstZombie`） |
-| `_levelIndex != 1` 才播 wave_started | `presentation.waveStartedSound` |
-| 胜利后 `_levelIndex is 1 or 2` 才进下一关 | `World.Definition.NextLevel` |
-| `_levelIndex >= 5` 才显示铲子 | `presentation.showShovel` |
-| `RequiredChooserCount = AvailableSeedCount`、选卡池 | `seedBank.mode == "chooser"` + `chooser.required/pool`（`Plan.ChooserRequired/ChooserPoolSeedIndices`） |
-| `_levelIndex == 2` 的 `packet_peashooter_1_2.png` | `ui.cardPackets` |
-| 关卡标签 `_levelIndex switch` + `$"Level 1-{Sub}"` | `ui.label`、`ui.labelArt`、`ui.labelArtMeter` |
-| `IsFlagMeterVisible => _levelIndex == 1 || CurrentWave > 0` | `presentation.flagMeter`（`always`/`auto`/`never`） |
-| `victory_1_1.png` / `victory_1_2.png` 分支 | `presentation.victoryArt` |
-| `gameover_1_2.png` 常量 | `presentation.gameOverArt` |
-| `BgmLoopOffset = 50.050635`、`mainmusic.ogg` 路径 | `music.track`、`music.loopOffsetSeconds`、`music.volumeDb` |
-| Demo/SelfTest 里按 `_levelIndex == 2/3` 摆植物、断言卡槽 | 按 `World.Plan.Cards` / `PlayableRows` / `seedBank` 生成，不按 id 分支 |
-| `StartLevel()` 里自动填卡 | 已由 `World.InitializeSeedBank` 按 `Plan.Cards` 完成；选卡模式用 `World.SetCard` |
-| 1-1 单行教学文案/箭头 | `tutorial.steps[]`（`LevelPlan.Tutorial`）；UI 文案可本地化，数据只给状态/触发/高亮 |
-
-> `World.Level`（`LevelDef`）仍可用作过渡；新代码优先 `World.Plan` / `World.Definition`。
+旧 `src/Presentation/Battle/BattleScene.cs` 已按 legacy-audit 删除；关卡表现由 `src/Level/LevelScene.cs` 消费
+`LevelDefinition`/`LevelPlan`（背景、sodRows、hintBand、flagMeter、seedBankSlots 等），不再有 World 平铺字段或按关卡 id 的分支。

@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
-using PVZGodotZP.Simulation;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -11,7 +10,7 @@ public class LevelSchemaTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void EmbeddedBaseline_LoadsFiftyV2Levels()
+    public void EmbeddedBaseline_LoadsFiftySchemaLevels()
     {
         var data = Data;
 
@@ -21,7 +20,7 @@ public class LevelSchemaTests
             var level = data.Levels[i];
             Assert.Equal(i + 1, level.Index);
             Assert.True(level.Definition.IsDefined, $"level {level.Id} has no schema definition");
-            Assert.Equal(LevelDefinition.CurrentSchemaVersion, level.Definition.SchemaVersion);
+            Assert.Contains(LevelDefinition.SupportedSchemaVersions, version => version == level.Definition.SchemaVersion);
         }
 
         Assert.Equal("1-1", data.GetLevel(1).Id);
@@ -199,18 +198,11 @@ public class LevelSchemaTests
         Assert.Equal(6, level.Rows);
         Assert.Equal(4, level.PlayableRows.Count);
 
-        var world = new World(data, 51, 7);
-        Assert.Equal(6, world.Layout.Rows);
-        Assert.Equal(4, world.PlayableRows.Count);
-        Assert.Equal(100, world.Sun);
-        Assert.Equal(2, world.Plan.Cards.Count);
-
-        for (var i = 0; i < 10; i++)
-        {
-            world.Step();
-        }
-
-        Assert.True(world.AliveZombieCount() > 0);
+        var plan = LevelInterpreter.Interpret(level.Definition, data);
+        Assert.Equal(6, plan.Rows);
+        Assert.Equal(4, plan.PlayableRows.Count);
+        Assert.Equal(100, plan.StartingSun);
+        Assert.Equal(2, plan.Cards.Count);
     }
 
     [Fact]
@@ -238,10 +230,10 @@ public class LevelSchemaTests
         Assert.Equal(50, data.Levels.Count);
         Assert.Equal(999, data.GetLevel(1).StartingSun);
         Assert.Equal(999, data.GetLevel(1).Definition.StartingSun);
-        var world = new World(data, 1, 1);
-        Assert.Equal(999, world.Sun);
-        Assert.Single(world.Plan.Cards);
-        Assert.Equal(SimCombat.SeedWallNut, world.Plan.Cards[0].SeedIndex);
+        var plan = LevelInterpreter.Interpret(data.GetLevel(1).Definition, data);
+        Assert.Equal(999, plan.StartingSun);
+        Assert.Single(plan.Cards);
+        Assert.Equal(SimCombat.SeedWallNut, plan.Cards[0].SeedIndex);
     }
 
     [Fact]

@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Presentation.Reanim;
+
+namespace PVZGodotZP.Presentation.Actors;
+
+/// <summary>
+/// Base scene actor ("Actor"). One instance wraps one pure <see cref="ActorInstance"/>;
+/// battle and preview use exactly the same class. AI can be disabled without changing
+/// the visual or damage path. The class never references LevelScene or BattleScene.
+/// </summary>
+public abstract partial class Actor : Node2D
+{
+    private static long _nextHandle;
+
+    protected IActorHost Host = new NullActorHost();
+
+    public ActorInstance State { get; private set; } = null!;
+    public ActorCatalog Catalog { get; private set; } = null!;
+    public ReanimAssetLibrary Assets { get; private set; } = null!;
+    public ActorSprite? Sprite { get; private set; }
+    public string? IdleAnimationOverride { get; private set; }
+
+    public long Handle => State.Handle;
+    public ActorId ActorId => State.ActorId;
+    public int Row => State.Row;
+    public ActorPhase Phase => State.Phase;
+    public bool IsPreview => State.IsPreview;
+
+    public bool AiEnabled
+    {
+        get => State.AiEnabled;
+        set => State.AiEnabled = value;
+    }
+
+    public float WorldX
+    {
+        get => State.X;
+        set
+        {
+            State.X = value;
+            Position = new Vector2(State.X, State.Y);
+        }
+    }
+
+    public float WorldY
+    {
+        get => State.Y;
+        set
+        {
+            State.Y = value;
+            Position = new Vector2(State.X, State.Y);
+        }
+    }
+
+    public void Bind(
+        ActorInstance state,
+        ActorCatalog catalog,
+        ReanimAssetLibrary assets,
+        IActorHost host,
+        IReadOnlyList<string>? extraHiddenTracks = null,
+        string? idleAnimation = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(host);
+
+        State = state;
+        Catalog = catalog;
+        Assets = assets;
+        Host = host;
+        IdleAnimationOverride = idleAnimation;
+        Name = $"Actor_{state.ActorId.Value}_{state.Handle}";
+        Position = new Vector2(state.X, state.Y);
+
+        if (state.Definition.Reanim is { } visual)
+        {
+            Sprite = CreateSprite();
+            Sprite.Name = "Sprite";
+            AddChild(Sprite);
+            Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance, state.Definition.Attachment, state.Definition.Muzzle);
+            Sprite.HideTracksLocked(extraHiddenTracks);
+            Sprite.SetVariant(state.Variant);
+            Sprite.PlayIdle();
+            if (!string.IsNullOrWhiteSpace(idleAnimation))
+                Sprite.PlayBody(idleAnimation, true, force: true);
+            if (Sprite.TryGetMuzzleLocal(out var muzzle))
+                state.SetVisualMuzzle(muzzle.X, muzzle.Y);
+        }
+
+        OnBound();
+        SetProcess(true);
+    }
+
+    protected abstract ActorSprite CreateSprite();
+
+    protected virtual void OnBound() { }
+
+    public override void _Process(double delta)
+    {
+        if (State is null)
+            return;
+
+        Position = new Vector2(State.X, State.Y);
+        Sprite?.SetVariant(State.Variant);
+        if (Sprite is not null && Sprite.TryGetMuzzleLocal(out var muzzle))
+            State.SetVisualMuzzle(muzzle.X, muzzle.Y);
+
+        ApplyVisualState();
+    }
+
+    public virtual void ApplyVisualState() { }
+
+    /// <summary>Advance the actor's AI for exactly one 100 Hz tick (LevelScene owns the clock).</summary>
+    public void Tick() => ActorSimulation.Step(State, Host);
+
+    public void Tick(IActorHost host)
+    {
+        Host = host ?? throw new ArgumentNullException(nameof(host));
+        ActorSimulation.Step(State, Host);
+    }
+
+    public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal) =>
+        ActorSimulation.ApplyDamage(State, amount, kind, Host);
+
+    public void ApplyChill(int ticks, float speedFactor = 0.4f) =>
+        ActorSimulation.ApplyChill(State, ticks, speedFactor);
+
+    public void Remove() => ActorSimulation.Remove(State, Host);
+
+    public void SetAiEnabled(bool enabled) => AiEnabled = enabled;
+
+    public virtual void OnShot() { }
+
+    public virtual void OnShieldBroken() { }
+
+    public virtual void OnActorEvent(in ActorEvent evt)
+    {
+        if (evt.ActorHandle != State.Handle)
+            return;
+        switch (evt.Type)
+        {
+            case ActorEventType.Shot:
+                OnShot();
+                break;
+            case ActorEventType.Died:
+                ApplyVisualState();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The single spawn path for battle and preview. The scene bridge only supplies
+    /// position/row/host; the actor owns its state after this call.
+    /// </summary>
+    public static Actor Spawn(
+        ActorId id,
+        ActorCatalog catalog,
+        ReanimAssetLibrary assets,
+        float worldX,
+        float worldY,
+        int row,
+        int column = 0,
+        bool aiEnabled = true,
+        bool isPreview = false,
+        IActorHost? host = null,
+        long handle = 0,
+        string? idleAnimation = null,
+        IReadOnlyList<string>? hideTracks = null,
+        Node? parent = null)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(assets);
+        if (!catalog.TryGet(id, out var definition))
+            throw new KeyNotFoundException($"Unknown actor id '{id}'.");
+
+        host ??= new NullActorHost();
+        if (handle == 0)
+            handle = Interlocked.Increment(ref _nextHandle);
+
+        var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column, aiEnabled, host);
+        state.IsPreview = isPreview;
+
+        Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
+        actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);
+        parent?.AddChild(actor);
+        return actor;
+    }
+}
+
+public sealed partial class ReanimActorSprite : ActorSprite
+{
+}

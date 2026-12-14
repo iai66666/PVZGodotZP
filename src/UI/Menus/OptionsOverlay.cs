@@ -8,7 +8,7 @@ namespace PVZGodotZP.UI.Menus;
 /// en_04 Options page: the original MENU gravestone (423x498 at 188,51) with
 /// Music/Sound FX sliders, 3D Acceleration / Full Screen checkboxes and OK.
 /// Reused by the main menu overlay and by the standalone OptionsMenu scene, so
-/// a future pause-menu hook can open the same node over BattleScene.
+/// a future pause-menu hook can open the same node over LevelScene.
 /// </summary>
 public partial class OptionsOverlay : Control
 {

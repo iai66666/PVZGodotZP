@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -329,6 +330,11 @@ public partial class TitleScreen : Control
         var stream = _assets.Sound(fileName);
         if (stream == null)
             return;
+        if (AudioDirector.Instance != null)
+        {
+            AudioDirector.Instance.PlaySfx(stream);
+            return;
+        }
         var player = new AudioStreamPlayer { Stream = stream, Bus = new StringName("Sfx") };
         AddChild(player);
         player.Finished += player.QueueFree;
@@ -501,7 +507,10 @@ public partial class TitleScreen : Control
     private void StartToMenu()
     {
         _transitioning = true;
-        PlaySound("buttonclick.ogg");
+        if (AudioDirector.Instance != null)
+            AudioDirector.Instance.PlayUiClick();
+        else
+            PlaySound("buttonclick.ogg");
         StartupFrameCapture.Mark("click");
         LogEvent("title_click_start_menu");
         GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");

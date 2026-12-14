@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Presentation.Reanim;
+
+namespace PVZGodotZP.Presentation.Actors;
+
+/// <summary>
+/// Base visual layer ("Sprite") for every actor. It owns the reanim body, the
+/// optional head attachment layer, the optional companion layer, appearance tracks
+/// and the real animated muzzle. Both battle and preview instantiate this class.
+/// </summary>
+public abstract partial class ActorSprite : Node2D
+{
+    private ReanimVisualDefinition? _visual;
+    private MuzzleDefinition? _muzzle;
+    private AppearanceDefinition? _appearance;
+    private string _bodyAnimation = string.Empty;
+    private string _headAnimation = string.Empty;
+    private string _attachmentTrack = string.Empty;
+    private Vector2 _lastMuzzle;
+    private bool _hasMuzzle;
+    private bool _shootPlaying;
+    private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
+
+    public ReanimPlayer? Body { get; private set; }
+    public ReanimPlayer? Head { get; private set; }
+    public ReanimPlayer? Companion { get; private set; }
+    public ReanimDefinition? BodyDefinition { get; private set; }
+    public ReanimVisualDefinition? Visual => _visual;
+    public bool HasMuzzle => _hasMuzzle;
+    public Vector2 MuzzleLocal => _lastMuzzle;
+
+    public void Configure(
+        ReanimVisualDefinition visual,
+        ReanimAssetLibrary library,
+        bool isZombie,
+        AppearanceDefinition? appearance,
+        AttachmentDefinition? attachment,
+        MuzzleDefinition? muzzle)
+    {
+        _visual = visual;
+        _appearance = appearance;
+        _muzzle = muzzle;
+        _attachmentTrack = attachment?.Track ?? string.Empty;
+        Position = new Vector2(visual.OffsetX, visual.OffsetY);
+        Scale = new Vector2(visual.ScaleX, visual.ScaleY);
+
+        BodyDefinition = library.LoadDefinition(visual.Body);
+        Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
+        AddChild(Body);
+
+        if (attachment is not null && !string.IsNullOrWhiteSpace(attachment.Track))
+        {
+            var headDefinition = string.IsNullOrWhiteSpace(visual.Head)
+                ? BodyDefinition
+                : library.LoadDefinition(visual.Head);
+            Head = CreatePlayer(headDefinition, visual.HeadIdle, "Head");
+            AddChild(Head);
+        }
+
+        if (visual.Companion is { } companion && !string.IsNullOrWhiteSpace(companion.Reanim))
+        {
+            var companionDefinition = library.LoadDefinition(companion.Reanim);
+            var companionAnimation = companionDefinition.FindAnimation(companion.Animation)?.Name
+                                       ?? companionDefinition.FirstAnimation?.Name
+                                       ?? "anim_all";
+            Companion = CreatePlayer(companionDefinition, companionAnimation, "Companion");
+            Companion.ZIndex = companion.Behind ? -1 : 1;
+            AddChild(Companion);
+        }
+
+        ApplyHiddenTracks();
+        SetVariant(false);
+
+        // Mustache is a cheat-only track; never show it even if a mod forgets to hide it.
+        if (isZombie)
+        {
+            _lockedHidden.Add("Zombie_mustache");
+            HideTrack("Zombie_mustache");
+        }
+
+        SetProcess(true);
+    }
+
+    public override void _Process(double delta)
+    {
+        var step = (float)delta;
+        Body?.Advance(step);
+        Head?.Advance(step);
+        Companion?.Advance(step);
+
+        if (Head is not null && _visual is { } visual && Body is not null)
+        {
+            Head.OverlayTransform = string.IsNullOrWhiteSpace(_attachmentTrack)
+                ? Transform2D.Identity
+                : Body.GetAttachOverlayTransform(_attachmentTrack, Head.CurrentAnimation?.StartFrame ?? 0);
+        }
+
+        if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)
+        {
+            Companion.OverlayTransform = string.IsNullOrWhiteSpace(companionSpec.AttachTrack)
+                ? Transform2D.Identity
+                : Body.GetAttachOverlayTransform(companionSpec.AttachTrack);
+        }
+
+        // One-shot head shooting returns to the idle head animation when it finishes.
+        if (_shootPlaying && (Head is { IsFinished: true } || (Head is null && Body is { IsFinished: true })))
+        {
+            _shootPlaying = false;
+            PlayIdle();
+        }
+
+        UpdateMuzzle();
+        Body?.QueueRedraw();
+        Head?.QueueRedraw();
+        Companion?.QueueRedraw();
+    }
+
+    public void SetAttachmentTrack(string track) => _attachmentTrack = track ?? string.Empty;
+
+    public void SetVariant(bool variant)
+    {
+        if (_appearance is null)
+            return;
+
+        foreach (var track in _appearance.VariantTracks)
+        {
+            if (variant)
+                ShowTrack(track);
+            else
+                HideTrack(track);
+        }
+
+        foreach (var track in _appearance.ForcedHiddenTracks)
+            HideTrack(track);
+    }
+
+    public void HideTrack(string track)
+    {
+        if (string.IsNullOrWhiteSpace(track))
+            return;
+        Body?.HiddenTracks.Add(track);
+        Head?.HiddenTracks.Add(track);
+        Companion?.HiddenTracks.Add(track);
+    }
+
+    public void ShowTrack(string track)
+    {
+        if (string.IsNullOrWhiteSpace(track))
+            return;
+        if (_lockedHidden.Contains(track))
+            return;
+        Body?.HiddenTracks.Remove(track);
+        Head?.HiddenTracks.Remove(track);
+        Companion?.HiddenTracks.Remove(track);
+    }
+
+    public void HideTracks(IEnumerable<string>? tracks)
+    {
+        if (tracks is null)
+            return;
+        foreach (var track in tracks)
+            HideTrack(track);
+    }
+
+    /// <summary>External preview hide list: persistent even if the appearance variant tries to reveal the track.</summary>
+    public void HideTracksLocked(IEnumerable<string>? tracks)
+    {
+        if (tracks is null)
+            return;
+        foreach (var track in tracks)
+        {
+            _lockedHidden.Add(track);
+            HideTrack(track);
+        }
+    }
+
+    public bool PlayBody(string animation, bool loop = true, float speed = 1f, bool force = false)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (!force && string.Equals(_bodyAnimation, animation, StringComparison.Ordinal))
+            return true;
+        if (!Body.TryPlay(animation, loop, speed))
+            return false;
+        _bodyAnimation = animation;
+        return true;
+    }
+
+    public bool PlayHead(string animation, bool loop = true, float speed = 1f, bool force = false)
+    {
+        if (Head is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (!force && string.Equals(_headAnimation, animation, StringComparison.Ordinal))
+            return true;
+        if (!Head.TryPlay(animation, loop, speed))
+            return false;
+        _headAnimation = animation;
+        return true;
+    }
+
+    public void PlayIdle(float speed = 1f)
+    {
+        if (_visual is null)
+            return;
+        if (_shootPlaying)
+            return;
+        PlayBody(_visual.BodyIdle, true, speed);
+        PlayHead(_visual.HeadIdle, true, speed);
+    }
+
+    public bool PlayShoot(float speed = 1.35f)
+    {
+        if (_visual is null)
+            return false;
+        var played = PlayHead(_visual.Shoot, false, speed, force: true)
+            || PlayBody(_visual.Shoot, false, speed, force: true);
+        if (played)
+            _shootPlaying = true;
+        return played;
+    }
+
+    public bool PlayWalk(float speed = 1f) =>
+        _visual is not null && PlayBody(_visual.Walk, true, speed);
+
+    public bool PlayEat(float speed = 1f) =>
+        _visual is not null && PlayBody(_visual.Eat, true, speed);
+
+    public bool PlayDeath(float speed = 1f) =>
+        _visual is not null && PlayBody(_visual.Death, false, speed);
+
+    public void SetPaperVisible(bool visible)
+    {
+        if (_visual?.PaperTrack is not { } track)
+            return;
+        if (visible)
+            ShowTrack(track);
+        else
+            HideTrack(track);
+    }
+
+    public bool PlayPaperGasp() =>
+        _visual?.PaperGasp is { } animation && PlayBody(animation, false, 1f, force: true);
+
+    public bool PlayWalkNoPaper() =>
+        _visual?.PaperWalkNoPaper is { } animation && PlayBody(animation, true, 1f, force: true);
+
+    public bool PlayEatNoPaper() =>
+        _visual?.PaperEatNoPaper is { } animation && PlayBody(animation, true, 1f, force: true);
+
+    public bool TryGetMuzzleLocal(out Vector2 muzzle)
+    {
+        UpdateAttachments();
+        UpdateMuzzle();
+        muzzle = _lastMuzzle;
+        return _hasMuzzle;
+    }
+
+    private void UpdateAttachments()
+    {
+        if (Head is not null && Body is not null)
+        {
+            Head.OverlayTransform = string.IsNullOrWhiteSpace(_attachmentTrack)
+                ? Transform2D.Identity
+                : Body.GetAttachOverlayTransform(_attachmentTrack, Head.CurrentAnimation?.StartFrame ?? 0);
+        }
+
+        if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)
+        {
+            Companion.OverlayTransform = string.IsNullOrWhiteSpace(companionSpec.AttachTrack)
+                ? Transform2D.Identity
+                : Body.GetAttachOverlayTransform(companionSpec.AttachTrack);
+        }
+    }
+
+    private void UpdateMuzzle()
+    {
+        _hasMuzzle = false;
+        if (_muzzle is null)
+            return;
+
+        var headSpace = Head is null ? null : new PlayerTrackSpace(this, Head);
+        var bodySpace = Body is null ? null : new PlayerTrackSpace(this, Body);
+        MuzzleSolver.TryResolve(_muzzle, headSpace, bodySpace, out var point);
+        _lastMuzzle = new Vector2(point.X, point.Y);
+        _hasMuzzle = true;
+    }
+
+    public void ApplyHiddenTracks()
+    {
+        if (_visual is null)
+            return;
+        foreach (var track in _visual.HiddenTracks)
+            HideTrack(track);
+        foreach (var track in _visual.VisibleTracks)
+            ShowTrack(track);
+    }
+
+    private static ReanimPlayer CreatePlayer(ReanimDefinition definition, string animation, string name)
+    {
+        var resolved = definition.FindAnimation(animation)?.Name
+                       ?? definition.FirstAnimation?.Name
+                       ?? throw new InvalidOperationException($"reanim '{definition.Name}' has no animation '{animation}' and no fallback");
+        var player = new ReanimPlayer
+        {
+            Name = name,
+            AutoAdvance = false,
+        };
+        player.Configure(definition, resolved);
+        return player;
+    }
+
+    private sealed class PlayerTrackSpace(ActorSprite owner, ReanimPlayer player) : IMuzzleSpace
+    {
+        public bool HasTrack(string track) => player.HasTrack(track);
+
+        public ActorPoint GetTrackPointLocal(string track, float offsetX, float offsetY)
+        {
+            var local = player.GetTrackPointLocal(track, new Vector2(offsetX, offsetY));
+            var scaled = new Vector2(local.X * owner.Scale.X, local.Y * owner.Scale.Y);
+            return new ActorPoint(owner.Position.X + scaled.X, owner.Position.Y + scaled.Y);
+        }
+    }
+}
