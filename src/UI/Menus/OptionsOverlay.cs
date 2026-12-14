@@ -301,12 +301,13 @@ public partial class OptionsOverlay : Control
             // uses the same black (-2,-1) Inset glyph-alpha shadow as the stone buttons.
             var fill = hover || down ? OptionsOverlay.CnGreenHover : OptionsOverlay.CnGreen;
             // cn_12 '返回游戏' block centre is x=397 (button centre 398 - 1); native
-            // cell_w advances put the '确定' pen at 361. Cell top 461 = rect.y 432 +
-            // offsetY(-5) + 34 (native font3 ascent ~35.5 under the 48-ascent Dwarven
-            // button layout), so normal and in-game big buttons share the same anchor.
+            // cell_w advances put the '确定' normal/hover pen at 361, cell top 461 =
+            // rect.y 432 + normal offsetY(-5) + 34 (source-r10 §3.3). Pressed uses the
+            // original NewLawnButton down offsets (0,1) instead of normal (-2,-5):
+            // pen (363,467). EN path below keeps its pre-existing offsets untouched.
             var penX = OkButtonRect.Position.X + OkButtonRect.Size.X * 0.5f - 1f -
-                       CnNativeWidth(cnFont, label) * 0.5f;
-            var cellTop = OkButtonRect.Position.Y + offsetY + 34f;
+                       CnNativeWidth(cnFont, label) * 0.5f + (down ? 2f : 0f);
+            var cellTop = OkButtonRect.Position.Y + (down ? 1f : -5f) + 34f;
             DrawCnGlyphText(this, cnFont, label, penX, cellTop, fill, -2f, -1f);
             return;
         }
