@@ -4,7 +4,7 @@
   "id": "1-1",
   "area": 1,
   "sub": 1,
-  "type": "tutorial",
+  "type": "adventure",
   "terrain": {
     "kind": "day",
     "rows": 5,
@@ -123,52 +123,6 @@
       "minElapsedTicks": 400
     }
   },
-  "tutorial": {
-    "enabled": true,
-    "requiredPlants": 2,
-    "blockSpawningStates": [
-      1,
-      2,
-      3
-    ],
-    "steps": [
-      {
-        "state": 1,
-        "trigger": "levelStart",
-        "action": "hint",
-        "highlight": "seedbank"
-      },
-      {
-        "state": 2,
-        "trigger": "plantSelected",
-        "action": "hint",
-        "highlight": "lawn"
-      },
-      {
-        "state": 3,
-        "trigger": "plantPlaced",
-        "action": "none",
-        "onEnter": {
-          "sunCountdownTicks": 400
-        }
-      },
-      {
-        "state": 1,
-        "trigger": "cardReady",
-        "action": "hint",
-        "highlight": "seedbank"
-      },
-      {
-        "state": 4,
-        "trigger": "plantPlaced",
-        "action": "none",
-        "onEnter": {
-          "zombieCountdownTicks": 99,
-          "zombieCountdownStartTicks": 99
-        }
-      }
-    ]
-  },
   "firstCountdownReplay": 1800,
   "music": {
     "track": "mainmusic",
@@ -179,7 +133,7 @@
     "labelArt": "level_label_1_1.png",
     "labelArtMeter": "level_label_1_1_meter.png",
     "cardPackets": {
-      "PEASHOOTER": "packet_peashooter_source.png"
+      "PEASHOOTER": "packet_peashooter_cn.png"
     }
   },
   "presentation": {
@@ -193,17 +147,12 @@
         "y": 265
       }
     ],
-    "hintBand": {
-      "y": 400,
-      "height": 105,
-      "hideAfterFirstZombie": true
-    },
     "flagMeter": "always",
     "waveStartedSound": false,
     "victoryArt": "victory_1_1.png",
     "gameOverArt": "gameover_1_2.png",
     "seedBankSlots": 1,
-    "readySetPlantSound": false
+    "readySetPlantSound": true
   },
   "background": {
     "texture": "background1unsodded.jpg",
@@ -314,13 +263,10 @@
     "durationTicks": 1830,
     "cue": "readysetplant.ogg",
     "x": 400,
-    "y": 300,
+    "y": 324,
     "bannerReady": "StartReady.png",
     "bannerSet": "StartSet.png",
-    "bannerPlant": "StartPlant.png",
-    "textZh": "准备！安放！种植！",
-    "textEn": "READY! SET! PLANT!",
-    "subtitleY": 390
+    "bannerPlant": "StartPlant.png"
   },
   "nextLevel": "1-2",
   "reward": {

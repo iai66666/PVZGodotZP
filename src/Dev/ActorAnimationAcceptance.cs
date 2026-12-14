@@ -18,6 +18,7 @@ public partial class ActorAnimationAcceptance : Node2D
 {
     private int _failures;
     private int _checks;
+    private string _walkerSummary = "";
 
     public override void _Ready()
     {
@@ -53,7 +54,8 @@ public partial class ActorAnimationAcceptance : Node2D
         GD.Print($"ACTOR ANIM acceptance done checks={_checks} failures={_failures} " +
                 $"shots30=[{string.Join(",", shots30)}] shots60=[{string.Join(",", shots60)}] " +
                  $"muzzleMoved={muzzleMoved30}/{muzzleMoved60} " +
-                $"zombieX30={gait30:F4} zombieX60={gait60:F4} zombieX144={gait144:F4}");
+                $"zombieX30={gait30:F4} zombieX60={gait60:F4} zombieX144={gait144:F4} " +
+                $"walker={_walkerSummary}");
         GetTree().Quit(_failures == 0 ? 0 : 1);
     }
 
@@ -125,15 +127,20 @@ public partial class ActorAnimationAcceptance : Node2D
         var actor = Actor.Spawn(ActorId.Parse("Z_01"), catalog, library, 700f, 280f, 2,
             aiEnabled: true, isPreview: false, host: host, handle: 2);
         var clock = new ActorFrameClock();
-        var lastFrame = actor.State.WalkFrame;
         var lastX = actor.WorldX;
         var checkedVisual = 0;
+        var maxStep = 0f;
+        var plantedFootSlip = 0f;
+        var lastPlantedFootX = 0f;
+        var hasLastPlantedFoot = false;
+        var plantedSlipDetail = string.Empty;
 
         for (var frame = 0; frame < fps * 6; frame++)
         {
             var steps = clock.Advance(1d / fps);
             for (var step = 0; step < steps; step++)
             {
+                var frameBefore = actor.State.WalkFrame;
                 host.Tick = (int)clock.Tick;
                 actor.Tick(host);
                 actor.SyncVisualFrame();
@@ -147,30 +154,55 @@ public partial class ActorAnimationAcceptance : Node2D
                     $"Z_01 visual _ground cursor {body.Cursor:F2} != state cursor {actor.State.WalkLocalFrame:F2}");
                 checkedVisual++;
 
-                var frameChanged = actor.State.WalkFrame != lastFrame;
-                if (frameChanged)
+                // Zombie::UpdateZombieWalking (Reanimation::GetTrackVelocity): every 100 Hz tick
+                // moves by the _ground delta of the frame it is on, at the clip's rate. No tick may
+                // carry a whole frame's delta (that was the right-foot 5.1 px jump).
+                var ground = walk.GroundFor(actor.State.WalkAnimation);
+                var at = Math.Min(walk.FrameCount - 2, frameBefore);
+                var expectedTick = -(ground[at + 1] - ground[at]) * walk.PixelsPerUnit * (actor.State.WalkRateFps / 100f);
+                Check(Math.Abs((actor.WorldX - lastX) - expectedTick) < 0.001f,
+                    $"Z_01 tick delta {actor.WorldX - lastX:F4} != ground velocity {expectedTick:F4} at frame {walk.StartFrame + frameBefore}");
+                maxStep = MathF.Max(maxStep, MathF.Abs(actor.WorldX - lastX));
+
+                // The planted foot must stay still in world space through the source platform
+                // toe-roll windows: the outer foot rolls 61..68, the inner foot 85..90. The tick
+                // that leaves a window starts the next swing, so it is not compared.
+                var globalFrame = walk.StartFrame + frameBefore;
+                var track = globalFrame is >= 61 and <= 68 ? "Zombie_outerleg_foot"
+                    : globalFrame is >= 85 and <= 90 ? "Zombie_innerleg_foot"
+                    : null;
+                if (track is not null)
                 {
-                    var planted = walk.IsPlantedLocal(lastFrame) || walk.IsPlantedLocal(actor.State.WalkFrame);
-                    if (planted)
+                    var footWorldX = actor.WorldX + body.GetTrackPointLocal(track).X * (actor.Sprite?.Scale.X ?? 1f);
+                    // Only compare ticks inside the same planted frame: the tick that leaves
+                    // the window starts interpolating towards the next keyframe while X is still
+                    // held, which is the source's move-then-step order, not a slip.
+                    if (hasLastPlantedFoot && actor.State.WalkFrame == frameBefore)
                     {
-                        Check(Math.Abs(actor.WorldX - lastX) < 0.001f,
-                            $"Z_01 moved on planted frame {walk.StartFrame + lastFrame}");
+                        var slip = MathF.Abs(footWorldX - lastPlantedFootX);
+                        if (slip > plantedFootSlip)
+                        {
+                            plantedFootSlip = slip;
+                            plantedSlipDetail = $"{track} global={walk.StartFrame + frameBefore} tick={clock.Tick} x={footWorldX:F3} last={lastPlantedFootX:F3}";
+                        }
                     }
-                    else if (actor.State.WalkFrame != 0)
-                    {
-                        var expected = -(walk.GroundX[actor.State.WalkFrame] - walk.GroundX[lastFrame]) * walk.PixelsPerUnit;
-                        Check(Math.Abs((actor.WorldX - lastX) - expected) < 0.001f,
-                            $"Z_01 world delta {actor.WorldX - lastX:F4} != _ground delta {expected:F4} at frame {walk.StartFrame + lastFrame}");
-                    }
+                    lastPlantedFootX = footWorldX;
+                    hasLastPlantedFoot = true;
+                }
+                else
+                {
+                    hasLastPlantedFoot = false;
                 }
 
-                lastFrame = actor.State.WalkFrame;
                 lastX = actor.WorldX;
             }
         }
 
         Check(checkedVisual > 100, "Z_01 visual cursor was not sampled");
         Check(actor.WorldX < 700f, "Z_01 did not move");
+        Check(maxStep < 0.5f, $"Z_01 moved {maxStep:F3} px in one tick (must be continuous)");
+        Check(plantedFootSlip < 0.05f, $"Z_01 planted foot slipped {plantedFootSlip:F3} px inside a platform window ({plantedSlipDetail})");
+        _walkerSummary = $"maxTickStep={maxStep:F4} plantedFootSlip={plantedFootSlip:F4}";
         return actor.WorldX;
     }
 

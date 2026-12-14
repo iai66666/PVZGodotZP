@@ -825,13 +825,13 @@ public sealed class LevelReadySetPlantDefinition
 
     public string BannerPlant { get; set; } = "StartPlant.png";
 
-    /// <summary>中文字幕（设计覆盖；1-1 原版无 ReadySetPlant）。</summary>
-    public string TextZh { get; set; } = "准备！安放！种植！";
+    /// <summary>保留字段（旧设计字幕）。原版 ReadySetPlant 不绘制任何字幕，默认空。</summary>
+    public string TextZh { get; set; } = string.Empty;
 
-    /// <summary>英文字幕。</summary>
-    public string TextEn { get; set; } = "READY! SET! PLANT!";
+    /// <summary>保留字段（旧设计字幕）。原版不绘制；中文模式只使用汉化美术。</summary>
+    public string TextEn { get; set; } = string.Empty;
 
-    /// <summary>字幕中心 Y。</summary>
+    /// <summary>保留字段（旧字幕中心 Y）。不再读取。</summary>
     public int SubtitleY { get; set; } = 390;
 }
 

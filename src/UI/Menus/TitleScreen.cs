@@ -451,7 +451,9 @@ public partial class TitleScreen : Control
             return;
         }
         var rollLen = _barDrawnWidth * 0.94f;
-        var rotation = -rollLen / 180f * Mathf.Pi * 2f;
+        // Positive Z rotation is clockwise on screen (Godot 2D is y-down): the cap
+        // must roll clockwise as the sod unrolls left to right.
+        var rotation = rollLen / 180f * Mathf.Pi * 2f;
         var scale = Mathf.Lerp(1f, 0.5f, _barDrawnWidth / BarWidth);
         _sodRoll.Visible = true;
         _sodRoll.Position = new Vector2(BarX + 11f + rollLen, grassY - 3f - 35f * scale + 35f);

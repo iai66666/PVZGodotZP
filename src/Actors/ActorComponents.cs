@@ -418,7 +418,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         actor.WalkFrameCursor = 0f;
         actor.WalkFrame = 0;
-        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed) ?? 0f;
+        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
         actor.WalkDeltaX = 0f;
         actor.Phase = ActorPhase.Walking;
     }
@@ -469,9 +469,9 @@ public sealed class WalkerComponent : IActorComponent
         if (_walk is not null)
         {
             // Source UpdateAnimSpeed: mVelX * (frameCount/distance) * 47 / scale;
-            // ApplyAnimRate halves the rate when chilled. UpdateWalking moves from the
-            // same cursor, so world X and the rendered _ground frame cannot diverge.
-            var rate = _walk.AnimRateFps(actor.Speed) * (chilled ? 0.5f : 1f);
+            // ApplyAnimRate halves the rate when chilled. UpdateWalking reads the same
+            // _ground samples every tick, so world X and the rendered frame cannot diverge.
+            var rate = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
             actor.WalkRateFps = rate;
             AdvanceGait(actor, _walk, rate);
         }
@@ -517,39 +517,32 @@ public sealed class WalkerComponent : IActorComponent
 
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
     {
-        if (rateFps <= 0f || walk.FrameCount <= 1 || walk.GroundX.Count < walk.FrameCount)
+        var ground = walk.GroundFor(actor.WalkAnimation);
+        if (rateFps <= 0f || walk.FrameCount <= 1 || ground.Count < walk.FrameCount)
         {
             actor.WalkDeltaX = 0f;
             return;
         }
 
+        // Zombie::UpdateZombieWalking @0x52AA40 -> Reanimation::GetTrackVelocity @0x4738D0:
+        // every 100 Hz tick moves by (_ground[after] - _ground[before]) * 0.01 * mAnimRate,
+        // times mScaleZombie; no unit conversion (1 reanim unit = 1 board px at scale 1).
+        // The reanim draws linearly between those frames, so only this per-tick fraction keeps
+        // the planted foot still; adding the whole frame delta at each frame change made the
+        // right-foot step (2.4 units) move 5.1 px in a single 10 ms tick. The platform windows
+        // are a slow toe roll, not a hard stop: only 65..68 have a zero delta in the data.
+        var frame = actor.WalkFrame;
+        var at = Math.Min(walk.FrameCount - 2, frame);
+        var deltaX = -(ground[at + 1] - ground[at]) * walk.PixelsPerUnit * (rateFps / 100f);
+
+        actor.X += deltaX;
+        actor.WalkDeltaX = deltaX;
         actor.WalkFrameCursor += rateFps / 100f;
-        actor.WalkDeltaX = 0f;
         while (actor.WalkFrameCursor >= 1f)
         {
             actor.WalkFrameCursor -= 1f;
-            StepGaitFrame(actor, walk);
+            actor.WalkFrame = frame + 1 >= walk.FrameCount ? 0 : frame + 1;
+            frame = actor.WalkFrame;
         }
-    }
-
-    private static void StepGaitFrame(ActorInstance actor, WalkDefinition walk)
-    {
-        var frame = actor.WalkFrame;
-        var next = frame + 1;
-        if (next >= walk.FrameCount)
-        {
-            actor.WalkFrame = 0;
-            return;
-        }
-
-        if (!walk.IsPlantedLocal(frame) && !walk.IsPlantedLocal(next))
-        {
-            var deltaUnits = walk.GroundX[next] - walk.GroundX[frame];
-            var deltaX = -deltaUnits * walk.PixelsPerUnit;
-            actor.X += deltaX;
-            actor.WalkDeltaX += deltaX;
-        }
-
-        actor.WalkFrame = next;
     }
 }

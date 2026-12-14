@@ -288,7 +288,7 @@ def walk_block(visual):
     if len(values) != animation["frame_count"] or abs(values[-1] - values[0]) < 1e-6:
         return None
     planted = [{"startFrame": a, "endFrame": b} for a, b in PLANTED_RANGES.get(body, [])]
-    return {
+    block = {
         "animation": animation_name,
         "alternativeAnimation": "anim_walk2" if "anim_walk2" in data.get("animations", {}) else "",
         "variantChance": 0.5,
@@ -297,12 +297,26 @@ def walk_block(visual):
         "frameCount": len(values),
         "distance": values[-1] - values[0],
         "groundX": [round(v, 6) for v in values],
+    }
+    # Walk2 has its own _ground interval; UpdateAnimSpeed/UpdateWalking read the clip
+    # that is playing, so the second loop needs its own samples.
+    if "anim_walk2" in data.get("animations", {}):
+        walk2 = data["animations"]["anim_walk2"]
+        walk2_values = expand_track_x(ground, walk2["start"], walk2["end"])
+        if len(walk2_values) == animation["frame_count"]:
+            block["alternativeGroundX"] = [round(v, 6) for v in walk2_values]
+    block.update({
         "plantedRanges": planted,
         "scale": 1.0,
-        "pixelsPerUnit": 100.0 / 47.0,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; "
-                    "UpdateWalking moves from the same _ground cursor; planted windows stop X",
-    }
+        # GetTrackVelocity returns reanim units per tick; the Zombie reanim is drawn
+        # 1:1 on the 800x600 board, so 1 unit is 1 board px at scale 1 (never 100/47).
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: "
+                    "mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; "
+                    "UpdateAnimSpeed 0x52F050 uses the current clip's _ground; 47 is speed scaling, "
+                    "reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops",
+    })
+    return block
 
 
 def plant_visual(name: str):

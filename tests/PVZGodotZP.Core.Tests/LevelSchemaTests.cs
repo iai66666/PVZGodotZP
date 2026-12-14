@@ -65,7 +65,7 @@ public class LevelSchemaTests
         var data = Data;
 
         var level1 = data.GetLevel(1).Definition;
-        Assert.Equal("tutorial", level1.Type);
+        Assert.Equal("adventure", level1.Type);
         Assert.Equal(4, level1.Waves.Count);
         Assert.Equal(1800, level1.Waves.FirstCountdown);
         Assert.Equal(1800, level1.FirstCountdownReplay);
@@ -88,22 +88,10 @@ public class LevelSchemaTests
     }
 
     [Fact]
-    public void Tutorial_1_1_IsAStateMachine()
+    public void Level1_HasNoTutorialStateMachine()
     {
-        var tutorial = Data.GetLevel(1).Definition.Tutorial;
-
-        Assert.NotNull(tutorial);
-        Assert.Equal(2, tutorial!.RequiredPlants);
-        Assert.Equal(new[] { 1, 2, 3 }, tutorial.BlockSpawningStates.ToArray());
-        Assert.Equal(5, tutorial.Steps.Count);
-
-        var refreshStep = Assert.Single(tutorial.Steps, step => step.State == 3);
-        Assert.Equal(400, refreshStep.OnEnter!.SunCountdownTicks);
-
-        var last = tutorial.Steps[^1];
-        Assert.Equal(4, last.State);
-        Assert.Equal(99, last.OnEnter!.ZombieCountdownTicks);
-        Assert.Equal(99, last.OnEnter!.ZombieCountdownStartTicks);
+        // User rule: delete the 1-1 tutorial and play it like a normal level.
+        Assert.Null(Data.GetLevel(1).Definition.Tutorial);
     }
 
     [Fact]
@@ -151,8 +139,7 @@ public class LevelSchemaTests
         Assert.Equal("sod1row_masked.png", sod.Texture);
         Assert.Equal("always", level1.FlagMeter);
         Assert.False(level1.WaveStartedSound);
-        Assert.NotNull(level1.HintBand);
-        Assert.True(level1.HintBand!.HideAfterFirstZombie);
+        Assert.Null(level1.HintBand);
 
         Assert.Equal("auto", data.GetLevel(2).Definition.Presentation.FlagMeter);
         Assert.True(data.GetLevel(5).Definition.Presentation.ShowShovel);
@@ -164,6 +151,15 @@ public class LevelSchemaTests
     {
         var data = Data;
 
+        // 1-1 uses the bright CN bank packet with the price in the bottom strip
+        // (the old *_source capture was a dark tutorial-flash frame; tutorial removed).
+        Assert.Equal("packet_peashooter_cn.png", data.GetLevel(1).Definition.Ui.CardPackets["PEASHOOTER"]);
+        var ready = data.GetLevel(1).Definition.ReadySetPlant!;
+        Assert.True(ready.Enabled);
+        Assert.Equal(400, ready.X);
+        Assert.Equal(324, ready.Y);
+        Assert.Equal(string.Empty, ready.TextZh);
+        Assert.Equal(string.Empty, ready.TextEn);
         Assert.Equal("Level 1-2", data.GetLevel(2).Definition.Ui.Label);
         Assert.Equal("level_label_1_2.png", data.GetLevel(2).Definition.Ui.LabelArt);
         Assert.Equal("packet_peashooter_1_2.png", data.GetLevel(2).Definition.Ui.CardPackets["PEASHOOTER"]);

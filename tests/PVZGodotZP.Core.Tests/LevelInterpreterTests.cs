@@ -30,7 +30,7 @@ public class LevelInterpreterTests
     }
 
     [Fact]
-    public void Level1_PlanIsFourPointWavesWithTutorial()
+    public void Level1_PlanIsFourPointWavesWithoutTutorial()
     {
         var data = Data;
         var plan = LevelInterpreter.Interpret(data.GetLevel(1), data);
@@ -46,17 +46,8 @@ public class LevelInterpreterTests
         Assert.Equal(4, plan.Waves.Points!.Budgets.Count);
         Assert.DoesNotContain(plan.Waves.Points.AllowedZombieTypeIndices, type => type != SimCombat.ZombieNormal);
 
-        Assert.NotNull(plan.Tutorial);
-        Assert.True(plan.Tutorial!.BlocksSpawning(1));
-        Assert.True(plan.Tutorial.BlocksSpawning(2));
-        Assert.True(plan.Tutorial.BlocksSpawning(3));
-        Assert.False(plan.Tutorial.BlocksSpawning(4));
-        Assert.Equal(2, plan.Tutorial.RequiredPlants);
-
-        var unlockStep = plan.Tutorial.Steps[^1];
-        Assert.Equal(4, unlockStep.State);
-        Assert.Equal(99, unlockStep.ZombieCountdownTicks);
-        Assert.Equal(99, unlockStep.ZombieCountdownStartTicks);
+        // User rule: 1-1 plays as a normal adventure level; tutorial removed.
+        Assert.Null(plan.Tutorial);
     }
 
     [Fact]

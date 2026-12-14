@@ -81,6 +81,15 @@ public partial class AudioDirector : Node
         public bool StopWhenDone;
     }
 
+    /// <summary>
+    /// Day-tune burst state machine (PvZ-Portable Music::UpdateMusicBurst, scheme 1).
+    /// Melody always plays; hi-hats fade in over 400 ticks; drums are queued after
+    /// 100 ticks and hard-switch on the next 32-row tracker mark; ON lasts at least
+    /// 800 ticks; with fewer than 4 zombies hi-hats fade out over 800 ticks and the
+    /// drums fade out 50 ticks after the next mark. The mark index mirrors the
+    /// original "tracker order changed" check, so a burst started at any song
+    /// position enters on the same beat as the original.
+    /// </summary>
     private sealed class Burst
     {
         public const int StartTicks = 400;
@@ -89,26 +98,26 @@ public partial class AudioDirector : Node
         public const int FinishTicks = 800;
         public const int DrumsFadeTicks = 50;
         public const int HugeTicks = 400;
-        public const double MarkSeconds = 2.084;
 
         public int State; // 0 off, 1 starting, 2 on, 3 finishing
         public int Counter;
         public float DrumsVolume;
         public float HihatVolume;
-        private int _drumsEnterAt;
-        private int _drumsQueuedAt = -1;
-        private int _finishDrumsAt;
+        private int _drumsQueuedMark = -1;
+        private int _drumsOffQueuedMark = -1;
+        private int _drumsFadeTicks;
         private int _hugeTicks;
 
         public void Reset()
         {
             State = 0; Counter = 0; DrumsVolume = 0; HihatVolume = 0;
-            _drumsEnterAt = 0; _drumsQueuedAt = -1; _finishDrumsAt = 0; _hugeTicks = 0;
+            _drumsQueuedMark = -1; _drumsOffQueuedMark = -1;
+            _drumsFadeTicks = 0; _hugeTicks = 0;
         }
 
         public void TriggerHuge() => _hugeTicks = HugeTicks;
 
-        public void Tick(int zombies, int ticks)
+        public void Tick(int zombies, int ticks, int markIndex)
         {
             if (ticks <= 0) return;
             if (_hugeTicks > 0) _hugeTicks = Math.Max(0, _hugeTicks - ticks);
@@ -121,12 +130,10 @@ public partial class AudioDirector : Node
                 case 1:
                     Counter += ticks;
                     HihatVolume = Math.Min(1f, Counter / (float)StartTicks);
-                    if (_drumsQueuedAt < 0 && Counter >= DrumsQueueTicks)
-                    {
-                        _drumsQueuedAt = Counter;
-                        _drumsEnterAt = NextMark(Counter);
-                    }
-                    if (_drumsQueuedAt >= 0 && Counter >= _drumsEnterAt) DrumsVolume = 1f;
+                    if (_drumsQueuedMark < 0 && Counter >= DrumsQueueTicks)
+                        _drumsQueuedMark = markIndex;
+                    if (_drumsQueuedMark >= 0 && markIndex != _drumsQueuedMark)
+                        DrumsVolume = 1f;
                     if (Counter >= StartTicks)
                     {
                         State = 2; Counter = 0; HihatVolume = 1f; DrumsVolume = 1f;
@@ -137,27 +144,45 @@ public partial class AudioDirector : Node
                     HihatVolume = 1f; DrumsVolume = 1f;
                     if (Counter >= OnMinTicks && zombies < 4 && _hugeTicks == 0)
                     {
-                        State = 3; Counter = 0; _finishDrumsAt = NextMark(0) + DrumsFadeTicks;
+                        State = 3; Counter = 0;
+                        _drumsOffQueuedMark = markIndex;
+                        _drumsFadeTicks = 0;
                     }
                     break;
                 case 3:
                     Counter += ticks;
                     HihatVolume = Math.Max(0f, 1f - Counter / (float)FinishTicks);
-                    if (Counter >= _finishDrumsAt) DrumsVolume = 0f;
-                    if (Counter >= FinishTicks) State = 0;
+                    if (_drumsOffQueuedMark >= 0 && markIndex != _drumsOffQueuedMark)
+                    {
+                        _drumsOffQueuedMark = -1;
+                        _drumsFadeTicks = DrumsFadeTicks;
+                    }
+                    if (_drumsFadeTicks > 0)
+                    {
+                        _drumsFadeTicks = Math.Max(0, _drumsFadeTicks - ticks);
+                        DrumsVolume = _drumsFadeTicks / (float)DrumsFadeTicks;
+                    }
+                    // Fallback if the stream stopped changing marks: still end the
+                    // burst and return the drums to silence instead of leaving them on.
+                    if (Counter >= FinishTicks && _drumsFadeTicks == 0 && DrumsVolume > 0f)
+                    {
+                        _drumsOffQueuedMark = -1;
+                        _drumsFadeTicks = DrumsFadeTicks;
+                        DrumsVolume = 1f;
+                    }
+                    if (Counter >= FinishTicks && _drumsFadeTicks == 0)
+                    {
+                        State = 0; DrumsVolume = 0; HihatVolume = 0;
+                    }
                     break;
             }
-            if (State == 3 && trigger) Begin();
         }
 
         private void Begin()
         {
             State = 1; Counter = 0; HihatVolume = 0; DrumsVolume = 0;
-            _drumsQueuedAt = -1; _drumsEnterAt = 0; _finishDrumsAt = 0;
+            _drumsQueuedMark = -1; _drumsOffQueuedMark = -1; _drumsFadeTicks = 0;
         }
-
-        private static int NextMark(int counter) =>
-            (int)Math.Ceiling((counter + 1) / (MarkSeconds * 100.0)) * (int)(MarkSeconds * 100.0);
     }
 
     private static readonly Dictionary<string, CueDef> Cues = new(StringComparer.OrdinalIgnoreCase)
@@ -206,6 +231,30 @@ public partial class AudioDirector : Node
     private readonly List<string> _assetRoots = new();
     private readonly HashSet<string> _missingSfxWarned = new(StringComparer.OrdinalIgnoreCase);
     private static readonly bool AudioVerbose = OS.GetEnvironment("PVZ_AUDIO_DEBUG") == "1";
+    private static readonly bool AllowFullMixFallback = OS.GetEnvironment("PVZ_ALLOW_FULLMIX_FALLBACK") == "1";
+    private static readonly string[] DayLayerNames = { "melody", "drums", "hihats" };
+    private static readonly string[] NightLayerNames = { "melody", "drums" };
+    // 32-row marks of the original mainmusic day tune, measured from the MO3
+    // (work/pvz_research/audio-music-layers/bgm_layers.json). The original
+    // Music::UpdateMusicBurst switches the drums on a tracker order change; these
+    // are those order changes mapped onto the rendered 44.1 kHz stems.
+    private static readonly double[] DayMarkSeconds =
+    {
+        0, 2.083991, 4.167982, 6.251973, 8.341769, 10.42576, 12.509751, 14.593741,
+        16.683537, 18.767528, 20.851519, 22.93551, 25.025306, 27.109297, 29.193288,
+        31.277279, 33.367075, 35.451066, 37.535057, 39.619048, 41.708844, 43.792834,
+        45.876825, 47.960816, 50.050612, 52.134603, 54.218594, 56.302585, 58.392381,
+        60.476372, 62.560363, 64.644354, 66.73415, 68.818141, 70.902132, 72.986122,
+        75.075918, 77.159909, 79.2439, 81.327891, 83.417687, 85.501678, 87.585669,
+        89.66966, 91.759456, 93.843447, 95.927438, 98.011429, 100.101224, 102.185215,
+        104.269206, 106.353197, 108.442993, 110.526984, 112.610975, 114.694966,
+        116.784762, 118.868753, 120.952744, 123.036735, 125.126531, 127.210522,
+        129.294512, 131.378503, 133.468299, 135.55229, 137.636281, 139.720272,
+        141.810068, 143.894059, 145.97805, 148.062041, 150.151837, 152.235828,
+        154.319819, 156.40381, 158.493605, 160.577596, 162.661587, 164.745578,
+        166.835374, 168.919365, 171.003356, 173.087347, 175.177143, 177.261134,
+        179.345125, 181.429116, 183.518912, 185.602902, 187.686893,
+    };
     private readonly Burst _burst = new();
     private readonly RandomNumberGenerator _rng = new();
     private int _sfxCursor;
@@ -383,7 +432,14 @@ public partial class AudioDirector : Node
     {
         if (paused || ticks <= 0) return;
         if (hugeWave) _burst.TriggerHuge();
-        _burst.Tick(zombiesOnScreen, ticks);
+        var position = _music is { Playing: true } ? _music.GetPlaybackPosition() : 0d;
+        var markIndex = BurstMarkIndex(_state?.Track, position);
+        var previous = _burst.State;
+        var previousDrums = _burst.DrumsVolume;
+        _burst.Tick(zombiesOnScreen, ticks, markIndex);
+        if (AudioVerbose && (previous != _burst.State || previousDrums != _burst.DrumsVolume))
+            GD.Print($"[AUDIO] burst {previous}->{_burst.State} z={zombiesOnScreen} " +
+                     $"pos={position:F2} mark={markIndex} drums={_burst.DrumsVolume:F2} hihats={_burst.HihatVolume:F2}");
         SetLayerVolume("drums", _burst.DrumsVolume, 0f);
         SetLayerVolume("hihats", _burst.HihatVolume, 0f);
     }
@@ -404,46 +460,72 @@ public partial class AudioDirector : Node
 
     /// <summary>
     /// GodotObject.Call-friendly level BGM entry: mainmusic/nightmusic expand to their
-    /// melody (base) + drums/hihats layers from battle_all; burst volumes start silent.
+    /// melody (base) + drums/hihats layers found under any registered asset root. The
+    /// burst layers always start silent. If the stems are not shipped we refuse the
+    /// full-mix fallback: mainmusic.ogg already contains drums, which is exactly the
+    /// "drums at 0:00" defect. Set PVZ_ALLOW_FULLMIX_FALLBACK=1 only for diagnostics.
     /// </summary>
     public void PlayLevelMusicTrack(string track, double loopOffsetSeconds, float volumeDb,
                                     float fadeSeconds, string? assetRoot = null, bool layered = true)
     {
-        if (layered)
+        if (layered && IsLayeredLevelTrack(track))
         {
             var night = track.Contains("night", StringComparison.OrdinalIgnoreCase);
-            var layerRoot = FindRoot("battle_all");
-            var layerDir = layerRoot == null ? null : Path.Combine(layerRoot,
-                "sounds", night ? "bgm_layers_night" : "bgm_layers");
-            var basePath = layerDir == null ? null : Path.Combine(layerDir, "melody.ogg");
-            var baseStream = basePath != null && File.Exists(basePath) ? LoadStream(basePath) : null;
-            if (baseStream != null && layerDir != null)
+            var layerDir = FindLayerDirectory(night, assetRoot);
+            var names = night ? NightLayerNames : DayLayerNames;
+            var missing = new List<string>();
+            AudioStream? baseStream = null;
+            if (layerDir == null)
             {
-                var layers = new List<MusicLayerState>();
-                foreach (var name in night ? new[] { "drums" } : new[] { "drums", "hihats" })
+                missing.Add("sounds/" + (night ? "bgm_layers_night" : "bgm_layers"));
+            }
+            else
+            {
+                var basePath = Path.Combine(layerDir, "melody.ogg");
+                baseStream = File.Exists(basePath) ? LoadStream(basePath) : null;
+                if (baseStream == null) missing.Add("melody.ogg");
+                foreach (var name in names)
+                    if (!File.Exists(Path.Combine(layerDir, name + ".ogg"))) missing.Add(name + ".ogg");
+            }
+            if (missing.Count > 0 || baseStream == null)
+            {
+                var roots = string.Join(" | ", LayerRoots(assetRoot));
+                GD.PushError($"[AUDIO] layered level music missing: track={track} missing=[{string.Join(",", missing)}] " +
+                             $"roots=[{roots}]; refusing full-mix fallback (full mix starts drums at 0:00)");
+                if (AllowFullMixFallback)
                 {
-                    var layerPath = Path.Combine(layerDir, name + ".ogg");
-                    if (!File.Exists(layerPath)) continue;
-                    layers.Add(new MusicLayerState
-                    {
-                        Track = name,
-                        Path = layerPath,
-                        LoopOffsetSeconds = loopOffsetSeconds,
-                        VolumeDb = SilentDb,
-                    });
+                    GD.PushWarning($"[AUDIO] PVZ_ALLOW_FULLMIX_FALLBACK=1: explicit full-mix fallback for {track}");
+                    PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
                 }
-                PlayMusic(new MusicState
-                {
-                    Track = track + "_layers",
-                    Stream = baseStream,
-                    LoopOffsetSeconds = loopOffsetSeconds,
-                    VolumeDb = volumeDb,
-                    FadeSeconds = fadeSeconds,
-                    Layers = layers,
-                });
-                foreach (var layer in layers) SetLayerVolume(layer.Track, 0f, 0f);
                 return;
             }
+
+            var layers = new List<MusicLayerState>();
+            foreach (var name in names)
+            {
+                if (name == "melody") continue;
+                layers.Add(new MusicLayerState
+                {
+                    Track = name,
+                    Path = Path.Combine(layerDir!, name + ".ogg"),
+                    LoopOffsetSeconds = loopOffsetSeconds,
+                    VolumeDb = SilentDb,
+                });
+            }
+            PlayMusic(new MusicState
+            {
+                Track = track + "_layers",
+                Stream = baseStream,
+                LoopOffsetSeconds = loopOffsetSeconds,
+                VolumeDb = volumeDb,
+                FadeSeconds = fadeSeconds,
+                RestartIfSame = true,
+                Layers = layers,
+            });
+            foreach (var layer in layers) SetLayerVolume(layer.Track, 0f, 0f);
+            GD.Print($"[AUDIO] level layers track={track} dir={layerDir} " +
+                     $"stems={names.Length} drums=0 hihats={(night ? "none" : "0")}");
+            return;
         }
         PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
     }
@@ -484,7 +566,7 @@ public partial class AudioDirector : Node
             var stream = layer.Path != null ? LoadMusicStream(layer.Track, layer.Path) : LoadMusicStream(layer.Track, null);
             if (stream == null)
             {
-                GD.PushWarning($"[AUDIO] missing layer: {layer.Track}");
+                GD.PushError($"[AUDIO] missing layer: {layer.Track} path={layer.Path}");
                 continue;
             }
             if (stream is AudioStreamOggVorbis ogg)
@@ -495,10 +577,14 @@ public partial class AudioDirector : Node
             var player = MakePlayer("Layer_" + layer.Track, MusicBus);
             player.Stream = stream;
             player.VolumeDb = layer.VolumeDb;
-            player.Play();
+            player.Play((float)state.StartAtSeconds);
             if (_music != null) player.StreamPaused = _music.StreamPaused;
             _layers[layer.Track] = player;
             FadeTo(player, Mathf.DbToLinear(layer.VolumeDb), state.FadeSeconds);
+            if (AudioVerbose)
+                GD.Print($"[AUDIO] layer start track={layer.Track} path={layer.Path} " +
+                         $"vol={layer.VolumeDb:F1}dB startAt={state.StartAtSeconds:F2} " +
+                         $"loopOffset={layer.LoopOffsetSeconds:F6}");
         }
     }
 
@@ -750,17 +836,69 @@ public partial class AudioDirector : Node
         return true;
     }
 
-    private string? FindRoot(string suffix)
+    private static bool IsLayeredLevelTrack(string track) =>
+        track.Equals("mainmusic", StringComparison.OrdinalIgnoreCase) ||
+        track.Equals("nightmusic", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Finds sounds/bgm_layers (day) or sounds/bgm_layers_night (night) under any
+    /// registered root, not just a root literally named battle_all. Release builds
+    /// keep everything in startup_slice, so the old suffix check silently fell back
+    /// to the full mainmusic mix (which has drums from 0:00).
+    /// </summary>
+    private string? FindLayerDirectory(bool night, string? preferredRoot)
     {
-        foreach (var root in _assetRoots)
-            if (root.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return root;
-        if (_assetRoots.Count > 0) return null;
-        foreach (var root in Roots)
+        var sub = night ? "bgm_layers_night" : "bgm_layers";
+        foreach (var root in LayerRoots(preferredRoot))
         {
-            var abs = ToAbsolute(root);
-            if (abs.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && Directory.Exists(abs)) return abs;
+            var dir = Path.Combine(root, "sounds", sub);
+            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "melody.ogg"))) return dir;
         }
         return null;
+    }
+
+    private List<string> LayerRoots(string? preferredRoot)
+    {
+        var roots = new List<string>();
+        AddCandidate(roots, preferredRoot);
+        foreach (var root in RootList()) AddCandidate(roots, root);
+        roots.Sort((a, b) => LayerRootRank(a).CompareTo(LayerRootRank(b)));
+        return roots;
+    }
+
+    private static int LayerRootRank(string root)
+    {
+        if (root.EndsWith("battle_all", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (root.EndsWith("startup_slice", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (root.EndsWith("battle_1_1", StringComparison.OrdinalIgnoreCase)) return 2;
+        return 3;
+    }
+
+    private static int BurstMarkIndex(string? track, double position)
+    {
+        if (track != null && track.StartsWith("mainmusic", StringComparison.OrdinalIgnoreCase))
+        {
+            // Some Godot builds keep counting past the stream end instead of
+            // reporting the looped position; map back onto the 50.05..189.775 loop.
+            if (position > 189.775261d)
+                position = 50.050635d + (position - 50.050635d) % 139.724626d;
+            return DayMarkIndex(position);
+        }
+        return (int)Math.Floor(Math.Max(0d, position) / 2.084d);
+    }
+
+    private static int DayMarkIndex(double seconds)
+    {
+        if (seconds <= DayMarkSeconds[0]) return 0;
+        var low = 0;
+        var high = DayMarkSeconds.Length - 1;
+        while (low < high)
+        {
+            var mid = (low + high + 1) / 2;
+            if (DayMarkSeconds[mid] <= seconds) low = mid;
+            else high = mid - 1;
+        }
+        return low;
     }
 
     public string? ResolveMusicPath(string track, string? preferredRoot = null)

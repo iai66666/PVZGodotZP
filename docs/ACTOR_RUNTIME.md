@@ -219,24 +219,33 @@ var preview = Actor.Spawn(ActorId.Parse("Z_01"), catalog, assets, x, y, row: 2,
   `SyncVisualFrame`，所以 SeekTo/无渲染也能在动画帧触发。
 - 子弹不再在 launcher tick 生成；`ShotsFired`/`ShotFrameReached` 事件可验收。
 
-### Z_01 / 步态
+### Z_01 / 步态（2026-12-14 修正，source-r2 反汇编）
 
-- 原版 `UpdateAnimSpeed`：`aDistance=_ground[last].x-_ground[start].x`；
-  `animRate=mVelX*(frameCount/aDistance)*47/scale`；`UpdateWalking` 由 `_ground` 轨速度驱动 X，
-  chilled ×0.5；平台帧 61..66、84..90 不位移。
-- JSON `walk` 从真实 `Zombie.json` 的 `_ground` 44..90 展开 47 个 x 值；`pixelsPerUnit=100/47`。
-- `WalkerComponent` 用**同一个** `WalkFrameCursor` 推进 `_ground` 帧和世界 X；`ZombieActor` 把
-  同一 cursor seek 到 body `anim_walk`，因此脚和 X 不可能各走各的。
-- 攻击/撑杆切换等到下一个 `_ground` 帧事件（`WalkFrame` 变化）再切，不再按任意 tick 切。
+- 原版 `UpdateAnimSpeed` @0x52F050：`aDistance=_ground[start+frameCount-1].x-_ground[start].x`；
+  `animRate=mVelX*(frameCount/aDistance)*47/scale`。47 是速度缩放，不是单位换算；
+  实际平均速度≈0.47×mVelX。
+- 原版 `UpdateWalking` @0x52AA40 → `GetTrackVelocity` @0x4738D0：每个 100 Hz tick
+  `mPosX -= (_ground[after].x-_ground[before].x)*0.01*mAnimRate*mScaleZombie`。
+  本项目 reanim 1:1 绘制（Z_01 身体≈115 units≈115 px），因此 1 unit=1 board px，
+  `pixelsPerUnit=1`；`100/47` 会让每 tick 多 2.13 倍并让着地脚倒滑。
+- `_ground` 用**当前播放 clip 自己**的区间：anim_walk 44..90、anim_walk2 91..137、
+  pole run 13..49。JSON `walk` 同时保存 `groundX` 与 `alternativeGroundX`（walk2）。
+- 平台段 61..66/84..90 是慢速趾滚，不是硬停：61..64 每帧 +0.1，65..68 为 0；
+  84 +1.2，85..90 每帧 +0.1。`WalkerComponent` 因此每 tick 按当前帧 `_ground` delta
+  施加**分数**位移；旧实现把整帧 delta 攒到帧号变化才加，右脚 2.4 units 一帧
+  = 单 tick 瞬移 5.1 px（30/60/144 fps 都能看到）。chilled 仍 ×0.5。
+- `ZombieActor` 把同一个 `WalkLocalFrame` seek 到 body 当前 walk clip，脚和世界 X 同步。
+- 攻击/撑杆切换仍等到下一个 `_ground` 帧事件（`WalkFrame` 变化）再切。
 
 ### 视觉验收
 
 ```
 godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
-  checks=3947 failures=0
-  P_01 30/60fps shot ticks = [35,185,335,485,635,785,935]
+  checks=5931 failures=0
+  P_01 30/60/144fps shot ticks = [35,185,335,485,635,785,935]
   P_01 FireFrame head=anim_shooting/Cursor≈11.9，muzzle 从帧0到FireFrame移动，projectile 用当前 muzzle
-  Z_01 30/60/144fps 6s 终点 X = 555.7451（同一 _ground cursor）
+  Z_01 30/60/144fps 6s 终点 X = 629.2519（同一 _ground cursor）
+  Z_01 maxTickStep=0.2192px plantedFootSlip=0.0461px（平台窗内着地脚世界 X 漂移）
 ```
 
 ## 8.2 层级与 Z_01 多 idle / walk2（source2）
@@ -255,7 +264,7 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
   预览速度取 `IdleRateFps / reanim.fps`，随机 `IdleStartNormalized`。
 
 验收：ActorAnimationAcceptance 额外检查 idle2/idle 约 75/25、rate 范围、walk2/walk 约 50/50、
-视觉 cursor 与 `State.WalkLocalFrame` 一致；总计 checks=4332 failures=0。
+视觉 cursor 与 `State.WalkLocalFrame` 一致；总计 checks=5931 failures=0。
 
 ## 9. 与 LevelScene 的接口（解耦）
 
@@ -344,11 +353,12 @@ godot --headless --path . res://src/Scenes/LevelScene.tscn -- --selftest
 godot --headless --path . res://src/Dev/ActorSmoke.tscn
                                                P_01 head=true muzzle=true moved=true（60 帧）
 godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
-                                               checks=4332 failures=0；
-                                               P_01 30/60/144fps shots=[35,185,...,935]；
-                                               muzzle 从帧0到 FireFrame 移动；
-                                               Z_01 30/60/144fps 6s X=555.7451（同一 _ground cursor）；
-                                               Z_01 idle2/idle 约75/25、rate 范围、walk2/walk 约50/50
+                                                checks=5931 failures=0；
+                                                P_01 30/60/144fps shots=[35,185,...,935]；
+                                                muzzle 从帧0到 FireFrame 移动；
+                                                Z_01 30/60/144fps 6s X=629.2519（同一 _ground cursor）；
+                                                Z_01 maxTickStep=0.2192px plantedFootSlip=0.0461px；
+                                                Z_01 idle2/idle 约75/25、rate 范围、walk2/walk 约50/50
 ```
 
 `src/Dev/ActorSmoke.tscn` 是 headless 冒烟工具（60 帧后自退），用于验证同一 `Actor.Spawn`

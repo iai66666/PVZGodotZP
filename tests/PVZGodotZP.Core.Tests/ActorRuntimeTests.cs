@@ -337,41 +337,35 @@ public class ActorRuntimeTests
 
         Assert.True(zombie.GaitDriven);
         Assert.Equal(0, zombie.WalkFrame);
-        Assert.Equal(walk.AnimRateFps(zombie.Speed), zombie.WalkRateFps, 3);
+        Assert.Equal(walk.AnimRateFps(zombie.Speed, zombie.WalkAnimation), zombie.WalkRateFps, 3);
 
         var expectedRate = zombie.Speed * (walk.FrameCount / walk.Distance) * 47f / walk.Scale;
         Assert.Equal(expectedRate, zombie.WalkRateFps, 3);
 
+        var ground = walk.GroundFor(zombie.WalkAnimation);
         var startX = zombie.X;
-        var plantedMoved = false;
+        var maxStep = 0f;
         for (var i = 0; i < 1200; i++)
         {
             var frameBefore = zombie.WalkFrame;
             var xBefore = zombie.X;
             host.Tick++;
             ActorSimulation.Step(zombie, host);
-            var frameAfter = zombie.WalkFrame;
-
-            if (frameAfter != frameBefore)
-            {
-                var planted = walk.IsPlantedLocal(frameBefore) || walk.IsPlantedLocal(frameAfter);
-                if (planted)
-                {
-                    Assert.Equal(xBefore, zombie.X, 3);
-                    plantedMoved |= Math.Abs(zombie.X - xBefore) > 0f;
-                }
-                else
-                {
-                    var expected = -(walk.GroundX[frameAfter] - walk.GroundX[frameBefore]) * walk.PixelsPerUnit;
-                    if (frameAfter != 0)
-                        Assert.Equal(expected, zombie.X - xBefore, 3);
-                }
-            }
+            // Zombie::UpdateZombieWalking: every 100 Hz tick moves by the _ground delta
+            // between the frame the clip is at and the next one, at its rate (getTrackVelocity).
+            var at = Math.Min(walk.FrameCount - 2, frameBefore);
+            var expected = -(ground[at + 1] - ground[at]) * walk.PixelsPerUnit * (zombie.WalkRateFps / 100f);
+            // X is a float near hundreds of pixels, so one tick's sub-pixel delta is read to 3 places.
+            Assert.Equal(expected, zombie.X - xBefore, 3);
+            maxStep = MathF.Max(maxStep, MathF.Abs(zombie.X - xBefore));
         }
 
-        Assert.False(plantedMoved);
+        Assert.True(maxStep < 0.5f, $"walk displacement must be continuous per tick, got {maxStep:F3} px");
         var average = (startX - zombie.X) / 1200f;
-        Assert.InRange(average, zombie.Speed * 0.90f, zombie.Speed * 1.10f);
+        // Source pace: about 47/100 of mVelX (raw _ground units are board pixels); the exact
+        // per-tick deltas are asserted above, this guards the overall speed.
+        Assert.True(average >= zombie.Speed * 0.45f && average <= zombie.Speed * 0.50f,
+            $"average={average:F5} speed={zombie.Speed:F5} rate={zombie.WalkRateFps:F4} anim={zombie.WalkAnimation}");
     }
 
     [Fact]

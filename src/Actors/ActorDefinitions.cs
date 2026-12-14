@@ -235,8 +235,9 @@ public sealed class ShootDefinition
 
 /// <summary>
 /// Zombie walk contract from the real _ground track. UpdateAnimSpeed:
-/// animRate = mVelX * (frameCount / distance) * 47 / scale; UpdateWalking moves from the
-/// same cursor, so the feet and world X cannot diverge (platform frames hold X).
+/// animRate = mVelX * (frameCount / distance) * 47 / scale (47 is speed scaling, not a
+/// unit conversion); UpdateWalking applies (_ground[after] - _ground[before]) * 0.01 *
+/// animRate * scale every 100 Hz tick, on the walk clip actually playing.
 /// </summary>
 public sealed class WalkDefinition
 {
@@ -253,14 +254,26 @@ public sealed class WalkDefinition
     /// <summary>Expanded _ground X per local frame (0..FrameCount-1).</summary>
     public List<float> GroundX { get; set; } = new();
 
-    /// <summary>Global frame ranges where the feet are planted (no X delta).</summary>
+    /// <summary>Expanded _ground X per local frame for <see cref="AlternativeAnimation"/> (anim_walk2).</summary>
+    public List<float> AlternativeGroundX { get; set; } = new();
+
+    /// <summary>
+    /// Global platform/toe-roll windows of the source _ground track (61..66, 84..90). They are
+    /// evidence markers, not hard stops: 61..64 roll 0.1 units a frame, only 65..68 are zero.
+    /// X is always driven by the per-frame _ground delta.
+    /// </summary>
     public List<WalkPlantedRange> PlantedRanges { get; set; } = new();
 
     /// <summary>Original mScaleZombie divider in UpdateAnimSpeed.</summary>
     public float Scale { get; set; } = 1f;
 
-    /// <summary>100 / 47 converts reanim _ground units to board pixels (source 47 constant).</summary>
-    public float PixelsPerUnit { get; set; } = 100f / 47f;
+    /// <summary>
+    /// Reanim _ground units to board pixels. The Zombie reanim is drawn 1:1 on the
+    /// 800x600 board (a 115 unit body is 115 px tall), so a planted foot stays planted
+    /// only when the world moves by the raw _ground delta; the 47 in UpdateAnimSpeed is
+    /// the rate scaling, not a pixel conversion. 1 keeps the source displacement.
+    /// </summary>
+    public float PixelsPerUnit { get; set; } = 1f;
 
     public string Evidence { get; set; } = string.Empty;
 
@@ -268,8 +281,29 @@ public sealed class WalkDefinition
 
     public bool IsPlantedLocal(int localFrame) => IsPlantedGlobal(StartFrame + localFrame);
 
-    public float AnimRateFps(float speed) =>
-        Distance <= 1e-6f ? 0f : speed * (FrameCount / Distance) * 47f / Math.Max(0.0001f, Scale);
+    /// <summary>_ground X samples of the walk clip actually playing (anim_walk or anim_walk2).</summary>
+    public List<float> GroundFor(string animation) =>
+        AlternativeGroundX.Count == FrameCount &&
+        !string.IsNullOrWhiteSpace(AlternativeAnimation) &&
+        string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
+            ? AlternativeGroundX
+            : GroundX;
+
+    /// <summary>_ground[last].x - _ground[0].x of the walk clip actually playing.</summary>
+    public float DistanceFor(string animation)
+    {
+        var ground = GroundFor(animation);
+        return ground.Count >= 2 ? ground[^1] - ground[0] : Distance;
+    }
+
+    /// <summary>UpdateAnimSpeed for the walk clip actually playing: mVelX*(frameCount/distance)*47/scale.</summary>
+    public float AnimRateFps(float speed, string animation)
+    {
+        var distance = DistanceFor(animation);
+        return distance <= 1e-6f ? 0f : speed * (FrameCount / distance) * 47f / Math.Max(0.0001f, Scale);
+    }
+
+    public float AnimRateFps(float speed) => AnimRateFps(speed, Animation);
 }
 
 public sealed class WalkPlantedRange

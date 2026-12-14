@@ -199,6 +199,12 @@ public sealed class LevelRuntime : IActorSceneHost
     public bool MowerUsed => _mowerUsed;
     public bool AutoDemo { get; set; }
 
+    /// <summary>
+    /// Sun flight endpoint in board/screen coordinates. LevelScene sets this to the
+    /// SeedBank sun-icon center; the user rule is "end on the sun icon, not (15,0)".
+    /// </summary>
+    public Vector2 SunCollectTarget { get; set; } = new(15f, 0f);
+
     public int AliveZombieCount
     {
         get
@@ -342,7 +348,7 @@ public sealed class LevelRuntime : IActorSceneHost
                     if (ready is { Enabled: true })
                     {
                         GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
-                                 $"subtitle={(string.IsNullOrWhiteSpace(ready.TextZh) ? ready.TextEn : ready.TextZh)}");
+                                 "subtitle=(none; localized art only)");
                         Audio.PlaySfx(ready.Cue, 0f);
                     }
                 }
@@ -353,7 +359,10 @@ public sealed class LevelRuntime : IActorSceneHost
                 TimelineTick = Math.Max(TimelineTick, _battleStartTick);
                 BattleTick++;
                 UpdateBattle();
-                Audio.TickMusicBurst(Bridge.ActiveCount, BattleTick, false, false);
+                // Original Music::UpdateMusicBurst uses CountZombiesOnScreen, not
+                // all active actors; plants must not start the drum burst. Step() is
+                // one 100 Hz tick, so pass 1 (BattleTick is elapsed time, not a delta).
+                Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
                 break;
         }
     }
@@ -751,8 +760,8 @@ public sealed class LevelRuntime : IActorSceneHost
             var sun = _suns[i];
             if (sun.Collected)
             {
-                var dx = 15f - sun.X;
-                var dy = 0f - sun.Y;
+                var dx = SunCollectTarget.X - sun.X;
+                var dy = SunCollectTarget.Y - sun.Y;
                 var distance = MathF.Sqrt(dx * dx + dy * dy);
                 if (distance < 8f)
                 {

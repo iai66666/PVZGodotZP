@@ -228,16 +228,22 @@ public partial class LevelScene : Control
         // actors and below HUD (50).
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
-        _sunLayer = new Node2D { Name = "SunLayer", ZIndex = 20 };
+        // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
+        // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
+        // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
+        // This also covers falling suns, not just the collected flight.
+        _sunLayer = new Node2D { Name = "SunLayer", ZIndex = 51 };
         _entityRoot.AddChild(_sunLayer);
 
+        // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
+        // Godot only needs the relative order; particles are +1 and draw on top.
         _sodRollLayer = new Node2D { Name = "SodRollLayer", ZIndex = 30 };
         AddChild(_sodRollLayer);
 
         _sodParticles = new LevelSodParticleNode
         {
             Name = "SodParticles",
-            ZIndex = 31,
+            ZIndex = 31, // source 400001
             Origin = new Vector2(35f, 348f),
         };
         AddChild(_sodParticles);
@@ -267,6 +273,11 @@ public partial class LevelScene : Control
 
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
             _seed, _playerName);
+        // Source evidence (source-r2): the visible sun center lands at (45,30) in
+        // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
+        // (15,0) gets the board/UI origin offset; using icon-local coordinates here
+        // avoids putting the sun 4 px right / 3 px low on the counter.
+        _runtime.SunCollectTarget = new Vector2(45f, 30f);
         _runtime.AutoDemo = _autoDemo;
         _projectileLayer.Source = () => _runtime.Projectiles;
         _projectileLayer.Texture = _assets.Texture("ProjectilePea.png");
@@ -447,7 +458,9 @@ public partial class LevelScene : Control
             var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
             // Reanim content extends ~60 px to the right of the transform origin. Shift
             // the node so the visible car front ends near x=-15 and never covers grass.
-            player.Position = new Vector2(drawX - camera - 26f, drawY + 10f);
+            // Y is the source cached anchor (mPosY+19); the previous +10 made the wheel
+            // bottoms sit 10-11 px below the reference lawn rows.
+            player.Position = new Vector2(drawX - camera - 26f, drawY);
         }
 
         if (_sodRoll != null)
@@ -466,12 +479,6 @@ public partial class LevelScene : Control
         if (_runtime.SodParticlesActive)
         {
             _sodParticles.Progress = _runtime.SodProgress;
-            if (_sodRoll != null)
-            {
-                var cap = _sodRoll.GetTrackPointGlobal("SodRollCap");
-                var roll = _sodRoll.GetTrackPointGlobal("SodRoll");
-                _sodParticles.Emitter = new Vector2(roll.X + 8f, cap.Y - 35f);
-            }
         }
     }
 
@@ -500,18 +507,23 @@ public partial class LevelScene : Control
                 _sunViews[sun.Id] = view;
             }
             view.Position = new Vector2(sun.X, sun.Y);
-            // Collected sun must be visible above the seed bank while it flies to
-            // (15,0); falling/landed suns stay below the HUD but above lawn actors.
-            view.ZIndex = sun.Collected ? 80 : 20;
+            // All suns live on SunLayer (effective z=56, above the seed bank), so the
+            // bank/slot is always behind the sun and the collected sun can land on the
+            // sun-counter icon. Collected sun is one step above other suns, never HUD-clipped.
+            view.ZIndex = sun.Collected ? 1 : 0;
             if (sun.Collected)
             {
-                var distance = new Vector2(sun.X, sun.Y).DistanceTo(new Vector2(15f, 0f));
+                var distance = new Vector2(sun.X, sun.Y).DistanceTo(_runtime.SunCollectTarget);
                 var scale = Mathf.Clamp(distance * 0.05f, 0.5f, 1.0f) * 0.9f;
                 view.Scale = new Vector2(scale, scale);
+                // Coin::GetColor: collected sun fades toward 0.35 alpha as it reaches
+                // the counter, matching the original flight instead of a hard pop.
+                view.Opacity = Mathf.Clamp(distance * 0.035f, 0.35f, 1f);
             }
             else
             {
                 view.Scale = new Vector2(0.9f, 0.9f);
+                view.Opacity = 1f;
             }
         }
 
@@ -707,15 +719,12 @@ public partial class LevelScene : Control
                     continue;
                 var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
                 var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
+                // Board::DrawFog uses the raw mSodPosition curve for the row width
+                // (0..IMAGE_SOD1ROW width). The SodRoll reanim is drawn above the row
+                // and its body always covers this clip edge: at 50% the roll spans
+                // x=398..432 while the grass ends at x=404.5, so there is no dirt seam.
+                // Do not snap this to a sampled track point; that reintroduced the gap.
                 var reveal = LevelSceneMath.SodRevealWidth(progress, width);
-                // Keep the hard clip edge under the SodRollCap (roll middle) so the
-                // original reanim covers the seam.
-                if (progress > 0f && _sodRoll != null && _runtime.SodRollVisible)
-                {
-                    var rollX = _sodRoll.GetTrackPointGlobal("SodRoll").X;
-                    if (rollX > row.X + 1f)
-                        reveal = Math.Clamp(rollX + 10f - row.X, 0f, width);
-                }
                 if (reveal <= 0.5f)
                     continue;
                 canvas.DrawTextureRectRegion(sodTexture,
@@ -847,9 +856,9 @@ public partial class LevelScene : Control
                     continue;
                 var card = cards[slot];
                 var art = CardArtRect(slot);
-                var shadow = new Rect2(art.Position + new Vector2(2, 3), art.Size);
-                if (shadow.End.Y <= 87 + bankOffset)
-                    canvas.DrawRect(shadow, new Color(0f, 0f, 0f, 0.28f));
+                // User rule: no drawn packet shadow. The packet art already carries its
+                // baked outline; a separate offset rect made the card look like it had a
+                // black drop shadow inside the bank.
 
                 var packet = CardPacket(card.SeedId);
                 if (packet != null)
@@ -878,10 +887,8 @@ public partial class LevelScene : Control
                     canvas.DrawRect(new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight),
                         new Color(0f, 0f, 0f, 0.55f));
                 }
-                else if (_runtime.Phase == LevelPhase.Battle && _runtime.Sun < card.Cost)
-                {
-                    canvas.DrawRect(art, new Color(0.04f, 0.08f, 0.18f, 0.38f));
-                }
+                // Do not dim affordable/unselected packets. Source SeedBank::Draw only
+                // flashes the packet when a click fails; it has no "always dark" state.
 
                 if (card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex)
                     canvas.DrawRect(art.Grow(1), new Color(1f, 0.92f, 0.35f, 0.8f), false, 2);
@@ -890,8 +897,12 @@ public partial class LevelScene : Control
             if (_fontSun != null)
             {
                 var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
+                // Source SeedBank::Draw: advance-center x=34 (bank-local), baseline y=78,
+                // centered alignment. ContinuumBold14's ink box is offset +5/-4.5 from
+                // that advance/baseline pair, so centering the measured ink box at
+                // (39,73.5) is the same glyph placement (pixel-verified vs EN/CN 1-1).
                 _fontSun.DrawCentered(canvas, sun.ToString(CultureInfo.InvariantCulture),
-                    new Vector2(SeedBankX + 34, 78 + bankOffset), 1.0f,
+                    new Vector2(SeedBankX + 39, 73.5f + bankOffset), 1.0f,
                     _sunFlashCounter > 0 ? new Color(0.75f, 0f, 0f) : Colors.Black);
             }
 
@@ -1029,7 +1040,13 @@ public partial class LevelScene : Control
             return null;
         var packets = _definition.Ui?.CardPackets;
         if (packets != null && packets.TryGetValue(seedId, out var overrideName) && !string.IsNullOrWhiteSpace(overrideName))
-            return _assets.Texture(overrideName);
+        {
+            var overridden = _assets.Texture(overrideName);
+            if (overridden != null)
+                return overridden;
+            // A missing localized/override packet must not leave the card black or
+            // empty; fall through to the bright generic packet art.
+        }
         var generic = "packet_" + seedId.Replace("_", string.Empty).ToLowerInvariant() + ".png";
         return _assets.Texture(generic);
     }
@@ -1122,25 +1139,24 @@ public partial class LevelScene : Control
         if (ready == null)
             return;
         var elapsed = Math.Max(0, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick);
-        var center = new Vector2(ready.X, ready.Y);
+        // Source: CutScene.cpp AddReanimation(400,324, ..., REANIM_READYSETPLANT);
+        // reanim x/y are top-left offsets from that anchor. 12 fps, 22 frames:
+        // Ready 0..5 (0..500 ms), Set 6..11 (500..1000 ms), Plant 12..21 (1000..1833 ms).
+        // The first visible frame of each segment gives these static anchors.
+        var anchor = new Vector2(ready.X, ready.Y);
         var phase = elapsed switch
         {
-            < 600 => 0,
-            < 1200 => 1,
+            < 500 => 0,
+            < 1000 => 1,
             _ => 2,
         };
-        if (_loc.IsChinese)
+        var topLeft = phase switch
         {
-            // Chinese mode: no English READY/SET/PLANT reanim. Main word cn-like font,
-            // subtitle in the small Chinese font; never both languages.
-            var words = new[] { "准备", "安放", "种植" };
-            _fontHint?.DrawCenteredWithOutline(canvas, words[phase], center, 1.5f,
-                new Color(0.92f, 0.10f, 0.08f), Colors.Black, 3);
-            if (_fontSmall != null && !string.IsNullOrEmpty(ready.TextZh))
-                _fontSmall.DrawCenteredWithOutline(canvas, ready.TextZh,
-                    new Vector2(center.X, ready.SubtitleY), 1.35f, UiCream, Colors.Black, 2);
-            return;
-        }
+            0 => anchor + new Vector2(-147.2f, -63.7f),  // (252.8,260.3)
+            1 => anchor + new Vector2(-150.3f, -63.3f),  // (249.7,260.7)
+            _ => anchor + new Vector2(-192.9f, -91.4f),  // (207.1,232.6)
+        };
+        var scale = phase == 2 ? 1.3f : 1.0f;
 
         var bannerName = phase switch
         {
@@ -1148,17 +1164,23 @@ public partial class LevelScene : Control
             1 => ready.BannerSet,
             _ => ready.BannerPlant,
         };
-        var banner = _assets.Texture(bannerName);
+        // Single language: CN install ships real localized art in reanim/ (not a font
+        // overprint). CN must never fall back to the English art or to drawn text.
+        var bannerPath = _loc.IsChinese
+            ? "locale/cn_shared/reanim/" + bannerName
+            : bannerName;
+        var banner = _assets.Texture(bannerPath);
         if (banner != null)
         {
             canvas.DrawTextureRect(banner,
-                new Rect2(center.X - banner.GetWidth() * 0.5f, center.Y - banner.GetHeight() * 0.5f,
-                    banner.GetWidth(), banner.GetHeight()), false);
+                new Rect2(topLeft, new Vector2(banner.GetWidth() * scale, banner.GetHeight() * scale)),
+                false);
         }
-        else
+        else if (!_loc.IsChinese)
         {
             var english = new[] { "READY!", "SET!", "PLANT!" };
-            _fontHint?.DrawCenteredWithOutline(canvas, english[phase], center, 1f,
+            _fontHint?.DrawCenteredWithOutline(canvas, english[phase],
+                topLeft + new Vector2(150f, 66.5f), 1f,
                 UiCream, Colors.Black, 3);
         }
     }
@@ -1242,6 +1264,8 @@ public partial class LevelScene : Control
         Check("1-1 intro/lawn/chooser/ready sections present",
             _definition.Intro != null && _definition.Lawn != null &&
             _definition.Chooser != null && _definition.ReadySetPlant != null);
+        Check("1-1 is a normal adventure level (tutorial removed)",
+            _definition.Type == "adventure" && _definition.Tutorial == null);
         Check("chooser disabled for 1-1", !_definition.Chooser!.Enabled);
         Check("initial phase is Intro", _runtime.Phase == LevelPhase.Intro);
         Check("preview actors spawned", _runtime.PreviewSpawned && _runtime.PreviewHandles.Count == 5);
@@ -1283,8 +1307,11 @@ public partial class LevelScene : Control
         Check("mower idle cached +6/+19 scale 0.85",
             LevelSceneMath.MowerIdleDrawAnchor(10f, 300f) == (16f, 319f) &&
             Math.Abs(LevelSceneMath.MowerIdleScale - 0.85f) < 1e-6);
-        Check("card shadow fits inside 87 px bank",
-            CardArtRect(0).Position.Y + 8 + CardArtRect(0).Size.Y <= 87.01f);
+        Check("card packet is the bright CN bank art (not the dark flash capture)",
+            _definition.Ui!.CardPackets.TryGetValue("PEASHOOTER", out var packetName) &&
+            packetName == "packet_peashooter_cn.png" &&
+            _assets.Texture(packetName) != null &&
+            SeedPacketX(0, 1) == 95 && SeedPacketY == 8);
 
         _runtime.TriggerHugeWave();
         Check("hugewave cue persistent recorded", _audio.CueLog.Contains("persistent:hugewave") && _runtime.HugeWaveCueCount == 1);
@@ -1306,12 +1333,18 @@ public partial class LevelScene : Control
         Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
         Check("ready banner is a design override for 1-1",
             _definition.ReadySetPlant is { Enabled: true } readyOverride &&
-            readyOverride.TextZh.Contains("准备", StringComparison.Ordinal) &&
-            readyOverride.TextEn.Contains("READY", StringComparison.Ordinal));
+            readyOverride.X == 400 && readyOverride.Y == 324);
+        Check("ready banner has no subtitle text (single language art only)",
+            string.IsNullOrEmpty(_definition.ReadySetPlant!.TextZh) &&
+            string.IsNullOrEmpty(_definition.ReadySetPlant.TextEn));
         Check("ready banner assets present",
             _assets.Texture(_definition.ReadySetPlant!.BannerReady) != null &&
             _assets.Texture(_definition.ReadySetPlant.BannerSet) != null &&
             _assets.Texture(_definition.ReadySetPlant.BannerPlant) != null);
+        Check("CN ready art present (汉化版美术)",
+            _assets.Texture("locale/cn_shared/reanim/StartReady.png") != null &&
+            _assets.Texture("locale/cn_shared/reanim/StartSet.png") != null &&
+            _assets.Texture("locale/cn_shared/reanim/StartPlant.png") != null);
 
         _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 200);
         Check("ready phase before battle", _runtime.Phase == LevelPhase.ReadySetPlant);
@@ -1320,9 +1353,9 @@ public partial class LevelScene : Control
             _audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)));
         _runtime.SeekTo(_runtime.BattleStartTick + 100);
         Check("battle phase", _runtime.Phase == LevelPhase.Battle);
-        Check("tutorial starts PICK_UP with specific hint",
-            _runtime.TutorialStage == LevelTutorialStage.PickUp &&
-            _runtime.TutorialHintKey == "ADVICE_CLICK_PEASHOOTER");
+        Check("1-1 has no tutorial state machine or hint band",
+            _runtime.TutorialStage == LevelTutorialStage.None &&
+            _definition.Presentation?.HintBand == null);
         Check("phase log Intro->LawnLay->Ready->Battle",
             _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
@@ -1362,9 +1395,9 @@ public partial class LevelScene : Control
             combatBridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive) >= 2);
         Check("battle first Z_01 wave spawned", _runtime.WaveIndex >= 1 &&
             _bridge.SpawnRequests.Any(request => request.ActorId == "Z_01" && !request.IsPreview));
-        Check("tutorial reaches COMPLETED without looping hint",
-            _runtime.TutorialStage == LevelTutorialStage.Completed &&
-            _runtime.TutorialHintKey == "ADVICE_ZOMBIE_ONSLAUGHT");
+        Check("no tutorial hint loop after waves spawn",
+            _runtime.TutorialStage == LevelTutorialStage.None &&
+            _definition.Presentation?.HintBand == null);
         Check("wave meter visible after first wave", IsFlagMeterVisible());
         Check("battle projectile/damage events reached host",
             _runtime.ActorEvents.Any(sceneEvent => sceneEvent.Kind == "Damaged" || sceneEvent.Kind == "Died"));
@@ -1376,6 +1409,9 @@ public partial class LevelScene : Control
         Check("sun click starts flight without adding",
             _runtime.CollectSunAt(new Vector2(400f, 200f)) && _runtime.Sun == sunBefore &&
             _runtime.Suns.Any(sun => sun.Collected));
+        Check("sun flight target is the SeedBank sun icon",
+            _runtime.SunCollectTarget == new Vector2(45f, 30f) &&
+            _runtime.SunCollectTarget != new Vector2(15f, 0f));
         for (var i = 0; i < 120 && _runtime.Sun == sunBefore; i++)
             _runtime.Step();
         Check("sun arrives then adds money", _runtime.Sun >= sunBefore + 25);
@@ -1470,48 +1506,140 @@ public partial class LevelDrawLayer : Control
 }
 
 /// <summary>
-/// 铺草粒子：原版 PARTICLE_SOD_ROLL 在 TOP order1；emitter 随 mSodPosition 从
-/// (35,348) 向右移动（systemField x 0..740, y +30..0），粒子落在卷起的草皮上。
+/// 铺草粒子：原版 PARTICLE_SOD_ROLL（compiled/particles/SodRoll.xml.compiled 解码）。
+/// - emitter IMAGE_DIRTSMALL，BOX，8 帧随机 cel，随机初始旋转；
+/// - system 在 (35,348)，system field 把发射器从 (35,378) 线性移到 (775,348)；
+/// - emitter box x 0..25→0..1、y -130..0→-100..0，沿卷草前缘整面发射；
+/// - spawnRate 200→100/s，寿命 10..25 帧，launch 100(px/s) 90..180°，friction 0.05/帧、
+///   y 加速度 10/帧²，scale 0.7..0.9；
+/// - 渲染 TOP order1（高于 SodRoll）；系统在 2s / 2000 tick 结束。
+/// 纯进度驱动（无历史状态），seek/截图与 30/60fps 下同一进度得到同一画面。
 /// </summary>
 public partial class LevelSodParticleNode : Node2D
 {
-    private static readonly Vector2[] Offsets =
+    private const int SystemFrames = 200;
+    private const int DirtCelWidth = 40;
+    private const int DirtCelHeight = 40;
+    private const int DirtFrames = 8;
+
+    private sealed class DirtParticle
     {
-        new(0, -28), new(5, -20), new(9, -12), new(12, -2), new(3, -35), new(7, 4),
-        new(14, -6), new(18, -18), new(2, -8), new(10, 8), new(16, 2), new(6, -24),
-    };
+        public int BirthFrame;
+        public float X0;
+        public float Y0;
+        public float Vx0;
+        public float Vy0;
+        public int Life;
+        public float Scale;
+        public int Cel;
+        public float Spin0;
+        public float SpinPerFrame;
+    }
+
+    private readonly List<DirtParticle> _particles = new();
+    private uint _rand = 0x9E3779B9u;
+    private bool _built;
 
     public Vector2 Origin { get; set; } = new(35, 348);
-    public Vector2 Emitter { get; set; }
     public bool Active { get; set; }
     public float Progress { get; set; }
     public Texture2D? Texture { get; set; }
 
-    public override void _Draw()
+    private float NextRand()
     {
-        if (!Active)
-            return;
-        // Fallback only: LevelScene feeds the current SodRoll track point as Emitter,
-        // so dirt stays on the brown rolled strip and never on the revealed lawn.
-        var emitter = Emitter != Vector2.Zero
-            ? Emitter
-            : new Vector2(Origin.X + Progress * 740f + 28f, Origin.Y + (1f - Progress) * 30f);
-        for (var i = 0; i < Offsets.Length; i++)
+        _rand = _rand * 1664525u + 1013904223u;
+        return (_rand >> 8) / 16777216f;
+    }
+
+    private void Build()
+    {
+        _built = true;
+        _particles.Clear();
+        var accum = 0f;
+        for (var frame = 0; frame < SystemFrames; frame++)
         {
-            var phase = (Progress * 9f + i * 0.37f) % 1f;
-            var position = emitter + Offsets[i] - new Vector2(phase * 4f, phase * 18f);
-            var alpha = 0.45f + (1f - phase) * 0.55f;
-            var cel = ((int)(Progress * 48f) + i) % 8;
-            if (Texture != null)
+            var t = frame / (float)(SystemFrames - 1);
+            // spawnRate track is 200/s at t=0 falling linearly to 100/s at t=1.
+            accum += (200f - 100f * t) * 0.01f;
+            while (accum >= 1f)
             {
-                DrawTextureRectRegion(Texture, new Rect2(position.X - 16f, position.Y - 16f, 32f, 32f),
-                    new Rect2(cel * 40f, 0f, 40f, 40f), new Color(1f, 1f, 1f, alpha));
-            }
-            else
-            {
-                DrawCircle(position, 3f, new Color(0.46f, 0.34f, 0.18f, alpha));
+                accum -= 1f;
+                _particles.Add(CreateParticle(frame, t));
             }
         }
+    }
+
+    private DirtParticle CreateParticle(int birthFrame, float t)
+    {
+        var center = Origin + new Vector2(740f * t, 30f * (1f - t));
+        var boxX = NextRand() * Mathf.Lerp(25f, 1f, t);
+        var boxY = -NextRand() * Mathf.Lerp(130f, 100f, t);
+        var angle = Mathf.DegToRad(Mathf.Lerp(90f, 180f, NextRand()));
+        var spinSpeed = Mathf.Lerp(-1720f, 1720f, NextRand());
+        return new DirtParticle
+        {
+            BirthFrame = birthFrame,
+            X0 = center.X + boxX,
+            Y0 = center.Y + boxY,
+            Vx0 = Mathf.Sin(angle),
+            Vy0 = Mathf.Cos(angle),
+            Life = Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(10f, 25f, NextRand())), 1, 25),
+            Scale = Mathf.Lerp(0.7f, 0.9f, NextRand()),
+            Cel = Mathf.Clamp((int)(NextRand() * DirtFrames), 0, DirtFrames - 1),
+            Spin0 = NextRand() * Mathf.Tau,
+            SpinPerFrame = Mathf.DegToRad(spinSpeed * 0.01f),
+        };
+    }
+
+    public override void _Draw()
+    {
+        if (!Active || Texture == null)
+            return;
+        if (!_built)
+            Build();
+        var progress = Mathf.Clamp(Progress, 0f, 1f);
+        var currentFrame = progress * (SystemFrames - 1);
+        var systemTime = currentFrame / (SystemFrames - 1);
+        var systemAlpha = systemTime <= 0.8f
+            ? 1f
+            : Mathf.Clamp(1f - (systemTime - 0.8f) / 0.2f, 0f, 1f);
+        if (systemAlpha <= 0.001f)
+            return;
+
+        foreach (var particle in _particles)
+        {
+            if (particle.BirthFrame > currentFrame)
+                break;
+            // SpawnParticle calls UpdateParticle once, so a particle born this frame
+            // is already one step old.
+            var age = (int)(currentFrame - particle.BirthFrame) + 1;
+            if (age >= particle.Life)
+                continue;
+            var x = particle.X0;
+            var y = particle.Y0;
+            var vx = particle.Vx0;
+            var vy = particle.Vy0;
+            for (var step = 0; step < age; step++)
+            {
+                vx *= 0.95f; // FIELD_FRICTION 0.05 per frame
+                vy *= 0.95f;
+                vy += 0.1f;  // FIELD_ACCELERATION y=10 * 0.01
+                x += vx;
+                y += vy;
+            }
+            var u = age / (float)(particle.Life - 1);
+            var particleAlpha = u <= 0.7f ? 1f : Mathf.Clamp(1f - (u - 0.7f) / 0.3f, 0f, 1f);
+            var alpha = particleAlpha * systemAlpha;
+            if (alpha <= 0.001f)
+                continue;
+            var spin = particle.Spin0 + particle.SpinPerFrame * age;
+            DrawSetTransform(new Vector2(x, y), spin, new Vector2(particle.Scale, particle.Scale));
+            DrawTextureRectRegion(Texture,
+                new Rect2(-DirtCelWidth * 0.5f, -DirtCelHeight * 0.5f, DirtCelWidth, DirtCelHeight),
+                new Rect2(particle.Cel * DirtCelWidth, 0f, DirtCelWidth, DirtCelHeight),
+                new Color(1f, 1f, 1f, alpha));
+        }
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 }
 
