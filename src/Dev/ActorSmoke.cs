@@ -15,7 +15,6 @@ public partial class ActorSmoke : Node2D
     private bool _failed;
     private Vector2 _firstMuzzle;
     private bool _hasFirst;
-    private bool _shotChecked;
 
     public override void _Ready()
     {
@@ -44,17 +43,6 @@ public partial class ActorSmoke : Node2D
     {
         _ = delta;
         _frames++;
-        if (_frames == 5)
-        {
-            _pea?.OnShot();
-            GD.Print($"ACTOR SMOKE shot head={_pea?.Sprite?.Head?.CurrentAnimation?.Name}");
-        }
-        if (_frames == 12)
-        {
-            var animation = _pea?.Sprite?.Head?.CurrentAnimation?.Name;
-            _shotChecked = string.Equals(animation, "anim_shooting", StringComparison.Ordinal);
-            GD.Print($"ACTOR SMOKE shot hold frame={_frames} head={animation} ok={_shotChecked}");
-        }
         if (_pea is { State.HasVisualMuzzle: true })
         {
             var muzzle = new Vector2(_pea.State.MuzzleLocalX, _pea.State.MuzzleLocalY);
@@ -77,7 +65,7 @@ public partial class ActorSmoke : Node2D
         var headOk = _pea?.Sprite?.Head is not null;
         var muzzleOk = _pea is { State.HasVisualMuzzle: true };
         var moved = _hasFirst && (_pea!.State.MuzzleLocalX - _firstMuzzle.X) is not 0f;
-        GD.Print($"ACTOR SMOKE done frames={_frames} head={headOk} muzzle={muzzleOk} moved={moved} shotHold={_shotChecked} failed={_failed}");
-        GetTree().Quit(_failed || !headOk || !muzzleOk || !_shotChecked ? 1 : 0);
+        GD.Print($"ACTOR SMOKE done frames={_frames} head={headOk} muzzle={muzzleOk} moved={moved} failed={_failed}");
+        GetTree().Quit(_failed || !headOk || !muzzleOk ? 1 : 0);
     }
 }

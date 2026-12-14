@@ -19,9 +19,12 @@ public abstract partial class ActorSprite : Node2D
     private string _bodyAnimation = string.Empty;
     private string _headAnimation = string.Empty;
     private string _attachmentTrack = string.Empty;
+    private int _headBaseFrame;
     private Vector2 _lastMuzzle;
     private bool _hasMuzzle;
     private bool _shootPlaying;
+    private bool _bodySeekControlled;
+    private bool _headSeekControlled;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
 
     public ReanimPlayer? Body { get; private set; }
@@ -58,6 +61,9 @@ public abstract partial class ActorSprite : Node2D
                 : library.LoadDefinition(visual.Head);
             Head = CreatePlayer(headDefinition, visual.HeadIdle, "Head");
             AddChild(Head);
+            _headBaseFrame = headDefinition.FindAnimation(visual.HeadIdle)?.StartFrame
+                             ?? Head.CurrentAnimation?.StartFrame
+                             ?? 0;
         }
 
         if (visual.Companion is { } companion && !string.IsNullOrWhiteSpace(companion.Reanim))
@@ -87,15 +93,15 @@ public abstract partial class ActorSprite : Node2D
     public override void _Process(double delta)
     {
         var step = (float)delta;
-        Body?.Advance(step);
-        Head?.Advance(step);
-        Companion?.Advance(step);
+        if (Body is { AutoAdvance: true }) Body.Advance(step);
+        if (Head is { AutoAdvance: true }) Head.Advance(step);
+        if (Companion is { AutoAdvance: true }) Companion.Advance(step);
 
         if (Head is not null && _visual is { } visual && Body is not null)
         {
             Head.OverlayTransform = string.IsNullOrWhiteSpace(_attachmentTrack)
                 ? Transform2D.Identity
-                : Body.GetAttachOverlayTransform(_attachmentTrack, Head.CurrentAnimation?.StartFrame ?? 0);
+                : Body.GetAttachOverlayTransform(_attachmentTrack, _headBaseFrame);
         }
 
         if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)
@@ -181,6 +187,8 @@ public abstract partial class ActorSprite : Node2D
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
+        _bodySeekControlled = false;
+        Body.AutoAdvance = true;
         if (!force && string.Equals(_bodyAnimation, animation, StringComparison.Ordinal))
             return true;
         if (!Body.TryPlay(animation, loop, speed))
@@ -193,6 +201,8 @@ public abstract partial class ActorSprite : Node2D
     {
         if (Head is null || string.IsNullOrWhiteSpace(animation))
             return false;
+        _headSeekControlled = false;
+        Head.AutoAdvance = true;
         if (!force && string.Equals(_headAnimation, animation, StringComparison.Ordinal))
             return true;
         if (!Head.TryPlay(animation, loop, speed))
@@ -207,8 +217,84 @@ public abstract partial class ActorSprite : Node2D
             return;
         if (_shootPlaying)
             return;
+        _headSeekControlled = false;
+        _bodySeekControlled = false;
+        if (Head is not null) Head.AutoAdvance = true;
+        if (Body is not null) Body.AutoAdvance = true;
         PlayBody(_visual.BodyIdle, true, speed);
         PlayHead(_visual.HeadIdle, true, speed);
+    }
+
+    /// <summary>Drive the body walk cursor from the exact _ground animation-local frame.</summary>
+    public bool SeekWalkFrame(string animation, float localFrame)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (!PlayBody(animation, true))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        return true;
+    }
+
+    public void EndWalkSeek()
+    {
+        if (!_bodySeekControlled)
+            return;
+        _bodySeekControlled = false;
+        if (Body is not null) Body.AutoAdvance = true;
+    }
+
+    /// <summary>Seek the shooting layer to the original counter's current animation frame.</summary>
+    public bool SeekShootFrame(ShootDefinition shoot, float localFrame)
+    {
+        var player = string.Equals(shoot.Layer, "body", StringComparison.OrdinalIgnoreCase) ? Body : Head;
+        player ??= Body;
+        if (player is null)
+            return false;
+
+        var fps = player.Definition?.Fps ?? 12f;
+        var speed = shoot.Rate / Math.Max(0.001f, fps);
+        var played = ReferenceEquals(player, Head)
+            ? PlayHead(shoot.Animation, false, speed)
+            : PlayBody(shoot.Animation, false, speed);
+        if (!played)
+            return false;
+
+        player.AutoAdvance = false;
+        if (ReferenceEquals(player, Head))
+            _headSeekControlled = true;
+        else
+            _bodySeekControlled = true;
+        _shootPlaying = true;
+        var count = Math.Max(1f, player.CurrentAnimation?.FrameCount ?? 1f);
+        player.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        return true;
+    }
+
+    public void EndShootSeek(ShootDefinition? shoot)
+    {
+        var layer = shoot?.Layer ?? "head";
+        if (string.Equals(layer, "body", StringComparison.OrdinalIgnoreCase))
+        {
+            _bodySeekControlled = false;
+            if (Body is not null) Body.AutoAdvance = true;
+        }
+        else
+        {
+            _headSeekControlled = false;
+            if (Head is not null) Head.AutoAdvance = true;
+        }
+    }
+
+    private void EndAllSeek()
+    {
+        _bodySeekControlled = false;
+        _headSeekControlled = false;
+        if (Body is not null) Body.AutoAdvance = true;
+        if (Head is not null) Head.AutoAdvance = true;
     }
 
     public bool PlayShoot(float speed = 1.35f)
@@ -228,8 +314,13 @@ public abstract partial class ActorSprite : Node2D
     public bool PlayEat(float speed = 1f) =>
         _visual is not null && PlayBody(_visual.Eat, true, speed);
 
-    public bool PlayDeath(float speed = 1f) =>
-        _visual is not null && PlayBody(_visual.Death, false, speed);
+    public bool PlayDeath(float speed = 1f)
+    {
+        if (_visual is null)
+            return false;
+        EndAllSeek();
+        return PlayBody(_visual.Death, false, speed);
+    }
 
     public void SetPaperVisible(bool visible)
     {
@@ -264,7 +355,7 @@ public abstract partial class ActorSprite : Node2D
         {
             Head.OverlayTransform = string.IsNullOrWhiteSpace(_attachmentTrack)
                 ? Transform2D.Identity
-                : Body.GetAttachOverlayTransform(_attachmentTrack, Head.CurrentAnimation?.StartFrame ?? 0);
+                : Body.GetAttachOverlayTransform(_attachmentTrack, _headBaseFrame);
         }
 
         if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)

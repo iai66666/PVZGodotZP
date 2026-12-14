@@ -21,7 +21,7 @@ public static class ActorComponentFactory
             "fuseexplosion" => new FuseExplosionComponent(definition),
             "proximitymine" => new ProximityMineComponent(definition),
             "meleeconsume" => new MeleeConsumeComponent(definition),
-            "walker" => new WalkerComponent(definition),
+            "walker" => new WalkerComponent(definition, actor),
             "vault" => new VaultComponent(definition),
             _ => null,
         };
@@ -63,6 +63,7 @@ public sealed class ArmorComponent : IActorComponent
 public sealed class ShooterComponent : IActorComponent
 {
     private readonly ProjectileDefinition _projectile;
+    private readonly ShootDefinition? _shoot;
     private readonly int _burstCount;
     private readonly int _burstIntervalTicks;
     private readonly bool _nocturnal;
@@ -70,6 +71,7 @@ public sealed class ShooterComponent : IActorComponent
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
         _projectile = catalog.GetProjectile(actor.Projectile);
+        _shoot = actor.Shoot;
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
         _burstIntervalTicks = Math.Max(1, definition.GetInt("burstIntervalTicks", 1));
         _nocturnal = definition.GetBool("nocturnal", false);
@@ -80,6 +82,11 @@ public sealed class ShooterComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         actor.AttackCooldown = 0;
+        actor.ProjectileDefinition = _projectile;
+        actor.ShotActive = false;
+        actor.ShotTick = 0;
+        actor.ShotFrame = 0f;
+        actor.ShotReleasePending = false;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -92,52 +99,98 @@ public sealed class ShooterComponent : IActorComponent
 
         actor.Sleeping = false;
 
-        // The original Keeps ActionCounter ticking during the Repeater burst,
-        // so the cooldown must advance even while BurstRemaining > 0.
+        // Original UpdateShooter decrements mLaunchCounter every tick, independently
+        // of the shooting animation. UpdateShooting (the counter below) owns Fire.
+        if (actor.AttackCooldown > 0)
+            actor.AttackCooldown--;
+
         if (actor.BurstRemaining > 0)
         {
-            actor.BurstTimer--;
-            if (actor.BurstTimer <= 0)
+            if (actor.BurstTimer > 0)
+                actor.BurstTimer--;
+            if (actor.BurstTimer <= 0 && !actor.ShotActive)
             {
                 actor.BurstRemaining--;
-                actor.BurstTimer = _burstIntervalTicks;
-                Fire(actor, context);
+                StartShot(actor, context, secondary: true);
+                return;
             }
         }
 
-        if (actor.AttackCooldown > 0)
+        if (_shoot is not null && actor.ShotActive)
         {
-            actor.AttackCooldown--;
+            AdvanceShot(actor, context);
+            return;
         }
 
-        if (actor.BurstRemaining > 0 || actor.AttackCooldown > 0)
+        if (actor.AttackCooldown > 0)
             return;
-
         if (!context.Host.TryGetZombieTarget(actor, out _))
             return;
 
-        Fire(actor, context);
-        actor.AttackCooldown = actor.Definition.AttackInterval;
-        if (_burstCount > 1)
+        StartShot(actor, context);
+    }
+
+    private void StartShot(ActorInstance actor, ActorContext context, bool secondary = false)
+    {
+        if (_shoot is null)
+        {
+            // Legacy/data-only shooters with no animation contract keep the old fallback.
+            FireImmediate(actor, context);
+            actor.AttackCooldown = actor.Definition.AttackInterval;
+            return;
+        }
+
+        actor.ShotActive = true;
+        actor.ShotTick = 0;
+        actor.ShotFrame = 0f;
+        actor.ShotReleasePending = false;
+        actor.AttackCooldown = Math.Max(1, actor.Definition.AttackInterval);
+        if (!secondary && _burstCount > 1)
         {
             actor.BurstRemaining = _burstCount - 1;
-            actor.BurstTimer = _burstIntervalTicks;
+            actor.BurstTimer = _shoot.SecondaryStartDelayTicks > 0
+                ? _shoot.SecondaryStartDelayTicks
+                : _burstIntervalTicks;
+        }
+        context.Report(ActorEventType.ShotStarted, 0, _shoot.Counter, 0, 0, actor.X, actor.Y);
+    }
+
+    private void AdvanceShot(ActorInstance actor, ActorContext context)
+    {
+        if (_shoot is null)
+            return;
+
+        actor.ShotTick++;
+        actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
+        if (!actor.ShotReleasePending && actor.ShotFrame >= _shoot.FireFrame)
+        {
+            actor.ShotReleasePending = true;
+            context.Report(ActorEventType.ShotFrameReached, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f), 0,
+                actor.X + actor.MuzzleLocalX, actor.Y + actor.MuzzleLocalY);
+        }
+
+        if (actor.ShotReleasePending && !actor.VisualBound)
+        {
+            ActorSimulation.ReleaseShot(actor, context.Host, actor.MuzzleLocalX, actor.MuzzleLocalY);
         }
     }
 
-    private void Fire(ActorInstance actor, ActorContext context)
+    private void FireImmediate(ActorInstance actor, ActorContext context)
     {
         var x = actor.X + actor.MuzzleLocalX;
         var y = actor.Y + actor.MuzzleLocalY;
         context.Host.SpawnProjectileRequest(actor, _projectile, x, y, actor.Row, 1);
         context.Report(ActorEventType.Shot, 0, 0, 0, 0, x, y);
-        context.Cue(_projectile.Id switch
+        context.Cue(CueFor(_projectile));
+    }
+
+    internal static string CueFor(ProjectileDefinition projectile) =>
+        projectile.Id switch
         {
             "PUFF" => "puff",
             "SNOW_PEA" => "snow_pea",
             _ => "throw",
-        });
-    }
+        };
 }
 
 public sealed class SunProducerComponent : IActorComponent
@@ -334,14 +387,16 @@ public sealed class WalkerComponent : IActorComponent
     private readonly int _eatDamage;
     private readonly float _speedMin;
     private readonly float _speedMax;
+    private readonly WalkDefinition? _walk;
     private VaultComponent? _vault;
 
-    public WalkerComponent(ComponentDefinition definition)
+    public WalkerComponent(ComponentDefinition definition, ActorDefinition actorDefinition)
     {
         _speedMin = definition.GetFloat("speedMin", 0.3f);
         _speedMax = definition.GetFloat("speedMax", _speedMin);
         _eatIntervalTicks = Math.Max(1, definition.GetInt("eatIntervalTicks", 4));
         _eatDamage = definition.GetInt("eatDamage", 4);
+        _walk = actorDefinition.Walk;
     }
 
     public string Type => "walker";
@@ -349,15 +404,15 @@ public sealed class WalkerComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _vault = actor.GetComponent<VaultComponent>();
-        if (_speedMax > _speedMin)
-        {
-            actor.Speed = _speedMin + (float)context.Rng.NextFloatRange(_speedMax - _speedMin);
-        }
-        else
-        {
-            actor.Speed = _speedMin;
-        }
+        actor.Speed = _speedMax > _speedMin
+            ? _speedMin + (float)context.Rng.NextFloatRange(_speedMax - _speedMin)
+            : _speedMin;
 
+        actor.GaitDriven = _walk is not null;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkFrame = 0;
+        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed) ?? 0f;
+        actor.WalkDeltaX = 0f;
         actor.Phase = ActorPhase.Walking;
     }
 
@@ -382,9 +437,12 @@ public sealed class WalkerComponent : IActorComponent
 
         if (actor.Phase == ActorPhase.Attacking)
         {
+            actor.WalkDeltaX = 0f;
             if (!context.Host.TryGetPlantTarget(actor, out var food))
             {
                 actor.Phase = ActorPhase.Walking;
+                actor.WalkFrame = 0;
+                actor.WalkFrameCursor = 0f;
                 return;
             }
 
@@ -398,8 +456,24 @@ public sealed class WalkerComponent : IActorComponent
             return;
         }
 
-        var factor = actor.ChilledTicks > 0 ? actor.ChillSpeedFactor : 1f;
-        actor.X -= actor.Speed * factor;
+        var chilled = actor.ChilledTicks > 0;
+        var factor = chilled ? actor.ChillSpeedFactor : 1f;
+        var frameBefore = actor.WalkFrame;
+        if (_walk is not null)
+        {
+            // Source UpdateAnimSpeed: mVelX * (frameCount/distance) * 47 / scale;
+            // ApplyAnimRate halves the rate when chilled. UpdateWalking moves from the
+            // same cursor, so world X and the rendered _ground frame cannot diverge.
+            var rate = _walk.AnimRateFps(actor.Speed) * (chilled ? 0.5f : 1f);
+            actor.WalkRateFps = rate;
+            AdvanceGait(actor, _walk, rate);
+        }
+        else
+        {
+            actor.X -= actor.Speed * factor;
+            actor.WalkDeltaX = -actor.Speed * factor;
+        }
+
         actor.Y = context.Host.GetRowY(actor.Row);
 
         if (!context.Host.TryGetPlantTarget(actor, out var plant))
@@ -408,8 +482,14 @@ public sealed class WalkerComponent : IActorComponent
             return;
         }
 
+        // Attack/idle animation switches on the next _ground frame event, not on an
+        // arbitrary tick: the walker keeps the current step until the cursor advances.
+        var frameEvent = _walk is null || actor.WalkFrame != frameBefore;
+
         if (_vault is { } vault && !actor.Vaulted)
         {
+            if (!frameEvent)
+                return;
             actor.Phase = ActorPhase.Vaulting;
             actor.VaultTicks = vault.DurationTicks;
             var targetX = plant.X - vault.LandOffsetX;
@@ -417,7 +497,52 @@ public sealed class WalkerComponent : IActorComponent
             return;
         }
 
+        if (!frameEvent)
+            return;
+
+        // Attack animation starts at its own frame 0; the walker no longer moves while eating.
         actor.Phase = ActorPhase.Attacking;
         actor.AttackCooldown = _eatIntervalTicks;
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+    }
+
+    private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
+    {
+        if (rateFps <= 0f || walk.FrameCount <= 1 || walk.GroundX.Count < walk.FrameCount)
+        {
+            actor.WalkDeltaX = 0f;
+            return;
+        }
+
+        actor.WalkFrameCursor += rateFps / 100f;
+        actor.WalkDeltaX = 0f;
+        while (actor.WalkFrameCursor >= 1f)
+        {
+            actor.WalkFrameCursor -= 1f;
+            StepGaitFrame(actor, walk);
+        }
+    }
+
+    private static void StepGaitFrame(ActorInstance actor, WalkDefinition walk)
+    {
+        var frame = actor.WalkFrame;
+        var next = frame + 1;
+        if (next >= walk.FrameCount)
+        {
+            actor.WalkFrame = 0;
+            return;
+        }
+
+        if (!walk.IsPlantedLocal(frame) && !walk.IsPlantedLocal(next))
+        {
+            var deltaUnits = walk.GroundX[next] - walk.GroundX[frame];
+            var deltaX = -deltaUnits * walk.PixelsPerUnit;
+            actor.X += deltaX;
+            actor.WalkDeltaX += deltaX;
+        }
+
+        actor.WalkFrame = next;
     }
 }

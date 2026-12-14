@@ -6,6 +6,10 @@ public enum ActorEventType
 {
     Spawned,
     Shot,
+    /// <summary>Animation cycle started (mShootingCounter set); no projectile yet.</summary>
+    ShotStarted,
+    /// <summary>Animation frame/counter reached the original Fire frame; release is pending.</summary>
+    ShotFrameReached,
     SunProduced,
     Explosion,
     Chomp,

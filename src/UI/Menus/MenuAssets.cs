@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.UI.Audio;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -25,6 +26,7 @@ public sealed class MenuAssets
     public MenuAssets(string? explicitRoot = null)
     {
         RootPath = ResolveRoot(explicitRoot);
+        AudioDirector.Instance?.RegisterAssetRoot(RootPath);
         if (!Directory.Exists(RootPath))
         {
             Warn($"asset root does not exist: {RootPath}");

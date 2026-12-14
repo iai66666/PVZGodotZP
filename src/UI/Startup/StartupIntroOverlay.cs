@@ -356,13 +356,14 @@ public partial class StartupIntroOverlay : Control
             AudioDirector.Instance?.PlaySfx(_siren);
             PlaySoundFallback(_siren);
         }
-        // Source TimeIntro_FadeOut (10890 ms) starts mMusic->FadeOut(250). The runtime
-        // remap keeps the fade at 11.0 s; fade the Watery Graves music, not just stop it.
+        // User r12: the pool music must fade across the black screen and reach zero at
+        // ~14.0 s, not stop 250 ms after 11.0 s. Keep the runtime remap start (11.0 s)
+        // and fade over 3.0 s so the tail lands on the LevelScene hand-off.
         if (!_musicFaded && t >= _cutscene.FadeOutStartMs / 1000f)
         {
             _musicFaded = true;
-            AudioDirector.Instance?.StopMusic(0.25f);
-            GD.Print("STARTUP intro music fade-out 250 ms (source TimeIntro_FadeOut)");
+            AudioDirector.Instance?.StopMusic(3.0f);
+            GD.Print("STARTUP intro music fade-out 3.0 s (11.0 -> 14.0)");
         }
         if (_fade != null)
         {

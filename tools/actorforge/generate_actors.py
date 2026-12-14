@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "src" / "Data" / "GameData"
 OUT = DATA / "actors.json"
+REANIM_ROOT = ROOT / "assets_local" / "generated" / "startup_slice" / "reanim" / "json"
 
 # ---------------------------------------------------------------------------
 # Unified zombie order. P_xx follows seedIndex; Z_xx follows the original
@@ -207,6 +208,100 @@ ZOMBIE_SPEED = {
     "FOOTBALL_ZOMBIE": (0.30, 0.23, 0.37),
 }
 
+# Original Plant::FindTargetAndFire / UpdateShooting (hud-anim-source.md §5.1).
+SHOOT_CONFIG = {
+    "PEASHOOTER": dict(layer="head", rate=35.0, counter=35),
+    "SNOW_PEA": dict(layer="head", rate=35.0, counter=35),
+    "REPEATER": dict(layer="head", rate=45.0, counter=26, secondaryStartDelayTicks=125),
+    "PUFF_SHROOM": dict(layer="body", rate=35.0, counter=29, origin=(40.0, 40.0)),
+}
+
+# Zombie::UpdateAnimSpeed uses the real _ground track; these are the original planted
+# windows for the shared Zombie.reanim anim_walk (44..90).
+PLANTED_RANGES = {
+    "Zombie": [[61, 66], [84, 90]],
+}
+
+
+def load_reanim(body: str):
+    path = REANIM_ROOT / f"{body}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def expand_track_x(track, first: int, last: int):
+    """Expand sparse reanim keyframes into one x per frame (missing inherits previous)."""
+    by_frame = {k["frame"]: k for k in track["keyframes"]}
+    values = []
+    current = 0.0
+    for frame in range(0, last + 1):
+        key = by_frame.get(frame)
+        if key is not None and "x" in key:
+            current = float(key["x"])
+        if frame >= first:
+            values.append(current)
+    return values
+
+
+def shoot_block(name: str, visual):
+    config = SHOOT_CONFIG.get(name)
+    if config is None or visual is None:
+        return None
+    data = load_reanim(visual["body"])
+    animation = data.get("animations", {}).get("anim_shooting") if data else None
+    if animation is None:
+        return None
+    block = {
+        "layer": config["layer"],
+        "animation": "anim_shooting",
+        "startFrame": animation["start"],
+        "endFrame": animation["end"],
+        "frameCount": animation["frame_count"],
+        "rate": config["rate"],
+        "counter": config["counter"],
+        "evidence": "hud-anim-source.md §5.1: Plant::FindTargetAndFire mAnimRate/mShootingCounter; "
+                    "UpdateShooting fires at counter==1; muzzle sampled on that frame",
+    }
+    if "origin" in config:
+        block["originX"], block["originY"] = config["origin"]
+    if "secondaryStartDelayTicks" in config:
+        block["secondaryStartDelayTicks"] = config["secondaryStartDelayTicks"]
+    return block
+
+
+def walk_block(visual):
+    if visual is None:
+        return None
+    body = visual["body"]
+    data = load_reanim(body)
+    if data is None:
+        return None
+    animation_name = visual.get("walk", "anim_walk")
+    animation = data.get("animations", {}).get(animation_name)
+    tracks = {t["name"]: t for t in data.get("tracks", [])}
+    ground = tracks.get("_ground")
+    if animation is None or ground is None:
+        return None
+    first, last = animation["start"], animation["end"]
+    values = expand_track_x(ground, first, last)
+    if len(values) != animation["frame_count"] or abs(values[-1] - values[0]) < 1e-6:
+        return None
+    planted = [{"startFrame": a, "endFrame": b} for a, b in PLANTED_RANGES.get(body, [])]
+    return {
+        "animation": animation_name,
+        "startFrame": first,
+        "endFrame": last,
+        "frameCount": len(values),
+        "distance": values[-1] - values[0],
+        "groundX": [round(v, 6) for v in values],
+        "plantedRanges": planted,
+        "scale": 1.0,
+        "pixelsPerUnit": 100.0 / 47.0,
+        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; "
+                    "UpdateWalking moves from the same _ground cursor; planted windows stop X",
+    }
+
 
 def plant_visual(name: str):
     spec = PLANT_VISUALS.get(name)
@@ -299,6 +394,7 @@ def main() -> None:
         else:
             visual, attachment, muzzle = visual_spec
         components = PLANT_COMPONENTS.get(name, [{"type": "health"}])
+        shoot = shoot_block(name, visual)
         damage = plant["damage"]
         if name == "CHERRY_BOMB":
             damage = 1800
@@ -334,6 +430,7 @@ def main() -> None:
             "attackInterval": plant["launchRateTicks"],
             "projectile": plant["projectile"],
             "muzzle": muzzle,
+            "shoot": shoot,
             "reanim": visual,
             "attachment": attachment,
             "appearance": None,
@@ -346,6 +443,7 @@ def main() -> None:
     for index, name in enumerate(ZOMBIE_ORDER):
         zombie = zombies_by_id[name]
         visual = zombie_visual(name)
+        walk = walk_block(visual)
         speed = ZOMBIE_SPEED.get(name, (0.30, 0.23, 0.37))
         represented = name in ZOMBIE_SPEED
         components = [
@@ -396,6 +494,7 @@ def main() -> None:
             "attackInterval": 4,
             "projectile": "NONE",
             "muzzle": None,
+            "walk": walk,
             "reanim": visual,
             "attachment": None,
             "appearance": appearance,

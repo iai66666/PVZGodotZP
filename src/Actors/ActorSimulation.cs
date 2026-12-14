@@ -71,6 +71,13 @@ public static class ActorSimulation
         foreach (var component in actor.Components)
             component.Tick(actor, context);
 
+        // Headless path: a visual-bound actor releases at the rendered frame; a pure
+        // simulation releases on the same FireTick/Frame contract immediately.
+        if (actor.ShotReleasePending && !actor.VisualBound)
+        {
+            ReleaseShot(actor, host, actor.MuzzleLocalX, actor.MuzzleLocalY);
+        }
+
         if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying)
         {
             actor.MarkDying();
@@ -95,6 +102,31 @@ public static class ActorSimulation
     }
 
     public static void ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
+
+    /// <summary>
+    /// Releases the pending shot at the animation frame where the original counter hits 1.
+    /// The muzzle is sampled by <see cref="Presentation.Actors.Actor"/> at that same frame;
+    /// headless callers pass the fallback/local muzzle.
+    /// </summary>
+    public static void ReleaseShot(ActorInstance actor, IActorHost host, float muzzleX, float muzzleY)
+    {
+        if (actor is null || host is null || !actor.ShotReleasePending)
+            return;
+        if (actor.ProjectileDefinition is not { } projectile)
+            return;
+
+        var shoot = actor.Definition.Shoot;
+        var x = shoot?.OriginX is { } originX ? actor.X + originX : actor.X + muzzleX;
+        var y = shoot?.OriginY is { } originY ? actor.Y + originY : actor.Y + muzzleY;
+        host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Shot, actor.Handle, actor.ActorId, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f),
+            0, x, y));
+        host.PlayCue(ShooterComponent.CueFor(projectile));
+        actor.ShotReleasePending = false;
+        actor.ShotActive = false;
+        actor.ShotsFired++;
+    }
 
     public static void Remove(ActorInstance actor, IActorHost host)
     {

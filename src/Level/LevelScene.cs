@@ -21,6 +21,11 @@ public partial class LevelScene : Control
     private const int BoardY = 80;
     private const int CellWidth = 80;
     private const int CellHeight = 100;
+    private const int SeedBankX = 10;
+    private const int SeedPacketY = 8;
+    private const int SeedPacketWidth = 50;
+    private const int SeedPacketHeight = 70;
+    private static readonly Rect2 MenuRect = new(681, 0, 117, 28);
 
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
@@ -43,6 +48,7 @@ public partial class LevelScene : Control
     private MenuFont? _fontHint;
     private MenuFont? _fontSmall;
     private MenuFont? _fontHouse;
+    private MenuFont? _fontPrice;
     private LevelLocalization _loc = null!;
 
     private LevelDrawLayer _stageLayer = null!;
@@ -77,6 +83,8 @@ public partial class LevelScene : Control
     private bool _autoChooser;
     private bool _notMigrated;
     private LevelDrawLayer? _notMigratedLayer;
+    private bool _paused;
+    private int _sunFlashCounter;
     private bool _mute;
     private int _maxFps = 60;
     private int _selftestFailures;
@@ -102,6 +110,7 @@ public partial class LevelScene : Control
         _fontHint = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.HintFont;
         _fontSmall = _loc.IsChinese ? _loc.SmallFont ?? _assets.SmallFont : _assets.SmallFont;
         _fontHouse = _loc.IsChinese ? _loc.HintFont ?? _assets.HouseFont : _assets.HouseFont;
+        _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;
         _audio = new LevelAudioBridge(this);
         _bridge = new ActorSceneBridge(_assets);
         if (_mute)
@@ -263,6 +272,7 @@ public partial class LevelScene : Control
         _sodParticles.Origin = new Vector2(
             _definition.Lawn?.Particles.FirstOrDefault()?.X ?? 35,
             _definition.Lawn?.Particles.FirstOrDefault()?.Y ?? 348);
+        _sodParticles.Texture = _assets.Texture("dirtsmall.png");
         _sodParticles.Active = false;
 
         if (!_startApplied && _startTick >= 0)
@@ -321,9 +331,12 @@ public partial class LevelScene : Control
         {
             Name = "SodRoll",
             Position = new Vector2(roll.X, roll.Y),
-            ZIndex = 30,
+            // The parent SodRollLayer already has ZIndex=30. Keep this at 0 so the
+            // particle node (31) is truly above the reanim; child ZIndex values are
+            // relative to the parent in Godot.
+            ZIndex = 0,
             Visible = false,
-            AutoAdvance = true,
+            AutoAdvance = false,
         };
         _sodRollLayer.AddChild(_sodRoll);
         try
@@ -393,7 +406,10 @@ public partial class LevelScene : Control
             return;
         }
         _frames++;
-        _runtime.Advance(delta);
+        if (!_paused)
+            _runtime.Advance(delta);
+        if (_sunFlashCounter > 0)
+            _sunFlashCounter--;
         if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
             ConfirmChooser(AllChooserPool());
         _entityRoot.Position = new Vector2(-_runtime.CameraX, 0f);
@@ -435,14 +451,11 @@ public partial class LevelScene : Control
         if (_sodRoll != null)
         {
             var visible = _runtime.SodRollVisible;
-            if (visible && !_sodRoll.Visible)
+            _sodRoll.Visible = visible;
+            if (visible)
             {
-                _sodRoll.Visible = true;
-                _sodRoll.Play(_sodRoll.Definition?.Animations[0].Name ?? "anim_all", loop: false, speed: 1f);
-            }
-            else if (!visible)
-            {
-                _sodRoll.Visible = false;
+                // Keep grass reveal and roll position on the same mSodPosition curve.
+                _sodRoll.SeekNormalized(_runtime.SodProgress);
             }
         }
 
@@ -450,8 +463,11 @@ public partial class LevelScene : Control
         if (_runtime.SodParticlesActive)
         {
             _sodParticles.Progress = _runtime.SodProgress;
-            var sodWidth = _definition.Lawn?.SodRows.FirstOrDefault()?.Width ?? 771;
-            _sodParticles.RevealWidth = _runtime.SodProgress * sodWidth;
+            if (_sodRoll != null)
+            {
+                var cap = _sodRoll.GetTrackPointGlobal("SodRollCap");
+                _sodParticles.Emitter = new Vector2(cap.X + 4f, cap.Y - 35f);
+            }
         }
     }
 
@@ -480,6 +496,16 @@ public partial class LevelScene : Control
                 _sunViews[sun.Id] = view;
             }
             view.Position = new Vector2(sun.X, sun.Y);
+            if (sun.Collected)
+            {
+                var distance = new Vector2(sun.X, sun.Y).DistanceTo(new Vector2(15f, 0f));
+                var scale = Mathf.Clamp(distance * 0.05f, 0.5f, 1.0f) * 0.9f;
+                view.Scale = new Vector2(scale, scale);
+            }
+            else
+            {
+                view.Scale = new Vector2(0.9f, 0.9f);
+            }
         }
 
         if (_sunViews.Count <= alive.Count)
@@ -561,16 +587,22 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        if (MenuRect.HasPoint(position))
+        {
+            _paused = !_paused;
+            return;
+        }
+        if (_paused)
+        {
+            _paused = false;
+            return;
+        }
         if (_runtime.CollectSunAt(position))
             return;
 
-        var layout = CurrentBankLayout();
-        var bankOffset = _runtime.SeedBankSlideOffsetY;
         for (var i = 0; i < _runtime.BattleCards.Count; i++)
         {
-            var frame = new Rect2(layout.FirstCardX + i * layout.Pitch, 8 + bankOffset,
-                layout.FrameWidth, layout.FrameHeight);
-            if (!frame.HasPoint(position))
+            if (!CardArtRect(i).Grow(4).HasPoint(position))
                 continue;
             _runtime.SelectBattleCard(i);
             return;
@@ -600,6 +632,14 @@ public partial class LevelScene : Control
         }
         switch (key.Keycode)
         {
+            case Key.Escape:
+                if (_runtime.Phase == LevelPhase.Battle)
+                {
+                    _paused = !_paused;
+                    AcceptEvent();
+                    return;
+                }
+                break;
             case Key.Key1:
             case Key.Key2:
             case Key.Key3:
@@ -623,11 +663,6 @@ public partial class LevelScene : Control
                     _runtime.SeekTo(_runtime.BattleStartTick);
                 else if (_runtime.Phase == LevelPhase.Chooser)
                     ConfirmChooser(AllChooserPool());
-                AcceptEvent();
-                break;
-            case Key.Escape:
-                if (!_keepOpen)
-                    GetTree().Quit();
                 AcceptEvent();
                 break;
         }
@@ -666,6 +701,15 @@ public partial class LevelScene : Control
                 var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
                 var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
                 var reveal = LevelSceneMath.SodRevealWidth(progress, width);
+                // SodRollCap is the front/bottom edge of the rolled strip; the grass
+                // reveal ends there, i.e. visually through the roll.
+                if (progress > 0f && _sodRoll != null && _runtime.SodRollVisible)
+                {
+                    var capX = _sodRoll.GetTrackPointGlobal("SodRollCap").X;
+                    // +20 puts the grass cut through the middle of the cap/roll instead
+                    // of at its left edge.
+                    reveal = Math.Clamp(capX - 8f - row.X, 0f, width);
+                }
                 if (reveal <= 0.5f)
                     continue;
                 canvas.DrawTextureRectRegion(sodTexture,
@@ -685,32 +729,66 @@ public partial class LevelScene : Control
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
             var (shadowX, shadowY) = LevelSceneMath.MowerShadowAnchor(_runtime.MowerX(row), mowerY);
-            var position = new Vector2(shadowX - _runtime.CameraX, shadowY);
+            // PvzpDrawImageCelCenterScaledF: the source shadow anchor is the CENTER of
+            // plantshadow.png, not its top-left. Top-left made the shadow hide under the mower.
+            var center = new Vector2(shadowX - _runtime.CameraX, shadowY);
+            // The current mower reanim silhouette is centered slightly right of the
+            // cached anchor; draw the original plantshadow cel under that silhouette so
+            // the shadow is actually visible instead of being clipped off-screen.
+            var visibleCenter = center + new Vector2(43f, 40f);
+            var visibleSize = new Vector2(120f, 50f);
+            // The reanim silhouette is wider than the cached mower anchor; add a soft
+            // original-style shadow under its visible base so it cannot disappear.
+            var soft = center + new Vector2(50f, 32f);
+            canvas.DrawSetTransform(soft, 0f, new Vector2(1.6f, 0.55f));
+            for (var ring = 0; ring < 4; ring++)
+                canvas.DrawCircle(Vector2.Zero, 34f - ring * 5f, new Color(0f, 0f, 0f, 0.13f));
+            canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
             if (shadow != null)
-                canvas.DrawTextureRect(shadow, new Rect2(position, new Vector2(86, 36)), false,
-                    new Color(0f, 0f, 0f, 0.3f));
+                canvas.DrawTextureRect(shadow,
+                    new Rect2(visibleCenter - visibleSize * 0.5f, visibleSize), false,
+                    new Color(0f, 0f, 0f, 0.38f));
             else
-                canvas.DrawCircle(position + new Vector2(43, 18), 18, new Color(0f, 0f, 0f, 0.22f));
+                canvas.DrawCircle(visibleCenter, 28, new Color(0f, 0f, 0f, 0.28f));
         }
     }
 
     // ---------------------------------------------------------------------
     // HUD / overlays
     // ---------------------------------------------------------------------
-    private readonly record struct SeedBankLayout(int Slots, int FirstCardX, int Pitch, int FrameWidth,
-        int FrameHeight, int ArtWidth, int ArtHeight, bool HasShovel);
+    private readonly record struct CardHudState(string SeedId, int Cost, int Cooldown, int Recharge, int SelectIndex);
 
-    private SeedBankLayout CurrentBankLayout()
+    private int ActiveCardCount => _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0
+        ? _runtime.BattleCards.Count
+        : ActiveCards().Count;
+
+    private int BankSlotCount()
     {
         var requested = _definition.Presentation?.SeedBankSlots ?? 0;
-        var active = _runtime.Phase == LevelPhase.Battle ? _runtime.BattleCards.Count : ActiveCards().Count;
-        var slots = requested > 0 ? Math.Max(requested, active) : Math.Max(3, active);
-        if (slots <= 3)
-            return new SeedBankLayout(slots, 96, 75, 72, 70, 50, 70, false);
-        if (slots == 6)
-            return new SeedBankLayout(6, 95, 59, 59, 70, 50, 70, true);
-        return new SeedBankLayout(slots, 79, 51, 50, 70, 50, 70, true);
+        var active = ActiveCardCount;
+        return Math.Clamp(Math.Max(active, Math.Max(1, requested)), 1, 10);
     }
+
+    private static int SeedPacketX(int index, int count) => count switch
+    {
+        <= 7 => SeedBankX + 85 + index * 59,
+        8 => SeedBankX + 81 + index * 54,
+        9 => SeedBankX + 80 + index * 52,
+        _ => SeedBankX + 79 + index * 51,
+    };
+
+    private static int SeedBankExtraWidth(int count) => count switch
+    {
+        <= 6 => 0,
+        7 => 60,
+        8 => 76,
+        9 => 112,
+        _ => 153,
+    };
+
+    private Rect2 CardArtRect(int slot) =>
+        new(SeedPacketX(slot, BankSlotCount()), SeedPacketY + _runtime.SeedBankSlideOffsetY,
+            SeedPacketWidth, SeedPacketHeight);
 
     private List<PlannedCard> ActiveCards()
     {
@@ -728,11 +806,24 @@ public partial class LevelScene : Control
         return selected.Count > 0 ? selected : cards;
     }
 
-    private Rect2 CardArtRect(int slot)
+    private List<CardHudState> CurrentCardHudStates()
     {
-        var layout = CurrentBankLayout();
-        var y = 8 + _runtime.SeedBankSlideOffsetY;
-        return new Rect2(layout.FirstCardX + slot * layout.Pitch, y, layout.ArtWidth, layout.ArtHeight);
+        var result = new List<CardHudState>();
+        if (_runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0)
+        {
+            foreach (var card in _runtime.BattleCards)
+            {
+                result.Add(new CardHudState(card.SeedId, card.Cost, card.CooldownTicks,
+                    card.RechargeTicks, result.Count));
+            }
+            return result;
+        }
+        foreach (var card in ActiveCards())
+        {
+            var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, card.SeedId, StringComparison.Ordinal));
+            result.Add(new CardHudState(card.SeedId, plant?.Cost ?? 0, 0, 0, -1));
+        }
+        return result;
     }
 
     private void DrawHud(CanvasItem canvas)
@@ -741,86 +832,84 @@ public partial class LevelScene : Control
             return;
         var bankOffset = _runtime.SeedBankSlideOffsetY;
         var bankVisible = bankOffset > -86.5f;
-        var layout = CurrentBankLayout();
         if (bankVisible)
         {
             var bank = _assets.Texture("SeedBank.png");
             if (bank != null)
-                canvas.DrawTexture(bank, new Vector2(0, bankOffset));
-            var sunBank = _assets.Texture("SunBank.png");
-            if (sunBank != null)
-                canvas.DrawTexture(sunBank, new Vector2(0, bankOffset));
+                canvas.DrawTexture(bank, new Vector2(SeedBankX, bankOffset));
 
-            // Card shadows hug the slot: same art size, +5/+8, bottom inside the 87 px bank.
-            for (var slot = 0; slot < layout.Slots; slot++)
+            var slots = BankSlotCount();
+            var extraWidth = SeedBankExtraWidth(slots);
+            if (extraWidth > 0 && bank != null)
             {
+                var source = new Rect2(446 - 12, 0, extraWidth + 12, 87);
+                canvas.DrawTextureRectRegion(bank,
+                    new Rect2(SeedBankX + 446 - 12, bankOffset, extraWidth + 12, 87), source);
+            }
+
+            var cards = CurrentCardHudStates();
+            for (var slot = 0; slot < slots; slot++)
+            {
+                if (slot >= cards.Count)
+                    continue;
+                var card = cards[slot];
                 var art = CardArtRect(slot);
-                var shadowRect = new Rect2(art.Position + new Vector2(5, 8), art.Size);
-                if (shadowRect.End.Y <= 87 + bankOffset)
-                    canvas.DrawRect(shadowRect, new Color(0f, 0f, 0f, 0.22f));
-            }
+                var shadow = new Rect2(art.Position + new Vector2(2, 3), art.Size);
+                if (shadow.End.Y <= 87 + bankOffset)
+                    canvas.DrawRect(shadow, new Color(0f, 0f, 0f, 0.28f));
 
-            if (_runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count > 0)
-            {
-                for (var i = 0; i < _runtime.BattleCards.Count && i < layout.Slots; i++)
+                var packet = CardPacket(card.SeedId);
+                if (packet != null)
                 {
-                    var card = _runtime.BattleCards[i];
-                    var art = CardArtRect(i);
-                    var packet = CardPacket(card.SeedId);
-                    if (packet != null)
-                        canvas.DrawTextureRect(packet, art, false);
-                    else
-                    {
-                        canvas.DrawRect(art, new Color(0.18f, 0.2f, 0.12f));
-                        _fontSmall?.DrawCentered(canvas, PlantCost(card.SeedId), art.GetCenter(), 0.6f, UiCream);
-                    }
-
-                    if (card.CooldownTicks > 0 && card.RechargeTicks > 0)
-                    {
-                        var progress = 1f - card.CooldownTicks / (float)card.RechargeTicks;
-                        canvas.DrawRect(art, new Color(0f, 0f, 0f, 0.52f));
-                        canvas.DrawRect(new Rect2(art.Position.X + 3,
-                            art.Position.Y + art.Size.Y - art.Size.Y * progress + 3,
-                            art.Size.X - 6, Mathf.Max(0f, art.Size.Y * progress - 6)),
-                            new Color(0.55f, 0.9f, 0.35f, 0.18f));
-                    }
-                    else if (_runtime.Sun < card.Cost)
-                    {
-                        canvas.DrawRect(art, new Color(0.05f, 0.1f, 0.25f, 0.42f));
-                    }
-
-                    if (_runtime.SelectedCard == i)
-                        canvas.DrawRect(art.Grow(1), new Color(1f, 0.92f, 0.35f, 0.7f), false, 2);
+                    canvas.DrawTextureRect(packet, art, false);
                 }
-            }
-            else
-            {
-                var cards = ActiveCards();
-                for (var i = 0; i < cards.Count && i < layout.Slots; i++)
+                else
                 {
-                    var card = cards[i];
-                    var packet = CardPacket(card.SeedId);
-                    var art = CardArtRect(i);
-                    if (packet != null)
-                        canvas.DrawTextureRect(packet, art, false);
-                    else
+                    canvas.DrawRect(art, new Color(0.18f, 0.2f, 0.12f));
+                    // Fallback only: startup_slice packets already bake the original price.
+                    // Source: FONT_PICO129, x=packetX+32-width, y=packetY+ascent+54.
+                    var cost = card.Cost.ToString(CultureInfo.InvariantCulture);
+                    if (_fontPrice != null)
                     {
-                        canvas.DrawRect(art, new Color(0.18f, 0.2f, 0.12f));
-                        _fontSmall?.DrawCentered(canvas, PlantCost(card.SeedId), art.GetCenter(), 0.6f, UiCream);
+                        var width = _fontPrice.Measure(cost, 1f);
+                        _fontPrice.Draw(canvas, cost,
+                            new Vector2(art.Position.X + 32f - width, art.Position.Y + _fontPrice.Base + 54f), 1f,
+                            Colors.Black);
                     }
                 }
+
+                if (card.Cooldown > 0 && card.Recharge > 0)
+                {
+                    var ratio = card.Cooldown / (float)card.Recharge;
+                    var darkHeight = Mathf.Clamp(68f * ratio + 2f, 0f, 70f);
+                    canvas.DrawRect(new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight),
+                        new Color(0f, 0f, 0f, 0.55f));
+                }
+                else if (_runtime.Phase == LevelPhase.Battle && _runtime.Sun < card.Cost)
+                {
+                    canvas.DrawRect(art, new Color(0.04f, 0.08f, 0.18f, 0.38f));
+                }
+
+                if (card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex)
+                    canvas.DrawRect(art.Grow(1), new Color(1f, 0.92f, 0.35f, 0.8f), false, 2);
             }
 
             if (_fontSun != null)
             {
                 var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
                 _fontSun.DrawCentered(canvas, sun.ToString(CultureInfo.InvariantCulture),
-                    new Vector2(34, 78 + bankOffset), 0.65f, UiInk);
+                    new Vector2(SeedBankX + 34, 78 + bankOffset), 1.0f,
+                    _sunFlashCounter > 0 ? new Color(0.75f, 0f, 0f) : Colors.Black);
             }
+
+            DrawMenuButton(canvas);
         }
 
         if (_runtime.Phase != LevelPhase.Battle)
+        {
+            DrawPauseOverlay(canvas);
             return;
+        }
 
         DrawFlagMeter(canvas);
         var meter = IsFlagMeterVisible();
@@ -829,8 +918,9 @@ public partial class LevelScene : Control
         var label = _assets.Texture(labelName);
         if (_loc.IsChinese && _fontSmall != null)
         {
-            _fontSmall.DrawCenteredWithOutline(canvas, _loc.LevelLabel(_plan.Id),
-                meter ? new Vector2(559, 586) : new Vector2(750, 586), 1.0f,
+            var labelFont = _loc.HintFont ?? _fontSmall;
+            labelFont.DrawCenteredWithOutline(canvas, _loc.LevelLabel(_plan.Id),
+                meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
                 new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
         else if (label != null)
@@ -842,7 +932,10 @@ public partial class LevelScene : Control
         if (hintBand != null && _fontHint != null)
         {
             if (hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0)
+            {
+                DrawPauseOverlay(canvas);
                 return;
+            }
             canvas.DrawRect(new Rect2(0, hintBand.Y, ReferenceWidth, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
             var hint = _runtime.SelectedCard >= 0
                 ? _loc.Text("ADVICE_CLICK_ON_GRASS", "Click on the grass to plant your seed!")
@@ -853,6 +946,41 @@ public partial class LevelScene : Control
                 new Vector2(400, hintBand.Y + hintBand.Height / 2f), 0.8f,
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
         }
+        DrawPauseOverlay(canvas);
+    }
+
+    private void DrawMenuButton(CanvasItem canvas)
+    {
+        if (!_loc.IsChinese)
+        {
+            var menu = _assets.Texture("menu_button.png");
+            if (menu != null)
+                canvas.DrawTextureRect(menu, new Rect2(681, 0, 116, 28), false);
+            return;
+        }
+
+        var left = _assets.Texture("button_left.png");
+        var middle = _assets.Texture("button_middle.png");
+        var right = _assets.Texture("button_right.png");
+        if (left == null || middle == null || right == null)
+            return;
+        canvas.DrawTexture(left, new Vector2(681, -10));
+        for (var x = 681 + 36; x < 681 + 81; x += 46)
+            canvas.DrawTexture(middle, new Vector2(x, -10));
+        canvas.DrawTexture(right, new Vector2(681 + 81, -10));
+        _fontSmall?.DrawCenteredWithOutline(canvas, _loc.Text("MENU_BUTTON", "菜单"),
+            new Vector2(739, 10), 1.0f, new Color(0.25f, 0.95f, 0.2f), Colors.Black, 2);
+    }
+
+    private void DrawPauseOverlay(CanvasItem canvas)
+    {
+        if (!_paused)
+            return;
+        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.55f));
+        _fontHint?.DrawCenteredWithOutline(canvas, _loc.Text("PAUSED", "PAUSED"),
+            new Vector2(400, 280), 1.0f, UiCream, Colors.Black, 3);
+        _fontSmall?.DrawCentered(canvas, _loc.Text("CLICK_TO_RESUME", "Click to resume"),
+            new Vector2(400, 330), 0.8f, UiCream);
     }
 
     private void DrawFlagMeter(CanvasItem canvas)
@@ -863,27 +991,32 @@ public partial class LevelScene : Control
         var parts = _assets.Texture("FlagMeterParts.png");
         var plaque = _assets.TextureLocalized("FlagMeterLevelProgress.png");
         const float meterX = 600f;
-        const float meterY = 576f;
-        var progress = 0f;
-        var headX = meterX + 2f + (1f - progress) * 138f;
+        const float meterY = 575f;
+        var progress = Mathf.Clamp(_runtime.WaveIndex / (float)Math.Max(1, _runtime.WaveCount), 0f, 1f);
         if (frame != null)
         {
-            canvas.DrawTextureRectRegion(frame, new Rect2(meterX, meterY, 158, 22), new Rect2(0, 0, 158, 22));
-            canvas.DrawTextureRectRegion(frame, new Rect2(headX + 24f, meterY + 8, 130, 10),
-                new Rect2(20, 36, 130, 10));
+            canvas.DrawTextureRectRegion(frame, new Rect2(meterX, meterY, 158, 27), new Rect2(0, 0, 158, 27));
+            var clip = 143f * progress;
+            if (clip > 1f)
+            {
+                var source = new Rect2(158 - clip - 7, 27, clip, 27);
+                var destination = new Rect2(158 - clip + 593, meterY, clip, 27);
+                canvas.DrawTextureRectRegion(frame, destination, source);
+            }
         }
         if (plaque != null)
-            canvas.DrawTextureRect(plaque, new Rect2(637, meterY + 13, 86, 11), false);
+            canvas.DrawTextureRect(plaque, new Rect2(638, 589, 86, 11), false);
         if (parts != null)
-            canvas.DrawTextureRectRegion(parts, new Rect2(headX, meterY - 7, 26, 30), new Rect2(0, 0, 22, 25));
+        {
+            var headProgress = 135f * progress;
+            canvas.DrawTextureRectRegion(parts, new Rect2(738 - headProgress, 572, 22, 25),
+                new Rect2(0, 0, 22, 25));
+        }
+        // 1-1 / first adventure level: no flags on the progress meter.
     }
 
-    private bool IsFlagMeterVisible() => _definition.Presentation?.FlagMeter switch
-    {
-        "always" => true,
-        "never" => false,
-        _ => false,
-    };
+    private bool IsFlagMeterVisible() =>
+        _runtime.Phase == LevelPhase.Battle && _runtime.WaveIndex > 0;
 
     private Texture2D? CardPacket(string seedId)
     {
@@ -980,12 +1113,35 @@ public partial class LevelScene : Control
 
     private void DrawReady(CanvasItem canvas)
     {
-        if (_fontHint == null)
-            return;
         var ready = _definition.ReadySetPlant;
-        var point = new Vector2(ready?.X ?? 400, ready?.Y ?? 324);
-        _fontHint.DrawCenteredWithOutline(canvas, _loc.Text("READY_SET_PLANT", "READY! SET! PLANT!"),
-            point, 1f, UiCream, Colors.Black, 3);
+        if (ready == null)
+            return;
+        var elapsed = Math.Max(0, _runtime.TimelineTick - _runtime.ReadySetPlantStartTick);
+        var bannerName = elapsed switch
+        {
+            < 600 => ready.BannerReady,
+            < 1200 => ready.BannerSet,
+            _ => ready.BannerPlant,
+        };
+        var banner = _assets.Texture(bannerName);
+        var center = new Vector2(ready.X, ready.Y);
+        if (banner != null)
+        {
+            canvas.DrawTextureRect(banner,
+                new Rect2(center.X - banner.GetWidth() * 0.5f, center.Y - banner.GetHeight() * 0.5f,
+                    banner.GetWidth(), banner.GetHeight()), false);
+        }
+        else
+        {
+            _fontHint?.DrawCenteredWithOutline(canvas,
+                _loc.IsChinese ? "准备！安放！种植！" : "READY! SET! PLANT!",
+                center, 1f, UiCream, Colors.Black, 3);
+        }
+
+        var subtitle = _loc.IsChinese ? ready.TextZh : ready.TextEn;
+        if (_fontHint != null && !string.IsNullOrEmpty(subtitle))
+            _fontHint.DrawCenteredWithOutline(canvas, subtitle,
+                new Vector2(center.X, ready.SubtitleY), 0.8f, UiCream, Colors.Black, 3);
     }
 
     private Rect2 ChooserCellRect(int index) =>
@@ -1068,7 +1224,6 @@ public partial class LevelScene : Control
             _definition.Intro != null && _definition.Lawn != null &&
             _definition.Chooser != null && _definition.ReadySetPlant != null);
         Check("chooser disabled for 1-1", !_definition.Chooser!.Enabled);
-        Check("ReadySetPlant disabled for 1-1 source", !_definition.ReadySetPlant!.Enabled);
         Check("initial phase is Intro", _runtime.Phase == LevelPhase.Intro);
         Check("preview actors spawned", _runtime.PreviewSpawned && _runtime.PreviewHandles.Count == 5);
         Check("preview actors use Z_01", _runtime.PreviewHandles.All(handle => handle.ActorId == "Z_01"));
@@ -1088,14 +1243,14 @@ public partial class LevelScene : Control
         var camera = new LevelSceneMath.CameraTrack(_definition.Intro!.Camera.Keyframes, _definition.Intro.Camera.Easing);
         Check("camera source path -220 -> 380 -> 0",
             Math.Abs(camera.Evaluate(0) + 220) < 0.01f &&
-            Math.Abs(camera.Evaluate(1500) + 220) < 0.01f &&
-            Math.Abs(camera.Evaluate(3500) - 380) < 0.01f &&
-            Math.Abs(camera.Evaluate(4500) - 380) < 0.01f &&
-            Math.Abs(camera.Evaluate(6000)) < 0.01f);
-        Check("camera speeds 0.30 / -0.2533 px per tick",
-            Math.Abs(camera.AverageSpeed(1500, 3500) - 0.30f) < 0.0001f &&
-            Math.Abs(camera.AverageSpeed(4500, 6000) + 380f / 1500f) < 0.0001f &&
-            Math.Abs(camera.Speed(2500) - 0.45f) < 0.0001f);
+            Math.Abs(camera.Evaluate(2000) - 380) < 0.01f &&
+            Math.Abs(camera.Evaluate(4000)) < 0.01f);
+        Check("camera speeds 0.30 / -0.19 px per tick (no dwell)",
+            Math.Abs(camera.AverageSpeed(0, 2000) - 0.30f) < 0.0001f &&
+            Math.Abs(camera.AverageSpeed(2000, 4000) + 380f / 2000f) < 0.0001f &&
+            Math.Abs(camera.Speed(1000) - 0.45f) < 0.0001f);
+        Check("intro camera total 4.0 s and no lawn gap",
+            _runtime.IntroEndTick == 4000 && _runtime.SodStartTick == _runtime.IntroEndTick);
 
         Check("sod particles render above SodRoll",
             LevelSceneMath.SodRenderZ("top", 1) > LevelSceneMath.SodRenderZ("top", 0) &&
@@ -1112,27 +1267,56 @@ public partial class LevelScene : Control
         _runtime.TriggerHugeWave();
         Check("hugewave cue persistent recorded", _audio.CueLog.Contains("persistent:hugewave") && _runtime.HugeWaveCueCount == 1);
 
-        _runtime.SeekTo(7000);
+        _runtime.SeekTo(5000);
         Check("lawn lay phase after intro", _runtime.Phase == LevelPhase.LawnLay);
-        Check("sod progress 50% at tick 7000", Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f);
-        Check("mower row2 enters at tick 8200", Math.Abs(_runtime.MowerStartTick(2) - 8200f) < 0.5f);
+        Check("sod progress 50% at tick 5000", Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f);
+        Check("mower row2 enters at tick 6200", Math.Abs(_runtime.MowerStartTick(2) - 6200f) < 0.5f);
         Check("SodRoll visible while rolling", _runtime.SodRollVisible);
         Check("seed bank still hidden during sod", _runtime.SeedBankSlideOffsetY < -1f);
         Check("mower hidden during sod", !_runtime.IsMowerVisible(2));
 
-        _runtime.SeekTo(8300);
+        _runtime.SeekTo(6300);
         Check("seed bank slid in", Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f);
         Check("mower rolling in", _runtime.IsMowerVisible(2) &&
-            Math.Abs(_runtime.MowerX(2) - LevelSceneMath.MowerIntroX(8300, 8200)) < 0.01f);
+            Math.Abs(_runtime.MowerX(2) - LevelSceneMath.MowerIntroX(6300, 6200)) < 0.01f);
         Check("sod complete", Math.Abs(_runtime.SodProgress - 1f) < 0.001f);
 
-        _runtime.SeekTo(8600);
+        Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
+        Check("ready banner is a design override for 1-1",
+            _definition.ReadySetPlant is { Enabled: true } readyOverride &&
+            readyOverride.TextZh.Contains("准备", StringComparison.Ordinal) &&
+            readyOverride.TextEn.Contains("READY", StringComparison.Ordinal));
+        Check("ready banner assets present",
+            _assets.Texture(_definition.ReadySetPlant!.BannerReady) != null &&
+            _assets.Texture(_definition.ReadySetPlant.BannerSet) != null &&
+            _assets.Texture(_definition.ReadySetPlant.BannerPlant) != null);
+
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 200);
+        Check("ready phase before battle", _runtime.Phase == LevelPhase.ReadySetPlant);
+        Check("ready banner visible", _runtime.ReadyBannerVisible);
+        Check("ready set plant sound played",
+            _audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)));
+        _runtime.SeekTo(_runtime.BattleStartTick + 100);
         Check("battle phase", _runtime.Phase == LevelPhase.Battle);
+        Check("phase log Intro->LawnLay->Ready->Battle",
+            _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)));
         Check("preview actors removed at battle start (source)", _runtime.PreviewRemoved && _bridge.ActiveCount == 0);
         Check("battle music started from data", _runtime.BattleMusicStarted &&
             _audio.LastMusicTrack == _definition.Music.Track &&
             Math.Abs(_audio.LastMusicLoopOffset - _definition.Music.LoopOffsetSeconds) < 1e-6);
         Check("preview music faded at source tick", _runtime.PreviewMusicFaded);
+        Check("1-1 single card uses source screen x=95", CardArtRect(0).Position == new Vector2(95, 8));
+        Check("10-slot source x 89..548", SeedPacketX(0, 10) == 89 && SeedPacketX(9, 10) == 548);
+        Check("menu button source rect", MenuRect.Position == new Vector2(681, 0) && MenuRect.Size.X == 117);
+        Check("wave meter hidden before first zombie", !IsFlagMeterVisible());
+        Check("sod particle texture loaded", _sodParticles.Texture != null);
+        Check("wave meter uses original assets",
+            _assets.Texture("FlagMeter.png") != null &&
+            _assets.Texture("FlagMeterParts.png") != null &&
+            _assets.TextureLocalized("FlagMeterLevelProgress.png") != null);
         _runtime.TriggerHugeWave();
         Check("hugewave crosses seasons/phases", _runtime.HugeWaveCueCount == 2 && _audio.PersistentSfxCount >= 2);
         _runtime.CollectSun(25);
@@ -1141,30 +1325,32 @@ public partial class LevelScene : Control
             _runtime.SunParticleBurstCount == 0 &&
             !LevelSceneMath.SunCollect.SpawnsFloatingPlus25 &&
             !LevelSceneMath.SunCollect.SpawnsParticles);
-        Check("phase log Intro->LawnLay->Battle",
-            _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
-            _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)));
-        Check("story label resolves", !string.IsNullOrWhiteSpace(_runtime.HouseLabel));
 
-        // 1-1 battle slice: data-driven card -> P_01 actor, sun collection, Z_01 wave,
-        // shooter projectile pool and damage all run through the actor runtime.
         Check("battle card from seedBank", _runtime.BattleCards.Count == 1 &&
             _runtime.BattleCards[0].SeedId == "PEASHOOTER" &&
             _runtime.BattleCards[0].ActorId == "P_01" &&
             _runtime.BattleCards[0].Cost == 100);
         _runtime.AutoDemo = true;
-        _runtime.SeekTo(_runtime.BattleStartTick + 2450);
+        _runtime.SeekTo(_runtime.BattleStartTick + 4000);
         Check("battle plants two P_01 actors", _runtime.PlantsPlaced >= 2 &&
             _bridge is IActorCombatBridge combatBridge &&
             combatBridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive) >= 2);
         Check("battle first Z_01 wave spawned", _runtime.WaveIndex >= 1 &&
             _bridge.SpawnRequests.Any(request => request.ActorId == "Z_01" && !request.IsPreview));
+        Check("wave meter visible after first wave", IsFlagMeterVisible());
         Check("battle projectile/damage events reached host",
             _runtime.ActorEvents.Any(sceneEvent => sceneEvent.Kind == "Damaged" || sceneEvent.Kind == "Died"));
         Check("sun collection still has no +25/particles",
-            _runtime.SunCollectedCount > 0 && _runtime.SunFloatingTextCount == 0 &&
+            _runtime.SunCollectedCount > 1 && _runtime.SunFloatingTextCount == 0 &&
             _runtime.SunParticleBurstCount == 0);
+        var sunBefore = _runtime.Sun;
+        _runtime.SpawnSun(25, 400f, 200f);
+        Check("sun click starts flight without adding",
+            _runtime.CollectSunAt(new Vector2(400f, 200f)) && _runtime.Sun == sunBefore &&
+            _runtime.Suns.Any(sun => sun.Collected));
+        for (var i = 0; i < 120 && _runtime.Sun == sunBefore; i++)
+            _runtime.Step();
+        Check("sun arrives then adds money", _runtime.Sun >= sunBefore + 25);
 
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
@@ -1255,33 +1441,48 @@ public partial class LevelDrawLayer : Control
     public override void _Draw() => DrawAction?.Invoke(this);
 }
 
-/// <summary>铺草粒子：SodRoll 之后绘制（原版 RENDER_LAYER_TOP order 1）。</summary>
+/// <summary>
+/// 铺草粒子：原版 PARTICLE_SOD_ROLL 在 TOP order1；emitter 随 mSodPosition 从
+/// (35,348) 向右移动（systemField x 0..740, y +30..0），粒子落在卷起的草皮上。
+/// </summary>
 public partial class LevelSodParticleNode : Node2D
 {
     private static readonly Vector2[] Offsets =
     {
-        new(-10, 10), new(-4, 3), new(5, 14), new(12, 1), new(2, 20), new(-14, 18), new(9, 24), new(16, 12),
+        new(0, -28), new(5, -20), new(9, -12), new(12, -2), new(3, -35), new(7, 4),
+        new(14, -6), new(18, -18), new(2, -8), new(10, 8), new(16, 2), new(6, -24),
     };
 
     public Vector2 Origin { get; set; } = new(35, 348);
+    public Vector2 Emitter { get; set; }
     public bool Active { get; set; }
     public float Progress { get; set; }
-    public float RevealWidth { get; set; }
+    public Texture2D? Texture { get; set; }
 
     public override void _Draw()
     {
         if (!Active)
             return;
+        // Fallback only: LevelScene feeds the current SodRoll track point as Emitter,
+        // so dirt stays on the brown rolled strip and never on the revealed lawn.
+        var emitter = Emitter != Vector2.Zero
+            ? Emitter
+            : new Vector2(Origin.X + Progress * 740f + 28f, Origin.Y + (1f - Progress) * 30f);
         for (var i = 0; i < Offsets.Length; i++)
         {
-            var life = Progress * 8f + i * 0.37f;
-            life -= Mathf.Floor(life);
-            var offset = Offsets[i] + new Vector2(0, -life * 26f);
-            var spreadX = (i + 0.5f) / Offsets.Length * Mathf.Max(0f, RevealWidth - 24f);
-            var alpha = Mathf.Clamp(1f - life, 0f, 1f) * 0.9f;
-            var radius = 2.6f + i % 3;
-            offset.X += spreadX;
-            DrawCircle(Origin + offset, radius, new Color(0.46f, 0.34f, 0.18f, alpha));
+            var phase = (Progress * 9f + i * 0.37f) % 1f;
+            var position = emitter + Offsets[i] - new Vector2(phase * 4f, phase * 18f);
+            var alpha = 0.45f + (1f - phase) * 0.55f;
+            var cel = ((int)(Progress * 48f) + i) % 8;
+            if (Texture != null)
+            {
+                DrawTextureRectRegion(Texture, new Rect2(position.X - 16f, position.Y - 16f, 32f, 32f),
+                    new Rect2(cel * 40f, 0f, 40f, 40f), new Color(1f, 1f, 1f, alpha));
+            }
+            else
+            {
+                DrawCircle(position, 3f, new Color(0.46f, 0.34f, 0.18f, alpha));
+            }
         }
     }
 }

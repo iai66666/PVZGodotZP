@@ -273,6 +273,7 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} speed {actor.Speed} is outside [{actor.SpeedMin}, {actor.SpeedMax}].");
 
             ValidateVisual(actor, errors);
+            ValidateAnimation(actor, errors);
             ValidateComponents(actor, errors);
             ValidateAppearance(actor, errors);
         }
@@ -367,6 +368,39 @@ public sealed class ActorCatalog
 
         if (actor.HasComponent("shooter") && !seen.Contains("health"))
             errors.Add($"{actor.Id} shooter must also declare health.");
+    }
+
+    private static void ValidateAnimation(ActorDefinition actor, List<string> errors)
+    {
+        if (actor.Shoot is { } shoot)
+        {
+            if (shoot.Layer is not ("head" or "body"))
+                errors.Add($"{actor.Id} shoot.layer must be 'head' or 'body'.");
+            if (shoot.Rate <= 0f)
+                errors.Add($"{actor.Id} shoot.rate must be > 0.");
+            if (shoot.Counter <= 1)
+                errors.Add($"{actor.Id} shoot.counter must be > 1 (Fire happens at counter==1).");
+            if (shoot.FrameCount <= 0 || shoot.EndFrame < shoot.StartFrame)
+                errors.Add($"{actor.Id} shoot frame range is invalid.");
+            if (shoot.FireFrame > shoot.FrameCount + 0.001f)
+                errors.Add($"{actor.Id} shoot FireFrame {shoot.FireFrame:F2} exceeds frameCount {shoot.FrameCount}.");
+        }
+        else if (actor.HasComponent("shooter"))
+        {
+            errors.Add($"{actor.Id} shooter must declare shoot animation/counter (no fixed-tick fallback).");
+        }
+
+        if (actor.Walk is { } walk)
+        {
+            if (walk.FrameCount < 2 || walk.GroundX.Count != walk.FrameCount)
+                errors.Add($"{actor.Id} walk.groundX must contain exactly frameCount samples.");
+            if (walk.Distance <= 0f || walk.Scale <= 0f)
+                errors.Add($"{actor.Id} walk.distance/scale must be > 0.");
+            if (walk.EndFrame - walk.StartFrame + 1 != walk.FrameCount)
+                errors.Add($"{actor.Id} walk start/end/frameCount are inconsistent.");
+            if (walk.PlantedRanges.Any(r => r.StartFrame < walk.StartFrame || r.EndFrame > walk.EndFrame || r.EndFrame < r.StartFrame))
+                errors.Add($"{actor.Id} walk planted range is outside the animation.");
+        }
     }
 
     private static void ValidateAppearance(ActorDefinition actor, List<string> errors)

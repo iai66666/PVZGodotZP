@@ -94,6 +94,8 @@
 | `attackInterval` | 射击/啃食/产阳光间隔，单位 100 Hz tick |
 | `projectile` | 投射物 id；`NONE` = 非射手 |
 | `muzzle.follow/track/offset` | 真实动画轨锚点；follow=head 时用头部层（含 anim_stem overlay） |
+| `shoot` | 原版射击动画契约：layer/animation/rate/counter；FireFrame = (counter-1)*rate/100；Puff 额外 originX/Y=40,40 |
+| `walk` | 原版 `_ground` 步态契约：start/end/frameCount/distance/groundX/plantedRanges/scale；AnimRate=mVelX*(frames/distance)*47/scale |
 | `reanim` | body/head 定义、idle/shoot/walk/eat/death 动画、隐藏/显示轨、报纸/旗杆附属 |
 | `attachment.track` | 双层植物的头附着轨；空 `reanim.head` 表示复用 body 定义 |
 | `appearance` | 原版 !Rand(5) → 舌头；没有随机 hair |
@@ -200,6 +202,43 @@ var preview = Actor.Spawn(ActorId.Parse("Z_01"), catalog, assets, x, y, row: 2,
 `Actor.IsPreview`/`AiEnabled` 只影响 `ActorSimulation.Step`；`ApplyDamage`、`ApplyChill`、
 `Remove`、`OnActorEvent` 在预览中同样可用（子弹可伤害预览 Actor）。
 
+## 8.1 动画驱动事件（2026-12-14 修正）
+
+证据：`work/pvz_research/rebuild/hud-anim-source.md` §5。
+
+### P_01 / 射手
+
+- 原版 `Plant::FindTargetAndFire`：head `anim_shooting`，`mAnimRate=35`，`mShootingCounter=35`；
+  `UpdateShooting` 每 tick 递减，**counter==1 才 Fire**（约 34 tick 后）。Puff 是 body、rate35/counter29，
+  origin `mX+40,mY+40`。
+- JSON `shoot` 固化这些值：`rate`, `counter`, `startFrame/endFrame/frameCount`；`FireTick=Counter-1`，
+  `FireFrame=FireTick*Rate/100`。P_01 = FireTick 34 / FireFrame 11.9（25 帧动画的第 11.9 帧）。
+- `ShooterComponent` 只启动 `ShotActive` 并逐 tick 推进 `ShotFrame`；到达 FireFrame 时置
+  `ShotReleasePending`。Godot `Actor.SyncVisualFrame` 在**同一帧**把 head 动画 seek 到 `ShotFrame`，
+  采样当前 muzzle，再调用 `ActorSimulation.ReleaseShot`。headless `Actor.Tick` 也会调用
+  `SyncVisualFrame`，所以 SeekTo/无渲染也能在动画帧触发。
+- 子弹不再在 launcher tick 生成；`ShotsFired`/`ShotFrameReached` 事件可验收。
+
+### Z_01 / 步态
+
+- 原版 `UpdateAnimSpeed`：`aDistance=_ground[last].x-_ground[start].x`；
+  `animRate=mVelX*(frameCount/aDistance)*47/scale`；`UpdateWalking` 由 `_ground` 轨速度驱动 X，
+  chilled ×0.5；平台帧 61..66、84..90 不位移。
+- JSON `walk` 从真实 `Zombie.json` 的 `_ground` 44..90 展开 47 个 x 值；`pixelsPerUnit=100/47`。
+- `WalkerComponent` 用**同一个** `WalkFrameCursor` 推进 `_ground` 帧和世界 X；`ZombieActor` 把
+  同一 cursor seek 到 body `anim_walk`，因此脚和 X 不可能各走各的。
+- 攻击/撑杆切换等到下一个 `_ground` 帧事件（`WalkFrame` 变化）再切，不再按任意 tick 切。
+
+### 视觉验收
+
+```
+godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
+  checks=3947 failures=0
+  P_01 30/60fps shot ticks = [35,185,335,485,635,785,935]
+  P_01 FireFrame head=anim_shooting/Cursor≈11.9，muzzle 从帧0到FireFrame移动，projectile 用当前 muzzle
+  Z_01 30/60/144fps 6s 终点 X = 555.7451（同一 _ground cursor）
+```
+
 ## 9. 与 LevelScene 的接口（解耦）
 
 `src/Level/ActorSceneBridge.cs`（level-runtime 负责）实现 `IActorHost`：
@@ -274,19 +313,23 @@ src/Presentation/Reanim/*。
 - Newspaper 断纸后的 anim_gasp 时长、MAD 速度 0.89..0.91 尚未进新组件。
 - 特殊僵尸（矿工/蹦极/气球/巨人/Boss 等）只有通用 walker/armor 数据，特殊行为 TODO。
 - 非射手/特殊植物行为除首批 8 个外仍是 dataOnly。
-- 旧 ZombieGaitAnimator 的 _ground 步态公式尚未迁入新 ZombieActor（当前只用 anim_walk）。
+- _ground 步态已迁入 WalkerComponent；Z_05 撑杆的 anim_run 37 帧/U 30 units 已按同一公式生成，但 61..66/84..90 平台窗只适用于共享 Zombie anim_walk。
 
 ## 13. 已执行验证（2026-12-14）
 
 ```
 dotnet build PVZGodotZP.csproj                 0 warnings / 0 errors
-dotnet test  PVZGodotZP.Core.Tests             126 passed / 0 failed（旧 Simulation 测试已随代码删除）
+dotnet test  PVZGodotZP.Core.Tests             128 passed / 0 failed
 godot --headless --path . res://src/Scenes/LevelScene.tscn -- --selftest
-                                               40 passed / 0 failed（5 个 Z_01 预览 + 2 个 P_01 +
+                                               52 passed / 0 failed（5 个 Z_01 预览 + 2 个 P_01 +
                                                1 个 Z_01 战斗；投射物/伤害/死亡事件已到 host）
 godot --headless --path . res://src/Dev/ActorSmoke.tscn
-                                               P_01 head=true muzzle=true shotHold=true；
-                                               muzzle local (70.28,24.86)->(64.40,18.36)（60 帧）
+                                               P_01 head=true muzzle=true moved=true（60 帧）
+godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
+                                               checks=3947 failures=0；
+                                               P_01 30/60/144fps shots=[35,185,...,935]；
+                                               muzzle 从帧0到 FireFrame 移动；
+                                               Z_01 30/60/144fps 6s X=555.7451（同一 _ground cursor）
 ```
 
 `src/Dev/ActorSmoke.tscn` 是 headless 冒烟工具（60 帧后自退），用于验证同一 `Actor.Spawn`

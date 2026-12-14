@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
+
+namespace PVZGodotZP.Dev;
+
+/// <summary>
+/// Headless visual acceptance: P_01 fires when anim_shooting reaches the original
+/// mShootingCounter FireFrame, and Z_01's rendered _ground cursor is the same cursor
+/// that moves world X. Runs the identical Actor path at 30 and 60 FPS.
+/// </summary>
+public partial class ActorAnimationAcceptance : Node2D
+{
+    private int _failures;
+    private int _checks;
+
+    public override void _Ready()
+    {
+        var assets = new LevelAssets();
+        var catalog = ActorCatalog.LoadEmbedded();
+        var library = assets.ReanimLibrary;
+        if (library is null)
+        {
+            GD.PrintErr("ACTOR ANIM FAIL: no reanim library");
+            GetTree().Quit(1);
+            return;
+        }
+
+        var shots30 = RunShooter(catalog, library, 30, out var muzzle30, out var muzzleMoved30);
+        var shots60 = RunShooter(catalog, library, 60, out var muzzle60, out var muzzleMoved60);
+        var shots144 = RunShooter(catalog, library, 144, out _, out var muzzleMoved144);
+        Check(shots30.SequenceEqual(shots60), $"P_01 shot ticks differ 30/60: [{string.Join(",", shots30)}] vs [{string.Join(",", shots60)}]");
+        Check(shots30.SequenceEqual(shots144), $"P_01 shot ticks differ 30/144: [{string.Join(",", shots30)}] vs [{string.Join(",", shots144)}]");
+        Check(shots30.Count >= 7, "P_01 expected 7 shots in 10s, got " + shots30.Count);
+        // Every shot fires on the same animation frame, so the muzzle must be the same
+        // at each FireFrame; what matters is that it moved from the shot-start frame to FireFrame.
+        Check(muzzleMoved30, "P_01 muzzle did not move from anim frame 0 to FireFrame (30fps)");
+        Check(muzzleMoved60, "P_01 muzzle did not move from anim frame 0 to FireFrame (60fps)");
+        Check(muzzleMoved144, "P_01 muzzle did not move from anim frame 0 to FireFrame (144fps)");
+
+        var gait30 = RunZombie(catalog, library, 30);
+        var gait60 = RunZombie(catalog, library, 60);
+        var gait144 = RunZombie(catalog, library, 144);
+        Check(Math.Abs(gait30 - gait60) < 0.001f, $"Z_01 final X differs 30/60: {gait30:F4} vs {gait60:F4}");
+        Check(Math.Abs(gait30 - gait144) < 0.001f, $"Z_01 final X differs 30/144: {gait30:F4} vs {gait144:F4}");
+
+        GD.Print($"ACTOR ANIM acceptance done checks={_checks} failures={_failures} " +
+                $"shots30=[{string.Join(",", shots30)}] shots60=[{string.Join(",", shots60)}] " +
+                 $"muzzleMoved={muzzleMoved30}/{muzzleMoved60} " +
+                $"zombieX30={gait30:F4} zombieX60={gait60:F4} zombieX144={gait144:F4}");
+        GetTree().Quit(_failures == 0 ? 0 : 1);
+    }
+
+    private List<long> RunShooter(ActorCatalog catalog, Presentation.Reanim.ReanimAssetLibrary library, int fps,
+        out List<float> muzzles, out bool muzzleMoved)
+    {
+        var definition = catalog.GetPlant(0);
+        var shoot = definition.Shoot!;
+        var host = new Host(11)
+        {
+            Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
+        };
+        var actor = Actor.Spawn(ActorId.Parse("P_01"), catalog, library, 40f, 280f, 2,
+            aiEnabled: true, isPreview: false, host: host, handle: 1);
+        var clock = new ActorFrameClock();
+        var shotTicks = new List<long>();
+        muzzles = new List<float>();
+        muzzleMoved = false;
+        var lastCount = 0;
+        long simulationTick = 0;
+        var shotStartMuzzle = new Vector2(actor.State.MuzzleLocalX, actor.State.MuzzleLocalY);
+
+        for (var frame = 0; frame < fps * 10; frame++)
+        {
+            var steps = clock.Advance(1d / fps);
+            for (var step = 0; step < steps; step++)
+            {
+                simulationTick++;
+                host.Tick = (int)simulationTick;
+                actor.Tick(host);
+                actor.SyncVisualFrame();
+                if (actor.State.ShotActive && actor.State.ShotTick == 0)
+                    shotStartMuzzle = new Vector2(actor.State.MuzzleLocalX, actor.State.MuzzleLocalY);
+
+                if (host.Projectiles.Count == lastCount)
+                    continue;
+
+                lastCount = host.Projectiles.Count;
+                shotTicks.Add(simulationTick);
+                muzzles.Add(actor.State.MuzzleLocalX);
+                var muzzleNow = new Vector2(actor.State.MuzzleLocalX, actor.State.MuzzleLocalY);
+                if ((muzzleNow - shotStartMuzzle).Length() > 0.01f)
+                    muzzleMoved = true;
+                var head = actor.Sprite?.Head;
+                Check(actor.State.ShotTick == shoot.FireTick,
+                    $"P_01 fire tick counter {actor.State.ShotTick} != {shoot.FireTick}");
+                Check(actor.State.ShotFrame >= shoot.FireFrame - 0.001f,
+                    $"P_01 fire frame {actor.State.ShotFrame:F2} < {shoot.FireFrame:F2}");
+                Check(head?.CurrentAnimation?.Name == shoot.Animation,
+                    "P_01 head is not playing anim_shooting at FireFrame");
+                Check(head is not null && Math.Abs(head.Cursor - actor.State.ShotFrame) < 0.15f,
+                    $"P_01 visual head frame {head?.Cursor:F2} != counter frame {actor.State.ShotFrame:F2}");
+                var projectile = host.Projectiles[^1];
+                Check(Math.Abs(projectile.X - (actor.WorldX + actor.State.MuzzleLocalX)) < 0.01f,
+                    "P_01 projectile X is not the current muzzle X");
+                Check(Math.Abs(projectile.Y - (actor.WorldY + actor.State.MuzzleLocalY)) < 0.01f,
+                    "P_01 projectile Y is not the current muzzle Y");
+            }
+        }
+
+        return shotTicks;
+    }
+
+    private float RunZombie(ActorCatalog catalog, Presentation.Reanim.ReanimAssetLibrary library, int fps)
+    {
+        var definition = catalog.GetZombie(0);
+        var walk = definition.Walk!;
+        var host = new Host(13);
+        var actor = Actor.Spawn(ActorId.Parse("Z_01"), catalog, library, 700f, 280f, 2,
+            aiEnabled: true, isPreview: false, host: host, handle: 2);
+        var clock = new ActorFrameClock();
+        var lastFrame = actor.State.WalkFrame;
+        var lastX = actor.WorldX;
+        var checkedVisual = 0;
+
+        for (var frame = 0; frame < fps * 6; frame++)
+        {
+            var steps = clock.Advance(1d / fps);
+            for (var step = 0; step < steps; step++)
+            {
+                host.Tick = (int)clock.Tick;
+                actor.Tick(host);
+                actor.SyncVisualFrame();
+                var body = actor.Sprite?.Body;
+                if (body is null)
+                    continue;
+
+                Check(body.CurrentAnimation?.Name == walk.Animation,
+                    "Z_01 body is not playing anim_walk");
+                Check(Math.Abs(body.Cursor - actor.State.WalkFrameCursor) < 0.15f,
+                    $"Z_01 visual _ground cursor {body.Cursor:F2} != state cursor {actor.State.WalkFrameCursor:F2}");
+                checkedVisual++;
+
+                var frameChanged = actor.State.WalkFrame != lastFrame;
+                if (frameChanged)
+                {
+                    var planted = walk.IsPlantedLocal(lastFrame) || walk.IsPlantedLocal(actor.State.WalkFrame);
+                    if (planted)
+                    {
+                        Check(Math.Abs(actor.WorldX - lastX) < 0.001f,
+                            $"Z_01 moved on planted frame {walk.StartFrame + lastFrame}");
+                    }
+                    else if (actor.State.WalkFrame != 0)
+                    {
+                        var expected = -(walk.GroundX[actor.State.WalkFrame] - walk.GroundX[lastFrame]) * walk.PixelsPerUnit;
+                        Check(Math.Abs((actor.WorldX - lastX) - expected) < 0.001f,
+                            $"Z_01 world delta {actor.WorldX - lastX:F4} != _ground delta {expected:F4} at frame {walk.StartFrame + lastFrame}");
+                    }
+                }
+
+                lastFrame = actor.State.WalkFrame;
+                lastX = actor.WorldX;
+            }
+        }
+
+        Check(checkedVisual > 100, "Z_01 visual cursor was not sampled");
+        Check(actor.WorldX < 700f, "Z_01 did not move");
+        return actor.WorldX;
+    }
+
+    private void Check(bool condition, string message)
+    {
+        _checks++;
+        if (condition)
+            return;
+        _failures++;
+        GD.PrintErr("ACTOR ANIM FAIL: " + message);
+    }
+
+    private sealed class Host : IActorHost
+    {
+        public Host(uint seed) => Rng = new Mt19937(seed);
+
+        public int Tick { get; set; }
+        public bool IsNight { get; set; } = true;
+        public Mt19937 Rng { get; }
+        public ActorTarget? Zombie { get; set; }
+        public List<ProjectileRequest> Projectiles { get; } = new();
+        public List<ActorEvent> Events { get; } = new();
+
+        public float GetRowY(int row) => 80f + row * 100f - 40f;
+
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
+        {
+            target = Zombie.GetValueOrDefault();
+            return Zombie.HasValue;
+        }
+
+        public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
+        {
+            target = default;
+            return false;
+        }
+
+        public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) =>
+            Projectiles.Add(new ProjectileRequest(owner.Handle, owner.ActorId, projectile.Id, projectile.Damage, x, y, row, direction));
+
+        public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) { }
+        public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) { }
+        public void SunRequest(ActorInstance source, int value, float x, float y) { }
+        public void ChompRequest(ActorInstance source, ActorTarget target) { }
+        public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
+        public void PlayCue(string cue) { }
+    }
+}

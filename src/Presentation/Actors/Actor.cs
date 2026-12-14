@@ -23,6 +23,7 @@ public abstract partial class Actor : Node2D
     public ReanimAssetLibrary Assets { get; private set; } = null!;
     public ActorSprite? Sprite { get; private set; }
     public string? IdleAnimationOverride { get; private set; }
+    private bool _wasShotActive;
 
     public long Handle => State.Handle;
     public ActorId ActorId => State.ActorId;
@@ -90,6 +91,7 @@ public abstract partial class Actor : Node2D
                 Sprite.PlayBody(idleAnimation, true, force: true);
             if (Sprite.TryGetMuzzleLocal(out var muzzle))
                 state.SetVisualMuzzle(muzzle.X, muzzle.Y);
+            state.VisualBound = true;
         }
 
         OnBound();
@@ -102,26 +104,55 @@ public abstract partial class Actor : Node2D
 
     public override void _Process(double delta)
     {
+        _ = delta;
+        SyncVisualFrame();
+    }
+
+    /// <summary>
+    /// Advance/present one visual frame from the current state. The headless animation
+    /// acceptance harness calls this explicitly so 30/60 FPS runs are deterministic.
+    /// </summary>
+    public void SyncVisualFrame()
+    {
         if (State is null)
             return;
 
         Position = new Vector2(State.X, State.Y);
         Sprite?.SetVariant(State.Variant);
-        if (Sprite is not null && Sprite.TryGetMuzzleLocal(out var muzzle))
-            State.SetVisualMuzzle(muzzle.X, muzzle.Y);
 
         ApplyVisualState();
+
+        var shoot = State.Definition.Shoot;
+        var shotActive = State.ShotActive && shoot is not null;
+        if (shotActive && Sprite is not null)
+            Sprite.SeekShootFrame(shoot!, State.ShotFrame);
+        else if (_wasShotActive && Sprite is not null)
+            Sprite.EndShootSeek(shoot);
+        _wasShotActive = shotActive;
+
+        if (Sprite is not null && Sprite.TryGetMuzzleLocal(out var muzzle))
+        {
+            State.SetVisualMuzzle(muzzle.X, muzzle.Y);
+            if (State.ShotReleasePending)
+                ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
+        }
     }
 
     public virtual void ApplyVisualState() { }
 
     /// <summary>Advance the actor's AI for exactly one 100 Hz tick (LevelScene owns the clock).</summary>
-    public void Tick() => ActorSimulation.Step(State, Host);
+    public void Tick()
+    {
+        ActorSimulation.Step(State, Host);
+        // Animation drives the release even in a headless SeekTo loop where no _Process runs.
+        SyncVisualFrame();
+    }
 
     public void Tick(IActorHost host)
     {
         Host = host ?? throw new ArgumentNullException(nameof(host));
         ActorSimulation.Step(State, Host);
+        SyncVisualFrame();
     }
 
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal) =>

@@ -85,6 +85,10 @@ public sealed class ActorDefinition
     public string Projectile { get; set; } = "NONE";
 
     public MuzzleDefinition? Muzzle { get; set; }
+    /// <summary>Shooting animation/counter contract (original Plant::FindTargetAndFire / UpdateShooting).</summary>
+    public ShootDefinition? Shoot { get; set; }
+    /// <summary>Zombie _ground gait contract (original UpdateAnimSpeed / UpdateWalking).</summary>
+    public WalkDefinition? Walk { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
     public AttachmentDefinition? Attachment { get; set; }
     public AppearanceDefinition? Appearance { get; set; }
@@ -186,6 +190,87 @@ public sealed class AppearanceDefinition
     public List<string> ForcedHiddenTracks { get; set; } = new();
 
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Original shooting contract. P_01: head anim_shooting, mAnimRate=35, mShootingCounter=35,
+/// UpdateShooting fires when counter reaches 1 (34 ticks after start). The bullet uses the
+/// muzzle sampled at that animation frame, not the launcher tick that started the animation.
+/// </summary>
+public sealed class ShootDefinition
+{
+    /// <summary>"head" (Pea/SnowPea/Repeater) or "body" (Puff-shroom).</summary>
+    public string Layer { get; set; } = "head";
+
+    public string Animation { get; set; } = "anim_shooting";
+    public int StartFrame { get; set; }
+    public int EndFrame { get; set; }
+    public int FrameCount { get; set; }
+
+    /// <summary>Reanim playback rate in frames/second (Plant::FindTargetAndFire mAnimRate).</summary>
+    public float Rate { get; set; } = 35f;
+
+    /// <summary>Original mShootingCounter at FindTargetAndFire.</summary>
+    public int Counter { get; set; } = 35;
+
+    /// <summary>Optional second launch delay from the same launch counter (Repeater source: 150-25=125).</summary>
+    public int SecondaryStartDelayTicks { get; set; }
+
+    /// <summary>Fire when the 100 Hz counter reaches 1; equals Counter-1 elapsed ticks.</summary>
+    [JsonIgnore]
+    public int FireTick => Math.Max(0, Counter - 1);
+
+    /// <summary>Animation-local frame at FireTick; equality is the visual acceptance point.</summary>
+    [JsonIgnore]
+    public float FireFrame => FireTick * Rate / 100f;
+
+    /// <summary>Optional fixed world-origin offset (Puff-shroom mX+40,mY+40). Null = sampled muzzle.</summary>
+    public float? OriginX { get; set; }
+    public float? OriginY { get; set; }
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Zombie walk contract from the real _ground track. UpdateAnimSpeed:
+/// animRate = mVelX * (frameCount / distance) * 47 / scale; UpdateWalking moves from the
+/// same cursor, so the feet and world X cannot diverge (platform frames hold X).
+/// </summary>
+public sealed class WalkDefinition
+{
+    public string Animation { get; set; } = "anim_walk";
+    public int StartFrame { get; set; } = 44;
+    public int EndFrame { get; set; } = 90;
+    public int FrameCount { get; set; } = 47;
+    /// <summary>_ground[last].x - _ground[start].x in reanim units.</summary>
+    public float Distance { get; set; } = 49.8f;
+
+    /// <summary>Expanded _ground X per local frame (0..FrameCount-1).</summary>
+    public List<float> GroundX { get; set; } = new();
+
+    /// <summary>Global frame ranges where the feet are planted (no X delta).</summary>
+    public List<WalkPlantedRange> PlantedRanges { get; set; } = new();
+
+    /// <summary>Original mScaleZombie divider in UpdateAnimSpeed.</summary>
+    public float Scale { get; set; } = 1f;
+
+    /// <summary>100 / 47 converts reanim _ground units to board pixels (source 47 constant).</summary>
+    public float PixelsPerUnit { get; set; } = 100f / 47f;
+
+    public string Evidence { get; set; } = string.Empty;
+
+    public bool IsPlantedGlobal(int frame) => PlantedRanges.Exists(r => frame >= r.StartFrame && frame <= r.EndFrame);
+
+    public bool IsPlantedLocal(int localFrame) => IsPlantedGlobal(StartFrame + localFrame);
+
+    public float AnimRateFps(float speed) =>
+        Distance <= 1e-6f ? 0f : speed * (FrameCount / Distance) * 47f / Math.Max(0.0001f, Scale);
+}
+
+public sealed class WalkPlantedRange
+{
+    public int StartFrame { get; set; }
+    public int EndFrame { get; set; }
 }
 
 public sealed class ComponentDefinition

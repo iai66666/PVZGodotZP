@@ -69,16 +69,14 @@ internal static class LevelJsonTestHelper
         };
         level["intro"] = new JsonObject
         {
-            ["durationTicks"] = 8550,
+            ["durationTicks"] = 4000,
             ["camera"] = new JsonObject
             {
                 ["easing"] = "easeInOut",
                 ["keyframes"] = new JsonArray(
                     new JsonObject { ["tick"] = 0, ["x"] = -220 },
-                    new JsonObject { ["tick"] = 1500, ["x"] = -220 },
-                    new JsonObject { ["tick"] = 3500, ["x"] = 380 },
-                    new JsonObject { ["tick"] = 4500, ["x"] = 380 },
-                    new JsonObject { ["tick"] = 6000, ["x"] = 0 }),
+                    new JsonObject { ["tick"] = 2000, ["x"] = 380 },
+                    new JsonObject { ["tick"] = 4000, ["x"] = 0 }),
             },
             ["streetZombies"] = new JsonObject
             {
@@ -105,7 +103,7 @@ internal static class LevelJsonTestHelper
                 ["loopOffsetSeconds"] = 3.598844,
                 ["volumeDb"] = 0,
                 ["fadeInTicks"] = 0,
-                ["fadeOutStartTick"] = 6550,
+                ["fadeOutStartTick"] = 4550,
                 ["fadeOutTicks"] = 200,
             },
             ["hugeWaveSound"] = "hugewave.ogg",
@@ -125,8 +123,8 @@ internal static class LevelJsonTestHelper
             }),
             ["sodRoll"] = new JsonObject
             {
-                ["startTick"] = 6000,
-                ["endTick"] = 8000,
+                ["startTick"] = 4000,
+                ["endTick"] = 6000,
                 ["reanim"] = "SodRoll",
                 ["x"] = 0,
                 ["y"] = 0,

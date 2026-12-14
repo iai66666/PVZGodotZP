@@ -817,6 +817,22 @@ public sealed class LevelReadySetPlantDefinition
     public int X { get; set; } = 400;
 
     public int Y { get; set; } = 324;
+
+    /// <summary>READY 横幅原始图（12 fps 阶段：0-5 Ready / 6-11 Set / 12-21 Plant）。</summary>
+    public string BannerReady { get; set; } = "StartReady.png";
+
+    public string BannerSet { get; set; } = "StartSet.png";
+
+    public string BannerPlant { get; set; } = "StartPlant.png";
+
+    /// <summary>中文字幕（设计覆盖；1-1 原版无 ReadySetPlant）。</summary>
+    public string TextZh { get; set; } = "准备！安放！种植！";
+
+    /// <summary>英文字幕。</summary>
+    public string TextEn { get; set; } = "READY! SET! PLANT!";
+
+    /// <summary>字幕中心 Y。</summary>
+    public int SubtitleY { get; set; } = 390;
 }
 
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>

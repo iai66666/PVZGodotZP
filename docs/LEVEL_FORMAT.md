@@ -269,7 +269,7 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 | `background` | object? | `texture` / `offsetX` / `offsetY` / `cameraX`；缺省回落 `presentation` |
 | `intro.camera.easing` | string | `linear` / `easeInOut`（原版 AnimateCurve EASE_IN_OUT） |
 | `intro.camera.keyframes[]` | object[] | `tick` + `x`；tick 严格递增、首帧为 0；单位为原版 CutScene 时间（100 Hz 每步 +10，等价 ms） |
-| `intro.durationTicks` | int | 0 = 由相机/铺草/READY 推导；1-1 = 8550 |
+| `intro.durationTicks` | int | 0 = 由相机/铺草/READY 推导；1-1 = 4000（4.0s 预览；SOD 紧接 4000 开始） |
 | `intro.streetZombies` | object? | `type`（ActorId，如 Z_01）/`count`/`gridColumns`/`gridRows`/`originX`/`originY`/`stepX`/`stepY`/`oddColumnYOffset`/`jitterX`/`jitterY`/`idleAnimation`/`aiEnabled`/`removeWhenIntroEnds`/`hideTracks` |
 | `intro.houseLabel` | object? | `textKey`（PLAYERS_HOUSE）/`x`/`y`/`fadeOutTick`/`fadeDurationTicks`/`scale` |
 | `intro.music` | object? | `track`（AudioDirector 曲 id）/`fromStart`/`loopOffsetSeconds`/`volumeDb`/`fadeInTicks`/`fadeOutStartTick`/`fadeOutTicks` |
@@ -279,7 +279,7 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 | `lawn.sodRoll` | object? | `startTick`/`endTick`/`reanim`/`x`/`y`/`layer`/`order`/`foley`/`foleyVolumeDb` |
 | `lawn.particles[]` | object[] | `effect`/`x`/`y`/`layer`/`order`；同层 order 必须大于 SodRoll（原版 0/1） |
 | `chooser` | object? | `enabled`/`required`/`pool`/`music`；enabled=true 时 seedBank.mode 必须为 chooser；1-1 enabled=false |
-| `readySetPlant` | object? | `enabled`/`durationTicks`/`cue`/`reanim`/`x`/`y`；1-1 enabled=false（source 无 READY SET PLANT） |
+| `readySetPlant` | object? | `enabled`/`durationTicks`/`cue`/`reanim`/`x`/`y`/`bannerReady`/`bannerSet`/`bannerPlant`/`textZh`/`textEn`/`subtitleY`；1-1 enabled=true 是用户要求的设计覆盖（source 首通 level<=2 为 0） |
 
 校验（`LevelValidator.ValidateV3`）：相机首帧 0/严格递增/范围、街道 5x5 去重与容量、
 铺草行范围/playableRows 覆盖/同层粒子 order、chooser 与 seedBank 一致性、READY 时长/音效。

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Startup;
@@ -99,6 +100,7 @@ public sealed class StartupAssets
     public StartupAssets()
     {
         RootPath = ResolveRoot();
+        AudioDirector.Instance?.RegisterAssetRoot(RootPath);
         if (!Directory.Exists(RootPath))
         {
             Errors.Add($"startup_slice root does not exist: {RootPath}");

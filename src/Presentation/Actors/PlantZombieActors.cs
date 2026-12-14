@@ -64,7 +64,14 @@ public sealed partial class PlantActor : Actor
         }
     }
 
-    public override void OnShot() => Sprite?.PlayShoot();
+    public override void OnShot()
+    {
+        if (State.Definition.Shoot is null)
+            Sprite?.PlayShoot();
+    }
+
+    // The shooter path now seeks anim_shooting to the exact FireFrame; only the
+    // legacy/data-only path falls back to restarting the shoot animation on the event.
 }
 
 /// <summary>Zombie actor. Walk/eat/death/vault and tongue variant are all state-driven.</summary>
@@ -98,6 +105,7 @@ public sealed partial class ZombieActor : Actor
 
         if (State.IsPreview)
         {
+            Sprite.EndWalkSeek();
             if (!string.IsNullOrWhiteSpace(IdleAnimationOverride))
                 Sprite.PlayBody(IdleAnimationOverride, true);
             return;
@@ -105,6 +113,7 @@ public sealed partial class ZombieActor : Actor
 
         if (State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
+            Sprite.EndWalkSeek();
             Sprite.PlayDeath();
             return;
         }
@@ -115,12 +124,14 @@ public sealed partial class ZombieActor : Actor
         switch (State.Phase)
         {
             case ActorPhase.Attacking:
+                Sprite.EndWalkSeek();
                 if (_paperBroken)
                     Sprite.PlayEatNoPaper();
                 else
                     Sprite.PlayEat();
                 break;
             case ActorPhase.Vaulting:
+                Sprite.EndWalkSeek();
                 if (!_vaulting)
                 {
                     _vaulting = true;
@@ -131,6 +142,12 @@ public sealed partial class ZombieActor : Actor
                 break;
             default:
                 _vaulting = false;
+                if (State.GaitDriven && State.Definition.Walk is { } walk)
+                {
+                    Sprite.SeekWalkFrame(walk.Animation, State.WalkFrameCursor);
+                    break;
+                }
+                Sprite.EndWalkSeek();
                 if (_paperBroken)
                     Sprite.PlayWalkNoPaper();
                 else

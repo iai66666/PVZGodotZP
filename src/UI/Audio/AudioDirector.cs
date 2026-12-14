@@ -203,6 +203,8 @@ public partial class AudioDirector : Node
     private readonly List<AudioStreamPlayer> _clicks = new();
     private readonly Dictionary<string, AudioStreamPlayer> _persistent = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AudioStream> _streams = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _assetRoots = new();
+    private readonly HashSet<string> _missingSfxWarned = new(StringComparer.OrdinalIgnoreCase);
     private readonly Burst _burst = new();
     private readonly RandomNumberGenerator _rng = new();
     private int _sfxCursor;
@@ -225,8 +227,10 @@ public partial class AudioDirector : Node
         for (var i = 0; i < ClickVoices; i++) _clicks.Add(MakePlayer("UiClick" + i, SfxBus));
         _clickStream = LoadSfxStream("buttonclick.ogg");
 
-        GD.Print($"[AUDIO] AudioDirector ready busMusic={AudioServer.GetBusIndex(new StringName(MusicBus))} " +
-                 $"busSfx={AudioServer.GetBusIndex(new StringName(SfxBus))} click={_clickStream != null}");
+        var musicIndex = AudioServer.GetBusIndex(new StringName(MusicBus));
+        var sfxIndex = AudioServer.GetBusIndex(new StringName(SfxBus));
+        GD.Print($"[AUDIO] AudioDirector ready busMusic={musicIndex}({AudioServer.GetBusVolumeDb(musicIndex):F1}dB) " +
+                 $"busSfx={sfxIndex}({AudioServer.GetBusVolumeDb(sfxIndex):F1}dB) click={_clickStream != null}");
     }
 
     public override void _Process(double delta)
@@ -273,7 +277,8 @@ public partial class AudioDirector : Node
         var stream = state.Stream ?? LoadMusicStream(state.Track, state.Path);
         if (stream == null)
         {
-            GD.PushWarning($"[AUDIO] missing music: track={state.Track} path={state.Path}");
+            GD.PushWarning($"[AUDIO] missing music: track={state.Track} path={state.Path} " +
+                           $"roots={string.Join(" | ", _assetRoots)}");
             return;
         }
         ApplyLoop(stream, state);
@@ -296,6 +301,9 @@ public partial class AudioDirector : Node
         if (_music != null && _music != next)
             FadeTo(_music, 0f, state.FadeSeconds, stopWhenDone: true);
 
+        GD.Print($"[AUDIO] music start track={state.Track} loopOffset={state.LoopOffsetSeconds:F6} " +
+                 $"startAt={state.StartAtSeconds:F2} vol={state.VolumeDb:F1}dB fade={state.FadeSeconds:F2}s " +
+                 $"layers={state.Layers.Count}");
         _music = next;
         _music.Stream = stream;
         _music.VolumeDb = SilentDb;
@@ -403,11 +411,12 @@ public partial class AudioDirector : Node
         if (layered)
         {
             var night = track.Contains("night", StringComparison.OrdinalIgnoreCase);
-            var layerDir = Path.Combine(Globalize("res://assets_local/generated/battle_all"),
+            var layerRoot = FindRoot("battle_all");
+            var layerDir = layerRoot == null ? null : Path.Combine(layerRoot,
                 "sounds", night ? "bgm_layers_night" : "bgm_layers");
-            var basePath = Path.Combine(layerDir, "melody.ogg");
-            var baseStream = File.Exists(basePath) ? LoadStream(basePath) : null;
-            if (baseStream != null)
+            var basePath = layerDir == null ? null : Path.Combine(layerDir, "melody.ogg");
+            var baseStream = basePath != null && File.Exists(basePath) ? LoadStream(basePath) : null;
+            if (baseStream != null && layerDir != null)
             {
                 var layers = new List<MusicLayerState>();
                 foreach (var name in night ? new[] { "drums" } : new[] { "drums", "hihats" })
@@ -543,6 +552,9 @@ public partial class AudioDirector : Node
 
     public void PlayUiClick()
     {
+        // The real asset root is registered after autoload _Ready (MenuAssets/LevelAssets);
+        // retry lazily so the first click after a scene switch is audible.
+        _clickStream ??= LoadSfxStream("buttonclick.ogg");
         if (_clickStream == null)
         {
             if (!_uiClickWarned)
@@ -558,6 +570,7 @@ public partial class AudioDirector : Node
         player.VolumeDb = 0f;
         player.PitchScale = 1f;
         player.Play();
+        GD.Print("[AUDIO] ui click");
     }
 
     public void StopSfx(string key)
@@ -670,39 +683,131 @@ public partial class AudioDirector : Node
         ogg.LoopOffset = (float)state.LoopOffsetSeconds;
     }
 
-    private static string Globalize(string resPath) => ProjectSettings.GlobalizePath(resPath);
-
-    public static string? ResolveMusicPath(string track, string? preferredRoot = null)
+    private static string ToAbsolute(string path)
     {
-        foreach (var root in EnumerateRoots(preferredRoot))
+        if (path.StartsWith("res://", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("user://", StringComparison.OrdinalIgnoreCase))
+            return ProjectSettings.GlobalizePath(path);
+        if (Path.IsPathRooted(path)) return Path.GetFullPath(path);
+        return Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
+    }
+
+    /// <summary>
+    /// Registers the runtime asset root used by MenuAssets/StartupAssets/LevelAssets.
+    /// The exported r12 build keeps every sound under a single startup_slice root, so
+    /// hard-coded res://assets_local paths miss it entirely. Also adds existing sibling
+    /// roots (battle_1_1 / battle_all) for the editor layout.
+    /// </summary>
+    public void RegisterAssetRoot(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return;
+        var full = ToAbsolute(root!);
+        if (!Directory.Exists(full))
         {
-            foreach (var sub in new[] { "bgm", "bgm_layers", "bgm_layers_night" })
+            GD.PushWarning($"[AUDIO] asset root missing: {full}");
+            return;
+        }
+        var changed = AddRoot(full);
+        var parent = Path.GetDirectoryName(full);
+        if (parent != null)
+        {
+            foreach (var sibling in new[] { "battle_1_1", "battle_all", "startup_slice" })
             {
-                var path = Path.Combine(Globalize(root), "sounds", sub, track + ".ogg");
-                if (File.Exists(path)) return path;
+                var path = Path.Combine(parent, sibling);
+                if (Directory.Exists(path)) changed |= AddRoot(path);
             }
+        }
+        if (changed)
+            GD.Print($"[AUDIO] asset roots: {string.Join(" | ", _assetRoots)}");
+    }
+
+    private bool AddRoot(string root)
+    {
+        if (_assetRoots.Contains(root, StringComparer.OrdinalIgnoreCase)) return false;
+        _assetRoots.Add(root);
+        return true;
+    }
+
+    private string? FindRoot(string suffix)
+    {
+        foreach (var root in _assetRoots)
+            if (root.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return root;
+        if (_assetRoots.Count > 0) return null;
+        foreach (var root in Roots)
+        {
+            var abs = ToAbsolute(root);
+            if (abs.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && Directory.Exists(abs)) return abs;
         }
         return null;
     }
 
-    public static string? ResolveSfxPath(string id)
+    public string? ResolveMusicPath(string track, string? preferredRoot = null)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredRoot))
+        {
+            var found = TryMusicUnder(ToAbsolute(preferredRoot!), track);
+            if (found != null) return found;
+        }
+        var roots = RootList();
+        if (track.StartsWith("mainmusic", StringComparison.OrdinalIgnoreCase))
+            roots.Sort((a, b) => RootRank(a).CompareTo(RootRank(b)));
+        foreach (var root in roots)
+        {
+            var found = TryMusicUnder(root, track);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static string? TryMusicUnder(string root, string track)
+    {
+        foreach (var sub in new[] { "bgm", "bgm_layers", "bgm_layers_night" })
+        {
+            var path = Path.Combine(root, "sounds", sub, track + ".ogg");
+            if (File.Exists(path)) return path;
+        }
+        return null;
+    }
+
+    private static void AddCandidate(List<string> roots, string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root)) return;
+        var abs = ToAbsolute(root!);
+        if (!roots.Contains(abs, StringComparer.OrdinalIgnoreCase)) roots.Add(abs);
+    }
+
+    private static int RootRank(string root)
+    {
+        if (root.EndsWith("battle_1_1", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (root.EndsWith("battle_all", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (root.EndsWith("startup_slice", StringComparison.OrdinalIgnoreCase)) return 2;
+        return 3;
+    }
+
+    private List<string> RootList()
+    {
+        var roots = new List<string>();
+        foreach (var root in _assetRoots) AddCandidate(roots, root);
+        // A registered runtime root is authoritative (export builds keep all sounds in
+        // startup_slice and do not ship res://assets_local defaults).
+        if (roots.Count == 0)
+            foreach (var root in Roots) AddCandidate(roots, root);
+        return roots;
+    }
+
+    public string? ResolveSfxPath(string id)
     {
         var file = id.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) ? id : id + ".ogg";
-        foreach (var root in Roots)
+        var roots = RootList();
+        foreach (var root in roots)
         {
             foreach (var sub in new[] { "sounds", Path.Combine("sounds", "menu"), Path.Combine("sounds", "bgm") })
             {
-                var path = Path.Combine(Globalize(root), sub, file);
+                var path = Path.Combine(root, sub, file);
                 if (File.Exists(path)) return path;
             }
         }
         return null;
-    }
-
-    private static IEnumerable<string> EnumerateRoots(string? preferredRoot)
-    {
-        if (!string.IsNullOrWhiteSpace(preferredRoot)) yield return preferredRoot!;
-        foreach (var root in Roots) yield return root;
     }
 
     private AudioStream? LoadMusicStream(string track, string? path)
@@ -711,13 +816,22 @@ public partial class AudioDirector : Node
         if (string.IsNullOrWhiteSpace(full))
             full = ResolveMusicPath(track);
         if (string.IsNullOrWhiteSpace(full)) return null;
-        return LoadStream(full);
+        var stream = LoadStream(full);
+        if (stream != null)
+            GD.Print($"[AUDIO] music file track={track} path={full}");
+        return stream;
     }
 
     private AudioStream? LoadSfxStream(string id)
     {
         var path = ResolveSfxPath(id);
-        return path == null ? null : LoadStream(path);
+        if (path == null)
+        {
+            if (_missingSfxWarned.Add(id))
+                GD.PushWarning($"[AUDIO] missing sfx: {id} roots={string.Join(" | ", _assetRoots)}");
+            return null;
+        }
+        return LoadStream(path);
     }
 
     private AudioStream? LoadStream(string path)
@@ -726,7 +840,7 @@ public partial class AudioDirector : Node
         if (_streams.TryGetValue(key, out var cached) && GodotObject.IsInstanceValid(cached)) return cached;
         try
         {
-            var full = path.StartsWith("res://", StringComparison.OrdinalIgnoreCase) ? Globalize(path) : path;
+            var full = ToAbsolute(path);
             var stream = AudioStreamOggVorbis.LoadFromFile(full);
             if (stream == null) return null;
             _streams[key] = stream;

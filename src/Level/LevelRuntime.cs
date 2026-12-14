@@ -318,7 +318,11 @@ public sealed class LevelRuntime : IActorSceneHost
                     _readyCuePlayed = true;
                     var ready = Definition.ReadySetPlant;
                     if (ready is { Enabled: true })
+                    {
+                        GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
+                                 $"subtitle={(string.IsNullOrWhiteSpace(ready.TextZh) ? ready.TextEn : ready.TextZh)}");
                         Audio.PlaySfx(ready.Cue, 0f);
+                    }
                 }
                 if (TimelineTick >= _battleStartTick)
                     StartBattle();
@@ -663,12 +667,12 @@ public sealed class LevelRuntime : IActorSceneHost
         for (var i = 0; i < _suns.Count; i++)
         {
             var sun = _suns[i];
+            if (sun.Collected)
+                continue;
             if (new Vector2(sun.X, sun.Y).DistanceTo(position) > 34f)
                 continue;
-            _battleSun += sun.Value;
-            _suns.RemoveAt(i);
-            SunCollectedCount++;
-            Audio.PlayCue("sun_collected");
+            // Coin::UpdateCollected: fly to (15,0); AddSunMoney only after distance < 8.
+            _suns[i] = sun with { Collected = true };
             return true;
         }
         return false;
@@ -676,7 +680,7 @@ public sealed class LevelRuntime : IActorSceneHost
 
     public void SpawnSun(int value, float worldX, float worldY)
     {
-        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false));
+        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false));
     }
 
     private void UpdateBattle()
@@ -703,6 +707,22 @@ public sealed class LevelRuntime : IActorSceneHost
         for (var i = _suns.Count - 1; i >= 0; i--)
         {
             var sun = _suns[i];
+            if (sun.Collected)
+            {
+                var dx = 15f - sun.X;
+                var dy = 0f - sun.Y;
+                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                if (distance < 8f)
+                {
+                    _battleSun += sun.Value;
+                    _suns.RemoveAt(i);
+                    SunCollectedCount++;
+                    Audio.PlayCue("sun_collected");
+                    continue;
+                }
+                _suns[i] = sun with { X = sun.X + dx / 21f, Y = sun.Y + dy / 21f };
+                continue;
+            }
             if (sun.Falling)
             {
                 var y = sun.Y + (sun.VelocityY <= 0f ? 0.67f : sun.VelocityY);
@@ -731,22 +751,20 @@ public sealed class LevelRuntime : IActorSceneHost
             : 0;
         var x = 60 + _rng.NextBelow(680);
         var targetY = BoardGeometry.GridToPixelY(0, row, Plan.Terrain) + 60;
-        _suns.Add(new SunToken(_nextSunId++, x, -40f, targetY, 0.67f, 25, 0, true));
+        _suns.Add(new SunToken(_nextSunId++, x, -40f, targetY, 0.67f, 25, 0, true, false));
         _skySunCountdown = 425 + _rng.NextBelow(526);
     }
 
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
     private void UpdateAutoDemo()
     {
-        for (var i = _suns.Count - 1; i >= 0; i--)
+        for (var i = 0; i < _suns.Count; i++)
         {
             var sun = _suns[i];
-            if (sun.Falling || sun.Age < 5)
+            if (sun.Falling || sun.Collected || sun.Age < 5)
                 continue;
-            _battleSun += sun.Value;
-            _suns.RemoveAt(i);
-            SunCollectedCount++;
-            Audio.PlayCue("sun_collected");
+            // Let the collection flight run; money is added when it reaches (15,0).
+            _suns[i] = sun with { Collected = true };
         }
 
         if (_plantsPlaced == 0 && BattleTick >= 10)
@@ -971,7 +989,8 @@ public readonly record struct SunToken(
     float VelocityY,
     int Value,
     int Age,
-    bool Falling);
+    bool Falling,
+    bool Collected);
 
 /// <summary>LevelScene 投射物池的一项（Actor 只发请求，命中/移动在本类）。</summary>
 public readonly record struct BattleProjectile(

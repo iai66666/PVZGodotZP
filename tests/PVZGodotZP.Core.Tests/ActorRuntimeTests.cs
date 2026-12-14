@@ -78,7 +78,41 @@ public class ActorRuntimeTests
             Assert.False(string.IsNullOrWhiteSpace(shooter.Muzzle!.Track));
             Assert.Contains(shooter.Muzzle.Follow, new[] { "head", "body" });
             Assert.True(catalog.TryGetProjectile(shooter.Projectile, out _));
+            Assert.NotNull(shooter.Shoot);
         }
+    }
+
+    [Fact]
+    public void AnimationContracts_MatchOriginalSourceValues()
+    {
+        var catalog = Catalog;
+        var pea = catalog.GetPlant(0).Shoot!;
+        Assert.Equal("head", pea.Layer);
+        Assert.Equal(35f, pea.Rate);
+        Assert.Equal(35, pea.Counter);
+        Assert.Equal(34, pea.FireTick);
+        Assert.Equal(11.9f, pea.FireFrame, 3);
+        Assert.Equal(54, pea.StartFrame);
+        Assert.Equal(25, pea.FrameCount);
+
+        var puff = catalog.GetPlant(8).Shoot!;
+        Assert.Equal("body", puff.Layer);
+        Assert.Equal(35f, puff.Rate);
+        Assert.Equal(29, puff.Counter);
+        Assert.Equal(28, puff.FireTick);
+        Assert.Equal(9.8f, puff.FireFrame, 3);
+        Assert.Equal(40f, puff.OriginX);
+        Assert.Equal(40f, puff.OriginY);
+
+        var zombie = catalog.GetZombie(0).Walk!;
+        Assert.Equal("anim_walk", zombie.Animation);
+        Assert.Equal(44, zombie.StartFrame);
+        Assert.Equal(90, zombie.EndFrame);
+        Assert.Equal(47, zombie.FrameCount);
+        Assert.Equal(49.8f, zombie.Distance, 2);
+        Assert.Equal(47, zombie.GroundX.Count);
+        Assert.Contains(zombie.PlantedRanges, r => r.StartFrame == 61 && r.EndFrame == 66);
+        Assert.Contains(zombie.PlantedRanges, r => r.StartFrame == 84 && r.EndFrame == 90);
     }
 
     [Theory]
@@ -90,7 +124,9 @@ public class ActorRuntimeTests
         var shots = RunShooterAtFps(fps, seconds: 10, out var ticks);
 
         Assert.Equal(1000, ticks);
-        Assert.Equal(new long[] { 1, 151, 301, 451, 601, 751, 901 }, shots);
+        // P_01: FindTargetAndFire at tick 1, mShootingCounter 35 fires on the 35th
+        // animation tick (counter==1), then the next launch starts after 150 ticks.
+        Assert.Equal(new long[] { 35, 185, 335, 485, 635, 785, 935 }, shots);
     }
 
     [Fact]
@@ -104,29 +140,42 @@ public class ActorRuntimeTests
         };
 
         var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
-        actor.SetVisualMuzzle(7f, 8f);
-        ActorSimulation.Step(actor, host);
 
-        var first = Assert.Single(host.Projectiles);
-        Assert.Equal(47f, first.X, 3);
-        Assert.Equal(288f, first.Y, 3);
-
-        // Cooldown reaches zero at tick 151; the muzzle moved between frames.
-        for (var i = 0; i < 149; i++)
+        // The first 34 ticks only play the shooting animation; Fire happens on tick 35.
+        for (var i = 0; i < 34; i++)
         {
             host.Tick++;
-            actor.SetVisualMuzzle(9f, 10f);
+            actor.SetVisualMuzzle(7f, 8f);
             ActorSimulation.Step(actor, host);
         }
 
+        Assert.Empty(host.Projectiles);
+        Assert.True(actor.ShotActive);
+
         host.Tick++;
-        actor.SetVisualMuzzle(11f, 12f);
+        actor.SetVisualMuzzle(9f, 10f);
         ActorSimulation.Step(actor, host);
 
+        var first = Assert.Single(host.Projectiles);
+        Assert.Equal(49f, first.X, 3);
+        Assert.Equal(290f, first.Y, 3);
+        Assert.False(actor.ShotActive);
+        Assert.Equal(34, actor.ShotTick);
+        Assert.True(actor.ShotFrame >= definition.Shoot!.FireFrame);
+
+        // Second launch starts at tick 151, fires at tick 185; muzzle moved between shots.
+        while (host.Projectiles.Count < 2 && host.Tick < 400)
+        {
+            host.Tick++;
+            actor.SetVisualMuzzle(11f, 12f);
+            ActorSimulation.Step(actor, host);
+        }
+
         Assert.Equal(2, host.Projectiles.Count);
-        var second = host.Projectiles[1];
-        Assert.Equal(51f, second.X, 3);
-        Assert.Equal(292f, second.Y, 3);
+        Assert.Equal(185, host.Tick);
+        Assert.Equal(34, host.Events.Last(e => e.Type == ActorEventType.Shot).A);
+        Assert.Equal(51f, host.Projectiles[1].X, 3);
+        Assert.Equal(292f, host.Projectiles[1].Y, 3);
     }
 
     [Fact]
@@ -210,8 +259,60 @@ public class ActorRuntimeTests
             Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
         };
         var battle = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, aiEnabled: true, battleHost);
-        ActorSimulation.Step(battle, battleHost);
+        for (var i = 0; i < 35; i++)
+        {
+            battleHost.Tick++;
+            ActorSimulation.Step(battle, battleHost);
+        }
         Assert.Single(battleHost.Projectiles);
+    }
+
+    [Fact]
+    public void ZombieWalk_UsesGroundTrackRateAndDisplacement()
+    {
+        var catalog = Catalog;
+        var definition = catalog.GetZombie(0);
+        var walk = definition.Walk!;
+        var host = new RecordingHost(9);
+        var zombie = ActorSimulation.Spawn(catalog, definition, 1, 700f, 280f, 2, 0, true, host);
+
+        Assert.True(zombie.GaitDriven);
+        Assert.Equal(0, zombie.WalkFrame);
+        Assert.Equal(walk.AnimRateFps(zombie.Speed), zombie.WalkRateFps, 3);
+
+        var expectedRate = zombie.Speed * (walk.FrameCount / walk.Distance) * 47f / walk.Scale;
+        Assert.Equal(expectedRate, zombie.WalkRateFps, 3);
+
+        var startX = zombie.X;
+        var plantedMoved = false;
+        for (var i = 0; i < 1200; i++)
+        {
+            var frameBefore = zombie.WalkFrame;
+            var xBefore = zombie.X;
+            host.Tick++;
+            ActorSimulation.Step(zombie, host);
+            var frameAfter = zombie.WalkFrame;
+
+            if (frameAfter != frameBefore)
+            {
+                var planted = walk.IsPlantedLocal(frameBefore) || walk.IsPlantedLocal(frameAfter);
+                if (planted)
+                {
+                    Assert.Equal(xBefore, zombie.X, 3);
+                    plantedMoved |= Math.Abs(zombie.X - xBefore) > 0f;
+                }
+                else
+                {
+                    var expected = -(walk.GroundX[frameAfter] - walk.GroundX[frameBefore]) * walk.PixelsPerUnit;
+                    if (frameAfter != 0)
+                        Assert.Equal(expected, zombie.X - xBefore, 3);
+                }
+            }
+        }
+
+        Assert.False(plantedMoved);
+        var average = (startX - zombie.X) / 1200f;
+        Assert.InRange(average, zombie.Speed * 0.90f, zombie.Speed * 1.10f);
     }
 
     [Fact]
@@ -233,7 +334,8 @@ public class ActorRuntimeTests
 
         host.Plant = new ActorTarget(42, ActorId.Plant(4), 600f, 280f, 2, 4000);
         zombie.X = 610f;
-        for (var i = 0; i < 5; i++)
+        // Attack begins on the next _ground frame event, then the first bite is 4 ticks later.
+        for (var i = 0; i < 40; i++)
         {
             host.Tick++;
             ActorSimulation.Step(zombie, host);
@@ -254,8 +356,12 @@ public class ActorRuntimeTests
         };
         var zombie = ActorSimulation.Spawn(catalog, zombieDef, 1, 600f, 280f, 2, 0, true, host);
 
-        host.Tick++;
-        ActorSimulation.Step(zombie, host);
+        // Vault starts on the next _ground frame event.
+        for (var i = 0; i < 30 && zombie.Phase == ActorPhase.Walking; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(zombie, host);
+        }
         Assert.Equal(ActorPhase.Vaulting, zombie.Phase);
         Assert.Equal(60, zombie.VaultTicks);
 

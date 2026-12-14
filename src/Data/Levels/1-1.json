@@ -209,15 +209,13 @@
     "cameraX": 0
   },
   "intro": {
-    "durationTicks": 8550,
+    "durationTicks": 4000,
     "camera": {
       "easing": "easeInOut",
       "keyframes": [
         { "tick": 0, "x": -220 },
-        { "tick": 1500, "x": -220 },
-        { "tick": 3500, "x": 380 },
-        { "tick": 4500, "x": 380 },
-        { "tick": 6000, "x": 0 }
+        { "tick": 2000, "x": 380 },
+        { "tick": 4000, "x": 0 }
       ]
     },
     "streetZombies": {
@@ -254,8 +252,8 @@
       "textKey": "PLAYERS_HOUSE",
       "x": 385,
       "y": 500,
-      "fadeOutTick": 2900,
-      "fadeDurationTicks": 800,
+      "fadeOutTick": 800,
+      "fadeDurationTicks": 500,
       "scale": 0.85
     },
     "music": {
@@ -264,7 +262,7 @@
       "loopOffsetSeconds": 3.598844,
       "volumeDb": 0,
       "fadeInTicks": 0,
-      "fadeOutStartTick": 6550,
+      "fadeOutStartTick": 4550,
       "fadeOutTicks": 200
     },
     "hugeWaveSound": "hugewave.ogg",
@@ -283,8 +281,8 @@
       }
     ],
     "sodRoll": {
-      "startTick": 6000,
-      "endTick": 8000,
+      "startTick": 4000,
+      "endTick": 6000,
       "reanim": "SodRoll",
       "x": 0,
       "y": 0,
@@ -307,11 +305,17 @@
     "enabled": false
   },
   "readySetPlant": {
-    "enabled": false,
+    "enabled": true,
     "durationTicks": 1830,
     "cue": "readysetplant.ogg",
     "x": 400,
-    "y": 324
+    "y": 300,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png",
+    "textZh": "准备！安放！种植！",
+    "textEn": "READY! SET! PLANT!",
+    "subtitleY": 390
   },
   "nextLevel": "1-2",
   "reward": {

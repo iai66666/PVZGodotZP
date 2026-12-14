@@ -1,5 +1,6 @@
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -21,6 +22,7 @@ public sealed class LevelAssets
     public LevelAssets(string? explicitRoot = null)
     {
         AssetRoot = MenuAssets.ResolveRoot(explicitRoot);
+        AudioDirector.Instance?.RegisterAssetRoot(AssetRoot);
         Menu = new MenuAssets(AssetRoot);
         var reanimRoot = Path.Combine(AssetRoot, "reanim");
         if (Directory.Exists(reanimRoot))
@@ -52,7 +54,8 @@ public sealed class LevelAssets
         foreach (var error in stringErrors)
             Warnings.Add("strings: " + error);
 
-        SunFont = Menu.Font("DwarvenTodcraft24") ?? Menu.Font("HouseofTerror28");
+        // Source SeedBank::Draw uses FONT_CONTINUUMBOLD14 centered at (34,78).
+        SunFont = Menu.Font("ContinuumBold14") ?? Menu.Font("DwarvenTodcraft24") ?? Menu.Font("HouseofTerror28");
         HintFont = Menu.Font("BrianneTod32") ?? Menu.Font("HouseofTerror28");
         SmallFont = Menu.Font("DwarvenTodcraft18") ?? Menu.Font("DwarvenTodcraft24") ?? Menu.Font("BrianneTod16");
         // HouseofTerror28 renders as black boxes with this BMFont page; use the validated

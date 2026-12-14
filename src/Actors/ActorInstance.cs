@@ -55,6 +55,24 @@ public sealed class ActorInstance
     public float MuzzleLocalX { get; private set; }
     public float MuzzleLocalY { get; private set; }
 
+    /// <summary>True after the Godot Actor/Sprite is bound; visual release owns the shot event.</summary>
+    public bool VisualBound { get; set; }
+    public ProjectileDefinition? ProjectileDefinition { get; set; }
+
+    /// <summary>Original mShootingCounter cycle: starts on launch, fires at FireTick.</summary>
+    public bool ShotActive { get; set; }
+    public int ShotTick { get; set; }
+    public float ShotFrame { get; set; }
+    public bool ShotReleasePending { get; set; }
+    public int ShotsFired { get; set; }
+
+    /// <summary>_ground gait cursor in animation-local frames (0..FrameCount).</summary>
+    public bool GaitDriven { get; set; }
+    public float WalkFrameCursor { get; set; }
+    public int WalkFrame { get; set; }
+    public float WalkRateFps { get; set; }
+    public float WalkDeltaX { get; set; }
+
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
@@ -95,6 +113,18 @@ public sealed class ActorInstance
         HasVisualMuzzle = false;
         MuzzleLocalX = definition.Muzzle?.FallbackX ?? 40f;
         MuzzleLocalY = definition.Muzzle?.FallbackY ?? -5f;
+        VisualBound = false;
+        ProjectileDefinition = null;
+        ShotActive = false;
+        ShotTick = 0;
+        ShotFrame = 0f;
+        ShotReleasePending = false;
+        ShotsFired = 0;
+        GaitDriven = false;
+        WalkFrameCursor = 0f;
+        WalkFrame = definition.Walk?.StartFrame ?? 0;
+        WalkRateFps = 0f;
+        WalkDeltaX = 0f;
         _components.Clear();
     }
 
