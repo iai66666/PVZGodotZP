@@ -474,8 +474,9 @@ public sealed class WalkerComponent : IActorComponent
         if (_walk is not null)
         {
             // Source UpdateAnimSpeed: mVelX * (frameCount/distance) * 47 / scale;
-            // ApplyAnimRate halves the rate when chilled. UpdateWalking reads the same
-            // _ground samples every tick, so world X and the rendered frame cannot diverge.
+            // ApplyAnimRate halves the rate when chilled. UpdateWalking samples the same
+            // _ground frame pair the body reanim is on, so world X and the rendered
+            // (count-1-interval) loop stay together without an extra held last frame.
             var rate = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
             actor.WalkRateFps = rate;
             AdvanceGait(actor, _walk, rate);
@@ -541,7 +542,8 @@ public sealed class WalkerComponent : IActorComponent
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
     {
         var ground = walk.GroundFor(actor.WalkAnimation);
-        if (rateFps <= 0f || walk.FrameCount <= 1 || ground.Count < walk.FrameCount)
+        var span = walk.FrameCount - 1f; // REANIM_LOOP frame-time intervals (GetFrameTime: mFrameCount - 1)
+        if (rateFps <= 0f || span <= 0f || ground.Count < walk.FrameCount)
         {
             actor.WalkDeltaX = 0f;
             return;
@@ -550,22 +552,29 @@ public sealed class WalkerComponent : IActorComponent
         // Zombie::UpdateZombieWalking @0x52AA40 -> Reanimation::GetTrackVelocity @0x4738D0:
         // every 100 Hz tick moves by (_ground[after] - _ground[before]) * 0.01 * mAnimRate,
         // times mScaleZombie; no unit conversion (1 reanim unit = 1 board px at scale 1).
-        // The reanim draws linearly between those frames, so only this per-tick fraction keeps
-        // the planted foot still; adding the whole frame delta at each frame change made the
-        // right-foot step (2.4 units) move 5.1 px in a single 10 ms tick. The platform windows
-        // are a slow toe roll, not a hard stop: only 65..68 have a zero delta in the data.
-        var frame = actor.WalkFrame;
-        var at = Math.Min(walk.FrameCount - 2, frame);
-        var deltaX = -(ground[at + 1] - ground[at]) * walk.PixelsPerUnit * (rateFps / 100f);
+        // The frame pair is the pre-tick frame time, exactly as Reanimation::GetTrackVelocity
+        // reads GetFrameTime(). Only this per-tick fraction keeps the planted foot still.
+        // The platform windows are a slow toe roll, not a hard stop: only 65..68 have a zero
+        // delta in the data.
+        var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
+        var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f);
 
         actor.X += deltaX;
         actor.WalkDeltaX = deltaX;
-        actor.WalkFrameCursor += rateFps / 100f;
-        while (actor.WalkFrameCursor >= 1f)
-        {
-            actor.WalkFrameCursor -= 1f;
-            actor.WalkFrame = frame + 1 >= walk.FrameCount ? 0 : frame + 1;
-            frame = actor.WalkFrame;
-        }
+
+        // Reanimation::Update: mAnimTime += 0.01 * mAnimRate / mFrameCount. For
+        // REANIM_LOOP, GetFrameTime maps mAnimTime over mFrameCount-1 intervals
+        // (aFrameCount = mFrameCount - 1), so the frame position advances
+        // rateFps/100 * (FrameCount-1)/FrameCount per tick and wraps at FrameCount-1.
+        // The old FrameCount-step cursor held the last frame for a whole interval and
+        // re-used the last _ground delta: that was the loop-end / reset hitch.
+        var position = actor.WalkLocalFrame + rateFps / 100f * (span / walk.FrameCount);
+        while (position >= span)
+            position -= span;
+        while (position < 0f)
+            position += span;
+        var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        actor.WalkFrame = before;
+        actor.WalkFrameCursor = position - before;
     }
 }

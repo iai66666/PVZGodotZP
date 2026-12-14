@@ -144,8 +144,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             actor.State.AiEnabled = request.AiEnabled;
             if (request.IsPreview)
             {
-                // ZombieActor.OnBound plays walk; preview must stay in place on the idle loop.
-                actor.Sprite?.PlayBody(request.IdleAnimation, true, force: true);
+                // r7b: do NOT force PlayBody(request.IdleAnimation) here. Actor.Bind already ran
+                // ChooseIdle + ZombieActor.OnBound→ApplyIdleVariant, which plays the rolled
+                // anim_idle / anim_idle2 at its rolled rate and start position; forcing
+                // "anim_idle" again overwrote that roll and made every preview look identical.
                 actor.ZIndex = 5 + (int)Math.Clamp(request.WorldY / 20f, 0f, 40f);
             }
             else

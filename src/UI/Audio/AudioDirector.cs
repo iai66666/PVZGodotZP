@@ -404,6 +404,10 @@ public partial class AudioDirector : Node
     {
         if (_music != null)
         {
+            // One line so GUI/log runs can tell when the preview tune really ended
+            // (position = how far the stream played before the fade).
+            GD.Print($"[AUDIO] music stop track={_state?.Track ?? "-"} " +
+                     $"pos={MusicPositionSeconds:F2}s fade={fadeSeconds:F2}s");
             FadeTo(_music, 0f, fadeSeconds, stopWhenDone: true);
             _music = null;
         }

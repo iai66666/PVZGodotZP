@@ -112,14 +112,16 @@ public sealed class ActorInstance
     public bool ShotReleasePending { get; set; }
     public int ShotsFired { get; set; }
 
-    /// <summary>_ground gait cursor in animation-local frames (0..FrameCount).</summary>
+    /// <summary>_ground gait cursor in source REANIM_LOOP frame-time units:
+    /// mAnimTime * (FrameCount - 1), so WalkLocalFrame spans [0, FrameCount - 1) like
+    /// Reanimation::GetFrameTime. WalkFrame is the 'before' frame, WalkFrameCursor its fraction.</summary>
     public bool GaitDriven { get; set; }
     public string WalkAnimation { get; set; } = string.Empty;
     public float WalkFrameCursor { get; set; }
     public int WalkFrame { get; set; }
     public float WalkRateFps { get; set; }
     public float WalkDeltaX { get; set; }
-    /// <summary>Absolute animation-local frame: integer _ground frame + sub-frame cursor.</summary>
+    /// <summary>Absolute animation-local frame position: integer before-frame + fraction (0..FrameCount-1).</summary>
     public float WalkLocalFrame => WalkFrame + WalkFrameCursor;
 
     /// <summary>Randomized original idle variant (anim_idle / anim_idle2).</summary>

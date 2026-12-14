@@ -139,10 +139,11 @@ public abstract partial class ActorSprite : Node2D
 
     public override void _Process(double delta)
     {
-        var step = (float)delta;
-        if (Body is { AutoAdvance: true }) Body.Advance(step);
-        if (Head is { AutoAdvance: true }) Head.Advance(step);
-        if (Companion is { AutoAdvance: true }) Companion.Advance(step);
+        // ReanimPlayer advances itself in its own _Process when AutoAdvance is true.
+        // Advancing Body/Head/Companion here as well ran every free-running actor loop at
+        // twice its requested rate (preview idle rates 12..24 became 24..48). Seek-driven
+        // layers already switch AutoAdvance off and are re-seeked by ApplyVisualState.
+        _ = delta;
 
         if (Head is not null && _visual is { } visual && Body is not null)
         {
@@ -219,7 +220,17 @@ public abstract partial class ActorSprite : Node2D
     }
 
     /// <summary>Original ReanimShowPrefix(prefix, HIDDEN): hide anim_head/anim_hair/anim_tongue.</summary>
-    public void HideTracksWithPrefix(IEnumerable<string>? prefixes)
+    public void HideTracksWithPrefix(IEnumerable<string>? prefixes) =>
+        HideTracksWithPrefixCore(prefixes, locked: false);
+
+    /// <summary>
+    /// DropHead's hides are permanent: lock every matching track so a later SetVariant(true)
+    /// cannot reveal anim_tongue/anim_head* again.
+    /// </summary>
+    public void HideTracksWithPrefixLocked(IEnumerable<string>? prefixes) =>
+        HideTracksWithPrefixCore(prefixes, locked: true);
+
+    private void HideTracksWithPrefixCore(IEnumerable<string>? prefixes, bool locked)
     {
         if (prefixes is null)
             return;
@@ -230,19 +241,26 @@ public abstract partial class ActorSprite : Node2D
             foreach (var track in EnumerateTrackNames(Body))
             {
                 if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    HideTrack(track);
+                    HideTrackLocked(track, locked);
             }
             foreach (var track in EnumerateTrackNames(Head))
             {
                 if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    HideTrack(track);
+                    HideTrackLocked(track, locked);
             }
             foreach (var track in EnumerateTrackNames(Companion))
             {
                 if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    HideTrack(track);
+                    HideTrackLocked(track, locked);
             }
         }
+    }
+
+    private void HideTrackLocked(string track, bool locked)
+    {
+        if (locked)
+            _lockedHidden.Add(track);
+        HideTrack(track);
     }
 
     public bool SetTrackImageOverride(string track, string imageSymbol)
@@ -334,8 +352,9 @@ public abstract partial class ActorSprite : Node2D
             return false;
         Body.AutoAdvance = false;
         _bodySeekControlled = true;
-        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
-        Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        // WalkLocalFrame is already an animation-local frame position in the original
+        // REANIM_LOOP frame-time space (0..FrameCount-1); seek it directly.
+        Body.SeekFramePosition(localFrame);
         return true;
     }
 
@@ -350,11 +369,14 @@ public abstract partial class ActorSprite : Node2D
     /// <summary>Start an idle variant and seek to the original random mAnimTime once.</summary>
     public bool PlayBodyNormalized(string animation, float normalized, float speed)
     {
-        if (!PlayBody(animation, true, speed))
+        if (Body is null || !PlayBody(animation, true, speed))
             return false;
-        if (Body is null)
-            return false;
-        Body.SeekNormalized(Mathf.Clamp(normalized, 0f, 0.9999f));
+        // Idle start time is the source's normalized mAnimTime (RandFloat(0, 0.99));
+        // REANIM_LOOP frame position = mAnimTime * (FrameCount - 1).
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        _bodySeekControlled = false;
+        Body.AutoAdvance = true;
+        Body.SeekFramePosition(Mathf.Clamp(normalized, 0f, 0.999999f) * Math.Max(0f, count - 1f));
         return true;
     }
 
@@ -497,10 +519,10 @@ public abstract partial class ActorSprite : Node2D
         _visual?.PaperGasp is { } animation && PlayBody(animation, false, 1f, force: true);
 
     public bool PlayWalkNoPaper() =>
-        _visual?.PaperWalkNoPaper is { } animation && PlayBody(animation, true, 1f, force: true);
+        _visual?.PaperWalkNoPaper is { } animation && PlayBody(animation, true, 1f);
 
     public bool PlayEatNoPaper() =>
-        _visual?.PaperEatNoPaper is { } animation && PlayBody(animation, true, 1f, force: true);
+        _visual?.PaperEatNoPaper is { } animation && PlayBody(animation, true, 1f);
 
     public bool TryGetMuzzleLocal(out Vector2 muzzle)
     {

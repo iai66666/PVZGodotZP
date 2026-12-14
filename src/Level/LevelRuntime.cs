@@ -206,8 +206,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private const float MowerIntroFrom = -160f;
     private const float MowerIntroTo = -21f;
     private const float MowerRightBoundary = 800f;
-    // 触发阈值沿用已验收的 1-1 行为（僵尸 x<40）；原版 mower 触发点见 source-r5。
-    private const float MowerTriggerX = 40f;
+    // FUN_004586E0 / GetLawnMowerAttackRect: Rect(mPosX, mPosY, 50, 80) vs Zombie::GetZombieRect
+    // (mZombieRect = Rect(36, 0, 42, 115) for Z_01, bodyY=0): positive overlap only.
+    private const float MowerAttackWidth = 50f;
+    private const float MowerAttackHeight = 80f;
+    private const float MowerYOffset = 23f; // mPosY = GetPosYBasedOnRow(mPosX+40,row) + 23
 
     // source-r6 §6：Board::ZombiesWon → CutScene::StartZombiesWon/UpdateZombiesWon。普通僵尸
     // mPosX<=-100 触发；mCutsceneTime 单位 ms，每 100Hz tick +10，总 11000 ms：
@@ -302,6 +305,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>CutScene mCutsceneTime in ms (0..11000).</summary>
     public int HouseEntryTicks => _houseEntryTicks;
     public int HouseEntryRow => _houseEntryRow;
+    public int HouseEntryHandle => _houseEntryHandle;
     public float HouseEntryStartX => _houseEntryStartX;
     /// <summary>Board::Move x offset: 0→220 during 1500..3500 ms, then stays 220.</summary>
     public float BoardShiftX => _boardShiftX;
@@ -424,6 +428,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public float MowerX(int row) =>
         _mowers.TryGetValue(row, out var mower) ? mower.X : MowerIntroFrom;
 
+    public int MowerKills(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Kills : 0;
+    public int MowerChompTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.ChompTicks : 0;
+    public int MowerRunTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.RunTicks : 0;
+    public float MowerLastSpeed(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Speed : 0f;
+
     /// <summary>
     /// 原版 FUN_004586E0：状态 2/3 每 tick 调用 FUN_00471BC0 推进 reanim；车轮在
     /// anim_normal 的 0..16 帧上每帧转 22°，12 fps。这里给 LevelScene 一个确定性的
@@ -501,17 +510,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (mower.Phase == MowerPhase.Idle)
             {
+                // FUN_004586E0: a zombie whose GetZombieRect overlaps GetLawnMowerAttackRect
+                // by >0 triggers LawnMower::MowZombie. Its READY branch is StartMower() +
+                // mChompCounter = 25 + zombie->MowDown() (no early x<40 trigger).
                 foreach (var snapshot in combat.SnapshotActors())
                 {
-                    if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != mower.Row)
+                    if (!MowerOverlapsZombie(mower, snapshot))
                         continue;
-                    if (snapshot.X >= MowerTriggerX)
-                        continue;
-                    mower.Phase = MowerPhase.Running;
-                    mower.RunTicks = 0;
-                    Audio.PlayCue("mower");
-                    GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={snapshot.X:F1} " +
-                             $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
+                    StartMower(mower, snapshot.X);
+                    mower.ChompTicks = 25;
+                    MowZombie(mower, snapshot, combat);
                     break;
                 }
             }
@@ -519,31 +527,30 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (mower.Phase != MowerPhase.Running)
                 continue;
             mower.RunTicks++;
-            // FUN_004586E0: chompCounter slows the mower through CURVE_BOUNCE_SLOW_MIDDLE
-            // (speed 3.33 -> 1.0 after a kill). One kill gives chomp=25; a full row 50.
+            // FUN_004586E0: collisions are tested BEFORE the move. A running mower that
+            // touches another zombie calls MowZombie's TRIGGERED branch (chomp=50).
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (!MowerOverlapsZombie(mower, snapshot))
+                    continue;
+                mower.ChompTicks = 50;
+                MowZombie(mower, snapshot, combat);
+            }
+
+            // FUN_004586E0: every tick after collisions, decrement chompCounter and
+            // evaluate PvzpAnimateCurveFloat(50, 0, chomp, 3.33, 1.0, CURVE_BOUNCE_SLOW_MIDDLE).
+            // That curve gives a real deceleration/recovery window instead of a flat 1.0 px
+            // crawl: with chomp=25 the hit tick is already ~1.00 px, then it eases back to
+            // 3.33 px/tick; a re-trigger (chomp=50) starts fast and decelerates through 1.0.
             var speed = MowerSpeed;
             if (mower.ChompTicks > 0)
             {
                 mower.ChompTicks--;
-                speed = 1f;
+                speed = MowerBounceSlowMiddleSpeed(mower.ChompTicks);
             }
+            mower.Speed = speed;
             mower.X += speed;
             mower.AnimFrame = MowerAnimFrame(mower.Row);
-            // 原版 FUN_004586E0：车体与僵尸 rect 相交就压死（mower 起点 x≈-21，
-            // 僵尸一旦进入车头 +80 范围立即判定；同一 tick 可清掉一整行）。
-            foreach (var snapshot in combat.SnapshotActors())
-            {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != mower.Row)
-                    continue;
-                if (snapshot.X < mower.X - 30f || snapshot.X > mower.X + 90f)
-                    continue;
-                combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
-                Audio.PlaySfx("splat.ogg", -4f);
-                mower.ChompTicks = 25;
-                mower.Kills++;
-                GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1}");
-            }
-
             if (mower.X > MowerRightBoundary)
             {
                 mower.Phase = MowerPhase.Finished;
@@ -551,6 +558,59 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 GD.Print($"LEVEL mower finished row={mower.Row} kills={mower.Kills} tick={BattleTick}");
             }
         }
+    }
+
+    /// <summary>
+    /// LawnMower::Update per-zombie gate: !dead, same row, not already MOWERED and
+    /// Rect(mPosX, mPosY, 50, 80) vs Zombie::GetZombieRect overlapping by > 0 pixels.
+    /// Zombie::mZombieRect = (mX+36, rowY, 42, 115) (Z_01 normal, bodyY 0);
+    /// mower mPosY = GetPosYBasedOnRow(row) + 23. ActorSnapshot.X is the zombie mX.
+    /// </summary>
+    private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
+    {
+        if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != mower.Row)
+            return false;
+        var rowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
+        var mowerY = rowTop + MowerYOffset;
+        var zombieLeft = zombie.X + ProjectileCollision.ZombieBodyLeft;
+        var zombieTop = rowTop;
+        var overlapX = MathF.Min(mower.X + MowerAttackWidth, zombieLeft + ProjectileCollision.ZombieBodyWidth) -
+                       MathF.Max(mower.X, zombieLeft);
+        var overlapY = MathF.Min(mowerY + MowerAttackHeight, zombieTop + ProjectileCollision.ZombieBodyHeight) -
+                       MathF.Max(mowerY, zombieTop);
+        return overlapX > 0f && overlapY > 0f;
+    }
+
+    private void StartMower(MowerRuntime mower, float zombieX)
+    {
+        mower.Phase = MowerPhase.Running;
+        mower.RunTicks = 0;
+        Audio.PlayCue("mower");
+        GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={zombieX:F1} " +
+                 $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
+    }
+
+    private void MowZombie(MowerRuntime mower, ActorSnapshot snapshot, IActorCombatBridge combat)
+    {
+        // LawnMower::MowZombie (FUN_00458540): FOLEY_SPLAT + Zombie::MowDown. The Mower
+        // damage starts the 100-tick LawnMoweredZombie locator overlay (Actors unchanged).
+        combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
+        Audio.PlaySfx("splat.ogg", -4f);
+        mower.Kills++;
+        GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
+                 $"chomp={mower.ChompTicks}");
+    }
+
+    /// <summary>
+    /// PvzpAnimateCurveFloat(50, 0, chompCounter, 3.33f, 1.0f, CURVE_BOUNCE_SLOW_MIDDLE):
+    /// t=(chomp-50)/(0-50); bounce=1-|2t-1|; warped=2*bounce-bounce^2; lerp from 3.33 to 1.
+    /// </summary>
+    public static float MowerBounceSlowMiddleSpeed(int chompCounter)
+    {
+        var t = Math.Clamp((chompCounter - 50f) / (0f - 50f), 0f, 1f);
+        var bounce = 1f - MathF.Abs(2f * t - 1f);
+        var warped = 2f * bounce - bounce * bounce;
+        return (1f - MowerSpeed) * warped + MowerSpeed;
     }
 
     public float MowerStartTick(int row)
@@ -765,6 +825,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
         GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} " +
                  $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
                  $"hideTracks={street.HideTracks.Count}");
+    }
+
+    /// <summary>Independent deterministic stream per level + street preview slot.</summary>
+    public static uint PreviewActorSeed(uint levelSeed, int levelIndex, int slotIndex)
+    {
+        unchecked
+        {
+            var x = levelSeed ^ 0x9E3779B9u;
+            x ^= (uint)levelIndex * 0x85EBCA6Bu;
+            x ^= (uint)(slotIndex + 1) * 0xC2B2AE35u;
+            x = (x ^ (x >> 16)) * 0x7FEB352Du;
+            x = (x ^ (x >> 15)) * 0x846CA68Bu;
+            return x ^ (x >> 16);
+        }
     }
 
     private void StartPreviewMusic()
@@ -1463,11 +1537,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Audio.PlayCue("lose");
         GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row}->2 " +
                  $"x={zombie.X:F1} (WalkIntoHouse; anim_walk continues, LOSEMUSIC starts now)");
-        // The board actor is replaced by LevelScene's walk-in copy (same Z_01 anim_walk,
-        // continuing left from startX) so it can be drawn during the cutscene.
-        Bridge.Remove(new ActorSceneHandle(zombie.Handle, zombie.ActorId, zombie.X, zombie.Y,
-            zombie.Row, true));
-        _houseEntryHandle = 0;
+        // Zombie::WalkIntoHouse keeps the real actor alive in mZombies (frozen board).
+        // LevelScene now owns its presentation (anim_walk continues, forced to row 2 /
+        // y=290 [our origin y=250], shown only when CutScene::ShowZombieWalking t>1500);
+        // it must NOT be removed here or the walk-in would be a disconnected copy.
     }
 
     /// <summary>CutScene::UpdateZombiesWon — one 100Hz Step, mCutsceneTime += 10 (ms).</summary>
@@ -1848,4 +1921,6 @@ public sealed class MowerRuntime
     public int ChompTicks;
     public int Kills;
     public float AnimFrame;
+    /// <summary>Last tick's mower speed after the bounce-slow-middle curve (px/tick).</summary>
+    public float Speed;
 }

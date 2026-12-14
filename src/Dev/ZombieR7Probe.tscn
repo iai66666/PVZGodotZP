@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/ZombieR7Probe.cs" id="1_zp"]
+
+[node name="ZombieR7Probe" type="Node2D"]
+script = ExtResource("1_zp")

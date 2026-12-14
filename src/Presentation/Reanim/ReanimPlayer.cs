@@ -56,6 +56,13 @@ public partial class ReanimPlayer : Node2D
 
     public float Cursor => _cursor;
 
+    /// <summary>
+    /// Bumped whenever <see cref="Play"/> (re)starts a clip. State-driven sprites use it
+    /// to notice an external forced replay (the preview spawn path forces PlayBody once)
+    /// and restore their chosen variant, rate and random start instead of losing them.
+    /// </summary>
+    public long PlaySerial { get; private set; }
+
     /// <summary>Playback rate multiplier (definition FPS * Speed). Used by actor idle/walk variants.</summary>
     public float Speed
     {
@@ -92,6 +99,7 @@ public partial class ReanimPlayer : Node2D
         _loop = loop;
         _speed = speed;
         _cursor = 0f;
+        PlaySerial++;
         _paused = false;
         IsFinished = false;
         IsPlaying = true;
@@ -121,6 +129,21 @@ public partial class ReanimPlayer : Node2D
         QueueRedraw();
     }
 
+    /// <summary>
+    /// Seek to an animation-local frame position (0..FrameCount-1). For REANIM_LOOP the
+    /// source frame position is mAnimTime * (FrameCount - 1) (Reanimation::GetFrameTime).
+    /// This differs from <see cref="SeekNormalized"/>, whose cursor-over-FrameCount mapping is
+    /// kept for existing level/UI callers.
+    /// </summary>
+    public void SeekFramePosition(float framePosition)
+    {
+        if (_animation == null)
+            return;
+        var limit = _loop ? Mathf.Max(0f, _animation.FrameCount - 1f) : _animation.FrameCount;
+        _cursor = Mathf.Clamp(framePosition, 0f, Mathf.Max(0f, limit - 0.0001f));
+        QueueRedraw();
+    }
+
     /// <summary>Advance playback by delta seconds. Loops wrap; one-shots hold the last frame.</summary>
     public void Advance(float delta)
     {
@@ -129,24 +152,42 @@ public partial class ReanimPlayer : Node2D
         var count = _animation.FrameCount;
         if (count <= 0)
             return;
-        _cursor += delta * (_definition?.Fps ?? 12f) * _speed;
+        var rate = delta * (_definition?.Fps ?? 12f) * _speed;
         if (_loop)
         {
-            _cursor %= count;
+            // Original Reanimation::Update adds rate / mFrameCount per second to the
+            // normalized mAnimTime, and GetFrameTime maps mAnimTime over mFrameCount-1
+            // intervals for REANIM_LOOP (only *_FULL_LAST_FRAME uses mFrameCount). The
+            // last frame is therefore the interpolation target of the final interval and
+            // playback wraps straight back to frame 0. Advancing a FrameCount-long cursor
+            // and clamping the target to EndFrame instead held the last frame for one
+            // extra interval and produced the visible loop-end hitch.
+            if (count <= 1)
+            {
+                _cursor = 0f;
+                return;
+            }
+            var span = count - 1f;
+            _cursor += rate * (span / count);
+            _cursor %= span;
             if (_cursor < 0f)
-                _cursor += count;
+                _cursor += span;
         }
-        else if (_cursor >= count)
+        else
         {
-            _cursor = Mathf.Max(0f, count - 0.0001f);
-            IsPlaying = false;
-            IsFinished = true;
-        }
-        else if (_cursor < 0f)
-        {
-            _cursor = 0f;
-            IsPlaying = false;
-            IsFinished = true;
+            _cursor += rate;
+            if (_cursor >= count)
+            {
+                _cursor = Mathf.Max(0f, count - 0.0001f);
+                IsPlaying = false;
+                IsFinished = true;
+            }
+            else if (_cursor < 0f)
+            {
+                _cursor = 0f;
+                IsPlaying = false;
+                IsFinished = true;
+            }
         }
     }
 

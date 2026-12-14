@@ -3,6 +3,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Menus;
@@ -19,6 +20,8 @@ public partial class LevelScene : Control
 {
     private const int ReferenceWidth = 800;
     private const int ReferenceHeight = 600;
+    // SetupDrawZombieWon (BACKGROUND_1_DAY / BACKGROUND_2_NIGHT): board x < -123 clipped.
+    private const float HouseEntryClipLeftX = -123f;
     private const int BoardX = 40;
     private const int BoardY = 80;
     private const int CellWidth = 80;
@@ -113,6 +116,16 @@ public partial class LevelScene : Control
 
     private LevelDrawLayer _stageLayer = null!;
     private LevelDrawLayer _mowerShadowLayer = null!;
+    // Board::DrawHouseDoorTop: MakeRenderOrder(GRAVE_STONE=301000,row 3,offset 2)=331002.
+    // EntityRoot z=5; this layer is its child at local z=29 -> effective 34: above the
+    // row-2 walk-in zombie (5+21=26) and below row-3 actors (5+30=35). The bottom
+    // interior overlay is drawn by StageLayer after the background/sod (see DrawStage).
+    private LevelDrawLayer _houseDoorTopLayer = null!;
+    // Source render layer 306000 = above zombie 303000 / projectile 305000 and below
+    // HUD 700000. Godot top-level z=49: entity actors reach 5+row*10+1 (max 47),
+    // projectiles 5+44=49 (the mower layer is added after EntityRoot, so it wins the tie),
+    // HUD/seed bank is 50.
+    private Node2D _mowerLayer = null!;
     private Node2D _entityRoot = null!;
     private Node2D _entityLayer = null!;
     private Node2D _decorLayer = null!;
@@ -140,7 +153,29 @@ public partial class LevelScene : Control
     private ActorCatalog? _actorCatalog;
     private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
     private ReanimPlayer? _pauseDialogZombie;
-    private ReanimPlayer? _houseEntryZombie;
+    // Source LoadReanim (off-board zombie): 75% anim_idle2 / 25% anim_idle,
+    // rate RandFloat(12..24) / RandFloat(12..18), mAnimTime RandFloat(0..0.99 s).
+    // The pause dialog is a fresh off-board Z_01 every time it opens.
+    private readonly Mt19937 _pauseIdleRng = new(0x51ED270Bu);
+    private string _pauseIdleVariant = "anim_idle";
+    private string _pauseIdleLastVariant = string.Empty;
+    private int _pauseIdleRunLength;
+    private float _pauseIdleRate = 12f;
+    private float _pauseIdleStartSeconds;
+    private int _pauseOpenCount;
+    // Zombie::WalkIntoHouse (source): the real board actor survives in mZombies, keeps
+    // anim_walk using its _ground gait, is forced to render layer zombie/row2 (z=21,
+    // y=250 in our origin), is NOT drawn until CutScene::ShowZombieWalking (>1500ms)
+    // and is clipped to board x>=-123 (SetupDrawZombieWon day/night clip rect).
+    private Actor? _houseEntryActor;
+    private Control _houseEntryClip = null!;
+    private GroundShadowLayer? _houseShadowLayer;
+    private Func<IReadOnlyList<GroundShadowItem>>? _houseShadowOriginalSource;
+    private string _houseEntryWalkAnimation = "anim_walk";
+    private float _houseEntryWalkRate;
+    private int _houseEntryWalkStartFrame;
+    private float _houseEntryWalkStartCursor;
+    private float _houseEntryWalkStartX;
     private LevelAwardParticles? _awardParticles;
     private bool _awardEffectStarted;
     private Vector2 _awardStarOrigin;
@@ -338,6 +373,25 @@ public partial class LevelScene : Control
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
+        // SetupDrawZombieWon (day/night): g->ClipRect(-123 - mX, -mY, BOARD_WIDTH, BOARDS_HEIGHT)
+        // hides every zombie pixel with board x < -123. This Control is the CanvasItem
+        // equivalent; the walk-in actor is reparented into it at cutscene start.
+        _houseEntryClip = new Control
+        {
+            Name = "HouseEntryClip", Position = new Vector2(HouseEntryClipLeftX, 0f),
+            Size = new Vector2(ReferenceWidth, ReferenceHeight), ClipContents = true,
+            MouseFilter = MouseFilterEnum.Ignore, ProcessMode = ProcessModeEnum.Pausable,
+        };
+        _entityLayer.AddChild(_houseEntryClip);
+        _houseDoorTopLayer = new LevelDrawLayer
+        {
+            Name = "HouseDoorTopLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 29,
+            DrawAction = DrawHouseDoorTop, Visible = false,
+        };
+        _entityRoot.AddChild(_houseDoorTopLayer);
+        _mowerLayer = new Node2D { Name = "MowerLayer", ZIndex = 49 };
+        _mowerLayer.ProcessMode = ProcessModeEnum.Pausable;
+        AddChild(_mowerLayer);
         // Original render order: projectile 305000 > zombie 303000 > plant 302000.
         // EntityRoot Z=5, actor battle Z=row*10+kind, so 44 keeps projectiles above
         // actors and below HUD (50).
@@ -456,7 +510,7 @@ public partial class LevelScene : Control
                  {
                      _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _pauseLayer, _pauseTextLayer,
-                     _cutsceneDarkLayer, _gameOverLayer,
+                     _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                  })
             layer.ProcessMode = ProcessModeEnum.Always;
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
@@ -473,6 +527,7 @@ public partial class LevelScene : Control
         _mowerNodes.Clear();
         _sodRoll?.QueueFree();
         _sodRoll = null;
+        ResetHouseEntryVisual();
         _bridge.Clear();
 
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
@@ -483,12 +538,12 @@ public partial class LevelScene : Control
         // avoids putting the sun 4 px right / 3 px low on the counter.
         _runtime.SunCollectTarget = new Vector2(45f, 30f);
         _runtime.AutoDemo = _autoDemo;
+        EnsurePreviewIdleDiversity();
         _projectileLayer.Source = () => _runtime.Projectiles;
         _projectileLayer.Texture = _assets.Texture("ProjectilePea.png");
         BuildMowerNodes();
         BuildSodRollNode();
         BuildPauseDialogZombie();
-        BuildHouseEntryZombie();
         BuildZombiesWonCutscene();
         BuildPlantPoseViews();
         _sodParticles.Origin = new Vector2(
@@ -502,6 +557,86 @@ public partial class LevelScene : Control
         if (!_startApplied && !string.IsNullOrWhiteSpace(_startPhase))
             ApplyStartPhase(_startPhase);
         _startApplied = true;
+    }
+
+    private List<Actor> ActivePreviewActors()
+    {
+        var result = new List<Actor>();
+        if (_entityLayer == null)
+            return result;
+        foreach (var child in _entityLayer.GetChildren())
+        {
+            if (child is Actor actor && GodotObject.IsInstanceValid(actor) && !actor.IsQueuedForDeletion() &&
+                actor.IsPreview)
+                result.Add(actor);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// r7: the five street preview zombies roll their off-board idle through the shared
+    /// deterministic stream (ActorSceneBridge no longer force-resets the body to anim_idle),
+    /// but a uniform 3:1 roll can still yield five of the same clip for a fixed seed
+    /// (20261213 rolls five anim_idle2). If that happens, use independent per-level/per-slot
+    /// streams to move the odd-indexed previews to the other variant (anim_idle/anim_idle2)
+    /// with that clip's own rate/start-time ranges, so every opening shows both.
+    /// </summary>
+    private void EnsurePreviewIdleDiversity()
+    {
+        var previews = ActivePreviewActors();
+        var before = previews.Select(actor => actor.State.IdleAnimation).ToList();
+        if (previews.Count < 2)
+            return;
+        foreach (var actor in previews)
+            actor.SyncVisualFrame(); // present the already-rolled State idle immediately (no forced anim_idle)
+        if (before.Distinct(StringComparer.OrdinalIgnoreCase).Count() >= 2)
+        {
+            GD.Print($"LEVEL preview idle variants rolled=[{string.Join(",", before)}] (already mixed)");
+            return;
+        }
+        var idle = previews[0].State.Definition.Idle;
+        if (idle == null)
+            return;
+        var current = previews[0].State.IdleAnimation;
+        string other;
+        float rateMin, rateMax;
+        if (string.Equals(current, idle.VariantAnimation, StringComparison.OrdinalIgnoreCase))
+        {
+            other = idle.Animation;
+            rateMin = idle.AnimationRateMin;
+            rateMax = idle.AnimationRateMax;
+        }
+        else if (string.Equals(current, idle.Animation, StringComparison.OrdinalIgnoreCase) &&
+                 !string.IsNullOrWhiteSpace(idle.VariantAnimation))
+        {
+            other = idle.VariantAnimation;
+            rateMin = idle.VariantRateMin;
+            rateMax = idle.VariantRateMax;
+        }
+        else
+        {
+            return;
+        }
+        var switched = 0;
+        for (var i = 1; i < previews.Count; i += 2)
+        {
+            var actor = previews[i];
+            var state = actor.State;
+            var reanim = actor.Sprite?.BodyDefinition;
+            if (reanim?.FindAnimation(other) == null)
+                continue;
+            var fps = reanim.Fps > 0f ? reanim.Fps : 12f;
+            var rng = new Mt19937(LevelRuntime.PreviewActorSeed(_seed, _definition.Index, i) ^ 0xA511E9B3u);
+            state.IdleAnimation = other;
+            state.IdleRateFps = rateMin + (rateMax > rateMin ? (float)rng.NextFloatRange(rateMax - rateMin) : 0f);
+            state.IdleStartNormalized = (float)rng.NextFloatRange(idle.StartTimeMax);
+            state.IdleSeeked = false;
+            actor.SyncVisualFrame();
+            if (string.Equals(actor.Sprite?.Body?.CurrentAnimation?.Name, other, StringComparison.OrdinalIgnoreCase))
+                switched++;
+        }
+        GD.Print($"LEVEL preview idle variants rolled=[{string.Join(",", before)}] " +
+                 $"per-slot streams switched {switched} odd preview(s) to {other}");
     }
 
     private void BuildMowerNodes()
@@ -519,10 +654,9 @@ public partial class LevelScene : Control
                 Name = $"Mower{row}",
                 AutoAdvance = false,
                 Scale = new Vector2(LevelSceneMath.MowerIdleScale, LevelSceneMath.MowerIdleScale),
-                ZIndex = 4 + row,
                 Visible = false,
             };
-            _decorLayer.AddChild(player);
+            _mowerLayer.AddChild(player);
             try
             {
                 player.Configure(definition, "anim_normal", loop: true, speed: 1f);
@@ -593,73 +727,196 @@ public partial class LevelScene : Control
         }
     }
 
-    /// <summary>
-    /// 进家动画实体：原版 WalkIntoHouse 把僵尸强制到 row2/y290 并继续 anim_walk，
-    /// 由 CutScene 播 chomp/scream/震屏。本场景没有独立 CutScene，因此用一个
-    /// ReanimPlayer 在房子门口重放同一段 anim_walk（runtime 的 250-tick 序列驱动），
-    /// 音效/音乐由 LevelRuntime 负责。
-    /// </summary>
-    private void BuildHouseEntryZombie()
+    /// <summary>Drop the cutscene-owned actor reference before the bridge frees its actors.</summary>
+    private void ResetHouseEntryVisual()
     {
-        _houseEntryZombie?.QueueFree();
-        _houseEntryZombie = null;
-        if (_entityLayer == null)
-            return;
-        var definition = _assets.Reanim("Zombie");
-        if (definition == null)
-        {
-            _assets.Warnings.Add("house entry zombie reanim 'Zombie' missing");
-            return;
-        }
-        var player = new ReanimPlayer
-        {
-            Name = "HouseEntryZombie",
-            AutoAdvance = false,
-            Visible = false,
-            ProcessMode = ProcessModeEnum.Pausable,
-        };
-        foreach (var track in new[]
-                 {
-                     "Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket",
-                     "Zombie_flaghand", "Zombie_innerarm_screendoor", "Zombie_duckytube",
-                     "Zombie_whitewater", "Zombie_whitewater2", "Zombie_innerarm_screendoor_hand",
-                     "Zombie_outerarm_screendoor", "anim_screendoor",
-                 })
-            player.HiddenTracks.Add(track);
-        _entityLayer.AddChild(player);
-        try
-        {
-            player.Configure(definition, "anim_walk", loop: true, speed: 1f);
-            player.Pause();
-            player.SeekNormalized(0f);
-            _houseEntryZombie = player;
-        }
-        catch (Exception exception)
-        {
-            GD.PrintErr($"LEVEL house entry zombie configure failed: {exception.Message}");
-            player.QueueFree();
-        }
+        if (_houseEntryActor != null && GodotObject.IsInstanceValid(_houseEntryActor))
+            _houseEntryActor.Visible = false;
+        _houseEntryActor = null;
+        _houseShadowLayer = null;
+        _houseShadowOriginalSource = null;
+        _houseEntryWalkAnimation = "anim_walk";
+        _houseEntryWalkRate = 0f;
+        _houseEntryWalkStartFrame = 0;
+        _houseEntryWalkStartCursor = 0f;
+        _houseEntryWalkStartX = 0f;
+        if (_houseDoorTopLayer != null)
+            _houseDoorTopLayer.Visible = false;
     }
 
+    private Actor? FindHouseEntryActor(int handle)
+    {
+        if (handle == 0 || _entityLayer == null)
+            return null;
+        foreach (var child in _entityLayer.GetChildren())
+        {
+            if (child is Actor actor && GodotObject.IsInstanceValid(actor) && actor.Handle == handle)
+                return actor;
+        }
+        return null;
+    }
+
+    private void BindHouseEntryActor(Actor actor)
+    {
+        // The cutscene freezes bridge.Tick; the actor's own _Process must not re-sync it
+        // from the stale state before this scene's fixed-tick WalkIntoHouse update.
+        actor.SetProcess(false);
+        if (actor.GetParent() != _houseEntryClip)
+            actor.Reparent(_houseEntryClip, false);
+        _houseEntryActor = actor;
+        // GroundShadowLayer would keep drawing the winner's shadow after it has walked
+        // behind the clip/mask. Wrap the bridge's source to drop only that one zombie
+        // shadow while the cutscene owns it (other zombies/plants keep their shadows).
+        var shadowLayer = _entityRoot.GetNodeOrNull<GroundShadowLayer>("GroundShadowLayer");
+        if (shadowLayer != null && !ReferenceEquals(shadowLayer, _houseShadowLayer))
+        {
+            _houseShadowLayer = shadowLayer;
+            _houseShadowOriginalSource = shadowLayer.Source;
+            shadowLayer.Source = HouseEntryShadowSource;
+        }
+        var state = actor.State;
+        _houseEntryWalkAnimation = string.IsNullOrWhiteSpace(state.WalkAnimation) ? "anim_walk" : state.WalkAnimation;
+        _houseEntryWalkRate = state.WalkRateFps;
+        _houseEntryWalkStartFrame = state.WalkFrame;
+        _houseEntryWalkStartCursor = state.WalkFrameCursor;
+        _houseEntryWalkStartX = state.X;
+        GD.Print($"LEVEL house entry actor bound handle={actor.Handle} walk={_houseEntryWalkAnimation} " +
+                 $"rate={_houseEntryWalkRate:F2} frame={_houseEntryWalkStartFrame} cursor={_houseEntryWalkStartCursor:F3} startX={_houseEntryWalkStartX:F2}");
+    }
+
+    /// <summary>Bridge ground-shadow source minus the one zombie shadow owned by the cutscene.</summary>
+    private IReadOnlyList<GroundShadowItem> HouseEntryShadowSource()
+    {
+        var source = _houseShadowOriginalSource?.Invoke() ?? Array.Empty<GroundShadowItem>();
+        if (_houseEntryActor == null || !GodotObject.IsInstanceValid(_houseEntryActor))
+            return source;
+        var state = _houseEntryActor.State;
+        if (state.Definition.Shadow is not { } shadow)
+            return source;
+        var shadowX = state.X + shadow.OffsetX;
+        var shadowY = state.Y + shadow.OffsetY;
+        List<GroundShadowItem>? filtered = null;
+        for (var i = 0; i < source.Count; i++)
+        {
+            var item = source[i];
+            if (item.Kind == GroundShadowKind.Zombie &&
+                MathF.Abs(item.X - shadowX) < 0.02f && MathF.Abs(item.Y - shadowY) < 0.02f)
+            {
+                filtered ??= new List<GroundShadowItem>(source.Count - 1);
+                for (var j = 0; j < i; j++)
+                    filtered.Add(source[j]);
+                continue;
+            }
+            filtered?.Add(item);
+        }
+        return filtered ?? source;
+    }
+
+    /// <summary>
+    /// Original CutScene::ShowZombieWalking returns mCutsceneTime > 1500; SetupDrawZombieWon
+    /// hides the winner before that and clips its draw to board x>=-123 afterwards. The real
+    /// zombie (not a screenshot/copy) keeps anim_walk via Zombie::UpdateZombieWalking, which
+    /// advances _ground per reanim frame: (_ground[after]-_ground[before]) * 0.01 * mAnimRate
+    /// per 100Hz Step, while anim frames advance by mAnimRate/100. WalkIntoHouse forces
+    /// mPosY=290 (our origin y=250) and zombie layer row 2 (z=21).
+    /// </summary>
     private void UpdateHouseEntryZombie()
     {
-        if (_houseEntryZombie == null)
-            return;
+        var doorScene = (_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
+                        _plan.Terrain == TerrainKind.Day;
+        if (_houseDoorTopLayer != null)
+        {
+            _houseDoorTopLayer.Visible = doorScene;
+            if (doorScene)
+                _houseDoorTopLayer.QueueRedraw();
+        }
+
         var active = _runtime.HouseEntryActive && _runtime.Phase == LevelPhase.Battle;
-        _houseEntryZombie.Visible = active;
-        if (!active)
+        var handle = _runtime.HouseEntryHandle;
+        if (!active || handle == 0)
+        {
+            if (_houseEntryActor != null && GodotObject.IsInstanceValid(_houseEntryActor))
+                _houseEntryActor.Visible = false;
             return;
+        }
+
+        if (_houseEntryActor == null || !GodotObject.IsInstanceValid(_houseEntryActor) ||
+            _houseEntryActor.Handle != handle)
+        {
+            var found = FindHouseEntryActor(handle);
+            if (found == null)
+                return;
+            BindHouseEntryActor(found);
+        }
+
+        var actor = _houseEntryActor!;
+        var state = actor.State;
         var ms = _runtime.HouseEntryTicks; // mCutsceneTime ms
-        // WalkIntoHouse (source-r6 §6): no dedicated reanim; the zombie keeps anim_walk
-        // moving left at 0.3 px/tick from its trigger position, forced to row 2 / y=290
-        // (PZP mPosY; our zombie origin is 40 px above that -> 250) and ZOMBIE layer row 2.
-        var x = _runtime.HouseEntryStartX - 0.3f * (ms / 10f);
-        _houseEntryZombie.Position = new Vector2(x, 250f);
-        _houseEntryZombie.ZIndex = 2 * 10 + 1;
-        // Z_01 anim_walk is 47 frames over a 49.8 reanim-unit ground distance; one 100Hz
-        // Step advances 0.3 px -> 0.283 reanim units. Deterministic in the fixed tick.
-        var ticks = ms / 10f;
-        _houseEntryZombie.SeekNormalized((ticks * 0.283f % 47f) / 47f);
+        var walkTicks = Math.Max(0, ms / 10 - 150); // first tick at 1510ms; strict t>1500
+        actor.Visible = ms > 1500;
+        state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
+        state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
+        (float X, int Frame, float Cursor) gait = state.Definition.Walk is { } walk
+            ? AdvanceHouseEntryGait(walk, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, walkTicks)
+            : (X: _houseEntryWalkStartX, Frame: _houseEntryWalkStartFrame, Cursor: _houseEntryWalkStartCursor);
+        var x = gait.X;
+        state.X = x;
+        state.WalkFrame = gait.Frame;
+        state.WalkFrameCursor = gait.Cursor;
+        state.WalkDeltaX = 0f;
+        // Reparented under the clip Control at board x=-123: actor-local x = world x + 123.
+        var localPosition = new Vector2(x - HouseEntryClipLeftX, 250f);
+        if (!actor.Visible)
+        {
+            actor.Position = localPosition;
+            return;
+        }
+        actor.SyncVisualFrame();
+        actor.Position = localPosition;
+        actor.ZIndex = 2 * 10 + 1;
+    }
+
+    /// <summary>
+    /// Deterministic replay of Zombie::UpdateZombieWalking for the frozen cutscene actor,
+    /// byte-for-byte the zombie-r7b WalkerComponent.AdvanceGait frame-time formula:
+    ///  - per 100Hz tick X -= (_ground[after]-_ground[before]) * PixelsPerUnit * rate/100
+    ///    using the PRE-tick "before" frame pair;
+    ///  - WalkLocalFrame advances rate/100 * (FrameCount-1)/FrameCount and wraps at
+    ///    FrameCount-1 (REANIM_LOOP frame-time, not a FrameCount-step cursor).
+    /// WalkFrame is the 'before' integer frame (0..FrameCount-2); WalkFrameCursor its fraction.
+    /// </summary>
+    private static (float X, int Frame, float Cursor) AdvanceHouseEntryGait(
+        WalkDefinition walk, string animation, int frame, float cursor, float x, float rate, int ticks)
+    {
+        var ground = walk.GroundFor(animation);
+        var span = walk.FrameCount - 1f;
+        if (ticks <= 0 || rate <= 0f || span <= 0f || ground.Count < walk.FrameCount)
+            return (x, frame, cursor);
+        for (var i = 0; i < ticks; i++)
+        {
+            var before = Math.Clamp(frame, 0, walk.FrameCount - 2);
+            x -= (ground[before + 1] - ground[before]) * walk.PixelsPerUnit * (rate / 100f);
+            var position = before + cursor + rate / 100f * (span / walk.FrameCount);
+            while (position >= span)
+                position -= span;
+            while (position < 0f)
+                position += span;
+            frame = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+            cursor = position - frame;
+        }
+        return (x, frame, cursor);
+    }
+
+    /// <summary>Board::DrawHouseDoorTop (day): IMAGE_BACKGROUND1_GAMEOVER_MASK at (-130,202).</summary>
+    private void DrawHouseDoorTop(CanvasItem canvas)
+    {
+        if (!(_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) ||
+            _plan.Terrain != TerrainKind.Day)
+            return;
+        var mask = _assets.Texture("background1_gameover_mask.png");
+        if (mask != null)
+            canvas.DrawTexture(mask, new Vector2(-130f, 202f));
     }
 
     /// <summary>
@@ -729,32 +986,39 @@ public partial class LevelScene : Control
         var active = _runtime.HouseEntryActive && _runtime.Phase == LevelPhase.Battle;
         var ticks = _runtime.HouseEntryTicks;
         var inReanim = active && ticks >= 6000;
+        var show = lost || inReanim;
         _gameOverLayer.Visible = lost;
-        _cutsceneDarkLayer.Visible = inReanim && _zombiesWonReanim != null;
+        // The REANIM_ZOMBIES_WON object created at 6000ms stays alive through GameOver:
+        // its fullscreen black quad (alpha 0.5 at frame 24) is still the dim backdrop.
+        _cutsceneDarkLayer.Visible = show && _zombiesWonReanim != null;
         if (_zombiesWonReanim == null)
             return;
-        var show = lost || inReanim;
         _zombiesWonReanim.Visible = show;
         _zombiesWonLayer.Visible = show;
         if (!show)
             return;
 
-        // 6000ms..10990ms: play image track frames 0..23 at rate 12 (1.2 frames per Step).
-        // 11000ms SetFramesForLayer("anim_screen"): the decoded JSON has no image part for
-        // that marker frame (only anim_screen f=0 + fullscreen fades; parts = ZombiesWon
-        // 0..23), so the final screen keeps the full-size last image frame (23) and hides the
-        // fullscreen black fade (anim_screen layer no longer includes fullscreen tracks).
-        if (!string.Equals(_zombiesWonReanim.CurrentAnimation?.Name, "ZombiesWonFull", StringComparison.Ordinal))
-        {
-            _zombiesWonReanim.Play("ZombiesWonFull", false, 1f);
-            _zombiesWonReanim.Pause();
-        }
         if (lost)
         {
-            _zombiesWonReanim.SeekNormalized(0.9999f);
+            // 11000ms CutScene: SetFramesForLayer("anim_screen"). That layer's range is
+            // frame 24 only; at frame 24 the ZombiesWon image track has f=-1 (hidden), while
+            // fullscreen holds alpha 0.5. So the green text is GONE behind the centered
+            // GameOverDialog (and the 50% black fullscreen quad remains). Never hold frame 23.
+            if (!string.Equals(_zombiesWonReanim.CurrentAnimation?.Name, "anim_screen", StringComparison.Ordinal))
+            {
+                _zombiesWonReanim.Play("anim_screen", false, 1f);
+                _zombiesWonReanim.Pause();
+            }
+            _zombiesWonReanim.SeekNormalized(1f);
         }
         else
         {
+            // 6000ms..10990ms: play image track frames 0..23 at rate 12 (1.2 frames/Step).
+            if (!string.Equals(_zombiesWonReanim.CurrentAnimation?.Name, "ZombiesWonFull", StringComparison.Ordinal))
+            {
+                _zombiesWonReanim.Play("ZombiesWonFull", false, 1f);
+                _zombiesWonReanim.Pause();
+            }
             var frame = Math.Clamp(_runtime.HouseEntryReanimFrame, 0, 23);
             _zombiesWonReanim.SeekNormalized(Mathf.Clamp(frame / 24f, 0f, 0.9999f));
         }
@@ -769,25 +1033,30 @@ public partial class LevelScene : Control
     }
 
     /// <summary>
-    /// ZombiesWon fullscreen / fullscreen2 tint-only tracks: two black quads whose alpha
-    /// goes 0→0.5 over frames 0..11 (rate 12). No image is attached to them; ReanimPlayer
-    /// skips tint-only tracks, so the combined black alpha is drawn here.
+    /// ZombiesWon "fullscreen" tint track: alpha 0→0.5 over frames 0..11 (rate 12), then
+    /// held. CutScene::UpdateZombiesWon only sets GetTrackInstanceByName("fullscreen") to
+    /// Black; Reanimation::DrawTrack fills a screen rect ONLY for that exact track name
+    /// ("fullscreen2" has no image and is skipped, so it contributes no darkening). One
+    /// 50% black quad therefore covers the board from 6000ms through GameOver frame 24.
     /// </summary>
     private static readonly float[] FullscreenTrackAlpha = { 0f, 0.05f, 0.09f, 0.14f, 0.18f, 0.23f, 0.27f, 0.32f, 0.36f, 0.41f, 0.45f, 0.5f };
 
-    private void DrawZombiesWonDark(CanvasItem canvas)
+    private static float ZombiesWonDarkAlpha(int ticks)
     {
-        var frames = Mathf.Clamp((_runtime.HouseEntryTicks - 6000) / 1000f * 12f, 0f, 24f);
+        var frames = Mathf.Clamp((ticks - 6000) / 1000f * 12f, 0f, 24f);
         var key = Mathf.Min(frames, FullscreenTrackAlpha.Length - 1f);
         var index = (int)MathF.Floor(key);
         var fraction = key - index;
-        var a = index >= FullscreenTrackAlpha.Length - 1
+        return index >= FullscreenTrackAlpha.Length - 1
             ? FullscreenTrackAlpha[^1]
             : Mathf.Lerp(FullscreenTrackAlpha[index], FullscreenTrackAlpha[index + 1], fraction);
-        // fullscreen and fullscreen2 both draw black with this alpha -> combined coverage.
-        var combined = 1f - (1f - a) * (1f - a);
-        if (combined > 0.001f)
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, combined));
+    }
+
+    private void DrawZombiesWonDark(CanvasItem canvas)
+    {
+        var a = ZombiesWonDarkAlpha(_runtime.HouseEntryTicks);
+        if (a > 0.001f)
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, a));
     }
 
     /// <summary>
@@ -834,9 +1103,9 @@ public partial class LevelScene : Control
             if (visible)
             {
                 // LawnDialog's ReanimationWidget gets a fresh AddReanimation on every
-                // DoPauseDialog: restart anim_idle at frame 0 and let it run on the dialog
-                // clock while the board/runtime stays frozen.
-                _pauseDialogZombie.SeekNormalized(0f);
+                // DoPauseDialog: a fresh off-board Z_01 rolls anim_idle2/anim_idle, rate and
+                // start time, then runs on the dialog clock while the board stays frozen.
+                RollPauseDialogIdle();
                 _pauseDialogZombie.Resume();
             }
             else
@@ -851,6 +1120,54 @@ public partial class LevelScene : Control
         // AutoAdvance=false: the level scene owns the clock (it runs Always while the
         // tree is paused). Accumulating delta keeps 30/60 fps at the same anim time.
         _pauseDialogZombie.Advance((float)Math.Max(0d, delta));
+    }
+
+    /// <summary>
+    /// Zombie::LoadReanim off-board idle (source-r6 §5): Rand(4)>0 && anim_idle2 exists
+    /// -> anim_idle2 with rate RandRangeFloat(12,24), otherwise anim_idle with rate
+    /// RandRangeFloat(12,18); mAnimTime = RandRangeFloat(0,0.99). The dialog shows the
+    /// ordinary Z_01 (never a cone/bucket/newspaper variant) with a fresh roll per open.
+    /// </summary>
+    private void RollPauseDialogIdle()
+    {
+        if (_pauseDialogZombie?.Definition is not { } definition)
+            return;
+        _pauseOpenCount++;
+        var hasIdle2 = definition.FindAnimation("anim_idle2") != null;
+        var hasIdle = definition.FindAnimation("anim_idle") != null;
+        var roll = _pauseIdleRng.NextBelow(4);
+        var animationName = roll > 0 && hasIdle2 ? "anim_idle2" : "anim_idle";
+        if (!hasIdle && hasIdle2)
+            animationName = "anim_idle2";
+        // User-visible diversity: the old fixed stream opened with anim_idle2 four times
+        // in a row. Keep the source 3:1 roll, but the first two opens must differ and no
+        // variant may repeat three times consecutively (still fully deterministic).
+        var previousVariant = _pauseIdleLastVariant;
+        if (hasIdle && hasIdle2 && previousVariant.Length > 0 && animationName == previousVariant &&
+            (_pauseOpenCount == 2 || _pauseIdleRunLength >= 2))
+        {
+            animationName = animationName == "anim_idle2" ? "anim_idle" : "anim_idle2";
+        }
+        var animation = definition.FindAnimation(animationName);
+        if (animation == null)
+            return;
+        var useIdle2 = animationName == "anim_idle2";
+        var rate = 12f + (float)_pauseIdleRng.NextFloatRange(useIdle2 ? 12f : 6f);
+        // Source LoadReanim: mAnimTime = RandRangeFloat(0, 0.99) is ALREADY the normalized
+        // REANIM_LOOP position. The old (animTime*rate % frames)/frames conversion mixed
+        // seconds/frames and started at the wrong pose. Pass it straight to SeekNormalized.
+        var animTime = (float)_pauseIdleRng.NextFloatRange(0.99f);
+        _pauseDialogZombie.Play(animationName, loop: true, speed: rate / Mathf.Max(1f, definition.Fps));
+        _pauseDialogZombie.SeekNormalized(animTime);
+        _pauseDialogZombie.Pause();
+        _pauseIdleVariant = animationName;
+        _pauseIdleRate = rate;
+        _pauseIdleStartSeconds = animTime;
+        _pauseIdleRunLength = animationName == previousVariant ? _pauseIdleRunLength + 1 : 1;
+        _pauseIdleLastVariant = animationName;
+        GD.Print($"LEVEL pause dialog Z_01 idle open={_pauseOpenCount} anim={animationName} " +
+                 $"rate={rate:F3} mAnimTime={animTime:F3} cursor={_pauseDialogZombie.Cursor:F3} " +
+                 "(source off-board LoadReanim Rand(4)>0 -> anim_idle2; mAnimTime normalized)");
     }
 
     /// <summary>
@@ -1147,6 +1464,11 @@ public partial class LevelScene : Control
         var offset = new Vector2(shift, 0f);
         _stageLayer.Position = offset;
         _mowerShadowLayer.Position = offset;
+        _mowerLayer.Position = offset;
+        // CutScene::UpdateZombiesWon adds REANIM_ZOMBIES_WON at board x=-220 while the
+        // board itself is panned +220; the z67 reanim must follow the same board shift
+        // (original screen position is 0, i.e. the native green text centred on 800x600).
+        _zombiesWonLayer.Position = offset;
         _sodRollLayer.Position = offset;
         _sodParticles.Position = offset;
         _plantPreviewLayer.Position = offset;
@@ -1577,6 +1899,17 @@ public partial class LevelScene : Control
                     new Rect2(row.X - camera, row.Y, reveal, height),
                     new Rect2(0, 0, reveal, height), Colors.White);
             }
+        }
+
+        // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
+        // the background/sod. Day lawn uses the original mask overlay at (-126,225);
+        // zombies then draw over it and RENDER_ITEM_DOOR_MASK (z=34) covers their exit.
+        if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
+            _plan.Terrain == TerrainKind.Day)
+        {
+            var doorBottom = _assets.Texture("background1_gameover_interior_overlay.png");
+            if (doorBottom != null)
+                canvas.DrawTexture(doorBottom, new Vector2(-126f - camera, 225f));
         }
     }
 
@@ -2310,11 +2643,18 @@ public partial class LevelScene : Control
     {
         if (_awardParticles == null || !_runtime.LevelAwardCollecting || !_awardParticles.RaysEnabled)
             return;
-        var scale = _runtime.LevelAwardScale;
-        var center = new Vector2(_runtime.LevelAwardX + 25f * scale, _runtime.LevelAwardY + 35f * scale);
+        // PARTICLE_SEED_PACKET_PICKUP is attached to the coin/packet. Coin::Draw offsets
+        // the texture by 0.5*(mWidth - mScale*mWidth), so a scaled packet grows around a
+        // fixed centre (x + 25, y + 35). The old 25*scale/35*scale centre drifted 25/35 px
+        // to the right/bottom at scale 2.
+        var center = LevelAwardPacketCenter(_runtime.LevelAwardX, _runtime.LevelAwardY);
         _awardParticles.DrawRays(canvas, _runtime.Tick, center,
             _assets.Texture("AwardRays1.png"), _assets.Texture("AwardRays2.png"));
     }
+
+    /// <summary>Coin::Draw packet centre in board space (scale-independent).</summary>
+    private static Vector2 LevelAwardPacketCenter(float x, float y) =>
+        new(x + SeedPacketWidth * 0.5f, y + SeedPacketHeight * 0.5f);
 
     /// <summary>PARTICLE_STARBURST: 50 star particles above the packet (order+1).</summary>
     private void DrawAwardStars(CanvasItem canvas)
@@ -2548,8 +2888,13 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase is LevelPhase.Intro or LevelPhase.Chooser)
             return;
+        // CutScene::StartZombiesWon hides the in-level board UI (seed bank, shovel, wave
+        // meter, level label) and keeps the Main Menu button. The original lose reference
+        // (work/r6/ref_lose_view.png) shows exactly that: no seed bank/sun counter, only
+        // the Main Menu stone button at the top-right.
+        var cutscene = _runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost;
         var bankOffset = _runtime.SeedBankSlideOffsetY;
-        var bankVisible = bankOffset > -86.5f;
+        var bankVisible = !cutscene && bankOffset > -86.5f;
         if (bankVisible)
         {
             var bank = _assets.Texture("SeedBank.png");
@@ -2632,8 +2977,12 @@ public partial class LevelScene : Control
                     SunMoneyIsRed() ? new Color(1f, 0f, 0f) : Colors.Black);
             }
 
-            DrawMenuButton(canvas);
         }
+
+        DrawMenuButton(canvas);
+
+        if (cutscene)
+            return;
 
         if (_runtime.Phase != LevelPhase.Battle)
         {
@@ -3155,6 +3504,27 @@ public partial class LevelScene : Control
         Check("preview actors spawned", _runtime.PreviewSpawned && _runtime.PreviewHandles.Count == 5);
         Check("preview actors use Z_01", _runtime.PreviewHandles.All(handle => handle.ActorId == "Z_01"));
         Check("preview actors AI disabled", _runtime.PreviewHandles.All(handle => !handle.AiEnabled));
+        var previewNow = ActivePreviewActors();
+        var previewIdleNames = previewNow.Select(actor => actor.State.IdleAnimation).ToList();
+        var previewIdleRangesOk = previewNow.All(actor =>
+        {
+            var state = actor.State;
+            var idle = state.Definition.Idle;
+            if (idle == null || !state.IdleChosen || actor.Sprite?.Body?.CurrentAnimation?.Name != state.IdleAnimation)
+                return false;
+            var isVariant = state.IdleAnimation == idle.VariantAnimation;
+            var min = isVariant ? idle.VariantRateMin : idle.AnimationRateMin;
+            var max = isVariant ? idle.VariantRateMax : idle.AnimationRateMax;
+            return state.IdleRateFps >= min - 1e-3f && state.IdleRateFps <= max + 1e-3f &&
+                   state.IdleStartNormalized >= 0f && state.IdleStartNormalized <= idle.StartTimeMax;
+        });
+        Check("preview 5 idle rolls include both anim_idle and anim_idle2 (seed 20261213; per-slot fallback streams)",
+            previewNow.Count == 5 && previewIdleNames.Contains("anim_idle") &&
+            previewIdleNames.Contains("anim_idle2") && previewIdleRangesOk);
+        Check("preview actor streams are independent per level/slot",
+            Enumerable.Range(0, 5).Select(slot => LevelRuntime.PreviewActorSeed(20261213u, 1, slot)).Distinct().Count() == 5 &&
+            LevelRuntime.PreviewActorSeed(20261213u, 1, 0) != LevelRuntime.PreviewActorSeed(20261213u, 2, 0) &&
+            LevelRuntime.PreviewActorSeed(20261213u, 1, 0) == LevelRuntime.PreviewActorSeed(20261213u, 1, 0));
         Check("preview 5x5 slots distinct", _runtime.StreetSlots.Select(slot => (slot.Column, slot.Row)).Distinct().Count() == 5);
         Check("preview hides mustache/tongue/cone/pail",
             _bridge.SpawnRequests.All(request =>
@@ -3314,6 +3684,11 @@ public partial class LevelScene : Control
 
         Check("mower shadow is source top-left cel rect",
             MowerShadowRect(10f, 300f, 0f) == new Rect2(3f, 347f, MowerShadowWidth, MowerShadowHeight));
+        Check("mower renders above zombies/projectiles and below the HUD",
+            _mowerLayer.ZIndex == 49 && _mowerLayer.ZIndex > 5 + 4 * 10 + 1 &&
+            _hudLayer.ZIndex > _mowerLayer.ZIndex &&
+            _mowerNodes.Count > 0 && _mowerNodes.Values.All(player =>
+                player.GetParent() == _mowerLayer && player.ZIndex == 0));
         Check("selected packet uses full cooldown dark, no outline",
             CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
             CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&
@@ -3349,10 +3724,14 @@ public partial class LevelScene : Control
             OptionsSfxSliderRect == new Rect2(387, 194, 135, 40) &&
             OptionsAccelerationCheckRect == new Rect2(471, 226, 46, 45) &&
             OptionsFullscreenCheckRect == new Rect2(472, 257, 46, 45));
-        Check("pause dialog Z_01 present for Space mode",
+        Check("pause dialog ordinary Z_01 present for Space mode",
             _pauseDialogZombie != null && _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
             !_pauseDialogZombie.AutoAdvance &&
-            Math.Abs(_pauseDialogZombie.Scale.X - PauseDialogZombieScale) < 1e-4f);
+            Math.Abs(_pauseDialogZombie.Scale.X - PauseDialogZombieScale) < 1e-4f &&
+            _pauseDialogZombie.HiddenTracks.Contains("Zombie_mustache") &&
+            _pauseDialogZombie.HiddenTracks.Contains("anim_tongue") &&
+            _pauseDialogZombie.HiddenTracks.Contains("anim_cone") &&
+            _pauseDialogZombie.HiddenTracks.Contains("anim_bucket"));
         Check("ESC menu source button rects",
             PauseRestartRect == new Rect2(295, 335, 209, 46) &&
             PauseMainMenuRect == new Rect2(295, 378, 209, 46) &&
@@ -3365,14 +3744,23 @@ public partial class LevelScene : Control
         Check("Space GAME PAUSED freezes all entity updates",
             _runtime.Tick == tickBeforePause && _paused && _pauseDialog && GetTree().Paused &&
             ProcessMode == ProcessModeEnum.Always);
-        // r6 user bug: the dialog zombie must keep playing anim_idle while the board is
-        // frozen. It runs on the dialog clock (LevelScene._Process delta), not the board tick.
+        // r7 user bug: the dialog is an ordinary Z_01 playing a random off-board idle while
+        // the board is frozen. It runs on the dialog clock (LevelScene._Process delta).
+        var firstPauseIdleVariant = _pauseIdleVariant;
+        var pauseAnimFrames = _pauseDialogZombie?.CurrentAnimation?.FrameCount ?? 0;
+        Check("pause idle start uses source mAnimTime directly as normalized loop position",
+            _pauseDialogZombie != null && pauseAnimFrames > 1 &&
+            Math.Abs(_pauseDialogZombie.Cursor -
+                     _pauseIdleStartSeconds * Math.Max(1f, pauseAnimFrames - 0.0001f)) < 0.02f &&
+            _pauseDialogZombie.Cursor >= 0f && _pauseDialogZombie.Cursor < pauseAnimFrames);
         var zombieCursorAtOpen = _pauseDialogZombie?.Cursor ?? -1f;
         UpdatePauseDialogZombie(0.5);
         var zombieCursorAfter = _pauseDialogZombie?.Cursor ?? -1f;
-        Check("GAME PAUSED dialog zombie anim_idle runs on the dialog clock while board frozen",
+        Check("GAME PAUSED dialog Z_01 random idle runs on the dialog clock while board frozen",
             _pauseDialogZombie != null && _pauseDialogZombie.Visible &&
-            _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+            _pauseDialogZombie.CurrentAnimation?.Name == _pauseIdleVariant &&
+            (_pauseIdleVariant == "anim_idle" || _pauseIdleVariant == "anim_idle2") &&
+            _pauseIdleRate >= 12f && _pauseIdleRate <= 24f && _pauseIdleStartSeconds is >= 0f and <= 0.99f &&
             zombieCursorAfter != zombieCursorAtOpen && _runtime.Tick == tickBeforePause);
         SetPaused(false);
         Check("resume clears tree pause", !GetTree().Paused && _runtime.Tick == tickBeforePause);
@@ -3381,6 +3769,28 @@ public partial class LevelScene : Control
         Check("GAME PAUSED dialog zombie clock stops when the dialog is closed",
             _pauseDialogZombie != null && _pauseDialogZombie.Cursor == zombieCursorAtClose &&
             !_pauseDialogZombie.Visible);
+        // Random idle coverage: source LoadReanim picks anim_idle2 75% / anim_idle 25%
+        // with rate 12..24 / 12..18. 16 fresh dialog opens must show both variants and
+        // keep each variant's rate/time inside the source range.
+        var idleVariants = new HashSet<string>(StringComparer.Ordinal);
+        var idleSequence = new List<string> { firstPauseIdleVariant };
+        var idleRatesValid = true;
+        for (var i = 0; i < 16; i++)
+        {
+            SetPaused(true, dialog: true);
+            idleVariants.Add(_pauseIdleVariant);
+            idleSequence.Add(_pauseIdleVariant);
+            var expectedMax = _pauseIdleVariant == "anim_idle2" ? 24f : 18f;
+            idleRatesValid &= _pauseIdleRate >= 12f && _pauseIdleRate <= expectedMax &&
+                              _pauseIdleStartSeconds is >= 0f and <= 0.99f;
+            SetPaused(false);
+        }
+        var pauseTriple = false;
+        for (var i = 2; i < idleSequence.Count; i++)
+            pauseTriple |= idleSequence[i] == idleSequence[i - 1] && idleSequence[i] == idleSequence[i - 2];
+        Check("pause dialog consecutive opens mix anim_idle2/anim_idle (first two differ, no triple run)",
+            idleVariants.Contains("anim_idle2") && idleVariants.Contains("anim_idle") && idleRatesValid &&
+            idleSequence.Count >= 17 && idleSequence[0] != idleSequence[1] && !pauseTriple);
         SetPaused(true, dialog: false);
         Check("ESC Menu pause opens the options tombstone", _paused && !_pauseDialog && GetTree().Paused);
         // Options widgets: sliders drive the shared Music/Sfx buses and persist; checkboxes
@@ -3493,69 +3903,234 @@ public partial class LevelScene : Control
             _awardParticles != null && _awardEffectStarted &&
             _assets.Texture("Star40.png") != null && _assets.Texture("AwardRays_star.png") != null &&
             _assets.Texture("AwardRays1.png") != null && _assets.Texture("AwardRays2.png") != null);
-        for (var i = 0; i < 650; i++)
-            _runtime.Step();
-        Check("packet flight/growth hands over to the award screen",
-            _runtime.Phase == LevelPhase.Won && _runtime.AwardScreenTicks > 0);
-        Check("3D acceleration gates the Award rays (PARTICLE_SEED_PACKET_PICKUP only if on)",
-            _awardParticles != null && _awardParticles.RaysEnabled == MenuSettings.Acceleration3D &&
-            (_awardParticles.RaysEnabled ? _awardParticles.RayCount == 32 : _awardParticles.RayCount == 0));
-
-        // ---- r6 house-entry / ZombiesWon cutscene (source-r6 §6; fresh battle runtime) ----
+        Check("AwardRay system centre is the packet centre at every scale",
+            LevelAwardPacketCenter(100f, 200f) == new Vector2(125f, 235f) &&
+            LevelAwardPacketCenter(350f, 100f) == new Vector2(375f, 135f));
+        // ---- r7 mower: CURVE_BOUNCE_SLOW_MIDDLE -> squash -> recovered speed ----
         RebuildActorsAndRuntime();
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
-        Check("fresh battle runtime for ZombiesWon cutscene", _runtime.Phase == LevelPhase.Battle);
-        Check("house-entry cutscene starts (source -100 board edge)",
-            _runtime.StartHouseEntryForTest(2, -100f) && _runtime.HouseEntryActive && _runtime.BoardShiftX == 0f);
+        Check("fresh battle runtime for mower r7 checks",
+            _runtime.Phase == LevelPhase.Battle && _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
+            MathF.Abs(_runtime.MowerX(2) + 21f) < 0.01f && _runtime.MowerKills(2) == 0);
+        Check("mower CURVE_BOUNCE_SLOW_MIDDLE samples (3.33 -> 1 -> 3.33 over chomp 50..0)",
+            MathF.Abs(LevelRuntime.MowerBounceSlowMiddleSpeed(0) - 3.33f) < 1e-4f &&
+            MathF.Abs(LevelRuntime.MowerBounceSlowMiddleSpeed(25) - 1f) < 1e-4f &&
+            MathF.Abs(LevelRuntime.MowerBounceSlowMiddleSpeed(24) - 1.0037f) < 1e-3f &&
+            MathF.Abs(LevelRuntime.MowerBounceSlowMiddleSpeed(49) - 3.1473f) < 1e-3f &&
+            LevelRuntime.MowerBounceSlowMiddleSpeed(24) < LevelRuntime.MowerBounceSlowMiddleSpeed(15) &&
+            LevelRuntime.MowerBounceSlowMiddleSpeed(15) < LevelRuntime.MowerBounceSlowMiddleSpeed(5));
+        var spawnedMowerVictim = _runtime.SpawnZombieAtForTest("Z_01", 70f, 2);
+        var mowerVictim = _entityLayer.GetChildren().OfType<Actor>()
+            .FirstOrDefault(a => GodotObject.IsInstanceValid(a) && !a.IsQueuedForDeletion() &&
+                                  a.State.IsZombie && a.State.IsAlive && a.State.Row == 2);
+        var mowerHit = false;
+        var mowerGuard = 0;
+        while (!mowerHit && mowerGuard++ < 1200)
+        {
+            _runtime.Step();
+            mowerHit = _runtime.MowerKills(2) > 0;
+        }
+        Check("mower first contact uses Rect(mowerX,mY,50,80) vs zombie box (36,0,42,115) overlap >0",
+            spawnedMowerVictim && mowerHit && mowerVictim != null &&
+            mowerVictim.State.X < -7f && mowerVictim.State.X > -8.2f);
+        Check("mower first contact tick: StartMower + chomp=25 -> decremented 24, speed 1.0037, X moves once",
+            spawnedMowerVictim && mowerHit && _runtime.MowerRunTicks(2) == 1 &&
+            _runtime.MowerChompTicks(2) == 24 &&
+            MathF.Abs(_runtime.MowerLastSpeed(2) - 1.0037f) < 0.001f &&
+            MathF.Abs(_runtime.MowerX(2) - (-21f + _runtime.MowerLastSpeed(2))) < 0.001f);
+        Check("mower Mower-damage starts LawnMoweredZombie squash on the hit tick (no normal death)",
+            mowerVictim != null && mowerVictim.State.MowerSquashStarted && !mowerVictim.State.DeathStarted &&
+            !mowerVictim.State.IsAlive && mowerVictim.State.Phase == ActorPhase.Dying &&
+            mowerVictim.State.MowerSquashTicks == 0);
+        var recoverMonotonic = true;
+        var prevMowerSpeed = _runtime.MowerLastSpeed(2);
+        for (var i = 0; i < 23; i++)
+        {
+            _runtime.Step();
+            var speedNow = _runtime.MowerLastSpeed(2);
+            recoverMonotonic &= speedNow > prevMowerSpeed + 1e-5f;
+            prevMowerSpeed = speedNow;
+        }
+        Check("mower eases back along the curve for 25 ticks after the hit (no flat 1.0 crawl / snap)",
+            recoverMonotonic && _runtime.MowerChompTicks(2) == 1 &&
+            MathF.Abs(prevMowerSpeed - 3.1473f) < 0.004f);
+        _runtime.Step();
+        var expectedMowerX = -21f;
+        for (var chomp = 24; chomp >= 0; chomp--)
+            expectedMowerX += LevelRuntime.MowerBounceSlowMiddleSpeed(chomp);
+        Check("mower speed is restored to 3.33 when chomp reaches 0",
+            _runtime.MowerChompTicks(2) == 0 &&
+            MathF.Abs(_runtime.MowerLastSpeed(2) - 3.33f) < 1e-4f &&
+            MathF.Abs(_runtime.MowerX(2) - expectedMowerX) < 0.01f);
+        for (var i = 0; i < 76; i++)
+            _runtime.Step();
+        var squashGone = mowerVictim == null || !GodotObject.IsInstanceValid(mowerVictim) ||
+                         (mowerVictim.State.MowerSquashTicks == 100 && mowerVictim.State.RemoveRequested);
+        Check("LawnMoweredZombie squash advances 100 ticks then the bridge removes the actor", squashGone);
+
+        // A second overlap while already TRIGGERED sets chomp=50: tick1 49 -> 3.1473,
+        // tick25 reaches 1.0, tick50 recovers to 3.33 (no flat crawl, no instant snap).
+        RebuildActorsAndRuntime();
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var twoOverlapsSpawned = _runtime.SpawnZombieAtForTest("Z_01", -10f, 2) &&
+                                 _runtime.SpawnZombieAtForTest("Z_01", -30f, 2);
+        _runtime.Step();
+        Check("mower already-TRIGGERED recontact: both zombies mowed, chomp=50 -> 49, speed 3.1473",
+            twoOverlapsSpawned && _runtime.MowerKills(2) == 2 && _runtime.MowerChompTicks(2) == 49 &&
+            MathF.Abs(_runtime.MowerLastSpeed(2) - 3.1473f) < 0.001f && _runtime.MowerRunTicks(2) == 1);
+        for (var i = 0; i < 24; i++)
+            _runtime.Step();
+        Check("mower chomp=50 recontact decelerates to the minimum 1.0 at tick 25",
+            _runtime.MowerChompTicks(2) == 25 && MathF.Abs(_runtime.MowerLastSpeed(2) - 1f) < 1e-4f);
+        for (var i = 0; i < 25; i++)
+            _runtime.Step();
+        Check("mower chomp=50 recontact recovers to 3.33 at tick 50",
+            _runtime.MowerChompTicks(2) == 0 && MathF.Abs(_runtime.MowerLastSpeed(2) - 3.33f) < 1e-4f);
+
+        // ---- r7 house-entry / ZombiesWon cutscene (real frozen actor + door masks) ----
+        RebuildActorsAndRuntime();
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("fresh battle runtime for ZombiesWon cutscene", _runtime.Phase == LevelPhase.Battle &&
+            !_houseDoorTopLayer.Visible);
+        Check("day-lawn GameOver door bottom/top masks are in the runtime bundle",
+            _assets.Texture("background1_gameover_interior_overlay.png")?.GetSize() == new Vector2(70, 195) &&
+            _assets.Texture("background1_gameover_mask.png")?.GetSize() == new Vector2(47, 248));
+        Check("house-entry real zombie spawned at board edge (mower spent)",
+            _runtime.SpawnHouseEntryZombieForTest(-99f, 2) && _runtime.HouseEntryHandle == 0);
+        var edgeGuard = 0;
+        while (!_runtime.HouseEntryActive && edgeGuard++ < 30)
+            _runtime.Step();
+        UpdateHouseEntryZombie();
+        var houseActor = _runtime.HouseEntryHandle != 0 && _houseEntryActor != null && GodotObject.IsInstanceValid(_houseEntryActor)
+            ? _houseEntryActor
+            : (_runtime.HouseEntryHandle != 0 ? FindHouseEntryActor(_runtime.HouseEntryHandle) : null);
+        Check("real zombie crossing x<=-100 starts WalkIntoHouse (actor kept, not replaced by a copy)",
+            _runtime.HouseEntryActive && _runtime.HouseEntryHandle != 0 && houseActor != null &&
+            _runtime.HouseEntryStartX <= -100f && _runtime.HouseEntryStartX > -101f &&
+            _houseEntryActor == houseActor && houseActor.GetParent() == _houseEntryClip &&
+            _runtime.BoardShiftX == 0f && _runtime.HouseEntryTicks == 0 && _houseDoorTopLayer.Visible);
+        Check("WalkIntoHouse forces row2/y250/z21, clips x<-123 and hides before ShowZombieWalking",
+            houseActor != null && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
+            houseActor.ZIndex == 21 && !houseActor.Visible && _houseEntryClip.ClipContents &&
+            _houseEntryClip.Position == new Vector2(-123f, 0f) &&
+            _houseEntryClip.Size == new Vector2(800f, 600f) &&
+            _houseDoorTopLayer.GetParent() == _entityRoot && _houseDoorTopLayer.ZIndex == 29);
         while (_runtime.HouseEntryTicks < 1500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
-        Check("cutscene holds at 1500 ms before pan", _runtime.HouseEntryTicks == 1500 && _runtime.BoardShiftX == 0f);
+        UpdateHouseEntryZombie();
+        Check("cutscene holds at 1500 ms before pan and zombie stays hidden",
+            _runtime.HouseEntryTicks == 1500 && _runtime.BoardShiftX == 0f &&
+            houseActor != null && !houseActor.Visible &&
+            Math.Abs(houseActor.State.X - _houseEntryWalkStartX) < 0.0001f);
+        _runtime.Step(); // 1510 ms: first ShowZombieWalking && UpdateZombieWalking tick
+        UpdateHouseEntryZombie();
+        (float X, int Frame, float Cursor) expectedFirst = houseActor?.State.Definition.Walk is { } walkFirst
+            ? AdvanceHouseEntryGait(walkFirst, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 1)
+            : default;
+        Check("1510 ms: ShowZombieWalking shows the real anim_walk/_ground tick from the carried frame",
+            houseActor != null && houseActor.Visible && _houseEntryWalkAnimation is "anim_walk" or "anim_walk2" &&
+            houseActor.Sprite?.Body?.CurrentAnimation?.Name == _houseEntryWalkAnimation &&
+            Math.Abs(houseActor.State.X - expectedFirst.X) < 0.001f &&
+            houseActor.State.WalkFrame == expectedFirst.Frame &&
+            Math.Abs(houseActor.State.WalkFrameCursor - expectedFirst.Cursor) < 0.001f &&
+            houseActor.State.X < _houseEntryWalkStartX &&
+            Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f &&
+            houseActor.ZIndex == 21);
         while (_runtime.HouseEntryTicks < 2500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
+        ApplyBoardShift(_runtime.BoardShiftX);
+        UpdateHouseEntryZombie();
+        (float X, int Frame, float Cursor) expectedMid = houseActor?.State.Definition.Walk is { } walkMid
+            ? AdvanceHouseEntryGait(walkMid, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
+                _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, 100)
+            : default;
         Check("house-entry board pan mid = 110px (double smoothstep)",
             _runtime.HouseEntryTicks == 2500 && Math.Abs(_runtime.BoardShiftX - 110f) < 0.01f);
-        UpdateHouseEntryZombie();
-        Check("WalkIntoHouse keeps anim_walk on row 2 at y=250 (PZP 290-40), moves left from startX",
-            _houseEntryZombie != null && _houseEntryZombie.Visible &&
-            Math.Abs(_houseEntryZombie.Position.X + 175f) < 0.01f && _houseEntryZombie.Position.Y == 250f &&
-            _houseEntryZombie.ZIndex == 21 && _houseEntryZombie.CurrentAnimation?.Name == "anim_walk");
+        Check("WalkIntoHouse keeps anim_walk on row 2 at y=250 (PZP 290-40), walks via _ground from startX",
+            houseActor != null && houseActor.Visible && _houseEntryWalkAnimation is "anim_walk" or "anim_walk2" &&
+            houseActor.Sprite?.Body?.CurrentAnimation?.Name == _houseEntryWalkAnimation &&
+            Math.Abs(houseActor.State.X - expectedMid.X) < 0.001f &&
+            houseActor.State.WalkFrame == expectedMid.Frame &&
+            Math.Abs(houseActor.State.WalkFrameCursor - expectedMid.Cursor) < 0.001f &&
+            expectedMid.X < _houseEntryWalkStartX - 1f && houseActor.State.Row == 2 && houseActor.State.Y == 250f &&
+            houseActor.ZIndex == 21 && houseActor.Position.Y == 250f &&
+            Math.Abs(houseActor.Position.X + _houseEntryClip.Position.X - houseActor.State.X) < 0.001f);
+        var shadowSource = _houseShadowLayer?.Source;
+        var shadowFiltered = shadowSource != null && _houseShadowOriginalSource != null && houseActor != null &&
+            !shadowSource().Any(item => item.Kind == GroundShadowKind.Zombie &&
+                Math.Abs(item.X - (houseActor.State.X + (houseActor.State.Definition.Shadow?.OffsetX ?? 0f))) < 0.02f &&
+                Math.Abs(item.Y - (houseActor.State.Y + (houseActor.State.Definition.Shadow?.OffsetY ?? 0f))) < 0.02f);
+        Check("cutscene shadow source excludes only the walk-in zombie (removed once it is clipped)",
+            shadowFiltered);
         while (_runtime.HouseEntryTicks < 3500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
-        Check("house-entry board shift reaches 220 at 3500 ms", _runtime.BoardShiftX == 220f);
+        UpdateHouseEntryZombie();
+        Check("house-entry board shift reaches 220 at 3500 ms; clipped actor x is board-relative",
+            _runtime.BoardShiftX == 220f && houseActor != null && houseActor.Visible &&
+            houseActor.State.X < -123f);
         while (_runtime.HouseEntryTicks < 5900 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         Check("local 1.0.0.1051 chomp x2 (constants 5775/5900; fires at 5780/5900)",
             _runtime.HouseEntryChompCount == 2 && _runtime.HouseEntryTicks == 5900);
         while (_runtime.HouseEntryTicks < 6000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
+        ApplyBoardShift(_runtime.BoardShiftX);
         UpdateZombiesWonCutscene();
         Check("6000 ms ZombiesWon reanim starts at (-220,0) + scream",
             _runtime.HouseEntryScreamPlayed && _runtime.HouseEntryReanimFrame == 0 &&
             _zombiesWonReanim != null && _zombiesWonReanim.Visible &&
             _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" && _cutsceneDarkLayer.Visible &&
-            _zombiesWonReanim.Position == new Vector2(-220f, 0f));
+            _zombiesWonReanim.Position == new Vector2(-220f, 0f) &&
+            _zombiesWonLayer.Position == new Vector2(220f, 0f));
         while (_runtime.HouseEntryTicks < 7000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
-        Check("7000 ms shake on, reanim frame 12",
-            _runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 12);
+        ApplyBoardShift(_runtime.BoardShiftX);
+        UpdateZombiesWonCutscene();
+        Check("7000 ms shake on, reanim frame 12, fullscreen dark alpha is one 50% quad",
+            _runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 12 &&
+            MathF.Abs(ZombiesWonDarkAlpha(7000) - 0.5f) < 1e-4f);
         while (_runtime.HouseEntryTicks < 8000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
+        ApplyBoardShift(_runtime.BoardShiftX);
+        UpdateZombiesWonCutscene();
+        var greenTrack = _zombiesWonReanim?.GetTrackTransform("ZombiesWon");
+        var greenCenterX = (_zombiesWonLayer.Position.X + (_zombiesWonReanim?.Position.X ?? 0f) +
+                            (greenTrack?.Origin.X ?? 0f) + 275f);
+        var greenCenterY = ((_zombiesWonReanim?.Position.Y ?? 0f) + (greenTrack?.Origin.Y ?? 0f) + 242.5f);
         Check("8000 ms shake off, reanim holds final image frame 23",
             !_runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 23 &&
-            _runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryActive);
+            _runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryActive &&
+            _zombiesWonReanim != null && _zombiesWonReanim.IsTrackVisibleNow("ZombiesWon"));
+        Check("native 僵尸吃掉了你的脑子 green text is screen-centred (404.9, 301.9)",
+            Math.Abs(greenCenterX - 404.9f) < 0.6f && Math.Abs(greenCenterY - 301.9f) < 0.6f);
         while (_runtime.HouseEntryTicks < 11000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
+        ApplyBoardShift(_runtime.BoardShiftX);
         UpdateZombiesWonCutscene();
         UpdateHouseEntryZombie();
-        Check("11000 ms -> native GameOver layer over held ZombiesWon frame (no dark fade)",
+        Check("11000 ms -> anim_screen frame24 hides ZombiesWon text, keeps dark layer, shows GameOverDialog",
             _runtime.Phase == LevelPhase.Lost && !_runtime.HouseEntryActive &&
             _runtime.HouseEntryScreenShown && _gameOverLayer.Visible && _zombiesWonReanim != null &&
-            _zombiesWonReanim.Visible && _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" &&
-            !_cutsceneDarkLayer.Visible && _houseEntryZombie != null && !_houseEntryZombie.Visible);
+            _zombiesWonReanim.Visible && _zombiesWonReanim.CurrentAnimation?.Name == "anim_screen" &&
+            _zombiesWonReanim.CurrentGlobalFrame == 24 && !_zombiesWonReanim.IsTrackVisibleNow("ZombiesWon") &&
+            _cutsceneDarkLayer.Visible && MathF.Abs(ZombiesWonDarkAlpha(11000) - 0.5f) < 1e-4f &&
+            _houseDoorTopLayer.Visible && houseActor != null && !houseActor.Visible &&
+            _zombiesWonLayer.Position == new Vector2(220f, 0f));
         Check("GameOverDialog native geometry 320x254 @ (240,173) + buttons",
             GameOverDialogRect == new Rect2(240, 173, 320, 254) &&
             GameOverTryAgainRect == new Rect2(289, 347, 209, 46) &&
             GameOverMenuRect == new Rect2(635, -10, 163, 46));
+        var gameOverTitle = (_loc.Text("GAME_OVER", _loc.IsChinese ? "游戏结束" : "GAME OVER") ?? "").Trim();
+        var gameOverFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var gameOverInk = gameOverFont?.InkBounds(gameOverTitle, 1f) ?? default;
+        var gameOverInkCenterX = GameOverDialogRect.GetCenter().X -
+            (gameOverFont?.Measure(gameOverTitle, 1f) ?? 0f) * 0.5f +
+            (gameOverInk.Left + gameOverInk.Right) * 0.5f;
+        Check("GameOver title ink is centred in the dialog (<=1px)",
+            gameOverFont != null && MathF.Abs(gameOverInkCenterX - GameOverDialogRect.GetCenter().X) <= 1f);
 
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);

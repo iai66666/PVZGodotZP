@@ -85,6 +85,11 @@ public sealed partial class ZombieActor : Actor
     private double _gaspSeconds;
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
+    // ReanimPlayer.PlaySerial of the idle seek we applied. The preview spawn path calls
+    // Sprite.PlayBody(request.IdleAnimation, force: true) after Bind; when that (or any
+    // other forced replay) resets the body, the next sync restores the chosen variant,
+    // its rate and the original random start instead of staying at anim_idle/frame 0.
+    private long _idlePlaySerial = -1;
     private readonly List<LimbParticleNode> _limbParticles = new();
     // The original particle system uses its own rand() stream, not the board/wave MT
     // stream. A local deterministic stream keeps limb visuals from shifting wave RNG.
@@ -219,14 +224,16 @@ public sealed partial class ZombieActor : Actor
 
         var fps = Sprite.BodyDefinition?.Fps ?? 12f;
         var speed = State.IdleRateFps / Math.Max(0.001f, fps);
-        if (!State.IdleSeeked)
+        var body = Sprite.Body;
+        var needsSeek = !State.IdleSeeked || body is null
+            || _idlePlaySerial != body.PlaySerial
+            || !string.Equals(body.CurrentAnimation?.Name, State.IdleAnimation, StringComparison.Ordinal)
+            || Math.Abs(body.Speed - speed) > 0.0001f;
+        if (needsSeek)
         {
             Sprite.PlayBodyNormalized(State.IdleAnimation, State.IdleStartNormalized, speed);
             State.IdleSeeked = true;
-        }
-        else
-        {
-            Sprite.PlayBody(State.IdleAnimation, true, speed);
+            _idlePlaySerial = Sprite.Body?.PlaySerial ?? -1;
         }
     }
 
@@ -279,7 +286,10 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null || State.Definition.DamageStates is not { } damageStates)
             return;
 
-        Sprite.HideTracksWithPrefix(damageStates.HeadHidePrefixes);
+        // DropHead hides anim_head/anim_hair/anim_tongue for good. The variant sync runs
+        // before ApplyVisualState on every frame, so a non-locked hide would be undone by
+        // SetVariant(true) on the very next sync and the tongue would pop back on.
+        Sprite.HideTracksWithPrefixLocked(damageStates.HeadHidePrefixes);
         SpawnLimbParticle(damageStates.HeadParticle, damageStates.HeadTrack, new Vector2(11f, -75f));
     }
 

@@ -12,6 +12,16 @@ public sealed class LevelAudioBridge
     private Node? _director;
     private bool _warnedMissing;
 
+    // User bug: the 1-1 data asks for the choose-your-seeds fade at tick 6550,
+    // but the original tune plays through the seed chooser and the sod roll and
+    // only stops when READY SET PLANT appears (or the battle theme takes over).
+    // Hold the request here and flush it from those level-tick events. No timer,
+    // no change to the SFX pool or to the pause path.
+    private bool _previewHeld;
+    private bool _previewStopPending;
+    private float _previewStopFade = 0.2f;
+    private ulong _previewStartMsec;
+
     public LevelAudioBridge(Node sceneOwner)
     {
         _director = sceneOwner.GetNodeOrNull<Node>("/root/AudioDirector");
@@ -30,12 +40,18 @@ public sealed class LevelAudioBridge
     public int PersistentSfxCount { get; private set; }
     public int BurstTicks { get; private set; }
     public string LastBurstState { get; private set; } = string.Empty;
+    public bool PreviewMusicHeld => _previewHeld;
+    public bool PreviewStopPending => _previewStopPending;
+    public int DeferredPreviewStops { get; private set; }
 
     /// <summary>预览音乐：从曲首（startAt=0），循环点由数据提供。</summary>
     public void PlayPreviewMusic(string track, double loopOffsetSeconds, float volumeDb, float fadeSeconds,
         double startAtSeconds = 0)
     {
         track = NormalizeTrack(track);
+        _previewHeld = true;
+        _previewStopPending = false;
+        _previewStartMsec = Time.GetTicksMsec();
         LastMusicTrack = track;
         LastMusicStartAt = startAtSeconds;
         LastMusicLoopOffset = loopOffsetSeconds;
@@ -51,6 +67,12 @@ public sealed class LevelAudioBridge
     /// <summary>战斗音乐：同一 AudioDirector，同曲不重启，换曲交叉淡化。</summary>
     public void PlayLevelMusic(string track, double loopOffsetSeconds, float volumeDb, float fadeSeconds)
     {
+        FlushPreviewStop("battle music");
+        // Battle music owns the Music bus from here on (the director crossfades
+        // any preview tail). Drop the preview state even when the data never
+        // requested an early fade, or a later win/lose StopMusic would be held.
+        _previewHeld = false;
+        _previewStopPending = false;
         track = NormalizeTrack(track);
         LastMusicTrack = track;
         LastMusicLoopOffset = loopOffsetSeconds;
@@ -71,6 +93,22 @@ public sealed class LevelAudioBridge
             WarnMissing("StopMusic");
             return;
         }
+        if (_previewHeld)
+        {
+            // Keep the preview tune alive; the level's ready cue or the battle
+            // theme will release this request on the original timeline.
+            var fade = Math.Max(0f, fadeSeconds);
+            if (!_previewStopPending)
+            {
+                DeferredPreviewStops++;
+                GD.Print($"[AUDIO] preview stop held track={LastMusicTrack} " +
+                         $"fade={fade:F2}s t={PreviewElapsedSeconds:F2}s " +
+                         "until Ready/battle");
+            }
+            _previewStopPending = true;
+            _previewStopFade = fade;
+            return;
+        }
         _director.Call("StopMusic", fadeSeconds);
     }
 
@@ -78,6 +116,7 @@ public sealed class LevelAudioBridge
     public void PlayCue(string cue)
     {
         CueLog.Add(cue);
+        if (IsReadyCue(cue)) FlushPreviewStop("ready cue");
         if (_director == null)
         {
             WarnMissing("PlayCue " + cue);
@@ -101,6 +140,9 @@ public sealed class LevelAudioBridge
     public void PlaySfx(string id, float volumeDb = 0f, float pitch = 1f)
     {
         CueLog.Add("sfx:" + id);
+        // LevelRuntime plays readySetPlant.cue on the first ReadySetPlant tick;
+        // that is the original "Ready" moment the preview tune must end on.
+        if (IsReadyCue(id)) FlushPreviewStop("ready cue");
         if (_director == null)
         {
             WarnMissing("PlaySfx " + id);
@@ -122,6 +164,35 @@ public sealed class LevelAudioBridge
             return;
         _warnedMissing = true;
         GD.PushWarning($"LEVEL audio: AudioDirector missing; '{call}' recorded but silent (audio-bgm contract pending)");
+    }
+
+    private double PreviewElapsedSeconds =>
+        (Time.GetTicksMsec() - _previewStartMsec) / 1000d;
+
+    /// <summary>Stops a held preview request now (ready cue / battle music).</summary>
+    private void FlushPreviewStop(string reason)
+    {
+        if (!_previewHeld) return;
+        if (!_previewStopPending)
+        {
+            // Ready/battle ends the preview window even when the data never asked
+            // for a fade; a later stop must not be held beyond this point.
+            _previewHeld = false;
+            return;
+        }
+        _previewHeld = false;
+        _previewStopPending = false;
+        var fade = _previewStopFade;
+        GD.Print($"[AUDIO] preview stopped at {reason} track={LastMusicTrack} " +
+                 $"fade={fade:F2}s t={PreviewElapsedSeconds:F2}s");
+        _director?.Call("StopMusic", fade);
+    }
+
+    private static bool IsReadyCue(string id)
+    {
+        var name = NormalizeTrack(id);
+        return name.Equals("ready", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("readysetplant", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>AudioDirector 用 track id（chooseyourseeds / mainmusic），兼容旧 JSON 的 bgm/x.ogg。</summary>
