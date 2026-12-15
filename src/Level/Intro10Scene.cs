@@ -7,6 +7,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.Level;
@@ -35,6 +36,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private Node2D _entityRoot = null!;
     private Node2D _entityLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
+    private GroundShadowLayer _projectileShadowLayer = null!;
+    private readonly List<GroundShadowItem> _projectileShadowItems = new();
     private StartupAssets? _startupAssets;
     private StartupIntroOverlay? _cutsceneOverlay;
     private Texture2D? _peaTexture;
@@ -143,14 +146,32 @@ public partial class Intro10Scene : Control, IActorSceneHost
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
+        // Same diorama z-band as 1-1 LevelScene (EntityRoot 5 + 44 = 49): above every actor
+        // row that carries a shooter and BELOW StartupIntroOverlay's foreground, whose
+        // LogoDarken (Z=90) and PvZLogo (Z=100) are children of the Z=0 overlay. The old
+        // relative Z=100 made the layer effective 105, i.e. peas were painted over the
+        // logo while original CutScene::DrawIntro paints DrawIntro after the whole board.
         _projectileLayer = new LevelProjectileLayer
         {
             Name = "ProjectileLayer",
-            ZIndex = 100,
+            ZIndex = 44,
             Source = () => _projectiles,
             Texture = _peaTexture,
         };
         _entityRoot.AddChild(_projectileLayer);
+        // Board::Draw RENDER_LAYER_GROUND+3: pea shadows are ground decals, not children of
+        // the projectile. ActorSceneBridge only feeds its own GroundShadowLayer from
+        // LevelRuntime projectiles, and Intro10Scene is not a LevelRuntime, so the diorama
+        // supplies its live pool to this sibling in the same effective ground band (5-3=2,
+        // above the overlay's board background at 0 and below every actor).
+        _projectileShadowLayer = new GroundShadowLayer
+        {
+            Name = "ProjectileShadowLayer",
+            ZIndex = -3,
+            PeaShadow = _assets.Texture("pea_shadows.png"),
+            Source = BuildProjectileShadowItems,
+        };
+        _entityRoot.AddChild(_projectileShadowLayer);
     }
 
     private void StartCutsceneOverlay()
@@ -352,6 +373,10 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _boardTicks++;
         _bridge.Tick(_boardTicks);
         UpdateProjectiles();
+        // UpdateProjectiles mutates the pool the _Draw callback reads. CanvasItem caches its
+        // draw list, so without re-queueing here the layer only ever painted the first
+        // snapshot taken when the diorama became visible (two frozen peas at t=5900).
+        _projectileLayer.QueueRedraw();
     }
 
     private void UpdateActorPresentation()
@@ -404,6 +429,28 @@ public partial class Intro10Scene : Control, IActorSceneHost
             var shadowY = ProjectileShadow.StepShadowY(projectile.ShadowY, projectile.X, x, projectile.Row, _terrainKind);
             _projectiles[i] = projectile with { X = x, ShadowY = shadowY };
         }
+    }
+
+    /// <summary>
+    /// Projectile::DrawShadow (FUN_0046e8c0) for the live diorama pool: IMAGE_PEA_SHADOWS
+    /// top-left at (mPosX + 3, mShadowY) for PEA, 21x9 day cel; mShadowY is the ground-row
+    /// anchor tracked at spawn/step (GridToPixelY(row)+67 on the pool), never the flight Y.
+    /// </summary>
+    private IReadOnlyList<GroundShadowItem> BuildProjectileShadowItems()
+    {
+        _projectileShadowItems.Clear();
+        foreach (var projectile in _projectiles)
+        {
+            if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY,
+                    projectile.Row, _terrainKind, projectile.ShadowOnHighGround, out var anchor))
+                continue;
+            var kind = string.Equals(projectile.ProjectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase)
+                ? GroundShadowKind.SnowPea
+                : GroundShadowKind.Pea;
+            _projectileShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX,
+                anchor.ScaleY, kind, anchor.CelCol));
+        }
+        return _projectileShadowItems;
     }
 
     private int AlivePlantCount => _bridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive);
@@ -587,6 +634,18 @@ public partial class Intro10Scene : Control, IActorSceneHost
             _data.Intro.FadeOutEndMs == 11890 && _data.Intro.EndMs == 13890 && _data.NextLevel == "1-1",
             $"load={_data.Intro.BoardLoadMs} visible={_data.Intro.BoardVisibleMs} pan={_data.Intro.PanStartMs}-{_data.Intro.PanEndMs} fade={_data.Intro.FadeOutStartMs}-{_data.Intro.FadeOutEndMs} end={_data.Intro.EndMs}");
         Check("bridge renders actors", _bridge.RendersVisuals && _bridge.Name == "actor-runtime", _bridge.Name);
+        var projectileEffectiveZ = _entityRoot.ZIndex + _projectileLayer.ZIndex;
+        var maxShooterActorZ = _entityRoot.ZIndex + 5 + _data.Plants.Max(p => p.GridY) * 10;
+        Check("projectile layer is a diorama child in the 1-1 z-band below the cutscene logo overlay",
+            _projectileLayer.GetParent() == _entityRoot && _projectileLayer.ZIndex == 44 && _projectileLayer.ZAsRelative &&
+            projectileEffectiveZ > maxShooterActorZ && projectileEffectiveZ < 90 && projectileEffectiveZ < 100,
+            $"projectileEffZ={projectileEffectiveZ} maxShooterActorEffZ={maxShooterActorZ} overlayLogoDarkenZ=90 overlayLogoZ=100");
+        var shadowEffectiveZ = _entityRoot.ZIndex + _projectileShadowLayer.ZIndex;
+        Check("pea shadow layer uses the ground band below actors and above the overlay board",
+            _projectileShadowLayer.GetParent() == _entityRoot && _projectileShadowLayer.ZIndex == -3 &&
+            _projectileShadowLayer.ZAsRelative && _projectileShadowLayer.PeaShadow != null &&
+            shadowEffectiveZ > 0 && shadowEffectiveZ < _entityRoot.ZIndex + 5,
+            $"shadowEffZ={shadowEffectiveZ} overlayBoardZ=0 minActorEffZ={_entityRoot.ZIndex + 5}");
         Check("no scene graph HUD or playable input surface",
             GetType().GetMethod("TryPlantAtGrid") == null && GetType().GetMethod("SpawnZombieAt") == null &&
             GetType().GetMethod("ResetPlayable") == null && GetType().GetMethod("_GuiInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.DeclaringType == typeof(Control) &&
@@ -612,6 +671,25 @@ public partial class Intro10Scene : Control, IActorSceneHost
             _preUpdateTicksRun == 100 && _cutsceneTimeMs == 10,
             $"preUpdates={_preUpdateTicksRun} boardTicks={_boardTicks} cutsceneMs={_cutsceneTimeMs}");
         Check("pre-update count is exactly 100 before the outer update (boardTicks==101 after it)", _boardTicks == 101, $"boardTicks={_boardTicks}");
+        var preShadowItems = BuildProjectileShadowItems();
+        var preShadowAnchorsOk = _projectiles.Count > 0 && preShadowItems.Count == _projectiles.Count;
+        for (var i = 0; i < _projectiles.Count && i < preShadowItems.Count; i++)
+        {
+            var projectile = _projectiles[i];
+            if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY, projectile.Row,
+                    _terrainKind, projectile.ShadowOnHighGround, out var anchor) ||
+                !Mathf.IsEqualApprox(preShadowItems[i].X, anchor.X) || !Mathf.IsEqualApprox(preShadowItems[i].Y, anchor.Y) ||
+                preShadowItems[i].Kind != GroundShadowKind.Pea || preShadowItems[i].CelCol != 0)
+            {
+                preShadowAnchorsOk = false;
+                break;
+            }
+        }
+        Check("live pea ground shadows follow the diorama pool at (mPosX+3, mShadowY) with day cel",
+            preShadowAnchorsOk && preShadowItems.Count > 0 && preShadowItems[0].Y != _projectiles[0].Y,
+            preShadowItems.Count > 0 && _projectiles.Count > 0
+                ? $"projectiles={_projectiles.Count} shadowItems={preShadowItems.Count} firstShadow=({preShadowItems[0].X:F1},{preShadowItems[0].Y:F1}) firstFlightY={_projectiles[0].Y:F1}"
+                : $"projectiles={_projectiles.Count} shadowItems={preShadowItems.Count}");
         var afterPre = _bridge.SnapshotActors();
         // Robust check against the original coordinate multiset by row (two row-0 zombies exist).
         var zombiesWalkedRobust = _data.Zombies.All(z => afterPre.Any(s => s.IsZombie && s.IsAlive && s.Row == z.Row &&
