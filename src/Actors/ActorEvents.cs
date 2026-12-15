@@ -31,6 +31,13 @@ public enum ActorEventType
     /// emitter position already resolved from the eater's actor origin (mX+37, mY+40+bodyY).
     /// </summary>
     ChewParticle,
+    /// <summary>
+    /// Zombie::ApplyBurn charred branch (local 1.0.0.1051 0x532b70): the zombie itself is
+    /// removed at once, and a separate one-shot Zombie_charred reanim starts at (X,Y) with
+    /// render order = the zombie's. A = round(AshRateFactor * 1000) in 900..1100. Presentation
+    /// spawns the corpse node as a sibling so it survives the actor's queue_free.
+    /// </summary>
+    AshDeath,
 }
 
 /// <summary>Presentation-facing event. The LevelScene bridge maps this to its own event queue.</summary>
@@ -55,7 +62,11 @@ public readonly record struct ActorTarget(
     float Y,
     int Row,
     int Health,
-    ActorDefinition? Definition = null);
+    ActorDefinition? Definition = null,
+    /// <summary>False while a target is in a state that cannot be damaged by chewing
+    /// (Potato Mine after leaving STATE_NOTREADY). It remains targetable/playable in
+    /// the eat pose, but no bite damage or chew feedback is emitted.</summary>
+    bool CanBeEaten = true);
 
 public readonly record struct SunRequest(
     long ActorHandle,
@@ -88,7 +99,9 @@ public readonly record struct ExplosionSpec(
     int RowSpan,
     int Row,
     int LegacyRadiusColumns = 0,
-    int LegacyRadiusRows = 0);
+    int LegacyRadiusRows = 0,
+    /// <summary>DamageFlags forwarded to ApplyAreaDamage. Burn = original burn=true (ApplyBurn).</summary>
+    DamageFlags Flags = DamageFlags.None);
 
 public readonly record struct ChompRequest(
     long ActorHandle,

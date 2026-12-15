@@ -38,6 +38,12 @@ public sealed class ActorInstance
 
     public bool AiEnabled { get; set; } = true;
     public bool IsPreview { get; set; }
+    /// <summary>False when a component's state makes chewing illegal (r40: a Potato Mine
+    /// is only chewable in STATE_NOTREADY / buried; rising and armed deal no bite damage).
+    /// The plant stays selectable: ActorSceneBridge uses original Zombie::FindPlantTarget
+    /// reach for it, Walker enters Attacking/anim_eat but gates bite and chew feedback on
+    /// this flag, and ActorInstance/ActorSimulation reject Eaten damage.</summary>
+    public bool CanBeEaten { get; set; } = true;
     public ActorPhase Phase { get; set; } = ActorPhase.Idle;
     public bool RemoveRequested { get; private set; }
 
@@ -129,6 +135,13 @@ public sealed class ActorInstance
 
     /// <summary>Original mZombieFade: -1 before the death clip completes, then 100 (land).</summary>
     public int CorpseFade { get; private set; } = -1;
+
+    // Original Zombie::ApplyBurn (local 1.0.0.1051 FUN_00532b70). Ash death is the regular
+    // charred branch: the zombie is removed at once (DieWithLoot) and a separate
+    // Zombie_charred reanim takes its place. Normal DeathStarted stays false for ash death.
+    public bool AshDeathStarted { get; private set; }
+    /// <summary>mAnimRate multiplier rolled once from host RNG: RandRangeFloat(0.9, 1.1).</summary>
+    public float AshRateFactor { get; private set; } = 1f;
 
     // Original mower kill (Zombie::MowDown → PHASE_ZOMBIE_MOWERED). The normal death
     // clip is not started; the body is driven by the LawnMoweredZombie locator overlay.
@@ -241,6 +254,7 @@ public sealed class ActorInstance
         Column = column;
         AiEnabled = aiEnabled;
         IsPreview = isPreview;
+        CanBeEaten = true;
         Phase = ActorPhase.Idle;
         RemoveRequested = false;
         AgeTicks = 0;
@@ -306,6 +320,8 @@ public sealed class ActorInstance
         DeathAnimLastTime = -1f;
         FallingSoundTriggered = false;
         CorpseFade = -1;
+        AshDeathStarted = false;
+        AshRateFactor = 1f;
         _eatingWhenKilled = false;
         MowerSquashStarted = false;
         MowerSquashTicks = 0;
@@ -345,12 +361,15 @@ public sealed class ActorInstance
         HasVisualMuzzle = true;
     }
 
-    public void ApplyChill(int ticks, float speedFactor)
+    /// <summary>Applies/refreshes the chill countdown. Returns true only on a 0 → positive transition.</summary>
+    public bool ApplyChill(int ticks, float speedFactor)
     {
         if (ticks <= 0)
-            return;
+            return false;
+        var newlyChilled = ChilledTicks <= 0;
         ChilledTicks = Math.Max(ChilledTicks, ticks);
         ChillSpeedFactor = Math.Clamp(speedFactor, 0.05f, 1f);
+        return newlyChilled;
     }
 
     /// <summary>Plant::Animate decrements both eaten countdowns once per 100 Hz update.
@@ -378,6 +397,10 @@ public sealed class ActorInstance
     {
         if (amount <= 0 || !IsAlive)
             return false;
+        if (kind == DamageKind.Eaten && !CanBeEaten)
+            return false;
+        if (flags.HasFlag(DamageFlags.Burn))
+            return ApplyBurn();
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
             // Original Wall-nut Bowling helmet branch calls Zombie::TakeHelmDamage(900, 0)
@@ -455,11 +478,56 @@ public sealed class ActorInstance
                 WalkDeltaX = 0f;
             }
             Phase = ActorPhase.Dying;
+            // Original PlayDeathAnim (GOTY 8941-8948): DAMAGE_DOESNT_LEAVE_BODY (0x12 burn
+            // TakeDamage carries it) calls DieNoLoot immediately for ordinary zombies — no
+            // normal death clip, no limb particles. Boss (0x19) and Gargantuars (0x17/0x20)
+            // keep their normal death in the original and therefore fall through here.
+            if (flags.HasFlag(DamageFlags.DoesntLeaveBody) &&
+                Definition.LegacyIndex is not (0x19 or 0x17 or 0x20))
+            {
+                ArmDropPending = false;
+                HeadDropPending = false;
+                _eatingWhenKilled = false;
+                Phase = ActorPhase.Dead;
+                RemoveRequested = true;
+            }
             return true;
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Zombie::ApplyBurn state transition (local 1.0.0.1051 FUN_00532b70). Returns true when
+    /// the zombie died. BODY health (never shield/helmet) decides the branch:
+    ///   mBodyHealth &gt;= BurnDefinition.Threshold (default 1800) OR boss type 0x19 →
+    ///     TakeDamage(1800, 0x12) / profile.Damage, profile.Flags and return;
+    ///   otherwise → charred death: AshDeathStarted, health 0, immediate removal (DieWithLoot).
+    /// Shield/helmet health is left untouched by the charred branch (the original never calls
+    /// DropShield/DropHelm/UpdateDamageStates there). ActorSimulation.ApplyBurn rolls the
+    /// original RandRangeFloat(0.9, 1.1) rate factor from the shared host RNG.
+    /// </summary>
+    public bool ApplyBurn()
+    {
+        if (!IsAlive || !IsZombie || AshDeathStarted)
+            return false;
+        var profile = Definition.Burn ?? BurnDefinition.Default;
+        if (BodyHealth >= profile.Threshold || Definition.LegacyIndex == 0x19)
+            return ApplyDamage(profile.Damage, DamageKind.Explosion, profile.Flags);
+
+        AshDeathStarted = true;
+        AshRateFactor = 1f;
+        ArmDropPending = false;
+        HeadDropPending = false;
+        _eatingWhenKilled = false;
+        Health = 0;
+        Phase = ActorPhase.Dead;
+        RemoveRequested = true;
+        return true;
+    }
+
+    /// <summary>ActorSimulation.ApplyBurn rolls the original charred rate multiplier once.</summary>
+    public void SetAshRateFactor(float factor) => AshRateFactor = Math.Clamp(factor, 0.0001f, 100f);
 
     /// <summary>
     /// Zombie::TakeHelmDamage path: subtract min(HelmetHealth, amount) from the helmet only.
@@ -504,7 +572,7 @@ public sealed class ActorInstance
     /// </summary>
     public void BeginDeath(IActorHost host)
     {
-        if (DeathStarted || MowerSquashStarted)
+        if (DeathStarted || MowerSquashStarted || RemoveRequested)
             return;
 
         var stoppedEating = _eatingWhenKilled;

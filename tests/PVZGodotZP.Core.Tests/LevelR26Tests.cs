@@ -47,7 +47,8 @@ public class LevelR26Tests
         Assert.Equal("weighted_pool", level15.ConveyorMode);
         Assert.Equal("conveyor", level15.SeedBank.Mode);
         Assert.Empty(level15.SeedBank.Seeds);
-        Assert.False(level15.Presentation.ShowShovel);
+        // r40: level capability switch only; profile SHOVEL unlock gates the HUD independently.
+        Assert.True(level15.Presentation.ShowShovel);
         Assert.Null(level15.Presentation.ShovelTutorial);
         Assert.Null(level15.Presentation.HintBand);
         Assert.Equal(10, level15.Conveyor!.SlotCapacity);

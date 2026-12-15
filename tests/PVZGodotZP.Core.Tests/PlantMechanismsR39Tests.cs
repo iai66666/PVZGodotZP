@@ -48,9 +48,15 @@ public class PlantMechanismsR39Tests
     {
         var mine = Plant("P_05");
         Assert.Equal("anim_idle", mine.Reanim!.BodyIdle);
+        Assert.Equal(0.8f, mine.Reanim.ScaleX, 3);
+        Assert.Equal(0.8f, mine.Reanim.ScaleY, 3);
+        Assert.Equal(12f, mine.Reanim.OffsetX, 3);
+        Assert.Equal(12f, mine.Reanim.OffsetY, 3);
         Assert.NotNull(mine.Shadow);
         Assert.Equal(-3f, mine.Shadow!.OffsetX, 3);
         Assert.Equal(51f, mine.Shadow.OffsetY, 3);
+        Assert.Equal(1f, mine.Shadow.ScaleX, 3);
+        Assert.Equal(1f, mine.Shadow.ScaleY, 3);
         var c = mine.FindComponent("proximityMine");
         Assert.NotNull(c);
         Assert.Equal(1500, c!.GetInt("armTicks", -1));
@@ -60,8 +66,11 @@ public class PlantMechanismsR39Tests
         Assert.Equal(0, c.GetInt("rowSpan", -1));
         Assert.Equal(20f, c.GetFloat("centerOffsetX", -1), 3);
         Assert.Equal(40f, c.GetFloat("centerOffsetY", -1), 3);
-        Assert.Equal(-78f, c.GetFloat("triggerOffsetMinX", 0f), 3);
-        Assert.Equal(19f, c.GetFloat("triggerOffsetMaxX", 0f), 3);
+        Assert.Equal(0f, c.GetFloat("attackOffsetX", -1f), 3);
+        Assert.Equal(0f, c.GetFloat("attackOffsetY", -1f), 3);
+        Assert.Equal(55f, c.GetFloat("attackWidth", -1f), 3);
+        Assert.Equal(80f, c.GetFloat("attackHeight", -1f), 3);
+        Assert.Equal(30f, c.GetFloat("eatingExtraRange", -1f), 3);
         Assert.Equal("anim_rise", c.GetString("riseAnimation", ""));
         Assert.Equal(18f, c.GetFloat("riseRateFps", -1), 3);
         Assert.Equal("dirt_rise", c.GetString("riseCue", ""));
@@ -79,6 +88,7 @@ public class PlantMechanismsR39Tests
         Assert.Equal("potato_mine_rise", c.GetString("riseParticle", ""));
         Assert.Equal(40f, c.GetFloat("riseParticleOffsetX", 0f), 3);
         Assert.Equal(40f, c.GetFloat("riseParticleOffsetY", 0f), 3);
+        Assert.Equal(0, c.GetInt("riseParticleZIndex", -1));
         Assert.Equal(12, c.GetInt("shakeTicks", -1));
         Assert.Equal(3, c.GetInt("shakeX", -1));
         Assert.Equal(-4, c.GetInt("shakeY", 0));

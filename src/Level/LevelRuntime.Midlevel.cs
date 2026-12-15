@@ -153,6 +153,8 @@ public sealed partial class LevelRuntime
                 case "plant":
                 case "sun":
                 case "award":
+                case "shovel":
+                case "dig":
                 case "chooser":
                 case "skipintro":
                     break;
@@ -336,12 +338,18 @@ public sealed partial class LevelRuntime
                     ok = SelectBattleCard(action.A) && _selectedCard == action.A;
                     break;
                 case "cancel":
-                    ok = _selectedCard >= 0;
+                    ok = _selectedCard >= 0 || _shovelSelected;
                     if (ok) CancelBattleSelection();
-                    ok = ok && _selectedCard < 0;
+                    ok = ok && _selectedCard < 0 && !_shovelSelected;
                     break;
                 case "plant":
                     ok = TryPlant(action.A, action.B, action.C);
+                    break;
+                case "shovel":
+                    ok = _shovelSelected || SelectShovel();
+                    break;
+                case "dig":
+                    ok = _shovelSelected && TryUseShovelAt(new Vector2(action.X, action.Y));
                     break;
                 case "sun":
                     ok = CollectSunAt(new Vector2(action.X, action.Y));
@@ -391,4 +399,3 @@ public sealed partial class LevelRuntime
         });
     }
 }
-

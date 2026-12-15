@@ -301,7 +301,7 @@ public abstract partial class Actor : Node2D
     public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None) =>
         ActorSimulation.ApplyDamage(State, amount, kind, Host, flags);
 
-    public void ApplyChill(int ticks, float speedFactor = 0.4f) =>
+    public bool ApplyChill(int ticks, float speedFactor = 0.4f) =>
         ActorSimulation.ApplyChill(State, ticks, speedFactor);
 
     public void Remove() => ActorSimulation.Remove(State, Host);

@@ -120,18 +120,8 @@ public partial class LevelScene : Control
     private static readonly Color UiCream = new(0.957f, 0.914f, 0.784f);
     private static readonly Color UiInk = new(0.125f, 0.078f, 0.039f);
     private static readonly Color UiYellow = new(1f, 0.898f, 0.286f);
-    private static readonly Rect2 LetRockRect = new(150, 545, 170, 30);
-    private const int ChooserGridX = 28;
-    private const int ChooserGridY = 150;
-    private const int ChooserColumns = 5;
-    private const int ChooserCellWidth = 84;
-    private const int ChooserCellHeight = 69;
-    // 49 个 SeedType 都必须可选：前 25 张保持原 5×5 主网格；其余 24 张排在右侧 6×4 次网格。
-    private const int ChooserPrimaryCells = 25;
-    private const int ChooserMaxPool = 49;
-    private const int ChooserSecondaryX = 460;
-    private const int ChooserSecondaryColumns = 6;
-    private const int ChooserSecondaryCellWidth = 54;
+    // SeedChooserScreen geometry / animation lives in SeedChooserLayout (Core) and
+    // LevelScene.SeedChooser.cs (r40 native 8-column chooser).
 
     // AwardScreen (assets-r6 §5; r6_native_ui manifest screens.award): native 800x600
     // page, screen-space. Positions/colours are the measured native DrawBottom/DrawAwardSeed.
@@ -188,6 +178,7 @@ public partial class LevelScene : Control
     private Node2D _sodRollLayer = null!;
     private LevelSodParticleNode _sodParticles = null!;
     private LevelDrawLayer _hudLayer = null!;
+    private LevelDrawLayer _waveWarningLayer = null!;
     private LevelDrawLayer _tooltipLayer = null!;
     private LevelDrawLayer _overlayLayer = null!;
     private LevelDrawLayer _awardLayer = null!;
@@ -212,6 +203,8 @@ public partial class LevelScene : Control
     private Node2D _plantCursorLayer = null!;
     private LevelPlantPoseView? _plantGridPreview;
     private LevelPlantPoseView? _plantCursorGhost;
+    // r40 通用铲子光标（CursorObject::Draw CURSOR_TYPE_SHOVEL → Shovel.png at cursor origin +(10,-30)）。
+    private Sprite2D? _shovelCursorSprite;
     private string _plantPoseActorId = string.Empty;
     private ActorCatalog? _actorCatalog;
     private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
@@ -247,6 +240,7 @@ public partial class LevelScene : Control
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
     private Node2D _bowlingNutLayer = null!;
+    private LevelDrawLayer _bowlingShadowLayer = null!;
     private readonly Dictionary<int, ReanimPlayer> _bowlingNutNodes = new();
     private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
@@ -498,6 +492,15 @@ public partial class LevelScene : Control
         // Mode-owned rolling nuts draw above zombies/plants like projectiles (same layer order).
         _bowlingNutLayer = new Node2D { Name = "BowlingNutLayer", ZIndex = 44 };
         _entityRoot.AddChild(_bowlingNutLayer);
+        // Plant::DrawShadow paints the ground shadow before the body at the same render
+        // order. This first child keeps every nut shadow under every later-added nut body.
+        _bowlingShadowLayer = new LevelDrawLayer
+        {
+            Name = "BowlingNutShadowLayer",
+            MouseFilter = MouseFilterEnum.Ignore,
+            DrawAction = DrawBowlingNutShadows,
+        };
+        _bowlingNutLayer.AddChild(_bowlingShadowLayer);
         ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
         // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
         // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
@@ -542,6 +545,15 @@ public partial class LevelScene : Control
         _hudLayer.DrawAction = DrawHud;
         AddChild(_hudLayer);
 
+        // TextFadeOn scales glyphs up to 2.003x; keep the animated warning on its own
+        // linear-filtered layer above the pixel-crisp HUD and below tooltips/overlays.
+        _waveWarningLayer = new LevelDrawLayer
+        {
+            Name = "WaveWarningLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 50,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear, DrawAction = DrawHugeWaveWarning,
+        };
+        AddChild(_waveWarningLayer);
+
         // Board::Draw paints mToolTip last, above suns/UI. Keep it above SunLayer's
         // effective z=56 but below the pause/Ready overlay (z=60).
         _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore };
@@ -559,6 +571,15 @@ public partial class LevelScene : Control
         // first-frame plant pose that follows the mouse while a seed is lifted.
         _plantCursorLayer = new Node2D { Name = "PlantCursorLayer", ZIndex = 65, ProcessMode = ProcessModeEnum.Always };
         AddChild(_plantCursorLayer);
+        _shovelCursorSprite = new Sprite2D
+        {
+            Name = "ShovelCursor",
+            Texture = _assets.Texture("Shovel.png"),
+            Centered = false,
+            Visible = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        _plantCursorLayer.AddChild(_shovelCursorSprite);
 
         // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
         // the falling/growing award packet is above the bank and suns.
@@ -665,7 +686,7 @@ public partial class LevelScene : Control
         // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
         foreach (var layer in new[]
                  {
-                     _stageLayer, _mowerShadowLayer, _hudLayer, _tooltipLayer, _overlayLayer,
+                     _stageLayer, _mowerShadowLayer, _hudLayer, _waveWarningLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _awardFadeLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                      _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
@@ -762,6 +783,7 @@ public partial class LevelScene : Control
         ResetHouseEntryVisual();
         _bridge.Clear();
         _chooserSelection.Clear();
+        ResetChooserUi();
 
         // 选卡开关/池/目标张数/自动卡统一来自 SeedChooserPolicy（profile -> decision）。
         // 默认 unlock-count；--chooser-policy / chooser.policy / PVZ_CHOOSER_POLICY 可切 first-time。
@@ -788,7 +810,11 @@ public partial class LevelScene : Control
         _runtime.AutoDemo = _autoDemo;
         EnsurePreviewIdleDiversity();
         _projectileLayer.Source = () => _runtime.Projectiles;
-        _projectileLayer.Texture = _assets.Texture("ProjectilePea.png");
+        _actorCatalog ??= ActorCatalog.LoadEmbedded();
+        // Every projectile resolves its own ProjectileDefinition.Image/Tint; the old
+        // single pea texture is only the fallback for definitions without an Image.
+        _projectileLayer.Visuals = new ProjectileVisualCatalog(_actorCatalog, _assets.Texture,
+            _assets.Texture("ProjectilePea.png"));
         BuildMowerNodes();
         BuildSodRollNode();
         BuildPauseDialogZombie();
@@ -1538,41 +1564,58 @@ public partial class LevelScene : Control
         _plantCursorLayer.AddChild(_plantCursorGhost);
     }
 
-    private void EnsurePlantPose(string actorId)
+    private void EnsurePlantPose(CardIdentity identity, string actorId)
     {
         if (_plantCursorGhost == null || _plantGridPreview == null)
             return;
-        if (string.Equals(_plantPoseActorId, actorId, StringComparison.Ordinal) &&
+        // Non-Actor card identity with explicit reanim art (cards.json ArtKind=Reanim, e.g.
+        // EXPLODE_O_NUT -> Wallnut anim_idle tinted 255,64,64). Plant::DrawSeedType draws
+        // these from ReanimatorCache too, so the cursor/preview must use the same cached pose.
+        var isReanimCard = !identity.IsPlant && identity.ArtKind == CardArtKind.Reanim &&
+                           !string.IsNullOrWhiteSpace(identity.Reanim);
+        var poseKey = isReanimCard
+            ? $"card-reanim:{identity.Reanim}:{identity.Animation}"
+            : actorId;
+        if (string.Equals(_plantPoseActorId, poseKey, StringComparison.Ordinal) &&
             _plantCursorGhost.IsConfigured && _plantGridPreview.IsConfigured)
             return;
-        _plantPoseActorId = actorId;
+        _plantPoseActorId = poseKey;
         _plantCursorGhost.ClearPose();
         _plantGridPreview.ClearPose();
         if (_assets.ReanimLibrary == null)
             return;
         try
         {
-            _actorCatalog ??= ActorCatalog.LoadEmbedded();
-        }
-        catch (Exception exception)
-        {
-            GD.PrintErr($"LEVEL plant pose catalog failed: {exception.Message}");
-            return;
-        }
-        if (!ActorId.TryParse(actorId, out var actorKey) ||
-            !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
-            return;
-        try
-        {
-            _plantCursorGhost.Configure(definition, _assets.ReanimLibrary);
-            _plantCursorGhost.Tint = Colors.White;
-            _plantGridPreview.Configure(definition, _assets.ReanimLibrary);
+            if (isReanimCard)
+            {
+                var reanim = _assets.Reanim(identity.Reanim);
+                if (reanim == null)
+                    return;
+                _plantCursorGhost.ConfigureReanim(reanim, identity.Animation);
+                _plantGridPreview.ConfigureReanim(reanim, identity.Animation);
+            }
+            else
+            {
+                _actorCatalog ??= ActorCatalog.LoadEmbedded();
+                if (!ActorId.TryParse(actorId, out var actorKey) ||
+                    !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
+                    return;
+                _plantCursorGhost.Configure(definition, _assets.ReanimLibrary);
+                _plantGridPreview.Configure(definition, _assets.ReanimLibrary);
+            }
+            // ReanimatorCache colors: Actor cards keep the plain art; CardIdentity.ArtTint
+            // (Explode-o-nut 255,64,64) multiplies every part of both ghost copies.
+            var tint = isReanimCard
+                ? new Color(identity.ArtTint.R / 255f, identity.ArtTint.G / 255f, identity.ArtTint.B / 255f,
+                    identity.ArtTint.A / 255f)
+                : Colors.White;
+            _plantCursorGhost.Tint = tint;
             // CursorPreview::Draw: SetColorizeImages(true) + SetColor(255,255,255,100).
-            _plantGridPreview.Tint = new Color(1f, 1f, 1f, 100f / 255f);
+            _plantGridPreview.Tint = new Color(tint.R, tint.G, tint.B, tint.A * 100f / 255f);
         }
         catch (Exception exception)
         {
-            GD.PrintErr($"LEVEL plant pose configure failed actor={actorId}: {exception.Message}");
+            GD.PrintErr($"LEVEL plant pose configure failed key={poseKey}: {exception.Message}");
             _plantCursorGhost.ClearPose();
             _plantGridPreview.ClearPose();
         }
@@ -1611,6 +1654,17 @@ public partial class LevelScene : Control
             !ActorId.TryParse(actorId, out var actorKey) ||
             !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
             return;
+        // Generic Actor card-art override (cards.json actorCardArt -> CardIdentity): original
+        // SeedPacketDrawSeed at >1x draws the ReanimatorCache frame (sampled animation +
+        // cache scale/origin + card anchor), not the live board idle. Let the shared runtime
+        // packet compositor render this 2x award packet through DrawAwardPacketFallback;
+        // keeping no live pose makes DrawAward take that existing cached-card path.
+        if (_packetRenderer.CardCatalog.TryGet(seedId, out var awardCard) && awardCard.HasActorArtOverride)
+        {
+            GD.Print($"LEVEL award screen plant pose uses cached Actor card art seed={seedId} " +
+                     $"anim={awardCard.ActorArtAnimation} cacheScale={awardCard.ActorArtCacheScaleX}");
+            return;
+        }
         var pose = new LevelPlantPoseView { Name = "AwardPlantPose", Visible = false };
         _awardScreenPlantLayer.AddChild(pose);
         try
@@ -1705,13 +1759,23 @@ public partial class LevelScene : Control
         }
 
         var card = _runtime.BattleCards[selected];
-        if (!_packetRenderer.CardCatalog.TryGet(card.CardId, out var identity) || !identity.IsPlant)
+        if (!_packetRenderer.CardCatalog.TryGet(card.CardId, out var identity))
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
             return;
         }
-        EnsurePlantPose(card.ActorId);
+        // Standard plant cards (plants.json) and cached-pose reanim cards (EXPLODE_O_NUT)
+        // both show the held idle plant and the translucent planting-cell ghost.
+        var isReanimCard = !identity.IsPlant && identity.ArtKind == CardArtKind.Reanim &&
+                           !string.IsNullOrWhiteSpace(identity.Reanim);
+        if (!identity.IsPlant && !isReanimCard)
+        {
+            _plantCursorGhost.Visible = false;
+            _plantGridPreview.Visible = false;
+            return;
+        }
+        EnsurePlantPose(identity, card.ActorId);
         if (!_plantCursorGhost.IsConfigured)
         {
             _plantCursorGhost.Visible = false;
@@ -1729,7 +1793,8 @@ public partial class LevelScene : Control
 
         // CursorObject::Update: mX = mouseX - 25, mY = mouseY - 35; DrawSeedType adds
         // (-10, heightOffset - 25 [+30 flying]) in the original 800x600 board space.
-        var seedKey = _data.GetPlant(card.SeedId).Id;
+        // Use the CardCatalog id directly: non-Actor cards (EXPLODE_O_NUT) are not in plants.json.
+        var seedKey = identity.Id;
         var drawOffset = PlantCursorDrawOffset(seedKey);
         _plantCursorGhost.SetPosePosition(mouse + new Vector2(-25f, -35f) + drawOffset);
         _plantCursorGhost.Visible = true;
@@ -1760,6 +1825,51 @@ public partial class LevelScene : Control
         }
     }
 
+    // ---------------------------------------------------------------------
+    // r40: 通用铲子 HUD / 光标（无关卡 id；由 runtime.ShovelAvailable + 阶段驱动）
+    // 原版 GetShovelButtonRect (FUN_0040ae70): x=456+SeedBankExtraWidth(slots), y=0, 70x72；
+    // Board::DrawShovel (FUN_00418b70): ShovelBank at rect; Shovel(80x80) at rect+(-7,-3)
+    // unless the cursor is holding the shovel.
+    // ---------------------------------------------------------------------
+    private const float ShovelBankX = 456f;
+    private const float ShovelBankWidth = 70f;
+    private const float ShovelBankHeight = 72f;
+    // CursorObject::Update 把对象原点设在 mouse-(25,35)，Draw 再把 IMAGE_SHOVEL 画在 +(10,-30)。
+    private static readonly Vector2 ShovelCursorOffset = new(-15f, -65f);
+
+    private Rect2 ShovelButtonRect()
+    {
+        var x = ShovelBankX + SeedBankExtraWidth(BankSlotCount());
+        return new Rect2(x, _runtime.SeedBankSlideOffsetY, ShovelBankWidth, ShovelBankHeight);
+    }
+
+    /// <summary>CutScene::ShowShovel 的通用结果显示条件：战斗阶段 + profile 有 SHOVEL + 关卡 showShovel 开关 + HUD 已滑入。</summary>
+    private bool IsShovelButtonVisible() =>
+        _runtime.Phase == LevelPhase.Battle && _runtime.ShovelAvailable &&
+        !_runtime.HouseEntryActive && _runtime.SeedBankSlideOffsetY > -70f;
+
+    private void UpdateShovelCursorPreview(Vector2? forcedMouse = null)
+    {
+        if (_shovelCursorSprite == null)
+            return;
+        var active = _runtime.ShovelSelected && !_paused && _runtime.Phase == LevelPhase.Battle &&
+                     !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
+        if (!active)
+        {
+            _shovelCursorSprite.Visible = false;
+            return;
+        }
+        var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
+        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        {
+            _shovelCursorSprite.Visible = false;
+            return;
+        }
+        // CursorObject::Update (mouse-25,-35) + DrawImage(IMAGE_SHOVEL, 10,-30).
+        _shovelCursorSprite.Position = mouse + ShovelCursorOffset;
+        _shovelCursorSprite.Visible = true;
+    }
+
     /// <summary>Mode-owned bowling nuts are not plant actors; ReanimPlayer nodes mirror runtime positions.</summary>
     private void ClearBowlingNutNodes()
     {
@@ -1783,7 +1893,7 @@ public partial class LevelScene : Control
             alive.Add(nut.Id);
             if (!_bowlingNutNodes.TryGetValue(nut.Id, out var player))
             {
-                _bowlingNutDefinition ??= _assets.Reanim("Wallnut");
+                _bowlingNutDefinition ??= _assets.Reanim(_runtime.WallnutBowlingConfig.RollReanim);
                 if (_bowlingNutDefinition == null)
                     continue;
                 player = new ReanimPlayer
@@ -1796,6 +1906,13 @@ public partial class LevelScene : Control
                 try
                 {
                     player.Configure(_bowlingNutDefinition, "anim_idle", loop: true, speed: 1f);
+                    // PlantInitialize for Wall-nut Bowling: SetFramesForLayer("_ground").
+                    // That hidden control track is visible on global frames 43..55 (13 frames);
+                    // anim_face is sampled from the same global cursor, so its kx 0..360 and
+                    // x/y bob are driven by the timeline, never by an external sprite rotation.
+                    if (!player.PlayLayer(_runtime.WallnutBowlingConfig.RollLayer, loop: true, speed: 1f))
+                        throw new InvalidOperationException(
+                            $"roll layer '{_runtime.WallnutBowlingConfig.RollLayer}' not found");
                     player.Pause();
                 }
                 catch (Exception exception)
@@ -1809,7 +1926,11 @@ public partial class LevelScene : Control
             player.Position = new Vector2(nut.X, nut.Y - 3f);
             // Explode-o-nut uses the Wallnut art colorized (255,64,64) like ReanimatorCache.
             player.Modulate = nut.Explosive ? new Color(1f, 64f / 255f, 64f / 255f, 1f) : Colors.White;
-            player.SeekNormalized((nut.AnimTime * 0.08f) % 1f);
+            // Runtime AnimTime is the original normalized mAnimTime; REANIM_LOOP GetFrameTime
+            // maps it as frameStart + mAnimTime * (mFrameCount - 1). SeekFramePosition takes
+            // that local cursor (the player adds the layer start frame 43).
+            var rollSpan = Math.Max(0, (player.CurrentAnimation?.FrameCount ?? 1) - 1);
+            player.SeekFramePosition(nut.AnimTime * rollSpan);
             player.Visible = true;
         }
         if (_bowlingNutNodes.Count > alive.Count)
@@ -1823,6 +1944,31 @@ public partial class LevelScene : Control
                     stale.QueueFree();
                 _bowlingNutNodes.Remove(id);
             }
+        }
+    }
+
+    /// <summary>
+    /// Plant::DrawShadow generic day branch for rolling nuts (Wallnut.reanim / Explode-o-nut):
+    /// IMAGE_PLANTSHADOW 86x36 drawn from its top-left at root+(-3,+51), scale 1, never rotated
+    /// by anim_face kx. The root is the same (nut.X, nut.Y - 3) as the nut's ReanimPlayer body.
+    /// This layer is the first child of _bowlingNutLayer, so it paints before the bodies.
+    /// </summary>
+    private void DrawBowlingNutShadows(CanvasItem canvas)
+    {
+        if (_runtime == null || !_runtime.WallnutBowlingActive)
+            return;
+        var nuts = _runtime.BowlingNuts;
+        if (nuts.Count == 0)
+            return;
+        var config = _runtime.WallnutBowlingConfig;
+        var texture = _assets.Texture(config.ShadowTexture);
+        if (texture == null)
+            return;
+        var size = new Vector2(texture.GetWidth(), texture.GetHeight());
+        foreach (var nut in nuts)
+        {
+            var topLeft = new Vector2(nut.X + config.ShadowOffsetX, nut.Y - 3f + config.ShadowOffsetY);
+            canvas.DrawTextureRect(texture, new Rect2(topLeft, size), false);
         }
     }
 
@@ -1933,6 +2079,7 @@ public partial class LevelScene : Control
         }
         _frames++;
         AdvanceRuntime(delta);
+        UpdateChooserClock(delta);
         if (!_selfTest && !_outcomeResumeCleared &&
             _runtime.Phase is LevelPhase.Won or LevelPhase.Lost)
         {
@@ -1947,17 +2094,19 @@ public partial class LevelScene : Control
         if (!_resumePrompt)
         {
             HandleDemoHooks();
-            if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
+            if (_autoChooser && _runtime.Phase == LevelPhase.Chooser && IsChooserInteractive)
                 ConfirmChooser(AllChooserPool());
         }
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateDecorNodes();
         SyncSunViews();
         SyncBowlingNutNodes();
+        _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
+        _waveWarningLayer.QueueRedraw();
         _tooltipLayer.QueueRedraw();
         _overlayLayer.QueueRedraw();
         UpdateAwardParticles();
@@ -1969,6 +2118,7 @@ public partial class LevelScene : Control
         _pauseTextLayer.QueueRedraw();
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
+        UpdateShovelCursorPreview();
         UpdateFinalWaveBanner();
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
@@ -2172,22 +2322,26 @@ public partial class LevelScene : Control
         }
         if (@event is InputEventMouseMotion motion)
         {
-            _ = motion;
+            _chooserPointer = motion.Position;
             _hudLayer.QueueRedraw();
             _tooltipLayer.QueueRedraw();
             _overlayLayer.QueueRedraw();
             return;
         }
-        if (@event is not InputEventMouseButton button || !button.Pressed)
+        if (@event is not InputEventMouseButton button)
             return;
         if (_runtime.Phase == LevelPhase.Chooser)
         {
             if (button.ButtonIndex != MouseButton.Left)
                 return;
-            if (HandleChooserClick(button.Position))
+            _chooserPointer = button.Position;
+            // Native SeedChooserScreen: seeds act on MouseDown, Start/Menu on MouseUp.
+            if (button.Pressed ? HandleChooserPointerDown(button.Position) : HandleChooserPointerUp(button.Position))
                 AcceptEvent();
             return;
         }
+        if (!button.Pressed)
+            return;
         if (_runtime.Phase == LevelPhase.Battle)
         {
             if (button.ButtonIndex == MouseButton.Right)
@@ -2381,6 +2535,20 @@ public partial class LevelScene : Control
 
     private void HandleBattleClick(Vector2 position)
     {
+        // 光标持铲时走原版 Board::MouseDownWithTool：金币(奖励)/阳光先判，其它任何点击都是
+        // “挖本格植物 / 空点 FOLEY_DROP 并 ClearCursor”，不会打开菜单、抓卡或暂停。
+        if (_runtime.ShovelSelected)
+        {
+            if (_runtime.LevelAwardActive && LevelAwardHitRect().HasPoint(position))
+            {
+                _runtime.CollectLevelAward();
+                return;
+            }
+            if (_runtime.CollectSunAt(position))
+                return;
+            _runtime.TryUseShovelAt(position);
+            return;
+        }
         if (MenuRect.HasPoint(position))
         {
             SetPaused(!_paused);
@@ -2430,6 +2598,16 @@ public partial class LevelScene : Control
             return;
         }
 
+        // Board::MouseHitTest: mShowShovel && GetShovelButtonRect().Contains(x,y) &&
+        // CanInteractWithBoardButtons() → OBJECT_TYPE_SHOVEL → PickUpTool.
+        // 种子卡在光标时已在上面提前落卡返回，故这里只可能是正常光标。
+        if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(position) &&
+            _runtime.LevelAwardFadeAlpha <= 0.001f && !_runtime.LevelAwardCollecting)
+        {
+            _runtime.SelectShovel();
+            return;
+        }
+
         for (var i = 0; i < _runtime.BattleCards.Count; i++)
         {
             if (!CardArtRect(i).Grow(4).HasPoint(position))
@@ -2447,6 +2625,12 @@ public partial class LevelScene : Control
     {
         if (slot < 0 || slot >= _runtime.BattleCards.Count)
             return;
+        if (_runtime.ShovelSelected)
+        {
+            // 光标有工具时 Board::MouseDown 不会进 SeedPacket::MouseDown：先按空点落铲并清光标。
+            _runtime.CancelBattleSelection();
+            return;
+        }
         if (_runtime.SelectBattleCard(slot))
             return;
 
@@ -2518,7 +2702,7 @@ public partial class LevelScene : Control
                     // Board::KeyDown: with any cursor object ESC only refreshes the seed
                     // packet and returns; it is silent (no FOLEY_DROP). With no cursor it
                     // opens the in-level options MENU (en_05).
-                    if (_runtime.SelectedCard >= 0)
+                    if (_runtime.SelectedCard >= 0 || _runtime.ShovelSelected)
                     {
                         _runtime.CancelBattleSelection(playDropSound: false);
                         AcceptEvent();
@@ -2526,6 +2710,14 @@ public partial class LevelScene : Control
                     }
                     SetPaused(true, dialog: false);
                     AcceptEvent();
+                    return;
+                }
+                if (_runtime.Phase == LevelPhase.Chooser)
+                {
+                    // SeedChooserScreen::KeyDown: ESC = ButtonDepress(SeedChooserScreen_Menu),
+                    // which is LawnApp::DoNewOptions(false).
+                    if (OpenChooserMenuFromKey())
+                        AcceptEvent();
                     return;
                 }
                 break;
@@ -2558,8 +2750,8 @@ public partial class LevelScene : Control
                     _runtime.SeekTo(_runtime.BattleStartTick);
                 else if (_runtime.Phase == LevelPhase.ReadySetPlant)
                     _runtime.SeekTo(_runtime.BattleStartTick);
-                else if (_runtime.Phase == LevelPhase.Chooser)
-                    ConfirmChooser(AllChooserPool());
+                // Native SeedChooserScreen::KeyDown has no Space/Enter confirm binding:
+                // the chooser is mouse-only (see OpenChooserMenuFromKey for ESC).
                 AcceptEvent();
                 break;
         }
@@ -2603,15 +2795,16 @@ public partial class LevelScene : Control
         }
 
         DrawLawnSod(canvas, camera);
-        if (_runtime.WallnutBowlingActive && _runtime.Phase == LevelPhase.Battle)
+        // Challenge::mShowBowlingLine (runtime state): a static Board-backdrop lane line.
+        // It is shown from StartLevelIntro for the adventure entry (data showStripeFromIntro)
+        // and from the first Battle frame for every bowling variant; it is not tied to card
+        // selection and is not a CursorPreview effect.
+        if (_runtime.BowlingStripeVisible)
         {
             var bowling = _runtime.WallnutBowlingConfig;
-            if (bowling.ShowStripe)
-            {
-                var stripe = _assets.Texture(bowling.StripeTexture);
-                if (stripe != null)
-                    canvas.DrawTexture(stripe, new Vector2(bowling.StripeX - camera, bowling.StripeY));
-            }
+            var stripe = _assets.Texture(bowling.StripeTexture);
+            if (stripe != null)
+                canvas.DrawTexture(stripe, new Vector2(bowling.StripeX - camera, bowling.StripeY));
         }
 
         // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
@@ -3724,7 +3917,7 @@ public partial class LevelScene : Control
     {
         if (_paused == paused)
             return;
-        if (paused && _runtime.Phase != LevelPhase.Battle)
+        if (paused && _runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser))
             return;
         _paused = paused;
         _pauseDialog = paused && dialog;
@@ -4570,6 +4763,9 @@ public partial class LevelScene : Control
 
         }
 
+        if (bankVisible && IsShovelButtonVisible())
+            DrawShovelHud(canvas);
+
         DrawMenuButton(canvas);
 
         if (cutscene)
@@ -4633,99 +4829,63 @@ public partial class LevelScene : Control
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
         }
 
-        DrawHugeWaveWarning(canvas);
     }
 
     /// <summary>
-    /// Conveyor seed bank: original SeedBank::Draw conveyor branch (backdrop at 83,0; belt cel at
-    /// 90,63 animated every 4 ticks; clip 90..591). Cards are free/no-CD/price-less; card x is
-    /// 91 + 50*index + entry slide offset; no sun counter is drawn.
+    /// Conveyor seed bank: retail SeedBank::Draw conveyor branch (SeedPacket.cpp L949-973).
+    /// Backdrop 516x86 at (83,0); belt 502x16 cel at (90,63), cel = counter/4 % 6; then
+    /// SetClipRect(90,0,501,600) and draw EVERY packet inside it (entering packets are clipped
+    /// pixel-by-pixel at x=591, never skipped). Packets are the standard 50x70 SeedPacket
+    /// identity via the shared packet renderer: aDrawCost=false, free/no-recharge style, and
+    /// a picked-up packet is Deactivate()d → percentDark=1 (whole 70 rows RGB64). Cancel
+    /// instantly restores percentDark=0; there is no selection tween in the original.
     /// </summary>
     private void DrawConveyorBeltHud(CanvasItem canvas, float bankOffset)
     {
         var backdrop = _assets.Texture("ConveyorBelt_backdrop.png");
         if (backdrop != null)
-            canvas.DrawTexture(backdrop, new Vector2(83f, bankOffset));
+            canvas.DrawTexture(backdrop, new Vector2(ConveyorHudLayout.BackdropX, bankOffset + ConveyorHudLayout.BackdropY));
         var belt = _assets.Texture("ConveyorBelt.png");
         if (belt != null)
         {
-            var frame = _runtime.ConveyorBeltFrame % 6;
-            var celHeight = Math.Max(1, Math.Min(96, belt.GetHeight() / 6));
+            var frame = _runtime.ConveyorBeltFrame % ConveyorHudLayout.BeltCelCount;
+            var celHeight = Math.Max(1, belt.GetHeight() / ConveyorHudLayout.BeltCelCount);
+            var celWidth = belt.GetWidth();
             canvas.DrawTextureRectRegion(belt,
-                new Rect2(90f, 63f + bankOffset, 501f, celHeight),
-                new Rect2(0f, frame * celHeight, 501f, celHeight), Colors.White);
+                new Rect2(ConveyorHudLayout.BeltX, ConveyorHudLayout.BeltY + bankOffset, celWidth, celHeight),
+                new Rect2(0f, frame * celHeight, celWidth, celHeight), Colors.White);
         }
-        var style = new SeedPacketStyle(0f, SeedPacketLayout.FullGrayness, false);
+        // g->SetClipRect(90,0,501,BOARD_HEIGHT) is active for the whole packet loop: the
+        // renderer crops each packet layer to this rectangle (no whole-card skip).
+        var clip = new Rect2(ConveyorHudLayout.ClipX, ConveyorHudLayout.ClipY,
+            ConveyorHudLayout.ClipWidth, ConveyorHudLayout.ClipHeight);
         for (var slot = 0; slot < _runtime.BattleCards.Count; slot++)
         {
             var card = _runtime.BattleCards[slot];
             var art = CardArtRect(slot);
-            if (art.Position.X + SeedPacketWidth > 591f)
-                continue; // original SetClipRect(90,0,501,BOARD_HEIGHT): keep entering cards inside the belt
-            _packetRenderer.Draw(canvas, card.CardId, art.Position, 1f, style, _fontPrice);
+            var selected = _runtime.SelectedCard == slot;
+            var style = ConveyorHudLayout.PacketStyle(selected);
+            _packetRenderer.Draw(canvas, card.CardId, art.Position, 1f, style, _fontPrice, clip);
         }
     }
 
-    // MessageWidget::Draw MESSAGE_STYLE_HUGE_WAVE (PvZ-Portable MessageWidget.cpp): centered at
-    // board x=400, baseline aPosY=330 with FONT_HOUSEOFTERROR28 (ascent 41), fill (255,0,0).
-    // Shown only while the data-driven huge-wave warning countdown is active (750 ticks default);
-    // cleared at countdown 0, same as Board::UpdateZombieSpawning ClearAdvice(ADVICE_HUGE_WAVE).
-    private static readonly Color HugeWaveWarningColor = new(1f, 0f, 0f, 1f);
-    private const float HugeWaveWarningCenterX = 400f;
-    private const float HugeWaveWarningBaselineY = 330f;
-    private const float HugeWaveWarningAscent = 41f;
-    private const float HugeWaveWarningCnOffsetX = -140f;
-    private const string HugeWaveWarningFallbackEn = "A HUGE WAVE OF ZOMBIES IS APPROACHING!";
-    private const string HugeWaveWarningFallbackZh = "一大波僵尸正在接近！";
-
-    /// <summary>Flag/huge-wave warning message (ADVICE_HUGE_WAVE by default), driven by waves.hugeWave.warningTextKey.</summary>
-    private void DrawHugeWaveWarning(CanvasItem canvas)
+    /// <summary>
+    /// Board::DrawShovel (本地 FUN_00418b70)：mShowShovel 时先画 ShovelBank.png(70x72)，
+    /// 光标不是铲子时再把 Shovel.png(80x80) 画在 rect+(-7,-3)。不按关卡 id 判断；
+    /// 可见性由 runtime.ShovelAvailable（关卡 showShovel && profile SHOVEL）决定。
+    /// </summary>
+    private void DrawShovelHud(CanvasItem canvas)
     {
-        if (!_runtime.HugeWaveWarningActive)
-            return;
-        var key = _runtime.HugeWaveWarningTextKey;
-        if (string.IsNullOrWhiteSpace(key))
-            return;
-        var text = _loc.Text(key, HugeWaveWarningFallbackEn);
-        if (string.IsNullOrWhiteSpace(text))
-            return;
-        if (_loc.IsChinese && IsBakedWarningGlyph(text))
+        var rect = ShovelButtonRect();
+        var bank = _assets.Texture("ShovelBank.png");
+        if (bank != null)
+            canvas.DrawTexture(bank, rect.Position);
+        if (!_runtime.ShovelSelected)
         {
-            // CN LawnStrings stores U+0001 here: HouseofTerror28 bakes the whole 288x39 line
-            // (white fill + black outline). Draw that original art red-modulated at the same
-            // anchor as the CN font glyph (xoffset -140, yoffset -41 relative to baseline 330).
-            var baked = _assets.Texture("locale/cn_shared/images/HugeWaveAdvice_cn.png");
-            if (baked != null)
-            {
-                var height = baked.GetHeight();
-                var top = HugeWaveWarningBaselineY - HugeWaveWarningAscent;
-                canvas.DrawTextureRect(baked,
-                    new Rect2(HugeWaveWarningCenterX + HugeWaveWarningCnOffsetX, top, baked.GetWidth(), height),
-                    false, HugeWaveWarningColor);
-                return;
-            }
-            text = HugeWaveWarningFallbackZh;
+            var shovel = _assets.Texture("Shovel.png");
+            if (shovel != null)
+                canvas.DrawTexture(shovel, rect.Position + new Vector2(-7f, -3f));
         }
-        if (_loc.IsChinese)
-        {
-            var cnFont = _assets.Font("cn36") ?? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint;
-            DrawFontBaselineCenteredWithOutline(canvas, cnFont, text, HugeWaveWarningCenterX,
-                HugeWaveWarningBaselineY, 1f, HugeWaveWarningColor, Colors.Black, 2);
-            return;
-        }
-        var font = _assets.Font("HouseofTerror28") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, font, text, HugeWaveWarningCenterX, HugeWaveWarningBaselineY, 1f,
-            HugeWaveWarningColor);
-    }
-
-    private static bool IsBakedWarningGlyph(string text)
-    {
-        foreach (var ch in text)
-        {
-            if (ch != '\u0001' && ch != '\uE001' && !char.IsWhiteSpace(ch))
-                return false;
-        }
-        return text.Length > 0;
     }
 
     /// <summary>SeedBank::Draw: red while mOutOfMoneyCounter &gt; 0 and counter%20 &lt; 10.</summary>
@@ -4778,7 +4938,10 @@ public partial class LevelScene : Control
             return;
         var slot = HoveredCardSlot();
         if (slot < 0)
+        {
+            DrawShovelTooltip(canvas);
             return;
+        }
 
         var card = _runtime.BattleCards[slot];
         var font = _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
@@ -4838,6 +5001,38 @@ public partial class LevelScene : Control
         // the CN 12 px atlas (yoffset=-10) stays inside the cream box.
         font.DrawCentered(canvas, text, new Vector2(boxX + boxWidth * 0.5f, lineTop + lineHeight * 0.5f),
             1f, color);
+    }
+
+    /// <summary>
+    /// Board::UpdateToolTip OBJECT_TYPE_SHOVEL（本地 FUN_0040ef00 中 iStack_60==5）：
+    /// SHOVEL_TOOLTIP，center=true，中心 x=ShovelButtonRect.x+35，top y=rect.y+72；
+    /// ToolTipWidget::Draw 使用 PICO129/cn12、淡黄底 (255,255,200)、1px 黑边。
+    /// 仅当正常光标悬停在可见铲子按钮上（无种子卡/无铲子光标/非淡出）才显示。
+    /// </summary>
+    private void DrawShovelTooltip(CanvasItem canvas)
+    {
+        if (_paused || !IsShovelButtonVisible() || _runtime.SelectedCard >= 0 || _runtime.ShovelSelected ||
+            _runtime.LevelAwardFadeAlpha > 0.001f || _runtime.LevelAwardCollecting)
+            return;
+        var rect = ShovelButtonRect();
+        var pointer = _demoPointer ?? (GetLocalMousePosition() - _tooltipLayer.Position);
+        if (!rect.HasPoint(pointer))
+            return;
+        var font = _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
+        if (font == null)
+            return;
+        var text = _loc.Text("SHOVEL_TOOLTIP", "remove a plant");
+        if (string.IsNullOrEmpty(text))
+            return;
+        const float ascent = 12f;
+        var width = font.Measure(text, 1f) + 10f;
+        var height = 6f + ascent; // ToolTipWidget: 6 + lineCount*ascent + lineCount*2 - 2 (one line)
+        var centerX = rect.Position.X + 35f;
+        var x = Mathf.Clamp(centerX - width * 0.5f, 0f, ReferenceWidth - width);
+        var y = Mathf.Clamp(rect.Position.Y + 72f, 0f, ReferenceHeight - height);
+        canvas.DrawRect(new Rect2(x, y, width, height), new Color(1f, 1f, 200 / 255f));
+        canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+        DrawTooltipLine(canvas, font, text, x, width, y + 1f, ascent + 2f, Colors.Black);
     }
 
     private static List<string> WrapTooltipLines(MenuFont font, string text, float wrapWidth)
@@ -5036,7 +5231,9 @@ public partial class LevelScene : Control
                 new Color(1f, 1f, 0.9f, alpha), new Color(0f, 0f, 0f, alpha), 1);
         }
 
-        if (_runtime.Phase == LevelPhase.Chooser)
+        // r40: the chooser panel also stays visible for its 25-tick slide-out after Let's Rock
+        // (runtime Phase is already LawnLay/Ready/Battle while the panel slides down).
+        if (IsChooserUiVisible)
             DrawChooser(canvas);
         else if (_runtime.ReadyBannerVisible)
             DrawReady(canvas);
@@ -5282,42 +5479,6 @@ public partial class LevelScene : Control
             canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), LevelAwardFadeColor(fade));
     }
 
-    private void DrawChooser(CanvasItem canvas)
-    {
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.08f, 0.1f, 0.06f, 0.92f));
-        if (_fontHint != null)
-            _fontHint.DrawCenteredWithOutline(canvas, _loc.Text("CHOOSE_YOUR_PLANTS", "CHOOSE YOUR PLANTS!"),
-                new Vector2(400, 130), 0.8f,
-                UiCream, Colors.Black, 2);
-        var pool = ChooserPool();
-        var selected = _runtime.ChooserSelected;
-        for (var i = 0; i < pool.Count && i < ChooserMaxPool; i++)
-        {
-            var plant = pool[i];
-            var cell = ChooserCellRect(i);
-            // r21: the chooser grid uses the same runtime compositor. Chosen seeds use
-            // percentDark = 1.0 (SeedChooserScreen darkens the chosen packet, not outlined).
-            var packetLeft = cell.Position + new Vector2((cell.Size.X - SeedPacketWidth) * 0.5f, 0);
-            var packetRect = new Rect2(packetLeft, new Vector2(SeedPacketWidth, SeedPacketHeight));
-            var chooserStyle = selected.Contains(plant)
-                ? new SeedPacketStyle(1f, SeedPacketLayout.FullGrayness, true)
-                : SeedPacketStyle.Normal;
-            _packetRenderer.Draw(canvas, plant, packetRect.Position, 1f, chooserStyle, _fontPrice);
-        }
-        var required = RequiredChooserCount();
-        if (_fontSmall != null)
-        {
-            var helpFont = _loc.IsChinese ? _loc.HintFont ?? _fontSmall : _fontSmall;
-            helpFont?.DrawCenteredWithOutline(canvas,
-                _loc.ChooserHelp(Math.Max(0, required - selected.Count), _plan.Id),
-                new Vector2(400, 500), _loc.IsChinese ? 0.55f : 0.7f, UiCream, Colors.Black, 2);
-            helpFont?.DrawCenteredWithOutline(canvas, _loc.Text("LETS_ROCK", "LET'S ROCK!"),
-                LetRockRect.GetCenter(), _loc.IsChinese ? 0.55f : 0.62f, UiCream,
-                Colors.Black, 2);
-        }
-        canvas.DrawRect(LetRockRect, new Color(0.55f, 0.25f, 0.1f), false, 2);
-    }
-
     // REANIM_READYSETPLANT (compiled/reanim/StartReadySetPlant.reanim.compiled, 369 B,
     // sha256 a4d86b7f…, byte-identical EN/CN; assets_local/generated/r9-assets/ready/
     // StartReadySetPlant.frames.json): fps 12, timeline 22 frames, image 300x133,
@@ -5460,55 +5621,6 @@ public partial class LevelScene : Control
                 topLeft + new Vector2(150f * pose.Scale, 66.5f * pose.Scale), pose.Scale,
                 UiCream, Colors.Black, 3);
         }
-    }
-
-    private Rect2 ChooserCellRect(int index)
-    {
-        if (index < ChooserPrimaryCells)
-            return new(ChooserGridX + index % ChooserColumns * ChooserCellWidth,
-                ChooserGridY + index / ChooserColumns * ChooserCellHeight,
-                ChooserCellWidth, ChooserCellHeight);
-        var secondary = index - ChooserPrimaryCells;
-        return new(ChooserSecondaryX + secondary % ChooserSecondaryColumns * ChooserSecondaryCellWidth,
-            ChooserGridY + secondary / ChooserSecondaryColumns * ChooserCellHeight,
-            ChooserSecondaryCellWidth, ChooserCellHeight);
-    }
-
-    // 同一通用 SeedChooser：池与目标张数由运行时策略判定派生（不再读静态种子表）。
-    private List<string> ChooserPool() => _runtime.ChooserPoolSeedIds.ToList();
-
-    private int RequiredChooserCount() => Math.Min(_runtime.ChooserRequiredCount, ChooserPool().Count);
-
-    private List<string> AllChooserPool() => ChooserPool().Take(RequiredChooserCount()).ToList();
-
-    private bool HandleChooserClick(Vector2 position)
-    {
-        var pool = ChooserPool();
-        for (var i = 0; i < pool.Count && i < ChooserMaxPool; i++)
-        {
-            if (!ChooserCellRect(i).HasPoint(position))
-                continue;
-            var plant = pool[i];
-            if (_chooserSelection.Contains(plant))
-                _chooserSelection.Remove(plant);
-            else if (_chooserSelection.Count < RequiredChooserCount())
-                _chooserSelection.Add(plant);
-            return true;
-        }
-        if (LetRockRect.HasPoint(position) && _chooserSelection.Count == RequiredChooserCount())
-        {
-            ConfirmChooser(_chooserSelection.ToList());
-            return true;
-        }
-        return false;
-    }
-
-    private readonly List<string> _chooserSelection = new();
-
-    private void ConfirmChooser(IReadOnlyList<string> selection)
-    {
-        _runtime.ConfirmChooser(selection);
-        GD.Print($"LEVEL chooser confirmed [{string.Join(",", selection)}] -> phase={_runtime.Phase}");
     }
 
     // ---------------------------------------------------------------------
@@ -5987,23 +6099,118 @@ public partial class LevelScene : Control
         _runtime.SeekTo(_runtime.IntroEndTick);
         Check("r22 cheat-unlocks 1-1 enters the common SeedChooser phase after Intro",
             _runtime.Phase == LevelPhase.Chooser && ChooserPool().Count == 7 && RequiredChooserCount() == 6);
+        EnsureChooserState();
+        Check("r40 chooser opens in 25-tick slide-in from y=516; input is ignored until it lands",
+            _chooserUiPhase == ChooserUiPhase.SlidingIn && _chooserAgeTicks == 0 &&
+            !HandleChooserClick(ChooserSlotCenterForTest(0)) && _chooserSelection.Count == 0);
+        AdvanceChooserForTest(6);
+        Check("r40 chooser slide-in uses the double-smoothstep EASE_IN_OUT curve",
+            Math.Abs(ChooserPanelOffsetY() - SeedChooserLayout.AnimateCurve(0, 25, 6, 516f, 0f)) < 0.01f &&
+            ChooserPanelOffsetY() > 0f && ChooserPanelOffsetY() < 516f && _chooserUiPhase == ChooserUiPhase.SlidingIn);
+        AdvanceChooserForTest(SeedChooserLayout.SlideTicks - 6);
+        Check("r40 interactive chooser: 8-column grid seed0=(22,128), seed1=(75,128), seed7=(393,128); Start disabled",
+            _chooserUiPhase == ChooserUiPhase.Interactive && _chooserSeeds.Count == 7 && !_chooserSevenRows &&
+            SeedChooserLayout.GridSlotCount(_chooserSevenRows) == 40 &&
+            _chooserSeeds[0].X == 22 && _chooserSeeds[0].Y == 128 && _chooserSeeds[1].X == 75 &&
+            _chooserSeeds[6].X == 340 && ChooserSeedSlotRect(7, false).Position == new Vector2(393, 128) &&
+            !ChooserStartEnabled && _chooserSeedsInBank == 0);
+        var disabledStartClick = HandleChooserClick(ChooserStartCenterForTest());
+        Check("r40 Let's Rock is disabled until the bank is full; clicking it does nothing",
+            disabledStartClick && _runtime.Phase == LevelPhase.Chooser && _chooserSelection.Count == 0);
+        var tapsBeforePick = _audio.CueLog.Count(cue => cue == "sfx:tap.ogg");
+        var pick0 = HandleChooserClick(ChooserSlotCenterForTest(0));
+        Check("r40 click seed0: FLYING_TO_BANK 25 ticks to (85,8), bank 1/6, SOUND_TAP, order recorded",
+            pick0 && _chooserSeeds[0].State == ChooserSeedState.FlyingToBank && _chooserSeeds[0].EndX == 85 &&
+            _chooserSeeds[0].EndY == 8 && _chooserSeeds[0].TimeEndMotion == 50 && _chooserSeedsInBank == 1 &&
+            _chooserSeedsInFlight == 1 && _chooserSelection.SequenceEqual(new[] { "PEASHOOTER" }) &&
+            _audio.CueLog.Count(cue => cue == "sfx:tap.ogg") == tapsBeforePick + 1 &&
+            _runtime.Phase == LevelPhase.Chooser);
+        AdvanceChooserForTest(12);
+        Check("r40 flying seed is mid-curve between its cell and the bank slot (no instant snap)",
+            _chooserSeeds[0].State == ChooserSeedState.FlyingToBank &&
+            _chooserSeeds[0].X == SeedChooserLayout.AnimateCurveInt(0, 25, 12, 22, 85) &&
+            _chooserSeeds[0].Y == SeedChooserLayout.AnimateCurveInt(0, 25, 12, 128, 8));
+        AdvanceChooserForTest(13);
+        Check("r40 seed lands in bank slot 0 at (85,8) on tick 25; Start still disabled (1/6)",
+            _chooserSeeds[0].State == ChooserSeedState.InBank && _chooserSeeds[0].X == 85 &&
+            _chooserSeeds[0].Y == 8 && _chooserSeeds[0].SeedIndexInBank == 0 && _chooserSeedsInFlight == 0 &&
+            !ChooserStartEnabled);
+        var cancelClick = HandleChooserClick(new Vector2(85 + 25, 8 + 35));
+        Check("r40 click the seed in the bank cancels it -> FLYING_TO_CHOOSER 25 ticks, bank 0/6",
+            cancelClick && _chooserSeeds[0].State == ChooserSeedState.FlyingToChooser && _chooserSeedsInBank == 0 &&
+            _chooserSeeds[0].EndX == 22 && _chooserSeeds[0].EndY == 128 && _chooserSelection.Count == 0);
+        AdvanceChooserForTest(25);
+        Check("r40 cancelled seed lands back in its original cell",
+            _chooserSeeds[0].State == ChooserSeedState.InChooser && _chooserSeeds[0].X == 22 && _chooserSeeds[0].Y == 128);
+        // Pick 3, then cancel slot 0: slots 1/2 slide left for 15 ticks, the cancelled seed flies home for 25.
+        for (var i = 0; i < 3; i++) HandleChooserClick(ChooserSlotCenterForTest(i));
+        AdvanceChooserForTest(25);
+        var bankAfter3 = _chooserSeeds[0].State == ChooserSeedState.InBank &&
+            _chooserSeeds[1].State == ChooserSeedState.InBank && _chooserSeeds[2].State == ChooserSeedState.InBank &&
+            _chooserSeeds[0].SeedIndexInBank == 0 && _chooserSeeds[1].SeedIndexInBank == 1 &&
+            _chooserSeeds[2].SeedIndexInBank == 2;
+        var cancelFirst = HandleChooserClick(new Vector2(85 + 25, 8 + 35));
+        var shiftStarted = _chooserSeeds[0].State == ChooserSeedState.FlyingToChooser &&
+            _chooserSeeds[1].State == ChooserSeedState.FlyingToBank && _chooserSeeds[1].SeedIndexInBank == 0 &&
+            _chooserSeeds[1].EndX == 85 && _chooserSeeds[2].SeedIndexInBank == 1 && _chooserSeeds[2].EndX == 144;
+        AdvanceChooserForTest(15);
+        var shifted = _chooserSeeds[1].State == ChooserSeedState.InBank && _chooserSeeds[1].X == 85 &&
+            _chooserSeeds[2].State == ChooserSeedState.InBank && _chooserSeeds[2].X == 144 &&
+            _chooserSeeds[0].State == ChooserSeedState.FlyingToChooser && _chooserSeedsInBank == 2 &&
+            _chooserSelection.SequenceEqual(new[] { "SUNFLOWER", "CHERRY_BOMB" });
+        AdvanceChooserForTest(10);
+        var cancelLanded = _chooserSeeds[0].State == ChooserSeedState.InChooser && _chooserSeeds[0].X == 22 &&
+            _chooserSeedsInFlight == 0 && _chooserSelection.SequenceEqual(new[] { "SUNFLOWER", "CHERRY_BOMB" });
+        Check("r40 cancel in the middle: later bank seeds shift left in 15 ticks, clicked seed returns in 25 ticks, order kept",
+            bankAfter3 && cancelFirst && shiftStarted && shifted && cancelLanded);
+        // Fresh runtime so the full-bank pick order test starts from an empty bank.
+        SeedProfile(firstSix);
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
         var clickOk = true;
         for (var i = 0; i < 6; i++)
-            clickOk &= HandleChooserClick(ChooserCellRect(i).GetCenter());
+            clickOk &= HandleChooserClick(ChooserSlotCenterForTest(i));
         var cappedAtSix = _chooserSelection.Count == 6;
-        var extraClick = HandleChooserClick(ChooserCellRect(6).GetCenter());
+        var extraClick = HandleChooserClick(ChooserSlotCenterForTest(6));
         Check("r22 cheat 1-1 SeedChooser accepts 6 picks and caps selection at required=6 (7th click ignored)",
             clickOk && cappedAtSix && extraClick && _chooserSelection.Count == 6 &&
             !_chooserSelection.Contains("CHOMPER") && _runtime.Phase == LevelPhase.Chooser);
+        var sixInBank = _chooserSeedsInBank == 6 && _chooserSeedsInFlight == 0 &&
+            Enumerable.Range(0, 6).All(i => _chooserSeeds[i].State == ChooserSeedState.InBank &&
+                _chooserSeeds[i].SeedIndexInBank == i && _chooserSeeds[i].X == SeedChooserLayout.BankPacketX(i, 6) &&
+                _chooserSeeds[i].Y == 8);
+        Check("r40 full bank enables Let's Rock (bank 6/6); the ignored 7th click lands all flights first",
+            ChooserStartEnabled && sixInBank);
         var expectedPicks = new[] { "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA" };
-        var confirmed = HandleChooserClick(LetRockRect.GetCenter());
-        Check("r22 cheat 1-1 Let's Rock confirms 6 picks into LawnLay",
-            confirmed && _runtime.Phase == LevelPhase.LawnLay &&
+        var confirmed = HandleChooserClick(ChooserStartCenterForTest());
+        Check("r22 cheat 1-1 Let's Rock confirms 6 picks into LawnLay; in-flight seeds land first",
+            confirmed && _runtime.Phase == LevelPhase.LawnLay && _chooserSeedsInFlight == 0 &&
             _runtime.ChooserSelected.SequenceEqual(expectedPicks));
+        Check("r40 confirmed chooser starts its 25-tick slide-out on top of the LawnLay phase",
+            _chooserUiPhase == ChooserUiPhase.SlidingOut && ChooserPanelOffsetY() == 0f);
+        AdvanceChooserForTest(SeedChooserLayout.SlideTicks);
+        Check("r40 chooser slide-out finished -> UI hidden while the runtime continues LawnLay -> Battle",
+            _chooserUiPhase == ChooserUiPhase.None && !IsChooserUiVisible);
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
         Check("r22 cheat 1-1 battle cards are exactly the 6 chosen seeds (no auto 7th card)",
             _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count == 6 &&
             _runtime.BattleCards.Select(card => card.SeedId).SequenceEqual(expectedPicks));
+        // Esc/Menu opens the same in-game Options page while the chooser is waiting for input.
+        SeedProfile(firstSix);
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        var menuOpened = HandleChooserClick(ChooserMenuCenterForTest());
+        var menuPaused = menuOpened && _paused && !_pauseDialog && _runtime.Phase == LevelPhase.Chooser &&
+            _chooserUiPhase == ChooserUiPhase.Interactive;
+        var ageBeforePause = _chooserAgeTicks;
+        UpdateChooserClock(0.5);
+        var frozenWhilePaused = _chooserAgeTicks == ageBeforePause && _chooserSeedsInBank == 0;
+        SetPaused(false);
+        var menuResumed = !_paused && _runtime.Phase == LevelPhase.Chooser && _chooserUiPhase == ChooserUiPhase.Interactive;
+        Check("r40 chooser Menu button opens the Options page, freezes chooser time, and resumes to the chooser",
+            menuPaused && frozenWhilePaused && menuResumed);
 
         // ---- multi unlocks: duplicates/case/non-plant tokens ignored; ordered by seedIndex ----
         var messy = new[]
@@ -6022,27 +6229,32 @@ public partial class LevelScene : Control
             }));
 
 
-        // ---- 多解锁到全部 49 种：池必须完整，通用 SeedChooser 的前 25+后 24 格都要可点 ----
+        // ---- 全部 49 种：原版 8 列 x 6 行 (48 格) + Imitater 按钮；池与策略语义不变 ----
         var all49 = _data.Plants.OrderBy(plant => plant.SeedIndex).Select(plant => plant.Id).ToArray();
         var all49Decision = SeedChooserPolicy.Evaluate(_data, _definition,
             new SeedChooserProfile { Unlocks = all49, Level = 1 });
-        var all49Rects = Enumerable.Range(0, all49Decision.Pool.Count).Select(ChooserCellRect).ToList();
-        Check("r22 all49 unlocked: pool49 required6, chooser grid 0..48 all inside 800x500 and non-overlapping",
+        var all49Indices = all49Decision.Pool.Select(id => _data.Plants.First(p => p.Id == id).SeedIndex).ToList();
+        var all49SevenRows = SeedChooserLayout.Has7Rows(all49Indices);
+        var all49Rects = all49Indices.Select(index => SeedChooserLayout.ChooserRectFor(index, all49SevenRows)).ToList();
+        Check("r40 all49 unlocked: 49 pool seeds map to unique native chooser slots (48 grid + Imitater 464,515)",
             all49Decision.ShowChooser && all49Decision.AvailableCount == 49 && all49Decision.Required == 6 &&
-            all49Decision.Pool.SequenceEqual(all49) && all49Rects.Count == 49 &&
-            all49Rects.All(rect => rect.Position.X >= 0 && rect.End.X <= 800 &&
-                                  rect.Position.Y >= 0 && rect.End.Y <= 500) &&
-            all49Rects.Select(rect => rect.Position).Distinct().Count() == 49);
+            all49Decision.Pool.SequenceEqual(all49) && all49SevenRows && all49Rects.Count == 49 &&
+            all49Rects.All(rect => rect.X >= 0 && rect.Right <= 800 && rect.Y >= 0 && rect.Bottom <= 600) &&
+            all49Rects.Select(rect => (rect.X, rect.Y)).Distinct().Count() == 49 &&
+            all49Rects[48] == SeedChooserLayout.ImitaterButton);
         SeedProfile(all49);
         Rebuild();
         _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
         var lastPoolId = _runtime.ChooserPoolSeedIds.Count == 49 ? _runtime.ChooserPoolSeedIds[48] : string.Empty;
-        var lastCellClick = _runtime.Phase == LevelPhase.Chooser &&
-            HandleChooserClick(ChooserCellRect(48).GetCenter());
-        Check("r22 all49 runtime: 1-1 enters chooser with pool49, clicking secondary cell48 selects its seed",
+        var lastCellClick = _runtime.Phase == LevelPhase.Chooser && _chooserSevenRows &&
+            _chooserSeeds.Count == 49 && _chooserHasImitater && _chooserUiPhase == ChooserUiPhase.Interactive &&
+            HandleChooserClick(ChooserSlotCenterForTest(48));
+        Check("r40 all49 runtime: 6-row chooser (48 grid cells + Imitater button); clicking (464,515) selects IMITATER",
             _runtime.Phase == LevelPhase.Chooser && _runtime.ChooserPoolSeedIds.Count == 49 &&
             RequiredChooserCount() == 6 && lastCellClick &&
-            _chooserSelection.SequenceEqual(new[] { lastPoolId }) && lastPoolId.Length > 0);
+            _chooserSelection.SequenceEqual(new[] { lastPoolId }) && lastPoolId == "IMITATER" &&
+            _chooserSeeds[48].State == ChooserSeedState.FlyingToBank && _chooserSeeds[48].EndX == 85);
 
         // ---- purchases: effective cap = min(data capacity 10, 6 + Purchases) ----
         var p1Path = SeedProfile(firstSix, purchases: 1);
@@ -8413,18 +8625,28 @@ public sealed class LevelAwardParticles
 public partial class LevelProjectileLayer : Node2D
 {
     public Func<IReadOnlyList<BattleProjectile>>? Source { get; set; }
+    /// <summary>Legacy/fallback projectile texture (used by Intro10 diorama and missing definitions).</summary>
     public Texture2D? Texture { get; set; }
+    /// <summary>Generic per-ProjectileDefinition resolver wired by LevelScene.</summary>
+    public ProjectileVisualCatalog? Visuals { get; set; }
+    public int LastDrawnCount { get; private set; }
 
     public override void _Draw()
     {
+        LastDrawnCount = 0;
         if (Source == null)
             return;
         foreach (var projectile in Source())
         {
-            if (Texture != null)
-                DrawTextureRect(Texture, new Rect2(projectile.X, projectile.Y, 28f, 28f), false);
+            var visual = Visuals?.Resolve(projectile.ProjectileId);
+            var texture = visual?.Texture ?? Texture;
+            var tint = visual?.Tint ?? Colors.White;
+            if (texture != null)
+                DrawTextureRect(texture, new Rect2(projectile.X, projectile.Y, texture.GetWidth(),
+                    texture.GetHeight()), false, tint);
             else
                 DrawCircle(new Vector2(projectile.X, projectile.Y), 8f, new Color(0.55f, 0.9f, 0.2f));
+            LastDrawnCount++;
         }
     }
 }
@@ -8459,6 +8681,27 @@ public partial class LevelPlantPoseView : Node2D
         if (Body != null) { Body.QueueFree(); Body = null; }
         if (Head != null) { Head.QueueFree(); Head = null; }
         _visualOffset = Vector2.Zero;
+        Visible = false;
+    }
+
+    /// <summary>
+    /// Non-Actor card with explicit reanim art (cards.json ArtKind=Reanim, e.g. EXPLODE_O_NUT)
+    /// uses the same cached first frame as ReanimatorCache: the named reanim's idle animation at
+    /// animTime 0, no head layer and no body offset. The caller applies CardIdentity.ArtTint.
+    /// </summary>
+    public void ConfigureReanim(ReanimDefinition definition, string animation)
+    {
+        ClearPose();
+        var anim = definition.FindAnimation(animation)?.Name ?? definition.FirstAnimation?.Name;
+        if (anim == null)
+            return;
+        Body = new ReanimPlayer { Name = "Body", AutoAdvance = false };
+        AddChild(Body);
+        Body.Configure(definition, anim, true, 1f);
+        Body.Pause();
+        Body.SeekNormalized(0f);
+        _visualOffset = Vector2.Zero;
+        Scale = Vector2.One;
         Visible = false;
     }
 

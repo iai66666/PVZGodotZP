@@ -97,6 +97,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);
+        // 通用铲子能力：1-4 奖励写入 profile.Unlocks 的 SHOVEL token（无关卡 id 分支）。
+        _shovelUnlocked = ShovelPolicy.HasShovelUnlock(chooserProfile?.Unlocks);
         InitializeModes();
         // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
@@ -241,6 +243,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private readonly List<ActorSceneHandle> _plantHandles = new();
     private int _battleSun;
     private int _selectedCard = -1;
+    // 原版 mCursorObject: 种子卡与铲子互斥；mPlantsShoveled 是 Board 的通用计数。
+    private bool _shovelSelected;
+    private int _plantsShoveled;
+    private readonly bool _shovelUnlocked;
     private int _skySunCountdown;
     // Board::mNumSunsFallen: only sky suns (not sunflower suns / collected coins).
     private int _skySunsFallen;
@@ -257,6 +263,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _waveIncomingCount;
     private bool _finalWaveAnnounced;
     private readonly Dictionary<int, List<int>> _waveZombieHandles = new();
+    // r40: Board::PickRowForNewZombie (FUN_0040dc50) smooth 6-row array + mWaveRowGotLawnMowered.
+    // Shared by every level; rebuilt in InitializeBattle (Board::Init: last=second=0, mowerWave=-100).
+    private WaveRowPicker _rowPicker = null!;
     // Board::UpdateProgressMeter (source-r9 local 1.0.0.1051; GOTY Board.cpp:5447-5506):
     // the HUD meter is a continuous 0..150 counter, NOT WaveIndex/WaveCount. It only
     // starts once the first wave has spawned (mCurrentWave != 0 -> mProgressMeterWidth>0
@@ -359,6 +368,24 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int SkySunCountdown => _skySunCountdown;
     public IReadOnlyList<BattleProjectile> Projectiles => _projectiles;
     public int SelectedCard => _selectedCard;
+    /// <summary>光标是否正持有铲子（原版 CURSOR_TYPE_SHOVEL）。</summary>
+    public bool ShovelSelected => _shovelSelected;
+    /// <summary>关卡数据 presentation.showShovel：本关是否允许铲子（通用开关）。</summary>
+    public bool ShovelEnabled => Definition.Presentation?.ShowShovel == true;
+    /// <summary>存档 Unlocks 是否含 SHOVEL 能力（1-4 奖励解锁）。</summary>
+    public bool ShovelUnlocked => _shovelUnlocked;
+    /// <summary>presentation.shovelAccess：unlock（默认需 token）/ always（只看关卡开关；原版 1-5 首通显式显示）。</summary>
+    public string ShovelAccess =>
+        string.IsNullOrWhiteSpace(Definition.Presentation?.ShovelAccess)
+            ? ShovelPolicy.AccessUnlock
+            : Definition.Presentation!.ShovelAccess;
+    /// <summary>
+    /// 原版 CutScene::ShowShovel 的 HUD 显示条件在本项目的通用化：
+    /// 关卡允许铲子 &&（shovelAccess=always 或已从 1-4 奖励写入存档能力 SHOVEL），不按关卡 id 特判。
+    /// </summary>
+    public bool ShovelAvailable => ShovelPolicy.IsAvailable(ShovelEnabled, ShovelAccess, _shovelUnlocked);
+    /// <summary>原版 Board::mPlantsShoveled：本局已用铲子挖掉的植物数。</summary>
+    public int PlantsShoveled => _plantsShoveled;
     public int PlantsPlaced => _plantsPlaced;
     public int WaveIndex => _waveIndex;
     public int WaveCount => Plan.Waves.WaveCount;
@@ -749,6 +776,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void StartMower(MowerRuntime mower, float zombieX)
     {
+        // Source-r40 LawnMower::StartMower FUN_00458da0: board+0x5f0+row*4 = mCurrentWave
+        // (0-based count of already-spawned waves = _waveIndex) before state 2 is written.
+        _rowPicker.RecordMowerTriggered(mower.Row, _waveIndex);
         mower.Phase = MowerPhase.Running;
         mower.RunTicks = 0;
         if (!ResumeAudioSilent) Audio.PlayCue("mower");
@@ -1148,8 +1178,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveIncomingCount = 0;
         _finalWaveAnnounced = false;
         _waveZombieHandles.Clear();
+        // Source-r40 Board::Init: mRowPickingArray entries 0..5 get mItem=row, weight=800,
+        // last=second=0; mWaveRowGotLawnMowered=0xffffff9c (-100). Weight 800 is overwritten
+        // by PickRowForNewZombie before the first selection; only counters and mower waves persist.
+        _rowPicker = new WaveRowPicker(Plan.Rows, Plan.PlayableRows);
         _plantsPlaced = 0;
         _selectedCard = -1;
+        _shovelSelected = false;
+        _plantsShoveled = 0;
         _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
         _tutorialStage = _tutorialBlocks ? LevelTutorialStage.PickUp : LevelTutorialStage.None;
         _houseEntryActive = false;
@@ -1190,8 +1226,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         if (slot < 0 || slot >= _battleCards.Count)
             return false;
+        // 铲子在光标中时 Board::MouseDown 走 MouseDownWithTool，不会直接抓卡；
+        // 调用方（输入层）必须先走 CancelBattleSelection 的落铲分支。
+        if (_shovelSelected)
+            return false;
         var card = _battleCards[slot];
-        if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
+        // SeedPacket::CanPickUp/MouseDown: HasConveyorBeltSeedBank() bypasses the sun-price
+        // check; conveyor packets never enter mRefreshing (refreshTime stays 0).
+        if (!card.Active || (!card.FromConveyor && (card.CooldownTicks > 0 || _battleSun < card.Cost)))
             return false;
         // Mouse ownership before SeedPacket::MouseDown: with a plant in the cursor the
         // board click never reaches another SeedPacket. Clicking the selected slot again
@@ -1217,11 +1259,85 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     public void CancelBattleSelection(bool playDropSound = true)
     {
-        if (_selectedCard < 0)
+        if (_selectedCard < 0 && !_shovelSelected)
             return;
         _selectedCard = -1;
+        _shovelSelected = false;
         if (playDropSound && !ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
         LogResumeAction("cancel");
+    }
+
+    /// <summary>
+    /// 原版 Board::PickUpTool(OBJECT_TYPE_SHOVEL)：抬起铲子进入 CURSOR_TYPE_SHOVEL。
+    /// 仅在战斗阶段、关卡允许且存档已解锁 SHOVEL、且没有种子卡在光标时可用；
+    /// 音效为 FOLEY_SHOVEL → shovel.ogg。点击铲子失败不改变当前光标。
+    /// </summary>
+    public bool SelectShovel()
+    {
+        if (Phase != LevelPhase.Battle || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected)
+            return false;
+        if (_houseEntryActive || _levelAwardCollecting)
+            return false;
+        _shovelSelected = true;
+        if (!ResumeAudioSilent) Audio.PlayCue("shovel");
+        LogResumeAction("shovel");
+        GD.Print($"LEVEL shovel picked up tick={Tick}");
+        return true;
+    }
+
+    /// <summary>
+    /// 原版 Board::MouseDownWithTool / ToolHitTest：铲子左键点击。
+    /// 命中本格活植物：FOLEY_USE_SHOVEL(plant2.ogg)、mPlantsShoveled++、Plant::Die 立即移除（无 gulp/无死亡动画），
+    /// 随后无论命中与否 ClearCursor；空点或铲子按钮自身播放 FOLEY_DROP(tap2.ogg)。
+    /// 返回 true 当且仅当真的挖掉了一株植物。
+    /// </summary>
+    public bool TryUseShovelAt(Vector2 position)
+    {
+        if (!_shovelSelected || Phase != LevelPhase.Battle || _houseEntryActive || _levelAwardCollecting)
+            return false;
+        var plant = FindShovelTarget(position);
+        if (plant.HasValue && Bridge is IActorCombatBridge combat &&
+            combat.ApplyDamageToActor(plant.Value.Handle, 1_000_000, DamageKind.Shovel))
+        {
+            _plantsShoveled++;
+            _shovelSelected = false;
+            if (!ResumeAudioSilent) Audio.PlayCue("use_shovel");
+            LogResumeAction("dig", x: position.X, y: position.Y);
+            GD.Print($"LEVEL shovel dug plant handle={plant.Value.Handle} id={plant.Value.ActorId} " +
+                     $"at=({position.X:F0},{position.Y:F0}) total={_plantsShoveled}");
+            return true;
+        }
+        // ToolHitTest == null → FOLEY_DROP then ClearCursor（没有植物时空点取消）。
+        _shovelSelected = false;
+        if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        LogResumeAction("cancel");
+        return false;
+    }
+
+    /// <summary>
+    /// Board::ToolHitTest / MouseHitTestPlant 的通用格子命中：PixelToGridX/Y 定位格，
+    /// 取该格内坐标匹配的活植物（本项目每格最多一株）。屋顶/泳池由 BoardGeometry 处理。
+    /// </summary>
+    private ActorSnapshot? FindShovelTarget(Vector2 position)
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return null;
+        var gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+        var gridY = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
+            Plan.Terrain, Plan.Rows);
+        if (gridX < 0 || gridY < 0)
+            return null;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        ActorSnapshot? best = null;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY ||
+                Math.Abs(snapshot.X - plantX) >= 30f)
+                continue;
+            // TOPPLANT_DIGGING_ORDER: normal plant before under-plant; same cell has at most one here.
+            best ??= snapshot;
+        }
+        return best;
     }
 
     public bool TryPlantSelected(int gridX, int gridY) =>
@@ -1283,7 +1399,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
             return false;
         var card = _battleCards[slot];
-        if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
+        // A conveyor packet is free (aDrawCost=false): its pick-up/plant gate ignores sun and
+        // recharge like SeedPacket::CanPickUp's HasConveyorBeltSeedBank() bypass.
+        if (!card.Active || (!card.FromConveyor && (card.CooldownTicks > 0 || _battleSun < card.Cost)))
             return false;
         if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
             return false;
@@ -1811,12 +1929,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
             }
             if (hit is { } zombie)
             {
-                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
-                // r39 SnowPea: generic projectile chill (definition chillTicks=1000, x0.4).
-                if (projectile.ChillTicks > 0)
-                    combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks, projectile.ChillSpeedFactor);
-                SpawnProjectileHitParticles(projectile, x, zombie);
+                // Projectile::DoImpact: impact foley first, then TakeDamage, whose freeze
+                // flag applies chill before the body-health subtraction (0x5312d0).
                 if (!ResumeAudioSilent) Audio.PlayCue("hit");
+                // Generic projectile chill (definition chillTicks=1000, x0.4).
+                // Zombie::ApplyChill 0x530950 plays FOLEY_FROZEN only on 0 → positive.
+                if (projectile.ChillTicks > 0)
+                {
+                    var newlyChilled = combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks,
+                        projectile.ChillSpeedFactor);
+                    if (newlyChilled && !ResumeAudioSilent && !string.IsNullOrWhiteSpace(projectile.ChillCue))
+                        Audio.PlayCue(projectile.ChillCue);
+                }
+                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                SpawnProjectileHitParticles(projectile, x, zombie);
                 _projectiles.RemoveAt(i);
                 continue;
             }
@@ -1969,6 +2095,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // RNG interleaving as before (for 1-1/1-2 each pick still consumes exactly one draw).
         var typeIndices = WaveBudgetComposer.ComposeWave(Plan.Waves, Data, _rng, waveIndex);
         var spawned = new List<int>(typeIndices.Count);
+        var spawnedRows = new List<int>(typeIndices.Count);
         // Board::SpawnZombieWave: flag-wave zombies spawn +40 px further right
         // (x = 780 + Rand(40) + 40). 1-1 has no flag waves, so its stream is unchanged.
         var flagWaveX = Plan.Waves.IsFlagWave(waveIndex) ? 40 : 0;
@@ -1976,10 +2103,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
                 continue;
-            var row = Plan.PlayableRows.Count > 0
-                ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
-                : 0;
+            // Source-r40 Board::PickRowForNewZombie FUN_0040dc50: smooth six-row array, not a
+            // uniform draw. Each pick immediately advances last/second so the NEXT zombie of the
+            // same wave already sees updated counters; recently mowered rows use 0.01/0.5/1.0.
+            // One RandFloat draw per pick, the same 31-bit draw count as the replaced row pick.
+            var row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
+            // Source-r40 Zombie::Initialize 0x522597: x=780+Rand(40); flag-wave zombies +40.
             var x = 780 + _rng.NextBelow(40) + flagWaveX;
+            spawnedRows.Add(row);
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
                 string.Empty, Array.Empty<string>()));
             if (handle.Id != 0)
@@ -2023,6 +2154,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveCountdown = countdown;
         _waveCountdownStart = countdown;
         GD.Print($"LEVEL wave battle={BattleTick} wave={_waveIndex}/{WaveCount} zombies={spawned.Count} " +
+                 $"rows=[{string.Join(",", spawnedRows)}] " +
                  $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +
                  $"threshold={_zombieHealthToNextWave} nextCountdown={_waveCountdown} " +
                  $"start={_waveCountdownStart}");
@@ -2102,6 +2234,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseEntryChompCount = 0;
         _houseEntryScreamPlayed = false;
         _selectedCard = -1;             // RefreshSeedPacketFromCursor
+        _shovelSelected = false;
         // CutScene::StartZombiesWon (0x43c3c0): StopAllMusic + StopAllZombieSounds +
         // SOUND_LOSEMUSIC at mCutsceneTime==0, menu button hidden. SFX voices stay live.
         PlayStartZombiesWonMusic();
@@ -2307,6 +2440,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // FadeOutLevel -> RefreshSeedPacketFromCursor: a plant held in the cursor is
         // dropped when the victory packet is collected.
         _selectedCard = -1;
+        _shovelSelected = false;
         _levelAwardCollectStartX = _levelAwardX;
         _levelAwardCollectStartY = _levelAwardY;
         if (!ResumeAudioSilent) Audio.PlaySfx("seedlift.ogg", -3f);
@@ -2336,6 +2470,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         StartWinMusic();
         Phase = LevelPhase.Won;
+        _shovelSelected = false;
         AwardScreenTicks = 0;
         // GOTY AwardScreen ctor (0x405780): normal plant awards call
         // MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN) after the board is destroyed.
@@ -2363,6 +2498,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseEntryChompCount = 0;
         _houseEntryScreamPlayed = false;
         _selectedCard = -1;
+        _shovelSelected = false;
         // In real play the row's mower has already been spent before a house entry.
         if (_mowers.TryGetValue(row, out var mower))
             mower.Phase = MowerPhase.Finished;
@@ -2448,7 +2584,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var onHighGround = ProjectileShadow.IsHighGround(Plan.Terrain, request.X, request.Row);
         _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
             request.Row, request.VelocityX, request.Damage, shadowY, onHighGround,
-            request.ChillTicks, request.ChillSpeedFactor, request.MaxAgeTicks));
+            request.ChillTicks, request.ChillSpeedFactor, request.MaxAgeTicks, request.ChillCue));
     }
 
     public void Report(ActorSceneEvent sceneEvent)
@@ -2507,6 +2643,7 @@ public readonly record struct BattleProjectile(
     int ChillTicks = 0,
     float ChillSpeedFactor = 1f,
     int MaxAgeTicks = 0,
+    string ChillCue = "",
     int AgeTicks = 0);
 
 /// <summary>

@@ -161,7 +161,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 旗帜判定优先级：`budgets[].isFlag`（有 budgets 时权威，校验会与 `flagWaves`/`flagWaveEvery` 对账）→ `flagWaves` → `flagWaveEvery`。
 大波判定：points 模式 = 旗帜波；script 模式 = `hugeWave ?? flag`。
 
-大波/旗帜波预警：倒计时到 `triggerAtCountdown` 后进入 `warningTicks`（默认 750）冻结期，期间 HUD 显示 `hugeWave.warningTextKey` 的文案（原版 `ADVICE_HUGE_WAVE`：EN “A HUGE WAVE OF ZOMBIES IS APPROACHING!”，CN 原版烘焙字“一大波僵尸正在接近!”）；`huge` 归 0 即隐藏。样式沿用原版 `MessageWidget` HUGE_WAVE：红色填充、HouseofTerror28、x=400 居中、基线 y=330。与教学/关卡 id 无关；`hugewave.ogg` 仍在 huge==725 播放，`huge==0` 才 SIREN/FinalWave。
+大波/旗帜波预警：倒计时到 `triggerAtCountdown` 后进入 `warningTicks`（默认 750）冻结期，期间 HUD 显示 `hugeWave.warningTextKey` 的文案（原版 `ADVICE_HUGE_WAVE`：EN “A HUGE WAVE OF ZOMBIES IS APPROACHING!”，CN 原版烘焙字“一大波僵尸正在接近!”）；`huge` 归 0 即隐藏。样式沿用原版 `MessageWidget` HUGE_WAVE：红色填充、HouseofTerror28、x=400 居中、基线 y=330。文案按原版 `REANIM_TEXT_FADE_ON`（`TextFadeOn.reanim`）逐字播 750 tick：进入 0..19 帧（rate 60，2.003→1.001、alpha 0→1，并随字距向内滑入约 0.34s），`mSlideOffTime=文案 UTF-8 字节数+100`（EN 38 字节→138 tick，第 612 tick 开始离场）；离场 19..39 帧（rate 40，最后 4 帧 alpha 1→0，约 0.53s；末段 alpha0 后不可见但周期未结束）；CN 的 U+0001 烘焙整行图是本地化特例，以同一曲线整行淡入缩放/淡出。与教学/关卡 id 无关；`hugewave.ogg` 仍在 huge==725 播放，`huge==0` 才 SIREN/FinalWave。
 
 ### 7.3 `budgets[]`（逐波预算，Ghidra 逆向）
 
@@ -303,7 +303,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `presentation.sodRows[]` | object[] | `[]` | 草皮行：`row` / `texture` / `x` / `y` |
 | `presentation.hintBand` | object? | `null` | 提示条：`y`=400、`height`=105、`hideAfterFirstZombie` |
 | `presentation.flagMeter` | string | `auto` | `auto`（首波后显示）/ `always`（1-1）/ `never` |
-| `presentation.showShovel` | bool | `false` | 是否显示铲子 |
+| `presentation.showShovel` | bool | `false` | 通用铲子开关：本关启用铲子；默认 HUD 显示/交互还要求 profile.Unlocks 含 `SHOVEL`（1-4 奖励写入），不按关卡 id 特判 |
+| `presentation.shovelAccess` | string | `unlock` | 通用铲子可用规则：`unlock`=需存档 `SHOVEL`；`always`=只看 `showShovel` 开关（任意关卡可设；1-5 首通按原版 StartLevelIntro 显式显示）；未知值回退 `unlock` |
 | `presentation.waveStartedSound` | bool | `true` | 波次开始音效（1-1 为 false） |
 | `presentation.victoryArt` | string | 空 | 胜利贴图；空 = 程序化面板 |
 | `presentation.gameOverArt` | string | 空 | 失败贴图；空 = 程序化面板 |
@@ -332,6 +333,19 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 
 校验（`LevelValidator.ValidateV3`）：相机首帧 0/严格递增/范围、街道 5x5 去重与容量、
 铺草行范围/playableRows 覆盖/同层粒子 order、chooser 与 seedBank 一致性、READY 时长/音效。
+
+### 11.2 r40：`wallnutBowling` 与音乐曲目
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `wallnutBowling.showStripe` | bool | `true` | 静态红色车道界线资源开关（背景层，不是种植预览） |
+| `wallnutBowling.showStripeFromIntro` | bool | `false` | 冒险入口 `StartLevelIntro` 语义：过场/Ready 阶段即显示红线；任意 bowling 进入 Battle 时也会置显示。挑战型数据不设则仅 Battle 起显示 |
+| `wallnutBowling.stripeTexture/stripeX/stripeY` | string/int | `Wallnut_bowlingstripe.png` / 268 / 77 | 背景层静态图（22×502） |
+| `wallnutBowling.rollReanim/rollLayer` | string | `Wallnut` / `_ground` | 滚动用 reanim 与 `SetFramesForLayer` 层；可见帧范围决定全局时间线循环段（Wallnut.json 为 43..55，13 帧） |
+| `wallnutBowling.minAnimRate/maxAnimRate` | float | 12 / 18 | `RandRangeFloat` 闭区间（0.01 步进）；决定 `mAnimTime += rate*0.01/frameCount` 与 `GetTrackVelocity(layer)` |
+| `wallnutBowling.shadowTexture/shadowOffsetX/shadowOffsetY` | string/float | `plantshadow.png` / -3 / 51 | 普通植物地面影子（86×36，top-left，不随 anim_face 旋转） |
+
+音乐 `music.track` / `intro.music.track` 是 AudioDirector 曲目 id。r40 从 `mainmusic.mo3` 渲染并安装到 `assets_local/generated/startup_slice/sounds/bgm/`：`loonboon.ogg`（tune10，order 0xA6，loop-only，1-5 Battle）、`crazy_dave.ogg`（tune7，order 0x98，loop-only，1-5 入场）、`conveyer.ogg`（tune11，order 0xD4 起，0..15.998549 s 为 intro、其后循环，1-10 Battle 用 `loopOffsetSeconds: 15.998549`）。单流曲目不参与 MusicBurst 白天鼓点分层。1-5 的 `readySetPlant.enabled` 依产品规则保留 `true`（不随原版无 Ready 改数据）。
 
 ## 12. `type` / `handler` 扩展点
 

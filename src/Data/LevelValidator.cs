@@ -1576,6 +1576,16 @@ public static class LevelValidator
             }
             if (string.IsNullOrWhiteSpace(bowling.StripeTexture))
                 problems.Add(new LevelProblem(source, "$.wallnutBowling.stripeTexture", "stripeTexture must not be empty"));
+            if (string.IsNullOrWhiteSpace(bowling.RollReanim))
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.rollReanim", "rollReanim must not be empty"));
+            if (string.IsNullOrWhiteSpace(bowling.RollLayer))
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.rollLayer", "rollLayer must not be empty"));
+            if (!float.IsFinite(bowling.MinAnimRate) || !float.IsFinite(bowling.MaxAnimRate) ||
+                bowling.MinAnimRate <= 0f || bowling.MaxAnimRate < bowling.MinAnimRate)
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.minAnimRate/maxAnimRate",
+                    "anim rates must be finite, > 0 and maxAnimRate >= minAnimRate"));
+            if (string.IsNullOrWhiteSpace(bowling.ShadowTexture))
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.shadowTexture", "shadowTexture must not be empty"));
         }
 
         var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();

@@ -118,6 +118,26 @@ public sealed class MenuFont
         return true;
     }
 
+    /// <summary>One BMFont glyph's atlas rect and ink offsets (pixels at scale 1).</summary>
+    public readonly record struct GlyphMetrics(int X, int Y, int Width, int Height, int XOffset, int YOffset, int XAdvance);
+
+    /// <summary>Public read-only glyph metrics for callers that animate individual glyphs.</summary>
+    public bool TryGetGlyph(int codePoint, out GlyphMetrics metrics)
+    {
+        if (_glyphs.TryGetValue(codePoint, out var glyph))
+        {
+            metrics = new GlyphMetrics(glyph.X, glyph.Y, glyph.Width, glyph.Height,
+                glyph.XOffset, glyph.YOffset, glyph.XAdvance);
+            return true;
+        }
+        metrics = default;
+        return false;
+    }
+
+    /// <summary>Kerning amount in pixels at scale 1 (0 when no pair exists).</summary>
+    public int GetKerning(int firstCodePoint, int secondCodePoint) =>
+        _kerning.TryGetValue(Key(firstCodePoint, secondCodePoint), out var amount) ? amount : 0;
+
     public float Measure(string text, float scale)
     {
         var width = 0f;

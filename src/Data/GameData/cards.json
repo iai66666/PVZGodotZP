@@ -2,6 +2,175 @@
   "schemaVersion": 1,
   "versionProfile": "1.0.0.1051",
   "source": "Non-Actor card identities. Evidence: PvZ-Portable Plant.cpp gPlantDefs row SEED_EXPLODE_O_NUT (REANIM_WALLNUT, mSeedCost 0, mRefreshTime 3000, mPlantName EXPLODE_O_NUT); ReanimatorCache::MakeCachedPlantFrame special case SEED_EXPLODE_O_NUT (ReanimationLawn.cpp L233-238: Colorize Color(255,64,64), DrawReanimatorFrame anim_idle over REANIM_WALLNUT); SeedPacket::Draw L643-646 (conveyor belt: aDrawCost=false); LawnStrings EN/CN EXPLODE_O_NUT + EXPLODE_O_NUT_TOOLTIP.",
+  "actorCardArt": [
+    {
+      "id": "CHOMPER",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 1,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "1.0.0.1051 SeedPacketDrawSeed 0x487380: at g.scale<=1 CHOMPER draws IMAGE_PACKET_PLANTS cel1 directly (packet_plants.png 650x70, whole 50x70 cel at (x,y), packet already carries the base; alpha bbox 6,10-39,47 = 33x37). No anim cache and no .4 offsets on this <=1x sheet path. Only g.scale>1 falls back to ReanimatorCache: DrawSeedPacket 0x4876F0 case SEED_CHOMPER aScale=0.4 (default .5), aOffsetX=8, aOffsetY=12 (+1 y); MakeCachedPlantFrame 0x46F550 has no Chomper special case (anim_idle first frame). Cached-frame DrawCachedPlant draws the 120x120 frame at 0.4 with -20 padding -> relative scale .4/.5=.8, anchor (5,9)+(3,4)=(8,13), cache top-left card-local (0,5), visible footprint (6,9.8)-(38,47.4)."
+    },
+    {
+      "id": "SPIKEWEED",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "SeedPacket::DrawSeedPacket 0x4876F0 shared case group FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP: aScale=0.4, aOffsetX=8, aOffsetY=12 (+1 y). Relative to the runtime default cached-frame draw (0.5 at anchor 5,9): scale 0.8, anchor delta (3,4)."
+    },
+    {
+      "id": "TORCHWOOD",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "SeedPacket::DrawSeedPacket 0x4876F0 shared case group .../TORCHWOOD: aScale=0.4, aOffsetX=8, aOffsetY=12 (+1 y). Relative to the runtime default cached-frame draw (0.5 at anchor 5,9): scale 0.8, anchor delta (3,4)."
+    },
+    {
+      "id": "THREEPEATER",
+      "offsetY": 2.0,
+      "evidence": "SeedPacket::DrawSeedPacket 0x4876F0 case SEED_THREEPEATER: aScale stays 0.5, aOffsetX stays 5, aOffsetY=10 (then +1 y) instead of default 8 (+1). Anchor y 11 vs default 9 -> card-local deltaY 2 only."
+    },
+    {
+      "id": "POTATO_MINE",
+      "animation": "anim_armed",
+      "animTime": 0.0,
+      "cacheScaleX": 0.8,
+      "cacheScaleY": 0.8,
+      "cacheOriginX": 32.0,
+      "cacheOriginY": 32.0,
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 0,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "1.0.0.1051 SeedPacketDrawSeed 0x487380: SEED_POTATOMINE (seed4) at g.scale<=1 draws IMAGE_PACKET_PLANTS cel0 (packet_plants.png 650x70, 13 cels of 50x70) directly. >1x DrawSeedPacket 0x4876F0: aScale=0.4, aOffsetX=8, aOffsetY=12 (+1 y) -> cached frame relative scale 0.8, anchor delta (3,4). MakeCachedPlantFrame 0x46F550 samples anim_armed at animTime 0 with graphics scale 0.8 (local 1.0.0.1051 constant 0x3f4ccccd) around reanim position (32,32) = default 20 padding +12. DrawCachedPlant then draws the 120x120 cache at 0.4*gscale with -20*gscale padding."
+    },
+    {
+      "id": "HYPNO_SHROOM",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 2,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel2 at g.scale<=1. >1x DrawSeedPacket 0x4876F0 shared group ...HYPNOSHROOM...: aScale=0.4, aOffset(8,12+1) -> relative to runtime default .5/(5,9): scale .8, anchor delta (3,4)."
+    },
+    {
+      "id": "TALL_NUT",
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 3,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel3 at g.scale<=1. Original >1x cached path uses aScale=.3, aOffset(12,22) on a 120x160 cache (offsetY -40); that larger cache geometry is not enabled in this renderer, the generic CardArtFit still bounds any fallback art."
+    },
+    {
+      "id": "BLOVER",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 9.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 4,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel4 at g.scale<=1. >1x DrawSeedPacket 0x4876F0 case SEED_BLOVER: aScale=.4, aOffsetX=8, aOffsetY=17 (+1 y) -> relative scale .8, anchor delta (3,9)."
+    },
+    {
+      "id": "PUMPKIN",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 5,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel5 for SEED_PUMPKINSHELL at g.scale<=1. >1x DrawSeedPacket 0x4876F0 shared group ...PUMPKINSHELL...: aScale=.4, aOffset(8,12+1) -> relative scale .8, anchor delta (3,4)."
+    },
+    {
+      "id": "TWIN_SUNFLOWER",
+      "scaleX": 0.9,
+      "scaleY": 0.9,
+      "offsetX": 2.0,
+      "offsetY": 6.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 6,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel6 for SEED_TWINSUNFLOWER at g.scale<=1. >1x DrawSeedPacket 0x4876F0 case SEED_TWINSUNFLOWER: aScale=.45, aOffsetX=7, aOffsetY=14 (+1 y) -> relative scale .9, anchor delta (2,6)."
+    },
+    {
+      "id": "COB_CANNON",
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 7,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel7 for SEED_COBCANNON at g.scale<=1. Original >1x cached path uses aScale=.26, aOffset(6,22) on a 200x120 cache (offsetX -20, width +80); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art."
+    },
+    {
+      "id": "CABBAGE_PULT",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 10.0,
+      "offsetY": 6.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 8,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel8 for SEED_CABBAGEPULT at g.scale<=1. >1x DrawSeedPacket 0x4876F0 case SEED_CABBAGEPULT: aScale=.4, aOffsetX=15, aOffsetY=14 (+1 y) -> relative scale .8, anchor delta (10,6)."
+    },
+    {
+      "id": "KERNEL_PULT",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 8.0,
+      "offsetY": 6.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 9,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel9 for SEED_KERNELPULT at g.scale<=1. >1x DrawSeedPacket 0x4876F0 case SEED_KERNELPULT: aScale=.4, aOffsetX=13, aOffsetY=14 (+1 y) -> relative scale .8, anchor delta (8,6)."
+    },
+    {
+      "id": "MELON_PULT",
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 10,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel10 for SEED_MELONPULT at g.scale<=1. Original >1x cached path uses aScale=.35, aOffset(18,19) on a 160x120 cache (offsetX -40, width +40); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art."
+    },
+    {
+      "id": "WINTER_MELON",
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 11,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel11 for SEED_WINTERMELON at g.scale<=1. Original >1x cached path uses aScale=.35, aOffset(18,19) on a 160x120 cache (offsetX -40, width +40); that larger cache geometry is not enabled here, the generic CardArtFit still bounds any fallback art."
+    },
+    {
+      "id": "SPIKEROCK",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "sheetTexture": "packet_plants.png",
+      "sheetColumn": 12,
+      "sheetRow": 0,
+      "sheetMaxScale": 1.0,
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel12 for SEED_SPIKEROCK at g.scale<=1. >1x DrawSeedPacket 0x4876F0 shared group ...SPIKEROCK...: aScale=.4, aOffset(8,12+1) -> relative scale .8, anchor delta (3,4)."
+    }
+  ],
   "cards": [
     {
       "id": "EXPLODE_O_NUT",

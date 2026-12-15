@@ -34,6 +34,15 @@ public sealed class SeedPacketPlantArt
     public IReadOnlyList<string> ImageSymbols { get; init; } = Array.Empty<string>();
     public Texture2D? NativeFrame { get; init; }
     public Texture2D? HalfFrame { get; init; }
+    /// <summary>Raster cache size (normally 120x120); opaque bounds below are in these texels.</summary>
+    public int NativeWidth { get; init; }
+    public int NativeHeight { get; init; }
+    /// <summary>Opaque content bounds of the cached frame (alpha &gt;= 8/255), right/bottom exclusive.</summary>
+    public int ContentLeft { get; init; }
+    public int ContentTop { get; init; }
+    public int ContentRight { get; init; }
+    public int ContentBottom { get; init; }
+    public bool HasContentBounds => ContentRight > ContentLeft && ContentBottom > ContentTop;
     public bool HasPlant => NativeFrame != null && HalfFrame != null;
 }
 
@@ -196,7 +205,11 @@ public sealed class RuntimeSeedPacketRenderer
         ArtCacheMisses++;
         try
         {
-            var pixels = Rasterize(resolved.Parts, NativeFrameSize, resolved.Tint, out var width, out var height);
+            var pixels = Rasterize(resolved.Parts, NativeFrameSize, resolved.Tint,
+                resolved.CacheOriginX, resolved.CacheOriginY, resolved.CacheScaleX, resolved.CacheScaleY,
+                out var width, out var height);
+            FindOpaqueBounds(pixels, width, height, out var contentLeft, out var contentTop,
+                out var contentRight, out var contentBottom);
             var native = CreateTexture(pixels, width, height);
             var halfPixels = DownsampleHalf(pixels, width, height);
             var half = CreateTexture(halfPixels, width / 2, height / 2);
@@ -217,6 +230,12 @@ public sealed class RuntimeSeedPacketRenderer
                 ImageSymbols = resolved.Parts.Select(p => p.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 NativeFrame = native,
                 HalfFrame = half,
+                NativeWidth = width,
+                NativeHeight = height,
+                ContentLeft = contentLeft,
+                ContentTop = contentTop,
+                ContentRight = contentRight,
+                ContentBottom = contentBottom,
             };
             _art[cardId] = built;
             _failKeys.Remove(cardId);
@@ -246,13 +265,13 @@ public sealed class RuntimeSeedPacketRenderer
     /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
     /// </summary>
     public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null)
     {
         if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f)
             return;
         if (_cards.TryGet(cardId, out var identity))
         {
-            DrawCore(canvas, identity, origin, scale, style, priceFont);
+            DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect);
             return;
         }
         // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
@@ -264,7 +283,7 @@ public sealed class RuntimeSeedPacketRenderer
             ArtKind = CardArtKind.None,
             Source = "fallback",
         };
-        DrawCore(canvas, fallback, origin, scale, style, priceFont);
+        DrawCore(canvas, fallback, origin, scale, style, priceFont, clipRect);
     }
 
     /// <summary>
@@ -273,20 +292,23 @@ public sealed class RuntimeSeedPacketRenderer
     /// Price is drawn only when style.DrawCost &amp;&amp; identity.ShowPrice &amp;&amp; cost != null.
     /// </summary>
     public void Draw(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect = null)
     {
         if (canvas == null || identity == null || string.IsNullOrWhiteSpace(identity.Id) || scale <= 0f)
             return;
-        DrawCore(canvas, identity, origin, scale, style, priceFont);
+        DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect);
     }
 
     private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
-        SeedPacketStyle style, MenuFont? priceFont)
+        SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect)
     {
         var x = origin.X;
         var y = origin.Y;
         var w = SeedPacketLayout.Width * scale;
         var h = SeedPacketLayout.Height * scale;
+        // Optional hardware-independent packet clip (g->SetClipRect): every packet layer is
+        // cropped to the same destination rectangle so an entering conveyor packet shows only
+        // its visible slice. clipRect == null keeps the pre-existing draw calls untouched.
         // DrawSeedPacket L274-283: the base colorize of the whole packet (background +
         // cached plant). Grayness != 255 wins (unaffordable 128 / cutscene gray); else a
         // positive percentDark colorizes the base to RGB 128. This is a generic cooldown
@@ -303,17 +325,17 @@ public sealed class RuntimeSeedPacketRenderer
             larger = _assets.Texture(LargerTextureName);
         if (larger != null)
         {
-            canvas.DrawTextureRect(larger, new Rect2(x, y, w, h), false, tint);
+            DrawTextureFullClipped(canvas, larger, new Rect2(x, y, w, h), tint, clipRect);
         }
         else if (seeds != null)
         {
             var src = new Rect2(SeedPacketLayout.NormalDayPacketCel * SeedPacketLayout.SeedsCelWidth, 0f,
                 SeedPacketLayout.SeedsCelWidth, SeedPacketLayout.SeedsCelHeight);
-            canvas.DrawTextureRectRegion(seeds, new Rect2(x, y, w, h), src, tint);
+            DrawTextureRegionClipped(canvas, seeds, new Rect2(x, y, w, h), src, tint, clipRect);
         }
         else
         {
-            canvas.DrawRect(new Rect2(x, y, w, h), new Color(0.18f, 0.2f, 0.12f) * tint);
+            DrawSolidRectClipped(canvas, new Rect2(x, y, w, h), new Color(0.18f, 0.2f, 0.12f) * tint, clipRect);
         }
 
         // 2. illustration. Actor / explicit Reanim cards use the ReanimatorCache-equivalent
@@ -321,6 +343,8 @@ public sealed class RuntimeSeedPacketRenderer
         // cards draw their texture inside the same packet base, with price still optional.
         Texture2D? artTexture = null;
         Rect2 artRect = default;
+        var artIsSheet = false;
+        var sheetSource = default(Rect2);
         if (identity.ArtKind == CardArtKind.Image)
         {
             var imageTexture = ResolveCardImage(identity.ImageFile);
@@ -328,7 +352,7 @@ public sealed class RuntimeSeedPacketRenderer
             {
                 artTexture = imageTexture;
                 artRect = ResolveImageRect(identity, imageTexture, x, y, scale);
-                canvas.DrawTextureRect(artTexture, artRect, false, tint);
+                DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
             else
             {
@@ -336,21 +360,68 @@ public sealed class RuntimeSeedPacketRenderer
                     $"SEEDPACKET r26 image missing card={identity.Id} file={identity.ImageFile}");
             }
         }
+        else if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
+                 scale <= identity.SheetMaxScale + 1e-6f &&
+                 TryResolveSheetArt(identity, out var sheet, out var sheetRect))
+        {
+            // SeedPacketDrawSeed IMAGE_PACKET_PLANTS path (original g->mScaleX <= 1.0): the
+            // 50x70 original sheet cel already is the complete packet illustration. The base
+            // packet was drawn above; the dark pass below redraws this same cel tinted RGB64.
+            artTexture = sheet;
+            sheetSource = sheetRect;
+            artIsSheet = true;
+            artRect = new Rect2(x, y, w, h);
+            DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
+        }
         else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim &&
                  TryGetCardArt(identity, out var art) && art.HasPlant)
         {
-            var unitScale = MathF.Abs(identity.ArtScaleX - 1f) < 1e-4f && MathF.Abs(identity.ArtScaleY - 1f) < 1e-4f;
-            artTexture = scale <= 1f && unitScale ? art.HalfFrame! : art.NativeFrame!;
-            // DrawCachedPlant: image 120x120 with -20,-20 padding drawn at pos+(offset*scale)
-            // → at 1x top-left (x-5, y-1). ArtScale scales around the reanim origin (5,9).
-            artRect = new Rect2(
-                x + (SeedPacketLayout.PlantOffsetX + identity.ArtOffsetX -
-                     SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * identity.ArtScaleX) * scale,
-                y + (SeedPacketLayout.PlantOffsetY + identity.ArtOffsetY -
-                     SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * identity.ArtScaleY) * scale,
-                SeedPacketLayout.PlantFrameScreenWidth * identity.ArtScaleX * scale,
-                SeedPacketLayout.PlantFrameScreenHeight * identity.ArtScaleY * scale);
-            canvas.DrawTextureRect(artTexture, artRect, false, tint);
+            // DrawCachedPlant: 120x120 cache with -20,-20 padding → at 1x default 60x60 at
+            // card-local (-5,-1), reanim origin (5,9). Actor card data (cards.json
+            // actorCardArt, original SeedPacket::DrawSeedPacket) may change scale/anchor:
+            // Chomper aScale=0.4 / default 0.5 => ActorArtScale=0.8; aOffset(8,12+1) =>
+            // anchor (8,13) = default (5,9) + delta(3,4). Non-Actor Reanim cards keep
+            // using ArtScale/ArtOffset only (EXPLODE_O_NUT defaults unchanged).
+            var baseScaleX = identity.ArtScaleX * identity.ActorArtScaleX;
+            var baseScaleY = identity.ArtScaleY * identity.ActorArtScaleY;
+            var baseOffsetX = identity.ArtOffsetX + identity.ActorArtOffsetX;
+            var baseOffsetY = identity.ArtOffsetY + identity.ActorArtOffsetY;
+            var frameLeft = SeedPacketLayout.PlantOffsetX + baseOffsetX -
+                            SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
+            var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
+                           SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY;
+            var frameWidth = SeedPacketLayout.PlantFrameScreenWidth * baseScaleX;
+            var frameHeight = SeedPacketLayout.PlantFrameScreenHeight * baseScaleY;
+            var fitted = false;
+            var nativeW = Math.Max(1, art.NativeWidth);
+            var nativeH = Math.Max(1, art.NativeHeight);
+            if (art.HasContentBounds && baseScaleX > 0f && baseScaleY > 0f)
+            {
+                // Generic card-face adaptation for EVERY Actor/Reanim card: opaque bounds at
+                // 1x are contained in the original illustration window; only cards that are
+                // actually too wide/tall shrink (uniform, bottom-centre anchored). No per-plant
+                // branch and no change to cards already inside the window.
+                var content = new CardArtBounds(
+                    frameLeft + art.ContentLeft * frameWidth / nativeW,
+                    frameTop + art.ContentTop * frameHeight / nativeH,
+                    frameLeft + art.ContentRight * frameWidth / nativeW,
+                    frameTop + art.ContentBottom * frameHeight / nativeH);
+                var fit = CardArtFit.Fit(content, CardArtFit.SafeIllustrationWindow);
+                if (!fit.IsIdentity)
+                {
+                    frameLeft = frameLeft * fit.Scale + fit.TranslateX;
+                    frameTop = frameTop * fit.Scale + fit.TranslateY;
+                    frameWidth *= fit.Scale;
+                    frameHeight *= fit.Scale;
+                    fitted = true;
+                }
+            }
+            var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
+            // The 60x60 half mip is only the r21 fast path for the unchanged 1x/unit layout.
+            // Any fitted or source-rescaled frame samples the full 120x120 cache like the original.
+            artTexture = scale <= 1f && unitScale && !fitted ? art.HalfFrame! : art.NativeFrame!;
+            artRect = new Rect2(x + frameLeft * scale, y + frameTop * scale, frameWidth * scale, frameHeight * scale);
+            DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
         }
 
         // 3. darkening pass for cooldown/selected: only background + illustration, clipped to
@@ -366,16 +437,28 @@ public sealed class RuntimeSeedPacketRenderer
                 var lw = larger.GetWidth();
                 var lh = larger.GetHeight();
                 var srcH = lh * (clipH / h);
-                canvas.DrawTextureRectRegion(larger, new Rect2(x, y, w, clipH),
-                    new Rect2(0f, 0f, lw, srcH), darkTint);
+                DrawTextureRegionClipped(canvas, larger, new Rect2(x, y, w, clipH),
+                    new Rect2(0f, 0f, lw, srcH), darkTint, clipRect);
             }
             else if (seeds != null)
             {
                 var src = new Rect2(SeedPacketLayout.NormalDayPacketCel * SeedPacketLayout.SeedsCelWidth, 0f,
                     SeedPacketLayout.SeedsCelWidth, darkHeight1x);
-                canvas.DrawTextureRectRegion(seeds, new Rect2(x, y, w, clipH), src, darkTint);
+                DrawTextureRegionClipped(canvas, seeds, new Rect2(x, y, w, clipH), src, darkTint, clipRect);
             }
-            if (artTexture != null)
+            if (artTexture != null && artIsSheet)
+            {
+                // Original dark pass redraws the same SeedPacketDrawSeed image clipped to
+                // the top aDarknessHeight rows. Only the vertical clip differs from normal.
+                var visibleH = MathF.Min(clipH, artRect.Size.Y);
+                if (visibleH > 0f && artRect.Size.Y > 0f)
+                {
+                    var srcH = sheetSource.Size.Y * (visibleH / artRect.Size.Y);
+                    DrawTextureRegionClipped(canvas, artTexture, new Rect2(x, y, w, visibleH),
+                        new Rect2(sheetSource.Position.X, sheetSource.Position.Y, sheetSource.Size.X, srcH), darkTint, clipRect);
+                }
+            }
+            else if (artTexture != null)
             {
                 var ix0 = MathF.Max(x, artRect.Position.X);
                 var iy0 = MathF.Max(y, artRect.Position.Y);
@@ -387,8 +470,8 @@ public sealed class RuntimeSeedPacketRenderer
                     var sy = artTexture.GetHeight() / artRect.Size.Y;
                     var srcRect = new Rect2((ix0 - artRect.Position.X) * sx, (iy0 - artRect.Position.Y) * sy,
                         (ix1 - ix0) * sx, (iy1 - iy0) * sy);
-                    canvas.DrawTextureRectRegion(artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
-                        srcRect, darkTint);
+                    DrawTextureRegionClipped(canvas, artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
+                        srcRect, darkTint, clipRect);
                 }
             }
         }
@@ -411,6 +494,77 @@ public sealed class RuntimeSeedPacketRenderer
             scale, Colors.Black);
     }
 
+    /// <summary>
+    /// Draw a whole texture into <paramref name="dest"/>; with a clip rect the visible
+    /// destination slice is sampled from the matching source slice (SetClipRect semantics).
+    /// clipRect == null executes the original DrawTextureRect call unchanged.
+    /// </summary>
+    private static void DrawTextureFullClipped(CanvasItem canvas, Texture2D texture, Rect2 dest,
+        Color tint, Rect2? clipRect)
+    {
+        if (clipRect is not { } clip)
+        {
+            canvas.DrawTextureRect(texture, dest, false, tint);
+            return;
+        }
+        if (!TryClipRegion(dest, new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), clip,
+                out var visibleDest, out var visibleSrc))
+            return;
+        canvas.DrawTextureRectRegion(texture, visibleDest, visibleSrc, tint);
+    }
+
+    /// <summary>DrawTextureRectRegion with the same optional SetClipRect crop; null = original call.</summary>
+    private static void DrawTextureRegionClipped(CanvasItem canvas, Texture2D texture, Rect2 dest,
+        Rect2 src, Color tint, Rect2? clipRect)
+    {
+        if (clipRect is not { } clip)
+        {
+            canvas.DrawTextureRectRegion(texture, dest, src, tint);
+            return;
+        }
+        if (!TryClipRegion(dest, src, clip, out var visibleDest, out var visibleSrc))
+            return;
+        canvas.DrawTextureRectRegion(texture, visibleDest, visibleSrc, tint);
+    }
+
+    private static void DrawSolidRectClipped(CanvasItem canvas, Rect2 rect, Color color, Rect2? clipRect)
+    {
+        if (clipRect is not { } clip)
+        {
+            canvas.DrawRect(rect, color);
+            return;
+        }
+        if (!TryClipRegion(rect, rect, clip, out var visibleDest, out _))
+            return;
+        canvas.DrawRect(visibleDest, color);
+    }
+
+    /// <summary>
+    /// Intersect one destination rectangle with the clip rect and return the proportional
+    /// source rectangle for the surviving slice. An empty intersection draws nothing.
+    /// </summary>
+    private static bool TryClipRegion(Rect2 dest, Rect2 src, Rect2 clip,
+        out Rect2 visibleDest, out Rect2 visibleSrc)
+    {
+        visibleDest = default;
+        visibleSrc = default;
+        if (dest.Size.X <= 0f || dest.Size.Y <= 0f || src.Size.X <= 0f || src.Size.Y <= 0f)
+            return false;
+        var left = MathF.Max(dest.Position.X, clip.Position.X);
+        var top = MathF.Max(dest.Position.Y, clip.Position.Y);
+        var right = MathF.Min(dest.End.X, clip.End.X);
+        var bottom = MathF.Min(dest.End.Y, clip.End.Y);
+        if (right <= left || bottom <= top)
+            return false;
+        var sx = src.Size.X / dest.Size.X;
+        var sy = src.Size.Y / dest.Size.Y;
+        visibleDest = new Rect2(left, top, right - left, bottom - top);
+        visibleSrc = new Rect2(src.Position.X + (left - dest.Position.X) * sx,
+            src.Position.Y + (top - dest.Position.Y) * sy,
+            (right - left) * sx, (bottom - top) * sy);
+        return true;
+    }
+
     /// <summary>Card image art path is relative to the asset root (e.g. "images/foo.png").</summary>
     private Texture2D? ResolveCardImage(string imageFile)
     {
@@ -418,6 +572,37 @@ public sealed class RuntimeSeedPacketRenderer
             return null;
         var normalized = imageFile.Replace('\\', '/').TrimStart('/');
         return _assets.Menu.Texture(normalized);
+    }
+
+    /// <summary>
+    /// Resolve the optional Actor 1x pre-rendered plant cel (original SeedPacketDrawSeed
+    /// IMAGE_PACKET_PLANTS path). Sheet cels are always 50x70 = the whole packet rect;
+    /// declared only by cards.json actorCardArt (e.g. PotatoMine cel 0). A missing or
+    /// out-of-range cel falls back to the fitted reanim path with a one-time warning.
+    /// </summary>
+    private bool TryResolveSheetArt(CardIdentity identity, out Texture2D texture, out Rect2 source)
+    {
+        texture = null!;
+        source = default;
+        var sheet = _assets.Texture(identity.SheetTexture);
+        if (sheet == null)
+        {
+            WarnOnce($"sheet:{identity.Id}:{identity.SheetTexture}",
+                $"SEEDPACKET r40 actorCardArt sheet missing card={identity.Id} file={identity.SheetTexture}; using reanim");
+            return false;
+        }
+        var srcX = identity.SheetColumn * SeedPacketLayout.Width;
+        var srcY = identity.SheetRow * SeedPacketLayout.Height;
+        if (identity.SheetColumn < 0 || identity.SheetRow < 0 || srcX + SeedPacketLayout.Width > sheet.GetWidth() ||
+            srcY + SeedPacketLayout.Height > sheet.GetHeight())
+        {
+            WarnOnce($"sheet-range:{identity.Id}:{identity.SheetColumn}:{identity.SheetRow}",
+                $"SEEDPACKET r40 actorCardArt sheet cel out of range card={identity.Id} col={identity.SheetColumn} row={identity.SheetRow} size={sheet.GetWidth()}x{sheet.GetHeight()}; using reanim");
+            return false;
+        }
+        texture = sheet;
+        source = new Rect2(srcX, srcY, SeedPacketLayout.Width, SeedPacketLayout.Height);
+        return true;
     }
 
     /// <summary>
@@ -474,6 +659,11 @@ public sealed class RuntimeSeedPacketRenderer
         public ReanimDefinition? HeadDef;
         public ReanimAnimation? HeadAnim;
         public CardTint Tint = CardTint.White;
+        // ReanimatorCache::MakeCachedPlantFrame graphics transform (defaults = 20,20 padding, 1x).
+        public float CacheOriginX = SeedPacketLayout.CachedFramePadding;
+        public float CacheOriginY = SeedPacketLayout.CachedFramePadding;
+        public float CacheScaleX = 1f;
+        public float CacheScaleY = 1f;
     }
 
     private bool TryResolveParts(string cardId, out ResolvedParts resolved)
@@ -578,7 +768,18 @@ public sealed class RuntimeSeedPacketRenderer
                 $"SEEDPACKET r26: body reanim '{visual.Body}' failed for card={cardId}: {exception.Message}");
             return false;
         }
-        var bodyAnim = bodyDef.FindAnimation(visual.BodyIdle) ?? bodyDef.FirstAnimation;
+        // Actor card-face data override: MakeCachedPlantFrame samples e.g. "anim_armed" for
+        // PotatoMine instead of the board idle. Empty override keeps the r21 actor idle clip.
+        var hasAnimOverride = !string.IsNullOrWhiteSpace(identity.ActorArtAnimation);
+        var wantedAnim = hasAnimOverride ? identity.ActorArtAnimation : visual.BodyIdle;
+        var bodyAnim = bodyDef.FindAnimation(wantedAnim);
+        if (bodyAnim == null && hasAnimOverride)
+        {
+            WarnOnce($"actorartanim:{cardId}:{wantedAnim}",
+                $"SEEDPACKET r40: actorCardArt animation '{wantedAnim}' missing for card={cardId}; falling back to actor idle");
+            bodyAnim = bodyDef.FindAnimation(visual.BodyIdle);
+        }
+        bodyAnim ??= bodyDef.FirstAnimation;
         if (bodyAnim == null)
         {
             WarnOnce($"bodyanim:{cardId}", $"SEEDPACKET r26: no idle animation in '{visual.Body}' for card={cardId}");
@@ -591,7 +792,7 @@ public sealed class RuntimeSeedPacketRenderer
         // (mAnimTime 0 = first frame); DrawReanimatorFrame sets mAnimTime=0.15 for
         // REANIM_SUNFLOWER (ReanimationLawn.cpp L98-101), declared in actor data as
         // reanim.cacheAnimTime. Frame position = mAnimTime * (FrameCount - 1).
-        var bodyTime = Math.Clamp(visual.CacheAnimTime, 0f, 0.99999f);
+        var bodyTime = Math.Clamp(identity.ActorArtAnimTime ?? visual.CacheAnimTime, 0f, 0.99999f);
         var bodyFramePosition = bodyTime * Math.Max(0, bodyAnim.FrameCount - 1);
         AppendParts(parts, bodyDef, bodyAnim, bodyFramePosition, Transform2D.Identity, hidden);
 
@@ -626,8 +827,15 @@ public sealed class RuntimeSeedPacketRenderer
             }
         }
 
+        // MakeCachedPlantFrame graphics transform: scale about the reanim position inside the
+        // 120x120 cache (PotatoMine source data: scale 0.8 at origin 32,32).
+        var cacheScaleX = MathF.Max(1e-4f, identity.ActorArtCacheScaleX);
+        var cacheScaleY = MathF.Max(1e-4f, identity.ActorArtCacheScaleY);
+        var cacheOriginX = float.IsFinite(identity.ActorArtCacheOriginX) ? identity.ActorArtCacheOriginX : SeedPacketLayout.CachedFramePadding;
+        var cacheOriginY = float.IsFinite(identity.ActorArtCacheOriginY) ? identity.ActorArtCacheOriginY : SeedPacketLayout.CachedFramePadding;
         return CompleteResolved("actor", identity.Id + "|" + actor.Id, cardId, actor, bodyDef, bodyAnim,
-            bodyTime, bodyFramePosition, headDef, headAnim, parts, identity.ArtTint, out resolved);
+            bodyTime, bodyFramePosition, headDef, headAnim, parts, identity.ArtTint,
+            cacheOriginX, cacheOriginY, cacheScaleX, cacheScaleY, out resolved);
     }
 
     /// <summary>
@@ -661,7 +869,8 @@ public sealed class RuntimeSeedPacketRenderer
         AppendParts(parts, bodyDef, bodyAnim, bodyFramePosition, Transform2D.Identity,
             new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         return CompleteResolved("reanim", identity.Id, identity.Id, null, bodyDef, bodyAnim,
-            bodyTime, bodyFramePosition, null, null, parts, identity.ArtTint, out resolved);
+            bodyTime, bodyFramePosition, null, null, parts, identity.ArtTint,
+            SeedPacketLayout.CachedFramePadding, SeedPacketLayout.CachedFramePadding, 1f, 1f, out resolved);
     }
 
     /// <summary>
@@ -671,6 +880,7 @@ public sealed class RuntimeSeedPacketRenderer
     private bool CompleteResolved(string kind, string keyPrefix, string cardId, ActorDefinition? actor,
         ReanimDefinition bodyDef, ReanimAnimation bodyAnim, float bodyTime, float bodyFramePosition,
         ReanimDefinition? headDef, ReanimAnimation? headAnim, List<Part> parts, CardTint tint,
+        float cacheOriginX, float cacheOriginY, float cacheScaleX, float cacheScaleY,
         out ResolvedParts resolved)
     {
         resolved = new ResolvedParts();
@@ -688,6 +898,8 @@ public sealed class RuntimeSeedPacketRenderer
             .Append("|tint=").Append(tint.R).Append(',').Append(tint.G).Append(',').Append(tint.B).Append(',').Append(tint.A);
         if (headDef != null && headAnim != null)
             key.Append('|').Append(headDef.Name).Append('|').Append(headAnim.Name).Append('@').Append(headAnim.StartFrame);
+        key.Append("|cache=").Append(F(cacheOriginX)).Append(',').Append(F(cacheOriginY))
+            .Append(',').Append(F(cacheScaleX)).Append(',').Append(F(cacheScaleY));
         foreach (var part in parts)
         {
             key.Append('|').Append(part.Symbol).Append(':').Append(part.Info.Texture.GetInstanceId())
@@ -712,6 +924,10 @@ public sealed class RuntimeSeedPacketRenderer
             HeadDef = headDef,
             HeadAnim = headAnim,
             Tint = tint,
+            CacheOriginX = cacheOriginX,
+            CacheOriginY = cacheOriginY,
+            CacheScaleX = cacheScaleX,
+            CacheScaleY = cacheScaleY,
         };
         return true;
     }
@@ -803,13 +1019,17 @@ public sealed class RuntimeSeedPacketRenderer
     // ---------------------------------------------------------------------
     // Software rasterizer (ReanimatorCache::MakeCachedPlantFrame equivalent)
     // ---------------------------------------------------------------------
-    private float[] Rasterize(List<Part> parts, int size, CardTint tint, out int width, out int height)
+    private float[] Rasterize(List<Part> parts, int size, CardTint tint,
+        float cacheOriginX, float cacheOriginY, float cacheScaleX, float cacheScaleY,
+        out int width, out int height)
     {
         width = size;
         height = size;
         var buffer = new float[size * size * 4];
-        var placement = new Transform2D(Vector2.Right, Vector2.Down,
-            new Vector2(SeedPacketLayout.CachedFramePadding, SeedPacketLayout.CachedFramePadding));
+        // Reanimation::OverrideScale × ReanimationInitializeType position: cache pixel =
+        // origin + scale * trackPoint. Defaults (20,20,1,1) are the old r21/r26 placement.
+        var placement = new Transform2D(new Vector2(cacheScaleX, 0f), new Vector2(0f, cacheScaleY),
+            new Vector2(cacheOriginX, cacheOriginY));
 
         foreach (var part in parts)
         {
@@ -903,6 +1123,36 @@ public sealed class RuntimeSeedPacketRenderer
             }
         }
         return buffer;
+    }
+
+    /// <summary>Opaque bounds of the rasterized cache frame (alpha &gt;= 8/255), right/bottom exclusive.</summary>
+    private static void FindOpaqueBounds(float[] pixels, int width, int height,
+        out int left, out int top, out int right, out int bottom)
+    {
+        const float threshold = 8f / 255f;
+        var minX = width;
+        var minY = height;
+        var maxX = -1;
+        var maxY = -1;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            if (pixels[(y * width + x) * 4 + 3] < threshold)
+                continue;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+        if (maxX < minX || maxY < minY)
+        {
+            left = top = right = bottom = 0;
+            return;
+        }
+        left = minX;
+        top = minY;
+        right = maxX + 1;
+        bottom = maxY + 1;
     }
 
     /// <summary>60x60 half-size copy: exact 2x2 straight-channel box filter of the 120x120 cache

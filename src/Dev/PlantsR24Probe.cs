@@ -125,7 +125,8 @@ public partial class PlantsR24Probe : Node2D
             ["IMAGE_POTATOMINE_PARTICLES"] = ("particles/PotatoMine_particles.png", 6, 1, 138, 26),
             ["IMAGE_EXPLOSIONSPUDOW"] = ("particles/ExplosionSpudow.png", 1, 1, 200, 200),
             ["IMAGE_POTATOMINEFLASH"] = ("particles/PotatoMineFlash.png", 1, 1, 32, 32),
-            ["IMAGE_DIRTSMALL"] = ("images/dirtsmall.png", 8, 1, 320, 80),
+            // resources.xml: DIRTSMALL path="dirtsmall" cols="8" rows="2" (40x40 cels).
+            ["IMAGE_DIRTSMALL"] = ("images/dirtsmall.png", 8, 2, 320, 80),
         };
         Check("particle image table has 9 original texture sheets (4 r24 + 5 potato mine)",
             particles.Images.Count == expected.Count);

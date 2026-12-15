@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
+
+namespace PVZGodotZP.Dev;
+
+/// <summary>
+/// r40 Wall-nut Bowling acceptance probe (source-r40-ui §3/§4). Boots the real LevelScene
+/// for 1-5 with a temporary profile and drives real input / runtime ticks:
+///   * data & music: 1-5 battle tune is Loonboon (mainmusic order 0xA6), intro tune is
+///     Crazy Dave's theme, readySetPlant is disabled, stripe is shown from the intro;
+///   * stripe: runtime mShowBowlingLine visible in Intro (data showStripeFromIntro) and Battle,
+///     drawn at (268,77) 22x502 in the backdrop; pixel-diff proves it is painted during Intro;
+///   * cursor: real mouse click on the conveyor WALL_NUT packet -> held plant ghost at
+///     mouse+(-35,-60) and translucent planting-cell ghost only on allowed columns 0..2;
+///     after forcing an EXPLODE_O_NUT belt card the same real path shows the red-tinted
+///     Wallnut anim_idle cached pose and its ghost; real click on column 2 launches;
+///   * rolling: SetFramesForLayer("_ground") range 43..55, anim_face kx spin 0..360 via the
+///     track matrix, mAnimTime clock rate*0.01/13, per-tick X displacement matches
+///     GetTrackVelocity("_ground")* -1 (X+ to the right), including rate-dependent speed;
+///   * shadow: 86x36 at root+(-3,+51), layer before every nut body, not rotated.
+/// Run (windowed, 800x600 logical):
+///   Godot_v4.8-stable_mono_win64_console.exe --path . --resolution 800x600 --fixed-fps 60 --
+///     --scene=res://src/Dev/BowlingR40Probe.tscn --r40-out=work/r40-bowling/shots
+/// </summary>
+public partial class BowlingR40Probe : Node
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private string _outDir = "work/r40-bowling/shots";
+    private string _profileDir = "work/r40-bowling/profiles";
+    private int _checks;
+    private int _failures;
+    private int _captures;
+
+    private static T? Field<T>(object target, string name) where T : class =>
+        target.GetType().GetField(name, Flags)?.GetValue(target) as T;
+
+    private static object? RawField(object target, string name) =>
+        target.GetType().GetField(name, Flags)?.GetValue(target);
+
+    private static void SetField(object target, string name, object? value)
+    {
+        var field = target.GetType().GetField(name, Flags) ?? throw new InvalidOperationException($"field {name} missing");
+        field.SetValue(target, value);
+    }
+
+    private static object? Call(object target, string name, params object?[] args)
+    {
+        var method = target.GetType().GetMethod(name, Flags)
+                     ?? throw new InvalidOperationException($"method {name} missing on {target.GetType().Name}");
+        return method.Invoke(target, args);
+    }
+
+    public override void _Ready()
+    {
+        foreach (var raw in OS.GetCmdlineUserArgs())
+        {
+            if (raw.StartsWith("--r40-out=", StringComparison.Ordinal)) _outDir = raw["--r40-out=".Length..];
+            else if (raw.StartsWith("--r40-profiles=", StringComparison.Ordinal)) _profileDir = raw["--r40-profiles=".Length..];
+        }
+        _outDir = _outDir.Replace('\\', '/');
+        _profileDir = _profileDir.Replace('\\', '/');
+        Directory.CreateDirectory(AbsolutePath(_outDir));
+        Directory.CreateDirectory(AbsolutePath(_profileDir));
+        GD.Print($"R40 BOWLING PROBE ready out={_outDir} profiles={_profileDir}");
+        _ = RunAsync();
+    }
+
+    private static string AbsolutePath(string path) => Path.IsPathRooted(path)
+        ? Path.GetFullPath(path)
+        : Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
+
+    private async Task NextFrames(int count = 1)
+    {
+        for (var i = 0; i < count; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private void Check(bool condition, string message)
+    {
+        _checks++;
+        if (condition)
+        {
+            GD.Print($"R40 BOWLING CHECK ok {message}");
+        }
+        else
+        {
+            _failures++;
+            GD.PrintErr($"R40 BOWLING CHECK FAIL {message}");
+        }
+    }
+
+    private static bool Near(float a, float b, float tolerance = 0.001f) => MathF.Abs(a - b) <= tolerance;
+
+    private static bool NearColor(Color a, Color b, float tolerance = 0.002f) =>
+        Near(a.R, b.R, tolerance) && Near(a.G, b.G, tolerance) && Near(a.B, b.B, tolerance) && Near(a.A, b.A, tolerance);
+
+    private string WriteProfile(string fileName, string language, int level, params string[] unlocks)
+    {
+        var path = Path.Combine(AbsolutePath(_profileDir), fileName + ".json");
+        var payload = new Dictionary<string, object?>
+        {
+            ["Name"] = "Player",
+            ["Language"] = language,
+            ["Level"] = level,
+            ["Unlocks"] = unlocks,
+            ["AdventureFinished"] = false,
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+        return path;
+    }
+
+    private async Task<(LevelScene Level, LevelRuntime Runtime, LevelAudioBridge Audio)> BootIntroAsync(
+        string levelId, string profilePath)
+    {
+        OS.SetEnvironment("PVZ_PROFILE_PATH", profilePath);
+        Engine.TimeScale = 1.0;
+        GetTree().Paused = false;
+        var packed = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")
+                     ?? throw new InvalidOperationException("LevelScene.tscn missing");
+        var level = packed.Instantiate<LevelScene>();
+        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(level, levelId);
+        AddChild(level);
+        var runtime = Field<LevelRuntime>(level, "_runtime")
+                      ?? throw new InvalidOperationException("LevelScene._runtime missing");
+        var audio = Field<LevelAudioBridge>(level, "_audio")
+                    ?? throw new InvalidOperationException("LevelScene._audio missing");
+        // Freeze at the constructor state: the probe drives every 100 Hz runtime tick itself.
+        Engine.TimeScale = 0.0;
+        await NextFrames(2);
+        return (level, runtime, audio);
+    }
+
+    private async Task CloseAsync(LevelScene level)
+    {
+        Engine.TimeScale = 1.0;
+        GetTree().Paused = false;
+        level.QueueFree();
+        await NextFrames(2);
+    }
+
+    private async Task<Image> CaptureAsync(LevelScene level, string? fileName)
+    {
+        await NextFrames(2);
+        var image = GetViewport().GetTexture().GetImage()
+                    ?? throw new InvalidOperationException("viewport image null");
+        if (image.GetWidth() != 800 || image.GetHeight() != 600)
+            image.Resize(800, 600, Image.Interpolation.Bilinear);
+        if (fileName != null)
+        {
+            var path = Path.Combine(AbsolutePath(_outDir), fileName);
+            var error = image.SavePng(path);
+            if (error != Error.Ok)
+                throw new InvalidOperationException($"SavePng {error} {path}");
+            _captures++;
+            GD.Print($"R40 BOWLING SHOT {fileName} path={path}");
+        }
+        return image;
+    }
+
+    private async Task<(int changed, int redDominant)> StripePixelDiffAsync(LevelScene level, LevelRuntime runtime)
+    {
+        // Toggle only the runtime mShowBowlingLine bool, capture both states in the same
+        // frozen frame, and compare the stripe rectangle (268,77,22,502) in 800x600 space.
+        var camera = runtime.CameraX;
+        var left = (int)MathF.Round(268 - camera);
+        var withLine = await CaptureAsync(level, null);
+        SetField(runtime, "_bowlingLineVisible", false);
+        var withoutLine = await CaptureAsync(level, null);
+        SetField(runtime, "_bowlingLineVisible", true);
+        await NextFrames(2);
+        var changed = 0;
+        var redDominant = 0;
+        for (var y = 78; y < 578; y += 2)
+        {
+            for (var x = Math.Max(0, left); x < Math.Min(800, left + 22); x += 2)
+            {
+                var a = withLine.GetPixel(x, y);
+                var b = withoutLine.GetPixel(x, y);
+                if (MathF.Abs(a.R - b.R) + MathF.Abs(a.G - b.G) + MathF.Abs(a.B - b.B) < 0.02f)
+                    continue;
+                changed++;
+                if (a.R > a.G + 0.08f && a.R > a.B + 0.08f)
+                    redDominant++;
+            }
+        }
+        GD.Print($"R40 BOWLING STRIPE diff camera={camera:F1} left={left} changed={changed} redDominant={redDominant}");
+        return (changed, redDominant);
+    }
+
+    private async Task<(int changed, int darker)> ShadowPixelDiffAsync(LevelScene level, LevelRuntime runtime)
+    {
+        var layer = Field<LevelDrawLayer>(level, "_bowlingShadowLayer")!;
+        var nut = runtime.BowlingNuts[0];
+        var config = runtime.WallnutBowlingConfig;
+        var left = (int)MathF.Round(nut.X + config.ShadowOffsetX);
+        var top = (int)MathF.Round(nut.Y - 3f + config.ShadowOffsetY);
+        var withShadow = await CaptureAsync(level, null);
+        layer.Visible = false;
+        var withoutShadow = await CaptureAsync(level, null);
+        layer.Visible = true;
+        await NextFrames(2);
+        var changed = 0;
+        var darker = 0;
+        for (var y = Math.Max(0, top); y < Math.Min(600, top + 36); y += 2)
+        {
+            for (var x = Math.Max(0, left); x < Math.Min(800, left + 86); x += 2)
+            {
+                var a = withShadow.GetPixel(x, y);
+                var b = withoutShadow.GetPixel(x, y);
+                if (MathF.Abs(a.R - b.R) + MathF.Abs(a.G - b.G) + MathF.Abs(a.B - b.B) < 0.02f)
+                    continue;
+                changed++;
+                if (a.R + a.G + a.B < b.R + b.G + b.B - 0.01f)
+                    darker++;
+            }
+        }
+        GD.Print($"R40 BOWLING SHADOW rect=({left},{top},86,36) changed={changed} darker={darker}");
+        return (changed, darker);
+    }
+
+    private static void Click(LevelScene level, Vector2 pos)
+    {
+        level._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = pos });
+    }
+
+    private static void SetDemoPointer(LevelScene level, Vector2 pos) => SetField(level, "_demoPointer", pos);
+
+    private static Rect2 CardRect(LevelScene level, int slot) =>
+        (Rect2)(Call(level, "CardArtRect", slot) ?? default(Rect2));
+
+    private async Task RunAsync()
+    {
+        try
+        {
+            await Scenario15Async();
+            GD.Print($"R40 BOWLING PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures} captures={_captures}");
+            GetTree().Quit(_failures == 0 ? 0 : 1);
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"R40 BOWLING PROBE FAILED: {exception}");
+            GetTree().Quit(2);
+        }
+    }
+
+    private async Task Scenario15Async()
+    {
+        GD.Print("R40 BOWLING PHASE 1-5 intro/music/stripe/cursor/roll/shadow");
+        var profile = WriteProfile("bowling-en.json", "en", 5, "SUNFLOWER");
+        var (level, runtime, audio) = await BootIntroAsync("1-5", profile);
+        var definition = runtime.Definition;
+        var director = AudioDirector.Instance;
+        Check(runtime.WallnutBowlingActive && runtime.Plan.MinigameMode == "wallnut_bowling", "1-5 runs the generic wallnut_bowling mode");
+        Check(definition.Music!.Track == "loonboon" && definition.Music.LoopOffsetSeconds == 0,
+            $"1-5 battle music data = loonboon/0 (got {definition.Music.Track}/{definition.Music.LoopOffsetSeconds})");
+        Check(definition.Intro?.Music is { Track: "crazy_dave", FromStart: true, LoopOffsetSeconds: 0 },
+            $"1-5 intro music data = crazy_dave from start (got {definition.Intro?.Music?.Track})");
+        // Lead override: keep r39/product ReadySetPlant=true on 1-5 (teaching omitted globally); ready is out of r40-bowling scope.
+        Check(definition.ReadySetPlant is { Enabled: true, DurationTicks: 1830 },
+            "1-5 keeps r39/product ReadySetPlant=true (lead override; untouched)");
+        Check(definition.WallnutBowling is { ShowStripe: true, ShowStripeFromIntro: true },
+            "1-5 wallnutBowling data: showStripe + showStripeFromIntro (stripe visible in intro)");
+        Check(new LevelWallnutBowlingDefinition().ShowStripeFromIntro == false,
+            "generic bowling default: showStripeFromIntro=false (challenge-style intro hidden until Battle)");
+
+        Check(runtime.Phase == LevelPhase.Intro && runtime.TimelineTick == 0,
+            $"1-5 boots frozen at Intro tick 0 (phase={runtime.Phase} timeline={runtime.TimelineTick})");
+        Check(runtime.BowlingStripeVisible, "mShowBowlingLine=true at Intro start (data showStripeFromIntro)");
+        Check(audio.LastMusicTrack == "crazy_dave" && audio.MusicPlayCount == 1,
+            $"Intro preview music request = crazy_dave once (got {audio.LastMusicTrack} count={audio.MusicPlayCount})");
+        Check(director != null && director.CurrentMusic?.Track == "crazy_dave",
+            $"AudioDirector current tune = crazy_dave (got {director?.CurrentMusic?.Track})");
+        Check(director?.ResolveMusicPath("loonboon")?.EndsWith("loonboon.ogg", StringComparison.OrdinalIgnoreCase) == true &&
+              director.ResolveMusicPath("conveyer")?.EndsWith("conveyer.ogg", StringComparison.OrdinalIgnoreCase) == true &&
+              director.ResolveMusicPath("crazy_dave")?.EndsWith("crazy_dave.ogg", StringComparison.OrdinalIgnoreCase) == true,
+            "AudioDirector resolves rendered loonboon/conveyer/crazy_dave OGGs");
+        var loonPath = director?.ResolveMusicPath("loonboon");
+        var convPath = director?.ResolveMusicPath("conveyer");
+        var davePath = director?.ResolveMusicPath("crazy_dave");
+        if (loonPath != null && convPath != null && davePath != null)
+        {
+            var loonStream = AudioStreamOggVorbis.LoadFromFile(loonPath);
+            var convStream = AudioStreamOggVorbis.LoadFromFile(convPath);
+            var daveStream = AudioStreamOggVorbis.LoadFromFile(davePath);
+            GD.Print($"R40 BOWLING AUDIO lengths loonboon={loonStream?.GetLength():F3}s conveyer={convStream?.GetLength():F3}s crazy_dave={daveStream?.GetLength():F3}s");
+            Check(loonStream != null && loonStream.GetLength() > 100f && loonStream.GetLength() < 110f,
+                "loonboon.ogg decodes (~106.49s one loop)");
+            Check(convStream != null && convStream.GetLength() > 115f && convStream.GetLength() < 125f,
+                "conveyer.ogg decodes (order 0xD4 intro + loop tail ~119.99s)");
+            Check(daveStream != null && daveStream.GetLength() > 82f && daveStream.GetLength() < 92f,
+                "crazy_dave.ogg decodes (~87.37s one loop)");
+        }
+
+        // ---- Intro stripe pixels (tick 500: camera -220 => stripe at screen x 488).
+        runtime.SeekTo(500);
+        await NextFrames(2);
+        Check(runtime.Phase == LevelPhase.Intro && Near(runtime.CameraX, -220f, 0.5f),
+            $"intro tick 500 camera={runtime.CameraX:F1} phase={runtime.Phase}");
+        Check(runtime.BowlingStripeVisible, "stripe still visible during Crazy Dave intro");
+        await CaptureAsync(level, "01_intro_tick500_crazy_dave_stripe.png");
+        var (introChanged, introRed) = await StripePixelDiffAsync(level, runtime);
+        Check(introChanged > 200 && introRed * 2 >= introChanged,
+            $"stripe is painted in the Intro backdrop at (268,77) [changed={introChanged} red={introRed}]");
+
+        // ---- Intro end -> lawn lay (mower tail) -> product ReadySetPlant (lead override) -> Battle at 8380.
+        runtime.SeekTo(runtime.IntroEndTick);
+        await NextFrames(2);
+        Check(runtime.Phase == LevelPhase.LawnLay, $"intro ends into lawn lay (phase={runtime.Phase} tick={runtime.TimelineTick})");
+        var lawnEnd = runtime.LawnEndTick;
+        Check(runtime.ReadySetPlantEnabled && runtime.BattleStartTick == lawnEnd + 1830 && lawnEnd == runtime.IntroEndTick + 550,
+            $"product Ready kept on 1-5: BattleStartTick={runtime.BattleStartTick} = LawnEndTick {lawnEnd} + 1830");
+        var guard = 0;
+        while (runtime.Phase == LevelPhase.LawnLay && guard++ < 300) runtime.Step();
+        await NextFrames(2);
+        Check(runtime.Phase == LevelPhase.ReadySetPlant,
+            $"1-5 enters product ReadySetPlant after lawn lay (phase={runtime.Phase} tick={runtime.TimelineTick})");
+        Check(runtime.PreviewMusicFaded, $"intro music fade starts at tick={runtime.TimelineTick}");
+        Check(audio.PreviewMusicHeld && audio.DeferredPreviewStops == 1 && audio.PreviewStopPending,
+            "READY enabled: the intro preview fade is held for the configured ready cue");
+        Check(runtime.BowlingStripeVisible, "stripe stays visible during product ReadySetPlant as well");
+        await CaptureAsync(level, "02a_ready_set_plant_stripe_still_visible.png");
+        runtime.Step();
+        await NextFrames(2);
+        Check(audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)),
+            "ReadySetPlant plays the configured readysetplant cue (product rule kept on 1-5)");
+        Check(!audio.PreviewMusicHeld && !audio.PreviewStopPending,
+            "ready cue releases the held preview fade (no pending stop)");
+        while (runtime.Phase != LevelPhase.Battle && guard++ < 1000) runtime.Step();
+        await NextFrames(2);
+        Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick >= 8380,
+            $"1-5 reaches Battle after the product Ready ticks (phase={runtime.Phase} timeline={runtime.TimelineTick})");
+        Check(runtime.BattleMusicStarted && audio.LastMusicTrack == "loonboon" && Near((float)audio.LastMusicLoopOffset, 0f),
+            $"Battle music request = loonboon loopOffset 0 (got {audio.LastMusicTrack}/{audio.LastMusicLoopOffset})");
+        Check(director?.CurrentMusic?.Track == "loonboon" && director.CurrentMusic.Layers.Count == 0 &&
+              director.CurrentMusic.LoopOffsetSeconds == 0,
+            $"AudioDirector is playing single-stream loonboon (track={director?.CurrentMusic?.Track} layers={director?.CurrentMusic?.Layers.Count})");
+        Check(director?.CurrentMusic?.Track != "mainmusic" && audio.LastMusicLoopOffset != 50.050635,
+            "battle music is not mainmusic / not the 50.050635 day-tune loop offset");
+        Check(runtime.BowlingStripeVisible, "stripe visible in Battle");
+        await CaptureAsync(level, "02_battle_start_stripe.png");
+        var (battleChanged, battleRed) = await StripePixelDiffAsync(level, runtime);
+        Check(battleChanged > 200 && battleRed * 2 >= battleChanged,
+            $"stripe painted in Battle backdrop [changed={battleChanged} red={battleRed}]");
+
+        // ---- Card bank / real selection.
+        Check(runtime.BattleCards.Count == 1 && runtime.BattleCards[0].CardId == "WALL_NUT",
+            $"battle starts with one conveyor WALL_NUT (cards={runtime.BattleCards.Count})");
+        guard = 0;
+        while (runtime.BattleCards.Count > 0 && CardRect(level, 0).End.X > 591.01f && guard++ < 1000)
+            runtime.Step();
+        await NextFrames(2);
+        var wallRect = CardRect(level, 0);
+        Check(wallRect.End.X <= 591.01f && wallRect.Position.X >= 90f,
+            $"WALL_NUT belt card fully inside the clip rect after sliding: {wallRect}");
+        GD.Print($"R40 BOWLING BELT tick={runtime.BattleTick} cardRect={wallRect} offset={runtime.BattleCards[0].OffsetX:F1}");
+        Click(level, wallRect.GetCenter());
+        Check(runtime.SelectedCard == 0, $"real _GuiInput click on belt card selects slot 0 (selected={runtime.SelectedCard})");
+
+        var mouse = new Vector2(200f, 330f); // col 2 (x 200..280), row 2 (y 280..380): allowed column
+        SetDemoPointer(level, mouse);
+        await NextFrames(2);
+        var ghost = Field<LevelPlantPoseView>(level, "_plantCursorGhost");
+        var grid = Field<LevelPlantPoseView>(level, "_plantGridPreview");
+        Check(ghost is { Visible: true, IsConfigured: true } && ghost.Body?.CurrentAnimation?.Name == "anim_idle",
+            $"selected WALL_NUT shows held plant ghost anim_idle first frame (visible={ghost?.Visible} anim={ghost?.Body?.CurrentAnimation?.Name})");
+        Check(ghost != null && ghost.Position == mouse + new Vector2(-35f, -60f),
+            $"held WALL_NUT ghost top-left = mouse+(-35,-60) = {mouse + new Vector2(-35f, -60f)} (got {ghost?.Position})");
+        Check(grid is { Visible: true, IsConfigured: true } && grid.Body?.CurrentAnimation?.Name == "anim_idle",
+            $"WALL_NUT planting preview visible on allowed cell (2,2) anim_idle (visible={grid?.Visible})");
+        Check(grid != null && grid.Position == new Vector2(200f, 277f) && Near(grid.Tint.A, 100f / 255f),
+            $"grid ghost at GridToPixel(2,2)-3=(200,277), alpha 100/255 (pos={grid?.Position} a={grid?.Tint.A:F4})");
+        await CaptureAsync(level, "03_wallnut_cursor_preview_allowed_col2.png");
+
+        SetDemoPointer(level, new Vector2(360f, 330f)); // col 3: right of the stripe, not allowed
+        await NextFrames(2);
+        Check(runtime.CanPlantSelectedAt(2, 2) && !runtime.CanPlantSelectedAt(3, 2),
+            "CanPlantSelectedAt: col 2 allowed, col 3 denied by allowedColumns");
+        Check(ghost is { Visible: true } && grid is { Visible: false },
+            "right of stripe: held ghost stays visible, planting preview hidden");
+        SetDemoPointer(level, mouse);
+        await NextFrames(2);
+
+        // ---- Real click plants a rolling nut (X+ right).
+        Click(level, mouse);
+        await NextFrames(2);
+        Check(runtime.BowlingNuts.Count == 1 && runtime.SelectedCard < 0 && runtime.BattleCards.Count == 0,
+            $"real click on (2,2) launches nut, clears selection and consumes the belt card (nuts={runtime.BowlingNuts.Count} cards={runtime.BattleCards.Count})");
+        var nut = runtime.BowlingNuts[0];
+        Check(nut.CardId == "WALL_NUT" && !nut.Explosive && nut.X == 200f && nut.Y == 280f && nut.Row == 2 && nut.Direction == 0,
+            $"nut starts at grid (2,2) x=200 y=280 row=2 direction=0 (got x={nut.X} y={nut.Y} row={nut.Row} dir={nut.Direction})");
+        Check(nut.RateFps >= 12f && nut.RateFps <= 18f && Near(nut.RateFps * 100f, MathF.Round(nut.RateFps * 100f), 0.001f),
+            $"mAnimRate = RandRangeFloat(12,18) inclusive 0.01 steps (got {nut.RateFps:F2})");
+        Check(ghost is { Visible: false } && grid is { Visible: false }, "cursor ghost + preview hide after the seed is used");
+
+        var player = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")![nut.Id];
+        var shadowLayer = Field<LevelDrawLayer>(level, "_bowlingShadowLayer");
+        var anim = player.CurrentAnimation;
+        Check(anim != null && anim.Name == "_ground" && anim.StartFrame == 43 && anim.EndFrame == 55 && anim.FrameCount == 13,
+            $"ReanimPlayer plays SetFramesForLayer(_ground) global range 43..55 count 13 (got {anim?.Name} {anim?.StartFrame}..{anim?.EndFrame} count={anim?.FrameCount})");
+        Check(player.CurrentGlobalFrame == 43 && player.Cursor == 0f && Near(nut.AnimTime, 0f),
+            $"fresh nut: cursor 0 -> global frame 43, AnimTime 0 (frame={player.CurrentGlobalFrame} cursor={player.Cursor} animTime={nut.AnimTime})");
+        Check(shadowLayer != null && shadowLayer.GetParent() == Field<Node2D>(level, "_bowlingNutLayer") && shadowLayer.GetIndex() == 0 &&
+              player.GetIndex() > shadowLayer.GetIndex(),
+            "_bowlingShadowLayer is the first child of _bowlingNutLayer, before every nut body");
+        Check(Near(shadowLayer!.Position.X, 0f) && Near(shadowLayer.Position.Y, 0f) &&
+              Near(player.Position.X, nut.X) && Near(player.Position.Y, nut.Y - 3f),
+            $"nut body root = (nut.X, nut.Y-3); shadow layer root untransformed (player={player.Position})");
+        var shadowCfg = runtime.WallnutBowlingConfig;
+        // Texture resolved through the same LevelAssets as the drawer.
+        var levelAssets = Field<LevelAssets>(level, "_assets")!;
+        var shadowTex = levelAssets.Texture(shadowCfg.ShadowTexture);
+        Check(shadowCfg.ShadowTexture == "plantshadow.png" && shadowCfg.ShadowOffsetX == -3f && shadowCfg.ShadowOffsetY == 51f &&
+              shadowTex != null && shadowTex.GetWidth() == 86 && shadowTex.GetHeight() == 36,
+            $"generic plant shadow data: plantshadow.png 86x36 at root+(-3,+51) (tex={shadowTex?.GetSize()})");
+        await CaptureAsync(level, "04_wallnut_launched_frame43.png");
+        var (shadowChanged, shadowDarker) = await ShadowPixelDiffAsync(level, runtime);
+        Check(shadowChanged > 100 && shadowDarker * 2 >= shadowChanged,
+            $"86x36 ground shadow painted at root+(-3,+51) before the body [changed={shadowChanged} darker={shadowDarker}]");
+
+        // ---- Per-tick velocity / clock against the real _ground track.
+        var definitionWallnut = runtime.Assets.Reanim("Wallnut");
+        var groundTrack = definitionWallnut?.FindTrack("_ground");
+        Check(groundTrack != null && definitionWallnut!.FindTrack("anim_face") is { } faceTrack &&
+              Near(faceTrack.Frames[43].Kx, 0f) && Near(faceTrack.Frames[49].Kx, 180f) && Near(faceTrack.Frames[55].Kx, 360f),
+            "Wallnut.json _ground + anim_face tracks available; anim_face kx 0@43 180@49 360@55");
+        var rate = nut.RateFps;
+        var xFormulasOk = 0;
+        var clockOk = 0;
+        var deltas = new List<float>();
+        var observedGlobalFrames = new HashSet<int>();
+        var minRotationSeen = 0f;
+        var startX = nut.X;
+        const int velocityTicks = 240; // > two loops at 12..18 fps
+        for (var tick = 0; tick < velocityTicks; tick++)
+        {
+            var timeBefore = nut.AnimTime;
+            var xBefore = nut.X;
+            var pos = timeBefore * 12f;
+            var before = Math.Clamp((int)MathF.Floor(pos), 0, 12);
+            var after = Math.Min(before + 1, 12);
+            var expectedDelta = -(groundTrack!.Frames[43 + after].X - groundTrack.Frames[43 + before].X) * 0.01f * rate;
+            runtime.Step();
+            var actualDelta = nut.X - xBefore;
+            deltas.Add(actualDelta);
+            if (Near(actualDelta, expectedDelta, 0.0005f)) xFormulasOk++;
+            var expectedTime = timeBefore + rate * 0.01f / 13f;
+            if (expectedTime >= 1f) expectedTime -= 1f;
+            if (Near(nut.AnimTime, expectedTime, 0.000002f)) clockOk++;
+            // Drive the scene mirror exactly as _Process does, without letting the runtime advance again.
+            Call(level, "SyncBowlingNutNodes");
+            player = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")!.TryGetValue(nut.Id, out var currentPlayer)
+                ? currentPlayer : player;
+            observedGlobalFrames.Add(player.CurrentGlobalFrame);
+            var rotation = Mathf.RadToDeg(player.GetTrackTransform("anim_face").X.Angle());
+            // BuildMatrix(kx): X axis angle is -kx (clockwise). Track the span across the loop.
+            minRotationSeen = MathF.Min(minRotationSeen, rotation);
+            if (tick == 44)
+                await CaptureAsync(level, "05_wallnut_mid_roll_timeline_pose.png");
+        }
+        await NextFrames(2);
+        var avg = (nut.X - startX) / velocityTicks;
+        var expectedAverage = rate * 0.187167f;
+        var distinct = deltas.Select(d => MathF.Round(d, 3)).Distinct().Count();
+        GD.Print($"R40 BOWLING ROLL rate={rate:F2} ticks={velocityTicks} startX={startX:F2} endX={nut.X:F2} avg={avg:F4} expectedAvg={expectedAverage:F4} distinctDeltas={distinct} minDelta={deltas.Min():F4} maxDelta={deltas.Max():F4} xFormula={xFormulasOk}/{velocityTicks} clock={clockOk}/{velocityTicks}");
+        Check(xFormulasOk == velocityTicks, $"X step = -(X[after]-X[before])*0.01*mAnimRate for every tick ({xFormulasOk}/{velocityTicks})");
+        Check(deltas.All(d => d > 0f), "every tick moves right (X+); no inverted sign");
+        Check(distinct >= 3, $"per-frame _ground velocity varies within the loop (distinct deltas={distinct}, min={deltas.Min():F4}, max={deltas.Max():F4})");
+        Check(MathF.Abs(deltas.Min() - 0.172f * rate) < 0.002f && MathF.Abs(deltas.Max() - 0.202f * rate) < 0.002f,
+            $"velocity range matches _ground deltas ~0.172R..0.202R px/tick (min={deltas.Min():F4} max={deltas.Max():F4})");
+        Check(MathF.Abs(avg - expectedAverage) / expectedAverage < 0.01f,
+            $"mean velocity ~0.187167*rate px/tick ({avg:F4} vs {expectedAverage:F4}) -> ~{avg * 100f:F1} px/s");
+        Check(clockOk == velocityTicks, $"mAnimTime += mAnimRate*0.01/13 with wrap each tick ({clockOk}/{velocityTicks})");
+        GD.Print($"R40 BOWLING FACE rotation min={minRotationSeen:F1} finalCursor={player.Cursor:F3} finalFrame={player.CurrentGlobalFrame} observedFrames=[{string.Join(",", observedGlobalFrames.OrderBy(v => v))}]");
+        Check(observedGlobalFrames.Count >= 10 && observedGlobalFrames.All(f => f >= 43 && f <= 55),
+            $"global frames observed inside 43..55 (count={observedGlobalFrames.Count})");
+        Check(minRotationSeen < -178f, $"anim_face kx rotation driven by the same timeline reaches >180deg (min={minRotationSeen:F1})");
+        Check(player.GetTrackTransform("anim_face").Origin != Vector2.Zero, "anim_face translation also driven by the timeline (rolling body orbit)");
+        Check(Near(player.Rotation, 0f) && Near(player.Scale.X, 1f) && Near(player.Scale.Y, 1f) && Near(Field<Node2D>(level, "_bowlingNutLayer")!.Rotation, 0f),
+            "no external sprite rotation: the body rotation lives inside anim_face transform");
+        Check(runtime.BowlingRollFrameStart == 43 && runtime.BowlingRollFrameCount == 13,
+            $"runtime exposes data-driven roll frame range start=43 count=13 (got {runtime.BowlingRollFrameStart}/{runtime.BowlingRollFrameCount})");
+
+
+        // ---- EXPLODE_O_NUT card: same cached Wallnut anim_idle pose tinted (255,64,64) + preview.
+        // Replace the belt content with a forced EXPLODE_O_NUT packet through the conveyor's own AddCard.
+        var cardsList = (List<BattleCardState>)(RawField(runtime, "_battleCards") ?? throw new InvalidOperationException("_battleCards"));
+        cardsList.Clear();
+        SetField(runtime, "_selectedCard", -1);
+        var conveyor = RawField(runtime, "_conveyor") ?? throw new InvalidOperationException("_conveyor");
+        var added = (bool)(Call(conveyor, "AddCard", "EXPLODE_O_NUT") ?? false);
+        Check(added && runtime.BattleCards.Count == 1 && runtime.BattleCards[0].CardId == "EXPLODE_O_NUT",
+            $"forced conveyor card EXPLODE_O_NUT added (count={runtime.BattleCards.Count})");
+        guard = 0;
+        while (runtime.BattleCards.Count > 0 && CardRect(level, 0).End.X > 591.01f && guard++ < 2000)
+            runtime.Step();
+        await NextFrames(2);
+        var explodeRect = CardRect(level, 0);
+        GD.Print($"R40 BOWLING EXPLODE cardRect={explodeRect} offset={runtime.BattleCards[0].OffsetX:F1}");
+        Click(level, explodeRect.GetCenter());
+        Check(runtime.SelectedCard == 0 && runtime.BattleCards[0].CardId == "EXPLODE_O_NUT",
+            $"clicking belt EXPLODE_O_NUT selects it (selected={runtime.SelectedCard})");
+        SetDemoPointer(level, mouse);
+        await NextFrames(2);
+        var red = new Color(1f, 64f / 255f, 64f / 255f, 1f);
+        Check(ghost is { Visible: true, IsConfigured: true } && ghost.Body?.CurrentAnimation?.Name == "anim_idle" &&
+              ghost.Head == null,
+            $"EXPLODE_O_NUT held ghost uses Wallnut anim_idle cached pose (visible={ghost?.Visible} anim={ghost?.Body?.CurrentAnimation?.Name})");
+        Check(ghost != null && ghost.Position == mouse + new Vector2(-35f, -60f) && NearColor(ghost.Tint, red),
+            $"EXPLODE_O_NUT held ghost at mouse+(-35,-60) tinted 255,64,64 (pos={ghost?.Position} tint={ghost?.Tint})");
+        Check(grid is { Visible: true, IsConfigured: true } && grid.Body?.CurrentAnimation?.Name == "anim_idle",
+            $"EXPLODE_O_NUT planting preview visible on allowed cell (visible={grid?.Visible} anim={grid?.Body?.CurrentAnimation?.Name})");
+        Check(grid != null && grid.Position == new Vector2(200f, 277f) &&
+              NearColor(grid.Tint, new Color(1f, 64f / 255f, 64f / 255f, 100f / 255f)),
+            $"EXPLODE_O_NUT grid ghost at (200,277), tint (1,64/255,64/255,100/255) (pos={grid?.Position} tint={grid?.Tint})");
+        await CaptureAsync(level, "06_explode_onut_cursor_preview_tinted_red.png");
+
+        var nutsBefore = runtime.BowlingNuts.Count;
+        Click(level, mouse);
+        await NextFrames(2);
+        Check(runtime.BowlingNuts.Count == nutsBefore + 1 && runtime.BattleCards.Count == 0 && runtime.SelectedCard < 0,
+            $"real click launches EXPLODE_O_NUT (nuts {nutsBefore}->{runtime.BowlingNuts.Count})");
+        var explodeNut = runtime.BowlingNuts[^1];
+        Check(explodeNut.Explosive && explodeNut.CardId == "EXPLODE_O_NUT" && explodeNut.X == 200f && explodeNut.Row == 2,
+            $"explode nut state at (2,2) Explosive=true (x={explodeNut.X} row={explodeNut.Row})");
+        var explodePlayer = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")!.TryGetValue(explodeNut.Id, out var ep) ? ep : null;
+        Check(explodePlayer != null && explodePlayer.CurrentAnimation?.Name == "_ground" && explodePlayer.CurrentAnimation.StartFrame == 43 &&
+              explodePlayer.CurrentAnimation.EndFrame == 55 && NearColor(explodePlayer.Modulate, red),
+            $"explode nut body plays _ground 43..55 and tinted 255,64,64 (anim={explodePlayer?.CurrentAnimation?.Name} mod={explodePlayer?.Modulate})");
+        Check(explodePlayer != null && explodePlayer.Position.X == explodeNut.X && explodePlayer.Position.Y == explodeNut.Y - 3f,
+            "explode nut body root same (nut.X, nut.Y-3) so the shared shadow anchor matches");
+        // Advance a bit: explode nut also rolls right with its own rate, both shadowed by the one layer.
+        for (var i = 0; i < 24; i++) runtime.Step();
+        await NextFrames(2);
+        Check(explodeNut.X > 200f, $"explode nut rolled right after launch (x={explodeNut.X:F2})");
+        await CaptureAsync(level, "07_explode_nut_rolling_with_shadow.png");
+
+        await CloseAsync(level);
+    }
+}
+

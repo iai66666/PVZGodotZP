@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/BowlingR40Probe.cs" id="1_r40"]
+
+[node name="BowlingR40Probe" type="Node"]
+script = ExtResource("1_r40")

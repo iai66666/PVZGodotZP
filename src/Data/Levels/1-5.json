@@ -194,8 +194,8 @@
   "conveyorMode": "weighted_pool",
   "firstCountdownReplay": 1800,
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "loonboon",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 1-5"
@@ -203,6 +203,8 @@
   "presentation": {
     "background": "background1.jpg",
     "backgroundOffsetX": -220,
+    "showShovel": true,
+    "shovelAccess": "always",
     "seedBankSlots": 10
   },
   "background": {
@@ -278,9 +280,9 @@
       "scale": 0.85
     },
     "music": {
-      "track": "chooseyourseeds",
+      "track": "crazy_dave",
       "fromStart": true,
-      "loopOffsetSeconds": 3.598844,
+      "loopOffsetSeconds": 0,
       "volumeDb": 0,
       "fadeInTicks": 0,
       "fadeOutStartTick": 6550,
@@ -357,6 +359,7 @@
       2
     ],
     "showStripe": true,
+    "showStripeFromIntro": true,
     "stripeTexture": "Wallnut_bowlingstripe.png",
     "stripeX": 268,
     "stripeY": 77

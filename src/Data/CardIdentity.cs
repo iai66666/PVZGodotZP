@@ -26,6 +26,60 @@ public readonly record struct CardTint(byte R, byte G, byte B, byte A)
         new((byte)Math.Clamp(r, 0, 255), (byte)Math.Clamp(g, 0, 255), (byte)Math.Clamp(b, 0, 255), (byte)Math.Clamp(a, 0, 255));
 }
 
+/// <summary>Axis-aligned opaque-art bounds in card-local 1x pixels (left/top inclusive, right/bottom exclusive).</summary>
+public readonly record struct CardArtBounds(float Left, float Top, float Right, float Bottom)
+{
+    public bool IsEmpty => !(Right > Left && Bottom > Top);
+    public float Width => Right > Left ? Right - Left : 0f;
+    public float Height => Bottom > Top ? Bottom - Top : 0f;
+
+    public CardArtBounds Transformed(float scale, float translateX, float translateY) =>
+        new(Left * scale + translateX, Top * scale + translateY, Right * scale + translateX, Bottom * scale + translateY);
+}
+
+/// <summary>Result of the generic card-face contain fit: new = old * Scale + Translate.</summary>
+public readonly record struct CardArtFitResult(float Scale, float TranslateX, float TranslateY)
+{
+    public static readonly CardArtFitResult Identity = new(1f, 0f, 0f);
+    public bool IsIdentity => Scale >= 1f - 1e-5f;
+}
+
+/// <summary>
+/// Generic card-face adaptation shared by every Actor/Reanim packet (no per-plant branches).
+/// The original illustration window is the inner field of seeds.png cel 2 (the 50x70 normal
+/// day packet); art whose opaque bounds exceed this window is contained (uniform shrink,
+/// bottom-centre anchored) so no plant can paint over the packet border, title or price.
+/// SeedPacket::DrawSeedPacket additionally lays out some seeds with a smaller aScale (for
+/// example Chomper aScale=0.4 vs default 0.5); those source values are data overrides on
+/// CardIdentity, the window below is only the hard upper bound for any card.
+/// </summary>
+public static class CardArtFit
+{
+    /// <summary>Card-local 1x illustration safe area: x 4..46, y 8..53 (42 x 45 px).</summary>
+    public static readonly CardArtBounds SafeIllustrationWindow = new(4f, 8f, 46f, 53f);
+
+    public static CardArtFitResult Fit(CardArtBounds content, CardArtBounds window)
+    {
+        if (content.IsEmpty || window.IsEmpty)
+            return CardArtFitResult.Identity;
+        var scale = 1f;
+        if (content.Width > window.Width)
+            scale = MathF.Min(scale, window.Width / content.Width);
+        if (content.Height > window.Height)
+            scale = MathF.Min(scale, window.Height / content.Height);
+        if (scale >= 1f - 1e-5f)
+            return CardArtFitResult.Identity;
+        scale = MathF.Max(scale, 1e-4f);
+        var targetCenterX = (window.Left + window.Right) * 0.5f;
+        var translateX = targetCenterX - (content.Left + content.Right) * 0.5f * scale;
+        // Plants stand on the ground: the bottom of the content stays on the window floor.
+        var translateY = window.Bottom - content.Bottom * scale;
+        return new CardArtFitResult(scale, translateX, translateY);
+    }
+
+    public static CardArtFitResult Fit(CardArtBounds content) => Fit(content, SafeIllustrationWindow);
+}
+
 /// <summary>
 /// Data-only card identity. Every entry in plants.json becomes an Actor-backed identity;
 /// special cards that are NOT plants in the seed table (for example EXPLODE_O_NUT, which
@@ -90,6 +144,56 @@ public sealed class CardIdentity
     public float ArtScaleY { get; init; } = 1f;
     public float ArtOffsetX { get; init; }
     public float ArtOffsetY { get; init; }
+
+    // ---- Optional Actor-card face layout (cards.json actorCardArt; plants.json stays untouched). ----
+    // Actor card identities keep ArtScaleX/Y=1, AnimTime=0 as their pure plant-table defaults.
+    // These separate fields let a plant's seeded card override the cached-frame pose/cache
+    // transform/draw placement without turning CardIdentity into a board-actor definition.
+
+    /// <summary>Actor cached-card animation override (empty = actor's bodyIdle / Reanim.BodyIdle).
+    /// Example: original MakeCachedPlantFrame draws PotatoMine's "anim_armed" instead of idle.
+    public string ActorArtAnimation { get; init; } = string.Empty;
+
+    /// <summary>Normalized animation time for the Actor cached-card frame (null = actor cacheAnimTime).</summary>
+    public float? ActorArtAnimTime { get; init; }
+
+    /// <summary>MakeCachedPlantFrame graphics scale applied around the cache origin (default 1).</summary>
+    public float ActorArtCacheScaleX { get; init; } = 1f;
+    public float ActorArtCacheScaleY { get; init; } = 1f;
+
+    /// <summary>MakeCachedPlantFrame reanim position inside the 120x120 cache (default 20,20 padding).</summary>
+    public float ActorArtCacheOriginX { get; init; } = 20f;
+    public float ActorArtCacheOriginY { get; init; } = 20f;
+
+    /// <summary>Additional Actor frame draw multiplier relative to the default 0.5x cached-frame scale.
+    /// Original Chomper aScale=0.4 / default 0.5 = 0.8. Effective scale = ArtScale * ActorArtScale.</summary>
+    public float ActorArtScaleX { get; init; } = 1f;
+    public float ActorArtScaleY { get; init; } = 1f;
+
+    /// <summary>Card-local 1x delta added to the default plant anchor (5,9). Original Chomper
+    /// aOffset(8,12+1) =&gt; anchor (8,13) =&gt; delta (3,4). Not a frame top-left.</summary>
+    public float ActorArtOffsetX { get; init; }
+    public float ActorArtOffsetY { get; init; }
+
+    /// <summary>Optional original 1x pre-rendered plant sheet (SeedPacketDrawSeed IMAGE_PACKET_PLANTS
+    /// path when g-&gt;mScaleX &lt;= SheetMaxScale). Only used for ArtKind.Actor; empty = reanim path.
+    /// Relative to the asset root, e.g. "packet_plants.png" (650x70 = 13 cels of 50x70).</summary>
+    public string SheetTexture { get; init; } = string.Empty;
+    public int SheetColumn { get; init; }
+    public int SheetRow { get; init; }
+
+    /// <summary>Largest packet graphics scale that uses the sheet path (original: scale &lt;= 1.0).</summary>
+    public float SheetMaxScale { get; init; } = 1f;
+
+    public string ActorArtEvidence { get; init; } = string.Empty;
+
+    public bool HasSheetArt => ArtKind == CardArtKind.Actor && !string.IsNullOrWhiteSpace(SheetTexture);
+    public bool HasActorArtOverride =>
+        !string.IsNullOrWhiteSpace(ActorArtAnimation) || ActorArtAnimTime.HasValue ||
+        MathF.Abs(ActorArtCacheScaleX - 1f) > 1e-5f || MathF.Abs(ActorArtCacheScaleY - 1f) > 1e-5f ||
+        MathF.Abs(ActorArtCacheOriginX - 20f) > 1e-5f || MathF.Abs(ActorArtCacheOriginY - 20f) > 1e-5f ||
+        MathF.Abs(ActorArtScaleX - 1f) > 1e-5f || MathF.Abs(ActorArtScaleY - 1f) > 1e-5f ||
+        MathF.Abs(ActorArtOffsetX) > 1e-5f || MathF.Abs(ActorArtOffsetY) > 1e-5f;
 
     /// <summary>Texture path relative to the asset root (e.g. "images/foo.png") for ArtKind.Image.</summary>
     public string ImageFile { get; init; } = string.Empty;

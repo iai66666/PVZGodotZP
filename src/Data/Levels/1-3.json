@@ -204,6 +204,7 @@
   "presentation": {
     "background": "background1unsodded.jpg",
     "backgroundOffsetX": -220,
+    "showShovel": true,
     "seedBankSlots": 3
   },
   "background": {

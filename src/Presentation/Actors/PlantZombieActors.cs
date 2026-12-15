@@ -647,6 +647,16 @@ public sealed partial class PlantActor : Actor
 /// <summary>Zombie actor. Walk/eat/death/vault and tongue variant are all state-driven.</summary>
 public sealed partial class ZombieActor : Actor
 {
+    // EN 1.0.0.1051 Zombie::DrawReanim @0x52c23b..0x52c25c: a chilled zombie's
+    // normal pass and extra additive pass both use Color(75,75,255,alpha).
+    private static readonly Color ChilledTint = new(
+        SimCombat.ChilledTintR / 255f, SimCombat.ChilledTintG / 255f, SimCombat.ChilledTintB / 255f, 1f);
+    private bool _chillColorInitialized;
+    private bool _chillColorActive;
+    // r40 ash death: one independent Zombie_charred node spawned as a sibling of the dead actor.
+    private bool _ashCorpseSpawned;
+    private AshCorpseNode? _ashCorpse;
+    public AshCorpseNode? AshCorpse => _ashCorpse;
     private bool _paperBroken;
     private bool _vaulting;
     private bool _gasping;
@@ -677,6 +687,10 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnBound()
     {
+        _chillColorInitialized = false;
+        _chillColorActive = false;
+        _ashCorpseSpawned = false;
+        _ashCorpse = null;
         _limbRng.Seed(unchecked((uint)State.Handle * 2654435761u + (uint)(State.Row + 2) * 97u));
         if (State.IsPreview || !State.AiEnabled)
             ApplyIdleVariant();
@@ -700,6 +714,15 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
+        ApplyChillColor();
+        // Zombie::ApplyBurn charred branch: the zombie itself is gone on the kill tick
+        // (DieWithLoot). Never fall into PlayDeath()/anim_death; hide the body and start the
+        // independent one-shot Zombie_charred corpse (rate from the simulation's 0.9..1.1 roll).
+        if (State.AshDeathStarted)
+        {
+            ApplyAshDeath();
+            return;
+        }
 
         // The simulation sets these state flags; the actual particle must be spawned from
         // the current reanim track pose, so it happens on the next visual sync. Reading the
@@ -868,6 +891,67 @@ public sealed partial class ZombieActor : Actor
             State.IdleSeeked = true;
             _idlePlaySerial = Sprite.Body?.PlaySerial ?? -1;
         }
+    }
+
+    /// <summary>
+    /// State-driven chill color: while State.ChilledTicks &gt; 0 apply the original blue
+    /// normal + additive passes to all zombie reanim layers; at 0 restore white and
+    /// disable the additive pass. Countdown/decrement lives in ActorSimulation.Step.
+    /// </summary>
+    private void ApplyChillColor()
+    {
+        var active = State.ChilledTicks > 0;
+        if (_chillColorInitialized && _chillColorActive == active)
+            return;
+        _chillColorInitialized = true;
+        _chillColorActive = active;
+        Sprite!.SetColorOverride(active ? ChilledTint : Colors.White, active ? ChilledTint : Colors.Black);
+    }
+
+    /// <summary>
+    /// Original Zombie::ApplyBurn regular branch: DieWithLoot removes the walking zombie and
+    /// AddReanimation(mPosX+22, mPosY-10, mRenderOrder, REANIM_ZOMBIE_CHARRED) takes its place.
+    /// The actor origin is the zombie reanim overlay origin (mPosX+15, mPosY-8) so the charred
+    /// spawn is (State.X + 7, State.Y - 2) by default (BurnDefinition offsets, data-overridable).
+    /// The corpse is parented to the entity layer beside the actor so it survives QueueFree.
+    /// </summary>
+    private void ApplyAshDeath()
+    {
+        if (Sprite is not null)
+        {
+            Sprite.Visible = false; // DieNoLoot removed the zombie body reanim — no anim_death.
+            Sprite.SetShadowVisible(false);
+        }
+        if (_ashCorpseSpawned)
+            return;
+        _ashCorpseSpawned = true;
+        var burn = State.Definition.Burn ?? BurnDefinition.Default;
+        var node = new AshCorpseNode
+        {
+            Name = $"AshCorpse_{State.ActorId.Value}_{State.Handle}",
+            // original AddReanimation(..., mRenderOrder, charred): same render order as the zombie
+            // (row*10+1, the deterministic battle ZIndex assigned by SyncVisualFrame; the transient
+            // SceneBridge spawn z=5+row*10 is replaced on the first sync).
+            ZIndex = State.Row * 10 + 1,
+        };
+        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick))
+        {
+            node.QueueFree();
+            return;
+        }
+        var world = new Vector2(State.X + burn.OffsetX, State.Y + burn.OffsetY);
+        var parent = GetParent();
+        if (parent is not null)
+        {
+            parent.AddChild(node);
+            node.Position = world; // same parent space as this Actor (Position = State.X, State.Y)
+        }
+        else
+        {
+            AddChild(node);
+            node.Position = new Vector2(burn.OffsetX, burn.OffsetY);
+        }
+        _ashCorpse = node;
     }
 
     public override void OnShieldBroken()

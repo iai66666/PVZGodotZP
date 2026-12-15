@@ -31,7 +31,9 @@ public partial class ReanimPlayer : Node2D
     // drawn by an ordered pair of leaf CanvasItems: normal, additive, normal, additive...
     private readonly List<ReanimTrackLayer> _trackLayers = new();
     private bool _layersActive;
-    private float _extraAdditive;
+    // RGB of the extra additive copy (black = disabled). Plant eaten flash uses grey;
+    // Zombie::DrawReanim 0x52c23b uses blue Color(75,75,255) for normal + additive.
+    private Color _extraAdditiveColor = Colors.Black;
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
     private bool _frozen;
@@ -153,6 +155,53 @@ public partial class ReanimPlayer : Node2D
     {
         _paused = true;
         IsPlaying = false;
+    }
+
+    /// <summary>
+    /// Original Reanimation::SetFramesForLayer(trackName): play the global timeline range in
+    /// which the named track has visible frames (f &gt;= 0). Only the loop range comes from that
+    /// layer; every other track is still sampled at the same global frame cursor (so Wallnut
+    /// _ground 43..55 also poses anim_face 43..55 with its kx 0..360 spin).
+    /// </summary>
+    public bool PlayLayer(string trackName, bool loop = true, float speed = 1f)
+    {
+        if (_definition?.FindTrack(trackName) is not { } track)
+            return false;
+        var first = -1;
+        var last = -1;
+        var limit = Mathf.Min(track.Frames.Length, _definition.TimelineFrames);
+        for (var i = 0; i < limit; i++)
+        {
+            if (track.Frames[i].F < 0f)
+                continue;
+            if (first < 0)
+                first = i;
+            last = i;
+        }
+        if (first < 0)
+            return false;
+        return PlayFrameRange(track.Name, first, last, loop, speed);
+    }
+
+    /// <summary>Play an explicit global timeline frame range with the same sampling as an authored animation.</summary>
+    public bool PlayFrameRange(string name, int startFrame, int endFrame, bool loop = true, float speed = 1f)
+    {
+        if (_definition == null)
+            return false;
+        var maxFrame = Math.Max(0, _definition.TimelineFrames - 1);
+        startFrame = Math.Clamp(startFrame, 0, maxFrame);
+        endFrame = Math.Clamp(endFrame, startFrame, maxFrame);
+        _animation = new ReanimAnimation(name, startFrame, endFrame);
+        _loop = loop;
+        _speed = speed;
+        _cursor = 0f;
+        PlaySerial++;
+        _paused = false;
+        IsFinished = false;
+        IsPlaying = true;
+        QueueRedraw();
+        SyncAdditivePass();
+        return true;
     }
 
     public void Resume()
@@ -427,11 +476,14 @@ public partial class ReanimPlayer : Node2D
         return names;
     }
 
-    /// <summary>Normalized gray channel currently used by the extra additive pass (0 = off).</summary>
-    public float ExtraAdditiveStrength => _extraAdditive;
+    /// <summary>Red channel of the extra additive pass (grey flash strength, 0 = off).</summary>
+    public float ExtraAdditiveStrength => _extraAdditiveColor.R;
+    public Color ExtraAdditiveColor => _extraAdditiveColor;
 
     /// <summary>True while this player is drawing the inline normal+additive per-track passes.</summary>
-    public bool HasExtraAdditivePass => _layersActive && _extraAdditive > 0f;
+    public bool HasExtraAdditivePass => _layersActive && HasExtraAdditiveColor;
+    private bool HasExtraAdditiveColor =>
+        _extraAdditiveColor.R > 0f || _extraAdditiveColor.G > 0f || _extraAdditiveColor.B > 0f;
 
     /// <summary>Number of ordered track-layer CanvasItems used while additive flash is active (0 = normal single-pass draw).</summary>
     public int InlineAdditiveLayerCount => _trackLayers.Count;
@@ -449,8 +501,31 @@ public partial class ReanimPlayer : Node2D
     /// </summary>
     public void SetExtraAdditive(float strength)
     {
-        _extraAdditive = Mathf.Clamp(strength, 0f, 1f);
+        var gray = Mathf.Clamp(strength, 0f, 1f);
+        SetExtraAdditiveColor(new Color(gray, gray, gray, 1f));
+    }
+
+    /// <summary>
+    /// Sets the per-track additive copy to an explicit RGB color. The original
+    /// Reanimation::DrawTrack emits the normal quad and immediately the additive quad;
+    /// Zombie::DrawReanim's chill branch sets the same Color(75,75,255,alpha) for both.
+    /// Black disables the additive pass and restores single-pass drawing.
+    /// </summary>
+    public void SetExtraAdditiveColor(Color color)
+    {
+        _extraAdditiveColor = new Color(Mathf.Clamp(color.R, 0f, 1f), Mathf.Clamp(color.G, 0f, 1f),
+            Mathf.Clamp(color.B, 0f, 1f), Mathf.Clamp(color.A, 0f, 1f));
         SyncAdditivePass();
+    }
+
+    /// <summary>Original color override (normal pass tint) plus optional additive copy color.</summary>
+    public void SetColorOverride(Color tint, Color extraAdditiveColor)
+    {
+        Tint = new Color(Mathf.Clamp(tint.R, 0f, 1f), Mathf.Clamp(tint.G, 0f, 1f),
+            Mathf.Clamp(tint.B, 0f, 1f), Mathf.Clamp(tint.A, 0f, 1f));
+        SetExtraAdditiveColor(extraAdditiveColor);
+        SyncAdditivePass();
+        QueueRedraw();
     }
 
     /// <summary>One ordered normal/additive CanvasItem pair per non-marker reanim track.</summary>
@@ -513,7 +588,7 @@ public partial class ReanimPlayer : Node2D
     /// <summary>Keep the inline per-track passes on the owner's current pose.</summary>
     private void SyncAdditivePass()
     {
-        if (_extraAdditive <= 0f || _definition == null || _animation == null)
+        if (!HasExtraAdditiveColor || _definition == null || _animation == null)
         {
             SetTrackLayersActive(false);
             return;
@@ -795,7 +870,8 @@ public partial class ReanimPlayer : Node2D
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
         canvas.DrawSetTransformMatrix(OverlayTransform * quad);
         var color = additive
-            ? new Color(_extraAdditive, _extraAdditive, _extraAdditive, alpha)
+            ? new Color(_extraAdditiveColor.R, _extraAdditiveColor.G, _extraAdditiveColor.B,
+                alpha * _extraAdditiveColor.A)
             : new Color(tint.R, tint.G, tint.B, alpha);
         canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
         canvas.DrawSetTransformMatrix(Transform2D.Identity);

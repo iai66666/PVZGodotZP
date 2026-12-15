@@ -54,7 +54,8 @@ public readonly record struct ActorProjectileRequest(
     // SnowPea chill (chillTicks 1000, speed x0.4) and PUFF max age (75 ticks → ~250 px range).
     int ChillTicks = 0,
     float ChillSpeedFactor = 1f,
-    int MaxAgeTicks = 0);
+    int MaxAgeTicks = 0,
+    string ChillCue = "");
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 
@@ -128,8 +129,10 @@ public interface IActorCombatBridge
     /// SnowPea hit: apply the chill state (ActorInstance.ApplyChill → ChilledTicks max(remaining,
     /// ticks), speed factor clamped) to a living zombie. LevelRuntime calls this after a
     /// projectile with projectile.ChillTicks &gt; 0 hits; no-op for missing target.
+    /// Returns true only when this hit changes the target from unchilled to chilled
+    /// (Zombie::ApplyChill 0x530950 gates FOLEY_FROZEN on the old count being zero).
     /// </summary>
-    void ApplyChillToActor(int handle, int ticks, float speedFactor);
+    bool ApplyChillToActor(int handle, int ticks, float speedFactor);
 }
 
 /// <summary>actor-runtime 未接线前的空实现：记录请求、维持句柄，不渲染。</summary>

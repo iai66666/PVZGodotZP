@@ -671,8 +671,15 @@ public sealed class LevelPresentationDefinition
     /// <summary>旗帜进度条显示策略：auto / always / never。</summary>
     public string FlagMeter { get; set; } = "auto";
 
-    /// <summary>是否显示铲子。</summary>
+    /// <summary>本关是否启用铲子（通用开关）。HUD 显示/交互 = 此开关 && profile.Unlocks 含 ShovelPolicy.UnlockId；不按关卡 id 判断。</summary>
     public bool ShowShovel { get; set; }
+
+    /// <summary>
+    /// 通用铲子可用规则（presentation.shovelAccess，任意关卡可启用）：
+    /// "unlock"（默认）= 需要 profile.Unlocks 含 SHOVEL；"always" = 只受 ShowShovel 开关控制，
+    /// 不看存档 token（原版 WallnutBowling 冒险关/CutScene::StartLevelIntro 显式 mShowShovel=true）。
+    /// </summary>
+    public string ShovelAccess { get; set; } = ShovelPolicy.AccessUnlock;
 
     /// <summary>首通是否播放原版 READY SET PLANT 音效（1-1 source=0）。</summary>
     public bool ReadySetPlantSound { get; set; } = true;
@@ -1136,6 +1143,23 @@ public sealed class LevelWallnutBowlingDefinition
     public string StripeTexture { get; set; } = "Wallnut_bowlingstripe.png";
     public int StripeX { get; set; } = 268;
     public int StripeY { get; set; } = 77;
+
+    /// <summary>
+    /// 红线在过场（Intro）阶段就显示：原版冒险 1-5 CutScene::StartLevelIntro 把 mShowBowlingLine
+    /// 直接置 true（首通/重玩都可见）；挑战模式过场不置位，进入战斗 Challenge::StartLevel 才置位。
+    /// 普通 bowling 数据缺省 false；1-5 的 wallnutBowling 块显式开启。</summary>
+    public bool ShowStripeFromIntro { get; set; }
+
+    /// <summary>滚动使用的 reanim 与层（Wallnut 的 _ground 是隐藏控制轨，决定全局帧范围 43..55）。</summary>
+    public string RollReanim { get; set; } = "Wallnut";
+    public string RollLayer { get; set; } = "_ground";
+    /// <summary>原版 PlantInitialize: mAnimRate = RandRangeFloat(12, 18)（Wallnut / Explode-o-nut）。</summary>
+    public float MinAnimRate { get; set; } = 12f;
+    public float MaxAnimRate { get; set; } = 18f;
+    /// <summary>普通植物影子（Plant::DrawShadow 通用分支）：86x36 plantshadow.png，根坐标(-3,+51)，不随滚动旋转。</summary>
+    public string ShadowTexture { get; set; } = "plantshadow.png";
+    public float ShadowOffsetX { get; set; } = -3f;
+    public float ShadowOffsetY { get; set; } = 51f;
 }
 
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>

@@ -14,7 +14,35 @@ public sealed class CardsFile
     public int SchemaVersion { get; set; } = 1;
     public string VersionProfile { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;
+    /// <summary>Optional per-plant cached-card layout overrides (SeedPacket::DrawSeedPacket / ReanimatorCache).</summary>
+    public List<ActorCardArtEntry> ActorCardArt { get; set; } = new();
     public List<CardIdentityEntry> Cards { get; set; } = new();
+}
+
+/// <summary>
+/// Data-only Actor card-face override. Mirrors ReanimatorCache::MakeCachedPlantFrame (animation /
+/// graphics scale / reanim position inside the 120x120 cache) and SeedPacket::DrawSeedPacket
+/// (relative scale / card-local offset of that cache), plus the optional original 1x
+/// IMAGE_PACKET_PLANTS cel path. Values are source-evidence per seed, never level specific.
+/// </summary>
+public sealed class ActorCardArtEntry
+{
+    public string Id { get; set; } = string.Empty;
+    public string Animation { get; set; } = string.Empty;
+    public float? AnimTime { get; set; }
+    public float CacheScaleX { get; set; } = 1f;
+    public float CacheScaleY { get; set; } = 1f;
+    public float CacheOriginX { get; set; } = 20f;
+    public float CacheOriginY { get; set; } = 20f;
+    public float ScaleX { get; set; } = 1f;
+    public float ScaleY { get; set; } = 1f;
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    public string SheetTexture { get; set; } = string.Empty;
+    public int SheetColumn { get; set; }
+    public int SheetRow { get; set; }
+    public float SheetMaxScale { get; set; } = 1f;
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>Raw cards.json entry for a non-Actor card. Plant cards are generated from plants.json.</summary>
@@ -184,6 +212,18 @@ public sealed class CardCatalog
     {
         var list = new List<CardIdentity>(plants.Count + extras.Cards.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var actorArt = new Dictionary<string, ActorCardArtEntry>(StringComparer.Ordinal);
+        foreach (var entry in extras.ActorCardArt ?? new List<ActorCardArtEntry>())
+        {
+            if (entry == null)
+                throw new InvalidDataException("cards.json actorCardArt contains a null entry");
+            var artId = CanonicalizeId(entry.Id);
+            if (artId.Length == 0)
+                throw new InvalidDataException("cards.json actorCardArt id must not be empty");
+            if (!actorArt.TryAdd(artId, entry))
+                throw new InvalidDataException($"cards.json actorCardArt duplicate id '{artId}'");
+            ValidateActorCardArt(entry, artId);
+        }
         foreach (var plant in plants)
         {
             var id = CanonicalizeId(plant.Id);
@@ -191,6 +231,7 @@ public sealed class CardCatalog
                 continue;
             if (!seen.Add(id))
                 throw new InvalidDataException($"duplicate plant card id '{id}' in plants table");
+            actorArt.TryGetValue(id, out var art);
             list.Add(new CardIdentity
             {
                 Id = id,
@@ -206,8 +247,26 @@ public sealed class CardCatalog
                 ActorId = plant.ActorId ?? string.Empty,
                 ArtKind = CardArtKind.Actor,
                 Source = "plants.json",
+                ActorArtAnimation = art?.Animation?.Trim() ?? string.Empty,
+                ActorArtAnimTime = art?.AnimTime,
+                ActorArtCacheScaleX = art?.CacheScaleX ?? 1f,
+                ActorArtCacheScaleY = art?.CacheScaleY ?? 1f,
+                ActorArtCacheOriginX = art?.CacheOriginX ?? 20f,
+                ActorArtCacheOriginY = art?.CacheOriginY ?? 20f,
+                ActorArtScaleX = art?.ScaleX ?? 1f,
+                ActorArtScaleY = art?.ScaleY ?? 1f,
+                ActorArtOffsetX = art?.OffsetX ?? 0f,
+                ActorArtOffsetY = art?.OffsetY ?? 0f,
+                SheetTexture = string.IsNullOrWhiteSpace(art?.SheetTexture) ? string.Empty : art!.SheetTexture.Trim(),
+                SheetColumn = art?.SheetColumn ?? 0,
+                SheetRow = art?.SheetRow ?? 0,
+                SheetMaxScale = art?.SheetMaxScale ?? 1f,
+                ActorArtEvidence = art?.Evidence ?? string.Empty,
             });
         }
+        foreach (var key in actorArt.Keys)
+            if (!seen.Contains(key))
+                throw new InvalidDataException($"cards.json actorCardArt id '{key}' does not match any plants.json card");
         foreach (var entry in extras.Cards)
         {
             if (entry == null)
@@ -220,6 +279,25 @@ public sealed class CardCatalog
             list.Add(FromEntry(entry, id));
         }
         return new CardCatalog(list);
+    }
+
+    private static void ValidateActorCardArt(ActorCardArtEntry entry, string id)
+    {
+        if (!(entry.ScaleX > 0f) || !(entry.ScaleY > 0f) || !float.IsFinite(entry.ScaleX) || !float.IsFinite(entry.ScaleY))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': scaleX/scaleY must be > 0");
+        if (!(entry.CacheScaleX > 0f) || !(entry.CacheScaleY > 0f) ||
+            !float.IsFinite(entry.CacheScaleX) || !float.IsFinite(entry.CacheScaleY))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': cacheScaleX/cacheScaleY must be > 0");
+        if (!float.IsFinite(entry.CacheOriginX) || !float.IsFinite(entry.CacheOriginY))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': cacheOriginX/cacheOriginY must be finite");
+        if (entry.AnimTime is { } t && (!float.IsFinite(t) || t < 0f || t >= 1f))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': animTime must be in [0,1)");
+        if (entry.SheetColumn < 0 || entry.SheetRow < 0)
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': sheetColumn/sheetRow must be >= 0");
+        if (!(entry.SheetMaxScale > 0f) || !float.IsFinite(entry.SheetMaxScale))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': sheetMaxScale must be > 0");
+        if (string.IsNullOrWhiteSpace(entry.SheetTexture) && (entry.SheetColumn != 0 || entry.SheetRow != 0))
+            throw new InvalidDataException($"cards.json actorCardArt '{id}': sheetColumn/sheetRow require sheetTexture");
     }
 
     private static CardIdentity FromEntry(CardIdentityEntry entry, string canonicalId)
@@ -304,6 +382,21 @@ public sealed class CardCatalog
             ArtScaleY = raw.ArtScaleY,
             ArtOffsetX = raw.ArtOffsetX,
             ArtOffsetY = raw.ArtOffsetY,
+            ActorArtAnimation = raw.ActorArtAnimation,
+            ActorArtAnimTime = raw.ActorArtAnimTime,
+            ActorArtCacheScaleX = raw.ActorArtCacheScaleX,
+            ActorArtCacheScaleY = raw.ActorArtCacheScaleY,
+            ActorArtCacheOriginX = raw.ActorArtCacheOriginX,
+            ActorArtCacheOriginY = raw.ActorArtCacheOriginY,
+            ActorArtScaleX = raw.ActorArtScaleX,
+            ActorArtScaleY = raw.ActorArtScaleY,
+            ActorArtOffsetX = raw.ActorArtOffsetX,
+            ActorArtOffsetY = raw.ActorArtOffsetY,
+            SheetTexture = raw.SheetTexture,
+            SheetColumn = raw.SheetColumn,
+            SheetRow = raw.SheetRow,
+            SheetMaxScale = raw.SheetMaxScale,
+            ActorArtEvidence = raw.ActorArtEvidence,
             ImageFile = raw.ImageFile,
             ImageX = raw.ImageX,
             ImageY = raw.ImageY,
@@ -362,6 +455,7 @@ public sealed class CardCatalog
         if (file == null)
             throw new InvalidDataException($"cards.json is empty ({source})");
         file.Cards ??= new List<CardIdentityEntry>();
+        file.ActorCardArt ??= new List<ActorCardArtEntry>();
         return file;
     }
 }

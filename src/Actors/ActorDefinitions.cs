@@ -40,6 +40,8 @@ public enum DamageKind
     Mower,
     /// <summary>Zombie chew (Zombie::EatPlant DAMAGE_PER_EAT): plants flash and die immediately.</summary>
     Eaten,
+    /// <summary>Shovel dig (Board::MouseDownWithTool → Plant::Die): instant plant removal, no gulp/flash.</summary>
+    Shovel,
 }
 
 public sealed class ActorsFile
@@ -120,6 +122,13 @@ public sealed class ActorDefinition
 
     /// <summary>Original death contract (PlayDeathAnim/UpdateDeath). Null keeps the legacy path.</summary>
     public DeathDefinition? Death { get; set; }
+
+    /// <summary>
+    /// Optional Zombie::ApplyBurn contract overrides (local 1.0.0.1051 0x532b70). Null uses
+    /// BurnDefinition.Default: body health &lt; 1800 charred death, otherwise TakeDamage(1800, 0x12).
+    /// The threshold never looks at shield/helmet health.
+    /// </summary>
+    public BurnDefinition? Burn { get; set; }
 
     /// <summary>
     /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE, mAnimRate 8,
@@ -663,6 +672,50 @@ public sealed class DeathDefinition
 }
 
 /// <summary>
+/// Original Zombie::ApplyBurn (local 1.0.0.1051 FUN_00532b70; called from
+/// Board::KillAllZombiesInRadius(..., burn=true) at 0x41d8a0; CherryBomb DoSpecial 0x4666a0
+/// seed 2 passes burn=1, Jalapeno passes burn=1, Explode-o-nut passes burn=true).
+/// The threshold is compared against BODY health only: mBodyHealth &gt;= 1800 (0x708) OR
+/// boss type 0x19 -&gt; TakeDamage(1800, flags 0x12) and return (no charred death); otherwise
+/// the regular charred branch runs: a separate REANIM_ZOMBIE_CHARRED is added at
+/// (mPosX+22, mPosY-10) with the zombie's render order and mAnimRate *= RandRangeFloat(0.9,1.1),
+/// then DieWithLoot removes the zombie at once. Armor (shield/helmet) health is never read.
+/// The trigger is the generic DamageFlags.Burn flag / AreaDamageSpec(Flags: Burn) — no level ids.
+/// actors.json may override any field with an optional per-actor "burn" object; omitted = defaults.
+/// Evidence: work/pvz_research/rebuild/source-r40-combat-evidence/ghidra_r40_ash1.txt:149-167
+/// (CMP [ESI+0xc8],0x708 / JGE TakeDamage), DEC 10-145; constants 0x679668=0.9, 0x679FCC=1.1,
+/// 0x67a278=22.0, 0x679358=10.0; own dump work/ash-r40/evidence/ghidra_ash_first.txt.
+/// </summary>
+public sealed class BurnDefinition
+{
+    public const int SourceThreshold = 1800;
+    public const int SourceDamage = 1800;
+    public const DamageFlags SourceFlags = DamageFlags.HitsShieldAndBody | DamageFlags.DoesntLeaveBody;
+    public static readonly BurnDefinition Default = new();
+
+    /// <summary>mBodyHealth &gt;= Threshold takes the plain TakeDamage branch; below is charred.</summary>
+    public int Threshold { get; set; } = SourceThreshold;
+    /// <summary>TakeDamage(theDamage) amount for the non-charred branch (original 0x708).</summary>
+    public int Damage { get; set; } = SourceDamage;
+    /// <summary>TakeDamage flags for the non-charred branch (original 0x12 = 2 | 16).</summary>
+    public DamageFlags Flags { get; set; } = SourceFlags;
+    /// <summary>Original charred reanim (REANIM_ZOMBIE_CHARRED = reanim/Zombie_charred.reanim).</summary>
+    public string Reanim { get; set; } = "Zombie_charred";
+    /// <summary>Full-timeline clip played once: compiled charred runs all 43 frames (15 fps).</summary>
+    public string Animation { get; set; } = "anim_crumble";
+    /// <summary>
+    /// Offset from the actor/reanim-overlay origin. Zombie::UpdateReanim sets the overlay origin
+    /// to (mPosX+15, mPosY-8) at scale 1, so charred (mPosX+22, mPosY-10) = actor origin + (7,-2).
+    /// </summary>
+    public float OffsetX { get; set; } = 7f;
+    public float OffsetY { get; set; } = -2f;
+    /// <summary>AddReanimation then mAnimRate *= RandRangeFloat(RateMin, RateMax) (0.9..1.1).</summary>
+    public float RateMin { get; set; } = 0.9f;
+    public float RateMax { get; set; } = 1.1f;
+    public string Evidence { get; set; } = "local 1.0.0.1051 Zombie::ApplyBurn 0x532b70; 0x679668=0.9, 0x679fcc=1.1, 0x67a278=22.0, 0x679358=10.0";
+}
+
+/// <summary>
 /// Original Zombie::MowDown → PHASE_ZOMBIE_MOWERED contract (source-r8). The game adds
 /// REANIM_LAWN_MOWERED_ZOMBIE with mAnimRate=8.0f, PLAY_ONCE_AND_HOLD. That reanim has no
 /// images of its own: its single locator track (8 frames, source fps 12, timeline 0..7)
@@ -994,7 +1047,16 @@ public sealed class ProjectileDefinition
     public float SplashRadiusY { get; set; }
 
     public string Image { get; set; } = string.Empty;
+    /// <summary>Hex sRGB with alpha last: #RRGGBBAA. Empty/white = untinted.</summary>
     public string Tint { get; set; } = "#FFFFFFFF";
+    /// <summary>
+    /// AudioDirector cues emitted when the shooter releases this projectile. Original
+    /// Plant::Fire (EN 1.0.0.1051 0x466e00): FOLEY_THROW then FOLEY_SNOW_PEA_SPARKLES
+    /// for seed 5 (Snow Pea); ordinary pea only throws. Empty = generic shoot fallback.
+    /// </summary>
+    public List<string> FireCues { get; set; } = new();
+    /// <summary>First-application chill foley cue (Zombie::ApplyChill 0x530950 → FOLEY_FROZEN only when old count == 0).</summary>
+    public string ChillCue { get; set; } = string.Empty;
     public string Reanim { get; set; } = string.Empty;
     public string Animation { get; set; } = string.Empty;
     public string Evidence { get; set; } = string.Empty;

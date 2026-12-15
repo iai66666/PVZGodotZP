@@ -217,16 +217,14 @@ public sealed class ShooterComponent : IActorComponent
         var y = actor.Y + actor.MuzzleLocalY;
         context.Host.SpawnProjectileRequest(actor, _projectile, x, y, actor.Row, 1);
         context.Report(ActorEventType.Shot, 0, 0, 0, 0, x, y);
-        context.Cue(CueFor(_projectile));
+        foreach (var cue in CuesFor(_projectile))
+            context.Cue(cue);
     }
 
-    internal static string CueFor(ProjectileDefinition projectile) =>
-        projectile.Id switch
-        {
-            "PUFF" => "puff",
-            "SNOW_PEA" => "snow_pea",
-            _ => "throw",
-        };
+    // Fire audio is data: every projectile's FireCues are the actual AudioDirector cues.
+    // An omitted list has no projectile-id switch; it defaults to the ordinary throw cue.
+    internal static IReadOnlyList<string> CuesFor(ProjectileDefinition projectile) =>
+        projectile.FireCues.Count > 0 ? projectile.FireCues : new[] { "shoot" };
 }
 
 /// <summary>
@@ -317,6 +315,7 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly string _fuseCue;
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
+    private readonly bool _burn;
     private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
@@ -329,6 +328,10 @@ public sealed class FuseExplosionComponent : IActorComponent
         _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 1));
         _fuseCue = definition.GetString("fuseCue", string.Empty);
         _detonationCues = definition.GetStringList("detonationCues");
+        // r40: original DoSpecial seed2 calls KillAllZombiesInRadius(..., burn=true). The
+        // generic component parameter decides whether this explosion routes to ApplyBurn;
+        // omitted/false keeps plain damage (e.g. a non-burning fuse explosion).
+        _burn = definition.GetBool("burn", false);
         // Only used by legacy IActorHost implementations that do not override the pixel overload.
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
@@ -337,6 +340,7 @@ public sealed class FuseExplosionComponent : IActorComponent
     public int FuseTicks => _fuseTicks;
     public float RadiusPixels => _radiusPixels;
     public int RowSpan => _rowSpan;
+    public bool Burn => _burn;
     public bool Detonated => _detonated;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
@@ -365,7 +369,7 @@ public sealed class FuseExplosionComponent : IActorComponent
                 context.Cue(cue);
         }
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
-            actor.Row, _legacyRadiusColumns, _rowSpan);
+            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None);
         context.Host.ExplosionRequest(actor, in spec);
         // Report drives the presentation Powie particle (State.Definition's detonationParticle)
         // before RequestRemove; the particle node is parented beside the actor and outlives it.
@@ -383,8 +387,11 @@ public sealed class FuseExplosionComponent : IActorComponent
 ///   State 1 RISING: counts down; presentation plays anim_rise once at 18fps and emits the
 ///     rise particle at actor+(riseParticleOffsetX, riseParticleOffsetY). At 0 → State 2 ARMED.
 ///   State 2 ARMED: each tick takes the nearest same-row zombie from the host. The mine's
-///     attack rect (mX..mX+55, mHeight 80) overlaps the zombie body rect (mX+36..78) when
-///     target.X - actor.X is in [triggerOffsetMinX=-78, triggerOffsetMaxX=+19]; then DoSpecial:
+///     attack rect (mX..mX+55, mHeight 80) overlaps the zombie body rect (target.X+36..78),
+///     using FindTargetZombie's horizontal GetRectOverlap. Non-eating zombies qualify in
+///     [-78,+19]; a zombie already in its eat phase gets aExtraRange=30 ([-108,+49]) —
+///     this is what lets a zombie that stopped at +20 while chewing trigger the mine.
+///     Headless zombies are skipped and the leftmost overlapping target wins. Then DoSpecial:
 ///     detonationCues → pixel-circle explosion (center actor+(20,40), radius 60, rowSpan 0,
 ///     damage 1800; ExplosionSpec → IActorHost.ExplosionRequest → ActorSceneBridge's
 ///     ApplyAreaDamage; original damageFlags 0x12 is recorded in data as damageFlagsRaw) →
@@ -401,9 +408,15 @@ public sealed class ProximityMineComponent : IActorComponent
 
     private readonly int _armTicks;
     private readonly int _riseTicks;
-    private readonly float _triggerMinX;
-    private readonly float _triggerMaxX;
+    private readonly float _attackOffsetX;
+    private readonly float _attackOffsetY;
+    private readonly float _attackWidth;
+    private readonly float _attackHeight;
+    private readonly float _eatingExtraRange;
     private readonly int _damage;
+    // DoSpecial seed4 -> KillAllZombiesInRadius(burn=false) -> TakeDamage(1800, flags 0x12):
+    // bit1 DAMAGE_HITS_SHIELD_AND_BODY + bit4 DAMAGE_DOESNT_LEAVE_BODY.
+    private readonly DamageFlags _damageFlags;
     private readonly float _radiusPixels;
     private readonly int _rowSpan;
     private readonly float _centerOffsetX;
@@ -417,9 +430,13 @@ public sealed class ProximityMineComponent : IActorComponent
     {
         _armTicks = Math.Max(1, definition.GetInt("armTicks", 1500));
         _riseTicks = Math.Max(1, definition.GetInt("riseTicks", 106));
-        _triggerMinX = definition.GetFloat("triggerOffsetMinX", -78f);
-        _triggerMaxX = definition.GetFloat("triggerOffsetMaxX", 19f);
+        _attackOffsetX = definition.GetFloat("attackOffsetX", 0f);
+        _attackOffsetY = definition.GetFloat("attackOffsetY", 0f);
+        _attackWidth = Math.Max(1f, definition.GetFloat("attackWidth", 55f));
+        _attackHeight = Math.Max(1f, definition.GetFloat("attackHeight", 80f));
+        _eatingExtraRange = Math.Max(0f, definition.GetFloat("eatingExtraRange", 30f));
         _damage = definition.GetInt("damage", 1800);
+        _damageFlags = (DamageFlags)definition.GetInt("damageFlagsRaw", 0);
         _radiusPixels = Math.Max(1f, definition.GetFloat("radiusPixels", 60f));
         _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 0));
         _centerOffsetX = definition.GetFloat("centerOffsetX", 20f);
@@ -432,10 +449,16 @@ public sealed class ProximityMineComponent : IActorComponent
     public string Type => "proximityMine";
     public int ArmTicks => _armTicks;
     public int RiseTicks => _riseTicks;
+    public float AttackOffsetX => _attackOffsetX;
+    public float AttackOffsetY => _attackOffsetY;
+    public float AttackWidth => _attackWidth;
+    public float AttackHeight => _attackHeight;
+    public float EatingExtraRange => _eatingExtraRange;
     public float RadiusPixels => _radiusPixels;
     public int RowSpan => _rowSpan;
     public float CenterOffsetX => _centerOffsetX;
     public float CenterOffsetY => _centerOffsetY;
+    public DamageFlags DamageFlags => _damageFlags;
     public bool Exploded => _exploded;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
@@ -443,11 +466,16 @@ public sealed class ProximityMineComponent : IActorComponent
         actor.State = StateBuried;
         actor.StateTimer = _armTicks;
         actor.TargetHandle = 0;
+        actor.CanBeEaten = true;
         _exploded = false;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
+        // Plant::Update state != STATE_NOTREADY makes the mine inedible from the first
+        // rising tick onward. State selection still sees it so zombies enter eat, and
+        // the +30 aExtraRange path can fire the mine before any chew feedback is emitted.
+        actor.CanBeEaten = actor.State == StateBuried;
         switch (actor.State)
         {
             case StateBuried:
@@ -458,6 +486,7 @@ public sealed class ProximityMineComponent : IActorComponent
                 // UpdatePotato state 0: countdown reached 0 → rise clip + rise particle + FOLEY_DIRT_RISE.
                 actor.State = StateRising;
                 actor.StateTimer = _riseTicks;
+                actor.CanBeEaten = false;
                 if (_riseCue.Length > 0)
                     context.Cue(_riseCue);
                 return;
@@ -475,10 +504,11 @@ public sealed class ProximityMineComponent : IActorComponent
             case StateArmed:
                 if (_exploded)
                     return;
-                if (!context.Host.TryGetZombieTarget(actor, out var target))
+                var attackLeft = actor.X + _attackOffsetX;
+                if (!context.Host.TryGetZombieTargetInRange(actor, attackLeft, attackLeft + _attackWidth,
+                        _eatingExtraRange, out var target))
                     return;
-                var dx = target.X - actor.X;
-                if (dx < _triggerMinX || dx > _triggerMaxX)
+                if (target.Row != actor.Row)
                     return;
                 Explode(actor, context);
                 return;
@@ -499,7 +529,7 @@ public sealed class ProximityMineComponent : IActorComponent
                 context.Cue(cue);
         }
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
-            actor.Row, _legacyRadiusColumns, _rowSpan);
+            actor.Row, _legacyRadiusColumns, _rowSpan, _damageFlags);
         context.Host.ExplosionRequest(actor, in spec);
         // ActorHandle = mine's handle; presentation OnActorEvent(Explosion) spawns the
         // detonationParticle at (center + detonationParticleOffset) from this component's params.
@@ -744,6 +774,16 @@ public sealed class WalkerComponent : IActorComponent
             // ActorSimulation.Step finishes it. It cannot chew: no damage, chew sound or
             // plant flash is emitted after the head is gone.
             if (actor.HeadDropped)
+            {
+                AdvanceEatReanim(actor);
+                return;
+            }
+
+            // Zombie::EatPlant calls StartEating before the Potato Mine state guard, so
+            // the walker stays in the eat pose but deals no damage and runs no chew beat
+            // while its food is not chewable (mine rising/armed). The mine's own tick
+            // sees this Attacking phase and applies FindTargetZombie's +30 eating range.
+            if (!food.CanBeEaten)
             {
                 AdvanceEatReanim(actor);
                 return;

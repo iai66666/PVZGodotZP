@@ -241,6 +241,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 particle.SyncToHostTick(tick);
             else if (child is ParticleEffectNode effect && GodotObject.IsInstanceValid(effect))
                 effect.SyncToHostTick(tick);
+            else if (child is AshCorpseNode corpse && GodotObject.IsInstanceValid(corpse))
+                corpse.SyncToHostTick(tick);
         }
     }
 
@@ -293,6 +295,44 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         return true;
     }
 
+    /// <summary>
+    /// Original Plant::FindTargetZombie for point-blank attack rects (r40 P_05). Scans every
+    /// same-row living headed zombie, not only the shooter-nearest query above. Horizontal
+    /// GetRectOverlap is [attackLeft,attackRight] vs [zX+36,zX+78]; a zombie in ActorPhase.Attacking
+    /// (mIsEating) widens the allowance by eatingExtraRange (aExtraRange=30 for Potato Mine).
+    /// Highest weight = leftmost zombie body. Pole-vaulters are skipped while carrying/walking
+    /// pre-vault and during the vault, matching the original PRE_VAULT/IN_VAULT exclusion.
+    /// </summary>
+    public bool TryGetZombieTargetInRange(ActorInstance actor, float attackLeft, float attackRight,
+        float eatingExtraRange, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
+                continue;
+            if (other.State.Row != actor.Row || other.State.HeadDropped)
+                continue;
+            if (other.State.HasComponent("vault") &&
+                (other.State.Phase == ActorPhase.Vaulting || !other.State.Vaulted))
+                continue;
+            var zombieLeft = other.State.X + ExplosionGeometry.ZombieBodyLeft;
+            var overlap = MathF.Min(attackRight, zombieLeft + ExplosionGeometry.ZombieBodyWidth) -
+                          MathF.Max(attackLeft, zombieLeft);
+            var extraRange = other.State.Phase == ActorPhase.Attacking ? MathF.Max(0f, eatingExtraRange) : 0f;
+            if (overlap < -extraRange)
+                continue;
+            if (best == null || other.State.X < best.X)
+                best = other.State;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
+            best.Definition, best.CanBeEaten);
+        return true;
+    }
+
     public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;
@@ -301,15 +341,36 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsPlant || !other.State.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row || other.State.X > actor.X + 20f ||
-                actor.X - other.State.X > 60f)
+            if (other.State.Row != actor.Row)
                 continue;
+            if (!other.State.CanBeEaten)
+            {
+                // Original Zombie::FindPlantTarget overlap>=20 against the ordinary zombie
+                // attack rect [zX+20,zX+70] and plant rect [pX+10,pX+70]. It is used only
+                // for a protected-but-still-selectable plant (armed/rising Potato Mine) so
+                // the walker cannot stop at the legacy +60 boundary outside the mine's
+                // FindTargetZombie aExtraRange=30 trigger (+49 max). The mine remains a
+                // valid target: the walker enters Attacking and plays its eat pose, while
+                // WalkerComponent and ActorSimulation reject every bite because CanBeEaten
+                // is false. Edible plants keep the legacy target window unchanged.
+                var zombieAttackLeft = actor.X + 20f;
+                var zombieAttackRight = actor.X + 70f;
+                var plantLeft = other.State.X + 10f;
+                var plantRight = other.State.X + 70f;
+                if (MathF.Min(zombieAttackRight, plantRight) - MathF.Max(zombieAttackLeft, plantLeft) < 20f)
+                    continue;
+            }
+            else if (other.State.X > actor.X + 20f || actor.X - other.State.X > 60f)
+            {
+                continue;
+            }
             if (best == null || other.State.X > best.X)
                 best = other.State;
         }
         if (best == null)
             return false;
-        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition);
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition,
+            best.CanBeEaten);
         return true;
     }
 
@@ -318,7 +379,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     {
         _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
             direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
-            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks));
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue));
     }
 
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
@@ -366,7 +427,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         // Keep the legacy host request/event shape, but share the exact damage path with
         // the public generic area-damage API (same geometry, alive-zombie filter, hit count).
         var hits = ApplyAreaDamage(new AreaDamageSpec(spec.CenterX, spec.CenterY, spec.RadiusPixels,
-            spec.Row, rowSpan, spec.Damage, DamageKind.Explosion));
+            spec.Row, rowSpan, spec.Damage, DamageKind.Explosion, spec.Flags));
         _host?.Report(new ActorSceneEvent("explosion", (int)spec.ActorHandle, spec.Damage,
             $"c=({spec.CenterX:F1},{spec.CenterY:F1}) r={spec.RadiusPixels:F0} rows=±{rowSpan} hits={hits}"));
     }
@@ -504,12 +565,16 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     // r39 SnowPea: original Projectile::DoImpact → Zombie::ApplyChill (ChilledTicks=1000, speed
     // x0.4 for SNOW_PEA). LevelRuntime calls this after the damage of a projectile whose
     // definition declares ChillTicks > 0. No effect on missing/dead/non-zombie handles.
-    public void ApplyChillToActor(int handle, int ticks, float speedFactor)
+    public bool ApplyChillToActor(int handle, int ticks, float speedFactor)
     {
         if (ticks <= 0 || !_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
-            return;
+            return false;
         if (!actor.State.IsZombie || !actor.State.IsAlive)
-            return;
-        ActorSimulation.ApplyChill(actor.State, ticks, speedFactor);
+            return false;
+        var newlyChilled = ActorSimulation.ApplyChill(actor.State, ticks, speedFactor);
+        // Projectile::DoImpact → DrawReanim happen in the same update; reflect the new
+        // countdown on the live reanim now rather than waiting for the next render frame.
+        actor.SyncVisualFrame();
+        return newlyChilled;
     }
 }

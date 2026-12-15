@@ -32,6 +32,13 @@ public static class SimCombat
 
     public const int ChilledTicks = 1000;
     public const float ChilledSpeedFactor = 0.4f;
+    // EN 1.0.0.1051 Zombie::DrawReanim FUN_0052bf60 @0x52c23b..0x52c25c: chilled /
+    // ice-trapped zombies draw a Color(75,75,255,alpha) normal pass followed by the
+    // same RGB as an additive pass. The countdown is decremented at 100 Hz and
+    // tint is removed at 0 by the presentation state sync.
+    public const int ChilledTintR = 75;
+    public const int ChilledTintG = 75;
+    public const int ChilledTintB = 255;
 
     public const int TicksBetweenEats = 4;
     public const int DamagePerEat = 4;

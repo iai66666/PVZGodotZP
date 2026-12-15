@@ -162,6 +162,10 @@ public static class ActorSimulation
     public static bool ApplyDamage(ActorInstance actor, int amount, DamageKind kind, IActorHost host,
         DamageFlags flags = DamageFlags.None)
     {
+        if (flags.HasFlag(DamageFlags.Burn))
+            return ApplyBurn(actor, host, kind);
+        if (kind == DamageKind.Eaten && !actor.CanBeEaten)
+            return false;
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
             ApplyHelmetOnlyDamage(actor, amount, host);
@@ -227,6 +231,45 @@ public static class ActorSimulation
     }
 
     /// <summary>
+    /// Zombie::ApplyBurn bridge (local 1.0.0.1051 FUN_00532b70; Board::KillAllZombiesInRadius
+    /// burn=true at 0x41d8a0). Uses BurnDefinition (optional per-actor "burn" data, defaults
+    /// threshold 1800, damage 1800, flags 0x12 = HitsShieldAndBody|DoesntLeaveBody):
+    ///   BODY health &gt;= Threshold (or boss type 0x19) → TakeDamage(profile.Damage, profile.Flags)
+    ///     through the ordinary pipeline; no charred reanim. Armor routes exactly like TakeDamage.
+    ///   BODY health &lt; Threshold → charred death: the threshold never reads shield/helmet
+    ///     health; Health is not subtracted through armor. The zombie is removed at once
+    ///     (DieWithLoot) while an independent Zombie_charred reanimation plays its 43-frame clip
+    ///     at mAnimRate *= RandRangeFloat(RateMin, RateMax). That roll consumes one shared host
+    ///     RNG draw and is stored in State.AshRateFactor for the presentation node.
+    /// Armor health is left untouched on the charred branch.
+    /// </summary>
+    public static bool ApplyBurn(ActorInstance actor, IActorHost host, DamageKind kind = DamageKind.Explosion)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(host);
+        if (!actor.IsAlive || !actor.IsZombie)
+            return false;
+        var profile = actor.Definition.Burn ?? BurnDefinition.Default;
+        if (actor.BodyHealth >= profile.Threshold || actor.Definition.LegacyIndex == 0x19)
+            return ApplyDamage(actor, profile.Damage, kind, host, profile.Flags);
+        if (actor.AshDeathStarted)
+            return false;
+        if (!actor.ApplyBurn())
+            return false;
+        var rate = profile.RateMin + (float)host.Rng.NextFloatRange(profile.RateMax - profile.RateMin);
+        actor.SetAshRateFactor(rate);
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, profile.Damage, 0, (int)kind, actor.X, actor.Y,
+            (int)DamageFlags.Burn));
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.AshDeath, actor.Handle, actor.ActorId, 0, (int)MathF.Round(rate * 1000f), 0, 0,
+            actor.X + profile.OffsetX, actor.Y + profile.OffsetY, (int)DamageFlags.Burn));
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+        return true;
+    }
+
+    /// <summary>
     /// Zombie::TakeHelmDamage path (e.g. Wall-nut Bowling normal nut vs a helmeted zombie):
     /// subtract up to `damage` from the helmet only, discard any overflow, never damage body/
     /// limbs or report Died. Returns the armor HP actually absorbed and emits one Damaged
@@ -260,7 +303,7 @@ public static class ActorSimulation
         actor.IdleChosen = true;
     }
 
-    public static void ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
+    public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
 
     /// <summary>
     /// Local Zombie::UpdatePlaying 0x52B4D0..0x52B551. Ordinary living headless zombies
@@ -300,7 +343,8 @@ public static class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Shot, actor.Handle, actor.ActorId, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f),
             0, x, y));
-        host.PlayCue(ShooterComponent.CueFor(projectile));
+        foreach (var cue in ShooterComponent.CuesFor(projectile))
+            host.PlayCue(cue);
         actor.ShotReleasePending = false;
         actor.ShotActive = false;
         actor.ShotsFired++;

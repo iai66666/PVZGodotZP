@@ -30,6 +30,7 @@ public sealed class LevelLocalization
         ["LEVEL"] = "Level",
         ["WIN"] = "LEVEL COMPLETE!",
         ["LOSE"] = "ZOMBIES ATE YOUR BRAINS!",
+        ["SHOVEL_TOOLTIP"] = "remove a plant",
     };
 
     private static readonly Dictionary<string, string> ChineseDefaults = new(StringComparer.OrdinalIgnoreCase)
@@ -51,6 +52,7 @@ public sealed class LevelLocalization
         ["LEVEL"] = "关卡",
         ["WIN"] = "关卡完成！",
         ["LOSE"] = "僵尸吃掉了你的脑子！",
+        ["SHOVEL_TOOLTIP"] = "挪走植物",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);
@@ -60,6 +62,7 @@ public sealed class LevelLocalization
     {
         "NEW_PLANT", "GOT_TROPHY", "GOT_SHOVEL", "FOUND_NOTE", "TROPHY",
         "SHOVEL", "SHOVEL_DESCRIPTION",
+        "SHOVEL_TOOLTIP",
         "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON", "ADVICE_HUGE_WAVE",
     };
     private readonly StartupLocalization? _startup;

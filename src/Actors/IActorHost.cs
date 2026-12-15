@@ -19,6 +19,25 @@ public interface IActorHost
     /// <summary>Plant-side query: the zombie this shooter should target.</summary>
     bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target);
 
+    /// <summary>
+    /// Original Plant::FindTargetZombie horizontal overlap test for melee-trigger plants
+    /// (r40): Plant attack rect [attackLeft, attackRight] against the ordinary zombie body
+    /// rect x+36..x+78, same row, living and headed. A zombie already in its eating phase
+    /// is allowed to overlap by up to <paramref name="eatingExtraRange"/> pixels outside
+    /// the plant rect (Plant.cpp aExtraRange=30 for Potato Mine), and the leftmost target
+    /// wins (highest -aZombieRect.mX weight). Hosts that only implement the legacy nearest-
+    /// target query inherit this non-eating geometric check.
+    /// </summary>
+    bool TryGetZombieTargetInRange(ActorInstance actor, float attackLeft, float attackRight,
+        float eatingExtraRange, out ActorTarget target)
+    {
+        if (!TryGetZombieTarget(actor, out target))
+            return false;
+        var zombieLeft = target.X + ExplosionGeometry.ZombieBodyLeft;
+        var overlap = MathF.Min(attackRight, zombieLeft + ExplosionGeometry.ZombieBodyWidth) - MathF.Max(attackLeft, zombieLeft);
+        return overlap >= 0f;
+    }
+
     /// <summary>Zombie-side query: the plant this walker should eat.</summary>
     bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target);
 

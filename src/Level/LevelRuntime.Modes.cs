@@ -6,6 +6,7 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Level;
 
@@ -36,9 +37,18 @@ public sealed partial class LevelRuntime
     private IBoardMode _boardMode = null!;
     private ConveyorBeltRuntime? _conveyor;
     private int _nextBowlingNutId = 1;
+    private bool _bowlingLineVisible;
 
     public bool IsConveyorActive => _conveyor != null;
     public bool WallnutBowlingActive => _boardMode is WallnutBowlingMode;
+    /// <summary>
+    /// 原版 Challenge::mShowBowlingLine：背景红线是静态车道界线，不是种植预览。
+    /// 冒险入口（data showStripeFromIntro）在 StartLevelIntro 即置 true；任何 bowling 进入 Battle 时置 true。
+    /// </summary>
+    public bool BowlingStripeVisible => _bowlingLineVisible && WallnutBowlingActive;
+    /// <summary>Rolling nut animation range from the mode's data-selected layer (Wallnut _ground: 43..55).</summary>
+    public int BowlingRollFrameStart => _boardMode is WallnutBowlingMode b ? b.RollFrameStart : 0;
+    public int BowlingRollFrameCount => _boardMode is WallnutBowlingMode b ? b.RollFrameCount : 0;
     /// <summary>Standard SeedBank frame/sun counter is replaced by the mode HUD when false.</summary>
     public bool UsesStandardSeedBankHud => _conveyor == null && _boardMode.UsesStandardSeedBankHud;
     public bool UsesSunCounter => _conveyor == null && _boardMode.UsesSunCounter;
@@ -64,10 +74,18 @@ public sealed partial class LevelRuntime
         };
         GD.Print($"LEVEL mode board={_boardMode.Id} isMinigame={Plan.IsMinigame} " +
                  $"conveyor={Plan.ConveyorMode} free={_conveyor?.IsFree}");
+        // CutScene::StartLevelIntro sets mShowBowlingLine for the adventure bowling entry
+        // (data showStripeFromIntro); challenge entries only set it at StartBattle below.
+        _bowlingLineVisible = WallnutBowlingActive && WallnutBowlingConfig.ShowStripe &&
+                             WallnutBowlingConfig.ShowStripeFromIntro;
     }
 
     private void InitializeModeBattle()
     {
+        // Challenge::StartLevel: every Wall-nut Bowling variant shows the lane stripe
+        // from the first Battle frame on, even when the intro did not show it.
+        if (WallnutBowlingActive && WallnutBowlingConfig.ShowStripe)
+            _bowlingLineVisible = true;
         _boardMode.InitializeBattle();
         _conveyor?.InitializeBattle();
     }
@@ -121,6 +139,13 @@ public sealed partial class LevelRuntime
         private readonly LevelRuntime _host;
         private readonly LevelWallnutBowlingDefinition _config;
         public readonly List<BowlingNutState> Nuts = new();
+        // Data-selected roll layer: original Reanimation::SetFramesForLayer("_ground") uses
+        // the global timeline frames where that track is visible (f >= 0). For Wallnut.json
+        // that is 43..55 (13 frames) and the _ground track X is the per-frame roll displacement.
+        private readonly float[]? _groundX;
+        private readonly int _rollFrameStart;
+        private readonly int _rollFrameCount;
+        private readonly int _rollFrameEnd;
         private static readonly HashSet<string> BowlingCards = new(StringComparer.OrdinalIgnoreCase)
         {
             "WALL_NUT", "EXPLODE_O_NUT",
@@ -130,9 +155,41 @@ public sealed partial class LevelRuntime
         {
             _host = host;
             _config = host.WallnutBowlingConfig;
+            var rollDefinition = host.Assets.Reanim(_config.RollReanim);
+            if (rollDefinition?.FindTrack(_config.RollLayer) is { } track)
+            {
+                var first = -1;
+                var last = -1;
+                var limit = Math.Min(track.Frames.Length, rollDefinition.TimelineFrames);
+                for (var i = 0; i < limit; i++)
+                {
+                    if (track.Frames[i].F < 0f)
+                        continue;
+                    if (first < 0)
+                        first = i;
+                    last = i;
+                }
+                if (first >= 0)
+                {
+                    _rollFrameStart = first;
+                    _rollFrameEnd = last;
+                    _rollFrameCount = last - first + 1;
+                    _groundX = new float[_rollFrameCount];
+                    for (var i = 0; i < _rollFrameCount; i++)
+                        _groundX[i] = track.Frames[first + i].X;
+                }
+            }
+            if (_rollFrameCount < 2)
+                GD.PushWarning($"LEVEL bowling roll layer '{_config.RollLayer}' missing in '{_config.RollReanim}'; " +
+                               "using the measured Wallnut _ground fallback");
+            else
+                GD.Print($"LEVEL bowling roll layer={_config.RollLayer} frames={_rollFrameStart}..{_rollFrameEnd} " +
+                         $"count={_rollFrameCount} rate={_config.MinAnimRate}..{_config.MaxAnimRate}");
         }
 
         public string Id => "wallnut_bowling";
+        public int RollFrameStart => _rollFrameCount > 1 ? _rollFrameStart : 43;
+        public int RollFrameCount => _rollFrameCount > 1 ? _rollFrameCount : 13;
         public bool UsesStandardSeedBankHud => false;
         public bool UsesSunCounter => false;
         public bool UsesSkySun => false;
@@ -169,7 +226,12 @@ public sealed partial class LevelRuntime
             var card = _host._battleCards[slot];
             var rowY = BoardGeometry.GridToPixelY(0, gridY, _host.Plan.Terrain);
             var explosive = string.Equals(card.CardId, "EXPLODE_O_NUT", StringComparison.OrdinalIgnoreCase);
-            var rate = 12f + _host.NextRandom(601) * 0.01f; // RandRangeFloat(12,18)
+            // PlantInitialize: mAnimRate = RandRangeFloat(12.0, 18.0): Sexy RandRangeFloat is
+            // RandRangeInt(min*100, max*100)/100, i.e. inclusive 0.01 steps 12.00..18.00.
+            var minRate = Math.Min(_config.MinAnimRate, _config.MaxAnimRate);
+            var maxRate = Math.Max(_config.MinAnimRate, _config.MaxAnimRate);
+            var rateSteps = Math.Max(0, (int)MathF.Round((maxRate - minRate) * 100f));
+            var rate = minRate + _host.NextRandom(rateSteps + 1) * 0.01f;
             var nut = new BowlingNutState
             {
                 Id = _host._nextBowlingNutId++,
@@ -208,9 +270,14 @@ public sealed partial class LevelRuntime
                     nut.Y -= 2f;
                 else if (nut.Direction > 0)
                     nut.Y += 2f;
-                // _ground track velocity: 224.6..336.9 px/s at 12..18 fps (0.18716 px/tick per fps).
-                nut.X += nut.RateFps * 0.18716f;
-                nut.AnimTime += nut.RateFps / 100f;
+                // Plant::Update -> UpdateBowling runs before Reanimation::Update. It reads
+                // GetTrackVelocity("_ground") = (X[next] - X[cur]) * 0.01 * mAnimRate at the
+                // current mAnimTime and then does mX -= aSpeed. The Wallnut _ground deltas
+                // are negative, so the nut rolls to the RIGHT (X+); do not invert this sign.
+                // The visual clock advances by mAnimRate * 0.01 / mFrameCount (already advanced
+                // after measuring this tick's displacement, like UpdateAbilities -> UpdateReanim).
+                nut.X -= SampleGroundVelocity(nut);
+                AdvanceRollClock(nut);
                 if (nut.X > 800f)
                 {
                     Nuts.RemoveAt(i);
@@ -236,7 +303,7 @@ public sealed partial class LevelRuntime
                             _host.Audio.PlaySfx("bowlingimpact2.ogg", -4f);
                         }
                         combat!.ApplyAreaDamage(new AreaDamageSpec(cx, cy, 90f, nut.Row, 1, 1800,
-                            DamageKind.Explosion, DamageFlags.BypassShield));
+                            DamageKind.Explosion, DamageFlags.Burn)); // original burn=true → Zombie::ApplyBurn
                         if (_host._entityLayerForFx is { } fxLayer && _host.Bridge is IActorHost actorHost)
                         {
                             ExplosionFx.SpawnPowie(fxLayer, cx, cy, _host.Assets.ReanimLibrary,
@@ -290,6 +357,32 @@ public sealed partial class LevelRuntime
                     nut.Row = Math.Min(rows - 1, nut.Row + 1);
                 }
             }
+        }
+
+        /// <summary>
+        /// Reanimation::GetTrackVelocity(layer): integer frame pair at the current normalized
+        /// clock, X[next] - X[cur], times 0.01 * mAnimRate. _rollFrameCount is the layer's
+        /// global frame count (13 for Wallnut _ground 43..55); mAnimTime maps over count-1.
+        /// </summary>
+        private float SampleGroundVelocity(BowlingNutState nut)
+        {
+            if (_groundX is { Length: >= 2 } ground)
+            {
+                var position = nut.AnimTime * (_rollFrameCount - 1);
+                var before = Math.Clamp((int)MathF.Floor(position), 0, _rollFrameCount - 1);
+                var after = Math.Min(before + 1, _rollFrameCount - 1);
+                return (ground[after] - ground[before]) * 0.01f * nut.RateFps;
+            }
+            // Definition unavailable: mean Wallnut _ground Δx is -18.7167 px/frame.
+            return -18.7167f * 0.01f * nut.RateFps;
+        }
+
+        /// <summary>Reanimation::Update: mAnimTime += 0.01 * mAnimRate / mFrameCount; wrap at 1.</summary>
+        private void AdvanceRollClock(BowlingNutState nut)
+        {
+            nut.AnimTime += nut.RateFps * 0.01f / RollFrameCount;
+            if (nut.AnimTime >= 1f)
+                nut.AnimTime -= 1f;
         }
 
         private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut)

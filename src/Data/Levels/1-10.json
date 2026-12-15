@@ -377,8 +377,8 @@
   "conveyorMode": "weighted_pool",
   "firstCountdownReplay": 1800,
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "conveyer",
+    "loopOffsetSeconds": 15.998549
   },
   "ui": {
     "label": "Level 1-10"

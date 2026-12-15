@@ -17,11 +17,26 @@ public enum DamageFlags
     /// <summary>Original DAMAGE_HITS_SHIELD_AND_BODY (bit 1): shield absorbs, then the full damage still hits helmet/body.</summary>
     HitsShieldAndBody = 1 << 1,
     /// <summary>
+    /// Original DAMAGE_DOESNT_LEAVE_BODY (bit 4, value 16): used by the 0x12 burn/explosion
+    /// TakeDamage call. A lethal hit removes the zombie without the normal death clip and
+    /// DropHead/DropArm skip their limb particles. (Boss/Gargantuar keep their death clip.)
+    /// </summary>
+    DoesntLeaveBody = 1 << 4,
+    /// <summary>
     /// Non-original routing flag for the TakeHelmDamage path: subtract min(HelmetHealth, damage)
     /// from the helmet only. Overflow is discarded; shield, body health, limb thresholds and
     /// death are never touched. On a target without a helmet this is a no-op (0 absorbed).
     /// </summary>
     HelmetOnly = 1 << 6,
+    /// <summary>
+    /// Non-original routing flag for the shared combat API: route the hit through
+    /// Zombie::ApplyBurn (local 1.0.0.1051 FUN_00532b70) instead of plain damage subtraction.
+    /// Board::KillAllZombiesInRadius(..., burn=true) at 0x41d8a0 (CherryBomb 0x4666a0 seed2,
+    /// Jalapeno, Explode-o-nut) takes this path. ApplyBurn looks only at BODY health:
+    /// body &lt; BurnDefinition.Threshold (default 1800) -&gt; charred death (armor ignored),
+    /// otherwise it runs the original TakeDamage(1800, 0x12) without charred death.
+    /// </summary>
+    Burn = 1 << 7,
 }
 
 /// <summary>

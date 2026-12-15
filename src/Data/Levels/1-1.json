@@ -146,6 +146,7 @@
       }
     ],
     "flagMeter": "always",
+    "showShovel": true,
     "waveStartedSound": false,
     "seedBankSlots": 1,
     "readySetPlantSound": true

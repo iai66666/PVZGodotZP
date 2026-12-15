@@ -157,10 +157,18 @@ public abstract partial class ActorSprite : Node2D
         {
             Name = "Shadow",
             Texture = texture,
-            ShadowScale = new Vector2(spec.ScaleX, spec.ScaleY),
-            Position = new Vector2(spec.OffsetX, spec.OffsetY),
             ZIndex = spec.ZIndex,
         };
+        // ShadowDefinition offsets/scales are actor-local (Plant::DrawShadow runs after
+        // the body reanim transform is set, on the unscaled Graphics). ActorSprite may
+        // itself carry a scaled/offset body (P_05 PotatoMine: 0.8 at +12,+12), so invert
+        // that parent transform here to keep the shadow at its original raw 86x36 at
+        // actor+(-3,51) instead of inheriting the body scale and shrinking to 68.8x28.8.
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        _shadow.Position = new Vector2((spec.OffsetX - Position.X) / parentScaleX,
+            (spec.OffsetY - Position.Y) / parentScaleY);
+        _shadow.ShadowScale = new Vector2(spec.ScaleX / parentScaleX, spec.ScaleY / parentScaleY);
         AddChild(_shadow);
         QueueRedraw();
     }
@@ -182,6 +190,19 @@ public abstract partial class ActorSprite : Node2D
         Body?.SetExtraAdditive(strength);
         Head?.SetExtraAdditive(strength);
         Companion?.SetExtraAdditive(strength);
+    }
+
+    /// <summary>
+    /// Original Reanimation::mColorOverride + mExtraAdditiveColor for every attached
+    /// layer. Zombie::DrawReanim (0x52bf60) uses Color(75,75,255,alpha) for a chilled
+    /// zombie's normal draw and its additive copy; passing white + black restores the
+    /// ordinary single-pass draw. Death alpha stays on this node's Modulate.
+    /// </summary>
+    public void SetColorOverride(Color tint, Color extraAdditiveColor)
+    {
+        Body?.SetColorOverride(tint, extraAdditiveColor);
+        Head?.SetColorOverride(tint, extraAdditiveColor);
+        Companion?.SetColorOverride(tint, extraAdditiveColor);
     }
 
     public override void _Process(double delta)

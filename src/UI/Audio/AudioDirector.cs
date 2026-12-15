@@ -57,6 +57,10 @@ public partial class AudioDirector : Node
     {
         "menu", "title", "waterygraves", "chooseyourseeds", "chooseyourseeds_loop",
         "mainmusic", "nightmusic",
+        // r40: original mainmusic.mo3 order segments rendered as loop-only OGGs.
+        // loonboon = tune10 order 0xA6 (Wall-nut Bowling battle); conveyer = tune11
+        // order 0xD4 (mainline conveyor tune); crazy_dave = tune7 order 0x98 (1-5 intro).
+        "loonboon", "conveyer", "crazy_dave",
     };
 
     private sealed class CueDef
@@ -206,6 +210,13 @@ public partial class AudioDirector : Node
         ["sun_collected"] = new(new[] { "points.ogg" }, -9f, 0.03f),
         ["coin_collected"] = new(new[] { "coin.ogg" }, -9f, 0.03f),
         ["puff"] = new(new[] { "puff.ogg" }, -12f, 0.03f),
+        // r40 Snow Pea: Plant::Fire 0x466e00 calls FOLEY_THROW(3) then
+        // FOLEY_SNOW_PEA_SPARKLES(0x1b) for seed 5; both are 0..10 pitch jitter.
+        // Screenshot/audio probe verifies the actual OGG files decode from startup_slice.
+        ["snow_pea_sparkles"] = new(new[] { "snow_pea_sparkles.ogg" }, -11f, 0.10f),
+        // Zombie::ApplyChill 0x530950: FOLEY_FROZEN(0x12), pitch range 0, only when the
+        // old mChilledCounter == 0. 1000 ticks at 100 Hz; refresh uses max(remaining).
+        ["frozen"] = new(new[] { "frozen.ogg" }, -6f),
         // r9: Zombie::AnimateChewSound 0x52B940 -> FOLEY_CHOMP(id 5); random chomp/chomp2,
         // source pitch range is 0 (no pitch jitter). Eating timed events are driven by the actor.
         ["chomp"] = new(new[] { "chomp.ogg", "chomp2.ogg" }, -7f),
@@ -238,6 +249,8 @@ public partial class AudioDirector : Node
         ["lose"] = new(new[] { "losemusic.ogg" }, -4f),
         ["card"] = new(new[] { "seedlift.ogg" }, -8f),
         ["shovel"] = new(new[] { "shovel.ogg" }, -6f),
+        // r40: FOLEY_USE_SHOVEL (PvzpFoley.cpp) uses SOUND_PLANT2 with zero pitch range.
+        ["use_shovel"] = new(new[] { "plant2.ogg" }, -6f),
         ["pause"] = new(new[] { "pause.ogg" }, -7f),
         ["button"] = new(new[] { "buttonclick.ogg" }, -8f),
         ["finalfanfare"] = new(new[] { "finalfanfare.ogg" }, -3f),
@@ -501,6 +514,11 @@ public partial class AudioDirector : Node
     public void TickMusicBurst(int zombiesOnScreen, int ticks, bool paused, bool hugeWave = false)
     {
         if (paused || ticks <= 0) return;
+        // Music::UpdateMusicBurst only applies to the layered day/night tunes. Loonboon,
+        // Conveyer, Crazy Dave and other single-stream tracks have no drums/hihat stems,
+        // so never run the daytime burst state machine for them.
+        if (_state == null || !_state.Track.EndsWith("_layers", StringComparison.OrdinalIgnoreCase))
+            return;
         if (hugeWave) _burst.TriggerHuge();
         var position = _music is { Playing: true } ? _music.GetPlaybackPosition() : 0d;
         var markIndex = BurstMarkIndex(_state?.Track, position);
