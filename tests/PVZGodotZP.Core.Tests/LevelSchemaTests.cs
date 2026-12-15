@@ -121,7 +121,9 @@ public class LevelSchemaTests
         // Rewards follow the same unlock count: first level, shovel level, night transition, final.
         Assert.Equal("SUNFLOWER", data.GetLevel(1).Definition.Reward!.Seeds.Single());
         Assert.Equal("CHERRY_BOMB", data.GetLevel(2).Definition.Reward!.Seeds.Single());
-        Assert.Null(data.GetLevel(4).Definition.Reward);
+        Assert.Equal("shovel", data.GetLevel(4).Definition.Reward!.EffectiveKind);
+        Assert.Empty(data.GetLevel(4).Definition.Reward!.Seeds);
+        Assert.Equal(new[] { "SHOVEL" }, data.GetLevel(4).Definition.Reward!.GetUnlockIds());
         Assert.Equal("POTATO_MINE", data.GetLevel(5).Definition.Reward!.Seeds.Single());
         Assert.Equal("PUFF_SHROOM", data.GetLevel(10).Definition.Reward!.Seeds.Single());
         Assert.Null(data.GetLevel(50).Definition.Reward);

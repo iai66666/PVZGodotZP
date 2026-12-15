@@ -1,0 +1,629 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
+
+namespace PVZGodotZP.Dev;
+
+/// <summary>
+/// r24-plants headless + visual probe: CherryBomb fuse animation / Powie particle / cues and
+/// Wall-nut health-stage appearance / stage particle / chomp_soft small particle / eaten
+/// slowdown, all through the real Godot Actor/Sprite/ParticleEffectNode classes.
+/// Numeric: godot --headless --path . res://src/Dev/PlantsR24Probe.tscn
+/// Stage shot: ... -- --r24-shot=work/r24-plants/stage.png
+/// </summary>
+public partial class PlantsR24Probe : Node2D
+{
+    private string _shot = string.Empty;
+    private int _checks;
+    private int _failures;
+
+    private sealed class ProbeHost : IActorHost
+    {
+        public ProbeHost(uint seed) { Rng = new Mt19937(seed); }
+        public int Tick { get; set; }
+        public bool IsNight => false;
+        public Mt19937 Rng { get; }
+        public List<string> Cues { get; } = new();
+        public List<ActorEvent> Events { get; } = new();
+        public List<ExplosionSpec> ExplosionSpecs { get; } = new();
+        public Dictionary<long, Actor> Actors { get; } = new();
+        public float GetRowY(int row) => 80f + row * 100f;
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) { }
+        public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) { }
+        public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) { }
+        public void ExplosionRequest(ActorInstance source, in ExplosionSpec spec) => ExplosionSpecs.Add(spec);
+        public void SunRequest(ActorInstance source, int value, float x, float y) { }
+        public void ChompRequest(ActorInstance source, ActorTarget target) { }
+        public void ReportActorEvent(in ActorEvent evt)
+        {
+            // Mirrors ActorSceneBridge.ReportActorEvent: dispatch to the actor named by ActorHandle.
+            if (Actors.TryGetValue(evt.ActorHandle, out var actor) && GodotObject.IsInstanceValid(actor))
+                actor.OnActorEvent(evt);
+            Events.Add(evt);
+        }
+        public void PlayCue(string cue) => Cues.Add(cue);
+    }
+
+    public override void _Ready()
+    {
+        foreach (var arg in OS.GetCmdlineUserArgs())
+        {
+            if (arg.StartsWith("--r24-shot=", StringComparison.Ordinal)) _shot = arg[("--r24-shot=".Length)..];
+        }
+        if (!string.IsNullOrWhiteSpace(_shot))
+        {
+            BuildStage();
+            _ = CaptureStageAsync();
+            return;
+        }
+        try
+        {
+            RunNumeric();
+        }
+        catch (Exception ex)
+        {
+            _failures++;
+            GD.PrintErr("R24 PROBE EXCEPTION " + ex);
+        }
+        GD.Print($"R24 PROBE done checks={_checks} failures={_failures}");
+        GetTree().Quit(_failures == 0 ? 0 : 1);
+    }
+
+    private void RunNumeric()
+    {
+        var assets = new LevelAssets();
+        var library = assets.ReanimLibrary!;
+        var catalog = ActorCatalog.LoadEmbedded();
+        Check("asset library + actor catalog loaded (particles.json validation passed)", library is not null);
+        CheckParticleCatalog(library);
+        CheckAudio();
+
+        RunCherryFuse(library, catalog);
+        RunWallnutStages(library, catalog);
+        RunBridgeIntegration(assets, catalog);
+    }
+
+    // ------------------------------------------------------------ particle catalog / textures
+
+    private void CheckParticleCatalog(ReanimAssetLibrary library)
+    {
+        var particles = ParticleCatalog.Default;
+        Check("particle catalog: powie 3 emitters, wallnut large/small 1 emitter",
+            particles.Systems["powie"].Emitters.Count == 3 &&
+            particles.Systems["wallnut_eat_large"].Emitters.Count == 1 &&
+            particles.Systems["wallnut_eat_small"].Emitters.Count == 1);
+        var expected = new Dictionary<string, (string File, int Cols, int Rows, int W, int H)>
+        {
+            ["IMAGE_EXPLOSIONCLOUD"] = ("particles/ExplosionCloud.png", 1, 1, 80, 80),
+            ["IMAGE_EXPLOSIONPOWIE"] = ("particles/ExplosionPowie.png", 1, 1, 200, 200),
+            ["IMAGE_WALLNUTPARTICLESLARGE"] = ("particles/WallnutParticlesLarge.png", 5, 1, 90, 18),
+            ["IMAGE_WALLNUTPARTICLESSMALL"] = ("particles/WallnutParticlesSmall.png", 5, 1, 40, 8),
+        };
+        Check("particle image table has 4 original texture sheets", particles.Images.Count == expected.Count);
+        foreach (var (symbol, want) in expected)
+        {
+            Check($"particles.Images[{symbol}] = {want.File} {want.Cols}x{want.Rows}",
+                particles.Images.TryGetValue(symbol, out var image) && image.File == want.File &&
+                image.Columns == want.Cols && image.Rows == want.Rows);
+            var texture = LimbParticleTextures.Load(want.File, library);
+            Check($"texture {want.File} loads as {want.W}x{want.H}",
+                texture is not null && texture.GetWidth() == want.W && texture.GetHeight() == want.H);
+        }
+    }
+
+    private void CheckAudio()
+    {
+        var director = AudioDirector.Instance;
+        Check("AudioDirector autoload available", director is not null);
+        if (director is null)
+            return;
+        var cuesField = typeof(AudioDirector).GetField("Cues", BindingFlags.NonPublic | BindingFlags.Static);
+        var cues = cuesField?.GetValue(null) as System.Collections.IDictionary;
+        Check("AudioDirector has the Cues table", cues is not null);
+        foreach (var (cue, file) in new[]
+                 {
+                     ("cherrybomb", "cherrybomb.ogg"), ("reverse_explosion", "reverse_explosion.ogg"),
+                     ("juicy", "juicy.ogg"), ("chomp_soft", "chompsoft.ogg"),
+                 })
+        {
+            Check($"cue '{cue}' exists in AudioDirector.Cues", cues is not null && cues.Contains(cue));
+            var path = director.ResolveSfxPath(file);
+            Check($"cue '{cue}' -> {file} resolves under a registered asset root", path is not null && File.Exists(path));
+            var stream = path is null ? null : AudioStreamOggVorbis.LoadFromFile(path);
+            Check($"cue '{cue}' -> {file} decodes as Ogg Vorbis ({stream?.GetLength() ?? 0d:F2}s)",
+                stream is not null && stream.GetLength() > 0.1d);
+        }
+    }
+
+    // ------------------------------------------------------------ CherryBomb
+
+    private void RunCherryFuse(ReanimAssetLibrary library, ActorCatalog catalog)
+    {
+        var host = new ProbeHost(0x24u) { Tick = 1000 };
+        var effectsBefore = ChildrenOfType<ParticleEffectNode>();
+        var cherry = Actor.Spawn(ActorId.Parse("P_03"), catalog, library, 240f, 300f, 2,
+            aiEnabled: true, isPreview: false, host: host, handle: 9101, parent: this);
+        host.Actors[cherry.Handle] = cherry;
+        var sprite = cherry.Sprite!;
+        var body = sprite.Body!;
+        var anim = body.CurrentAnimation;
+
+        Check("CherryBomb body starts on anim_explode (not anim_idle)", anim?.Name == "anim_explode");
+        Check("CherryBomb anim_explode is the 14-frame clip 0..13",
+            anim is not null && anim.StartFrame == 0 && anim.EndFrame == 13 && anim.FrameCount == 14);
+        var effectiveFps = body.Speed * (body.Definition?.Fps ?? 0f);
+        Check($"CherryBomb fuse reanim rate {effectiveFps:F2} fps is within the original RandRangeFloat(10,15)",
+            effectiveFps >= 9.999f && effectiveFps <= 15.001f);
+        Check("CherryBomb fuse clip is playing one-shot (not finished/not looping at spawn)",
+            body.IsPlaying && !body.IsFinished && body.Cursor < 0.001f);
+        Check("CherryBomb spawn cue is exactly reverse_explosion",
+            host.Cues.Count == 1 && host.Cues[0] == "reverse_explosion");
+        Check("CherryBomb FuseExplosion countdown starts at 100", cherry.State.StateTimer == 100);
+        Check("CherryBomb data-driven component: FuseTicks=100 Radius=115 RowSpan=1",
+            catalog.Get("P_03").FindComponent("fuseExplosion") is { } fuseDef &&
+            fuseDef.GetInt("fuseTicks", -1) == 100 && fuseDef.GetFloat("radiusPixels", -1f) == 115f &&
+            fuseDef.GetInt("rowSpan", -1) == 1);
+
+        // Advance the real reanim clip: it must finish & hold without ever switching to idle.
+        var dt = 1f / 60f;
+        var frames = 0;
+        while (!body.IsFinished && frames < 400)
+        {
+            body.Advance(dt);
+            frames++;
+            if (frames == 12) cherry.SyncVisualFrame();
+        }
+        Check($"CherryBomb anim_explode reaches its one-shot end ({frames} render frames @60fps, {frames / 60f:F2}s)",
+            body.IsFinished && frames is > 40 and < 120);
+        var heldCursor = body.Cursor;
+        for (var i = 0; i < 5; i++) { body.Advance(dt); cherry.SyncVisualFrame(); }
+        Check("CherryBomb finished fuse clip holds its last frame; SyncVisualFrame never restarts anim_idle",
+            body.CurrentAnimation?.Name == "anim_explode" && Mathf.Abs(body.Cursor - heldCursor) < 0.0005f && body.IsFinished);
+
+        // 99 ticks: still alive, nothing exploded.
+        for (var i = 0; i < 99; i++)
+        {
+            host.Tick++;
+            cherry.Tick(host);
+        }
+        Check("CherryBomb after 99 ticks: timer=1, alive, no explosion, no detonation cue",
+            cherry.State.StateTimer == 1 && cherry.State.IsAlive && !cherry.State.RemoveRequested &&
+            host.ExplosionSpecs.Count == 0 && host.Cues.Count == 1 && cherry.Sprite!.Visible);
+        Check("CherryBomb no Powie effect before detonation", ChildrenOfType<ParticleEffectNode>().Count == effectsBefore.Count);
+
+        host.Tick++; // tick 100
+        cherry.Tick(host);
+
+        Check("CherryBomb detonates on exactly tick 100", host.ExplosionSpecs.Count == 1);
+        var spec = host.ExplosionSpecs.Count > 0 ? host.ExplosionSpecs[0] : default;
+        Check($"CherryBomb explosion spec: center=(mX+40,mY+40)=({spec.CenterX},{spec.CenterY}) radius={spec.RadiusPixels} rows=±{spec.RowSpan} damage={spec.Damage} row={spec.Row}",
+            spec.Damage == 1800 && spec.CenterX == 280f && spec.CenterY == 340f && spec.RadiusPixels == 115f &&
+            spec.RowSpan == 1 && spec.Row == 2 && spec.ActorHandle == cherry.Handle);
+        Check("CherryBomb detonation cue order = reverse_explosion, cherrybomb, juicy",
+            host.Cues.SequenceEqual(new[] { "reverse_explosion", "cherrybomb", "juicy" }));
+        var boom = host.Events.Where(e => e.Type == ActorEventType.Explosion).ToList();
+        Check("CherryBomb Explosion event carries the detonation centre (280,340)",
+            boom.Count == 1 && boom[0].X == 280f && boom[0].Y == 340f && boom[0].A == 1800 && boom[0].B == 115 && boom[0].C == 1);
+        Check("CherryBomb removes itself on the detonation tick (RequestRemove, sprite hidden, no corpse)",
+            cherry.State.RemoveRequested && !cherry.State.IsAlive && !cherry.Sprite!.Visible && cherry.Phase == ActorPhase.Dead);
+
+        var effects = ChildrenOfType<ParticleEffectNode>();
+        var powie = effects.LastOrDefault(e => e.State?.Name == "powie");
+        Check("CherryBomb detonation spawns one Powie ParticleEffectNode as a sibling of the actor",
+            effects.Count == effectsBefore.Count + 1 && powie is not null && powie.GetParent() == this);
+        if (powie?.State is { } powieState)
+        {
+            Check("Powie node ZIndex=45 (RENDER_LAYER_TOP mapping, under EntityRoot z=5 => 50 = planting particles)",
+                powie.ZIndex == 45);
+            Check($"Powie system centre = ({powieState.CenterX},{powieState.CenterY})",
+                powieState.CenterX == 280f && powieState.CenterY == 340f);
+            Check($"Powie constructor ran first Update for all 3 emitters (spawned={powieState.TotalSpawned} >= 3 live={powieState.LiveParticleCount})",
+                powieState.TotalSpawned >= 3 && powieState.LiveParticleCount >= 3);
+            Check("Powie renders IMAGE_EXPLOSIONPOWIE + IMAGE_EXPLOSIONCLOUD at Update 0", HasSymbol(powie, "IMAGE_EXPLOSIONPOWIE") && HasSymbol(powie, "IMAGE_EXPLOSIONCLOUD"));
+            Check("Powie particle texture lookups all resolve (MissingTextureCount=0 after manual texture probe)", TexturePathsResolve(library));
+
+            // The actor is removed at the end of the bridge tick; the sibling effect must survive.
+            RemoveChild(cherry);
+            cherry.Free();
+            Check("Powie ParticleEffectNode survives after its CherryBomb actor is freed",
+                GodotObject.IsInstanceValid(powie) && powie.GetParent() == this && powie.State is not null);
+
+            var baseTick = host.Tick; // 1100 == spawn host tick
+            powie.SyncToHostTick(baseTick + 49);
+            Check($"Powie word present through Update 49 (updates={powieState.Updates})", HasSymbol(powie, "IMAGE_EXPLOSIONPOWIE"));
+            powie.SyncToHostTick(baseTick + 50);
+            Check($"Powie word emitter ends at Update 50 (updates={powieState.Updates}), clouds remain live={powieState.LiveParticleCount}",
+                !HasSymbol(powie, "IMAGE_EXPLOSIONPOWIE") && powieState.LiveParticleCount > 0 && !powieState.Finished);
+            powie.SyncToHostTick(baseTick + 199);
+            Check("Powie still active at Update 199", !powieState.Finished && powieState.Updates == 199);
+            powie.SyncToHostTick(baseTick + 200);
+            Check($"Powie finishes after 200 updates (finished={powieState.Finished}, updates={powieState.Updates}, spawned={powieState.TotalSpawned}) and is queue-freed",
+                powieState.Finished && powieState.Updates == 200 && powieState.LiveParticleCount == 0 &&
+                powieState.TotalSpawned == 29 && powie.IsQueuedForDeletion());
+            powie.Free();
+        }
+
+        // Preview stays idle and silent (no fuse clip, no cue, no ticking).
+        var previewHost = new ProbeHost(0x25u);
+        var preview = Actor.Spawn(ActorId.Parse("P_03"), catalog, library, 240f, 300f, 2,
+            aiEnabled: false, isPreview: true, host: previewHost, handle: 9102, parent: this);
+        Check("CherryBomb preview stays on anim_idle and plays no reverse_explosion cue",
+            preview.Sprite?.Body?.CurrentAnimation?.Name == "anim_idle" && previewHost.Cues.Count == 0);
+        RemoveChild(preview);
+        preview.Free();
+    }
+
+    private bool TexturePathsResolve(ReanimAssetLibrary library)
+    {
+        foreach (var (_, image) in ParticleCatalog.Default.Images)
+            if (LimbParticleTextures.Load(image.File, library) is null)
+                return false;
+        return true;
+    }
+
+    private static bool HasSymbol(ParticleEffectNode node, string symbol)
+    {
+        if (node.State is null)
+            return false;
+        var items = new List<ParticleRenderItem>();
+        node.State.FillRenderItems(items);
+        return items.Any(i => i.ImageSymbol == symbol);
+    }
+
+    // ------------------------------------------------------------ Wallnut
+
+    private void RunWallnutStages(ReanimAssetLibrary library, ActorCatalog catalog)
+    {
+        var host = new ProbeHost(0x44u) { Tick = 2000 };
+        var walnut = Actor.Spawn(ActorId.Parse("P_04"), catalog, library, 160f, 277f, 1,
+            aiEnabled: true, isPreview: false, host: host, handle: 9201, parent: this);
+        host.Actors[walnut.Handle] = walnut;
+        var sprite = walnut.Sprite!;
+        var body = sprite.Body!;
+        const string face = "anim_face";
+        const string cracked1 = "IMAGE_REANIM_WALLNUT_CRACKED1";
+        const string cracked2 = "IMAGE_REANIM_WALLNUT_CRACKED2";
+
+        Check("Wall-nut idle clip is anim_idle (0..16) at definition fps=12",
+            body.CurrentAnimation?.Name == "anim_idle" && body.Definition!.Fps == 12f);
+        var tex1 = body.Definition.GetTexture(cracked1);
+        var tex2 = body.Definition.GetTexture(cracked2);
+        Check("Wall-nut CRACKED1/2 aliases registered on the body reanim definition",
+            tex1 is not null && tex2 is not null && tex1.Texture.GetWidth() == 100 && tex2.Texture.GetWidth() == 100 &&
+            tex1.Texture.GetHeight() == 100 && tex2.Texture.GetHeight() == 100 && tex1.CelWidth == 100 && tex2.CelWidth == 100 &&
+            tex1.Texture.GetWidth() == body.Definition.GetTexture("IMAGE_REANIM_WALLNUT_BODY")!.Texture.GetWidth());
+        Check("CRACKED images come from the newly extracted Wallnut_cracked1/2.png files",
+            (tex1?.SourcePath ?? "").EndsWith("Wallnut_cracked1.png", StringComparison.OrdinalIgnoreCase) &&
+            (tex2?.SourcePath ?? "").EndsWith("Wallnut_cracked2.png", StringComparison.OrdinalIgnoreCase));
+        Check("Wall-nut anim_face track exists and draws the BODY image while idle frames 0..16 are current",
+            body.HasTrack(face) && body.IsTrackVisibleNow(face) && body.CurrentGlobalFrame is >= 0 and <= 16);
+        Check("Full health: no image override on anim_face", !sprite.HasTrackImageOverride(face));
+
+        var before = ChildrenOfType<ParticleEffectNode>().Count;
+        walnut.ApplyDamage(1334); // 4000 -> 2666: exactly 2/3 -> still pristine
+        walnut.SyncVisualFrame();
+        Check("HP 2666 (= max*2/3): still pristine, no override, no particle",
+            walnut.State.Health == 2666 && !sprite.HasTrackImageOverride(face) && ChildrenOfType<ParticleEffectNode>().Count == before);
+
+        walnut.ApplyDamage(1); // 2665 < 2666 -> CRACKED1 + one WALLNUT_EAT_LARGE
+        walnut.SyncVisualFrame();
+        Check("HP 2665 (< max*2/3): anim_face override -> IMAGE_REANIM_WALLNUT_CRACKED1",
+            walnut.State.Health == 2665 && sprite.HasTrackImageOverride(face) &&
+            body.TrackImageOverrides.TryGetValue(face, out var sym1) && sym1 == cracked1 &&
+            sprite.BodyDefinition!.GetTexture(sym1) is not null);
+        var effects1 = ChildrenOfType<ParticleEffectNode>();
+        var large1 = effects1.LastOrDefault(e => e.State?.Name == "wallnut_eat_large");
+        Check("Entering CRACKED1 emits exactly one wallnut_eat_large particle", effects1.Count == before + 1 && large1 is not null);
+        if (large1?.State is { } largeState)
+        {
+            Check($"Stage particle at plant+(40,10)=({largeState.CenterX},{largeState.CenterY}), ZIndex=row*10+4=14",
+                largeState.CenterX == 200f && largeState.CenterY == 287f && large1!.ZIndex == 14 && large1.GetParent() == this);
+            large1.SyncToHostTick(host.Tick + 12);
+            Check($"wallnut_eat_large renders IMAGE_WALLNUTPARTICLESLARGE after 12 updates (spawned={largeState.TotalSpawned}, live={largeState.LiveParticleCount})",
+                HasSymbol(large1, "IMAGE_WALLNUTPARTICLESLARGE") && largeState.TotalSpawned > 0);
+        }
+        walnut.SyncVisualFrame();
+        walnut.SyncVisualFrame();
+        Check("Repeated SyncVisualFrame in the same stage does not re-emit the stage particle",
+            ChildrenOfType<ParticleEffectNode>().Count == before + 1);
+
+        walnut.ApplyDamage(2665 - 1333); // -> 1333: exactly max/3 -> still CRACKED1, no new particle
+        walnut.SyncVisualFrame();
+        Check("HP 1333 (= max/3): still CRACKED1, no new particle",
+            walnut.State.Health == 1333 && body.TrackImageOverrides.TryGetValue(face, out var sym1333) && sym1333 == cracked1 &&
+            ChildrenOfType<ParticleEffectNode>().Count == before + 1);
+
+        walnut.ApplyDamage(1); // 1332 < 1333 -> CRACKED2 + second WALLNUT_EAT_LARGE
+        walnut.SyncVisualFrame();
+        Check("HP 1332 (< max/3): anim_face override -> IMAGE_REANIM_WALLNUT_CRACKED2",
+            walnut.State.Health == 1332 && body.TrackImageOverrides.TryGetValue(face, out var sym2) && sym2 == cracked2);
+        var effects2 = ChildrenOfType<ParticleEffectNode>();
+        Check("Entering CRACKED2 emits a second wallnut_eat_large particle (not periodic)",
+            effects2.Count == before + 2 && effects2.Count(e => e.State?.Name == "wallnut_eat_large") == 2);
+        walnut.ApplyDamage(100); // 1232 -> still CRACKED2, no third particle
+        walnut.SyncVisualFrame();
+        Check("Further damage inside CRACKED2 does not emit another particle",
+            walnut.State.Health == 1232 && body.TrackImageOverrides.TryGetValue(face, out var symStill) && symStill == cracked2 &&
+            ChildrenOfType<ParticleEffectNode>().Count == before + 2);
+
+        // Clear override path (health restored above 2666): AnimateNuts' else SetImageOverride(nullptr).
+        var healthProperty = typeof(ActorInstance).GetProperty("Health")!;
+        healthProperty.SetValue(walnut.State, 4000);
+        walnut.SyncVisualFrame();
+        Check("HP back to 4000 clears the anim_face override (no override key, authored BODY draws again)",
+            !sprite.HasTrackImageOverride(face) && !body.TrackImageOverrides.ContainsKey(face) && body.IsTrackVisibleNow(face));
+
+        // Plant::AnimateNuts eaten slowdown: rate 0.1 while RecentlyEatenCountdown > 0; resume 10..15.
+        walnut.State.RecentlyEatenCountdown = 25;
+        walnut.SyncVisualFrame();
+        var slowFps = body.Speed * body.Definition.Fps;
+        Check($"RecentlyEatenCountdown>0: body rate {slowFps:F3} fps = original 0.1 fps",
+            Mathf.Abs(slowFps - 0.1f) < 0.0005f && body.CurrentAnimation?.Name == "anim_idle");
+        walnut.State.RecentlyEatenCountdown = 0;
+        walnut.SyncVisualFrame();
+        var resumedFps = body.Speed * body.Definition.Fps;
+        Check($"Countdown expired: idle rate resumes in original RandRangeFloat(10,15) -> {resumedFps:F2} fps",
+            resumedFps >= 9.999f && resumedFps <= 15.001f && body.CurrentAnimation?.Name == "anim_idle");
+        walnut.SyncVisualFrame();
+        Check("Resume rate is stable across frames", Mathf.Abs(body.Speed * body.Definition.Fps - resumedFps) < 0.0001f);
+
+        // Chew particle event (WalkerComponent emits it with the eater mouth position).
+        var chewBefore = ChildrenOfType<ParticleEffectNode>().Count;
+        walnut.OnActorEvent(new ActorEvent(ActorEventType.ChewParticle, walnut.State.Handle, walnut.State.ActorId, 999,
+            0, 0, 0, 333f, 444f));
+        var effects3 = ChildrenOfType<ParticleEffectNode>();
+        var small = effects3.LastOrDefault(e => e.State?.Name == "wallnut_eat_small");
+        Check("ChewParticle event on the Wall-nut spawns wallnut_eat_small at the event position, ZIndex=44",
+            effects3.Count == chewBefore + 1 && small is not null && small.State!.CenterX == 333f &&
+            small.State.CenterY == 444f && small.ZIndex == 44 && small.GetParent() == this);
+        if (small?.State is { } smallState)
+        {
+            small.SyncToHostTick(host.Tick + 10);
+            Check($"wallnut_eat_small renders IMAGE_WALLNUTPARTICLESSMALL after 10 updates (spawned={smallState.TotalSpawned})",
+                HasSymbol(small, "IMAGE_WALLNUTPARTICLESSMALL") && smallState.TotalSpawned >= 1);
+        }
+
+        Check("Wall-nut cue list stayed empty through health-stage changes (no stage cues declared)",
+            host.Cues.Count == 0);
+        RemoveChild(walnut);
+        walnut.Free();
+    }
+
+
+    // ------------------------------------------------------------ real ActorSceneBridge integration
+
+    private sealed class ProbeSceneHost : IActorSceneHost
+    {
+        public int Tick { get; set; }
+        public BoardLayout Layout => new(TerrainKind.Day, 5);
+        public Mt19937 Rng { get; } = new(0x77u);
+        public List<ActorSceneEvent> Reports { get; } = new();
+        public List<string> Cues { get; } = new();
+        public List<ActorProjectileRequest> Projectiles { get; } = new();
+        public PlantTarget? TryFindPlantTarget(float worldX, int row) => null;
+        public void SpawnProjectile(ActorProjectileRequest request) => Projectiles.Add(request);
+        public void Report(ActorSceneEvent sceneEvent) => Reports.Add(sceneEvent);
+        public void PlayCue(string cue) => Cues.Add(cue);
+        public int NextRandom(int maxExclusive) => Rng.NextBelow(maxExclusive);
+        public void SpawnSun(int value, float worldX, float worldY) { }
+        public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY, float groundY, float startScale) { }
+    }
+
+    /// <summary>
+    /// Drives the production ActorSceneBridge (not just the Actor classes): real Spawn/Tick,
+    /// ReportActorEvent dispatch, pixel explosion request, ParticleEffectNode tick sync and
+    /// the Wall-nut chew cue/particle path through the bridge's ActorTarget.Definition.
+    /// </summary>
+    private void RunBridgeIntegration(LevelAssets assets, ActorCatalog catalog)
+    {
+        _ = catalog;
+        var layer = new Node2D { Name = "BridgeEntityLayer" };
+        AddChild(layer);
+        var sceneHost = new ProbeSceneHost { Tick = 5000 };
+        var bridge = new ActorSceneBridge(assets);
+        Check("bridge: renders visuals (catalog + reanim library) and has no error", bridge.RendersVisuals && bridge.Error is null);
+        bridge.Initialize(layer, sceneHost);
+
+        const int row = 2;
+        var plantX = (float)BoardGeometry.GridToPixelX(2);
+        var rowTop = (float)BoardGeometry.GridToPixelY(0, row, TerrainKind.Day);
+        var cherry = bridge.Spawn(new ActorSpawnRequest("P_03", plantX, rowTop - 3f, row, true, false, string.Empty, Array.Empty<string>()));
+        Check("bridge: P_03 spawned with a real handle", cherry.Id != 0);
+        Check("bridge: spawn cue reverse_explosion reached IActorSceneHost.PlayCue",
+            sceneHost.Cues.SequenceEqual(new[] { "reverse_explosion" }));
+
+        var cx = plantX + 40f;
+        var cy = rowTop - 3f + 40f;
+        float ZombieY(int r) => (float)BoardGeometry.GridToPixelY(0, r, TerrainKind.Day) - 40f;
+        var sameHit = bridge.Spawn(new ActorSpawnRequest("Z_01", cx + 79f, ZombieY(row), row, false, false, string.Empty, Array.Empty<string>()));
+        var sameMiss = bridge.Spawn(new ActorSpawnRequest("Z_01", cx + 80f, ZombieY(row), row, false, false, string.Empty, Array.Empty<string>()));
+        var upRowHit = bridge.Spawn(new ActorSpawnRequest("Z_01", cx - 160f, ZombieY(row - 1), row - 1, false, false, string.Empty, Array.Empty<string>()));
+        var downRowHit = bridge.Spawn(new ActorSpawnRequest("Z_01", cx + 60f, ZombieY(row + 1), row + 1, false, false, string.Empty, Array.Empty<string>()));
+        var rowPlus2 = bridge.Spawn(new ActorSpawnRequest("Z_01", cx, ZombieY(row + 2), row + 2, false, false, string.Empty, Array.Empty<string>()));
+        var rowMinus2 = bridge.Spawn(new ActorSpawnRequest("Z_01", cx, ZombieY(row - 2), row - 2, false, false, string.Empty, Array.Empty<string>()));
+
+        bool Alive(ActorSceneHandle h) => bridge.SnapshotActors().Any(s => s.Handle == h.Id && s.IsAlive);
+        for (var t = 5001; t <= 5099; t++) { sceneHost.Tick = t; bridge.Tick(t); }
+        Check("bridge: after 99 ticks CherryBomb is still alive and no zombie is hurt yet",
+            Alive(cherry) && Alive(sameHit) && Alive(sameMiss) && Alive(upRowHit) && Alive(downRowHit) &&
+            Alive(rowPlus2) && Alive(rowMinus2) && !sceneHost.Reports.Any(r => r.Kind == "explosion"));
+
+        sceneHost.Tick = 5100;
+        bridge.Tick(5100);
+        Check("bridge: tick 100 pixel explosion kills same-row boundary hit (dx=115 inclusive), row±1 hits",
+            !Alive(sameHit) && !Alive(upRowHit) && !Alive(downRowHit));
+        Check("bridge: tick 100 explosion leaves same-row miss (dx=116), row+2 and row-2 zombies alive",
+            Alive(sameMiss) && Alive(rowPlus2) && Alive(rowMinus2));
+        Check("bridge: CherryBomb actor is gone after the detonation tick", !Alive(cherry));
+        var explosionReport = sceneHost.Reports.LastOrDefault(r => r.Kind == "explosion");
+        Check($"bridge: explosion report carries pixel geometry + hits=3 ({explosionReport.Text})",
+            explosionReport.Text is not null && explosionReport.Text.Contains("hits=3") &&
+            explosionReport.Text.Contains("r=115") && explosionReport.Text.Contains("rows=±1"));
+        Check("bridge: cues cherrybomb + juicy delivered at detonation",
+            sceneHost.Cues.Count(c => c == "cherrybomb") == 1 && sceneHost.Cues.Count(c => c == "juicy") == 1);
+        var powieNode = layer.GetChildren().OfType<ParticleEffectNode>().LastOrDefault(n => n.State?.Name == "powie");
+        Check("bridge: Powie ParticleEffectNode parented under the entity layer and survives the removed CherryBomb actor",
+            powieNode is not null && powieNode.GetParent() == layer && GodotObject.IsInstanceValid(powieNode));
+        // ActorSceneBridge.Tick removes the handle and QueueFree()s the node on this tick; the
+        // node may still be listed until the frame ends (IsQueuedForDeletion), so accept both.
+        var leftover = layer.GetChildren().OfType<Actor>().FirstOrDefault(a => a.Handle == cherry.Id);
+        Check("bridge: CherryBomb Actor node is removed/queued-for-deletion from the entity layer; Powie node is still valid",
+            (leftover is null || leftover.IsQueuedForDeletion()) && powieNode is not null && GodotObject.IsInstanceValid(powieNode));
+        if (powieNode?.State is { } powieAfter)
+        {
+            // Bridge.Tick already syncs ParticleEffectNodes at the end of each tick: the effect
+            // spawned at tick 5100 has Updates 0 then; drive more bridge ticks and confirm growth.
+            var before = powieAfter.Updates;
+            for (var t = 5101; t <= 5110; t++) { sceneHost.Tick = t; bridge.Tick(t); }
+            Check($"bridge: SyncTickDrivenLimbParticles advances Powie by one Update per bridge tick ({before} -> {powieAfter.Updates})",
+                powieAfter.Updates == before + 10 && powieAfter.Updates == 10 && !powieAfter.Finished);
+        }
+
+        // ---- Wall-nut chew feedback through the real bridge (chewed target Definition in ActorTarget)
+        const int nutRow = 1;
+        var nutX = (float)BoardGeometry.GridToPixelX(1);
+        var nutTop = (float)BoardGeometry.GridToPixelY(0, nutRow, TerrainKind.Day);
+        var walnut = bridge.Spawn(new ActorSpawnRequest("P_04", nutX, nutTop - 3f, nutRow, true, false, string.Empty, Array.Empty<string>()));
+        var eater = bridge.Spawn(new ActorSpawnRequest("Z_01", nutX + 45f, ZombieY(nutRow), nutRow, true, false, string.Empty, Array.Empty<string>()));
+        var cuesBefore = sceneHost.Cues.Count(c => c == "chomp_soft");
+        for (var t = 5111; t <= 5250; t++) { sceneHost.Tick = t; bridge.Tick(t); }
+        var chewNodes = layer.GetChildren().OfType<ParticleEffectNode>().Where(n => n.State?.Name == "wallnut_eat_small").ToList();
+        Check($"bridge: chewing a Wall-nut emits chomp_soft (count={sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore}) and no plain chomp",
+            sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore >= 2 && !sceneHost.Cues.Contains("chomp"));
+        Check("bridge: chewing a Wall-nut spawns wallnut_eat_small ParticleEffectNodes under the entity layer at ZIndex 44",
+            chewNodes.Count >= 2 && chewNodes.All(n => n.GetParent() == layer && n.ZIndex == 44 && n.State!.Updates > 0));
+        var walnutSnap = bridge.SnapshotActors().FirstOrDefault(s => s.Handle == walnut.Id);
+        Check($"bridge: Wall-nut is being eaten via the real bridge (health={walnutSnap.Health} < 4000, alive)",
+            walnutSnap.IsAlive && walnutSnap.Health < 4000 && walnutSnap.Health > 0);
+
+        // Health-stage override + stage particle through the bridge's ApplyDamageToActor + Tick sync.
+        var largeBefore = layer.GetChildren().OfType<ParticleEffectNode>().Count(n => n.State?.Name == "wallnut_eat_large");
+        bridge.ApplyDamageToActor(walnut.Id, 1335, DamageKind.Normal); // crosses below max*2/3 -> CRACKED1
+        sceneHost.Tick++;
+        bridge.Tick(sceneHost.Tick);
+        var walnutActor = layer.GetChildren().OfType<Actor>().FirstOrDefault(a => a.Handle == walnut.Id);
+        Check("bridge: Wall-nut crossed to CRACKED1 after damage and anim_face override is set",
+            walnutActor?.Sprite is { } ws && ws.HasTrackImageOverride("anim_face") &&
+            ws.Body!.TrackImageOverrides.TryGetValue("anim_face", out var bridgeSym) && bridgeSym == "IMAGE_REANIM_WALLNUT_CRACKED1");
+        var largeAfter = layer.GetChildren().OfType<ParticleEffectNode>().Count(n => n.State?.Name == "wallnut_eat_large");
+        Check("bridge: crossing the threshold emitted one wallnut_eat_large node with Updates advancing each tick",
+            largeAfter == largeBefore + 1);
+
+        bridge.Clear();
+    }
+
+    private List<T> ChildrenOfType<T>() where T : Node =>
+        GetChildren().OfType<T>().Where(GodotObject.IsInstanceValid).ToList();
+
+    // ------------------------------------------------------------ stage screenshot
+
+    private void BuildStage()
+    {
+        var assets = new LevelAssets();
+        var library = assets.ReanimLibrary!;
+        var catalog = ActorCatalog.LoadEmbedded();
+        AddChild(new ColorRect { Name = "Background", Color = new Color(0.18f, 0.30f, 0.15f), Size = new Vector2(800, 600), ZIndex = -100 });
+        var host = new ProbeHost(0x24u) { Tick = 100 };
+        // Cherry fuse frames.
+        foreach (var (x, step) in new[] { (70f, 0), (200f, 5), (330f, 10) })
+        {
+            var cherry = Actor.Spawn(ActorId.Parse("P_03"), catalog, library, x, 110f, 0,
+                aiEnabled: true, isPreview: false, host: host, handle: 9300 + step, parent: this);
+            cherry.SetProcess(false);
+            var body = cherry.Sprite!.Body!;
+            body.AutoAdvance = false;
+            body.SeekFramePosition(step);
+            body.QueueRedraw();
+            var fuseLabel = new Label { Text = $"anim_explode f{step}", Position = new Vector2(x - 10, 192), Modulate = Colors.White, ZIndex = 90 };
+            fuseLabel.AddThemeFontSizeOverride("font_size", 14);
+            AddChild(fuseLabel);
+        }
+        // Powie at 10 updates (word + clouds).
+        var powieState = new ParticleEffectState(ParticleCatalog.Default.Systems["powie"], 590f, 110f, 0xC0FFEEu);
+        for (var i = 0; i < 10; i++) powieState.Step();
+        // Powie at Update 35 → word + spread clouds (right side).
+        var powieLate = new ParticleEffectState(ParticleCatalog.Default.Systems["powie"], 590f, 300f, 0xC0FFEEu);
+        for (var i = 0; i < 24; i++) powieLate.Step();
+        foreach (var (state, y) in new[] { (powieState, 110f), (powieLate, 300f) })
+        {
+            var node = new ParticleEffectNode { Name = "StagePowie", ZIndex = 45, ManualStep = true };
+            node.Configure(state, library, null, 0, tickDriven: false);
+            AddChild(node);
+        }
+        var powieLabel = new Label { Text = "Powie: updates 10 (top) / 24 (bottom)", Position = new Vector2(470, 398), Modulate = Colors.White, ZIndex = 90 };
+        powieLabel.AddThemeFontSizeOverride("font_size", 14);
+        AddChild(powieLabel);
+
+        // Wall-nut: pristine, cracked1, cracked2 (same real actors, healed via state).
+        foreach (var (x, hp, label) in new[] { (110f, 4000, "Wallnut 4000\nfresh (BODY)"), (250f, 2000, "Wallnut 2000\nCRACKED1 (<2666)"), (400f, 900, "Wallnut 900\nCRACKED2 (<1333)") })
+        {
+            var nut = Actor.Spawn(ActorId.Parse("P_04"), catalog, library, x, 330f, 3, aiEnabled: true, isPreview: false,
+                host: host, handle: 9400 + (int)x, parent: this);
+            if (hp < 4000) ActorSimulation.ApplyDamage(nut.State, 4000 - hp, DamageKind.Normal, host);
+            nut.SetProcess(false);
+            nut.SyncVisualFrame();
+            var body = nut.Sprite!.Body!;
+            body.AutoAdvance = false;
+            body.SeekFramePosition(8f);
+            body.QueueRedraw();
+            nut.Sprite.QueueRedraw();
+            var nutLabel = new Label { Text = label, Position = new Vector2(x - 52, 455), Modulate = Colors.White, ZIndex = 90 };
+            nutLabel.AddThemeFontSizeOverride("font_size", 14);
+            nutLabel.AddThemeFontSizeOverride("font_size", 13);
+            AddChild(nutLabel);
+        }
+        // One wallnut_eat_large particle at each cracked nut (real system, 12 updates).
+        foreach (var x in new[] { 250f, 400f })
+        {
+            var state = new ParticleEffectState(ParticleCatalog.Default.Systems["wallnut_eat_large"], x + 40f - 70f, 330f + 10f, x == 250f ? 0xBEEF1u : 0xBEEF2u);
+            for (var i = 0; i < 14; i++) state.Step();
+            var node = new ParticleEffectNode { Name = "StageLarge", ZIndex = 3 * 10 + 4, ManualStep = true };
+            node.Configure(state, library, null, 0, tickDriven: false);
+            AddChild(node);
+        }
+        // Small chew particle near a mouth point.
+        var smallState = new ParticleEffectState(ParticleCatalog.Default.Systems["wallnut_eat_small"], 565f, 420f, 0x5EEDu);
+        for (var i = 0; i < 12; i++) smallState.Step();
+        var smallNode = new ParticleEffectNode { Name = "StageSmall", ZIndex = 44, ManualStep = true };
+        smallNode.Configure(smallState, library, null, 0, tickDriven: false);
+        AddChild(smallNode);
+        var particleLabel = new Label { Text = "WALLNUT_EAT_LARGE (stage change)\nWALLNUT_EAT_SMALL (chew beat, right)", Position = new Vector2(500, 500), Modulate = Colors.White, ZIndex = 90 };
+        particleLabel.AddThemeFontSizeOverride("font_size", 14);
+        AddChild(particleLabel);
+    }
+
+    private async Task CaptureStageAsync()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var image = GetViewport().GetTexture().GetImage();
+        if (image is null) { GD.PrintErr("R24 SHOT FAILED null image"); GetTree().Quit(4); return; }
+        if (image.GetWidth() != 800 || image.GetHeight() != 600)
+            image.Resize(800, 600, Image.Interpolation.Bilinear);
+        var absolute = System.IO.Path.IsPathRooted(_shot) ? _shot : System.IO.Path.GetFullPath(System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), _shot));
+        var dir = System.IO.Path.GetDirectoryName(absolute);
+        if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+        var error = image.SavePng(absolute);
+        GD.Print($"R24 SHOT {absolute} error={error}");
+        GetTree().Quit(error == Error.Ok ? 0 : 5);
+    }
+
+    private void Check(string label, bool condition)
+    {
+        _checks++;
+        if (!condition) { _failures++; GD.PrintErr("R24 CHECK FAIL " + label); }
+        else GD.Print("R24 CHECK PASS " + label);
+    }
+}

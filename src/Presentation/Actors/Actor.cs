@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
@@ -25,6 +26,14 @@ public abstract partial class Actor : Node2D
     public string? IdleAnimationOverride { get; private set; }
     private bool _wasShotActive;
     private bool _animationsFrozen;
+    // Generic armor appearance state (r24-cone): last observed damage index for each
+    // layer and whether the one-shot depleted transition has run.
+    private int _helmetStage = -1;
+    private bool _helmetDepletedApplied;
+    private int _shieldStage = -1;
+    private bool _shieldDepletedApplied;
+    // Armor drops use their own deterministic stream, not the level/wave RNG.
+    private readonly Mt19937 _armorDropRng = new(0xC024u);
     public bool AnimationsFrozen => _animationsFrozen;
 
     public long Handle => State.Handle;
@@ -77,6 +86,7 @@ public abstract partial class Actor : Node2D
         Assets = assets;
         Host = host;
         IdleAnimationOverride = idleAnimation;
+        _armorDropRng.Seed(unchecked((uint)state.Handle * 2654435761u + (uint)(state.Row + 2) * 97u));
         Name = $"Actor_{state.ActorId.Value}_{state.Handle}";
         Position = new Vector2(state.X, state.Y);
         if (state.IsPreview)
@@ -88,7 +98,8 @@ public abstract partial class Actor : Node2D
             Sprite.Name = "Sprite";
             AddChild(Sprite);
             Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance,
-                state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow);
+                state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow,
+                state.Definition.ArmorAppearance);
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
@@ -136,6 +147,7 @@ public abstract partial class Actor : Node2D
         Sprite?.SetShadowVisible(State.IsAlive);
 
         ApplyVisualState();
+        ApplyArmorAppearance();
 
         var shoot = State.Definition.Shoot;
         var shotActive = State.ShotActive && shoot is not null;
@@ -151,6 +163,117 @@ public abstract partial class Actor : Node2D
             if (State.ShotReleasePending)
                 ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
         }
+    }
+
+    /// <summary>
+    /// Zombie::GetHelmDamageIndex / GetShieldDamageIndex + TakeHelmDamage / TakeShieldDamage
+    /// + DropHelm / DropShield presentation (r24-assets-evidence/ref/Zombie.cpp:5804-5864,
+    /// 7624-7807). Reads the live armor health from ActorInstance every visual sync; stage
+    /// thresholds, override symbols/files, hides/restores and the drop particle all come
+    /// from Definition.ArmorAppearance. No actor, legacy or level id is consulted.
+    /// </summary>
+    private void ApplyArmorAppearance()
+    {
+        if (Sprite is null || State.Definition.ArmorAppearance is not { } armor)
+            return;
+        ApplyArmorLayer(armor.Helmet, "helmet", State.HelmetHealth, State.HelmetMaxHealth,
+            ref _helmetStage, ref _helmetDepletedApplied);
+        ApplyArmorLayer(armor.Shield, "shield", State.ShieldHealth, State.ShieldMaxHealth,
+            ref _shieldStage, ref _shieldDepletedApplied);
+    }
+
+    private void ApplyArmorLayer(ArmorLayerAppearanceDefinition? layer, string slot, int health, int maxHealth,
+        ref int appliedStage, ref bool depletedApplied)
+    {
+        if (layer is null || Sprite is null || maxHealth <= 0)
+            return;
+        if (health <= 0)
+        {
+            if (!depletedApplied)
+            {
+                depletedApplied = true;
+                ApplyArmorDepleted(layer, slot);
+            }
+            return;
+        }
+        if (depletedApplied)
+            return;
+
+        var damageIndex = layer.DamageIndexFor(health, maxHealth);
+        if (damageIndex == appliedStage)
+            return;
+        appliedStage = damageIndex;
+        if (damageIndex <= 0)
+            return;
+        if (layer.FindStage(damageIndex) is not { } stage || string.IsNullOrWhiteSpace(stage.ImageSymbol))
+        {
+            GD.PushWarning($"ARMOR {slot}: no stage {damageIndex} image declared for {State.ActorId.Value}");
+            return;
+        }
+        if (!Sprite.SetTrackImageOverride(layer.Track, stage.ImageSymbol))
+            GD.PushWarning($"ARMOR {slot}: image override '{stage.ImageSymbol}' on track '{layer.Track}' failed for {State.ActorId.Value}");
+    }
+
+    private void ApplyArmorDepleted(ArmorLayerAppearanceDefinition layer, string slot)
+    {
+        if (Sprite is null || layer.Depleted is not { } depleted)
+            return;
+        // Original order: hide the armor track prefix permanently, show the underlying
+        // tracks (anim_hair), then add the drop particle at the armor track centre.
+        Sprite.HideTracksWithPrefixLocked(depleted.HideTrackPrefixes);
+        Sprite.HideTracksLocked(depleted.HideTracks);
+        Sprite.ShowTracksWithPrefix(depleted.ShowTrackPrefixes);
+        var track = string.IsNullOrWhiteSpace(depleted.ParticleTrack) ? layer.Track : depleted.ParticleTrack;
+        SpawnArmorDropParticle(depleted.Particle, track, slot);
+    }
+
+    /// <summary>
+    /// Original DropHelm: AddPvzpParticle(GetTrackPosition(armorTrack), mRenderOrder + 1).
+    /// The particle belongs to the app particle layer, not to the walking actor: it is
+    /// parented beside the actor and samples Host.Tick so it survives actor death and
+    /// advances identically at every render FPS.
+    /// </summary>
+    private void SpawnArmorDropParticle(LimbParticleDefinition? spec, string track, string slot)
+    {
+        if (spec is null || Sprite is null)
+            return;
+        var texture = LimbParticleTextures.Load(spec.Image, Assets);
+        if (texture is null)
+        {
+            GD.PushWarning($"ARMOR {slot}: drop particle texture missing: {spec.Image}");
+            return;
+        }
+
+        var local = Vector2.Zero;
+        // Same contract as ZombieActor's limb drops: GetTrackCenterLocal mirrors the
+        // original GetTrackPosition (track pivot including the image half-cel).
+        if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
+            local = body.GetTrackCenterLocal(track);
+        var scaled = new Vector2(local.X * Sprite.Scale.X, local.Y * Sprite.Scale.Y);
+        var world = IsInsideTree() && Sprite.IsInsideTree()
+            ? Sprite.ToGlobal(local)
+            : new Vector2(State.X, State.Y) + Sprite.Position + scaled;
+
+        var node = new LimbParticleNode
+        {
+            Name = $"ArmorDropParticle_{slot}_{track}",
+            ManualStep = false,
+        };
+        node.Configure(texture, LimbParticleState.Spawn(spec, world.X, world.Y, _armorDropRng));
+        node.ConfigureTickDriven(Host, Host.Tick);
+
+        var parent = GetParent();
+        if (parent is not null)
+        {
+            parent.AddChild(node);
+            node.GlobalPosition = world;
+        }
+        else
+        {
+            AddChild(node);
+            node.Position = world - new Vector2(State.X, State.Y);
+        }
+        node.ZIndex = ZIndex + 1;
     }
 
     public virtual void ApplyVisualState() { }

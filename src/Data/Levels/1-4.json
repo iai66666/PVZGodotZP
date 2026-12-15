@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 4,
   "id": "1-4",
   "area": 1,
@@ -8,7 +8,13 @@
   "terrain": {
     "kind": "day",
     "rows": 5,
-    "playableRows": []
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "seedBank": {
@@ -226,10 +232,210 @@
     "label": "Level 1-4"
   },
   "presentation": {
-    "background": "background1.jpg",
+    "background": "background1unsodded.jpg",
     "backgroundOffsetX": -220,
-    "victoryArt": "victory_1_4_todo.png",
-    "gameOverArt": "gameover_1_2.png"
+    "seedBankSlots": 4
   },
-  "nextLevel": "1-5"
+  "background": {
+    "texture": "background1unsodded.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 10380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_bucket",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 8550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [
+      0,
+      4
+    ],
+    "sodRows": [
+      {
+        "row": 1,
+        "texture": "sod3row_masked.png",
+        "x": 15,
+        "y": 149,
+        "width": 771,
+        "height": 355,
+        "static": true
+      },
+      {
+        "row": 2,
+        "texture": "sod3row_masked.png",
+        "x": 15,
+        "y": 149,
+        "width": 771,
+        "height": 355,
+        "static": true
+      },
+      {
+        "row": 3,
+        "texture": "sod3row_masked.png",
+        "x": 15,
+        "y": 149,
+        "width": 771,
+        "height": 355,
+        "static": true
+      }
+    ],
+    "mowerEntryTicks": 550,
+    "sodRoll": {
+      "startTick": 6000,
+      "endTick": 8000,
+      "reanim": "SodRoll",
+      "x": -3,
+      "y": -198,
+      "layer": "top",
+      "order": 0,
+      "foley": "digger_zombie.ogg",
+      "foleyVolumeDb": -3
+    },
+    "extraSodRolls": [
+      {
+        "startTick": 6000,
+        "endTick": 8000,
+        "reanim": "SodRoll",
+        "x": -3,
+        "y": 203,
+        "layer": "top",
+        "order": 0,
+        "foley": "",
+        "foleyVolumeDb": -3
+      }
+    ],
+    "particles": [
+      {
+        "effect": "sod_roll",
+        "x": 32,
+        "y": 150,
+        "layer": "top",
+        "order": 1
+      },
+      {
+        "effect": "sod_roll",
+        "x": 32,
+        "y": 551,
+        "layer": "top",
+        "order": 1
+      }
+    ],
+    "reveals": [
+      {
+        "texture": "background1.jpg",
+        "x": 12,
+        "y": 0,
+        "sourceX": 232,
+        "sourceY": 0,
+        "sourceWidth": 773,
+        "sourceHeight": 600
+      }
+    ]
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "nextLevel": "1-5",
+  "reward": {
+    "kind": "shovel",
+    "seeds": [],
+    "money": 0,
+    "dropTexture": "Shovel_hi_res.png",
+    "dropScale": 0.5,
+    "fade": "white",
+    "awardMusic": "zen_garden",
+    "awardTitleKey": "GOT_SHOVEL",
+    "awardNameKey": "SHOVEL",
+    "awardDescriptionKey": "SHOVEL_DESCRIPTION",
+    "awardArt": "Shovel_hi_res.png",
+    "awardArtX": 342,
+    "awardArtY": 137,
+    "awardArtScale": 1,
+    "unlockIds": [
+      "SHOVEL"
+    ]
+  }
 }

@@ -35,6 +35,22 @@ public sealed class StreetPreviewPlan
 
     /// <summary>各类型候选数量（不含旗手）。</summary>
     public IReadOnlyDictionary<int, int> CandidateCounts { get; init; } = new Dictionary<int, int>();
+
+    /// <summary>多类型街景（streetZombies.types）的逐类型派生结果；单类型兼容路径也会有一项。</summary>
+    public IReadOnlyList<StreetPreviewEntry> Entries { get; init; } = Array.Empty<StreetPreviewEntry>();
+
+    /// <summary>按原版类型顺序展开后的每个预览槽 ActorId（长度 == Count）。</summary>
+    public IReadOnlyList<string> ActorIds { get; init; } = Array.Empty<string>();
+}
+
+/// <summary>街景预览中某一僵尸类型的派生数量（原版 floor(c*10/total)，夹在 1..c）。</summary>
+public sealed class StreetPreviewEntry
+{
+    public string ActorId { get; init; } = string.Empty;
+    public int TypeIndex { get; init; } = -1;
+    public int Count { get; init; }
+    public int DerivedCount { get; init; }
+    public int CandidateCount { get; init; }
 }
 
 /// <summary>
@@ -59,6 +75,66 @@ public static class StreetPreviewInterpreter
         ArgumentNullException.ThrowIfNull(waves);
         ArgumentNullException.ThrowIfNull(data);
 
+        if (street.Types is { Count: > 0 })
+        {
+            if (street.Count is not null)
+                throw new InvalidOperationException(
+                    "streetZombies.count override is only supported for the single-type streetZombies path; " +
+                    "remove count or types");
+
+            // Original CutScene::PlaceStreetZombies counts every non-flag candidate type from
+            // the composed wave list, then per type places clamp(floor(c*10/total), 1, c)
+            // preview zombies in ascending ZombieType order. Resolve explicit names but keep
+            // that ordering and the single shared total (all candidate types).
+            var resolvedTypes = new List<ZombieDef>();
+            var seenTypes = new HashSet<int>();
+            foreach (var identifier in street.Types)
+            {
+                var streetZombie = ResolveStreetZombie(identifier, data);
+                if (seenTypes.Add(streetZombie.TypeIndex))
+                    resolvedTypes.Add(streetZombie);
+            }
+            resolvedTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
+
+            var composedCandidates = CollectPreviewableCandidates(waves, data, seed);
+            var countsByType = new Dictionary<int, int>();
+            foreach (var candidateType in composedCandidates)
+                countsByType[candidateType] = countsByType.GetValueOrDefault(candidateType) + 1;
+            var totalCandidates = composedCandidates.Count;
+            var entries = new List<StreetPreviewEntry>(resolvedTypes.Count);
+            foreach (var entryZombie in resolvedTypes)
+            {
+                var entryCandidateCount = countsByType.GetValueOrDefault(entryZombie.TypeIndex);
+                var entryDerivedCount = entryCandidateCount == 0
+                    ? 0
+                    : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * PreviewCapacity / totalCandidates));
+                entries.Add(new StreetPreviewEntry
+                {
+                    ActorId = EffectiveActorId(entryZombie),
+                    TypeIndex = entryZombie.TypeIndex,
+                    Count = entryDerivedCount,
+                    DerivedCount = entryDerivedCount,
+                    CandidateCount = entryCandidateCount,
+                });
+            }
+            var previewActorIds = entries.SelectMany(entry => Enumerable.Repeat(entry.ActorId, entry.Count)).ToArray();
+            return new StreetPreviewPlan
+            {
+                ActorId = entries.Count > 0 ? entries[0].ActorId : string.Empty,
+                TypeIndex = entries.Count > 0 ? entries[0].TypeIndex : -1,
+                Capacity = PreviewCapacity,
+                Count = previewActorIds.Length,
+                DerivedCount = previewActorIds.Length,
+                IsDataOverride = false,
+                CandidateCount = entries.Sum(entry => entry.CandidateCount),
+                TotalCandidateCount = totalCandidates,
+                CandidateTypeIndices = composedCandidates.ToArray(),
+                CandidateCounts = countsByType,
+                Entries = entries,
+                ActorIds = previewActorIds,
+            };
+        }
+
         var zombie = ResolveStreetZombie(street.Type, data);
         if (street.Count is { } overrideCount)
         {
@@ -76,6 +152,15 @@ public static class StreetPreviewInterpreter
                 Count = overrideCount,
                 DerivedCount = 0,
                 IsDataOverride = true,
+                Entries = new[]
+                {
+                    new StreetPreviewEntry
+                    {
+                        ActorId = EffectiveActorId(zombie), TypeIndex = zombie.TypeIndex,
+                        Count = overrideCount, DerivedCount = 0,
+                    },
+                },
+                ActorIds = Enumerable.Repeat(EffectiveActorId(zombie), overrideCount).ToArray(),
             };
         }
 
@@ -101,6 +186,15 @@ public static class StreetPreviewInterpreter
             TotalCandidateCount = total,
             CandidateTypeIndices = candidates.ToArray(),
             CandidateCounts = counts,
+            Entries = new[]
+            {
+                new StreetPreviewEntry
+                {
+                    ActorId = EffectiveActorId(zombie), TypeIndex = zombie.TypeIndex,
+                    Count = derivedCount, DerivedCount = derivedCount, CandidateCount = candidateCount,
+                },
+            },
+            ActorIds = Enumerable.Repeat(EffectiveActorId(zombie), derivedCount).ToArray(),
         };
     }
 

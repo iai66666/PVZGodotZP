@@ -185,6 +185,6 @@ public class LevelInterpreterTests
         Assert.Equal("1-3", plan.Id);
         Assert.Equal(8, plan.Waves.WaveCount);
         Assert.Equal(BoardGeometry.RowsFor(plan.Terrain), plan.Rows);
-        Assert.Equal(5, plan.PlayableRows.Count);
+        Assert.Equal(new[] { 1, 2, 3 }, plan.PlayableRows);
     }
 }

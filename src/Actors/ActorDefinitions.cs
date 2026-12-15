@@ -102,6 +102,13 @@ public sealed class ActorDefinition
     public AppearanceDefinition? Appearance { get; set; }
 
     /// <summary>
+    /// Original zombie armor damage-stage appearance (helmet then shield). Null keeps the
+    /// legacy static armor art. Thresholds, track image overrides and the depleted drop
+    /// contract are data; presentation only reads HelmetHealth/ShieldHealth from the state.
+    /// </summary>
+    public ArmorAppearanceDefinition? ArmorAppearance { get; set; }
+
+    /// <summary>
     /// Original body damage thresholds. Zombie::UpdateDamageStates @0x52A470:
     /// mBodyHealth &lt; 2/3 mBodyMaxHealth drops the arm (and mBodyHealth must be &gt; 0);
     /// mBodyHealth &lt; 1/3 mBodyMaxHealth drops the head. Only actors with this block
@@ -119,6 +126,18 @@ public sealed class ActorDefinition
     /// zombie). Null keeps the normal-death fallback.
     /// </summary>
     public MowerSquashDefinition? MowerSquash { get; set; }
+
+    /// <summary>
+    /// Generic health-stage appearance (r24). Thresholds, track image overrides, stage-change
+    /// particle and the eaten slowdown all come from data (Wall-nut CRACKED1/2, Plant::AnimateNuts).
+    /// </summary>
+    public HealthStagesDefinition? HealthStages { get; set; }
+
+    /// <summary>
+    /// Feedback when a zombie chews this actor (r24): alternate chew cue + mouth particle
+    /// selected by the TARGET plant (Wall-nut: FOLEY_CHOMP_SOFT + WALLNUT_EAT_SMALL). Null = "chomp".
+    /// </summary>
+    public ChewFeedbackDefinition? ChewFeedback { get; set; }
 
     public List<ComponentDefinition> Components { get; set; } = new();
 
@@ -328,6 +347,113 @@ public sealed class AppearanceDefinition
 
     /// <summary>Tracks that can never be shown (mustache cheat is out of scope).</summary>
     public List<string> ForcedHiddenTracks { get; set; } = new();
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Original generic armor-stage appearance (Zombie::GetHelmDamageIndex / GetShieldDamageIndex,
+/// TakeHelmDamage / TakeShieldDamage, DropHelm / DropShield). Each layer is optional so an
+/// actor only opts into the behavior it declares in actors.json; no actor or level id is used.
+/// Evidence: work/pvz_research/rebuild/r24-assets-evidence/ref/Zombie.cpp:5804-5864,7624-7807.
+/// </summary>
+public sealed class ArmorAppearanceDefinition
+{
+    /// <summary>mHelmHealth / mHelmMaxHealth layer (GetHelmDamageIndex, TakeHelmDamage, DropHelm).</summary>
+    public ArmorLayerAppearanceDefinition? Helmet { get; set; }
+
+    /// <summary>mShieldHealth / mShieldMaxHealth layer (GetShieldDamageIndex, TakeShieldDamage).</summary>
+    public ArmorLayerAppearanceDefinition? Shield { get; set; }
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+public sealed class ArmorLayerAppearanceDefinition
+{
+    /// <summary>Reanim body track whose image is swapped by the damage stages (e.g. anim_cone).</summary>
+    public string Track { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Damage-index stages in original GetHelmDamageIndex units: 1 at &lt; 2/3 max, 2 at
+    /// &lt; 1/3 max, 0 at full armor. The thresholds are stored on each stage as rational
+    /// "health below numerator/denominator of max" using the original integer division.
+    /// </summary>
+    public List<ArmorStageAppearanceDefinition> Stages { get; set; } = new();
+
+    /// <summary>Applied once when the layer reaches zero health (original DropHelm/DropShield).</summary>
+    public ArmorDepletedDefinition? Depleted { get; set; }
+
+    public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 0 = pristine, 1 = damaged, 2 = heavily damaged. Matches the original comparisons
+    /// mHelmHealth &lt; mHelmMaxHealth * 2 / 3 and &lt; mHelmMaxHealth / 3; zero is the
+    /// depleted transition, not a visual stage.
+    /// </summary>
+    public int DamageIndexFor(int health, int maxHealth)
+    {
+        if (health <= 0 || maxHealth <= 0)
+            return 0;
+        var index = 0;
+        foreach (var stage in Stages)
+        {
+            if (stage.DamageIndex > index && stage.Matches(health, maxHealth))
+                index = stage.DamageIndex;
+        }
+        return index;
+    }
+
+    public ArmorStageAppearanceDefinition? FindStage(int damageIndex)
+    {
+        foreach (var stage in Stages)
+        {
+            if (stage.DamageIndex == damageIndex)
+                return stage;
+        }
+        return null;
+    }
+}
+
+public sealed class ArmorStageAppearanceDefinition
+{
+    /// <summary>Original getter result: 1 (below 2/3) or 2 (below 1/3).</summary>
+    public int DamageIndex { get; set; }
+
+    /// <summary>health &lt; (maxHealth * numerator) / denominator, with integer division.</summary>
+    public int HealthBelowNumerator { get; set; }
+    public int HealthBelowDenominator { get; set; } = 1;
+
+    /// <summary>Reanim image symbol passed to SetImageOverride on the layer track.</summary>
+    public string ImageSymbol { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional image file relative to the reanim asset root. Required when the symbol is
+    /// absent from the stock reanim images map (e.g. cone2/cone3); registered with
+    /// ReanimAssetLibrary.RegisterImageAlias before the override is applied.
+    /// </summary>
+    public string ImageFile { get; set; } = string.Empty;
+
+    public bool Matches(int health, int maxHealth) =>
+        maxHealth > 0 && health > 0 && HealthBelowDenominator > 0 &&
+        health < ((long)maxHealth * HealthBelowNumerator) / HealthBelowDenominator;
+}
+
+/// <summary>
+/// Original DropHelm/DropShield visual side effects: hide the armor prefix for good,
+/// restore the hair tracks under it, then spawn the armor particle at the armor track's
+/// GetTrackPosition centre (mRenderOrder + 1).
+/// </summary>
+public sealed class ArmorDepletedDefinition
+{
+    public List<string> HideTracks { get; set; } = new();
+    public List<string> HideTrackPrefixes { get; set; } = new();
+    public List<string> ShowTrackPrefixes { get; set; } = new();
+
+    /// <summary>Track whose centre is the particle origin; empty falls back to the layer track.</summary>
+    public string ParticleTrack { get; set; } = string.Empty;
+
+    /// <summary>Particle contract (same fields as limb drops; e.g. ZombieTrafficCone).</summary>
+    public LimbParticleDefinition? Particle { get; set; }
 
     public string Evidence { get; set; } = string.Empty;
 }
@@ -758,6 +884,20 @@ public sealed class ComponentDefinition
 
     public string GetString(string name, string fallback) =>
         TryGet(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : fallback;
+
+    /// <summary>Reads an optional JSON array of strings (e.g. fuseExplosion.detonationCues).</summary>
+    public List<string> GetStringList(string name)
+    {
+        var list = new List<string>();
+        if (!TryGet(name, out var value) || value.ValueKind != JsonValueKind.Array)
+            return list;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } text)
+                list.Add(text);
+        }
+        return list;
+    }
 }
 
 public sealed class ProjectileDefinition
@@ -779,5 +919,101 @@ public sealed class ProjectileDefinition
     public string Tint { get; set; } = "#FFFFFFFF";
     public string Reanim { get; set; } = string.Empty;
     public string Animation { get; set; } = string.Empty;
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Generic health-threshold appearance contract (r24). Original evidence: Plant::AnimateNuts
+/// (EN 1.0.0.1051 0x464480, work/pvz_research/rebuild/source-13-14-evidence/ghidra_s1314_plant2.txt:329-404):
+/// while health &lt; max*2/3 the body track "anim_face" is overridden with CRACKED1, at
+/// health &lt; max/3 with CRACKED2; each override CHANGE emits one WALLNUT_EAT_LARGE particle
+/// at (mX+40, mY+10, renderOrder+4). While mRecentlyEatenCountdown &gt; 0 the body reanim runs
+/// at 0.1 fps; when it resumes (rate &lt; 1.0) RandRangeFloat(10,15) is rolled.
+/// Presentation only reads Definition.HealthStages and the live State.Health; no actor,
+/// legacy-id or level-id branch exists.
+/// </summary>
+public sealed class HealthStagesDefinition
+{
+    /// <summary>Most-damaged stage first (the original checks &lt; max/3 before &lt; max*2/3).</summary>
+    public List<HealthStageDefinition> Stages { get; set; } = new();
+
+    /// <summary>AnimateNuts body rate while RecentlyEatenCountdown &gt; 0 (original 0.1 fps). 0 = disabled.</summary>
+    public float EatenAnimationRateFps { get; set; }
+
+    /// <summary>Rate range rolled when the eaten slowdown ends (original RandRangeFloat(10,15) for Wall-nut).</summary>
+    public float ResumeAnimationRateMin { get; set; }
+    public float ResumeAnimationRateMax { get; set; }
+
+    public string Evidence { get; set; } = string.Empty;
+
+    public HealthStageDefinition? StageFor(int health, int maxHealth)
+    {
+        if (maxHealth <= 0)
+            return null;
+        foreach (var stage in Stages)
+        {
+            if (stage.Matches(health, maxHealth))
+                return stage;
+        }
+        return null;
+    }
+}
+
+public sealed class HealthStageDefinition
+{
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>health &lt; (maxHealth * numerator) / denominator, integer division as in the original.</summary>
+    public int HealthBelowNumerator { get; set; }
+    public int HealthBelowDenominator { get; set; } = 1;
+
+    /// <summary>Body reanim track whose image is overridden while this stage is active ("anim_face").</summary>
+    public string Track { get; set; } = string.Empty;
+
+    /// <summary>Reanim image symbol passed to SetImageOverride (IMAGE_REANIM_WALLNUT_CRACKED1/2).</summary>
+    public string ImageSymbol { get; set; } = string.Empty;
+
+    /// <summary>Image file relative to the reanim asset root, registered via RegisterImageAlias when not in the stock images map.</summary>
+    public string ImageFile { get; set; } = string.Empty;
+
+    /// <summary>Particle system name in particles.json emitted once on entering this stage (wallnut_eat_large).</summary>
+    public string Particle { get; set; } = string.Empty;
+    public float ParticleOffsetX { get; set; }
+    public float ParticleOffsetY { get; set; }
+    /// <summary>ZIndex added to State.Row*10 for the stage particle (original renderOrder + 4).</summary>
+    public int ParticleZOffset { get; set; }
+
+    /// <summary>Optional cue on entering this stage (AudioDirector cue name).</summary>
+    public string SoundCue { get; set; } = string.Empty;
+
+    public string Evidence { get; set; } = string.Empty;
+
+    public bool Matches(int health, int maxHealth) =>
+        maxHealth > 0 && HealthBelowDenominator > 0 &&
+        health < ((long)maxHealth * HealthBelowNumerator) / HealthBelowDenominator;
+}
+
+/// <summary>
+/// Feedback of the chewed actor (r24). Zombie::AnimateChewSound / AnimateChewEffect
+/// (PvZ-Portable Zombie.cpp:4830-4936; source-13-14): when the chew target is a Wall-nut the
+/// eat timed events (eat reanim normalized .14/.68) play FOLEY_CHOMP_SOFT and spawn
+/// PARTICLE_WALLNUT_EAT_SMALL at the eater's mouth (mPosX+37, mPosY+40+bodyY). The target's
+/// data selects both; null keeps the default "chomp" cue and no particle.
+/// </summary>
+public sealed class ChewFeedbackDefinition
+{
+    /// <summary>AudioDirector cue name played at each chew timed event (FOLEY_CHOMP_SOFT → "chomp_soft").</summary>
+    public string SoundCue { get; set; } = "chomp";
+
+    /// <summary>Particle system name in particles.json (wallnut_eat_small). Empty = no particle.</summary>
+    public string Particle { get; set; } = string.Empty;
+
+    /// <summary>Emitter position relative to the EATING zombie's actor origin.</summary>
+    public float EmitterOffsetX { get; set; }
+    public float EmitterOffsetY { get; set; }
+
+    /// <summary>ZIndex of the particle relative to the eating zombie's parent (RENDER_LAYER_PROJECTILE mapping = 44).</summary>
+    public int ParticleZIndex { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 }

@@ -16,6 +16,7 @@ public abstract partial class ActorSprite : Node2D
     private ReanimVisualDefinition? _visual;
     private MuzzleDefinition? _muzzle;
     private AppearanceDefinition? _appearance;
+    private ArmorAppearanceDefinition? _armorAppearance;
     private ShadowDefinition? _shadowSpec;
     private ActorShadow? _shadow;
     private string _bodyAnimation = string.Empty;
@@ -68,10 +69,12 @@ public abstract partial class ActorSprite : Node2D
         AppearanceDefinition? appearance,
         AttachmentDefinition? attachment,
         MuzzleDefinition? muzzle,
-        ShadowDefinition? shadow = null)
+        ShadowDefinition? shadow = null,
+        ArmorAppearanceDefinition? armorAppearance = null)
     {
         _visual = visual;
         _appearance = appearance;
+        _armorAppearance = armorAppearance;
         _muzzle = muzzle;
         _shadowSpec = shadow;
         _attachmentTrack = attachment?.Track ?? string.Empty;
@@ -85,6 +88,7 @@ public abstract partial class ActorSprite : Node2D
             BuildShadow(library);
 
         BodyDefinition = library.LoadDefinition(visual.Body);
+        RegisterArmorImageAliases(library);
         Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
         AddChild(Body);
 
@@ -312,6 +316,54 @@ public abstract partial class ActorSprite : Node2D
         changed |= Head?.SetTrackImageOverride(track, imageSymbol) ?? false;
         changed |= Companion?.SetTrackImageOverride(track, imageSymbol) ?? false;
         return changed;
+    }
+
+    /// <summary>Clear a SetTrackImageOverride on body/head/companion (health-stage exit).</summary>
+    public bool ClearTrackImageOverride(string track)
+    {
+        if (string.IsNullOrWhiteSpace(track))
+            return false;
+        var changed = Body?.ClearTrackImageOverride(track) ?? false;
+        changed |= Head?.ClearTrackImageOverride(track) ?? false;
+        changed |= Companion?.ClearTrackImageOverride(track) ?? false;
+        return changed;
+    }
+
+    /// <summary>True when a body/head/companion player currently keeps an image override for the track (tests).</summary>
+    public bool HasTrackImageOverride(string track)
+    {
+        if (string.IsNullOrWhiteSpace(track))
+            return false;
+        return (Body?.TrackImageOverrides.ContainsKey(track) ?? false) ||
+               (Head?.TrackImageOverrides.ContainsKey(track) ?? false) ||
+               (Companion?.TrackImageOverrides.ContainsKey(track) ?? false);
+    }
+
+    /// <summary>
+    /// Original armor stage images (cone2/cone3, bucket2/3, ...) are often absent from the
+    /// stock reanim images map. Register each declared file as an alias on the body
+    /// definition before the first sync; the same definition object is shared by all
+    /// players built from it. Data-driven: only Definition.ArmorAppearance is consulted.
+    /// </summary>
+    private void RegisterArmorImageAliases(ReanimAssetLibrary library)
+    {
+        if (_armorAppearance is null || BodyDefinition is null)
+            return;
+        RegisterArmorLayerAliases(library, _armorAppearance.Helmet);
+        RegisterArmorLayerAliases(library, _armorAppearance.Shield);
+    }
+
+    private void RegisterArmorLayerAliases(ReanimAssetLibrary library, ArmorLayerAppearanceDefinition? layer)
+    {
+        if (layer is null || BodyDefinition is null)
+            return;
+        foreach (var stage in layer.Stages)
+        {
+            if (string.IsNullOrWhiteSpace(stage.ImageSymbol) || string.IsNullOrWhiteSpace(stage.ImageFile))
+                continue;
+            if (!library.RegisterImageAlias(BodyDefinition, stage.ImageSymbol, stage.ImageFile))
+                GD.PushWarning($"ActorSprite: armor image '{stage.ImageSymbol}' -> '{stage.ImageFile}' was not registered for {Name}");
+        }
     }
 
     /// <summary>External preview hide list: persistent even if the appearance variant tries to reveal the track.</summary>

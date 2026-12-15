@@ -281,6 +281,19 @@ public partial class ReanimPlayer : Node2D
         return true;
     }
 
+    /// <summary>
+    /// Remove a SetImageOverride so the track draws its authored image again. Original
+    /// Plant::AnimateNuts clears the anim_face override when health is back at/above 2/3 max.
+    /// </summary>
+    public bool ClearTrackImageOverride(string trackName)
+    {
+        if (string.IsNullOrWhiteSpace(trackName) || !TrackImageOverrides.Remove(trackName))
+            return false;
+        QueueRedraw();
+        SyncAdditivePass();
+        return true;
+    }
+
     /// <summary>True when the track would currently submit a visible quad (respects hidden-track rules).</summary>
     public bool IsTrackVisibleNow(string trackName)
     {

@@ -295,33 +295,81 @@ public sealed class SunProducerComponent : IActorComponent
     }
 }
 
+/// <summary>
+/// Generic fused-detonation contract (r24). Evidence: PlantInitialize EN 1.0.0.1051 0x45db60
+/// (ghidra_s1314_plants.txt:436-442) and DoSpecial 0x4666a0 (ghidra_s1314_plant2.txt:33-52):
+/// in-play plant sets countdown=100, plays anim_explode as PLAY_ONCE_AND_HOLD, plays
+/// FOLEY_REVERSE_EXPLOSION; every 100 Hz tick decrements the countdown (FUN_00464410), and at
+/// zero DoSpecial plays FOLEY_CHERRYBOMB + FOLEY_JUICY, calls
+/// KillAllZombiesInRadius(mRow, mX+40, mY+40, 115, 1, burn=true, flags), adds PARTICLE_POWIE
+/// at (mX+40, mY+40) on RENDER_LAYER_TOP, shakes the board, then Die() on the same tick.
+/// All geometry, cues and the particle name are component params in actors.json; this class
+/// never inspects the actor / legacy / level id.
+/// </summary>
 public sealed class FuseExplosionComponent : IActorComponent
 {
     private readonly int _fuseTicks;
     private readonly int _damage;
-    private readonly int _radiusColumns;
-    private readonly int _radiusRows;
+    private readonly float _centerOffsetX;
+    private readonly float _centerOffsetY;
+    private readonly float _radiusPixels;
+    private readonly int _rowSpan;
+    private readonly string _fuseCue;
+    private readonly List<string> _detonationCues;
+    private readonly int _legacyRadiusColumns;
+    private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
     {
-        _fuseTicks = Math.Max(1, definition.GetInt("fuseTicks", 1200));
+        _fuseTicks = Math.Max(1, definition.GetInt("fuseTicks", 100));
         _damage = definition.GetInt("damage", 1800);
-        _radiusColumns = definition.GetInt("radiusColumns", 1);
-        _radiusRows = definition.GetInt("radiusRows", 1);
+        _centerOffsetX = definition.GetFloat("centerOffsetX", 40f);
+        _centerOffsetY = definition.GetFloat("centerOffsetY", 40f);
+        _radiusPixels = Math.Max(0f, definition.GetFloat("radiusPixels", 115f));
+        _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 1));
+        _fuseCue = definition.GetString("fuseCue", string.Empty);
+        _detonationCues = definition.GetStringList("detonationCues");
+        // Only used by legacy IActorHost implementations that do not override the pixel overload.
+        _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
 
     public string Type => "fuseExplosion";
+    public int FuseTicks => _fuseTicks;
+    public float RadiusPixels => _radiusPixels;
+    public int RowSpan => _rowSpan;
+    public bool Detonated => _detonated;
 
-    public void OnSpawn(ActorInstance actor, ActorContext context) => actor.StateTimer = _fuseTicks;
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        actor.StateTimer = _fuseTicks;
+        _detonated = false;
+        // PlantInitialize: only in-play plants play the reverse-explosion fuse foley; previews
+        // and AI-disabled actors stay silent and never tick this component.
+        if (!actor.IsPreview && actor.AiEnabled && _fuseCue.Length > 0)
+            context.Cue(_fuseCue);
+    }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
+        if (_detonated)
+            return;
         actor.StateTimer--;
         if (actor.StateTimer > 0)
             return;
-        context.Host.ExplosionRequest(actor, _damage, _radiusColumns, _radiusRows);
-        context.Report(ActorEventType.Explosion, 0, _damage, _radiusColumns, _radiusRows, actor.X, actor.Y);
-        context.Cue("cherry_bomb");
+        _detonated = true;
+        var centerX = actor.X + _centerOffsetX;
+        var centerY = actor.Y + _centerOffsetY;
+        foreach (var cue in _detonationCues)
+        {
+            if (cue.Length > 0)
+                context.Cue(cue);
+        }
+        var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
+            actor.Row, _legacyRadiusColumns, _rowSpan);
+        context.Host.ExplosionRequest(actor, in spec);
+        // Report drives the presentation Powie particle (State.Definition's detonationParticle)
+        // before RequestRemove; the particle node is parented beside the actor and outlives it.
+        context.Report(ActorEventType.Explosion, 0, _damage, (int)MathF.Round(_radiusPixels), _rowSpan, centerX, centerY);
         actor.RequestRemove();
     }
 }
@@ -655,15 +703,29 @@ public sealed class WalkerComponent : IActorComponent
         }
         if (!fired)
             return;
-        // AnimateChewSound: FOLEY_CHOMP id 5; AudioDirector's existing `chomp` cue is
-        // the random chomp.ogg/chomp2.ogg pair. AnimateChewEffect: plant flash = max(old,25).
-        context.Cue("chomp");
+        // AnimateChewSound: FOLEY_CHOMP normally; a Wall-nut/Tall-nut/Pumpkin target selects
+        // FOLEY_CHOMP_SOFT. The target's own ChewFeedback data names the cue (no actor id check).
+        // FindPlantTarget is evaluated for the cue; on a lethal-chew tick there is no target and
+        // the default chomp still plays. AnimateChewEffect refreshes the plant flash to max(old,25).
+        var hasFood = context.Host.TryGetPlantTarget(actor, out var food);
+        var feedback = hasFood ? food.Definition?.ChewFeedback : null;
+        var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : "chomp";
+        context.Cue(cue);
         // AnimateChewEffect needs a live chew target (FindPlantTarget); on a lethal-chew
         // tick the plant is already gone, so the sound still plays but no ChewEffect is sent.
-        if (!context.Host.TryGetPlantTarget(actor, out var food))
+        if (!hasFood)
             return;
         context.Host.ReportActorEvent(new ActorEvent(
             ActorEventType.ChewEffect, food.Handle, food.ActorId, actor.Handle, 25, 0, 0, food.X, food.Y));
+        // AnimateChewEffect (Zombie.cpp:4901-4934): a Wall-nut target also emits
+        // PARTICLE_WALLNUT_EAT_SMALL at the eater's mouth on every chew beat (mPosX+37,
+        // mPosY+40+bodyY). Target data supplies the system name and emitter offsets.
+        if (feedback is { Particle.Length: > 0 })
+        {
+            context.Host.ReportActorEvent(new ActorEvent(
+                ActorEventType.ChewParticle, food.Handle, food.ActorId, actor.Handle, 0, 0, 0,
+                actor.X + feedback.EmitterOffsetX, actor.Y + feedback.EmitterOffsetY));
+        }
     }
 
     /// <summary>

@@ -122,10 +122,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
             ? new LevelSceneMath.CameraTrack(keyframes, intro.Camera.Easing)
             : null;
         _introEndTick = _cameraTrack?.LastTick ?? 0;
-        _sodStartTick = definition.Lawn?.SodRoll?.StartTick ?? _introEndTick;
-        _sodEndTick = definition.Lawn?.SodRoll?.EndTick ?? _sodStartTick;
-        var hasSod = definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
-        _lawnEndTick = hasSod ? Math.Max(_introEndTick, _sodEndTick) + 550 : _introEndTick;
+        var lawn = definition.Lawn;
+        _sodStartTick = lawn?.SodRoll?.StartTick ?? _introEndTick;
+        _sodEndTick = lawn?.SodRoll?.EndTick ?? _sodStartTick;
+        var hasSod = lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
+        // Source CutScene total = intro (6000) + mower entry (mLawnMowerTime=550) + sodTime
+        // (2000 on first-time 1-1/1-2/1-4, 0 on 1-3). Timed data sodRoll is 6000..8000,
+        // so ReadyStart = max(introEnd, sodEnd) + mowerEntryTicks -> 8550 or 6550.
+        var mowerEntryTicks = lawn is null ? 0 : Math.Max(0, lawn.MowerEntryTicks);
+        _lawnEndTick = (hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick) + mowerEntryTicks;
         _readyStartTick = _lawnEndTick;
         var ready = definition.ReadySetPlant;
         _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
@@ -157,7 +162,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         Phase = _introEndTick > 0 && intro != null ? LevelPhase.Intro
             : ChooserEnabled ? LevelPhase.Chooser
-            : hasSod ? LevelPhase.LawnLay
+            : HasLawnLay ? LevelPhase.LawnLay
             : ready is { Enabled: true } ? LevelPhase.ReadySetPlant
             : LevelPhase.Battle;
         InitializeMowers();
@@ -205,6 +210,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public IReadOnlyList<string> AutoCardSeedIds => _autoCardSeedIds;
     public bool ReadySetPlantEnabled => Definition.ReadySetPlant is { Enabled: true };
     public bool HasSod => Definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
+    /// <summary>Post-intro lawn sequence exists: a timed sod reveal and/or a mower-entry tail</summary>
+    public bool HasLawnLay => _lawnEndTick > _introEndTick;
     public bool BattleMusicStarted => _battleMusicStarted;
     public bool PreviewMusicFaded => _previewFadeTriggered;
     public int HugeWaveCueCount { get; private set; }
@@ -494,7 +501,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 return 0f;
             // A sodded lawn without a roll timeline is already fully grown (static rows).
             if (lawn.SodRoll == null)
-                return lawn.SodRows.Count > 0 ? 1f : 0f;
+                return lawn.SodRows.Count > 0 || lawn.Reveals.Count > 0 ? 1f : 0f;
             if (Phase == LevelPhase.Chooser)
                 return 0f;
             // Normal-level reveals can start inside the intro timeline (first-time 1-2);
@@ -518,7 +525,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
                 return -87f;
-            var start = HasSod ? SodEndTick : _lawnEndTick;
+            // Source CutScene: seed bank slides on at 6000 + mSodTime (1-3: 6000..6250;
+            // 1-1/1-2/1-4: 8000..8250). With no timed roll SodEndTick == IntroEndTick.
+            var start = SodEndTick;
             var end = start + 250;
             if (TimelineTick <= start)
                 return -87f;
@@ -760,7 +769,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
             return int.MaxValue;
-        var sodEnd = HasSod ? SodEndTick : _lawnEndTick;
+        // Source TimeLawnMowerStart[row] = 6300 - 50*row, shifted by mSodTime when a sod
+        // reveal runs (1-3 mSodTime=0 -> 6150..6250; 1-1/1-2/1-4 -> 8100..8300 range).
+        var sodEnd = HasSod ? SodEndTick : _introEndTick;
         var start = sodEnd + (6300 - 50 * row) - 6000;
         return Math.Max(0, Math.Min(start, _battleStartTick - 100));
     }
@@ -884,7 +895,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             LogPhase(Phase, "intro end -> chooser wait");
             return;
         }
-        if (HasSod)
+        if (HasLawnLay)
         {
             Phase = LevelPhase.LawnLay;
             LogPhase(Phase, "intro end -> lawn lay");
@@ -900,7 +911,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _chooserSelected.Clear();
         _chooserSelected.AddRange(selected);
         LogResumeAction("chooser", items: selected);
-        if (HasSod)
+        if (HasLawnLay)
         {
             Phase = LevelPhase.LawnLay;
             LogPhase(Phase, "chooser confirmed -> lawn lay");
@@ -954,10 +965,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void SpawnPreviewActors(LevelStreetZombiesDefinition street)
     {
         _previewSpawned = true;
-        foreach (var slot in StreetSlots)
+        var actorIds = StreetPreview?.ActorIds ?? Array.Empty<string>();
+        for (var i = 0; i < StreetSlots.Count; i++)
         {
+            var slot = StreetSlots[i];
+            var actorId = i < actorIds.Count && !string.IsNullOrWhiteSpace(actorIds[i])
+                ? actorIds[i]
+                : street.Type;
             var request = new ActorSpawnRequest(
-                street.Type,
+                actorId,
                 slot.X,
                 slot.Y,
                 -2,
@@ -967,12 +983,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 street.HideTracks);
             _previewHandles.Add(Bridge.Spawn(request));
         }
-        GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} " +
+        var mix = StreetPreview is { Entries.Count: > 0 } previewPlan
+            ? string.Join(",", previewPlan.Entries.Select(entry =>
+                $"{entry.ActorId}x{entry.Count}(c={entry.CandidateCount})"))
+            : street.Type;
+        GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} types=[{mix}] " +
                  $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
                  $"hideTracks={street.HideTracks.Count}");
         GD.Print($"LEVEL street preview layout seed={_seed} count={StreetSlots.Count} " +
                  $"source={(StreetPreview?.IsDataOverride == true ? "override" : "waves")} " +
                  $"candidates={StreetPreview?.CandidateCount}/{StreetPreview?.TotalCandidateCount} " +
+                 $"candidateCounts=[{string.Join(",", (StreetPreview?.CandidateCounts ?? new Dictionary<int, int>()).OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"))}] " +
                  $"slots=[{string.Join(";", StreetSlots.Select(slot => $"({slot.Column},{slot.Row})@{slot.X},{slot.Y}"))}]");
     }
 
@@ -1206,12 +1227,33 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var lawn = Plan.Definition.Lawn;
         if (lawn != null)
         {
+            if (lawn.SodRows.Count > 0)
+            {
+                // 1-4 first-time: rows 0/4 are outside the static sod3row but become grass
+                // through the background1 reveal window; all five playable rows are plantable.
+                return Plan.PlayableRows.Contains(gridY) &&
+                       (lawn.SodRows.Any(row => row.Row == gridY) || LawnRevealCoversRow(lawn, gridY));
+            }
             if (lawn.UnsoddedRows.Contains(gridY))
                 return false;
-            if (lawn.SodRows.Count > 0)
-                return lawn.SodRows.Any(row => row.Row == gridY);
         }
         return Plan.PlayableRows.Contains(gridY);
+    }
+
+    private bool LawnRevealCoversRow(LevelLawnDefinition lawn, int row)
+    {
+        if (lawn.Reveals.Count == 0)
+            return false;
+        var leftEdge = BoardGeometry.GridToPixelX(0);
+        var rightEdge = BoardGeometry.GridToPixelX(BoardGeometry.Columns - 1) + BoardGeometry.ColumnWidth;
+        var top = BoardGeometry.GridToPixelY(0, row, Plan.Terrain);
+        var bottom = row + 1 < Plan.Rows
+            ? BoardGeometry.GridToPixelY(0, row + 1, Plan.Terrain)
+            : top + (Plan.Terrain is TerrainKind.Pool or TerrainKind.Fog ? BoardGeometry.RowHeightPool : BoardGeometry.RowHeightNormal);
+        return lawn.Reveals.Any(reveal =>
+            reveal.SourceWidth > 0 && reveal.SourceHeight > 0 &&
+            reveal.X <= leftEdge && reveal.X + reveal.SourceWidth >= rightEdge &&
+            reveal.Y <= top && reveal.Y + reveal.SourceHeight >= bottom);
     }
 
     private bool CanPlant(int slot, int gridX, int gridY)

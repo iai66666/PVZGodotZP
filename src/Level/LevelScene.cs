@@ -1811,12 +1811,17 @@ public partial class LevelScene : Control
                 break;
             case "lawn":
             case "lawnlay":
-                _runtime.SeekTo(Math.Min(_runtime.SodEndTick - 1, _runtime.SodStartTick + 1000));
+                if (_runtime.HasSod)
+                    _runtime.SeekTo(Math.Min(_runtime.SodEndTick - 1, _runtime.SodStartTick + 1000));
+                else if (_runtime.HasLawnLay)
+                    _runtime.SeekTo((_runtime.IntroEndTick + _runtime.LawnEndTick) / 2);
+                else
+                    _runtime.SeekTo(_runtime.ReadySetPlantStartTick);
                 break;
             case "ready":
                 if (_runtime.Phase == LevelPhase.Chooser)
                     ConfirmChooser(AllChooserPool());
-                else if (_runtime.HasSod && _runtime.Phase == LevelPhase.Intro)
+                else if (_runtime.HasLawnLay && _runtime.Phase == LevelPhase.Intro)
                 {
                     _runtime.SeekTo(_runtime.IntroEndTick);
                     if (_runtime.Phase == LevelPhase.Chooser)
@@ -2212,7 +2217,7 @@ public partial class LevelScene : Control
     /// Original LawnApp::CheckForGameEnd calls UpdatePlayerProfileForFinishingLevel as soon
     /// as the board completes, before AwardScreen is constructed (source-r12 §2.2). Advance
     /// the persistent profile here rather than on the NEXT LEVEL click: UserProfile.Level
-    /// becomes the next Adventure ordinal, reward seed IDs join Unlocks and the consumed
+    /// becomes the next Adventure ordinal, reward.GetUnlockIds() joins Unlocks and the consumed
     /// mid-level resume slot is cleared. The click only routes and stays idempotent.
     /// </summary>
     private bool PersistLevelCompletion(string source)
@@ -2229,9 +2234,9 @@ public partial class LevelScene : Control
             var added = new List<string>();
             if (nextOrdinal > profile.Level)
                 profile.Level = nextOrdinal;
-            foreach (var seed in _definition.Reward?.GetUnlockSeedIds() ?? Array.Empty<string>())
+            foreach (var unlockId in _definition.Reward?.GetUnlockIds() ?? Array.Empty<string>())
             {
-                var unlock = seed.Trim().ToUpperInvariant();
+                var unlock = unlockId.Trim().ToUpperInvariant();
                 if (unlock.Length == 0 ||
                     profile.Unlocks.Any(existing => string.Equals(existing, unlock, StringComparison.OrdinalIgnoreCase)))
                     continue;
@@ -2541,6 +2546,7 @@ public partial class LevelScene : Control
         public int Height;
         public List<int> Rows = new();
         public bool Static;
+        public bool ForceStatic;
     }
 
     /// <summary>
@@ -2550,11 +2556,13 @@ public partial class LevelScene : Control
     /// 19,265) and stays full-width; the larger strip is revealed left-to-right by
     /// SodProgress (sod3row at 15,149, width 0..771 linear). 1-1 has a single strip and
     /// keeps its row-2 reveal exactly as before.
+    /// Rows with static=true are always full strips (1-4 first-time sod3row); lawn.reveals
+    /// overlay clipped windows of another texture on top (1-4 background1 from source x=232).
     /// </summary>
     private void DrawLawnSod(CanvasItem canvas, float camera)
     {
         var lawn = _definition.Lawn;
-        if (lawn == null || lawn.SodRows.Count == 0)
+        if (lawn == null)
             return;
         var items = new List<SodLayerItem>();
         foreach (var row in lawn.SodRows)
@@ -2579,11 +2587,13 @@ public partial class LevelScene : Control
             }
             if (!item.Rows.Contains(row.Row))
                 item.Rows.Add(row.Row);
+            if (row.Static)
+                item.ForceStatic = true;
         }
 
         foreach (var item in items)
         {
-            item.Static = item.Rows.Any(row =>
+            item.Static = item.ForceStatic || item.Rows.Any(row =>
             {
                 var top = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
                 var bottom = top + CellHeight;
@@ -2617,6 +2627,23 @@ public partial class LevelScene : Control
             canvas.DrawTextureRectRegion(item.Texture,
                 new Rect2(item.X - camera, item.Y, reveal, item.Height),
                 new Rect2(0, 0, reveal, item.Height), Colors.White);
+        }
+
+        // Original Board::DrawBackdrop reveal window (1-4 first-time): the window grows
+        // linearly from the source rect's left edge with mSodPosition (0..1000).
+        foreach (var reveal in lawn.Reveals)
+        {
+            if (reveal.SourceWidth <= 0 || reveal.SourceHeight <= 0)
+                continue;
+            var texture = _assets.Texture(reveal.Texture);
+            if (texture == null)
+                continue;
+            var revealWidth = LevelSceneMath.SodRevealWidth(progress, reveal.SourceWidth);
+            if (revealWidth <= 0.5f)
+                continue;
+            canvas.DrawTextureRectRegion(texture,
+                new Rect2(reveal.X - camera, reveal.Y, revealWidth, reveal.SourceHeight),
+                new Rect2(reveal.SourceX, reveal.SourceY, revealWidth, reveal.SourceHeight), Colors.White);
         }
     }
 
@@ -3934,7 +3961,9 @@ public partial class LevelScene : Control
             var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
             var width = (texture?.GetWidth() ?? SeedPacketWidth) * reward.EffectiveDropScale * scale;
             var height = (texture?.GetHeight() ?? SeedPacketHeight) * reward.EffectiveDropScale * scale;
-            var center = LevelAwardPacketCenter(x, y);
+            // Coin::Draw non-seed path: the image is centred at coin origin + its data-driven
+            // offset (shovel: 20,20 = original mWidth/mHeight 80 -> 40 half minus 20).
+            var center = new Vector2(x + reward.EffectiveDropOffsetX, y + reward.EffectiveDropOffsetY);
             return new Rect2(center.X - width * 0.5f, center.Y - height * 0.5f, width, height);
         }
         var w = SeedPacketWidth * scale;
@@ -4085,7 +4114,7 @@ public partial class LevelScene : Control
             if (texture == null)
                 return;
             var size = new Vector2(texture.GetWidth(), texture.GetHeight()) * reward.EffectiveDropScale * scale;
-            var center = LevelAwardPacketCenter(x, y);
+            var center = new Vector2(x + reward.EffectiveDropOffsetX, y + reward.EffectiveDropOffsetY);
             canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
             return;
         }
@@ -4404,6 +4433,15 @@ public partial class LevelScene : Control
         else if (label != null)
         {
             canvas.DrawTextureRect(label, meter ? new Rect2(518, 572, 82, 28) : new Rect2(705, 572, 95, 28), false);
+        }
+        else
+        {
+            // Levels without extracted HUD label art (1-3/1-4 have no pak bitmap) still
+            // show the localized data label; same anchor/scale as the Chinese text path.
+            var fallbackLabelFont = _loc.HintFont ?? _fontSmall ?? _fontHint;
+            fallbackLabelFont?.DrawCenteredWithOutline(canvas, _loc.LevelLabel(_plan.Id),
+                meter ? new Vector2(559, 586) : new Vector2(750, 586), 0.55f,
+                new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
 
         var hintBand = _definition.Presentation?.HintBand;
@@ -4769,6 +4807,7 @@ public partial class LevelScene : Control
         {
             "GOT_TROPHY" => loc.IsChinese ? "你得到了一座奖杯！" : "YOU GOT A TROPHY!",
             "FOUND_NOTE" => loc.IsChinese ? "你发现了张便签：" : "YOU FOUND A NOTE!",
+            "GOT_SHOVEL" => loc.IsChinese ? "你得到一把铁铲！" : "You got the shovel!",
             _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
         };
         return loc.Text(key, fallback);
@@ -4786,6 +4825,26 @@ public partial class LevelScene : Control
 
     private static string AwardDescriptionFor(LevelLocalization loc, string seedId) =>
         loc.Text(seedId + "_TOOLTIP", string.Empty);
+
+    /// <summary>Named-item Award (DrawBottom line 2): localize Reward.AwardNameKey; key fallback if data missing.</summary>
+    private static string AwardItemNameFor(LevelLocalization loc, LevelRewardDefinition reward)
+    {
+        var key = reward.EffectiveAwardNameKey;
+        return loc.Text(key, AwardPlantNameFallback(key));
+    }
+
+    /// <summary>Named-item Award (DrawBottom line 3): localized Reward.AwardDescriptionKey, then literal Reward.Text.</summary>
+    private static string AwardItemDescriptionFor(LevelLocalization loc, LevelRewardDefinition reward)
+    {
+        var key = reward.EffectiveAwardDescriptionKey;
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            var localized = loc.Text(key, string.Empty);
+            if (!string.IsNullOrWhiteSpace(localized))
+                return localized;
+        }
+        return reward.Text;
+    }
 
     /// <summary>
     /// AwardScreen::DrawAwardSeed / DrawBottom (GOTY ref AwardScreen.cpp L264-286) with
@@ -4848,9 +4907,22 @@ public partial class LevelScene : Control
                 DrawAwardPacketFallback(canvas, seedId);
             }
         }
+        else if (reward != null && !string.IsNullOrWhiteSpace(reward.EffectiveAwardNameKey))
+        {
+            // Named special-item Award (GOTY AwardScreen::DrawBottom + native art coordinates).
+            // Shovel uses this generic data-driven path: GOT_SHOVEL / SHOVEL / SHOVEL_DESCRIPTION
+            // and Shovel_hi_res.png at the 116x125 native art position (342,137). Other named
+            // items can supply the same Reward fields without any level-id branch here.
+            var nameFont = _loc.IsChinese
+                ? _assets.Font("cn19") ?? _assets.Font("cn24b") ?? _fontSmall
+                : _assets.Font("DwarvenTodcraft18Yellow") ?? _fontSmall;
+            DrawFontBaselineCentered(canvas, nameFont, AwardItemNameFor(_loc, reward), 400f, 326f, 1f, Colors.White);
+            DrawAwardDescriptionBlock(canvas, descFont, AwardItemDescriptionFor(_loc, reward));
+            DrawAwardBannerArt(canvas, reward);
+        }
         else
         {
-            // Non-seed rewards (trophy / note): the Reward.DropTexture is the award art.
+            // Legacy generic non-seed page (trophy / note without named-item data): DropTexture + Text.
             DrawAwardIcon(canvas, reward, AwardPacketRect.GetCenter(), scaleCap: 2.5f);
             if (!string.IsNullOrWhiteSpace(reward?.Text))
                 DrawAwardDescriptionBlock(canvas, descFont, reward!.Text);
@@ -4904,6 +4976,22 @@ public partial class LevelScene : Control
         canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
     }
 
+    /// <summary>Draws the named-item Award art at its data-driven 800x600 coordinates. X defaults to
+    /// horizontal centring; Y defaults to the original DrawBottom special-item top (137).</summary>
+    private void DrawAwardBannerArt(CanvasItem canvas, LevelRewardDefinition reward)
+    {
+        var texture = _assets.TextureLocalized(reward.EffectiveAwardArt);
+        if (texture == null)
+            return;
+        var width = Math.Max(1, texture.GetWidth());
+        var height = Math.Max(1, texture.GetHeight());
+        var scale = reward.EffectiveAwardArtScale;
+        var size = new Vector2(width * scale, height * scale);
+        var x = reward.AwardArtX ?? (ReferenceWidth - size.X) * 0.5f;
+        var y = reward.EffectiveAwardArtY;
+        canvas.DrawTextureRect(texture, new Rect2(x, y, size.X, size.Y), false, Colors.White);
+    }
+
 
     /// <summary>2x runtime composition fallback if the live actor/reanim pose is unavailable
     /// (r21: SeedPacket_Larger + cached first frame ×1.0 + Pico129 cost ×2; no baked CN packet).</summary>
@@ -4922,14 +5010,14 @@ public partial class LevelScene : Control
             canvas.DrawTextureRect(glow, AwardPrimaryRect, false, Colors.White);
     }
 
-    /// <summary>AwardScreen::Draw final FillRect: white (normal plant award) alpha 255->0 over 180 updates.</summary>
+    /// <summary>AwardScreen::Draw final FillRect: Reward.Fade colour (white default, black for paper) alpha 255->0 over 180 updates.</summary>
     private void DrawAwardScreenFade(CanvasItem canvas)
     {
         if (_runtime.Phase != LevelPhase.Won)
             return;
         var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / (float)AwardScreenFadeTicks, 0f, 1f);
         if (fade > 0.001f)
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(1f, 1f, 1f, fade));
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), LevelAwardFadeColor(fade));
     }
 
     private void DrawChooser(CanvasItem canvas)
@@ -5488,8 +5576,8 @@ public partial class LevelScene : Control
             _awardSavedLevel == 3 && _awardNextLevelId == "1-3" && afterPersist.Level == 3 &&
             afterPersist.Unlocks.Contains("SUNFLOWER") && afterPersist.Unlocks.Contains("CHERRY_BOMB") &&
             afterPersist.Unlocks.Count == 2);
-        Check("12 NEXT LEVEL routes to still-pending 1-3 (never a dead button) and stays idempotent",
-            LevelSceneRoute.IsPendingMigration("1-3", _data) && !LevelSceneRoute.IsImplemented("1-3", _data) &&
+        Check("12 NEXT LEVEL routes to now-implemented 1-3 (never a dead button) and stays idempotent",
+            LevelSceneRoute.IsImplemented("1-3", _data) && !LevelSceneRoute.IsPendingMigration("1-3", _data) &&
             ResolveLevel("1-3").Id == "1-3" && _runtime.Phase == LevelPhase.Won);
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
         var afterClick = UserProfileStore.LoadOrCreate();
@@ -6918,8 +7006,10 @@ public partial class LevelScene : Control
             LevelSceneRoute.IsImplemented(_awardNextLevelId, _data) && !LevelSceneRoute.IsPendingMigration(_awardNextLevelId, _data) &&
             ResolveLevel(_awardNextLevelId).Id == "1-2" &&
             _runtime.Phase == LevelPhase.Won);
-        Check("1-3 stays pending migration after 1-2 (no unimplemented route is claimed)",
-            LevelSceneRoute.IsPendingMigration("1-3", _data) && !LevelSceneRoute.IsImplemented("1-3", _data) &&
+        Check("1-3/1-4 are implemented after 1-2; 1-5 stays pending migration",
+            LevelSceneRoute.IsImplemented("1-3", _data) && !LevelSceneRoute.IsPendingMigration("1-3", _data) &&
+            LevelSceneRoute.IsImplemented("1-4", _data) && !LevelSceneRoute.IsPendingMigration("1-4", _data) &&
+            LevelSceneRoute.IsPendingMigration("1-5", _data) && !LevelSceneRoute.IsImplemented("1-5", _data) &&
             ResolveLevel("1-3").Id == "1-3");
 
         // Keyboard activation (AwardScreen::KeyDown): fresh clean profile/runtime, Enter at Won.

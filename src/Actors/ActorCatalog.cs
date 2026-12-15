@@ -270,8 +270,49 @@ public sealed class ActorCatalog
             ValidateAnimation(actor, errors);
             ValidateComponents(actor, errors);
             ValidateAppearance(actor, errors);
+            ValidatePlantFeedback(actor, errors);
         }
 
+    }
+
+    /// <summary>
+    /// r24 data contracts: health-stage appearance (Wall-nut CRACKED1/2) and chew feedback
+    /// (chomp_soft + WALLNUT_EAT_SMALL). Particle names must resolve in the embedded
+    /// particles.json catalog; thresholds must be ordered most-damaged first.
+    /// </summary>
+    private static void ValidatePlantFeedback(ActorDefinition actor, List<string> errors)
+    {
+        if (actor.HealthStages is { } health)
+        {
+            if (health.EatenAnimationRateFps < 0f)
+                errors.Add($"{actor.Id} healthStages.eatenAnimationRateFps must be >= 0.");
+            if (health.ResumeAnimationRateMax > 0f && health.ResumeAnimationRateMax < health.ResumeAnimationRateMin)
+                errors.Add($"{actor.Id} healthStages.resumeAnimationRateMin must be <= max.");
+            var previous = 0d;
+            foreach (var stage in health.Stages)
+            {
+                if (stage.HealthBelowDenominator <= 0 || stage.HealthBelowNumerator <= 0)
+                    errors.Add($"{actor.Id} healthStages stage '{stage.Id}' needs positive below numerator/denominator.");
+                else
+                {
+                    var threshold = stage.HealthBelowNumerator / (double)stage.HealthBelowDenominator;
+                    if (threshold <= previous)
+                        errors.Add($"{actor.Id} healthStages stages must be ordered most-damaged (lowest threshold) first.");
+                    previous = threshold;
+                }
+                if (string.IsNullOrWhiteSpace(stage.Track) || string.IsNullOrWhiteSpace(stage.ImageSymbol))
+                    errors.Add($"{actor.Id} healthStages stage '{stage.Id}' needs track and imageSymbol.");
+                if (stage.Particle.Length > 0 && !ParticleCatalog.TryGet(stage.Particle, out _))
+                    errors.Add($"{actor.Id} healthStages stage '{stage.Id}' references unknown particle '{stage.Particle}'.");
+            }
+        }
+        if (actor.ChewFeedback is { } chew)
+        {
+            if (string.IsNullOrWhiteSpace(chew.SoundCue))
+                errors.Add($"{actor.Id} chewFeedback.soundCue must not be empty.");
+            if (chew.Particle.Length > 0 && !ParticleCatalog.TryGet(chew.Particle, out _))
+                errors.Add($"{actor.Id} chewFeedback references unknown particle '{chew.Particle}'.");
+        }
     }
 
     private void ValidateVisual(ActorDefinition actor, List<string> errors)
@@ -381,6 +422,13 @@ public sealed class ActorCatalog
                 case "fuseExplosion":
                     if (component.GetInt("fuseTicks", 0) <= 0)
                         errors.Add($"{actor.Id} fuseExplosion needs fuseTicks > 0.");
+                    if (component.GetFloat("radiusPixels", 0f) <= 0f)
+                        errors.Add($"{actor.Id} fuseExplosion needs radiusPixels > 0.");
+                    if (component.GetInt("rowSpan", -1) < 0)
+                        errors.Add($"{actor.Id} fuseExplosion needs rowSpan >= 0.");
+                    if (component.GetString("detonationParticle", string.Empty) is { Length: > 0 } detonationParticle &&
+                        !ParticleCatalog.TryGet(detonationParticle, out _))
+                        errors.Add($"{actor.Id} fuseExplosion references unknown particle '{detonationParticle}'.");
                     break;
                 case "proximityMine":
                     if (component.GetInt("armTicks", 0) <= 0)

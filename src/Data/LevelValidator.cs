@@ -1005,6 +1005,7 @@ public static class LevelValidator
 
         var reward = definition.Reward;
         CheckUniqueStrings(reward.Seeds, "$.reward.seeds", source, problems);
+        CheckUniqueStrings(reward.UnlockIds, "$.reward.unlockIds", source, problems);
         if (reward.Money is < 0 or > 999_999)
         {
             problems.Add(new LevelProblem(source, "$.reward.money",
@@ -1048,6 +1049,36 @@ public static class LevelValidator
         {
             problems.Add(new LevelProblem(source, "$.reward.dropScale",
                 $"dropScale {dropScale} outside 0..4 (must be > 0)"));
+        }
+
+        if (reward.DropOffsetX is { } dropOffsetX && (!float.IsFinite(dropOffsetX) || dropOffsetX is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropOffsetX",
+                $"dropOffsetX {dropOffsetX} outside -10000..10000"));
+        }
+
+        if (reward.DropOffsetY is { } dropOffsetY && (!float.IsFinite(dropOffsetY) || dropOffsetY is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropOffsetY",
+                $"dropOffsetY {dropOffsetY} outside -10000..10000"));
+        }
+
+        if (reward.AwardArtX is { } awardArtX && (!float.IsFinite(awardArtX) || awardArtX is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardArtX",
+                $"awardArtX {awardArtX} outside -10000..10000"));
+        }
+
+        if (reward.AwardArtY is { } awardArtY && (!float.IsFinite(awardArtY) || awardArtY is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardArtY",
+                $"awardArtY {awardArtY} outside -10000..10000"));
+        }
+
+        if (reward.AwardArtScale is { } awardArtScale && (!float.IsFinite(awardArtScale) || awardArtScale <= 0f || awardArtScale > 4f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardArtScale",
+                $"awardArtScale {awardArtScale} outside 0..4 (must be > 0)"));
         }
     }
 
@@ -1341,7 +1372,16 @@ public static class LevelValidator
 
         if (intro.StreetZombies is { } street)
         {
-            if (string.IsNullOrWhiteSpace(street.Type))
+            if (street.Types is { Count: > 0 })
+            {
+                CheckUniqueStrings(street.Types, "$.intro.streetZombies.types", source, problems);
+                if (street.Count is not null)
+                {
+                    problems.Add(new LevelProblem(source, "$.intro.streetZombies.count",
+                        "count override cannot be combined with types (multi-type previews derive per-type counts from the wave table)"));
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(street.Type))
             {
                 problems.Add(new LevelProblem(source, "$.intro.streetZombies.type",
                     "type must not be empty"));
@@ -1515,13 +1555,53 @@ public static class LevelValidator
             }
         }
 
-        foreach (var playable in definition.Terrain?.PlayableRows ?? new List<int>())
+        if (lawn.SodRows.Count > 0)
         {
-            if (lawn.SodRows.Count > 0 && !sodded.Contains(playable))
+            // A playable row is sodded by a sodRows strip OR it becomes grass through a
+            // lawn.reveals window (1-4 first-time background1 covers all five rows while
+            // the static sod3row only supplies the middle three). Generic geometry check.
+            var terrain = Enum.TryParse<TerrainKind>(definition.Terrain?.Kind ?? "day", true, out var parsed)
+                ? parsed : TerrainKind.Day;
+            var leftEdge = BoardGeometry.GridToPixelX(0);
+            var rightEdge = BoardGeometry.GridToPixelX(BoardGeometry.Columns - 1) + BoardGeometry.ColumnWidth;
+            foreach (var playable in definition.Terrain?.PlayableRows ?? new List<int>())
             {
-                problems.Add(new LevelProblem(source, "$.lawn.sodRows",
-                    $"playable row {playable} has no sod row"));
+                if (sodded.Contains(playable))
+                    continue;
+                var top = BoardGeometry.GridToPixelY(0, playable, terrain);
+                var bottom = playable + 1 < rows
+                    ? BoardGeometry.GridToPixelY(0, playable + 1, terrain)
+                    : top + (terrain is TerrainKind.Pool or TerrainKind.Fog ? BoardGeometry.RowHeightPool : BoardGeometry.RowHeightNormal);
+                var coveredByReveal = lawn.Reveals.Any(reveal =>
+                    reveal.SourceWidth > 0 && reveal.SourceHeight > 0 &&
+                    reveal.X <= leftEdge && reveal.X + reveal.SourceWidth >= rightEdge &&
+                    reveal.Y <= top && reveal.Y + reveal.SourceHeight >= bottom);
+                if (!coveredByReveal)
+                {
+                    problems.Add(new LevelProblem(source, "$.lawn.sodRows",
+                        $"playable row {playable} has no sod row"));
+                }
             }
+        }
+
+        if (lawn.MowerEntryTicks is < 0 or > MaxTickValue)
+        {
+            problems.Add(new LevelProblem(source, "$.lawn.mowerEntryTicks",
+                $"mowerEntryTicks {lawn.MowerEntryTicks} outside 0..{MaxTickValue}"));
+        }
+
+        for (var i = 0; i < lawn.Reveals.Count; i++)
+        {
+            var reveal = lawn.Reveals[i];
+            var path = $"$.lawn.reveals[{i}]";
+            if (string.IsNullOrWhiteSpace(reveal.Texture))
+                problems.Add(new LevelProblem(source, path + ".texture", "texture must not be empty"));
+            if (reveal.X is < -10_000 or > 10_000 || reveal.Y is < -10_000 or > 10_000)
+                problems.Add(new LevelProblem(source, path, "x/y outside -10000..10000"));
+            if (reveal.SourceX is < 0 or > 10_000 || reveal.SourceY is < 0 or > 10_000)
+                problems.Add(new LevelProblem(source, path, "sourceX/sourceY outside 0..10000"));
+            if (reveal.SourceWidth is <= 0 or > 10_000 || reveal.SourceHeight is <= 0 or > 10_000)
+                problems.Add(new LevelProblem(source, path, "sourceWidth/sourceHeight must be 1..10000"));
         }
 
         if (lawn.SodRoll is { } sodRoll)

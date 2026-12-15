@@ -239,6 +239,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (child is LimbParticleNode { ManualStep: false } particle && GodotObject.IsInstanceValid(particle))
                 particle.SyncToHostTick(tick);
+            else if (child is ParticleEffectNode effect && GodotObject.IsInstanceValid(effect))
+                effect.SyncToHostTick(tick);
         }
     }
 
@@ -287,7 +289,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         }
         if (best == null)
             return false;
-        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health);
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition);
         return true;
     }
 
@@ -307,7 +309,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         }
         if (best == null)
             return false;
-        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health);
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition);
         return true;
     }
 
@@ -346,6 +348,34 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         _host?.Report(new ActorSceneEvent("explosion", (int)source.Handle, damage,
             $"r={radiusColumns}x{radiusRows}"));
         _ = centerY;
+    }
+
+    /// <summary>
+    /// r24 pixel-geometry explosion: original Board::KillAllZombiesInRadius (EN 0x41d8a0 called
+    /// from DoSpecial 0x4666a0 with row, mX+40, mY+40, radius 115, rowRange 1). A zombie is hit
+    /// when |zombie.Row - centre.Row| &lt;= RowSpan and the inclusive circle overlaps its body
+    /// rectangle Rect(mX+36, rowTop, 42, 115) (ProjectileCollision constants; actor Y is
+    /// rowTop-40). Damage kind stays Explosion; the old column approximation is used only by
+    /// the legacy overload above (ProximityMine until its own migration).
+    /// </summary>
+    public void ExplosionRequest(ActorInstance source, in ExplosionSpec spec)
+    {
+        _ = source;
+        var hits = 0;
+        var rowSpan = Math.Max(0, spec.RowSpan);
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            if (Math.Abs(snapshot.Row - spec.Row) > rowSpan)
+                continue;
+            if (!ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, snapshot.X, snapshot.Y))
+                continue;
+            ApplyDamageToActor(snapshot.Handle, spec.Damage, DamageKind.Explosion);
+            hits++;
+        }
+        _host?.Report(new ActorSceneEvent("explosion", (int)spec.ActorHandle, spec.Damage,
+            $"c=({spec.CenterX:F1},{spec.CenterY:F1}) r={spec.RadiusPixels:F0} rows=±{rowSpan} hits={hits}"));
     }
 
     public void SunRequest(ActorInstance source, int value, float x, float y)

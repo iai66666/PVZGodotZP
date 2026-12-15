@@ -16,8 +16,12 @@ public class LevelRoutingTests
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(2).Definition, data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("1-2", data));
+        Assert.True(LevelSceneRoute.IsImplemented("1-3", data));
+        Assert.True(LevelSceneRoute.IsImplemented("1-4", data));
+        Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
+        Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
 
-        for (var index = 3; index <= 50; index++)
+        for (var index = 5; index <= 50; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);

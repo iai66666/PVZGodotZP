@@ -17,7 +17,7 @@ public class ZombieCriticalDeathTests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void Z01_CarriesSourceDamageAndDeathContracts_OnlyZ01AndFlagOptIn()
+    public void Z01_Z02_AndFlag_CarrySourceDamageAndDeathContracts_OnlyThoseOptIn()
     {
         var catalog = Catalog;
         var zombie = catalog.GetZombie(0);
@@ -56,12 +56,17 @@ public class ZombieCriticalDeathTests
         Assert.Equal(100, death.HoldTicks);
         Assert.Equal(10, death.FadeAlphaTicks);
 
-        // r21-flag: FLAG_ZOMBIE is the only other body that opts into the same
-        // critical-damage/death contract (Zombie::UpdateDamageStates is shared; flag adds
-        // DropFlag and the damaged-flag art). The remaining 31 zombies stay unchanged.
+        // r21-flag: FLAG_ZOMBIE opts into the same critical-damage/death contract
+        // (Zombie::UpdateDamageStates is shared; flag adds DropFlag and the damaged-flag art).
+        // r24-cone: CONEHEAD_ZOMBIE (Z_02) also shares the ordinary zombie body contract;
+        // its helmet thresholds are separate (armorAppearance) and never replace these.
+        // The remaining 30 zombies stay unchanged.
         Assert.NotNull(catalog.GetZombie(1).DamageStates);
         Assert.NotNull(catalog.GetZombie(1).Death);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_04")), other =>
+        Assert.NotNull(catalog.Get("Z_02").DamageStates);
+        Assert.NotNull(catalog.Get("Z_02").Death);
+        Assert.NotNull(catalog.Get("Z_02").MowerSquash);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_04")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

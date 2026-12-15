@@ -25,6 +25,12 @@ public interface IActorHost
     void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction);
     void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind);
     void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows);
+    /// <summary>
+    /// Pixel-geometry explosion (r24). Hosts that only implement the legacy column overload
+    /// inherit this default, which forwards the legacy approximation.
+    /// </summary>
+    void ExplosionRequest(ActorInstance source, in ExplosionSpec spec) =>
+        ExplosionRequest(source, spec.Damage, spec.LegacyRadiusColumns, spec.LegacyRadiusRows);
     void SunRequest(ActorInstance source, int value, float x, float y);
     void ChompRequest(ActorInstance source, ActorTarget target);
     void ReportActorEvent(in ActorEvent evt);
@@ -46,6 +52,7 @@ public sealed class NullActorHost : IActorHost
     public List<ActorEvent> Events { get; } = new();
     public List<SunRequest> Suns { get; } = new();
     public List<ExplosionRequest> Explosions { get; } = new();
+    public List<ExplosionSpec> ExplosionSpecs { get; } = new();
     public List<ChompRequest> Chomps { get; } = new();
     public List<(ActorInstance Source, ActorTarget Target, int Damage)> DamageRequests { get; } = new();
     public List<string> Cues { get; } = new();
@@ -76,6 +83,13 @@ public sealed class NullActorHost : IActorHost
 
     public void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows) =>
         Explosions.Add(new ExplosionRequest(source.Handle, damage, radiusColumns, radiusRows, source.X, source.Y, source.Row));
+
+    public void ExplosionRequest(ActorInstance source, in ExplosionSpec spec)
+    {
+        ExplosionSpecs.Add(spec);
+        Explosions.Add(new ExplosionRequest(source.Handle, spec.Damage, spec.LegacyRadiusColumns, spec.LegacyRadiusRows,
+            spec.CenterX, spec.CenterY, spec.Row));
+    }
 
     public void SunRequest(ActorInstance source, int value, float x, float y) =>
         Suns.Add(new SunRequest(source.Handle, value, x, y));

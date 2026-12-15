@@ -449,8 +449,11 @@ public sealed class LevelSpecialEventDefinition
 /// <summary>通关奖励。</summary>
 public sealed class LevelRewardDefinition
 {
-    /// <summary>奖励的 SEED id 列表（解锁新植物）。</summary>
+    /// <summary>奖励的 SEED id 列表（解锁新植物）。非植物奖励不写 seeds。</summary>
     public List<string> Seeds { get; set; } = new();
+
+    /// <summary>额外写入 profile.Unlocks 的非植物奖励 token（如 shovel 的 SHOVEL / 后续 profile 能力）。</summary>
+    public List<string> UnlockIds { get; set; } = new();
 
     /// <summary>奖励金币数。</summary>
     public int Money { get; set; }
@@ -458,17 +461,23 @@ public sealed class LevelRewardDefinition
     /// <summary>奖励展示文本。</summary>
     public string Text { get; set; } = string.Empty;
 
-    /// <summary>奖励类型：seed = 新植物卡包（默认）/ trophy = 奖杯 / note = 便条（黑场且默认不播 Award 音乐）。</summary>
+    /// <summary>奖励类型：seed = 新植物卡包（默认）/ trophy = 奖杯 / note = 便条（黑场且默认不播 Award 音乐）/ shovel = 铁铲道具。</summary>
     public string Kind { get; set; } = "seed";
 
     /// <summary>奖励主 SeedId：掉落卡包与 AwardScreen 展示它；空 = Seeds 第一项。seed 类奖励使用。</summary>
     public string SeedId { get; set; } = string.Empty;
 
-    /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
+    /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png、shovel 用 Shovel_hi_res.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
     public string DropTexture { get; set; } = string.Empty;
 
-    /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5（原版 IMAGE_TROPHY_HI_RES 为 0.5 倍）。</summary>
+    /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5 / shovel 0.5（原版 hi-res 图按 0.5 倍画）。</summary>
     public float? DropScale { get; set; }
+
+    /// <summary>非 seed 掉落中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel 20，其余沿用包中心 25）。</summary>
+    public float? DropOffsetX { get; set; }
+
+    /// <summary>非 seed 掉落中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel 20，其余沿用包中心 35）。</summary>
+    public float? DropOffsetY { get; set; }
 
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
     public string? Fade { get; set; }
@@ -476,14 +485,34 @@ public sealed class LevelRewardDefinition
     /// <summary>AwardScreen 背景音乐 track id；null = 按呈现默认（paper note 静音，其余 zen_garden），空串 = 明确静音。</summary>
     public string? AwardMusic { get; set; }
 
-    /// <summary>AwardScreen 标题本地化 key；空 = 按 Kind 默认（seed→NEW_PLANT / trophy→GOT_TROPHY / note→FOUND_NOTE）。</summary>
+    /// <summary>AwardScreen 标题本地化 key；空 = 按 Kind 默认（seed→NEW_PLANT / trophy→GOT_TROPHY / note→FOUND_NOTE / shovel→GOT_SHOVEL）。</summary>
     public string AwardTitleKey { get; set; } = string.Empty;
+
+    /// <summary>AwardScreen 道具名本地化 key（DrawBottom 第二行）；空且非 shovel = 沿用旧通用图标页；shovel 默认 SHOVEL。</summary>
+    public string AwardNameKey { get; set; } = string.Empty;
+
+    /// <summary>AwardScreen 文案本地化 key（DrawBottom 第三行）；空且非 shovel = 回退旧的 Text 原文；shovel 默认 SHOVEL_DESCRIPTION。</summary>
+    public string AwardDescriptionKey { get; set; } = string.Empty;
+
+    /// <summary>AwardScreen 展示图；空 = shovel 用 Shovel_hi_res.png，其余回退 DropTexture。</summary>
+    public string AwardArt { get; set; } = string.Empty;
+
+    /// <summary>AwardScreen 展示图左上角 X（800×600 画布）；null = 水平居中。仅带 AwardNameKey 的三行道具页使用。</summary>
+    public float? AwardArtX { get; set; }
+
+    /// <summary>AwardScreen 展示图左上角 Y；null = 原版道具页的 137。</summary>
+    public float? AwardArtY { get; set; }
+
+    /// <summary>AwardScreen 展示图缩放；null = 1。</summary>
+    public float? AwardArtScale { get; set; }
 
     [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
     [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
-        : EffectiveKind == "trophy" ? "trophy_hi_res.png" : string.Empty;
-    [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind == "trophy" ? 0.5f : 1.0f);
+        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", _ => string.Empty };
+    [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind == "shovel" ? 20f : 25f);
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind == "shovel" ? 20f : 35f);
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
@@ -493,7 +522,15 @@ public sealed class LevelRewardDefinition
     /// <summary>原版非纸便条的新植物/特殊道具/奖杯 AwardScreen 都循环 Zen Garden；paper note 静音。空串可显式静音。</summary>
     [JsonIgnore] public string EffectiveAwardMusic => AwardMusic ?? (IsPaperAward ? string.Empty : "zen_garden");
     [JsonIgnore] public string EffectiveAwardTitleKey => !string.IsNullOrWhiteSpace(AwardTitleKey) ? AwardTitleKey.Trim()
-        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", _ => "NEW_PLANT" };
+        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", "shovel" => "GOT_SHOVEL", _ => "NEW_PLANT" };
+    [JsonIgnore] public string EffectiveAwardNameKey => !string.IsNullOrWhiteSpace(AwardNameKey) ? AwardNameKey.Trim()
+        : EffectiveKind == "shovel" ? "SHOVEL" : string.Empty;
+    [JsonIgnore] public string EffectiveAwardDescriptionKey => !string.IsNullOrWhiteSpace(AwardDescriptionKey) ? AwardDescriptionKey.Trim()
+        : EffectiveKind == "shovel" ? "SHOVEL_DESCRIPTION" : string.Empty;
+    [JsonIgnore] public string EffectiveAwardArt => !string.IsNullOrWhiteSpace(AwardArt) ? AwardArt.Trim()
+        : EffectiveKind == "shovel" ? "Shovel_hi_res.png" : EffectiveDropTexture;
+    [JsonIgnore] public float EffectiveAwardArtY => AwardArtY ?? 137f;
+    [JsonIgnore] public float EffectiveAwardArtScale => AwardArtScale ?? 1f;
     [JsonIgnore] public bool HasDrop => EffectiveKind == "seed" ? !string.IsNullOrWhiteSpace(EffectiveSeedId) : !string.IsNullOrWhiteSpace(EffectiveDropTexture);
 
     /// <summary>结算解锁列表（去空白、大写、去重）；统一供存档写入使用，不按关卡/植物 id 特判。</summary>
@@ -508,6 +545,29 @@ public sealed class LevelRewardDefinition
                 continue;
             unlocks.Add(normalized);
         }
+        return unlocks;
+    }
+
+    /// <summary>
+    /// 结算写入 profile.Unlocks 的完整奖励解锁列表：Seeds（植物）+ UnlockIds（显式 profile 能力）+
+    /// shovel kind 的默认能力 token SHOVEL。去空白、大写、大小写不敏感去重；不按关卡 id 或植物 id 特判。
+    /// </summary>
+    public IReadOnlyList<string> GetUnlockIds()
+    {
+        var unlocks = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string? value)
+        {
+            var normalized = (value ?? string.Empty).Trim().ToUpperInvariant();
+            if (normalized.Length > 0 && seen.Add(normalized))
+                unlocks.Add(normalized);
+        }
+        foreach (var seed in Seeds)
+            Add(seed);
+        foreach (var unlock in UnlockIds)
+            Add(unlock);
+        if (EffectiveKind == "shovel")
+            Add("SHOVEL");
         return unlocks;
     }
 }
@@ -604,6 +664,12 @@ public sealed class LevelSodRowDefinition
     /// <summary>行号（0 起）。</summary>
     public int Row { get; set; }
 
+    /// <summary>
+    /// true = 整张常驻绘制（不从 SodProgress 裁剪）；1-4 首通静态 sod3row 使用。
+    /// false 时沿用既有覆盖/裁剪启发式（sod1row 静态垫底、sod3row 由 SodProgress 左到右揭示）。
+    /// </summary>
+    public bool Static { get; set; }
+
     /// <summary>贴图文件名。</summary>
     public string Texture { get; set; } = string.Empty;
 
@@ -698,6 +764,12 @@ public sealed class LevelStreetZombiesDefinition
 {
     /// <summary>Actor 目录 id（1-1 = Z_01，普通僵尸；不会随机 cone/pail）。</summary>
     public string Type { get; set; } = "Z_01";
+
+    /// <summary>
+    /// 可选的混合街景预览类型列表（Actor 目录 id，如 ["Z_01","Z_02"]）。非空时按生成波表的
+    /// 各类型候选数应用原版 floor(c*10/total) 比例（每类至少 1，至多候选数）；为空时保持单 Type 兼容路径。
+    /// </summary>
+    public List<string> Types { get; set; } = new();
 
     /// <summary>
     /// 可选的数据 override（0..10）。缺省/null 时由 StreetPreviewInterpreter 从波表候选数推导：
@@ -796,6 +868,13 @@ public sealed class LevelLawnDefinition
     /// <summary>草皮行（随 sodRoll 从左到右显现）。</summary>
     public List<LevelSodRowDefinition> SodRows { get; set; } = new();
 
+    /// <summary>
+    /// Intro/草皮时间线结束后的推车入场尾延时（100Hz tick，原版 mLawnMowerTime=550）。
+    /// 1-3 首通 mSodTime=0 但仍消耗这 550 ticks（ReadyStart=6000+550=6550）。
+    /// 仅当 Lawn 块存在时生效；旧 v2 无 Lawn 不受影响。
+    /// </summary>
+    public int MowerEntryTicks { get; set; } = 550;
+
     /// <summary>SodRoll 动画/音效；null 表示直接铺好。</summary>
     public LevelSodRollDefinition? SodRoll { get; set; }
 
@@ -807,6 +886,33 @@ public sealed class LevelLawnDefinition
 
     /// <summary>铺草粒子。</summary>
     public List<LevelLawnParticleDefinition> Particles { get; set; } = new();
+
+    /// <summary>
+    /// 以 SodProgress 为宽度的原版贴图揭示窗口（1-4 首通：background1 源 (232,0) 宽 0..773
+    /// 画到舞台 (12,0)，全高 600）。在所有 sodRows/静态草皮之后绘制。
+    /// </summary>
+    public List<LevelLawnRevealDefinition> Reveals { get; set; } = new();
+}
+
+/// <summary>铺草时的原版贴图揭示窗口：取纹理源矩形左侧 0..sourceWidth 的一段，按 SodProgress 线性揭示。</summary>
+public sealed class LevelLawnRevealDefinition
+{
+    /// <summary>相对素材根 images/ 的文件名。</summary>
+    public string Texture { get; set; } = string.Empty;
+
+    /// <summary>绘制到舞台的 X（800 宽逻辑画布坐标，减去相机）。</summary>
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    /// <summary>源矩形左上角；源宽为满揭示时的最终宽度。</summary>
+    public int SourceX { get; set; }
+
+    public int SourceY { get; set; }
+
+    public int SourceWidth { get; set; }
+
+    public int SourceHeight { get; set; }
 }
 
 /// <summary>SodRoll 铺草卷。</summary>
@@ -918,8 +1024,8 @@ public static class LevelVocab
     /// <summary>选卡策略名：产品默认 unlock-count / 零售原版 first-time。见 <see cref="SeedChooserPolicy"/>。</summary>
     public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;
 
-    /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条。</summary>
-    public static readonly string[] RewardKinds = { "seed", "trophy", "note" };
+    /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条 / 铁铲道具。</summary>
+    public static readonly string[] RewardKinds = { "seed", "trophy", "note", "shovel" };
 
     /// <summary>Reward.Fade：White 关卡淡出 / Black 原版便条关卡淡出。</summary>
     public static readonly string[] RewardFades = { "white", "black" };

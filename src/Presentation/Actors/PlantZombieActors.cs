@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
@@ -11,10 +12,74 @@ public sealed partial class PlantActor : Actor
     private bool _riseStarted;
     private bool _armed;
     private bool _sleeping;
+    // r24 generic plant contracts, driven only by actors.json component params / healthStages / chewFeedback.
+    private bool _fuseAnimationStarted;
+    private bool _healthStageInitialized;
+    private HealthStageDefinition? _healthStage;
+    private string _healthStageTrack = string.Empty;
+    private float _idleSpeed = 1f;
+    private bool _eatenSlowdownActive;
+    private int _feedbackOrdinal;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
-    protected override void OnBound() => Sprite?.PlayIdle();
+    protected override void OnBound()
+    {
+        _fuseAnimationStarted = false;
+        _healthStageInitialized = false;
+        _healthStage = null;
+        _healthStageTrack = string.Empty;
+        _idleSpeed = 1f;
+        _eatenSlowdownActive = false;
+        _feedbackOrdinal = 0;
+        RegisterHealthStageAliases();
+        if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
+        {
+            StartFuseAnimation(fuse);
+            return;
+        }
+        Sprite?.PlayIdle();
+    }
+
+    /// <summary>
+    /// Plant::PlantInitialize (EN 1.0.0.1051 0x45db60): an in-play fused plant switches its
+    /// body to the fuse clip (CherryBomb: anim_explode, 0..13) as PLAY_ONCE_AND_HOLD. The
+    /// in-play body reanim rate is RandRangeFloat(10,15) fps; to keep the shared wave RNG
+    /// untouched by presentation, the draw is taken from a handle-derived local stream.
+    /// Previews / AI-disabled actors never call this (they stay on anim_idle).
+    /// </summary>
+    private void StartFuseAnimation(ComponentDefinition fuse)
+    {
+        _fuseAnimationStarted = true;
+        var animation = fuse.GetString("fuseAnimation", string.Empty);
+        if (string.IsNullOrWhiteSpace(animation))
+        {
+            Sprite?.PlayIdle();
+            return;
+        }
+        var speed = 1f;
+        var min = fuse.GetFloat("fuseAnimationRateMin", 0f);
+        var max = Mathf.Max(min, fuse.GetFloat("fuseAnimationRateMax", min));
+        var baseFps = Sprite?.BodyDefinition?.Fps ?? 12f;
+        if (min > 0f && baseFps > 0f)
+        {
+            var rate = min + (max - min) * NextFeedbackUnit();
+            speed = rate / baseFps;
+        }
+        if (Sprite is null || !Sprite.PlayBody(animation, false, speed, force: true))
+            Sprite?.PlayIdle();
+    }
+
+    private float NextFeedbackUnit()
+    {
+        var h = unchecked((uint)State.Handle * 2654435761u + (uint)(_feedbackOrdinal++) * 2246822519u + 0x9E3779B9u);
+        h ^= h >> 15;
+        h *= 0x2C1B3C6Du;
+        h ^= h >> 12;
+        h *= 0x297A2D39u;
+        h ^= h >> 15;
+        return (h & 0xFFFFFFu) / 16777215f;
+    }
 
     public override void ApplyVisualState()
     {
@@ -39,6 +104,20 @@ public sealed partial class PlantActor : Actor
             ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
             : 0f;
         Sprite.SetExtraAdditive(flashGray);
+
+        // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
+        // Data comes from Definition.HealthStages; the stage particle fires once per change.
+        ApplyHealthStage();
+
+        // In-play fused plants show the fuse clip for their whole short life; the component
+        // removes them on the detonation tick (DoSpecial -> Die). Never restart anim_idle here.
+        if (State.Definition.FindComponent("fuseExplosion") is { } fuse &&
+            !string.IsNullOrWhiteSpace(fuse.GetString("fuseAnimation", string.Empty)))
+        {
+            if (!_fuseAnimationStarted)
+                StartFuseAnimation(fuse);
+            return;
+        }
 
         var id = State.Definition.LegacyId;
         if (State.Sleeping)
@@ -80,9 +159,168 @@ public sealed partial class PlantActor : Actor
                 break;
             }
             default:
-                Sprite.PlayIdle();
+                PlayPlantIdle();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Idle with Plant::AnimateNuts' eaten slowdown: while State.RecentlyEatenCountdown &gt; 0
+    /// the body reanim runs at healthStages.eatenAnimationRateFps (Wall-nut 0.1 fps); once the
+    /// countdown has been zero for a tick, the rate is re-rolled in the original
+    /// [resumeAnimationRateMin, resumeAnimationRateMax] range (10..15 fps).
+    /// </summary>
+    private void PlayPlantIdle()
+    {
+        if (Sprite is null)
+            return;
+        if (State.Definition.HealthStages is { EatenAnimationRateFps: > 0f } stages &&
+            Sprite.BodyDefinition is { } bodyDefinition)
+        {
+            var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
+            if (State.RecentlyEatenCountdown > 0)
+            {
+                _eatenSlowdownActive = true;
+                _idleSpeed = stages.EatenAnimationRateFps / baseFps;
+            }
+            else if (_eatenSlowdownActive)
+            {
+                _eatenSlowdownActive = false;
+                var min = stages.ResumeAnimationRateMin;
+                var max = stages.ResumeAnimationRateMax;
+                var fps = max > min ? min + (max - min) * NextFeedbackUnit() : (min > 0f ? min : baseFps);
+                _idleSpeed = fps / baseFps;
+            }
+        }
+        Sprite.PlayIdle(_idleSpeed);
+    }
+
+    /// <summary>Register cracked stage images (not in Wallnut.json's stock images map) on the shared body definition.</summary>
+    private void RegisterHealthStageAliases()
+    {
+        if (State.Definition.HealthStages is not { } stages || Sprite?.BodyDefinition is not { } body)
+            return;
+        foreach (var stage in stages.Stages)
+        {
+            if (string.IsNullOrWhiteSpace(stage.ImageSymbol) || string.IsNullOrWhiteSpace(stage.ImageFile))
+                continue;
+            if (!Assets.RegisterImageAlias(body, stage.ImageSymbol, stage.ImageFile))
+                GD.PushWarning($"PLANT healthStages: image '{stage.ImageSymbol}' -> '{stage.ImageFile}' was not registered for {State.ActorId.Value}");
+        }
+    }
+
+    /// <summary>
+    /// Plant::AnimateNuts 0x464480 (EN 1.0.0.1051): every tick compares health to the configured
+    /// thresholds; on a change of the active override it swaps the track image and emits the
+    /// stage particle (mX+40, mY+10, mRenderOrder+4 for Wall-nut CRACKED1/2). The override is
+    /// cleared when no threshold matches. The stage's ImageSymbol/ImageFile were aliased in OnBound.
+    /// </summary>
+    private void ApplyHealthStage()
+    {
+        if (State.Definition.HealthStages is not { } config || Sprite is null)
+            return;
+        var stage = config.StageFor(State.Health, State.MaxHealth);
+        if (!_healthStageInitialized)
+        {
+            _healthStageInitialized = true;
+            _healthStage = stage;
+            ApplyHealthStageOverride(stage);
+            return;
+        }
+        if (ReferenceEquals(stage, _healthStage))
+            return;
+        _healthStage = stage;
+        ApplyHealthStageOverride(stage);
+        if (stage is null)
+            return;
+        if (stage.Particle.Length > 0)
+            SpawnParticleEffect(stage.Particle, State.X + stage.ParticleOffsetX, State.Y + stage.ParticleOffsetY,
+                State.Row * 10 + stage.ParticleZOffset);
+        if (stage.SoundCue.Length > 0)
+            Host.PlayCue(stage.SoundCue);
+    }
+
+    private void ApplyHealthStageOverride(HealthStageDefinition? stage)
+    {
+        if (Sprite is null)
+            return;
+        var track = stage?.Track ?? string.Empty;
+        if (_healthStageTrack.Length > 0 && !string.Equals(_healthStageTrack, track, StringComparison.OrdinalIgnoreCase))
+        {
+            Sprite.ClearTrackImageOverride(_healthStageTrack);
+            _healthStageTrack = string.Empty;
+        }
+        if (stage is null || string.IsNullOrWhiteSpace(stage.ImageSymbol) || string.IsNullOrWhiteSpace(stage.Track))
+        {
+            if (_healthStageTrack.Length > 0)
+            {
+                Sprite.ClearTrackImageOverride(_healthStageTrack);
+                _healthStageTrack = string.Empty;
+            }
+            return;
+        }
+        if (!Sprite.SetTrackImageOverride(stage.Track, stage.ImageSymbol))
+        {
+            GD.PushWarning($"PLANT healthStages: image override '{stage.ImageSymbol}' on track '{stage.Track}' failed for {State.ActorId.Value}");
+            return;
+        }
+        _healthStageTrack = stage.Track;
+    }
+
+    public override void OnActorEvent(in ActorEvent evt)
+    {
+        if (evt.ActorHandle != State.Handle)
+            return;
+        base.OnActorEvent(evt);
+        switch (evt.Type)
+        {
+            case ActorEventType.Explosion:
+                // FuseExplosionComponent reports the detonation centre just before RequestRemove.
+                // The Powie system is parented beside the actor so it survives the removal.
+                if (State.Definition.FindComponent("fuseExplosion") is { } fuse)
+                {
+                    var particle = fuse.GetString("detonationParticle", string.Empty);
+                    if (particle.Length > 0)
+                        SpawnParticleEffect(particle, evt.X, evt.Y, fuse.GetInt("detonationParticleZIndex", 45));
+                }
+                break;
+            case ActorEventType.ChewParticle:
+                // WalkerComponent emits the eater's mouth position resolved from our ChewFeedback data.
+                if (State.Definition.ChewFeedback is { Particle.Length: > 0 } chew)
+                    SpawnParticleEffect(chew.Particle, evt.X, evt.Y, chew.ParticleZIndex);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Spawn one original 100 Hz particle system (particles.json) as a sibling of the actor
+    /// under the same parent: it is not freed when the actor is removed and samples Host.Tick
+    /// (ActorSceneBridge syncs ParticleEffectNodes at the end of every bridge tick too).
+    /// </summary>
+    private ParticleEffectNode? SpawnParticleEffect(string particle, float worldX, float worldY, int zIndex)
+    {
+        if (!ParticleCatalog.TryGet(particle, out var definition))
+        {
+            GD.PushWarning($"PLANT particle system '{particle}' not found for {State.ActorId.Value}");
+            return null;
+        }
+        var ordinal = _feedbackOrdinal++;
+        var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
+        var state = new ParticleEffectState(definition, worldX, worldY, seed);
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = zIndex };
+        node.Configure(state, Assets, Host, Host.Tick);
+        var parent = GetParent();
+        if (parent is not null && IsInsideTree())
+        {
+            parent.AddChild(node);
+            node.Position = Vector2.Zero; // state coordinates are already in the actor/parent world space
+        }
+        else
+        {
+            AddChild(node);
+            node.Position = new Vector2(-State.X, -State.Y); // cancel the actor position for local draw space
+        }
+        return node;
     }
 
     public override void OnShot()

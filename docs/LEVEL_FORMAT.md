@@ -241,22 +241,43 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden） |
+| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden）/ `shovel` 铁铲道具（zen_garden、白场） |
 | `seedId` | string | `seeds[0]` | 掉落卡包与 AwardScreen 展示的主 SeedId；若填写必须也在 `seeds` 里 |
 | `seeds` | string[] | `[]` | 结算写入存档 Unlocks 的全部 SEED id（必须存在且不重复；seed 类至少一个） |
+| `unlockIds` | string[] | `[]` | 额外写入 `profile.Unlocks` 的非植物奖励 token / profile 能力（去空白、大写、大小写不敏感去重）；`shovel` 默认补 `SHOVEL`，与显式写出的 `SHOVEL` 不重复 |
 | `money` | int | `0` | 0..999999 |
-| `text` | string | 空 | 非 seed 奖励的 Award 描述文本 |
-| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`；`note` 必须显式给出 |
-| `dropScale` | number | seed 1 / trophy 0.5 | 落物绘制缩放，>0 且 <=4 |
+| `text` | string | 空 | 旧非 seed 通用页的 Award 描述原文；命名道具页的本地化 key 缺失时也回退到它 |
+| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`；`note` 必须显式给出 |
+| `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 | 落物绘制缩放，>0 且 <=4 |
+| `dropOffsetX` / `dropOffsetY` | number? | shovel 20/20，其余 25/35 | 非 seed 落物中心相对掉落原点的偏移（原版 Coin::Draw；shovel 用 0.5× 的 116×125 图，中心在 +20,+20） |
 | `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
 | `awardMusic` | string? | paper→静音，其余 `zen_garden` | AwardScreen 入场循环音乐 track id；空串可显式静音 |
-| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` | AwardScreen 标题本地化 key |
+| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` | AwardScreen 标题本地化 key（baseline 58） |
+| `awardNameKey` | string | shovel→`SHOVEL`，其余空 | DrawBottom 第二行道具名本地化 key（baseline 326）；非 seed 且非空时启用三行命名道具页 |
+| `awardDescriptionKey` | string | shovel→`SHOVEL_DESCRIPTION`，其余空 | DrawBottom 第三行说明本地化 key（矩形 285,360,230×90）；空/缺失时回退 `text` |
+| `awardArt` | string | shovel→`Shovel_hi_res.png`，其余回退 `dropTexture` | AwardScreen 展示图（相对 `images/`；优先 CN overlay） |
+| `awardArtX` / `awardArtY` | number? | X 缺省居中；Y 缺省 137 | 展示图左上角（800×600 画布）；shovel 原版 116×125 图左上角 `(342,137)` |
+| `awardArtScale` | number? | 1 | 展示图缩放，>0 且 <=4 |
 
 - `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
+- `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。默认落物为 0.5× `Shovel_hi_res.png`、中心 +20,+20；Award 为 `GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行 + 原图 `(342,137)`，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值、加载与文本/图片资产。
 - `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
-- 解锁统一来自 `reward.seeds`（`GetUnlockSeedIds` 去空白/大写/去重）；下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
-- 50 关已迁移 `nextLevel` 链与 1-1..5-10 奖励；奖励按原版解锁计数差（每关只在新植物数增加时给出 1 个 SEED），无新植物的关为 `null`。
+- 解锁统一来自 `Reward.GetUnlockIds()`：`seeds`（`GetUnlockSeedIds` 去空白/大写/去重）+ `unlockIds` + shovel 默认 `SHOVEL`；该 token 是非植物项，选卡策略会忽略它。下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
+- `nextLevel` 链覆盖 50 关；1-1..1-4 已升 v3 并由上面的通用 Reward 定义驱动（1-1 `SUNFLOWER` / 1-2 `CHERRY_BOMB` / 1-3 `WALL_NUT` / 1-4 `shovel`）。其余关的旧 `seeds` 列表仍是 v2 兼容输入，待逐关迁移。
+
+```json
+"reward": {
+  "kind": "shovel", "seeds": [], "money": 0,
+  "dropTexture": "Shovel_hi_res.png", "dropScale": 0.5,
+  "awardTitleKey": "GOT_SHOVEL", "awardNameKey": "SHOVEL",
+  "awardDescriptionKey": "SHOVEL_DESCRIPTION",
+  "awardArt": "Shovel_hi_res.png", "awardArtX": 342, "awardArtY": 137, "awardArtScale": 1.0,
+  "awardMusic": "zen_garden", "fade": "white", "unlockIds": ["SHOVEL"]
+}
+```
+
+> 以上为 shovel 的完整数据形态；同名字段由所有 kind 共用，运行时代码只读 Reward/kind 的通用派生属性，不按关卡 ID 分支。英文 `SHOVEL_DESCRIPTION` 已并入运行时 `text/LawnStrings_en.json`（与 `LawnStrings_en_cn_1_3_1_4.json` 摘录一致）。
 
 ## 11. `music` / `ui` / `presentation`
 
@@ -550,7 +571,7 @@ python tools/levelmigrate/migrate_levels.py \
 2. **逐波预算数据**：已齐（50 关 / 886 波，1-10 最终提案 + 11-50 CSV/矩阵/波数）。`plainNormals/pointsAfterFlag/pointsAfterMultiplier/introZombie` 为推导记账值（19 关有登场僵尸），不是 CSV 直接字段。
 3. **选卡/解锁进度**：1-1..1-7 `locked`；1-8..5-10 `chooser`，`pool` 为 `GetAwardSeedForLevel` 的“前 N 个 SeedType”，`required=6`（无卡槽升级）。卡槽升级后的 `required=10` 仍需按存档进度在运行时覆盖。
 4. **1-1 单行**：wave-re 波次提案的 `terrain.playableRows` 为空；本项目在 1-1 JSON 里显式写 `[2]`，没有代码特例。
-5. **奖励**：1-1..5-10 已按“解锁计数增加”填 `reward.seeds`（1-1 Sunflower、1-2 Cherry…1-10 Puff、5-8 Melon；1-4/1-9/2-4/2-9/3-4/3-9/4-4/4-9/5-9/5-10 无新植物）。奖励贴图/文本键 `[NEW_PLANT]` 仍由表现层处理。
+5. **奖励**：1-1..1-4 已由 v3 通用 Reward 定义驱动（1-1 Sunflower、1-2 Cherry Bomb、1-3 Wall-nut、1-4 Shovel：`kind:"shovel"`、无新植物、不是 POTATO_MINE）；5 关以后的旧 v2 `reward.seeds` 仍是存量数据，待逐关迁移。
 6. **表现素材**：2-1…5-10 没有 `presentation.background/victoryArt`（只有 `gameOverArt` 占位）；1-x 的背景/胜利贴图也多为本地临时帧；教学箭头/文案不在数据内。
 7. **specialEvents 执行器**：数据已校验并暴露，尚无消费者；当前 50 关都没有 `specialEvents` 数据。
 8. **MT19937**：`NextUInt32` 保持标准 32 位参考向量；游戏内 `NextBelow`/`NextFloatRange` 已按原版 31 位掩码实现。`NextDouble` 仅保留给非波次用途。
