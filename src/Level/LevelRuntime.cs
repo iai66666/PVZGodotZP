@@ -28,7 +28,7 @@ public enum LevelTutorialStage
 
 /// <summary>
 /// 原版 LawnMower 状态机（FUN_00458000 / FUN_004586E0）：
-/// 0 入场滚动 -160 → -21（100 tick，smoothstep 调用两次）；1 待机（reanim 不推进）；
+/// 0 入场滚动 -160 → -21（250 ms = 25 个 100 Hz Step，smoothstep 调用两次）；1 待机（reanim 不推进）；
 /// 2 触发后向右 3.33 px/tick 滚动并以 anim_normal 轮子动画辗压同行僵尸；
 /// 3 越过 x=800 后隐藏（原版 FUN_00458D10）。
 /// </summary>
@@ -191,6 +191,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _waveCountdownStart;
     private int _hugeWaveCountdown;
     private int _finalWaveCueCountdown;
+    // BattleTick when NextWaveComing added REANIM_FINAL_WAVE (ABOVE_UI, 0,30); -1 = never.
+    // The banner is a one-shot 23-frame @12fps reanim: 1.92 s = 192 x 100Hz ticks.
+    private int _finalWaveBannerTick = -1;
     private int _zombieHealthWaveStart;
     private int _zombieHealthToNextWave = -1;
     private int _waveIncomingCount;
@@ -205,6 +208,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _plantsPlaced;
     private int _nextSunId = 1;
     private int _nextProjectileId = 1;
+    private List<(string SeedId, int Column, int Row)>? _autoPlantPlan;
+    private int _autoPlantPlanIndex;
     private bool _tutorialBlocks;
     private LevelTutorialStage _tutorialStage = LevelTutorialStage.None;
 
@@ -212,7 +217,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // 每行一辆；入场 -160 → -21，待机静止，触发后 3.33 px/tick 向右并辗压同行僵尸。
     private readonly Dictionary<int, MowerRuntime> _mowers = new();
     private const float MowerSpeed = 3.33f;
-    private const int MowerIntroTicks = 100;
+    // Source CutScene: each mower rolls in for 250 ms = 25 x 100 Hz Steps (not 1000 ms);
+    // start ticks 8150/8200/8250 for 1-2 rows3/2/1 -> Idle 8400/8450/8500 before Battle8550.
+    private const int MowerIntroTicks = 25;
     private const float MowerIntroFrom = -160f;
     private const float MowerIntroTo = -21f;
     private const float MowerRightBoundary = 800f;
@@ -317,6 +324,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int WaveIncomingCount => _waveIncomingCount;
     /// <summary>True once the original final-wave announcement fired (HUD-owned banner/sound).</summary>
     public bool FinalWaveAnnounced => _finalWaveAnnounced;
+    /// <summary>Source: REANIM_FINAL_WAVE has 23 frames at 12 fps (1.9167 s = 192 ticks).</summary>
+    public const int FinalWaveBannerDurationTicks = 192;
+    /// <summary>Battle ticks since NextWaveComing added the FinalWave banner; -1 before it exists.</summary>
+    public int FinalWaveBannerAge => _finalWaveBannerTick < 0 ? -1 : Math.Max(0, BattleTick - _finalWaveBannerTick);
+    /// <summary>Visible for the one-shot FinalWave reanim during Battle (alpha reaches 0 at frame 22).</summary>
+    public bool FinalWaveBannerActive =>
+        Phase == LevelPhase.Battle && _finalWaveBannerTick >= 0 &&
+        BattleTick - _finalWaveBannerTick < FinalWaveBannerDurationTicks;
     public bool TutorialBlocksSpawning => _tutorialBlocks;
     public LevelTutorialStage TutorialStage => _tutorialStage;
     public string TutorialHintKey => _tutorialStage switch
@@ -416,14 +431,30 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     public float BattleCameraX => Definition.Background?.CameraX ?? 0f;
 
+    /// <summary>
+    /// True when the lawn has a timed reveal but no SodRoll reanim (first-time 1-2:
+    /// sod1row static + sod3row clipped from the left). schedule only uses the SodRoll
+    /// start/end ticks in that case; the "none" sentinel keeps LevelValidator's
+    /// non-empty reanim rule without loading a roll animation.
+    /// </summary>
+    public bool HasSodRollAnimation =>
+        Definition.Lawn?.SodRoll is { } roll &&
+        !string.Equals(roll.Reanim, "none", StringComparison.OrdinalIgnoreCase);
+
     public float SodProgress
     {
         get
         {
-            if (Definition.Lawn?.SodRoll == null)
+            var lawn = Definition.Lawn;
+            if (lawn == null)
                 return 0f;
-            if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            // A sodded lawn without a roll timeline is already fully grown (static rows).
+            if (lawn.SodRoll == null)
+                return lawn.SodRows.Count > 0 ? 1f : 0f;
+            if (Phase == LevelPhase.Chooser)
                 return 0f;
+            // Normal-level reveals can start inside the intro timeline (first-time 1-2);
+            // for 1-1 SodStartTick == IntroEndTick, so this is still 0 throughout Intro.
             return LevelSceneMath.SodProgress(0, SodStartTick, SodEndTick, Math.Min(TimelineTick, SodEndTick));
         }
     }
@@ -431,9 +462,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool SodRollVisible =>
         Definition.Lawn?.SodRoll != null &&
         TimelineTick >= SodStartTick && TimelineTick < SodEndTick &&
-        Phase is not (LevelPhase.Intro or LevelPhase.Chooser);
+        Phase != LevelPhase.Chooser;
 
-    public bool SodParticlesActive => SodRollVisible;
+    /// <summary>Only run the sod-roll dirt burst for a real SodRoll with configured particles.</summary>
+    public bool SodParticlesActive =>
+        HasSodRollAnimation && SodRollVisible && Definition.Lawn?.Particles.Count > 0;
 
     public float SeedBankSlideOffsetY
     {
@@ -530,7 +563,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 var start = MowerStartTick(mower.Row);
                 if (TimelineTick < start)
                     continue;
-                // SeekTo/--start-phase may jump past the 100-tick intro; keep the
+                // SeekTo/--start-phase may jump past the 25-tick intro; keep the
                 // deterministic curve instead of snapping to idle.
                 var elapsed = (int)((TimelineTick - start) / 10f);
                 mower.Phase = MowerPhase.Intro;
@@ -916,12 +949,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         if (!ResumeAudioSilent)
         {
+            // The old 1-1 hold defers the 6550 stop to its READY cue at 8550. First-time
+            // 1-2 has readySetPlant.enabled=false (and no cue), so its 6550/200 fade
+            // must reach AudioDirector immediately; this is driven only by level data.
+            var holdStopUntilReady = Definition.ReadySetPlant is { Enabled: true };
             if (music.FromStart)
                 Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, 0.0);
+                    music.FadeInTicks / 1000f, 0.0, holdStopUntilReady);
             else
                 Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds);
+                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds, holdStopUntilReady);
         }
         GD.Print($"LEVEL preview music track={music.Track} fromStart={music.FromStart} " +
                  $"loopOffset={music.LoopOffsetSeconds:F6}");
@@ -1016,6 +1053,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _flagRaiseCounter = 0;
         _hugeWaveCountdown = 0;
         _finalWaveCueCountdown = 0;
+        _finalWaveBannerTick = -1;
         _zombieHealthWaveStart = 0;
         _zombieHealthToNextWave = -1;
         _waveIncomingCount = 0;
@@ -1411,6 +1449,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
     private void UpdateAutoDemo()
     {
+        if (Plan.PlayableRows.Count > 1)
+        {
+            // First-time 1-2 (and any future multi-row migrated level): a small deterministic
+            // demo build order using only the real cards/sun/economy. 1-1 keeps its exact
+            // two-P_01 tutorial demo below (single-row path is untouched).
+            UpdateMultiRowAutoDemo();
+            return;
+        }
         if (_levelAwardActive && _levelAwardLanded && !_levelAwardCollecting && _levelAwardLandedTicks >= 60)
         {
             CollectLevelAward();
@@ -1438,6 +1484,86 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 SelectBattleCard(0);
             TryPlant(0, 3, 2);
         }
+    }
+
+    /// <summary>Deterministic multi-row GUI/demo autoplay (not production AI): collect landed
+    /// suns, then buy the next plan cell with real sun/card cooldown/terrain rules.
+    /// Plan: sunflower mid, peashooter mid, sunflowers outer rows, peashooters outer rows,
+    /// then a second line of peashooters on every playable row.</summary>
+    private void UpdateMultiRowAutoDemo()
+    {
+        if (_levelAwardActive && _levelAwardLanded && !_levelAwardCollecting && _levelAwardLandedTicks >= 60)
+        {
+            CollectLevelAward();
+            return;
+        }
+        for (var i = 0; i < _suns.Count; i++)
+        {
+            var sun = _suns[i];
+            if (sun.Falling || sun.Collected || sun.Age < 5)
+                continue;
+            _suns[i] = sun with { Collected = true };
+        }
+        if (_autoPlantPlan == null)
+            _autoPlantPlan = BuildMultiRowAutoPlantPlan();
+        while (_autoPlantPlanIndex < _autoPlantPlan.Count)
+        {
+            var step = _autoPlantPlan[_autoPlantPlanIndex];
+            var slot = -1;
+            for (var i = 0; i < _battleCards.Count; i++)
+            {
+                if (string.Equals(_battleCards[i].SeedId, step.SeedId, StringComparison.Ordinal))
+                {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0)
+            {
+                _autoPlantPlanIndex++;
+                continue;
+            }
+            var card = _battleCards[slot];
+            if (_battleSun < card.Cost || card.CooldownTicks > 0)
+                return;
+            // TryPlant enforces the same terrain/occupancy/sun/cooldown rules as a real click.
+            TryPlant(slot, step.Column, step.Row);
+            _autoPlantPlanIndex++;
+        }
+    }
+
+    private List<(string SeedId, int Column, int Row)> BuildMultiRowAutoPlantPlan()
+    {
+        var plan = new List<(string SeedId, int Column, int Row)>();
+        var rows = Plan.PlayableRows.OrderBy(row => row).ToList();
+        if (rows.Count == 0)
+            return plan;
+        if (!_battleCards.Any(card => string.Equals(card.SeedId, "PEASHOOTER", StringComparison.Ordinal)))
+            return plan;
+        var midRow = rows[rows.Count / 2];
+        var canSunflower = _battleCards.Any(card => string.Equals(card.SeedId, "SUNFLOWER", StringComparison.Ordinal));
+        if (canSunflower)
+            plan.Add(("SUNFLOWER", 0, midRow));
+        plan.Add(("PEASHOOTER", 1, midRow));
+        if (canSunflower)
+        {
+            foreach (var row in rows)
+            {
+                if (row != midRow)
+                    plan.Add(("SUNFLOWER", 0, row));
+            }
+        }
+        foreach (var row in rows)
+        {
+            if (row != midRow)
+                plan.Add(("PEASHOOTER", 1, row));
+        }
+        foreach (var column in new[] { 3, 2, 4 })
+        {
+            foreach (var row in rows)
+                plan.Add(("PEASHOOTER", column, row));
+        }
+        return plan;
     }
 
     private void UpdateProjectiles()
@@ -1503,8 +1629,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (_finalWaveCueCountdown == 0)
             {
                 _finalWaveAnnounced = true;
+                // Board::NextWaveComing: SOUND_FINALWAVE fires 60 ticks after REANIM_FINAL_WAVE.
+                if (!ResumeAudioSilent) Audio.PlaySfx("finalwave.ogg", -8f);
                 GD.Print($"LEVEL final wave announced wave={_waveIndex}/{WaveCount} tick={BattleTick} " +
-                         "(banner/sound are HUD-owned; state exposed on LevelRuntime)");
+                         "sfx=finalwave.ogg");
             }
         }
 
@@ -1591,12 +1719,26 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveIncomingCount++;
         var incoming = _waveIndex;
         var isFinal = incoming + 1 >= WaveCount;
+        var incomingFlag = Plan.Waves.IsFlagWave(incoming);
+        // Source-r12b: NextWaveComing plays awooga only for the very first wave and
+        // siren only for the incoming flag wave; ordinary later waves are silent.
+        if (!ResumeAudioSilent)
+        {
+            if (incoming == 0)
+                Audio.PlaySfx("awooga.ogg", -10f);
+            else if (incomingFlag)
+                Audio.PlaySfx(Definition.Intro?.SirenSound ?? "siren.ogg", -13f);
+        }
         GD.Print($"LEVEL next wave coming battle={BattleTick} wave={incoming + 1}/{WaveCount} " +
-                 $"final={isFinal} flag={Plan.Waves.IsFlagWave(incoming)}");
+                 $"final={isFinal} flag={incomingFlag}");
         if (isFinal)
         {
-            // 原版 AddReanimation(REANIM_FINAL_WAVE) 后 60 tick 播 SOUND_FINALWAVE。
+            // Source-12b §6.2: NextWaveComing at huge==0 adds
+            // AddReanimation(0,30,ABOVE_UI,order0,FinalWave) and sets the 60-tick
+            // finalwave.ogg timer. The banner is one-shot 23f@12fps = 192 ticks.
+            _finalWaveBannerTick = BattleTick;
             _finalWaveCueCountdown = 60;
+            GD.Print($"LEVEL final wave banner added battle={BattleTick} x=0 y=30 layer=above_ui reanim=FinalWave");
         }
     }
 
@@ -1604,6 +1746,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         var typeIndices = BuildWaveZombieTypes(waveIndex);
         var spawned = new List<int>(typeIndices.Count);
+        // Board::SpawnZombieWave: flag-wave zombies spawn +40 px further right
+        // (x = 780 + Rand(40) + 40). 1-1 has no flag waves, so its stream is unchanged.
+        var flagWaveX = Plan.Waves.IsFlagWave(waveIndex) ? 40 : 0;
         foreach (var typeIndex in typeIndices)
         {
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
@@ -1611,7 +1756,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             var row = Plan.PlayableRows.Count > 0
                 ? Plan.PlayableRows[_rng.NextBelow(Plan.PlayableRows.Count)]
                 : 0;
-            var x = 780 + _rng.NextBelow(40);
+            var x = 780 + _rng.NextBelow(40) + flagWaveX;
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
                 string.Empty, Array.Empty<string>()));
             if (handle.Id != 0)

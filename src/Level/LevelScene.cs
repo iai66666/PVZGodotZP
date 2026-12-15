@@ -189,6 +189,7 @@ public partial class LevelScene : Control
     private Node2D _awardScreenPlantLayer = null!;
     private LevelDrawLayer _awardButtonGlowLayer = null!;
     private LevelDrawLayer _awardScreenFadeLayer = null!;
+    private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
@@ -238,7 +239,8 @@ public partial class LevelScene : Control
     private LevelProjectileLayer _projectileLayer = null!;
     private readonly Dictionary<int, ReanimPlayer> _sunViews = new();
 
-    private ReanimPlayer? _sodRoll;
+    // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
+    private readonly List<ReanimPlayer> _sodRollNodes = new();
     private readonly Dictionary<int, ReanimPlayer> _mowerNodes = new();
 
     private int _frames;
@@ -643,6 +645,70 @@ public partial class LevelScene : Control
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
         _zombiesWonLayer.ProcessMode = ProcessModeEnum.Always;
         _awardScreenPlantLayer.ProcessMode = ProcessModeEnum.Always;
+        // Source AddReanimation(0,30,ABOVE_UI,order0,FinalWave): screen-space one-shot
+        // banner above HUD (50) / overlay (60) / tooltip (58), below pause dialogs (70+).
+        _finalWaveBanner = new ReanimPlayer
+        {
+            Name = "FinalWaveBanner", Position = new Vector2(0f, 30f), ZIndex = 63,
+            AutoAdvance = false, Visible = false, ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(_finalWaveBanner);
+        BuildFinalWaveBanner();
+    }
+
+    /// <summary>
+    /// FinalWave (ABOVE_UI, anchor 0,30; 23 frames at 12 fps one-shot). Localized CN
+    /// art is locale/cn_shared/reanim/FinalWave.png; EN comes from the reanim library.
+    /// Driven by LevelRuntime.FinalWaveBannerAge/H, so 30/60 fps/SeekTo agree.
+    /// </summary>
+    private void BuildFinalWaveBanner()
+    {
+        if (_finalWaveBanner == null)
+            return;
+        var definition = _assets.Reanim("FinalWave");
+        if (definition == null)
+        {
+            GD.PushWarning("LEVEL FinalWave reanim 'FinalWave' missing; final-wave banner disabled");
+            return;
+        }
+        if (_loc.IsChinese)
+        {
+            var cnTexture = _assets.Texture("locale/cn_shared/reanim/FinalWave.png");
+            if (cnTexture != null)
+            {
+                foreach (var symbol in definition.ImageFiles.Keys)
+                    definition.OverrideTexture(symbol, cnTexture);
+            }
+        }
+        try
+        {
+            var animation = definition.Animations[0];
+            _finalWaveBanner.Configure(definition, animation.Name, loop: false, speed: 1f);
+            _finalWaveBanner.SeekFramePosition(0f);
+            _finalWaveBanner.Pause();
+            _finalWaveBanner.Visible = false;
+            GD.Print($"LEVEL FinalWave banner reanim={definition.Name} anim={animation.Name} " +
+                     $"frames={animation.FrameCount} fps={definition.Fps:F1} anchor=(0,30) layer=above_ui " +
+                     $"texture={(_loc.IsChinese ? "cn_shared" : "en")}");
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL FinalWave banner configure failed: {exception.Message}");
+            _finalWaveBanner.Visible = false;
+        }
+    }
+
+    /// <summary>Seek the ABOVE_UI FinalWave reanim from runtime age (ticks since H).</summary>
+    private void UpdateFinalWaveBanner()
+    {
+        if (_finalWaveBanner?.Definition == null)
+            return;
+        var active = _runtime.FinalWaveBannerActive;
+        _finalWaveBanner.Visible = active;
+        if (!active)
+            return;
+        var fps = _finalWaveBanner.Definition.Fps > 0f ? _finalWaveBanner.Definition.Fps : 12f;
+        _finalWaveBanner.SeekFramePosition(_runtime.FinalWaveBannerAge * fps / 100f);
     }
 
     private void RebuildActorsAndRuntime()
@@ -653,8 +719,9 @@ public partial class LevelScene : Control
         foreach (var player in _mowerNodes.Values)
             player.QueueFree();
         _mowerNodes.Clear();
-        _sodRoll?.QueueFree();
-        _sodRoll = null;
+        foreach (var sodRollNode in _sodRollNodes)
+            sodRollNode.QueueFree();
+        _sodRollNodes.Clear();
         _awardNextLevelRequested = false;
         _awardNextLevelId = string.Empty;
         _awardCompletionPersisted = false;
@@ -682,9 +749,15 @@ public partial class LevelScene : Control
         BuildZombiesWonCutscene();
         BuildPlantPoseViews();
         BuildAwardPlantPose();
+        var sodParticleDefs = _definition.Lawn?.Particles ?? new List<LevelLawnParticleDefinition>();
         _sodParticles.Origin = new Vector2(
-            _definition.Lawn?.Particles.FirstOrDefault()?.X ?? 35,
-            _definition.Lawn?.Particles.FirstOrDefault()?.Y ?? 348);
+            sodParticleDefs.FirstOrDefault()?.X ?? 35,
+            sodParticleDefs.FirstOrDefault()?.Y ?? 348);
+        // First-time 1-2: two PARTICLE_SOD_ROLL systems at (35,246) and (35,459), both
+        // sharing SodProgress with the two SodRoll reanims. 1-1 has only one particle def.
+        _sodParticles.AdditionalOrigins = sodParticleDefs.Skip(1)
+            .Select(particle => new Vector2(particle.X, particle.Y)).ToArray();
+        _sodParticles.ResetSimulation();
         _sodParticles.Texture = _assets.Texture("dirtsmall.png");
         _sodParticles.Active = false;
 
@@ -1635,33 +1708,46 @@ public partial class LevelScene : Control
 
     private void BuildSodRollNode()
     {
-        var roll = _definition.Lawn?.SodRoll;
-        if (roll == null)
+        var lawn = _definition.Lawn;
+        var main = lawn?.SodRoll;
+        if (lawn == null || main == null || !_runtime.HasSodRollAnimation)
             return;
-        var definition = _assets.Reanim(roll.Reanim);
-        if (definition == null)
+        // First-time 1-2: two SodRoll reanims at x=0, y=-102 (lawn.sodRoll) and y=+111
+        // (lawn.extraSodRolls), both on the same 2000-tick reveal and same order. 1-1 has
+        // only the primary roll at y=0, so its single node is byte-for-byte the old path.
+        var rolls = new List<LevelSodRollDefinition> { main };
+        rolls.AddRange(lawn.ExtraSodRolls);
+        foreach (var roll in rolls)
         {
-            _assets.Warnings.Add($"SodRoll reanim '{roll.Reanim}' missing");
-            return;
-        }
-        _sodRoll = new ReanimPlayer
-        {
-            Name = "SodRoll",
-            Position = new Vector2(roll.X, roll.Y),
-            // Parent SodRollLayer is z=30; child stays 0 so particles (z=31) are above.
-            ZIndex = 0,
-            Visible = false,
-            AutoAdvance = false,
-        };
-        _sodRollLayer.AddChild(_sodRoll);
-        try
-        {
-            _sodRoll.Configure(definition, definition.Animations[0].Name, loop: false, speed: 1f);
-            _sodRoll.Pause();
-        }
-        catch (Exception exception)
-        {
-            GD.PrintErr($"LEVEL SodRoll configure failed: {exception.Message}");
+            if (string.Equals(roll.Reanim, "none", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var definition = _assets.Reanim(roll.Reanim);
+            if (definition == null)
+            {
+                _assets.Warnings.Add($"SodRoll reanim '{roll.Reanim}' missing");
+                continue;
+            }
+            var player = new ReanimPlayer
+            {
+                Name = _sodRollNodes.Count == 0 ? "SodRoll" : $"SodRollExtra{_sodRollNodes.Count}",
+                Position = new Vector2(roll.X, roll.Y),
+                // Parent SodRollLayer is z=30; child stays 0 so particles (z=31) are above.
+                ZIndex = 0,
+                Visible = false,
+                AutoAdvance = false,
+            };
+            _sodRollLayer.AddChild(player);
+            try
+            {
+                player.Configure(definition, definition.Animations[0].Name, loop: false, speed: 1f);
+                player.Pause();
+                _sodRollNodes.Add(player);
+            }
+            catch (Exception exception)
+            {
+                GD.PrintErr($"LEVEL SodRoll configure failed roll='{roll.Reanim}': {exception.Message}");
+                player.QueueFree();
+            }
         }
     }
 
@@ -1757,6 +1843,7 @@ public partial class LevelScene : Control
         _pauseTextLayer.QueueRedraw();
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
+        UpdateFinalWaveBanner();
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
         UpdateAwardScreenVisuals();
@@ -1833,14 +1920,14 @@ public partial class LevelScene : Control
             player.SeekFramePosition(_runtime.MowerAnimFrame(row));
         }
 
-        if (_sodRoll != null)
+        foreach (var sodRollNode in _sodRollNodes)
         {
             var visible = _runtime.SodRollVisible;
-            _sodRoll.Visible = visible;
+            sodRollNode.Visible = visible;
             if (visible)
             {
-                // Keep grass reveal and roll position on the same mSodPosition curve.
-                _sodRoll.SeekNormalized(_runtime.SodProgress);
+                // Keep grass reveal and every roll on the same mSodPosition curve.
+                sodRollNode.SeekNormalized(_runtime.SodProgress);
             }
         }
 
@@ -2407,31 +2494,7 @@ public partial class LevelScene : Control
             canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.42f, 0.55f, 0.25f));
         }
 
-        // Sod rows reveal left to right (original mSodPosition 0..1000 linear).
-        var lawn = _definition.Lawn;
-        if (lawn != null)
-        {
-            var progress = _runtime.SodProgress;
-            foreach (var row in lawn.SodRows)
-            {
-                var sodTexture = _assets.Texture(row.Texture);
-                if (sodTexture == null)
-                    continue;
-                var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
-                var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
-                // Board::DrawFog uses the raw mSodPosition curve for the row width
-                // (0..IMAGE_SOD1ROW width). The SodRoll reanim is drawn above the row
-                // and its body always covers this clip edge: at 50% the roll spans
-                // x=398..432 while the grass ends at x=404.5, so there is no dirt seam.
-                // Do not snap this to a sampled track point; that reintroduced the gap.
-                var reveal = LevelSceneMath.SodRevealWidth(progress, width);
-                if (reveal <= 0.5f)
-                    continue;
-                canvas.DrawTextureRectRegion(sodTexture,
-                    new Rect2(row.X - camera, row.Y, reveal, height),
-                    new Rect2(0, 0, reveal, height), Colors.White);
-            }
-        }
+        DrawLawnSod(canvas, camera);
 
         // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
         // the background/sod. Day lawn uses the original mask overlay at (-126,225);
@@ -2442,6 +2505,95 @@ public partial class LevelScene : Control
             var doorBottom = _assets.Texture("background1_gameover_interior_overlay.png");
             if (doorBottom != null)
                 canvas.DrawTexture(doorBottom, new Vector2(-126f - camera, 225f));
+        }
+    }
+
+    private sealed class SodLayerItem
+    {
+        public string TexturePath = string.Empty;
+        public Texture2D? Texture;
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+        public List<int> Rows = new();
+        public bool Static;
+    }
+
+    /// <summary>
+    /// Lawn strips. sodRows sharing the same texture/rect are one sprite (first-time 1-2:
+    /// rows 1..3 all name sod3row_masked.png, drawn once). A smaller strip wholly covering
+    /// a grid row band inside a larger strip is the pre-drawn layer (1-2's sod1row at
+    /// 19,265) and stays full-width; the larger strip is revealed left-to-right by
+    /// SodProgress (sod3row at 15,149, width 0..771 linear). 1-1 has a single strip and
+    /// keeps its row-2 reveal exactly as before.
+    /// </summary>
+    private void DrawLawnSod(CanvasItem canvas, float camera)
+    {
+        var lawn = _definition.Lawn;
+        if (lawn == null || lawn.SodRows.Count == 0)
+            return;
+        var items = new List<SodLayerItem>();
+        foreach (var row in lawn.SodRows)
+        {
+            var sodTexture = _assets.Texture(row.Texture);
+            if (sodTexture == null)
+                continue;
+            var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
+            var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
+            var item = items.FirstOrDefault(candidate =>
+                string.Equals(candidate.TexturePath, row.Texture, StringComparison.OrdinalIgnoreCase) &&
+                candidate.X == row.X && candidate.Y == row.Y &&
+                candidate.Width == width && candidate.Height == height);
+            if (item == null)
+            {
+                item = new SodLayerItem
+                {
+                    TexturePath = row.Texture, Texture = sodTexture, X = row.X, Y = row.Y,
+                    Width = width, Height = height,
+                };
+                items.Add(item);
+            }
+            if (!item.Rows.Contains(row.Row))
+                item.Rows.Add(row.Row);
+        }
+
+        foreach (var item in items)
+        {
+            item.Static = item.Rows.Any(row =>
+            {
+                var top = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
+                var bottom = top + CellHeight;
+                return items.Any(other => !ReferenceEquals(other, item) &&
+                    other.Width * other.Height > item.Width * item.Height &&
+                    other.X <= item.X + 8 && other.X + other.Width >= item.X + item.Width - 8 &&
+                    other.Y <= top && other.Y + other.Height >= bottom);
+            });
+        }
+
+        // Pre-drawn strips first: sod1row remains visible under the advancing sod3row.
+        foreach (var item in items)
+        {
+            if (!item.Static || item.Texture == null)
+                continue;
+            canvas.DrawTextureRectRegion(item.Texture,
+                new Rect2(item.X - camera, item.Y, item.Width, item.Height),
+                new Rect2(0, 0, item.Width, item.Height), Colors.White);
+        }
+
+        var progress = _runtime.SodProgress;
+        foreach (var item in items)
+        {
+            if (item.Static || item.Texture == null)
+                continue;
+            // Board::DrawFog uses the raw mSodPosition curve for the strip width.
+            // For 1-1 the SodRoll reanim body always covers this clip edge.
+            var reveal = LevelSceneMath.SodRevealWidth(progress, item.Width);
+            if (reveal <= 0.5f)
+                continue;
+            canvas.DrawTextureRectRegion(item.Texture,
+                new Rect2(item.X - camera, item.Y, reveal, item.Height),
+                new Rect2(0, 0, reveal, item.Height), Colors.White);
         }
     }
 
@@ -5020,8 +5172,262 @@ public partial class LevelScene : Control
         }
     }
 
+    private void RunSelfTest12()
+    {
+        GD.Print("LEVEL SELFTEST12 begin");
+        var previousProfile = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
+        var selftestProfilePath = Path.Combine(Path.GetTempPath(), $"pvz-level-selftest12-{System.Environment.ProcessId}.json");
+        // Seed the exact profile 1-1 completion persists: Level=2, Unlocks=[SUNFLOWER].
+        // The legacy single-profile JSON is accepted by UserProfileStore.LoadOrCreate.
+        File.WriteAllText(selftestProfilePath,
+            "{\"Name\":\"Player\",\"Language\":\"zh-Hans\",\"Level\":2,\"Unlocks\":[\"SUNFLOWER\"]}");
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfilePath);
+
+        Check("12 definition is schema v3 id=1-2", _definition.SchemaVersion == 3 && _definition.Id == "1-2");
+        Check("12 first-time terrain: rows1..3 only, 5 logical rows",
+            _plan.Rows == 5 && _plan.PlayableRows.SequenceEqual(new[] { 1, 2, 3 }));
+        Check("12 starts with 50 sun and two bright CN packets with source-aligned prices in two slots",
+            _plan.StartingSun == 50 && _definition.StartingSun == 50 &&
+            _plan.Cards.Select(card => card.SeedId).SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
+            _definition.SeedBank.Capacity == 10 &&
+            _definition.Presentation!.SeedBankSlots == 2 && BankSlotCount() == 2 &&
+            _definition.Ui!.CardPackets["PEASHOOTER"] == "packet_peashooter_cn.png" &&
+            _definition.Ui.CardPackets["SUNFLOWER"] == "packet_sunflower_cn.png" &&
+            _assets.Texture("packet_peashooter_cn.png") != null &&
+            _assets.Texture("packet_sunflower_cn.png") != null &&
+            CardPacket("PEASHOOTER") == _assets.Texture("packet_peashooter_cn.png") &&
+            CardPacket("SUNFLOWER") == _assets.Texture("packet_sunflower_cn.png"));
+        Check("12 nextLevel=1-3 and reward is CHERRY_BOMB",
+            _definition.NextLevel == "1-3" &&
+            _definition.Reward?.Seeds.SequenceEqual(new[] { "CHERRY_BOMB" }) == true);
+        Check("12 neither chooser nor READY SET PLANT is enabled on first-time",
+            _definition.Chooser is { Enabled: false } && _definition.ReadySetPlant is { Enabled: false } &&
+            !_runtime.ChooserEnabled && !_runtime.ReadySetPlantEnabled && _definition.Tutorial == null);
+        Check("12 background is unsodded day with original offsets",
+            _definition.Background is { Texture: "background1unsodded.jpg", OffsetX: -220, OffsetY: 0, CameraX: 0 });
+        Check("12 lawn rows: unsodded [0,4], sod3row rows1/3 dedup rect, sod1row row2 pre-drawn",
+            _definition.Lawn!.UnsoddedRows.SequenceEqual(new[] { 0, 4 }) &&
+            _definition.Lawn.SodRows.Count == 3 &&
+            _definition.Lawn.SodRows[0] is { Row: 1, Texture: "sod3row_masked.png", X: 15, Y: 149, Width: 771, Height: 355 } &&
+            _definition.Lawn.SodRows[1] is { Row: 2, Texture: "sod1row_masked.png", X: 19, Y: 265, Width: 771, Height: 127 } &&
+            _definition.Lawn.SodRows[2] is { Row: 3, Texture: "sod3row_masked.png", X: 15, Y: 149, Width: 771, Height: 355 } &&
+            _runtime.HasSod && _runtime.HasSodRollAnimation && _sodRollNodes.Count == 2 &&
+            _sodRollNodes[0].Position == new Vector2(0, -102) && _sodRollNodes[1].Position == new Vector2(0, 111) &&
+            _assets.Texture("sod3row_masked.png") != null);
+        Check("12 two SodRolls share 6000..8000 on top order0 + digger foley; particles (35,246)/(35,459) order1",
+            _definition.Lawn!.SodRoll is { StartTick: 6000, EndTick: 8000, Reanim: "SodRoll", X: 0, Y: -102, Layer: "top", Order: 0, Foley: "digger_zombie.ogg" } &&
+            _definition.Lawn.ExtraSodRolls.Count == 1 &&
+            _definition.Lawn.ExtraSodRolls[0] is { StartTick: 6000, EndTick: 8000, Reanim: "SodRoll", X: 0, Y: 111, Layer: "top", Order: 0 } &&
+            _definition.Lawn.Particles.Count == 2 &&
+            _definition.Lawn.Particles[0] is { Effect: "sod_roll", X: 35, Y: 246, Layer: "top", Order: 1 } &&
+            _definition.Lawn.Particles[1] is { Effect: "sod_roll", X: 35, Y: 459, Layer: "top", Order: 1 } &&
+            _sodParticles.Origin == new Vector2(35, 246) &&
+            _sodParticles.AdditionalOrigins.SequenceEqual(new[] { new Vector2(35, 459) }));
+        Check("12 intro source timeline: camera6000, sod6000..8000, LawnEnd/ReadyStart/BattleStart=8550",
+            _definition.Intro is { DurationTicks: 8550 } intro12 &&
+            intro12.Camera.Keyframes.Select(frame => frame.Tick).SequenceEqual(new[] { 0, 1500, 3500, 4500, 6000 }) &&
+            _runtime.IntroEndTick == 6000 && _runtime.SodStartTick == 6000 && _runtime.SodEndTick == 8000 &&
+            _runtime.LawnEndTick == 8550 && _runtime.ReadySetPlantStartTick == 8550 && _runtime.BattleStartTick == 8550);
+        Check("12 initial phase is Intro with 10 Z_01 street previews (11 normals*10/11)",
+            _runtime.Phase == LevelPhase.Intro && _runtime.PreviewSpawned &&
+            _runtime.PreviewHandles.Count == 10 && ActivePreviewActors().Count == 10 &&
+            _runtime.PreviewHandles.All(handle => handle.ActorId == "Z_01") &&
+            ActivePreviewActors().All(actor => !actor.State.IsZombie || true) &&
+            _runtime.StreetSlots.Count == 10 &&
+            _runtime.StreetSlots.Select(slot => (slot.Column, slot.Row)).Distinct().Count() == 10 &&
+            _bridge.SpawnRequests.Where(request => request.IsPreview).All(request =>
+                request.ActorId == "Z_01" && !request.AiEnabled &&
+                request.HideTracks.Contains("Zombie_mustache") && request.HideTracks.Contains("anim_tongue") &&
+                request.HideTracks.Contains("anim_cone") && request.HideTracks.Contains("anim_bucket")));
+        Check("12 house label + chooseyourseeds preview from start (loop 3.598844, fade 6550+200)",
+            !string.IsNullOrWhiteSpace(_runtime.HouseLabel) &&
+            _definition.Intro!.HouseLabel is { TextKey: "PLAYERS_HOUSE" } &&
+            _definition.Intro.Music is { Track: "chooseyourseeds", FromStart: true, FadeOutStartTick: 6550, FadeOutTicks: 200 } &&
+            _audio.LastMusicTrack == "chooseyourseeds" && Math.Abs(_audio.LastMusicStartAt) < 1e-9 &&
+            Math.Abs(_audio.LastMusicLoopOffset - 3.598844) < 1e-6);
+        Check("12 profile reached here with 1-1 unlock SUNFLOWER, Level 2",
+            UserProfileStore.ProfilePath == selftestProfilePath &&
+            UserProfileStore.LoadOrCreate().Level == 2 &&
+            UserProfileStore.LoadOrCreate().Unlocks.Contains("SUNFLOWER"));
+
+        _runtime.SeekTo(7000);
+        Check("12 lawn reveal at 7000 (50% of 6000..8000) with two roll reanims + two dirt bursts",
+            _runtime.Phase == LevelPhase.LawnLay && Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f &&
+            _runtime.SodRollVisible && _runtime.SodParticlesActive &&
+            _audio.CueLog.Contains("sfx:digger_zombie.ogg") &&
+            _runtime.SeedBankSlideOffsetY < -1f && !_runtime.IsMowerVisible(2));
+        Check("12 no-Ready preview music stops at data fade 6550/200 immediately (not held to battle)",
+            _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 0 &&
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.StopMusicCount == 1);
+        Check("12 mowers only exist for playable rows and start at source ticks (8250/8200/8150)",
+            _runtime.MowerPhaseFor(0) == MowerPhase.Hidden && _runtime.MowerPhaseFor(4) == MowerPhase.Hidden &&
+            Math.Abs(_runtime.MowerStartTick(1) - 8250f) < 0.5f &&
+            Math.Abs(_runtime.MowerStartTick(2) - 8200f) < 0.5f &&
+            Math.Abs(_runtime.MowerStartTick(3) - 8150f) < 0.5f);
+        _runtime.SeekTo(8400);
+        Check("12 mower intro visible before battle on rows1..3",
+            _runtime.Phase == LevelPhase.LawnLay &&
+            _runtime.IsMowerVisible(1) && _runtime.IsMowerVisible(2) && _runtime.IsMowerVisible(3));
+
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("12 phase log Intro->LawnLay->Battle with no READY phase",
+            _runtime.Phase == LevelPhase.Battle &&
+            _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)) &&
+            !_runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)));
+        Check("12 battle prefade: seed bank fully slid in, mowers idle, preview actors removed",
+            Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f &&
+            _runtime.MowerPhaseFor(1) == MowerPhase.Idle && _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
+            _runtime.MowerPhaseFor(3) == MowerPhase.Idle && _runtime.PreviewRemoved && _bridge.ActiveCount == 0 &&
+            _runtime.BattleMusicStarted && _audio.LastMusicTrack == "mainmusic" &&
+            Math.Abs(_audio.LastMusicLoopOffset - 50.050635) < 1e-6);
+        Check("12 battle cards: PEASHOOTER/P_01 100 then SUNFLOWER/P_02 50; slot x=95,154",
+            _runtime.BattleCards.Count == 2 &&
+            _runtime.BattleCards[0] is { SeedId: "PEASHOOTER", ActorId: "P_01", Cost: 100, SeedIndex: 0 } &&
+            _runtime.BattleCards[1] is { SeedId: "SUNFLOWER", ActorId: "P_02", Cost: 50, SeedIndex: 1 } &&
+            _runtime.BattleCards[1].RechargeTicks == 750 &&
+            CardArtRect(0).Position == new Vector2(95, 8) && CardArtRect(1).Position == new Vector2(154, 8));
+        Check("12 waves: six, firstCountdown start 5000, flag meter uses 6 waves per flag",
+            _runtime.WaveCount == 6 && _runtime.WaveIndex == 0 && _runtime.WaveCountdownStart == 5000 &&
+            _runtime.WaveCountdown is >= 4988 and <= 4990 &&
+            _runtime.ProgressMeterHasFlags && _runtime.ProgressMeterWavesPerFlag == 6 &&
+            _runtime.ProgressMeterWidth == 0 && !IsFlagMeterVisible());
+        Check("12 data budgets: 6 with last flag, forced 2 normals+flag, spend2, total 12",
+            _definition.Waves.Points!.Budgets.Count == 6 &&
+            _definition.Waves.Points.Budgets.Select(budget => budget.IsFlag)
+                .SequenceEqual(new[] { false, false, false, false, false, true }) &&
+            _definition.Waves.Points.Budgets[5].ForcedZombies
+                .SequenceEqual(new[] { "ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE" }) &&
+            _definition.Waves.Points.Budgets.Select(budget => budget.SpendBudget)
+                .SequenceEqual(new[] { 1, 1, 1, 2, 2, 2 }) &&
+            _definition.Waves.Points.Budgets.Take(5).All(budget => budget.ForcedZombies.Count == 0) &&
+            _definition.FirstCountdownReplay == 1800);
+
+        var plantableMatrixOk = true;
+        for (var row = 0; row < 5; row++)
+        for (var col = 0; col < 9; col++)
+            plantableMatrixOk &= _runtime.IsPlantableTerrain(col, row) == (row is >= 1 and <= 3);
+        Check("12 first-time lawn: rows0/4 DIRT reject planting, rows1..3×9 columns plantable", plantableMatrixOk);
+        var sunflowerSlot = _runtime.BattleCards.ToList().FindIndex(card => card.SeedId == "SUNFLOWER");
+        var sunBeforePlant = _runtime.Sun;
+        Check("12 planting SUNFLOWER on bare row0 fails; on row1 col4 succeeds, spends 50",
+            _runtime.TryPlant(sunflowerSlot, 4, 0) == false && _runtime.Sun == sunBeforePlant &&
+            _runtime.TryPlant(sunflowerSlot, 4, 1) && _runtime.Sun == sunBeforePlant - 50 &&
+            _runtime.PlantsPlaced == 1 &&
+            _bridge is IActorCombatBridge combat12 &&
+            combat12.SnapshotActors().Any(snapshot => snapshot.IsPlant && snapshot.IsAlive &&
+                snapshot.ActorId == "P_02" && snapshot.Row == 1));
+        var sunProducedGuard = 0;
+        while (sunProducedGuard++ < 3200 && !_runtime.ActorEvents.Any(evt => evt.Kind == "sun" && evt.Value == 25))
+            _runtime.Step();
+        Check("12 SUNFLOWER actor produces a 25-sun collectible through the real sunProducer component",
+            _runtime.ActorEvents.Any(evt => evt.Kind == "sun" && evt.Value == 25) &&
+            _runtime.Suns.Any(sun => sun.Value == 25 && !sun.Falling && !sun.Collected) &&
+            _runtime.WaveIndex == 0);
+
+        // ---- Full first-time 1-2 battle using real cards, sun, cooldowns and terrain ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = true;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var simGuard = 0;
+        var simStartTick = _runtime.Tick;
+        var sawFinalWaveBanner = false;
+        var finalWaveBannerPeakAge = -1;
+        var finalWaveBannerFrameAt96 = false;
+        while (_runtime.Phase == LevelPhase.Battle && simGuard++ < 300000)
+        {
+            _runtime.Step();
+            if (!_runtime.FinalWaveBannerActive)
+                continue;
+            sawFinalWaveBanner = true;
+            finalWaveBannerPeakAge = Math.Max(finalWaveBannerPeakAge, _runtime.FinalWaveBannerAge);
+            if (_runtime.FinalWaveBannerAge == 96)
+            {
+                UpdateFinalWaveBanner();
+                finalWaveBannerFrameAt96 = _finalWaveBanner != null && _finalWaveBanner.Visible &&
+                    Math.Abs(_finalWaveBanner.Cursor - 11.52f) < 0.02f;
+            }
+        }
+        UpdateFinalWaveBanner();
+        GD.Print($"LEVEL SELFTEST12 demo battle result phase={_runtime.Phase} ticks={_runtime.Tick - simStartTick} " +
+                 $"battleTick={_runtime.BattleTick} wave={_runtime.WaveIndex}/{_runtime.WaveCount} " +
+                 $"sun={_runtime.Sun} plants={_runtime.PlantsPlaced} mowerUsed={_runtime.MowerUsed}");
+        var combatRequests = _bridge.SpawnRequests
+            .Where(request => !request.IsPreview && request.ActorId is "Z_01" or "Z_04")
+            .ToList();
+        var normalCount = combatRequests.Count(request => request.ActorId == "Z_01");
+        var flagCount = combatRequests.Count(request => request.ActorId == "Z_04");
+        var lastFive = combatRequests.Skip(Math.Max(0, combatRequests.Count - 5))
+            .Select(request => request.ActorId).ToList();
+        Check("12 autoplay wins the full 6-wave battle (award collected, Phase=Won)",
+            _runtime.Phase == LevelPhase.Won && _runtime.WaveIndex == 6 && simGuard < 300000);
+        Check("12 source wave cues: awooga once (wave1), siren once (flag wave), finalwave once 60t later; no wave_started siren",
+            _audio.CueLog.Count(cue => cue == "sfx:awooga.ogg") == 1 &&
+            _audio.CueLog.Count(cue => cue == "sfx:siren.ogg") == 1 &&
+            _audio.CueLog.Count(cue => cue == "sfx:finalwave.ogg") == 1 &&
+            !_audio.CueLog.Contains("wave_started"));
+        Check("12 FinalWave ABOVE_UI banner: 0,30 z63 one-shot 23f@12fps for 192t, age96 -> frame11.52, hidden after",
+            sawFinalWaveBanner && finalWaveBannerPeakAge >= 185 &&
+            finalWaveBannerPeakAge < LevelRuntime.FinalWaveBannerDurationTicks &&
+            finalWaveBannerFrameAt96 && !_runtime.FinalWaveBannerActive && _runtime.FinalWaveBannerAge > 192 &&
+            _finalWaveBanner != null && _finalWaveBanner.Definition != null &&
+            _finalWaveBanner.Position == new Vector2(0f, 30f) && _finalWaveBanner.ZIndex == 63 &&
+            _finalWaveBanner.CurrentAnimation?.Name == "anim_all" &&
+            _finalWaveBanner.CurrentAnimation?.FrameCount == 23 &&
+            Math.Abs((_finalWaveBanner.Definition.Fps) - 12f) < 0.01f && !_finalWaveBanner.Visible);
+        Check("12 spawned exactly 12 battle zombies: 11 Z_01 + 1 Z_04 flag",
+            combatRequests.Count == 12 && normalCount == 11 && flagCount == 1 &&
+            combatRequests.All(request => request.Row is >= 1 and <= 3));
+        Check("12 final wave order ZOMBIE,ZOMBIE,FLAG,ZOMBIE,ZOMBIE and flag-wave x is +40 (820..859)",
+            lastFive.SequenceEqual(new[] { "Z_01", "Z_01", "Z_04", "Z_01", "Z_01" }) &&
+            combatRequests.Take(7).All(request => request.WorldX >= 780f && request.WorldX <= 819f) &&
+            combatRequests.Skip(7).All(request => request.WorldX >= 820f && request.WorldX <= 859f));
+        Check("12 award packet is CHERRY_BOMB and native AwardScreen/pose are live",
+            _runtime.LevelAwardSeedId == "CHERRY_BOMB" && AwardSeedId == "CHERRY_BOMB" &&
+            _audio.AwardMusicPlayCount >= 1 &&
+            _awardPlantPose != null && _awardPlantPose.IsConfigured &&
+            _awardPlantPose.Body?.CurrentAnimation?.Name == "anim_idle");
+        UpdateAwardScreenVisuals();
+        Check("12 Won draws native AwardScreen layers, not a screenshot",
+            _awardScreenLayer.Visible && _awardScreenPlantLayer.Visible && _awardButtonGlowLayer.Visible &&
+            _awardScreenFadeLayer.Visible && _awardPlantPose!.Visible);
+        Check("12 AwardScreen copy names/tooltip for CHERRY_BOMB (EN fallback + live strings)",
+            AwardPlantNameFor(_loc, "CHERRY_BOMB") is "樱桃炸弹" or "Cherry Bomb" &&
+            AwardDescriptionFor(_loc, "CHERRY_BOMB") is "炸掉一定区域内的所有僵尸" or "Blows up all zombies in an area" &&
+            AwardNextLevelLabelFor(_loc) is "下一关！" or "NEXT LEVEL!");
+
+        var beforePersist = UserProfileStore.LoadOrCreate();
+        var persisted = PersistLevelCompletion("selftest12-won");
+        var afterPersist = UserProfileStore.LoadOrCreate();
+        Check("12 Won persists Level3 + Unlocks=[SUNFLOWER,CHERRY_BOMB] + next=1-3",
+            persisted && beforePersist.Level == 2 && beforePersist.Unlocks.Contains("SUNFLOWER") &&
+            _awardSavedLevel == 3 && _awardNextLevelId == "1-3" && afterPersist.Level == 3 &&
+            afterPersist.Unlocks.Contains("SUNFLOWER") && afterPersist.Unlocks.Contains("CHERRY_BOMB") &&
+            afterPersist.Unlocks.Count == 2);
+        Check("12 NEXT LEVEL routes to still-pending 1-3 (never a dead button) and stays idempotent",
+            LevelSceneRoute.IsPendingMigration("1-3") && !LevelSceneRoute.IsImplemented("1-3") &&
+            ResolveLevel("1-3").Id == "1-3" && _runtime.Phase == LevelPhase.Won);
+        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
+        var afterClick = UserProfileStore.LoadOrCreate();
+        Check("12 click on NEXT LEVEL records next=1-3 without duplicating unlocks/level",
+            _awardNextLevelRequested && _awardNextLevelId == "1-3" && afterClick.Level == 3 &&
+            afterClick.Unlocks.Count(unlock => unlock == "CHERRY_BOMB") == 1 &&
+            afterClick.Unlocks.Count(unlock => unlock == "SUNFLOWER") == 1);
+
+        GD.Print($"LEVEL SELFTEST12 done passes={_selftestPasses} failures={_selftestFailures}");
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previousProfile);
+        try { File.Delete(selftestProfilePath); } catch { }
+        GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
+    }
+
     private void RunSelfTest()
     {
+        if (string.Equals(_definition.Id, "1-2", StringComparison.Ordinal))
+        {
+            RunSelfTest12();
+            return;
+        }
         GD.Print("LEVEL SELFTEST begin");
         // Never touch the player's real user://profile.json while exercising NEXT LEVEL.
         var selftestProfileBefore = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
@@ -5117,16 +5523,19 @@ public partial class LevelScene : Control
         Check("SodRoll visible while rolling", _runtime.SodRollVisible);
         Check("seed bank still hidden during sod", _runtime.SeedBankSlideOffsetY < -1f);
         Check("mower hidden during sod", !_runtime.IsMowerVisible(2));
+        Check("1-1 preview music stop is still held until its READY cue (readySetPlant.enabled=true)",
+            _runtime.PreviewMusicFaded && _audio.PreviewStopPending && _audio.PreviewMusicHeld &&
+            _audio.DeferredPreviewStops == 1);
 
-        // Mower intro is 100 updates (= 1000 timeline ms) from MowerStartTick; the
-        // midpoint is +500 ms, not +50 ms (TimelineTick advances 10 per 100 Hz step).
-        _runtime.SeekTo(8700);
-        Check("mower rolling in follows source EASE_IN_OUT",
+        // Source CutScene mower intro = 250 timeline ms = 25 updates (not 100 updates):
+        // row2 starts 8200, so at +120 ms it is 12/25 through the double smoothstep.
+        _runtime.SeekTo(8320);
+        Check("mower rolling in follows source EASE_IN_OUT (250 ms, 25 updates)",
             _runtime.MowerPhaseFor(2) == MowerPhase.Intro &&
-            _runtime.IsMowerVisible(2) && _runtime.MowerX(2) < -89f && _runtime.MowerX(2) > -92f);
-        _runtime.SeekTo(9200);
+            _runtime.IsMowerVisible(2) && _runtime.MowerX(2) < -96f && _runtime.MowerX(2) > -98f);
+        _runtime.SeekTo(8450);
         Check("seed bank slid in", Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f);
-        Check("mower idle at -21 after 100-tick roll-in",
+        Check("mower idle at -21 after 250 ms roll-in (8200 -> 8450)",
             _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
             Math.Abs(_runtime.MowerX(2) + 21f) < 0.01f);
         Check("sod complete", Math.Abs(_runtime.SodProgress - 1f) < 0.001f);
@@ -5152,6 +5561,8 @@ public partial class LevelScene : Control
         Check("ready banner visible", _runtime.ReadyBannerVisible);
         Check("ready set plant sound played",
             _audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)));
+        Check("1-1 READY cue releases the held preview stop (original 1-1 behavior preserved)",
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld);
         _runtime.SeekTo(_runtime.BattleStartTick + 100);
         Check("battle phase", _runtime.Phase == LevelPhase.Battle);
         Check("1-1 has no tutorial state machine or hint band",
@@ -6127,10 +6538,13 @@ public partial class LevelScene : Control
             r8bRepeatProfile.Level == 2 && r8bRepeatProfile.Unlocks.Count(unlock => unlock == "SUNFLOWER") == 1 &&
             _audio.CueLog.Skip(r8bClickCuesBefore).Count(cue => cue == "sfx:tap.ogg") == 1 &&
             _audio.StopMusicCount == r18LeaveStopBefore + 1);
-        Check("A nextLevel 1-2 resolves and is an explicit not-migrated LevelScene route (never a dead button)",
-            LevelSceneRoute.IsPendingMigration(_awardNextLevelId) && !LevelSceneRoute.IsImplemented(_awardNextLevelId) &&
+        Check("A nextLevel 1-2 resolves to the implemented LevelScene route (1-1 Award never a dead button)",
+            LevelSceneRoute.IsImplemented(_awardNextLevelId) && !LevelSceneRoute.IsPendingMigration(_awardNextLevelId) &&
             ResolveLevel(_awardNextLevelId).Id == "1-2" &&
             _runtime.Phase == LevelPhase.Won);
+        Check("1-3 stays pending migration after 1-2 (no unimplemented route is claimed)",
+            LevelSceneRoute.IsPendingMigration("1-3") && !LevelSceneRoute.IsImplemented("1-3") &&
+            ResolveLevel("1-3").Id == "1-3");
 
         // Keyboard activation (AwardScreen::KeyDown): fresh clean profile/runtime, Enter at Won.
         if (File.Exists(selftestProfilePath))
@@ -6718,14 +7132,23 @@ public partial class LevelSodParticleNode : Node2D
         public float SpinPerFrame;
     }
 
-    private readonly List<DirtParticle> _particles = new();
+    private readonly List<List<DirtParticle>> _particleGroups = new();
     private uint _rand = 0x9E3779B9u;
     private bool _built;
 
     public Vector2 Origin { get; set; } = new(35, 348);
+    /// <summary>Additional PARTICLE_SOD_ROLL system origins sharing the same progress (1-2: y=459).</summary>
+    public Vector2[] AdditionalOrigins { get; set; } = Array.Empty<Vector2>();
     public bool Active { get; set; }
     public float Progress { get; set; }
     public Texture2D? Texture { get; set; }
+
+    /// <summary>Called when the level runtime is rebuilt with another level/particle list.</summary>
+    public void ResetSimulation()
+    {
+        _built = false;
+        _particleGroups.Clear();
+    }
 
     private float NextRand()
     {
@@ -6736,24 +7159,34 @@ public partial class LevelSodParticleNode : Node2D
     private void Build()
     {
         _built = true;
-        _particles.Clear();
-        var accum = 0f;
-        for (var frame = 0; frame < SystemFrames; frame++)
+        _particleGroups.Clear();
+        var origins = new List<Vector2> { Origin };
+        origins.AddRange(AdditionalOrigins);
+        foreach (var origin in origins)
         {
-            var t = frame / (float)(SystemFrames - 1);
-            // spawnRate track is 200/s at t=0 falling linearly to 100/s at t=1.
-            accum += (200f - 100f * t) * 0.01f;
-            while (accum >= 1f)
+            var group = new List<DirtParticle>();
+            // Every original particle system uses its own deterministic LCG from the same
+            // seed; resetting here keeps the single 1-1 group bit-identical to the old path.
+            _rand = 0x9E3779B9u;
+            var accum = 0f;
+            for (var frame = 0; frame < SystemFrames; frame++)
             {
-                accum -= 1f;
-                _particles.Add(CreateParticle(frame, t));
+                var t = frame / (float)(SystemFrames - 1);
+                // spawnRate track is 200/s at t=0 falling linearly to 100/s at t=1.
+                accum += (200f - 100f * t) * 0.01f;
+                while (accum >= 1f)
+                {
+                    accum -= 1f;
+                    group.Add(CreateParticle(frame, t, origin));
+                }
             }
+            _particleGroups.Add(group);
         }
     }
 
-    private DirtParticle CreateParticle(int birthFrame, float t)
+    private DirtParticle CreateParticle(int birthFrame, float t, Vector2 origin)
     {
-        var center = Origin + new Vector2(740f * t, 30f * (1f - t));
+        var center = origin + new Vector2(740f * t, 30f * (1f - t));
         var boxX = NextRand() * Mathf.Lerp(25f, 1f, t);
         var boxY = -NextRand() * Mathf.Lerp(130f, 100f, t);
         var angle = Mathf.DegToRad(Mathf.Lerp(90f, 180f, NextRand()));
@@ -6788,7 +7221,8 @@ public partial class LevelSodParticleNode : Node2D
         if (systemAlpha <= 0.001f)
             return;
 
-        foreach (var particle in _particles)
+        foreach (var group in _particleGroups)
+        foreach (var particle in group)
         {
             if (particle.BirthFrame > currentFrame)
                 break;

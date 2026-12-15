@@ -12,10 +12,11 @@ public static class LevelSceneRoute
 {
     public const string ScenePath = "res://src/Scenes/LevelScene.tscn";
 
-    /// <summary>已经接到新 LevelScene 完整流程的关卡。先只验收 1-1。</summary>
+    /// <summary>已经接到新 LevelScene 完整流程的关卡：1-1、首次冒险 1-2。</summary>
     private static readonly HashSet<string> ImplementedLevelIds = new(StringComparer.Ordinal)
     {
         "1-1",
+        "1-2",
     };
 
     public static bool IsImplemented(string? levelId) =>

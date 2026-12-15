@@ -24,6 +24,11 @@ public sealed class LevelAudioBridge
     private bool _previewStopPending;
     private float _previewStopFade = 0.2f;
     private ulong _previewStartMsec;
+    // r19-12: the 1-1 hold is only correct when a READY SET PLANT cue will release
+    // the preview at 8550. Levels that play preview music without READY (first-time
+    // 1-2) need the original 6550 FadeOut(200) to reach AudioDirector immediately.
+    // PlayPreviewMusic sets this from the level's readySetPlant.enabled data.
+    private bool _holdPreviewStopUntilReady = true;
 
     public LevelAudioBridge(Node sceneOwner)
     {
@@ -50,11 +55,12 @@ public sealed class LevelAudioBridge
 
     /// <summary>预览音乐：从曲首（startAt=0），循环点由数据提供。</summary>
     public void PlayPreviewMusic(string track, double loopOffsetSeconds, float volumeDb, float fadeSeconds,
-        double startAtSeconds = 0)
+        double startAtSeconds = 0, bool holdStopUntilReady = true)
     {
         track = NormalizeTrack(track);
         _previewHeld = true;
         _previewStopPending = false;
+        _holdPreviewStopUntilReady = holdStopUntilReady;
         _previewStartMsec = Time.GetTicksMsec();
         LastMusicTrack = track;
         LastMusicStartAt = startAtSeconds;
@@ -122,7 +128,7 @@ public sealed class LevelAudioBridge
             WarnMissing("StopMusic");
             return;
         }
-        if (_previewHeld)
+        if (_previewHeld && _holdPreviewStopUntilReady)
         {
             // Keep the preview tune alive; the level's ready cue or the battle
             // theme will release this request on the original timeline.
@@ -137,6 +143,15 @@ public sealed class LevelAudioBridge
             _previewStopPending = true;
             _previewStopFade = fade;
             return;
+        }
+        if (_previewHeld)
+        {
+            // No READY cue exists for this level (first-time 1-2): the data's
+            // fade (6550 ms -> 200 ms FadeOut) is the real stop request.
+            _previewHeld = false;
+            _previewStopPending = false;
+            GD.Print($"[AUDIO] preview stop immediate track={LastMusicTrack} " +
+                     $"fade={Math.Max(0f, fadeSeconds):F2}s at {PreviewElapsedSeconds:F2}s (no READY cue)");
         }
         _director.Call("StopMusic", fadeSeconds);
     }

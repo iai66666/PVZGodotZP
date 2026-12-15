@@ -738,6 +738,12 @@ public sealed class LevelLawnDefinition
     /// <summary>SodRoll 动画/音效；null 表示直接铺好。</summary>
     public LevelSodRollDefinition? SodRoll { get; set; }
 
+    /// <summary>
+    /// 与主 sodRoll 共用同一 start/end 进度的额外 SodRoll reanim（首通 1-2 原版在
+    /// y=-102 与 y=+111 同时各放一条，x=0、同 order）。空表示只有主 roll。
+    /// </summary>
+    public List<LevelSodRollDefinition> ExtraSodRolls { get; set; } = new();
+
     /// <summary>铺草粒子。</summary>
     public List<LevelLawnParticleDefinition> Particles { get; set; } = new();
 }

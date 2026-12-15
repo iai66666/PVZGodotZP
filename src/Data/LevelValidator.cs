@@ -1493,6 +1493,35 @@ public static class LevelValidator
             }
         }
 
+        for (var i = 0; i < lawn.ExtraSodRolls.Count; i++)
+        {
+            var extra = lawn.ExtraSodRolls[i];
+            var path = $"$.lawn.extraSodRolls[{i}]";
+            if (extra.StartTick is < 0 or > MaxTickValue ||
+                extra.EndTick is <= 0 or > MaxTickValue ||
+                extra.EndTick <= extra.StartTick)
+            {
+                problems.Add(new LevelProblem(source, path,
+                    "startTick/endTick must satisfy 0 <= startTick < endTick <= MaxTickValue"));
+            }
+
+            if (string.IsNullOrWhiteSpace(extra.Reanim))
+            {
+                problems.Add(new LevelProblem(source, path + ".reanim", "reanim must not be empty"));
+            }
+
+            if (!LevelVocab.Contains(LevelVocab.RenderLayerNames, extra.Layer))
+            {
+                problems.Add(new LevelProblem(source, path + ".layer",
+                    $"unknown layer '{extra.Layer}'; known: {LevelVocab.Allowed(LevelVocab.RenderLayerNames)}"));
+            }
+
+            if (extra.Foley is not "" && !extra.Foley.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+            {
+                problems.Add(new LevelProblem(source, path + ".foley", "foley must be an .ogg file name"));
+            }
+        }
+
         for (var i = 0; i < lawn.Particles.Count; i++)
         {
             var particle = lawn.Particles[i];
@@ -1510,12 +1539,16 @@ public static class LevelValidator
         }
 
         // Original 1-1 layering: reanim order 0, particle order 1 on RENDER_LAYER_TOP.
+        // Extra SodRolls share the same order (1-2: two rolls on RENDER_LAYER_TOP).
         if (lawn.SodRoll is { } roll)
         {
+            var maxRollOrder = roll.Order;
+            foreach (var extra in lawn.ExtraSodRolls)
+                maxRollOrder = Math.Max(maxRollOrder, extra.Order);
             foreach (var particle in lawn.Particles)
             {
                 if (string.Equals(particle.Layer, roll.Layer, StringComparison.Ordinal) &&
-                    particle.Order <= roll.Order)
+                    particle.Order <= maxRollOrder)
                 {
                     problems.Add(new LevelProblem(source, "$.lawn.particles",
                         "sod particles must render after the SodRoll (order > sodRoll.order)"));

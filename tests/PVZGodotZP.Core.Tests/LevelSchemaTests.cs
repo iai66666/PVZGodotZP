@@ -162,7 +162,12 @@ public class LevelSchemaTests
         Assert.Equal(string.Empty, ready.TextEn);
         Assert.Equal("Level 1-2", data.GetLevel(2).Definition.Ui.Label);
         Assert.Equal("level_label_1_2.png", data.GetLevel(2).Definition.Ui.LabelArt);
-        Assert.Equal("packet_peashooter_1_2.png", data.GetLevel(2).Definition.Ui.CardPackets["PEASHOOTER"]);
+        // r19-12/r20: the old packet_peashooter_1_2.png was a 50-sun gray screenshot crop and
+        // packet_sunflower.png had its price over the plant art. 1-2 now uses the native CN
+        // bright bank crops with the price on the bottom strip; SeedPacket::Draw still grays
+        // unaffordable cards dynamically.
+        Assert.Equal("packet_peashooter_cn.png", data.GetLevel(2).Definition.Ui.CardPackets["PEASHOOTER"]);
+        Assert.Equal("packet_sunflower_cn.png", data.GetLevel(2).Definition.Ui.CardPackets["SUNFLOWER"]);
         Assert.Equal("Level 2-1", data.GetLevel(11).Definition.Ui.Label);
         Assert.Equal("Level 5-10", data.GetLevel(50).Definition.Ui.Label);
     }
