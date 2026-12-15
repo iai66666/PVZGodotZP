@@ -532,10 +532,14 @@ public sealed class WalkerComponent : IActorComponent
                 return;
             }
 
-            // Zombie::UpdateEating @0x52F629: a headless zombie cannot chew. The
-            // bleed roll in ActorSimulation.Step finishes it; do not keep eating.
+            // A headless zombie keeps playing the eating loop until the bleed roll in
+            // ActorSimulation.Step finishes it. It cannot chew: no damage, chew sound or
+            // plant flash is emitted after the head is gone.
             if (actor.HeadDropped)
+            {
+                AdvanceEatReanim(actor);
                 return;
+            }
 
             actor.AttackCooldown--;
             if (actor.AttackCooldown <= 0)
