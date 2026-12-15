@@ -29,6 +29,9 @@ public partial class MenuButton : Control
     private bool _hovered;
     private bool _pressed;
 
+    /// <summary>True only while the left button is held with the pointer over the button.</summary>
+    public bool IsPressedAndHovered => _pressed && _hovered;
+
     public event Action? Pressed;
 
     public override void _Ready()

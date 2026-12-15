@@ -1102,6 +1102,29 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool CanPlantSelectedAt(int gridX, int gridY) =>
         _selectedCard >= 0 && CanPlant(_selectedCard, gridX, gridY);
 
+    /// <summary>
+    /// Terrain-only planting predicate: true for a sod/plantable cell of this level.
+    /// It ignores occupancy, sun and card recharge. r15 product rule (source-r15): a
+    /// click on bare DIRT/NONE turf inside the grid drops the seed cursor with
+    /// FOLEY_DROP / tap2.ogg, while a failed planting attempt on an occupied, recharging
+    /// or unaffordable SOD cell keeps the cursor. Only the turf is classified here —
+    /// never CanPlantAt != OK.
+    /// </summary>
+    public bool IsPlantableTerrain(int gridX, int gridY)
+    {
+        if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
+            return false;
+        var lawn = Plan.Definition.Lawn;
+        if (lawn != null)
+        {
+            if (lawn.UnsoddedRows.Contains(gridY))
+                return false;
+            if (lawn.SodRows.Count > 0)
+                return lawn.SodRows.Any(row => row.Row == gridY);
+        }
+        return Plan.PlayableRows.Contains(gridY);
+    }
+
     private bool CanPlant(int slot, int gridX, int gridY)
     {
         if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
@@ -1109,9 +1132,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var card = _battleCards[slot];
         if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
             return false;
-        if (gridX is < 0 or >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
-            return false;
-        if (!Plan.PlayableRows.Contains(gridY) || string.IsNullOrEmpty(card.ActorId))
+        if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
             return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
         return FindPlantSnapshotAt(plantX, gridY) == null;

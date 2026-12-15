@@ -29,6 +29,21 @@ public partial class SelectorMenuScreen : Control
     private const int MenuEvilLaughTick = 125;
     private const string ProfileNameSignTrack = "woodsign1";
     private const string ProfileNameSignAnimation = "anim_sign";
+    private static readonly string[] MinigameUnlockTokens =
+        { "MINIGAMES", "MINIGAME", "MODE_MINIGAMES", "HAS_UNLOCKED_MINIGAMES" };
+    private static readonly string[] PuzzleUnlockTokens =
+        { "PUZZLE", "PUZZLE_MODE", "MODE_PUZZLE", "HAS_UNLOCKED_PUZZLE_MODE" };
+    private static readonly string[] SurvivalUnlockTokens =
+        { "SURVIVAL", "SURVIVAL_MODE", "MODE_SURVIVAL", "HAS_UNLOCKED_SURVIVAL_MODE" };
+    private static readonly string[] MenuButtonTrackNames =
+    {
+        "SelectorScreen_Adventure_button",
+        "SelectorScreen_StartAdventure_button",
+        "SelectorScreen_Survival_button",
+        "SelectorScreen_Challenges_button",
+        "SelectorScreen_Vasebreaker_button",
+        "SelectorScreen_ZenGarden_button",
+    };
 
 
     private static readonly Vector2[] FlowerCenters =
@@ -91,6 +106,9 @@ public partial class SelectorMenuScreen : Control
     private string _levelText = "1-1";
     private string _playerName = "Player";
     private bool _modesUnlocked;
+    private bool _minigamesLocked = true;
+    private bool _puzzleLocked = true;
+    private bool _survivalLocked = true;
     private UserProfile? _userProfile;
     private bool _forceNewProfile;
     private string? _nameOverride;
@@ -104,6 +122,7 @@ public partial class SelectorMenuScreen : Control
     private Phase _phase = Phase.Opening;
     private float _startElapsed;
     private int _lastStartTick = -1;
+    private bool _evilLaughPlayed;
     private float _leafCounter = 50f;
     private bool _leafStarted;
     private AudioStream? _bleep;
@@ -134,7 +153,7 @@ public partial class SelectorMenuScreen : Control
             string.IsNullOrWhiteSpace(languageOverride) ? null : languageOverride);
         _playerName = SafeDisplayName(_userProfile.Name);
         if (!_profileModeExplicit)
-            _profileMode = (_userProfile.Level > 1 || _userProfile.Unlocks.Count > 0) ? "advanced" : "new";
+            _profileMode = ProfileUsesAdvancedLayout(_userProfile) ? "advanced" : "new";
         if (!_levelExplicit)
         {
             // UserProfile.Level is the 1..50 Adventure ordinal; the plate shows stage-sub
@@ -143,7 +162,7 @@ public partial class SelectorMenuScreen : Control
             _levelText = $"{(levelOrdinal - 1) / 10 + 1}-{(levelOrdinal - 1) % 10 + 1}";
         }
         if (!_modesExplicit)
-            _modesUnlocked = _userProfile.Unlocks.Count > 0;
+            ApplyProfileModeLocks(_userProfile);
         _rng.Seed = 20261213;
 
         _assets = new StartupAssets();
@@ -185,6 +204,10 @@ public partial class SelectorMenuScreen : Control
         BuildSky();
         BuildClouds();
         BuildMenuReanim();
+        // GameSelector::DrawOverlay draws the level plate whenever the Adventure
+        // layout is active (!mShowStartButton), including during anim_open. It uses
+        // BG_Right's live transform, so the numerals rise with the tombstone.
+        EnsureLevelPlate();
         BuildGrass();
         BuildFlowers();
         BuildToast();
@@ -223,7 +246,7 @@ public partial class SelectorMenuScreen : Control
                     _forceNewProfile = !value.Equals("false", StringComparison.OrdinalIgnoreCase);
                     break;
                 case "startup-modes":
-                    _modesUnlocked = value.Equals("unlocked", StringComparison.OrdinalIgnoreCase);
+                    SetAllModesUnlocked(value.Equals("unlocked", StringComparison.OrdinalIgnoreCase));
                     _modesExplicit = true;
                     break;
                 case "startup-auto-adventure":
@@ -239,6 +262,57 @@ public partial class SelectorMenuScreen : Control
     }
 
     private bool IsAdvancedProfile => _profileMode.Equals("advanced", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ProfileUsesAdvancedLayout(UserProfile? profile) =>
+        profile != null && (profile.Level > 1 || profile.AdventureFinished);
+
+    private static bool ProfileHasUnlock(UserProfile profile, string[] tokens)
+    {
+        foreach (var unlock in profile.Unlocks)
+            foreach (var token in tokens)
+                if (string.Equals(unlock, token, StringComparison.OrdinalIgnoreCase))
+                    return true;
+        return false;
+    }
+
+    /// <summary>
+    /// GameSelector::SyncProfile locks all three modes by default. They unlock from
+    /// PlayerInfo's three dedicated flags or HasFinishedAdventure() (mFinishedAdventure > 0);
+    /// the Adventure ordinal and reward-seed unlocks have no effect. Without separate roster
+    /// columns, Selector recognises explicit mode tokens (MINIGAMES/PUZZLE/SURVIVAL) in
+    /// Unlocks for those dedicated flags; ordinary seed IDs (SUNFLOWER, ...) must never
+    /// unlock a mode. AdventureFinished maps to HasFinishedAdventure().
+    /// </summary>
+    private void ApplyProfileModeLocks(UserProfile? profile)
+    {
+        if (profile == null)
+        {
+            SetAllModesUnlocked(false);
+            return;
+        }
+        var finished = profile.AdventureFinished;
+        _minigamesLocked = !finished && !ProfileHasUnlock(profile, MinigameUnlockTokens);
+        _puzzleLocked = !finished && !ProfileHasUnlock(profile, PuzzleUnlockTokens);
+        _survivalLocked = !finished && !ProfileHasUnlock(profile, SurvivalUnlockTokens);
+        _modesUnlocked = !_minigamesLocked && !_puzzleLocked && !_survivalLocked;
+    }
+
+    private void SetAllModesUnlocked(bool unlocked)
+    {
+        _minigamesLocked = !unlocked;
+        _puzzleLocked = !unlocked;
+        _survivalLocked = !unlocked;
+        _modesUnlocked = unlocked;
+    }
+
+    private List<string> LockedModeTracks()
+    {
+        var tracks = new List<string>();
+        if (_minigamesLocked) tracks.Add("SelectorScreen_Survival_button");
+        if (_puzzleLocked) tracks.Add("SelectorScreen_Challenges_button");
+        if (_survivalLocked) tracks.Add("SelectorScreen_ZenGarden_button");
+        return tracks;
+    }
 
     private void BuildSky()
     {
@@ -342,14 +416,11 @@ public partial class SelectorMenuScreen : Control
         // Locked mode stones are already dark while the tombstone is still rising.
         // The original selector reanim draws those three tracks; hide them from the
         // normal menu and draw only those tracks in a constant 128-grey preview.
-        if (!_modesUnlocked)
+        var lockedTracks = LockedModeTracks();
+        if (lockedTracks.Count > 0)
         {
-            foreach (var lockedTrack in new[]
-                     {
-                         "SelectorScreen_Survival_button",
-                         "SelectorScreen_Challenges_button",
-                         "SelectorScreen_ZenGarden_button",
-                     })
+            var lockedSet = new HashSet<string>(lockedTracks, StringComparer.OrdinalIgnoreCase);
+            foreach (var lockedTrack in lockedTracks)
                 HideTrack(_menu, lockedTrack);
 
             _lockedPreview = new ReanimPlayer
@@ -361,9 +432,7 @@ public partial class SelectorMenuScreen : Control
             };
             foreach (var track in _selector.Tracks)
             {
-                if (!track.Name.Equals("SelectorScreen_Survival_button", StringComparison.OrdinalIgnoreCase) &&
-                    !track.Name.Equals("SelectorScreen_Challenges_button", StringComparison.OrdinalIgnoreCase) &&
-                    !track.Name.Equals("SelectorScreen_ZenGarden_button", StringComparison.OrdinalIgnoreCase))
+                if (!lockedSet.Contains(track.Name))
                     _lockedPreview.HiddenTracks.Add(track.Name);
             }
             AddChild(_lockedPreview);
@@ -416,6 +485,12 @@ public partial class SelectorMenuScreen : Control
         player.HiddenTracks.Add(name);
     }
 
+    private void HideTrackedButtonsFromReanim()
+    {
+        foreach (var name in MenuButtonTrackNames)
+            _menu.HiddenTracks.Add(name);
+    }
+
     private void HideAllExcept(ReanimPlayer player, string keep)
     {
         foreach (var track in _selector.Tracks)
@@ -439,6 +514,7 @@ public partial class SelectorMenuScreen : Control
         UpdateGrass(delta);
         UpdateFlowers();
         UpdateProfileNamePosition();
+        UpdateLevelPlatePosition();
         UpdateChangeUserHotspot();
 
         if (_phase == Phase.Opening && _menu.IsFinished)
@@ -477,16 +553,7 @@ public partial class SelectorMenuScreen : Control
     private void BeginSignPhase()
     {
         _phase = Phase.Sign;
-        foreach (var name in new[]
-                 {
-                     "SelectorScreen_Adventure_button",
-                     "SelectorScreen_StartAdventure_button",
-                     "SelectorScreen_Survival_button",
-                     "SelectorScreen_Challenges_button",
-                     "SelectorScreen_Vasebreaker_button",
-                     "SelectorScreen_ZenGarden_button",
-                 })
-            _menu.HiddenTracks.Add(name);
+        HideTrackedButtonsFromReanim();
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         _background.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         if (_lockedPreview != null)
@@ -595,7 +662,7 @@ public partial class SelectorMenuScreen : Control
             var mini = MakeButton("MiniGames", miniTexture,
                 _localization?.Texture("images/SelectorScreen_Survival_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, !_modesUnlocked);
+                _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, _minigamesLocked);
             mini.Pressed += () => ShowLocked("Mini-Games");
             _buttons.Add(mini);
         }
@@ -604,7 +671,7 @@ public partial class SelectorMenuScreen : Control
             var puzzle = MakeButton("Puzzle", puzzleTexture,
                 _localization?.Texture("images/SelectorScreen_Challenges_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, !_modesUnlocked);
+                _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, _puzzleLocked);
             puzzle.Pressed += () => ShowLocked("Puzzle");
             _buttons.Add(puzzle);
         }
@@ -613,7 +680,7 @@ public partial class SelectorMenuScreen : Control
             var survival = MakeButton("Survival", survivalTexture,
                 _localization?.Texture("images/SelectorScreen_vasebreaker_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, !_modesUnlocked);
+                _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, _survivalLocked);
             survival.Pressed += () => ShowLocked("Survival");
             _buttons.Add(survival);
         }
@@ -682,48 +749,79 @@ public partial class SelectorMenuScreen : Control
         };
         AddChild(_profileName);
 
-        if (IsAdvancedProfile)
-        {
-            // LEVEL x-y is the SelectorScreen_LevelNumbers art strip, not a text font.
-            // "LEVEL" and the tiny tick are already baked into the CN/EN Adventure stone.
-            var levelNumbers = _localization?.Texture("images/SelectorScreen_LevelNumbers.png")
-                               ?? _assets.Texture("SelectorScreen_LevelNumbers.png");
-            if (levelNumbers != null && TryParseLevelPlate(_levelText, out var stage, out var sub))
-            {
-                _levelDigits = new MenuLevelNumbers
-                {
-                    Name = "LevelNumbers",
-                    Digits = levelNumbers,
-                    Stage = stage,
-                    Sub = sub,
-                    Tint = Colors.White,
-                    Position = bgRight,
-                    Visible = false,
-                    ZIndex = 50,
-                };
-                AddChild(_levelDigits);
-            }
-            else if (_font24 != null)
-            {
-                // Only for non "stage-sub" command-line overrides or a missing digit strip.
-                _levelLabel = new MenuText
-                {
-                    Name = "LevelLabelFallback",
-                    Font = _font24,
-                    Text = _levelText,
-                    TextScale = _localization?.IsChinese == true ? 0.8f : 0.55f,
-                    Fill = new Color(0.98f, 0.98f, 0.95f),
-                    Outline = Colors.Black,
-                    OutlinePixels = 1,
-                    Position = new Vector2(559f, 168f),
-                    Size = new Vector2(50f, 16f),
-                    Visible = false,
-                    ZIndex = 50,
-                };
-                AddChild(_levelLabel);
-            }
-        }
+        EnsureLevelPlate();
         CreateChangeUserHotspot();
+    }
+
+    /// <summary>
+    /// LEVEL x-y is the SelectorScreen_LevelNumbers art strip, not a text font.
+    /// "LEVEL" and the tiny tick are already baked into the CN/EN Adventure stone.
+    /// The plate exists from the first Opening frame for an Adventure-layout profile:
+    /// GameSelector::DrawOverlay gates it only on !mShowStartButton/mPlayerInfo, never
+    /// on SELECTOR_IDLE or the sign animation. It also moves with BG_Right (see
+    /// UpdateLevelPlatePosition), instead of popping in after the tombstone lands.
+    /// </summary>
+    private void EnsureLevelPlate()
+    {
+        if (!IsAdvancedProfile || _levelDigits != null || _levelLabel != null)
+            return;
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        var levelNumbers = _localization?.Texture("images/SelectorScreen_LevelNumbers.png")
+                           ?? _assets.Texture("SelectorScreen_LevelNumbers.png");
+        if (levelNumbers != null && TryParseLevelPlate(_levelText, out var stage, out var sub))
+        {
+            _levelDigits = new MenuLevelNumbers
+            {
+                Name = "LevelNumbers",
+                Digits = levelNumbers,
+                Stage = stage,
+                Sub = sub,
+                Tint = Colors.White,
+                Position = bgRight,
+                Visible = true,
+                ZIndex = 50,
+            };
+            AddChild(_levelDigits);
+        }
+        else if (_font24 != null)
+        {
+            // Only for non "stage-sub" command-line overrides or a missing digit strip.
+            _levelLabel = new MenuText
+            {
+                Name = "LevelLabelFallback",
+                Font = _font24,
+                Text = _levelText,
+                TextScale = _localization?.IsChinese == true ? 0.8f : 0.55f,
+                Fill = new Color(0.98f, 0.98f, 0.95f),
+                Outline = Colors.Black,
+                OutlinePixels = 1,
+                Position = bgRight + new Vector2(488f, 127f),
+                Size = new Vector2(50f, 16f),
+                Visible = true,
+                ZIndex = 50,
+            };
+            AddChild(_levelLabel);
+        }
+        UpdateLevelPlatePosition();
+    }
+
+    private void UpdateLevelPlatePosition()
+    {
+        if (_menu == null || !GodotObject.IsInstanceValid(_menu))
+            return;
+        // Same live BG_Right sample the original uses for aTransArea/aTransSub: during
+        // anim_open y runs 600 -> 41, so the numerals stay attached to the rising stone.
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        // GameSelector::DrawOverlay adds (+1,+1) while the Adventure button is held down
+        // with the pointer over it (a down/hover visual nudge for the numerals only).
+        var pressOffset = _adventureButton != null && GodotObject.IsInstanceValid(_adventureButton) &&
+                          _adventureButton.IsPressedAndHovered
+            ? Vector2.One
+            : Vector2.Zero;
+        if (_levelDigits != null && GodotObject.IsInstanceValid(_levelDigits))
+            _levelDigits.Position = bgRight + pressOffset;
+        if (_levelLabel != null && GodotObject.IsInstanceValid(_levelLabel))
+            _levelLabel.Position = bgRight + pressOffset + new Vector2(488f, 127f);
     }
 
     private static bool TryParseLevelPlate(string text, out int stage, out int sub)
@@ -902,6 +1000,7 @@ public partial class SelectorMenuScreen : Control
             StartupTransition.Instance.PlayerName = _playerName;
         _startElapsed = 0f;
         _lastStartTick = -1;
+        _evilLaughPlayed = false;
         StartupTransition.Instance?.StopMenuMusic();
         PlayMusic(_loseMusic);
         PlaySound(_dirtRise);
@@ -980,8 +1079,28 @@ public partial class SelectorMenuScreen : Control
         if (tick == _lastStartTick)
             return;
         _lastStartTick = tick;
+        // The original ticks mStartingGameCounter at 100 Hz, so ==125 always lands.
+        // _Process only visits render-frame ticks (30 fps is 123 -> 126 and skipped
+        // equality); cross the threshold and fire exactly once for every Adventure entry,
+        // regardless of profile, save file, requested level or whether 1-0 follows.
+        if (!_evilLaughPlayed && tick >= MenuEvilLaughTick)
+        {
+            _evilLaughPlayed = true;
+            LogEvent($"adventure_evillaugh tick={tick}");
+            PlaySound(_evilLaugh);
+        }
         if (tick > MenuStartTicks)
         {
+            _evilLaughPlayed = true;
+            if (_adventureButton != null)
+                _adventureButton.Modulate = Colors.White;
+            if (_levelDigits != null && GodotObject.IsInstanceValid(_levelDigits))
+            {
+                _levelDigits.Tint = Colors.White;
+                _levelDigits.QueueRedraw();
+            }
+            if (_levelLabel != null && GodotObject.IsInstanceValid(_levelLabel))
+                _levelLabel.Modulate = Colors.White;
             _transitioning = true;
             StartupFrameCapture.Mark("adventure_done");
             var requestedLevelId = ResolveAdventureLevelId();
@@ -1000,9 +1119,16 @@ public partial class SelectorMenuScreen : Control
             var tint = dark ? new Color(80f / 255f, 80f / 255f, 80f / 255f) : Colors.White;
             if (_adventureButton != null)
                 _adventureButton.Modulate = tint;
+            // GameSelector::DrawOverlay colorizes the level cels with the Adventure
+            // button's mBkg color, so the progress plate flashes in step with the stone.
+            if (_levelDigits != null && GodotObject.IsInstanceValid(_levelDigits))
+            {
+                _levelDigits.Tint = tint;
+                _levelDigits.QueueRedraw();
+            }
+            if (_levelLabel != null && GodotObject.IsInstanceValid(_levelLabel))
+                _levelLabel.Modulate = tint;
         }
-        if (tick == MenuEvilLaughTick)
-            PlaySound(_evilLaugh);
     }
 
     private void ShowLocked(string mode)
@@ -1180,11 +1306,11 @@ public partial class SelectorMenuScreen : Control
         _playerName = SafeDisplayName(profile.Name);
         var levelOrdinal = Mathf.Clamp(profile.Level, 1, 50);
         _levelText = $"{(levelOrdinal - 1) / 10 + 1}-{(levelOrdinal - 1) % 10 + 1}";
-        _modesUnlocked = profile.Unlocks.Count > 0;
-        _profileMode = (profile.Level > 1 || profile.Unlocks.Count > 0) ? "advanced" : "new";
         _levelExplicit = false;
         _modesExplicit = false;
         _profileModeExplicit = false;
+        _profileMode = ProfileUsesAdvancedLayout(profile) ? "advanced" : "new";
+        ApplyProfileModeLocks(profile);
         if (StartupTransition.Instance != null)
             StartupTransition.Instance.PlayerName = _playerName;
         if (_phase == Phase.Idle)
@@ -1202,11 +1328,16 @@ public partial class SelectorMenuScreen : Control
     {
         DestroyDynamicMenuNodes();
         CreateMenuForeground();
+        // Same hand-off as BeginSignPhase: after this point the real MenuButtons own all
+        // six button visuals. Without this, switching to an AdventureFinished/partially
+        // unlocked profile leaves the newly-unlocked reanim tracks under the real buttons.
+        HideTrackedButtonsFromReanim();
         _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
         CreateMenuButtons();
         BuildToast();
         _menu.SeekFramePosition(_menu.CurrentAnimation!.FrameCount);
         _menu.Advance(1f);
+        UpdateLevelPlatePosition();
         if (_lockedPreview != null)
             _lockedPreview.Visible = false;
         if (_profileName != null)

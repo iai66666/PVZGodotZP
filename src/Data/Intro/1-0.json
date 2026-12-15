@@ -1,34 +1,326 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "1-0",
   "type": "intro",
   "terrain": {
     "kind": "pool",
-    "rows": 6
+    "rows": 6,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
   },
   "terrainName": "pool",
   "skySun": false,
   "naturalSun": false,
-  "startingSun": 0,
-  "plants": [],
-  "zombies": [],
+  "startingSun": 5000,
+  "background": "images/background3.jpg",
+  "presentation": {
+    "background": "images/background3.jpg",
+    "backgroundOffsetX": -220,
+    "backgroundOffsetY": 0,
+    "poolImage": "images/pool.jpg",
+    "poolX": 27,
+    "poolY": 282,
+    "poolWidth": 720,
+    "poolHeight": 159,
+    "sodRows": []
+  },
+  "intro": {
+    "boardLoadMs": 10,
+    "boardVisibleMs": 6000,
+    "preUpdateTicks": 100,
+    "panStartMs": 6000,
+    "panEndMs": 12000,
+    "boardXFrom": 100,
+    "boardXTo": -100,
+    "playableStartMs": 12000,
+    "overlayEndMs": 14100
+  },
   "seedBank": {
     "mode": "locked",
-    "capacity": 0,
-    "seeds": []
+    "capacity": 1,
+    "seeds": [
+      "PEASHOOTER"
+    ]
   },
-  "allowedZombies": [],
-  "waves": [],
+  "allowedZombies": [
+    "ZOMBIE"
+  ],
   "music": {
     "track": "waterygraves",
     "loopOffsetSeconds": 0,
     "volumeDb": -6
   },
-  "background": "images/background3.jpg",
-  "presentation": {
-    "background": "images/background3.jpg",
-    "backgroundOffsetX": -220,
-    "sodRows": []
+  "plants": [
+    {
+      "actorId": "P_01",
+      "native": "PEASHOOTER",
+      "gridX": 0,
+      "gridY": 2
+    },
+    {
+      "actorId": "P_01",
+      "native": "PEASHOOTER",
+      "gridX": 0,
+      "gridY": 3
+    },
+    {
+      "actorId": "P_01",
+      "native": "PEASHOOTER",
+      "gridX": 2,
+      "gridY": 1
+    },
+    {
+      "actorId": "P_01",
+      "native": "PEASHOOTER",
+      "gridX": 2,
+      "gridY": 3
+    }
+  ],
+  "zombies": [
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 460,
+      "row": 0
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 810,
+      "row": 0
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 740,
+      "row": 1
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 880,
+      "row": 1
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 500,
+      "row": 2
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 600,
+      "row": 4
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 780,
+      "row": 4
+    },
+    {
+      "actorId": "Z_01",
+      "native": "NORMAL",
+      "x": 590,
+      "row": 5
+    }
+  ],
+  "deferred": {
+    "plants": [
+      {
+        "native": "THREEPEATER",
+        "gridX": 0,
+        "gridY": 1
+      },
+      {
+        "native": "LILYPAD",
+        "gridX": 0,
+        "gridY": 2
+      },
+      {
+        "native": "LILYPAD",
+        "gridX": 0,
+        "gridY": 3
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 0,
+        "gridY": 4
+      },
+      {
+        "native": "THREEPEATER",
+        "gridX": 1,
+        "gridY": 0
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 1,
+        "gridY": 1
+      },
+      {
+        "native": "LILYPAD",
+        "gridX": 1,
+        "gridY": 2
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 1,
+        "gridY": 2
+      },
+      {
+        "native": "THREEPEATER",
+        "gridX": 1,
+        "gridY": 4
+      },
+      {
+        "native": "THREEPEATER",
+        "gridX": 1,
+        "gridY": 5
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 2,
+        "gridY": 0
+      },
+      {
+        "native": "LILYPAD",
+        "gridX": 2,
+        "gridY": 3
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 2,
+        "gridY": 4
+      },
+      {
+        "native": "SUNFLOWER",
+        "gridX": 2,
+        "gridY": 5
+      },
+      {
+        "native": "TORCHWOOD",
+        "gridX": 3,
+        "gridY": 0
+      },
+      {
+        "native": "THREEPEATER",
+        "gridX": 3,
+        "gridY": 4
+      },
+      {
+        "native": "LILYPAD",
+        "gridX": 4,
+        "gridY": 2
+      },
+      {
+        "native": "TORCHWOOD",
+        "gridX": 4,
+        "gridY": 2
+      },
+      {
+        "native": "TORCHWOOD",
+        "gridX": 5,
+        "gridY": 1
+      },
+      {
+        "native": "TORCHWOOD",
+        "gridX": 5,
+        "gridY": 4
+      },
+      {
+        "native": "TORCHWOOD",
+        "gridX": 5,
+        "gridY": 5
+      },
+      {
+        "native": "SPIKEWEED",
+        "gridX": 6,
+        "gridY": 0
+      },
+      {
+        "native": "SPIKEWEED",
+        "gridX": 6,
+        "gridY": 4
+      },
+      {
+        "native": "SPIKEWEED",
+        "gridX": 7,
+        "gridY": 1
+      }
+    ],
+    "zombies": [
+      {
+        "native": "FOOTBALL",
+        "x": 680,
+        "row": 0
+      },
+      {
+        "native": "TRAFFIC_CONE",
+        "x": 730,
+        "row": 0
+      },
+      {
+        "native": "TRAFFIC_CONE",
+        "x": 670,
+        "row": 1
+      },
+      {
+        "native": "TRAFFIC_CONE",
+        "x": 680,
+        "row": 2
+      },
+      {
+        "native": "PAIL",
+        "x": 604,
+        "row": 3
+      },
+      {
+        "native": "SNORKEL",
+        "x": 880,
+        "row": 3
+      },
+      {
+        "native": "PAIL",
+        "x": 690,
+        "row": 4
+      },
+      {
+        "native": "CATAPULT",
+        "x": 730,
+        "row": 5
+      }
+    ]
   },
-  "notes": "1-0 GAMEMODE_INTRO pool/waterygraves: empty board, no sky sun; CutScene uses background3 + pool + PvZ logo/pan/flash only; no 28/16 dynamic board."
+  "playable": {
+    "enabled": true,
+    "startMs": 12000,
+    "plantActor": "P_01",
+    "zombieActor": "Z_01",
+    "plantCost": 100,
+    "zombieCost": 0,
+    "plantCooldownTicks": 25,
+    "zombieCooldownTicks": 15,
+    "maxPlants": 64,
+    "maxZombies": 48,
+    "allowAllRows": true
+  },
+  "nextLevel": "1-1",
+  "source": {
+    "ref": "PVZ 1.0.0.1051 retail CutScene::LoadIntroBoard @0x43dba0 + UpdateIntro @0x441480 (source-r15 A-grade; matches PvZ-Portable LoadIntroBoard seed/type/coords)",
+    "nativePlants": 28,
+    "nativeZombies": 16,
+    "implementedActors": [
+      "P_01",
+      "Z_01"
+    ],
+    "deferredRule": "only implemented actors are instantiated; keep native placements above in deferred until their actor runtime lands"
+  },
+  "notes": "1-0: retail 1.0.0.1051 fixed pool diorama (28 plants / 16 zombies, pre-update 100 ticks, 12s then 1-1). Product extension requested for r15: reuse measured 0-12s overlay, activate only implemented original placements P_01×4 / Z_01×8 at 12s, allow free placement/testing of P_01/Z_01, then enter 1-1. Other native entries stay in deferred until implemented."
 }

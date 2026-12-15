@@ -350,9 +350,11 @@ public partial class SaveR14Probe : Node
             Check("selector reaches Idle", idle, PhaseOf(_menu));
             await NextFrame();
             await NextFrame();
-            Check("selector shows current Player progress 11 as 2-1 with unlocked stones",
-                (string?)Field(_menu, "_levelText") == "2-1" && (bool?)Field(_menu, "_modesUnlocked") == true && (string?)Field(_menu, "_profileMode") == "advanced",
-                $"level={(string?)Field(_menu, "_levelText")} mode={(string?)Field(_menu, "_profileMode")}");
+            // source-r15: a reward seed in Unlocks is not a mode unlock. With AdventureFinished
+            // false, level 11 stays on the ADVANCED/Adventure layout but all three modes stay locked.
+            Check("selector shows current Player progress 11 as 2-1 with locked stones (seed unlock != mode unlock)",
+                (string?)Field(_menu, "_levelText") == "2-1" && (bool?)Field(_menu, "_modesUnlocked") == false && (string?)Field(_menu, "_profileMode") == "advanced",
+                $"level={(string?)Field(_menu, "_levelText")} mode={(string?)Field(_menu, "_profileMode")} modesUnlocked={(bool?)Field(_menu, "_modesUnlocked")}");
             var hotspot = Field<WoodSignHotspot>(_menu, "_changeUserHotspot");
             var menuPlayer0 = Field<ReanimPlayer>(_menu, "_menu");
             var expectedHotspot = menuPlayer0!.GetTrackTransform("woodsign2").Origin + new Vector2(24f, 10f);
@@ -447,9 +449,9 @@ public partial class SaveR14Probe : Node
             await NextFrame();
             await NextFrame();
             Check("OK on selected Alice switches current and closes the dialog", Dialog() == null && UserProfileStore.LoadOrCreate().Name == "Alice");
-            Check("SyncProfile: selector name/level/locks follow Alice (level 21 -> 3-1, advanced)",
-                (string?)Field(_menu, "_playerName") == "Alice" && (string?)Field(_menu, "_levelText") == "3-1" && (string?)Field(_menu, "_profileMode") == "advanced" && (bool?)Field(_menu, "_modesUnlocked") == true,
-                $"name={(string?)Field(_menu, "_playerName")} level={(string?)Field(_menu, "_levelText")} mode={(string?)Field(_menu, "_profileMode")}");
+            Check("SyncProfile: selector name/level/locks follow Alice (level 21 -> 3-1, advanced, modes still locked)",
+                (string?)Field(_menu, "_playerName") == "Alice" && (string?)Field(_menu, "_levelText") == "3-1" && (string?)Field(_menu, "_profileMode") == "advanced" && (bool?)Field(_menu, "_modesUnlocked") == false,
+                $"name={(string?)Field(_menu, "_playerName")} level={(string?)Field(_menu, "_levelText")} mode={(string?)Field(_menu, "_profileMode")} modesUnlocked={(bool?)Field(_menu, "_modesUnlocked")}");
             var nameText = Field<MenuText>(_menu, "_profileName");
             Check("woodsign1 profile name text is refreshed to Alice!", nameText != null && nameText.Text == "Alice!" && nameText.Visible, nameText?.Text ?? "null");
             var menuPlayer1 = Field<ReanimPlayer>(_menu, "_menu");

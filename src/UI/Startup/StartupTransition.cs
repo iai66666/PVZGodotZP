@@ -1,6 +1,7 @@
 using Godot;
 using PVZGodotZP.Level;
 using PVZGodotZP.UI.Audio;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Startup;
 
@@ -11,14 +12,16 @@ namespace PVZGodotZP.UI.Startup;
 ///   StartupTransition.Instance.RequestBattle(string levelId)
 ///   StartupTransition.Instance.NotifyBattleReady()
 ///
-/// All level entries go to the unified LevelScene. 1-1 uses the measured 1-0
-/// overlay through 14.1 s and hands the street preview to LevelScene; other
-/// levels keep the generic fade and LevelScene shows the “rebuild in progress”
-/// screen. The old BattleScene scene no longer exists.
+/// Battle entries go to the unified LevelScene. First-time-adventure 1-1 first
+/// enters its own special playable 1-0 scene (Intro10Scene, with the measured
+/// presents/logo/board3 cutscene). Existing profiles / saved games skip 1-0 and
+/// go straight to LevelScene; other levels keep the generic fade. The old
+/// BattleScene scene no longer exists.
 /// </summary>
 public partial class StartupTransition : CanvasLayer
 {
     public static StartupTransition? Instance { get; private set; }
+    public const string Intro10ScenePath = "res://src/Scenes/Intro10Scene.tscn";
 
     // TODO(reference): replace with the measured 1-0/level transition timing.
     private const float FadeOutSeconds = 0.5f;
@@ -37,8 +40,7 @@ public partial class StartupTransition : CanvasLayer
 
     private ColorRect _fade = null!;
     private StartupAssets? _introAssets;
-    private StartupIntroOverlay? _intro;
-    private bool _introUsed;
+    private bool _intro10PlayedThisSession;
     private AudioStreamPlayer? _menuMusic;
     private Tween? _tween;
     private Phase _phase = Phase.Idle;
@@ -51,8 +53,7 @@ public partial class StartupTransition : CanvasLayer
     public string PlayerName { get; set; } = "Player";
 
     /// <summary>
-    /// New LevelScene owns the 1-1 street preview music (level-runtime sets this true).
-    /// When false the legacy path keeps starting chooseyourseeds inside the intro overlay.
+    /// Kept for the legacy StartupIntroOverlay contract; the playable 1-0 route uses Intro10Scene.
     /// </summary>
     public bool UseLevelSceneStreetHandoff { get; set; }
 
@@ -122,7 +123,10 @@ public partial class StartupTransition : CanvasLayer
         GD.Print("STARTUP intro assets preloaded from main menu");
     }
 
-    /// <summary>Starts the measured 1-0 intro (1-1) or the generic fade to LevelScene.</summary>
+    /// <summary>
+    /// Adventure entry: first-time profile at level 1 with no resume enters the special
+    /// playable 1-0 first; every other entry skips 1-0 and goes straight to LevelScene.
+    /// </summary>
     public void RequestBattle(string levelId)
     {
         if (_phase != Phase.Idle)
@@ -131,13 +135,13 @@ public partial class StartupTransition : CanvasLayer
             return;
         }
         _pendingLevelId = levelId;
-        UseLevelSceneStreetHandoff = LevelSceneRoute.IsImplemented(levelId);
+        UseLevelSceneStreetHandoff = false;
         _notified = false;
         StopMenuMusic();
         StopGroupMusic("startup_music");
-        if (levelId == "1-1")
+        if (levelId == "1-1" && ShouldPlayIntro10(levelId))
         {
-            StartIntro();
+            StartPlayableIntro10();
             return;
         }
         _tween?.Kill();
@@ -145,7 +149,7 @@ public partial class StartupTransition : CanvasLayer
         _fade.MouseFilter = Control.MouseFilterEnum.Stop;
         _fade.Color = new Color(0f, 0f, 0f, 0f);
         _phase = Phase.FadingOut;
-        GD.Print($"STARTUP RequestBattle levelId={levelId} fadeOut={FadeOutSeconds:F2}s");
+        GD.Print($"STARTUP RequestBattle levelId={levelId} fadeOut={FadeOutSeconds:F2}s skip1-0={levelId == "1-1"} intro10Played={_intro10PlayedThisSession}");
         _tween = CreateTween();
         _tween.TweenProperty(_fade, "color", new Color(0f, 0f, 0f, 1f), FadeOutSeconds);
         _tween.TweenCallback(Callable.From(OnFadeOutComplete));
@@ -163,52 +167,69 @@ public partial class StartupTransition : CanvasLayer
         }
     }
 
-    private void StartIntro()
+    /// <summary>
+    /// Original GameSelector::Update rule: GAMEMODE_INTRO runs only for a first-time
+    /// adventure profile at level 1 with no adventure save. Our UserProfile maps that
+    /// to Level=1, adventure not finished, and no valid mid-level resume slot (read via
+    /// UserProfileStore.LoadMidlevelResume without consuming it).
+    /// Explicit non-1-1 targets never play 1-0. Once completed this session the route is
+    /// skipped so the 1-0 -> 1-1 hand-off cannot loop.
+    /// </summary>
+    public bool ShouldPlayIntro10(string? levelId = "1-1")
     {
-        var assets = _introAssets;
-        if (assets == null)
+        if (!string.IsNullOrEmpty(levelId) && !string.Equals(levelId, "1-1", StringComparison.Ordinal))
+            return false;
+        if (_intro10PlayedThisSession)
+            return false;
+        try
         {
-            assets = new StartupAssets();
-            if (!assets.Validate())
-            {
-                GD.PrintErr("STARTUP 1-0 intro assets invalid; not falling back");
-                foreach (var error in assets.Errors)
-                    GD.PrintErr("STARTUP 1-0 asset: " + error);
-                _phase = Phase.Idle;
-                return;
-            }
-            _introAssets = assets;
+            var profile = UserProfileStore.FindProfile(PlayerName) ?? UserProfileStore.GetCurrentProfile();
+            if (profile == null)
+                return false;
+            // Read-only resume query (level-r15): never consumes or mutates the slot here.
+            var resume = UserProfileStore.LoadMidlevelResume(profile);
+            var savedResume = resume != null;
+            var firstTime = profile.Level <= 1 && !profile.AdventureFinished && !savedResume;
+            GD.Print($"STARTUP 1-0 gate profile={profile.Name} level={profile.Level} unlocks={profile.Unlocks?.Count ?? 0} " +
+                     $"adventureFinished={profile.AdventureFinished} resume={savedResume} resumeLevel={resume?.LevelId ?? "-"} firstTime={firstTime}");
+            return firstTime;
         }
-        _introUsed = true;
-        _phase = Phase.Intro;
-        _fade.Visible = false;
-        _fade.MouseFilter = Control.MouseFilterEnum.Ignore;
-        _intro = new StartupIntroOverlay
+        catch (Exception exception)
         {
-            Name = "StartupIntro",
-            Position = Vector2.Zero,
-            Size = new Vector2(800f, 600f),
-        };
-        _intro.Initialize(assets, PlayerName);
-        _intro.Completed = OnIntroComplete;
-        AddChild(_intro);
-        GD.Print($"STARTUP 1-0 intro start levelId={_pendingLevelId} player={PlayerName}");
+            GD.PushWarning("STARTUP 1-0 gate failed to read profile: " + exception.Message);
+            return false;
+        }
     }
 
-    private void OnIntroComplete()
+    private void StartPlayableIntro10()
     {
-        if (!IsInsideTree())
-            return;
-        var overlay = _intro;
-        _intro = null;
-        _phase = Phase.WaitingForBattle;
-        _waitElapsed = 0f;
-        // Crossfade/fade the 1-0/1-1 intro music out instead of hard-cutting it when the
-        // overlay is freed; LevelScene BGM fades in on its own.
-        AudioDirector.Instance?.StopMusic(0.8f);
-        GD.Print($"STARTUP 1-0 done -> {LevelSceneRoute.ScenePath} (level={_pendingLevelId ?? "?"})");
-        GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
-        overlay?.QueueFree();
+        _tween?.Kill();
+        _fade.Visible = false;
+        _fade.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _phase = Phase.Idle;
+        UseLevelSceneStreetHandoff = false;
+        GD.Print($"STARTUP RequestBattle levelId={_pendingLevelId} -> playable 1-0 Intro10Scene player={PlayerName} " +
+                 "(fresh adventure; no overlay on menu)");
+        var error = GetTree().ChangeSceneToFile(Intro10ScenePath);
+        if (error != Error.Ok)
+        {
+            GD.PrintErr($"STARTUP 1-0 failed to open {Intro10ScenePath}: {error}");
+            _pendingLevelId = null;
+        }
+    }
+
+    /// <summary>
+    /// Called by Intro10Scene when the player continues (or the auto-demo ends).
+    /// Marks 1-0 as played for this session, then hands the pending 1-1 to LevelScene
+    /// through the normal fade path. It deliberately does not touch profile progress:
+    /// only clearing 1-1 persists the ordinal to 2 (LevelScene award flow).
+    /// </summary>
+    public void CompleteIntro10(string? nextLevelId = "1-1")
+    {
+        _intro10PlayedThisSession = true;
+        var next = string.IsNullOrWhiteSpace(nextLevelId) ? "1-1" : nextLevelId!;
+        GD.Print($"STARTUP 1-0 playable complete -> RequestBattle({next}) (skip 1-0; LevelScene owns 1-1)");
+        RequestBattle(next);
     }
 
     /// <summary>LevelScene calls this once its first frame is ready.</summary>
@@ -220,14 +241,6 @@ public partial class StartupTransition : CanvasLayer
             return;
         }
         _notified = true;
-        if (_introUsed)
-        {
-            _fade.Visible = false;
-            _fade.MouseFilter = Control.MouseFilterEnum.Ignore;
-            _phase = Phase.Idle;
-            GD.Print($"STARTUP NotifyBattleReady levelId={_pendingLevelId ?? "?"} (1-0 hand-off, no fade)");
-            return;
-        }
         _phase = Phase.FadingIn;
         GD.Print($"STARTUP NotifyBattleReady levelId={_pendingLevelId ?? "?"} fadeIn={FadeInSeconds:F2}s");
         _tween?.Kill();

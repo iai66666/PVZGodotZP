@@ -1726,6 +1726,11 @@ public partial class LevelScene : Control
             _runtime.Phase is LevelPhase.Won or LevelPhase.Lost)
         {
             _outcomeResumeCleared = true;
+            // LawnApp::CheckForGameEnd -> UpdatePlayerProfileForFinishingLevel runs when
+            // the board completes, before AwardScreen is shown (source-r12 §2.2). Persist
+            // here so closing/re-entering after a clear cannot replay the cleared level.
+            if (_runtime.Phase == LevelPhase.Won)
+                PersistLevelCompletion("won");
             ClearCurrentLevelResume(_runtime.Phase == LevelPhase.Won ? "won" : "lost");
         }
         if (!_resumePrompt)
@@ -2093,14 +2098,17 @@ public partial class LevelScene : Control
         return Math.Clamp(_definition.Index + 1, 1, 50);
     }
 
-    /// <summary>The NEXT LEVEL button's single atomic action: write the completion to
-    /// UserProfileStore (Level = next playable ordinal; reward seed IDs added to Unlocks),
-    /// then route through StartupTransition.RequestBattle. A not-yet-migrated target still
-    /// gets its own explicit LevelScene 'rebuild in progress' screen; the button is never dead.</summary>
-    private bool ActivateAwardScreenNext(string source)
+    /// <summary>
+    /// Original LawnApp::CheckForGameEnd calls UpdatePlayerProfileForFinishingLevel as soon
+    /// as the board completes, before AwardScreen is constructed (source-r12 §2.2). Advance
+    /// the persistent profile here rather than on the NEXT LEVEL click: UserProfile.Level
+    /// becomes the next Adventure ordinal, reward seed IDs join Unlocks and the consumed
+    /// mid-level resume slot is cleared. The click only routes and stays idempotent.
+    /// </summary>
+    private bool PersistLevelCompletion(string source)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
-            return false;
+        if (_awardCompletionPersisted)
+            return true;
         _awardSaveFailed = false;
         var nextLevelId = ResolveNextLevelId();
         var nextOrdinal = ResolveNextLevelOrdinal();
@@ -2125,17 +2133,32 @@ public partial class LevelScene : Control
             _awardSavedLevel = profile.Level;
             _awardCompletionPersisted = true;
             _awardNextLevelId = nextLevelId;
-            GD.Print($"LEVEL award NEXT LEVEL saved source={source} level {previousLevel}->{profile.Level} " +
+            GD.Print($"LEVEL award COMPLETION saved source={source} level {previousLevel}->{profile.Level} " +
                      $"unlocks=[{string.Join(",", profile.Unlocks)}] added=[{string.Join(",", added)}] " +
                      $"next={nextLevelId} path={ProjectSettings.GlobalizePath(UserProfileStore.ProfilePath)}");
+            return true;
         }
         catch (Exception exception)
         {
             _awardSaveFailed = true;
             _awardCompletionPersisted = false;
-            GD.PrintErr($"LEVEL award NEXT LEVEL save failed: {exception.Message}");
+            GD.PrintErr($"LEVEL award COMPLETION save failed source={source}: {exception.Message}");
             return false;
         }
+    }
+
+    /// <summary>The NEXT LEVEL button: ensure the completion is persisted, then route
+    /// through StartupTransition.RequestBattle. A not-yet-migrated target still gets its
+    /// own explicit LevelScene 'rebuild in progress' screen; the button is never dead.</summary>
+    private bool ActivateAwardScreenNext(string source)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+            return false;
+        if (!PersistLevelCompletion(source))
+            return false;
+        var nextLevelId = ResolveNextLevelId();
+        GD.Print($"LEVEL award NEXT LEVEL saved source={source} level={_awardSavedLevel} " +
+                 $"next={nextLevelId} completionPersisted={_awardCompletionPersisted}");
         _awardNextLevelRequested = true;
         if (_selfTest)
         {
@@ -2180,8 +2203,10 @@ public partial class LevelScene : Control
         {
             // With a plant in the cursor Board::MouseDown calls MouseDownWithPlant before
             // any SeedPacket. Clicking a card (including the selected one again) or any
-            // blank/non-grid area drops it with FOLEY_DROP = tap2.ogg; a cell inside the
-            // 9x5 grid goes to the normal planting predicate and keeps the cursor on failure.
+            // blank/non-grid area drops it with FOLEY_DROP = tap2.ogg. An in-grid cell on
+            // bare / non-plantable terrain is the same cancel drop (r15). Only a sod cell
+            // goes on to TryPlantSelected: failures there (occupied, recharging, not enough
+            // sun) are not bare-terrain misses and keep the seed cursor.
             for (var i = 0; i < _runtime.BattleCards.Count; i++)
             {
                 if (CardArtRect(i).Grow(4).HasPoint(position))
@@ -2194,6 +2219,11 @@ public partial class LevelScene : Control
             var selectedY = (int)((position.Y - BoardY) / CellHeight);
             if (position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
                 position.Y < BoardY || position.Y >= BoardY + _plan.Rows * CellHeight)
+            {
+                _runtime.CancelBattleSelection();
+                return;
+            }
+            if (!_runtime.IsPlantableTerrain(selectedX, selectedY))
             {
                 _runtime.CancelBattleSelection();
                 return;
@@ -6046,13 +6076,24 @@ public partial class LevelScene : Control
             r8bProfileAfterOutside.Level == 1 && r8bProfileAfterOutside.Unlocks.Count == 0 &&
             _audio.CueLog.Count == r8bOutsideCuesBefore);
 
+        // r15: source-r12 §2.2 — UpdatePlayerProfileForFinishingLevel runs in
+        // CheckForGameEnd as soon as the board completes, before AwardScreen/NEXT LEVEL.
+        // _Process calls this same helper when it observes Won; selftest drives
+        // _runtime.Step directly, so invoke it explicitly here.
+        var r15WonPersistOk = PersistLevelCompletion("selftest-won");
+        var r15WonProfile = UserProfileStore.LoadOrCreate();
+        Check("r15 Won persists Level 2 + SUNFLOWER + next=1-2 before any NEXT LEVEL click",
+            r15WonPersistOk && _awardCompletionPersisted && !_awardNextLevelRequested &&
+            _awardSavedLevel == 2 && _awardNextLevelId == "1-2" &&
+            r15WonProfile.Level == 2 && r15WonProfile.Unlocks.Contains("SUNFLOWER"));
+
         var r8bClickCuesBefore = _audio.CueLog.Count;
         // Exercise the real _GuiInput Won branch (left click at the native primary rect).
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
         var r8bPersistedProfile = UserProfileStore.LoadOrCreate();
         var r8bRawProfile = File.Exists(selftestProfilePath) ? File.ReadAllText(selftestProfilePath) : string.Empty;
         var r8bClickCues = _audio.CueLog.Skip(r8bClickCuesBefore).ToList();
-        Check("A NEXT LEVEL click saves UserProfileStore: Level 2 + SUNFLOWER unlock, records nextLevel=1-2",
+        Check("A NEXT LEVEL click routes the Won-persisted Level 2 + SUNFLOWER completion to nextLevel=1-2",
             _awardNextLevelRequested && _awardCompletionPersisted && !_awardSaveFailed &&
             _awardSavedLevel == 2 && _awardNextLevelId == "1-2" &&
             r8bPersistedProfile.Level == 2 && r8bPersistedProfile.Unlocks.Contains("SUNFLOWER") &&
@@ -6423,17 +6464,22 @@ public partial class LevelScene : Control
             !_audio.CueLog.Skip(r14CueEsc).Contains("sfx:tap2.ogg"));
 
         HandleBattleClick(r14CardPoint);
+        var r15BareCues = _audio.CueLog.Count;
         var r14InvalidGrid = new Vector2(BoardX + CellWidth * 1.5f, BoardY + CellHeight * 1.5f);
         HandleBattleClick(r14InvalidGrid);
-        var r14InvalidKeepsSelection = _runtime.SelectedCard == 0 && _runtime.PlantsPlaced == 0;
-        _runtime.CancelBattleSelection();
-        Check("r14 failed in-grid planting keeps the seed cursor (normal seed rule)",
-            r14InvalidKeepsSelection && _runtime.SelectedCard < 0);
+        var r15BareCanceled = _runtime.SelectedCard < 0 && _runtime.PlantsPlaced == 0 &&
+            _audio.CueLog.Skip(r15BareCues).Contains("sfx:tap2.ogg");
+        Check("r15 no-sod in-grid click cancels selected seed with tap2.ogg (no plant)",
+            r15BareCanceled);
 
         HandleBattleClick(r14CardPoint);
         var r14PlantPoint = new Vector2(BoardX + CellWidth * 4.5f, BoardY + CellHeight * 2.5f);
+        var r15PlantCues = _audio.CueLog.Count;
         HandleBattleClick(r14PlantPoint);
         var r14Planted = _runtime.PlantsPlaced == 1 && _runtime.SelectedCard < 0;
+        Check("r15 legal sod cell still plants the selected seed and does not drop/cancel it",
+            r14Planted && _runtime.IsPlantableTerrain(4, 2) &&
+            !_audio.CueLog.Skip(r15PlantCues).Contains("sfx:tap2.ogg"));
         // Also exercise a real sky-sun click action in the saved replay stream.
         for (var i = 0; i < 1400 && _runtime.Phase == LevelPhase.Battle; i++)
         {
@@ -6498,6 +6544,31 @@ public partial class LevelScene : Control
         UserProfileStore.ClearMidlevelResume(r14Profile);
         Check("r14 UserProfileStore ClearMidlevelResume removes the slot",
             UserProfileStore.LoadMidlevelResume(r14Profile) == null);
+
+        // ---- r15: only bare/non-plantable terrain drops the cursor. An occupied sod cell
+        // is a failed planting attempt and must keep the selected seed. Fresh runtime so the
+        // deterministic snapshot assertions above are unaffected by the test-only sun.
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        HandleBattleClick(r14CardPoint);
+        HandleBattleClick(r14PlantPoint);
+        var r15OccupiedPrep = _runtime.PlantsPlaced == 1 && _runtime.SelectedCard < 0;
+        _runtime.SpawnSun(100, 400f, 200f);
+        _runtime.CollectSunAt(new Vector2(400f, 200f));
+        var r15RechargeGuard = 0;
+        while ((_runtime.BattleCards[0].CooldownTicks > 0 || _runtime.Sun < _runtime.BattleCards[0].Cost) &&
+               _runtime.Phase == LevelPhase.Battle && r15RechargeGuard++ < 900)
+            _runtime.Step();
+        HandleBattleClick(r14CardPoint);
+        var r15OccupiedSelected = _runtime.SelectedCard == 0;
+        var r15OccupiedCues = _audio.CueLog.Count;
+        HandleBattleClick(r14PlantPoint);
+        var r15OccupiedKept = r15OccupiedSelected && _runtime.SelectedCard == 0 &&
+            _runtime.PlantsPlaced == 1 && !_audio.CueLog.Skip(r15OccupiedCues).Contains("sfx:tap2.ogg");
+        _runtime.CancelBattleSelection();
+        Check("r15 occupied sod cell keeps the seed cursor (failed planting is not bare-terrain cancel)",
+            r15OccupiedPrep && r15OccupiedKept && _runtime.SelectedCard < 0);
 
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
