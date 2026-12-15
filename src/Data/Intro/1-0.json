@@ -1,23 +1,11 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "id": "1-0",
   "type": "intro",
   "terrain": {
     "kind": "pool",
-    "rows": 6,
-    "playableRows": [
-      0,
-      1,
-      2,
-      3,
-      4,
-      5
-    ]
+    "rows": 6
   },
-  "terrainName": "pool",
-  "skySun": false,
-  "naturalSun": false,
-  "startingSun": 5000,
   "background": "images/background3.jpg",
   "presentation": {
     "background": "images/background3.jpg",
@@ -27,30 +15,28 @@
     "poolX": 27,
     "poolY": 282,
     "poolWidth": 720,
-    "poolHeight": 159,
-    "sodRows": []
+    "poolHeight": 159
   },
   "intro": {
     "boardLoadMs": 10,
-    "boardVisibleMs": 6000,
     "preUpdateTicks": 100,
-    "panStartMs": 6000,
-    "panEndMs": 12000,
+    "presentsStartMs": 1000,
+    "presentsFadeInEndMs": 1300,
+    "presentsFadeOutStartMs": 4290,
+    "presentsFadeOutEndMs": 4590,
+    "logoStartMs": 5500,
+    "logoEndMs": 5900,
+    "boardVisibleMs": 5900,
+    "flashMs": 5900,
+    "panStartMs": 5890,
+    "panEndMs": 11890,
+    "sirenMs": 10690,
+    "fadeOutStartMs": 10890,
+    "fadeOutEndMs": 11890,
     "boardXFrom": 100,
     "boardXTo": -100,
-    "playableStartMs": 12000,
-    "overlayEndMs": 14100
+    "endMs": 13890
   },
-  "seedBank": {
-    "mode": "locked",
-    "capacity": 1,
-    "seeds": [
-      "PEASHOOTER"
-    ]
-  },
-  "allowedZombies": [
-    "ZOMBIE"
-  ],
   "music": {
     "track": "waterygraves",
     "loopOffsetSeconds": 0,
@@ -298,29 +284,17 @@
       }
     ]
   },
-  "playable": {
-    "enabled": true,
-    "startMs": 12000,
-    "plantActor": "P_01",
-    "zombieActor": "Z_01",
-    "plantCost": 100,
-    "zombieCost": 0,
-    "plantCooldownTicks": 25,
-    "zombieCooldownTicks": 15,
-    "maxPlants": 64,
-    "maxZombies": 48,
-    "allowAllRows": true
-  },
   "nextLevel": "1-1",
   "source": {
-    "ref": "PVZ 1.0.0.1051 retail CutScene::LoadIntroBoard @0x43dba0 + UpdateIntro @0x441480 (source-r15 A-grade; matches PvZ-Portable LoadIntroBoard seed/type/coords)",
+    "ref": "PVZ 1.0.0.1051 retail CutScene::LoadIntroBoard @0x43dba0 + UpdateIntro @0x441480 + DrawIntro (source-r16 A-grade; source-r15 A-grade; cross-checked with PvZ-Portable CutScene.cpp/Board.cpp). Exact mCutsceneTime constants: 10 load, 100 pre-Updates, 1000/1300/4290/4590 presents, 5500->5900 logo, 5890->11890 pan +100->-100, 5900 flash, 10690 SIREN, 10890->11890 fade, 13890 PreNewGame(ADVENTURE,false).",
     "nativePlants": 28,
     "nativeZombies": 16,
     "implementedActors": [
       "P_01",
       "Z_01"
     ],
-    "deferredRule": "only implemented actors are instantiated; keep native placements above in deferred until their actor runtime lands"
+    "deferredRule": "only implemented P_01/Z_01 are instantiated at their original LoadIntroBoard coordinates; remaining native actors stay in deferred until their actor runtime lands",
+    "fidelity": "implemented-subset (P): only P_01 x4 / Z_01 x8 are instantiated from the original fixed board; remaining 24 plants / 8 zombies stay deferred until their actor runtime lands. All timing/board-sim rules are original source constants."
   },
-  "notes": "1-0: retail 1.0.0.1051 fixed pool diorama (28 plants / 16 zombies, pre-update 100 ticks, 12s then 1-1). Product extension requested for r15: reuse measured 0-12s overlay, activate only implemented original placements P_01×4 / Z_01×8 at 12s, allow free placement/testing of P_01/Z_01, then enter 1-1. Other native entries stay in deferred until implemented."
+  "notes": "1-0 is the retail fixed pool diorama (GAMEMODE_INTRO), not a playable level or product extension. At cutscene time==10 LoadIntroBoard loads the hard-coded 28-plant/16-zombie table, pre-updates Board::Update 100 times without advancing cutscene time, then keeps the board simulating through the original cutscene (players' actors still walk/shoot/eat as in retail; pre-update is not idle staging). Exact retail timeline: 1000-4590 PopCap presents, 5500-5900 logo scale, 5890-11890 board pan +100->-100 (first non-black board visible 5900 with flash), 10890-11890 fade to black, black 11890-13890 with simulation continuing, time==13890 -> ADVENTURE (1-1). IMPLEMENTED SUBSET (P): only currently available P_01 x4 and Z_01 x8 are instantiated at their original LoadIntroBoard cells/coordinates; the other 24 plants/8 zombies remain deferred, so this is not full 28/16 visual fidelity and its sim counts are not retail full-board counts. No HUD, seed cards, sun, planting, zombie deployment, reset, menu, keyboard/mouse interaction or auto-demo."
 }

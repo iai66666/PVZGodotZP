@@ -7,40 +7,24 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Actors;
-using PVZGodotZP.UI.Audio;
-using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.Level;
 
 /// <summary>
-/// 1-0 特殊可玩过场场景（独立于 1-1 LevelScene）。
-///
-/// 0..12s: 复用已验收 StartupIntroOverlay 的 presents / logo / board3 + pool / pan / flash / fade；
-/// 原版 LoadIntroBoard 的已实现子集在此阶段待机展示（P_01×4 + Z_01×8，非 preview，AI 关闭）。
-/// 12s: 释放 overlay，镜头回到 camera 0，激活已布置演员；玩家可继续种 P_01、放 Z_01 并真实战斗。
-/// Enter/继续按钮 -> StartupTransition.CompleteIntro10(nextLevel)，进入 1-1。
-/// 不改 LevelScene / LevelRuntime / 菜单；1-1 的流程与存档续玩不受影响。
+/// 1-0 原版固定泳池 diorama（GAMEMODE_INTRO），独立于 1-1 LevelScene。
+/// 原版 CutScene::UpdateIntro：time==10 调 LoadIntroBoard 装载固定 28 植物/16 僵尸并预 Update 100 次；
+/// 已实现子集 P_01×4 + Z_01×8 在原坐标/行实例化，其余原版条目 deferred；固定演员和原版 diorama 一样
+/// 由 100Hz Board::Update 持续驱动（AI 常开），time==13890 直接走 PreNewGame(ADVENTURE) 的等价 1-1 交接。
+/// 无 HUD/种子卡/阳光/种植物/放僵尸/重置/键盘或鼠标操作/自动 demo。
+/// 视觉 presents/logo/board/pan/flash/fade 复用 StartupIntroOverlay 的绘制资源，但在 Initialize 后把其
+/// IntroCutsceneData 恢复成 source-r16 的原版精确常量（5500/5900、5890-11890、10890-11890、13890），
+/// 不使用参考录屏 remap 的 6000/12000/14100；actors 由本场景在其上按同一原版时间模拟。
 /// </summary>
 public partial class Intro10Scene : Control, IActorSceneHost
 {
     private const int ReferenceWidth = 800;
     private const int ReferenceHeight = 600;
-    private static readonly Rect2 CardRect = new(98f, 8f, 50f, 70f);
-    private static readonly Rect2 DeployRect = new(646f, 10f, 144f, 30f);
-    private static readonly Rect2 NextRect = new(646f, 45f, 144f, 28f);
-    private static readonly Color InkCream = new(1f, 0.96f, 0.82f);
-    private static readonly Color InkGold = new(1f, 0.84f, 0.25f);
-    private static readonly Color InkGreen = new(0.55f, 0.95f, 0.42f);
-    private static readonly Color BarBackground = new(0.055f, 0.075f, 0.055f, 0.88f);
-    private static readonly Color PanelEdge = new(0.85f, 0.76f, 0.48f, 0.9f);
-
-    private enum ToolMode
-    {
-        None,
-        Plant,
-        Zombie,
-    }
 
     private Intro10Definition _data = null!;
     private LevelAssets _assets = null!;
@@ -48,53 +32,39 @@ public partial class Intro10Scene : Control, IActorSceneHost
     private TerrainKind _terrainKind = TerrainKind.Pool;
     private int _rows = 6;
 
-    private LevelDrawLayer _stageLayer = null!;
-    private LevelDrawLayer _hudLayer = null!;
     private Node2D _entityRoot = null!;
     private Node2D _entityLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
-
     private StartupAssets? _startupAssets;
     private StartupIntroOverlay? _cutsceneOverlay;
-    private MenuFont? _fontUi;
-    private MenuFont? _fontSmall;
-    private MenuFont? _fontTitle;
-    private Texture2D? _stageBackground;
-    private Texture2D? _poolTexture;
     private Texture2D? _peaTexture;
-    private Texture2D? _packetTexture;
 
     private readonly SimClock _clock = new();
     private readonly Mt19937 _rng = new(0x1A10u);
     private readonly List<BattleProjectile> _projectiles = new();
     private readonly List<ActorSceneHandle> _preludeHandles = new();
-    private readonly HashSet<int> _headDroppedHandles = new();
-    private readonly List<ActorSceneEvent> _actorEvents = new();
     private readonly HashSet<int> _knownHandles = new();
 
     private int _nextProjectileId = 1;
-    private float _cutsceneElapsed;
-    private float _playableElapsed;
-    private bool _playable;
-    private bool _defeated;
+    // Board::Update counter (100 Hz), including the 100 pre-update ticks inside LoadIntroBoard.
+    private int _boardTicks;
+    // CutScene::mCutsceneTime units (10 per 100 Hz Update); 13890 at TimeIntro_End.
+    private int _cutsceneTicks;
+    private int _cutsceneTimeMs;
+    // Real render-time seconds used to align actors with the overlay's original-constant pan (5890-11890ms).
+    private double _presentationElapsed;
+    private int _preUpdateTicksRun;
+    private bool _boardLoaded;
     private bool _finished;
-    private int _sun;
-    private ToolMode _mode = ToolMode.None;
-    private int _plantCooldownTicks;
-    private int _zombieCooldownTicks;
-    private string _toast = string.Empty;
-    private int _toastTicks;
-    private Vector2 _mousePosition = new(-1f, -1f);
-    private bool _mouseInside;
+    private bool _boardVisibleLogged;
+    private bool _panEndLogged;
+    private int _shotsFired;
+    private int _hits;
+    private int _damageEvents;
 
     private bool _selfTest;
-    private bool _autoDemo;
-    private bool _autoDemoFired;
-    private bool _startPlayable;
     private bool _mute;
     private int _maxFps = 60;
-    private float _autoAdvanceSeconds = -1f;
-    private string _startPhase = string.Empty;
     private string? _dataFile;
     private string _screenshotPath = string.Empty;
     private int _screenshotDelayFrames = 4;
@@ -104,27 +74,23 @@ public partial class Intro10Scene : Control, IActorSceneHost
 
     private int _selftestPasses;
     private int _selftestFailures;
-    private int _plantPlacements;
-    private int _zombieSpawns;
-    private int _shotsFired;
-    private int _hits;
-    private int _damageEvents;
-    private int _resets;
-    private int _playerFacingShots;
 
-    public int Tick { get; private set; }
+    /// <summary>IActorSceneHost.Tick: Board::Update counter used by actor runtime timers.</summary>
+    public int Tick => _boardTicks;
     public BoardLayout Layout => new(_terrainKind, _rows);
     public Mt19937 Rng => _rng;
-    public bool IsPlayable => _playable;
-    public bool IsDefeated => _defeated;
-    public int Sun => _sun;
+    public bool IsFinished => _finished;
+    public bool IsBoardLoaded => _boardLoaded;
+    public int CutsceneTimeMs => _cutsceneTimeMs;
+    public int BoardTicks => _boardTicks;
+    public int PreUpdateTicksRun => _preUpdateTicksRun;
     public int ActiveActorCount => _bridge?.ActiveCount ?? 0;
 
     public override void _Ready()
     {
         Name = "Intro10Scene";
         ProcessMode = ProcessModeEnum.Always;
-        MouseFilter = MouseFilterEnum.Stop;
+        MouseFilter = MouseFilterEnum.Ignore;
         ParseArguments(OS.GetCmdlineUserArgs());
         Engine.MaxFps = _maxFps;
         StartupFrameCapture.Parse();
@@ -145,25 +111,10 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _terrainKind = _data.TerrainKind;
         _rows = _data.Rows;
         _assets = new LevelAssets();
-        // English HUD instructions keep the Latin bitmap face even in a Chinese profile
-        // (cn12/cn19 lack several ASCII punctuation glyphs); only the title uses cn hint font.
-        _fontUi = _assets.Font("BrianneTod16") ?? _assets.SmallFont;
-        _fontSmall = _assets.Font("BrianneTod12") ?? _fontUi ?? _assets.SmallFont;
-        _fontTitle = _assets.Localization.IsChinese
-            ? _assets.Localization.HintFont ?? _assets.Localization.SmallFont ?? _assets.SmallFont
-            : _fontUi;
-        _stageBackground = _assets.Texture(_data.Presentation.Background);
-        _poolTexture = _assets.Texture(_data.Presentation.PoolImage);
         _peaTexture = _assets.Texture("ProjectilePea.png");
-        _packetTexture = _assets.Texture("packet_peashooter.png");
         _bridge = new ActorSceneBridge(_assets);
-        _sun = _data.StartingSun;
-
         EnsureLayers();
         _bridge.Initialize(_entityLayer, this);
-
-        var initialPlayable = _startPlayable && !_selfTest;
-        SpawnPrelude(initialPlayable);
 
         if (_selfTest)
         {
@@ -171,33 +122,23 @@ public partial class Intro10Scene : Control, IActorSceneHost
             return;
         }
 
-        GD.Print($"INTRO10 ready id={_data.Id} schema={_data.SchemaVersion} terrain={_terrainKind} rows={_rows} " +
-                 $"nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} " +
-                 $"activePreludePlants={_data.Plants.Count} activePreludeZombies={_data.Zombies.Count} " +
-                 $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count} " +
-                 $"sourcePreUpdateTicks={_data.Intro.PreUpdateTicks} idleStaging=true startPlayable={initialPlayable} fps={_maxFps}");
-
-        if (initialPlayable)
-        {
-            EnterPlayable("args");
-            return;
-        }
-
+        GD.Print($"INTRO10 ready mode=fixed-diorama-subset id={_data.Id} schema={_data.SchemaVersion} terrain={_terrainKind} rows={_rows} " +
+                 $"nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count} " +
+                 $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count} implementedSubset=true " +
+                 $"loadMs={_data.Intro.BoardLoadMs} preUpdateTicks={_data.Intro.PreUpdateTicks} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
+                 $"boardVisibleMs={_data.Intro.BoardVisibleMs} fadeOutStartMs={_data.Intro.FadeOutStartMs} endMs={_data.Intro.EndMs} next={_data.NextLevel} fps={_maxFps}");
         StartCutsceneOverlay();
+    }
+
+    public override void _Draw()
+    {
+        // The overlay draws the measured cutscene on top; underneath stays black during the
+        // final fade to 1-1 (after the overlay is released at TimeIntro_End).
+        DrawRect(new Rect2(0f, 0f, ReferenceWidth, ReferenceHeight), Colors.Black);
     }
 
     private void EnsureLayers()
     {
-        _stageLayer = new LevelDrawLayer
-        {
-            Name = "StageLayer",
-            ZIndex = 0,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false,
-            DrawAction = DrawStage,
-        };
-        AddChild(_stageLayer);
-
         _entityRoot = new Node2D { Name = "EntityRoot", ZIndex = 5, Visible = false };
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
@@ -210,16 +151,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
             Texture = _peaTexture,
         };
         _entityRoot.AddChild(_projectileLayer);
-
-        _hudLayer = new LevelDrawLayer
-        {
-            Name = "HudLayer",
-            ZIndex = 300,
-            MouseFilter = MouseFilterEnum.Ignore,
-            Visible = false,
-            DrawAction = DrawHud,
-        };
-        AddChild(_hudLayer);
     }
 
     private void StartCutsceneOverlay()
@@ -235,6 +166,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
         }
         _startupAssets.LoadLocalization(_assets.Localization.IsChinese ? "zh-Hans" : "en");
         var playerName = StartupTransition.Instance?.PlayerName ?? "Player";
+        // The 1-1 street preview belongs to LevelScene; this 1-0 cutscene ends at TimeIntro_End=13890.
+        if (StartupTransition.Instance != null)
+            StartupTransition.Instance.UseLevelSceneStreetHandoff = true;
         _cutsceneOverlay = new StartupIntroOverlay
         {
             Name = "CutsceneOverlay",
@@ -243,48 +177,48 @@ public partial class Intro10Scene : Control, IActorSceneHost
             ZIndex = 0,
         };
         _cutsceneOverlay.Initialize(_startupAssets, playerName);
-        _cutsceneOverlay.Completed = () =>
-        {
-            if (!_playable)
-                EnterPlayable("overlay_complete");
-        };
+        // StartupIntroOverlay.Initialize remaps its timeline to the old reference recording; restore
+        // the retail CutScene constants from 1-0.json before the overlay is added/processed.
+        ApplyOriginalIntroTimeline();
+        // Informational only: the 13890 ms TimeIntro_End tick below owns the hand-off.
+        _cutsceneOverlay.Completed = () => GD.Print("INTRO10 overlay visual layer completed (handoff owned by TimeIntro_End=13890)");
         AddChild(_cutsceneOverlay);
-        GD.Print($"INTRO10 cutscene overlay owner=Intro10Scene player={playerName} " +
-                 $"boardVisibleMs={_data.Intro.BoardVisibleMs} playableStartMs={_data.Playable.StartMs} " +
-                 $"preludeActors={_data.Plants.Count + _data.Zombies.Count} aiEnabled=false");
+        GD.Print($"INTRO10 cutscene overlay owner=Intro10Scene player={playerName} timeline=retail-exact " +
+                 $"presents={_data.Intro.PresentsStartMs}-{_data.Intro.PresentsFadeOutEndMs} logo={_data.Intro.LogoStartMs}-{_data.Intro.LogoEndMs} " +
+                 $"boardVisibleMs={_data.Intro.BoardVisibleMs} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
+                 $"fadeOut={_data.Intro.FadeOutStartMs}-{_data.Intro.FadeOutEndMs} endMs={_data.Intro.EndMs} " +
+                 $"fixedDioramaActors={_data.Plants.Count + _data.Zombies.Count} implementedSubset=true deferred={_data.Deferred.Plants.Count + _data.Deferred.Zombies.Count}");
     }
 
-    private void SpawnPrelude(bool active)
+    /// <summary>
+    /// Replace StartupIntroOverlay's recording remap with the exact retail constants read from source-r16.
+    /// Only the data-driven timing fields are restored; no StartupIntroOverlay source file is modified.
+    /// </summary>
+    private void ApplyOriginalIntroTimeline()
     {
-        _preludeHandles.Clear();
-        _knownHandles.Clear();
-        var spawnedPlants = 0;
-        var spawnedZombies = 0;
-        foreach (var plant in _data.Plants)
-        {
-            var x = BoardGeometry.GridToPixelX(plant.GridX);
-            var y = BoardGeometry.GridToPixelY(0, plant.GridY, _terrainKind) - 3f;
-            var handle = _bridge.Spawn(new ActorSpawnRequest(plant.ActorId, x, y, plant.GridY, active, false,
-                string.Empty, Array.Empty<string>()));
-            if (handle.Id == 0)
-                continue;
-            _preludeHandles.Add(handle);
-            _knownHandles.Add(handle.Id);
-            spawnedPlants++;
-        }
-        foreach (var zombie in _data.Zombies)
-        {
-            var y = BoardGeometry.GridToPixelY(0, zombie.Row, _terrainKind) - 40f;
-            var handle = _bridge.Spawn(new ActorSpawnRequest(zombie.ActorId, zombie.X, y, zombie.Row, active, false,
-                string.Empty, Array.Empty<string>()));
-            if (handle.Id == 0)
-                continue;
-            _preludeHandles.Add(handle);
-            _knownHandles.Add(handle.Id);
-            spawnedZombies++;
-        }
-        GD.Print($"INTRO10 prelude spawned plants={spawnedPlants}/{_data.Plants.Count} " +
-                 $"zombies={spawnedZombies}/{_data.Zombies.Count} active={active} handles={_preludeHandles.Count}");
+        var cutscene = _startupAssets?.IntroCutscene;
+        if (cutscene == null)
+            return;
+        var t = _data.Intro;
+        cutscene.PresentsStartMs = t.PresentsStartMs;
+        cutscene.PresentsFadeInMs = t.PresentsFadeInEndMs - t.PresentsStartMs;
+        cutscene.PresentsFadeOutStartMs = t.PresentsFadeOutStartMs;
+        cutscene.PresentsEndMs = t.PresentsFadeOutEndMs;
+        cutscene.LogoScaleStartMs = t.LogoStartMs;
+        cutscene.LogoScaleEndMs = t.LogoEndMs;
+        cutscene.LogoHoldUntilMs = t.PanEndMs;
+        cutscene.PanStartMs = t.PanStartMs;
+        cutscene.PanEndMs = t.PanEndMs;
+        cutscene.BoardXFrom = t.BoardXFrom;
+        cutscene.BoardXTo = t.BoardXTo;
+        cutscene.FlashMs = t.FlashMs;
+        cutscene.SirenMs = t.SirenMs;
+        cutscene.FadeOutStartMs = t.FadeOutStartMs;
+        cutscene.FadeOutEndMs = t.FadeOutEndMs;
+        cutscene.EndMs = t.EndMs;
+        GD.Print($"INTRO10 overlay timing restored to retail: presents={cutscene.PresentsStartMs}-{cutscene.PresentsEndMs} " +
+                 $"logo={cutscene.LogoScaleStartMs}-{cutscene.LogoScaleEndMs} pan={cutscene.PanStartMs}-{cutscene.PanEndMs} " +
+                 $"flash={cutscene.FlashMs} siren={cutscene.SirenMs} fade={cutscene.FadeOutStartMs}-{cutscene.FadeOutEndMs} end={cutscene.EndMs}");
     }
 
     private float PanXForMs(float ms)
@@ -299,99 +233,141 @@ public partial class Intro10Scene : Control, IActorSceneHost
         return Mathf.Lerp(_data.Intro.BoardXFrom, _data.Intro.BoardXTo, t);
     }
 
-    private void EnterPlayable(string reason)
+    /// <summary>
+    /// CutScene::LoadIntroBoard @0x43dba0: fixed table (implemented P_01×4 + Z_01×8 here;
+    /// other native entries stay deferred), then exactly 100 Board::Update pre-updates.
+    /// The actors are real on-board actors with AI enabled, exactly like GAMEMODE_INTRO's
+    /// ShouldRunUpsellBoard path; they are not preview poses and never wait for player input.
+    /// </summary>
+    private void LoadIntroBoard()
     {
-        if (_playable || _finished)
+        if (_boardLoaded)
             return;
-        _playable = true;
-        if (_cutsceneOverlay != null)
+        GD.Print($"INTRO10 LoadIntroBoard timeMs={_cutsceneTimeMs} nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} " +
+                 $"implementedPlants={_data.Plants.Count} implementedZombies={_data.Zombies.Count} deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count}");
+        SpawnPrelude();
+        _boardLoaded = true;
+        for (var i = 0; i < _data.Intro.PreUpdateTicks; i++)
         {
-            _cutsceneOverlay.Visible = false;
-            _cutsceneOverlay.QueueFree();
-            _cutsceneOverlay = null;
+            StepBoardTick();
+            _preUpdateTicksRun++;
         }
-        _entityRoot.Visible = true;
-        _entityRoot.Position = Vector2.Zero;
-        _stageLayer.Visible = true;
-        _hudLayer.Visible = true;
-        foreach (var handle in _preludeHandles)
-            _bridge.SetAiEnabled(handle, true);
-        _playableElapsed = 0f;
-        _autoDemoFired = false;
-        _mode = ToolMode.None;
-        _plantCooldownTicks = 0;
-        _zombieCooldownTicks = 0;
-        _defeated = false;
-        _toast = string.Empty;
-        _toastTicks = 0;
-        if (!_selfTest)
-            _clock.Reset();
-        Tick = 0;
-        _playerFacingShots = 0;
-        GD.Print($"INTRO10 playable start reason={reason} cutsceneMs={(int)MathF.Round(_cutsceneElapsed * 1000f)} " +
-                 $"sun={_sun} preludeActors={_preludeHandles.Count} mode=none fps={_maxFps}");
-        QueueRedraw();
-        _stageLayer.QueueRedraw();
-        _hudLayer.QueueRedraw();
-        StartupFrameCapture.Mark("intro10_playable");
+        GD.Print($"INTRO10 preUpdate done ticks={_preUpdateTicksRun} boardTicks={_boardTicks} actors={ActiveActorCount} " +
+                 $"plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} shots={_shotsFired} hits={_hits} damage={_damageEvents}");
+        GD.Print($"INTRO10 diorama fixed state actors={ActiveActorCount} plants={DescribeActors(true)} zombies={DescribeActors(false)}");
+    }
+
+    private string DescribeActors(bool plants)
+    {
+        var snapshots = _bridge.SnapshotActors()
+            .Where(s => s.IsAlive && s.IsPlant == plants)
+            .OrderBy(s => s.Handle)
+            .Select(s => $"{s.ActorId}@{s.X.ToString("F1", CultureInfo.InvariantCulture)},r{s.Row}");
+        return string.Join(";", snapshots);
+    }
+
+    private void SpawnPrelude()
+    {
+        _preludeHandles.Clear();
+        _knownHandles.Clear();
+        var spawnedPlants = 0;
+        var spawnedZombies = 0;
+        foreach (var plant in _data.Plants)
+        {
+            var x = BoardGeometry.GridToPixelX(plant.GridX);
+            var y = BoardGeometry.GridToPixelY(0, plant.GridY, _terrainKind) - 3f;
+            var handle = _bridge.Spawn(new ActorSpawnRequest(plant.ActorId, x, y, plant.GridY, true, false,
+                string.Empty, Array.Empty<string>()));
+            if (handle.Id == 0)
+                continue;
+            _preludeHandles.Add(handle);
+            _knownHandles.Add(handle.Id);
+            spawnedPlants++;
+            GD.Print($"INTRO10 fixed plant actor={plant.ActorId} grid=({plant.GridX},{plant.GridY}) x={x:F0} y={y:F0} row={plant.GridY} ai=True origin=LoadIntroBoard");
+        }
+        foreach (var zombie in _data.Zombies)
+        {
+            var y = BoardGeometry.GridToPixelY(0, zombie.Row, _terrainKind) - 40f;
+            var handle = _bridge.Spawn(new ActorSpawnRequest(zombie.ActorId, zombie.X, y, zombie.Row, true, false,
+                string.Empty, Array.Empty<string>()));
+            if (handle.Id == 0)
+                continue;
+            _preludeHandles.Add(handle);
+            _knownHandles.Add(handle.Id);
+            spawnedZombies++;
+            GD.Print($"INTRO10 fixed zombie actor={zombie.ActorId} x={zombie.X:F0} y={y:F0} row={zombie.Row} ai=True origin=LoadIntroBoard");
+        }
+        GD.Print($"INTRO10 prelude spawned plants={spawnedPlants}/{_data.Plants.Count} zombies={spawnedZombies}/{_data.Zombies.Count} " +
+                 $"active=True preview=False handles={_preludeHandles.Count}");
     }
 
     public override void _Process(double delta)
     {
         _frames++;
-        if (_finished)
-            return;
-
-        if (!_playable)
+        if (!_finished)
         {
-            // StartupIntroOverlay owns StartupFrameCapture.Tick while it is the visible cutscene.
-            _cutsceneElapsed += (float)delta;
-            UpdateCutsceneActors();
-            if (_cutsceneElapsed * 1000f >= _data.Playable.StartMs)
-                EnterPlayable("timeline");
-            return;
+            _presentationElapsed += delta;
+            _clock.Advance(delta, _ => StepCutsceneTick());
         }
-
+        UpdateActorPresentation();
         StartupFrameCapture.Tick(this, delta);
-        _playableElapsed += (float)delta;
-        if (_toastTicks > 0)
-            _toastTicks--;
-        if (!_defeated)
-            _clock.Advance(delta, _ => StepPlayableTick());
-        UpdateAutoDemo(delta);
-        UpdateMouseHover();
-        _projectileLayer.QueueRedraw();
-        _hudLayer.QueueRedraw();
-        _stageLayer.QueueRedraw();
-        StartupFrameCapture.Mark(_defeated ? "intro10_defeated" : "intro10_playable");
         TryCaptureScreenshot();
     }
 
-    private void UpdateCutsceneActors()
+    /// <summary>One 100 Hz Board::Update while the CutScene is in GAMEMODE_INTRO.</summary>
+    private void StepCutsceneTick()
     {
-        var ms = _cutsceneElapsed * 1000f;
-        var boardVisible = ms >= _data.Intro.BoardVisibleMs && ms < _data.Intro.PlayableStartMs;
+        if (_finished)
+            return;
+        _cutsceneTicks++;
+        _cutsceneTimeMs = _cutsceneTicks * 10;
+        if (!_boardLoaded && _cutsceneTimeMs >= _data.Intro.BoardLoadMs)
+            LoadIntroBoard();
+        if (_cutsceneTimeMs >= _data.Intro.EndMs)
+        {
+            FinishCutscene("timeline");
+            return;
+        }
+        if (!_boardLoaded)
+            return;
+        // Board::Update continues after CutScene::Update on the same tick; the outer tick is counted
+        // here too (t=5900 -> 590 outer + 100 pre-updates = 690; t=11890 -> 1289).
+        StepBoardTick();
+        if (!_boardVisibleLogged && _cutsceneTimeMs >= _data.Intro.BoardVisibleMs)
+        {
+            _boardVisibleLogged = true;
+            GD.Print($"INTRO10 diorama visible timeMs={_cutsceneTimeMs} boardTicks={_boardTicks} actors={ActiveActorCount} " +
+                     $"plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} shots={_shotsFired} hits={_hits} panX={PanXForMs(_cutsceneTimeMs):F1}");
+        }
+        if (!_panEndLogged && _cutsceneTimeMs >= _data.Intro.PanEndMs)
+        {
+            _panEndLogged = true;
+            GD.Print($"INTRO10 diorama pan end / black timeMs={_cutsceneTimeMs} boardTicks={_boardTicks} actors={ActiveActorCount} " +
+                     $"plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} shots={_shotsFired} hits={_hits} panX={PanXForMs(_cutsceneTimeMs):F1} simulationContinues=true");
+        }
+    }
+
+    private void StepBoardTick()
+    {
+        _boardTicks++;
+        _bridge.Tick(_boardTicks);
+        UpdateProjectiles();
+    }
+
+    private void UpdateActorPresentation()
+    {
+        if (_finished || !_boardLoaded)
+        {
+            if (_entityRoot.Visible)
+                _entityRoot.Visible = false;
+            return;
+        }
+        var ms = _presentationElapsed * 1000.0;
+        var boardVisible = ms >= _data.Intro.BoardVisibleMs && ms < _data.Intro.PanEndMs;
         if (_entityRoot.Visible != boardVisible)
             _entityRoot.Visible = boardVisible;
         if (boardVisible)
-            _entityRoot.Position = new Vector2(PanXForMs(ms), 0f);
-    }
-
-    private void StepPlayableTick()
-    {
-        if (_defeated || _finished)
-            return;
-        Tick++;
-        if (_plantCooldownTicks > 0)
-            _plantCooldownTicks--;
-        if (_zombieCooldownTicks > 0)
-            _zombieCooldownTicks--;
-        _bridge.Tick(Tick);
-        UpdateProjectiles();
-        CheckDefeat();
-        if (Tick == 1 || Tick % 100 == 0)
-            GD.Print($"INTRO10 tick={Tick} plants={AlivePlantCount} zombies={AliveZombieCount} " +
-                     $"projectiles={_projectiles.Count} shots={_shotsFired} hits={_hits} sun={_sun}");
+            _entityRoot.Position = new Vector2(PanXForMs((float)ms), 0f);
     }
 
     private void UpdateProjectiles()
@@ -430,246 +406,37 @@ public partial class Intro10Scene : Control, IActorSceneHost
         }
     }
 
-    private void CheckDefeat()
-    {
-        foreach (var snapshot in _bridge.SnapshotActors())
-        {
-            if (!snapshot.IsZombie || !snapshot.IsAlive)
-                continue;
-            if (snapshot.X > -30f)
-                continue;
-            _defeated = true;
-            _mode = ToolMode.None;
-            _toast = string.Empty;
-            _toastTicks = 0;
-            GD.Print($"INTRO10 defeated handle={snapshot.Handle} x={snapshot.X:F1} row={snapshot.Row} tick={Tick}");
-            break;
-        }
-    }
-
-    public PlantTarget? TryFindPlantTarget(float worldX, int row) => null;
-
-    public void SpawnProjectile(ActorProjectileRequest request)
-    {
-        var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, _terrainKind);
-        var highGround = ProjectileShadow.IsHighGround(_terrainKind, request.X, request.Row);
-        _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, highGround));
-        _shotsFired++;
-    }
-
-    public void Report(ActorSceneEvent sceneEvent)
-    {
-        _actorEvents.Add(sceneEvent);
-        if (string.Equals(sceneEvent.Kind, "HeadDropped", StringComparison.Ordinal))
-            _headDroppedHandles.Add(sceneEvent.ActorId);
-        if (string.Equals(sceneEvent.Kind, "damage", StringComparison.Ordinal) ||
-            string.Equals(sceneEvent.Kind, "Damaged", StringComparison.Ordinal))
-            _damageEvents++;
-    }
-
-    public void PlayCue(string cue)
-    {
-        if (_mute)
-            return;
-        cue = cue switch
-        {
-            "throw" => "shoot",
-            "snow_pea" => "shoot",
-            _ => cue,
-        };
-        AudioDirector.Instance?.PlayCue(cue);
-    }
-
-    public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);
-
-    public void SpawnSun(int value, float worldX, float worldY)
-    {
-        _ = value;
-        _ = worldX;
-        _ = worldY;
-    }
-
     private int AlivePlantCount => _bridge.SnapshotActors().Count(snapshot => snapshot.IsPlant && snapshot.IsAlive);
 
     private int AliveZombieCount => _bridge.SnapshotActors().Count(snapshot => snapshot.IsZombie && snapshot.IsAlive);
 
-    private bool HasPlantAt(int gridX, int gridY, float plantX)
-    {
-        foreach (var snapshot in _bridge.SnapshotActors())
-        {
-            if (snapshot.IsPlant && snapshot.IsAlive && snapshot.Row == gridY && Math.Abs(snapshot.X - plantX) < 30f)
-                return true;
-        }
-        return false;
-    }
-
-    private void SetToast(string message, int ticks = 160)
-    {
-        _toast = message;
-        _toastTicks = ticks;
-    }
-
-    private void SelectMode(ToolMode mode, bool toggle = false)
-    {
-        if (!_playable || _defeated || _finished)
-            return;
-        _mode = toggle && _mode == mode ? ToolMode.None : mode;
-        _hudLayer.QueueRedraw();
-        _stageLayer.QueueRedraw();
-    }
-
-    public bool TryPlantAtGrid(int gridX, int gridY)
-    {
-        if (!_playable || _defeated || _finished)
-            return false;
-        if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= _rows)
-            return false;
-        if (!_data.Playable.AllowAllRows && gridY is 2 or 3)
-        {
-            SetToast("Only land rows are available in this mode");
-            return false;
-        }
-        if (_plantCooldownTicks > 0)
-        {
-            SetToast("P_01 seed packet is recharging");
-            return false;
-        }
-        var plantX = BoardGeometry.GridToPixelX(gridX);
-        if (HasPlantAt(gridX, gridY, plantX))
-        {
-            SetToast("That cell already has a plant");
-            return false;
-        }
-        if (AlivePlantCount >= _data.Playable.MaxPlants)
-        {
-            SetToast("Plant limit reached");
-            return false;
-        }
-        if (_sun < _data.Playable.PlantCost)
-        {
-            SetToast("Not enough sun for P_01");
-            return false;
-        }
-        var rowY = BoardGeometry.GridToPixelY(0, gridY, _terrainKind);
-        var handle = _bridge.Spawn(new ActorSpawnRequest(_data.Playable.PlantActor, plantX, rowY - 3f, gridY,
-            true, false, string.Empty, Array.Empty<string>()));
-        if (handle.Id == 0)
-            return false;
-        _knownHandles.Add(handle.Id);
-        _sun -= _data.Playable.PlantCost;
-        _plantCooldownTicks = _data.Playable.PlantCooldownTicks;
-        _plantPlacements++;
-        _mode = ToolMode.None;
-        SetToast($"P_01 planted at ({gridX},{gridY})");
-        if (!_mute) AudioDirector.Instance?.Call("PlayCue", "plant_placed");
-        GD.Print($"INTRO10 plant actor={_data.Playable.PlantActor} grid=({gridX},{gridY}) x={plantX} rowY={rowY - 3f} " +
-                 $"sunLeft={_sun} plants={AlivePlantCount}");
-        _stageLayer.QueueRedraw();
-        _hudLayer.QueueRedraw();
-        return true;
-    }
-
-    public bool SpawnZombieAt(float x, int row)
-    {
-        if (!_playable || _defeated || _finished)
-            return false;
-        if (row < 0 || row >= _rows)
-            return false;
-        if (_zombieCooldownTicks > 0)
-        {
-            SetToast("Z_01 deploy is recharging");
-            return false;
-        }
-        if (AliveZombieCount >= _data.Playable.MaxZombies)
-        {
-            SetToast("Zombie limit reached");
-            return false;
-        }
-        x = Mathf.Clamp(x, 36f, 900f);
-        var rowY = BoardGeometry.GridToPixelY(0, row, _terrainKind) - 40f;
-        var handle = _bridge.Spawn(new ActorSpawnRequest(_data.Playable.ZombieActor, x, rowY, row, true, false,
-            string.Empty, Array.Empty<string>()));
-        if (handle.Id == 0)
-            return false;
-        _knownHandles.Add(handle.Id);
-        _zombieCooldownTicks = _data.Playable.ZombieCooldownTicks;
-        _zombieSpawns++;
-        SetToast($"Z_01 deployed at x={Mathf.RoundToInt(x)} row={row}");
-        GD.Print($"INTRO10 deploy zombie actor={_data.Playable.ZombieActor} x={x:F1} row={row} ai=True zombies={AliveZombieCount}");
-        _stageLayer.QueueRedraw();
-        _hudLayer.QueueRedraw();
-        return true;
-    }
-
-    public void ResetPlayable()
-    {
-        if (!_playable || _finished)
-            return;
-        _bridge.Clear();
-        _bridge.Initialize(_entityLayer, this);
-        foreach (var child in _entityLayer.GetChildren())
-        {
-            if (child is LimbParticleNode)
-                child.QueueFree();
-        }
-        _projectiles.Clear();
-        _headDroppedHandles.Clear();
-        _actorEvents.Clear();
-        _knownHandles.Clear();
-        _nextProjectileId = 1;
-        _clock.Reset();
-        Tick = 0;
-        _sun = _data.StartingSun;
-        _mode = ToolMode.None;
-        _plantCooldownTicks = 0;
-        _zombieCooldownTicks = 0;
-        _defeated = false;
-        _playableElapsed = 0f;
-        _autoDemoFired = false;
-        _toast = string.Empty;
-        _toastTicks = 0;
-        _resets++;
-        SpawnPrelude(true);
-        SetToast("1-0 reset", 120);
-        GD.Print($"INTRO10 reset count={_resets} sun={_sun} actors={_bridge.ActiveCount}");
-        _stageLayer.QueueRedraw();
-        _hudLayer.QueueRedraw();
-    }
-
-    public void ContinueToNext(string reason)
+    /// <summary>TimeIntro_End=13890: original PreNewGame(GAMEMODE_ADVENTURE,false) -> new 1-1 board.
+    /// StartupTransition hands the pending 1-1 to LevelScene (which owns the 1-1 street intro).</summary>
+    private void FinishCutscene(string reason)
     {
         if (_finished)
             return;
         _finished = true;
-        _mode = ToolMode.None;
-        GD.Print($"INTRO10 continue reason={reason} next={_data.NextLevel} tick={Tick} " +
-                 $"plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} sun={_sun}");
+        _entityRoot.Visible = false;
+        if (_cutsceneOverlay != null)
+        {
+            _cutsceneOverlay.Completed = null;
+            _cutsceneOverlay.Visible = false;
+            _cutsceneOverlay.QueueFree();
+            _cutsceneOverlay = null;
+        }
+        GD.Print($"INTRO10 end reason={reason} timeMs={_cutsceneTimeMs} next={_data.NextLevel} boardTicks={_boardTicks} " +
+                 $"actors={ActiveActorCount} plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount} shots={_shotsFired} hits={_hits} damage={_damageEvents}");
         var transition = StartupTransition.Instance;
         if (transition != null)
         {
-            transition.CompleteIntro10(_data.NextLevel);
+            // Selftest verifies the handoff state without actually replacing the test scene with LevelScene.
+            transition.CompleteIntro10(_data.NextLevel, changeScene: !_selfTest);
             return;
         }
-        GD.PrintErr("INTRO10 continue: StartupTransition autoload missing; fallback direct LevelScene");
-        GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
-    }
-
-    private void UpdateAutoDemo(double delta)
-    {
-        if (!_autoDemo)
-            return;
-        if (!_autoDemoFired && _playableElapsed >= 0.15f)
-        {
-            _autoDemoFired = true;
-            SelectMode(ToolMode.Plant);
-            var planted = TryPlantAtGrid(1, 4);
-            var zombie = SpawnZombieAt(700f, 4);
-            GD.Print($"INTRO10 auto-demo actions planted={planted} deployedZombie={zombie} " +
-                     $"sun={_sun} plantsAlive={AlivePlantCount} zombiesAlive={AliveZombieCount}");
-        }
-        if (_autoAdvanceSeconds > 0f && _playableElapsed >= _autoAdvanceSeconds)
-            ContinueToNext("auto");
+        GD.PrintErr("INTRO10 end: StartupTransition autoload missing; fallback direct LevelScene");
+        if (!_selfTest)
+            GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
     }
 
     private void ParseArguments(string[] args)
@@ -686,23 +453,6 @@ public partial class Intro10Scene : Control, IActorSceneHost
             {
                 case "selftest":
                     _selfTest = true;
-                    break;
-                case "auto-demo":
-                    _autoDemo = true;
-                    break;
-                case "auto-advance":
-                    _autoAdvanceSeconds = 4f;
-                    if (!string.IsNullOrWhiteSpace(value) &&
-                        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var advance))
-                        _autoAdvanceSeconds = Mathf.Clamp(advance, 0.05f, 60f);
-                    break;
-                case "start-phase":
-                    _startPhase = value.Trim().ToLowerInvariant();
-                    if (_startPhase == "playable")
-                        _startPlayable = true;
-                    break;
-                case "skip-intro":
-                    _startPlayable = true;
                     break;
                 case "max-fps":
                     if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fps))
@@ -725,6 +475,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
                 case "keep-open":
                     _keepOpen = true;
                     break;
+                // No auto-demo / auto-advance / start-phase / skip-intro: 1-0 is not playable and
+                // cannot be skipped, interactive or auto-played. Unknown args are ignored.
             }
         }
     }
@@ -760,333 +512,44 @@ public partial class Intro10Scene : Control, IActorSceneHost
             : Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
     }
 
-    // --------------------------------------------------------------------- input
+    // ------------------------------------------------------------------ IActorSceneHost
 
-    public override void _GuiInput(InputEvent @event)
+    public PlantTarget? TryFindPlantTarget(float worldX, int row) => null;
+
+    public void SpawnProjectile(ActorProjectileRequest request)
     {
-        if (!_playable || _finished)
-            return;
-        if (@event is InputEventMouseMotion motion)
-        {
-            _mousePosition = motion.Position;
-            _mouseInside = true;
-            UpdateMouseHover();
-            return;
-        }
-        if (@event is not InputEventMouseButton button || !button.Pressed)
-            return;
-        if (button.ButtonIndex == MouseButton.Left)
-        {
-            HandleLeftClick(button.Position);
-            AcceptEvent();
-        }
-        else if (button.ButtonIndex == MouseButton.Right)
-        {
-            HandleRightClick(button.Position);
-            AcceptEvent();
-        }
+        var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, _terrainKind);
+        var highGround = ProjectileShadow.IsHighGround(_terrainKind, request.X, request.Row);
+        _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
+            request.Row, request.VelocityX, request.Damage, shadowY, highGround));
+        _shotsFired++;
     }
 
-    private void HandleLeftClick(Vector2 point)
+    public void Report(ActorSceneEvent sceneEvent)
     {
-        if (CardRect.Grow(4f).HasPoint(point))
-        {
-            SelectMode(ToolMode.Plant, toggle: true);
-            return;
-        }
-        if (DeployRect.HasPoint(point))
-        {
-            SelectMode(ToolMode.Zombie, toggle: true);
-            return;
-        }
-        if (NextRect.HasPoint(point))
-        {
-            ContinueToNext("click");
-            return;
-        }
-        if (_defeated)
-            return;
-        if (_mode == ToolMode.Plant)
-        {
-            if (TryGridFromPoint(point, out var gridX, out var gridY))
-                TryPlantAtGrid(gridX, gridY);
-            else
-                _mode = ToolMode.None;
-            return;
-        }
-        if (_mode == ToolMode.Zombie)
-        {
-            if (TryZombiePoint(point, out var x, out var row))
-            {
-                SpawnZombieAt(x, row);
-                _mode = ToolMode.None;
-            }
-            else
-            {
-                _mode = ToolMode.None;
-            }
-            return;
-        }
-        SetToast("Choose P_01 card [1] then a lawn cell, or right-click to deploy Z_01");
+        if (string.Equals(sceneEvent.Kind, "damage", StringComparison.Ordinal) ||
+            string.Equals(sceneEvent.Kind, "Damaged", StringComparison.Ordinal))
+            _damageEvents++;
     }
 
-    private void HandleRightClick(Vector2 point)
+    public void PlayCue(string cue)
     {
-        if (_defeated || _finished)
-            return;
-        if (!TryZombiePoint(point, out var x, out var row))
-            return;
-        if (SpawnZombieAt(x, row))
-            _mode = ToolMode.None;
+        // Retail LoadIntroBoard sets mMuteSoundsForCutscene=true: actor cues are silent;
+        // the overlay owns the 1-0 music/logo flash/SIREN cues.
+        _ = cue;
+        _ = _mute;
     }
 
-    private bool TryGridFromPoint(Vector2 point, out int gridX, out int gridY)
+    public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);
+
+    public void SpawnSun(int value, float worldX, float worldY)
     {
-        gridX = BoardGeometry.PixelToGridX((int)point.X);
-        gridY = BoardGeometry.PixelToGridY((int)point.X, (int)point.Y, _terrainKind, _rows);
-        if (point.Y < BoardGeometry.LawnYMin || point.X < BoardGeometry.LawnXMin)
-            return false;
-        return gridX >= 0 && gridX < BoardGeometry.Columns && gridY >= 0 && gridY < _rows;
+        _ = value;
+        _ = worldX;
+        _ = worldY;
     }
 
-    private bool TryZombiePoint(Vector2 point, out float x, out int row)
-    {
-        x = Mathf.Clamp(point.X, 36f, 790f);
-        row = -1;
-        if (point.Y < BoardGeometry.LawnYMin || point.Y >= BoardGeometry.LawnYMin + _rows * BoardGeometry.RowHeightPool)
-            return false;
-        row = Mathf.Clamp((int)((point.Y - BoardGeometry.LawnYMin) / BoardGeometry.RowHeightPool), 0, _rows - 1);
-        return true;
-    }
-
-    private void UpdateMouseHover()
-    {
-        if (!_playable || _finished)
-            return;
-        _mousePosition = GetLocalMousePosition();
-        _mouseInside = new Rect2(0f, 0f, ReferenceWidth, ReferenceHeight).HasPoint(_mousePosition);
-    }
-
-    public override void _UnhandledKeyInput(InputEvent @event)
-    {
-        if (@event is not InputEventKey key || !key.Pressed || key.Echo)
-            return;
-        if (!_playable)
-        {
-            if (key.Keycode is Key.Enter or Key.KpEnter or Key.Space or Key.Escape)
-            {
-                EnterPlayable("key:" + key.Keycode);
-                GetViewport().SetInputAsHandled();
-            }
-            return;
-        }
-        if (_finished)
-            return;
-        switch (key.Keycode)
-        {
-            case Key.Key1:
-                SelectMode(ToolMode.Plant);
-                break;
-            case Key.Key2:
-                SelectMode(ToolMode.Zombie);
-                break;
-            case Key.Escape:
-                _mode = ToolMode.None;
-                _hudLayer.QueueRedraw();
-                _stageLayer.QueueRedraw();
-                break;
-            case Key.R:
-                ResetPlayable();
-                break;
-            case Key.Enter:
-            case Key.KpEnter:
-            case Key.Space:
-                ContinueToNext("key:" + key.Keycode);
-                break;
-            default:
-                return;
-        }
-        GetViewport().SetInputAsHandled();
-    }
-
-    // --------------------------------------------------------------------- drawing
-
-    private void DrawStage(CanvasItem canvas)
-    {
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), Colors.Black);
-        var presentation = _data.Presentation;
-        if (_stageBackground != null)
-            canvas.DrawTexture(_stageBackground, new Vector2(presentation.BackgroundOffsetX, presentation.BackgroundOffsetY));
-        else
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.32f, 0.42f, 0.22f));
-        if (_poolTexture != null)
-            canvas.DrawTextureRect(_poolTexture,
-                new Rect2(presentation.PoolX, presentation.PoolY, presentation.PoolWidth, presentation.PoolHeight), false);
-        else
-            canvas.DrawRect(new Rect2(presentation.PoolX, presentation.PoolY, presentation.PoolWidth, presentation.PoolHeight),
-                new Color(0.18f, 0.55f, 0.78f, 0.8f));
-
-        if (!_playable)
-            return;
-
-        // Optional placement guides sit under the actors (stage z0 < entity z5).
-        if (_mode != ToolMode.None)
-        {
-            for (var column = 0; column <= BoardGeometry.Columns; column++)
-            {
-                var x = BoardGeometry.LawnXMin + column * BoardGeometry.ColumnWidth;
-                canvas.DrawLine(new Vector2(x, BoardGeometry.LawnYMin), new Vector2(x, BoardGeometry.LawnYMin + _rows * BoardGeometry.RowHeightPool),
-                    new Color(1f, 1f, 1f, 0.16f), 1f);
-            }
-            for (var row = 0; row <= _rows; row++)
-            {
-                var y = BoardGeometry.LawnYMin + row * BoardGeometry.RowHeightPool;
-                canvas.DrawLine(new Vector2(BoardGeometry.LawnXMin, y), new Vector2(BoardGeometry.LawnXMin + BoardGeometry.Columns * BoardGeometry.ColumnWidth, y),
-                    new Color(1f, 1f, 1f, 0.16f), 1f);
-            }
-        }
-        if (!_mouseInside)
-            return;
-        if (_mode == ToolMode.Plant && TryGridFromPoint(_mousePosition, out var hoverX, out var hoverY))
-        {
-            var plantX = BoardGeometry.GridToPixelX(hoverX);
-            var blocked = HasPlantAt(hoverX, hoverY, plantX) || _sun < _data.Playable.PlantCost;
-            var rect = new Rect2(BoardGeometry.LawnXMin + hoverX * BoardGeometry.ColumnWidth,
-                BoardGeometry.LawnYMin + hoverY * BoardGeometry.RowHeightPool,
-                BoardGeometry.ColumnWidth, BoardGeometry.RowHeightPool);
-            var tint = blocked ? new Color(1f, 0.25f, 0.2f, 0.26f) : new Color(0.75f, 1f, 0.5f, 0.28f);
-            canvas.DrawRect(rect, tint);
-            canvas.DrawRect(rect, new Color(1f, 1f, 0.75f, 0.8f), false, 2f);
-        }
-        else if (_mode == ToolMode.Zombie && TryZombiePoint(_mousePosition, out var hoverZx, out var hoverRow))
-        {
-            var rowRect = new Rect2(BoardGeometry.LawnXMin, BoardGeometry.LawnYMin + hoverRow * BoardGeometry.RowHeightPool,
-                BoardGeometry.Columns * BoardGeometry.ColumnWidth, BoardGeometry.RowHeightPool);
-            canvas.DrawRect(rowRect, new Color(1f, 0.75f, 0.25f, 0.14f));
-            canvas.DrawRect(rowRect, new Color(1f, 0.88f, 0.48f, 0.5f), false, 2f);
-            canvas.DrawLine(new Vector2(hoverZx, rowRect.Position.Y + 8f), new Vector2(hoverZx, rowRect.End.Y - 8f),
-                new Color(1f, 0.92f, 0.55f, 0.85f), 2f);
-        }
-    }
-
-    private void DrawHud(CanvasItem canvas)
-    {
-        if (!_playable)
-            return;
-        canvas.DrawRect(new Rect2(0f, 0f, ReferenceWidth, 86f), BarBackground);
-        canvas.DrawRect(new Rect2(0f, 0f, ReferenceWidth, 2f), PanelEdge);
-        canvas.DrawRect(new Rect2(0f, 84f, ReferenceWidth, 2f), PanelEdge);
-
-        // Sun counter.
-        canvas.DrawCircle(new Vector2(31f, 43f), 17f, new Color(0.95f, 0.63f, 0.12f));
-        canvas.DrawCircle(new Vector2(31f, 43f), 13f, new Color(1f, 0.9f, 0.25f));
-        canvas.DrawCircle(new Vector2(31f, 43f), 6f, new Color(1f, 0.98f, 0.65f, 0.8f));
-        DrawTextLeft(canvas, _fontUi, _sun.ToString(CultureInfo.InvariantCulture), new Vector2(51f, 37f), 0.82f, InkGold);
-
-        // Seed packet P_01.
-        var selectedPlant = _mode == ToolMode.Plant;
-        canvas.DrawRect(CardRect.Grow(3f), selectedPlant ? new Color(1f, 0.86f, 0.25f) : new Color(0.12f, 0.14f, 0.1f));
-        if (_packetTexture != null)
-            canvas.DrawTextureRect(_packetTexture, CardRect, false, _plantCooldownTicks > 0 ? new Color(0.55f, 0.55f, 0.55f) : Colors.White);
-        else
-        {
-            canvas.DrawRect(CardRect, new Color(0.18f, 0.62f, 0.22f));
-            DrawTextCentered(canvas, _fontSmall, "P_01", CardRect.GetCenter(), 0.8f, Colors.White);
-        }
-        if (_plantCooldownTicks > 0)
-            canvas.DrawRect(CardRect, new Color(0f, 0f, 0f, 0.34f));
-        canvas.DrawRect(CardRect, selectedPlant ? new Color(1f, 0.85f, 0.2f) : new Color(0.8f, 0.75f, 0.55f, 0.6f), false, selectedPlant ? 3f : 1f);
-
-        // Title and instructions.
-        if (_assets.Localization.IsChinese && _fontTitle != null)
-            _fontTitle.DrawWithOutline(canvas, "1-0 特殊可玩过场", new Vector2(165f, 3f), 0.62f, InkCream, Colors.Black, 1);
-        else
-            DrawTextLeft(canvas, _fontUi, "1-0 INTRO PLAYGROUND", new Vector2(165f, 8f), 1f, InkCream);
-        DrawTextLeft(canvas, _fontSmall, "P_01 Peashooter [1]   |   Z_01 Zombie [2]", new Vector2(165f, 30f), 0.9f, InkCream);
-        var alivePlants = AlivePlantCount;
-        var aliveZombies = AliveZombieCount;
-        var status = _defeated
-            ? "A zombie reached the house. Press R to reset."
-            : _mode == ToolMode.Plant
-                ? "P_01 selected: left-click any lawn cell (100 sun). Esc cancels."
-                : _mode == ToolMode.Zombie
-                    ? "Z_01 selected: left-click lawn to deploy. Esc cancels."
-                    : $"Living: P_01 x{alivePlants}   Z_01 x{aliveZombies}   Tick {Tick}   FPS {Engine.GetFramesPerSecond():F0}";
-        DrawTextLeft(canvas, _fontSmall, status, new Vector2(165f, 49f), 0.82f, InkCream);
-
-        DrawHudButton(canvas, DeployRect, "Deploy Z_01 [2]", _mode == ToolMode.Zombie);
-        DrawHudButton(canvas, NextRect, "Next 1-1 [Enter]", false);
-
-        // Footer help.
-        canvas.DrawRect(new Rect2(0f, 573f, ReferenceWidth, 27f), new Color(0.02f, 0.03f, 0.02f, 0.72f));
-        DrawTextCentered(canvas, _fontSmall,
-            "LMB card + lawn: plant P_01   |   RMB on lawn: deploy Z_01   |   R: reset   |   Enter: continue to 1-1",
-            new Vector2(400f, 586.5f), 0.78f, new Color(0.95f, 0.95f, 0.82f));
-
-        if (_toastTicks > 0 && !string.IsNullOrWhiteSpace(_toast))
-        {
-            var width = Math.Clamp(Measure(_fontUi, _toast, 0.9f) + 44f, 200f, 660f);
-            var rect = new Rect2((ReferenceWidth - width) * 0.5f, 96f, width, 34f);
-            canvas.DrawRect(rect, new Color(0.05f, 0.07f, 0.05f, 0.9f));
-            canvas.DrawRect(rect, PanelEdge, false, 1.5f);
-            DrawTextCentered(canvas, _fontUi, _toast, rect.GetCenter(), 0.9f, InkCream);
-        }
-
-        if (_defeated)
-        {
-            canvas.DrawRect(new Rect2(0f, 0f, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, 0.48f));
-            var panel = new Rect2(150f, 218f, 500f, 142f);
-            canvas.DrawRect(panel, new Color(0.07f, 0.05f, 0.05f, 0.96f));
-            canvas.DrawRect(panel, new Color(0.92f, 0.6f, 0.45f), false, 3f);
-            DrawTextCentered(canvas, _fontUi, "ZOMBIES REACHED THE HOUSE", new Vector2(400f, 260f), 1.05f, new Color(1f, 0.72f, 0.58f));
-            DrawTextCentered(canvas, _fontSmall, "R: retry 1-0      |      Enter: continue to 1-1", new Vector2(400f, 312f), 0.9f, InkCream);
-        }
-    }
-
-    private void DrawHudButton(CanvasItem canvas, Rect2 rect, string label, bool highlighted)
-    {
-        var fill = highlighted ? new Color(0.3f, 0.45f, 0.18f, 0.96f) : new Color(0.15f, 0.21f, 0.14f, 0.96f);
-        canvas.DrawRect(rect, fill);
-        canvas.DrawRect(rect, highlighted ? InkGold : PanelEdge, false, highlighted ? 2.5f : 1.25f);
-        DrawTextCentered(canvas, _fontSmall, label, rect.GetCenter() + new Vector2(0f, 0f), 0.86f, InkCream);
-    }
-
-    private static float Measure(MenuFont? font, string text, float scale)
-    {
-        if (font == null)
-            return text.Length * 8f * scale;
-        return font.Measure(text, scale);
-    }
-
-    private static void DrawTextCentered(CanvasItem canvas, MenuFont? font, string text, Vector2 center, float scale, Color color)
-    {
-        if (string.IsNullOrEmpty(text))
-            return;
-        if (font != null)
-        {
-            font.DrawCenteredWithOutline(canvas, text, center, scale, color, Colors.Black, 1);
-            return;
-        }
-        var fallback = ThemeDB.FallbackFont;
-        var width = fallback.GetStringSize(text, HorizontalAlignment.Left, -1, 16).X;
-        canvas.DrawString(fallback, new Vector2(center.X - width * 0.5f, center.Y + 6f), text,
-            HorizontalAlignment.Left, -1, 16, color);
-    }
-
-    private static void DrawTextLeft(CanvasItem canvas, MenuFont? font, string text, Vector2 topLeft, float scale, Color color)
-    {
-        if (string.IsNullOrEmpty(text))
-            return;
-        if (font != null)
-        {
-            font.DrawWithOutline(canvas, text, topLeft, scale, color, Colors.Black, 1);
-            return;
-        }
-        var fallback = ThemeDB.FallbackFont;
-        canvas.DrawString(fallback, new Vector2(topLeft.X, topLeft.Y + 16f), text, HorizontalAlignment.Left, -1, 16, color);
-    }
-
-    // --------------------------------------------------------------------- selftest
+    // ------------------------------------------------------------------ selftest
 
     private void Check(string label, bool condition, string? detail = null)
     {
@@ -1102,131 +565,129 @@ public partial class Intro10Scene : Control, IActorSceneHost
         }
     }
 
-    private void AdvanceSelftestTicks(int count)
-    {
-        for (var i = 0; i < count; i++)
-            StepPlayableTick();
-    }
-
     private void RunSelfTest()
     {
-        Check("data schema/id/type", _data.SchemaVersion == 2 && _data.Id == "1-0" && _data.Type == "intro");
+        Check("data schema/id/type", _data.SchemaVersion == 3 && _data.Id == "1-0" && _data.Type == "intro");
         Check("pool terrain has 6 rows", _terrainKind == TerrainKind.Pool && _rows == 6);
-        Check("native source counts", _data.NativePlantCount == 28 && _data.NativeZombieCount == 16,
+        Check("native source counts 28/16", _data.NativePlantCount == 28 && _data.NativeZombieCount == 16,
             $"plants={_data.NativePlantCount} zombies={_data.NativeZombieCount}");
-        Check("implemented prelude only P_01/Z_01", _data.Plants.All(p => p.ActorId == "P_01") &&
-            _data.Zombies.All(z => z.ActorId == "Z_01") && _data.Plants.Count == 4 && _data.Zombies.Count == 8,
+        Check("implemented prelude only P_01/Z_01", _data.Plants.All(p => p.ActorId == "P_01" && p.Native == "PEASHOOTER") &&
+            _data.Zombies.All(z => z.ActorId == "Z_01" && z.Native == "NORMAL") && _data.Plants.Count == 4 && _data.Zombies.Count == 8,
             $"activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count}");
-        Check("deferred native actors kept", _data.Deferred.Plants.Count == 24 && _data.Deferred.Zombies.Count == 8,
+        Check("deferred native actors kept 24/8", _data.Deferred.Plants.Count == 24 && _data.Deferred.Zombies.Count == 8,
             $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count}");
-        Check("intro timing 6s board / 12s playable",
-            _data.Intro.BoardVisibleMs == 6000 && _data.Playable.StartMs == 12000 &&
-            _data.Intro.PreUpdateTicks == 100);
         Check("source P_01 cells", string.Join(";", _data.Plants.Select(p => p.GridX + "," + p.GridY)) == "0,2;0,3;2,1;2,3");
         Check("source Z_01 placements",
             string.Join(";", _data.Zombies.Select(z => z.X.ToString(CultureInfo.InvariantCulture) + "," + z.Row)) ==
             "460,0;810,0;740,1;880,1;500,2;600,4;780,4;590,5");
+        Check("retail exact cutscene timing load10/visible5900/pan5890-11890/fade10890-11890/end13890",
+            _data.Intro.BoardLoadMs == 10 && _data.Intro.BoardVisibleMs == 5900 && _data.Intro.LogoStartMs == 5500 &&
+            _data.Intro.LogoEndMs == 5900 && _data.Intro.FlashMs == 5900 && _data.Intro.PreUpdateTicks == 100 &&
+            _data.Intro.PanStartMs == 5890 && _data.Intro.PanEndMs == 11890 && _data.Intro.FadeOutStartMs == 10890 &&
+            _data.Intro.FadeOutEndMs == 11890 && _data.Intro.EndMs == 13890 && _data.NextLevel == "1-1",
+            $"load={_data.Intro.BoardLoadMs} visible={_data.Intro.BoardVisibleMs} pan={_data.Intro.PanStartMs}-{_data.Intro.PanEndMs} fade={_data.Intro.FadeOutStartMs}-{_data.Intro.FadeOutEndMs} end={_data.Intro.EndMs}");
         Check("bridge renders actors", _bridge.RendersVisuals && _bridge.Name == "actor-runtime", _bridge.Name);
-        Check("prelude spawned 12 idle actors", _bridge.ActiveCount == 12 && _preludeHandles.Count == 12 &&
-            _bridge.SpawnRequests.All(request => !request.IsPreview && !request.AiEnabled && request.ActorId is "P_01" or "Z_01"),
-            $"active={_bridge.ActiveCount} handles={_preludeHandles.Count}");
-        Check("prelude hidden and camera at board start",
-            !_entityRoot.Visible && Mathf.IsEqualApprox(PanXForMs(6000f), _data.Intro.BoardXFrom) &&
-            !_stageLayer.Visible && !_hudLayer.Visible);
-        Check("pan midpoint is camera 0", Mathf.IsEqualApprox(PanXForMs(9000f), 0f), $"panMid={PanXForMs(9000f)}");
+        Check("no scene graph HUD or playable input surface",
+            GetType().GetMethod("TryPlantAtGrid") == null && GetType().GetMethod("SpawnZombieAt") == null &&
+            GetType().GetMethod("ResetPlayable") == null && GetType().GetMethod("_GuiInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.DeclaringType == typeof(Control) &&
+            GetType().GetMethod("_UnhandledKeyInput", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public)?.DeclaringType == typeof(Node),
+            $"children={GetChildCount()}");
+        Check("board is empty before time==10ms", !_boardLoaded && _bridge.ActiveCount == 0 && !_entityRoot.Visible && _cutsceneTimeMs == 0);
 
-        // Deterministic pre-playable frames: actors are idle (no AI movement) until 12s.
-        var before = _bridge.SnapshotActors().OrderBy(a => a.Handle).Select(a => a.X).ToArray();
-        _bridge.Tick(0);
-        _bridge.Tick(0);
-        var afterIdle = _bridge.SnapshotActors().OrderBy(a => a.Handle).Select(a => a.X).ToArray();
-        Check("prelude AI disabled before playable", before.SequenceEqual(afterIdle));
+        StepCutsceneTick(); // cutscene time 10: LoadIntroBoard + 100 pre-Updates + the outer UpdateGameObjects.
+        Check("LoadIntroBoard runs at time==10ms", _boardLoaded && _cutsceneTimeMs == 10 && _cutsceneTicks == 1,
+            $"timeMs={_cutsceneTimeMs} tick={_cutsceneTicks}");
+        Check("fixed prelude spawned 12 on-board actors", _bridge.ActiveCount == 12 && _preludeHandles.Count == 12 &&
+            _bridge.SpawnRequests.Count == 12 && _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview && r.ActorId is "P_01" or "Z_01" && r.HideTracks.Count == 0),
+            $"active={_bridge.ActiveCount} handles={_preludeHandles.Count} requests={_bridge.SpawnRequests.Count}");
+        var plantRequestsOk = _data.Plants.All(p => _bridge.SpawnRequests.Any(r =>
+            r.ActorId == "P_01" && r.Row == p.GridY && Mathf.IsEqualApprox(r.WorldX, BoardGeometry.GridToPixelX(p.GridX)) &&
+            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, p.GridY, _terrainKind) - 3f)));
+        var zombieRequestsOk = _data.Zombies.All(z => _bridge.SpawnRequests.Any(r =>
+            r.ActorId == "Z_01" && r.Row == z.Row && Mathf.IsEqualApprox(r.WorldX, z.X) &&
+            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, z.Row, _terrainKind) - 40f)));
+        Check("fixed actors spawned at original LoadIntroBoard coordinates", plantRequestsOk && zombieRequestsOk,
+            string.Join(";", _bridge.SpawnRequests.Select(r => $"{r.ActorId}:{r.WorldX:F0}/{r.WorldY:F0}:r{r.Row}")));
+        Check("exactly 100 Board::Update pre-updates ran inside LoadIntroBoard",
+            _preUpdateTicksRun == 100 && _cutsceneTimeMs == 10,
+            $"preUpdates={_preUpdateTicksRun} boardTicks={_boardTicks} cutsceneMs={_cutsceneTimeMs}");
+        Check("pre-update count is exactly 100 before the outer update (boardTicks==101 after it)", _boardTicks == 101, $"boardTicks={_boardTicks}");
+        var afterPre = _bridge.SnapshotActors();
+        // Robust check against the original coordinate multiset by row (two row-0 zombies exist).
+        var zombiesWalkedRobust = _data.Zombies.All(z => afterPre.Any(s => s.IsZombie && s.IsAlive && s.Row == z.Row &&
+            s.X < z.X - 5f && s.X > z.X - 150f));
+        Check("pre-update actually stepped the diorama: Z_01 walked left", afterPre.Count(s => s.IsZombie && s.IsAlive) == 8 && zombiesWalkedRobust,
+            $"zombies={afterPre.Count(s => s.IsZombie && s.IsAlive)} x={string.Join(",", afterPre.Where(s => s.IsZombie).OrderBy(s => s.Handle).Select(s => s.X.ToString("F1", CultureInfo.InvariantCulture)))}");
+        var plantsStayed = _data.Plants.All(p => afterPre.Any(s => s.IsPlant && s.IsAlive && s.Row == p.GridY &&
+            Mathf.IsEqualApprox(s.X, BoardGeometry.GridToPixelX(p.GridX))));
+        Check("pre-update P_01 stay on their original cells", plantsStayed);
+        Check("diorama actors remain AI-enabled (no player activation step)",
+            _bridge.SpawnRequests.All(r => r.AiEnabled && !r.IsPreview) && afterPre.Count(s => s.IsAlive) == 12);
 
-        EnterPlayable("selftest");
-        Check("playable activates stage/hud/entity", _playable && _stageLayer.Visible && _hudLayer.Visible && _entityRoot.Visible &&
-            Mathf.IsEqualApprox(_entityRoot.Position.X, 0f));
-        Check("playable releases overlay", _cutsceneOverlay == null);
-        var startSnapshots = _bridge.SnapshotActors();
-        var originalZombieX = startSnapshots.Where(a => a.IsZombie).ToDictionary(a => a.Handle, a => a.X);
-        AdvanceSelftestTicks(40);
-        var movedSnapshots = _bridge.SnapshotActors();
-        var movedZombies = movedSnapshots.Count(a => a.IsZombie && originalZombieX.TryGetValue(a.Handle, out var oldX) && a.X < oldX - 0.5f);
-        Check("prelude Z_01 walk after activation", movedZombies > 0, $"moved={movedZombies} tick={Tick}");
+        // Presentation contract shared with the overlay's original-constant board window (5890-11890 pan, 5900 first visible).
+        _presentationElapsed = 5.899;
+        UpdateActorPresentation();
+        var hiddenBeforeBoard = !_entityRoot.Visible;
+        _presentationElapsed = 5.900;
+        UpdateActorPresentation();
+        var expectedAtVisible = PanXForMs(5900);
+        var visibleAtBoard = _entityRoot.Visible && Mathf.Abs(_entityRoot.Position.X - expectedAtVisible) < 0.01f &&
+            Mathf.IsEqualApprox(PanXForMs(5890), _data.Intro.BoardXFrom);
+        _presentationElapsed = 8.890;
+        UpdateActorPresentation();
+        var panMid = _entityRoot.Visible && Mathf.Abs(_entityRoot.Position.X) < 0.01f;
+        _presentationElapsed = 10.890;
+        UpdateActorPresentation();
+        var stillVisibleAtFade = _entityRoot.Visible;
+        _presentationElapsed = 11.890;
+        UpdateActorPresentation();
+        var hiddenAtBlack = !_entityRoot.Visible && Mathf.IsEqualApprox(PanXForMs(11890), _data.Intro.BoardXTo);
+        Check("fixed diorama visible only during retail board window 5900-11890ms and pans +100->-100 from 5890",
+            hiddenBeforeBoard && visibleAtBoard && panMid && stillVisibleAtFade && hiddenAtBlack,
+            $"before={hiddenBeforeBoard} at5.900={visibleAtBoard} x={expectedAtVisible:F2} mid={panMid} fade={stillVisibleAtFade} at11.890={hiddenAtBlack}");
 
-        // Manual plant: card selection -> lawn cell.
-        _mode = ToolMode.Plant;
-        var sunBefore = _sun;
-        var plantCountBefore = AlivePlantCount;
-        var planted = TryPlantAtGrid(2, 4);
-        var cellSnapshots = _bridge.SnapshotActors();
-        Check("click plant P_01 consumes sun and spawns", planted && _sun == sunBefore - _data.Playable.PlantCost &&
-            AlivePlantCount == plantCountBefore + 1 && _mode == ToolMode.None,
-            $"sun {sunBefore}->{_sun} plants={AlivePlantCount}");
-        Check("new P_01 at grid (2,4)", cellSnapshots.Any(a => a.IsPlant && a.IsAlive && a.Row == 4 && Math.Abs(a.X - 200f) < 0.01f));
-        _mode = ToolMode.Plant;
-        var duplicateRejected = !TryPlantAtGrid(2, 4);
-        Check("duplicate cell rejected", duplicateRejected && _sun == sunBefore - _data.Playable.PlantCost);
-        _plantCooldownTicks = 0;
-        _mode = ToolMode.Plant;
-        var poolRowPlanted = TryPlantAtGrid(4, 3);
-        Check("P_01 can be planted on special 1-0 pool row", poolRowPlanted && AlivePlantCount == plantCountBefore + 2);
-        Check("new plant cooldown set", !TryPlantAtGrid(5, 3) && _plantCooldownTicks > 0);
+        // Input and legacy automation flags must not drive 1-0: push keys/clicks and verify nothing happens.
+        var ticksBeforeInput = _boardTicks;
+        var timeBeforeInput = _cutsceneTimeMs;
+        var actorsBeforeInput = _bridge.ActiveCount;
+        var shotsBeforeInput = _shotsFired;
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.R, Pressed = true });
+        GetViewport().PushInput(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(400f, 122f) });
+        GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(500f, 122f) });
+        Check("R/1/left/right input cannot plant, deploy or reset", _boardTicks == ticksBeforeInput && _cutsceneTimeMs == timeBeforeInput &&
+            _bridge.ActiveCount == actorsBeforeInput && _bridge.SpawnRequests.Count == 12 && _shotsFired == shotsBeforeInput,
+            $"boardTicks={_boardTicks}/{ticksBeforeInput} requests={_bridge.SpawnRequests.Count} actors={_bridge.ActiveCount}/{actorsBeforeInput}");
 
-        // Manual zombie deploy: x/row -> real Z_01 actor.
-        _plantCooldownTicks = 0;
-        _zombieCooldownTicks = 0;
-        var zombiesBefore = AliveZombieCount;
-        var deployed = SpawnZombieAt(700f, 4);
-        Check("right-click style deploy Z_01 spawns actor", deployed && AliveZombieCount == zombiesBefore + 1 &&
-            _bridge.SnapshotActors().Any(a => a.IsZombie && a.IsAlive && a.Row == 4 && Math.Abs(a.X - 700f) < 0.01f));
-        Check("zombie deploy cooldown blocks immediate repeat", !SpawnZombieAt(700f, 4) && AliveZombieCount == zombiesBefore + 1);
-
-        // Real P_01 -> pea -> Z_01 damage round-trip.
-        _zombieCooldownTicks = 0;
+        // Run the rest of the original cutscene clock tick-by-tick; no interaction, no auto-demo.
+        // Source-r16 §2.5 cumulative Board::Update counts: t=5900 -> 690, t=11890 -> 1289, end -> 1488.
         var guard = 0;
-        while (_hits == 0 && guard++ < 900 && !_defeated)
-            StepPlayableTick();
-        Check("P_01 shoots and hits Z_01 via shared actor runtime", _shotsFired > 0 && _hits > 0 && !_defeated,
-            $"shots={_shotsFired} hits={_hits} ticks={guard} projectiles={_projectiles.Count}");
-        Check("damage reported to host", _damageEvents > 0, $"damageEvents={_damageEvents}");
-        Check("plants alive during combat", AlivePlantCount > 0, $"plants={AlivePlantCount} zombies={AliveZombieCount}");
-
-        // Spawn a zombie at the house edge to verify fail-safe + reset.
-        _zombieCooldownTicks = 0;
-        _bridge.Spawn(new ActorSpawnRequest("Z_01", -31f, BoardGeometry.GridToPixelY(0, 0, _terrainKind) - 40f, 0,
-            true, false, string.Empty, Array.Empty<string>()));
-        StepPlayableTick();
-        Check("zombie at house edge raises defeat state", _defeated);
-        var tickAtDefeat = Tick;
-        AdvanceSelftestTicks(5);
-        Check("defeat freezes gameplay tick", Tick == tickAtDefeat);
-
-        ResetPlayable();
-        Check("reset rebuilds prelude and clears defeat",
-            !_defeated && _sun == _data.StartingSun && AlivePlantCount == 4 && AliveZombieCount == 8 &&
-            _projectiles.Count == 0 && Tick == 0, $"plants={AlivePlantCount} zombies={AliveZombieCount} sun={_sun}");
-        Check("reset counters isolated", _resets == 1 && _preludeHandles.Count == 12);
-
-        // Synthesized InputEvents through _GuiInput / _UnhandledKeyInput: verifies the
-        // actual card -> lawn and right-click deploy handler paths, not only helper calls.
-        var clickCard = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(123f, 43f) };
-        _GuiInput(clickCard);
-        Check("GuiInput card click selects P_01", _mode == ToolMode.Plant);
-        var sunBeforeClick = _sun;
-        var plantsBeforeClick = AlivePlantCount;
-        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(400f, 122f) });
-        Check("GuiInput lawn click plants P_01 at grid (4,0)",
-            _sun == sunBeforeClick - _data.Playable.PlantCost && AlivePlantCount == plantsBeforeClick + 1 &&
-            _bridge.SnapshotActors().Any(a => a.IsPlant && a.IsAlive && a.Row == 0 && Math.Abs(a.X - 360f) < 0.01f),
-            $"sun={_sun} plants={AlivePlantCount}");
-        var zombiesBeforeClick = AliveZombieCount;
-        _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(500f, 122f) });
-        Check("GuiInput right-click deploys Z_01 at clicked row0 x",
-            AliveZombieCount == zombiesBeforeClick + 1 &&
-            _bridge.SnapshotActors().Any(a => a.IsZombie && a.IsAlive && a.Row == 0 && Math.Abs(a.X - 500f) < 0.01f),
-            $"zombies={AliveZombieCount}");
-        _UnhandledKeyInput(new InputEventKey { Keycode = Key.R, Pressed = true });
-        Check("R key resets again through key handler", _resets == 2 && AlivePlantCount == 4 && AliveZombieCount == 8 && _sun == _data.StartingSun);
+        while (!_finished && _cutsceneTimeMs < _data.Intro.BoardVisibleMs && guard++ < 2000)
+            StepCutsceneTick();
+        Check("first visible tick t=5900 has 690 board updates (590 outer + 100 pre-updates)",
+            _cutsceneTimeMs == 5900 && _boardTicks == 690 && _cutsceneTicks == 590,
+            $"timeMs={_cutsceneTimeMs} cutsceneTicks={_cutsceneTicks} boardTicks={_boardTicks}");
+        while (!_finished && _cutsceneTimeMs < _data.Intro.PanEndMs && guard++ < 2000)
+            StepCutsceneTick();
+        Check("first black tick t=11890 has 1289 board updates (1189 outer + 100 pre-updates)",
+            _cutsceneTimeMs == 11890 && _boardTicks == 1289 && _cutsceneTicks == 1189,
+            $"timeMs={_cutsceneTimeMs} cutsceneTicks={_cutsceneTicks} boardTicks={_boardTicks}");
+        while (!_finished && guard++ < 2000)
+            StepCutsceneTick();
+        Check("cutscene reaches TimeIntro_End at 13890ms with 1488 completed board updates", _finished && _cutsceneTimeMs == 13890 && _boardTicks == 1488 && guard < 2000,
+            $"finished={_finished} timeMs={_cutsceneTimeMs} boardTicks={_boardTicks} stepped={guard} cutsceneTicks={_cutsceneTicks}");
+        Check("fixed diorama kept simulating on its own (shots/hits/damage)", _shotsFired > 0 && _hits > 0 && _damageEvents > 0,
+            $"shots={_shotsFired} hits={_hits} damage={_damageEvents} actors={ActiveActorCount} projectiles={_projectiles.Count}");
+        Check("only the original 12 actors were ever spawned", _bridge.SpawnRequests.Count == 12 && _preludeHandles.Count == 12,
+            $"requests={_bridge.SpawnRequests.Count} handles={_preludeHandles.Count} active={ActiveActorCount}");
+        var transition = StartupTransition.Instance;
+        Check("TimeIntro_End hands pending 1-1 to ADVENTURE/LevelScene and cannot loop to 1-0",
+            transition != null && transition.PendingLevelId == "1-1" && !transition.ShouldPlayIntro10("1-1"),
+            $"pending={transition?.PendingLevelId ?? "<none>"} transitioning={transition?.IsTransitioning}");
+        Check("hand-off hides actors and releases overlay", !_entityRoot.Visible && _cutsceneOverlay == null && _finished);
+        var finishedTime = _cutsceneTimeMs;
+        StepCutsceneTick();
+        Check("no further cutscene ticks after end", _cutsceneTimeMs == finishedTime && _cutsceneTimeMs == 13890);
 
         GD.Print($"INTRO10 SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         if (_selftestFailures == 0)

@@ -10,8 +10,10 @@ using PVZGodotZP.Data;
 namespace PVZGodotZP.Level;
 
 /// <summary>
-/// 1-0 特殊可玩过场的唯一数据源（src/Data/Intro/1-0.json，schemaVersion 2）。
-/// 原版 LoadIntroBoard 的 28 株 / 16 只中只实例化已实现的 P_01 / Z_01；其余原版条目保留在 deferred。
+/// 1-0 原版固定泳池 diorama 的唯一数据源（src/Data/Intro/1-0.json，schemaVersion 3）。
+/// 普通首通入口不是可玩关卡：LoadIntroBoard 只装载固定的 28 植物 / 16 僵尸，
+/// 已有 actor 的 P_01×4 / Z_01×8 先实例化，其余原版条目留在 deferred；
+/// cutscene endMs 到点直接切 ADVENTURE(1-1)。没有种子卡 / 阳光 / 可玩模式 / 自由放置。
 /// </summary>
 public sealed class Intro10Definition
 {
@@ -21,16 +23,13 @@ public sealed class Intro10Definition
     public string Id { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public LevelTerrainDefinition Terrain { get; set; } = new();
-    public int StartingSun { get; set; }
     public string Background { get; set; } = string.Empty;
     public Intro10PresentationData Presentation { get; set; } = new();
     public Intro10TimelineData Intro { get; set; } = new();
     public List<Intro10PlantPlacement> Plants { get; set; } = new();
     public List<Intro10ZombiePlacement> Zombies { get; set; } = new();
     public Intro10DeferredData Deferred { get; set; } = new();
-    public Intro10PlayableData Playable { get; set; } = new();
     public string NextLevel { get; set; } = string.Empty;
-    public List<string> AllowedZombies { get; set; } = new();
     public Intro10SourceData Source { get; set; } = new();
 
     public TerrainKind TerrainKind
@@ -85,8 +84,8 @@ public sealed class Intro10Definition
     public List<string> Validate()
     {
         var problems = new List<string>();
-        if (SchemaVersion != 2)
-            problems.Add($"schemaVersion must be 2 (got {SchemaVersion})");
+        if (SchemaVersion != 3)
+            problems.Add($"schemaVersion must be 3 (got {SchemaVersion})");
         if (!string.Equals(Id, "1-0", StringComparison.Ordinal))
             problems.Add($"id must be 1-0 (got '{Id}')");
         if (!string.Equals(Type, "intro", StringComparison.OrdinalIgnoreCase))
@@ -95,12 +94,12 @@ public sealed class Intro10Definition
             problems.Add($"terrain.kind must be pool (got '{Terrain.Kind}')");
         if (Rows != 6)
             problems.Add($"1-0 pool board needs 6 rows (got {Rows})");
-        if (StartingSun < 0)
-            problems.Add("startingSun must be >= 0");
         if (string.IsNullOrWhiteSpace(Background))
             problems.Add("background is required");
         if (Presentation.BackgroundOffsetX != -220)
             problems.Add($"presentation.backgroundOffsetX must be -220 for the measured 1-0 board (got {Presentation.BackgroundOffsetX})");
+        if (Presentation.PoolWidth <= 0 || Presentation.PoolHeight <= 0)
+            problems.Add("presentation pool size must be positive");
         if (Plants.Count == 0)
             problems.Add("plants must not be empty");
         if (Zombies.Count == 0)
@@ -110,7 +109,9 @@ public sealed class Intro10Definition
         foreach (var plant in Plants)
         {
             if (!string.Equals(plant.ActorId, "P_01", StringComparison.Ordinal))
-                problems.Add($"plant actor '{plant.ActorId}' is not implemented for r15 1-0 (only P_01)");
+                problems.Add($"plant actor '{plant.ActorId}' is not implemented for r16 1-0 (only P_01)");
+            if (!string.Equals(plant.Native, "PEASHOOTER", StringComparison.Ordinal))
+                problems.Add($"active plant native '{plant.Native}' must be PEASHOOTER");
             if (plant.GridX is < 0 or >= BoardGeometry.Columns || plant.GridY < 0 || plant.GridY >= Rows)
                 problems.Add($"plant cell ({plant.GridX},{plant.GridY}) out of bounds");
             if (!seenCells.Add((plant.GridX, plant.GridY)))
@@ -119,7 +120,9 @@ public sealed class Intro10Definition
         foreach (var zombie in Zombies)
         {
             if (!string.Equals(zombie.ActorId, "Z_01", StringComparison.Ordinal))
-                problems.Add($"zombie actor '{zombie.ActorId}' is not implemented for r15 1-0 (only Z_01)");
+                problems.Add($"zombie actor '{zombie.ActorId}' is not implemented for r16 1-0 (only Z_01)");
+            if (!string.Equals(zombie.Native, "NORMAL", StringComparison.Ordinal))
+                problems.Add($"active zombie native '{zombie.Native}' must be NORMAL");
             if (zombie.Row < 0 || zombie.Row >= Rows)
                 problems.Add($"zombie row {zombie.Row} out of bounds");
             if (zombie.X < 0f || zombie.X > 1100f)
@@ -137,37 +140,42 @@ public sealed class Intro10Definition
                 problems.Add($"deferred zombie '{pending.Native}' at ({pending.X},{pending.Row}) is invalid");
         }
 
-        if (Intro.BoardLoadMs < 0)
-            problems.Add("intro.boardLoadMs must be >= 0");
-        if (Intro.BoardVisibleMs < 0 || Intro.BoardVisibleMs >= Intro.PlayableStartMs)
-            problems.Add("intro.boardVisibleMs must be before intro.playableStartMs");
-        if (Intro.PanStartMs < 0 || Intro.PanEndMs <= Intro.PanStartMs || Intro.PanEndMs > Intro.PlayableStartMs)
-            problems.Add("intro pan range is invalid");
-        if (Intro.PlayableStartMs <= 0)
-            problems.Add("intro.playableStartMs must be > 0");
-        if (Intro.PreUpdateTicks < 0)
-            problems.Add("intro.preUpdateTicks must be >= 0");
+        if (Plants.Count != 4 || Zombies.Count != 8)
+            problems.Add($"implemented prelude must be P_01 x4 and Z_01 x8 (got {Plants.Count}/{Zombies.Count})");
+        if (Deferred.Plants.Count != 24 || Deferred.Zombies.Count != 8)
+            problems.Add($"deferred native entries must be 24 plants / 8 zombies (got {Deferred.Plants.Count}/{Deferred.Zombies.Count})");
+        if (NativePlantCount != 28 || NativeZombieCount != 16)
+            problems.Add($"native source totals must be 28 plants / 16 zombies (got {NativePlantCount}/{NativeZombieCount})");
+        if (Source.NativePlants != NativePlantCount || Source.NativeZombies != NativeZombieCount)
+            problems.Add("source.nativePlants/nativeZombies must match the active + deferred totals");
+        if (!Source.Fidelity.StartsWith("implemented-subset", StringComparison.Ordinal))
+            problems.Add("source.fidelity must mark this as an implemented-subset (P) of the native 28/16 board");
+        if (Source.ImplementedActors.Count != 2 || !Source.ImplementedActors.Contains("P_01") || !Source.ImplementedActors.Contains("Z_01"))
+            problems.Add("source.implementedActors must be exactly P_01 and Z_01 (others stay deferred)");
 
-        if (!Playable.Enabled)
-            problems.Add("playable.enabled must be true for the 1-0 special playable cutscene");
-        if (Playable.StartMs != Intro.PlayableStartMs)
-            problems.Add("playable.startMs must equal intro.playableStartMs");
-        if (!string.Equals(Playable.PlantActor, "P_01", StringComparison.Ordinal))
-            problems.Add($"playable.plantActor must be P_01 (got '{Playable.PlantActor}')");
-        if (!string.Equals(Playable.ZombieActor, "Z_01", StringComparison.Ordinal))
-            problems.Add($"playable.zombieActor must be Z_01 (got '{Playable.ZombieActor}')");
-        if (Playable.PlantCost < 0 || Playable.ZombieCost < 0)
-            problems.Add("playable costs must be >= 0");
-        if (Playable.PlantCooldownTicks < 0 || Playable.ZombieCooldownTicks < 0)
-            problems.Add("playable cooldowns must be >= 0");
-        if (Playable.MaxPlants <= Plants.Count || Playable.MaxPlants > 200)
-            problems.Add("playable.maxPlants must allow at least one more plant and stay <= 200");
-        if (Playable.MaxZombies <= Zombies.Count || Playable.MaxZombies > 200)
-            problems.Add("playable.maxZombies must allow at least one more zombie and stay <= 200");
-        if (string.IsNullOrWhiteSpace(NextLevel))
-            problems.Add("nextLevel is required");
-        if (Presentation.PoolWidth <= 0 || Presentation.PoolHeight <= 0)
-            problems.Add("presentation pool size must be positive");
+        // 原版 CutScene::UpdateIntro 精确常量（source-r16 A 级）：mCutsceneTime 每 100Hz Update +10。
+        // t==10 LoadIntroBoard(+100 次 Board::Update 预更新，时间仍在 10)；1000-4590 presents；
+        // 5500-5900 logo 5->1；pan 5890->11890 (+100 -> -100)；5900 flash；10690 SIREN；
+        // 10890->11890 fade to black；>11890 纯黑但继续模拟；13890 PreNewGame(ADVENTURE,false)。
+        if (Intro.BoardLoadMs != 10)
+            problems.Add($"intro.boardLoadMs must be the original 10 (got {Intro.BoardLoadMs})");
+        if (Intro.PreUpdateTicks != 100)
+            problems.Add($"intro.preUpdateTicks must be the original 100 (got {Intro.PreUpdateTicks})");
+        if (Intro.PresentsStartMs != 1000 || Intro.PresentsFadeInEndMs != 1300 ||
+            Intro.PresentsFadeOutStartMs != 4290 || Intro.PresentsFadeOutEndMs != 4590)
+            problems.Add("intro presents timing must be original 1000/1300/4290/4590");
+        if (Intro.LogoStartMs != 5500 || Intro.LogoEndMs != 5900 || Intro.BoardVisibleMs != 5900 || Intro.FlashMs != 5900)
+            problems.Add("intro logo/boardVisible/flash timing must be original 5500/5900/5900/5900");
+        if (Intro.PanStartMs != 5890 || Intro.PanEndMs != 11890 || Intro.FadeOutEndMs != 11890)
+            problems.Add("intro pan/fadeOutEnd timing must be original 5890/11890/11890");
+        if (Intro.SirenMs != 10690 || Intro.FadeOutStartMs != 10890)
+            problems.Add("intro siren/fade timing must be original 10690/10890");
+        if (Intro.BoardXFrom != 100f || Intro.BoardXTo != -100f)
+            problems.Add("intro board pan must be original +100 -> -100");
+        if (Intro.EndMs != 13890)
+            problems.Add($"intro.endMs must be the original 13890 (got {Intro.EndMs})");
+        if (string.IsNullOrWhiteSpace(NextLevel) || !string.Equals(NextLevel, "1-1", StringComparison.Ordinal))
+            problems.Add($"nextLevel must be 1-1 (got '{NextLevel}')");
         return problems;
     }
 
@@ -187,17 +195,34 @@ public sealed class Intro10PresentationData
     public int PoolHeight { get; set; } = 159;
 }
 
+/// <summary>
+/// 原版 CutScene::UpdateIntro / DrawIntro 的精确时间轴（source-r16 A 级零售常量）。
+/// mCutsceneTime 以 10ms 为单位：100Hz 每次逻辑 Update 加 10（13890 = 13.89s = 1389 次 Update）。
+/// 全部来自原版，不是参考录屏 remap。
+/// </summary>
 public sealed class Intro10TimelineData
 {
+    /// <summary>t==10：LoadIntroBoard（28/16 固定表 + 100 次 Board::Update 预更新，时间停在 10）。</summary>
     public int BoardLoadMs { get; set; } = 10;
-    public int BoardVisibleMs { get; set; } = 6000;
     public int PreUpdateTicks { get; set; } = 100;
-    public int PanStartMs { get; set; } = 6000;
-    public int PanEndMs { get; set; } = 12000;
+    public int PresentsStartMs { get; set; } = 1000;
+    public int PresentsFadeInEndMs { get; set; } = 1300;
+    public int PresentsFadeOutStartMs { get; set; } = 4290;
+    public int PresentsFadeOutEndMs { get; set; } = 4590;
+    public int LogoStartMs { get; set; } = 5500;
+    public int LogoEndMs { get; set; } = 5900;
+    /// <summary>t&gt;5890 起画面不再是纯黑；5900 是第一个非黑/有棋盘与 flash 的采样点。</summary>
+    public int BoardVisibleMs { get; set; } = 5900;
+    public int FlashMs { get; set; } = 5900;
+    public int PanStartMs { get; set; } = 5890;
+    public int PanEndMs { get; set; } = 11890;
+    public int SirenMs { get; set; } = 10690;
+    public int FadeOutStartMs { get; set; } = 10890;
+    public int FadeOutEndMs { get; set; } = 11890;
     public float BoardXFrom { get; set; } = 100f;
     public float BoardXTo { get; set; } = -100f;
-    public int PlayableStartMs { get; set; } = 12000;
-    public int OverlayEndMs { get; set; } = 14100;
+    /// <summary>CutScene TimeIntro_End：13890 → PreNewGame(GAMEMODE_ADVENTURE,false)，新开 1-1。</summary>
+    public int EndMs { get; set; } = 13890;
 }
 
 public sealed class Intro10PlantPlacement
@@ -236,25 +261,12 @@ public sealed class Intro10DeferredZombie
     public int Row { get; set; }
 }
 
-public sealed class Intro10PlayableData
-{
-    public bool Enabled { get; set; }
-    public int StartMs { get; set; }
-    public string PlantActor { get; set; } = "P_01";
-    public string ZombieActor { get; set; } = "Z_01";
-    public int PlantCost { get; set; } = 100;
-    public int ZombieCost { get; set; }
-    public int PlantCooldownTicks { get; set; } = 25;
-    public int ZombieCooldownTicks { get; set; } = 15;
-    public int MaxPlants { get; set; } = 64;
-    public int MaxZombies { get; set; } = 48;
-    public bool AllowAllRows { get; set; } = true;
-}
-
 public sealed class Intro10SourceData
 {
     public string Ref { get; set; } = string.Empty;
     public int NativePlants { get; set; }
     public int NativeZombies { get; set; }
     public List<string> ImplementedActors { get; set; } = new();
+    /// <summary>P 子集说明：只有已实现 actor 会实例化，不是原版 28/16 全量视觉/统计。</summary>
+    public string Fidelity { get; set; } = "implemented-subset";
 }
