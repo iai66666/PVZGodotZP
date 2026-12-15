@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 6,
   "id": "1-6",
   "area": 1,
@@ -8,7 +8,13 @@
   "terrain": {
     "kind": "day",
     "rows": 5,
-    "playableRows": []
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "seedBank": {
@@ -223,6 +229,9 @@
       "minElapsedTicks": 400
     }
   },
+  "isMinigame": false,
+  "minigameMode": "",
+  "conveyorMode": "",
   "firstCountdownReplay": 1800,
   "music": {
     "track": "mainmusic",
@@ -231,19 +240,119 @@
   "ui": {
     "label": "Level 1-6"
   },
-  "reward": {
-    "seeds": [
-      "SNOW_PEA"
-    ],
-    "money": 0,
-    "text": "You got a new plant!"
-  },
   "presentation": {
     "background": "background1.jpg",
     "backgroundOffsetX": -220,
-    "gameOverArt": "gameover_1_2.png",
-    "victoryArt": "victory_1_6_todo.png",
+    "seedBankSlots": 5,
     "showShovel": true
   },
-  "nextLevel": "1-7"
+  "background": {
+    "texture": "background1.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_05"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "nextLevel": "1-7",
+  "reward": {
+    "kind": "seed",
+    "seedId": "SNOW_PEA",
+    "seeds": [
+      "SNOW_PEA"
+    ],
+    "money": 0
+  }
 }

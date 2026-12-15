@@ -82,6 +82,11 @@ public sealed class ActorInstance
     public bool Variant { get; set; }
     public bool Vaulted { get; set; }
     public int VaultTicks { get; set; }
+    /// <summary>Total jump ticks (ceil(frameCount/JumpRateFps*100)) and completed jump ticks.</summary>
+    public int VaultDurationTicks { get; set; }
+    public int VaultElapsedTicks { get; set; }
+    /// <summary>mHasObject=false at the jump-start tick (pole is gone logically; frames drop its pixels).</summary>
+    public bool VaultPoleDropped { get; set; }
     public float VaultSpeed { get; set; }
     public long TargetHandle { get; set; }
 
@@ -209,6 +214,8 @@ public sealed class ActorInstance
     public float WalkDeltaX { get; set; }
     /// <summary>Absolute animation-local frame position: integer before-frame + fraction (0..FrameCount-1).</summary>
     public float WalkLocalFrame => WalkFrame + WalkFrameCursor;
+    /// <summary>Walk data for the clip actually playing: primary run before landing; Vault.PostVaultWalk (anim_walk) after landing.</summary>
+    public WalkDefinition? ActiveWalk => Vaulted && Definition.Vault?.PostVaultWalk is { } post ? post : Definition.Walk;
 
     /// <summary>Randomized original idle variant (anim_idle / anim_idle2).</summary>
     public string IdleAnimation { get; set; } = string.Empty;
@@ -252,6 +259,9 @@ public sealed class ActorInstance
         Variant = false;
         Vaulted = false;
         VaultTicks = 0;
+        VaultDurationTicks = 0;
+        VaultElapsedTicks = 0;
+        VaultPoleDropped = false;
         VaultSpeed = 0f;
         TargetHandle = 0;
         ChilledTicks = 0;
@@ -360,18 +370,33 @@ public sealed class ActorInstance
     /// The threshold checks are the original UpdateDamageStates order: arm first, then
     /// head, both before PlayDeathAnim. The arm requires the remaining body health to be
     /// greater than zero (a single lethal hit can skip the arm but still drops the head).
+    /// DamageFlags mirror the original TakeDamage routing: HelmetOnly takes the TakeHelmDamage
+    /// path (helmet only, overflow discarded, never kills); BypassShield skips the shield;
+    /// HitsShieldAndBody lets the shield absorb while still applying the full hit to armor/body.
     /// </summary>
-    public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal)
+    public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None)
     {
         if (amount <= 0 || !IsAlive)
             return false;
+        if (flags.HasFlag(DamageFlags.HelmetOnly))
+        {
+            // Original Wall-nut Bowling helmet branch calls Zombie::TakeHelmDamage(900, 0)
+            // directly. Its remaining damage is discarded: even a lethal-looking overkill
+            // never enters body health or starts the death timeline.
+            ApplyHelmetOnlyDamage(amount);
+            return false;
+        }
 
         var remaining = amount;
-        if (ShieldHealth > 0)
+        if (ShieldHealth > 0 && !flags.HasFlag(DamageFlags.BypassShield))
         {
             var absorbed = Math.Min(ShieldHealth, remaining);
             ShieldHealth -= absorbed;
             remaining -= absorbed;
+            // Zombie::TakeDamage: DAMAGE_HITS_SHIELD_AND_BODY resets aDamageRemaining = theDamage
+            // after TakeShieldDamage, so the full hit also reaches helmet/body.
+            if (flags.HasFlag(DamageFlags.HitsShieldAndBody))
+                remaining = amount;
         }
 
         if (remaining > 0 && HelmetHealth > 0)
@@ -434,6 +459,21 @@ public sealed class ActorInstance
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Zombie::TakeHelmDamage path: subtract min(HelmetHealth, amount) from the helmet only.
+    /// Overflow is discarded (no shield/body damage, no arm/head thresholds, no death).
+    /// Returns the armor health actually absorbed (0 = no helmet target or invalid amount).
+    /// Visual armor stages/drop react to HelmetHealth reaching zero on the next visual sync.
+    /// </summary>
+    public int ApplyHelmetOnlyDamage(int amount)
+    {
+        if (amount <= 0 || !IsAlive || HelmetHealth <= 0)
+            return 0;
+        var absorbed = Math.Min(HelmetHealth, amount);
+        HelmetHealth -= absorbed;
+        return absorbed;
     }
 
     public bool ConsumeArmDropPending()
@@ -604,6 +644,10 @@ public sealed class ActorInstance
         CorpseFade = -1;
         _eatingWhenKilled = false;
         Health = 0;
+        // Zombie::MowDown 8631-8634: DropPole immediately at squash start (mHasObject=false);
+        // presentation hides Definition.Vault.DropPoleHidePrefixes before the overlay.
+        if (Definition.Vault is not null)
+            VaultPoleDropped = true;
         Phase = ActorPhase.Dying;
         return true;
     }
@@ -675,7 +719,7 @@ public sealed class ActorInstance
     /// </summary>
     private void AdvanceMowerBodyAnimation()
     {
-        var walk = Definition.Walk;
+        var walk = ActiveWalk;
         if (walk is null || walk.FrameCount <= 1 || WalkRateFps <= 0f)
             return;
         var span = walk.FrameCount - 1f;

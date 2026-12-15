@@ -49,7 +49,12 @@ public readonly record struct ActorProjectileRequest(
     float Y,
     int Row,
     float VelocityX,
-    int Damage);
+    int Damage,
+    // r39: generic projectile behaviour copied from ProjectileDefinition by the actor bridge:
+    // SnowPea chill (chillTicks 1000, speed x0.4) and PUFF max age (75 ticks → ~250 px range).
+    int ChillTicks = 0,
+    float ChillSpeedFactor = 1f,
+    int MaxAgeTicks = 0);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 
@@ -83,13 +88,48 @@ public readonly record struct ActorSnapshot(
     bool IsAlive,
     bool HeadDropped = false,
     /// <summary>Sticky source PHASE_ZOMBIE_MOWERED flag; once set, mowers must not re-trigger MowZombie.</summary>
-    bool MowerSquashStarted = false);
+    bool MowerSquashStarted = false,
+    /// <summary>Live armor values for generic combat routing (helmet/shield are separate layers).</summary>
+    int HelmetHealth = 0,
+    int HelmetMaxHealth = 0,
+    int ShieldHealth = 0,
+    int ShieldMaxHealth = 0)
+{
+    public bool HasHelmet => HelmetHealth > 0;
+    public bool HasShield => ShieldHealth > 0;
+}
 
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
 public interface IActorCombatBridge
 {
     IReadOnlyList<ActorSnapshot> SnapshotActors();
     bool ApplyDamageToActor(int handle, int damage, DamageKind kind);
+    /// <summary>
+    /// Flags-aware full damage (normal body path). Returns true when the body died.
+    /// DamageFlags.HelmetOnly is the TakeHelmDamage path: only the helmet is reduced and
+    /// overflow is discarded; it never returns true and never reports Died.
+    /// </summary>
+    bool ApplyDamageToActor(int handle, int damage, DamageKind kind, DamageFlags flags);
+    /// <summary>
+    /// Helmet-only hit (Zombie::TakeHelmDamage, e.g. Wall-nut Bowling 900 with a conehead):
+    /// subtract up to damage from HelmetHealth only, discard all overflow. Returns the helmet
+    /// HP actually absorbed; 0 means no valid target or no helmet (caller may fall back to
+    /// ApplyDamageToActor(handle, 1800, DamageKind.Normal) for an unarmored target).
+    /// </summary>
+    int ApplyHelmetOnlyDamage(int handle, int damage);
+    /// <summary>
+    /// Generic pixel-circle area damage: living zombies in rows |row - spec.Row| &lt;= RowSpan
+    /// whose body rect overlaps (inclusive) the circle receive spec.Damage with spec.Kind/Flags.
+    /// Pure damage (no scene report/FX); returns the number of matching targets.
+    /// </summary>
+    int ApplyAreaDamage(in AreaDamageSpec spec);
+
+    /// <summary>
+    /// SnowPea hit: apply the chill state (ActorInstance.ApplyChill → ChilledTicks max(remaining,
+    /// ticks), speed factor clamped) to a living zombie. LevelRuntime calls this after a
+    /// projectile with projectile.ChillTicks &gt; 0 hits; no-op for missing target.
+    /// </summary>
+    void ApplyChillToActor(int handle, int ticks, float speedFactor);
 }
 
 /// <summary>actor-runtime 未接线前的空实现：记录请求、维持句柄，不渲染。</summary>

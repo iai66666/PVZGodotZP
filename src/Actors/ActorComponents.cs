@@ -22,7 +22,7 @@ public static class ActorComponentFactory
             "proximitymine" => new ProximityMineComponent(definition),
             "meleeconsume" => new MeleeConsumeComponent(definition),
             "walker" => new WalkerComponent(definition, actor),
-            "vault" => new VaultComponent(definition),
+            "vault" => new VaultComponent(definition, actor),
             _ => null,
         };
     }
@@ -374,110 +374,252 @@ public sealed class FuseExplosionComponent : IActorComponent
     }
 }
 
+/// <summary>
+/// Generic buried proximity mine (r39; original Plant::UpdatePotato EN FUN_0045FE20 /
+/// PlantInitialize seed4 0x45db60 + DoSpecial 0x4666a0 seed4 branch; source-13-14.md §6.3):
+///   State 0 BURIED: StateTimer = armTicks (1500) ticks down; presentation keeps the buried
+///     idle clip. At 0 → State 1 RISING (StateTimer = riseTicks = ceil(rise frames / 18fps *
+///     100) = 106 for the 19-frame anim_rise) and plays riseCue.
+///   State 1 RISING: counts down; presentation plays anim_rise once at 18fps and emits the
+///     rise particle at actor+(riseParticleOffsetX, riseParticleOffsetY). At 0 → State 2 ARMED.
+///   State 2 ARMED: each tick takes the nearest same-row zombie from the host. The mine's
+///     attack rect (mX..mX+55, mHeight 80) overlaps the zombie body rect (mX+36..78) when
+///     target.X - actor.X is in [triggerOffsetMinX=-78, triggerOffsetMaxX=+19]; then DoSpecial:
+///     detonationCues → pixel-circle explosion (center actor+(20,40), radius 60, rowSpan 0,
+///     damage 1800; ExplosionSpec → IActorHost.ExplosionRequest → ActorSceneBridge's
+///     ApplyAreaDamage; original damageFlags 0x12 is recorded in data as damageFlagsRaw) →
+///     Report Explosion (presentation emits detonationParticle at center + its offset) →
+///     RequestRemove in the same tick. Original visuals (rise/armed/glow animation names,
+///     rates, particles and cues) are read from the same component params by PlantActor.
+/// No actor, legacy or level id is consulted.
+/// </summary>
 public sealed class ProximityMineComponent : IActorComponent
 {
+    public const int StateBuried = 0;
+    public const int StateRising = 1;
+    public const int StateArmed = 2;
+
     private readonly int _armTicks;
-    private readonly float _triggerRadiusX;
+    private readonly int _riseTicks;
+    private readonly float _triggerMinX;
+    private readonly float _triggerMaxX;
     private readonly int _damage;
-    private readonly int _radiusColumns;
-    private readonly int _radiusRows;
+    private readonly float _radiusPixels;
+    private readonly int _rowSpan;
+    private readonly float _centerOffsetX;
+    private readonly float _centerOffsetY;
+    private readonly string _riseCue;
+    private readonly List<string> _detonationCues;
+    private readonly int _legacyRadiusColumns;
+    private bool _exploded;
 
     public ProximityMineComponent(ComponentDefinition definition)
     {
         _armTicks = Math.Max(1, definition.GetInt("armTicks", 1500));
-        _triggerRadiusX = definition.GetFloat("triggerRadiusX", 80f);
+        _riseTicks = Math.Max(1, definition.GetInt("riseTicks", 106));
+        _triggerMinX = definition.GetFloat("triggerOffsetMinX", -78f);
+        _triggerMaxX = definition.GetFloat("triggerOffsetMaxX", 19f);
         _damage = definition.GetInt("damage", 1800);
-        _radiusColumns = definition.GetInt("radiusColumns", 0);
-        _radiusRows = definition.GetInt("radiusRows", 0);
+        _radiusPixels = Math.Max(1f, definition.GetFloat("radiusPixels", 60f));
+        _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 0));
+        _centerOffsetX = definition.GetFloat("centerOffsetX", 20f);
+        _centerOffsetY = definition.GetFloat("centerOffsetY", 40f);
+        _riseCue = definition.GetString("riseCue", string.Empty);
+        _detonationCues = definition.GetStringList("detonationCues");
+        _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
 
     public string Type => "proximityMine";
+    public int ArmTicks => _armTicks;
+    public int RiseTicks => _riseTicks;
+    public float RadiusPixels => _radiusPixels;
+    public int RowSpan => _rowSpan;
+    public float CenterOffsetX => _centerOffsetX;
+    public float CenterOffsetY => _centerOffsetY;
+    public bool Exploded => _exploded;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
-        actor.State = 0;
+        actor.State = StateBuried;
         actor.StateTimer = _armTicks;
-    }
-
-    public void Tick(ActorInstance actor, ActorContext context)
-    {
-        if (actor.State == 0)
-        {
-            actor.StateTimer--;
-            if (actor.StateTimer <= 0)
-                actor.State = 1;
-            return;
-        }
-
-        if (!context.Host.TryGetZombieTarget(actor, out var target))
-            return;
-        if (Math.Abs(target.X - actor.X) > _triggerRadiusX)
-            return;
-
-        context.Host.ExplosionRequest(actor, _damage, _radiusColumns, _radiusRows);
-        context.Report(ActorEventType.Explosion, target.Handle, _damage, _radiusColumns, _radiusRows, actor.X, actor.Y);
-        actor.RequestRemove();
-    }
-}
-
-public sealed class MeleeConsumeComponent : IActorComponent
-{
-    private readonly int _biteTicks;
-    private readonly int _digestTicks;
-    private readonly float _rangeX;
-
-    public MeleeConsumeComponent(ComponentDefinition definition)
-    {
-        _biteTicks = Math.Max(1, definition.GetInt("biteTicks", 30));
-        _digestTicks = Math.Max(1, definition.GetInt("digestTicks", 4200));
-        _rangeX = definition.GetFloat("rangeX", 100f);
-    }
-
-    public string Type => "meleeConsume";
-
-    public void OnSpawn(ActorInstance actor, ActorContext context)
-    {
-        actor.State = 0;
-        actor.StateTimer = 0;
         actor.TargetHandle = 0;
+        _exploded = false;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
         switch (actor.State)
         {
-            case 0:
+            case StateBuried:
+                if (actor.StateTimer > 0)
+                    actor.StateTimer--;
+                if (actor.StateTimer > 0)
+                    return;
+                // UpdatePotato state 0: countdown reached 0 → rise clip + rise particle + FOLEY_DIRT_RISE.
+                actor.State = StateRising;
+                actor.StateTimer = _riseTicks;
+                if (_riseCue.Length > 0)
+                    context.Cue(_riseCue);
+                return;
+
+            case StateRising:
+                actor.StateTimer--;
+                if (actor.StateTimer <= 0)
+                {
+                    // UpdatePotato state 15: rise clip finished → armed loop + glow (presentation).
+                    actor.State = StateArmed;
+                    actor.StateTimer = 0;
+                }
+                return;
+
+            case StateArmed:
+                if (_exploded)
+                    return;
+                if (!context.Host.TryGetZombieTarget(actor, out var target))
+                    return;
+                var dx = target.X - actor.X;
+                if (dx < _triggerMinX || dx > _triggerMaxX)
+                    return;
+                Explode(actor, context);
+                return;
+        }
+    }
+
+    private void Explode(ActorInstance actor, ActorContext context)
+    {
+        _exploded = true;
+        var centerX = actor.X + _centerOffsetX;
+        var centerY = actor.Y + _centerOffsetY;
+        // DoSpecial seed4 order: PlaySample(SOUND_POTATO_MINE) → KillAllZombiesInRadius(row,
+        // mX+20, mY+40, 60, 0, burn=false, flags) → AddPvzpParticle(centerX+20, centerY, TOP, 30)
+        // → ShakeBoard(12,3,-4) → Die.
+        foreach (var cue in _detonationCues)
+        {
+            if (cue.Length > 0)
+                context.Cue(cue);
+        }
+        var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
+            actor.Row, _legacyRadiusColumns, _rowSpan);
+        context.Host.ExplosionRequest(actor, in spec);
+        // ActorHandle = mine's handle; presentation OnActorEvent(Explosion) spawns the
+        // detonationParticle at (center + detonationParticleOffset) from this component's params.
+        context.Report(ActorEventType.Explosion, 0, _damage, (int)MathF.Round(_radiusPixels), _rowSpan, centerX, centerY);
+        actor.RequestRemove();
+    }
+}
+
+/// <summary>
+/// Generic bite → chew → swallow plant (r39; original Plant::UpdateChomper GOTY Plant.cpp:1752-1838;
+/// source-15-110):
+///   State 0 READY: when a zombie target enters [actor.X, actor.X + rangeX] → State 1 BITING
+///     (StateTimer = biteTicks=70; presentation plays anim_bite one-shot at 24 fps).
+///   State 1 BITING: at countdown 0 plays biteCue and re-checks the target; if it is still the
+///     same zombie → ChompRequest + Chomp event → State 2 DIGESTING (anim_chew loop 15 fps,
+///     StateTimer = digestTicks=4000). A missed bite → State 5 MISSED (same one-shot bite
+///     clip finishes over biteAnimationTicks; no damage).
+///   State 2 DIGESTING: at 0 → State 4 SWALLOWING (anim_swallow one-shot 12 fps,
+///     swallowTicks=ceil(28 frames/12fps*100)=234) → back to State 0.
+/// Animation names/loops/rates come from the actor's stateAnimations data (PlantActor), all
+/// timings from this component's params. No actor / legacy / level id is consulted.
+/// (Simplifications vs. the PC source: the bite ends at biteTicks instead of holding the
+/// first clip until it finishes; ChompRequest deals the bridge's fixed 1800 Chomp damage
+/// instead of DieWithLoot, which kills every 1-7/1-8 pool zombie.)
+/// </summary>
+public sealed class MeleeConsumeComponent : IActorComponent
+{
+    public const int StateReady = 0;
+    public const int StateBiting = 1;
+    public const int StateDigesting = 2;
+    public const int StateSwallowing = 4;
+    public const int StateMissed = 5;
+
+    private readonly int _biteTicks;
+    private readonly int _digestTicks;
+    private readonly int _swallowTicks;
+    private readonly int _missedTicks;
+    private readonly float _rangeX;
+    private readonly string _biteCue;
+
+    public MeleeConsumeComponent(ComponentDefinition definition)
+    {
+        _biteTicks = Math.Max(1, definition.GetInt("biteTicks", 70));
+        _digestTicks = Math.Max(1, definition.GetInt("digestTicks", 4000));
+        _swallowTicks = Math.Max(1, definition.GetInt("swallowTicks", 234));
+        var biteAnimTicks = Math.Max(_biteTicks, definition.GetInt("biteAnimationTicks", 105));
+        _missedTicks = Math.Max(1, biteAnimTicks - _biteTicks + 1);
+        _rangeX = definition.GetFloat("rangeX", 100f);
+        _biteCue = definition.GetString("biteCue", string.Empty);
+    }
+
+    public string Type => "meleeConsume";
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        actor.State = StateReady;
+        actor.StateTimer = 0;
+        actor.TargetHandle = 0;
+    }
+
+    private bool TargetInRange(ActorInstance actor, ActorTarget target) =>
+        target.X >= actor.X && target.X - actor.X <= _rangeX;
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        switch (actor.State)
+        {
+            case StateReady:
             {
                 if (!context.Host.TryGetZombieTarget(actor, out var target))
                     return;
-                if (target.X - actor.X > _rangeX || target.X < actor.X)
+                if (!TargetInRange(actor, target))
                     return;
                 actor.TargetHandle = target.Handle;
-                actor.State = 1;
+                actor.State = StateBiting;
                 actor.StateTimer = _biteTicks;
                 return;
             }
-            case 1:
+            case StateBiting:
             {
                 actor.StateTimer--;
                 if (actor.StateTimer > 0)
                     return;
-                if (context.Host.TryGetZombieTarget(actor, out var target) && target.Handle == actor.TargetHandle)
+                if (_biteCue.Length > 0)
+                    context.Cue(_biteCue);
+                if (context.Host.TryGetZombieTarget(actor, out var target) &&
+                    target.Handle == actor.TargetHandle && TargetInRange(actor, target))
                 {
                     context.Host.ChompRequest(actor, target);
                     context.Report(ActorEventType.Chomp, target.Handle, 0, 0, 0, target.X, target.Y);
+                    actor.TargetHandle = 0;
+                    actor.State = StateDigesting;
+                    actor.StateTimer = _digestTicks;
                 }
-
-                actor.TargetHandle = 0;
-                actor.State = 2;
-                actor.StateTimer = _digestTicks;
+                else
+                {
+                    actor.TargetHandle = 0;
+                    actor.State = StateMissed;
+                    actor.StateTimer = _missedTicks;
+                }
                 return;
             }
-            case 2:
+            case StateDigesting:
+            {
+                actor.StateTimer--;
+                if (actor.StateTimer > 0)
+                    return;
+                actor.State = StateSwallowing;
+                actor.StateTimer = _swallowTicks;
+                return;
+            }
+            case StateSwallowing:
+            case StateMissed:
             {
                 actor.StateTimer--;
                 if (actor.StateTimer <= 0)
-                    actor.State = 0;
+                {
+                    actor.State = StateReady;
+                    actor.StateTimer = 0;
+                }
                 return;
             }
         }
@@ -486,12 +628,15 @@ public sealed class MeleeConsumeComponent : IActorComponent
 
 public sealed class VaultComponent : IActorComponent
 {
-    public VaultComponent(ComponentDefinition definition)
+    public VaultComponent(ComponentDefinition definition, ActorDefinition actorDefinition)
     {
-        DurationTicks = Math.Max(1, definition.GetInt("durationTicks", 60));
+        Spec = actorDefinition.Vault;
+        DurationTicks = Spec?.JumpDurationTicks ?? Math.Max(1, definition.GetInt("durationTicks", 60));
         LandOffsetX = Math.Max(1, definition.GetInt("landOffsetX", 100));
     }
 
+    /// <summary>Typed top-level actorDefinition.Vault; null keeps the legacy params fallback.</summary>
+    public VaultDefinition? Spec { get; }
     public int DurationTicks { get; }
     public int LandOffsetX { get; }
     public string Type => "vault";
@@ -545,13 +690,27 @@ public sealed class WalkerComponent : IActorComponent
 
         if (actor.Phase == ActorPhase.Vaulting)
         {
-            actor.X += actor.VaultSpeed;
-            actor.Y = context.Host.GetRowY(actor.Row);
-            actor.VaultTicks--;
-            if (actor.VaultTicks <= 0)
+            if (_vault?.Spec is { } vaultSpec)
             {
-                actor.Phase = ActorPhase.Walking;
-                actor.Vaulted = true;
+                // Zombie::UpdateZombieWalking uses aSpeed=mVelX and mPosX -= aSpeed during IN_VAULT.
+                actor.X -= actor.VaultSpeed;
+                actor.Y = context.Host.GetRowY(actor.Row);
+                actor.VaultElapsedTicks++;
+                actor.VaultTicks = Math.Max(0, actor.VaultDurationTicks - actor.VaultElapsedTicks);
+                if (actor.VaultElapsedTicks >= actor.VaultDurationTicks)
+                    CompleteVault(actor, vaultSpec, context.Host);
+            }
+            else
+            {
+                // Legacy component-params fallback when no typed VaultDefinition is present.
+                actor.X += actor.VaultSpeed;
+                actor.Y = context.Host.GetRowY(actor.Row);
+                actor.VaultTicks--;
+                if (actor.VaultTicks <= 0)
+                {
+                    actor.Phase = ActorPhase.Walking;
+                    actor.Vaulted = true;
+                }
             }
 
             return;
@@ -566,11 +725,12 @@ public sealed class WalkerComponent : IActorComponent
                 // Rand(2)==0 → anim_walk2 / else anim_walk. The walk clip and speed are
                 // re-rolled every time a zombie resumes walking after a meal, so one
                 // zombie visibly alternates between the two source gaits.
-                if (_walk is not null)
+                var resumeWalk = ActiveWalk(actor);
+                if (resumeWalk is not null)
                 {
                     PickRandomSpeed(actor, context.Host);
-                    RollWalkAnimation(actor, context.Host);
-                    actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                    RollWalkAnimation(actor, context.Host, resumeWalk);
+                    actor.WalkRateFps = resumeWalk.AnimRateFps(actor.Speed, actor.WalkAnimation);
                 }
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
@@ -609,15 +769,16 @@ public sealed class WalkerComponent : IActorComponent
         var chilled = actor.ChilledTicks > 0;
         var factor = chilled ? actor.ChillSpeedFactor : 1f;
         var frameBefore = actor.WalkFrame;
-        if (_walk is not null)
+        var walk = ActiveWalk(actor);
+        if (walk is not null)
         {
             // Source UpdateAnimSpeed: mVelX * (frameCount/distance) * 47 / scale;
             // ApplyAnimRate halves the rate when chilled. UpdateWalking samples the same
             // _ground frame pair the body reanim is on, so world X and the rendered
             // (count-1-interval) loop stay together without an extra held last frame.
-            var rate = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
+            var rate = walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
             actor.WalkRateFps = rate;
-            AdvanceGait(actor, _walk, rate);
+            AdvanceGait(actor, walk, rate);
         }
         else
         {
@@ -635,12 +796,28 @@ public sealed class WalkerComponent : IActorComponent
 
         // Attack/idle animation switches on the next _ground frame event, not on an
         // arbitrary tick: the walker keeps the current step until the cursor advances.
-        var frameEvent = _walk is null || actor.WalkFrame != frameBefore;
+        var frameEvent = walk is null || actor.WalkFrame != frameBefore;
 
-        if (_vault is { } vault && !actor.Vaulted)
+        if (_vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
         {
+            // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
             if (!frameEvent)
                 return;
+            if (vault.Spec is { } vaultSpec)
+            {
+                // Zombie::UpdateZombiePolevaulter 0x52E...: enter IN_VAULT, anim_jump at 24fps
+                // PLAY_ONCE_AND_HOLD blend20, jumpDistance = mX - plant.mX - 80, mVelX =
+                // jumpDistance / (frameCount/24*100), mHasObject=false on this trigger tick.
+                actor.Phase = ActorPhase.Vaulting;
+                actor.VaultDurationTicks = vaultSpec.JumpDurationTicks;
+                actor.VaultElapsedTicks = 0;
+                actor.VaultTicks = vaultSpec.JumpDurationTicks;
+                var jumpDistance = MathF.Truncate(actor.X) - plant.X - vaultSpec.JumpDistanceOffsetX;
+                var duration = vaultSpec.JumpFrameCount * 100f / MathF.Max(1f, vaultSpec.JumpRateFps);
+                actor.VaultSpeed = jumpDistance / MathF.Max(0.001f, duration);
+                actor.VaultPoleDropped = true;
+                return;
+            }
             actor.Phase = ActorPhase.Vaulting;
             actor.VaultTicks = vault.DurationTicks;
             var targetX = plant.X - vault.LandOffsetX;
@@ -757,11 +934,12 @@ public sealed class WalkerComponent : IActorComponent
     /// </summary>
     public void RollStopEatingForDeath(ActorInstance actor, IActorHost host)
     {
-        if (_walk is null)
+        var walk = ActiveWalk(actor);
+        if (walk is null)
             return;
         PickRandomSpeed(actor, host);
-        RollWalkAnimation(actor, host);
-        actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        RollWalkAnimation(actor, host, walk);
+        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
@@ -770,9 +948,16 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
     private void PickRandomSpeed(ActorInstance actor, IActorHost host)
     {
-        actor.Speed = _speedMax > _speedMin
-            ? _speedMin + (float)host.Rng.NextFloatRange(_speedMax - _speedMin)
-            : _speedMin;
+        var min = _speedMin;
+        var max = _speedMax;
+        if (actor.Vaulted && _vault?.Spec is { } vault)
+        {
+            // After the vault the original phase is POST_VAULT, so PickRandomSpeed falls
+            // through to the ordinary RandRangeFloat(0.23, 0.37) branch (not PRE_VAULT's .66...68).
+            min = vault.PostVaultSpeedMin;
+            max = vault.PostVaultSpeedMax;
+        }
+        actor.Speed = max > min ? min + (float)host.Rng.NextFloatRange(max - min) : min;
     }
 
     /// <summary>
@@ -780,16 +965,43 @@ public sealed class WalkerComponent : IActorComponent
     /// else anim_walk. FLAG_ZOMBIE still burns the Rand(2) call (keeps the wave RNG
     /// sequence intact) and forces the anim_walk2 branch.
     /// </summary>
-    private void RollWalkAnimation(ActorInstance actor, IActorHost host)
+    private void RollWalkAnimation(ActorInstance actor, IActorHost host, WalkDefinition? walk = null)
     {
-        if (_walk is null)
+        walk ??= _walk;
+        if (walk is null)
             return;
-        actor.WalkAnimation = _walk.Animation;
-        if (string.IsNullOrWhiteSpace(_walk.AlternativeAnimation))
-            return;
+        actor.WalkAnimation = walk.Animation;
+        // StartWalkAnim always consumes Rand(2) before checking TrackExists(anim_walk2).
         var roll = host.Rng.NextBelow(2);
-        if (roll == 0 || _walk.ForceAlternative)
-            actor.WalkAnimation = _walk.AlternativeAnimation;
+        if ((roll == 0 || walk.ForceAlternative) && !string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
+            actor.WalkAnimation = walk.AlternativeAnimation;
+    }
+
+    /// <summary>Primary run/walk before landing; the vault's post-walk (anim_walk) afterwards.</summary>
+    private WalkDefinition? ActiveWalk(ActorInstance actor) => actor.ActiveWalk;
+
+    /// <summary>
+    /// Original UpdateZombiePolevaulter loop-end: mPosX -=150, phase=POST_VAULT, then
+    /// StartWalkAnim(0): PickRandomSpeed falls to the ordinary range (actor.Vaulted is set
+    /// before rolling), Rand(2) is burned and anim_walk becomes the active gait/_ground.
+    /// </summary>
+    private void CompleteVault(ActorInstance actor, VaultDefinition vault, IActorHost host)
+    {
+        actor.X -= vault.LandShiftX;
+        actor.VaultTicks = 0;
+        actor.Vaulted = true;
+        actor.Phase = ActorPhase.Walking;
+        var walk = vault.PostVaultWalk ?? _walk;
+        if (walk is null)
+            return;
+        PickRandomSpeed(actor, host);
+        RollWalkAnimation(actor, host, walk);
+        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+        actor.EatAnimTime = 0f;
+        actor.EatAnimLastTime = -1f;
     }
 
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)

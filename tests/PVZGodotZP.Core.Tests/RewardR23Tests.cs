@@ -55,8 +55,12 @@ public class RewardR23Tests
         Assert.Equal("WALL_NUT", legacySeedReward.EffectiveSeedId);
         Assert.Equal("zen_garden", legacySeedReward.EffectiveAwardMusic);
         Assert.False(legacySeedReward.IsBlackFade);
-        Assert.All(data.Levels.Select(level => level.Definition.Reward).Where(reward => reward != null),
-            reward => Assert.False(reward!.IsBlackFade));
+        // 1-9 is the non-plant COIN_NOTE(15) award: paper fade is black; all other embedded rewards are white.
+        var noteReward = data.GetLevel(9).Definition.Reward!;
+        Assert.Equal("note", noteReward.EffectiveKind);
+        Assert.True(noteReward.IsBlackFade);
+        Assert.All(data.Levels.Where(level => level.Definition.Reward != null && level.Index != 9),
+            level => Assert.False(level.Definition.Reward!.IsBlackFade));
     }
 
     [Fact]

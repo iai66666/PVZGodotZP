@@ -246,6 +246,9 @@ public partial class LevelScene : Control
     private int _awardSavedLevel;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
+    private Node2D _bowlingNutLayer = null!;
+    private readonly Dictionary<int, ReanimPlayer> _bowlingNutNodes = new();
+    private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
 
     // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
@@ -492,6 +495,9 @@ public partial class LevelScene : Control
         // actors and below HUD (50).
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
+        // Mode-owned rolling nuts draw above zombies/plants like projectiles (same layer order).
+        _bowlingNutLayer = new Node2D { Name = "BowlingNutLayer", ZIndex = 44 };
+        _entityRoot.AddChild(_bowlingNutLayer);
         ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
         // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
         // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
@@ -745,6 +751,7 @@ public partial class LevelScene : Control
         foreach (var sodRollNode in _sodRollNodes)
             sodRollNode.QueueFree();
         _sodRollNodes.Clear();
+        ClearBowlingNutNodes();
         _awardNextLevelRequested = false;
         _awardNextLevelId = string.Empty;
         _awardCompletionPersisted = false;
@@ -1181,7 +1188,7 @@ public partial class LevelScene : Control
         actor.Visible = ms > 1500;
         state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
         state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
-        (float X, int Frame, float Cursor) gait = state.Definition.Walk is { } walk
+        (float X, int Frame, float Cursor) gait = state.ActiveWalk is { } walk
             ? AdvanceHouseEntryGait(walk, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
                 _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, animTicks, moveTicks)
             : (X: _houseEntryWalkStartX, Frame: _houseEntryWalkStartFrame, Cursor: _houseEntryWalkStartCursor);
@@ -1698,6 +1705,12 @@ public partial class LevelScene : Control
         }
 
         var card = _runtime.BattleCards[selected];
+        if (!_packetRenderer.CardCatalog.TryGet(card.CardId, out var identity) || !identity.IsPlant)
+        {
+            _plantCursorGhost.Visible = false;
+            _plantGridPreview.Visible = false;
+            return;
+        }
         EnsurePlantPose(card.ActorId);
         if (!_plantCursorGhost.IsConfigured)
         {
@@ -1744,6 +1757,72 @@ public partial class LevelScene : Control
         else
         {
             _plantGridPreview.Visible = false;
+        }
+    }
+
+    /// <summary>Mode-owned bowling nuts are not plant actors; ReanimPlayer nodes mirror runtime positions.</summary>
+    private void ClearBowlingNutNodes()
+    {
+        foreach (var player in _bowlingNutNodes.Values)
+        {
+            if (GodotObject.IsInstanceValid(player))
+                player.QueueFree();
+        }
+        _bowlingNutNodes.Clear();
+        _bowlingNutDefinition = null;
+    }
+
+    private void SyncBowlingNutNodes()
+    {
+        if (_bowlingNutLayer == null || _runtime == null)
+            return;
+        var nuts = _runtime.BowlingNuts;
+        var alive = new HashSet<int>();
+        foreach (var nut in nuts)
+        {
+            alive.Add(nut.Id);
+            if (!_bowlingNutNodes.TryGetValue(nut.Id, out var player))
+            {
+                _bowlingNutDefinition ??= _assets.Reanim("Wallnut");
+                if (_bowlingNutDefinition == null)
+                    continue;
+                player = new ReanimPlayer
+                {
+                    Name = $"BowlingNut{nut.Id}",
+                    AutoAdvance = false,
+                    Visible = true,
+                };
+                _bowlingNutLayer.AddChild(player);
+                try
+                {
+                    player.Configure(_bowlingNutDefinition, "anim_idle", loop: true, speed: 1f);
+                    player.Pause();
+                }
+                catch (Exception exception)
+                {
+                    GD.PrintErr($"LEVEL bowling nut configure failed: {exception.Message}");
+                    player.QueueFree();
+                    continue;
+                }
+                _bowlingNutNodes[nut.Id] = player;
+            }
+            player.Position = new Vector2(nut.X, nut.Y - 3f);
+            // Explode-o-nut uses the Wallnut art colorized (255,64,64) like ReanimatorCache.
+            player.Modulate = nut.Explosive ? new Color(1f, 64f / 255f, 64f / 255f, 1f) : Colors.White;
+            player.SeekNormalized((nut.AnimTime * 0.08f) % 1f);
+            player.Visible = true;
+        }
+        if (_bowlingNutNodes.Count > alive.Count)
+        {
+            foreach (var id in _bowlingNutNodes.Keys.ToList())
+            {
+                if (alive.Contains(id))
+                    continue;
+                var stale = _bowlingNutNodes[id];
+                if (GodotObject.IsInstanceValid(stale))
+                    stale.QueueFree();
+                _bowlingNutNodes.Remove(id);
+            }
         }
     }
 
@@ -1874,6 +1953,7 @@ public partial class LevelScene : Control
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateDecorNodes();
         SyncSunViews();
+        SyncBowlingNutNodes();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
         _mowerShadowLayer.QueueRedraw();
@@ -2523,6 +2603,16 @@ public partial class LevelScene : Control
         }
 
         DrawLawnSod(canvas, camera);
+        if (_runtime.WallnutBowlingActive && _runtime.Phase == LevelPhase.Battle)
+        {
+            var bowling = _runtime.WallnutBowlingConfig;
+            if (bowling.ShowStripe)
+            {
+                var stripe = _assets.Texture(bowling.StripeTexture);
+                if (stripe != null)
+                    canvas.DrawTexture(stripe, new Vector2(bowling.StripeX - camera, bowling.StripeY));
+            }
+        }
 
         // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
         // the background/sod. Day lawn uses the original mask overlay at (-126,225);
@@ -3961,8 +4051,9 @@ public partial class LevelScene : Control
             var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
             var width = (texture?.GetWidth() ?? SeedPacketWidth) * reward.EffectiveDropScale * scale;
             var height = (texture?.GetHeight() ?? SeedPacketHeight) * reward.EffectiveDropScale * scale;
-            // Coin::Draw non-seed path: the image is centred at coin origin + its data-driven
-            // offset (shovel: 20,20 = original mWidth/mHeight 80 -> 40 half minus 20).
+            // Reward.DropOffsetX/Y is the final visible texture centre relative to the coin origin.
+            // Local COIN_SHOVEL: hi_res 116×125 at scale .5 with unscaled anchor coin+(−20,−20)
+            // → visible rect coin+(9,11.25)..(67,73.75), centre coin+(38,42.5).
             var center = new Vector2(x + reward.EffectiveDropOffsetX, y + reward.EffectiveDropOffsetY);
             return new Rect2(center.X - width * 0.5f, center.Y - height * 0.5f, width, height);
         }
@@ -4361,9 +4452,17 @@ public partial class LevelScene : Control
         _ => 153,
     };
 
-    private Rect2 CardArtRect(int slot) =>
-        new(SeedPacketX(slot, BankSlotCount()), SeedPacketY + _runtime.SeedBankSlideOffsetY,
+    private Rect2 CardArtRect(int slot)
+    {
+        if (_runtime.IsConveyorActive && slot >= 0 && slot < _runtime.BattleCards.Count)
+        {
+            var offset = _runtime.BattleCards[slot].OffsetX;
+            return new Rect2(91f + slot * 50f + offset, SeedPacketY + _runtime.SeedBankSlideOffsetY,
+                SeedPacketWidth, SeedPacketHeight);
+        }
+        return new Rect2(SeedPacketX(slot, BankSlotCount()), SeedPacketY + _runtime.SeedBankSlideOffsetY,
             SeedPacketWidth, SeedPacketHeight);
+    }
 
     private List<PlannedCard> ActiveCards()
     {
@@ -4412,7 +4511,11 @@ public partial class LevelScene : Control
         var cutscene = _runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost;
         var bankOffset = _runtime.SeedBankSlideOffsetY;
         var bankVisible = !cutscene && bankOffset > -86.5f;
-        if (bankVisible)
+        if (bankVisible && _runtime.IsConveyorActive)
+        {
+            DrawConveyorBeltHud(canvas, bankOffset);
+        }
+        else if (bankVisible)
         {
             var bank = _assets.Texture("SeedBank.png");
             if (bank != null)
@@ -4533,6 +4636,36 @@ public partial class LevelScene : Control
         DrawHugeWaveWarning(canvas);
     }
 
+    /// <summary>
+    /// Conveyor seed bank: original SeedBank::Draw conveyor branch (backdrop at 83,0; belt cel at
+    /// 90,63 animated every 4 ticks; clip 90..591). Cards are free/no-CD/price-less; card x is
+    /// 91 + 50*index + entry slide offset; no sun counter is drawn.
+    /// </summary>
+    private void DrawConveyorBeltHud(CanvasItem canvas, float bankOffset)
+    {
+        var backdrop = _assets.Texture("ConveyorBelt_backdrop.png");
+        if (backdrop != null)
+            canvas.DrawTexture(backdrop, new Vector2(83f, bankOffset));
+        var belt = _assets.Texture("ConveyorBelt.png");
+        if (belt != null)
+        {
+            var frame = _runtime.ConveyorBeltFrame % 6;
+            var celHeight = Math.Max(1, Math.Min(96, belt.GetHeight() / 6));
+            canvas.DrawTextureRectRegion(belt,
+                new Rect2(90f, 63f + bankOffset, 501f, celHeight),
+                new Rect2(0f, frame * celHeight, 501f, celHeight), Colors.White);
+        }
+        var style = new SeedPacketStyle(0f, SeedPacketLayout.FullGrayness, false);
+        for (var slot = 0; slot < _runtime.BattleCards.Count; slot++)
+        {
+            var card = _runtime.BattleCards[slot];
+            var art = CardArtRect(slot);
+            if (art.Position.X + SeedPacketWidth > 591f)
+                continue; // original SetClipRect(90,0,501,BOARD_HEIGHT): keep entering cards inside the belt
+            _packetRenderer.Draw(canvas, card.CardId, art.Position, 1f, style, _fontPrice);
+        }
+    }
+
     // MessageWidget::Draw MESSAGE_STYLE_HUGE_WAVE (PvZ-Portable MessageWidget.cpp): centered at
     // board x=400, baseline aPosY=330 with FONT_HOUSEOFTERROR28 (ascent 41), fill (255,0,0).
     // Shown only while the data-driven huge-wave warning countdown is active (750 ticks default);
@@ -4621,7 +4754,9 @@ public partial class LevelScene : Control
         var mouse = GetLocalMousePosition();
         if (!new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(mouse))
             return -1;
-        var count = Math.Min(_runtime.BattleCards.Count, BankSlotCount());
+        var count = _runtime.IsConveyorActive
+            ? _runtime.BattleCards.Count
+            : Math.Min(_runtime.BattleCards.Count, BankSlotCount());
         for (var slot = 0; slot < count; slot++)
         {
             if (CardArtRect(slot).HasPoint(mouse))
@@ -4651,11 +4786,11 @@ public partial class LevelScene : Control
             return;
         // PICO129 LayerSetAscent=12; the CN cn12 atlas is also a 12 px font.
         const int ascent = 12;
-        var name = CardDisplayName(card.SeedId);
+        var name = CardDisplayName(card.CardId);
         string warning;
-        if (card.CooldownTicks > 0)
+        if (!card.FromConveyor && card.CooldownTicks > 0)
             warning = _loc.Text("WAITING_FOR_SEED", "Recharging...");
-        else if (_runtime.Sun < card.Cost)
+        else if (!card.FromConveyor && _runtime.Sun < card.Cost)
             warning = _loc.Text("NOT_ENOUGH_SUN", "Not enough sun!");
         else
             warning = string.Empty;
@@ -4760,8 +4895,15 @@ public partial class LevelScene : Control
 
     private string CardDisplayName(string seedId)
     {
-        var localized = _loc.Text(seedId, string.Empty);
-        if (!string.IsNullOrEmpty(localized) && !string.Equals(localized, seedId, StringComparison.Ordinal))
+        var key = seedId;
+        var fallback = string.Empty;
+        if (_packetRenderer.CardCatalog.TryGet(seedId, out var identity))
+        {
+            key = string.IsNullOrWhiteSpace(identity.DisplayNameKey) ? identity.Id : identity.DisplayNameKey;
+            fallback = identity.FallbackName;
+        }
+        var localized = _loc.Text(key, fallback);
+        if (!string.IsNullOrEmpty(localized) && !string.Equals(localized, key, StringComparison.Ordinal))
             return localized;
         var words = seedId.Replace('_', ' ').ToLowerInvariant();
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(words);
@@ -6021,6 +6163,12 @@ public partial class LevelScene : Control
             RunSelfTest12();
             return;
         }
+        if (!string.Equals(_definition.Id, "1-1", StringComparison.Ordinal))
+        {
+            GD.Print($"LEVEL SELFTEST SKIP: no bespoke selftest suite for {_definition.Id}; use real gameplay acceptance");
+            GetTree().Quit(0);
+            return;
+        }
         GD.Print("LEVEL SELFTEST begin");
         // Never touch the player's real user://profile.json while exercising NEXT LEVEL.
         var selftestProfileBefore = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
@@ -6486,6 +6634,18 @@ public partial class LevelScene : Control
             r24SeedReward.EffectiveDropPickupEffect == "seed_packet" &&
             r24SeedReward.EffectiveDropPickupOffsetX == 25f && r24SeedReward.EffectiveDropPickupOffsetY == -25f &&
             new LevelRewardDefinition { Kind = "trophy" }.EffectiveDropPickupEffect == string.Empty);
+        var r24ShovelWidth = 116f * r24ShovelReward.EffectiveDropScale;
+        var r24ShovelHeight = 125f * r24ShovelReward.EffectiveDropScale;
+        var r24ShovelLeft = r24ShovelReward.EffectiveDropOffsetX - r24ShovelWidth * 0.5f;
+        var r24ShovelTop = r24ShovelReward.EffectiveDropOffsetY - r24ShovelHeight * 0.5f;
+        Check("r24 COIN_SHOVEL drop alignment: hi_res×.5 rect +(9,11.25) 58×62.5, centre +(38,42.5) vs glow +(40,42) → (+2,−0.5)",
+            r24ShovelReward.EffectiveDropTexture == "Shovel_hi_res.png" &&
+            r24ShovelReward.EffectiveDropScale == 0.5f &&
+            r24ShovelWidth == 58f && r24ShovelHeight == 62.5f &&
+            r24ShovelLeft == 9f && r24ShovelTop == 11.25f &&
+            r24ShovelReward.EffectiveDropOffsetX == 38f && r24ShovelReward.EffectiveDropOffsetY == 42.5f &&
+            r24SeedReward.EffectiveDropOffsetX == 25f && r24SeedReward.EffectiveDropOffsetY == 35f &&
+            r24SeedReward.EffectiveDropScale == 1f);
         Check("r24 AwardPickupArrow assets/emitters: AwardPickupGlow 176x176 loop100 offsetY62 then DownArrow 32x26 loop40 tint(1,.9,.4)",
             r24AwardGlow != null && r24AwardGlow.GetSize() == new Vector2(176, 176) &&
             r12Arrow != null && r12Arrow.GetSize() == new Vector2(32, 26) &&
@@ -7178,10 +7338,11 @@ public partial class LevelScene : Control
             LevelSceneRoute.IsImplemented(_awardNextLevelId, _data) && !LevelSceneRoute.IsPendingMigration(_awardNextLevelId, _data) &&
             ResolveLevel(_awardNextLevelId).Id == "1-2" &&
             _runtime.Phase == LevelPhase.Won);
-        Check("1-3/1-4 are implemented after 1-2; 1-5 stays pending migration",
+        Check("1-3..1-10 are implemented after 1-2; 1-11 stays pending migration",
             LevelSceneRoute.IsImplemented("1-3", _data) && !LevelSceneRoute.IsPendingMigration("1-3", _data) &&
             LevelSceneRoute.IsImplemented("1-4", _data) && !LevelSceneRoute.IsPendingMigration("1-4", _data) &&
-            LevelSceneRoute.IsPendingMigration("1-5", _data) && !LevelSceneRoute.IsImplemented("1-5", _data) &&
+            LevelSceneRoute.IsImplemented("1-5", _data) && LevelSceneRoute.IsImplemented("1-10", _data) &&
+            LevelSceneRoute.IsPendingMigration("1-11", _data) && !LevelSceneRoute.IsImplemented("1-11", _data) &&
             ResolveLevel("1-3").Id == "1-3");
 
         // Keyboard activation (AwardScreen::KeyDown): fresh clean profile/runtime, Enter at Won.

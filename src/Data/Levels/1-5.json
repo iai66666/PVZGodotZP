@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 5,
   "id": "1-5",
   "area": 1,
@@ -8,18 +8,18 @@
   "terrain": {
     "kind": "day",
     "rows": 5,
-    "playableRows": []
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
   "seedBank": {
-    "mode": "locked",
-    "capacity": 10,
-    "seeds": [
-      "PEASHOOTER",
-      "SUNFLOWER",
-      "CHERRY_BOMB",
-      "WALL_NUT"
-    ]
+    "mode": "conveyor",
+    "capacity": 10
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -28,7 +28,7 @@
   "waves": {
     "mode": "points",
     "count": 8,
-    "firstCountdown": 1800,
+    "firstCountdown": 200,
     "points": {
       "basePoints": 1,
       "pointsEveryWaves": 3,
@@ -189,6 +189,9 @@
       "minElapsedTicks": 400
     }
   },
+  "isMinigame": true,
+  "minigameMode": "wallnut_bowling",
+  "conveyorMode": "weighted_pool",
   "firstCountdownReplay": 1800,
   "music": {
     "track": "mainmusic",
@@ -197,30 +200,173 @@
   "ui": {
     "label": "Level 1-5"
   },
-  "reward": {
-    "seeds": [
-      "POTATO_MINE"
-    ],
-    "money": 0,
-    "text": "You got a new plant!"
-  },
   "presentation": {
     "background": "background1.jpg",
     "backgroundOffsetX": -220,
-    "hintBand": {
-      "y": 540,
-      "height": 60,
-      "hideAfterFirstZombie": true
-    },
-    "gameOverArt": "gameover_1_2.png",
-    "victoryArt": "victory_1_5_todo.png",
-    "showShovel": true,
-    "shovelTutorial": {
-      "hideSeedBank": true,
-      "introArt": "shovel_tutorial_dave_1_5.png",
-      "shovelArt": "shovel_tutorial_1_5.png",
-      "hintText": "Click on the shovel to pick it up!"
-    }
+    "seedBankSlots": 10
   },
-  "nextLevel": "1-6"
+  "background": {
+    "texture": "background1.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 8380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_screendoor",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 6550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "nextLevel": "1-6",
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 10,
+    "initialCards": [
+      "WALL_NUT"
+    ],
+    "startCountdownTicks": 400,
+    "speedMultiplier": 1,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        },
+        {
+          "max": 8,
+          "ticks": 500
+        },
+        {
+          "max": 10,
+          "ticks": 1000
+        }
+      ]
+    },
+    "pool": [
+      {
+        "cardId": "WALL_NUT",
+        "weight": 85
+      },
+      {
+        "cardId": "EXPLODE_O_NUT",
+        "weight": 15
+      }
+    ],
+    "lastCardHalfWeight": false,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
+  },
+  "wallnutBowling": {
+    "enabled": true,
+    "allowedColumns": [
+      0,
+      1,
+      2
+    ],
+    "showStripe": true,
+    "stripeTexture": "Wallnut_bowlingstripe.png",
+    "stripeX": 268,
+    "stripeY": 77
+  },
+  "reward": {
+    "kind": "seed",
+    "seedId": "POTATO_MINE",
+    "seeds": [
+      "POTATO_MINE"
+    ],
+    "money": 0
+  }
 }

@@ -252,7 +252,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `text` | string | 空 | 旧非 seed 通用页的 Award 描述原文；命名道具页的本地化 key 缺失时也回退到它 |
 | `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`；`note` 必须显式给出 |
 | `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 | 落物绘制缩放，>0 且 <=4 |
-| `dropOffsetX` / `dropOffsetY` | number? | shovel 20/20，其余 25/35 | 非 seed 落物中心相对掉落原点的偏移（原版 Coin::Draw；shovel 用 0.5× 的 116×125 图，中心在 +20,+20） |
+| `dropOffsetX` / `dropOffsetY` | number? | shovel 38/42.5，其余 25/35 | 非 seed 最终绘制贴图的**视觉中心**相对 coin 原点（mPos）的偏移。原版 COIN_SHOVEL 用 `Shovel_hi_res.png` 116×125 ×0.5，未缩放锚点 `coin+(−20,−20)`（`PvzpDrawImageCelCenterScaledF` 的 pos 是未缩放左上锚点，可见 rect=coin+(9,11.25)..(67,73.75)），故可见中心为 coin+(38,42.5)，而非 +20,+20；glow 中心 coin+(40,42) 与其对齐（仅 +2,−0.5） |
 | `dropPickupEffect` | string | seed→`seed_packet`；shovel→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
 | `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
 | `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
@@ -265,7 +265,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `awardArtScale` | number? | 1 | 展示图缩放，>0 且 <=4 |
 
 - `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
-- `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。默认落物为 0.5× `Shovel_hi_res.png`、中心 +20,+20；Award 为 `GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行 + 原图 `(342,137)`，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值、加载与文本/图片资产。
+- `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。逻辑 coin 尺寸取 `Shovel.png` 80×80（mWidth/mHeight 只用于运动与 pickup anchor）；**实际绘制**按本地原版为 0.5× `Shovel_hi_res.png`，可见 rect=coin+(9,11.25)..(67,73.75)、视觉中心 +38,+42.5。Award 仍为 116×125 `Shovel_hi_res.png` @ `(342,137)`、`GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值/几何对齐、加载与文本/图片资产。
 - 落地 pickup（本地 1.0.0.1051 `Coin::Update 0x430ac0`）：非钱非 COIN_FINAL_SEED_PACKET 的奖励在落地 tick 发 `PARTICLE_AWARD_PICKUP_ARROW (0x5c)`，所以 shovel(type 9) 用 `AwardPickupArrow.xml` 而不是 seed 的 `SeedPacket.xml`。该 XML 两个 emitter 都 flags=24 循环、spawnMinActive=1：emitter 0 `AwardPickupGlow.png` 176×176 在系统原点 +(0,62)、白色 alpha1、100 tick 循环且无脉动/淡出；emitter 1 `DownArrow.png` 32×26 在系统原点、tint(1,.9,.4)、40 tick 内 y 0→10→0。系统建在 `coin+(40,−20)`（shovel mWidth/mHeight=80），即 glow 中心 `coin+(40,+42)`；`AttachParticle` 后随落物移动，`Coin::Draw` 先画 attachment 再画落物，故 glow 在铲子后景，arrow 画在 glow 之上（emitter 顺序 0→1）但仍在铲子后景。`Coin::Collect` 一开始 detach 0x5c，收集飞行/AwardScreen 不画。`Reward.DropPickupEffect` / `EffectiveDropPickupOffsetX/Y` 对所有 kind 通用，无 level-id 分支。
 - `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
@@ -276,6 +276,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 "reward": {
   "kind": "shovel", "seeds": [], "money": 0,
   "dropTexture": "Shovel_hi_res.png", "dropScale": 0.5,
+  "dropOffsetX": 38, "dropOffsetY": 42.5,
   "dropPickupEffect": "award_pickup_arrow",
   "awardTitleKey": "GOT_SHOVEL", "awardNameKey": "SHOVEL",
   "awardDescriptionKey": "SHOVEL_DESCRIPTION",

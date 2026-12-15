@@ -159,13 +159,20 @@ public static class ActorSimulation
     }
 
     /// <summary>Applies damage and reports the scene events consistently (battle and preview).</summary>
-    public static bool ApplyDamage(ActorInstance actor, int amount, DamageKind kind, IActorHost host)
+    public static bool ApplyDamage(ActorInstance actor, int amount, DamageKind kind, IActorHost host,
+        DamageFlags flags = DamageFlags.None)
     {
-        var died = actor.ApplyDamage(amount, kind);
+        if (flags.HasFlag(DamageFlags.HelmetOnly))
+        {
+            ApplyHelmetOnlyDamage(actor, amount, host);
+            return false;
+        }
+        var died = actor.ApplyDamage(amount, kind, flags);
         if (kind == DamageKind.Eaten && actor.IsPlant)
             actor.RecentlyEatenSetTick = host.Tick;
         host.ReportActorEvent(new ActorEvent(
-            ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y));
+            ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y,
+            (int)flags));
 
         // Zombie::MowDown is selected by the damage source, not by health thresholds:
         // no DropArm/DropHead, no anim_death; the body plays the LawnMoweredZombie overlay
@@ -217,6 +224,25 @@ public static class ActorSimulation
         }
 
         return died;
+    }
+
+    /// <summary>
+    /// Zombie::TakeHelmDamage path (e.g. Wall-nut Bowling normal nut vs a helmeted zombie):
+    /// subtract up to `damage` from the helmet only, discard any overflow, never damage body/
+    /// limbs or report Died. Returns the armor HP actually absorbed and emits one Damaged
+    /// event (A = absorbed, Flags = HelmetOnly) only when helmet health was reduced.
+    /// </summary>
+    public static int ApplyHelmetOnlyDamage(ActorInstance actor, int amount, IActorHost host)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(host);
+        var absorbed = actor.ApplyHelmetOnlyDamage(amount);
+        if (absorbed <= 0)
+            return 0;
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, absorbed, actor.Health,
+            (int)DamageKind.Normal, actor.X, actor.Y, (int)DamageFlags.HelmetOnly));
+        return absorbed;
     }
 
     /// <summary>Choose the original off-board idle variant once (same Actor for preview and AI-disabled battle).</summary>

@@ -94,18 +94,29 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Assets = assets;
         Audio = audio;
         Bridge = bridge;
+        _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);
+        InitializeModes();
         // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
-        _chooserDecision = chooserProfile != null
-            ? SeedChooserPolicy.Evaluate(data, definition, chooserProfile, chooserPolicy)
-            : SeedChooserPolicy.LegacyDecision(data, definition, plan);
-        _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
-            ? _chooserDecision.AutoSeeds
-            : _chooserDecision == null
-                ? plan.Cards.Select(card => card.SeedId).ToArray()
-                : Array.Empty<string>();
+        if (UsesSeedChooser)
+        {
+            _chooserDecision = chooserProfile != null
+                ? SeedChooserPolicy.Evaluate(data, definition, chooserProfile, chooserPolicy)
+                : SeedChooserPolicy.LegacyDecision(data, definition, plan);
+            _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
+                ? _chooserDecision.AutoSeeds
+                : _chooserDecision == null
+                    ? plan.Cards.Select(card => card.SeedId).ToArray()
+                    : Array.Empty<string>();
+        }
+        else
+        {
+            _chooserDecision = null;
+            _autoCardSeedIds = Array.Empty<string>();
+            GD.Print($"LEVEL mode skips seed chooser board={_boardMode.Id} conveyor={_conveyor != null}");
+        }
         if (_chooserDecision != null)
         {
             GD.Print($"LEVEL chooser decision policy={_chooserDecision.PolicyName} show={_chooserDecision.ShowChooser} " +
@@ -593,6 +604,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void InitializeMowers()
     {
         _mowers.Clear();
+        if (!_boardMode.UsesMowers)
+            return;
         foreach (var row in Plan.PlayableRows)
         {
             _mowers[row] = new MowerRuntime
@@ -1142,6 +1155,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseEntryActive = false;
         _houseEntryTicks = 0;
         _houseEntryRow = -1;
+        InitializeModeBattle();
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
@@ -1157,11 +1171,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _battleCards.Add(new BattleCardState
             {
                 Slot = slot,
+                CardId = plant.Id,
                 SeedId = plant.Id,
                 SeedIndex = plant.SeedIndex,
                 ActorId = actorId,
                 Cost = plant.Cost,
                 RechargeTicks = plant.RechargeTicks,
+                ShowPrice = true,
             });
         }
         catch (KeyNotFoundException)
@@ -1209,12 +1225,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     public bool TryPlantSelected(int gridX, int gridY) =>
-        _selectedCard >= 0 && TryPlant(_selectedCard, gridX, gridY);
+        _selectedCard >= 0 && _boardMode.TryUseCard(_selectedCard, gridX, gridY);
 
     /// <summary>CursorPreview::Update: only show the translucent plant when
     /// Board::CanPlantAt(gridX, gridY, seed) == PLANTING_OK (same predicate as TryPlant).</summary>
     public bool CanPlantSelectedAt(int gridX, int gridY) =>
-        _selectedCard >= 0 && CanPlant(_selectedCard, gridX, gridY);
+        _selectedCard >= 0 && _boardMode.CanUseCard(_selectedCard, gridX, gridY);
 
     /// <summary>
     /// Terrain-only planting predicate: true for a sod/plantable cell of this level.
@@ -1227,6 +1243,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool IsPlantableTerrain(int gridX, int gridY)
     {
         if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
+            return false;
+        if (!_boardMode.IsCellAllowed(gridX, gridY))
             return false;
         var lawn = Plan.Definition.Lawn;
         if (lawn != null)
@@ -1298,6 +1316,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
         _plantingParticles.Spawn(BoardGeometry.GridToPixelX(gridX) + 41f,
             BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f, gridY);
+        if (card.FromConveyor)
+            _conveyor?.OnCardUsed(slot);
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
         OnPlantPlaced();
@@ -1419,6 +1439,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // system already advanced once by its constructor (first draw = t=0).
         AdvanceProjectileParticles();
         UpdateProjectiles();
+        TickModeBattle();
         if (AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
@@ -1603,6 +1624,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (_tutorialBlocks && _plantsPlaced == 0 &&
             _tutorialStage is LevelTutorialStage.PickUp or LevelTutorialStage.Plant)
             return;
+        // HasConveyorBeltSeedBank: UpdateSunSpawning returns before the sky-sun roll.
+        if (!UsesSkySun)
+            return;
 
         if (--_skySunCountdown > 0)
             return;
@@ -1625,6 +1649,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
     private void UpdateAutoDemo()
     {
+        if (_boardMode is WallnutBowlingMode)
+        {
+            UpdateBowlingAutoDemo();
+            return;
+        }
+        if (_conveyor != null)
+        {
+            UpdateConveyorAutoDemo();
+            return;
+        }
         if (Plan.PlayableRows.Count > 1)
         {
             // First-time 1-2 (and any future multi-row migrated level): a small deterministic
@@ -1750,7 +1784,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             var projectile = _projectiles[i];
             var x = projectile.X + projectile.VelocityX;
-            if (x > 900f || x < -80f)
+            var age = projectile.AgeTicks + 1;
+            // r39: generic projectile expiration. PUFF declares maxAgeTicks=75 (original
+            // Projectile::CheckForCollision: MOTION_PUFF && mProjectileAge>=75 → Die() before
+            // collision) → ~250 px short range instead of the old maxX=900 full-board reach.
+            if (x > 900f || x < -80f || (projectile.MaxAgeTicks > 0 && age >= projectile.MaxAgeTicks))
             {
                 _projectiles.RemoveAt(i);
                 continue;
@@ -1774,6 +1812,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (hit is { } zombie)
             {
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                // r39 SnowPea: generic projectile chill (definition chillTicks=1000, x0.4).
+                if (projectile.ChillTicks > 0)
+                    combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks, projectile.ChillSpeedFactor);
                 SpawnProjectileHitParticles(projectile, x, zombie);
                 if (!ResumeAudioSilent) Audio.PlayCue("hit");
                 _projectiles.RemoveAt(i);
@@ -1783,7 +1824,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // On day/night/pool/fog this is a no-op; on the roof it follows the 0.25 px/px slope.
             var shadowY = ProjectileShadow.StepShadowY(projectile.ShadowY, projectile.X, x, projectile.Row,
                 Plan.Terrain);
-            _projectiles[i] = projectile with { X = x, ShadowY = shadowY };
+            _projectiles[i] = projectile with { X = x, ShadowY = shadowY, AgeTicks = age };
         }
     }
 
@@ -2406,7 +2447,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, Plan.Terrain);
         var onHighGround = ProjectileShadow.IsHighGround(Plan.Terrain, request.X, request.Row);
         _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround));
+            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround,
+            request.ChillTicks, request.ChillSpeedFactor, request.MaxAgeTicks));
     }
 
     public void Report(ActorSceneEvent sceneEvent)
@@ -2434,14 +2476,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
 /// <summary>战斗卡槽状态（由 LevelDefinition seedBank / chooser 选择生成）。</summary>
 public sealed class BattleCardState
 {
-    public int Slot { get; init; }
+    public int Slot { get; set; }
+    /// <summary>CardCatalog canonical id (plant seedId or non-Actor card id like EXPLODE_O_NUT).</summary>
+    public string CardId { get; init; } = string.Empty;
     public string SeedId { get; init; } = string.Empty;
     public int SeedIndex { get; init; }
     public string ActorId { get; init; } = string.Empty;
     public int Cost { get; init; }
     public int RechargeTicks { get; init; }
     public int CooldownTicks { get; set; }
-    public bool Active => !string.IsNullOrEmpty(ActorId);
+    public bool ShowPrice { get; init; } = true;
+    public bool FromConveyor { get; init; }
+    /// <summary>Conveyor entry slide offset (drawn at 91 + 50*slot + OffsetX); 0 for normal seed bank.</summary>
+    public float OffsetX { get; set; }
+    public bool Active => !string.IsNullOrEmpty(CardId) || !string.IsNullOrEmpty(ActorId);
     public bool Ready => Active && CooldownTicks <= 0;
 }
 
@@ -2455,7 +2503,11 @@ public readonly record struct BattleProjectile(
     float VelocityX,
     int Damage,
     float ShadowY = 0f,
-    bool ShadowOnHighGround = false);
+    bool ShadowOnHighGround = false,
+    int ChillTicks = 0,
+    float ChillSpeedFactor = 1f,
+    int MaxAgeTicks = 0,
+    int AgeTicks = 0);
 
 /// <summary>
 /// 原版 LawnMower 的运行时状态（FUN_00458000 / FUN_004586E0）：

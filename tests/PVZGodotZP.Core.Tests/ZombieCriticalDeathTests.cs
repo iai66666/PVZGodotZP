@@ -60,13 +60,20 @@ public class ZombieCriticalDeathTests
         // (Zombie::UpdateDamageStates is shared; flag adds DropFlag and the damaged-flag art).
         // r24-cone: CONEHEAD_ZOMBIE (Z_02) also shares the ordinary zombie body contract;
         // its helmet thresholds are separate (armorAppearance) and never replace these.
-        // The remaining 30 zombies stay unchanged.
+        // r24/S15-110: BUCKETHEAD (Z_03) and POLE_VAULTING (Z_05) also opt into the ordinary
+        // body contract (their own particles/tracks are data in DamageStates). Remaining 28 unchanged.
         Assert.NotNull(catalog.GetZombie(1).DamageStates);
         Assert.NotNull(catalog.GetZombie(1).Death);
         Assert.NotNull(catalog.Get("Z_02").DamageStates);
         Assert.NotNull(catalog.Get("Z_02").Death);
         Assert.NotNull(catalog.Get("Z_02").MowerSquash);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_04")), other =>
+        Assert.NotNull(catalog.Get("Z_03").DamageStates);
+        Assert.NotNull(catalog.Get("Z_03").Death);
+        Assert.NotNull(catalog.Get("Z_03").MowerSquash);
+        Assert.NotNull(catalog.Get("Z_05").DamageStates);
+        Assert.NotNull(catalog.Get("Z_05").Death);
+        Assert.NotNull(catalog.Get("Z_05").MowerSquash);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

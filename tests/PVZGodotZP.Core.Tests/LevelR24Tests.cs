@@ -96,6 +96,8 @@ public class LevelR24Tests
         Assert.Empty(level4.Reward.Seeds);
         Assert.Equal(new[] { "SHOVEL" }, level4.Reward.GetUnlockIds());
         Assert.Equal("award_pickup_arrow", level4.Reward.EffectiveDropPickupEffect);
+        Assert.Equal(38f, level4.Reward.EffectiveDropOffsetX);
+        Assert.Equal(42.5f, level4.Reward.EffectiveDropOffsetY);
         Assert.Equal(40f, level4.Reward.EffectiveDropPickupOffsetX);
         Assert.Equal(-20f, level4.Reward.EffectiveDropPickupOffsetY);
         Assert.Equal("1-5", level4.NextLevel);

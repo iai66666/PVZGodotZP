@@ -66,17 +66,27 @@ public sealed class RuntimeSeedPacketRenderer
 
     private readonly LevelAssets _assets;
     private readonly GameData _data;
+    // r26: every drawable card (plants.json plants + cards.json non-Actor cards) resolves
+    // through this catalog; no level-id branches anywhere in the renderer.
+    private readonly CardCatalog _cards;
     private readonly Dictionary<string, SeedPacketPlantArt> _art = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _failKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<ulong, Image> _sourceImages = new();
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private ActorCatalog? _catalog;
 
-    public RuntimeSeedPacketRenderer(LevelAssets assets, GameData data)
+    public RuntimeSeedPacketRenderer(LevelAssets assets, GameData data, CardCatalog? cards = null)
     {
         _assets = assets ?? throw new ArgumentNullException(nameof(assets));
         _data = data ?? throw new ArgumentNullException(nameof(data));
+        _cards = cards ?? CardCatalog.LoadEmbedded(data);
     }
+
+    /// <summary>Card identity catalog used by this renderer (plants.json + cards.json).</summary>
+    public CardCatalog CardCatalog => _cards;
+
+    public bool TryGetIdentity(string? cardId, out CardIdentity identity) =>
+        _cards.TryGet(cardId, out identity);
 
     /// <summary>Number of times a plant first-frame cache was (re)rasterized.</summary>
     public int RasterizedCount { get; private set; }
@@ -87,13 +97,41 @@ public sealed class RuntimeSeedPacketRenderer
     public string LastRebuildReason { get; private set; } = string.Empty;
     public IReadOnlyDictionary<string, SeedPacketPlantArt> CachedArt => _art;
 
-    /// <summary>Costs are read live from plants.json data (GameData.PlantDef.Cost).</summary>
+    /// <summary>
+    /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
+    /// (so editing the plant definition updates the card on the next draw); non-Actor cards
+    /// use CardIdentity.Cost (null for cards without a price).
+    /// </summary>
     public int? FindCost(string seedId)
     {
         if (string.IsNullOrWhiteSpace(seedId))
             return null;
-        var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, seedId, StringComparison.Ordinal));
-        return plant?.Cost;
+        _cards.TryGet(seedId, out var identity);
+        return ResolveCost(identity, seedId);
+    }
+
+    /// <summary>Live display price for an identity (null = no price).</summary>
+    public int? FindCost(CardIdentity identity) =>
+        identity == null ? null : ResolveCost(identity, identity.Id);
+
+    public int? ResolveDisplayCost(CardIdentity identity) => FindCost(identity);
+
+    private int? ResolveCost(CardIdentity? identity, string? fallbackCardId)
+    {
+        var id = identity?.Id ?? fallbackCardId;
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (plant != null)
+                return plant.Cost;
+        }
+        if (identity != null && identity.SeedIndex >= 0)
+        {
+            var byIndex = _data.Plants.FirstOrDefault(p => p.SeedIndex == identity.SeedIndex);
+            if (byIndex != null)
+                return byIndex.Cost;
+        }
+        return identity?.Cost;
     }
 
     public bool IsReady(string seedId) => TryGetPlantArt(seedId, out var art) && art.HasPlant;
@@ -106,11 +144,12 @@ public sealed class RuntimeSeedPacketRenderer
     }
 
     /// <summary>
-    /// Resolve (and, if its source key changed, rebuild) the plant's cached first frame.
-    /// The key contains the actor/definition identity, animation start frames, and every
-    /// drawn part's texture object id, cel, alpha and transform. Re-pointing a reanim
-    /// symbol at another texture (ReanimDefinition.OverrideTexture) or reloading the
-    /// library therefore changes the key on the next Draw and refreshes the card.
+    /// Resolve (and, if its source key changed, rebuild) a card's cached illustration.
+    /// Actor cards (plants.json) use their actor reanim; non-Actor Reanim cards use the
+    /// explicit CardIdentity reanim/animation/animTime/tint. Image cards return false here
+    /// (Draw renders their texture directly). The cache key covers definition identity,
+    /// animation start/time, tint and every drawn part's texture object id, cel, alpha and
+    /// transform, so retargeting a reanim texture or changing tint rebuilds on next Draw.
     /// </summary>
     public bool TryGetPlantArt(string seedId, out SeedPacketPlantArt art)
     {
@@ -120,8 +159,26 @@ public sealed class RuntimeSeedPacketRenderer
             art = new SeedPacketPlantArt { SeedId = seedId };
             return false;
         }
+        return BuildOrReuseArt(seedId, resolved, out art);
+    }
 
-        if (_art.TryGetValue(seedId, out var cached) &&
+    /// <summary>CardIdentity overload: drawable art for Actor / explicit Reanim cards.</summary>
+    public bool TryGetCardArt(CardIdentity identity, out SeedPacketPlantArt art)
+    {
+        ArtRequests++;
+        if (identity == null || string.IsNullOrWhiteSpace(identity.Id) || !TryResolveParts(identity, out var resolved))
+        {
+            art = new SeedPacketPlantArt { SeedId = identity?.Id ?? string.Empty };
+            return false;
+        }
+        return BuildOrReuseArt(identity.Id, resolved, out art);
+    }
+
+    public bool TryGetCardArt(string cardId, out SeedPacketPlantArt art) => TryGetPlantArt(cardId, out art);
+
+    private bool BuildOrReuseArt(string cardId, ResolvedParts resolved, out SeedPacketPlantArt art)
+    {
+        if (_art.TryGetValue(cardId, out var cached) &&
             string.Equals(cached.SourceKey, resolved.Key, StringComparison.Ordinal))
         {
             ArtCacheHits++;
@@ -129,23 +186,23 @@ public sealed class RuntimeSeedPacketRenderer
             return cached.HasPlant;
         }
 
-        var hadPrevious = _art.TryGetValue(seedId, out var previous);
-        if (_failKeys.TryGetValue(seedId, out var failedKey) && failedKey == resolved.Key)
+        var hadPrevious = _art.TryGetValue(cardId, out var previous);
+        if (_failKeys.TryGetValue(cardId, out var failedKey) && failedKey == resolved.Key)
         {
-            art = previous ?? new SeedPacketPlantArt { SeedId = seedId };
+            art = previous ?? new SeedPacketPlantArt { SeedId = cardId };
             return false;
         }
 
         ArtCacheMisses++;
         try
         {
-            var pixels = Rasterize(resolved.Parts, NativeFrameSize, out var width, out var height);
+            var pixels = Rasterize(resolved.Parts, NativeFrameSize, resolved.Tint, out var width, out var height);
             var native = CreateTexture(pixels, width, height);
             var halfPixels = DownsampleHalf(pixels, width, height);
             var half = CreateTexture(halfPixels, width / 2, height / 2);
             var built = new SeedPacketPlantArt
             {
-                SeedId = seedId,
+                SeedId = cardId,
                 SourceKey = resolved.Key,
                 SourceDigest = Digest(resolved.Key),
                 BodyDefinition = resolved.BodyDef?.Name ?? string.Empty,
@@ -161,14 +218,15 @@ public sealed class RuntimeSeedPacketRenderer
                 NativeFrame = native,
                 HalfFrame = half,
             };
-            _art[seedId] = built;
-            _failKeys.Remove(seedId);
+            _art[cardId] = built;
+            _failKeys.Remove(cardId);
             RasterizedCount++;
             LastRebuildReason = hadPrevious ? "source-key-changed" : "first-build";
-            GD.Print($"SEEDPACKET r21 frame seed={seedId} actor={resolved.Actor?.Id} " +
+            GD.Print($"SEEDPACKET r26 frame card={cardId} kind={resolved.Kind} actor={resolved.Actor?.Id ?? "-"} " +
                      $"body={built.BodyDefinition}/{built.BodyAnimation}@{built.BodyStartFrame}+{F(built.BodyFramePosition)} " +
                      $"(animTime={F(built.BodyAnimTime)}) " +
                      $"head={built.HeadDefinition}/{built.HeadAnimation}@{built.HeadStartFrame} " +
+                     $"tint={resolved.Tint.R},{resolved.Tint.G},{resolved.Tint.B},{resolved.Tint.A} " +
                      $"parts={built.PartCount} symbols={built.ImageSymbols.Count} key={built.SourceDigest} " +
                      $"rebuild={(hadPrevious ? "changed" : "first")} rasterized={RasterizedCount}");
             art = built;
@@ -176,23 +234,55 @@ public sealed class RuntimeSeedPacketRenderer
         }
         catch (Exception exception)
         {
-            WarnOnce($"build:{seedId}:{exception.Message}",
-                $"SEEDPACKET r21 frame build failed seed={seedId}: {exception.Message}");
-            _failKeys[seedId] = resolved.Key;
-            art = previous ?? new SeedPacketPlantArt { SeedId = seedId };
+            WarnOnce($"build:{cardId}:{exception.Message}",
+                $"SEEDPACKET r26 frame build failed card={cardId}: {exception.Message}");
+            _failKeys[cardId] = resolved.Key;
+            art = previous ?? new SeedPacketPlantArt { SeedId = cardId };
             return false;
         }
     }
-
     /// <summary>
-    /// Draw one packet. <paramref name="origin"/> is the top-left of the scaled packet;
-    /// <paramref name="scale"/> is the graphics scale (1 for the seed bank, 2 for award).
+    /// Draw one packet by card id. Plant seed ids ("PEASHOOTER", "WALL_NUT", ...) and
+    /// non-Actor card ids ("EXPLODE_O_NUT") both resolve through CardCatalog.
     /// </summary>
-    public void Draw(CanvasItem canvas, string seedId, Vector2 origin, float scale,
+    public void Draw(CanvasItem canvas, string cardId, Vector2 origin, float scale,
         SeedPacketStyle style, MenuFont? priceFont)
     {
-        if (canvas == null || string.IsNullOrWhiteSpace(seedId) || scale <= 0f)
+        if (canvas == null || string.IsNullOrWhiteSpace(cardId) || scale <= 0f)
             return;
+        if (_cards.TryGet(cardId, out var identity))
+        {
+            DrawCore(canvas, identity, origin, scale, style, priceFont);
+            return;
+        }
+        // Unknown legacy id: keep the pre-r26 graceful fallback (base + live plant price if any).
+        var fallback = new CardIdentity
+        {
+            Id = CardCatalog.CanonicalizeId(cardId),
+            Cost = ResolveCost(null, cardId),
+            ShowPrice = true,
+            ArtKind = CardArtKind.None,
+            Source = "fallback",
+        };
+        DrawCore(canvas, fallback, origin, scale, style, priceFont);
+    }
+
+    /// <summary>
+    /// Draw one packet from a CardIdentity. Works for Actor-backed plant cards and for
+    /// non-Actor cards with explicit reanim art (EXPLODE_O_NUT) or image art.
+    /// Price is drawn only when style.DrawCost &amp;&amp; identity.ShowPrice &amp;&amp; cost != null.
+    /// </summary>
+    public void Draw(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
+        SeedPacketStyle style, MenuFont? priceFont)
+    {
+        if (canvas == null || identity == null || string.IsNullOrWhiteSpace(identity.Id) || scale <= 0f)
+            return;
+        DrawCore(canvas, identity, origin, scale, style, priceFont);
+    }
+
+    private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
+        SeedPacketStyle style, MenuFont? priceFont)
+    {
         var x = origin.X;
         var y = origin.Y;
         var w = SeedPacketLayout.Width * scale;
@@ -226,23 +316,45 @@ public sealed class RuntimeSeedPacketRenderer
             canvas.DrawRect(new Rect2(x, y, w, h), new Color(0.18f, 0.2f, 0.12f) * tint);
         }
 
-        // 2. cached plant first frame: 120x120 at 0.5*scale, screen origin (x-5s, y-s).
-        Texture2D? frameTexture = null;
-        var hasArt = TryGetPlantArt(seedId, out var art) && art.HasPlant;
-        Rect2 frameRect = default;
-        if (hasArt)
+        // 2. illustration. Actor / explicit Reanim cards use the ReanimatorCache-equivalent
+        // 120x120 frame (default 60x60 at card-local (-5,-1), reanim origin (5,9)); image
+        // cards draw their texture inside the same packet base, with price still optional.
+        Texture2D? artTexture = null;
+        Rect2 artRect = default;
+        if (identity.ArtKind == CardArtKind.Image)
         {
-            frameTexture = scale <= 1f ? art.HalfFrame! : art.NativeFrame!;
-            frameRect = new Rect2(
-                x + SeedPacketLayout.PlantFrameOriginX * scale,
-                y + SeedPacketLayout.PlantFrameOriginY * scale,
-                SeedPacketLayout.PlantFrameScreenWidth * scale,
-                SeedPacketLayout.PlantFrameScreenHeight * scale);
-            canvas.DrawTextureRect(frameTexture, frameRect, false, tint);
+            var imageTexture = ResolveCardImage(identity.ImageFile);
+            if (imageTexture != null)
+            {
+                artTexture = imageTexture;
+                artRect = ResolveImageRect(identity, imageTexture, x, y, scale);
+                canvas.DrawTextureRect(artTexture, artRect, false, tint);
+            }
+            else
+            {
+                WarnOnce($"image:{identity.Id}:{identity.ImageFile}",
+                    $"SEEDPACKET r26 image missing card={identity.Id} file={identity.ImageFile}");
+            }
+        }
+        else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim &&
+                 TryGetCardArt(identity, out var art) && art.HasPlant)
+        {
+            var unitScale = MathF.Abs(identity.ArtScaleX - 1f) < 1e-4f && MathF.Abs(identity.ArtScaleY - 1f) < 1e-4f;
+            artTexture = scale <= 1f && unitScale ? art.HalfFrame! : art.NativeFrame!;
+            // DrawCachedPlant: image 120x120 with -20,-20 padding drawn at pos+(offset*scale)
+            // → at 1x top-left (x-5, y-1). ArtScale scales around the reanim origin (5,9).
+            artRect = new Rect2(
+                x + (SeedPacketLayout.PlantOffsetX + identity.ArtOffsetX -
+                     SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * identity.ArtScaleX) * scale,
+                y + (SeedPacketLayout.PlantOffsetY + identity.ArtOffsetY -
+                     SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * identity.ArtScaleY) * scale,
+                SeedPacketLayout.PlantFrameScreenWidth * identity.ArtScaleX * scale,
+                SeedPacketLayout.PlantFrameScreenHeight * identity.ArtScaleY * scale);
+            canvas.DrawTextureRect(artTexture, artRect, false, tint);
         }
 
-        // 3. darkening pass for cooldown/selected: only background + plant, clipped to the
-        // top round(68p)+2 rows (scaled), RGB(64,64,64) — the price is drawn afterwards.
+        // 3. darkening pass for cooldown/selected: only background + illustration, clipped to
+        // the top round(68p)+2 rows (scaled), RGB(64,64,64) — the price is drawn afterwards.
         var darkHeight1x = SeedPacketLayout.DarkHeight(style.PercentDark);
         if (darkHeight1x > 0f)
         {
@@ -263,19 +375,19 @@ public sealed class RuntimeSeedPacketRenderer
                     SeedPacketLayout.SeedsCelWidth, darkHeight1x);
                 canvas.DrawTextureRectRegion(seeds, new Rect2(x, y, w, clipH), src, darkTint);
             }
-            if (frameTexture != null)
+            if (artTexture != null)
             {
-                var ix0 = MathF.Max(x, frameRect.Position.X);
-                var iy0 = MathF.Max(y, frameRect.Position.Y);
-                var ix1 = MathF.Min(x + w, frameRect.End.X);
-                var iy1 = MathF.Min(y + clipH, frameRect.End.Y);
-                if (ix1 > ix0 && iy1 > iy0 && frameRect.Size.X > 0f && frameRect.Size.Y > 0f)
+                var ix0 = MathF.Max(x, artRect.Position.X);
+                var iy0 = MathF.Max(y, artRect.Position.Y);
+                var ix1 = MathF.Min(x + w, artRect.End.X);
+                var iy1 = MathF.Min(y + clipH, artRect.End.Y);
+                if (ix1 > ix0 && iy1 > iy0 && artRect.Size.X > 0f && artRect.Size.Y > 0f)
                 {
-                    var sx = frameTexture.GetWidth() / frameRect.Size.X;
-                    var sy = frameTexture.GetHeight() / frameRect.Size.Y;
-                    var srcRect = new Rect2((ix0 - frameRect.Position.X) * sx, (iy0 - frameRect.Position.Y) * sy,
+                    var sx = artTexture.GetWidth() / artRect.Size.X;
+                    var sy = artTexture.GetHeight() / artRect.Size.Y;
+                    var srcRect = new Rect2((ix0 - artRect.Position.X) * sx, (iy0 - artRect.Position.Y) * sy,
                         (ix1 - ix0) * sx, (iy1 - iy0) * sy);
-                    canvas.DrawTextureRectRegion(frameTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
+                    canvas.DrawTextureRectRegion(artTexture, new Rect2(ix0, iy0, ix1 - ix0, iy1 - iy0),
                         srcRect, darkTint);
                 }
             }
@@ -283,10 +395,11 @@ public sealed class RuntimeSeedPacketRenderer
 
         // 4. Pico129 cost: baseline = y + (native ascent 10 + 54)*scale, right edge
         // 32*scale, pure black in every state (native 1.0.0.1051 gray packet screenshot).
-        // Use the original ascent, not BMFont Base/lineHeight: 12 is Pico129's lineHeight.
-        if (!style.DrawCost || priceFont == null)
+        // Price-less cards (CardIdentity.ShowPrice=false or Cost=null) draw no price at all;
+        // callers also pass SeedPacketStyle.DrawCost=false for conveyor packets.
+        if (!style.DrawCost || priceFont == null || !identity.ShowPrice)
             return;
-        var cost = FindCost(seedId);
+        var cost = FindCost(identity);
         if (cost is not { } value)
             return;
         var text = SeedPacketLayout.CostText(value);
@@ -296,6 +409,44 @@ public sealed class RuntimeSeedPacketRenderer
         var bounds = priceFont.InkBounds(text, scale);
         priceFont.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top),
             scale, Colors.Black);
+    }
+
+    /// <summary>Card image art path is relative to the asset root (e.g. "images/foo.png").</summary>
+    private Texture2D? ResolveCardImage(string imageFile)
+    {
+        if (string.IsNullOrWhiteSpace(imageFile))
+            return null;
+        var normalized = imageFile.Replace('\\', '/').TrimStart('/');
+        return _assets.Menu.Texture(normalized);
+    }
+
+    /// <summary>
+    /// Destination rect for ArtKind.Image in screen space. Explicit ImageWidth/ImageHeight
+    /// (card-local 1x pixels, origin ImageX/Y default 0) win; otherwise fit proportionally
+    /// and centre inside the original plant illustration window (3,12,44,42).
+    /// </summary>
+    private static Rect2 ResolveImageRect(CardIdentity identity, Texture2D texture, float x, float y, float scale)
+    {
+        float ix, iy, iw, ih;
+        var tw = Math.Max(1, texture.GetWidth());
+        var th = Math.Max(1, texture.GetHeight());
+        if (identity.ImageWidth is > 0f && identity.ImageHeight is > 0f)
+        {
+            iw = identity.ImageWidth.Value;
+            ih = identity.ImageHeight.Value;
+            ix = identity.ImageX ?? 0f;
+            iy = identity.ImageY ?? 0f;
+        }
+        else
+        {
+            var win = new Rect2(3f, 12f, 44f, 42f);
+            var fit = MathF.Min(win.Size.X / tw, win.Size.Y / th);
+            iw = tw * fit;
+            ih = th * fit;
+            ix = identity.ImageX ?? (win.Position.X + (win.Size.X - iw) * 0.5f);
+            iy = identity.ImageY ?? (win.Position.Y + (win.Size.Y - ih) * 0.5f);
+        }
+        return new Rect2(x + ix * scale, y + iy * scale, iw * scale, ih * scale);
     }
 
     // ---------------------------------------------------------------------
@@ -314,6 +465,7 @@ public sealed class RuntimeSeedPacketRenderer
     {
         public List<Part> Parts = new();
         public string Key = string.Empty;
+        public string Kind = "actor";
         public ActorDefinition? Actor;
         public ReanimDefinition? BodyDef;
         public ReanimAnimation? BodyAnim;
@@ -321,47 +473,100 @@ public sealed class RuntimeSeedPacketRenderer
         public float BodyFramePosition;
         public ReanimDefinition? HeadDef;
         public ReanimAnimation? HeadAnim;
+        public CardTint Tint = CardTint.White;
     }
 
-    private bool TryResolveParts(string seedId, out ResolvedParts resolved)
+    private bool TryResolveParts(string cardId, out ResolvedParts resolved)
     {
         resolved = new ResolvedParts();
-        if (string.IsNullOrWhiteSpace(seedId))
+        if (string.IsNullOrWhiteSpace(cardId))
             return false;
-        var library = _assets.ReanimLibrary;
-        if (library == null)
+        if (_cards.TryGet(cardId, out var identity))
+            return TryResolveParts(identity, out resolved);
+        // Unknown card id: keep the legacy seedId → ActorCatalog legacyId path for old/custom data.
+        if (!TryLoadActorCatalog(out var catalog) || !catalog.TryGetByLegacyId(cardId, out var legacyActor))
+            return false;
+        var pseudo = new CardIdentity
         {
-            WarnOnce("no-reanim-library", "SEEDPACKET r21: reanim library unavailable; packets draw base+price only");
-            return false;
-        }
+            Id = CardCatalog.CanonicalizeId(cardId),
+            ArtKind = CardArtKind.Actor,
+            IsPlant = true,
+        };
+        return TryResolveActorParts(pseudo, legacyActor, out resolved);
+    }
+
+    private bool TryLoadActorCatalog(out ActorCatalog catalog)
+    {
         try
         {
             _catalog ??= ActorCatalog.LoadEmbedded();
+            catalog = _catalog;
+            return true;
         }
         catch (Exception exception)
         {
-            WarnOnce("no-catalog", $"SEEDPACKET r21: actor catalog unavailable: {exception.Message}");
+            catalog = null!;
+            WarnOnce("no-catalog", $"SEEDPACKET r26: actor catalog unavailable: {exception.Message}");
             return false;
         }
-        ActorDefinition? actor = null;
-        if (_catalog.TryGetByLegacyId(seedId, out var byLegacy))
-        {
-            actor = byLegacy;
-        }
-        else
-        {
-            var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, seedId, StringComparison.Ordinal));
-            if (plant != null && ActorId.TryParse(plant.ActorId, out var actorKey) &&
-                _catalog.TryGet(actorKey, out var byActorId))
-                actor = byActorId;
-        }
-        if (actor == null || actor.Reanim == null || string.IsNullOrWhiteSpace(actor.Reanim.Body))
-        {
-            WarnOnce($"no-reanim:{seedId}", $"SEEDPACKET r21: no plant reanim for seed={seedId}; base+price only");
-            return false;
-        }
+    }
 
-        var visual = actor.Reanim;
+    /// <summary>
+    /// CardIdentity art resolver:
+    ///   Actor  → actor reanim idle frame (+ head layer via attachment overlay), as r21;
+    ///   Reanim → explicit definition/animation/animTime from the card identity, then tinted
+    ///            (non-Actor cards such as EXPLODE_O_NUT → Wallnut anim_idle × (255,64,64));
+    ///   Image / None → no cached reanim (DrawCore renders the image texture / base only).
+    /// </summary>
+    private bool TryResolveParts(CardIdentity identity, out ResolvedParts resolved)
+    {
+        resolved = new ResolvedParts();
+        if (identity == null || string.IsNullOrWhiteSpace(identity.Id))
+            return false;
+        if (_assets.ReanimLibrary == null)
+        {
+            WarnOnce("no-reanim-library", "SEEDPACKET r26: reanim library unavailable; cards draw base+price only");
+            return false;
+        }
+        switch (identity.ArtKind)
+        {
+            case CardArtKind.Actor:
+            {
+                if (!TryLoadActorCatalog(out var catalog))
+                    return false;
+                ActorDefinition? actor = null;
+                if (!string.IsNullOrWhiteSpace(identity.ActorId) && ActorId.TryParse(identity.ActorId, out var actorKey) &&
+                    catalog.TryGet(actorKey, out var byActorId))
+                    actor = byActorId;
+                if (actor == null && catalog.TryGetByLegacyId(identity.Id, out var byLegacy))
+                    actor = byLegacy;
+                if (actor == null)
+                {
+                    var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, identity.Id, StringComparison.OrdinalIgnoreCase));
+                    if (plant != null && ActorId.TryParse(plant.ActorId, out var plantActorKey) &&
+                        catalog.TryGet(plantActorKey, out var byPlantActor))
+                        actor = byPlantActor;
+                }
+                if (actor == null || actor.Reanim == null || string.IsNullOrWhiteSpace(actor.Reanim.Body))
+                {
+                    WarnOnce($"no-reanim:{identity.Id}", $"SEEDPACKET r26: no plant reanim for card={identity.Id}; base+price only");
+                    return false;
+                }
+                return TryResolveActorParts(identity, actor, out resolved);
+            }
+            case CardArtKind.Reanim:
+                return TryResolveExplicitReanimParts(identity, out resolved);
+            default:
+                return false;
+        }
+    }
+
+    private bool TryResolveActorParts(CardIdentity identity, ActorDefinition actor, out ResolvedParts resolved)
+    {
+        resolved = new ResolvedParts();
+        var library = _assets.ReanimLibrary!;
+        var cardId = identity.Id;
+        var visual = actor.Reanim!;
         ReanimDefinition bodyDef;
         try
         {
@@ -369,14 +574,14 @@ public sealed class RuntimeSeedPacketRenderer
         }
         catch (Exception exception)
         {
-            WarnOnce($"body:{seedId}:{exception.Message}",
-                $"SEEDPACKET r21: body reanim '{visual.Body}' failed for seed={seedId}: {exception.Message}");
+            WarnOnce($"body:{cardId}:{exception.Message}",
+                $"SEEDPACKET r26: body reanim '{visual.Body}' failed for card={cardId}: {exception.Message}");
             return false;
         }
         var bodyAnim = bodyDef.FindAnimation(visual.BodyIdle) ?? bodyDef.FirstAnimation;
         if (bodyAnim == null)
         {
-            WarnOnce($"bodyanim:{seedId}", $"SEEDPACKET r21: no idle animation in '{visual.Body}' for seed={seedId}");
+            WarnOnce($"bodyanim:{cardId}", $"SEEDPACKET r26: no idle animation in '{visual.Body}' for card={cardId}");
             return false;
         }
 
@@ -400,8 +605,8 @@ public sealed class RuntimeSeedPacketRenderer
             }
             catch (Exception exception)
             {
-                WarnOnce($"head:{seedId}:{exception.Message}",
-                    $"SEEDPACKET r21: head reanim '{visual.Head}' failed for seed={seedId}: {exception.Message}");
+                WarnOnce($"head:{cardId}:{exception.Message}",
+                    $"SEEDPACKET r26: head reanim '{visual.Head}' failed for card={cardId}: {exception.Message}");
                 headDef = null;
             }
             headAnim = headDef?.FindAnimation(visual.HeadIdle);
@@ -421,16 +626,66 @@ public sealed class RuntimeSeedPacketRenderer
             }
         }
 
+        return CompleteResolved("actor", identity.Id + "|" + actor.Id, cardId, actor, bodyDef, bodyAnim,
+            bodyTime, bodyFramePosition, headDef, headAnim, parts, identity.ArtTint, out resolved);
+    }
+
+    /// <summary>
+    /// Non-Actor explicit reanim art (cards.json): sample the named animation at AnimTime
+    /// using the same cached-frame placement as Actor cards, then apply CardIdentity.ArtTint.
+    /// </summary>
+    private bool TryResolveExplicitReanimParts(CardIdentity identity, out ResolvedParts resolved)
+    {
+        resolved = new ResolvedParts();
+        var library = _assets.ReanimLibrary!;
+        ReanimDefinition bodyDef;
+        try
+        {
+            bodyDef = library.LoadDefinition(identity.Reanim);
+        }
+        catch (Exception exception)
+        {
+            WarnOnce($"reanim:{identity.Id}:{exception.Message}",
+                $"SEEDPACKET r26: reanim '{identity.Reanim}' failed for card={identity.Id}: {exception.Message}");
+            return false;
+        }
+        var bodyAnim = bodyDef.FindAnimation(identity.Animation) ?? bodyDef.FirstAnimation;
+        if (bodyAnim == null)
+        {
+            WarnOnce($"reanimanim:{identity.Id}", $"SEEDPACKET r26: no animation '{identity.Animation}' in '{identity.Reanim}' for card={identity.Id}");
+            return false;
+        }
+        var bodyTime = Math.Clamp(identity.AnimTime, 0f, 0.99999f);
+        var bodyFramePosition = bodyTime * Math.Max(0, bodyAnim.FrameCount - 1);
+        var parts = new List<Part>();
+        AppendParts(parts, bodyDef, bodyAnim, bodyFramePosition, Transform2D.Identity,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        return CompleteResolved("reanim", identity.Id, identity.Id, null, bodyDef, bodyAnim,
+            bodyTime, bodyFramePosition, null, null, parts, identity.ArtTint, out resolved);
+    }
+
+    /// <summary>
+    /// Build the source key and ResolvedParts. The key contains actor/reanim identity,
+    /// animation/time, tint and every drawn part's texture object id, cel, alpha, transform.
+    /// </summary>
+    private bool CompleteResolved(string kind, string keyPrefix, string cardId, ActorDefinition? actor,
+        ReanimDefinition bodyDef, ReanimAnimation bodyAnim, float bodyTime, float bodyFramePosition,
+        ReanimDefinition? headDef, ReanimAnimation? headAnim, List<Part> parts, CardTint tint,
+        out ResolvedParts resolved)
+    {
+        resolved = new ResolvedParts();
         if (parts.Count == 0)
         {
-            WarnOnce($"empty:{seedId}", $"SEEDPACKET r21: first frame of seed={seedId} has no visible parts");
+            WarnOnce($"empty:{cardId}:{bodyDef.Name}",
+                $"SEEDPACKET r26: cached frame of card={cardId} reanim={bodyDef.Name} has no visible parts");
             return false;
         }
 
         var key = new StringBuilder(256);
-        key.Append(actor.Id).Append('|').Append(bodyDef.Name).Append('|').Append(bodyAnim.Name)
+        key.Append(kind).Append('|').Append(keyPrefix).Append('|').Append(bodyDef.Name).Append('|').Append(bodyAnim.Name)
             .Append('@').Append(bodyAnim.StartFrame).Append('+').Append(F(bodyFramePosition))
-            .Append('t').Append(F(bodyTime));
+            .Append('t').Append(F(bodyTime))
+            .Append("|tint=").Append(tint.R).Append(',').Append(tint.G).Append(',').Append(tint.B).Append(',').Append(tint.A);
         if (headDef != null && headAnim != null)
             key.Append('|').Append(headDef.Name).Append('|').Append(headAnim.Name).Append('@').Append(headAnim.StartFrame);
         foreach (var part in parts)
@@ -448,6 +703,7 @@ public sealed class RuntimeSeedPacketRenderer
         {
             Parts = parts,
             Key = key.ToString(),
+            Kind = kind,
             Actor = actor,
             BodyDef = bodyDef,
             BodyAnim = bodyAnim,
@@ -455,6 +711,7 @@ public sealed class RuntimeSeedPacketRenderer
             BodyFramePosition = bodyFramePosition,
             HeadDef = headDef,
             HeadAnim = headAnim,
+            Tint = tint,
         };
         return true;
     }
@@ -546,7 +803,7 @@ public sealed class RuntimeSeedPacketRenderer
     // ---------------------------------------------------------------------
     // Software rasterizer (ReanimatorCache::MakeCachedPlantFrame equivalent)
     // ---------------------------------------------------------------------
-    private float[] Rasterize(List<Part> parts, int size, out int width, out int height)
+    private float[] Rasterize(List<Part> parts, int size, CardTint tint, out int width, out int height)
     {
         width = size;
         height = size;
@@ -626,6 +883,23 @@ public sealed class RuntimeSeedPacketRenderer
                 buffer[di + 1] = sg * ws + buffer[di + 1] * wd;
                 buffer[di + 2] = sb * ws + buffer[di + 2] * wd;
                 buffer[di + 3] = outA;
+            }
+        }
+        // CardIdentity.ArtTint: original ColorizeImages tint multiplies every part's colour
+        // (EXPLODE_O_NUT: Wallnut frame × Color(255,64,64)). Uniform over all parts, so it is
+        // equivalent to multiplying the final straight RGBA buffer.
+        if (!tint.IsWhite)
+        {
+            var tr = tint.R / 255f;
+            var tg = tint.G / 255f;
+            var tb = tint.B / 255f;
+            var ta = tint.A / 255f;
+            for (var i = 0; i < buffer.Length; i += 4)
+            {
+                buffer[i] *= tr;
+                buffer[i + 1] *= tg;
+                buffer[i + 2] *= tb;
+                buffer[i + 3] *= ta;
             }
         }
         return buffer;

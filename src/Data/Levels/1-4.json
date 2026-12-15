@@ -426,6 +426,8 @@
     "money": 0,
     "dropTexture": "Shovel_hi_res.png",
     "dropScale": 0.5,
+    "dropOffsetX": 38,
+    "dropOffsetY": 42.5,
     "dropPickupEffect": "award_pickup_arrow",
     "fade": "white",
     "awardMusic": "zen_garden",

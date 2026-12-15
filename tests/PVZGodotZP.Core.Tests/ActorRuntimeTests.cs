@@ -495,16 +495,54 @@ public class ActorRuntimeTests
             ActorSimulation.Step(zombie, host);
         }
         Assert.Equal(ActorPhase.Vaulting, zombie.Phase);
-        Assert.Equal(60, zombie.VaultTicks);
+        // Original UpdateZombiePolevaulter: anim_jump 43 frames at 24fps PLAY_ONCE_AND_HOLD,
+        // mAnimRate=24 => aAnimDuration=43/24*100=179.1667, finishing on tick 180.
+        Assert.Equal(180, zombie.VaultDurationTicks);
+        Assert.Equal(180, zombie.VaultTicks);
+        Assert.Equal(0, zombie.VaultElapsedTicks);
+        Assert.True(zombie.VaultPoleDropped); // mHasObject=false on jump-start tick
+        Assert.Equal("anim_run", zombie.WalkAnimation);
+        Assert.InRange(zombie.Speed, 0.66f, 0.68f);
+        var triggerX = zombie.X;
+        var jumpDistance = MathF.Truncate(triggerX) - 500f - 80f; // aJumpDistance = mX - plant.mX - 80
+        var expectedVelocity = jumpDistance / (43f * 100f / 24f);
+        Assert.Equal(expectedVelocity, zombie.VaultSpeed, 4);
 
-        for (var i = 0; i < 60; i++)
+        // Still in IN_VAULT on elapsed ticks 1..179; the jump cursor holds the final frame on 179.
+        for (var i = 0; i < 179; i++)
         {
             host.Tick++;
             ActorSimulation.Step(zombie, host);
         }
+        Assert.Equal(ActorPhase.Vaulting, zombie.Phase);
+        Assert.Equal(179, zombie.VaultElapsedTicks);
+        Assert.Equal(1, zombie.VaultTicks);
+        Assert.False(zombie.Vaulted);
 
+        // Tick 180: loopCount>0 => mPosX -=150, POST_VAULT, StartWalkAnim(0): ordinary speed
+        // .23...37 reroll and anim_walk become active.
+        host.Tick++;
+        ActorSimulation.Step(zombie, host);
         Assert.True(zombie.Vaulted);
-        Assert.Equal(400f, zombie.X, 1);
+        Assert.Equal(ActorPhase.Walking, zombie.Phase);
+        Assert.Equal(180, zombie.VaultElapsedTicks);
+        Assert.Equal(0, zombie.VaultTicks);
+        var expectedLand = triggerX - 180f * expectedVelocity - 150f; // mPosX -= mVelX; loop-end -150
+        Assert.Equal(expectedLand, zombie.X, 2);
+        Assert.InRange(zombie.X, 429.5f, 430.2f); // plant.X -70 (+ tiny ceil-duration overshoot)
+        Assert.InRange(zombie.Speed, 0.23f, 0.37f);
+        Assert.Equal("anim_walk", zombie.WalkAnimation);
+        var postWalk = zombieDef.Vault!.PostVaultWalk!;
+        Assert.Equal(postWalk.AnimRateFps(zombie.Speed, "anim_walk"), zombie.WalkRateFps, 3);
+        Assert.Equal(0, zombie.WalkFrame);
+
+        // First post-vault walk tick uses anim_walk's own _ground samples, not anim_run's.
+        var landX = zombie.X;
+        host.Tick++;
+        ActorSimulation.Step(zombie, host);
+        var expectedStep = -(postWalk.GroundX[1] - postWalk.GroundX[0]) * postWalk.PixelsPerUnit * (zombie.WalkRateFps / 100f);
+        Assert.Equal(landX + expectedStep, zombie.X, 3);
+        Assert.True(zombie.X < landX);
     }
 
     [Theory]

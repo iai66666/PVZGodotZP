@@ -10,9 +10,12 @@ namespace PVZGodotZP.Presentation.Actors;
 /// <summary>Plant actor. Animation selection is data-driven; there are no per-plant view classes.</summary>
 public sealed partial class PlantActor : Actor
 {
-    private bool _riseStarted;
-    private bool _armed;
     private bool _sleeping;
+    // r39 generic proximity mine presentation (buried idle → rise@18fps → armed@12..15fps + glow).
+    private int _mineVisualState = -1;
+    private ReanimPlayer? _glowPlayer;
+    private int _glowBaseFrame;
+    private float _mineArmedRate;
     // r24 generic plant contracts, driven only by actors.json component params / healthStages / chewFeedback.
     private bool _fuseAnimationStarted;
     private bool _healthStageInitialized;
@@ -40,6 +43,9 @@ public sealed partial class PlantActor : Actor
         _idleSpeed = 1f;
         _eatenSlowdownActive = false;
         _feedbackOrdinal = 0;
+        EndMineGlow();
+        _mineVisualState = -1;
+        _mineArmedRate = 0f;
         RegisterHealthStageAliases();
         InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
@@ -103,6 +109,8 @@ public sealed partial class PlantActor : Actor
             State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
             EndBlinkLayer();
+            EndMineGlow();
+            _mineVisualState = -1;
             Sprite.SetShadowVisible(false);
             Sprite.Visible = false;
             return;
@@ -134,7 +142,6 @@ public sealed partial class PlantActor : Actor
             return;
         }
 
-        var id = State.Definition.LegacyId;
         if (State.Sleeping)
         {
             if (!Sprite.PlayBody("anim_sleep", true, force: !_sleeping))
@@ -144,39 +151,164 @@ public sealed partial class PlantActor : Actor
         }
 
         _sleeping = false;
-        switch (id)
+        // r39: state-driven plant mechanics are data-only. No LegacyId / actor-id switches:
+        //   - proximityMine: buried idle → anim_rise@18fps (one-shot) → anim_armed@12..15fps + glow
+        //     (all names/rates/particles are the component's params in actors.json).
+        //   - stateAnimations: Chomper state 1 bite(24fps, once) / 2 chew(15fps loop) /
+        //     4 swallow(12fps, once) / 5 missed bite.
+        if (State.Definition.FindComponent("proximityMine") is { } mine)
         {
-            case "POTATO_MINE":
-                if (State.State == 0)
-                {
-                    if (!_riseStarted)
-                    {
-                        _riseStarted = Sprite.PlayBody("anim_rise", false, force: true);
-                        if (!_riseStarted)
-                            Sprite.PlayIdle();
-                    }
-                }
-                else if (!_armed)
-                {
-                    _armed = Sprite.PlayBody("anim_armed", true, force: true);
-                }
+            ApplyProximityMineVisual(mine);
+            return;
+        }
+        if (ApplyStateAnimation())
+            return;
+        PlayPlantIdle();
+    }
 
-                break;
-            case "CHOMPER":
+    /// <summary>Data-driven state → body clip mapping (ActorDefinition.StateAnimations; r39).</summary>
+    private bool ApplyStateAnimation()
+    {
+        var states = State.Definition.StateAnimations;
+        if (states is null || states.Count == 0 || Sprite is null)
+            return false;
+        StateAnimationDefinition? match = null;
+        foreach (var entry in states)
+        {
+            if (entry.State == State.State)
             {
-                var animation = State.State switch
-                {
-                    1 => "anim_bite",
-                    2 => "anim_chew",
-                    _ => "anim_idle",
-                };
-                Sprite.PlayBody(animation, true);
+                match = entry;
                 break;
             }
-            default:
-                PlayPlantIdle();
-                break;
         }
+        if (match is null || string.IsNullOrWhiteSpace(match.Animation))
+            return false;
+        var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
+        var speed = match.RateFps > 0f ? match.RateFps / baseFps : 1f;
+        var body = Sprite.Body;
+        if (!match.Loop && body is not null && body.IsPlaying && !body.IsFinished &&
+            string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase))
+            return true; // the same one-shot clip is still playing (missed bite keeps anim_bite)
+        if (!Sprite.PlayBody(match.Animation, match.Loop, speed, force: true))
+        {
+            PlayPlantIdle();
+            return true;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// r39 generic proximity mine presentation, from the proximityMine component params only:
+    ///  - preview: armed clip (original: not in play → anim_armed, state ARMED);
+    ///  - State 0 BURIED: idle clip (anim_idle 0..0, buried) until the component raises rise;
+    ///  - State 1 RISING: anim_rise PLAY_ONCE_AND_HOLD at riseRateFps (18) + rise particle at
+    ///    actor+(riseParticleOffsetX, riseParticleOffsetY);
+    ///  - State 2 ARMED: anim_armed loop at a handle-seeded [armedRateMinFps..armedRateMaxFps]
+    ///    (12..15) fps + a second ReanimPlayer on the same body definition playing anim_glow,
+    ///    hidden to only that track (original ShowOnlyTrack("anim_glow")), rate armed-2, attached
+    ///    through the body's anim_light track (GetAttachOverlayTransform, base = anim_armed start).
+    /// </summary>
+    private void ApplyProximityMineVisual(ComponentDefinition mine)
+    {
+        var sprite = Sprite!;
+        var bodyDef = sprite.BodyDefinition;
+        var baseFps = MathF.Max(0.001f, bodyDef?.Fps ?? 12f);
+        if (State.IsPreview)
+        {
+            if (_mineVisualState != 2)
+            {
+                var previewArmed = mine.GetString("armedAnimation", "anim_armed");
+                if (!sprite.PlayBody(previewArmed, true, 1f, force: true))
+                    sprite.PlayIdle();
+                _mineVisualState = 2;
+            }
+            return;
+        }
+
+        switch (State.State)
+        {
+            case ProximityMineComponent.StateBuried:
+                if (_mineVisualState != 0)
+                {
+                    _mineVisualState = 0;
+                    sprite.PlayIdle(); // bodyIdle anim_idle = the one buried frame
+                }
+                return;
+
+            case ProximityMineComponent.StateRising:
+                if (_mineVisualState != 1)
+                {
+                    _mineVisualState = 1;
+                    var riseFps = mine.GetFloat("riseRateFps", 18f);
+                    var riseAnimation = mine.GetString("riseAnimation", "anim_rise");
+                    if (!sprite.PlayBody(riseAnimation, false, riseFps > 0f ? riseFps / baseFps : 1f, force: true))
+                        sprite.PlayIdle();
+                    var riseParticle = mine.GetString("riseParticle", string.Empty);
+                    if (riseParticle.Length > 0)
+                    {
+                        SpawnParticleEffect(riseParticle,
+                            State.X + mine.GetFloat("riseParticleOffsetX", 0f),
+                            State.Y + mine.GetFloat("riseParticleOffsetY", 0f),
+                            State.Row * 10 + mine.GetInt("riseParticleZIndex", 1));
+                    }
+                }
+                return;
+
+            case ProximityMineComponent.StateArmed:
+                if (_mineVisualState != 2)
+                {
+                    _mineVisualState = 2;
+                    var min = mine.GetFloat("armedRateMinFps", 12f);
+                    var max = MathF.Max(min, mine.GetFloat("armedRateMaxFps", 15f));
+                    _mineArmedRate = max > min ? min + (max - min) * NextFeedbackUnit() : min;
+                    var armedAnimation = mine.GetString("armedAnimation", "anim_armed");
+                    if (!sprite.PlayBody(armedAnimation, true, _mineArmedRate / baseFps, force: true))
+                        sprite.PlayIdle();
+                    StartMineGlow(mine);
+                }
+                if (_glowPlayer is not null && sprite.Body is not null &&
+                    mine.GetString("glowAttachTrack", "anim_light") is { Length: > 0 } glowTrack)
+                    _glowPlayer.OverlayTransform = sprite.Body.GetAttachOverlayTransform(glowTrack, _glowBaseFrame);
+                return;
+
+            default:
+                return;
+        }
+    }
+
+    private void StartMineGlow(ComponentDefinition mine)
+    {
+        EndMineGlow();
+        var sprite = Sprite;
+        var bodyDef = sprite?.BodyDefinition;
+        var body = sprite?.Body;
+        if (sprite is null || bodyDef is null || body is null)
+            return;
+        var animation = mine.GetString("glowAnimation", "anim_glow");
+        if (bodyDef.FindAnimation(animation) is null)
+            return;
+        var baseFps = MathF.Max(0.001f, bodyDef.Fps);
+        var rate = MathF.Max(0.1f, _mineArmedRate + mine.GetFloat("glowRateOffsetFps", -2f));
+        var player = new ReanimPlayer { Name = "MineGlow", AutoAdvance = true, ZIndex = 1 };
+        sprite.AddChild(player);
+        player.Configure(bodyDef, animation, loop: true, speed: rate / baseFps);
+        foreach (var track in bodyDef.Tracks)
+        {
+            if (!string.Equals(track.Name, animation, StringComparison.OrdinalIgnoreCase))
+                player.HiddenTracks.Add(track.Name);
+        }
+        _glowBaseFrame = bodyDef.FindAnimation(mine.GetString("armedAnimation", "anim_armed"))?.StartFrame ?? 0;
+        player.OverlayTransform = body.GetAttachOverlayTransform(mine.GetString("glowAttachTrack", "anim_light"), _glowBaseFrame);
+        _glowPlayer = player;
+    }
+
+    private void EndMineGlow()
+    {
+        if (_glowPlayer is null)
+            return;
+        _glowPlayer.GetParent()?.RemoveChild(_glowPlayer);
+        _glowPlayer.QueueFree();
+        _glowPlayer = null;
     }
 
     /// <summary>
@@ -297,6 +429,17 @@ public sealed partial class PlantActor : Actor
                     var particle = fuse.GetString("detonationParticle", string.Empty);
                     if (particle.Length > 0)
                         SpawnParticleEffect(particle, evt.X, evt.Y, fuse.GetInt("detonationParticleZIndex", 45));
+                }
+                else if (State.Definition.FindComponent("proximityMine") is { } mine &&
+                         mine.GetString("detonationParticle", string.Empty) is { Length: > 0 } mineParticle)
+                {
+                    // r39 ProximityMineComponent DoSpecial: NOT a Powie — original PARTICLE_POTATO_MINE
+                    // (id30: Mashed/LowParts/HighParts/"SPUDOW" Word/Flash), emitted at the explosion
+                    // centre + (20,0) = (mX+40, mY+40), RENDER_LAYER_TOP (z 45).
+                    SpawnParticleEffect(mineParticle,
+                        evt.X + mine.GetFloat("detonationParticleOffsetX", 0f),
+                        evt.Y + mine.GetFloat("detonationParticleOffsetY", 0f),
+                        mine.GetInt("detonationParticleZIndex", 45));
                 }
                 break;
             case ActorEventType.ChewParticle:
@@ -511,6 +654,7 @@ public sealed partial class ZombieActor : Actor
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
     private bool _flagDropVisualApplied;
+    private bool _vaultPoleDropVisualApplied;
     // Companion clock hand-off: normal Actor.Tick steps advance the flag in OnSimulationTick.
     // House-entry (LevelScene.UpdateHouseEntryZombie) freezes Bridge.Tick and only updates
     // State.WalkLocalFrame then calls SyncVisualFrame; detecting that gait change here keeps
@@ -572,6 +716,15 @@ public sealed partial class ZombieActor : Actor
         }
 
         AdvanceCompanionOnExternalGait();
+
+        // Zombie::MowDown calls DropPole immediately when the squash starts (before the
+        // overlay); pole tracks are otherwise naturally absent in anim_walk after landing.
+        if (State.MowerSquashStarted && State.VaultPoleDropped && !_vaultPoleDropVisualApplied &&
+            State.Definition.Vault is { DropPoleHidePrefixes.Count: > 0 } vaultDrop)
+        {
+            _vaultPoleDropVisualApplied = true;
+            Sprite.HideTracksWithPrefixLocked(vaultDrop.DropPoleHidePrefixes);
+        }
 
         if (State.MowerSquashStarted)
         {
@@ -660,19 +813,25 @@ public sealed partial class ZombieActor : Actor
                 break;
             case ActorPhase.Vaulting:
                 Sprite.EndWalkSeek();
-                if (!_vaulting)
+                _vaulting = true;
+                if (State.Definition.Vault is { } vaultSpec)
                 {
-                    _vaulting = true;
-                    if (!Sprite.PlayBody("anim_jump", false, force: true))
+                    if (!Sprite.SeekVaultJumpFrame(vaultSpec.JumpAnimation, State.VaultElapsedTicks,
+                            vaultSpec.JumpRateFps, vaultSpec.JumpBlendTicks))
                         Sprite.PlayWalk();
                 }
+                else if (!Sprite.PlayBody("anim_jump", false, force: true))
+                    Sprite.PlayWalk();
 
                 break;
             default:
+                // Jump start uses StartBlend(20) (PlayZombieReanim(...,20,24)); landing calls
+                // StartWalkAnim(0), so the jump->walk switch must not blend.
+                var walkBlend = _vaulting ? 0 : 20;
                 _vaulting = false;
-                if (State.GaitDriven && State.Definition.Walk is { } walk)
+                if (State.GaitDriven && State.ActiveWalk is not null)
                 {
-                    Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame);
+                    Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame, walkBlend);
                     break;
                 }
                 Sprite.EndWalkSeek();

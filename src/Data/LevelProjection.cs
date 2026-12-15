@@ -19,9 +19,12 @@ public static class LevelProjection
 
         var terrain = LevelInterpreter.ParseTerrainOrThrow(definition.Terrain?.Kind, definition.Id);
         var rows = LevelInterpreter.EffectiveRows(definition.Terrain?.Kind, definition.Terrain?.Rows ?? 0);
-        var seedCount = string.Equals(definition.SeedBank?.Mode, "chooser", StringComparison.Ordinal)
+        var seedBankMode = definition.SeedBank?.Mode;
+        var seedCount = string.Equals(seedBankMode, "chooser", StringComparison.Ordinal)
             ? definition.SeedBank?.Chooser?.Required ?? 0
-            : definition.SeedBank?.Seeds.Count ?? 0;
+            : string.Equals(seedBankMode, "conveyor", StringComparison.Ordinal)
+                ? Math.Max(1, definition.SeedBank?.Capacity ?? SimConstants.SeedBankCapacity)
+                : definition.SeedBank?.Seeds.Count ?? 0;
 
         var legacy = new LevelDef
         {

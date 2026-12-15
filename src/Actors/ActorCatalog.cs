@@ -540,6 +540,38 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} walk planted range is outside the animation.");
         }
 
+        if (actor.Vault is { } vault)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} vault is zombie-only.");
+            if (string.IsNullOrWhiteSpace(vault.JumpAnimation) || vault.JumpFrameCount < 2)
+                errors.Add($"{actor.Id} vault.jumpAnimation requires a clip with at least 2 frames.");
+            if (!float.IsFinite(vault.JumpRateFps) || vault.JumpRateFps <= 0f)
+                errors.Add($"{actor.Id} vault.jumpRateFps must be > 0.");
+            if (!float.IsFinite(vault.JumpDistanceOffsetX) || !float.IsFinite(vault.LandShiftX))
+                errors.Add($"{actor.Id} vault jump/land offsets must be finite.");
+            if (vault.PostVaultSpeedMin <= 0f || vault.PostVaultSpeedMax < vault.PostVaultSpeedMin)
+                errors.Add($"{actor.Id} vault postVaultSpeedMin/Max is invalid.");
+            if (vault.PostVaultWalk is not { } post)
+                errors.Add($"{actor.Id} vault requires postVaultWalk (the StartWalkAnim(0) gait after landing).");
+            else
+            {
+                if (post.FrameCount < 2 || post.GroundX.Count != post.FrameCount)
+                    errors.Add($"{actor.Id} vault.postVaultWalk.groundX must contain exactly frameCount samples.");
+                if (post.Distance <= 0f || post.Scale <= 0f)
+                    errors.Add($"{actor.Id} vault.postVaultWalk.distance/scale must be > 0.");
+                if (float.IsNaN(post.PixelsPerUnit) || float.IsInfinity(post.PixelsPerUnit) || post.PixelsPerUnit <= 0f ||
+                    MathF.Abs(post.PixelsPerUnit - post.Scale) > 0.0001f)
+                    errors.Add($"{actor.Id} vault.postVaultWalk.pixelsPerUnit must equal its scale (positive finite).");
+                if (post.AlternativeGroundX.Count > 0 && post.AlternativeGroundX.Count != post.FrameCount)
+                    errors.Add($"{actor.Id} vault.postVaultWalk.alternativeGroundX must contain exactly frameCount samples when present.");
+                if (!string.IsNullOrWhiteSpace(post.AlternativeAnimation) && post.AlternativeGroundX.Count != post.FrameCount)
+                    errors.Add($"{actor.Id} vault.postVaultWalk.alternativeAnimation requires its own alternativeGroundX samples.");
+                if (post.EndFrame - post.StartFrame + 1 != post.FrameCount)
+                    errors.Add($"{actor.Id} vault.postVaultWalk start/end/frameCount are inconsistent.");
+            }
+        }
+
         if (actor.MowerSquash is { } mower)
         {
             if (actor.Kind != ActorKind.Zombie)

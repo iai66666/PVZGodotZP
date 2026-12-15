@@ -95,6 +95,8 @@ public sealed class ActorDefinition
     public ShootDefinition? Shoot { get; set; }
     /// <summary>Zombie _ground gait contract (original UpdateAnimSpeed / UpdateWalking).</summary>
     public WalkDefinition? Walk { get; set; }
+    /// <summary>Pole-vault contract (Zombie::UpdateZombiePolevaulter); null = no vaulting.</summary>
+    public VaultDefinition? Vault { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -145,6 +147,14 @@ public sealed class ActorDefinition
     /// interval. Only actors whose data declares this block blink (Wall-nut family); null = no blink.
     /// </summary>
     public BlinkDefinition? Blink { get; set; }
+
+    /// <summary>
+    /// Generic state-driven body animation table (r39): when an actor's component State is N,
+    /// presentation plays StateAnimations[N].Animation with its loop flag and RateFps (0 = use
+    /// the reanim definition fps). Acted on by PlantActor; e.g. Chomper bite(1)/chew(2)/
+    /// swallow(4)/missed(5). Replaces per-plant LegacyId switches.
+    /// </summary>
+    public List<StateAnimationDefinition>? StateAnimations { get; set; }
 
     public List<ComponentDefinition> Components { get; set; } = new();
 
@@ -197,6 +207,16 @@ public sealed class MuzzleDefinition
     public float FallbackY { get; set; } = -5f;
 
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>One entry of ActorDefinition.StateAnimations (generic state → body clip mapping).</summary>
+public sealed class StateAnimationDefinition
+{
+    public int State { get; set; }
+    public string Animation { get; set; } = string.Empty;
+    public bool Loop { get; set; } = true;
+    /// <summary>Playback rate in fps; 0 = use the reanim definition fps (speed 1.0).</summary>
+    public float RateFps { get; set; }
 }
 
 /// <summary>
@@ -852,6 +872,51 @@ public sealed class WalkPlantedRange
 }
 
 /// <summary>
+/// Generic pole-vault contract (original Zombie::UpdateZombiePolevaulter, Zombie.cpp:1712-1800).
+/// PRE_VAULT runs with the primary WalkDefinition (anim_run, speed .66...68). When a plant
+/// target is found on a gait frame event: phase=Vaulting, PLAY_ONCE_AND_HOLD anim_jump at
+/// 24fps blend20, jumpDistance = mX - plant.mX - JumpDistanceOffsetX(80), per-tick mVelX =
+/// jumpDistance / (frameCount/24*100). The animation finishes on ceil(frameCount/24*100)
+/// ticks; loop end does mPosX -= LandShiftX(150) and StartWalkAnim(0) rerolls speed from
+/// PostVaultSpeedMin..Max and plays PostVaultWalk. No actor/legacy/level id is consulted.
+/// </summary>
+public sealed class VaultDefinition
+{
+    public string JumpAnimation { get; set; } = "anim_jump";
+    /// <summary>Frame count of JumpAnimation at the reanim's native clip (pole-vaulter anim_jump=43).</summary>
+    public int JumpFrameCount { get; set; } = 43;
+    public float JumpRateFps { get; set; } = 24f;
+    public int JumpBlendTicks { get; set; } = 20;
+
+    /// <summary>aJumpDistance = actor.X - plant.X - this (original 80).</summary>
+    public float JumpDistanceOffsetX { get; set; } = 80f;
+
+    /// <summary>Original loop-end mPosX -= this (150). With the jump velocity above, landing
+    /// is approximately plant.X - (LandShiftX - JumpDistanceOffsetX) = plant.X - 70.</summary>
+    public float LandShiftX { get; set; } = 150f;
+
+    /// <summary>PickRandomSpeed after landing (POST_VAULT falls into the ordinary 0.23..0.37 branch).</summary>
+    public float PostVaultSpeedMin { get; set; } = 0.23f;
+    public float PostVaultSpeedMax { get; set; } = 0.37f;
+
+    /// <summary>Walk clip/_ground/speed helper data used after landing (pole-vaulter anim_walk).</summary>
+    public WalkDefinition? PostVaultWalk { get; set; }
+
+    /// <summary>
+    /// Original DropPole prefixes hidden permanently on head loss and at the START of
+    /// Zombie::MowDown (not at jump start: anim_jump frames 50..85 still draw the pole,
+    /// source frames 86..92 and anim_walk have its tracks at f=-1).
+    /// </summary>
+    public List<string> DropPoleHidePrefixes { get; set; } = new();
+
+    public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>ceil(frameCount / rate * 100): original aAnimDuration=179.1667, finishes on tick 180.</summary>
+    [JsonIgnore]
+    public int JumpDurationTicks => Math.Max(1, (int)MathF.Ceiling(JumpFrameCount * 100f / MathF.Max(1f, JumpRateFps)));
+}
+
+/// <summary>
 /// Original Zombie::LoadReanim off-board idle: if Rand(4)>0 and anim_idle2 exists,
 /// play anim_idle2 at 12..24 fps; otherwise anim_idle at 12..18 fps; random start time.
 /// The same variants are used by preview and by a battle actor with AI disabled;
@@ -918,6 +983,12 @@ public sealed class ProjectileDefinition
     /// <summary>Snow pea: original ChilledTicks=1000, speed x0.4.</summary>
     public int ChillTicks { get; set; }
     public float ChillSpeedFactor { get; set; } = 1f;
+    /// <summary>
+    /// r39: maximum age in 100 Hz ticks before the projectile expires (original
+    /// Projectile::CheckForCollision: MOTION_PUFF &amp;&amp; mProjectileAge &gt;= 75 → Die()).
+    /// 0 = no age limit (pea family); PUFF declares 75 → 75*3.33 ≈ 250 px (about 4 tiles) short range.
+    /// </summary>
+    public int MaxAgeTicks { get; set; }
     public int SplashDamage { get; set; }
     public float SplashRadiusX { get; set; }
     public float SplashRadiusY { get; set; }

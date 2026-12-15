@@ -43,7 +43,9 @@ public readonly record struct ActorEvent(
     int B,
     int C,
     float X,
-    float Y);
+    float Y,
+    /// <summary>DamageFlags bits for Damaged events (0 for non-damage events and old callers).</summary>
+    int Flags = 0);
 
 /// <summary>A target exposed by the scene bridge (world-space position + current health).</summary>
 public readonly record struct ActorTarget(

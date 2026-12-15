@@ -31,6 +31,7 @@ public abstract partial class ActorSprite : Node2D
     private float _lastWalkSeekFrame = float.NaN;
     private float _lastEatNormalized = float.NaN;
     private float _lastDeathFrame = float.NaN;
+    private float _lastVaultFrame = float.NaN;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     private float _bodySpeed = 1f;
@@ -437,7 +438,7 @@ public abstract partial class ActorSprite : Node2D
     }
 
     /// <summary>Drive the body walk cursor from the exact _ground animation-local frame.</summary>
-    public bool SeekWalkFrame(string animation, float localFrame)
+    public bool SeekWalkFrame(string animation, float localFrame, int blendTicks = 20)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
@@ -445,8 +446,8 @@ public abstract partial class ActorSprite : Node2D
         // captures the current pose, then blends into anim_walk over 20 source updates.
         // The initial battle walk is already playing from OnBound, so spawn does not blend.
         var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
-        if (switched)
-            Body.StartBlend(20);
+        if (switched && blendTicks > 0)
+            Body.StartBlend(blendTicks);
         if (!PlayBody(animation, true))
             return false;
         Body.AutoAdvance = false;
@@ -459,6 +460,35 @@ public abstract partial class ActorSprite : Node2D
         if (!switched && Math.Abs(localFrame - _lastWalkSeekFrame) > 0.0001f)
             Body.StepBlendTick();
         _lastWalkSeekFrame = localFrame;
+        return true;
+    }
+
+    /// <summary>
+    /// Original Zombie::UpdateZombiePolevaulter jump: PlayZombieReanim(anim_jump,
+    /// PLAY_ONCE_AND_HOLD, blend=20, mAnimRate=24f). The clip is seek-driven from the 100Hz
+    /// vault cursor: localFrame = min(frameCount-1, elapsedTicks*JumpRateFps/100), so the jump
+    /// advances identically at 30/60/144 render FPS and holds its last frame until landing.
+    /// </summary>
+    public bool SeekVaultJumpFrame(string animation, int elapsedTicks, float rateFps, int blendTicks = 20)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched && BodyDefinition?.FindAnimation(animation) is null)
+            return false;
+        if (switched && blendTicks > 0)
+            Body.StartBlend(blendTicks);
+        if (!PlayBody(animation, false, 1f))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        var localFrame = Math.Min(count - 1f, Math.Max(0, elapsedTicks) * rateFps / 100f);
+        Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        // First tick is the StartBlend(20) snapshot; later new 100Hz cursors consume one tick.
+        if (!switched && (float.IsNaN(_lastVaultFrame) || Math.Abs(localFrame - _lastVaultFrame) > 0.0001f))
+            Body.StepBlendTick();
+        _lastVaultFrame = localFrame;
         return true;
     }
 

@@ -218,11 +218,12 @@ public partial class ZombieEatingDeathR23Probe : Node2D
 
     private void RunLegacyBlendCheck(ReanimAssetLibrary library, ActorCatalog catalog)
     {
-        // r24-cone gives Z_02 the normal death data; BUCKETHEAD_ZOMBIE (Z_03) still uses the legacy Sprite.PlayDeath path.
-        var def = catalog.Zombies.Single(z => z.Id == "Z_03");
-        Check(def.Death is null, "legacy Z_03 has no DeathDefinition (uses Sprite.PlayDeath path)");
+        // r24-cone gives Z_02 the normal death data and S15-110 opts in Z_03/Z_05 as well;
+        // SCREEN_DOOR_ZOMBIE (Z_07) still uses the legacy Sprite.PlayDeath path (same reanim Zombie).
+        var def = catalog.Zombies.Single(z => z.Id == "Z_07");
+        Check(def.Death is null, "legacy Z_07 has no DeathDefinition (uses Sprite.PlayDeath path)");
         var host = new ProbeHost(123, new ActorTarget(42, ActorId.Plant(4), 200f, 280f, 2, 4000));
-        var zombie = Actor.Spawn(ActorId.Parse("Z_03"), catalog, library, 230f, 280f, 2, 0, true, false, host, 22);
+        var zombie = Actor.Spawn(ActorId.Parse("Z_07"), catalog, library, 230f, 280f, 2, 0, true, false, host, 22);
         zombie.ProcessMode = Node.ProcessModeEnum.Disabled;
         host.Register(zombie);
         var body = zombie.Sprite!.Body!;
@@ -234,22 +235,22 @@ public partial class ZombieEatingDeathR23Probe : Node2D
             zombie.Tick(host);
             if (zombie.State.Phase == ActorPhase.Attacking) eatTicks++;
         }
-        Check(eatTicks == 60 && body.CurrentAnimation?.Name == "anim_eat", "Z_03 legacy setup reached mid-eat");
+        Check(eatTicks == 60 && body.CurrentAnimation?.Name == "anim_eat", "Z_07 legacy setup reached mid-eat");
         var oldPose = body.GetTrackTransform("Zombie_body");
         zombie.ApplyDamage(2000, DamageKind.Normal);
         var hitPose = body.GetTrackTransform("Zombie_body");
         Check(zombie.State.Phase == ActorPhase.Dying && !zombie.State.DeathStarted &&
             body.CurrentAnimation?.Name == "anim_death" && body.HasActiveBlend && body.MaxBlendCounter == 20 &&
             body.AutoAdvance && Near(hitPose, oldPose, 0.03f),
-            "Z_03 PlayDeath fallback also StartBlend(20) snapshots mid-eat pose",
+            "Z_07 PlayDeath fallback also StartBlend(20) snapshots mid-eat pose",
             $"anim={body.CurrentAnimation?.Name} blend={body.MaxBlendCounter} auto={body.AutoAdvance}");
         var cursor0 = body.Cursor;
         body.Advance(0.01f);
         Check(body.MaxBlendCounter == 19 && body.Cursor > cursor0,
-            "Z_03 PlayDeath blend decreases and cursor advances on auto path",
+            "Z_07 PlayDeath blend decreases and cursor advances on auto path",
             $"counter={body.MaxBlendCounter} cursor={Fmt(body.Cursor, 4)}");
         for (var i = 0; i < 19; i++) body.Advance(0.01f);
-        Check(!body.HasActiveBlend && body.MaxBlendCounter == 0, "Z_03 PlayDeath blend completes after 20 ticks");
+        Check(!body.HasActiveBlend && body.MaxBlendCounter == 0, "Z_07 PlayDeath blend completes after 20 ticks");
         zombie.Free();
     }
 

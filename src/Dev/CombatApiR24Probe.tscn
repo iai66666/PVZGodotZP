@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/CombatApiR24Probe.cs" id="1_combat_r24"]
+
+[node name="CombatApiR24Probe" type="Node2D"]
+script = ExtResource("1_combat_r24")

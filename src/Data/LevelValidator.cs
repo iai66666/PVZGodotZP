@@ -365,6 +365,14 @@ public static class LevelValidator
                 $"capacity {bank.Capacity} outside 1..{SimConstants.SeedBankCapacity}"));
         }
 
+        if (string.Equals(bank.Mode, "conveyor", StringComparison.Ordinal))
+        {
+            if (bank.Chooser is not null)
+                problems.Add(new LevelProblem(source, "$.seedBank.chooser", "only valid when seedBank.mode=chooser"));
+            // conveyor mode supplies its own dynamic cards (Conveyor pool); static seeds are not required.
+            return;
+        }
+
         var capacity = Math.Clamp(bank.Capacity, 1, SimConstants.SeedBankCapacity);
         if (string.Equals(bank.Mode, "chooser", StringComparison.Ordinal))
         {
@@ -1315,6 +1323,8 @@ public static class LevelValidator
             ValidateLawn(lawn, definition, source, rows, problems);
         }
 
+        ValidateModes(definition, source, problems);
+
         if (definition.Chooser is { } chooser)
         {
             if (!string.IsNullOrWhiteSpace(chooser.Policy) &&
@@ -1536,6 +1546,117 @@ public static class LevelValidator
         {
             problems.Add(new LevelProblem(source, "$.intro.sirenSound",
                 "sirenSound must be an .ogg file name"));
+        }
+    }
+
+    private static void ValidateModes(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        var minigameMode = (definition.MinigameMode ?? string.Empty).Trim().ToLowerInvariant();
+        if (definition.IsMinigame)
+        {
+            if (!LevelVocab.Contains(LevelVocab.MinigameModes, minigameMode))
+                problems.Add(new LevelProblem(source, "$.minigameMode",
+                    $"unknown minigameMode '{definition.MinigameMode}'; known: {LevelVocab.Allowed(LevelVocab.MinigameModes)}"));
+        }
+        else if (minigameMode.Length > 0)
+        {
+            problems.Add(new LevelProblem(source, "$.minigameMode", "minigameMode requires isMinigame=true"));
+        }
+
+        if (definition.WallnutBowling is { } bowling)
+        {
+            if (!bowling.Enabled)
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.enabled", "disabled wallnutBowling block is not supported"));
+            CheckUniqueInts(bowling.AllowedColumns, "$.wallnutBowling.allowedColumns", source, problems);
+            foreach (var column in bowling.AllowedColumns)
+            {
+                if (column < 0 || column >= BoardGeometry.Columns)
+                    problems.Add(new LevelProblem(source, "$.wallnutBowling.allowedColumns",
+                        $"column {column} outside 0..{BoardGeometry.Columns - 1}"));
+            }
+            if (string.IsNullOrWhiteSpace(bowling.StripeTexture))
+                problems.Add(new LevelProblem(source, "$.wallnutBowling.stripeTexture", "stripeTexture must not be empty"));
+        }
+
+        var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
+        if (conveyorMode.Length == 0)
+        {
+            if (definition.Conveyor is { Enabled: true })
+                problems.Add(new LevelProblem(source, "$.conveyorMode", "conveyor.enabled requires a known conveyorMode"));
+            return;
+        }
+        if (!LevelVocab.Contains(LevelVocab.ConveyorModes, conveyorMode))
+        {
+            problems.Add(new LevelProblem(source, "$.conveyorMode",
+                $"unknown conveyorMode '{definition.ConveyorMode}'; known: {LevelVocab.Allowed(LevelVocab.ConveyorModes)}"));
+            return;
+        }
+        if (definition.Conveyor is not { } conveyor)
+        {
+            problems.Add(new LevelProblem(source, "$.conveyor", "required when conveyorMode is set"));
+            return;
+        }
+        if (!conveyor.Enabled)
+            problems.Add(new LevelProblem(source, "$.conveyor.enabled", "must be true when conveyorMode is set"));
+        if (conveyor.SlotCapacity is < 1 or > SimConstants.SeedBankCapacity)
+            problems.Add(new LevelProblem(source, "$.conveyor.slotCapacity",
+                $"slotCapacity {conveyor.SlotCapacity} outside 1..{SimConstants.SeedBankCapacity}"));
+        if (conveyor.StartCountdownTicks is < 0 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.conveyor.startCountdownTicks", "startCountdownTicks outside 0..MaxTickValue"));
+        if (!double.IsFinite(conveyor.SpeedMultiplier) || conveyor.SpeedMultiplier <= 0 || conveyor.SpeedMultiplier > 100)
+            problems.Add(new LevelProblem(source, "$.conveyor.speedMultiplier", "speedMultiplier must be in 0..100"));
+        if (conveyor.SlideTicksPerPixel is < 1 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.conveyor.slideTicksPerPixel", "slideTicksPerPixel outside 1..MaxTickValue"));
+        var intervals = conveyor.SpawnIntervalTicks?.ByOnBeltCount ?? new List<LevelConveyorIntervalRuleDefinition>();
+        if (intervals.Count == 0)
+            problems.Add(new LevelProblem(source, "$.conveyor.spawnIntervalTicks.byOnBeltCount", "at least one interval rule is required"));
+        for (var i = 0; i < intervals.Count; i++)
+        {
+            if (intervals[i].Max < 1 || intervals[i].Ticks < 1 || intervals[i].Ticks > MaxTickValue)
+                problems.Add(new LevelProblem(source, $"$.conveyor.spawnIntervalTicks.byOnBeltCount[{i}]",
+                    "max and ticks must be positive (ticks <= MaxTickValue)"));
+        }
+        if (conveyor.Pool is null || conveyor.Pool.Count == 0)
+        {
+            problems.Add(new LevelProblem(source, "$.conveyor.pool", "at least one pool entry is required"));
+        }
+        else
+        {
+            var seenCards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var totalWeight = 0;
+            for (var i = 0; i < conveyor.Pool.Count; i++)
+            {
+                var entry = conveyor.Pool[i];
+                var path = $"$.conveyor.pool[{i}]";
+                if (string.IsNullOrWhiteSpace(entry.CardId))
+                {
+                    problems.Add(new LevelProblem(source, path + ".cardId", "cardId must not be empty"));
+                    continue;
+                }
+                if (!CardCatalog.TryResolve(entry.CardId, out var identity))
+                    problems.Add(new LevelProblem(source, path + ".cardId", $"unknown cardId '{entry.CardId}'"));
+                else if (!seenCards.Add(identity.Id))
+                    problems.Add(new LevelProblem(source, path + ".cardId", $"duplicate cardId '{identity.Id}'"));
+                if (entry.Weight <= 0)
+                    problems.Add(new LevelProblem(source, path + ".weight", $"weight {entry.Weight} must be > 0"));
+                totalWeight += Math.Max(0, entry.Weight);
+            }
+            if (totalWeight <= 0)
+                problems.Add(new LevelProblem(source, "$.conveyor.pool", "pool total weight must be > 0"));
+        }
+        for (var i = 0; i < conveyor.InitialCards.Count; i++)
+        {
+            if (!CardCatalog.TryResolve(conveyor.InitialCards[i], out _))
+                problems.Add(new LevelProblem(source, $"$.conveyor.initialCards[{i}]",
+                    $"unknown cardId '{conveyor.InitialCards[i]}'"));
+        }
+        if (conveyor.InitialCards.Count > conveyor.SlotCapacity)
+            problems.Add(new LevelProblem(source, "$.conveyor.initialCards", "initialCards exceeds slotCapacity"));
+        if (conveyor.CrowdWeightRule is { } crowd)
+        {
+            if (crowd.MinCountFor5 < 1 || crowd.MinCountFor1 < crowd.MinCountFor5)
+                problems.Add(new LevelProblem(source, "$.conveyor.crowdWeightRule",
+                    "expected 1 <= minCountFor5 <= minCountFor1"));
         }
     }
 

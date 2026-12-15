@@ -77,8 +77,10 @@ public class ConeArmorR24Tests
         Assert.Equal(0f, particle.EmitterOffsetY, 3);
 
         // The block is opt-in: untouched actors keep their legacy static armor art.
+        // (Z_03 now opts in separately through its own bucket armorAppearance data.)
         Assert.Null(Catalog.Get("Z_01").ArmorAppearance);
-        Assert.Null(Catalog.Get("Z_03").ArmorAppearance);
+        Assert.Null(Catalog.Get("Z_06").ArmorAppearance);
+        Assert.NotNull(Catalog.Get("Z_03").ArmorAppearance);
 
         // r24-cone follow-up from source-13-14 §6.1: conehead shares the ordinary body
         // contract. Body thresholds are body health, not helmet health.

@@ -13,6 +13,9 @@ public enum CardSelectionMode
 
     /// <summary>玩家在选卡界面挑卡。</summary>
     Chooser,
+
+    /// <summary>传送带供卡（seedBank.mode=conveyor）：无静态预选卡，运行时 Conveyor 生成。</summary>
+    Conveyor,
 }
 
 /// <summary>波次模式。</summary>
@@ -148,6 +151,11 @@ public sealed class LevelPlan
     public int StartingSun { get; init; }
     public CardSelectionMode CardSelection { get; init; }
     public IReadOnlyList<PlannedCard> Cards { get; init; } = Array.Empty<PlannedCard>();
+
+    /// <summary>规则变体（仅驱动 LevelRuntime 构造；不改变 adventure 存档/奖励语义）。</summary>
+    public bool IsMinigame { get; init; }
+    public string MinigameMode { get; init; } = string.Empty;
+    public string ConveyorMode { get; init; } = string.Empty;
     public int ChooserRequired { get; init; }
     public IReadOnlyList<int> ChooserPoolSeedIndices { get; init; } = Array.Empty<int>();
     public LevelWaveSchedule Waves { get; init; } = new();
@@ -229,6 +237,33 @@ public static class LevelInterpreter
         var rows = EffectiveRows(definition.Terrain?.Kind, definition.Terrain?.Rows ?? 0);
         var playableRows = ResolvePlayableRows(definition, rows);
         var cards = ResolveCards(definition, data, out var selectionMode, out var chooserRequired, out var chooserPool);
+        var minigameMode = (definition.MinigameMode ?? string.Empty).Trim().ToLowerInvariant();
+        var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
+        if (definition.IsMinigame)
+        {
+            if (!LevelVocab.Contains(LevelVocab.MinigameModes, minigameMode))
+                throw new LevelInterpretationException(id,
+                    $"unknown minigameMode '{definition.MinigameMode}'; known: {LevelVocab.Allowed(LevelVocab.MinigameModes)}");
+        }
+        else if (minigameMode.Length > 0)
+        {
+            throw new LevelInterpretationException(id,
+                $"minigameMode '{minigameMode}' requires isMinigame=true");
+        }
+        if (conveyorMode.Length > 0)
+        {
+            if (!LevelVocab.Contains(LevelVocab.ConveyorModes, conveyorMode))
+                throw new LevelInterpretationException(id,
+                    $"unknown conveyorMode '{definition.ConveyorMode}'; known: {LevelVocab.Allowed(LevelVocab.ConveyorModes)}");
+            if (definition.Conveyor is not { Enabled: true })
+                throw new LevelInterpretationException(id,
+                    "conveyorMode requires a conveyor block with enabled=true");
+            // Conveyor完全接管供卡：即使别的关只加了 conveyorMode 而保留旧 seedBank，也不得再带静态卡/选卡池。
+            cards = Array.Empty<PlannedCard>();
+            selectionMode = CardSelectionMode.Conveyor;
+            chooserRequired = 0;
+            chooserPool = Array.Empty<int>();
+        }
 
         return new LevelPlan
         {
@@ -246,6 +281,9 @@ public static class LevelInterpreter
             StartingSun = definition.StartingSun,
             CardSelection = selectionMode,
             Cards = cards,
+            IsMinigame = definition.IsMinigame,
+            MinigameMode = minigameMode,
+            ConveyorMode = conveyorMode,
             ChooserRequired = chooserRequired,
             ChooserPoolSeedIndices = chooserPool,
             Waves = ResolveWaves(definition, data),
@@ -445,6 +483,9 @@ public static class LevelInterpreter
 
         switch (bank.Mode)
         {
+            case "conveyor":
+                selectionMode = CardSelectionMode.Conveyor;
+                return Array.Empty<PlannedCard>();
             case "chooser":
                 selectionMode = CardSelectionMode.Chooser;
                 chooserRequired = bank.Chooser?.Required ?? 0;

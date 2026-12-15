@@ -144,7 +144,9 @@ public class LevelSchemaTests
         Assert.Null(level1.HintBand);
 
         Assert.Equal("auto", data.GetLevel(2).Definition.Presentation.FlagMeter);
-        Assert.True(data.GetLevel(5).Definition.Presentation.ShowShovel);
+        // r26 product simplification: 1-5 has no shovel tutorial/shovel button; 1-6+ keep the first-time shovel.
+        Assert.False(data.GetLevel(5).Definition.Presentation.ShowShovel);
+        Assert.True(data.GetLevel(6).Definition.Presentation.ShowShovel);
         Assert.False(data.GetLevel(4).Definition.Presentation.ShowShovel);
     }
 

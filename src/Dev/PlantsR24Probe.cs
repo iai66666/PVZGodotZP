@@ -37,8 +37,14 @@ public partial class PlantsR24Probe : Node2D
         public List<ActorEvent> Events { get; } = new();
         public List<ExplosionSpec> ExplosionSpecs { get; } = new();
         public Dictionary<long, Actor> Actors { get; } = new();
+        public ActorTarget? ZombieTarget { get; set; }
         public float GetRowY(int row) => 80f + row * 100f;
-        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+        public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
+        {
+            if (ZombieTarget is { } t) { target = t; return true; }
+            target = default;
+            return false;
+        }
         public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
         public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) { }
         public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind) { }
@@ -96,6 +102,7 @@ public partial class PlantsR24Probe : Node2D
         RunWallnutStages(library, catalog);
         RunWallnutBlink(library, catalog);
         RunBridgeIntegration(assets, catalog);
+        RunPotatoMineR39(library, catalog);
     }
 
     // ------------------------------------------------------------ particle catalog / textures
@@ -113,8 +120,18 @@ public partial class PlantsR24Probe : Node2D
             ["IMAGE_EXPLOSIONPOWIE"] = ("particles/ExplosionPowie.png", 1, 1, 200, 200),
             ["IMAGE_WALLNUTPARTICLESLARGE"] = ("particles/WallnutParticlesLarge.png", 5, 1, 90, 18),
             ["IMAGE_WALLNUTPARTICLESSMALL"] = ("particles/WallnutParticlesSmall.png", 5, 1, 40, 8),
+            // r39 potato mine (decoded particles_decoded/PotatoMine*.json; textures from r6_en/en)
+            ["IMAGE_REANIM_POTATOMINE_MASHED"] = ("reanim/PotatoMine_mashed.png", 1, 1, 132, 93),
+            ["IMAGE_POTATOMINE_PARTICLES"] = ("particles/PotatoMine_particles.png", 6, 1, 138, 26),
+            ["IMAGE_EXPLOSIONSPUDOW"] = ("particles/ExplosionSpudow.png", 1, 1, 200, 200),
+            ["IMAGE_POTATOMINEFLASH"] = ("particles/PotatoMineFlash.png", 1, 1, 32, 32),
+            ["IMAGE_DIRTSMALL"] = ("images/dirtsmall.png", 8, 1, 320, 80),
         };
-        Check("particle image table has 4 original texture sheets", particles.Images.Count == expected.Count);
+        Check("particle image table has 9 original texture sheets (4 r24 + 5 potato mine)",
+            particles.Images.Count == expected.Count);
+        Check("particle catalog: potato_mine 5 emitters, potato_mine_rise 1 emitter",
+            particles.Systems["potato_mine"].Emitters.Count == 5 &&
+            particles.Systems["potato_mine_rise"].Emitters.Count == 1);
         foreach (var (symbol, want) in expected)
         {
             Check($"particles.Images[{symbol}] = {want.File} {want.Cols}x{want.Rows}",
@@ -782,6 +799,80 @@ public partial class PlantsR24Probe : Node2D
 
     private List<T> ChildrenOfType<T>() where T : Node =>
         GetChildren().OfType<T>().Where(GodotObject.IsInstanceValid).ToList();
+
+    // ------------------------------------------------------------ r39 potato mine / chomper visuals
+
+    private void RunPotatoMineR39(ReanimAssetLibrary library, ActorCatalog catalog)
+    {
+        var host = new ProbeHost(0x59u) { Tick = 9000 };
+        var mine = (PlantActor)Actor.Spawn(ActorId.Parse("P_05"), catalog, library, 220f, 277f, 2,
+            aiEnabled: true, isPreview: false, host: host, handle: 9601, parent: this);
+        host.Actors[mine.Handle] = mine;
+        mine.SetProcess(false);
+        var sprite = mine.Sprite!;
+        var body = sprite.Body!;
+        Check("r39 mine spawn: buried body clip anim_idle (1 frame), shadow visible, no glow player yet",
+            body.CurrentAnimation?.Name == "anim_idle" && sprite.GetNodeOrNull<ActorShadow>("Shadow") is { Visible: true } &&
+            sprite.GetNodeOrNull<ReanimPlayer>("MineGlow") is null && mine.State.State == 0 && mine.State.StateTimer == 1500);
+
+        for (var i = 0; i < 1500; i++) { host.Tick++; mine.Tick(host); }
+        Check("r39 mine after 1500 ticks: State 1 rising, body anim_rise at 18fps one-shot, cue dirt_rise, rise particle spawned",
+            mine.State.State == 1 && mine.State.StateTimer == 106 &&
+            body.CurrentAnimation?.Name == "anim_rise" && MathF.Abs(body.Speed * 12f - 18f) < 0.01f &&
+            host.Cues.Count(c => c == "dirt_rise") == 1 &&
+            ChildrenOfType<ParticleEffectNode>().Any(n => n.State?.Name == "potato_mine_rise"));
+        var riseNode = ChildrenOfType<ParticleEffectNode>().LastOrDefault(n => n.State?.Name == "potato_mine_rise");
+        if (riseNode?.State is { } riseState)
+        {
+            var riseItems = new List<ParticleRenderItem>();
+            for (var i = 0; i < 30 && riseState.TotalSpawned == 0; i++) riseState.Step();
+            riseState.FillRenderItems(riseItems);
+            GD.Print($"R24 RISE fx spawned={riseState.TotalSpawned} items={riseItems.Count} symbols={string.Join(",", riseItems.Select(it => it.ImageSymbol).Distinct())}");
+            Check("r39 rise particle emits DIRTSMALL (IMAGE_DIRTSMALL) near (mine.X+40, mine.Y+40)",
+                riseState.TotalSpawned > 0 && riseItems.Count > 0 && riseItems.All(it => it.ImageSymbol == "IMAGE_DIRTSMALL"));
+        }
+
+        for (var i = 0; i < 105; i++) { host.Tick++; mine.Tick(host); }
+        Check("r39 mine still rising at +105 ticks (State 1, timer 1, still anim_rise)", mine.State.State == 1 && mine.State.StateTimer == 1 && body.CurrentAnimation?.Name == "anim_rise");
+        host.Tick++; mine.Tick(host);
+        var glow = sprite.GetNodeOrNull<ReanimPlayer>("MineGlow");
+        Check("r39 mine at +106 ticks: State 2 armed, body anim_armed loop at [12..15]fps",
+            mine.State.State == 2 && body.CurrentAnimation?.Name == "anim_armed" &&
+            body.Speed * 12f >= 12f - 0.001f && body.Speed * 12f <= 15f + 0.001f);
+        Check("r39 mine armed: attached MineGlow player exists (child of Sprite, after Body), anim_glow playing at armed-2 fps, only anim_glow track visible",
+            glow is not null && glow.GetIndex() > body.GetIndex() &&
+            glow!.CurrentAnimation?.Name == "anim_glow" &&
+            MathF.Abs(glow.Speed * 12f - (body.Speed * 12f - 2f)) < 0.01f &&
+            glow.GetVisibleTrackNames().Count == 1 && glow.GetVisibleTrackNames()[0] == "anim_glow");
+        if (glow is not null && sprite.BodyDefinition is { } glowDef)
+        {
+            var hiddenNames = glowDef.Tracks.Select(t => t.Name)
+                .Where(n => !string.Equals(n, "anim_glow", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Check("r39 MineGlow HiddenTracks covers every non-glow track (distinct names; PotatoMine has duplicate rock track names)",
+                glow.HiddenTracks.Count == hiddenNames.Count && hiddenNames.All(n => glow.HiddenTracks.Contains(n)) && !glow.HiddenTracks.Contains("anim_glow"));
+        }
+        Check("r39 armed overlay equals body anim_light attach delta at base frame 20",
+            glow is not null && body.HasTrack("anim_light") &&
+            glow.OverlayTransform == body.GetAttachOverlayTransform("anim_light", 20));
+
+        // Same-row zombie at the right edge of the attack rect: target.X - mine.X = +19 → explode.
+        var targetDef = catalog.Get("Z_01");
+        host.ZombieTarget = new ActorTarget(9801, ActorId.Parse("Z_01"), mine.State.X + 19f, 240f, 2, 270, targetDef);
+        var fxBefore = ChildrenOfType<ParticleEffectNode>().Count(n => n.State?.Name == "potato_mine");
+        host.Tick++; mine.Tick(host);
+        var spec = host.ExplosionSpecs.LastOrDefault();
+        Check("r39 mine explosion at +19: ExplosionSpec center=actor+(20,40), radius 60, rowSpan 0, damage 1800, same row & handle",
+            host.ExplosionSpecs.Count == 1 && spec.Damage == 1800 && MathF.Abs(spec.CenterX - (mine.State.X + 20f)) < 0.01f &&
+            MathF.Abs(spec.CenterY - (mine.State.Y + 40f)) < 0.01f && spec.RadiusPixels == 60f && spec.RowSpan == 0 &&
+            spec.Row == mine.State.Row && spec.ActorHandle == mine.Handle);
+        Check("r39 mine detonation: cue potato_mine, Explosion event centre, actor hidden/removed same tick",
+            host.Cues.Count(c => c == "potato_mine") == 1 && mine.State.RemoveRequested && !sprite.Visible &&
+            host.Events.Any(ev => ev.Type == ActorEventType.Explosion && MathF.Abs(ev.X - spec.CenterX) < 0.01f));
+        var fxNodes = ChildrenOfType<ParticleEffectNode>().Where(n => n.State?.Name == "potato_mine").ToList();
+        Check("r39 mine detonation: PARTICLE_POTATO_MINE node spawned (5 emitters) beside the actor",
+            fxNodes.Count == fxBefore + 1 && fxNodes.Last().State!.Definition.Emitters.Count == 5);
+    }
 
     // ------------------------------------------------------------ stage screenshot
 

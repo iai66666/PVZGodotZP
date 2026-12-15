@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "versionProfile": "1.0.0.1051",
+  "source": "Non-Actor card identities. Evidence: PvZ-Portable Plant.cpp gPlantDefs row SEED_EXPLODE_O_NUT (REANIM_WALLNUT, mSeedCost 0, mRefreshTime 3000, mPlantName EXPLODE_O_NUT); ReanimatorCache::MakeCachedPlantFrame special case SEED_EXPLODE_O_NUT (ReanimationLawn.cpp L233-238: Colorize Color(255,64,64), DrawReanimatorFrame anim_idle over REANIM_WALLNUT); SeedPacket::Draw L643-646 (conveyor belt: aDrawCost=false); LawnStrings EN/CN EXPLODE_O_NUT + EXPLODE_O_NUT_TOOLTIP.",
+  "cards": [
+    {
+      "id": "EXPLODE_O_NUT",
+      "displayNameKey": "EXPLODE_O_NUT",
+      "tooltipKey": "EXPLODE_O_NUT_TOOLTIP",
+      "fallbackName": "Explode-o-nut",
+      "fallbackTooltip": "Explodes on contact",
+      "cost": null,
+      "showPrice": false,
+      "rechargeTicks": 0,
+      "isPlant": false,
+      "reanim": "Wallnut",
+      "animation": "anim_idle",
+      "animTime": 0.0,
+      "tint": [255, 64, 64, 255],
+      "scaleX": 1.0,
+      "scaleY": 1.0,
+      "offsetX": 0.0,
+      "offsetY": 0.0,
+      "evidence": "orig SeedType 0x31 SEED_EXPLODE_O_NUT is NOT in plants.json or ActorCatalog; plant table row maps it to REANIM_WALLNUT with mSeedCost 0. Card face: Wallnut.json anim_idle first frame (animTime 0) tinted Color(255,64,64) by ReanimatorCache::MakeCachedPlantFrame (ReanimationLawn.cpp L233-238); DrawCachedPlant draws the 120x120 cache with -20,-20 padding, identical geometry to WALL_NUT. Conveyor packets omit the Pico129 cost (aDrawCost=false)."
+    }
+  ]
+}

@@ -317,7 +317,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         int row, int direction)
     {
         _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
-            direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage));
+            direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks));
     }
 
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
@@ -361,19 +362,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public void ExplosionRequest(ActorInstance source, in ExplosionSpec spec)
     {
         _ = source;
-        var hits = 0;
         var rowSpan = Math.Max(0, spec.RowSpan);
-        foreach (var snapshot in SnapshotActors())
-        {
-            if (!snapshot.IsZombie || !snapshot.IsAlive)
-                continue;
-            if (Math.Abs(snapshot.Row - spec.Row) > rowSpan)
-                continue;
-            if (!ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, snapshot.X, snapshot.Y))
-                continue;
-            ApplyDamageToActor(snapshot.Handle, spec.Damage, DamageKind.Explosion);
-            hits++;
-        }
+        // Keep the legacy host request/event shape, but share the exact damage path with
+        // the public generic area-damage API (same geometry, alive-zombie filter, hit count).
+        var hits = ApplyAreaDamage(new AreaDamageSpec(spec.CenterX, spec.CenterY, spec.RadiusPixels,
+            spec.Row, rowSpan, spec.Damage, DamageKind.Explosion));
         _host?.Report(new ActorSceneEvent("explosion", (int)spec.ActorHandle, spec.Damage,
             $"c=({spec.CenterX:F1},{spec.CenterY:F1}) r={spec.RadiusPixels:F0} rows=±{rowSpan} hits={hits}"));
     }
@@ -451,18 +444,72 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             var state = actor.State;
             list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
                 state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
-                state.MowerSquashStarted));
+                state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
+                state.ShieldHealth, state.ShieldMaxHealth));
         }
         return list;
     }
 
     public bool ApplyDamageToActor(int handle, int damage, DamageKind kind)
+        => ApplyDamageToActor(handle, damage, kind, DamageFlags.None);
+
+    public bool ApplyDamageToActor(int handle, int damage, DamageKind kind, DamageFlags flags)
     {
         if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
             return false;
-        var died = ActorSimulation.ApplyDamage(actor.State, damage, kind, this);
+        if (flags.HasFlag(DamageFlags.HelmetOnly))
+        {
+            // Same as the dedicated helmet-only call: never kills, even when the numeric
+            // damage exceeds remaining HelmetHealth. Returns false (body did not die).
+            ApplyHelmetOnlyDamage(handle, damage);
+            return false;
+        }
+        var died = ActorSimulation.ApplyDamage(actor.State, damage, kind, this, flags);
         if (died)
             GD.Print($"LEVEL actor died handle={handle} damage={damage}");
         return died;
+    }
+
+    public int ApplyHelmetOnlyDamage(int handle, int damage)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return 0;
+        return ActorSimulation.ApplyHelmetOnlyDamage(actor.State, damage, this);
+    }
+
+    /// <summary>
+    /// Generic pixel-geometry area damage used by explode-o-nut and any other radial attack:
+    /// Board::KillAllZombiesInRadius circle-vs-zombie-rect check + |row-Row| &lt;= RowSpan.
+    /// Calls the normal flags-aware damage pipeline on every matching living zombie and
+    /// returns the hit count. No source event or FX is emitted here; callers own reporting.
+    /// </summary>
+    public int ApplyAreaDamage(in AreaDamageSpec spec)
+    {
+        if (spec.Damage <= 0 || float.IsNaN(spec.CenterX) || float.IsNaN(spec.CenterY) ||
+            float.IsNaN(spec.RadiusPixels) || spec.RadiusPixels < 0f)
+            return 0;
+        var hits = 0;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row))
+                continue;
+            ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
+            hits++;
+        }
+        return hits;
+    }
+
+    // r39 SnowPea: original Projectile::DoImpact → Zombie::ApplyChill (ChilledTicks=1000, speed
+    // x0.4 for SNOW_PEA). LevelRuntime calls this after the damage of a projectile whose
+    // definition declares ChillTicks > 0. No effect on missing/dead/non-zombie handles.
+    public void ApplyChillToActor(int handle, int ticks, float speedFactor)
+    {
+        if (ticks <= 0 || !_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return;
+        if (!actor.State.IsZombie || !actor.State.IsAlive)
+            return;
+        ActorSimulation.ApplyChill(actor.State, ticks, speedFactor);
     }
 }

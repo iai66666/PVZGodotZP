@@ -17,8 +17,8 @@ public class RewardR24Tests
         Assert.Equal("shovel", reward.EffectiveKind);
         Assert.Equal("Shovel_hi_res.png", reward.EffectiveDropTexture);
         Assert.Equal(0.5f, reward.EffectiveDropScale);
-        Assert.Equal(20f, reward.EffectiveDropOffsetX);
-        Assert.Equal(20f, reward.EffectiveDropOffsetY);
+        Assert.Equal(38f, reward.EffectiveDropOffsetX);
+        Assert.Equal(42.5f, reward.EffectiveDropOffsetY);
         Assert.Equal("award_pickup_arrow", reward.EffectiveDropPickupEffect);
         Assert.Equal(40f, reward.EffectiveDropPickupOffsetX);
         Assert.Equal(-20f, reward.EffectiveDropPickupOffsetY);
@@ -50,8 +50,8 @@ public class RewardR24Tests
             ["money"] = 0,
             ["dropTexture"] = "Shovel_hi_res.png",
             ["dropScale"] = 0.5,
-            ["dropOffsetX"] = 20,
-            ["dropOffsetY"] = 20,
+            ["dropOffsetX"] = 38,
+            ["dropOffsetY"] = 42.5,
             ["dropPickupEffect"] = "award_pickup_arrow",
             ["dropPickupOffsetX"] = 40,
             ["dropPickupOffsetY"] = -20,
@@ -75,8 +75,8 @@ public class RewardR24Tests
         Assert.True(reward.HasDrop);
         Assert.Equal("Shovel_hi_res.png", reward.EffectiveDropTexture);
         Assert.Equal(0.5f, reward.EffectiveDropScale);
-        Assert.Equal(20f, reward.EffectiveDropOffsetX);
-        Assert.Equal(20f, reward.EffectiveDropOffsetY);
+        Assert.Equal(38f, reward.EffectiveDropOffsetX);
+        Assert.Equal(42.5f, reward.EffectiveDropOffsetY);
         Assert.Equal("award_pickup_arrow", reward.EffectiveDropPickupEffect);
         Assert.Equal(40f, reward.EffectiveDropPickupOffsetX);
         Assert.Equal(-20f, reward.EffectiveDropPickupOffsetY);
@@ -148,6 +148,8 @@ public class RewardR24Tests
         var reward3 = data.GetLevel(3).Definition.Reward!;
         Assert.Equal("seed", reward3.EffectiveKind);
         Assert.Equal("WALL_NUT", reward3.EffectiveSeedId);
+        Assert.Equal(25f, reward3.EffectiveDropOffsetX);
+        Assert.Equal(35f, reward3.EffectiveDropOffsetY);
         Assert.Equal(new[] { "WALL_NUT" }, reward3.GetUnlockSeedIds());
         Assert.Equal(new[] { "WALL_NUT" }, reward3.GetUnlockIds());
         Assert.Equal("seed_packet", reward3.EffectiveDropPickupEffect);
@@ -163,8 +165,8 @@ public class RewardR24Tests
         Assert.DoesNotContain("POTATO_MINE", reward4.GetUnlockIds());
         Assert.Equal("Shovel_hi_res.png", reward4.EffectiveDropTexture);
         Assert.Equal(0.5f, reward4.EffectiveDropScale);
-        Assert.Equal(20f, reward4.EffectiveDropOffsetX);
-        Assert.Equal(20f, reward4.EffectiveDropOffsetY);
+        Assert.Equal(38f, reward4.EffectiveDropOffsetX);
+        Assert.Equal(42.5f, reward4.EffectiveDropOffsetY);
         Assert.Equal("award_pickup_arrow", reward4.EffectiveDropPickupEffect);
         Assert.Equal(40f, reward4.EffectiveDropPickupOffsetX);
         Assert.Equal(-20f, reward4.EffectiveDropPickupOffsetY);
@@ -177,6 +179,65 @@ public class RewardR24Tests
         Assert.Equal(1f, reward4.EffectiveAwardArtScale);
         Assert.Equal("zen_garden", reward4.EffectiveAwardMusic);
         Assert.Equal("white", reward4.EffectiveFade);
+    }
+
+    [Fact]
+    public void ShovelDropVisualGeometry_AlignsWithPickupGlow_AndSeedDefaultsAreUnchanged()
+    {
+        const float coinX = 416f;
+        const float coinY = 274f;
+        var shovel = new LevelRewardDefinition { Kind = "shovel" };
+        Assert.Equal("Shovel_hi_res.png", shovel.EffectiveDropTexture);
+        Assert.Equal(0.5f, shovel.EffectiveDropScale);
+        var visibleWidth = 116f * shovel.EffectiveDropScale;
+        var visibleHeight = 125f * shovel.EffectiveDropScale;
+        Assert.Equal(58f, visibleWidth);
+        Assert.Equal(62.5f, visibleHeight);
+        // Local Coin::Draw type 9: hi_res at unscaled anchor coin+(-20,-20), scale .5.
+        Assert.Equal(coinX + 9f, coinX - 20f + 116f * 0.25f);
+        Assert.Equal(coinY + 11.25f, coinY - 20f + 125f * 0.25f);
+        // The Reward offset is the final visible centre, so DrawAward reconstructs that rect.
+        var drawnLeft = coinX + shovel.EffectiveDropOffsetX - visibleWidth * 0.5f;
+        var drawnTop = coinY + shovel.EffectiveDropOffsetY - visibleHeight * 0.5f;
+        Assert.Equal(coinX + 9f, drawnLeft);
+        Assert.Equal(coinY + 11.25f, drawnTop);
+        Assert.Equal(coinX + 38f, coinX + shovel.EffectiveDropOffsetX);
+        Assert.Equal(coinY + 42.5f, coinY + shovel.EffectiveDropOffsetY);
+        // Local AwardPickupArrow emitter 0: system origin coin+(40,-20), glow emitterOffsetY +62.
+        var glowCenter = new[] { coinX + shovel.EffectiveDropPickupOffsetX, coinY + shovel.EffectiveDropPickupOffsetY + 62f };
+        Assert.Equal(new[] { coinX + 40f, coinY + 42f }, glowCenter);
+        Assert.Equal(2f, glowCenter[0] - (coinX + shovel.EffectiveDropOffsetX));
+        Assert.Equal(-0.5f, glowCenter[1] - (coinY + shovel.EffectiveDropOffsetY));
+
+        var seed = new LevelRewardDefinition { Kind = "seed", SeedId = "WALL_NUT", Seeds = { "WALL_NUT" } };
+        Assert.Equal(string.Empty, seed.EffectiveDropTexture);
+        Assert.Equal(1f, seed.EffectiveDropScale);
+        Assert.Equal(25f, seed.EffectiveDropOffsetX);
+        Assert.Equal(35f, seed.EffectiveDropOffsetY);
+        Assert.Equal(25f, seed.EffectiveDropPickupOffsetX);
+        Assert.Equal(-25f, seed.EffectiveDropPickupOffsetY);
+        Assert.Equal("seed_packet", seed.EffectiveDropPickupEffect);
+        // SeedPacketGlow stays at coin+(25,37); the 50x70 packet stays at coin+(0,0).
+        Assert.Equal(coinX + 25f, coinX + seed.EffectiveDropPickupOffsetX);
+        Assert.Equal(coinY + 37f, coinY + seed.EffectiveDropPickupOffsetY + 62f);
+    }
+
+    [Fact]
+    public void Embedded11To13SeedPackets_KeepOriginalDropAndPickupOrigins()
+    {
+        var data = GameDataLoader.LoadEmbedded();
+        for (var index = 1; index <= 3; index++)
+        {
+            var reward = data.GetLevel(index).Definition.Reward!;
+            Assert.Equal("seed", reward.EffectiveKind);
+            Assert.Equal(string.Empty, reward.EffectiveDropTexture);
+            Assert.Equal(1f, reward.EffectiveDropScale);
+            Assert.Equal(25f, reward.EffectiveDropOffsetX);
+            Assert.Equal(35f, reward.EffectiveDropOffsetY);
+            Assert.Equal("seed_packet", reward.EffectiveDropPickupEffect);
+            Assert.Equal(25f, reward.EffectiveDropPickupOffsetX);
+            Assert.Equal(-25f, reward.EffectiveDropPickupOffsetY);
+        }
     }
 
     [Fact]

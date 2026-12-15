@@ -298,8 +298,8 @@ public abstract partial class Actor : Node2D
     /// <summary>After the fixed 100 Hz step/sync; subclasses advance tick-driven particles.</summary>
     protected virtual void OnSimulationTick() { }
 
-    public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal) =>
-        ActorSimulation.ApplyDamage(State, amount, kind, Host);
+    public bool ApplyDamage(int amount, DamageKind kind = DamageKind.Normal, DamageFlags flags = DamageFlags.None) =>
+        ActorSimulation.ApplyDamage(State, amount, kind, Host, flags);
 
     public void ApplyChill(int ticks, float speedFactor = 0.4f) =>
         ActorSimulation.ApplyChill(State, ticks, speedFactor);

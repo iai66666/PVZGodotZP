@@ -102,8 +102,8 @@ public partial class ConeArmorR24Probe : Node2D
     {
         var z02 = _catalog.Get("Z_02");
         var z03 = _catalog.Get("Z_03");
-        Check("data is opt-in: Z_02 armorAppearance.helmet declared; Z_03 none",
-            z02.ArmorAppearance?.Helmet is not null && z03.ArmorAppearance is null);
+        Check("data is opt-in: Z_02 cone armorAppearance declared; Z_03 bucket armorAppearance declared separately",
+            z02.ArmorAppearance?.Helmet is not null && z03.ArmorAppearance?.Helmet?.Track == "anim_bucket");
 
         // Load the shared Zombie body through an untouched buckethead first. The stock
         // images map only has cone1; the cone2/3 aliases must come from armor data.
@@ -116,10 +116,12 @@ public partial class ConeArmorR24Probe : Node2D
             bucketBody.Definition.GetTexture("IMAGE_REANIM_ZOMBIE_CONE3") is null);
         bucket.ApplyDamage(1000);
         bucket.SyncVisualFrame();
-        Check("Z_03 bucket damage stays legacy: 1100->100 helmet, no bucket override/hide/drop (no actor-id branch)",
+        // r24/S15-110: Z_03 now opts into bucket armorAppearance (1100 HP). A 1000 hit leaves
+        // helmet=100 (<366=floor(1100/3)), so the same generic armor code selects bucket3.
+        Check("Z_03 bucket 1100->100 helmet: stage2 override IMAGE_REANIM_ZOMBIE_BUCKET3, bucket visible, no drop yet",
             bucket.State.HelmetHealth == 100 && bucket.State.Health == 270 &&
             string.Equals(bucketBody.CurrentAnimation?.Name, bucket.State.WalkAnimation, StringComparison.OrdinalIgnoreCase) &&
-            !bucketBody.TrackImageOverrides.ContainsKey("anim_bucket") &&
+            bucketBody.TrackImageOverrides.TryGetValue("anim_bucket", out var bucketStage) && bucketStage == "IMAGE_REANIM_ZOMBIE_BUCKET3" &&
             !bucketBody.HiddenTracks.Contains("anim_bucket") && bucketBody.IsTrackVisibleNow("anim_bucket") && Particles().Count == 0,
             "helmet=" + bucket.State.HelmetHealth + " body=" + bucket.State.Health + " anim=" + (bucketBody.CurrentAnimation?.Name ?? "null") + "/" + bucket.State.WalkAnimation + " override=" + bucketBody.TrackImageOverrides.Count + " hiddenBucket=" + bucketBody.HiddenTracks.Contains("anim_bucket") + " visibleBucket=" + bucketBody.IsTrackVisibleNow("anim_bucket") + " particles=" + Particles().Count);
 

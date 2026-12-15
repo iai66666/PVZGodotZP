@@ -56,6 +56,24 @@ public sealed class LevelDefinition
     /// <summary>允许出现的僵尸 id 列表（点数模式抽怪池；显式脚本模式仅用于校验/展示）。</summary>
     public List<string> AllowedZombies { get; set; } = new();
 
+    /// <summary>
+    /// 规则变体选择（不是原版 GameMode）：仅决定 LevelRuntime 构造哪一个棋盘规则实现。
+    /// 1-5 为 true + wallnut_bowling；仍按 adventure 结算奖励/存档。
+    /// </summary>
+    public bool IsMinigame { get; set; }
+
+    /// <summary>minigame 规则 id（空 = 普通冒险）；已知值见 LevelVocab.MinigameModes。</summary>
+    public string MinigameMode { get; set; } = string.Empty;
+
+    /// <summary>卡牌供应模式：空 = seedBank；weighted_pool = 通用传送带。与 minigame 正交。</summary>
+    public string ConveyorMode { get; set; } = string.Empty;
+
+    /// <summary>通用传送带配置（conveyorMode 非空时使用）。</summary>
+    public LevelConveyorDefinition? Conveyor { get; set; }
+
+    /// <summary>Wall-nut Bowling 规则参数（minigameMode=wallnut_bowling 时使用；缺省也可运行）。</summary>
+    public LevelWallnutBowlingDefinition? WallnutBowling { get; set; }
+
     [JsonRequired] public LevelWavesDefinition Waves { get; set; } = new();
 
     /// <summary>显式教学脚本；null 表示没有额外教学。</summary>
@@ -476,10 +494,10 @@ public sealed class LevelRewardDefinition
     /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5 / shovel 0.5（原版 hi-res 图按 0.5 倍画）。</summary>
     public float? DropScale { get; set; }
 
-    /// <summary>非 seed 掉落中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel 20，其余沿用包中心 25）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38：hi_res 116 宽×0.5 以 coin+(−20,−20) 为未缩放锚点，rect x=+9..+67；其余沿用包中心 25）。</summary>
     public float? DropOffsetX { get; set; }
 
-    /// <summary>非 seed 掉落中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel 20，其余沿用包中心 35）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=42.5：hi_res 125 高×0.5，rect y=+11.25..+73.75；其余沿用包中心 35）。</summary>
     public float? DropOffsetY { get; set; }
 
     /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
@@ -523,8 +541,8 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
         : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", _ => string.Empty };
     [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
-    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind == "shovel" ? 20f : 25f);
-    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind == "shovel" ? 20f : 35f);
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind == "shovel" ? 38f : 25f);
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind == "shovel" ? 42.5f : 35f);
     [JsonIgnore] public string EffectiveDropPickupEffect
     {
         get
@@ -1038,6 +1056,88 @@ public sealed class LevelReadySetPlantDefinition
     public int SubtitleY { get; set; } = 390;
 }
 
+/// <summary>通用 weighted-pool 传送带配置；算法由 LevelRuntime.Conveyor 驱动，池/权重/时序全部走数据。</summary>
+public sealed class LevelConveyorDefinition
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>true = 免费无冷却、不画阳光金额（conveyor 默认行为）。</summary>
+    public bool Free { get; set; } = true;
+
+    /// <summary>传送带最大卡数（原版 10）。</summary>
+    public int SlotCapacity { get; set; } = 10;
+
+    /// <summary>开局直接放入的卡（1-5: [WALL_NUT]；1-10: []）。</summary>
+    public List<string> InitialCards { get; set; } = new();
+
+    /// <summary>SCENE_PLAYING 开始后第一张生成前的等待 tick（1-5: 400；1-10: 200）。</summary>
+    public int StartCountdownTicks { get; set; } = 200;
+
+    /// <summary>生成间隔倍率（原版 mConveyorSpeedMultiplier；1-5/1-10 = 1）。</summary>
+    public double SpeedMultiplier { get; set; } = 1.0;
+
+    /// <summary>按当前在带卡数决定下一张生成间隔（原版 400/425/500/1000）。</summary>
+    public LevelConveyorSpawnIntervalsDefinition SpawnIntervalTicks { get; set; } = new();
+
+    /// <summary>加权抽卡池（cardId → 基础权重）。</summary>
+    public List<LevelConveyorPoolEntryDefinition> Pool { get; set; } = new();
+
+    /// <summary>池项数 &gt;2 时的拥挤权重规则（1-10: 同种卡≥3→权重5，≥4→权重1）。null=不启用。</summary>
+    public LevelConveyorCrowdRuleDefinition? CrowdWeightRule { get; set; }
+
+    /// <summary>池项数 &gt;2 且未命中拥挤规则时，候选等于上一张则权重整除 2（1-10: true）。</summary>
+    public bool LastCardHalfWeight { get; set; }
+
+    /// <summary>新卡初始右移偏移（原版 515 − 51*n）。</summary>
+    public double EntryOffsetX { get; set; } = 515;
+
+    public double SpacingPx { get; set; } = 51;
+
+    /// <summary>每多少 tick 所有卡的 offsetX 左移 1px（原版 CONVEYOR_SPEED=4）。</summary>
+    public int SlideTicksPerPixel { get; set; } = 4;
+}
+
+public sealed class LevelConveyorSpawnIntervalsDefinition
+{
+    public List<LevelConveyorIntervalRuleDefinition> ByOnBeltCount { get; set; } = new();
+}
+
+public sealed class LevelConveyorIntervalRuleDefinition
+{
+    /// <summary>在带卡数 &lt;= Max 时采用该间隔（按列表顺序第一条匹配）。</summary>
+    public int Max { get; set; }
+    public int Ticks { get; set; }
+}
+
+public sealed class LevelConveyorPoolEntryDefinition
+{
+    /// <summary>CardCatalog canonical cardId（如 WALL_NUT / EXPLODE_O_NUT）。</summary>
+    public string CardId { get; set; } = string.Empty;
+    public int Weight { get; set; }
+}
+
+public sealed class LevelConveyorCrowdRuleDefinition
+{
+    /// <summary>带上的同种卡数量 ≥ 此值时权重改为 5。</summary>
+    public int MinCountFor5 { get; set; } = 3;
+    /// <summary>带上的同种卡数量 ≥ 此值时权重改为 1（优先于 MinCountFor5）。</summary>
+    public int MinCountFor1 { get; set; } = 4;
+}
+
+/// <summary>Wall-nut Bowling 规则参数。缺省值即原版 1-5 的通用规则。</summary>
+public sealed class LevelWallnutBowlingDefinition
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>可落卡的列；原版 1-5 仅 0..2。空 = 全部列。</summary>
+    public List<int> AllowedColumns { get; set; } = new() { 0, 1, 2 };
+
+    public bool ShowStripe { get; set; } = true;
+    public string StripeTexture { get; set; } = "Wallnut_bowlingstripe.png";
+    public int StripeX { get; set; } = 268;
+    public int StripeY { get; set; } = 77;
+}
+
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>
 public static class LevelVocab
 {
@@ -1045,7 +1145,13 @@ public static class LevelVocab
 
     public static readonly string[] LevelTypes = { "adventure", "tutorial" };
 
-    public static readonly string[] SeedBankModes = { "locked", "auto", "chooser" };
+    public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
+
+    /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
+    public static readonly string[] MinigameModes = { "wallnut_bowling" };
+
+    /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
+    public static readonly string[] ConveyorModes = { "weighted_pool" };
 
     /// <summary>选卡策略名：产品默认 unlock-count / 零售原版 first-time。见 <see cref="SeedChooserPolicy"/>。</summary>
     public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;

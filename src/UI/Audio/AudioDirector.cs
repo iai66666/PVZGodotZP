@@ -218,6 +218,17 @@ public partial class AudioDirector : Node
         ["reverse_explosion"] = new(new[] { "reverse_explosion.ogg" }, -5f),
         ["juicy"] = new(new[] { "juicy.ogg" }, -8f, 0.02f),
         ["chomp_soft"] = new(new[] { "chompsoft.ogg" }, -7f, 0.04f),
+        // r39: potato mine (source-13-14.md §6.3): rise plays FOLEY_DIRT_RISE (dirt_rise.ogg);
+        // DoSpecial seed4 plays PlaySample(SOUND_POTATO_MINE) (potato_mine.ogg from the EN pack).
+        ["dirt_rise"] = new(new[] { "dirt_rise.ogg" }, -6f),
+        ["potato_mine"] = new(new[] { "potato_mine.ogg" }, -3f),
+        // r39: Wall-nut Bowling foley (source-15-110.md §2.2): bowling.ogg (roll),
+        // bowlingimpact.ogg (normal hit), bowlingimpact2.ogg (Explode-o-nut explosion),
+        // plastichit.ogg (cone/bucket helmet hit). Assets copied into startup_slice/sounds.
+        ["bowling"] = new(new[] { "bowling.ogg" }, -7f),
+        ["bowlingimpact"] = new(new[] { "bowlingimpact.ogg" }, -5f),
+        ["bowlingimpact2"] = new(new[] { "bowlingimpact2.ogg" }, -4f),
+        ["plastichit"] = new(new[] { "plastichit.ogg" }, -5f),
         ["scream"] = new(new[] { "scream.ogg" }, -3f),
         ["newspaper_rip"] = new(new[] { "newspaper_rip.ogg" }, -7f),
         ["mower"] = new(new[] { "lawnmower.ogg" }, -4f),
