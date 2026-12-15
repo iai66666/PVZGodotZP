@@ -345,8 +345,10 @@ public class ActorRuntimeTests
         for (var i = 0; i < 200; i++)
         {
             var actor = ActorSimulation.Spawn(catalog, zombie, i, 780f, 280f, 2, 0, true, host);
-            // Spawn order: variant (!Rand(5)) first, then WalkerComponent's speed range draw.
+            // Spawn order: variant (!Rand(5)) first, then Zombie::Initialize PickRandomSpeed,
+            // StartWalkAnim PickRandomSpeed (the kept value), then Rand(2) clip selection.
             var expectedVariant = reference.NextBelow(5) == 0;
+            reference.NextFloatRange(0.37f - 0.23f);
             reference.NextFloatRange(0.37f - 0.23f);
             reference.NextBelow(2); // StartWalkAnim walk2/walk variant
             Assert.Equal(expectedVariant, actor.Variant);
@@ -528,7 +530,8 @@ public class ActorRuntimeTests
         Assert.Equal(180, zombie.VaultElapsedTicks);
         Assert.Equal(0, zombie.VaultTicks);
         var expectedLand = triggerX - 180f * expectedVelocity - 150f; // mPosX -= mVelX; loop-end -150
-        Assert.Equal(expectedLand, zombie.X, 2);
+        // 180 repeated float subtractions leave a few thousandths of drift from the closed form.
+        Assert.Equal(expectedLand, zombie.X, 1);
         Assert.InRange(zombie.X, 429.5f, 430.2f); // plant.X -70 (+ tiny ceil-duration overshoot)
         Assert.InRange(zombie.Speed, 0.23f, 0.37f);
         Assert.Equal("anim_walk", zombie.WalkAnimation);

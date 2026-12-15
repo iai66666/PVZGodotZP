@@ -165,9 +165,13 @@ public class ZombieEatingDeathR23Tests
         var walk = def.Walk!;
         if (walk.FrameCount > 0)
         {
-            // WalkerComponent.OnSpawn: PickRandomSpeed, then RollWalkAnimation.
+            // Zombie::Initialize PickRandomSpeed, then LoadReanim -> StartWalkAnim(0)
+            // PickRandomSpeed (the kept value), then Rand(2) for the walk clip.
             if (def.SpeedMax > def.SpeedMin)
+            {
                 reference.NextFloatRange(def.SpeedMax - def.SpeedMin);
+                reference.NextFloatRange(def.SpeedMax - def.SpeedMin);
+            }
             if (!string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
                 reference.NextBelow(2);
         }

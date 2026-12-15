@@ -17,9 +17,10 @@ public enum GroundShadowKind
 {
     /// <summary>
     /// Zombie::DrawShadow normal branch: world top-left (mPosX+23, mPosY+92) for scale 1. The
-    /// bridge supplies actor-local anchors (state.X + shadow.offsetX, state.Y + shadow.offsetY);
-    /// for Z_01..Z_04 that is (+8,+100), because state is the reanim overlay origin at
-    /// (mPosX+15, mPosY-8) (Zombie::UpdateReanim FUN_0052C310). Ground layer below every actor.
+    /// bridge supplies world anchors: state.X/Y stays logical raw mPos and the actor data's
+    /// visualRootOffset (r42: +15,-8 = Zombie::UpdateReanim FUN_0052C310 body overlay origin)
+    /// plus actor-local shadow offset (+8,+100 for Z_01..Z_04) gives mPos+(23,92). The ground
+    /// layer draws below every actor and is never parented to the moving Sprite.
     /// </summary>
     Zombie,
     /// <summary>

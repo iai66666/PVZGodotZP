@@ -274,7 +274,8 @@ public static class ActorSimulation
             (int)DamageFlags.Burn));
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.AshDeath, actor.Handle, actor.ActorId, 0, (int)MathF.Round(rate * 1000f), 0, 0,
-            actor.X + profile.OffsetX, actor.Y + profile.OffsetY, (int)DamageFlags.Burn));
+            actor.X + actor.Definition.VisualRootOffsetX + profile.OffsetX,
+            actor.Y + actor.Definition.VisualRootOffsetY + profile.OffsetY, (int)DamageFlags.Burn));
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;

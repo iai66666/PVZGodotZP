@@ -241,7 +241,8 @@ public class ZombieR6Tests
             // The gait re-roll must consume exactly the original two draws (speed then clip).
             var reference = new Mt19937(seed);
             reference.NextBelow(5); // Board::AddZombieInRow variant roll
-            reference.NextFloatRange(0.37f - 0.23f); // WalkerComponent.OnSpawn speed
+            reference.NextFloatRange(0.37f - 0.23f); // Zombie::Initialize PickRandomSpeed
+            reference.NextFloatRange(0.37f - 0.23f); // StartWalkAnim PickRandomSpeed (kept)
             reference.NextBelow(2); // StartWalkAnim clip
             var expectedSpeed = 0.23f + (float)reference.NextFloatRange(0.14);
             var expectedClip = reference.NextBelow(2) == 0 ? "anim_walk2" : "anim_walk";

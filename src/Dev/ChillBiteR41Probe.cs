@@ -144,6 +144,8 @@ public partial class ChillBiteR41Probe : Node2D
         var lastHealth = plantState.Health;
         var chilled = false;
         var chillTick = -1;
+        var chillAtTick = -1;
+        var ageAtChill = -1;
         var expiryTick = -1;
         var bitesAtChill = -1;
         var warmGapsAtChill = new List<int>();
@@ -162,17 +164,23 @@ public partial class ChillBiteR41Probe : Node2D
                 hpDeltas.Add(lastHealth - hp);
                 lastHealth = hp;
             }
-            if (!chilled && bites.Count >= 3)
+            // r42: do not chill on the aligned age-16 bite. Wait two warm ticks to age 18
+            // (18 % 8 == 2) so this exercises the mZombieAge phase rule instead of a
+            // countdown that happens to line up with a multiple of 8.
+            if (!chilled && chillAtTick < 0 && bites.Count >= 3)
+                chillAtTick = bt + 2;
+            if (!chilled && chillAtTick >= 0 && bt >= chillAtTick)
             {
                 warmGapsAtChill = Gaps(bites);
                 var newlyChilled = combat.ApplyChillToActor(zombieHandle, 1000, 0.4f);
-                Check("real ActorSceneBridge.ApplyChillToActor(handle,1000,0.4) first chill returns true", newlyChilled,
+                Check("real ActorSceneBridge.ApplyChillToActor(handle,1000,0.4) first mid-period chill returns true", newlyChilled,
                     $"chillTick={bt} zombieHandle={zombieHandle} bittenCount={bites.Count} plantHp={hp}");
                 Check("live zombie state after chill: ChilledTicks=1000, ChillSpeedFactor=0.4, still eating",
                     zombieState.ChilledTicks == 1000 && Math.Abs(zombieState.ChillSpeedFactor - 0.4f) < 0.0001f && zombieState.Phase == ActorPhase.Attacking,
                     $"chilled={zombieState.ChilledTicks} speedFactor={zombieState.ChillSpeedFactor} phase={zombieState.Phase} cooldown={zombieState.AttackCooldown}");
                 chilled = true;
                 chillTick = bt;
+                ageAtChill = zombieState.AgeTicks;
                 bitesAtChill = bites.Count;
                 speedAtChill = zombieState.Speed;
                 walkRateAtChill = zombieState.WalkRateFps;
@@ -196,20 +204,22 @@ public partial class ChillBiteR41Probe : Node2D
         Check("real runtime: every bite removes exactly 4 HP from the real Wall-nut actor (data eatDamage)",
             hpDeltas.Count > 0 && hpDeltas.All(d => d == 4) && plantState.Health == 4000 - 4 * bites.Count,
             $"deltas=[{string.Join(",", hpDeltas.Distinct())}] health={plantState.Health} bites={bites.Count}");
-        Check("chill applied right after a bite: next bite is exactly +8 ticks (was +4 warm)",
-            bitesAtChill >= 0 && bitesAtChill < bites.Count && bites[bitesAtChill] == chillTick + 8,
-            $"chillTick={chillTick} nextBite={(bitesAtChill >= 0 && bitesAtChill < bites.Count ? bites[bitesAtChill] : -1)} bitesAtChill={bitesAtChill}");
+        var expectedFirstChilled = ((ageAtChill / 8) + 1) * 8;
+        Check("chill applied mid-period at age 18: next bite is the next mZombieAge%8==0 (24), not a rescaled +4 countdown (22)",
+            bitesAtChill >= 0 && bitesAtChill < bites.Count && bites[bitesAtChill] == expectedFirstChilled && bites[bitesAtChill] == 24 && chillTick + 6 == 24,
+            $"chillTick={chillTick} ageAtChill={ageAtChill} nextBite={(bitesAtChill >= 0 && bitesAtChill < bites.Count ? bites[bitesAtChill] : -1)} expected={expectedFirstChilled} bitesAtChill={bitesAtChill}");
         var chilledSlice = bitesAtChill >= 0 ? bites.Skip(bitesAtChill).Where(t => t < expiryTick).ToList() : new List<int>();
         var chilledGaps = Gaps(chilledSlice);
         Check("real runtime chilled cadence: every full bite-to-bite gap between chill and expiry is 8 ticks",
-            chilledSlice.Count >= 100 && chilledGaps.Count > 0 && chilledGaps.All(g => g == 8),
+            chilledSlice.Count >= 100 && chilledGaps.Count > 0 && chilledGaps.All(g => g == 8) && chilledSlice.All(t => t % 8 == 0),
             $"chilledBites={chilledSlice.Count} gapsDistinct=[{string.Join(",", chilledGaps.Distinct())}] first={chilledSlice.FirstOrDefault()} last={chilledSlice.LastOrDefault()}");
         Check("real runtime natural chill expiry at exactly chillTick+1000 ticks", expiryTick == chillTick + 1000,
             $"chillTick={chillTick} expiryTick={expiryTick} delta={(expiryTick >= 0 && chillTick >= 0 ? expiryTick - chillTick : -1)}");
         var afterExpiry = bites.Where(t => t >= expiryTick).ToList();
         var afterGaps = Gaps(afterExpiry);
-        Check("real runtime after thaw: first bite within 4 ticks of expiry and every following gap is 4 ticks",
-            expiryTick > 0 && afterExpiry.Count >= 6 && afterExpiry[0] - expiryTick >= 0 && afterExpiry[0] - expiryTick <= 4 && afterGaps.All(g => g == 4),
+        var expectedFirstWarm = ((expiryTick + 3) / 4) * 4;
+        Check("thaw at age 1018 (18+1000, age%4==2): no bite on expiry tick; next mZombieAge%4==0 is 1020 and every following gap is 4 ticks",
+            expiryTick > 0 && afterExpiry.Count >= 6 && afterExpiry[0] == expectedFirstWarm && afterExpiry[0] == expiryTick + 2 && afterGaps.All(g => g == 4) && afterExpiry.All(t => t % 4 == 0),
             $"afterExpiry=[{string.Join(",", afterExpiry)}] gaps=[{string.Join(",", afterGaps)}] firstDelta={(afterExpiry.Count > 0 ? afterExpiry[0] - expiryTick : -1)}");
         Check("real runtime post-thaw bite count in first 40 ticks is ~10 (4-tick cadence, not 8)",
             bites.Count(t => t >= expiryTick && t <= expiryTick + 40) >= 9,
@@ -226,8 +236,9 @@ public partial class ChillBiteR41Probe : Node2D
         var bitesAtRechill = bites.Count;
         var rechilled = combat.ApplyChillToActor(zombieHandle, 1000, 0.4f);
         var rechillTick = (int)runtime.BattleTick;
+        var ageAtRechill = zombieState.AgeTicks;
         Check("real bridge ApplyChillToActor after thaw returns true (new 0->positive transition)", rechilled && zombieState.ChilledTicks == 1000,
-            $"newlyChilled={rechilled} chilled={zombieState.ChilledTicks} rechillTick={rechillTick}");
+            $"newlyChilled={rechilled} chilled={zombieState.ChilledTicks} rechillTick={rechillTick} ageAtRechill={ageAtRechill}");
         for (var i = 0; i < 32 && runtime.Phase == LevelPhase.Battle; i++)
         {
             runtime.Step();
@@ -241,10 +252,11 @@ public partial class ChillBiteR41Probe : Node2D
         }
         var rechilledBites = bites.Skip(bitesAtRechill).ToList();
         var rechilledGaps = Gaps(rechilledBites);
-        Note($"rechillTick={rechillTick} rechilledBites=[{string.Join(",", rechilledBites)}] gaps=[{string.Join(",", rechilledGaps)}]");
-        Check("re-chilled real runtime: first bite at +8 and every gap 8 ticks again, still 4 HP per bite",
-            rechilledBites.Count >= 3 && rechilledBites[0] == rechillTick + 8 && rechilledGaps.All(g => g == 8) && hpDeltas.All(d => d == 4),
-            $"first={rechilledBites.FirstOrDefault()} expected={rechillTick + 8} gaps=[{string.Join(",", rechilledGaps)}]");
+        var expectedFirstRechilled = ((ageAtRechill / 8) + 1) * 8;
+        Note($"rechillTick={rechillTick} ageAtRechill={ageAtRechill} rechilledBites=[{string.Join(",", rechilledBites)}] gaps=[{string.Join(",", rechilledGaps)}]");
+        Check("re-chilled mid-period at age 1058 (age%8==2): next bite is the next mZombieAge%8==0 at 1064, then every gap is 8 ticks, still 4 HP per bite",
+            rechilledBites.Count >= 3 && rechilledBites[0] == expectedFirstRechilled && rechilledBites[0] == 1064 && rechilledGaps.All(g => g == 8) && rechilledBites.All(t => t % 8 == 0) && hpDeltas.All(d => d == 4),
+            $"first={rechilledBites.FirstOrDefault()} expected={expectedFirstRechilled} gaps=[{string.Join(",", rechilledGaps)}]");
     }
 
     /// <summary>

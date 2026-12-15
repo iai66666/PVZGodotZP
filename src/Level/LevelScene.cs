@@ -1138,8 +1138,9 @@ public partial class LevelScene : Control
         var state = _houseEntryActor.State;
         if (state.Definition.Shadow is not { } shadow)
             return source;
-        var shadowX = state.X + shadow.OffsetX;
-        var shadowY = state.Y + shadow.OffsetY;
+        // r42: GroundShadowLayer anchors are state + visual-root offset + shadow offset.
+        var shadowX = state.Definition.GroundShadowWorldX(state.X);
+        var shadowY = state.Definition.GroundShadowWorldY(state.Y);
         List<GroundShadowItem>? filtered = null;
         for (var i = 0; i < source.Count; i++)
         {
@@ -7128,8 +7129,8 @@ public partial class LevelScene : Control
         var shadowSource = _houseShadowLayer?.Source;
         var shadowFiltered = shadowSource != null && _houseShadowOriginalSource != null && houseActor != null &&
             !shadowSource().Any(item => item.Kind == GroundShadowKind.Zombie &&
-                Math.Abs(item.X - (houseActor.State.X + (houseActor.State.Definition.Shadow?.OffsetX ?? 0f))) < 0.02f &&
-                Math.Abs(item.Y - (houseActor.State.Y + (houseActor.State.Definition.Shadow?.OffsetY ?? 0f))) < 0.02f);
+                Math.Abs(item.X - houseActor.State.Definition.GroundShadowWorldX(houseActor.State.X)) < 0.02f &&
+                Math.Abs(item.Y - houseActor.State.Definition.GroundShadowWorldY(houseActor.State.Y)) < 0.02f);
         Check("cutscene shadow source excludes only the walk-in zombie (removed once it is clipped)",
             shadowFiltered);
         while (_runtime.HouseEntryTicks < 3500 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)

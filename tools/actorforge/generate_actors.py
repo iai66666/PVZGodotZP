@@ -196,6 +196,17 @@ ZOMBIE_VISUALS = {
 ZOMBIE_IMPLEMENTED = {"ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "FLAG_ZOMBIE",
                       "POLE_VAULTING_ZOMBIE", "SCREEN_DOOR_ZOMBIE", "FOOTBALL_ZOMBIE"}
 
+# Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0): the body reanim overlay
+# world origin is (mPosX+15, mPosY-8) at scale 1, altitude 0, while the logical Actor state
+# stays at raw mPos (hit rectangles / collision unchanged). Every one of the 33 zombie
+# definitions carries this same visual-root offset; plants never get one. The ground-layer
+# shadow and charred corpse resolve state + visualRootOffset + their actor-local offsets.
+ZOMBIE_VISUAL_ROOT_OFFSET = {
+    "x": 15.0,
+    "y": -8.0,
+    "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42.",
+}
+
 # Original PickRandomSpeed ranges (docs/PRESENTATION_FIDELITY_V2.md §2).
 ZOMBIE_SPEED = {
     "ZOMBIE": (0.30, 0.23, 0.37),
@@ -529,6 +540,7 @@ def main() -> None:
             "kind": "zombie",
             "legacyId": name,
             "legacyIndex": zombie["typeIndex"],
+            "visualRootOffset": dict(zombie.get("visualRootOffset", ZOMBIE_VISUAL_ROOT_OFFSET)),
             "displayNameKey": name,
             "health": zombie["bodyHealth"],
             "damage": 4,

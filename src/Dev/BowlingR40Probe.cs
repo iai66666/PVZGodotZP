@@ -42,6 +42,8 @@ public partial class BowlingR40Probe : Node
     private int _checks;
     private int _failures;
     private int _captures;
+    private int _skipped;
+    private bool _canCaptureFrames;
 
     private static T? Field<T>(object target, string name) where T : class =>
         target.GetType().GetField(name, Flags)?.GetValue(target) as T;
@@ -73,7 +75,11 @@ public partial class BowlingR40Probe : Node
         _profileDir = _profileDir.Replace('\\', '/');
         Directory.CreateDirectory(AbsolutePath(_outDir));
         Directory.CreateDirectory(AbsolutePath(_profileDir));
-        GD.Print($"R40 BOWLING PROBE ready out={_outDir} profiles={_profileDir}");
+        // --headless uses Godot's dummy renderer: runtime state is real, but viewport textures
+        // do not exist. Keep pixel-only assertions for rendered runs and report them as skipped,
+        // never as passes, when there is no viewport to sample.
+        _canCaptureFrames = !string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+        GD.Print($"R40 BOWLING PROBE ready out={_outDir} profiles={_profileDir} display={DisplayServer.GetName()} viewportCapture={_canCaptureFrames}");
         _ = RunAsync();
     }
 
@@ -99,6 +105,12 @@ public partial class BowlingR40Probe : Node
             _failures++;
             GD.PrintErr($"R40 BOWLING CHECK FAIL {message}");
         }
+    }
+
+    private void Skip(string message)
+    {
+        _skipped++;
+        GD.Print($"R40 BOWLING SKIP {message}");
     }
 
     private static bool Near(float a, float b, float tolerance = 0.001f) => MathF.Abs(a - b) <= tolerance;
@@ -150,9 +162,15 @@ public partial class BowlingR40Probe : Node
         await NextFrames(2);
     }
 
-    private async Task<Image> CaptureAsync(LevelScene level, string? fileName)
+    private async Task<Image?> CaptureAsync(LevelScene level, string? fileName)
     {
         await NextFrames(2);
+        if (!_canCaptureFrames)
+        {
+            if (fileName != null)
+                GD.Print($"R40 BOWLING SHOT skipped {fileName} (display={DisplayServer.GetName()} has no viewport texture)");
+            return null;
+        }
         var image = GetViewport().GetTexture().GetImage()
                     ?? throw new InvalidOperationException("viewport image null");
         if (image.GetWidth() != 800 || image.GetHeight() != 600)
@@ -169,15 +187,17 @@ public partial class BowlingR40Probe : Node
         return image;
     }
 
-    private async Task<(int changed, int redDominant)> StripePixelDiffAsync(LevelScene level, LevelRuntime runtime)
+    private async Task<(int changed, int redDominant)?> StripePixelDiffAsync(LevelScene level, LevelRuntime runtime)
     {
+        if (!_canCaptureFrames)
+            return null;
         // Toggle only the runtime mShowBowlingLine bool, capture both states in the same
         // frozen frame, and compare the stripe rectangle (268,77,22,502) in 800x600 space.
         var camera = runtime.CameraX;
         var left = (int)MathF.Round(268 - camera);
-        var withLine = await CaptureAsync(level, null);
+        var withLine = (await CaptureAsync(level, null))!;
         SetField(runtime, "_bowlingLineVisible", false);
-        var withoutLine = await CaptureAsync(level, null);
+        var withoutLine = (await CaptureAsync(level, null))!;
         SetField(runtime, "_bowlingLineVisible", true);
         await NextFrames(2);
         var changed = 0;
@@ -199,16 +219,18 @@ public partial class BowlingR40Probe : Node
         return (changed, redDominant);
     }
 
-    private async Task<(int changed, int darker)> ShadowPixelDiffAsync(LevelScene level, LevelRuntime runtime)
+    private async Task<(int changed, int darker)?> ShadowPixelDiffAsync(LevelScene level, LevelRuntime runtime)
     {
+        if (!_canCaptureFrames)
+            return null;
         var layer = Field<LevelDrawLayer>(level, "_bowlingShadowLayer")!;
         var nut = runtime.BowlingNuts[0];
         var config = runtime.WallnutBowlingConfig;
         var left = (int)MathF.Round(nut.X + config.ShadowOffsetX);
         var top = (int)MathF.Round(nut.Y - 3f + config.ShadowOffsetY);
-        var withShadow = await CaptureAsync(level, null);
+        var withShadow = (await CaptureAsync(level, null))!;
         layer.Visible = false;
-        var withoutShadow = await CaptureAsync(level, null);
+        var withoutShadow = (await CaptureAsync(level, null))!;
         layer.Visible = true;
         await NextFrames(2);
         var changed = 0;
@@ -245,7 +267,7 @@ public partial class BowlingR40Probe : Node
         try
         {
             await Scenario15Async();
-            GD.Print($"R40 BOWLING PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures} captures={_captures}");
+            GD.Print($"R40 BOWLING PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures} skipped={_skipped} captures={_captures}");
             GetTree().Quit(_failures == 0 ? 0 : 1);
         }
         catch (Exception exception)
@@ -310,9 +332,17 @@ public partial class BowlingR40Probe : Node
             $"intro tick 500 camera={runtime.CameraX:F1} phase={runtime.Phase}");
         Check(runtime.BowlingStripeVisible, "stripe still visible during Crazy Dave intro");
         await CaptureAsync(level, "01_intro_tick500_crazy_dave_stripe.png");
-        var (introChanged, introRed) = await StripePixelDiffAsync(level, runtime);
-        Check(introChanged > 200 && introRed * 2 >= introChanged,
-            $"stripe is painted in the Intro backdrop at (268,77) [changed={introChanged} red={introRed}]");
+        var introDiff = await StripePixelDiffAsync(level, runtime);
+        if (introDiff is { } introPixels)
+        {
+            var (introChanged, introRed) = introPixels;
+            Check(introChanged > 200 && introRed * 2 >= introChanged,
+                $"stripe is painted in the Intro backdrop at (268,77) [changed={introChanged} red={introRed}]");
+        }
+        else
+        {
+            Skip("Intro stripe pixel-diff assertion (needs rendered viewport; runtime BowlingStripeVisible checks still ran)");
+        }
 
         // ---- Intro end -> lawn lay (mower tail) -> product ReadySetPlant (lead override) -> Battle at 8380.
         runtime.SeekTo(runtime.IntroEndTick);
@@ -350,9 +380,17 @@ public partial class BowlingR40Probe : Node
             "battle music is not mainmusic / not the 50.050635 day-tune loop offset");
         Check(runtime.BowlingStripeVisible, "stripe visible in Battle");
         await CaptureAsync(level, "02_battle_start_stripe.png");
-        var (battleChanged, battleRed) = await StripePixelDiffAsync(level, runtime);
-        Check(battleChanged > 200 && battleRed * 2 >= battleChanged,
-            $"stripe painted in Battle backdrop [changed={battleChanged} red={battleRed}]");
+        var battleDiff = await StripePixelDiffAsync(level, runtime);
+        if (battleDiff is { } battlePixels)
+        {
+            var (battleChanged, battleRed) = battlePixels;
+            Check(battleChanged > 200 && battleRed * 2 >= battleChanged,
+                $"stripe painted in Battle backdrop [changed={battleChanged} red={battleRed}]");
+        }
+        else
+        {
+            Skip("Battle stripe pixel-diff assertion (needs rendered viewport; runtime BowlingStripeVisible checks still ran)");
+        }
 
         // ---- Card bank / real selection.
         Check(runtime.BattleCards.Count == 1 && runtime.BattleCards[0].CardId == "WALL_NUT",
@@ -425,9 +463,17 @@ public partial class BowlingR40Probe : Node
               shadowTex != null && shadowTex.GetWidth() == 86 && shadowTex.GetHeight() == 36,
             $"generic plant shadow data: plantshadow.png 86x36 at root+(-3,+51) (tex={shadowTex?.GetSize()})");
         await CaptureAsync(level, "04_wallnut_launched_frame43.png");
-        var (shadowChanged, shadowDarker) = await ShadowPixelDiffAsync(level, runtime);
-        Check(shadowChanged > 100 && shadowDarker * 2 >= shadowChanged,
-            $"86x36 ground shadow painted at root+(-3,+51) before the body [changed={shadowChanged} darker={shadowDarker}]");
+        var shadowDiff = await ShadowPixelDiffAsync(level, runtime);
+        if (shadowDiff is { } shadowPixels)
+        {
+            var (shadowChanged, shadowDarker) = shadowPixels;
+            Check(shadowChanged > 100 && shadowDarker * 2 >= shadowChanged,
+                $"86x36 ground shadow painted at root+(-3,+51) before the body [changed={shadowChanged} darker={shadowDarker}]");
+        }
+        else
+        {
+            Skip("Shadow paint pixel-diff assertion (needs rendered viewport; texture/offset/layer-order checks still ran and live anchor/no-rotation checks follow)");
+        }
 
         // ---- Per-tick velocity / clock against the real _ground track.
         var definitionWallnut = runtime.Assets.Reanim("Wallnut");
@@ -436,15 +482,38 @@ public partial class BowlingR40Probe : Node
               Near(faceTrack.Frames[43].Kx, 0f) && Near(faceTrack.Frames[49].Kx, 180f) && Near(faceTrack.Frames[55].Kx, 360f),
             "Wallnut.json _ground + anim_face tracks available; anim_face kx 0@43 180@49 360@55");
         var rate = nut.RateFps;
+        var nutLayer = Field<Node2D>(level, "_bowlingNutLayer")!;
         var xFormulasOk = 0;
         var clockOk = 0;
         var deltas = new List<float>();
         var observedGlobalFrames = new HashSet<int>();
-        var minRotationSeen = 0f;
+        var minSignedRotationSeen = 0f;
+        var maxClockwiseRotationSeen = 0f;
+        var totalClockwiseRotation = 0f;
+        var clockwiseStepsOk = 0;
+        var liveVisualSamples = 0;
+        var liveRootPositionsOk = 0;
+        var liveUnrotatedTransformsOk = 0;
+        var liveFaceOriginsNonZero = 0;
+        var finalLiveCursor = 0f;
+        var finalLiveGlobalFrame = 0;
+        var finalLiveFaceOrigin = Vector2.Zero;
         var startX = nut.X;
-        const int velocityTicks = 240; // > two loops at 12..18 fps
-        for (var tick = 0; tick < velocityTicks; tick++)
+        const float nutExitX = 800f;
+        // At the slowest valid rate (12 fps) the nut crosses the 800 px exit in about 267 ticks.
+        // 480 leaves ample headroom for higher random rates and is a failure guard, not a stop point.
+        const int rollTickLimit = 480;
+        var previousClockwiseRotation = Mathf.PosMod(
+            Mathf.RadToDeg(player.GetTrackTransform("anim_face").X.Angle()), 360f);
+        var rollTicks = 0;
+        var removedTick = -1;
+        var removalX = 0f;
+        var lastPreRemovalX = 0f;
+        var unexpectedNodeLoss = false;
+        while (rollTicks < rollTickLimit)
         {
+            if (!runtime.BowlingNuts.Any(n => ReferenceEquals(n, nut)))
+                break;
             var timeBefore = nut.AnimTime;
             var xBefore = nut.X;
             var pos = timeBefore * 12f;
@@ -452,43 +521,96 @@ public partial class BowlingR40Probe : Node
             var after = Math.Min(before + 1, 12);
             var expectedDelta = -(groundTrack!.Frames[43 + after].X - groundTrack.Frames[43 + before].X) * 0.01f * rate;
             runtime.Step();
+            rollTicks++;
             var actualDelta = nut.X - xBefore;
             deltas.Add(actualDelta);
             if (Near(actualDelta, expectedDelta, 0.0005f)) xFormulasOk++;
             var expectedTime = timeBefore + rate * 0.01f / 13f;
             if (expectedTime >= 1f) expectedTime -= 1f;
             if (Near(nut.AnimTime, expectedTime, 0.000002f)) clockOk++;
+            // The nut moves once more on its exit tick and is then removed from runtime.Nuts.
+            var removedThisTick = !runtime.BowlingNuts.Any(n => ReferenceEquals(n, nut));
             // Drive the scene mirror exactly as _Process does, without letting the runtime advance again.
             Call(level, "SyncBowlingNutNodes");
-            player = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")!.TryGetValue(nut.Id, out var currentPlayer)
-                ? currentPlayer : player;
+            if (removedThisTick)
+            {
+                removedTick = rollTicks;
+                removalX = nut.X;
+                lastPreRemovalX = xBefore;
+                break;
+            }
+            var nutNodes = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")!;
+            if (!nutNodes.TryGetValue(nut.Id, out var currentPlayer) || !GodotObject.IsInstanceValid(currentPlayer))
+            {
+                unexpectedNodeLoss = true;
+                break;
+            }
+            player = currentPlayer;
+            liveVisualSamples++;
             observedGlobalFrames.Add(player.CurrentGlobalFrame);
-            var rotation = Mathf.RadToDeg(player.GetTrackTransform("anim_face").X.Angle());
-            // BuildMatrix(kx): X axis angle is -kx (clockwise). Track the span across the loop.
-            minRotationSeen = MathF.Min(minRotationSeen, rotation);
-            if (tick == 44)
+            var faceTransform = player.GetTrackTransform("anim_face");
+            var signedRotation = Mathf.RadToDeg(faceTransform.X.Angle());
+            minSignedRotationSeen = MathF.Min(minSignedRotationSeen, signedRotation);
+            // Vector2.Angle wraps at +/-180 deg. Normalize it to clockwise kx in [0,360) and
+            // unwrap the per-tick step so passing the tail of the 360-degree spin cannot look
+            // like a failed >180-degree rotation solely because of sampling near the branch cut.
+            var clockwiseRotation = Mathf.PosMod(signedRotation, 360f);
+            var clockwiseStep = Mathf.PosMod(clockwiseRotation - previousClockwiseRotation + 180f, 360f) - 180f;
+            if (clockwiseStep > 0f && clockwiseStep < 15f)
+                clockwiseStepsOk++;
+            totalClockwiseRotation += clockwiseStep;
+            previousClockwiseRotation = clockwiseRotation;
+            maxClockwiseRotationSeen = MathF.Max(maxClockwiseRotationSeen, clockwiseRotation);
+            if (Near(player.Position.X, nut.X) && Near(player.Position.Y, nut.Y - 3f))
+                liveRootPositionsOk++;
+            if (Near(player.Rotation, 0f) && Near(player.Scale.X, 1f) && Near(player.Scale.Y, 1f) &&
+                Near(nutLayer.Rotation, 0f) && Near(nutLayer.Scale.X, 1f) && Near(nutLayer.Scale.Y, 1f) &&
+                Near(shadowLayer!.Position.X, 0f) && Near(shadowLayer.Position.Y, 0f) && Near(shadowLayer.Rotation, 0f) &&
+                Near(shadowLayer.Scale.X, 1f) && Near(shadowLayer.Scale.Y, 1f))
+                liveUnrotatedTransformsOk++;
+            finalLiveCursor = player.Cursor;
+            finalLiveGlobalFrame = player.CurrentGlobalFrame;
+            finalLiveFaceOrigin = faceTransform.Origin;
+            if (faceTransform.Origin != Vector2.Zero)
+                liveFaceOriginsNonZero++;
+            if (rollTicks == 45)
                 await CaptureAsync(level, "05_wallnut_mid_roll_timeline_pose.png");
         }
         await NextFrames(2);
-        var avg = (nut.X - startX) / velocityTicks;
+        var removedFromRuntime = !runtime.BowlingNuts.Any(n => ReferenceEquals(n, nut));
+        var nodeMapAfter = Field<Dictionary<int, ReanimPlayer>>(level, "_bowlingNutNodes")!;
+        var nodeStillMapped = nodeMapAfter.ContainsKey(nut.Id);
+        var playerStillValid = GodotObject.IsInstanceValid(player);
+        var livePlayersInLayer = nutLayer.GetChildren().OfType<ReanimPlayer>().Count();
+        Check(removedTick > 0 && rollTicks == removedTick && lastPreRemovalX <= nutExitX && removalX > nutExitX,
+            $"runtime rolls until its X>800 exit and removes the nut on that tick (removedAt={removedTick}/{rollTickLimit}, x {lastPreRemovalX:F2}->{removalX:F2})");
+        Check(removedTick > 0 && removedFromRuntime && !nodeStillMapped && !playerStillValid && livePlayersInLayer == 0,
+            $"removed nut is gone from BowlingNuts, _bowlingNutNodes and the ReanimPlayer tree after sync (mapped={nodeStillMapped} valid={playerStillValid} livePlayers={livePlayersInLayer} unexpectedNodeLoss={unexpectedNodeLoss})");
+        var avg = rollTicks > 0 ? (nut.X - startX) / rollTicks : 0f;
         var expectedAverage = rate * 0.187167f;
         var distinct = deltas.Select(d => MathF.Round(d, 3)).Distinct().Count();
-        GD.Print($"R40 BOWLING ROLL rate={rate:F2} ticks={velocityTicks} startX={startX:F2} endX={nut.X:F2} avg={avg:F4} expectedAvg={expectedAverage:F4} distinctDeltas={distinct} minDelta={deltas.Min():F4} maxDelta={deltas.Max():F4} xFormula={xFormulasOk}/{velocityTicks} clock={clockOk}/{velocityTicks}");
-        Check(xFormulasOk == velocityTicks, $"X step = -(X[after]-X[before])*0.01*mAnimRate for every tick ({xFormulasOk}/{velocityTicks})");
+        GD.Print($"R40 BOWLING ROLL rate={rate:F2} ticks={rollTicks} startX={startX:F2} endX={nut.X:F2} avg={avg:F4} expectedAvg={expectedAverage:F4} distinctDeltas={distinct} minDelta={deltas.Min():F4} maxDelta={deltas.Max():F4} xFormula={xFormulasOk}/{rollTicks} clock={clockOk}/{rollTicks} removedAt={removedTick} removalX={removalX:F2}");
+        Check(rollTicks > 0 && xFormulasOk == rollTicks, $"X step = -(X[after]-X[before])*0.01*mAnimRate for every tick, including the exit tick ({xFormulasOk}/{rollTicks})");
         Check(deltas.All(d => d > 0f), "every tick moves right (X+); no inverted sign");
         Check(distinct >= 3, $"per-frame _ground velocity varies within the loop (distinct deltas={distinct}, min={deltas.Min():F4}, max={deltas.Max():F4})");
         Check(MathF.Abs(deltas.Min() - 0.172f * rate) < 0.002f && MathF.Abs(deltas.Max() - 0.202f * rate) < 0.002f,
             $"velocity range matches _ground deltas ~0.172R..0.202R px/tick (min={deltas.Min():F4} max={deltas.Max():F4})");
         Check(MathF.Abs(avg - expectedAverage) / expectedAverage < 0.01f,
             $"mean velocity ~0.187167*rate px/tick ({avg:F4} vs {expectedAverage:F4}) -> ~{avg * 100f:F1} px/s");
-        Check(clockOk == velocityTicks, $"mAnimTime += mAnimRate*0.01/13 with wrap each tick ({clockOk}/{velocityTicks})");
-        GD.Print($"R40 BOWLING FACE rotation min={minRotationSeen:F1} finalCursor={player.Cursor:F3} finalFrame={player.CurrentGlobalFrame} observedFrames=[{string.Join(",", observedGlobalFrames.OrderBy(v => v))}]");
+        Check(rollTicks > 0 && clockOk == rollTicks, $"mAnimTime += mAnimRate*0.01/13 with wrap each tick, including the exit tick ({clockOk}/{rollTicks})");
+        GD.Print($"R40 BOWLING FACE rotation signedMin={minSignedRotationSeen:F1} maxClockwise={maxClockwiseRotationSeen:F1} totalClockwise={totalClockwiseRotation:F1} clockwiseSteps={clockwiseStepsOk}/{liveVisualSamples} finalCursor={finalLiveCursor:F3} finalFrame={finalLiveGlobalFrame} liveSamples={liveVisualSamples} observedFrames=[{string.Join(",", observedGlobalFrames.OrderBy(v => v))}]");
         Check(observedGlobalFrames.Count >= 10 && observedGlobalFrames.All(f => f >= 43 && f <= 55),
-            $"global frames observed inside 43..55 (count={observedGlobalFrames.Count})");
-        Check(minRotationSeen < -178f, $"anim_face kx rotation driven by the same timeline reaches >180deg (min={minRotationSeen:F1})");
-        Check(player.GetTrackTransform("anim_face").Origin != Vector2.Zero, "anim_face translation also driven by the timeline (rolling body orbit)");
-        Check(Near(player.Rotation, 0f) && Near(player.Scale.X, 1f) && Near(player.Scale.Y, 1f) && Near(Field<Node2D>(level, "_bowlingNutLayer")!.Rotation, 0f),
-            "no external sprite rotation: the body rotation lives inside anim_face transform");
+            $"global frames observed inside 43..55 (count={observedGlobalFrames.Count}, live visual samples={liveVisualSamples})");
+        Check(liveVisualSamples > 0 && maxClockwiseRotationSeen > 180f,
+            $"anim_face kx rotation driven by the same timeline passes 180deg clockwise (normalized max={maxClockwiseRotationSeen:F1}, total={totalClockwiseRotation:F1}, samples={liveVisualSamples})");
+        Check(liveVisualSamples > 0 && clockwiseStepsOk == liveVisualSamples && totalClockwiseRotation > 360f,
+            $"anim_face rotates clockwise continuously across loop wraps ({clockwiseStepsOk}/{liveVisualSamples} positive steps, cumulative={totalClockwiseRotation:F1}deg)");
+        Check(finalLiveFaceOrigin != Vector2.Zero,
+            $"anim_face translation also driven by the timeline at the last live sample (rolling body orbit origin={finalLiveFaceOrigin}, nonzero samples={liveFaceOriginsNonZero}/{liveVisualSamples})");
+        Check(liveVisualSamples > 0 && liveRootPositionsOk == liveVisualSamples,
+            $"live nut body root mirrors (nut.X,nut.Y-3) on every synced live tick ({liveRootPositionsOk}/{liveVisualSamples}); shared shadow anchor stays under the body");
+        Check(liveVisualSamples > 0 && liveUnrotatedTransformsOk == liveVisualSamples,
+            $"no external sprite rotation: body rotation lives inside anim_face; player/nutLayer/shadowLayer remain unrotated and unit-scaled ({liveUnrotatedTransformsOk}/{liveVisualSamples} live ticks)");
         Check(runtime.BowlingRollFrameStart == 43 && runtime.BowlingRollFrameCount == 13,
             $"runtime exposes data-driven roll frame range start=43 count=13 (got {runtime.BowlingRollFrameStart}/{runtime.BowlingRollFrameCount})");
 
@@ -549,4 +671,3 @@ public partial class BowlingR40Probe : Node
         await CloseAsync(level);
     }
 }
-

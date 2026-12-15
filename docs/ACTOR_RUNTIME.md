@@ -114,7 +114,7 @@
 | `fuseExplosion` | 樱桃等 | fuseTicks / damage / 半径 | CherryBombBehavior |
 | `proximityMine` | 土豆雷 | armTicks / triggerRadiusX / damage / 半径 | PotatoMineBehavior |
 | `meleeConsume` | 大嘴花 | biteTicks / digestTicks / swallowTicks / biteAnimationTicks / rangeX / biteCue / biteResistantLegacyIndices / biteResistantDamage / biteResistantCue。P_07=70/4000/234/105、bigchomp、重甲 legacy {23,32,25}→splat+40；biteAnimationTicks 到期前保持同一 anim_bite（口含 0xB），随后 anim_chew loop→anim_swallow→idle；普通目标 ChompRequest→Zombie::DieWithLoot 立即移除、无尸无掉落音 | ChomperBehavior |
-| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks / chilledEatIntervalFactor（B10：寒冰状态下的啃食间隔倍率，全部33只原版=2.0 → 4tick变8tick；chill解除当tick即回到基础间隔；仅吃植物计时，不改移速/行走动画） | ZombieSystem.UpdateWalking/UpdateEating |
+| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks / chilledEatIntervalFactor（B10/r42：原版 Zombie::UpdateEating 只在 mZombieAge % 周期 == 0 时咬；暖周期=eatIntervalTicks=4，冷周期=ceil(4×factor)=8，全部33只原版 factor=2.0；chill解除当tick按 mChilledCounter==0 选回4；仅吃植物计时，不改移速/行走动画） | ZombieSystem.UpdateWalking/UpdateEating |
 | `vault` | 撑杆 | durationTicks / landOffsetX | ZombieSystem.UpdateVault（TypeIndex==Pole 特判） |
 
 ## 4. 类与文件
@@ -191,10 +191,14 @@ src/Presentation/Actors/
   实测无暗化。证据/脚本在 `work/shadow-r41/`。
 - 僵尸（source-r6 最终值）：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 世界 **top-left**
   = (mPosX+23, mPosY+92)，z = `RENDER_LAYER_GROUND+3`；但 `Zombie::UpdateReanim` 把 reanim overlay
-  原点放在 (mPosX+15, mPosY−8)（scale 1），而 Actor 的 Position=(state.X,state.Y) 就是该原点，
-  所以 actor-local top-left = **(+8, +100)**（Z_01..Z_04，普通 DrawShadow 分支）。
-  `actors.json` shadow.offsetX=8 / offsetY=100；`GroundShadowLayer` 仍画 `state.X+offsetX,
-  state.Y+offsetY`（battle 的 state.Y=rowY−40；死亡/移除即隐藏）。source-r5 的“中心锚点”已撤回。
+  原点放在 (mPosX+15, mPosY−8)（scale 1）。r42 起 Actor 的 Position=(state.X,state.Y) 始终是**逻辑 raw mPos**
+  （碰撞/命中矩形不动），所有 33 个僵尸定义顶层都有 data `visualRootOffset={x:15,y:-8}`；
+  `Actor.Bind` 把 Sprite 放到 `(reanim.offset + visualRootOffset)`，所以 Sprite 实际 global = (mPosX+15,mPosY−8)。
+  actor-local shadow top-left 仍是 **(+8, +100)**（Z_01..Z_04，普通 DrawShadow 分支）；
+  `GroundShadowLayer` 画 `state + visualRootOffset + shadow.offsetX/Y`（共用
+  `ActorDefinition.GroundShadowWorldX/Y`），世界 top-left 仍为 (mPosX+23,mPosY+92)。
+  （battle 的 state.Y=rowY−40；死亡/移除即隐藏）。source-r5 的“中心锚点”已撤回。
+  烧焦尸体、断肢/防具粒子同样以 Sprite.ToGlobal / state+visualRootOffset 为锚点跟随。
   推导：`Graphics::DrawImageCel` (0x5127C0) 加半个 cel，`BltMatrix` 顶点是 ±cel/2 → 传入 (x,y) 是左上角。
 - 豌豆投射物：`Projectile::DrawShadow` 用 `IMAGE_PEA_SHADOWS`（2 cel：白天/夜晚，
   21x9），锚在 `(mPosX, rowY+40)`，**不是飞行高度 mPosY**；雪豌豆 x-1、scale 1.3。
@@ -317,8 +321,8 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
 - 豌豆子弹仍用 FireFrame 当前 muzzle 的 X/Y；层级修复只改绘制顺序，不改弹道逻辑。
 - Z_01 预览 idle（`Zombie::LoadReanim` off-board）：75% `anim_idle2` rate `RandRangeFloat(12,24)`，
   25% `anim_idle` rate `RandRangeFloat(12,18)`，`mAnimTime=RandRangeFloat(0,0.99)`。
-- 上棋盘 `StartWalkAnim`：`Rand(2)==0` 用 `anim_walk2`，否则 `anim_walk`（50/50）；
-  `PickRandomSpeed` 0.23..0.37；`UpdateAnimSpeed` 仍用 `_ground` 距离算 rate。
+- 上棋盘 `StartWalkAnim`：先第二次 `PickRandomSpeed`（覆盖初始化首 roll），再 `Rand(2)==0` 用 `anim_walk2`，否则 `anim_walk`（50/50）；
+  `PickRandomSpeed` 0.23..0.37；`UpdateAnimSpeed` 仍用 `_ground` 距离算 rate。r42 起 `OnSpawn` 先消费两次速度 roll 再选 clip。
 - 预览和 AI 禁用使用同一套 `IdleDefinition`，`Actor.Bind`/`ZombieActor` 不再有单独 preview 动画；
   预览速度取 `IdleRateFps / reanim.fps`，随机 `IdleStartNormalized`。
 
@@ -337,9 +341,12 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
   （−9.8..40.0，diff=49.8）。`anim_idle`(0..28) / `anim_idle2`(29..43) 仅 off-board 预览/AI 禁用使用
   （75% idle2 rate12..24 / 25% idle rate12..18，startTime 0..0.99）；`anim_head2` 不是 walk 变体。
 - `StartWalkAnim`：先 `PickRandomSpeed()`（0.23..0.37），再 `Rand(2)==0`（Flag 强 walk2、PeaHead 强 walk）
-  → walk2，否则 walk。上棋盘时和 **StopEating 后恢复行走时**都会重 roll。实现：`WalkerComponent.OnSpawn`
-  一次；`Attacking → Walking`（植物目标消失）时再次 `PickRandomSpeed` + `RollWalkAnimation` 并清零
-  `WalkFrame/WalkFrameCursor`（原版 `StartWalkAnim(20)` 的 20 帧混合未做，直接切 clip）。
+  → walk2，否则 walk。上棋盘初始化是 `Zombie::Initialize` 先 `PickRandomSpeed()` 一次，随后
+  `LoadReanim → StartWalkAnim(0)` **再次** `PickRandomSpeed()`（最终采用第二次）再 `Rand(2)` 选 clip。
+  实现：`WalkerComponent.OnSpawn` 对上棋盘先消费两次速度 roll 再 `RollWalkAnimation`；离线预览仍只 roll
+  一次速度后走 idle RNG。`Attacking → Walking`（植物目标消失/StopEating）只重 roll 一次
+  `PickRandomSpeed` + `RollWalkAnimation` 并清零 `WalkFrame/WalkFrameCursor`（原版 `StartWalkAnim(20)` 的
+  20 帧混合未做，直接切 clip）。
 - 30/60/144：`WalkerComponent.AdvanceGait` 仍按 100 Hz tick 推进 `_ground`；`ZombieR6Tests` 用参考
   Mt19937 逐项对拍 spawn/resume 的 RNG 序列与最终 speed/clip/rate。
 
@@ -372,9 +379,13 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
 - 世界 top-left = (mPosX+23, mPosY+92)（Z_01..Z_04，scale 1、altitude 0、普通 body reanim 且非倒走）。
   `Zombie::UpdateReanim` 的 reanim overlay 原点 = (mPosX+15, mPosY−8)：`anOffsetX=imageOffsetX+15.0`，
   `anOffsetY=imageOffsetY+bodyY−28.0+20.0`，`m02=anOffsetX+30−30*scale`，`m12=anOffsetY+120−120*scale`。
-  本项目 Actor Position 就是该 reanim overlay 原点 → actor-local top-left = (23−15, 92+8) = **(8, 100)**。
-- `actors.json` Z_01..Z_04 `shadow.offsetX=8.0, offsetY=100.0`；`GroundShadowLayer` 仍直接画
-  `state.X+offsetX / state.Y+offsetY`，无需改桥。植物影子 `ActorShadow` 保持 top-left；
+  本项目 Actor Position 是逻辑 raw mPos；r42 数据 `visualRootOffset=(15,-8)` 由 `ActorSprite.Configure`
+  加到 Sprite 上（P_05 的 reanim(12,12) 等植物内层偏移保持原义），因此 Sprite global 就是 reanim overlay 原点。
+  actor-local top-left = (23−15, 92+8) = **(8, 100)**。
+- `actors.json` 全部 33 个 zombie 顶层 `visualRootOffset={x:15,y:-8,evidence}`（Z_01..Z_04
+   `shadow.offsetX=8.0, offsetY=100.0` 保持 actor-local）；`GroundShadowLayer` 用
+   `ActorDefinition.GroundShadowWorldX/Y = state + visualRootOffset + shadow.offset`，
+   例 state(520,40) → shadow world (543,132)。植物没有 visualRootOffset；植物影子 `ActorShadow` 保持 top-left；
   actor-local 数据为 (-3,54)（Chomper -21,60），已含 Godot 植物 rowY-3 的 origin 差 +3（r41 原版实帧复核）。
 - 未覆盖：特殊僵尸各自的 DrawShadow 分支偏移（撑杆/橄榄球等）、夜间 plantshadow2、池水 shadow（沿用原状）。
 

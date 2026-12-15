@@ -91,7 +91,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // Zombie::DrawShadow offsets from mPosY, and this actor's origin *is* mPosY
             // (both battle rowY-40 and street preview slots). Using the row's GridToPixelY
             // here would drop the shadow another 40 px below the feet.
-            _groundShadowItems.Add(new GroundShadowItem(state.X + shadow.OffsetX, state.Y + shadow.OffsetY,
+            // r42: state.X/Y is logical raw mPos; the body reanim/ground shadow share the
+            // data-driven visual root offset (source overlay origin = mPos+(15,-8)), so the
+            // world top-left is state + visualRootOffset + shadow.OffsetX/Y. For the normal
+            // zombie that is state+(23,92) = original (mPosX+23,mPosY+92).
+            _groundShadowItems.Add(new GroundShadowItem(
+                state.Definition.GroundShadowWorldX(state.X),
+                state.Definition.GroundShadowWorldY(state.Y),
                 shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie));
         }
 

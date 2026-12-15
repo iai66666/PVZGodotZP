@@ -1893,6 +1893,11 @@
         {
       "actorId": "Z_01",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE",
       "legacyIndex": 0,
       "displayNameKey": "ZOMBIE",
@@ -1911,7 +1916,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. Actor origin state.X/state.Y is the reanim overlay origin, which Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) sets to (mPosX+15, mPosY-8) for scale 1 => actor-local shadow top-left = (23-15, 92+8) = (+8, +100). GroundShadowLayer draws state.X+8, state.Y+100 in world space."
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
       },
       "walk": {
         "animation": "anim_walk",
@@ -2254,6 +2259,11 @@
     {
       "actorId": "Z_02",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "CONEHEAD_ZOMBIE",
       "legacyIndex": 2,
       "displayNameKey": "CONEHEAD_ZOMBIE",
@@ -2272,7 +2282,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. Actor origin state.X/state.Y is the reanim overlay origin, which Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) sets to (mPosX+15, mPosY-8) for scale 1 => actor-local shadow top-left = (23-15, 92+8) = (+8, +100). GroundShadowLayer draws state.X+8, state.Y+100 in world space."
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
       },
       "walk": {
         "animation": "anim_walk",
@@ -2675,6 +2685,11 @@
     {
       "actorId": "Z_03",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "BUCKETHEAD_ZOMBIE",
       "legacyIndex": 4,
       "displayNameKey": "BUCKETHEAD_ZOMBIE",
@@ -2693,7 +2708,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. Actor origin state.X/state.Y is the reanim overlay origin, which Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) sets to (mPosX+15, mPosY-8) for scale 1 => actor-local shadow top-left = (23-15, 92+8) = (+8, +100). GroundShadowLayer draws state.X+8, state.Y+100 in world space."
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
       },
       "walk": {
         "animation": "anim_walk",
@@ -3152,6 +3167,11 @@
     {
       "actorId": "Z_04",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "FLAG_ZOMBIE",
       "legacyIndex": 1,
       "displayNameKey": "FLAG_ZOMBIE",
@@ -3170,7 +3190,7 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. Actor origin state.X/state.Y is the reanim overlay origin, which Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) sets to (mPosX+15, mPosY-8) for scale 1 => actor-local shadow top-left = (23-15, 92+8) = (+8, +100). GroundShadowLayer draws state.X+8, state.Y+100 in world space."
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
       },
       "walk": {
         "animation": "anim_walk",
@@ -3568,6 +3588,11 @@
     {
       "actorId": "Z_05",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "POLE_VAULTING_ZOMBIE",
       "legacyIndex": 3,
       "displayNameKey": "POLE_VAULTING_ZOMBIE",
@@ -3587,7 +3612,7 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Zombie::DrawShadow (ref/Zombie.cpp:9372-9560) ZOMBIE_POLEVAULTER branch: aShadowOffsetX +=36 (normal +23), aShadowOffsetY +=11 (normal +0); base GetDrawPos offsetX=0, y+92 for day plantshadow.png at scale mScaleZombie=1. Actor-local origin is (mPosX+15, mPosY-8), so shadow top-left = (36-15, 92+11+8) = (+21,+111)."
+        "evidence": "Zombie::DrawShadow (ref/Zombie.cpp:9372-9560) ZOMBIE_POLEVAULTER branch: aShadowOffsetX +=36 (normal +23), aShadowOffsetY +=11 (normal +0); base GetDrawPos offsetX=0, y+92 for day plantshadow.png at scale mScaleZombie=1. Actor-local shadow top-left is relative to the zombie visual root (state + data visualRootOffset (15,-8), same as Zombie::UpdateReanim overlay origin (mPosX+15, mPosY-8)): (36-15, 92+11+8) = (+21,+111) actor-local; GroundShadowLayer world = state + (15,-8) + (21,111) = (mPosX+36, mPosY+103)."
       },
       "walk": {
         "animation": "anim_run",
@@ -3987,6 +4012,11 @@
     {
       "actorId": "Z_06",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "NEWSPAPER_ZOMBIE",
       "legacyIndex": 5,
       "displayNameKey": "NEWSPAPER_ZOMBIE",
@@ -4136,6 +4166,11 @@
     {
       "actorId": "Z_07",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "SCREEN_DOOR_ZOMBIE",
       "legacyIndex": 6,
       "displayNameKey": "SCREEN_DOOR_ZOMBIE",
@@ -4350,6 +4385,11 @@
     {
       "actorId": "Z_08",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "FOOTBALL_ZOMBIE",
       "legacyIndex": 7,
       "displayNameKey": "FOOTBALL_ZOMBIE",
@@ -4478,6 +4518,11 @@
     {
       "actorId": "Z_09",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "DANCING_ZOMBIE",
       "legacyIndex": 8,
       "displayNameKey": "DANCING_ZOMBIE",
@@ -4531,6 +4576,11 @@
     {
       "actorId": "Z_10",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "BACKUP_DANCER",
       "legacyIndex": 9,
       "displayNameKey": "BACKUP_DANCER",
@@ -4584,6 +4634,11 @@
     {
       "actorId": "Z_11",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "DUCKY_TUBE_ZOMBIE",
       "legacyIndex": 10,
       "displayNameKey": "DUCKY_TUBE_ZOMBIE",
@@ -4637,6 +4692,11 @@
     {
       "actorId": "Z_12",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "SNORKEL_ZOMBIE",
       "legacyIndex": 11,
       "displayNameKey": "SNORKEL_ZOMBIE",
@@ -4769,6 +4829,11 @@
     {
       "actorId": "Z_13",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBONI",
       "legacyIndex": 12,
       "displayNameKey": "ZOMBONI",
@@ -4822,6 +4887,11 @@
     {
       "actorId": "Z_14",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_BOBSLED_TEAM",
       "legacyIndex": 13,
       "displayNameKey": "ZOMBIE_BOBSLED_TEAM",
@@ -4875,6 +4945,11 @@
     {
       "actorId": "Z_15",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "DOLPHIN_RIDER_ZOMBIE",
       "legacyIndex": 14,
       "displayNameKey": "DOLPHIN_RIDER_ZOMBIE",
@@ -4928,6 +5003,11 @@
     {
       "actorId": "Z_16",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "JACK_IN_THE_BOX_ZOMBIE",
       "legacyIndex": 15,
       "displayNameKey": "JACK_IN_THE_BOX_ZOMBIE",
@@ -4981,6 +5061,11 @@
     {
       "actorId": "Z_17",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "BALLOON_ZOMBIE",
       "legacyIndex": 16,
       "displayNameKey": "BALLOON_ZOMBIE",
@@ -5034,6 +5119,11 @@
     {
       "actorId": "Z_18",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "DIGGER_ZOMBIE",
       "legacyIndex": 17,
       "displayNameKey": "DIGGER_ZOMBIE",
@@ -5089,6 +5179,11 @@
     {
       "actorId": "Z_19",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "POGO_ZOMBIE",
       "legacyIndex": 18,
       "displayNameKey": "POGO_ZOMBIE",
@@ -5142,6 +5237,11 @@
     {
       "actorId": "Z_20",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_YETI",
       "legacyIndex": 19,
       "displayNameKey": "ZOMBIE_YETI",
@@ -5195,6 +5295,11 @@
     {
       "actorId": "Z_21",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "BUNGEE_ZOMBIE",
       "legacyIndex": 20,
       "displayNameKey": "BUNGEE_ZOMBIE",
@@ -5249,6 +5354,11 @@
     {
       "actorId": "Z_22",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "LADDER_ZOMBIE",
       "legacyIndex": 21,
       "displayNameKey": "LADDER_ZOMBIE",
@@ -5304,6 +5414,11 @@
     {
       "actorId": "Z_23",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "CATAPULT_ZOMBIE",
       "legacyIndex": 22,
       "displayNameKey": "CATAPULT_ZOMBIE",
@@ -5384,6 +5499,11 @@
     {
       "actorId": "Z_24",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "GARGANTUAR",
       "legacyIndex": 23,
       "displayNameKey": "GARGANTUAR",
@@ -5437,6 +5557,11 @@
     {
       "actorId": "Z_25",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "IMP",
       "legacyIndex": 24,
       "displayNameKey": "IMP",
@@ -5490,6 +5615,11 @@
     {
       "actorId": "Z_26",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "BOSS",
       "legacyIndex": 25,
       "displayNameKey": "BOSS",
@@ -5543,6 +5673,11 @@
     {
       "actorId": "Z_27",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_PEA_HEAD",
       "legacyIndex": 26,
       "displayNameKey": "ZOMBIE_PEA_HEAD",
@@ -5596,6 +5731,11 @@
     {
       "actorId": "Z_28",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_WALLNUT_HEAD",
       "legacyIndex": 27,
       "displayNameKey": "ZOMBIE_WALLNUT_HEAD",
@@ -5651,6 +5791,11 @@
     {
       "actorId": "Z_29",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_JALAPENO_HEAD",
       "legacyIndex": 28,
       "displayNameKey": "ZOMBIE_JALAPENO_HEAD",
@@ -5704,6 +5849,11 @@
     {
       "actorId": "Z_30",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_GATLING_HEAD",
       "legacyIndex": 29,
       "displayNameKey": "ZOMBIE_GATLING_HEAD",
@@ -5757,6 +5907,11 @@
     {
       "actorId": "Z_31",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_SQUASH_HEAD",
       "legacyIndex": 30,
       "displayNameKey": "ZOMBIE_SQUASH_HEAD",
@@ -5810,6 +5965,11 @@
     {
       "actorId": "Z_32",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "ZOMBIE_TALLNUT_HEAD",
       "legacyIndex": 31,
       "displayNameKey": "ZOMBIE_TALLNUT_HEAD",
@@ -5865,6 +6025,11 @@
     {
       "actorId": "Z_33",
       "kind": "zombie",
+      "visualRootOffset": {
+        "x": 15.0,
+        "y": -8.0,
+        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+      },
       "legacyId": "REDEYE_GARGANTUAR",
       "legacyIndex": 32,
       "displayNameKey": "REDEYE_GARGANTUAR",

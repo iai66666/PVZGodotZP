@@ -357,6 +357,18 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} shadow.layer must be 'actor' or 'ground'.");
         }
 
+        // r42: every zombie declares its visual-root offset from logical mPos (source
+        // Zombie::UpdateReanim overlay origin = mPos + (15,-8)). Plants do not carry one.
+        if (actor.VisualRootOffset is { } visualRoot)
+        {
+            if (!float.IsFinite(visualRoot.X) || !float.IsFinite(visualRoot.Y))
+                errors.Add($"{actor.Id} visualRootOffset x/y must be finite.");
+        }
+        else if (actor.Kind == ActorKind.Zombie)
+        {
+            errors.Add($"{actor.Id} zombie must declare visualRootOffset (Zombie::UpdateReanim overlay origin = mPos+(15,-8)).");
+        }
+
         var visual = actor.Reanim;
         if (visual is null)
         {

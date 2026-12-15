@@ -15,7 +15,8 @@ namespace PVZGodotZP.Dev;
 ///  - Zombie_charred reanim json + 16 new PNGs all load, fps 15, 43 frames, anim_crumble;
 ///  - generic ApplyAreaDamage(1800, Explosion, Flags.Burn) on Z_01/Z_02/Z_03/Z_07:
 ///    body &lt; 1800 -> ash death, armor untouched, original actor hidden (never anim_death),
-///    sibling AshCorpseNode (rate 0.9..1.1, position +7,-2, z = row*10+1, parent = layer);
+///    sibling AshCorpseNode (rate 0.9..1.1, position State+visualRootOffset(15,-8)+burn(7,-2)
+///    = mPos+(22,-10), z = row*10+1, parent = layer);
 ///  - corpse timeline is tick-driven at 100 Hz: exact mAnimTime float32 accumulation and
 ///    removal on the TotalTicks tick; render FPS cannot change it (AutoAdvance=false);
 ///  - Gargantuar 3000 and Redeye 6000 survive 1800 (1200 / 4200) with no ash corpse;
@@ -150,9 +151,11 @@ public partial class AshR40Probe : Node2D
             corpses.All(c => c.ReanimName == "Zombie_charred" && c.AnimationName == "anim_crumble" && c.FrameCount == 43 &&
                 c.GetParent() == layer && c.ZIndex == 21 && c.Player?.CurrentAnimation?.Name == "anim_crumble"),
             string.Join(" | ", corpses.Select(c => $"{c.Name}:{c.ReanimName}/{c.AnimationName} z={c.ZIndex} parent={c.GetParent()?.Name}")));
-        // corpse positions (State.X+7, State.Y-2) matched to each source zombie x/y
-        var expectedPositions = actors.Select(a => new Vector2(a!.State.X + 7f, a.State.Y - 2f)).ToList();
-        Check("corpse positions = actor origin + (7,-2) [mPosX+22,mPosY-10 vs overlay origin mPosX+15,mPosY-8]",
+        // corpse positions: State stays raw mPos; visual root offset (15,-8) + burn (7,-2) = +22,-10
+        var expectedPositions = actors.Select(a => new Vector2(
+            a!.State.X + a.State.Definition.VisualRootOffsetX + 7f,
+            a.State.Y + a.State.Definition.VisualRootOffsetY - 2f)).ToList();
+        Check("corpse positions = State + visualRootOffset(15,-8) + burn(7,-2) [mPosX+22,mPosY-10]",
             corpses.All(c => expectedPositions.Any(p => p.DistanceTo(c.Position) < 0.01f)),
             string.Join(" | ", corpses.Select(c => $"{c.Position.X:F1},{c.Position.Y:F1}")));
         Check("corpse rate fps = 15 * State.AshRateFactor; State factor in [0.9,1.1]; step = 0.01*rate/43",

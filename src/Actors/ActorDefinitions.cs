@@ -113,6 +113,15 @@ public sealed class ActorDefinition
     public AppearanceDefinition? Appearance { get; set; }
 
     /// <summary>
+    /// Zombie body reanim visual-root offset from the logical mPos state. Source
+    /// Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0): the body reanim
+    /// overlay world origin is (mPosX+15, mPosY-8) at scale 1, altitude 0. Data declares
+    /// it for all 33 zombie actors (r42); plants keep it null. State.X/Y, collision and
+    /// hit rectangles always remain the logical raw mPos - only presentation adds it.
+    /// </summary>
+    public VisualRootOffsetDefinition? VisualRootOffset { get; set; }
+
+    /// <summary>
     /// Original zombie armor damage-stage appearance (helmet then shield). Null keeps the
     /// legacy static armor art. Thresholds, track image overrides and the depleted drop
     /// contract are data; presentation only reads HelmetHealth/ShieldHealth from the state.
@@ -193,6 +202,18 @@ public sealed class ActorDefinition
         Components.Find(c => string.Equals(c.Type, type, StringComparison.OrdinalIgnoreCase));
 
     public bool HasComponent(string type) => FindComponent(type) is not null;
+
+    [JsonIgnore]
+    public float VisualRootOffsetX => VisualRootOffset?.X ?? 0f;
+
+    [JsonIgnore]
+    public float VisualRootOffsetY => VisualRootOffset?.Y ?? 0f;
+
+    /// <summary>World top-left x of the ground-layer shadow for an actor whose logical state is at actorX.</summary>
+    public float GroundShadowWorldX(float actorX) => actorX + VisualRootOffsetX + (Shadow?.OffsetX ?? 0f);
+
+    /// <summary>World top-left y of the ground-layer shadow for an actor whose logical state is at actorY.</summary>
+    public float GroundShadowWorldY(float actorY) => actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f);
 }
 
 public sealed class MuzzleDefinition
@@ -233,6 +254,20 @@ public sealed class StateAnimationDefinition
     public bool Loop { get; set; } = true;
     /// <summary>Playback rate in fps; 0 = use the reanim definition fps (speed 1.0).</summary>
     public float RateFps { get; set; }
+}
+
+/// <summary>
+/// Data-driven visual root offset. Rendered visuals (body/head/companion Sprite, ground-layer
+/// shadow, charred corpse, limb particles) resolve from State.X/Y + this offset; the logical
+/// State.X/Y stays raw mPos and every hit rectangle stays relative to raw mPos. Source:
+/// Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0) body reanim overlay world
+/// origin = (mPosX+15, mPosY-8) at scale 1, altitude 0.
+/// </summary>
+public sealed class VisualRootOffsetDefinition
+{
+    public float X { get; set; }
+    public float Y { get; set; }
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>

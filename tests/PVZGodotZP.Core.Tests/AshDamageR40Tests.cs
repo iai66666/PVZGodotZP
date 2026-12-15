@@ -80,8 +80,9 @@ public class AshDamageR40Tests
         var ash = Assert.Single(added, e => e.Type == ActorEventType.AshDeath);
         Assert.Equal(actor.Handle, ash.ActorHandle);
         Assert.Equal((int)MathF.Round(actor.AshRateFactor * 1000f), ash.A);
-        Assert.Equal(640f + 7f, ash.X, 3);
-        Assert.Equal(240f - 2f, ash.Y, 3);
+        // r42: AshDeath carries the charred world anchor = State + visualRootOffset(15,-8) + burn(7,-2).
+        Assert.Equal(640f + 15f + 7f, ash.X, 3);
+        Assert.Equal(240f - 8f - 2f, ash.Y, 3);
         Assert.Equal((int)DamageFlags.Burn, ash.Flags);
         Assert.Single(added, e => e.Type == ActorEventType.Damaged);
         Assert.Single(added, e => e.Type == ActorEventType.Died);

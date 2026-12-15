@@ -778,7 +778,6 @@ public sealed class WalkerComponent : IActorComponent
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
     private readonly float _chilledEatIntervalFactor;
-    private bool _eatChilled;
     private readonly float _speedMin;
     private readonly float _speedMax;
     private readonly WalkDefinition? _walk;
@@ -805,7 +804,15 @@ public sealed class WalkerComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _vault = actor.GetComponent<VaultComponent>();
+        // Zombie::Initialize calls PickRandomSpeed first. On-board zombies then go
+        // through LoadReanim -> StartWalkAnim(0), which calls PickRandomSpeed a second
+        // time and only afterwards burns Rand(2) to choose anim_walk2/anim_walk. The
+        // first roll is overwritten, but it still advances the shared RNG stream; the
+        // final speed is the second roll. Off-board previews keep the single roll
+        // (LoadReanim takes the idle branch for them).
         PickRandomSpeed(actor, context.Host);
+        if (!actor.IsPreview)
+            PickRandomSpeed(actor, context.Host);
 
         actor.GaitDriven = _walk is not null;
         if (_walk is not null && !actor.IsPreview)
@@ -895,28 +902,24 @@ public sealed class WalkerComponent : IActorComponent
                 return;
             }
 
-            // B10 / Zombie::UpdateEating 0x52F4C0: the bite countdown runs at half speed
-            // while chilled (mChilledCounter > 0). Rescale the remaining wait when the chill
-            // state flips so the bite already pending also obeys the active 4/8-tick period;
-            // on thaw the countdown shortens straight back to the base period.
-            var eatChilled = actor.ChilledTicks > 0;
-            if (eatChilled != _eatChilled)
-            {
-                var scaled = eatChilled
-                    ? actor.AttackCooldown * (double)_chilledEatIntervalFactor
-                    : actor.AttackCooldown / (double)_chilledEatIntervalFactor;
-                actor.AttackCooldown = scaled >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)Math.Ceiling(scaled));
-                _eatChilled = eatChilled;
-            }
-            actor.AttackCooldown--;
-            if (actor.AttackCooldown <= 0)
+            // B10 / Zombie::UpdateEating 0x52F4C0: the period is 4 ticks warm and 8
+            // ticks while chilled (mChilledCounter > 0), but this is NOT a countdown
+            // reset by each bite. The original only eats when the zombie's global
+            // mZombieAge is a multiple of the active period. ActorSimulation.Step has
+            // already incremented AgeTicks and decremented ChilledTicks for this tick,
+            // in the same order as Zombie::Update -> UpdatePlaying. A chill/thaw flip
+            // therefore selects the next globally aligned age without rescaling any
+            // pending wait. AttackCooldown only mirrors the remaining wait for probes.
+            var eatPeriod = EatIntervalTicks(actor);
+            var eatAge = actor.AgeTicks;
+            if (eatAge > 0 && eatAge % eatPeriod == 0)
             {
                 // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
                 // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
                 context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
                 context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
-                actor.AttackCooldown = EatIntervalTicks(actor);
             }
+            actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
             // Source order inside Zombie::Update: UpdatePlaying/UpdateEating -> Animate
             // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
             // (0x52C310 -> 0x471BC0, advances normalized mAnimTime by rate*0.01/N).
@@ -989,8 +992,9 @@ public sealed class WalkerComponent : IActorComponent
 
         // Attack animation starts at its own frame 0; the walker no longer moves while eating.
         actor.Phase = ActorPhase.Attacking;
-        actor.AttackCooldown = EatIntervalTicks(actor);
-        _eatChilled = actor.ChilledTicks > 0;
+        var entryEatPeriod = EatIntervalTicks(actor);
+        var entryEatPhase = actor.AgeTicks % entryEatPeriod;
+        actor.AttackCooldown = entryEatPhase == 0 ? entryEatPeriod : entryEatPeriod - entryEatPhase;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
         actor.WalkFrame = 0;

@@ -992,8 +992,10 @@ public sealed partial class ZombieActor : Actor
     /// <summary>
     /// Original Zombie::ApplyBurn regular branch: DieWithLoot removes the walking zombie and
     /// AddReanimation(mPosX+22, mPosY-10, mRenderOrder, REANIM_ZOMBIE_CHARRED) takes its place.
-    /// The actor origin is the zombie reanim overlay origin (mPosX+15, mPosY-8) so the charred
-    /// spawn is (State.X + 7, State.Y - 2) by default (BurnDefinition offsets, data-overridable).
+    /// BurnDefinition offsets are relative to the zombie reanim overlay origin, which the r42
+    /// visual-root data anchors at State + visualRootOffset ((15,-8) => mPosX+15, mPosY-8).
+    /// So the charred world = State + visualRootOffset + (7,-2) = mPos+(22,-10)
+    /// (BurnDefinition offsets stay data-overridable).
     /// The corpse is parented to the entity layer beside the actor so it survives QueueFree.
     /// </summary>
     private void ApplyAshDeath()
@@ -1020,7 +1022,9 @@ public sealed partial class ZombieActor : Actor
             node.QueueFree();
             return;
         }
-        var world = new Vector2(State.X + burn.OffsetX, State.Y + burn.OffsetY);
+        var rootX = State.Definition.VisualRootOffsetX;
+        var rootY = State.Definition.VisualRootOffsetY;
+        var world = new Vector2(State.X + rootX + burn.OffsetX, State.Y + rootY + burn.OffsetY);
         var parent = GetParent();
         if (parent is not null)
         {
@@ -1030,7 +1034,7 @@ public sealed partial class ZombieActor : Actor
         else
         {
             AddChild(node);
-            node.Position = new Vector2(burn.OffsetX, burn.OffsetY);
+            node.Position = new Vector2(rootX + burn.OffsetX, rootY + burn.OffsetY);
         }
         _ashCorpse = node;
     }

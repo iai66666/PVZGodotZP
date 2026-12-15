@@ -99,7 +99,8 @@ public abstract partial class Actor : Node2D
             AddChild(Sprite);
             Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance,
                 state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow,
-                state.Definition.ArmorAppearance);
+                state.Definition.ArmorAppearance,
+                new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY));
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();

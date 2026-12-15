@@ -10,13 +10,15 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r41 B10: generic Walker eat cadence under chill. Original Zombie::UpdateEating
-/// 0x52F4C0 chooses 4 ticks when mChilledCounter == 0 and 8 ticks when > 0; EatPlant
-/// still subtracts 4 HP per bite. The 4 -> 8 ratio is data (walker parameter
+/// r41 B10 / r42: generic Walker eat cadence under chill. Original Zombie::UpdateEating
+/// 0x52F4C0 chooses the period 4 when mChilledCounter == 0 and 8 when > 0, and bites
+/// only when the zombie's global mZombieAge is a multiple of that period (EatPlant
+/// still subtracts 4 HP per bite). The 4 -> 8 ratio is data (walker parameter
 /// chilledEatIntervalFactor = 2.0); no zombie-id or level-id branch is involved.
 /// These tests drive the real WalkerComponent through ActorSimulation.Spawn/Step and
 /// the real ActorSimulation.ApplyChill / DamageRequest -> ActorSimulation.ApplyDamage
-/// pipeline with a durable Wall-nut target, and measure host tick gaps between bites.
+/// pipeline with a durable Wall-nut target. R42 checks the age alignment of every bite
+/// and the warm <-> chilled flips, not just steady-state host tick gaps.
 /// </summary>
 public class ChilledEatIntervalR41Tests
 {
@@ -58,13 +60,14 @@ public class ChilledEatIntervalR41Tests
     }
 
     [Fact]
-    public void RealWalker_ApplyChillAfterBite_DoublesThePendingWaitAndEveryFollowingBiteTo8Ticks()
+    public void RealWalker_ApplyChillAfterBite_UsesNextGlobalAgeMultipleOf8_ThenEveryFollowingBiteIs8Ticks()
     {
         var catalog = Catalog;
         var (zombie, plant, host) = SpawnEatingPair(catalog);
         var warmBitesBeforeChill = 0;
         var chilled = false;
         var chillTick = -1;
+        var ageAtChill = -1;
         var firstChilledBite = -1;
         var speedAtChill = 0f;
         var walkRateAtChill = 0f;
@@ -80,9 +83,10 @@ public class ChilledEatIntervalR41Tests
                 Assert.True(ActorSimulation.ApplyChill(zombie, 1000, 0.4f));
                 Assert.Equal(1000, zombie.ChilledTicks);
                 Assert.Equal(0.4f, zombie.ChillSpeedFactor, 3);
-                Assert.Equal(4, zombie.AttackCooldown); // warm reset at this bite
+                Assert.Equal(4, zombie.AttackCooldown); // derived mirror: warm period 4 after this bite
                 chilled = true;
                 chillTick = tick;
+                ageAtChill = zombie.AgeTicks;
                 warmBitesBeforeChill = host.EatenTicks.Count;
                 speedAtChill = zombie.Speed;
                 walkRateAtChill = zombie.WalkRateFps;
@@ -97,19 +101,26 @@ public class ChilledEatIntervalR41Tests
         var bites = host.EatenTicks;
         // Warm prefix: every gap is the base 4-tick cadence.
         Assert.All(Gaps(bites.Take(warmBitesBeforeChill).ToList()), gap => Assert.Equal(4, gap));
-        // The already-running warm countdown (4) is re-timed at half rate the tick chill
-        // starts: the next bite lands exactly 8 ticks after the pre-chill bite.
-        Assert.Equal(chillTick + 8, firstChilledBite);
+        // Original UpdateEating 0x52F4C0 has no pending countdown to rescale. The third
+        // warm bite is at age 20 (12, 16, 20); with mChilledCounter > 0 the period becomes
+        // 8 and the next global multiple is age 24. The old countdown model reset a fresh
+        // 4-tick wait at the age-20 bite and rescaled it to 8 when chill arrived, biting at 28.
+        Assert.Equal(20, ageAtChill);
+        Assert.Equal(4, ageAtChill % 8);
+        Assert.Equal((ageAtChill / 8 + 1) * 8, firstChilledBite);
+        Assert.Equal(24, firstChilledBite);
+        Assert.Equal(24 - 20, firstChilledBite - chillTick);
         var chilledBites = bites.Skip(warmBitesBeforeChill).ToList();
         Assert.True(chilledBites.Count >= 10, $"expected >=10 chilled bites, got {chilledBites.Count}");
         Assert.All(Gaps(chilledBites), gap => Assert.Equal(8, gap));
+        Assert.All(chilledBites, tick => Assert.Equal(0, tick % 8));
         // Each chilled bite still deals 4 HP, not 8: only the frequency is halved.
         Assert.All(host.EatenAmounts, amount => Assert.Equal(4, amount));
         Assert.Equal(plant.MaxHealth - 4 * bites.Count, plant.Health);
         // Chilled bites cost roughly half the plant HP over the same 160-tick window:
         // 3 warm bites + N chilled bites instead of ~40 warm bites.
         Assert.True(bites.Count < 22, $"chilled damage should be near half of warm; bites={bites.Count}");
-        // Chill only changes the eat countdown: stored speed/walk rate are untouched.
+        // Chill only changes the eat period selection: stored speed/walk rate are untouched.
         Assert.Equal(speedAtChill, zombie.Speed);
         Assert.Equal(walkRateAtChill, zombie.WalkRateFps);
         Assert.True(zombie.ChilledTicks > 0);
@@ -123,6 +134,7 @@ public class ChilledEatIntervalR41Tests
         var chilled = false;
         var chillTick = -1;
         var expiryTick = -1;
+        var ageAtRechill = -1;
         var warmBitesBeforeChill = 0;
         for (var tick = 1; tick <= 1500; tick++)
         {
@@ -167,10 +179,15 @@ public class ChilledEatIntervalR41Tests
         var bitesAtRechill = bites.Count;
         Assert.True(ActorSimulation.ApplyChill(zombie, 1000, 0.4f));
         var rechillTick = host.Tick;
+        ageAtRechill = zombie.AgeTicks;
         Step(host, plant, zombie, 32);
         var rechilledBites = host.EatenTicks.Skip(bitesAtRechill).ToList();
         Assert.True(rechilledBites.Count >= 3, $"expected >=3 bites after re-chill, got {rechilledBites.Count}");
-        Assert.Equal(rechillTick + 8, rechilledBites[0]);
+        // Re-chill happens right after the warm bite at age 1044 (mod 8 == 4), so the next
+        // globally aligned chilled bite is age 1048, four ticks later -- not +8.
+        Assert.Equal(4, ageAtRechill % 8);
+        Assert.Equal((ageAtRechill / 8 + 1) * 8, rechilledBites[0]);
+        Assert.Equal(rechillTick + 4, rechilledBites[0]);
         Assert.All(Gaps(rechilledBites), gap => Assert.Equal(8, gap));
         Assert.Equal(plant.MaxHealth - 4 * host.EatenTicks.Count, plant.Health);
     }
@@ -195,7 +212,7 @@ public class ChilledEatIntervalR41Tests
             }
         }
         Assert.True(chilledAt > 0);
-        // Wait for the next (chilled) bite: the cooldown is reset to the 8-tick period.
+        // Wait for the next bite: chilled ages must satisfy mZombieAge % 8 == 0.
         var guard = 0;
         while (host.EatenTicks.Count == bitesAtChill && guard++ < 40)
             StepOne(host, plant, zombie);
@@ -203,8 +220,8 @@ public class ChilledEatIntervalR41Tests
         var chilledBite = host.EatenTicks[^1];
         Assert.Equal(chilledAt + 8, chilledBite);
         Assert.Equal(8, zombie.AttackCooldown);
-        // Clear the chill right after that bite (equivalent to the counter reaching 0):
-        // the pending 8-tick wait shrinks to the base 4-tick wait; the next bite is +4.
+        // Clear the chill right after that age-24 bite (equivalent to the counter reaching 0):
+        // the warm period 4 makes age 28 the next eligible bite, four ticks later.
         zombie.ChilledTicks = 0;
         var clearedAt = host.Tick;
         Step(host, plant, zombie, 16);
@@ -232,6 +249,7 @@ public class ChilledEatIntervalR41Tests
         var (zombie, plant, host) = SpawnEatingPair(catalog3);
         var bitesAtChill = 0;
         var chilledAt = -1;
+        var ageAtChill = -1;
         for (var tick = 1; tick <= 100 && chilledAt < 0; tick++)
         {
             host.Tick = tick;
@@ -241,6 +259,7 @@ public class ChilledEatIntervalR41Tests
             {
                 Assert.True(ActorSimulation.ApplyChill(zombie, 1000, 0.4f));
                 chilledAt = tick;
+                ageAtChill = zombie.AgeTicks;
                 bitesAtChill = host.EatenTicks.Count;
             }
         }
@@ -248,9 +267,15 @@ public class ChilledEatIntervalR41Tests
         Step(host, plant, zombie, 60);
         var chilledBites = host.EatenTicks.Skip(bitesAtChill).ToList();
         Assert.True(chilledBites.Count >= 4, $"expected >=4 bites at factor 3, got {chilledBites.Count}");
-        // Base 4 x data factor 3.0 = 12 ticks; damage per bite is still the data eatDamage 4.
-        Assert.Equal(chilledAt + 12, chilledBites[0]);
+        // Base 4 x data factor 3.0 = 12-tick chilled period, checked against the global
+        // mZombieAge % 12 == 0 gate: warm bites are at ages 12 and 16, chill starts at 16,
+        // and the next multiple of 12 is age 24 (not the old countdown's chill+12 = 28).
+        // Damage per bite is still the data eatDamage 4.
+        Assert.Equal(16, ageAtChill);
+        Assert.Equal((ageAtChill / 12 + 1) * 12, chilledBites[0]);
+        Assert.Equal(24, chilledBites[0]);
         Assert.All(Gaps(chilledBites), gap => Assert.Equal(12, gap));
+        Assert.All(chilledBites, tick => Assert.Equal(0, tick % 12));
         Assert.All(host.EatenAmounts, amount => Assert.Equal(4, amount));
         Assert.Equal(plant.MaxHealth - 4 * host.EatenTicks.Count, plant.Health);
 
@@ -295,6 +320,80 @@ public class ChilledEatIntervalR41Tests
         Assert.True(chilledBites.Count >= 3);
         Assert.Equal(chillTick + 8, chilledBites[0]);
         Assert.All(Gaps(chilledBites), gap => Assert.Equal(8, gap));
+    }
+
+    [Fact]
+    public void RealWalker_ChillMidPeriod_BitesAtNextGlobalAgeMultipleOf8_NotAtRescaledCountdown()
+    {
+        var catalog = Catalog;
+        var (zombie, plant, host) = SpawnEatingPair(catalog);
+        while (host.Tick < 18)
+            StepOne(host, plant, zombie);
+        Assert.Equal(new[] { 12, 16 }, host.EatenTicks.ToArray());
+        Assert.Equal(18, zombie.AgeTicks);
+        Assert.Equal(2, zombie.AttackCooldown); // warm period 4 at age 18: 2 ticks remain
+        Assert.True(ActorSimulation.ApplyChill(zombie, 1000, 0.4f));
+        Step(host, plant, zombie, 50); // ticks 19..68
+        var chilledBites = host.EatenTicks.Skip(2).ToList();
+        // The old countdown rescaled the remaining wait 2 -> 4 and bit at age 22.
+        // Original UpdateEating checks mZombieAge % 8 == 0: the next eligible age is 24.
+        Assert.Equal(new[] { 24, 32, 40, 48, 56, 64 }, chilledBites.ToArray());
+        Assert.DoesNotContain(22, chilledBites);
+        Assert.All(chilledBites, tick => Assert.Equal(0, tick % 8));
+    }
+
+    [Theory]
+    [InlineData(8, 26)] // expires at age 26 (age % 4 == 2): no bite on the thaw tick
+    [InlineData(6, 24)] // expires at age 24 (age % 4 == 0): warm bite on the thaw tick
+    public void RealWalker_ThawAtArbitraryAge_UsesWarmAgeModulo4_NotARescaledCountdown(int chillTicks, int expectedExpiryTick)
+    {
+        var catalog = Catalog;
+        var (zombie, plant, host) = SpawnEatingPair(catalog);
+        while (host.Tick < 18)
+            StepOne(host, plant, zombie);
+        Assert.Equal(new[] { 12, 16 }, host.EatenTicks.ToArray());
+        Assert.True(ActorSimulation.ApplyChill(zombie, chillTicks, 0.4f));
+        var expiryTick = -1;
+        var chilledAt24 = false;
+        for (var tick = 19; tick <= 48; tick++)
+        {
+            StepOne(host, plant, zombie);
+            Assert.Equal(tick, zombie.AgeTicks);
+            if (tick == 24)
+                chilledAt24 = zombie.ChilledTicks > 0;
+            if (expiryTick < 0 && zombie.ChilledTicks == 0)
+                expiryTick = tick;
+        }
+        Assert.Equal(expectedExpiryTick, expiryTick);
+        Assert.Equal(18 + chillTicks, expiryTick);
+        // Age 24 is a multiple of both periods: still chilled for the 8-tick chill, warm
+        // on the exact thaw tick for the 6-tick chill. Age 28 is warm-only (28 % 8 == 4);
+        // waiting for the next chilled multiple (32) would be the old steady-state mistake.
+        Assert.Equal(chillTicks == 8, chilledAt24);
+        Assert.Equal(4, 28 % 8);
+        var bitesAfterChill = host.EatenTicks.Skip(2).ToList();
+        Assert.Equal(new[] { 24, 28, 32, 36, 40, 44, 48 }, bitesAfterChill.ToArray());
+        Assert.All(bitesAfterChill.Where(t => t % 8 != 0), t => Assert.True(t >= expiryTick));
+    }
+
+    [Fact]
+    public void RealWalker_ReChillAtNonAlignedAge_WaitsForNextGlobalMultipleOf8()
+    {
+        var catalog = Catalog;
+        var (zombie, plant, host) = SpawnEatingPair(catalog);
+        while (host.Tick < 34)
+            StepOne(host, plant, zombie);
+        Assert.Equal(new[] { 12, 16, 20, 24, 28, 32 }, host.EatenTicks.ToArray());
+        Assert.Equal(34, zombie.AgeTicks);
+        Assert.Equal(2, zombie.AttackCooldown); // warm period 4 at age 34: 2 ticks remain
+        Assert.True(ActorSimulation.ApplyChill(zombie, 1000, 0.4f));
+        Step(host, plant, zombie, 40); // ticks 35..74
+        var chilledBites = host.EatenTicks.Skip(6).ToList();
+        // The old countdown rescaled the remaining wait 2 -> 4 and bit at age 38.
+        // Original mZombieAge % 8 waits for the next global multiple, age 40.
+        Assert.Equal(new[] { 40, 48, 56, 64, 72 }, chilledBites.ToArray());
+        Assert.DoesNotContain(38, chilledBites);
+        Assert.All(chilledBites, tick => Assert.Equal(0, tick % 8));
     }
 
     private static (ActorInstance Zombie, ActorInstance Plant, EatingHost Host) SpawnEatingPair(ActorCatalog catalog)

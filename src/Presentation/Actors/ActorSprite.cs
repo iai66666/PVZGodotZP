@@ -72,7 +72,8 @@ public abstract partial class ActorSprite : Node2D
         AttachmentDefinition? attachment,
         MuzzleDefinition? muzzle,
         ShadowDefinition? shadow = null,
-        ArmorAppearanceDefinition? armorAppearance = null)
+        ArmorAppearanceDefinition? armorAppearance = null,
+        Vector2 visualRootOffset = default)
     {
         _visual = visual;
         _appearance = appearance;
@@ -80,7 +81,11 @@ public abstract partial class ActorSprite : Node2D
         _muzzle = muzzle;
         _shadowSpec = shadow;
         _attachmentTrack = attachment?.Track ?? string.Empty;
-        Position = new Vector2(visual.OffsetX, visual.OffsetY);
+        // Actor stays at the logical mPos (State.X/Y), so every visible layer is anchored
+        // at that state plus the data-driven visual-root offset (r42: zombies carry
+        // (15,-8) = Zombie::UpdateReanim's body-overlay origin; plants carry 0). The
+        // reanim OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
+        Position = new Vector2(visual.OffsetX + visualRootOffset.X, visual.OffsetY + visualRootOffset.Y);
         Scale = new Vector2(visual.ScaleX, visual.ScaleY);
 
         // Plant::DrawShadow is painted before the plant body at the same render order;

@@ -57,9 +57,13 @@ public class ZombieR9Tests
 
         Assert.True(entryTick > 0, "zombie never started eating");
         Assert.True(plant.RemoveRequested, "plant should be eaten");
-        // 75 bites of 4 on the existing 4-tick cadence: 300 HP -> 0 at entry+300.
+        // 75 bites of 4 on the global mZombieAge % 4 cadence: the first bite is the next
+        // age multiple of 4 strictly after the walker entered Attacking (entry itself does
+        // not run UpdateEating's bite branch).
         Assert.Equal(75, host.DamageTicks.Count);
-        Assert.Equal(entryTick + 4, host.DamageTicks[0]);
+        var expectedFirstBite = (entryTick / 4 + 1) * 4;
+        Assert.Equal(expectedFirstBite, host.DamageTicks[0]);
+        Assert.Equal(0, zombie.AgeTicks % 4);
         for (var i = 1; i < host.DamageTicks.Count; i++)
             Assert.Equal(4, host.DamageTicks[i] - host.DamageTicks[i - 1]);
         var relChomps = host.ChompTicks.Select(t => (int)(t - entryTick)).ToArray();
@@ -167,7 +171,9 @@ public class ZombieR9Tests
             if (entry > 0 && !firstBiteSeen && host.DamageTicks.Count > 0)
             {
                 firstBiteSeen = true;
-                Assert.Equal(entry + 4, tick);
+                // Warm bites land on global age multiples of 4 (mZombieAge % 4 == 0).
+                Assert.Equal((entry / 4 + 1) * 4, tick);
+                Assert.Equal(0, zombie.AgeTicks % 4);
                 Assert.Equal(50, plant.RecentlyEatenCountdown);
             }
             if (entry > 0 && tick == entry + 16)
@@ -175,7 +181,12 @@ public class ZombieR9Tests
             if (entry > 0 && tick == entry + 17)
             {
                 Assert.Equal(24, plant.EatenFlashCountdown);
-                Assert.Equal(49, plant.RecentlyEatenCountdown);
+                // Warm bites follow the global age multiples, so with entry at tick 9 the
+                // last bite was tick 24 (entry+15) and the chomp tick 25 (entry+16) was not
+                // a bite. Plant::Animate has decremented the countdown on ticks 25 and 26.
+                var lastBite = host.DamageTicks[^1];
+                Assert.Equal(50 - (tick - lastBite), plant.RecentlyEatenCountdown);
+                Assert.Equal(48, plant.RecentlyEatenCountdown);
             }
             if (entry > 0 && tick == entry + 41)
                 Assert.Equal(0, plant.EatenFlashCountdown);
