@@ -804,12 +804,14 @@ public sealed class WalkerComponent : IActorComponent
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
         _vault = actor.GetComponent<VaultComponent>();
-        // Zombie::Initialize calls PickRandomSpeed first. On-board zombies then go
-        // through LoadReanim -> StartWalkAnim(0), which calls PickRandomSpeed a second
-        // time and only afterwards burns Rand(2) to choose anim_walk2/anim_walk. The
-        // first roll is overwritten, but it still advances the shared RNG stream; the
-        // final speed is the second roll. Off-board previews keep the single roll
-        // (LoadReanim takes the idle branch for them).
+        // Zombie::Initialize calls PickRandomSpeed first (0x52279d). On-board zombies then
+        // go through LoadReanim -> StartWalkAnim(0) (0x52f2e0), which calls PickRandomSpeed
+        // a second time and only afterwards burns Rand(2) to choose anim_walk2/anim_walk.
+        // The first roll is overwritten, but it still advances the shared RNG stream. While
+        // mZombiePhase is still the default 0 both rolls take the ordinary .23...37 range;
+        // a vault actor with EnterPreVaultOnSpawn only enters PRE_VAULT (0xB) below, after
+        // this generic part. Off-board previews keep the single generic roll and never
+        // enter the branch (LoadReanim takes the idle path for them).
         PickRandomSpeed(actor, context.Host);
         if (!actor.IsPreview)
             PickRandomSpeed(actor, context.Host);
@@ -823,6 +825,26 @@ public sealed class WalkerComponent : IActorComponent
         actor.WalkFrame = 0;
         actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
         actor.WalkDeltaX = 0f;
+
+        // Local 1.0.0.1051 Zombie::Initialize pole-vaulter branch (source-13-14-evidence/
+        // ghidra_s1314_more.txt:740-750): on-board only, phase=0xB, play anim_run, then
+        // PickRandomSpeed again. The third roll is now in the walker's PRE_VAULT range and
+        // is the value that survives; the generic rolls and the walk-clip Rand(2) are
+        // discarded. VaultDefinition data opts in (never an actor id / legacy type), so
+        // ordinary walkers and previews keep their previous roll counts and ranges.
+        if (!actor.IsPreview && _vault?.Spec is { EnterPreVaultOnSpawn: true })
+        {
+            actor.InPreVaultPhase = true;
+            PickRandomSpeed(actor, context.Host);
+            if (_walk is not null)
+            {
+                actor.WalkAnimation = _walk.Animation;
+                actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                actor.WalkFrame = 0;
+                actor.WalkFrameCursor = 0f;
+                actor.WalkDeltaX = 0f;
+            }
+        }
         actor.Phase = ActorPhase.Walking;
     }
 
@@ -1129,14 +1151,27 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
     private void PickRandomSpeed(ActorInstance actor, IActorHost host)
     {
-        var min = _speedMin;
-        var max = _speedMax;
+        float min;
+        float max;
         if (actor.Vaulted && _vault?.Spec is { } vault)
         {
             // After the vault the original phase is POST_VAULT, so PickRandomSpeed falls
             // through to the ordinary RandRangeFloat(0.23, 0.37) branch (not PRE_VAULT's .66...68).
             min = vault.PostVaultSpeedMin;
             max = vault.PostVaultSpeedMax;
+        }
+        else if (!actor.InPreVaultPhase && _vault?.Spec is { EnterPreVaultOnSpawn: true } spawn)
+        {
+            // Generic Initialize / StartWalkAnim calls (including the single preview roll)
+            // run before phase=0xB. PickRandomSpeed's phase-0 branch is the ordinary range,
+            // not the walker's primary PRE_VAULT range.
+            min = spawn.SpawnSpeedMin;
+            max = spawn.SpawnSpeedMax;
+        }
+        else
+        {
+            min = _speedMin;
+            max = _speedMax;
         }
         actor.Speed = max > min ? min + (float)host.Rng.NextFloatRange(max - min) : min;
     }

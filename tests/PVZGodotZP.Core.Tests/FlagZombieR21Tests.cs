@@ -160,6 +160,7 @@ public class FlagZombieR21Tests
         _ = ActorSimulation.Spawn(Catalog, Flag, 50, 700f, 280f, 2, 0, true, hostOne);
         var reference = new Mt19937(2026);
         reference.NextBelow(5);
+        reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
         reference.NextBelow(2);
         Assert.Equal(reference.NextBelow(1_000_000), hostOne.Rng.NextBelow(1_000_000));
 

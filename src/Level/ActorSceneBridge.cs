@@ -280,6 +280,33 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public bool IsNight => _host?.Layout.Terrain is TerrainKind.Night or TerrainKind.Fog;
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
 
+    /// <summary>
+    /// Board zombie-list size read by Zombie::UpdatePlaying 0x52b34a..0x52b35c for the
+    /// ambient groan chance Rand(size)==0. Every non-preview zombie still in the board
+    /// list counts, including a dying actor whose removal timeline has not finished
+    /// (original mZombies.mSize keeps dying zombies until they are removed).
+    /// </summary>
+    public int OnBoardZombieCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var actor in _actors.Values)
+            {
+                if (GodotObject.IsInstanceValid(actor) && actor.State.IsZombie && !actor.State.IsPreview)
+                    count++;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// Board::HasLevelAwardDropped (local 0x413a40): the award is falling/collecting or
+    /// the level has been won. Ambient groans skip playing and do not reset the counter.
+    /// </summary>
+    public bool HasLevelAwardDropped =>
+        _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
+
     public float GetRowY(int row)
     {
         var layout = _host?.Layout ?? new BoardLayout(TerrainKind.Day, 5);

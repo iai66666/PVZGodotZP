@@ -173,10 +173,20 @@ public partial class ZombieR9Probe : Node2D
         Check(relChomps.SequenceEqual(host.ChewTicks.Where(t => t >= entry).Select(t => t - entry)),
             $"{fps}fps chomp cue ticks != ChewEffect event ticks");
         Check(host.GulpTicks.Count == 1, $"{fps}fps gulp count {host.GulpTicks.Count} != 1");
-        Check(host.GulpTicks.Count == 1 && host.GulpTicks[0] == entry + 300,
-            $"{fps}fps gulp tick {(host.GulpTicks.Count > 0 ? host.GulpTicks[0] : -1)} != entry+300");
+        // r42: Zombie::UpdateEating only bites when the global mZombieAge % 4 == 0. The
+        // entry tick switches to Attacking after the walking step, so the first bite is the
+        // next multiple of 4 strictly after entry and the 75th (lethal) bite follows 74*4
+        // ticks later. Gulp is emitted on that lethal bite; entry+300 came from the old
+        // countdown model (entry=9: firstBite=12, gulp=12+74*4=308, not 309).
+        var expectedFirstBite = (entry / 4 + 1) * 4;
+        var expectedGulpTick = expectedFirstBite + (75 - 1) * 4;
+        Check(host.GulpTicks.Count == 1 && host.GulpTicks[0] == expectedGulpTick &&
+              host.DamageTicks.Count == 75 && host.DamageTicks[0] == expectedFirstBite &&
+              host.DamageTicks[^1] == expectedGulpTick,
+            $"{fps}fps gulp tick {(host.GulpTicks.Count > 0 ? host.GulpTicks[0] : -1)} != age%4 last bite {expectedGulpTick} " +
+            $"(entry={entry} firstBite={(host.DamageTicks.Count > 0 ? host.DamageTicks[0] : -1)}/{expectedFirstBite} lastBite={(host.DamageTicks.Count > 0 ? host.DamageTicks[^1] : -1)})");
         var firstChomp = host.ChompTicks.FirstOrDefault();
-        info = $"entry={entry} bites=75 firstChomp={firstChomp} gulp={(host.GulpTicks.Count > 0 ? host.GulpTicks[0] : -1)} blend={blendEntry}/{blend1}/{blend20} cursorOk={cursorRelationOk} formulaOk={flashFormulaOk} sigLen={sig.Length}";
+        info = $"entry={entry} expectedFirstBite={expectedFirstBite} firstBite={(host.DamageTicks.Count > 0 ? host.DamageTicks[0] : -1)} bites=75 lastBite={(host.DamageTicks.Count > 0 ? host.DamageTicks[^1] : -1)} expectedGulp={expectedGulpTick} firstChomp={firstChomp} gulp={(host.GulpTicks.Count > 0 ? host.GulpTicks[0] : -1)} blend={blendEntry}/{blend1}/{blend20} cursorOk={cursorRelationOk} formulaOk={flashFormulaOk} sigLen={sig.Length}";
         return sig.ToString();
     }
 

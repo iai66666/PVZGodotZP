@@ -290,8 +290,18 @@ public partial class ZombieR8Probe : Node2D
             $"sameDef={ReferenceEquals(armDef, mower.ArmParticle)} dur={armDef?.DurationTicks} speed={armDef?.LaunchSpeed} angle={armDef?.LaunchAngleMin}..{armDef?.LaunchAngleMax} ground={armDef?.GroundOffsetY} offX={armDef?.EmitterOffsetX} spin={armDef?.SpinSpeedMin}..{armDef?.SpinSpeedMax} cspin={armDef?.CollisionSpinMin}..{armDef?.CollisionSpinMax} stop={armDef?.CollisionSpinStopAt}");
         if (actor.LimbParticles.Count == 2 && headParticle is not null && armParticle is not null)
         {
-            var headCenter = actor.ToGlobal(body.GetTrackCenterLocal("anim_head1"));
-            var armCenter = actor.ToGlobal(body.GetTrackCenterLocal("Zombie_outerarm_lower"));
+            // r42: zombies render from Sprite = State + visualRootOffset (Z_01: +15,-8) and
+            // ZombieActor.SpawnLimbParticle emits at Sprite.ToGlobal(track centre). The old
+            // expectation sampled actor.ToGlobal, the raw logical mPos origin, and was off by
+            // exactly the visual root even though the particles were right.
+            var sprite = actor.Sprite!;
+            var headLocal = body.GetTrackCenterLocal("anim_head1");
+            var armLocal = body.GetTrackCenterLocal("Zombie_outerarm_lower");
+            var headCenter = sprite.ToGlobal(headLocal);
+            var armCenter = sprite.ToGlobal(armLocal);
+            var rawHeadCenter = actor.ToGlobal(headLocal);
+            var rawArmCenter = actor.ToGlobal(armLocal);
+            var rootDelta = sprite.GlobalPosition - actor.ToGlobal(Vector2.Zero);
             // r10: PvzpParticleEmitter::SpawnParticle immediately runs UpdateParticle, so the
             // first observable state is Age=1 and position = spawn + post-gravity velocity.
             // Back out that one step to verify the original overlaid-track-centre emitter.
@@ -299,7 +309,7 @@ public partial class ZombieR8Probe : Node2D
             var headSpawnY = headParticle.Y - headParticle.VY;
             var armSpawnX = armParticle.X - armParticle.VX;
             var armSpawnY = armParticle.Y - armParticle.VY;
-            Check($"mower {fps}fps: head/arm particles spawn at the overlaid track centres (arm emitter +30 X; order Head then Arm)",
+            Check($"mower {fps}fps: head/arm particles spawn at the overlay Sprite-global track centres (visual root +15,-8; arm emitter +30 X; order Head then Arm)",
                 headParticle.Age == 1 && armParticle.Age == 1 &&
                 Math.Abs(headSpawnX - headCenter.X) < 0.01f && Math.Abs(headSpawnY - headCenter.Y) < 0.01f &&
                 Math.Abs(armSpawnX - (armCenter.X + 30f)) < 0.01f && Math.Abs(armSpawnY - armCenter.Y) < 0.01f &&
@@ -307,7 +317,7 @@ public partial class ZombieR8Probe : Node2D
                 Math.Abs(armParticle.GodotRotation + armParticle.Spin) < 0.00001f &&
                 actor.LimbParticles[0].Name.ToString().StartsWith("LimbParticle_anim_head1") &&
                 actor.LimbParticles[1].Name.ToString().StartsWith("LimbParticle_Zombie_outerarm_lower"),
-                $"ages={headParticle.Age}/{armParticle.Age} headSpawn=({headSpawnX:F2},{headSpawnY:F2}) headCenter=({headCenter.X:F2},{headCenter.Y:F2}) armSpawn=({armSpawnX:F2},{armSpawnY:F2}) armCenter+30=({armCenter.X + 30f:F2},{armCenter.Y:F2}) armSpin={armParticle.Spin:F4} godotRot={armParticle.GodotRotation:F4} names={actor.LimbParticles[0].Name},{actor.LimbParticles[1].Name}");
+                $"ages={headParticle.Age}/{armParticle.Age} rootDelta=({rootDelta.X:F1},{rootDelta.Y:F1}) headSpawn=({headSpawnX:F2},{headSpawnY:F2}) spriteHeadCenter=({headCenter.X:F2},{headCenter.Y:F2}) rawActorHead=({rawHeadCenter.X:F2},{rawHeadCenter.Y:F2}) armSpawn=({armSpawnX:F2},{armSpawnY:F2}) spriteArmCenter+30=({armCenter.X + 30f:F2},{armCenter.Y:F2}) rawActorArm+30=({rawArmCenter.X + 30f:F2},{rawArmCenter.Y:F2}) armSpin={armParticle.Spin:F4} godotRot={armParticle.GodotRotation:F4} names={actor.LimbParticles[0].Name},{actor.LimbParticles[1].Name}");
             // Mower drop particles must outlive the zombie: they are tick-driven, not manual actor-stepped.
             Check($"mower {fps}fps: mower limb particles are host-tick-driven and outlive the actor (not actor-manual)",
                 !actor.LimbParticles[0].ManualStep && !actor.LimbParticles[1].ManualStep &&

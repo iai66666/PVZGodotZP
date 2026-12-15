@@ -3719,6 +3719,9 @@
         "landShiftX": 150.0,
         "postVaultSpeedMin": 0.23,
         "postVaultSpeedMax": 0.37,
+        "spawnSpeedMin": 0.23,
+        "spawnSpeedMax": 0.37,
+        "enterPreVaultOnSpawn": true,
         "postVaultWalk": {
           "animation": "anim_walk",
           "alternativeAnimation": "",
@@ -4836,6 +4839,9 @@
       },
       "legacyId": "ZOMBONI",
       "legacyIndex": 12,
+      "audio": {
+        "appearCue": "zombie_appear_zamboni"
+      },
       "displayNameKey": "ZOMBONI",
       "health": 1350,
       "damage": 4,
@@ -4952,6 +4958,9 @@
       },
       "legacyId": "DOLPHIN_RIDER_ZOMBIE",
       "legacyIndex": 14,
+      "audio": {
+        "appearCue": "zombie_appear_dolphin"
+      },
       "displayNameKey": "DOLPHIN_RIDER_ZOMBIE",
       "health": 500,
       "damage": 4,
@@ -5068,6 +5077,9 @@
       },
       "legacyId": "BALLOON_ZOMBIE",
       "legacyIndex": 16,
+      "audio": {
+        "appearCue": "zombie_appear_balloon"
+      },
       "displayNameKey": "BALLOON_ZOMBIE",
       "health": 20,
       "damage": 4,
@@ -5506,6 +5518,9 @@
       },
       "legacyId": "GARGANTUAR",
       "legacyIndex": 23,
+      "audio": {
+        "groanCue": "zombie_low_groan"
+      },
       "displayNameKey": "GARGANTUAR",
       "health": 3000,
       "damage": 4,
@@ -5622,6 +5637,9 @@
       },
       "legacyId": "BOSS",
       "legacyIndex": 25,
+      "audio": {
+        "groanCue": ""
+      },
       "displayNameKey": "BOSS",
       "health": 40000,
       "damage": 4,

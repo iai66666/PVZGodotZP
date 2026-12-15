@@ -113,6 +113,15 @@ public sealed class ActorDefinition
     public AppearanceDefinition? Appearance { get; set; }
 
     /// <summary>
+    /// Optional zombie Foley contract (r43 / R42A2-02; local Zombie::UpdatePlaying 0x52b340
+    /// and Zombie::Initialize 0x524020 PlayZombieAppearSound). Null = ordinary zombie: the
+    /// ambient groan uses the tongue-variant BRAINS pool when mVariant, otherwise the 6-pool
+    /// GROAN, and no appear sound. Data overrides encode Gargantuar low groan, Boss silence
+    /// and the three special appear sounds without an actor-id / legacy-index / level branch.
+    /// </summary>
+    public ZombieAudioDefinition? Audio { get; set; }
+
+    /// <summary>
     /// Zombie body reanim visual-root offset from the logical mPos state. Source
     /// Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0): the body reanim
     /// overlay world origin is (mPosX+15, mPosY-8) at scale 1, altitude 0. Data declares
@@ -999,6 +1008,25 @@ public sealed class VaultDefinition
     public float PostVaultSpeedMin { get; set; } = 0.23f;
     public float PostVaultSpeedMax { get; set; } = 0.37f;
 
+    /// <summary>
+    /// Local 1.0.0.1051 Zombie::PickRandomSpeed 0x524a70 selects the default 0.23..0.37 range
+    /// while mZombiePhase is still 0. These values are that pre-PRE_VAULT range used by the
+    /// generic Initialize / LoadReanim -> StartWalkAnim rolls and by off-board previews.
+    /// They are distinct from the walker's primary (PRE_VAULT) .66..68 range.
+    /// </summary>
+    public float SpawnSpeedMin { get; set; } = 0.23f;
+    public float SpawnSpeedMax { get; set; } = 0.37f;
+
+    /// <summary>
+    /// Opt a vault actor into the original on-board pole-vaulter spawn branch
+    /// (ghidra_s1314_more.txt:740-750): after the generic Initialize PickRandomSpeed ->
+    /// LoadReanim -> StartWalkAnim PickRandomSpeed + Rand(2), the branch sets phase=0xB,
+    /// plays the primary run clip and calls PickRandomSpeed a third time. Only that
+    /// third roll is kept. Previews and data-only vault actors with this false do not
+    /// enter the branch or consume the extra roll; no actor id / legacy type is read.
+    /// </summary>
+    public bool EnterPreVaultOnSpawn { get; set; }
+
     /// <summary>Walk clip/_ground/speed helper data used after landing (pole-vaulter anim_walk).</summary>
     public WalkDefinition? PostVaultWalk { get; set; }
 
@@ -1267,4 +1295,27 @@ public sealed class BlinkClipDefinition
 
     /// <summary>Weight out of the original Rand(10) roll: twitch 1, twice 6, thrice 3.</summary>
     public int Weight { get; set; } = 1;
+}
+
+/// <summary>
+/// Per-zombie Foley overrides (actors.json "audio"). Absent block or null fields keep the
+/// ordinary Z_01..Z_05 behaviour; see <see cref="ZombieAudioRules"/>.
+/// </summary>
+public sealed class ZombieAudioDefinition
+{
+    /// <summary>
+    /// null = default GROAN (6 variants) or BRAINS (9 variants) when mVariant tongue.
+    /// Empty = the zombie never emits an ambient groan (Boss type 0x19 is excluded by
+    /// source before the Foley call). Non-empty = always play this cue (0x17 Gargantuar =
+    /// "zombie_low_groan", Foley 0x46, lowgroan/lowgroan2 with 0..2 semitones pitch range).
+    /// </summary>
+    public string? GroanCue { get; set; }
+
+    /// <summary>
+    /// One-shot Foley played by PlayZombieAppearSound 0x530640 for an on-board spawn:
+    /// Zamboni (type 0xC -> Foley 0x10 zamboni.ogg), Dolphin Rider (0xE -> 0x33
+    /// dolphin_appears.ogg), Balloon (0x10 -> 0x3C ballooninflate.ogg). Empty = silent;
+    /// ordinary zombies have no spawn sound in the original.
+    /// </summary>
+    public string AppearCue { get; set; } = string.Empty;
 }

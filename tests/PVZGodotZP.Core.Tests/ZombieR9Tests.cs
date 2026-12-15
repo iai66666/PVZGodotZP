@@ -181,12 +181,14 @@ public class ZombieR9Tests
             if (entry > 0 && tick == entry + 17)
             {
                 Assert.Equal(24, plant.EatenFlashCountdown);
-                // Warm bites follow the global age multiples, so with entry at tick 9 the
-                // last bite was tick 24 (entry+15) and the chomp tick 25 (entry+16) was not
-                // a bite. Plant::Animate has decremented the countdown on ticks 25 and 26.
+                // Warm bites follow the global age multiples. r43 adds Zombie::Initialize's
+                // shared-RNG mGroanCounter draw (Rand(101)+400), which moves this seed's
+                // spawn speed/clip roll: entry is now tick 8, the last bite tick 24 (entry+16)
+                // and the chomp tick 24 (entry+16). At tick 25 (entry+17) exactly one
+                // Plant::Animate tick has decremented the countdown: 50 - 1 = 49.
                 var lastBite = host.DamageTicks[^1];
                 Assert.Equal(50 - (tick - lastBite), plant.RecentlyEatenCountdown);
-                Assert.Equal(48, plant.RecentlyEatenCountdown);
+                Assert.Equal(49, plant.RecentlyEatenCountdown);
             }
             if (entry > 0 && tick == entry + 41)
                 Assert.Equal(0, plant.EatenFlashCountdown);

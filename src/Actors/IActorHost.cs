@@ -14,6 +14,21 @@ public interface IActorHost
     bool IsNight { get; }
     Mt19937 Rng { get; }
 
+    /// <summary>
+    /// Board zombie-list size for Zombie::UpdatePlaying's ambient groan chance
+    /// (local 0x52b34a..0x52b35c: Rand(board+0xA0 /* mZombies.mSize */) == 0, probability
+    /// 1/size). The scene bridge reports the number of non-preview zombies still on the
+    /// board; headless hosts simulating a single zombie inherit 1.
+    /// </summary>
+    int OnBoardZombieCount => 1;
+
+    /// <summary>
+    /// Board::HasLevelAwardDropped (local 0x413a40): true once the level award has dropped /
+    /// the board is fading out. Ambient groans are then skipped and the counter is not
+    /// reset (same as the original condition). Default false for bare simulation hosts.
+    /// </summary>
+    bool HasLevelAwardDropped => false;
+
     float GetRowY(int row);
 
     /// <summary>Plant-side query: the zombie this shooter should target.</summary>

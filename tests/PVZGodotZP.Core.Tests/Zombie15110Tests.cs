@@ -209,6 +209,7 @@ public class Zombie15110Tests
         // The vaulted plant is behind the zombie after landing; clear the test-only target so
         // the walker keeps walking with the post-vault gait instead of starting to eat it.
         host.Plant = null;
+        var landedX = z.X;
         for (var i = 0; i < 60; i++)
         {
             var frame = z.WalkFrame;
@@ -218,7 +219,10 @@ public class Zombie15110Tests
             var expected = -(post.GroundX[at + 1] - post.GroundX[at]) * post.PixelsPerUnit * (z.WalkRateFps / 100f);
             Assert.InRange(MathF.Abs((z.X - before) - expected), 0f, 0.0015f);
         }
-        Assert.True(z.X < 425f); // walking left again with the post-vault gait
+        // The actual post-vault speed comes from the corrected r43 spawn RNG stream, so
+        // assert real leftward travel relative to the landing point instead of an old
+        // fixed X cutoff that only held for the former (wrong) stream.
+        Assert.True(z.X < landedX - 1f, $"post-vault gait did not move left: landed={landedX}, after={z.X}");
         Assert.Equal("anim_walk", z.WalkAnimation);
 
         // Mower after a vault: ActorInstance.AdvanceMowerBodyAnimation must wrap/cursor

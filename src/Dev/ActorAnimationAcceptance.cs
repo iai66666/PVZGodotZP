@@ -20,6 +20,46 @@ public partial class ActorAnimationAcceptance : Node2D
     private int _checks;
     private string _walkerSummary = "";
 
+    // Original Zombie.json (1.0.0.1051, reanim fps 12) walk timelines: anim_walk = source
+    // frames 44..90, anim_walk2 = source frames 91..137 (47 frames each). WalkDefinition's
+    // StartFrame=44 and PlantedRanges describe the primary anim_walk numbering only, so the
+    // probe takes the clip start from the playing ReanimAnimation and maps local -> source
+    // frame per clip. Using walk.StartFrame + localFrame for anim_walk2 labelled real frame
+    // 132 as "global=85" and applied the anim_walk stance assumptions to the wrong clip.
+    //
+    // Sampled stance/toe-roll intervals: inclusive source-timeline 'before' frames g, i.e.
+    // frame pair g -> g+1, using the same local bands 17..24 (outer) and 41..46 (inner) the
+    // acceptance already covered. The cursor spans [0, FrameCount-1), so the largest
+    // reachable local 'before' frame is 45, giving the exact sampled windows anim_walk
+    // outer 44+17..24=61..68, inner 44+41..45=85..89 and anim_walk2 outer 91+17..24=108..115,
+    // inner 91+41..45=132..136. Source world foot drift per animation frame =
+    //   (footX[g+1]-footX[g]) - (_ground[g+1]-_ground[g])
+    //   anim_walk  outer 61..68   : -0.1, 0.0, -0.1, -0.1, -0.1, -0.1, -0.1, -0.2 unit
+    //   anim_walk  inner 85..89   : -0.1, 0.0, -0.1, -0.1, +0.1                 unit
+    //   anim_walk2 outer 108..115 : -0.2, -0.1, -0.2, -0.1, -0.2, -0.2, +0.2, +0.1 unit
+    //   anim_walk2 inner 132..136 : -0.4, -0.2, -0.2, -0.1, -0.1                 unit
+    // The original anim_walk2 132->133 pair rolls Zombie_innerleg_foot x 35.8 -> 35.5
+    // (-0.3/frame) while _ground x rises 39.5 -> 39.6 (+0.1/frame). With the REANIM_LOOP
+    // 46/47 cursor factor the source itself therefore moves the planted foot world X by
+    //   -0.1*rate/100 + (-0.3)*rate/100*46/47 = -0.0518 px/tick at rate 13.152 fps.
+    // That authored toe-roll makes the old fixed 0.05 px threshold invalid; every sampled
+    // tick is now compared with its own original-track expectation instead.
+    private static readonly (string Clip, string Track, int StartFrame, int EndFrame)[] StanceWindows =
+    {
+        ("anim_walk", "Zombie_outerleg_foot", 61, 68),
+        ("anim_walk", "Zombie_innerleg_foot", 85, 89),
+        ("anim_walk2", "Zombie_outerleg_foot", 108, 115),
+        ("anim_walk2", "Zombie_innerleg_foot", 132, 136),
+    };
+
+    private static string? StanceTrack(string clip, int sourceFrame)
+    {
+        foreach (var window in StanceWindows)
+            if (window.Clip == clip && sourceFrame >= window.StartFrame && sourceFrame <= window.EndFrame)
+                return window.Track;
+        return null;
+    }
+
     public override void _Ready()
     {
         var assets = new LevelAssets();
@@ -135,10 +175,17 @@ public partial class ActorAnimationAcceptance : Node2D
         var lastX = actor.WorldX;
         var checkedVisual = 0;
         var maxStep = 0f;
-        var plantedFootSlip = 0f;
-        var lastPlantedFootX = 0f;
-        var hasLastPlantedFoot = false;
-        var plantedSlipDetail = string.Empty;
+        var stanceTicksCompared = 0;
+        var maxStanceTickSlip = 0f;
+        var maxSourceExpectedTickSlip = 0f;
+        var maxStanceResidual = 0f;
+        var worstStanceDetail = string.Empty;
+        var worstStanceResidualDetail = string.Empty;
+        var stanceTracks = new SortedSet<string>(StringComparer.Ordinal);
+        float? lastStanceFootX = null;
+        var lastStanceKey = string.Empty;
+        var playedClip = string.Empty;
+        var playedClipStart = -1;
 
         for (var frame = 0; frame < fps * 6; frame++)
         {
@@ -159,6 +206,13 @@ public partial class ActorAnimationAcceptance : Node2D
                     $"Z_01 visual _ground cursor {body.Cursor:F2} != state cursor {actor.State.WalkLocalFrame:F2}");
                 checkedVisual++;
 
+                // Identity and source start of the clip actually playing (44 anim_walk, 91 anim_walk2).
+                var clip = body.CurrentAnimation;
+                var clipName = clip?.Name ?? "<none>";
+                var clipStart = clip?.StartFrame ?? -1;
+                playedClip = clipName;
+                playedClipStart = clipStart;
+
                 // Zombie::UpdateZombieWalking (Reanimation::GetTrackVelocity): every 100 Hz tick
                 // moves by the _ground delta of the frame it is on, at the clip's rate. No tick may
                 // carry a whole frame's delta (that was the right-foot 5.1 px jump).
@@ -166,37 +220,66 @@ public partial class ActorAnimationAcceptance : Node2D
                 var at = Math.Min(walk.FrameCount - 2, frameBefore);
                 var expectedTick = -(ground[at + 1] - ground[at]) * walk.PixelsPerUnit * (actor.State.WalkRateFps / 100f);
                 Check(Math.Abs((actor.WorldX - lastX) - expectedTick) < 0.001f,
-                    $"Z_01 tick delta {actor.WorldX - lastX:F4} != ground velocity {expectedTick:F4} at frame {walk.StartFrame + frameBefore}");
+                    $"Z_01 tick delta {actor.WorldX - lastX:F4} != ground velocity {expectedTick:F4} at source frame {clipStart + at} ({clipName})");
                 maxStep = MathF.Max(maxStep, MathF.Abs(actor.WorldX - lastX));
 
-                // The planted foot must stay still in world space through the source platform
-                // toe-roll windows: the outer foot rolls 61..68, the inner foot 85..90. The tick
-                // that leaves a window starts the next swing, so it is not compared.
-                var globalFrame = walk.StartFrame + frameBefore;
-                var track = globalFrame is >= 61 and <= 68 ? "Zombie_outerleg_foot"
-                    : globalFrame is >= 85 and <= 90 ? "Zombie_innerleg_foot"
-                    : null;
+                // Source-timeline frame of the clip actually playing. WalkDefinition.StartFrame
+                // is only anim_walk's 44; anim_walk2 local frame 41 is original frame 132.
+                var globalFrame = clipStart + frameBefore;
+                var track = StanceTrack(clipName, globalFrame);
                 if (track is not null)
                 {
-                    var footWorldX = actor.WorldX + body.GetTrackPointLocal(track).X * (actor.Sprite?.Scale.X ?? 1f);
-                    // Only compare ticks inside the same planted frame: the tick that leaves
-                    // the window starts interpolating towards the next keyframe while X is still
-                    // held, which is the source's move-then-step order, not a slip.
-                    if (hasLastPlantedFoot && actor.State.WalkFrame == frameBefore)
+                    var spriteScaleX = actor.Sprite?.Scale.X ?? 1f;
+                    var footWorldX = actor.WorldX + body.GetTrackPointLocal(track).X * spriteScaleX;
+                    // Only compare ticks inside the same source frame pair: a tick that changes
+                    // the integer frame used the previous frame's _ground delta and is covered
+                    // by the per-tick ground-velocity check above.
+                    var key = clipName + "|" + track;
+                    if (lastStanceFootX is { } previousFootX && lastStanceKey == key &&
+                        actor.State.WalkFrame == frameBefore)
                     {
-                        var slip = MathF.Abs(footWorldX - lastPlantedFootX);
-                        if (slip > plantedFootSlip)
+                        var slip = footWorldX - previousFootX;
+                        // Original expectation for this tick on the same frame pair g -> g+1:
+                        //   body ΔX = -(_ground[g+1]-_ground[g])*ppu*rate/100
+                        //   foot ΔX = (footX[g+1]-footX[g])*Sprite.Scale.X*rate/100*(FrameCount-1)/FrameCount
+                        // (AdvanceGait moves X by the raw _ground delta; the visual cursor spans
+                        // the REANIM_LOOP [0, FrameCount-1) range, hence the 46/47 factor.)
+                        var sourceFrames = body.Definition?.FindTrack(track)?.Frames;
+                        if (sourceFrames is null || globalFrame + 1 >= sourceFrames.Length)
                         {
-                            plantedFootSlip = slip;
-                            plantedSlipDetail = $"{track} global={walk.StartFrame + frameBefore} tick={clock.Tick} x={footWorldX:F3} last={lastPlantedFootX:F3}";
+                            Check(false, $"Z_01 source track {track} has no frame pair {globalFrame}->{globalFrame + 1}");
+                        }
+                        else
+                        {
+                            var groundDelta = ground[at + 1] - ground[at];
+                            var footDelta = sourceFrames[globalFrame + 1].X - sourceFrames[globalFrame].X;
+                            var spanFactor = (walk.FrameCount - 1f) / walk.FrameCount;
+                            var rate = actor.State.WalkRateFps;
+                            var expectedSlip = -groundDelta * walk.PixelsPerUnit * (rate / 100f) +
+                                               footDelta * spriteScaleX * (rate / 100f) * spanFactor;
+                            var residual = slip - expectedSlip;
+                            stanceTicksCompared++;
+                            stanceTracks.Add(track);
+                            if (MathF.Abs(slip) > MathF.Abs(maxStanceTickSlip))
+                            {
+                                maxStanceTickSlip = slip;
+                                worstStanceDetail = $"{clipName} {track} {globalFrame}->{globalFrame + 1} tick={clock.Tick} x={footWorldX:F4} last={previousFootX:F4} slip={slip:F5} sourceExpected={expectedSlip:F5}";
+                            }
+                            if (MathF.Abs(expectedSlip) > MathF.Abs(maxSourceExpectedTickSlip))
+                                maxSourceExpectedTickSlip = expectedSlip;
+                            if (MathF.Abs(residual) > MathF.Abs(maxStanceResidual))
+                            {
+                                maxStanceResidual = residual;
+                                worstStanceResidualDetail = $"{clipName} {track} {globalFrame}->{globalFrame + 1} tick={clock.Tick} slip={slip:F5} != sourceExpected={expectedSlip:F5} residual={residual:F5}";
+                            }
                         }
                     }
-                    lastPlantedFootX = footWorldX;
-                    hasLastPlantedFoot = true;
+                    lastStanceFootX = footWorldX;
+                    lastStanceKey = key;
                 }
                 else
                 {
-                    hasLastPlantedFoot = false;
+                    lastStanceFootX = null;
                 }
 
                 lastX = actor.WorldX;
@@ -206,8 +289,16 @@ public partial class ActorAnimationAcceptance : Node2D
         Check(checkedVisual > 100, "Z_01 visual cursor was not sampled");
         Check(actor.WorldX < 700f, "Z_01 did not move");
         Check(maxStep < 0.5f, $"Z_01 moved {maxStep:F3} px in one tick (must be continuous)");
-        Check(plantedFootSlip < 0.05f, $"Z_01 planted foot slipped {plantedFootSlip:F3} px inside a platform window ({plantedSlipDetail})");
-        _walkerSummary = $"maxTickStep={maxStep:F4} plantedFootSlip={plantedFootSlip:F4}";
+        Check(stanceTicksCompared > 0,
+            $"Z_01 source stance-foot windows were never sampled (clip={playedClip} start={playedClipStart})");
+        Check(MathF.Abs(maxStanceResidual) < 0.001f,
+            $"Z_01 stance foot world X does not follow the original foot track minus _ground (clip={playedClip} start={playedClipStart}: {worstStanceResidualDetail})");
+        var walkerLine = $"clip={playedClip} start={playedClipStart} maxTickStep={maxStep:F4} " +
+                         $"stanceTicks={stanceTicksCompared} stanceFootMaxTickSlip={MathF.Abs(maxStanceTickSlip):F5} " +
+                         $"sourceExpectedMaxTickSlip={MathF.Abs(maxSourceExpectedTickSlip):F5} " +
+                         $"stanceFootMaxResidual={MathF.Abs(maxStanceResidual):F6} tracks=[{string.Join(",", stanceTracks)}]";
+        GD.Print($"ACTOR ANIM walker fps={fps} {walkerLine} worst=[{worstStanceDetail}]");
+        _walkerSummary = walkerLine;
         return actor.WorldX;
     }
 

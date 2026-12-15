@@ -164,9 +164,11 @@ public partial class ChillBiteR41Probe : Node2D
                 hpDeltas.Add(lastHealth - hp);
                 lastHealth = hp;
             }
-            // r42: do not chill on the aligned age-16 bite. Wait two warm ticks to age 18
-            // (18 % 8 == 2) so this exercises the mZombieAge phase rule instead of a
-            // countdown that happens to line up with a multiple of 8.
+            // r42: do not chill on the aligned third bite. Wait two warm ticks after it so
+            // the chill is mid-period (r43: the Initialize mGroanCounter=Rand(101)+400 draw
+            // moves this seed's spawn speed; the third bite is now at age 20 and the chill
+            // at age 22, 22 % 8 == 6). The expectations below derive from ageAtChill, not a
+            // hard-coded entry age, so the mZombieAge phase rule is what is exercised.
             if (!chilled && chillAtTick < 0 && bites.Count >= 3)
                 chillAtTick = bt + 2;
             if (!chilled && chillAtTick >= 0 && bt >= chillAtTick)
@@ -205,8 +207,9 @@ public partial class ChillBiteR41Probe : Node2D
             hpDeltas.Count > 0 && hpDeltas.All(d => d == 4) && plantState.Health == 4000 - 4 * bites.Count,
             $"deltas=[{string.Join(",", hpDeltas.Distinct())}] health={plantState.Health} bites={bites.Count}");
         var expectedFirstChilled = ((ageAtChill / 8) + 1) * 8;
-        Check("chill applied mid-period at age 18: next bite is the next mZombieAge%8==0 (24), not a rescaled +4 countdown (22)",
-            bitesAtChill >= 0 && bitesAtChill < bites.Count && bites[bitesAtChill] == expectedFirstChilled && bites[bitesAtChill] == 24 && chillTick + 6 == 24,
+        Check($"chill applied mid-period at age {ageAtChill}: next bite is the next mZombieAge%8==0 ({expectedFirstChilled}), not a rescaled +4 countdown",
+            bitesAtChill >= 0 && bitesAtChill < bites.Count && ageAtChill > 0 && ageAtChill % 8 != 0 &&
+            bites[bitesAtChill] == expectedFirstChilled && expectedFirstChilled == chillTick + (8 - ageAtChill % 8),
             $"chillTick={chillTick} ageAtChill={ageAtChill} nextBite={(bitesAtChill >= 0 && bitesAtChill < bites.Count ? bites[bitesAtChill] : -1)} expected={expectedFirstChilled} bitesAtChill={bitesAtChill}");
         var chilledSlice = bitesAtChill >= 0 ? bites.Skip(bitesAtChill).Where(t => t < expiryTick).ToList() : new List<int>();
         var chilledGaps = Gaps(chilledSlice);
@@ -218,7 +221,7 @@ public partial class ChillBiteR41Probe : Node2D
         var afterExpiry = bites.Where(t => t >= expiryTick).ToList();
         var afterGaps = Gaps(afterExpiry);
         var expectedFirstWarm = ((expiryTick + 3) / 4) * 4;
-        Check("thaw at age 1018 (18+1000, age%4==2): no bite on expiry tick; next mZombieAge%4==0 is 1020 and every following gap is 4 ticks",
+        Check($"thaw at age {expiryTick} (age%4=={expiryTick % 4}): no bite on expiry tick; next mZombieAge%4==0 is {expectedFirstWarm} and every following gap is 4 ticks",
             expiryTick > 0 && afterExpiry.Count >= 6 && afterExpiry[0] == expectedFirstWarm && afterExpiry[0] == expiryTick + 2 && afterGaps.All(g => g == 4) && afterExpiry.All(t => t % 4 == 0),
             $"afterExpiry=[{string.Join(",", afterExpiry)}] gaps=[{string.Join(",", afterGaps)}] firstDelta={(afterExpiry.Count > 0 ? afterExpiry[0] - expiryTick : -1)}");
         Check("real runtime post-thaw bite count in first 40 ticks is ~10 (4-tick cadence, not 8)",
@@ -254,8 +257,8 @@ public partial class ChillBiteR41Probe : Node2D
         var rechilledGaps = Gaps(rechilledBites);
         var expectedFirstRechilled = ((ageAtRechill / 8) + 1) * 8;
         Note($"rechillTick={rechillTick} ageAtRechill={ageAtRechill} rechilledBites=[{string.Join(",", rechilledBites)}] gaps=[{string.Join(",", rechilledGaps)}]");
-        Check("re-chilled mid-period at age 1058 (age%8==2): next bite is the next mZombieAge%8==0 at 1064, then every gap is 8 ticks, still 4 HP per bite",
-            rechilledBites.Count >= 3 && rechilledBites[0] == expectedFirstRechilled && rechilledBites[0] == 1064 && rechilledGaps.All(g => g == 8) && rechilledBites.All(t => t % 8 == 0) && hpDeltas.All(d => d == 4),
+        Check($"re-chilled mid-period at age {ageAtRechill} (age%8=={ageAtRechill % 8}): next bite is the next mZombieAge%8==0 at {expectedFirstRechilled}, then every gap is 8 ticks, still 4 HP per bite",
+            rechilledBites.Count >= 3 && rechilledBites[0] == expectedFirstRechilled && rechilledGaps.All(g => g == 8) && rechilledBites.All(t => t % 8 == 0) && hpDeltas.All(d => d == 4),
             $"first={rechilledBites.FirstOrDefault()} expected={expectedFirstRechilled} gaps=[{string.Join(",", rechilledGaps)}]");
     }
 

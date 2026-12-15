@@ -567,6 +567,11 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} vault jump/land offsets must be finite.");
             if (vault.PostVaultSpeedMin <= 0f || vault.PostVaultSpeedMax < vault.PostVaultSpeedMin)
                 errors.Add($"{actor.Id} vault postVaultSpeedMin/Max is invalid.");
+            if (!float.IsFinite(vault.SpawnSpeedMin) || !float.IsFinite(vault.SpawnSpeedMax) ||
+                vault.SpawnSpeedMin <= 0f || vault.SpawnSpeedMax < vault.SpawnSpeedMin)
+                errors.Add($"{actor.Id} vault spawnSpeedMin/Max is invalid.");
+            if (vault.EnterPreVaultOnSpawn && !actor.HasComponent("walker"))
+                errors.Add($"{actor.Id} vault enterPreVaultOnSpawn requires a walker component.");
             if (vault.PostVaultWalk is not { } post)
                 errors.Add($"{actor.Id} vault requires postVaultWalk (the StartWalkAnim(0) gait after landing).");
             else

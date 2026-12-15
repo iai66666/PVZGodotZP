@@ -33,6 +33,9 @@ public class WalkerR42Tests
             var reference = new Mt19937(seed);
             // Board::AddZombieInRow variant roll, then Zombie::Initialize PickRandomSpeed.
             var expectedVariant = reference.NextBelow(5) == 0;
+            // Zombie::Initialize 0x5225dd..0x52265b: mGroanCounter=Rand(101)+400 (r43 R42A2-02),
+            // drawn from the shared board RNG before the first PickRandomSpeed.
+            reference.NextBelow(101);
             var firstRoll = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
             // LoadReanim -> StartWalkAnim(0): second PickRandomSpeed, then Rand(2).
             var secondRoll = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
@@ -68,6 +71,7 @@ public class WalkerR42Tests
             var host = new NullActorHost(seed);
             var reference = new Mt19937(seed);
             reference.NextBelow(5); // appearance variant
+            reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
             var speed = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
             // LoadReanim off-board: Rand(4)>0 -> anim_idle2 rate 12..24, else anim_idle 12..18;
             // mAnimTime = RandRangeFloat(0, 0.99). StartWalkAnim (and its extra roll) is skipped.
@@ -103,6 +107,7 @@ public class WalkerR42Tests
         for (var i = 0; i < 24; i++)
         {
             var expectedVariant = reference.NextBelow(5) == 0;
+            reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
             _ = reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin); // overwritten Initialize roll
             var keptSpeed = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
             var expectedClip = reference.NextBelow(2) == 0 ? walk.AlternativeAnimation : walk.Animation;

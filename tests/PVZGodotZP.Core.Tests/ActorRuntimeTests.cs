@@ -348,6 +348,7 @@ public class ActorRuntimeTests
             // Spawn order: variant (!Rand(5)) first, then Zombie::Initialize PickRandomSpeed,
             // StartWalkAnim PickRandomSpeed (the kept value), then Rand(2) clip selection.
             var expectedVariant = reference.NextBelow(5) == 0;
+            reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
             reference.NextFloatRange(0.37f - 0.23f);
             reference.NextFloatRange(0.37f - 0.23f);
             reference.NextBelow(2); // StartWalkAnim walk2/walk variant

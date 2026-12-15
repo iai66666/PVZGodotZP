@@ -100,6 +100,21 @@ public sealed class ActorInstance
     public bool Sleeping { get; set; }
     public bool Variant { get; set; }
     public bool Vaulted { get; set; }
+    /// <summary>
+    /// True once an on-board vault spawn ran the original pole-vaulter Initialize branch
+    /// (mZombiePhase=PRE_VAULT/0xB, anim_run, third PickRandomSpeed). While false the
+    /// first generic PickRandomSpeed rolls use Vault.SpawnSpeedMin/Max; after this flag
+    /// is set they use the walker's primary range, and after landing Vaulted selects the
+    /// post-vault range. Reset by Initialize.
+    /// </summary>
+    public bool InPreVaultPhase { get; set; }
+    /// <summary>
+    /// Original Zombie::mGroanCounter (+0x3C): ambient groan countdown in 100 Hz ticks.
+    /// Spawn draws Rand(101)+400; a 0 check rolls Rand(board zombie count)==0; success
+    /// plays a groan and resets to Rand(1000)+500, failure falls below zero and never
+    /// retries. Owned by <see cref="ZombieAudioRules"/>.
+    /// </summary>
+    public int GroanCounter { get; set; }
     public int VaultTicks { get; set; }
     /// <summary>Total jump ticks (ceil(frameCount/JumpRateFps*100)) and completed jump ticks.</summary>
     public int VaultDurationTicks { get; set; }
@@ -318,6 +333,8 @@ public sealed class ActorInstance
         Sleeping = false;
         Variant = false;
         Vaulted = false;
+        InPreVaultPhase = false;
+        GroanCounter = 0;
         VaultTicks = 0;
         VaultDurationTicks = 0;
         VaultElapsedTicks = 0;

@@ -162,6 +162,8 @@ public class ZombieEatingDeathR23Tests
         var reference = new Mt19937(seed);
         if (def.Appearance is { VariantChance: > 0f } && def.Kind == ActorKind.Zombie)
             reference.NextBelow(5);
+        if (def.Kind == ActorKind.Zombie)
+            reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
         var walk = def.Walk!;
         if (walk.FrameCount > 0)
         {

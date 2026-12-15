@@ -2246,7 +2246,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             TriggerHugeWave();
         if (Definition.Presentation?.WaveStartedSound == true && !ResumeAudioSilent)
             Audio.PlayCue("wave_started");
-        if (!ResumeAudioSilent) Audio.PlayCue("zombie_spawned");
+        // r43 / R42A2-02: no per-wave groan. Original Board::SpawnZombieWave has no zombie
+        // sound; every on-board zombie owns its own Foley — PlayZombieAppearSound at
+        // Initialize for Zamboni/Dolphin/Balloon, then the per-zombie mGroanCounter ambient
+        // groan rolled in Zombie::UpdatePlaying (ActorSimulation.Spawn / Step).
 
         // 原版 SpawnZombieWave 之后记账：本波存活总血、下一波提前阈值、下一段间隔。
         _zombieHealthWaveStart = TotalZombiesHealthInWave(waveIndex);
@@ -2634,7 +2637,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>
     /// CutScene::StartZombiesWon (0x43c3c0): StopAllMusic, StopAllZombieSounds, then
     /// PlaySample(SOUND_LOSEMUSIC) — once at mCutsceneTime==0 (not at 6000 ms).
-    /// The runtime has no per-zombie groan stream to flush here; SFX voices stay live.
+    /// StopAllZombieSounds (0x413220) only stops the looping zombie songs owned by
+    /// StopZombieSound (dancer / Jack-in-the-box / Digger); one-shot ambient groans are
+    /// not tracked there. This runtime has no looping zombie-song voices yet, so SFX
+    /// voices stay live.
     /// </summary>
     private void PlayStartZombiesWonMusic()
     {

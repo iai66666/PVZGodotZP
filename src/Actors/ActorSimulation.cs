@@ -36,6 +36,13 @@ public static class ActorSimulation
             actor.Variant = host.Rng.NextBelow(5) == 0;
         }
 
+        // Local Zombie::Initialize 0x5225dd..0x52265b: mGroanCounter = Rand(101) + 400.
+        // One shared board/global RNG draw for every zombie (off-board previews draw it
+        // in the original Initialize too), placed after Board::AddZombieInRow's variant
+        // roll and before the first PickRandomSpeed at 0x52279d (walker OnSpawn below).
+        if (actor.IsZombie)
+            actor.GroanCounter = ZombieAudioRules.RollInitialCounter(host.Rng);
+
         // Attach all components first so OnSpawn can look up siblings (walker -> vault).
         var created = new List<IActorComponent>(definition.Components.Count);
         foreach (var componentDefinition in definition.Components)
@@ -54,6 +61,11 @@ public static class ActorSimulation
         // actors use the same variants; battle on-board zombies start walking instead.
         if (isPreview)
             ChooseIdle(actor, host);
+
+        // Local Zombie::Initialize tail 0x524013..0x524029: IsOnBoard() (row != -2/-3) calls
+        // PlayZombieAppearSound 0x530640 before UpdateReanim. Only the data-declared special
+        // types (Zamboni / Dolphin Rider / Balloon) own an appear cue; ordinary zombies none.
+        ZombieAudioRules.PlaySpawnAppearSound(actor, host);
 
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Spawned, actor.Handle, actor.ActorId, 0, definition.LegacyIndex, row, 0, x, y));
@@ -77,6 +89,10 @@ public static class ActorSimulation
             return;
 
         actor.AgeTicks++;
+        // Zombie::UpdatePlaying 0x52b340 top: ambient groan timer runs every 100 Hz tick
+        // before any phase work (walking, eating, vaulting), using the shared board RNG.
+        if (actor.IsZombie)
+            ZombieAudioRules.StepAmbientGroan(actor, host);
         if (actor.ChilledTicks > 0)
             actor.ChilledTicks--;
 
