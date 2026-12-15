@@ -130,7 +130,9 @@ public class ZombieR8Tests
         var earlyX = z.X;
         var walkStart = z.WalkLocalFrame;
         var walkMoves = 0;
-        for (var tick = 1; tick <= 101; tick++)
+        // source-r13: the non-attachment overlay gets 2 Reanimation::Update calls/tick
+        // (EffectSystem::Update + Zombie::UpdateReanim). T+1..T+50 = 100 calls, no cleanup.
+        for (var tick = 1; tick <= 50; tick++)
         {
             var walkBeforeTick = z.WalkLocalFrame;
             host.Tick++;
@@ -142,7 +144,11 @@ public class ZombieR8Tests
             Assert.Equal(earlyX, z.X, 4);
             if (z.WalkLocalFrame != walkBeforeTick) walkMoves++;
         }
-        Assert.Equal(101, walkMoves);
+        // Body reanim is an attachment: one update per tick; overlay has 100 update calls.
+        Assert.Equal(50, walkMoves);
+        Assert.Equal(100, z.MowerSquashUpdates);
+        Assert.Equal(50, z.MowerSquashTicks);
+        Assert.False(z.RemoveRequested);
         Assert.NotEqual(walkStart, z.WalkLocalFrame);
         host.Tick++;
         ActorSimulation.Step(z, host);

@@ -189,8 +189,10 @@ public sealed partial class ZombieActor : Actor
             {
                 // Zombie::MowDown → PHASE_ZOMBIE_MOWERED: the body is tipped back and
                 // flattened by the LawnMoweredZombie locator overlay. Never combined with
-                // anim_death / corpse fade. T+1..T+101 keep updating overlay+body; T+102
-                // UpdateMowered drops MOWERED head/arm and DieWithLoot removes the actor.
+                // anim_death / corpse fade. The overlay is non-attachment: EffectSystem::Update
+                // + Zombie::UpdateReanim update it twice per tick (2 calls/tick); T+1..T+50 =
+                // 100 calls, the 101st at the start of T+51 sets loopCount=1 and the same
+                // tick's UpdateMowered drops MOWERED head/arm and DieWithLoot removes the actor.
                 Sprite.SetDeathAlpha(1f);
                 Sprite.SeekMowerSquashFrame(mowerSquash, State.MowerSquashFrame, State.WalkLocalFrame);
                 return;

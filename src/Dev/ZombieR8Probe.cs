@@ -14,7 +14,7 @@ namespace PVZGodotZP.Dev;
 
 /// <summary>
 /// r8 zombie acceptance probe: original alpha-edge sanding (6-neighbour top/bottom rows),
-/// original MowDown timing (101 float32 updates -> T+102 UpdateMowered DropHead/DropArm/DieWithLoot),
+/// original MowDown timing (101 float32 Reanimation::Update calls at 2/tick -> T+51 UpdateMowered DropHead/DropArm/DieWithLoot),
 /// walk body kept animating under the overlay, and MoweredZombieHead/Arm particle contract.
 /// Run: godot --headless --path . res://src/Dev/ZombieR8Probe.tscn
 /// </summary>
@@ -180,7 +180,9 @@ public partial class ZombieR8Probe : Node2D
 
     private string ProbeMowerTimeline(int fps)
     {
-        var targets = new HashSet<int> { 0, 12, 25, 37, 50, 62, 75, 87, 88, 99, 100, 101, 102 };
+        // r13: overlay is non-attachment => 2 Reanimation::Update calls per tick (EffectSystem
+        // auto-update + Zombie::UpdateReanim). T+50 = 100 updates; T+51 = 101st -> removal.
+        var targets = new HashSet<int> { 0, 6, 12, 25, 30, 37, 44, 49, 50, 51 };
         var host = new Host(4242u); // same board RNG / walk clip / speed for all render FPS
         var actor = (ZombieActor)Actor.Spawn(ActorId.Parse("Z_01"), _catalog, _library, 700f, 200f, 2,
             aiEnabled: true, isPreview: false, host: host, handle: 7000 + fps, parent: this);
@@ -207,7 +209,7 @@ public partial class ZombieR8Probe : Node2D
         var cursorMismatch = 0;
         var movedX = 0;
         var ticksObserved = 0;
-        var aliveAt101 = false;
+        var aliveAt50 = false;
         var frameAt = new Dictionary<int, float>();
         var cursorAt = new Dictionary<int, float>();
         void Record()
@@ -230,12 +232,14 @@ public partial class ZombieR8Probe : Node2D
                 if (t > lastTicks)
                 {
                     ticksObserved = t;
-                    if (t < 102 && (actor.State.ArmDropped || actor.State.HeadDropped || host.Cues.Count > 0 || actor.LimbParticles.Count > 0))
+                    if (t < 51 && (actor.State.ArmDropped || actor.State.HeadDropped || host.Cues.Count > 0 || actor.LimbParticles.Count > 0))
                         earlyDrop = true;
                     if (Math.Abs(actor.State.X - xBefore) > 0.0001f) movedX++;
-                    if (t <= 101 && Math.Abs(body.Cursor - actor.State.WalkLocalFrame) > 0.002f) cursorMismatch++;
-                    if (t == 101 && !actor.State.RemoveRequested && !actor.State.ArmDropped && !actor.State.HeadDropped && host.Cues.Count == 0)
-                        aliveAt101 = true;
+                    // Body reanim is an attachment: it advances once per tick, up to T+50.
+                    // At T+51 UpdateMowered runs before UpdateReanim and removes the actor.
+                    if (t <= 50 && Math.Abs(body.Cursor - actor.State.WalkLocalFrame) > 0.002f) cursorMismatch++;
+                    if (t == 50 && !actor.State.RemoveRequested && !actor.State.ArmDropped && !actor.State.HeadDropped && host.Cues.Count == 0)
+                        aliveAt50 = true;
                     if (!frameAt.ContainsKey(t)) frameAt[t] = actor.State.MowerSquashFrame;
                     if (!cursorAt.ContainsKey(t)) cursorAt[t] = body.Cursor;
                     lastTicks = t;
@@ -244,24 +248,24 @@ public partial class ZombieR8Probe : Node2D
             }
             if (due == 0) actor.SyncVisualFrame();
         }
-        Check($"mower {fps}fps: overlay uses animTime*7 (tick12=0.84, tick50=3.50, tick101=7.00), not ticks*0.08",
-            frameAt.TryGetValue(12, out var f12) && Math.Abs(f12 - 0.84f) < 0.001f &&
-            frameAt.TryGetValue(50, out var f50) && Math.Abs(f50 - 3.5f) < 0.001f &&
-            frameAt.TryGetValue(99, out var f99) && Math.Abs(f99 - 6.93f) < 0.002f &&
-            frameAt.TryGetValue(100, out var f100) && f100 < 7f && Math.Abs(f100 - 6.999995f) < 0.0001f &&
-            frameAt.TryGetValue(101, out var f101) && Math.Abs(f101 - 7f) < 0.0001f,
-            $"f12={Val(frameAt, 12):F5} f50={Val(frameAt, 50):F5} f99={Val(frameAt, 99):F5} f100={Val(frameAt, 100):F7} f101={Val(frameAt, 101):F5}");
-        Check($"mower {fps}fps: body keeps walking every update tick 1..101 (cursor follows WalkLocalFrame, X frozen)",
-            cursorMismatch == 0 && movedX == 0 && ticksObserved == 102 &&
-            cursorAt.ContainsKey(101) && cursorAt[101] != cursorBefore,
-            $"cursorMismatch={cursorMismatch} movedX={movedX} ticksObserved={ticksObserved} cursor101={Val(cursorAt, 101):F4} before={cursorBefore:F4}");
-        Check($"mower {fps}fps: no drop/cue/particle before T+102; at tick101 still alive holding frame 7",
-            !earlyDrop && aliveAt101 && snaps.ContainsKey(101),
-            $"earlyDrop={earlyDrop} aliveAt101={aliveAt101} finalTicks={actor.State.MowerSquashTicks} finalRemove={actor.State.RemoveRequested}");
-        Check($"mower {fps}fps: sampled ticks 0/12/25/37/50/62/75/87/88/99/100/101/102 all recorded",
+        Check($"mower {fps}fps: overlay uses animTime*7 at 2 updates/tick (tick12=1.68, tick25=3.50, tick49=6.86, tick50=6.999995, tick51=7.00)",
+            frameAt.TryGetValue(12, out var f12) && Math.Abs(f12 - 1.68f) < 0.001f &&
+            frameAt.TryGetValue(25, out var f25) && Math.Abs(f25 - 3.5f) < 0.001f &&
+            frameAt.TryGetValue(49, out var f49) && Math.Abs(f49 - 6.86f) < 0.002f &&
+            frameAt.TryGetValue(50, out var f50) && f50 < 7f && Math.Abs(f50 - 6.999995f) < 0.0001f &&
+            frameAt.TryGetValue(51, out var f51) && Math.Abs(f51 - 7f) < 0.0001f,
+            $"f12={Val(frameAt, 12):F5} f25={Val(frameAt, 25):F5} f49={Val(frameAt, 49):F5} f50={Val(frameAt, 50):F7} f51={Val(frameAt, 51):F5}");
+        Check($"mower {fps}fps: body keeps walking every tick 1..50 (cursor follows WalkLocalFrame, X frozen)",
+            cursorMismatch == 0 && movedX == 0 && ticksObserved == 51 &&
+            cursorAt.ContainsKey(50) && cursorAt[50] != cursorBefore,
+            $"cursorMismatch={cursorMismatch} movedX={movedX} ticksObserved={ticksObserved} cursor50={Val(cursorAt, 50):F4} before={cursorBefore:F4}");
+        Check($"mower {fps}fps: no drop/cue/particle before T+51; at tick50 still alive holding frame 6.999995",
+            !earlyDrop && aliveAt50 && snaps.ContainsKey(50),
+            $"earlyDrop={earlyDrop} aliveAt50={aliveAt50} finalTicks={actor.State.MowerSquashTicks} finalRemove={actor.State.RemoveRequested}");
+        Check($"mower {fps}fps: sampled ticks 0/6/12/25/30/37/44/49/50/51 all recorded",
             snaps.Count == targets.Count, $"count={snaps.Count} ticks=[{string.Join(",", snaps.Keys.OrderBy(v => v))}]");
-        Check($"mower {fps}fps: removed at T+102 with DropHead+DropArm first, 2 limbs_pop cues, 2 limb particles",
-            actor.State.RemoveRequested && actor.State.MowerSquashTicks == 102 && actor.State.ArmDropped && actor.State.HeadDropped &&
+        Check($"mower {fps}fps: removed at T+51 with DropHead+DropArm first, 2 limbs_pop cues, 2 limb particles",
+            actor.State.RemoveRequested && actor.State.MowerSquashTicks == 51 && actor.State.ArmDropped && actor.State.HeadDropped &&
             !actor.State.DeathStarted && host.Cues.Count(c => c == "zombie_died") == 2 && actor.LimbParticles.Count == 2,
             $"remove={actor.State.RemoveRequested} ticks={actor.State.MowerSquashTicks} arm={actor.State.ArmDropped} head={actor.State.HeadDropped} cues={host.Cues.Count} particles={actor.LimbParticles.Count} deathStarted={actor.State.DeathStarted}");
 

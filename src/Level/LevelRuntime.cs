@@ -465,16 +465,37 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     /// <summary>
     /// 原版 FUN_004586E0：状态 2/3 每 tick 调用 FUN_00471BC0 推进 reanim；车轮在
-    /// anim_normal 的 0..16 帧上每帧转 22°，12 fps。这里给 LevelScene 一个确定性的
-    /// 帧号（0..16），30/60 fps 截图与 SeekTo 都不依赖墙钟。
+    /// anim_normal（mFrameCount=17）上按 StartMower 写入的 mAnimRate=70 推进。
+    /// Reanimation::Update：mAnimTime += 70*0.01/17，到 1 回绕；GetFrameTime 的
+    /// REANIM_LOOP span=mFrameCount-1=16，所以 cursor=mAnimTime*16（0.6588 帧/tick，
+    /// 17/70s=24.2857 tick 一圈）。这里给 LevelScene 一个确定性的光标（0..16），
+    /// 30/60 fps 截图与 SeekTo 都不依赖墙钟。
     /// </summary>
-    public float MowerAnimFrame(int row)
+    public float MowerAnimFrame(int row) =>
+        _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
+            ? mower.AnimFrame
+            : 0f;
+
+    /// <summary>当前 mAnimTime（0..1），仅供探针/自测对拍（r13）。</summary>
+    public float MowerAnimTime(int row) =>
+        _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
+            ? mower.AnimTime
+            : 0f;
+
+    private const float MowerAnimRateFps = 70f;
+    private const int MowerAnimFrameCount = 17;
+
+    /// <summary>
+    /// 0x471BC0 Reanimation::Update: mAnimTime += mAnimRate*0.01f/mFrameCount (float32);
+    /// REANIM_LOOP(loopType 0) wraps at 1. 0x472D90 GetFrameTime uses span=mFrameCount-1
+    /// for loopType 0 (only 1/4/5 FULL_LAST_FRAME use mFrameCount), so cursor=animTime*16.
+    /// </summary>
+    private static void AdvanceMowerAnimation(MowerRuntime mower)
     {
-        if (!_mowers.TryGetValue(row, out var mower) || mower.Phase != MowerPhase.Running)
-            return 0f;
-        // Source: trigger sets reanim rate 70 (frames/s at 100 Hz => 0.7 frame/tick),
-        // anim_normal 0..16 @ 20 fps. Deterministic so SeekTo/screenshots match.
-        return mower.RunTicks * 0.7f % 17f;
+        mower.AnimTime += MowerAnimRateFps * 0.01f / MowerAnimFrameCount;
+        while (mower.AnimTime >= 1f)
+            mower.AnimTime -= 1f;
+        mower.AnimFrame = mower.AnimTime * (MowerAnimFrameCount - 1);
     }
 
     private void InitializeMowers()
@@ -544,7 +565,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // by >0 triggers LawnMower::MowZombie. Its READY branch is StartMower() +
                 // mChompCounter = 25 + zombie->MowDown() (no early x<40 trigger).
                 // READY (state==1) skips a still-living zombie whose head is gone
-                // (mHasHead==0): Zombie::MowDown drops the head only at T+102. The
+                // (mHasHead==0): Zombie::MowDown drops the head only at T+51. The
                 // Running (state==2) branch below deliberately does NOT apply this gate.
                 foreach (var snapshot in combat.SnapshotActors())
                 {
@@ -566,7 +587,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             foreach (var snapshot in combat.SnapshotActors())
             {
                 // LawnMower::Update's TRIGGERED branch skips dead/MOWERED zombies too.
-                // A squash lasts 102 ticks after health has already reached zero, so the
+                // A squash lasts 51 ticks after health has already reached zero (101 overlay
+                // update calls, 2 per tick: EffectSystem auto-update + Zombie::UpdateReanim), so the
                 // overlap test must use the sticky MOWERED state rather than re-triggering
                 // MowZombie (which would reset ChompTicks to 50 every tick).
                 if (snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
@@ -588,7 +610,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             }
             mower.Speed = speed;
             mower.X += speed;
-            mower.AnimFrame = MowerAnimFrame(mower.Row);
+            AdvanceMowerAnimation(mower);
             if (mower.X > MowerRightBoundary)
             {
                 mower.Phase = MowerPhase.Finished;
@@ -632,8 +654,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void MowZombie(MowerRuntime mower, ActorSnapshot snapshot, IActorCombatBridge combat)
     {
         // LawnMower::MowZombie (FUN_00458540): FOLEY_SPLAT + Zombie::MowDown. The Mower
-        // damage starts the LawnMoweredZombie locator overlay: T+1..T+101 overlay updates
-        // (mAnimTime 0->1), T+102 UpdateMowered DropHead/DropArm -> DieWithLoot (zombie-r8).
+        // damage starts the LawnMoweredZombie locator overlay (mIsAttachment=false): each
+        // tick EffectSystem::Update + Zombie::UpdateReanim update it twice. T+1..T+50 give
+        // 100 updates (mAnimTime .99999934); the 101st at the start of T+51 sets loopCount
+        // and the same tick's UpdateMowered runs DropHead/DropArm -> DieWithLoot (source-r13).
         combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
         Audio.PlaySfx("splat.ogg", -4f);
         mower.Kills++;
@@ -1400,7 +1424,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 _projectiles.RemoveAt(i);
                 continue;
             }
-            _projectiles[i] = projectile with { X = x };
+            // Projectile::UpdateMotion: mShadowY follows the row slope change, never mPosY.
+            // On day/night/pool/fog this is a no-op; on the roof it follows the 0.25 px/px slope.
+            var shadowY = ProjectileShadow.StepShadowY(projectile.ShadowY, projectile.X, x, projectile.Row,
+                Plan.Terrain);
+            _projectiles[i] = projectile with { X = x, ShadowY = shadowY };
         }
     }
 
@@ -2003,8 +2031,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public void SpawnProjectile(ActorProjectileRequest request)
     {
         _projectileRequests.Add(request);
+        // ProjectileInitialize FUN_0046c730: mShadowY (+0x4C) is anchored to the ground row
+        // at spawn (GridToPixelY + 67), never to the muzzle/flight height mPosY.
+        var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, Plan.Terrain);
+        var onHighGround = ProjectileShadow.IsHighGround(Plan.Terrain, request.X, request.Row);
         _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage));
+            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround));
     }
 
     public void Report(ActorSceneEvent sceneEvent)
@@ -2063,7 +2095,9 @@ public readonly record struct BattleProjectile(
     float Y,
     int Row,
     float VelocityX,
-    int Damage);
+    int Damage,
+    float ShadowY = 0f,
+    bool ShadowOnHighGround = false);
 
 /// <summary>
 /// 原版 LawnMower 的运行时状态（FUN_00458000 / FUN_004586E0）：
@@ -2078,6 +2112,9 @@ public sealed class MowerRuntime
     public int RunTicks;
     public int ChompTicks;
     public int Kills;
+    /// <summary>Reanimation::Update 的 float32 mAnimTime（0..1，REANIM_LOOP 回绕）。</summary>
+    public float AnimTime;
+    /// <summary>GetFrameTime 光标（REANIM_LOOP span=16；0..16）。</summary>
     public float AnimFrame;
     /// <summary>Last tick's mower speed after the bounce-slow-middle curve (px/tick).</summary>
     public float Speed;

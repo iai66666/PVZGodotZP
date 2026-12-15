@@ -54,7 +54,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     /// <summary>
     /// Board::Draw ground-layer shadows (RENDER_LAYER_GROUND+3): zombie plantshadow top-left
-    /// at (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX, rowY+40). The layer sits
+    /// at (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX+3, mShadowY=rowY+67
+    /// on flat day rows). The layer sits
     /// under EntityRoot so every shadow is below plants/zombies and never follows flight Y.
     /// </summary>
     private void InstallGroundShadows()
@@ -98,18 +99,18 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             foreach (var projectile in runtime.Projectiles)
             {
-                var rowY = BoardGeometry.GridToPixelY(0, projectile.Row, layout.Terrain);
-                switch (projectile.ProjectileId)
-                {
-                    case "PEA":
-                        _groundShadowItems.Add(new GroundShadowItem(projectile.X, rowY + 40f,
-                            1f, 1f, GroundShadowKind.Pea));
-                        break;
-                    case "SNOW_PEA":
-                        _groundShadowItems.Add(new GroundShadowItem(projectile.X - 1f, rowY + 40f,
-                            1.3f, 1.3f, GroundShadowKind.SnowPea));
-                        break;
-                }
+                // Projectile::DrawShadow (FUN_0046e8c0): top-left = (mPosX + type dx, mShadowY)
+                // where mShadowY = the ground-row anchor tracked at spawn (GridToPixelY+67 on
+                // day rows), NOT the 28x28 pea image's flight Y. PEA dx=+3 scale 1;
+                // SNOW_PEA dx=-1 scale 1.3; night/fog use IMAGE_PEA_SHADOWS cel column 1.
+                if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY,
+                        projectile.Row, layout.Terrain, projectile.ShadowOnHighGround, out var anchor))
+                    continue;
+                var kind = string.Equals(projectile.ProjectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase)
+                    ? GroundShadowKind.SnowPea
+                    : GroundShadowKind.Pea;
+                _groundShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX, anchor.ScaleY,
+                    kind, anchor.CelCol));
             }
         }
 

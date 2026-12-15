@@ -18,10 +18,11 @@ public class ZombieR6Tests
         var mower = zombie.MowerSquash;
         Assert.NotNull(mower);
         Assert.Equal(8f, mower!.RateFps, 3);
-        // source-r8 (0x471bc0/0x472d90/0x52ae60): 101 float32 updates until mLoopCount>0,
-        // then UpdateMowered removes on the following tick T+102.
+        // source-r13: 101 float32 Reanimation::Update calls until mLoopCount>0, at 2 calls
+        // per 100 Hz tick (EffectSystem::Update auto + Zombie::UpdateReanim manual) -> the
+        // 101st call at the start of T+51, removal in that same tick.
         Assert.Equal(101, mower.UpdateTicks);
-        Assert.Equal(102, mower.DurationTicks);
+        Assert.Equal(51, mower.DurationTicks);
         Assert.Equal(8, mower.Frames.Count);
         Assert.NotNull(mower.HeadParticle);
         Assert.NotNull(mower.ArmParticle);
@@ -51,7 +52,7 @@ public class ZombieR6Tests
     }
 
     [Fact]
-    public void MowerDamage_StartsSquashAndRemovesAfter100Ticks_WithoutNormalDeath()
+    public void MowerDamage_StartsSquashAndRemovesAtT51_WithTwoOverlayUpdatesPerTick()
     {
         var host = new Host(77);
         var zombie = ActorSimulation.Spawn(Catalog, Catalog.GetZombie(0), 1, 700f, 280f, 2, 0, true, host);
@@ -69,11 +70,17 @@ public class ZombieR6Tests
         Assert.Equal(ActorPhase.Dying, zombie.Phase);
         Assert.Equal(0, zombie.Health);
         Assert.Equal(0f, zombie.MowerSquashFrame, 3);
+        Assert.Equal(0, zombie.MowerSquashUpdates);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Died && e.ActorHandle == 1);
         Assert.DoesNotContain(host.Events, e => e.Type is ActorEventType.ArmDropped or ActorEventType.HeadDropped);
 
+        // source-r13: MowDown leaves the overlay mIsAttachment=false. EffectSystem::Update
+        // auto-updates it at tick start and Zombie::UpdateReanim updates it again at tick
+        // end => two Reanimation::Update calls per 100 Hz tick. T+1..T+50 = 100 calls:
+        // mAnimTime .99999934 (<1). The 101st call at the start of T+51 sets mLoopCount=1,
+        // then the same tick's UpdateMowered drops head/arm and DieWithLoot removes it.
         var expectedTime = 0f;
-        for (var tick = 1; tick <= 101; tick++)
+        for (var tick = 1; tick <= 50; tick++)
         {
             var xBefore = zombie.X;
             var walkBefore = zombie.WalkLocalFrame;
@@ -81,12 +88,15 @@ public class ZombieR6Tests
             ActorSimulation.Step(zombie, host);
             Assert.False(zombie.RemoveRequested);
             Assert.Equal(tick, zombie.MowerSquashTicks);
+            Assert.Equal(tick * 2, zombie.MowerSquashUpdates);
             expectedTime += 0.01f;
-            // The 101st update overflows 1.0 and Reanimation::Update clamps mAnimTime to 1.0.
+            expectedTime += 0.01f;
+            // Reanimation::Update: mAnimTime += rate*0.01f/frameCount, float32 accumulation.
             Assert.Equal(MathF.Min(1f, expectedTime), zombie.MowerAnimTime, 5);
             // GetFrameTime for PLAY_ONCE_AND_HOLD uses FrameCount-1 = 7 intervals.
             Assert.Equal(MathF.Min(1f, expectedTime) * 7f, zombie.MowerSquashFrame, 3);
-            // The body reanim keeps walking (0x52C310); world X does not move.
+            // The body reanim is an attachment: it keeps walking once per tick (0x52C310);
+            // world X does not move.
             Assert.Equal(xBefore, zombie.X, 3);
             Assert.NotEqual(walkBefore, zombie.WalkLocalFrame);
             Assert.False(zombie.ArmDropped);
@@ -94,16 +104,19 @@ public class ZombieR6Tests
             Assert.DoesNotContain(host.Events, e => e.Type is ActorEventType.ArmDropped or ActorEventType.HeadDropped);
         }
 
-        // 100 updates = 0.99999934 < 1; the 101st reaches 1.009999 (>1 strict) and clamps
-        // to 1.0, so at T+102 UpdateMowered sees mLoopCount > 0 and drops both limbs.
-        Assert.True(expectedTime > 1f);
-        Assert.Equal(7f, zombie.MowerSquashFrame, 3);
+        Assert.Equal(100, zombie.MowerSquashUpdates);
+        Assert.True(expectedTime < 1f);
+        Assert.Equal(0.99999934f, zombie.MowerAnimTime, 7);
+        Assert.Equal(6.9999954f, zombie.MowerSquashFrame, 4);
         host.Tick++;
         ActorSimulation.Step(zombie, host);
         Assert.True(zombie.RemoveRequested);
         Assert.Equal(ActorPhase.Dead, zombie.Phase);
         Assert.True(zombie.ArmDropped && zombie.HeadDropped);
-        Assert.Equal(102, zombie.MowerSquashTicks);
+        Assert.Equal(51, zombie.MowerSquashTicks);
+        Assert.Equal(101, zombie.MowerSquashUpdates);
+        Assert.Equal(1f, zombie.MowerAnimTime, 5);
+        Assert.Equal(7f, zombie.MowerSquashFrame, 3);
         Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.Removed && e.ActorHandle == 1));
         Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.HeadDropped && e.ActorHandle == 1));
         Assert.Single(host.Events.FindAll(e => e.Type == ActorEventType.ArmDropped && e.ActorHandle == 1));
@@ -175,22 +188,24 @@ public class ZombieR6Tests
                 {
                     host.Tick = (int)clock.Tick;
                     ActorSimulation.Step(zombie, host);
-                    if (zombie.MowerSquashStarted && zombie.MowerSquashTicks is 0 or 12 or 25 or 37 or 50 or 62 or 75 or 99 or 100 or 101 or 102)
+                    if (zombie.MowerSquashStarted && zombie.MowerSquashTicks is 0 or 5 or 12 or 24 or 25 or 37 or 49 or 50 or 51)
                         samples.Add($"{zombie.MowerSquashTicks}:{zombie.MowerAnimTime:0.0000000}/{zombie.MowerSquashFrame:0.0000}");
                     if (zombie.RemoveRequested && removedTick < 0)
                         removedTick = zombie.MowerSquashTicks;
                 }
             }
 
-            Assert.Equal(102, removedTick);
-            Assert.Equal(102, zombie.MowerSquashTicks);
+            Assert.Equal(51, removedTick);
+            Assert.Equal(51, zombie.MowerSquashTicks);
             snapshots[r] = string.Join("|", samples);
         }
 
         Assert.Equal(snapshots[0], snapshots[1]);
         Assert.Equal(snapshots[0], snapshots[2]);
-        Assert.Contains("100:0.9999993/7.0000", snapshots[0]);
-        Assert.Contains("101:1.0000000/7.0000", snapshots[0]);
+        // 2 overlay updates/tick: T+49 = 98 updates (.97999936), T+50 = 100 (.99999934),
+        // T+51 = 101st update at tick start -> clamped 1.0 + removed in the same tick.
+        Assert.Contains("50:0.9999993/7.0000", snapshots[0]);
+        Assert.Contains("51:1.0000000/7.0000", snapshots[0]);
     }
 
     [Fact]

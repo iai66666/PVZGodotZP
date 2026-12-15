@@ -108,10 +108,18 @@ public sealed class ActorInstance
     public int CorpseFade { get; private set; } = -1;
 
     // Original mower kill (Zombie::MowDown → PHASE_ZOMBIE_MOWERED). The normal death
-    // clip is not started; the body is driven by the LawnMoweredZombie locator overlay
-    // for 100 ticks (8 frames @ 8 fps), then the zombie is removed.
+    // clip is not started; the body is driven by the LawnMoweredZombie locator overlay.
+    // MowDown adds the overlay with mAnimRate=8, loopType=3 (PLAY_ONCE_AND_HOLD) and
+    // mIsAttachment=false, so it receives TWO Reanimation::Update calls per 100 Hz tick:
+    // EffectSystem::Update auto-updates non-attachment reanims at tick start and
+    // Zombie::UpdateReanim (0x52C310) updates it again at tick end. 101 update calls are
+    // reached at the start of T+51, where UpdateMowered drops head/arm and DieWithLoot
+    // removes the actor (real clear tick T+51, not T+102 ticks).
     public bool MowerSquashStarted { get; private set; }
+    /// <summary>Ticks since the hit tick T (0 at T .. 51 on the removal tick).</summary>
     public int MowerSquashTicks { get; private set; }
+    /// <summary>Reanimation::Update calls applied to the overlay (0..101; 2 per tick).</summary>
+    public int MowerSquashUpdates { get; private set; }
     public bool IsMowerSquashed => MowerSquashStarted;
 
     /// <summary>
@@ -126,12 +134,12 @@ public sealed class ActorInstance
             if (!MowerSquashStarted || Definition.MowerSquash is not { } mower)
                 return 0f;
             var updateTicks = Math.Max(1, mower.UpdateTicks);
-            if (MowerSquashTicks >= updateTicks)
+            if (MowerSquashUpdates >= updateTicks)
                 return 1f;
             var frames = Math.Max(1, mower.Frames.Count);
             var step = mower.RateFps * 0.01f / frames;
             var time = 0f;
-            for (var i = 0; i < MowerSquashTicks; i++)
+            for (var i = 0; i < MowerSquashUpdates; i++)
                 time += step;
             return Math.Min(1f, time);
         }
@@ -152,9 +160,10 @@ public sealed class ActorInstance
         }
     }
 
-    /// <summary>Ticks of overlay update so far (0 at T .. 101 at T+101, 102 once removed).</summary>
+    /// <summary>Reanimation::Update calls needed for mLoopCount=1 (101); 2 calls per tick.</summary>
     public int MowerUpdateTicks => Definition.MowerSquash?.UpdateTicks ?? 101;
-    public int MowerDurationTicks => Definition.MowerSquash?.DurationTicks ?? 102;
+    /// <summary>Ticks from T to removal: the 101st update at the start of T+51 clears.</summary>
+    public int MowerDurationTicks => Definition.MowerSquash?.DurationTicks ?? 51;
 
     /// <summary>True only for actors that opted into the source death/damage contract.</summary>
     public bool HasOriginalDeathTimeline => Definition?.Death is not null;
@@ -268,6 +277,7 @@ public sealed class ActorInstance
         CorpseFade = -1;
         MowerSquashStarted = false;
         MowerSquashTicks = 0;
+        MowerSquashUpdates = 0;
         _components.Clear();
     }
 
@@ -481,6 +491,7 @@ public sealed class ActorInstance
             return false;
         MowerSquashStarted = true;
         MowerSquashTicks = 0;
+        MowerSquashUpdates = 0;
         DeathStarted = false;
         DeathAnimation = string.Empty;
         CorpseFade = -1;
@@ -490,25 +501,45 @@ public sealed class ActorInstance
     }
 
     /// <summary>
-    /// UpdateMowered timing (EN 1.0.0.1051 0x52AE60/0x533F10): Zombie::Update starts with
-    /// UpdateMowered (checks mower reanim mLoopCount &gt; 0) and ends with UpdateReanim, which
-    /// keeps updating both the overlay and the zombie body. MowDown happens during the
-    /// mower loop after the zombie loop at tick T: T+1..T+101 each advance the overlay
-    /// once; at the end of T+101 mLoopCount becomes 1 and the start of T+102 runs
-    /// DropHead(0), DropArm(0), DieWithLoot. Returns true on the removal tick.
+    /// UpdateMowered timing (EN 1.0.0.1051): Board::Update calls EffectSystem::Update (0x445890)
+    /// which auto-updates every reanimation with mIsAttachment[+0x64]==0; MowDown leaves the
+    /// LawnMoweredZombie overlay non-attachment. Zombie::Update (0x52AE60) starts with
+    /// UpdateMowered (mLoopCount&gt;0) and ends with Zombie::UpdateReanim (0x52C310), which
+    /// updates the overlay and the body again. So after the hit tick T (0 updates), every
+    /// tick adds TWO overlay updates: T+1..T+50 reach 100 updates (mAnimTime 0.99999934),
+    /// then the 101st update at the START of T+51 sets mLoopCount=1 and the same tick's
+    /// UpdateMowered runs DropHead(0), DropArm(0), DieWithLoot. The body reanimation is an
+    /// attachment (only its manual UpdateReanim call, once/tick). Returns true on T+51.
     /// </summary>
     public bool AdvanceMowerSquash()
     {
         if (!MowerSquashStarted || RemoveRequested)
             return false;
-        if (MowerSquashTicks < MowerUpdateTicks)
+        var updateTicks = Math.Max(1, MowerUpdateTicks);
+        if (MowerSquashUpdates >= updateTicks)
+            return CompleteMowerSquash();
+
+        // 1) Board::Update -> EffectSystem::Update: non-attachment reanimations are
+        //    auto-updated once at the start of the tick.
+        MowerSquashUpdates++;
+        if (MowerSquashUpdates >= updateTicks)
         {
-            MowerSquashTicks++;
-            // 0x52C310: both overlay and body reanim keep being updated each tick.
-            // The body keeps its walk clip/rate; only the world X movement stops.
-            AdvanceMowerBodyAnimation();
-            return false;
+            // The 101st update lands at the start of T+51: mLoopCount=1, then this tick's
+            // Zombie::Update runs UpdateMowered (DropHead/DropArm/DieWithLoot).
+            return CompleteMowerSquash();
         }
+
+        // 2) Zombie::UpdateReanim (0x52C310): the overlay is updated again at the end of
+        //    the tick, and the still-walking body (attachment) advances once. Only world X
+        //    movement stops during the squash.
+        MowerSquashUpdates++;
+        MowerSquashTicks++;
+        AdvanceMowerBodyAnimation();
+        return false;
+    }
+
+    private bool CompleteMowerSquash()
+    {
         // Source order: DropHead(0); DropArm(0); DieWithLoot().
         if (Definition.DamageStates is not null)
         {

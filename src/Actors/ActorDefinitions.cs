@@ -114,8 +114,9 @@ public sealed class ActorDefinition
 
     /// <summary>
     /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE, mAnimRate 8,
-    /// PLAY_ONCE_AND_HOLD; 101 overlay updates then UpdateMowered at T+102 drops the MOWERED
-    /// head/arm particles and removes the zombie). Null keeps the normal-death fallback.
+    /// PLAY_ONCE_AND_HOLD, mIsAttachment=false; 101 Reanimation::Update calls at 2 per tick
+    /// then UpdateMowered at T+51 drops the MOWERED head/arm particles and removes the
+    /// zombie). Null keeps the normal-death fallback.
     /// </summary>
     public MowerSquashDefinition? MowerSquash { get; set; }
 
@@ -417,7 +418,11 @@ public sealed class DeathDefinition
 /// and flattening it. GetFrameTime uses mFrameCount-1=7 intervals, so the source cursor is
 /// mAnimTime*7. mAnimTime += 0.01f per 100 Hz update: 100 updates = 0.99999934 (&lt;1),
 /// the 101st = 1.009999 &gt;1 sets mLoopCount=1 and clamps mAnimTime=1.0. UpdateMowered
-/// runs at the start of T+102: DropHead(0), DropArm(0) (MOWERED particles), DieWithLoot.
+/// runs when mLoopCount&gt;0: DropHead(0), DropArm(0) (MOWERED particles), DieWithLoot.
+/// MowDown leaves mIsAttachment=false, so EffectSystem::Update (0x445890, Board::Update)
+/// auto-updates the overlay once per tick in addition to Zombie::UpdateReanim (0x52C310):
+/// T+1..T+50 give 100 updates, the 101st at the start of T+51 sets mLoopCount=1 and the
+/// same tick's UpdateMowered removes the actor. Effective clear tick T+51 (source-r13).
 /// Frames below are raw locator transforms with missing fields inherited.
 /// </summary>
 public sealed class MowerSquashDefinition
@@ -435,10 +440,11 @@ public sealed class MowerSquashDefinition
 
     /// <summary>
     /// Ticks from the hit tick T (MowDown creates the overlay after that tick's zombie update)
-    /// until Zombie::Update at T+102 sees mLoopCount &gt; 0 and runs DropHead, DropArm,
-    /// DieNoLoot, DropLoot. T+1..T+101 are the 101 overlay/body updates.
+    /// until UpdateMowered sees mLoopCount &gt; 0 and runs DropHead, DropArm, DieWithLoot.
+    /// The overlay is non-attachment and updated twice per tick (EffectSystem::Update +
+    /// Zombie::UpdateReanim): T+1..T+50 = 100 update calls, #101 at the start of T+51.
     /// </summary>
-    public int DurationTicks { get; set; } = 102;
+    public int DurationTicks { get; set; } = 51;
 
     public List<MowerSquashFrame> Frames { get; set; } = new();
 

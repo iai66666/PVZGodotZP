@@ -50,7 +50,9 @@ public partial class MowerR10Probe : Node
     private int _killBattleTick = -1;
     private int _killHostTick = -1;
     private readonly HashSet<string> _shots = new();
-    private static readonly int[] Targets = { 12, 25, 40, 50, 75, 99, 100, 101, 102, 103, 104, 108, 114, 126, 150, 180, 220, 260, 280, 282, 300, 320 };
+    // source-r13: the mower overlay is updated twice per tick -> T+50 last live frame, T+51
+    // UpdateMowered cleanup. Targets cover the new visible window and the limb particles after it.
+    private static readonly int[] Targets = { 5, 10, 12, 20, 25, 30, 40, 49, 50, 51, 52, 54, 58, 64, 76, 100, 130, 180, 230, 300 };
 
     private bool _prePauseDone;
     private bool _postPauseDone;
@@ -447,7 +449,7 @@ public partial class MowerR10Probe : Node
                     continue;
                 if (_shotMode == "none")
                     continue;
-                if (_shotMode == "key" && target is not (50 or 75 or 102 or 126 or 180 or 280 or 300))
+                if (_shotMode == "key" && target is not (25 or 40 or 50 or 51 or 76 or 180 or 300))
                     continue;
                 var name = $"r10_{_tag}_{_fps}_target{target:D3}_observed{offset:D3}_f{_frame:D3}.png";
                 Log($"R10 TARGET fps={_fps} frame={_frame} target={target} observedOffset={offset} battle={rt.BattleTick} host={rt.Tick} " +

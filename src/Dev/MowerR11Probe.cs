@@ -64,7 +64,8 @@ public partial class MowerR11Probe : Node
     private int _lastSnapshotMowedFrame = -1;
     private bool _mowedSnapshotShot;
     private readonly HashSet<string> _shots = new();
-    private static readonly int[] Targets = { 12, 25, 50, 75, 100, 102, 126, 180, 182, 281, 300 };
+    // source-r13: 2 overlay Reanimation::Update calls/tick -> last live frame T+50, cleanup T+51.
+    private static readonly int[] Targets = { 12, 25, 40, 49, 50, 51, 52, 76, 100, 126, 180, 182, 281, 300 };
 
     public override void _Ready()
     {
@@ -424,9 +425,9 @@ public partial class MowerR11Probe : Node
                 _shots.Add(key);
                 if (_shotMode == "none")
                     continue;
-                if (_shotMode == "post" && target < 102)
+                if (_shotMode == "post" && target < 51)
                     continue;
-                if (_shotMode == "key" && target is not (50 or 75 or 102 or 126 or 180 or 300))
+                if (_shotMode == "key" && target is not (25 or 40 or 50 or 51 or 76 or 126 or 180 or 300))
                     continue;
                 Log($"R11 TARGET fps={_fps} frame={_frame} target={target} observedOffset={offset} host={rt.Tick} " +
                     $"squashTicks={state?.MowerSquashTicks} remove={removeRequested} actorValid={actorValid} " +

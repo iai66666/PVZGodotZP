@@ -78,14 +78,18 @@ public partial class LevelScene : Control
     // GAME PAUSED dialog: LawnApp::DoPauseDialog (Space). source-r5 measured
     // 413x418 @ (193,91) for 1.0.0.1051 (dialog.CalcSize with mSpaceAfterHeader=155).
     // Widget order: panel -> title/body -> zombie -> button.
-    // The original reanim is REANIM_ZOMBIE_NEWSPAPER at dialog+(144,129); per the
-    // user request we use a normal Z_01 for now, aligned so its visible bbox sits on
-    // the original newspaper zombie's bbox and its feet stay on the same floor.
+    // source-r7b §6.2 local binary (DoPauseDialog 0x4502C0 -> ReanimationWidget::
+    // AddReanimation 0x457A80): loads reanim type 0x1E = Zombie_paper (actors.json
+    // Z_06 NEWSPAPER_ZOMBIE) at dialog+(144,129), LOOP, fixed anim_idle with
+    // mAnimTime=0, mAnimRate=definition fps=12. This is NOT Zombie::LoadReanim: no
+    // anim_idle2, no random rate and no random start phase for the pause widget.
     private static readonly Rect2 PauseDialogRect = new(193, 91, 413, 418);
-    // Z_01 visible ink at scale 1.03 lands on the original zombie bbox
-    // (x 343..417 vs 335..425, y 230..352); origin is the source anchor (144,129).
-    private static readonly Vector2 PauseDialogZombieOrigin = new(337, 223);
-    private const float PauseDialogZombieScale = 1.03f;
+    private const string PauseDialogZombieReanim = "Zombie_paper";
+    private const string PauseDialogZombieAnimation = "anim_idle";
+    // Original reanim widget anchor: dialog (193,91) + local (144,129) = (337,220).
+    // Zombie_paper draws at native scale 1 and untinted (no bbox compensation needed).
+    private static readonly Vector2 PauseDialogZombieOrigin = new(337, 220);
+    private const float PauseDialogZombieScale = 1f;
     // LawnDialog::Resize single footer button local (50,336,301,46) on the 413x418
     // dialog at (193,91) -> screen (243,427,301,46).
     private static readonly Rect2 PauseDialogButtonRect = new(243, 427, 301, 46);
@@ -179,16 +183,6 @@ public partial class LevelScene : Control
     private ActorCatalog? _actorCatalog;
     private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
     private ReanimPlayer? _pauseDialogZombie;
-    // Source LoadReanim (off-board zombie): 75% anim_idle2 / 25% anim_idle,
-    // rate RandFloat(12..24) / RandFloat(12..18), mAnimTime RandFloat(0..0.99 s).
-    // The pause dialog is a fresh off-board Z_01 every time it opens.
-    private readonly Mt19937 _pauseIdleRng = new(0x51ED270Bu);
-    private string _pauseIdleVariant = "anim_idle";
-    private string _pauseIdleLastVariant = string.Empty;
-    private int _pauseIdleRunLength;
-    private float _pauseIdleRate = 12f;
-    private float _pauseIdleStartSeconds;
-    private int _pauseOpenCount;
     // Zombie::WalkIntoHouse (source): the real board actor survives in mZombies, keeps
     // anim_walk using its _ground gait, is forced to render layer zombie/row2 (z=21,
     // y=250 in our origin), is NOT drawn until CutScene::ShowZombieWalking (>1500ms)
@@ -784,21 +778,24 @@ public partial class LevelScene : Control
     }
 
     /// <summary>
-    /// Space GAME PAUSED 窗内僵尸。source-r5 证明原版是 REANIM_ZOMBIE_NEWSPAPER
-    /// （唯一一只，挂在 LawnDialog 的 ReanimationWidget 上，暂停时仍在动）。
-    /// 用户暂用普通 Z_01；暂停时对话框自己的时钟必须继续推进（r6 用户实测：不能冻结），
-    /// 所以 Zombie/anim_idle 循环由 LevelScene._Process 的 delta 手动 Advance，
-    /// AutoAdvance=false（30/60 fps 下时间总和一致）。位置按原版读报僵尸的可见
-    /// bbox 对齐（origin (337,220) 的原版锚点换算成 Z_01 的 bbox）。
+    /// Space GAME PAUSED 窗内僵尸 = 原版 ReanimationWidget 的固定 Zombie_paper。
+    /// 本地 1.0.0.1051 DoPauseDialog(0x4502C0) -> ReanimationWidget::AddReanimation
+    /// (0x457A80) 加载 reanim 类型 0x1E（Zombie_paper，actors.json Z_06 =
+    /// NEWSPAPER_ZOMBIE），在 dialog 局部 (144,129) 上只用 anim_idle、mAnimTime=0、
+    /// LOOP、mAnimRate=12（definition fps）。原版暂停时这个 widget 由 dialog 自己的
+    /// 时钟推进（不随 Board 冻结）。这里每帧由 LevelScene._Process 的 delta 手动
+    /// Advance（AutoAdvance=false，节点 ProcessMode=Always，30/60 fps 下同一时间轴）。
+    /// 没有 LoadReanim 的随机 anim_idle2 / rate / 起始相位；不隐藏任何轨道（旧 Z_01
+    /// 的 cone/bucket/screendoor 附件列表不适用于读报僵尸，报纸两轨必须绘制）。
     /// </summary>
     private void BuildPauseDialogZombie()
     {
         _pauseDialogZombie?.QueueFree();
         _pauseDialogZombie = null;
-        var definition = _assets.Reanim("Zombie");
+        var definition = _assets.Reanim(PauseDialogZombieReanim);
         if (definition == null)
         {
-            _assets.Warnings.Add("pause dialog zombie reanim 'Zombie' missing");
+            _assets.Warnings.Add($"pause dialog zombie reanim '{PauseDialogZombieReanim}' missing");
             return;
         }
 
@@ -808,28 +805,24 @@ public partial class LevelScene : Control
             Position = PauseDialogZombieOrigin,
             Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale),
             ZIndex = 0,
+            Tint = Colors.White,
+            Opacity = 1f,
             AutoAdvance = false,
             Visible = false,
             ProcessMode = ProcessModeEnum.Always,
         };
-        foreach (var track in new[]
-                 {
-                     "Zombie_mustache", "anim_tongue", "anim_cone", "anim_bucket",
-                     "Zombie_flaghand", "Zombie_innerarm_screendoor", "Zombie_duckytube",
-                     "Zombie_whitewater", "Zombie_whitewater2", "Zombie_innerarm_screendoor_hand",
-                     "Zombie_outerarm_screendoor", "anim_screendoor",
-                 })
-            player.HiddenTracks.Add(track);
         _pauseZombieLayer.AddChild(player);
         try
         {
-            player.Configure(definition, "anim_idle", loop: true, speed: 1f);
+            player.Configure(definition, PauseDialogZombieAnimation, loop: true, speed: 1f);
+            player.SeekFramePosition(0f);
             player.Pause();
-            player.SeekNormalized(0f);
             _pauseDialogZombie = player;
-            GD.Print($"LEVEL pause dialog zombie reanim=Zombie anim_idle loop " +
-                     $"origin=({PauseDialogZombieOrigin.X},{PauseDialogZombieOrigin.Y}) " +
-                     $"scale={PauseDialogZombieScale} (dialog clock while paused)");
+            var animation = player.CurrentAnimation;
+            GD.Print($"LEVEL pause dialog zombie reanim={definition.Name} anim={animation?.Name} " +
+                     $"range={animation?.StartFrame}..{animation?.EndFrame} frames={animation?.FrameCount} " +
+                     $"fps={definition.Fps:F1} speed={player.Speed:F2} origin=({PauseDialogZombieOrigin.X},{PauseDialogZombieOrigin.Y}) " +
+                     $"scale={PauseDialogZombieScale} mAnimTime=0 cursor={player.Cursor:F3} (dialog clock while paused)");
         }
         catch (Exception exception)
         {
@@ -1114,6 +1107,37 @@ public partial class LevelScene : Control
     /// decoded JSON only has the anim_screen marker [24..24]; the cutscene first plays the
     /// image track range 0..23 ("ZombiesWon"), then switches to anim_screen at 11000 ms.
     /// </summary>
+    // Reanimation 0x471bc0 advances mAnimTime by 0.01*mAnimRate/mFrameCount on every
+    // 100 Hz update. For PLAY_ONCE_AND_HOLD, GetFrameTime (0x472d90) maps mAnimTime over
+    // mFrameCount-1 = 23 intervals; GetTransformAtTime then linearly interpolates every
+    // field (including sx/sy) between the two surrounding frames. Keep the source clock
+    // here instead of using the integer 12 Hz HouseEntryReanimFrame index.
+    private const int ZombiesWonStartMs = 6000;
+    private const int ZombiesWonAnimRate = 12;
+    private const int ZombiesWonTimelineFrames = 24;
+    private const int ZombiesWonFrameSpan = ZombiesWonTimelineFrames - 1;
+    private static readonly bool TraceZombiesWon =
+        string.Equals(System.Environment.GetEnvironmentVariable("PVZ_GAMEOVER_TRACE"), "1", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Source playhead (fractional animation-local frame) at a ZombiesWon cutscene time.
+    /// Board::Update calls CutScene::Update at 0x415d8d (which creates ZombiesWon at
+    /// t=6000), then calls EffectSystem::Update (0x445890) at 0x415e8c. That pass walks
+    /// the reanimation pool and updates every non-attachment entry (byte[+0x64]==0), so
+    /// the new ZombiesWon has already received one Reanimation::Update when that tick is
+    /// drawn; CutScene does not update it a second time. Completed updates at time t are
+    /// therefore (t-6000)/10 + 1; mAnimTime is clamped to 1 by the 100 Hz update.
+    /// </summary>
+    private static float ZombiesWonFramePositionAt(int cutsceneMs)
+    {
+        if (cutsceneMs < ZombiesWonStartMs)
+            return 0f;
+        var completedUpdates = (cutsceneMs - ZombiesWonStartMs) / 10 + 1;
+        var sourceTime = Mathf.Min(1f,
+            completedUpdates * (0.01f * ZombiesWonAnimRate / ZombiesWonTimelineFrames));
+        return Mathf.Min(ZombiesWonFrameSpan, sourceTime * ZombiesWonFrameSpan);
+    }
+
     private void BuildZombiesWonCutscene()
     {
         _zombiesWonReanim?.QueueFree();
@@ -1203,14 +1227,22 @@ public partial class LevelScene : Control
         }
         else
         {
-            // 6000ms..10990ms: play image track frames 0..23 at rate 12 (1.2 frames/Step).
+            // 6000ms..10990ms: follow the original continuous mAnimTime clock, including
+            // the fractional frame between keyframes. Feeding the floor()ed 12 Hz frame
+            // index here quantized the enlarging text to 12 distinct scale steps even
+            // though ReanimPlayer already lerps a fractional cursor.
             if (!string.Equals(_zombiesWonReanim.CurrentAnimation?.Name, "ZombiesWonFull", StringComparison.Ordinal))
             {
                 _zombiesWonReanim.Play("ZombiesWonFull", false, 1f);
                 _zombiesWonReanim.Pause();
             }
-            var frame = Math.Clamp(_runtime.HouseEntryReanimFrame, 0, 23);
-            _zombiesWonReanim.SeekNormalized(Mathf.Clamp(frame / 24f, 0f, 0.9999f));
+            _zombiesWonReanim.SeekFramePosition(ZombiesWonFramePositionAt(ticks));
+            if (TraceZombiesWon && ticks <= 7000)
+            {
+                var renderedScale = _zombiesWonReanim.GetTrackTransform("ZombiesWon")
+                    .BasisXform(new Vector2(1f, 0f)).Length();
+                GD.Print($"R13WON render_frame={_frames} cutscene_ms={ticks} cursor={_zombiesWonReanim.Cursor:F6} sx={renderedScale:F6}");
+            }
         }
 
         // Reanimation::mShakeOverride: 7000–8000 ms; deterministic shake (same at 30/60 fps).
@@ -1292,10 +1324,9 @@ public partial class LevelScene : Control
             _pauseDialogZombie.Visible = visible;
             if (visible)
             {
-                // LawnDialog's ReanimationWidget gets a fresh AddReanimation on every
-                // DoPauseDialog: a fresh off-board Z_01 rolls anim_idle2/anim_idle, rate and
-                // start time, then runs on the dialog clock while the board stays frozen.
-                RollPauseDialogIdle();
+                // DoPauseDialog allocates a fresh dialog/widget on every Space open.
+                // Its ReanimationWidget always starts fixed anim_idle with mAnimTime=0.
+                RestartPauseDialogIdle();
                 _pauseDialogZombie.Resume();
             }
             else
@@ -1307,57 +1338,27 @@ public partial class LevelScene : Control
             return;
         _pauseDialogZombie.Position = PauseDialogZombieOrigin;
         _pauseDialogZombie.Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale);
-        // AutoAdvance=false: the level scene owns the clock (it runs Always while the
-        // tree is paused). Accumulating delta keeps 30/60 fps at the same anim time.
+        // AutoAdvance=false: the level scene owns the dialog clock (it runs Always while
+        // the tree is paused). Accumulating delta reproduces mAnimTime += rate*delta/
+        // mFrameCount: at speed 1.0 the 12 fps definition advances 25 frames (0..24) per
+        // 25/12 s loop, so 30 and 60 fps reach the same phase at the same elapsed time.
         _pauseDialogZombie.Advance((float)Math.Max(0d, delta));
     }
 
     /// <summary>
-    /// Zombie::LoadReanim off-board idle (source-r6 §5): Rand(4)>0 && anim_idle2 exists
-    /// -> anim_idle2 with rate RandRangeFloat(12,24), otherwise anim_idle with rate
-    /// RandRangeFloat(12,18); mAnimTime = RandRangeFloat(0,0.99). The dialog shows the
-    /// ordinary Z_01 (never a cone/bucket/newspaper variant) with a fresh roll per open.
+    /// Fresh Space dialog widget: fixed Zombie_paper/anim_idle (25 frames 0..24 at 12 fps),
+    /// LOOP, mAnimTime=0, rate=definition fps. Replays from frame 0 on every open; unlike
+    /// Zombie::LoadReanim (off-board normal zombies) there is no RNG here.
     /// </summary>
-    private void RollPauseDialogIdle()
+    private void RestartPauseDialogIdle()
     {
         if (_pauseDialogZombie?.Definition is not { } definition)
             return;
-        _pauseOpenCount++;
-        var hasIdle2 = definition.FindAnimation("anim_idle2") != null;
-        var hasIdle = definition.FindAnimation("anim_idle") != null;
-        var roll = _pauseIdleRng.NextBelow(4);
-        var animationName = roll > 0 && hasIdle2 ? "anim_idle2" : "anim_idle";
-        if (!hasIdle && hasIdle2)
-            animationName = "anim_idle2";
-        // User-visible diversity: the old fixed stream opened with anim_idle2 four times
-        // in a row. Keep the source 3:1 roll, but the first two opens must differ and no
-        // variant may repeat three times consecutively (still fully deterministic).
-        var previousVariant = _pauseIdleLastVariant;
-        if (hasIdle && hasIdle2 && previousVariant.Length > 0 && animationName == previousVariant &&
-            (_pauseOpenCount == 2 || _pauseIdleRunLength >= 2))
-        {
-            animationName = animationName == "anim_idle2" ? "anim_idle" : "anim_idle2";
-        }
-        var animation = definition.FindAnimation(animationName);
-        if (animation == null)
-            return;
-        var useIdle2 = animationName == "anim_idle2";
-        var rate = 12f + (float)_pauseIdleRng.NextFloatRange(useIdle2 ? 12f : 6f);
-        // Source LoadReanim: mAnimTime = RandRangeFloat(0, 0.99) is ALREADY the normalized
-        // REANIM_LOOP position. The old (animTime*rate % frames)/frames conversion mixed
-        // seconds/frames and started at the wrong pose. Pass it straight to SeekNormalized.
-        var animTime = (float)_pauseIdleRng.NextFloatRange(0.99f);
-        _pauseDialogZombie.Play(animationName, loop: true, speed: rate / Mathf.Max(1f, definition.Fps));
-        _pauseDialogZombie.SeekNormalized(animTime);
-        _pauseDialogZombie.Pause();
-        _pauseIdleVariant = animationName;
-        _pauseIdleRate = rate;
-        _pauseIdleStartSeconds = animTime;
-        _pauseIdleRunLength = animationName == previousVariant ? _pauseIdleRunLength + 1 : 1;
-        _pauseIdleLastVariant = animationName;
-        GD.Print($"LEVEL pause dialog Z_01 idle open={_pauseOpenCount} anim={animationName} " +
-                 $"rate={rate:F3} mAnimTime={animTime:F3} cursor={_pauseDialogZombie.Cursor:F3} " +
-                 "(source off-board LoadReanim Rand(4)>0 -> anim_idle2; mAnimTime normalized)");
+        _pauseDialogZombie.Play(PauseDialogZombieAnimation, loop: true, speed: 1f);
+        _pauseDialogZombie.SeekFramePosition(0f);
+        var animation = _pauseDialogZombie.CurrentAnimation;
+        GD.Print($"LEVEL pause dialog zombie open anim={animation?.Name} mAnimTime=0 cursor={_pauseDialogZombie.Cursor:F3} " +
+                 $"frames={animation?.FrameCount} fps={definition.Fps:F1} speed={_pauseDialogZombie.Speed:F2} (fixed Zombie_paper idle)");
     }
 
     /// <summary>
@@ -1772,10 +1773,12 @@ public partial class LevelScene : Control
             // the previous -26/0 placement; the car bottom then sits on the turf bottom
             // and the source shadow anchor (mPosX-7, mPosY+47) stays under the body.
             player.Position = new Vector2(drawX - camera - MowerScreenOffsetX, drawY - MowerScreenOffsetY);
-            // Source FUN_004586E0: idle holds the cached pose; triggered advances
-            // anim_normal at rate 70 (0.7 frame/tick). Drive it from the fixed tick
-            // so 30/60 fps captures and SeekTo show the same wheel frame.
-            player.SeekNormalized(Mathf.Clamp(_runtime.MowerAnimFrame(row) / 17f, 0f, 0.9999f));
+            // Source FUN_004586E0: idle holds the cached pose; triggered sets mAnimRate=70
+            // and each 100Hz tick runs Reanimation::Update. anim_normal mFrameCount=17,
+            // REANIM_LOOP GetFrameTime span=16 (mFrameCount-1): cursor=mAnimTime*16.
+            // SeekFramePosition takes that cursor directly; SeekNormalized would multiply
+            // by FrameCount=17 and make the wheel spin 17/16 too fast inside the cycle.
+            player.SeekFramePosition(_runtime.MowerAnimFrame(row));
         }
 
         if (_sodRoll != null)
@@ -4617,14 +4620,27 @@ public partial class LevelScene : Control
             OptionsSfxSliderRect == new Rect2(387, 194, 135, 40) &&
             OptionsAccelerationCheckRect == new Rect2(471, 226, 46, 45) &&
             OptionsFullscreenCheckRect == new Rect2(472, 257, 46, 45));
-        Check("pause dialog ordinary Z_01 present for Space mode",
-            _pauseDialogZombie != null && _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
-            !_pauseDialogZombie.AutoAdvance &&
-            Math.Abs(_pauseDialogZombie.Scale.X - PauseDialogZombieScale) < 1e-4f &&
-            _pauseDialogZombie.HiddenTracks.Contains("Zombie_mustache") &&
-            _pauseDialogZombie.HiddenTracks.Contains("anim_tongue") &&
-            _pauseDialogZombie.HiddenTracks.Contains("anim_cone") &&
-            _pauseDialogZombie.HiddenTracks.Contains("anim_bucket"));
+        var pauseZombieDefinition = _pauseDialogZombie?.Definition;
+        var pauseZombieAnimation = _pauseDialogZombie?.CurrentAnimation;
+        Check("pause dialog uses original Zombie_paper/Z_06 anim_idle 0..24 25f @12fps (not Z_01)",
+            _pauseDialogZombie != null && pauseZombieDefinition != null && pauseZombieAnimation != null &&
+            string.Equals(pauseZombieDefinition.Name, "Zombie_paper", StringComparison.OrdinalIgnoreCase) &&
+            Math.Abs(pauseZombieDefinition.Fps - 12f) < 1e-4f &&
+            pauseZombieAnimation.Name == "anim_idle" &&
+            pauseZombieAnimation.StartFrame == 0 && pauseZombieAnimation.EndFrame == 24 &&
+            pauseZombieAnimation.FrameCount == 25 &&
+            pauseZombieDefinition.MissingImageSymbols.Count == 0 &&
+            pauseZombieDefinition.FindTrack("Zombie_paper_paper") != null &&
+            pauseZombieDefinition.FindTrack("Zombie_paper_hands") != null &&
+            Math.Abs(_pauseDialogZombie.Speed - 1f) < 1e-4f &&
+            !_pauseDialogZombie.AutoAdvance && !_pauseDialogZombie.Visible &&
+            _pauseDialogZombie.HiddenTracks.Count == 0 &&
+            _pauseDialogZombie.Tint == Colors.White && _pauseDialogZombie.Opacity == 1f &&
+            _pauseDialogZombie.Modulate == Colors.White && _pauseDialogZombie.SelfModulate == Colors.White &&
+            _pauseDialogZombie.Position == PauseDialogZombieOrigin &&
+            _pauseDialogZombie.Scale == new Vector2(1f, 1f) &&
+            _pauseDialogZombie.ZIndex == 0 &&
+            PauseDialogZombieOrigin == new Vector2(337f, 220f));
         Check("ESC menu source button rects",
             PauseRestartRect == new Rect2(295, 335, 209, 46) &&
             PauseMainMenuRect == new Rect2(295, 378, 209, 46) &&
@@ -4637,24 +4653,31 @@ public partial class LevelScene : Control
         Check("Space GAME PAUSED freezes all entity updates",
             _runtime.Tick == tickBeforePause && _paused && _pauseDialog && GetTree().Paused &&
             ProcessMode == ProcessModeEnum.Always);
-        // r7 user bug: the dialog is an ordinary Z_01 playing a random off-board idle while
-        // the board is frozen. It runs on the dialog clock (LevelScene._Process delta).
-        var firstPauseIdleVariant = _pauseIdleVariant;
-        var pauseAnimFrames = _pauseDialogZombie?.CurrentAnimation?.FrameCount ?? 0;
-        Check("pause idle start uses source mAnimTime directly as normalized loop position",
-            _pauseDialogZombie != null && pauseAnimFrames > 1 &&
-            Math.Abs(_pauseDialogZombie.Cursor -
-                     _pauseIdleStartSeconds * Math.Max(1f, pauseAnimFrames - 0.0001f)) < 0.02f &&
-            _pauseDialogZombie.Cursor >= 0f && _pauseDialogZombie.Cursor < pauseAnimFrames);
+        // source-r7b §6.2: DoPauseDialog creates a fresh ReanimationWidget on every open;
+        // AddReanimation picks fixed anim_idle, LOOP, mAnimTime=0 and mAnimRate=definition
+        // fps (12). Board::Update early-returns while paused, but this widget's clock is
+        // the dialog's: LevelScene._Process calls Advance(delta); AutoAdvance stays false.
+        Check("pause dialog opens at mAnimTime=0 (anim_idle frame 0)",
+            _pauseDialogZombie != null && _pauseDialogZombie.Visible && _pauseDialogZombie.IsPlaying &&
+            _pauseDialogZombie.Cursor == 0f && _pauseDialogZombie.CurrentGlobalFrame == 0 &&
+            _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+            _pauseDialogZombie.Speed == 1f);
         var zombieCursorAtOpen = _pauseDialogZombie?.Cursor ?? -1f;
         UpdatePauseDialogZombie(0.5);
         var zombieCursorAfter = _pauseDialogZombie?.Cursor ?? -1f;
-        Check("GAME PAUSED dialog Z_01 random idle runs on the dialog clock while board frozen",
+        // mAnimTime = 0.5*12/25 = 0.24; frame time = mAnimTime*(25-1) = 5.76.
+        var expectedHalfSecondCursor = 0.5f * 12f * 24f / 25f;
+        Check("GAME PAUSED dialog Zombie_paper anim_idle runs @12fps on the dialog clock while board frozen",
             _pauseDialogZombie != null && _pauseDialogZombie.Visible &&
-            _pauseDialogZombie.CurrentAnimation?.Name == _pauseIdleVariant &&
-            (_pauseIdleVariant == "anim_idle" || _pauseIdleVariant == "anim_idle2") &&
-            _pauseIdleRate >= 12f && _pauseIdleRate <= 24f && _pauseIdleStartSeconds is >= 0f and <= 0.99f &&
-            zombieCursorAfter != zombieCursorAtOpen && _runtime.Tick == tickBeforePause);
+            _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+            Math.Abs(zombieCursorAtOpen) < 1e-5f &&
+            Math.Abs(zombieCursorAfter - expectedHalfSecondCursor) < 0.01f &&
+            _pauseDialogZombie.CurrentGlobalFrame == 5 &&
+            _runtime.Tick == tickBeforePause);
+        UpdatePauseDialogZombie(25.0 / 12.0);
+        Check("Zombie_paper idle loops 25 frames @12fps (25/12 s period)",
+            _pauseDialogZombie != null &&
+            Math.Abs(_pauseDialogZombie.Cursor - zombieCursorAfter) < 0.02f);
         SetPaused(false);
         Check("resume clears tree pause", !GetTree().Paused && _runtime.Tick == tickBeforePause);
         var zombieCursorAtClose = _pauseDialogZombie?.Cursor ?? -1f;
@@ -4662,28 +4685,23 @@ public partial class LevelScene : Control
         Check("GAME PAUSED dialog zombie clock stops when the dialog is closed",
             _pauseDialogZombie != null && _pauseDialogZombie.Cursor == zombieCursorAtClose &&
             !_pauseDialogZombie.Visible);
-        // Random idle coverage: source LoadReanim picks anim_idle2 75% / anim_idle 25%
-        // with rate 12..24 / 12..18. 16 fresh dialog opens must show both variants and
-        // keep each variant's rate/time inside the source range.
-        var idleVariants = new HashSet<string>(StringComparer.Ordinal);
-        var idleSequence = new List<string> { firstPauseIdleVariant };
-        var idleRatesValid = true;
+        // Fixed-widget rule: no LoadReanim roll for the pause dialog and no anim_idle2.
+        // Every fresh Space open must replay the same anim_idle from mAnimTime=0.
+        var fixedIdleOnEveryOpen = true;
         for (var i = 0; i < 16; i++)
         {
             SetPaused(true, dialog: true);
-            idleVariants.Add(_pauseIdleVariant);
-            idleSequence.Add(_pauseIdleVariant);
-            var expectedMax = _pauseIdleVariant == "anim_idle2" ? 24f : 18f;
-            idleRatesValid &= _pauseIdleRate >= 12f && _pauseIdleRate <= expectedMax &&
-                              _pauseIdleStartSeconds is >= 0f and <= 0.99f;
+            fixedIdleOnEveryOpen &= _pauseDialogZombie != null &&
+                _pauseDialogZombie.CurrentAnimation?.Name == "anim_idle" &&
+                _pauseDialogZombie.Definition?.Name == "Zombie_paper" &&
+                _pauseDialogZombie.Cursor == 0f && _pauseDialogZombie.Speed == 1f;
+            UpdatePauseDialogZombie(0.5);
+            fixedIdleOnEveryOpen &= _pauseDialogZombie != null &&
+                Math.Abs(_pauseDialogZombie.Cursor - expectedHalfSecondCursor) < 0.01f;
             SetPaused(false);
         }
-        var pauseTriple = false;
-        for (var i = 2; i < idleSequence.Count; i++)
-            pauseTriple |= idleSequence[i] == idleSequence[i - 1] && idleSequence[i] == idleSequence[i - 2];
-        Check("pause dialog consecutive opens mix anim_idle2/anim_idle (first two differ, no triple run)",
-            idleVariants.Contains("anim_idle2") && idleVariants.Contains("anim_idle") && idleRatesValid &&
-            idleSequence.Count >= 17 && idleSequence[0] != idleSequence[1] && !pauseTriple);
+        Check("pause dialog reopens always restart fixed Zombie_paper/anim_idle at mAnimTime=0",
+            fixedIdleOnEveryOpen);
         SetPaused(true, dialog: false);
         Check("ESC Menu pause opens the options tombstone", _paused && !_pauseDialog && GetTree().Paused);
         // Options widgets: sliders drive the shared Music/Sfx buses and persist; checkboxes
@@ -4856,6 +4874,9 @@ public partial class LevelScene : Control
             _runtime.MowerChompTicks(2) == 24 &&
             MathF.Abs(_runtime.MowerLastSpeed(2) - 1.0037f) < 0.001f &&
             MathF.Abs(_runtime.MowerX(2) - (-21f + _runtime.MowerLastSpeed(2))) < 0.001f);
+        Check("mower wheel reanim: rate70 mFrameCount17 REANIM_LOOP span16 -> tick1 mAnimTime .041176468/cursor .6588235",
+            MathF.Abs(_runtime.MowerAnimTime(2) - 0.041176468f) < 1e-6f &&
+            MathF.Abs(_runtime.MowerAnimFrame(2) - 0.6588235f) < 1e-5f);
         Check("mower Mower-damage starts LawnMoweredZombie squash on the hit tick (no normal death)",
             mowerVictim != null && mowerVictim.State.MowerSquashStarted && !mowerVictim.State.DeathStarted &&
             !mowerVictim.State.IsAlive && mowerVictim.State.Phase == ActorPhase.Dying &&
@@ -4872,6 +4893,7 @@ public partial class LevelScene : Control
         Check("mower eases back along the curve for 25 ticks after the hit (no flat 1.0 crawl / snap)",
             recoverMonotonic && _runtime.MowerChompTicks(2) == 1 &&
             MathF.Abs(prevMowerSpeed - 3.1473f) < 0.004f);
+        var cursorAtRun24 = _runtime.MowerAnimFrame(2);
         _runtime.Step();
         var expectedMowerX = -21f;
         for (var chomp = 24; chomp >= 0; chomp--)
@@ -4880,27 +4902,39 @@ public partial class LevelScene : Control
             _runtime.MowerChompTicks(2) == 0 &&
             MathF.Abs(_runtime.MowerLastSpeed(2) - 3.33f) < 1e-4f &&
             MathF.Abs(_runtime.MowerX(2) - expectedMowerX) < 0.01f);
-        for (var i = 0; i < 76; i++)
-            _runtime.Step();
-        // zombie-r8 (source-r8 UpdateMowered/Reanimation::Update): the overlay is updated at
-        // T+1..T+101 (mAnimTime reaches 1.0 on the 101st update -> mLoopCount=1); only the
-        // T+102 UpdateMowered start runs DropHead->DropArm->DieWithLoot (RemoveRequested).
-        var squashAt100 = mowerVictim != null && GodotObject.IsInstanceValid(mowerVictim) &&
-            mowerVictim.State.MowerSquashTicks == 100 && !mowerVictim.State.RemoveRequested &&
-            mowerVictim.State.MowerSquashFrame > 6.9f && mowerVictim.State.MowerSquashFrame < 7f;
-        Check("LawnMoweredZombie overlay still updating at T+100 (mAnimTime<1, frame<7, not removed)",
-            squashAt100);
-        _runtime.Step(); // T+101: last overlay update; mLoopCount=1 but removal is next tick
-        var squashAt101 = mowerVictim != null && GodotObject.IsInstanceValid(mowerVictim) &&
-            mowerVictim.State.MowerSquashTicks == 101 && !mowerVictim.State.RemoveRequested &&
-            mowerVictim.State.MowerSquashFrame == 7f;
-        Check("LawnMoweredZombie at T+101 reaches mAnimTime==1/frame 7 (loopCount=1), actor still present",
-            squashAt101);
-        _runtime.Step(); // T+102: DropHead/DropArm -> DieWithLoot -> RemoveRequested
+        Check("mower wheel reanim wraps at mAnimTime 1 (tick24 cursor 15.811758, tick25 cursor .470581 not .5)",
+            MathF.Abs(cursorAtRun24 - 15.811758f) < 1e-4f &&
+            MathF.Abs(_runtime.MowerAnimFrame(2) - 0.47058105f) < 1e-4f &&
+            MathF.Abs(_runtime.MowerAnimTime(2) - 0.029411316f) < 1e-5f);
+        // source-r13: the MowDown overlay has mIsAttachment=false. Board::Update's
+        // EffectSystem::Update auto-updates every non-attachment reanim at tick start, and
+        // Zombie::UpdateReanim (0x52C310) updates it again at tick end => 2 overlay
+        // Reanimation::Update calls per tick. T+1..T+50 = 100 calls -> mAnimTime .99999934,
+        // cursor 6.9999953 (<7); the 101st call at the START of T+51 sets mLoopCount=1 and
+        // the same tick's UpdateMowered runs DropHead -> DropArm -> DieWithLoot (T+51).
+        var squashAt24 = mowerVictim != null && mowerVictim.State.MowerSquashTicks == 24 &&
+            mowerVictim.State.MowerSquashUpdates == 48 &&
+            MathF.Abs(mowerVictim.State.MowerAnimTime - 0.48f) < 0.001f &&
+            MathF.Abs(mowerVictim.State.MowerSquashFrame - 0.48f * 7f) < 0.01f;
+        Check("LawnMoweredZombie overlay is updated twice per tick (T+24 = 48 calls, animTime .48)",
+            squashAt24);
+        for (var i = 0; i < 26; i++)
+            _runtime.Step(); // T+50: 100 update calls
+        var squashAt50 = mowerVictim != null && GodotObject.IsInstanceValid(mowerVictim) &&
+            mowerVictim.State.MowerSquashTicks == 50 && mowerVictim.State.MowerSquashUpdates == 100 &&
+            !mowerVictim.State.RemoveRequested && !mowerVictim.State.HeadDropped && !mowerVictim.State.ArmDropped &&
+            MathF.Abs(mowerVictim.State.MowerAnimTime - 0.99999934f) < 1e-6f &&
+            mowerVictim.State.MowerSquashFrame > 6.999f && mowerVictim.State.MowerSquashFrame < 7f;
+        Check("LawnMoweredZombie at T+50: 100 updates, mAnimTime .99999934, frame<7, actor alive",
+            squashAt50);
+        _runtime.Step(); // T+51: 101st update at tick start sets loopCount=1; UpdateMowered cleans up
         var squashGone = mowerVictim == null || !GodotObject.IsInstanceValid(mowerVictim) ||
-                         (mowerVictim.State.MowerSquashTicks == 102 && mowerVictim.State.RemoveRequested);
-        Check("LawnMoweredZombie at T+102 runs DropHead/DropArm->DieWithLoot and the bridge removes the actor",
-            squashGone && squashAt101);
+                         (mowerVictim.State.MowerSquashTicks == 51 && mowerVictim.State.MowerSquashUpdates == 101 &&
+                          mowerVictim.State.RemoveRequested && mowerVictim.State.HeadDropped &&
+                          mowerVictim.State.ArmDropped && mowerVictim.State.MowerAnimTime == 1f &&
+                          mowerVictim.State.MowerSquashFrame == 7f);
+        Check("LawnMoweredZombie at T+51 runs DropHead/DropArm->DieWithLoot and the bridge removes the actor",
+            squashGone && squashAt50);
 
         // A second overlap while already TRIGGERED sets chomp=50: tick1 49 -> 3.1473,
         // tick25 reaches 1.0, tick50 recovers to 3.33 (no flat crawl, no instant snap).
@@ -5075,19 +5109,44 @@ public partial class LevelScene : Control
             _zombiesWonReanim.CurrentAnimation?.Name == "ZombiesWonFull" && _cutsceneDarkLayer.Visible &&
             _zombiesWonReanim.Position == new Vector2(-220f, 0f) &&
             _zombiesWonLayer.Position == new Vector2(220f, 0f));
+        var r13ScaleAt6000 = _zombiesWonReanim?.GetTrackTransform("ZombiesWon")
+            .BasisXform(new Vector2(1f, 0f)).Length() ?? 0f;
+        Check("r13 ZombiesWon t=6000 same-tick update: cursor 0.115, linearly interpolated sx 0.027235",
+            _zombiesWonReanim != null && MathF.Abs(_zombiesWonReanim.Cursor - 0.115f) < 0.0001f &&
+            MathF.Abs(r13ScaleAt6000 - 0.027235f) < 0.0001f);
         Check("house-entry audio once each: lose@0 -> chomp@5100 -> chomp@5600 -> scream@6000",
             houseCues.Count(cue => cue == "lose") == 1 &&
             houseCues.Count(cue => cue == "chomp") == 2 &&
             houseCues.Count(cue => cue == "scream") == 1 &&
             houseCues.IndexOf("lose") < firstChompCue && firstChompCue < secondChompCue &&
             secondChompCue < houseCues.IndexOf("scream"));
+        // 100 Hz source updates: n=1..95 give distinct fractional sx values; n=96 reaches
+        // frame 11 / sx=1.0, and the remaining ticks hold it. The old integer 12 Hz frame
+        // index produced only 12 distinct scales (0.017, 0.106, ..., 1.0).
+        var r13DistinctScales = new HashSet<int> { (int)MathF.Round(r13ScaleAt6000 * 1_000_000f) };
+        var r13PreviousScale = r13ScaleAt6000;
+        var r13Monotonic = true;
         while (_runtime.HouseEntryTicks < 7000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
+        {
             _runtime.Step();
+            UpdateZombiesWonCutscene();
+            var r13Scale = _zombiesWonReanim?.GetTrackTransform("ZombiesWon")
+                .BasisXform(new Vector2(1f, 0f)).Length() ?? 0f;
+            if (r13Scale + 0.00001f < r13PreviousScale)
+                r13Monotonic = false;
+            r13PreviousScale = r13Scale;
+            r13DistinctScales.Add((int)MathF.Round(r13Scale * 1_000_000f));
+        }
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateZombiesWonCutscene();
         Check("7000 ms shake on, reanim frame 12, fullscreen dark alpha is one 50% quad",
             _runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 12 &&
             MathF.Abs(ZombiesWonDarkAlpha(7000) - 0.5f) < 1e-4f);
+        var r13ScaleAt7000 = _zombiesWonReanim?.GetTrackTransform("ZombiesWon")
+            .BasisXform(new Vector2(1f, 0f)).Length() ?? 0f;
+        Check("r13 source clock n=.01*12/24 per 100Hz tick, span23: cursor 11.615 at 7000ms, 96 distinct scales, monotonic sx=1.0",
+            _zombiesWonReanim != null && MathF.Abs(_zombiesWonReanim.Cursor - 11.615f) < 0.001f &&
+            r13Monotonic && r13DistinctScales.Count == 96 && MathF.Abs(r13ScaleAt7000 - 1f) < 0.0001f);
         while (_runtime.HouseEntryTicks < 8000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)
             _runtime.Step();
         ApplyBoardShift(_runtime.BoardShiftX);
@@ -5099,7 +5158,8 @@ public partial class LevelScene : Control
         Check("8000 ms shake off, reanim holds final image frame 23",
             !_runtime.HouseEntryShakeActive && _runtime.HouseEntryReanimFrame == 23 &&
             _runtime.Phase == LevelPhase.Battle && _runtime.HouseEntryActive &&
-            _zombiesWonReanim != null && _zombiesWonReanim.IsTrackVisibleNow("ZombiesWon"));
+            _zombiesWonReanim != null && _zombiesWonReanim.IsTrackVisibleNow("ZombiesWon") &&
+            MathF.Abs(_zombiesWonReanim.Cursor - 23f) < 0.0001f);
         Check("native 僵尸吃掉了你的脑子 green text is screen-centred (404.9, 301.9)",
             Math.Abs(greenCenterX - 404.9f) < 0.6f && Math.Abs(greenCenterY - 301.9f) < 0.6f);
         while (_runtime.HouseEntryTicks < 11000 && _runtime.HouseEntryActive && _runtime.HouseEntryTicks < 20000)

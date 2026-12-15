@@ -97,8 +97,10 @@ public partial class ZombieMowerBattleProbe : Node
 
         // LevelRuntime.Step order: Bridge.Tick (zombies) first, then AdvanceMowers. The hit tick T
         // leaves the squash cursor at 0 (MowDown creates the overlay after zombies updated);
-        // T+1..T+101 are overlay/body updates; T+102 is UpdateMowered DropHead/DropArm/DieWithLoot.
-        int[] samples = { 1, 12, 25, 37, 50, 62, 75, 99, 101, 102 };
+        // source-r13: the non-attachment overlay gets 2 Reanimation::Update calls/tick
+        // (EffectSystem::Update auto + Zombie::UpdateReanim manual). T+1..T+50 = 100 updates;
+        // the 101st at the start of T+51 sets mLoopCount=1 and UpdateMowered removes the actor.
+        int[] samples = { 1, 6, 12, 25, 30, 37, 44, 49, 50, 51 };
         var actorHandle = actor.State.Handle;
         GD.Print($"R6 BATTLE PROBE firstObservedSquashTick={actor.State.MowerSquashTicks}");
         foreach (var target in samples)

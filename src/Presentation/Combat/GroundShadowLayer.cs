@@ -10,7 +10,8 @@ public readonly record struct GroundShadowItem(
     float Y,
     float ScaleX,
     float ScaleY,
-    GroundShadowKind Kind);
+    GroundShadowKind Kind,
+    int CelCol = 0);
 
 public enum GroundShadowKind
 {
@@ -21,9 +22,12 @@ public enum GroundShadowKind
     /// (mPosX+15, mPosY-8) (Zombie::UpdateReanim FUN_0052C310). Ground layer below every actor.
     /// </summary>
     Zombie,
-    /// <summary>Projectile::DrawShadow: IMAGE_PEA_SHADOWS cel 0 top-left at (mPosX, lawnY+40), not the flight Y.</summary>
+    /// <summary>
+    /// Projectile::DrawShadow FUN_0046e8c0: IMAGE_PEA_SHADOWS top-left at (mPosX+3, mShadowY).
+    /// mShadowY = GridToPixelY(row)+67 on flat day rows (rowY+67), never the flight Y.
+    /// </summary>
     Pea,
-    /// <summary>Snow pea shadow: same anchor, x-1, scale 1.3.</summary>
+    /// <summary>Snow pea: (mPosX-1, mShadowY), scale 1.3 on both axes.</summary>
     SnowPea,
 }
 
@@ -86,8 +90,9 @@ public partial class GroundShadowLayer : Node2D
         // IMAGE_PEA_SHADOWS is a 2-cel strip (0 day, 1 night), 21x9 per cel.
         var celWidth = PeaShadow!.GetWidth() / 2f;
         var celHeight = PeaShadow.GetHeight();
+        var celCol = Mathf.Clamp(item.CelCol, 0, 1);
         var size = new Vector2(celWidth, celHeight) * new Vector2(item.ScaleX, item.ScaleY);
         DrawTextureRectRegion(PeaShadow, new Rect2(new Vector2(item.X, item.Y), size),
-            new Rect2(0f, 0f, celWidth, celHeight));
+            new Rect2(celWidth * celCol, 0f, celWidth, celHeight));
     }
 }
