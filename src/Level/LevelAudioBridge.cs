@@ -9,6 +9,9 @@ namespace PVZGodotZP.Level;
 /// </summary>
 public sealed class LevelAudioBridge
 {
+    // Original Music.cpp MUSIC_TUNE_ZEN_GARDEN (8) -> mainmusic.mo3 order 0xDD (221).
+    public const string AwardMusicTrack = "zen_garden";
+
     private Node? _director;
     private bool _warnedMissing;
 
@@ -37,6 +40,7 @@ public sealed class LevelAudioBridge
     public double LastMusicLoopOffset { get; private set; }
     public int MusicPlayCount { get; private set; }
     public int StopMusicCount { get; private set; }
+    public int AwardMusicPlayCount { get; private set; }
     public int PersistentSfxCount { get; private set; }
     public int BurstTicks { get; private set; }
     public string LastBurstState { get; private set; } = string.Empty;
@@ -83,6 +87,31 @@ public sealed class LevelAudioBridge
             return;
         }
         _director.Call("PlayMusic", track, loopOffsetSeconds, volumeDb, fadeSeconds, 0.0);
+    }
+
+    /// <summary>
+    /// AwardScreen ctor (source-r18; GOTY 0x405780): a normal plant award calls
+    /// MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN). The original tune is mainmusic.mo3
+    /// from order 0xDD at full volume, restarted from the loop point (not a win jingle).
+    /// The rendered OGG is loop-only, so LoopOffset is 0 and AudioDirector loops it.
+    /// </summary>
+    public void PlayAwardMusic(string track, float volumeDb = 0f, float fadeSeconds = 0f)
+    {
+        _previewHeld = false;
+        _previewStopPending = false;
+        track = NormalizeTrack(track);
+        LastMusicTrack = track;
+        LastMusicStartAt = 0.0;
+        LastMusicLoopOffset = 0.0;
+        MusicPlayCount++;
+        AwardMusicPlayCount++;
+        if (_director == null)
+        {
+            WarnMissing("PlayMusic(award)");
+            return;
+        }
+        _director.Call("PlayMusic", track, 0.0, volumeDb, fadeSeconds, 0.0);
+        GD.Print($"[AUDIO] award music start track={track} vol={volumeDb:F1}dB fade={fadeSeconds:F2}s loopOffset=0");
     }
 
     public void StopMusic(float fadeSeconds)

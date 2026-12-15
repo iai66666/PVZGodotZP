@@ -25,6 +25,15 @@ public partial class MenuButton : Control
     public int OverlayOutlinePixels = 2;
     public float OverlayScale = 1f;
     public Vector2 OverlayCenter;
+    /// <summary>
+    /// Optional button-local convex hit polygon in the original GameSelector winding
+    /// (left-normal positive inside). Null keeps the historical full-rectangle target.
+    /// </summary>
+    public Vector2[]? HitPolygon;
+    // Float viewport coordinates can round-trip a point mathematically on an inclusive
+    // polygon edge a few ulps outside. This is 0.001 px of signed distance, not a visual
+    // enlargement of the source shape (the original used integer mouse/widget coords).
+    private const float PolygonEdgeTolerance = 1e-3f;
 
     private bool _hovered;
     private bool _pressed;
@@ -53,12 +62,43 @@ public partial class MenuButton : Control
             OverlayCenter = Size * 0.5f;
     }
 
+    /// <summary>
+    /// Source hit test: WidgetContainer first requires the strict widget rectangle
+    /// ([0,width) x [0,height), from GameSelector Resize), then NewLawnButton::IsPointVisible
+    /// runs PvzpIsPointInPolygon: for every edge cur->next, Perp(next-cur)=(-dy,dx),
+    /// and Dot(Perp, point-cur) must be &gt;= 0. The edge itself is inclusive inside the rect.
+    /// </summary>
+    public bool HitTest(Vector2 point)
+    {
+        if (point.X < 0f || point.Y < 0f || point.X >= Size.X || point.Y >= Size.Y)
+            return false;
+        var polygon = HitPolygon;
+        if (polygon == null || polygon.Length < 3)
+            return true;
+        for (var i = 0; i < polygon.Length; i++)
+        {
+            var cur = polygon[i];
+            var next = polygon[(i + 1) % polygon.Length];
+            var edge = next - cur;
+            var perp = new Vector2(-edge.Y, edge.X);
+            if (perp.Dot(point - cur) < -PolygonEdgeTolerance * perp.Length())
+                return false;
+        }
+        return true;
+    }
+
+    // Godot asks the control itself for pointer hit testing (hover, enter/exit, clicks),
+    // so routing it through HitTest keeps all mouse visual state on the same geometry.
+    public override bool _HasPoint(Vector2 point) => HitTest(point);
+
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
             return;
         if (mouse.Pressed)
         {
+            if (!HitTest(mouse.Position))
+                return;
             _pressed = true;
             QueueRedraw();
             AcceptEvent();
@@ -68,7 +108,7 @@ public partial class MenuButton : Control
             return;
         _pressed = false;
         QueueRedraw();
-        if (new Rect2(Vector2.Zero, Size).HasPoint(mouse.Position))
+        if (HitTest(mouse.Position))
             Pressed?.Invoke();
         AcceptEvent();
     }

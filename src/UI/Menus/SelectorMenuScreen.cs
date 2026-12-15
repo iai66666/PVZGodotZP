@@ -45,6 +45,34 @@ public partial class SelectorMenuScreen : Control
         "SelectorScreen_ZenGarden_button",
     };
 
+    // GameSelector.cpp:86-151 — the four stone buttons are NewLawnButton with
+    // mUsePolygonShape=true (mPolygonShape[4], button-local coordinates). WidgetContainer
+    // additionally clips them to the Resize() rectangle: (width, 125/130/121/124).
+    // The PNGs are 330x120, 313x133, 286x122 and 266x123, so using only the texture rect
+    // (the old Godot behavior) over-hit the empty bbox corners on all four stones.
+    private static readonly Vector2[] AdventureHitPolygon =
+    {
+        new(7f, 1f), new(328f, 30f), new(314f, 125f), new(1f, 78f),
+    };
+    private static readonly Vector2[] MiniGameHitPolygon =
+    {
+        new(4f, 2f), new(312f, 51f), new(296f, 130f), new(7f, 77f),
+    };
+    private static readonly Vector2[] PuzzleHitPolygon =
+    {
+        new(2f, 0f), new(281f, 55f), new(268f, 121f), new(3f, 60f),
+    };
+    private static readonly Vector2[] SurvivalHitPolygon =
+    {
+        new(7f, 1f), new(267f, 62f), new(257f, 124f), new(7f, 57f),
+    };
+    // Original Resize() dimensions (GameSelector.cpp:86,105,124,143), including the
+    // StartAdventure image which swaps onto the Adventure button without resizing it.
+    private static readonly Vector2 AdventureHitSize = new(330f, 125f);
+    private static readonly Vector2 MiniGameHitSize = new(313f, 130f);
+    private static readonly Vector2 PuzzleHitSize = new(286f, 121f);
+    private static readonly Vector2 SurvivalHitSize = new(266f, 124f);
+
 
     private static readonly Vector2[] FlowerCenters =
     {
@@ -641,7 +669,8 @@ public partial class SelectorMenuScreen : Control
             var start = MakeButton("StartAdventure", startTexture,
                 _localization?.Texture("images/SelectorScreen_StartAdventure_Highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_StartAdventure_Highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_StartAdventure_button").Origin, false);
+                _menu.GetTrackTransform("SelectorScreen_StartAdventure_button").Origin, false,
+                AdventureHitPolygon, AdventureHitSize);
             start.Pressed += OnAdventurePressed;
             _buttons.Add(start);
             _adventureButton = start;
@@ -651,7 +680,8 @@ public partial class SelectorMenuScreen : Control
             var adventure = MakeButton("Adventure", adventureTexture,
                 _localization?.Texture("images/SelectorScreen_Adventure_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_Adventure_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_Adventure_button").Origin, false);
+                _menu.GetTrackTransform("SelectorScreen_Adventure_button").Origin, false,
+                AdventureHitPolygon, AdventureHitSize);
             adventure.Pressed += OnAdventurePressed;
             _buttons.Add(adventure);
             _adventureButton = adventure;
@@ -662,7 +692,8 @@ public partial class SelectorMenuScreen : Control
             var mini = MakeButton("MiniGames", miniTexture,
                 _localization?.Texture("images/SelectorScreen_Survival_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_Survival_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, _minigamesLocked);
+                _menu.GetTrackTransform("SelectorScreen_Survival_button").Origin, _minigamesLocked,
+                MiniGameHitPolygon, MiniGameHitSize);
             mini.Pressed += () => ShowLocked("Mini-Games");
             _buttons.Add(mini);
         }
@@ -671,7 +702,8 @@ public partial class SelectorMenuScreen : Control
             var puzzle = MakeButton("Puzzle", puzzleTexture,
                 _localization?.Texture("images/SelectorScreen_Challenges_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_Challenges_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, _puzzleLocked);
+                _menu.GetTrackTransform("SelectorScreen_Challenges_button").Origin, _puzzleLocked,
+                PuzzleHitPolygon, PuzzleHitSize);
             puzzle.Pressed += () => ShowLocked("Puzzle");
             _buttons.Add(puzzle);
         }
@@ -680,7 +712,8 @@ public partial class SelectorMenuScreen : Control
             var survival = MakeButton("Survival", survivalTexture,
                 _localization?.Texture("images/SelectorScreen_vasebreaker_highlight.png")
                     ?? _assets.Texture("images/SelectorScreen_vasebreaker_highlight.png"),
-                _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, _survivalLocked);
+                _menu.GetTrackTransform("SelectorScreen_ZenGarden_button").Origin, _survivalLocked,
+                SurvivalHitPolygon, SurvivalHitSize);
             survival.Pressed += () => ShowLocked("Survival");
             _buttons.Add(survival);
         }
@@ -841,7 +874,8 @@ public partial class SelectorMenuScreen : Control
         return true;
     }
 
-    private MenuButton MakeButton(string name, Texture2D normal, Texture2D? hover, Vector2 position, bool locked)
+    private MenuButton MakeButton(string name, Texture2D normal, Texture2D? hover, Vector2 position, bool locked,
+        Vector2[]? hitPolygon = null, Vector2? hitSize = null)
     {
         var button = new MenuButton
         {
@@ -849,7 +883,8 @@ public partial class SelectorMenuScreen : Control
             Normal = normal,
             Hover = hover,
             Position = position,
-            Size = normal.GetSize(),
+            Size = hitSize ?? normal.GetSize(),
+            HitPolygon = hitPolygon,
             Locked = locked,
             LockedTint = locked
                 ? new Color(128f / 255f, 128f / 255f, 128f / 255f, 1f)

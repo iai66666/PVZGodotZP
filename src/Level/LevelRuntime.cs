@@ -1990,8 +1990,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
         StartWinMusic();
         Phase = LevelPhase.Won;
         AwardScreenTicks = 0;
+        // GOTY AwardScreen ctor (0x405780): normal plant awards call
+        // MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN) after the board is destroyed.
+        // The pickup's FOLEY_WINMUSIC is only 4.421 s and this Phase is reached at
+        // collect tick 600 (6 s), so it has already ended before this tune begins.
+        // Paper-note awards (ordinals 9/19/29/39/49) do not play it.
+        if (!ResumeAudioSilent && !IsPaperNoteRewardOrdinal(Definition.Index))
+            Audio.PlayAwardMusic(LevelAudioBridge.AwardMusicTrack, 0f, 0f);
         LogPhase(Phase, "all waves cleared");
     }
+
+    private static bool IsPaperNoteRewardOrdinal(int ordinal) =>
+        ordinal is 9 or 19 or 29 or 39 or 49;
 
     /// <summary>Test/demo hook: run the full 11000 ms source WalkIntoHouse cutscene without an actor.</summary>
     public bool StartHouseEntryForTest(int row = 2, float startX = -100f)

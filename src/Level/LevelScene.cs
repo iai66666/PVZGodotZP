@@ -2160,14 +2160,17 @@ public partial class LevelScene : Control
         GD.Print($"LEVEL award NEXT LEVEL saved source={source} level={_awardSavedLevel} " +
                  $"next={nextLevelId} completionPersisted={_awardCompletionPersisted}");
         _awardNextLevelRequested = true;
+        GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
+        // The persistent win cue and AwardScreen's Zen Garden tune belong to this screen only.
+        // The original leaves Zen to the next level's MakeSureMusicIsPlaying switch; here the
+        // transition fades before a tune is requested, so release it on leaving explicitly.
+        _audio.StopMusic(0.2f);
         if (_selfTest)
         {
             GD.Print($"LEVEL award NEXT LEVEL selftest: persist+route recorded next={nextLevelId} " +
                      $"level={_awardSavedLevel}");
             return true;
         }
-        // Leaving AwardScreen: the persistent win cue belongs to this screen only.
-        GetNodeOrNull<Node>("/root/AudioDirector")?.Call("StopSfx", "win");
         var transition = StartupTransition.Instance;
         if (transition != null && !transition.IsTransitioning && !string.IsNullOrWhiteSpace(nextLevelId))
         {
@@ -5958,6 +5961,7 @@ public partial class LevelScene : Control
             !_awardPlantPose.Visible && _awardPlantPose.Body?.CurrentAnimation?.Name == "anim_idle" &&
             _awardPlantPose.Position == AwardPlantOrigin);
 
+        var r18AwardMusicBefore = _audio.AwardMusicPlayCount;
         var r8bWinCueStart = _audio.CueLog.Count;
         var r8bAwardStarted = _runtime.StartLevelAwardForTest(400f, 240f);
         var r8bAwardCollected = _runtime.CollectLevelAward();
@@ -6023,6 +6027,10 @@ public partial class LevelScene : Control
             new[] { 1, 8, 10, 18, 20, 28, 30, 38, 40, 48, 50 }.All(n => !IsPaperNoteRewardLevel(n)));
 
         var r8bWonGuard = 0;
+        Check("r18 AwardScreen music waits for the AwardScreen, not the packet pickup",
+            _runtime.Phase == LevelPhase.Battle && _runtime.AwardScreenTicks == 0 &&
+            _audio.AwardMusicPlayCount == r18AwardMusicBefore &&
+            _audio.LastMusicTrack != LevelAudioBridge.AwardMusicTrack);
         while (_runtime.Phase == LevelPhase.Battle && r8bWonGuard++ < 800)
             _runtime.Step();
         UpdateAwardScreenVisuals();
@@ -6030,6 +6038,16 @@ public partial class LevelScene : Control
             _runtime.Phase == LevelPhase.Won && _runtime.AwardScreenTicks == 0 &&
             _audio.CueLog.Skip(r8bWinCueStart).Count(cue => cue == "win") == 1 &&
             _audio.CueLog.Skip(r8bWinCueStart).Count(cue => cue == "sfx:winmusic.ogg") == 0);
+        var r18Director = PVZGodotZP.UI.Audio.AudioDirector.Instance;
+        var r18AwardState = r18Director?.CurrentMusic;
+        Check("r18 normal AwardScreen starts original zen_garden once on Won at full volume, looping from 0",
+            _audio.AwardMusicPlayCount == r18AwardMusicBefore + 1 &&
+            _audio.LastMusicTrack == LevelAudioBridge.AwardMusicTrack &&
+            Math.Abs(_audio.LastMusicStartAt) < 1e-9 && Math.Abs(_audio.LastMusicLoopOffset) < 1e-9 &&
+            r18Director != null && r18Director.IsMusicPlaying && r18AwardState != null &&
+            r18AwardState.Track == LevelAudioBridge.AwardMusicTrack && r18AwardState.VolumeDb == 0f &&
+            r18AwardState.FadeSeconds == 0f && r18AwardState.Loop &&
+            Math.Abs(r18AwardState.LoopOffsetSeconds) < 1e-9);
         Check("A Won draws native AwardScreen layers (background/text/packet/button), never victory screenshot",
             _awardScreenLayer.Visible && _awardScreenPlantLayer.Visible && _awardButtonGlowLayer.Visible &&
             _awardScreenFadeLayer.Visible && _awardPlantPose != null && _awardPlantPose.Visible &&
@@ -6088,6 +6106,7 @@ public partial class LevelScene : Control
             r15WonProfile.Level == 2 && r15WonProfile.Unlocks.Contains("SUNFLOWER"));
 
         var r8bClickCuesBefore = _audio.CueLog.Count;
+        var r18LeaveStopBefore = _audio.StopMusicCount;
         // Exercise the real _GuiInput Won branch (left click at the native primary rect).
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
         var r8bPersistedProfile = UserProfileStore.LoadOrCreate();
@@ -6099,11 +6118,15 @@ public partial class LevelScene : Control
             r8bPersistedProfile.Level == 2 && r8bPersistedProfile.Unlocks.Contains("SUNFLOWER") &&
             r8bRawProfile.Contains("SUNFLOWER") && r8bRawProfile.Contains("\"Level\"") &&
             r8bClickCues.Count(cue => cue == "sfx:tap.ogg") == 1);
+        Check("r18 leaving AwardScreen stops its Zen Garden music (CurrentMusic cleared once)",
+            _audio.StopMusicCount == r18LeaveStopBefore + 1 &&
+            r18Director != null && r18Director.CurrentMusic == null && !r18Director.IsMusicPlaying);
         HandleAwardScreenClick(AwardPrimaryRect.GetCenter());
         var r8bRepeatProfile = UserProfileStore.LoadOrCreate();
         Check("A NEXT LEVEL is idempotent: repeated click does not duplicate unlock or restart save",
             r8bRepeatProfile.Level == 2 && r8bRepeatProfile.Unlocks.Count(unlock => unlock == "SUNFLOWER") == 1 &&
-            _audio.CueLog.Skip(r8bClickCuesBefore).Count(cue => cue == "sfx:tap.ogg") == 1);
+            _audio.CueLog.Skip(r8bClickCuesBefore).Count(cue => cue == "sfx:tap.ogg") == 1 &&
+            _audio.StopMusicCount == r18LeaveStopBefore + 1);
         Check("A nextLevel 1-2 resolves and is an explicit not-migrated LevelScene route (never a dead button)",
             LevelSceneRoute.IsPendingMigration(_awardNextLevelId) && !LevelSceneRoute.IsImplemented(_awardNextLevelId) &&
             ResolveLevel(_awardNextLevelId).Id == "1-2" &&
