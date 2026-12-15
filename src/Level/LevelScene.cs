@@ -58,6 +58,29 @@ public partial class LevelScene : Control
     private static readonly Rect2 ConfirmRestartYesRect = new(224, 374, 163, 46);
     private static readonly Rect2 ConfirmRestartNoRect = new(400, 374, 163, 46);
 
+    // r14: ContinueDialog (dialog id 0x25), centered 506x344 @ (147,128). It uses the tall
+    // (big) bottom LawnDialog tiles; Continue/Restart Level sit on the upper button row and
+    // the base FOOTER button CANCEL spans the lower row. Text baselines measured on the
+    // original 800x600 reference: header +107, wrapped body lines +150/+174.
+    private static readonly Rect2 ResumePromptDialogRect = new(147, 128, 506, 344);
+    private static readonly Rect2 ResumePromptContinueRect = new(177, 351, 209, 46);
+    private static readonly Rect2 ResumePromptRestartRect = new(401, 351, 209, 46);
+    private static readonly Rect2 ResumePromptCancelRect = new(197, 397, 393, 46);
+    // ContinueDialog "Restart Level" opens DIALOG_RESTARTCONFIRM (id 0x27) OK/CANCEL
+    // relabeled [RESTART_BUTTON]/[DIALOG_BUTTON_CANCEL]. Its layout matches the native
+    // two-button LawnDialog metrics already used by the pause restart confirmation.
+    private static readonly Rect2 ResumeRestartConfirmRect = new(193, 146, 413, 310);
+    private static readonly Rect2 ResumeRestartConfirmYesRect = new(224, 374, 163, 46);
+    private static readonly Rect2 ResumeRestartConfirmNoRect = new(400, 374, 163, 46);
+    // In-game Options MAIN_MENU opens DIALOG_CONFIRM_BACK_TO_MAIN (id 0x16): Leave Game?
+    // body "Do you want to return\nto the main menu?\n\nYour game will be saved." with
+    // YES=[LEAVE_BUTTON] and NO=[DIALOG_BUTTON_CANCEL].
+    // 4-line body (3 visible lines + blank) adds two center tile rows over the 2-line
+    // confirm dialogs: 413x362 centered at (193,119), buttons at local y=282 (screen 401).
+    private static readonly Rect2 LeaveGameDialogRect = new(193, 119, 413, 362);
+    private static readonly Rect2 LeaveGameYesRect = new(224, 401, 163, 46);
+    private static readonly Rect2 LeaveGameNoRect = new(400, 401, 163, 46);
+
     // Native NewOptionsDialog widgets (assets-r6 manifest screens.options, in-game deltas).
     // Screen = panel origin (188,51) + local rects from NewOptionsDialog::Resize.
     private static readonly Vector2 OptionsOrigin = new(188, 51);
@@ -239,6 +262,11 @@ public partial class LevelScene : Control
     private bool _paused;
     private bool _pauseDialog;
     private bool _confirmRestart;
+    private bool _confirmResumeRestart;
+    private bool _confirmLeaveGame;
+    private bool _resumePrompt;
+    private bool _outcomeResumeCleared;
+    private LevelMidlevelSnapshot? _pendingResume;
     private bool _treePaused;
     private bool _pauseLeftHeld;
     private int _pauseSliderActive = -1;
@@ -319,7 +347,10 @@ public partial class LevelScene : Control
         _definition = level.Definition;
         _plan = LevelInterpreter.Interpret(_definition, _data);
         EnsureLayers();
+        PrepareResumeAtStartup();
         RebuildActorsAndRuntime();
+        if (_pendingResume != null)
+            TryRestorePendingResume();
 
         if (_selfTest)
         {
@@ -630,11 +661,12 @@ public partial class LevelScene : Control
         _awardSaveFailed = false;
         _awardParticles = null;
         _awardEffectStarted = false;
+        _outcomeResumeCleared = false;
         ResetHouseEntryVisual();
         _bridge.Clear();
 
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
-            _seed, _playerName);
+            _seed, _playerName, deferStartupAudio: _pendingResume != null);
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -656,11 +688,16 @@ public partial class LevelScene : Control
         _sodParticles.Texture = _assets.Texture("dirtsmall.png");
         _sodParticles.Active = false;
 
-        if (!_startApplied && _startTick >= 0)
-            ApplyStartTick(_startTick);
-        if (!_startApplied && !string.IsNullOrWhiteSpace(_startPhase))
-            ApplyStartPhase(_startPhase);
-        _startApplied = true;
+        // A pending resume owns the saved timeline: debug --start-tick/--start-phase
+        // overrides must not move the fresh runtime before ReplayMidlevelSnapshot.
+        if (_pendingResume == null)
+        {
+            if (!_startApplied && _startTick >= 0)
+                ApplyStartTick(_startTick);
+            if (!_startApplied && !string.IsNullOrWhiteSpace(_startPhase))
+                ApplyStartPhase(_startPhase);
+            _startApplied = true;
+        }
         UpdateAwardScreenVisuals();
     }
 
@@ -1685,9 +1722,18 @@ public partial class LevelScene : Control
         }
         _frames++;
         AdvanceRuntime(delta);
-        HandleDemoHooks();
-        if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
-            ConfirmChooser(AllChooserPool());
+        if (!_selfTest && !_outcomeResumeCleared &&
+            _runtime.Phase is LevelPhase.Won or LevelPhase.Lost)
+        {
+            _outcomeResumeCleared = true;
+            ClearCurrentLevelResume(_runtime.Phase == LevelPhase.Won ? "won" : "lost");
+        }
+        if (!_resumePrompt)
+        {
+            HandleDemoHooks();
+            if (_autoChooser && _runtime.Phase == LevelPhase.Chooser)
+                ConfirmChooser(AllChooserPool());
+        }
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateDecorNodes();
         SyncSunViews();
@@ -1752,7 +1798,8 @@ public partial class LevelScene : Control
     /// <summary>Gameplay tick advancement, gated by the pause MENU.</summary>
     private void AdvanceRuntime(double delta)
     {
-        if (!_paused)
+        // The restored board stays frozen behind the modal CONTINUE GAME? dialog.
+        if (!_paused && !_resumePrompt)
             _runtime.Advance(delta);
     }
 
@@ -1885,6 +1932,22 @@ public partial class LevelScene : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (_resumePrompt)
+        {
+            if (@event is InputEventMouseMotion)
+            {
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+                return;
+            }
+            if (@event is InputEventMouseButton resumeButton)
+            {
+                if (resumeButton.ButtonIndex == MouseButton.Left && resumeButton.Pressed)
+                    HandleResumePromptPress(resumeButton.Position);
+                AcceptEvent();
+            }
+            return;
+        }
         if (_paused)
         {
             if (@event is InputEventMouseMotion pauseMotion)
@@ -2058,6 +2121,7 @@ public partial class LevelScene : Control
                 added.Add(unlock);
             }
             UserProfileStore.Save(profile);
+            UserProfileStore.ClearMidlevelResume(profile);
             _awardSavedLevel = profile.Level;
             _awardCompletionPersisted = true;
             _awardNextLevelId = nextLevelId;
@@ -2112,6 +2176,32 @@ public partial class LevelScene : Control
         if (_runtime.CollectSunAt(position))
             return;
 
+        if (_runtime.SelectedCard >= 0)
+        {
+            // With a plant in the cursor Board::MouseDown calls MouseDownWithPlant before
+            // any SeedPacket. Clicking a card (including the selected one again) or any
+            // blank/non-grid area drops it with FOLEY_DROP = tap2.ogg; a cell inside the
+            // 9x5 grid goes to the normal planting predicate and keeps the cursor on failure.
+            for (var i = 0; i < _runtime.BattleCards.Count; i++)
+            {
+                if (CardArtRect(i).Grow(4).HasPoint(position))
+                {
+                    _runtime.CancelBattleSelection();
+                    return;
+                }
+            }
+            var selectedX = (int)((position.X - BoardX) / CellWidth);
+            var selectedY = (int)((position.Y - BoardY) / CellHeight);
+            if (position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
+                position.Y < BoardY || position.Y >= BoardY + _plan.Rows * CellHeight)
+            {
+                _runtime.CancelBattleSelection();
+                return;
+            }
+            _runtime.TryPlantSelected(selectedX, selectedY);
+            return;
+        }
+
         for (var i = 0; i < _runtime.BattleCards.Count; i++)
         {
             if (!CardArtRect(i).Grow(4).HasPoint(position))
@@ -2119,14 +2209,6 @@ public partial class LevelScene : Control
             SelectBattleCardFromInput(i);
             return;
         }
-
-        var gridX = (int)((position.X - BoardX) / CellWidth);
-        var gridY = (int)((position.Y - BoardY) / CellHeight);
-        if (position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
-            position.Y < BoardY || position.Y >= BoardY + _plan.Rows * CellHeight)
-            return;
-        if (_runtime.SelectedCard >= 0)
-            _runtime.TryPlantSelected(gridX, gridY);
     }
 
     /// <summary>
@@ -2150,6 +2232,12 @@ public partial class LevelScene : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_resumePrompt)
+        {
+            if (HandleResumePromptKey(key.Keycode))
+                AcceptEvent();
+            return;
+        }
         if (_paused)
         {
             HandlePausedKey(key.Keycode);
@@ -2199,8 +2287,15 @@ public partial class LevelScene : Control
             case Key.Escape:
                 if (_runtime.Phase == LevelPhase.Battle)
                 {
-                    // LawnApp: ESC opens the in-level options MENU (en_05), not the
-                    // GAME PAUSED dialog; both freeze the board.
+                    // Board::KeyDown: with any cursor object ESC only refreshes the seed
+                    // packet and returns; it is silent (no FOLEY_DROP). With no cursor it
+                    // opens the in-level options MENU (en_05).
+                    if (_runtime.SelectedCard >= 0)
+                    {
+                        _runtime.CancelBattleSelection(playDropSound: false);
+                        AcceptEvent();
+                        return;
+                    }
                     SetPaused(true, dialog: false);
                     AcceptEvent();
                     return;
@@ -2246,6 +2341,13 @@ public partial class LevelScene : Control
     /// Pausable nodes; this Always node still gets _Input and can close the MENU.</summary>
     public override void _Input(InputEvent @event)
     {
+        if (_resumePrompt)
+        {
+            if (@event is InputEventKey resumeKey && resumeKey.Pressed && !resumeKey.Echo &&
+                HandleResumePromptKey(resumeKey.Keycode))
+                GetViewport().SetInputAsHandled();
+            return;
+        }
         if (!_paused)
             return;
         if (@event is InputEventKey key && key.Pressed && !key.Echo && HandlePausedKey(key.Keycode))
@@ -2429,6 +2531,14 @@ public partial class LevelScene : Control
 
     private void DrawPauseBack(CanvasItem canvas)
     {
+        if (_resumePrompt)
+        {
+            if (_confirmResumeRestart)
+                DrawNativeDialogFrame(canvas, ResumeRestartConfirmRect);
+            else
+                DrawNativeDialogFrame(canvas, ResumePromptDialogRect, tallBottom: true);
+            return;
+        }
         if (!_paused)
             return;
         if (_confirmRestart)
@@ -2442,6 +2552,9 @@ public partial class LevelScene : Control
             return;
         }
         DrawOptionsMenu(canvas);
+        // Leave Game? is a modal LawnDialog on top of the in-game Options menu.
+        if (_confirmLeaveGame)
+            DrawNativeDialogFrame(canvas, LeaveGameDialogRect);
     }
 
     /// <summary>
@@ -2450,7 +2563,7 @@ public partial class LevelScene : Control
     /// (bottomleft 107x112 / bottommiddle 93x114 xN / bottomright 120x114); header plaque
     /// 187x64 centered at ((w-187)/2 - 5, 0). Repeat counts follow the source formulas.
     /// </summary>
-    private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog)
+    private void DrawNativeDialogFrame(CanvasItem canvas, Rect2 dialog, bool tallBottom = false)
     {
         var tl = _assets.Texture("dialog_topleft.png");
         var tm = _assets.Texture("dialog_topmiddle.png");
@@ -2458,9 +2571,10 @@ public partial class LevelScene : Control
         var cl = _assets.Texture("dialog_centerleft.png");
         var cm = _assets.Texture("dialog_centermiddle.png");
         var cr = _assets.Texture("dialog_centerright.png");
-        var bl = _assets.Texture("dialog_bottomleft.png");
-        var bm = _assets.Texture("dialog_bottommiddle.png");
-        var br = _assets.Texture("dialog_bottomright.png");
+        var bottomPrefix = tallBottom ? "dialog_bigbottom" : "dialog_bottom";
+        var bl = _assets.Texture(bottomPrefix + "left.png");
+        var bm = _assets.Texture(bottomPrefix + "middle.png");
+        var br = _assets.Texture(bottomPrefix + "right.png");
         var header = _assets.Texture("dialog_header.png");
         if (tl == null || tm == null || tr == null || cl == null || cm == null || cr == null ||
             bl == null || bm == null || br == null)
@@ -2716,8 +2830,21 @@ public partial class LevelScene : Control
     /// <summary>Title, body and the footer stone button — drawn above the dialog zombie.</summary>
     private void DrawPauseFront(CanvasItem canvas)
     {
+        if (_resumePrompt)
+        {
+            if (_confirmResumeRestart)
+                DrawResumeRestartConfirmFront(canvas);
+            else
+                DrawResumePromptFront(canvas);
+            return;
+        }
         if (!_paused)
             return;
+        if (_confirmLeaveGame)
+        {
+            DrawLeaveGameConfirmFront(canvas);
+            return;
+        }
         if (_confirmRestart)
         {
             DrawRestartConfirmFront(canvas);
@@ -2802,6 +2929,180 @@ public partial class LevelScene : Control
         DrawStoneButton(canvas, ConfirmRestartNoRect, noLabel, _pauseLeftHeld && noHover, noHover);
     }
 
+    // ------------------------------------------------------------------
+    // r14 native dialog fronts (Continue Game? / Restart confirm / Leave Game?)
+    // ------------------------------------------------------------------
+    private void DrawResumePromptFront(CanvasItem canvas)
+    {
+        var dialog = ResumePromptDialogRect;
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var bodyFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+        var titleBaseline = dialog.Position.Y + 107f;
+        if (_loc.IsChinese)
+        {
+            // The 1.0.0.1051 CN executable hard-codes these dialog strings in code;
+            // they are not LawnStrings keys. They are emitted by r14_str_dump.
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, "继续游戏？", centerX, titleBaseline,
+                1f, ink, Colors.Black, 1);
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, "你想继续当前游戏还是重玩此关卡？", centerX,
+                dialog.Position.Y + 162f, 1f, ink, Colors.Black, 1);
+        }
+        else
+        {
+            DrawFontBaselineCentered(canvas, titleFont, "CONTINUE GAME?", centerX, titleBaseline, 1f, ink);
+            // Reference 800x600 (en_22): two lines, local baselines 150 and 174.
+            var bodyLines = WrapDialogLines(bodyFont,
+                "Do you want to continue your current game or restart the level?", dialog.Size.X - 86f);
+            DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 162f, ink, false);
+        }
+
+        var mouse = GetLocalMousePosition();
+        var continueLabel = _loc.IsChinese ? "继续" : "Continue";
+        var restartLabel = _loc.IsChinese ? "重玩关卡" : "Restart Level";
+        var cancelLabel = _loc.IsChinese ? "取消" : "CANCEL";
+        var continueHover = ResumePromptContinueRect.HasPoint(mouse);
+        var restartHover = ResumePromptRestartRect.HasPoint(mouse);
+        var cancelHover = ResumePromptCancelRect.HasPoint(mouse);
+        DrawStoneButton(canvas, ResumePromptContinueRect, continueLabel, false, continueHover);
+        DrawStoneButton(canvas, ResumePromptRestartRect, restartLabel, false, restartHover);
+        DrawStoneButton(canvas, ResumePromptCancelRect, cancelLabel, false, cancelHover);
+    }
+
+    private void DrawResumeRestartConfirmFront(CanvasItem canvas)
+    {
+        var dialog = ResumeRestartConfirmRect;
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var bodyFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+        var titleBaseline = dialog.Position.Y + 107f;
+        var title = _loc.IsChinese ? "重新开始关卡？" : "Restart Level?";
+        if (_loc.IsChinese)
+        {
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, titleBaseline,
+                1f, ink, Colors.Black, 1);
+            DrawFontBaselineCenteredWithOutline(canvas, bodyFont, "你真的要重玩此关？", centerX,
+                dialog.Position.Y + 147f, 1f, ink, Colors.Black, 1);
+        }
+        else
+        {
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, titleBaseline, 1f, ink);
+            var bodyLines = WrapDialogLines(bodyFont,
+                "Are you sure that you want to restart the level?", dialog.Size.X - 86f);
+            DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 147f, ink, false);
+        }
+
+        var mouse = GetLocalMousePosition();
+        var yesLabel = _loc.Text("RESTART_BUTTON", _loc.IsChinese ? "重新开始" : "RESTART").Trim();
+        var noLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL").Trim();
+        var yesHover = ResumeRestartConfirmYesRect.HasPoint(mouse);
+        var noHover = ResumeRestartConfirmNoRect.HasPoint(mouse);
+        DrawStoneButton(canvas, ResumeRestartConfirmYesRect, yesLabel, false, yesHover);
+        DrawStoneButton(canvas, ResumeRestartConfirmNoRect, noLabel, false, noHover);
+    }
+
+    private void DrawLeaveGameConfirmFront(CanvasItem canvas)
+    {
+        var dialog = LeaveGameDialogRect;
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
+        var bodyFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _fontSmall
+            : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
+        var ink = new Color(224f / 255f, 187f / 255f, 98f / 255f, 1f);
+        var centerX = dialog.Position.X + dialog.Size.X * 0.5f;
+        var title = _loc.IsChinese ? "离开游戏？" : "Leave Game?";
+        if (_loc.IsChinese)
+        {
+            DrawFontBaselineCenteredWithOutline(canvas, titleFont, title, centerX, dialog.Position.Y + 107f,
+                1f, ink, Colors.Black, 1);
+        }
+        else
+        {
+            DrawFontBaselineCentered(canvas, titleFont, title, centerX, dialog.Position.Y + 107f, 1f, ink);
+        }
+        var body = _loc.IsChinese
+            ? "你想返回主菜单吗？\n\n你的游戏进度将被保存。"
+            : "Do you want to return\nto the main menu?\n\nYour game will be saved.";
+        var lines = body.Replace("\r", string.Empty).Split('\n');
+        // LawnDialog centers the body block between the header and the button row. The
+        // block centre shifts by half the height difference from the 413x310 confirm dialogs.
+        var centerBaseline = dialog.Position.Y + 147f + (dialog.Size.Y - 310f) * 0.5f;
+        DrawDialogLinesCentered(canvas, bodyFont, lines, centerX, centerBaseline, ink, _loc.IsChinese);
+
+        var mouse = GetLocalMousePosition();
+        var yesLabel = _loc.Text("LEAVE_BUTTON", _loc.IsChinese ? "离开" : "LEAVE").Trim();
+        var noLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL").Trim();
+        var yesHover = LeaveGameYesRect.HasPoint(mouse);
+        var noHover = LeaveGameNoRect.HasPoint(mouse);
+        DrawStoneButton(canvas, LeaveGameYesRect, yesLabel, _pauseLeftHeld && yesHover, yesHover);
+        DrawStoneButton(canvas, LeaveGameNoRect, noLabel, _pauseLeftHeld && noHover, noHover);
+    }
+
+    private static List<string> WrapDialogLines(MenuFont? font, string text, float maxWidth)
+    {
+        var lines = new List<string>();
+        if (font == null)
+        {
+            lines.AddRange(text.Replace("\r", string.Empty).Split('\n'));
+            return lines;
+        }
+        foreach (var paragraph in text.Replace("\r", string.Empty).Split('\n'))
+        {
+            if (paragraph.Length == 0 || font.Measure(paragraph, 1f) <= maxWidth)
+            {
+                lines.Add(paragraph);
+                continue;
+            }
+            var current = string.Empty;
+            foreach (var word in paragraph.Split(' '))
+            {
+                var candidate = current.Length == 0 ? word : current + " " + word;
+                if (current.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+                {
+                    lines.Add(current);
+                    current = word;
+                }
+                else
+                {
+                    current = candidate;
+                }
+            }
+            if (current.Length > 0)
+                lines.Add(current);
+        }
+        return lines;
+    }
+
+    private static void DrawDialogLinesCentered(CanvasItem canvas, MenuFont? font, IReadOnlyList<string> lines,
+        float centerX, float centerBaseline, Color ink, bool outlined)
+    {
+        if (font == null)
+            return;
+        const float lineSpacing = 24f;
+        var first = centerBaseline - (lines.Count - 1) * lineSpacing * 0.5f;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (string.IsNullOrEmpty(lines[i]))
+                continue;
+            var baseline = first + i * lineSpacing;
+            if (outlined)
+                DrawFontBaselineCenteredWithOutline(canvas, font, lines[i], centerX, baseline, 1f, ink, Colors.Black, 1);
+            else
+                DrawFontBaselineCentered(canvas, font, lines[i], centerX, baseline, 1f, ink);
+        }
+    }
     /// <summary>
     /// Mouse press inside the paused UI. Sliders need the original press/drag/release
     /// lifecycle; buttons/checkboxes activate on press like LawnStoneButton / Checkbox.
@@ -2809,7 +3110,7 @@ public partial class LevelScene : Control
     private void HandlePausePress(Vector2 position)
     {
         _pauseLeftHeld = true;
-        if (!_confirmRestart && !_pauseDialog)
+        if (!_confirmRestart && !_pauseDialog && !_confirmLeaveGame)
         {
             var slider = OptionsMusicSliderRect.HasPoint(position) ? 0
                 : OptionsSfxSliderRect.HasPoint(position) ? 1 : -1;
@@ -2952,6 +3253,20 @@ public partial class LevelScene : Control
             }
             return;
         }
+        if (_confirmLeaveGame)
+        {
+            if (LeaveGameYesRect.HasPoint(position))
+            {
+                GD.Print($"LEVEL leave game YES click=({position.X:F0},{position.Y:F0}) -> save + main menu");
+                ConfirmLeaveGame();
+            }
+            else if (LeaveGameNoRect.HasPoint(position))
+            {
+                GD.Print($"LEVEL leave game CANCEL click=({position.X:F0},{position.Y:F0}) -> options menu");
+                CancelLeaveGame();
+            }
+            return;
+        }
         if (_pauseDialog)
         {
             // "Click to resume game": the whole modal is the hit target (r5 accepted behavior).
@@ -2982,14 +3297,14 @@ public partial class LevelScene : Control
         }
         if (PauseMainMenuRect.HasPoint(position))
         {
-            GD.Print($"LEVEL pause menu MAIN_MENU click=({position.X:F0},{position.Y:F0})");
+            // NewOptionsDialog MAIN_MENU with NeedSaveGame -> DoConfirmBackToMain:
+            // the actual save + return happen only after the Leave Game? YES button.
+            GD.Print($"LEVEL pause menu MAIN_MENU click=({position.X:F0},{position.Y:F0}) -> Leave Game? confirm");
             _pauseLeftHeld = false;
-            SetPaused(false);
             _audio.PlaySfx("buttonclick.ogg", -6f);
-            // Source MAIN_MENU: QUIT board result -> back to main. Keep the global
-            // music stopped until MainMenu/Title starts its own track; SFX keep playing.
-            _audio.StopMusic(0.3f);
-            GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+            _confirmLeaveGame = true;
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
             return;
         }
         if (OptionsAccelerationCheckRect.HasPoint(position))
@@ -3013,6 +3328,21 @@ public partial class LevelScene : Control
     {
         if (!_paused)
             return false;
+        if (_confirmLeaveGame)
+        {
+            if (keycode is Key.Y or Key.Space or Key.Enter)
+            {
+                GD.Print("LEVEL leave game YES key -> save + main menu");
+                ConfirmLeaveGame();
+                return true;
+            }
+            if (keycode is Key.Escape or Key.N)
+            {
+                CancelLeaveGame();
+                return true;
+            }
+            return false;
+        }
         if (_confirmRestart)
         {
             if (keycode is Key.Y or Key.Space or Key.Enter)
@@ -3042,6 +3372,29 @@ public partial class LevelScene : Control
         return false;
     }
 
+    private void ConfirmLeaveGame()
+    {
+        _confirmLeaveGame = false;
+        _pauseLeftHeld = false;
+        // Local 1.0.0.1051: LawnApp ButtonDepress case 0x7E6 -> TryToSaveGame ->
+        // DoBackToMain. The snapshot must be written while the battle tick is frozen.
+        var saved = SaveCurrentLevelResume("leave-game");
+        GD.Print($"LEVEL leave game YES saved={saved} -> main menu");
+        SetPaused(false);
+        // Main menu owns its own music; keep SFX click feedback.
+        _audio.StopMusic(0.3f);
+        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+    }
+
+    private void CancelLeaveGame()
+    {
+        _confirmLeaveGame = false;
+        _pauseLeftHeld = false;
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+        GD.Print("LEVEL leave game CANCEL -> options menu (no save)");
+    }
+
     private void SetPaused(bool paused, bool dialog = false)
     {
         if (_paused == paused)
@@ -3051,6 +3404,7 @@ public partial class LevelScene : Control
         _paused = paused;
         _pauseDialog = paused && dialog;
         _confirmRestart = false;
+        _confirmLeaveGame = false;
         _pauseLeftHeld = false;
         _pauseSliderActive = -1;
         _pauseSliderDragging = false;
@@ -3072,10 +3426,138 @@ public partial class LevelScene : Control
             GD.Print($"LEVEL pause CLOSE battle={_runtime.BattleTick} treePaused={GetTree().Paused}");
         }
     }
+    // ---------------------------------------------------------------------
+    // r14 mid-level resume: profile slot <-> deterministic runtime snapshot
+    // ---------------------------------------------------------------------
+    /// <summary>
+    /// Runs before the runtime is built: the requested level is the active profile's
+    /// current adventure level. If its single resume slot belongs to this level, parse the
+    /// opaque payload, adopt its saved seed and remember it for the post-construction replay.
+    /// </summary>
+    private void PrepareResumeAtStartup()
+    {
+        if (_selfTest)
+            return;
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            var resume = UserProfileStore.LoadMidlevelResume(profile);
+            if (resume == null)
+                return;
+            if (!string.Equals(resume.LevelId, _definition.Id, StringComparison.Ordinal))
+            {
+                GD.Print($"LEVEL resume slot belongs to level={resume.LevelId}; starting {_definition.Id} fresh");
+                return;
+            }
+            if (!LevelRuntime.TryParseMidlevelSnapshot(resume.Payload, out var snapshot, out var error) ||
+                !string.Equals(snapshot.LevelId, _definition.Id, StringComparison.Ordinal))
+            {
+                GD.PushWarning($"LEVEL resume invalid level={resume.LevelId}: {error}; clearing and starting fresh");
+                UserProfileStore.ClearMidlevelResume(profile);
+                return;
+            }
+            _seed = snapshot.Seed;
+            _pendingResume = snapshot;
+            GD.Print($"LEVEL resume found level={snapshot.LevelId} tick={snapshot.TargetTick} " +
+                     $"battle={snapshot.BattleTick} sun={snapshot.Sun} actions={snapshot.Actions.Count} " +
+                     $"savedAt={resume.SavedAtUtc}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL resume read failed: {exception.Message}");
+        }
+    }
+
+    private bool TryRestorePendingResume()
+    {
+        var snapshot = _pendingResume;
+        if (snapshot == null)
+            return false;
+        _pendingResume = null;
+        var autoDemoBeforeReplay = _runtime.AutoDemo;
+        _runtime.AutoDemo = false;
+        var replayed = _runtime.ReplayMidlevelSnapshot(snapshot, out var error);
+        _runtime.AutoDemo = autoDemoBeforeReplay;
+        if (replayed)
+        {
+            _resumePrompt = true;
+            _confirmResumeRestart = false;
+            _confirmLeaveGame = false;
+            _paused = false;
+            _pauseDialog = false;
+            _pauseLeftHeld = false;
+            _treePaused = true;
+            GetTree().Paused = true;
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+            UpdatePlantCursorPreview();
+            GD.Print($"LEVEL resume prompt OPEN level={_definition.Id} tick={snapshot.TargetTick} " +
+                     $"sun={_runtime.Sun} plants={_runtime.PlantsPlaced} treePaused={GetTree().Paused}");
+            return true;
+        }
+        GD.PushWarning($"LEVEL resume replay failed: {error}; clearing slot and starting fresh");
+        ClearCurrentLevelResume("invalid-resume");
+        RebuildActorsAndRuntime();
+        return false;
+    }
+
+    /// <summary>Called on the confirmed Leave Game? YES path, before returning to main menu.</summary>
+    private bool SaveCurrentLevelResume(string reason)
+    {
+        if (_runtime.Phase != LevelPhase.Battle)
+        {
+            GD.Print($"LEVEL resume NOT saved reason={reason}: phase={_runtime.Phase}");
+            return false;
+        }
+        try
+        {
+            if (!_runtime.TryCaptureMidlevelSnapshot(out var snapshot, out var error))
+            {
+                GD.PushWarning($"LEVEL resume capture failed reason={reason}: {error}");
+                return false;
+            }
+            var payload = LevelRuntime.SerializeMidlevelSnapshot(snapshot);
+            var profile = UserProfileStore.LoadOrCreate();
+            UserProfileStore.SaveMidlevelResume(profile, _definition.Id, payload);
+            GD.Print($"LEVEL resume SAVED reason={reason} level={_definition.Id} tick={snapshot.TargetTick} " +
+                     $"battle={snapshot.BattleTick} sun={snapshot.Sun} plants={snapshot.PlantsPlaced} " +
+                     $"actions={snapshot.Actions.Count} bytes={payload.Length}");
+            return true;
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL resume save failed reason={reason}: {exception.Message}");
+            return false;
+        }
+    }
+
+    private void ClearCurrentLevelResume(string reason)
+    {
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            var resume = UserProfileStore.LoadMidlevelResume(profile);
+            if (resume == null)
+                return;
+            if (!string.Equals(resume.LevelId, _definition.Id, StringComparison.Ordinal))
+                return;
+            UserProfileStore.ClearMidlevelResume(profile);
+            GD.Print($"LEVEL resume CLEARED reason={reason} level={_definition.Id}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL resume clear failed reason={reason}: {exception.Message}");
+        }
+    }
+
     private void RestartLevel()
     {
         // Source RESTART_LEVEL: StopAllMusic + CancelPausedFoley, then restart the
-        // same level/game mode. There is no saved profile state in this slice.
+        // same level/game mode. A restart discards the mid-level resume of this level.
+        _resumePrompt = false;
+        _confirmResumeRestart = false;
+        _confirmLeaveGame = false;
+        ClearCurrentLevelResume("restart-level");
         GetTree().Paused = false;
         _treePaused = false;
         _audio.StopMusic(0.2f);
@@ -3085,6 +3567,130 @@ public partial class LevelScene : Control
             GetTree().ReloadCurrentScene();
         else
             GetTree().ChangeSceneToFile(LevelSceneRoute.ScenePath);
+    }
+
+    // ---------------------------------------------------------------------
+    // r14 Continue Game? / Leave Game? dialog interaction
+    // ---------------------------------------------------------------------
+    private void HandleResumePromptPress(Vector2 position)
+    {
+        if (_confirmResumeRestart)
+        {
+            if (ResumeRestartConfirmYesRect.HasPoint(position))
+            {
+                _audio.PlaySfx("buttonclick.ogg", -6f);
+                GD.Print($"LEVEL resume RESTART confirm YES click=({position.X:F0},{position.Y:F0}) -> fresh level");
+                _confirmResumeRestart = false;
+                _resumePrompt = false;
+                RestartLevel();
+            }
+            else if (ResumeRestartConfirmNoRect.HasPoint(position))
+            {
+                GD.Print($"LEVEL resume RESTART confirm CANCEL click=({position.X:F0},{position.Y:F0})");
+                _confirmResumeRestart = false;
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+            }
+            return;
+        }
+        if (ResumePromptContinueRect.HasPoint(position))
+        {
+            ContinueFromResumePrompt("click");
+            return;
+        }
+        if (ResumePromptRestartRect.HasPoint(position))
+        {
+            _audio.PlaySfx("buttonclick.ogg", -6f);
+            GD.Print($"LEVEL resume RESTART_LEVEL click=({position.X:F0},{position.Y:F0}) -> confirm");
+            _confirmResumeRestart = true;
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+            return;
+        }
+        if (ResumePromptCancelRect.HasPoint(position))
+        {
+            CancelResumePrompt("click");
+        }
+    }
+
+    private bool HandleResumePromptKey(Key keycode)
+    {
+        if (_confirmResumeRestart)
+        {
+            if (keycode is Key.Y or Key.Space or Key.Enter or Key.KpEnter)
+            {
+                GD.Print("LEVEL resume RESTART confirm YES key -> fresh level");
+                _confirmResumeRestart = false;
+                _resumePrompt = false;
+                RestartLevel();
+                return true;
+            }
+            if (keycode is Key.Escape or Key.N)
+            {
+                _confirmResumeRestart = false;
+                _pauseLayer.QueueRedraw();
+                _pauseTextLayer.QueueRedraw();
+                GD.Print("LEVEL resume RESTART confirm CANCEL key -> Continue Game?");
+                return true;
+            }
+            return false;
+        }
+        if (keycode == Key.Escape)
+        {
+            CancelResumePrompt("key:" + keycode);
+            return true;
+        }
+        if (keycode is Key.Space or Key.Enter or Key.KpEnter)
+        {
+            ContinueFromResumePrompt("key:" + keycode);
+            return true;
+        }
+        return false;
+    }
+
+    private void ContinueFromResumePrompt(string source)
+    {
+        _resumePrompt = false;
+        _confirmResumeRestart = false;
+        _pauseLeftHeld = false;
+        _treePaused = false;
+        GetTree().Paused = false;
+        _audio.PlaySfx("buttonclick.ogg", -6f);
+        // Original ContinueDialog::ButtonDepress(Continue) erases the loaded save file:
+        // the session now continues in-memory and a later Leave Game? writes it again.
+        ClearCurrentLevelResume("continue");
+        GD.Print($"LEVEL resume CONTINUE source={source} tick={_runtime.Tick} battle={_runtime.BattleTick} " +
+                 $"sun={_runtime.Sun} treePaused={GetTree().Paused}");
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+        UpdatePlantCursorPreview();
+    }
+
+    private void CancelResumePrompt(string source)
+    {
+        _resumePrompt = false;
+        _confirmResumeRestart = false;
+        _pauseLeftHeld = false;
+        _treePaused = false;
+        GetTree().Paused = false;
+        _audio.PlaySfx("buttonclick.ogg", -6f);
+        _audio.StopMusic(0.3f);
+        GD.Print($"LEVEL resume CANCEL source={source} -> main menu (resume slot kept)");
+        GetTree().ChangeSceneToFile("res://src/Scenes/MainMenu.tscn");
+    }
+
+    /// <summary>
+    /// Local 1.0.0.1051 also calls Board::TryToSaveGame from the app shutdown path: keep the
+    /// same mid-level snapshot when the window is closed during active battle (and not while
+    /// the Continue prompt is already showing, where the resume slot is authoritative).
+    /// </summary>
+    public override void _Notification(int what)
+    {
+        if (what == (int)NotificationWMCloseRequest && !_selfTest && !_notMigrated &&
+            _runtime != null && _runtime.Phase == LevelPhase.Battle && !_resumePrompt)
+        {
+            SaveCurrentLevelResume("app-close");
+        }
     }
 
     public override void _ExitTree()
@@ -5784,6 +6390,115 @@ public partial class LevelScene : Control
             (r9PlantActor.Sprite?.Companion == null || r9PlantActor.Sprite.Companion.IsFrozen) &&
             r9FreezeSun != null && r9FreezeSun.IsFrozen && r9FreezeLimb.IsFrozen && _houseAnimationsFrozen);
         r9FreezeLimb.QueueFree();
+
+        // ---- r14: selected-seed drop/cancel feedback + deterministic mid-level resume ----
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var r14CardPoint = CardArtRect(0).GetCenter();
+        // 1-1 starts with 150 sun: enough for the 100-sun packet through the real
+        // HandleBattleClick path.
+        var r14SunReady = _runtime.Sun >= 100;
+        HandleBattleClick(r14CardPoint);
+        var r14PickOk = _runtime.SelectedCard == 0;
+        var r14CueReclick = _audio.CueLog.Count;
+        HandleBattleClick(r14CardPoint);
+        var r14ReclickOk = _runtime.SelectedCard < 0 &&
+            _audio.CueLog.Skip(r14CueReclick).Contains("sfx:tap2.ogg") &&
+            !_audio.CueLog.Skip(r14CueReclick).Contains("card");
+        Check("r14 selected seed re-click cancels with FOLEY_DROP tap2.ogg (not seedlift)",
+            r14SunReady && r14PickOk && r14ReclickOk);
+
+        HandleBattleClick(r14CardPoint);
+        var r14CueBlank = _audio.CueLog.Count;
+        HandleBattleClick(new Vector2(760f, 180f));
+        Check("r14 blank/non-grid click cancels selected seed with tap2.ogg",
+            _runtime.SelectedCard < 0 && _audio.CueLog.Skip(r14CueBlank).Contains("sfx:tap2.ogg"));
+
+        HandleBattleClick(r14CardPoint);
+        var r14CueEsc = _audio.CueLog.Count;
+        _UnhandledKeyInput(new InputEventKey { Keycode = Key.Escape, Pressed = true });
+        Check("r14 ESC cancels selected seed silently and does not open the menu",
+            _runtime.SelectedCard < 0 && !_paused &&
+            !_audio.CueLog.Skip(r14CueEsc).Contains("sfx:tap2.ogg"));
+
+        HandleBattleClick(r14CardPoint);
+        var r14InvalidGrid = new Vector2(BoardX + CellWidth * 1.5f, BoardY + CellHeight * 1.5f);
+        HandleBattleClick(r14InvalidGrid);
+        var r14InvalidKeepsSelection = _runtime.SelectedCard == 0 && _runtime.PlantsPlaced == 0;
+        _runtime.CancelBattleSelection();
+        Check("r14 failed in-grid planting keeps the seed cursor (normal seed rule)",
+            r14InvalidKeepsSelection && _runtime.SelectedCard < 0);
+
+        HandleBattleClick(r14CardPoint);
+        var r14PlantPoint = new Vector2(BoardX + CellWidth * 4.5f, BoardY + CellHeight * 2.5f);
+        HandleBattleClick(r14PlantPoint);
+        var r14Planted = _runtime.PlantsPlaced == 1 && _runtime.SelectedCard < 0;
+        // Also exercise a real sky-sun click action in the saved replay stream.
+        for (var i = 0; i < 1400 && _runtime.Phase == LevelPhase.Battle; i++)
+        {
+            var landed = _runtime.Suns.FirstOrDefault(sun => !sun.Collected && !sun.Falling && sun.Value > 0);
+            if (landed.Value > 0)
+            {
+                HandleBattleClick(new Vector2(landed.X, landed.Y));
+                break;
+            }
+            _runtime.Step();
+        }
+        for (var i = 0; i < 120 && _runtime.Phase == LevelPhase.Battle; i++)
+            _runtime.Step();
+        var r14CaptureOk = _runtime.TryCaptureMidlevelSnapshot(out var r14Snapshot, out var r14CaptureError);
+        var r14Payload = r14CaptureOk ? LevelRuntime.SerializeMidlevelSnapshot(r14Snapshot) : string.Empty;
+        var r14Parsed = LevelRuntime.TryParseMidlevelSnapshot(r14Payload, out var r14RoundTrip, out var r14ParseError);
+        var r14BeforeActors = ((IActorCombatBridge)_bridge).SnapshotActors()
+            .OrderBy(actor => actor.Handle)
+            .Select(actor => $"{actor.ActorId}|{actor.IsZombie}|{actor.IsPlant}|{actor.X:F3}|{actor.Y:F3}|{actor.Row}|{actor.Health}|{actor.IsAlive}|{actor.HeadDropped}|{actor.MowerSquashStarted}")
+            .ToList();
+        var r14BeforeSuns = _runtime.Suns.Select(sun => $"{sun.X:F3}|{sun.Y:F3}|{sun.Value}|{sun.Collected}").ToList();
+        var r14BeforeCards = _runtime.BattleCards.Select(card => $"{card.SeedId}|{card.CooldownTicks}|{card.Cost}").ToList();
+        Check("r14 snapshot captures Battle tick/sun/plant/actions and JSON round-trips",
+            r14CaptureOk && r14Parsed && r14Planted && r14RoundTrip!.TargetTick == _runtime.Tick &&
+            r14RoundTrip.Sun == _runtime.Sun && r14RoundTrip.PlantsPlaced == 1 &&
+            r14RoundTrip.Actions.Any(action => action.Kind == "sun") &&
+            r14RoundTrip.Actions.Any(action => action.Kind == "select") &&
+            r14RoundTrip.Actions.Any(action => action.Kind == "plant") &&
+            r14RoundTrip.Actions.Any(action => action.Kind == "cancel") &&
+            string.IsNullOrEmpty(r14CaptureError) && string.IsNullOrEmpty(r14ParseError));
+
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = false;
+        var r14ReplayError = string.Empty;
+        var r14Replayed = false;
+        if (r14Parsed)
+            r14Replayed = _runtime.ReplayMidlevelSnapshot(r14RoundTrip!, out r14ReplayError);
+        var r14AfterActors = ((IActorCombatBridge)_bridge).SnapshotActors()
+            .OrderBy(actor => actor.Handle)
+            .Select(actor => $"{actor.ActorId}|{actor.IsZombie}|{actor.IsPlant}|{actor.X:F3}|{actor.Y:F3}|{actor.Row}|{actor.Health}|{actor.IsAlive}|{actor.HeadDropped}|{actor.MowerSquashStarted}")
+            .ToList();
+        var r14AfterSuns = _runtime.Suns.Select(sun => $"{sun.X:F3}|{sun.Y:F3}|{sun.Value}|{sun.Collected}").ToList();
+        var r14AfterCards = _runtime.BattleCards.Select(card => $"{card.SeedId}|{card.CooldownTicks}|{card.Cost}").ToList();
+        Check("r14 deterministic replay restores tick/sun/cards/suns/actors exactly (audio silent)",
+            r14Replayed && _runtime.Tick == r14RoundTrip!.TargetTick &&
+            _runtime.BattleTick == r14RoundTrip.BattleTick && _runtime.TimelineTick == r14RoundTrip.TimelineTick &&
+            _runtime.Phase == LevelPhase.Battle && _runtime.Sun == r14RoundTrip.Sun &&
+            _runtime.PlantsPlaced == r14RoundTrip.PlantsPlaced && _runtime.WaveIndex == r14RoundTrip.WaveIndex &&
+            _runtime.SelectedCard == r14RoundTrip.SelectedCard && r14AfterActors.SequenceEqual(r14BeforeActors) &&
+            r14AfterSuns.SequenceEqual(r14BeforeSuns) && r14AfterCards.SequenceEqual(r14BeforeCards) &&
+            !_runtime.IsReplayingResume && _runtime.ResumeActionCount == r14RoundTrip.Actions.Count &&
+            string.IsNullOrEmpty(r14ReplayError));
+
+        _runtime.TryCaptureMidlevelSnapshot(out var r14StoreSnapshot, out _);
+        var r14StorePayload = LevelRuntime.SerializeMidlevelSnapshot(r14StoreSnapshot);
+        var r14Profile = UserProfileStore.LoadOrCreate();
+        UserProfileStore.SaveMidlevelResume(r14Profile, _definition.Id, r14StorePayload);
+        var r14Stored = UserProfileStore.LoadMidlevelResume(r14Profile);
+        Check("r14 UserProfileStore resume slot round-trips the LevelScene payload",
+            r14Stored != null && r14Stored.LevelId == _definition.Id && r14Stored.Payload == r14StorePayload &&
+            !string.IsNullOrWhiteSpace(r14Stored.SavedAtUtc));
+        UserProfileStore.ClearMidlevelResume(r14Profile);
+        Check("r14 UserProfileStore ClearMidlevelResume removes the slot",
+            UserProfileStore.LoadMidlevelResume(r14Profile) == null);
+
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);

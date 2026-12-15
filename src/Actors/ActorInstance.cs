@@ -103,6 +103,12 @@ public sealed class ActorInstance
     public float DeathRateFps { get; private set; }
     public int DeathAnimationTicks { get; private set; }
     public int DeathTicks { get; private set; }
+    /// <summary>Normalized mAnimTime of the death body reanimation (float32 steps, PLAY_ONCE_AND_HOLD).</summary>
+    public float DeathAnimTime { get; private set; }
+    /// <summary>Previous tick's normalized death time (Reanimation::mLastFrameTime); -1 before the first update.</summary>
+    public float DeathAnimLastTime { get; private set; } = -1f;
+    /// <summary>True once Zombie::UpdateDeath's FOLEY_ZOMBIE_FALLING timed event has fired.</summary>
+    public bool FallingSoundTriggered { get; private set; }
 
     /// <summary>Original mZombieFade: -1 before the death clip completes, then 100 (land).</summary>
     public int CorpseFade { get; private set; } = -1;
@@ -274,6 +280,9 @@ public sealed class ActorInstance
         DeathRateFps = 0f;
         DeathAnimationTicks = 0;
         DeathTicks = 0;
+        DeathAnimTime = 0f;
+        DeathAnimLastTime = -1f;
+        FallingSoundTriggered = false;
         CorpseFade = -1;
         MowerSquashStarted = false;
         MowerSquashTicks = 0;
@@ -435,6 +444,9 @@ public sealed class ActorInstance
         var frames = death.FramesFor(DeathAnimation);
         DeathAnimationTicks = Math.Max(1, (int)MathF.Ceiling(frames / MathF.Max(1f, DeathRateFps) * 100f));
         DeathTicks = 0;
+        DeathAnimTime = 0f;
+        DeathAnimLastTime = -1f;
+        FallingSoundTriggered = false;
         CorpseFade = -1;
     }
 
@@ -451,6 +463,38 @@ public sealed class ActorInstance
     }
 
     /// <summary>
+    /// Zombie::UpdateDeath (0x5336b0) calls ShouldTriggerTimedEvent on the body
+    /// reanimation before this tick's UpdateReanim. Reanimation::ShouldTriggerTimedEvent
+    /// (0x473b70) requires mLastFrameTime > 0 and tests the half-open normal interval
+    /// [last, current). For Z_01 the constants are 0.77 (anim_death) and 0.71
+    /// (anim_death2) at local 0x67a198 / 0x67a19c; anim_superlongdeath is 0.788
+    /// (0x67a1a0, checked first). The falling foley is 0x1c.
+    /// Returns the cue name exactly once, when that timed event fires.
+    /// </summary>
+    public bool TryTakeDeathFallingCue(out string cue)
+    {
+        cue = string.Empty;
+        if (FallingSoundTriggered || !HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
+            return false;
+        var death = Definition.Death!;
+        if (string.IsNullOrWhiteSpace(death.FallingSoundCue) || DeathAnimLastTime <= 0f || DeathRateFps <= 0f)
+            return false;
+        var eventTime = death.FallingSoundTimeFor(DeathAnimation);
+        var last = DeathAnimLastTime;
+        var current = DeathAnimTime;
+        // PLAY_ONCE_AND_HOLD does not wrap, but keep the shared ShouldTriggerTimedEvent
+        // interval rule for completeness (normal: [last,current), wrapped: [last,1) U [0,current)).
+        var fired = current >= last
+            ? eventTime >= last && eventTime < current
+            : eventTime >= last || eventTime < current;
+        if (!fired)
+            return false;
+        FallingSoundTriggered = true;
+        cue = death.FallingSoundCue;
+        return true;
+    }
+
+    /// <summary>
     /// UpdateDeath/Update: once the clip has held its last frame, mZombieFade starts at
     /// 100 and decrements once per 100 Hz tick; at 0 the zombie is removed (DieNoLoot).
     /// Returns true on the tick that asks the scene to remove this actor.
@@ -460,6 +504,7 @@ public sealed class ActorInstance
         if (!HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
             return false;
 
+        AdvanceDeathReanim();
         DeathTicks++;
         if (DeathTicks < DeathAnimationTicks)
             return false;
@@ -479,6 +524,24 @@ public sealed class ActorInstance
         RemoveRequested = true;
         Phase = ActorPhase.Dead;
         return true;
+    }
+
+    /// <summary>
+    /// Reanimation::Update (0x471bc0) for the one-shot death clip: save the old
+    /// mAnimTime as mLastFrameTime, then add mAnimRate * 0.01f / mFrameCount in
+    /// float32. PLAY_ONCE_AND_HOLD clamps to 1.0 instead of wrapping.
+    /// </summary>
+    private void AdvanceDeathReanim()
+    {
+        if (Definition?.Death is not { } death || DeathRateFps <= 0f)
+            return;
+        var frames = death.FramesFor(DeathAnimation);
+        if (frames <= 0)
+            return;
+        var step = DeathRateFps * 0.01f / frames;
+        DeathAnimLastTime = DeathAnimTime;
+        var next = DeathAnimTime + step;
+        DeathAnimTime = next > 1f ? 1f : next;
     }
 
     /// <summary>

@@ -81,8 +81,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         IActorSceneBridge bridge,
         Node2D entityLayer,
         uint seed = 20261213,
-        string playerName = "Player")
+        string playerName = "Player",
+        bool deferStartupAudio = false)
     {
+        _deferResumeAudio = deferStartupAudio;
         Data = data;
         Definition = definition;
         Plan = plan;
@@ -646,7 +648,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         mower.Phase = MowerPhase.Running;
         mower.RunTicks = 0;
-        Audio.PlayCue("mower");
+        if (!ResumeAudioSilent) Audio.PlayCue("mower");
         GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={zombieX:F1} " +
                  $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
     }
@@ -658,8 +660,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // tick EffectSystem::Update + Zombie::UpdateReanim update it twice. T+1..T+50 give
         // 100 updates (mAnimTime .99999934); the 101st at the start of T+51 sets loopCount
         // and the same tick's UpdateMowered runs DropHead/DropArm -> DieWithLoot (source-r13).
+        if (!ResumeAudioSilent) Audio.PlayCue("mower_splat");
         combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
-        Audio.PlaySfx("splat.ogg", -4f);
         mower.Kills++;
         GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
                  $"chomp={mower.ChompTicks}");
@@ -759,7 +761,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                     {
                         GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
                                  "subtitle=(none; localized art only)");
-                        Audio.PlaySfx(ready.Cue, 0f);
+                        if (!ResumeAudioSilent) Audio.PlaySfx(ready.Cue, 0f);
                     }
                 }
                 if (TimelineTick >= _battleStartTick)
@@ -772,7 +774,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // Original Music::UpdateMusicBurst uses CountZombiesOnScreen, not
                 // all active actors; plants must not start the drum burst. Step() is
                 // one 100 Hz tick, so pass 1 (BattleTick is elapsed time, not a delta).
-                Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
+                if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
                 break;
         }
     }
@@ -783,7 +785,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (!_previewFadeTriggered && music is { FadeOutStartTick: >= 0 } && TimelineTick >= music.FadeOutStartTick)
         {
             _previewFadeTriggered = true;
-            Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
+            if (!ResumeAudioSilent) Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
             GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={music.FadeOutTicks / 1000f:F2}s");
         }
 
@@ -791,7 +793,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             _sodFoleyPlayed = true;
             var foley = Definition.Lawn?.SodRoll?.Foley;
-            if (!string.IsNullOrWhiteSpace(foley))
+            if (!ResumeAudioSilent && !string.IsNullOrWhiteSpace(foley))
                 Audio.PlaySfx(foley, (float)(Definition.Lawn?.SodRoll?.FoleyVolumeDb ?? -3));
             GD.Print($"LEVEL sod start tick={TimelineTick} foley={foley}");
         }
@@ -820,6 +822,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         _chooserSelected.Clear();
         _chooserSelected.AddRange(selected);
+        LogResumeAction("chooser", items: selected);
         if (HasSod)
         {
             Phase = LevelPhase.LawnLay;
@@ -865,7 +868,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _battleMusicStarted = true;
             InitializeBattle();
             var music = Definition.Music;
-            Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+            if (!ResumeAudioSilent)
+                Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
             GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
         }
     }
@@ -910,12 +914,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var music = Definition.Intro?.Music;
         if (music == null)
             return;
-        if (music.FromStart)
-            Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                music.FadeInTicks / 1000f, 0.0);
-        else
-            Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                music.FadeInTicks / 1000f, music.LoopOffsetSeconds);
+        if (!ResumeAudioSilent)
+        {
+            if (music.FromStart)
+                Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
+                    music.FadeInTicks / 1000f, 0.0);
+            else
+                Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
+                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds);
+        }
         GD.Print($"LEVEL preview music track={music.Track} fromStart={music.FromStart} " +
                  $"loopOffset={music.LoopOffsetSeconds:F6}");
     }
@@ -944,6 +951,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             TimelineTick = _introEndTick;
             EnterAfterIntro();
+            LogResumeAction("skipintro");
         }
     }
 
@@ -957,7 +965,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public void TriggerHugeWave()
     {
         HugeWaveCueCount++;
-        Audio.PlaySfxPersistent("hugewave", -8f);
+        if (!ResumeAudioSilent) Audio.PlaySfxPersistent("hugewave", -8f);
         GD.Print($"LEVEL hugewave cue count={HugeWaveCueCount} phase={Phase} (persistent across phases)");
     }
 
@@ -1055,14 +1063,36 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var card = _battleCards[slot];
         if (!card.Active || card.CooldownTicks > 0 || _battleSun < card.Cost)
             return false;
+        // Mouse ownership before SeedPacket::MouseDown: with a plant in the cursor the
+        // board click never reaches another SeedPacket. Clicking the selected slot again
+        // (or any non-plantable UI/blank area) drops the cursor with FOLEY_DROP (tap2.ogg).
+        if (_selectedCard == slot)
+        {
+            CancelBattleSelection();
+            return true;
+        }
+        if (_selectedCard >= 0)
+            CancelBattleSelection();
         _selectedCard = slot;
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
-        Audio.PlayCue("card");
+        if (!ResumeAudioSilent) Audio.PlayCue("card");
+        LogResumeAction("select", a: slot);
         return true;
     }
 
-    public void CancelBattleSelection() => _selectedCard = -1;
+    /// <summary>
+    /// RefreshSeedPacketFromCursor / cursor drop. The original plays FOLEY_DROP for
+    /// right-click and off-grid left-click, but ESC only refreshes the packet silently.
+    /// </summary>
+    public void CancelBattleSelection(bool playDropSound = true)
+    {
+        if (_selectedCard < 0)
+            return;
+        _selectedCard = -1;
+        if (playDropSound && !ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        LogResumeAction("cancel");
+    }
 
     public bool TryPlantSelected(int gridX, int gridY) =>
         _selectedCard >= 0 && TryPlant(_selectedCard, gridX, gridY);
@@ -1105,7 +1135,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         card.CooldownTicks = card.RechargeTicks;
         _selectedCard = -1;
         _plantsPlaced++;
-        Audio.PlayCue("plant_placed");
+        if (!ResumeAudioSilent) Audio.PlayCue("plant_placed");
+        LogResumeAction("plant", a: slot, b: gridX, c: gridY);
         // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
         // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
         // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
@@ -1177,7 +1208,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _suns[i] = sun with { Collected = true };
             // User requirement: the pickup sound must fire at the mouse click, not after
             // the flight; the sun value is still added only when the flight completes.
-            Audio.PlayCue("sun_collected");
+            if (!ResumeAudioSilent) Audio.PlayCue("sun_collected");
+            LogResumeAction("sun", x: position.X, y: position.Y);
             return true;
         }
         return false;
@@ -1420,7 +1452,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             {
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
                 SpawnProjectileHitParticles(projectile, x, zombie);
-                Audio.PlayCue("hit");
+                if (!ResumeAudioSilent) Audio.PlayCue("hit");
                 _projectiles.RemoveAt(i);
                 continue;
             }
@@ -1487,7 +1519,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 else if (_hugeWaveCountdown == Math.Max(0, warning - 350))
                 {
                     // Grasswalk 音乐在 400（750-350）进入 huge burst。
-                    Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
+                    if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
                 }
             }
             return;
@@ -1574,9 +1606,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // 旗帜/大波音效由 750-tick 警告期在 725 播放（原版）；只有未启用警告的脚本波在此补。
         if ((isHuge || isFlag) && waves.HugeWaveTriggerCountdown <= 0)
             TriggerHugeWave();
-        if (Definition.Presentation?.WaveStartedSound != false)
+        if (Definition.Presentation?.WaveStartedSound != false && !ResumeAudioSilent)
             Audio.PlayCue("wave_started");
-        Audio.PlayCue("zombie_spawned");
+        if (!ResumeAudioSilent) Audio.PlayCue("zombie_spawned");
 
         // 原版 SpawnZombieWave 之后记账：本波存活总血、下一波提前阈值、下一段间隔。
         _zombieHealthWaveStart = TotalZombiesHealthInWave(waveIndex);
@@ -1743,7 +1775,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if ((t == HouseEntryChomp1Ms || t == HouseEntryChomp2Ms) && _houseEntryChompCount < 2)
         {
             _houseEntryChompCount++;
-            Audio.PlayCue("chomp");
+            if (!ResumeAudioSilent) Audio.PlayCue("chomp");
             GD.Print($"LEVEL house entry chomp #{_houseEntryChompCount}/2 FOLEY_CHOMP(id=5) t={t}ms");
         }
 
@@ -1754,7 +1786,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _houseEntryScreamPlayed = true;
             // Reanim object itself is created by LevelScene from HouseEntryReanimFrame;
             // source also plays FOLEY_SCREAM at this exact ms.
-            Audio.PlayCue("scream");
+            if (!ResumeAudioSilent) Audio.PlayCue("scream");
             GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream FOLEY_SCREAM(id=0x55) t={t}ms");
         }
 
@@ -1829,7 +1861,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _levelAwardCollectStartX = x;
         _levelAwardCollectStartY = y;
         // Zombie::TrySpawnLevelAward plays FOLEY_SPAWN_SUN (SOUND_THROW, pitch range 10).
-        Audio.PlaySfx("throw.ogg", -8f, 0.9f + (float)_rng.NextFloatRange(0.2));
+        // Keep the pitch roll even while replaying: it is one draw from the shared RNG.
+        var throwPitch = 0.9f + (float)_rng.NextFloatRange(0.2);
+        if (!ResumeAudioSilent) Audio.PlaySfx("throw.ogg", -8f, throwPitch);
         GD.Print($"LEVEL level award dropped seed={seedId} x={x:F1} y={y:F1} " +
                  $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
     }
@@ -1849,7 +1883,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             var growT = Math.Clamp(_levelAwardCollectTicks / 400f, 0f, 1f);
             var growEase = growT * growT * (3f - 2f * growT); // CURVE_EASE_IN_OUT
             _levelAwardScale = 1.01f + (2.0f - 1.01f) * growEase;
-            if (_levelAwardCollectTicks == 300)
+            if (_levelAwardCollectTicks == 300 && !ResumeAudioSilent)
                 Audio.PlaySfx("lightfill.ogg", -5f);
             if (_levelAwardCollectTicks >= 600)
             {
@@ -1907,9 +1941,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _selectedCard = -1;
         _levelAwardCollectStartX = _levelAwardX;
         _levelAwardCollectStartY = _levelAwardY;
-        Audio.PlaySfx("seedlift.ogg", -3f);
-        Audio.PlaySfx("tap2.ogg", -6f);
+        if (!ResumeAudioSilent) Audio.PlaySfx("seedlift.ogg", -3f);
+        if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
         StartWinMusic();
+        LogResumeAction("award");
         GD.Print($"LEVEL level award collected seed={_levelAwardSeedId} " +
                  $"from=({_levelAwardCollectStartX:F1},{_levelAwardCollectStartY:F1}) -> (375,165)");
         return true;
@@ -1921,10 +1956,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         _winMusicStarted = true;
         // Board::FadeOutLevel: StopAllMusic then FOLEY_WINMUSIC.
-        Audio.StopMusic(0.5f);
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
         // PlayCue("win") is the one persistent SOUND_WINMUSIC path. The old extra
         // PlaySfx("winmusic.ogg", -3f) started the same OGG a second time in the SFX pool.
-        Audio.PlayCue("win");
+        if (!ResumeAudioSilent) Audio.PlayCue("win");
     }
 
     private void CompleteLevel()
@@ -1966,8 +2001,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     private void PlayStartZombiesWonMusic()
     {
-        Audio.StopMusic(0.5f);
-        Audio.PlayCue("lose");
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        if (!ResumeAudioSilent) Audio.PlayCue("lose");
         GD.Print("LEVEL house entry t=0 StartZombiesWon -> StopAllMusic + SOUND_LOSEMUSIC (lose)");
     }
 
@@ -2009,8 +2044,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         Phase = LevelPhase.Lost;
         LogPhase(Phase, "zombie reached the house");
-        Audio.StopMusic(0.5f);
-        Audio.PlayCue("lose");
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        if (!ResumeAudioSilent) Audio.PlayCue("lose");
     }
 
     private static float GetRowYForRow(LevelPlan plan, int row) =>
@@ -2055,7 +2090,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             "snow_pea" => "shoot",
             _ => cue,
         };
-        Audio.PlayCue(cue);
+        if (!ResumeAudioSilent) Audio.PlayCue(cue);
     }
 
     public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);

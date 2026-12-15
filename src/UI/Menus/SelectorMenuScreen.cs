@@ -82,6 +82,11 @@ public partial class SelectorMenuScreen : Control
     private MenuLevelNumbers? _levelDigits;
     private MenuToast? _toast;
     private OptionsOverlay? _options;
+    private ProfileDialogOverlay? _profileDialog;
+    private WoodSignHotspot? _changeUserHotspot;
+    private bool _pressSymbolRegistered;
+    private bool _changeUserPressShown;
+    private const string ChangeUserPressSymbol = "IMAGE_REANIM_SELECTORSCREEN_WOODSIGN2_PRESS_LOCAL";
     private string _profileMode = "new";
     private string _levelText = "1-1";
     private string _playerName = "Player";
@@ -170,6 +175,7 @@ public partial class SelectorMenuScreen : Control
         _selector = _localization?.SelectorScreen
                     ?? _assets.Reanim("SelectorScreen")
                     ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
+        RegisterChangeUserPressTexture();
         StartupTransition.Instance?.PreloadIntro(_assets);
         MenuAudio.Initialize(this, _assets.MenuLayer!);
         MenuSettings.ApplySavedFullScreen();
@@ -299,6 +305,11 @@ public partial class SelectorMenuScreen : Control
         AddChild(_background);
         _background.Configure(_selector, "anim_open", loop: false, speed: MenuAnimFps / ReanimFps);
 
+        CreateMenuForeground();
+    }
+
+    private void CreateMenuForeground()
+    {
         _menu = new ReanimPlayer { Name = "SelectorForeground", ZIndex = 30 };
         HideTrack(_menu, "SelectorScreen_BG");
         HideTrack(_menu, "SelectorScreen_BG_Left");
@@ -428,6 +439,7 @@ public partial class SelectorMenuScreen : Control
         UpdateGrass(delta);
         UpdateFlowers();
         UpdateProfileNamePosition();
+        UpdateChangeUserHotspot();
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -711,6 +723,7 @@ public partial class SelectorMenuScreen : Control
                 AddChild(_levelLabel);
             }
         }
+        CreateChangeUserHotspot();
     }
 
     private static bool TryParseLevelPlate(string text, out int stage, out int sub)
@@ -860,6 +873,8 @@ public partial class SelectorMenuScreen : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        if (HasOpenDialog())
+            return;
         if (_phase != Phase.Idle || @event is not InputEventMouseButton mouse ||
             mouse.ButtonIndex != MouseButton.Left || !mouse.Pressed)
             return;
@@ -880,7 +895,7 @@ public partial class SelectorMenuScreen : Control
 
     private void OnAdventurePressed()
     {
-        if (_phase != Phase.Idle)
+        if (_phase != Phase.Idle || HasOpenDialog())
             return;
         _phase = Phase.Starting;
         if (StartupTransition.Instance != null)
@@ -969,9 +984,10 @@ public partial class SelectorMenuScreen : Control
         {
             _transitioning = true;
             StartupFrameCapture.Mark("adventure_done");
-            LogEvent("adventure_start_done -> RequestBattle(1-1); dynamic 1-0 overlay");
+            var requestedLevelId = ResolveAdventureLevelId();
+            LogEvent($"adventure_start_done -> RequestBattle({requestedLevelId}); dynamic 1-0 overlay");
             if (StartupTransition.Instance != null)
-                StartupTransition.Instance.RequestBattle("1-1");
+                StartupTransition.Instance.RequestBattle(requestedLevelId);
             else
                 GD.PrintErr("STARTUP selector: StartupTransition autoload missing");
             _phase = Phase.Idle;
@@ -1023,6 +1039,218 @@ public partial class SelectorMenuScreen : Control
         overlay.Closed = () => _options = null;
         AddChild(overlay);
         _options = overlay;
+    }
+
+    // ------------------------------------------------------------------ change user / save management (source-r14)
+
+    private void RegisterChangeUserPressTexture()
+    {
+        if (_pressSymbolRegistered)
+            return;
+        _pressSymbolRegistered = true;
+        Texture2D? press = null;
+        if (_localization?.IsChinese == true && _localization.SelectorScreen != null)
+            press = _localization.Texture("SelectorScreen_WoodSign2_press.png");
+        press ??= _assets.Texture("images/SelectorScreen_WoodSign2_press.png");
+        if (press == null)
+        {
+            GD.PushWarning("STARTUP selector: woodsign2 press texture missing");
+            return;
+        }
+        _selector.SetTexture(ChangeUserPressSymbol, new ReanimTextureInfo(press, 1, 1, "localized woodsign2 press"));
+        GD.Print($"STARTUP selector change-user press texture={press.GetWidth()}x{press.GetHeight()} symbol={ChangeUserPressSymbol}");
+    }
+
+    private void CreateChangeUserHotspot()
+    {
+        _changeUserPressShown = false;
+        if (_menu == null || !_menu.HasTrack("woodsign2"))
+        {
+            GD.PushWarning("STARTUP selector: woodsign2 track missing; change-user hotspot not created");
+            return;
+        }
+        var hotspot = new WoodSignHotspot
+        {
+            Name = "ChangeUserHotspot",
+            Position = ChangeUserHotspotPosition(),
+            Size = new Vector2(250f, 30f),
+            ZIndex = 45,
+        };
+        hotspot.Pressed += OnChangeUserPressed;
+        hotspot.VisualChanged += UpdateChangeUserVisual;
+        AddChild(hotspot);
+        _changeUserHotspot = hotspot;
+        hotspot.SetInteractive(false);
+    }
+
+    private Vector2 ChangeUserHotspotPosition()
+    {
+        if (_menu == null || !_menu.HasTrack("woodsign2"))
+            return Vector2.Zero;
+        // GameSelector.cpp:928 TrackButton(mChangeUserButton, "woodsign2", 24, 10).
+        var origin = _menu.GetTrackTransform("woodsign2").Origin;
+        return new Vector2(Mathf.FloorToInt(origin.X + 24f), Mathf.FloorToInt(origin.Y + 10f));
+    }
+
+    private void UpdateChangeUserHotspot()
+    {
+        if (_changeUserHotspot == null || !GodotObject.IsInstanceValid(_changeUserHotspot))
+            return;
+        var active = _phase == Phase.Idle && !HasOpenDialog() && !_transitioning;
+        if (!active)
+        {
+            _changeUserHotspot.SetInteractive(false);
+            UpdateChangeUserVisual();
+            return;
+        }
+        _changeUserHotspot.Position = ChangeUserHotspotPosition();
+        _changeUserHotspot.SetInteractive(true);
+        UpdateChangeUserVisual();
+    }
+
+    private void UpdateChangeUserVisual()
+    {
+        if (_menu == null || !GodotObject.IsInstanceValid(_menu) || !_menu.HasTrack("woodsign2"))
+            return;
+        var pressed = _phase == Phase.Idle && !HasOpenDialog() && !_transitioning &&
+                      _changeUserHotspot != null && GodotObject.IsInstanceValid(_changeUserHotspot) &&
+                      _changeUserHotspot.PressedVisual;
+        if (pressed == _changeUserPressShown)
+            return;
+        _changeUserPressShown = pressed;
+        if (pressed && _pressSymbolRegistered)
+            _menu.SetTrackImageOverride("woodsign2", ChangeUserPressSymbol);
+        else
+            _menu.TrackImageOverrides.Remove("woodsign2");
+        _menu.QueueRedraw();
+    }
+
+    private bool HasOpenDialog() =>
+        _profileDialog != null && GodotObject.IsInstanceValid(_profileDialog);
+
+    private void OnChangeUserPressed()
+    {
+        if (_phase != Phase.Idle || _transitioning || HasOpenDialog())
+            return;
+        PlaySound(_tap);
+        OpenProfileDialog();
+    }
+
+    private void OpenProfileDialog()
+    {
+        if (_phase != Phase.Idle || HasOpenDialog())
+            return;
+        var overlay = new ProfileDialogOverlay
+        {
+            Name = "ProfileDialog",
+            Assets = _assets,
+            Localization = _localization,
+            PlayCue = cue =>
+            {
+                switch (cue)
+                {
+                    case "tap": PlaySound(_tap); break;
+                    case "bleep": PlaySound(_bleep); break;
+                    case "grave": PlaySound(_grave); break;
+                    default: PlaySound(_buttonClick); break;
+                }
+            },
+        };
+        overlay.Closed = () =>
+        {
+            _profileDialog = null;
+            UpdateChangeUserHotspot();
+            UpdateChangeUserVisual();
+        };
+        overlay.CurrentChanged = ApplyProfile;
+        AddChild(overlay);
+        _profileDialog = overlay;
+        _changeUserHotspot?.ResetState();
+        UpdateChangeUserVisual();
+        LogEvent("profile_dialog_open");
+    }
+
+    /// <summary>GameSelector::SyncProfile: after a user switch/create/delete the plate, lock
+    /// states, buttons and the remembered user all come from the selected profile.</summary>
+    private void ApplyProfile(UserProfile? profile)
+    {
+        if (profile == null)
+            return;
+        _userProfile = profile;
+        _playerName = SafeDisplayName(profile.Name);
+        var levelOrdinal = Mathf.Clamp(profile.Level, 1, 50);
+        _levelText = $"{(levelOrdinal - 1) / 10 + 1}-{(levelOrdinal - 1) % 10 + 1}";
+        _modesUnlocked = profile.Unlocks.Count > 0;
+        _profileMode = (profile.Level > 1 || profile.Unlocks.Count > 0) ? "advanced" : "new";
+        _levelExplicit = false;
+        _modesExplicit = false;
+        _profileModeExplicit = false;
+        if (StartupTransition.Instance != null)
+            StartupTransition.Instance.PlayerName = _playerName;
+        if (_phase == Phase.Idle)
+            RebuildForeground();
+        LogEvent($"profile_applied name={_playerName} level={_levelText} advanced={IsAdvancedProfile} modesUnlocked={_modesUnlocked}");
+    }
+
+    private string ResolveAdventureLevelId()
+    {
+        var ordinal = Mathf.Clamp(_userProfile?.Level ?? 1, 1, 50);
+        return $"{(ordinal - 1) / 10 + 1}-{(ordinal - 1) % 10 + 1}";
+    }
+
+    private void RebuildForeground()
+    {
+        DestroyDynamicMenuNodes();
+        CreateMenuForeground();
+        _menu.Play("anim_sign", loop: false, speed: MenuAnimFps / ReanimFps);
+        CreateMenuButtons();
+        BuildToast();
+        _menu.SeekFramePosition(_menu.CurrentAnimation!.FrameCount);
+        _menu.Advance(1f);
+        if (_lockedPreview != null)
+            _lockedPreview.Visible = false;
+        if (_profileName != null)
+            _profileName.Visible = true;
+        if (_welcome != null)
+            _welcome.Visible = true;
+        if (_levelDigits != null)
+            _levelDigits.Visible = true;
+        if (_levelLabel != null)
+            _levelLabel.Visible = true;
+        UpdateProfileNamePosition();
+        if (HasOpenDialog())
+            MoveChild(_profileDialog!, GetChildCount() - 1);
+        UpdateChangeUserHotspot();
+        UpdateChangeUserVisual();
+        QueueRedraw();
+    }
+
+    private void DestroyDynamicMenuNodes()
+    {
+        void Discard(Node? node)
+        {
+            if (node == null || !GodotObject.IsInstanceValid(node))
+                return;
+            if (node.GetParent() == this)
+                RemoveChild(node);
+            node.QueueFree();
+        }
+        Discard(_menu);
+        Discard(_lockedPreview);
+        _menu = null!;
+        _lockedPreview = null;
+        foreach (var button in _buttons) Discard(button);
+        _buttons.Clear();
+        _adventureButton = null;
+        foreach (var button in _labelButtons) Discard(button);
+        _labelButtons.Clear();
+        Discard(_profileName); _profileName = null;
+        Discard(_welcome); _welcome = null;
+        Discard(_levelDigits); _levelDigits = null;
+        Discard(_levelLabel); _levelLabel = null;
+        Discard(_toast); _toast = null;
+        Discard(_changeUserHotspot); _changeUserHotspot = null;
+        _changeUserPressShown = false;
     }
 
     private void LogEvent(string message) =>
@@ -1083,6 +1311,8 @@ public partial class SelectorMenuScreen : Control
             GetTree().Quit(1);
             return;
         }
+        if (HasOpenDialog())
+            return;
         if (_options != null && GodotObject.IsInstanceValid(_options))
             return;
         OpenOptions();

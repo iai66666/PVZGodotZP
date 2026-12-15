@@ -1,0 +1,394 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>One user action replayed from the beginning of the level on resume.</summary>
+public sealed class LevelResumeAction
+{
+    public int AtTick { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public int A { get; set; }
+    public int B { get; set; }
+    public int C { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public List<string> Items { get; set; } = new();
+
+    public LevelResumeAction Clone() => new()
+    {
+        AtTick = AtTick, Kind = Kind, A = A, B = B, C = C, X = X, Y = Y,
+        Items = new List<string>(Items ?? new List<string>()),
+    };
+}
+
+/// <summary>
+/// The information kept in the profile's single mid-level resume slot. The original
+/// 1.0.0.1051 saved the whole Board; this runtime is deterministic for a seed plus the
+/// player's click stream, so the snapshot stores that click stream and the matching
+/// summary fields (which also validate a replay before it is shown as resumed).
+/// </summary>
+public sealed class LevelMidlevelSnapshot
+{
+    public const int CurrentVersion = 1;
+    public int Version { get; set; } = CurrentVersion;
+    public string LevelId { get; set; } = string.Empty;
+    public uint Seed { get; set; }
+    public int TargetTick { get; set; }
+    public int TimelineTick { get; set; }
+    public int BattleTick { get; set; }
+    public string Phase { get; set; } = string.Empty;
+    public int Sun { get; set; }
+    public int PlantsPlaced { get; set; }
+    public int WaveIndex { get; set; }
+    public int SelectedCard { get; set; } = -1;
+    public int SunCollectedCount { get; set; }
+    public List<LevelResumeAction> Actions { get; set; } = new();
+}
+
+public sealed partial class LevelRuntime
+{
+    private static readonly JsonSerializerOptions ResumeJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = false,
+    };
+
+    private readonly List<LevelResumeAction> _resumeActions = new();
+    private bool _resumeRecording = true;
+    private bool _replayingResume;
+    private bool _deferResumeAudio;
+
+    /// <summary>Audio requests stay silent from resume construction through the replay.</summary>
+    private bool ResumeAudioSilent => _replayingResume || _deferResumeAudio;
+
+    /// <summary>Number of recorded user actions (diagnostics/self-test).</summary>
+    public int ResumeActionCount => _resumeActions.Count;
+
+    /// <summary>True only while a saved game is fast-forwarding through the deterministic stream.</summary>
+    public bool IsReplayingResume => _replayingResume;
+
+    public static bool TryParseMidlevelSnapshot(string? payload, out LevelMidlevelSnapshot snapshot, out string error)
+    {
+        snapshot = null!;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            error = "empty resume payload";
+            return false;
+        }
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<LevelMidlevelSnapshot>(payload, ResumeJsonOptions);
+            if (parsed == null)
+            {
+                error = "resume payload is null";
+                return false;
+            }
+            parsed.Actions ??= new List<LevelResumeAction>();
+            foreach (var action in parsed.Actions)
+            {
+                action.Kind ??= string.Empty;
+                action.Items ??= new List<string>();
+            }
+            if (!ValidateSnapshot(parsed, out error))
+                return false;
+            snapshot = parsed;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = "resume payload parse failed: " + exception.Message;
+            return false;
+        }
+    }
+
+    public static string SerializeMidlevelSnapshot(LevelMidlevelSnapshot snapshot) =>
+        JsonSerializer.Serialize(snapshot, ResumeJsonOptions);
+
+    private static bool ValidateSnapshot(LevelMidlevelSnapshot snapshot, out string error)
+    {
+        error = string.Empty;
+        if (snapshot.Version != LevelMidlevelSnapshot.CurrentVersion)
+        {
+            error = $"unsupported resume version {snapshot.Version}";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(snapshot.LevelId))
+        {
+            error = "resume has no level id";
+            return false;
+        }
+        if (snapshot.TargetTick < 0 || snapshot.TargetTick > 5_000_000)
+        {
+            error = $"resume target tick {snapshot.TargetTick} out of range";
+            return false;
+        }
+        if (snapshot.Actions == null)
+        {
+            error = "resume has no actions";
+            return false;
+        }
+        var lastTick = -1;
+        foreach (var action in snapshot.Actions)
+        {
+            if (action.AtTick < 0 || action.AtTick > snapshot.TargetTick)
+            {
+                error = $"resume action '{action.Kind}' tick {action.AtTick} is outside 0..{snapshot.TargetTick}";
+                return false;
+            }
+            if (action.AtTick < lastTick)
+            {
+                error = "resume actions are not in chronological order";
+                return false;
+            }
+            lastTick = action.AtTick;
+            switch (action.Kind)
+            {
+                case "select":
+                case "cancel":
+                case "plant":
+                case "sun":
+                case "award":
+                case "chooser":
+                case "skipintro":
+                    break;
+                default:
+                    error = $"unknown resume action '{action.Kind}'";
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Captures the current battle state (only mid-level, SCENE_PLAYING equivalent).</summary>
+    public bool TryCaptureMidlevelSnapshot(out LevelMidlevelSnapshot snapshot, out string error)
+    {
+        snapshot = null!;
+        error = string.Empty;
+        if (Phase != LevelPhase.Battle)
+        {
+            error = $"cannot save mid-level resume in phase {Phase}";
+            return false;
+        }
+        snapshot = new LevelMidlevelSnapshot
+        {
+            Version = LevelMidlevelSnapshot.CurrentVersion,
+            LevelId = Plan.Id,
+            Seed = _seed,
+            TargetTick = Tick,
+            TimelineTick = TimelineTick,
+            BattleTick = BattleTick,
+            Phase = Phase.ToString(),
+            Sun = _battleSun,
+            PlantsPlaced = _plantsPlaced,
+            WaveIndex = _waveIndex,
+            SelectedCard = _selectedCard,
+            SunCollectedCount = SunCollectedCount,
+            Actions = _resumeActions.Select(action => action.Clone()).ToList(),
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// Restores a mid-level snapshot on a freshly constructed runtime by replaying the
+    /// same tick stream and recorded user actions. No audio cues or recording happen
+    /// while replaying; the result is verified against the saved summary fields.
+    /// </summary>
+    public bool ReplayMidlevelSnapshot(LevelMidlevelSnapshot snapshot, out string error)
+    {
+        error = string.Empty;
+        if (_replayingResume)
+        {
+            error = "already replaying a resume";
+            return false;
+        }
+        if (!ValidateSnapshot(snapshot, out error))
+            return false;
+        if (!string.Equals(snapshot.LevelId, Plan.Id, StringComparison.Ordinal))
+        {
+            error = $"resume level mismatch: payload={snapshot.LevelId} requested={Plan.Id}";
+            return false;
+        }
+        if (snapshot.Seed != _seed)
+        {
+            error = $"resume seed mismatch: payload={snapshot.Seed} runtime={_seed}";
+            return false;
+        }
+        if (Tick != 0 || _battleMusicStarted || _previewRemoved)
+        {
+            error = "resume replay requires a freshly constructed runtime";
+            return false;
+        }
+        if (snapshot.Actions.Count > 0 && snapshot.Actions[0].AtTick < 0)
+        {
+            error = "resume action tick out of range";
+            return false;
+        }
+
+        var buckets = new Dictionary<int, Queue<LevelResumeAction>>();
+        foreach (var action in snapshot.Actions)
+        {
+            if (!buckets.TryGetValue(action.AtTick, out var queue))
+            {
+                queue = new Queue<LevelResumeAction>();
+                buckets[action.AtTick] = queue;
+            }
+            queue.Enqueue(action);
+        }
+
+        var recordedSoFar = _resumeActions.ToList();
+        _resumeActions.Clear();
+        _resumeRecording = false;
+        _replayingResume = true;
+        string? failure = null;
+        try
+        {
+            if (!ApplyResumeActions(buckets, Tick, out failure))
+            {
+                error = failure ?? "resume action failed before the first tick";
+                return false;
+            }
+            var guard = 0;
+            var maxSteps = snapshot.TargetTick + 8;
+            while (Tick < snapshot.TargetTick)
+            {
+                Step();
+                if (!ApplyResumeActions(buckets, Tick, out failure))
+                {
+                    error = $"resume action failed at tick {Tick}: {failure}";
+                    return false;
+                }
+                if (++guard > maxSteps)
+                {
+                    error = $"resume replay did not reach tick {snapshot.TargetTick} (now {Tick})";
+                    return false;
+                }
+            }
+            if (buckets.Count > 0)
+            {
+                var leftover = buckets.Keys.OrderBy(key => key).First();
+                error = $"resume replay ended at tick {Tick} with actions still pending at tick {leftover}";
+                return false;
+            }
+            if (!string.Equals(Phase.ToString(), snapshot.Phase, StringComparison.Ordinal) ||
+                TimelineTick != snapshot.TimelineTick || BattleTick != snapshot.BattleTick ||
+                _battleSun != snapshot.Sun || _plantsPlaced != snapshot.PlantsPlaced ||
+                _waveIndex != snapshot.WaveIndex || _selectedCard != snapshot.SelectedCard ||
+                SunCollectedCount != snapshot.SunCollectedCount)
+            {
+                error = "resume replay state mismatch: " +
+                        $"phase={Phase}/{snapshot.Phase} timeline={TimelineTick}/{snapshot.TimelineTick} " +
+                        $"battle={BattleTick}/{snapshot.BattleTick} sun={_battleSun}/{snapshot.Sun} " +
+                        $"plants={_plantsPlaced}/{snapshot.PlantsPlaced} wave={_waveIndex}/{snapshot.WaveIndex} " +
+                        $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
+                return false;
+            }
+        }
+        catch (Exception exception)
+        {
+            error = "resume replay threw: " + exception;
+            return false;
+        }
+        finally
+        {
+            _replayingResume = false;
+            _resumeRecording = true;
+            if (error.Length == 0)
+            {
+                _resumeActions.Clear();
+                foreach (var action in snapshot.Actions)
+                    _resumeActions.Add(action.Clone());
+            }
+            else
+            {
+                _resumeActions.Clear();
+                _resumeActions.AddRange(recordedSoFar);
+            }
+        }
+        _deferResumeAudio = false;
+        if (_battleMusicStarted)
+        {
+            var music = Definition.Music;
+            Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+        }
+        GD.Print($"LEVEL resume replay ok tick={Tick} timeline={TimelineTick} battle={BattleTick} " +
+                 $"sun={_battleSun} plants={_plantsPlaced} wave={_waveIndex} selected={_selectedCard} " +
+                 $"actions={snapshot.Actions.Count} phase={Phase}");
+        return true;
+    }
+
+    private bool ApplyResumeActions(Dictionary<int, Queue<LevelResumeAction>> buckets, int tick, out string error)
+    {
+        error = string.Empty;
+        if (!buckets.TryGetValue(tick, out var queue))
+            return true;
+        while (queue.Count > 0)
+        {
+            var action = queue.Dequeue();
+            bool ok;
+            switch (action.Kind)
+            {
+                case "select":
+                    ok = SelectBattleCard(action.A) && _selectedCard == action.A;
+                    break;
+                case "cancel":
+                    ok = _selectedCard >= 0;
+                    if (ok) CancelBattleSelection();
+                    ok = ok && _selectedCard < 0;
+                    break;
+                case "plant":
+                    ok = TryPlant(action.A, action.B, action.C);
+                    break;
+                case "sun":
+                    ok = CollectSunAt(new Vector2(action.X, action.Y));
+                    break;
+                case "award":
+                    ok = CollectLevelAward();
+                    break;
+                case "chooser":
+                    ok = Phase == LevelPhase.Chooser && action.Items.Count > 0;
+                    if (ok) ConfirmChooser(action.Items);
+                    ok = ok && Phase != LevelPhase.Chooser;
+                    break;
+                case "skipintro":
+                    ok = Phase == LevelPhase.Intro;
+                    if (ok) SkipIntro();
+                    break;
+                default:
+                    ok = false;
+                    break;
+            }
+            if (!ok)
+            {
+                error = $"'{action.Kind}' rejected at tick {tick} " +
+                        $"(a={action.A},b={action.B},c={action.C},x={action.X:F3},y={action.Y:F3})";
+                return false;
+            }
+        }
+        buckets.Remove(tick);
+        return true;
+    }
+
+    private void LogResumeAction(string kind, int a = 0, int b = 0, int c = 0, float x = 0f, float y = 0f,
+        IEnumerable<string>? items = null)
+    {
+        if (!_resumeRecording || _replayingResume)
+            return;
+        _resumeActions.Add(new LevelResumeAction
+        {
+            AtTick = Tick,
+            Kind = kind,
+            A = a,
+            B = b,
+            C = c,
+            X = x,
+            Y = y,
+            Items = items == null ? new List<string>() : new List<string>(items),
+        });
+    }
+}
+

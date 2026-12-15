@@ -402,12 +402,32 @@ public sealed class DeathDefinition
     /// </summary>
     public int FadeAlphaTicks { get; set; } = 10;
 
+    /// <summary>
+    /// Zombie::UpdateDeath (EN 1.0.0.1051 0x5336b0; falling branch call at 0x533983)
+    /// timed event: when the body reanimation's normalized mAnimTime enters the
+    /// threshold interval, PlayFoley(0x1c) -> SOUND_ZOMBIE_FALLING (pitchRange 10).
+    /// Local constants: 0x67a198 = 0.77 for anim_death, 0x67a19c = 0.71 for anim_death2.
+    /// The original branch checks anim_superlongdeath first (0x67a1a0 = 0.788).
+    /// Only non-pool normal deaths run this path; Mower kills never start this timeline.
+    /// </summary>
+    public string FallingSoundCue { get; set; } = "zombie_falling";
+    public float FallingSoundTime { get; set; } = 0.77f;
+    public float AlternativeFallingSoundTime { get; set; } = 0.71f;
+    public float SuperLongFallingSoundTime { get; set; } = 0.788f;
+
     public string Evidence { get; set; } = string.Empty;
 
     public int FramesFor(string animation) =>
         string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
             ? AlternativeAnimationFrames
             : AnimationFrames;
+
+    public float FallingSoundTimeFor(string animation) =>
+        string.Equals(animation, "anim_superlongdeath", StringComparison.OrdinalIgnoreCase)
+            ? SuperLongFallingSoundTime
+            : string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
+                ? AlternativeFallingSoundTime
+                : FallingSoundTime;
 }
 
 /// <summary>

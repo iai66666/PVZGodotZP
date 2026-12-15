@@ -147,6 +147,11 @@ public static class ActorSimulation
                 ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
             return;
         }
+        // Zombie::Animate -> UpdateDeath runs before UpdateReanim every dying tick.
+        // Once the death clip passes the original normalized fall time, the body
+        // hits the ground and plays FOLEY_ZOMBIE_FALLING (id 0x1c, two variants).
+        if (actor.TryTakeDeathFallingCue(out var fallingCue))
+            host.PlayCue(fallingCue);
         if (!actor.AdvanceDeathTimeline())
             return;
         host.ReportActorEvent(new ActorEvent(

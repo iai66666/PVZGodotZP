@@ -201,6 +201,125 @@ public class ZombieCriticalDeathTests
     }
 
     [Fact]
+    public void Z01_DeathFallingSound_ContractMatchesLocalUpdateDeath()
+    {
+        var death = Catalog.GetZombie(0).Death!;
+        Assert.Equal("zombie_falling", death.FallingSoundCue);
+        Assert.Equal(0.77f, death.FallingSoundTime, 3);
+        Assert.Equal(0.71f, death.AlternativeFallingSoundTime, 3);
+        Assert.Equal(0.788f, death.SuperLongFallingSoundTime, 3);
+        Assert.Equal(0.77f, death.FallingSoundTimeFor("anim_death"), 3);
+        Assert.Equal(0.71f, death.FallingSoundTimeFor("anim_death2"), 3);
+        Assert.Equal(0.788f, death.FallingSoundTimeFor("anim_superlongdeath"), 3);
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void DeathFallingCue_FiresOnceAtNormalizedFallTime_AtEveryRenderRate(int fps)
+    {
+        foreach (var expectedAnimation in new[] { "anim_death", "anim_death2" })
+        {
+            var seed = FindSeedForDeathAnimation(expectedAnimation);
+            var host = new RecordingHost(seed);
+            var actor = ActorSimulation.Spawn(Catalog, Catalog.GetZombie(0), 1, 700f, 280f, 2, 0, true, host);
+            ActorSimulation.ApplyDamage(actor, 2000, DamageKind.Explosion, host);
+            Assert.Equal(expectedAnimation, actor.DeathAnimation);
+            Assert.False(actor.FallingSoundTriggered);
+            Assert.DoesNotContain("zombie_falling", host.Cues);
+
+            var death = actor.Definition.Death!;
+            var threshold = death.FallingSoundTimeFor(expectedAnimation);
+            var clock = new ActorFrameClock();
+            var step = 0;
+            var fallStep = -1;
+            var lastAtFall = 0f;
+            var currentAtFall = 0f;
+            var frames = 0;
+            while (!actor.RemoveRequested && frames < fps * 8)
+            {
+                var ticks = clock.Advance(1d / fps);
+                for (var i = 0; i < ticks; i++)
+                {
+                    step++;
+                    host.Tick = step;
+                    var lastBeforeTick = actor.DeathAnimLastTime;
+                    var currentBeforeTick = actor.DeathAnimTime;
+                    ActorSimulation.Step(actor, host);
+                    if (fallStep < 0 && actor.FallingSoundTriggered)
+                    {
+                        fallStep = step;
+                        lastAtFall = lastBeforeTick;
+                        currentAtFall = currentBeforeTick;
+                    }
+
+                    if (actor.RemoveRequested)
+                        break;
+                }
+                frames++;
+            }
+
+            Assert.True(fallStep > 0, $"{expectedAnimation} {fps}fps never played zombie_falling");
+            Assert.Equal(1, host.Cues.Count(c => c == "zombie_falling"));
+            Assert.True(lastAtFall > 0f, "ShouldTriggerTimedEvent requires mLastFrameTime > 0");
+            Assert.True(threshold >= lastAtFall && threshold < currentAtFall,
+                $"{expectedAnimation} {fps}fps: {threshold} not in [{lastAtFall}, {currentAtFall})");
+            Assert.Equal(ExpectedFallingStep(actor, threshold), fallStep);
+            Assert.False(actor.DeathAnimTime > 1f);
+            Assert.Equal(ActorPhase.Dead, actor.Phase);
+        }
+    }
+
+    [Fact]
+    public void MowerKill_NeverPlaysFallingCue_KeepsTwoLimbsPopCues()
+    {
+        var host = new RecordingHost(77);
+        var actor = ActorSimulation.Spawn(Catalog, Catalog.GetZombie(0), 1, 700f, 280f, 2, 0, true, host);
+        Assert.True(ActorSimulation.ApplyDamage(actor, 1800, DamageKind.Mower, host));
+        Assert.True(actor.MowerSquashStarted);
+        Assert.False(actor.DeathStarted);
+        for (var tick = 0; tick < 60 && !actor.RemoveRequested; tick++)
+            ActorSimulation.Step(actor, host);
+
+        Assert.True(actor.RemoveRequested);
+        Assert.DoesNotContain("zombie_falling", host.Cues);
+        Assert.False(actor.FallingSoundTriggered);
+        Assert.Equal(2, host.Cues.Count(c => c == "zombie_died"));
+        Assert.Equal(2, host.Cues.Count);
+    }
+
+    private static uint FindSeedForDeathAnimation(string animation)
+    {
+        for (uint seed = 1; seed < 2000; seed++)
+        {
+            var host = new RecordingHost(seed);
+            var actor = ActorSimulation.Spawn(Catalog, Catalog.GetZombie(0), 1, 700f, 280f, 2, 0, true, host);
+            ActorSimulation.ApplyDamage(actor, 2000, DamageKind.Explosion, host);
+            if (actor.DeathAnimation == animation)
+                return seed;
+        }
+        throw new InvalidOperationException($"no deterministic RNG seed selected {animation}");
+    }
+
+    private static int ExpectedFallingStep(ActorInstance actor, float threshold)
+    {
+        // Independent mirror of the source tick: UpdateDeath's timed-event check happens
+        // before this tick's UpdateReanim, using the previously completed [last,current) span.
+        var frames = actor.Definition.Death!.FramesFor(actor.DeathAnimation);
+        var stepSize = actor.DeathRateFps * 0.01f / frames;
+        var last = -1f;
+        var current = 0f;
+        for (var step = 1; step < 600; step++)
+        {
+            if (last > 0f && threshold >= last && threshold < current)
+                return step;
+            last = current;
+            current = MathF.Min(1f, current + stepSize);
+        }
+        return -1;
+    }
+
+    [Fact]
     public void DeathRateAndClip_AreSelectedAtTheDeathTick()
     {
         var catalog = Catalog;

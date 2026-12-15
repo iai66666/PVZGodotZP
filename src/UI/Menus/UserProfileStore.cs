@@ -1,15 +1,43 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Godot;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// Persistent user profile: display name, adventure level and unlocked modes.
-/// Stored at user://profile.json so the menu shows the saved player instead of a hard-coded REF!.
+/// Mid-level resume slot of one profile. Payload is produced and interpreted by
+/// LevelScene only; the store treats it as an opaque string. There is at most one
+/// slot per profile (matching the original single saved game per user/mode): a
+/// second SaveMidlevelResume replaces it and DeleteProfile removes it with its owner.
+/// </summary>
+public sealed class MidlevelResume
+{
+    public string LevelId { get; set; } = string.Empty;
+    public string Payload { get; set; } = string.Empty;
+    public string SavedAtUtc { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsValid => !string.IsNullOrWhiteSpace(LevelId) && !string.IsNullOrEmpty(Payload);
+
+    public MidlevelResume Clone() => new()
+    {
+        LevelId = LevelId,
+        Payload = Payload,
+        SavedAtUtc = SavedAtUtc,
+    };
+}
+
+/// <summary>
+/// One player profile (original PlayerInfo summary + details): display name,
+/// language, adventure progress and unlocks. Id/UseSeq mirror the original
+/// userdata/users.dat roster records; MidlevelResume is this profile's in-progress game.
 /// </summary>
 public sealed class UserProfile
 {
@@ -18,11 +46,68 @@ public sealed class UserProfile
     public int Level { get; set; } = 1;
     public List<string> Unlocks { get; set; } = new();
     public bool AdventureFinished { get; set; }
+
+    /// <summary>Roster id (original PlayerInfo::mId / user{id}.dat). 0 for unmanaged objects.</summary>
+    public int Id { get; set; }
+
+    /// <summary>Last-use sequence (original PlayerInfo::mUseSeq); bumped when a profile is selected.</summary>
+    public int UseSeq { get; set; }
+
+    /// <summary>
+    /// Snapshot loaded with the profile. Persisted changes go through
+    /// UserProfileStore.SaveMidlevelResume / ClearMidlevelResume only: Save(profile)
+    /// keeps the on-disk slot untouched so a stale copy can never resurrect a cleared resume.
+    /// </summary>
+    public MidlevelResume? MidlevelResume { get; set; }
+
+    internal UserProfile Clone() => new()
+    {
+        Name = Name,
+        Language = Language,
+        Level = Level,
+        Unlocks = new List<string>(Unlocks ?? new List<string>()),
+        AdventureFinished = AdventureFinished,
+        Id = Id,
+        UseSeq = UseSeq,
+        MidlevelResume = MidlevelResume?.Clone(),
+    };
 }
 
+/// <summary>Result of validating / applying a player name in the profile roster.</summary>
+public enum ProfileNameStatus
+{
+    Ok,
+    EmptyName,
+    TooLong,
+    InvalidCharacter,
+    NameConflict,
+    RosterFull,
+    NotFound,
+}
+
+/// <summary>
+/// Persistent user profiles, stored in one JSON roster at UserProfileStore.ProfilePath
+/// (default user://profile.json, override PVZ_PROFILE_PATH). The format mirrors the original
+/// userdata/users.dat roster (Current user + name/useSeq/id summaries) plus each
+/// PlayerInfo's details; a legacy single-profile profile.json is migrated on first load.
+///
+/// Roster rules restored from the original ProfileMgr/UserDialog:
+///   * at most 8 player profiles (the "(Create a New User)" row disappears at 8),
+///   * names are unique case-insensitively, 1..12 chars of A-Z a-z 0-9 and spaces,
+///     consecutive spaces collapsed and trimmed (NewUserDialog::AllowChar/GetName),
+///   * profile ids / use sequences only grow (users.dat mNextProfileId/mNextProfileUseSeq),
+///   * deleting the current profile makes the first remaining roster row current
+///     (the original list shows the current user at row 0), and with no profiles
+///     left the UI opens the create-user dialog,
+///   * deleting a profile also deletes its progress data and its in-progress resume.
+/// </summary>
 public static class UserProfileStore
 {
     public const string DefaultProfilePath = "user://profile.json";
+    public const int MaxProfiles = 8;
+    public const int MaxNameLength = 12;
+    private const int DatabaseVersion = 1;
+
     public static string ProfilePath
     {
         get
@@ -31,11 +116,24 @@ public static class UserProfileStore
             return string.IsNullOrWhiteSpace(overridePath) ? DefaultProfilePath : overridePath;
         }
     }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
+
+    private sealed class ProfileDatabase
+    {
+        public int Version { get; set; } = DatabaseVersion;
+        public string Current { get; set; } = string.Empty;
+        public int NextProfileId { get; set; } = 1;
+        public int NextUseSeq { get; set; } = 1;
+        public List<UserProfile> Profiles { get; set; } = new();
+    }
+
+    // ------------------------------------------------------------------ startup entry
 
     public static UserProfile LoadOrCreate(bool forceNew = false, string? newProfileName = null,
         string? languageOverride = null)
@@ -45,7 +143,7 @@ public static class UserProfileStore
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
         // --locale / --startup-locale is a session-only presentation override.
-        // It must never be written to profile.json: tests used it for one run, and
+        // It must never be written to the profile: tests used it for one run, and
         // persisting it made the next plain launch think the user had saved that
         // language. Only an OS-detected first-run value or an explicit SetLanguage()
         // call is persisted.
@@ -56,45 +154,53 @@ public static class UserProfileStore
 
         if (!forceNew && File.Exists(path))
         {
-            try
+            var database = ReadDatabase(path, out var dirty, out var migrated);
+            NormalizeDatabase(database, detectedLanguage, ref dirty);
+            if (dirty && database.Profiles.Count > 0)
+                WriteDatabase(path, database);
+            if (database.Profiles.Count > 0)
             {
-                var loaded = JsonSerializer.Deserialize<UserProfile>(File.ReadAllText(path), Options);
-                if (loaded != null)
-                {
-                    var changed = false;
-                    var originalName = loaded.Name;
-                    if (string.IsNullOrWhiteSpace(loaded.Language))
-                    {
-                        loaded.Language = detectedLanguage;
-                        changed = true;
-                    }
-                    Normalize(loaded);
-                    if (!string.Equals(originalName, loaded.Name, StringComparison.Ordinal))
-                        changed = true;
-                    if (changed)
-                        Save(loaded);
-                    GD.Print($"PROFILE loaded name={loaded.Name} language={loaded.Language} level={loaded.Level} unlocks={loaded.Unlocks.Count} path={path}");
-                    return WithSessionLanguage(loaded, sessionLanguage, path);
-                }
+                var loaded = database.Profiles.First(candidate =>
+                    candidate.Name.Equals(database.Current, StringComparison.OrdinalIgnoreCase));
+                GD.Print($"PROFILE loaded name={loaded.Name} language={loaded.Language} level={loaded.Level} " +
+                         $"unlocks={loaded.Unlocks.Count} path={path} id={loaded.Id} profiles={database.Profiles.Count} " +
+                         $"resume={(loaded.MidlevelResume != null ? loaded.MidlevelResume.LevelId : "-")}");
+                if (migrated)
+                    GD.Print($"PROFILE migrated legacy single profile name={loaded.Name} profiles=1 path={path}");
+                return WithSessionLanguage(loaded, sessionLanguage, path);
             }
-            catch (Exception exception)
-            {
-                GD.PushWarning($"PROFILE invalid, creating new: {exception.Message}");
-            }
+            GD.PushWarning($"PROFILE roster empty, creating new: {path}");
         }
 
+        // A fresh roster (first run, --startup-new-profile or an unreadable file):
+        // exactly one default profile, as the old single-profile store did.
+        var freshName = SanitizeName(string.IsNullOrWhiteSpace(newProfileName) ? "Player" : newProfileName,
+            "new profile");
         var profile = new UserProfile
         {
-            Name = SanitizeName(string.IsNullOrWhiteSpace(newProfileName) ? "Player" : newProfileName,
-                "new profile"),
+            Name = freshName,
             Language = detectedLanguage,
             Level = 1,
             Unlocks = new List<string>(),
             AdventureFinished = false,
+            Id = 1,
+            UseSeq = 1,
         };
-        Normalize(profile);
-        Save(profile);
-        GD.Print($"PROFILE created name={profile.Name} language={profile.Language} level={profile.Level} path={path}");
+        var fresh = new ProfileDatabase
+        {
+            Version = DatabaseVersion,
+            Current = freshName,
+            NextProfileId = 2,
+            NextUseSeq = 2,
+            Profiles = new List<UserProfile> { profile },
+        };
+        var freshDirty = false;
+        NormalizeDatabase(fresh, detectedLanguage, ref freshDirty);
+        WriteDatabase(path, fresh);
+        profile = fresh.Profiles.First(candidate =>
+            candidate.Name.Equals(fresh.Current, StringComparison.OrdinalIgnoreCase));
+        GD.Print($"PROFILE created name={profile.Name} language={profile.Language} level={profile.Level} path={path} " +
+                 $"id={profile.Id} profiles={fresh.Profiles.Count}");
         return WithSessionLanguage(profile, sessionLanguage, path);
     }
 
@@ -107,16 +213,11 @@ public static class UserProfileStore
     {
         if (string.IsNullOrEmpty(sessionLanguage) ||
             string.Equals(persisted.Language, sessionLanguage, StringComparison.OrdinalIgnoreCase))
-            return persisted;
+            return persisted.Clone();
         GD.Print($"PROFILE session locale={sessionLanguage} (command-line override; not saved) persisted={persisted.Language} path={path}");
-        return new UserProfile
-        {
-            Name = persisted.Name,
-            Language = sessionLanguage,
-            Level = persisted.Level,
-            Unlocks = new List<string>(persisted.Unlocks),
-            AdventureFinished = persisted.AdventureFinished,
-        };
+        var copy = persisted.Clone();
+        copy.Language = sessionLanguage;
+        return copy;
     }
 
     /// <summary>Explicit user language choice; the only path that persists a language change.</summary>
@@ -126,16 +227,339 @@ public static class UserProfileStore
         Save(profile);
     }
 
+    // ------------------------------------------------------------------ profile detail save
+
     public static void Save(UserProfile profile)
     {
-        Normalize(profile);
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
         var path = ProjectSettings.GlobalizePath(ProfilePath);
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
-        File.WriteAllText(path, JsonSerializer.Serialize(profile, Options));
-        GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} unlocks={profile.Unlocks.Count} path={path}");
+        var detectedLanguage = StartupLanguage.Normalize(StartupLanguage.DetectOsLanguage());
+        var database = ReadDatabaseForWrite(path);
+        var dirty = false;
+
+        var incoming = profile.Clone();
+        var index = FindRecordIndex(database, profile);
+        MidlevelResume? preservedResume;
+        if (index >= 0)
+        {
+            var existing = database.Profiles[index];
+            var oldName = existing.Name;
+            preservedResume = existing.MidlevelResume;
+            incoming.Id = existing.Id;
+            incoming.UseSeq = existing.UseSeq;
+            incoming.MidlevelResume = preservedResume;
+            // Save() is not the rename API: never let a duplicate name replace another profile.
+            if (database.Profiles.Any(other => !ReferenceEquals(other, existing) &&
+                    other.Name.Equals(incoming.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                GD.PushWarning($"PROFILE save name conflict '{incoming.Name}' is already used; keeping '{oldName}'");
+                incoming.Name = oldName;
+            }
+            database.Profiles[index] = incoming;
+            if (database.Current.Equals(oldName, StringComparison.OrdinalIgnoreCase))
+                database.Current = incoming.Name;
+        }
+        else
+        {
+            preservedResume = null;
+            incoming.Id = database.NextProfileId++;
+            incoming.UseSeq = database.NextUseSeq++;
+            incoming.MidlevelResume = null;
+            database.Profiles.Add(incoming);
+            if (database.Profiles.Count == 1 ||
+                !database.Profiles.Any(candidate => candidate.Name.Equals(database.Current, StringComparison.OrdinalIgnoreCase)))
+                database.Current = incoming.Name;
+        }
+
+        NormalizeDatabase(database, detectedLanguage, ref dirty);
+        var record = database.Profiles.First(candidate => candidate.Id == incoming.Id);
+        WriteDatabase(path, database);
+
+        // Reflect normalization back into the caller's object without changing its identity.
+        profile.Name = record.Name;
+        profile.Language = record.Language;
+        profile.Level = record.Level;
+        profile.Unlocks = new List<string>(record.Unlocks);
+        profile.AdventureFinished = record.AdventureFinished;
+        profile.Id = record.Id;
+        profile.UseSeq = record.UseSeq;
+        profile.MidlevelResume = record.MidlevelResume?.Clone();
+        GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} " +
+                 $"unlocks={profile.Unlocks.Count} path={path} profiles={database.Profiles.Count}");
     }
+
+    // ------------------------------------------------------------------ roster queries / switching
+
+    /// <summary>All player profiles, sorted by name case-insensitively like ProfileMgr's std::map.</summary>
+    public static IReadOnlyList<UserProfile> GetProfiles()
+    {
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0)
+            WriteDatabase(path, database);
+        return database.Profiles.Select(candidate => candidate.Clone()).ToList();
+    }
+
+    /// <summary>The remembered user (original registry "CurUser"); null when the roster is empty.</summary>
+    public static UserProfile? GetCurrentProfile()
+    {
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0)
+            WriteDatabase(path, database);
+        var current = FindByName(database, database.Current);
+        return current?.Clone();
+    }
+
+    public static UserProfile? FindProfile(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        var database = ReadNormalizedDatabase(ProjectSettings.GlobalizePath(ProfilePath), out _);
+        return FindByName(database, name!)?.Clone();
+    }
+
+    /// <summary>Player selected in the "Who are you?" list: becomes Current, like ProfileMgr::GetProfile.</summary>
+    public static UserProfile? SwitchProfile(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var selected = FindByName(database, name!);
+        if (selected == null)
+            return null;
+        selected.UseSeq = database.NextUseSeq++;
+        database.Current = selected.Name;
+        WriteDatabase(path, database);
+        GD.Print($"PROFILE switched name={selected.Name} level={selected.Level} profiles={database.Profiles.Count} path={path}");
+        return selected.Clone();
+    }
+
+    // ------------------------------------------------------------------ create / rename / delete (UserDialog)
+
+    /// <summary>
+    /// Original NewUserDialog::GetName: collapse consecutive spaces, drop leading spaces
+    /// and one trailing space. Input filters in the dialog already restrict characters.
+    /// </summary>
+    public static string NormalizeNewUserName(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+            return string.Empty;
+        var builder = new StringBuilder(raw.Length);
+        var last = ' ';
+        foreach (var character in raw)
+        {
+            if (character != ' ')
+                builder.Append(character);
+            else if (last != ' ')
+                builder.Append(' ');
+            last = character;
+        }
+        if (builder.Length > 0 && builder[builder.Length - 1] == ' ')
+            builder.Length--;
+        return builder.ToString();
+    }
+
+    /// <summary>Validates a name for NewUserDialog (always against the persisted roster).</summary>
+    public static ProfileNameStatus ValidateNewUserName(string? rawName, out string normalized, string? ignoreName = null)
+    {
+        normalized = NormalizeNewUserName(rawName);
+        if (normalized.Length == 0)
+            return ProfileNameStatus.EmptyName;
+        if (normalized.Length > MaxNameLength)
+            return ProfileNameStatus.TooLong;
+        foreach (var character in normalized)
+        {
+            var alphanumeric = character >= 'A' && character <= 'Z' ||
+                               character >= 'a' && character <= 'z' ||
+                               character >= '0' && character <= '9';
+            if (!alphanumeric && character != ' ')
+                return ProfileNameStatus.InvalidCharacter;
+        }
+        var database = ReadNormalizedDatabase(ProjectSettings.GlobalizePath(ProfilePath), out _);
+        foreach (var profile in database.Profiles)
+        {
+            if (!string.IsNullOrEmpty(ignoreName) &&
+                profile.Name.Equals(ignoreName, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (profile.Name.Equals(normalized, StringComparison.OrdinalIgnoreCase))
+                return ProfileNameStatus.NameConflict;
+        }
+        return ProfileNameStatus.Ok;
+    }
+
+    /// <summary>Creates and selects a new profile; returns null unless the name is accepted.</summary>
+    public static UserProfile? CreateProfile(string? rawName) =>
+        TryCreateProfile(rawName, out var created) == ProfileNameStatus.Ok ? created : null;
+
+    public static ProfileNameStatus TryCreateProfile(string? rawName, out UserProfile? created)
+    {
+        created = null;
+        var status = ValidateNewUserName(rawName, out var normalized);
+        if (status != ProfileNameStatus.Ok)
+            return status;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (database.Profiles.Count >= MaxProfiles)
+            return ProfileNameStatus.RosterFull;
+        // Language is a presentation setting of this installation (the original game has
+        // no per-user language): a new profile keeps the language currently in use so the
+        // selector, LevelScene and the new profile never disagree until the next launch.
+        var inheritedLanguage = FindByName(database, database.Current)?.Language;
+        var detectedLanguage = StartupLanguage.Normalize(
+            string.IsNullOrWhiteSpace(inheritedLanguage) ? StartupLanguage.DetectOsLanguage() : inheritedLanguage);
+        var profile = new UserProfile
+        {
+            Name = normalized,
+            Language = detectedLanguage,
+            Level = 1,
+            Unlocks = new List<string>(),
+            AdventureFinished = false,
+            Id = database.NextProfileId++,
+            UseSeq = database.NextUseSeq++,
+        };
+        database.Profiles.Add(profile);
+        database.Current = profile.Name;
+        NormalizeDatabase(database, detectedLanguage, ref dirty);
+        var record = database.Profiles.First(candidate => candidate.Id == profile.Id);
+        WriteDatabase(path, database);
+        created = record.Clone();
+        GD.Print($"PROFILE created name={record.Name} language={record.Language} level={record.Level} path={path} " +
+                 $"id={record.Id} profiles={database.Profiles.Count}");
+        return ProfileNameStatus.Ok;
+    }
+
+    /// <summary>NewUserDialog in rename mode: keeps the record (progress, resume, id) and updates Current.</summary>
+    public static bool TryRenameProfile(string oldName, string? rawNewName, out ProfileNameStatus status)
+    {
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var existing = FindByName(database, oldName);
+        if (existing == null)
+        {
+            status = ProfileNameStatus.NotFound;
+            return false;
+        }
+        status = ValidateNewUserName(rawNewName, out var normalized, existing.Name);
+        if (status != ProfileNameStatus.Ok)
+            return false;
+        if (string.Equals(existing.Name, normalized, StringComparison.Ordinal))
+            return true;
+        var previousName = existing.Name;
+        existing.Name = normalized;
+        if (database.Current.Equals(previousName, StringComparison.OrdinalIgnoreCase))
+            database.Current = normalized;
+        database.Profiles.Sort(CompareProfiles);
+        WriteDatabase(path, database);
+        GD.Print($"PROFILE renamed old={previousName} new={normalized} path={path}");
+        return true;
+    }
+
+    /// <summary>
+    /// Permanently removes a profile (and, with the record, its progress, unlocks and
+    /// mid-level resume). Removing the current profile makes the first remaining roster
+    /// profile current (the original dialog's row 0 after deletion); Current becomes
+    /// empty when no profile is left.
+    /// </summary>
+    public static bool DeleteProfile(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var index = database.Profiles.FindIndex(candidate =>
+            candidate.Name.Equals(name!, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+            return false;
+        var removed = database.Profiles[index];
+        var wasCurrent = database.Current.Equals(removed.Name, StringComparison.OrdinalIgnoreCase);
+        database.Profiles.RemoveAt(index);
+        if (wasCurrent)
+        {
+            // UserDialog lists the current player first: deleting row 0 removes it and the
+            // dialog selects the new row 0, i.e. the first remaining (alphabetical) profile.
+            database.Current = database.Profiles.Count == 0 ? string.Empty : database.Profiles[0].Name;
+        }
+        WriteDatabase(path, database);
+        GD.Print($"PROFILE deleted name={removed.Name} id={removed.Id} wasCurrent={wasCurrent} " +
+                 $"remaining={database.Profiles.Count} current={(string.IsNullOrEmpty(database.Current) ? "-" : database.Current)} " +
+                 $"path={path}");
+        return true;
+    }
+
+    // ------------------------------------------------------------------ mid-level resume API (level-r14)
+
+    /// <summary>Current mid-level resume of this profile, or null when there is none.</summary>
+    public static MidlevelResume? LoadMidlevelResume(UserProfile profile)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0)
+            WriteDatabase(path, database);
+        var record = FindRecord(database, profile);
+        var resume = record?.MidlevelResume;
+        if (resume == null || !resume.IsValid)
+            return null;
+        return resume.Clone();
+    }
+
+    /// <summary>
+    /// Writes / replaces this profile's single resume slot and persists it immediately.
+    /// Returns the stored slot (also assigned to profile.MidlevelResume).
+    /// </summary>
+    public static MidlevelResume SaveMidlevelResume(UserProfile profile, string levelId, string payload)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        if (string.IsNullOrWhiteSpace(levelId))
+            throw new ArgumentException("resume levelId must not be empty", nameof(levelId));
+        if (string.IsNullOrEmpty(payload))
+            throw new ArgumentException("resume payload must not be empty", nameof(payload));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var record = FindRecord(database, profile);
+        if (record == null)
+            throw new InvalidOperationException($"PROFILE resume save: profile '{profile.Name}' is not in the roster");
+        var resume = new MidlevelResume
+        {
+            LevelId = levelId.Trim(),
+            Payload = payload,
+            SavedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+        };
+        record.MidlevelResume = resume;
+        WriteDatabase(path, database);
+        var stored = resume.Clone();
+        profile.MidlevelResume = stored;
+        GD.Print($"PROFILE resume saved name={record.Name} levelId={resume.LevelId} bytes={payload.Length} path={path}");
+        return stored;
+    }
+
+    /// <summary>Clears this profile's resume slot and persists immediately.</summary>
+    public static void ClearMidlevelResume(UserProfile profile)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var record = FindRecord(database, profile);
+        profile.MidlevelResume = null;
+        if (record == null)
+            return;
+        if (record.MidlevelResume == null)
+            return;
+        record.MidlevelResume = null;
+        WriteDatabase(path, database);
+        GD.Print($"PROFILE resume cleared name={record.Name} path={path}");
+    }
+
+    // ------------------------------------------------------------------ names
 
     /// <summary>Player names are ASCII only; invalid values become the fixed English name.</summary>
     public static string SanitizeName(string? raw, string context)
@@ -164,13 +588,222 @@ public static class UserProfileStore
         return "Player";
     }
 
-    private static void Normalize(UserProfile profile)
+    // ------------------------------------------------------------------ persistence helpers
+
+    private static string Serialize(ProfileDatabase database) => JsonSerializer.Serialize(database, Options);
+
+    private static void WriteDatabase(string path, ProfileDatabase database)
     {
-        profile.Language = StartupLanguage.Normalize(
-            string.IsNullOrWhiteSpace(profile.Language) ? StartupLanguage.DetectOsLanguage() : profile.Language);
-        profile.Name = SanitizeName(profile.Name, "stored profile");
-        profile.Level = Mathf.Clamp(profile.Level, 1, 50);
-        profile.Unlocks ??= new List<string>();
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        var json = Serialize(database);
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, json);
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    private static ProfileDatabase ReadNormalizedDatabase(string path, out bool dirty)
+    {
+        var database = ReadDatabase(path, out dirty, out _);
+        NormalizeDatabase(database, StartupLanguage.Normalize(StartupLanguage.DetectOsLanguage()), ref dirty);
+        return database;
+    }
+
+    private static ProfileDatabase ReadDatabaseForWrite(string path)
+    {
+        return ReadDatabase(path, out _, out _);
+    }
+
+    /// <summary>Reads the roster (or migrates a legacy single-profile file). Never throws.</summary>
+    private static ProfileDatabase ReadDatabase(string path, out bool dirty, out bool migratedLegacy)
+    {
+        dirty = false;
+        migratedLegacy = false;
+        if (!File.Exists(path))
+            return new ProfileDatabase();
+        try
+        {
+            var text = File.ReadAllText(path);
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new JsonException("profile root is not a JSON object");
+            var isRoster = false;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Name.Equals("Profiles", StringComparison.OrdinalIgnoreCase))
+                {
+                    isRoster = true;
+                    break;
+                }
+            }
+            if (isRoster)
+            {
+                var database = JsonSerializer.Deserialize<ProfileDatabase>(text, Options) ?? new ProfileDatabase();
+                database.Profiles ??= new List<UserProfile>();
+                return database;
+            }
+            // Legacy single-profile profile.json {Name, Language, Level, Unlocks, AdventureFinished}.
+            var legacy = JsonSerializer.Deserialize<UserProfile>(text, Options) ?? new UserProfile();
+            dirty = true;
+            migratedLegacy = true;
+            return new ProfileDatabase
+            {
+                Version = DatabaseVersion,
+                Current = legacy.Name,
+                NextProfileId = 1,
+                NextUseSeq = 1,
+                Profiles = new List<UserProfile> { legacy },
+            };
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"PROFILE invalid, creating new: {exception.Message}");
+            return new ProfileDatabase();
+        }
+    }
+
+    private static void NormalizeDatabase(ProfileDatabase database, string detectedLanguage, ref bool changed)
+    {
+        if (database.Version != DatabaseVersion)
+        {
+            database.Version = DatabaseVersion;
+            changed = true;
+        }
+        if (database.Profiles == null)
+        {
+            database.Profiles = new List<UserProfile>();
+            changed = true;
+        }
+
+        var unique = new List<UserProfile>();
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in database.Profiles)
+        {
+            if (profile == null)
+            {
+                changed = true;
+                continue;
+            }
+            NormalizeProfile(profile, detectedLanguage, ref changed);
+            if (!seenNames.Add(profile.Name))
+            {
+                GD.PushWarning($"PROFILE duplicate name '{profile.Name}' in roster ignored");
+                changed = true;
+                continue;
+            }
+            unique.Add(profile);
+        }
+        if (unique.Count != database.Profiles.Count)
+            changed = true;
+        // std::map<std::string, PlayerInfo, StringLessNoCase>: alphabetical roster order.
+        unique.Sort(CompareProfiles);
+        for (var i = 0; i < unique.Count; i++)
+        {
+            if (!ReferenceEquals(unique[i], database.Profiles[i]))
+            {
+                changed = true;
+                break;
+            }
+        }
+        database.Profiles = unique;
+
+        var maximumId = 0;
+        var maximumSeq = 0;
+        var usedIds = new HashSet<int>();
+        var usedSeq = new HashSet<int>();
+        foreach (var profile in database.Profiles)
+        {
+            if (profile.Id > 0 && usedIds.Add(profile.Id))
+                maximumId = Math.Max(maximumId, profile.Id);
+            else
+            {
+                profile.Id = 0;
+                changed = true;
+            }
+            if (profile.UseSeq > 0 && usedSeq.Add(profile.UseSeq))
+                maximumSeq = Math.Max(maximumSeq, profile.UseSeq);
+            else
+            {
+                profile.UseSeq = 0;
+                changed = true;
+            }
+        }
+        foreach (var profile in database.Profiles)
+        {
+            if (profile.Id == 0)
+            {
+                profile.Id = ++maximumId;
+                changed = true;
+            }
+            if (profile.UseSeq == 0)
+            {
+                profile.UseSeq = ++maximumSeq;
+                changed = true;
+            }
+        }
+        if (database.NextProfileId <= maximumId)
+        {
+            database.NextProfileId = maximumId + 1;
+            changed = true;
+        }
+        if (database.NextUseSeq <= maximumSeq)
+        {
+            database.NextUseSeq = maximumSeq + 1;
+            changed = true;
+        }
+
+        if (database.Profiles.Count == 0)
+        {
+            if (!string.IsNullOrEmpty(database.Current))
+            {
+                database.Current = string.Empty;
+                changed = true;
+            }
+        }
+        else
+        {
+            var current = FindByName(database, database.Current);
+            if (current == null)
+            {
+                // Original startup: CurUser missing/unknown -> GetAnyProfile() = first roster entry.
+                database.Current = database.Profiles[0].Name;
+                changed = true;
+            }
+            else if (!string.Equals(current.Name, database.Current, StringComparison.Ordinal))
+            {
+                database.Current = current.Name;
+                changed = true;
+            }
+        }
+    }
+
+    private static void NormalizeProfile(UserProfile profile, string detectedLanguage, ref bool changed)
+    {
+        if (profile.Unlocks == null)
+        {
+            profile.Unlocks = new List<string>();
+            changed = true;
+        }
+        var language = StartupLanguage.Normalize(
+            string.IsNullOrWhiteSpace(profile.Language) ? detectedLanguage : profile.Language);
+        if (!string.Equals(language, profile.Language, StringComparison.Ordinal))
+        {
+            profile.Language = language;
+            changed = true;
+        }
+        var name = SanitizeName(profile.Name, "stored profile");
+        if (!string.Equals(name, profile.Name, StringComparison.Ordinal))
+        {
+            profile.Name = name;
+            changed = true;
+        }
+        var level = Mathf.Clamp(profile.Level, 1, 50);
+        if (level != profile.Level)
+        {
+            profile.Level = level;
+            changed = true;
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cleaned = new List<string>();
         foreach (var unlock in profile.Unlocks)
@@ -178,6 +811,54 @@ public static class UserProfileStore
             if (!string.IsNullOrWhiteSpace(unlock) && seen.Add(unlock))
                 cleaned.Add(unlock);
         }
-        profile.Unlocks = cleaned;
+        if (cleaned.Count != profile.Unlocks.Count)
+        {
+            profile.Unlocks = cleaned;
+            changed = true;
+        }
+        if (profile.MidlevelResume != null && !profile.MidlevelResume.IsValid)
+        {
+            profile.MidlevelResume = null;
+            changed = true;
+        }
+        else if (profile.MidlevelResume != null)
+        {
+            var trimmed = profile.MidlevelResume.LevelId.Trim();
+            if (!string.Equals(trimmed, profile.MidlevelResume.LevelId, StringComparison.Ordinal))
+            {
+                profile.MidlevelResume.LevelId = trimmed;
+                changed = true;
+            }
+        }
+    }
+
+    private static int CompareProfiles(UserProfile left, UserProfile right) =>
+        StringComparer.OrdinalIgnoreCase.Compare(left.Name, right.Name);
+
+    private static UserProfile? FindByName(ProfileDatabase database, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        return database.Profiles.FirstOrDefault(profile =>
+            profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static int FindRecordIndex(ProfileDatabase database, UserProfile profile)
+    {
+        if (profile.Id > 0)
+        {
+            var byId = database.Profiles.FindIndex(candidate => candidate.Id == profile.Id);
+            if (byId >= 0)
+                return byId;
+            return -1;
+        }
+        return database.Profiles.FindIndex(candidate =>
+            candidate.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static UserProfile? FindRecord(ProfileDatabase database, UserProfile profile)
+    {
+        var index = FindRecordIndex(database, profile);
+        return index >= 0 ? database.Profiles[index] : null;
     }
 }
