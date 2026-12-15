@@ -14,6 +14,7 @@
     <Compile Remove="src/Data/**/*.cs" />
     <Compile Remove="src/Simulation/**/*.cs" />
     <Compile Remove="src/Actors/**/*.cs" />
+    <Compile Remove="src/Level/LevelSceneRoute.cs" />
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
 

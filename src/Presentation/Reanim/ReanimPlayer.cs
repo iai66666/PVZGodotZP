@@ -24,7 +24,13 @@ public partial class ReanimPlayer : Node2D
     private bool _loop = true;
     private bool _paused;
     private Transform2D _overlayTransform = Transform2D.Identity;
-    private ReanimPlayer? _additivePass;
+    // Original Reanimation::DrawTrack draws the normal quad and then, immediately after
+    // it, the extra-additive quad for that same track. A single child pass drawn after
+    // the whole parent put every additive copy on top of later opaque tracks (flower
+    // face/stem junction glow). While flash is active each renderable track is instead
+    // drawn by an ordered pair of leaf CanvasItems: normal, additive, normal, additive...
+    private readonly List<ReanimTrackLayer> _trackLayers = new();
+    private bool _layersActive;
     private float _extraAdditive;
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
@@ -411,75 +417,104 @@ public partial class ReanimPlayer : Node2D
     /// <summary>Normalized gray channel currently used by the extra additive pass (0 = off).</summary>
     public float ExtraAdditiveStrength => _extraAdditive;
 
-    /// <summary>True when this player currently has a visible extra additive child pass.</summary>
-    public bool HasExtraAdditivePass => _additivePass is { Visible: true };
+    /// <summary>True while this player is drawing the inline normal+additive per-track passes.</summary>
+    public bool HasExtraAdditivePass => _layersActive && _extraAdditive > 0f;
+
+    /// <summary>Number of ordered track-layer CanvasItems used while additive flash is active (0 = normal single-pass draw).</summary>
+    public int InlineAdditiveLayerCount => _trackLayers.Count;
+
+    /// <summary>Track indexes of the normal layers in draw order (for additive order checks).</summary>
+    public IReadOnlyList<int> AdditiveLayerTrackOrder => _layerTrackOrder;
+    private readonly List<int> _layerTrackOrder = new();
 
     /// <summary>
-    /// Original Reanimation::mEnableExtraAdditiveDraw / mExtraAdditiveColor: after the
-    /// normal pass, draw every visible track a second time with additive blending and a
-    /// grey tint. Plant::UpdateReanimColor (GOTY Plant.cpp:2701-2706) sets the gray to
-    /// clamp(mEatenFlashCountdown*3, 0, 255); strength is that value / 255. 0 turns it off.
-    /// The secondary pass is a lightweight child ReanimPlayer in additive blend mode that
-    /// mirrors animation, cursor, overlay, hidden tracks and image overrides.
+    /// Original Reanimation::mEnableExtraAdditiveDraw / mExtraAdditiveColor. DrawTrack
+    /// emits normal then additive for each track in index order; the additive copy is
+    /// therefore interleaved with the normal tracks, never painted over the whole model.
+    /// Plant::UpdateReanimColor sets the gray channel to clamp(EatenFlashCountdown*3,0,255);
+    /// strength is that value/255. 0 restores the ordinary single-pass draw.
     /// </summary>
     public void SetExtraAdditive(float strength)
     {
         _extraAdditive = Mathf.Clamp(strength, 0f, 1f);
-        if (_extraAdditive <= 0f)
-        {
-            if (_additivePass != null)
-                _additivePass.Visible = false;
-            return;
-        }
-        if (_definition == null || _animation == null)
-            return;
-        EnsureAdditivePass();
-        _additivePass!.Modulate = new Color(_extraAdditive, _extraAdditive, _extraAdditive, 1f);
-        _additivePass.Visible = true;
         SyncAdditivePass();
     }
 
-    private void EnsureAdditivePass()
+    /// <summary>One ordered normal/additive CanvasItem pair per non-marker reanim track.</summary>
+    private void EnsureTrackLayers()
     {
-        if (_additivePass != null)
+        if (_trackLayers.Count > 0 || _definition == null)
             return;
-        var pass = new ReanimPlayer
+        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
         {
-            Name = "ExtraAdditivePass",
-            AutoAdvance = false,
-            Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
-        };
-        pass.Configure(_definition!, _animation!.Name, _loop, _speed);
-        AddChild(pass);
-        pass.SetProcess(false);
-        _additivePass = pass;
+            var track = _definition.Tracks[trackIndex];
+            // Note: in shipped reanims an anim_* track can also be a render track (SunFlower's
+            // head lives on track anim_idle). Filter by actual image cels, not by name.
+            if (!HasDrawableCel(track))
+                continue;
+            _layerTrackOrder.Add(trackIndex);
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var additive = pass == 1;
+                var layer = new ReanimTrackLayer
+                {
+                    Name = $"Track_{trackIndex:00}_{(additive ? "Add" : "Norm")}",
+                    OwnerPlayer = this,
+                    TrackIndex = trackIndex,
+                    AdditivePass = additive,
+                    Visible = false,
+                };
+                if (additive)
+                    layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                AddChild(layer);
+                layer.SetProcess(false);
+                _trackLayers.Add(layer);
+            }
+        }
     }
 
-    /// <summary>Keep the additive pass at the same pose as this player without advancing it.</summary>
+    private bool HasDrawableCel(ReanimTrack track)
+    {
+        foreach (var frame in track.Frames)
+        {
+            if (Mathf.RoundToInt(frame.F) >= 0 && !string.IsNullOrEmpty(frame.Image) &&
+                _definition?.GetTexture(frame.Image) != null)
+                return true;
+        }
+        return false;
+    }
+
+    private void SetTrackLayersActive(bool active)
+    {
+        if (_layersActive == active)
+            return;
+        _layersActive = active;
+        foreach (var layer in _trackLayers)
+        {
+            layer.Visible = active;
+            layer.SetProcess(active);
+        }
+        QueueRedraw();
+    }
+
+    /// <summary>Keep the inline per-track passes on the owner's current pose.</summary>
     private void SyncAdditivePass()
     {
-        var pass = _additivePass;
-        if (pass is null || _extraAdditive <= 0f || !GodotObject.IsInstanceValid(pass))
+        if (_extraAdditive <= 0f || _definition == null || _animation == null)
+        {
+            SetTrackLayersActive(false);
             return;
-        pass._definition = _definition;
-        pass._animation = _animation;
-        pass._cursor = _cursor;
-        pass._speed = _speed;
-        pass._loop = _loop;
-        pass._paused = _paused;
-        pass.IsPlaying = IsPlaying;
-        pass.IsFinished = IsFinished;
-        pass._overlayTransform = _overlayTransform;
-        pass.TruncateDisappearingFrames = TruncateDisappearingFrames;
-        pass._trackBlends = _trackBlends; // read-only mirror; the owner advances the blend ticks
-        pass._blendTickAccumulator = 0f;
-        pass.HiddenTracks.Clear();
-        foreach (var track in HiddenTracks)
-            pass.HiddenTracks.Add(track);
-        pass.TrackImageOverrides.Clear();
-        foreach (var pair in TrackImageOverrides)
-            pass.TrackImageOverrides[pair.Key] = pair.Value;
-        pass.QueueRedraw();
+        }
+        if (_trackLayers.Count == 0)
+            EnsureTrackLayers();
+        if (_trackLayers.Count == 0)
+            return;
+        SetTrackLayersActive(true);
+        foreach (var layer in _trackLayers)
+        {
+            if (GodotObject.IsInstanceValid(layer))
+                layer.QueueRedraw();
+        }
     }
 
     /// <summary>True while any track has an active StartBlend interpolation.</summary>
@@ -664,72 +699,94 @@ public partial class ReanimPlayer : Node2D
         LastDrawnPartCount = 0;
         if (_definition == null || _animation == null)
             return;
-
-        TextureFilter = TextureFilterEnum.Linear;
-        var (before, after, fraction) = CurrentPair();
-        var tint = Tint;
-        tint.A *= Mathf.Clamp(Opacity, 0f, 1f);
-        var drawn = 0;
-
-        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+        // While flash is active the ordered child track layers draw both the normal and
+        // the additive copy of each track. The owner itself must not draw an extra normal
+        // pass underneath them.
+        if (_layersActive && _trackLayers.Count > 0)
         {
-            var track = _definition.Tracks[trackIndex];
-            if (HiddenTracks.Contains(track.Name))
-                continue;
-
-            var frameBefore = track.Frames[before];
-            var frameAfter = track.Frames[after];
-            var f = frameBefore.F;
-            if (TruncateDisappearingFrames && frameBefore.F >= 0f && frameAfter.F < 0f && fraction > 0f)
-                f = -1f;
-            var cel = Mathf.RoundToInt(f);
-            if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image))
-                continue;
-
-            var info = _definition.GetTexture(frameBefore.Image);
-            if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
-                _definition.GetTexture(overrideSymbol) is { } overrideInfo)
-                info = overrideInfo;
-            if (info == null)
-                continue;
-
-            var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction);
-            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
-            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
-            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
-            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
-            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
-            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
-            // StartBlend: blend the new clip's pose toward the recorded old transform.
-            if (HasActiveBlend)
-                TryApplyBlend(trackIndex, cel, ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
-            alpha *= tint.A;
-            if (alpha <= 0.001f)
-                continue;
-
-            cel %= info.Columns;
-            if (cel < 0)
-                cel += info.Columns;
-
-            var rx = -Mathf.DegToRad(kx);
-            var ry = -Mathf.DegToRad(ky);
-            var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
-            var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
-            // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
-            // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
-            // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
-            var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
-
-            var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
-            var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
-            DrawSetTransformMatrix(OverlayTransform * quad);
-            DrawTextureRectRegion(info.Texture, destination, source,
-                new Color(tint.R, tint.G, tint.B, alpha));
-            drawn++;
+            LastDrawnPartCount = GetVisibleTrackNames().Count;
+            return;
         }
 
+        TextureFilter = TextureFilterEnum.Linear;
+        var drawn = 0;
+        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+        {
+            if (DrawTrackOn(this, trackIndex, additive: false))
+                drawn++;
+        }
         DrawSetTransformMatrix(Transform2D.Identity);
         LastDrawnPartCount = drawn;
+    }
+
+    internal int RenderTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
+        DrawTrackOn(layer, trackIndex, additive) ? 1 : 0;
+
+    /// <summary>
+    /// Draws one track on the given CanvasItem. Normal: original tint/alpha. Additive:
+    /// the same transform/alpha but the flat grey Reanimation::mExtraAdditiveColor on a
+    /// CanvasItemMaterial(Add), mirroring DrawTrack's immediate second quad.
+    /// </summary>
+    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive)
+    {
+        if (_definition == null || _animation == null)
+            return false;
+        var track = _definition.Tracks[trackIndex];
+        if (HiddenTracks.Contains(track.Name))
+            return false;
+
+        var (before, after, fraction) = CurrentPair();
+        var frameBefore = track.Frames[before];
+        var frameAfter = track.Frames[after];
+        var f = frameBefore.F;
+        if (TruncateDisappearingFrames && frameBefore.F >= 0f && frameAfter.F < 0f && fraction > 0f)
+            f = -1f;
+        var cel = Mathf.RoundToInt(f);
+        if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image))
+            return false;
+
+        var info = _definition.GetTexture(frameBefore.Image);
+        if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
+            _definition.GetTexture(overrideSymbol) is { } overrideInfo)
+            info = overrideInfo;
+        if (info == null)
+            return false;
+
+        var tint = Tint;
+        var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction) * tint.A * Mathf.Clamp(Opacity, 0f, 1f);
+        var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
+        var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
+        var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
+        var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
+        var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
+        var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
+        // StartBlend: blend the new clip's pose toward the recorded old transform.
+        if (HasActiveBlend)
+            TryApplyBlend(trackIndex, cel, ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
+        if (alpha <= 0.001f)
+            return false;
+
+        cel %= info.Columns;
+        if (cel < 0)
+            cel += info.Columns;
+
+        var rx = -Mathf.DegToRad(kx);
+        var ry = -Mathf.DegToRad(ky);
+        var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
+        var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
+        // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
+        // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
+        // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
+        var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+        var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
+        var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
+        canvas.DrawSetTransformMatrix(OverlayTransform * quad);
+        var color = additive
+            ? new Color(_extraAdditive, _extraAdditive, _extraAdditive, alpha)
+            : new Color(tint.R, tint.G, tint.B, alpha);
+        canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
+        canvas.DrawSetTransformMatrix(Transform2D.Identity);
+        return true;
     }
 
     private (int Before, int After, float Fraction) CurrentPair()
@@ -753,5 +810,28 @@ public partial class ReanimPlayer : Node2D
         var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
         var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
         return new Transform2D(xAxis, yAxis, new Vector2(x, y));
+    }
+}
+
+/// <summary>
+/// One track pass inside ReanimPlayer's inline additive drawing. Layers are siblings in
+/// exact Reanimation::DrawTrack order (normal, additive for each track), so an additive
+/// copy is still occluded by every later normal track exactly like the original.
+/// </summary>
+internal partial class ReanimTrackLayer : Node2D
+{
+    public ReanimPlayer OwnerPlayer = null!;
+    public int TrackIndex;
+    public bool AdditivePass;
+
+    public override void _Process(double delta)
+    {
+        _ = delta;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        OwnerPlayer?.RenderTrackLayer(this, TrackIndex, AdditivePass);
     }
 }

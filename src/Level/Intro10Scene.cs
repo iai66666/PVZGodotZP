@@ -596,6 +596,18 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _ = worldY;
     }
 
+    // Intro10 is the retail non-interactive cutscene board: no collectible coins are spawned.
+    public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY, float groundY, float startScale)
+    {
+        _ = value;
+        _ = centerX;
+        _ = centerY;
+        _ = velocityX;
+        _ = velocityY;
+        _ = groundY;
+        _ = startScale;
+    }
+
     // ------------------------------------------------------------------ selftest
 
     private void Check(string label, bool condition, string? detail = null)

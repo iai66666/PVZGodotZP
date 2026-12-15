@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/SeedPacketR21Probe.cs" id="1_r21"]
+
+[node name="SeedPacketR21Probe" type="Node"]
+script = ExtResource("1_r21")

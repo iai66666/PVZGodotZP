@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Godot;
+using PVZGodotZP.Data;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -47,6 +48,12 @@ public sealed class UserProfile
     public List<string> Unlocks { get; set; } = new();
     public bool AdventureFinished { get; set; }
 
+    /// <summary>
+    /// 已购买的卡槽升级档数（原版 PlayerInfo::mPurchases[STORE_ITEM_PACKET_UPGRADE]，正常 0..4）。
+    /// SeedChooserPolicy 的有效槽上限 = min(seedBank.capacity, 6 + Purchases)。旧档缺省为 0。
+    /// </summary>
+    public int Purchases { get; set; }
+
     /// <summary>Roster id (original PlayerInfo::mId / user{id}.dat). 0 for unmanaged objects.</summary>
     public int Id { get; set; }
 
@@ -67,6 +74,7 @@ public sealed class UserProfile
         Level = Level,
         Unlocks = new List<string>(Unlocks ?? new List<string>()),
         AdventureFinished = AdventureFinished,
+        Purchases = Purchases,
         Id = Id,
         UseSeq = UseSeq,
         MidlevelResume = MidlevelResume?.Clone(),
@@ -285,6 +293,7 @@ public static class UserProfileStore
         profile.Level = record.Level;
         profile.Unlocks = new List<string>(record.Unlocks);
         profile.AdventureFinished = record.AdventureFinished;
+        profile.Purchases = record.Purchases;
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
         profile.MidlevelResume = record.MidlevelResume?.Clone();
@@ -802,6 +811,12 @@ public static class UserProfileStore
         if (level != profile.Level)
         {
             profile.Level = level;
+            changed = true;
+        }
+        var purchases = Mathf.Clamp(profile.Purchases, 0, SeedChooserPolicy.MaxPurchasedSlots);
+        if (purchases != profile.Purchases)
+        {
+            profile.Purchases = purchases;
             changed = true;
         }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

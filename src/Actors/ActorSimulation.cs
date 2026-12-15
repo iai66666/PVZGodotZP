@@ -248,9 +248,10 @@ public static class ActorSimulation
             return;
         if (host.Rng.NextBelow(5) != 0)
             return;
-        var damage = actor.Definition.LegacyIndex == 0x13 ? 10 : 1;
-        if (actor.MaxHealth >= 500)
-            damage = 3;
+        // High-body-health zombies (Yeti 1350, Gargantuar 3000, ...) bleed 3; others bleed 1.
+        // The old Yeti-only legacyIndex==0x13 ? 10 branch was always overwritten by the
+        // MaxHealth >= 500 rule for the catalog's Yeti (body 1350), so it was dead.
+        var damage = actor.MaxHealth >= 500 ? 3 : 1;
         ApplyDamage(actor, damage, DamageKind.Normal, host);
     }
 

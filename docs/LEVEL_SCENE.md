@@ -19,7 +19,7 @@ Intro(街道/房屋相机) → 可选选卡(等待) → LawnLay(铺草) → 可�
 | `src/Level/ActorSceneBridge.cs` | actor-runtime 适配器：Actor.Spawn、Tick、伤害/查询、预览/战斗同路径 |
 | `src/Level/LevelAudioBridge.cs` | 全局 AudioDirector 薄桥（不 new 场景内 BGM player） |
 | `src/Level/LevelAssets.cs` | 复用 startup_slice：MenuAssets/ReanimAssetLibrary/StartupStrings |
-| `src/Level/LevelSceneRoute.cs` | 过渡期路由：所有关卡 → LevelScene；1-1 完整流程，其余显示“重建中” |
+| `src/Level/LevelSceneRoute.cs` | 能力路由（编入 Core）：`schemaVersion>=3`、handler 已实现且解释器可编译成 `LevelPlan` 才进完整流程；无关卡 ID 白名单，v2 仍可加载但显示“重建中” |
 | `src/Data/LevelSceneMath.cs` | 纯 C# 相机/街道/铺草/推车锚点/阳光反馈常量（Core 测试覆盖） |
 | `src/Data/Levels/1-1.json` | schema v3 数据（相机/街道/铺草/chooser/ready/音乐） |
 
@@ -157,7 +157,7 @@ dotnet test tests\PVZGodotZP.Core.Tests\PVZGodotZP.Core.Tests.csproj
 
 ## 9. 边界
 
-- 旧 BattleScene/Simulation 已删除；`LevelSceneRoute` 只实现 1-1，其余关卡进入 LevelScene 后显示“关卡重建中”，没有旧入口。
+- 旧 BattleScene/Simulation 已删除；`LevelSceneRoute` 由数据能力派生（v3 + implemented handler + 可解释），不再有 ID 白名单。v2 的 1-3..5-10 以及未实现 handler 的关卡进入 LevelScene 后显示“关卡重建中”。
 - 选卡 UI 是程序化简化面板，不是原版 Selector 美术；1-1 不使用。
 - 战斗只覆盖 1-1 的 P_01/Z_01；其余植物/僵尸组件虽在 actors.json，但未逐关接入。
 - 出怪/阳光/冷却公式来自数据与已知常量；逐帧 source 校准留给后续。

@@ -131,10 +131,7 @@
   "ui": {
     "label": "Level 1-1",
     "labelArt": "level_label_1_1.png",
-    "labelArtMeter": "level_label_1_1_meter.png",
-    "cardPackets": {
-      "PEASHOOTER": "packet_peashooter_cn.png"
-    }
+    "labelArtMeter": "level_label_1_1_meter.png"
   },
   "presentation": {
     "background": "background1unsodded.jpg",
@@ -172,7 +169,6 @@
     },
     "streetZombies": {
       "type": "Z_01",
-      "count": 5,
       "gridColumns": 5,
       "gridRows": 5,
       "originX": 830,
@@ -252,9 +248,6 @@
         "order": 1
       }
     ]
-  },
-  "chooser": {
-    "enabled": false
   },
   "readySetPlant": {
     "enabled": true,

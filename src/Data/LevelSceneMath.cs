@@ -149,10 +149,25 @@ public static class LevelSceneMath
     /// <summary>街道预览僵尸的一次落点（舞台坐标）。</summary>
     public readonly record struct StreetZombieSlot(int Column, int Row, float X, float Y);
 
+    /// <summary>原版街道预览网格禁格（CanZombieGoInGridSpot: gridX==4 && gridY==0）。</summary>
+    public const int StreetForbiddenColumn = 4;
+    public const int StreetForbiddenRow = 0;
+
+    /// <summary>可放置街道预览的实际格数（5x5 原版为 24 格）。</summary>
+    public static int StreetGridCellCount(int gridColumns, int gridRows)
+    {
+        if (gridColumns <= 0 || gridRows <= 0)
+            throw new ArgumentException("street grid must be positive");
+        var blocked = StreetForbiddenColumn < gridColumns && StreetForbiddenRow < gridRows ? 1 : 0;
+        return gridColumns * gridRows - blocked;
+    }
+
     /// <summary>
     /// 原版 CutScene::PlaceStreetZombies / PlaceAZombie 的落点公式：
-    /// x = gridX*56 + 830 (+Rand(15))，y = gridY*90 + 70 (+odd 列 30) (+Rand(15))。
-    /// 同一 5x5 网格内不重复取格；顺序由传入 RNG 决定，便于回放。
+    /// 在 5x5 网格（禁 (4,0)，共 24 格）里用一次 Rand(available.Count) 均匀抽格，不重复；
+    /// x = gridX*56 + 830 + Rand(15)，y = gridY*90 + 70 (+奇数列 30) + Rand(15)。
+    /// 随机顺序同原版：先抽格，再加 Y 抖动 Rand(jitterY)，再加 X 抖动 Rand(jitterX)。
+    /// 同一个 RNG 种子/状态回放一致。
     /// </summary>
     public static List<StreetZombieSlot> CreateStreetZombieSlots(
         int count,
@@ -173,12 +188,15 @@ public static class LevelSceneMath
             throw new ArgumentException("street grid must be positive");
         }
 
-        count = Math.Clamp(count, 0, gridColumns * gridRows);
-        var available = new List<(int X, int Y)>(gridColumns * gridRows);
+        var availableCells = StreetGridCellCount(gridColumns, gridRows);
+        count = Math.Clamp(count, 0, availableCells);
+        var available = new List<(int X, int Y)>(availableCells);
         for (var x = 0; x < gridColumns; x++)
         {
             for (var y = 0; y < gridRows; y++)
             {
+                if (x == StreetForbiddenColumn && y == StreetForbiddenRow)
+                    continue;
                 available.Add((x, y));
             }
         }
@@ -189,8 +207,8 @@ public static class LevelSceneMath
             var pick = rng.NextBelow(available.Count);
             var (gridX, gridY) = available[pick];
             available.RemoveAt(pick);
-            var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
             var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
+            var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
             var x = originX + gridX * stepX + jitterOffsetX;
             var y = originY + gridY * stepY + (gridX % 2 == 1 ? oddColumnYOffset : 0) + jitterOffsetY;
             slots.Add(new StreetZombieSlot(gridX, gridY, x, y));

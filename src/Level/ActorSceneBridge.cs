@@ -350,7 +350,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void SunRequest(ActorInstance source, int value, float x, float y)
     {
-        _host?.SpawnSun(value, x, y);
+        // Coin::CoinInitialize COIN_MOTION_FROM_PLANT (GOTY Coin.cpp:330-335): three shared-RNG
+        // draws in this order: mVelY=-1.7-RandFloat(1.7), mVelX=-0.4+RandFloat(0.8),
+        // mGroundY=mPosY+15+Rand(20). Our x/y is the Sun reanim centre, so the top-left shift
+        // cancels in the centre-space ground target (y+15+Rand). startScale=0.4.
+        var velocityY = -1.7f - (float)Rng.NextFloatRange(1.7);
+        var velocityX = -0.4f + (float)Rng.NextFloatRange(0.8);
+        var groundY = y + 15f + Rng.NextBelow(20);
+        _host?.SpawnProducedSun(value, x, y, velocityX, velocityY, groundY, SunCoinRules.PlantInitialScale);
         _host?.Report(new ActorSceneEvent("sun", (int)source.Handle, value, $"{x:F1},{y:F1}"));
     }
 

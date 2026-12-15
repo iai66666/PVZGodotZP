@@ -107,6 +107,14 @@ public abstract partial class ActorSprite : Node2D
                                        ?? "anim_all";
             Companion = CreatePlayer(companionDefinition, companionAnimation, "Companion");
             Companion.ZIndex = companion.Behind ? -1 : 1;
+            // Original ZombieInitialize: aFlagReanim->PlayReanim("Zombie_flag", LOOP, 0, 15.0f).
+            // ReanimPlayer advances by definition.Fps * Speed; store the ratio for the
+            // explicit PlayReanim rate. Cursor advancement is driven once per 100 Hz tick
+            // by ZombieActor.OnSimulationTick, never by render delta.
+            if (companion.RateFps > 0f && companionDefinition.Fps > 0f)
+                Companion.Speed = companion.RateFps / companionDefinition.Fps;
+            if (companion.ArmDropImage is { } imageSwap)
+                library.RegisterImageAlias(companionDefinition, imageSwap.ImageSymbol, imageSwap.ImageFile);
             AddChild(Companion);
         }
 
@@ -185,12 +193,7 @@ public abstract partial class ActorSprite : Node2D
                 : Body.GetAttachOverlayTransform(_attachmentTrack, _headBaseFrame);
         }
 
-        if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)
-        {
-            Companion.OverlayTransform = string.IsNullOrWhiteSpace(companionSpec.AttachTrack)
-                ? Transform2D.Identity
-                : Body.GetAttachOverlayTransform(companionSpec.AttachTrack);
-        }
+        UpdateCompanionAttachment();
 
         // One-shot head shooting returns to the idle head animation when it finishes.
         if (_shootPlaying && (Head is { IsFinished: true } || (Head is null && Body is { IsFinished: true })))
@@ -636,11 +639,63 @@ public abstract partial class ActorSprite : Node2D
                 : Body.GetAttachOverlayTransform(_attachmentTrack, _headBaseFrame);
         }
 
-        if (Companion is not null && _visual?.Companion is { } companionSpec && Body is not null)
+        UpdateCompanionAttachment();
+    }
+
+    /// <summary>
+    /// Attached reanims use the body track delta current * inverse(base pose). FLAG_ZOMBIE
+    /// sets the body reanim's mFrameBasePose=0 (Zombie.cpp:595), so the base pose is
+    /// global frame 0 even while anim_walk2 / anim_eat starts at a later frame.
+    /// </summary>
+    private void UpdateCompanionAttachment()
+    {
+        if (Companion is null || _visual?.Companion is not { } companionSpec || Body is null)
+            return;
+        if (string.IsNullOrWhiteSpace(companionSpec.AttachTrack))
+            Companion.OverlayTransform = Transform2D.Identity;
+        else if (companionSpec.AttachBaseFrame >= 0)
+            Companion.OverlayTransform = Body.GetAttachOverlayTransform(
+                companionSpec.AttachTrack, companionSpec.AttachBaseFrame);
+        else
+            Companion.OverlayTransform = Body.GetAttachOverlayTransform(companionSpec.AttachTrack);
+    }
+
+    /// <summary>DropFlag removes the attached flag reanimation (RemoveReanimation) for good.</summary>
+    public void SetCompanionVisible(bool visible)
+    {
+        if (Companion is not null)
+            Companion.Visible = visible;
+    }
+
+    /// <summary>SetupReanimForLostArm for FLAG_ZOMBIE: swap the attached Zombie_flag art to flag3.</summary>
+    public bool ApplyCompanionArmDropImage()
+    {
+        if (Companion is null || _visual?.Companion?.ArmDropImage is not { } swap)
+            return false;
+        return Companion.SetTrackImageOverride(swap.Track, swap.ImageSymbol);
+    }
+
+    /// <summary>
+    /// ReanimShowPrefix(prefix, RENDER_GROUP_NORMAL): un-hide all matching body/head tracks.
+    /// Used by DropFlag to restore anim_innerarm1..3 when the flag-holding arm is removed.
+    /// </summary>
+    public void ShowTracksWithPrefix(IEnumerable<string>? prefixes)
+    {
+        if (prefixes is null)
+            return;
+        foreach (var prefix in prefixes)
         {
-            Companion.OverlayTransform = string.IsNullOrWhiteSpace(companionSpec.AttachTrack)
-                ? Transform2D.Identity
-                : Body.GetAttachOverlayTransform(companionSpec.AttachTrack);
+            if (string.IsNullOrWhiteSpace(prefix))
+                continue;
+            foreach (var track in EnumerateTrackNames(Body))
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    ShowTrack(track);
+            foreach (var track in EnumerateTrackNames(Head))
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    ShowTrack(track);
+            foreach (var track in EnumerateTrackNames(Companion))
+                if (track.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    ShowTrack(track);
         }
     }
 

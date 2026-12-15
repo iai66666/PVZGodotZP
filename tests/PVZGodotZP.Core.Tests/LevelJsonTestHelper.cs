@@ -144,7 +144,7 @@ internal static class LevelJsonTestHelper
                 ["order"] = 1,
             }),
         };
-        level["chooser"] = new JsonObject { ["enabled"] = false };
+        level["chooser"] = new JsonObject { ["policy"] = "unlock-count" };
         level["readySetPlant"] = new JsonObject
         {
             ["enabled"] = false,

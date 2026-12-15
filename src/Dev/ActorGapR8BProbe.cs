@@ -232,19 +232,26 @@ public partial class ActorGapR8BProbe : Node2D
             $"body additive strength {body.ExtraAdditiveStrength:F4} != 75/255 ({expectedStrength:F4})");
         Check(Math.Abs(head.ExtraAdditiveStrength - expectedStrength) < 0.0005f,
             $"head additive strength {head.ExtraAdditiveStrength:F4} != 75/255");
-        Check(body.HasExtraAdditivePass && head.HasExtraAdditivePass, "additive ReanimPlayer pass should be visible after chew");
-        var pass = body.GetNodeOrNull<ReanimPlayer>("ExtraAdditivePass");
-        Check(pass is not null && pass.Visible, "ExtraAdditivePass child missing/hidden");
-        var material = pass?.Material as CanvasItemMaterial;
-        Check(material is { BlendMode: CanvasItemMaterial.BlendModeEnum.Add }, "additive pass is not CanvasItemMaterial Add");
-        if (pass is not null)
-        {
-            Check(Math.Abs(pass.Modulate.R - expectedStrength) < 0.0005f &&
-                  Math.Abs(pass.Modulate.G - expectedStrength) < 0.0005f &&
-                  Math.Abs(pass.Modulate.B - expectedStrength) < 0.0005f,
-                $"additive pass Modulate {pass.Modulate} != gray {expectedStrength:F4}");
-            Check(!pass.AutoAdvance, "additive pass must not advance independently");
-        }
+        Check(body.HasExtraAdditivePass && head.HasExtraAdditivePass, "inline additive layers should be active after chew");
+        Check(body.GetNodeOrNull<ReanimPlayer>("ExtraAdditivePass") is null,
+            "whole-model ExtraAdditivePass child must not exist (it overlaid later normal tracks)");
+        Check(body.InlineAdditiveLayerCount > 0 && body.InlineAdditiveLayerCount == body.AdditiveLayerTrackOrder.Count * 2,
+            $"inline additive must be ordered normal/additive pairs (layers={body.InlineAdditiveLayerCount}, tracks={body.AdditiveLayerTrackOrder.Count})");
+        var firstTrack = body.AdditiveLayerTrackOrder[0];
+        var normalLayer = body.GetNodeOrNull<CanvasItem>($"Track_{firstTrack:00}_Norm");
+        var additiveLayer = body.GetNodeOrNull<CanvasItem>($"Track_{firstTrack:00}_Add");
+        Check(normalLayer is not null && normalLayer.Visible && additiveLayer is not null && additiveLayer.Visible,
+            "first normal/additive track-layer pair is missing or hidden");
+        Check(body.GetChild(body.GetChildCount() - 2) == body.GetNodeOrNull<CanvasItem>($"Track_{body.AdditiveLayerTrackOrder[^1]:00}_Norm") &&
+              body.GetChild(body.GetChildCount() - 1) == body.GetNodeOrNull<CanvasItem>($"Track_{body.AdditiveLayerTrackOrder[^1]:00}_Add"),
+            "normal/additive layers are not interleaved in track order");
+        var material = additiveLayer?.Material as CanvasItemMaterial;
+        Check(material is { BlendMode: CanvasItemMaterial.BlendModeEnum.Add }, "additive layer is not CanvasItemMaterial Add");
+        Check(normalLayer?.Material is null, "normal track layer must use default mix material");
+        var ordered = true;
+        for (var i = 1; i < body.AdditiveLayerTrackOrder.Count; i++)
+            ordered &= body.AdditiveLayerTrackOrder[i - 1] < body.AdditiveLayerTrackOrder[i];
+        Check(ordered, "additive layer track order is not ascending original track index");
 
         // 10 ticks later: countdown 15 -> gray 45/255, then 25 ticks -> 0 / hidden.
         for (var tick = 1; tick <= 10; tick++)
@@ -263,7 +270,8 @@ public partial class ActorGapR8BProbe : Node2D
         Check(actor.State.EatenFlashCountdown == 0, $"flash countdown after 25 ticks {actor.State.EatenFlashCountdown} != 0");
         Check(body.ExtraAdditiveStrength == 0f && !body.HasExtraAdditivePass,
             $"additive flash should be off at countdown 0 (strength={body.ExtraAdditiveStrength}, visible={body.HasExtraAdditivePass})");
-        Check(pass is not null && !pass.Visible, "ExtraAdditivePass should be hidden after flash expires");
+        Check(additiveLayer is not null && !additiveLayer.Visible && normalLayer is not null && !normalLayer.Visible,
+            "inline additive/normal track layers should be hidden after flash expires");
 
         // Eat the remaining 296 HP at 4 per chew: the very last chew must hide and remove.
         var bites = 0;

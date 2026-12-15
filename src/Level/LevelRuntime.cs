@@ -2,6 +2,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
 
 namespace PVZGodotZP.Level;
 
@@ -82,7 +83,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Node2D entityLayer,
         uint seed = 20261213,
         string playerName = "Player",
-        bool deferStartupAudio = false)
+        bool deferStartupAudio = false,
+        SeedChooserProfile? chooserProfile = null,
+        SeedChooserPolicyKind? chooserPolicy = null)
     {
         _deferResumeAudio = deferStartupAudio;
         Data = data;
@@ -93,6 +96,25 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Bridge = bridge;
         _seed = seed;
         _rng = new Mt19937(seed);
+        // 选卡策略（默认 unlock-count；可切 first-time）：由存档快照在运行时派生，
+        // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
+        _chooserDecision = chooserProfile != null
+            ? SeedChooserPolicy.Evaluate(data, definition, chooserProfile, chooserPolicy)
+            : SeedChooserPolicy.LegacyDecision(data, definition, plan);
+        _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
+            ? _chooserDecision.AutoSeeds
+            : _chooserDecision == null
+                ? plan.Cards.Select(card => card.SeedId).ToArray()
+                : Array.Empty<string>();
+        if (_chooserDecision != null)
+        {
+            GD.Print($"LEVEL chooser decision policy={_chooserDecision.PolicyName} show={_chooserDecision.ShowChooser} " +
+                     $"available={_chooserDecision.AvailableCount} cap={_chooserDecision.EffectiveCapacity} " +
+                     $"baseCap={_chooserDecision.BaseCapacity} purchases={_chooserDecision.Purchases} " +
+                     $"required={_chooserDecision.Required} retailAvailable={_chooserDecision.RetailSeedsAvailable} " +
+                     $"pool=[{string.Join(",", _chooserDecision.Pool)}] auto=[{string.Join(",", _autoCardSeedIds)}] " +
+                     $"reason={_chooserDecision.Reason}");
+        }
         Bridge.Initialize(entityLayer, this);
 
         var intro = definition.Intro;
@@ -111,16 +133,25 @@ public sealed partial class LevelRuntime : IActorSceneHost
             ? string.Empty
             : assets.PlayerHouse(playerName);
 
-        if (intro?.StreetZombies is { Count: > 0 } street)
+        if (intro?.StreetZombies is { } street)
         {
-            StreetSlots = LevelSceneMath.CreateStreetZombieSlots(
-                street.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
-                street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                _rng);
-            SpawnPreviewActors(street);
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed);
+            if (StreetPreview.Count > 0)
+            {
+                StreetSlots = LevelSceneMath.CreateStreetZombieSlots(
+                    StreetPreview.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
+                    street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
+                    _rng);
+                SpawnPreviewActors(street);
+            }
+            else
+            {
+                StreetSlots = Array.Empty<LevelSceneMath.StreetZombieSlot>();
+            }
         }
         else
         {
+            StreetPreview = null;
             StreetSlots = Array.Empty<LevelSceneMath.StreetZombieSlot>();
         }
 
@@ -151,6 +182,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public uint Seed => _seed;
 
     public IReadOnlyList<LevelSceneMath.StreetZombieSlot> StreetSlots { get; }
+    public StreetPreviewPlan? StreetPreview { get; }
     public IReadOnlyList<ActorSceneHandle> PreviewHandles => _previewHandles;
     public IReadOnlyList<ActorProjectileRequest> ProjectileRequests => _projectileRequests;
     public IReadOnlyList<ActorSceneEvent> ActorEvents => _actorEvents;
@@ -164,7 +196,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int LawnEndTick => _lawnEndTick;
     public int ReadySetPlantStartTick => _readyStartTick;
     public int BattleStartTick => _battleStartTick;
-    public bool ChooserEnabled => Definition.Chooser is { Enabled: true } || Plan.CardSelection == CardSelectionMode.Chooser;
+    public bool ChooserEnabled => _chooserDecision is { ShowChooser: true };
+    /// <summary>本次运行时的选卡判定（策略/池/目标张数/自动卡）；null 仅出现在旧的无存档回退路径。</summary>
+    public SeedChooserDecision? ChooserDecision => _chooserDecision;
+    public IReadOnlyList<string> ChooserPoolSeedIds => _chooserDecision?.Pool ?? Array.Empty<string>();
+    public int ChooserRequiredCount => _chooserDecision is { ShowChooser: true } decision ? decision.Required : 0;
+    /// <summary>不选卡时自动装入卡槽的植物（选卡模式为空，确认选择后走 ChooserSelected）。</summary>
+    public IReadOnlyList<string> AutoCardSeedIds => _autoCardSeedIds;
     public bool ReadySetPlantEnabled => Definition.ReadySetPlant is { Enabled: true };
     public bool HasSod => Definition.Lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
     public bool BattleMusicStarted => _battleMusicStarted;
@@ -177,6 +215,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public IReadOnlyList<string> ChooserSelected => _chooserSelected;
 
     private readonly List<string> _chooserSelected = new();
+    private readonly SeedChooserDecision? _chooserDecision;
+    private readonly IReadOnlyList<string> _autoCardSeedIds;
     private readonly List<BattleCardState> _battleCards = new();
     private readonly List<SunToken> _suns = new();
     private readonly List<BattleProjectile> _projectiles = new();
@@ -926,6 +966,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} " +
                  $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
                  $"hideTracks={street.HideTracks.Count}");
+        GD.Print($"LEVEL street preview layout seed={_seed} count={StreetSlots.Count} " +
+                 $"source={(StreetPreview?.IsDataOverride == true ? "override" : "waves")} " +
+                 $"candidates={StreetPreview?.CandidateCount}/{StreetPreview?.TotalCandidateCount} " +
+                 $"slots=[{string.Join(";", StreetSlots.Select(slot => $"({slot.Column},{slot.Row})@{slot.X},{slot.Y}"))}]");
     }
 
     /// <summary>Independent deterministic stream per level + street preview slot.</summary>
@@ -1035,9 +1079,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
         else
         {
-            foreach (var card in Plan.Cards)
+            // 自动模式带入策略给出的全部 available（普通新档 1-1=[PEASHOOTER], 1-2=[PEASHOOTER,SUNFLOWER]）。
+            // 策略判定进入选卡但未选择时 _autoCardSeedIds 为空，不再回落到静态快照卡。
+            foreach (var seedId in _autoCardSeedIds)
             {
-                AddBattleCard(index++, card.SeedId);
+                AddBattleCard(index++, seedId);
             }
         }
 
@@ -1259,7 +1305,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         for (var i = 0; i < _suns.Count; i++)
         {
             var sun = _suns[i];
-            if (sun.Collected)
+            if (sun.Collected || sun.FadeTicks > 0)
                 continue;
             if (new Vector2(sun.X, sun.Y).DistanceTo(position) > 34f)
                 continue;
@@ -1274,9 +1320,22 @@ public sealed partial class LevelRuntime : IActorSceneHost
         return false;
     }
 
+    /// <summary>Static grounded sun for tests/demo hooks; X/Y are the Sun reanim centre.</summary>
     public void SpawnSun(int value, float worldX, float worldY)
     {
-        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false));
+        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
+            0f, 1f, FromPlant: false, Grounded: true, FadeTicks: 0));
+    }
+
+    /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.</summary>
+    public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
+        float groundY, float startScale)
+    {
+        _suns.Add(new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
+            Falling: false, Collected: false, VelocityX: velocityX, Scale: startScale,
+            FromPlant: true, Grounded: false, FadeTicks: 0));
+        GD.Print($"LEVEL plant sun spawn value={value} x={centerX:F1} y={centerY:F1} " +
+                 $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={startScale:F2}");
     }
 
     private void UpdateBattle()
@@ -1387,39 +1446,105 @@ public sealed partial class LevelRuntime : IActorSceneHost
         for (var i = _suns.Count - 1; i >= 0; i--)
         {
             var sun = _suns[i];
+            // Coin::Update order: fading -> collected flight -> fall/motion. Once mFadeCount is
+            // active only UpdateFade runs (no motion, no extra disappear increments).
+            if (sun.FadeTicks > 0)
+            {
+                sun = sun with { FadeTicks = sun.FadeTicks - 1 };
+                if (sun.FadeTicks <= 0)
+                {
+                    _suns.RemoveAt(i);
+                    continue;
+                }
+                _suns[i] = sun;
+                continue;
+            }
             if (sun.Collected)
             {
+                // Coin::UpdateCollected: both axes move abs(delta)/21 toward the seed-bank sun
+                // icon; money is credited only after the pre-move distance is < 8 px.
                 var dx = SunCollectTarget.X - sun.X;
                 var dy = SunCollectTarget.Y - sun.Y;
                 var distance = MathF.Sqrt(dx * dx + dy * dy);
-                if (distance < 8f)
+                if (distance < SunCoinRules.CollectArriveDistance)
                 {
                     _battleSun += sun.Value;
                     _suns.RemoveAt(i);
                     SunCollectedCount++;
                     continue;
                 }
-                _suns[i] = sun with { X = sun.X + dx / 21f, Y = sun.Y + dy / 21f };
+                _suns[i] = sun with
+                {
+                    X = sun.X + dx / SunCoinRules.CollectStepDivisor,
+                    Y = sun.Y + dy / SunCoinRules.CollectStepDivisor,
+                };
                 continue;
             }
             if (sun.Falling)
             {
-                var y = sun.Y + (sun.VelocityY <= 0f ? 0.67f : sun.VelocityY);
+                // COIN_MOTION_FROM_SKY: constant mVelY=0.67 until mGroundY (existing sky token
+                // coordinates are kept; produced suns below use original COIN_MOTION_FROM_PLANT).
+                var y = sun.Y + (sun.VelocityY <= 0f ? SunCoinRules.SkyVelocityY : sun.VelocityY);
                 if (y >= sun.TargetY)
-                    sun = sun with { Y = sun.TargetY, Falling = false };
+                    sun = sun with { Y = sun.TargetY, Falling = false, Grounded = true };
                 else
                     sun = sun with { Y = y };
-            }
-            else
-            {
-                sun = sun with { Age = sun.Age + 1 };
-            }
-
-            if (!sun.Falling && sun.Age > 750)
-            {
-                _suns.RemoveAt(i);
+                _suns[i] = sun;
                 continue;
             }
+            if (sun.FromPlant && !sun.Grounded)
+            {
+                // Coin::UpdateFall COIN_MOTION_FROM_PLANT (GOTY Coin.cpp:497-520,594-605):
+                //   if (posY+velY < groundY) { posY+=velY; velY+=0.09; posX+=velX;
+                //     clamp at BOARD_WIDTH-60 / 0 and reflect velX = ±(0.4+RandFloat(0.4)); }
+                //   else { posY=groundY; posX=round(posX); }
+                //   if (scale < 1) scale += 0.02 else scale=1;  (start 0.4 from CoinInitialize)
+                // SunToken uses reanim centre = coin top-left + (30,30), so X clamp is 30..770.
+                if (sun.Y + sun.VelocityY < sun.TargetY)
+                {
+                    var nextY = sun.Y + sun.VelocityY;
+                    var nextVy = sun.VelocityY + SunCoinRules.PlantGravity;
+                    var nextX = sun.X + sun.VelocityX;
+                    var nextVx = sun.VelocityX;
+                    const float minCenterX = SunCoinRules.SunCenterOffset;
+                    const float maxCenterX = 800f - SunCoinRules.CoinSize + SunCoinRules.SunCenterOffset;
+                    if (nextX > maxCenterX)
+                    {
+                        nextX = maxCenterX;
+                        nextVx = -SunCoinRules.PlantBounceMin - (float)_rng.NextFloatRange(SunCoinRules.PlantBounceRange);
+                    }
+                    else if (nextX < minCenterX)
+                    {
+                        nextX = minCenterX;
+                        nextVx = SunCoinRules.PlantBounceMin + (float)_rng.NextFloatRange(SunCoinRules.PlantBounceRange);
+                    }
+                    sun = sun with { X = nextX, Y = nextY, VelocityX = nextVx, VelocityY = nextVy };
+                }
+                else
+                {
+                    var landingX = MathF.Round(sun.X);
+                    sun = sun with { X = landingX, Y = MathF.Round(sun.TargetY), Grounded = true, Age = 0 };
+                }
+                if (sun.Scale < SunCoinRules.PlantFinalScale)
+                    sun = sun with
+                    {
+                        Scale = MathF.Min(SunCoinRules.PlantFinalScale, sun.Scale + SunCoinRules.PlantScaleStep),
+                    };
+                _suns[i] = sun;
+                continue;
+            }
+
+            // Grounded sun: Coin::UpdateFall's mDisappearCounter++ after mHitGround. Scale
+            // growth for FROM_PLANT keeps running after it lands. At 750 ticks StartFade()
+            // sets mFadeCount=15; the fade runs on the following ticks (above).
+            sun = sun with { Age = sun.Age + 1 };
+            if (sun.FromPlant && sun.Scale < SunCoinRules.PlantFinalScale)
+                sun = sun with
+                {
+                    Scale = MathF.Min(SunCoinRules.PlantFinalScale, sun.Scale + SunCoinRules.PlantScaleStep),
+                };
+            if (sun.Age >= SunCoinRules.SunDisappearTicks)
+                sun = sun with { FadeTicks = SunCoinRules.SunFadeTicks };
             _suns[i] = sun;
         }
 
@@ -1615,7 +1740,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// 原版 Board::UpdateZombieSpawning 的波次节奏（1.0.0.1051 §7）：
     /// huge-wave 警告冻结倒计时；上一波剩余血降到 rand(0.5,0.65)*本波血 之后，
     /// 只要已过 400 tick 就把倒计时压到 200 tick（“不拖”的动态提前），
-    /// 否则普通波 2500+Rand(600)、旗帜波之后 4500。每 tick 顺序与原版一致：
+    /// 否则普通波 2500+Rand(600)、下一波是旗帜波时 4500。每 tick 顺序与原版一致：
     /// 警告 → 倒计时-- → 血量提前 → 5 tick 触发 → 0 生成。
     /// </summary>
     private void UpdateWaves()
@@ -1744,7 +1869,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void SpawnWave(int waveIndex)
     {
-        var typeIndices = BuildWaveZombieTypes(waveIndex);
+        // Single shared wave-composition path: per-wave JSON budget, weighted pick with
+        // FirstAllowedWave / affordability / MaxZombiesPerWave, and no zombie-type-0 fallback.
+        // Composition happens here, before spawn RNG below, so fixed-seed runs keep the same
+        // RNG interleaving as before (for 1-1/1-2 each pick still consumes exactly one draw).
+        var typeIndices = WaveBudgetComposer.ComposeWave(Plan.Waves, Data, _rng, waveIndex);
         var spawned = new List<int>(typeIndices.Count);
         // Board::SpawnZombieWave: flag-wave zombies spawn +40 px further right
         // (x = 780 + Rand(40) + 40). 1-1 has no flag waves, so its stream is unchanged.
@@ -1781,7 +1910,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (isFlag)
             _flagRaiseCounter = 100; // FLAG_RAISE_TIME (Board::SpawnZombieWave)
         int countdown;
-        if (isFlag)
+        // source-r22: Board::SpawnZombieWave increments mCurrentWave first; the following
+        // UpdateZombieSpawning branch calls IsFlagWave with that incremented index. So
+        // threshold=0/countdown=4500 is the segment BEFORE an upcoming flag wave, not after
+        // spawning one. Out of range (after the final wave) is not flagged and rolls normally.
+        var nextIsFlag = waves.IsFlagWave(_waveIndex);
+        if (nextIsFlag)
         {
             _zombieHealthToNextWave = 0;
             countdown = Math.Max(1, points?.AfterFlagCountdown ?? 4500);
@@ -1798,34 +1932,6 @@ public sealed partial class LevelRuntime : IActorSceneHost
                  $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +
                  $"threshold={_zombieHealthToNextWave} nextCountdown={_waveCountdown} " +
                  $"start={_waveCountdownStart}");
-    }
-
-    private List<int> BuildWaveZombieTypes(int waveIndex)
-    {
-        var typeIndices = new List<int>();
-        var points = Plan.Waves.Points;
-        if (points?.Budgets.ElementAtOrDefault(waveIndex) is { } budget)
-        {
-            typeIndices.AddRange(budget.ForcedZombieTypeIndices);
-            typeIndices.AddRange(budget.MissingZombieTypeIndices);
-            var spend = budget.SpendBudget;
-            var pool = points.AllowedZombieTypeIndices;
-            var guard = 0;
-            while (spend > 0 && pool.Count > 0 && guard++ < 100)
-            {
-                var type = pool[_rng.NextBelow(pool.Count)];
-                typeIndices.Add(type);
-                spend -= Math.Max(1, Data.GetZombie(type).Value);
-            }
-        }
-        else if (Plan.Waves.ScriptWaves.ElementAtOrDefault(waveIndex) is { } scriptWave)
-        {
-            typeIndices.AddRange(scriptWave.ZombieTypeIndices);
-        }
-
-        if (typeIndices.Count == 0)
-            typeIndices.Add(0);
-        return typeIndices;
     }
 
     /// <summary>
@@ -2285,18 +2391,6 @@ public sealed class BattleCardState
     public bool Active => !string.IsNullOrEmpty(ActorId);
     public bool Ready => Active && CooldownTicks <= 0;
 }
-
-/// <summary>场内阳光（落下的天空阳光或植物产出的阳光）。</summary>
-public readonly record struct SunToken(
-    int Id,
-    float X,
-    float Y,
-    float TargetY,
-    float VelocityY,
-    int Value,
-    int Age,
-    bool Falling,
-    bool Collected);
 
 /// <summary>LevelScene 投射物池的一项（Actor 只发请求，命中/移动在本类）。</summary>
 public readonly record struct BattleProjectile(

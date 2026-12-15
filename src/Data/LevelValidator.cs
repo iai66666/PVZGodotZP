@@ -10,6 +10,7 @@ namespace PVZGodotZP.Data;
 public static class LevelValidator
 {
     private const int MaxTickValue = 10_000_000;
+    private const int FirstV3SchemaVersion = 3;
 
     public static void ValidateStructure(LevelDefinition? definition, string source, List<LevelProblem> problems)
     {
@@ -150,6 +151,14 @@ public static class LevelValidator
                 {
                     CheckPlant(definition.SeedBank.Chooser.Pool[i], $"$.seedBank.chooser.pool[{i}]", source, plants, problems);
                 }
+            }
+        }
+
+        if (definition.Chooser is not null)
+        {
+            for (var i = 0; i < definition.Chooser.Pool.Count; i++)
+            {
+                CheckPlant(definition.Chooser.Pool[i], $"$.chooser.pool[{i}]", source, plants, problems);
             }
         }
 
@@ -1138,9 +1147,21 @@ public static class LevelValidator
         int rows,
         List<LevelProblem> problems)
     {
-        if (definition.SchemaVersion < 3)
+        if (definition.SchemaVersion < FirstV3SchemaVersion)
         {
-            return;
+            // v3-only blocks live on the shared LevelDefinition model, so a v2 file could carry
+            // them. Do not skip validation because of the old early return: reject the version
+            // mismatch explicitly and still validate every present block for field-level errors.
+            if (definition.Background is not null)
+                problems.Add(new LevelProblem(source, "$.background", "background requires schemaVersion >= 3"));
+            if (definition.Intro is not null)
+                problems.Add(new LevelProblem(source, "$.intro", "intro requires schemaVersion >= 3"));
+            if (definition.Lawn is not null)
+                problems.Add(new LevelProblem(source, "$.lawn", "lawn requires schemaVersion >= 3"));
+            if (definition.Chooser is not null)
+                problems.Add(new LevelProblem(source, "$.chooser", "chooser requires schemaVersion >= 3"));
+            if (definition.ReadySetPlant is not null)
+                problems.Add(new LevelProblem(source, "$.readySetPlant", "readySetPlant requires schemaVersion >= 3"));
         }
 
         if (definition.Background is { } background)
@@ -1176,11 +1197,11 @@ public static class LevelValidator
 
         if (definition.Chooser is { } chooser)
         {
-            if (chooser.Enabled &&
-                !string.Equals(definition.SeedBank?.Mode, "chooser", StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(chooser.Policy) &&
+                !LevelVocab.Contains(LevelVocab.ChooserPolicies, chooser.Policy))
             {
-                problems.Add(new LevelProblem(source, "$.chooser.enabled",
-                    "chooser.enabled requires seedBank.mode='chooser'"));
+                problems.Add(new LevelProblem(source, "$.chooser.policy",
+                    $"unknown chooser policy '{chooser.Policy}'; known: {LevelVocab.Allowed(LevelVocab.ChooserPolicies)}"));
             }
 
             if (chooser.Required is < 0 or > 10)
@@ -1197,13 +1218,6 @@ public static class LevelValidator
                 problems.Add(new LevelProblem(source, "$.chooser.music",
                     "music must be a track id or .ogg file name"));
             }
-        }
-
-        if (string.Equals(definition.SeedBank?.Mode, "chooser", StringComparison.Ordinal) &&
-            definition.Chooser is not { Enabled: true })
-        {
-            problems.Add(new LevelProblem(source, "$.chooser",
-                "seedBank.mode='chooser' requires chooser.enabled=true for schema v3"));
         }
 
         if (definition.ReadySetPlant is { } ready)
@@ -1289,10 +1303,10 @@ public static class LevelValidator
                     "type must not be empty"));
             }
 
-            if (street.Count is < 0 or > 10)
+            if (street.Count is { } explicitCount && explicitCount is < 0 or > 10)
             {
                 problems.Add(new LevelProblem(source, "$.intro.streetZombies.count",
-                    $"count {street.Count} outside 0..10 (original preview capacity)"));
+                    $"count {explicitCount} outside 0..10 (original preview capacity)"));
             }
 
             if (street.GridColumns is < 1 or > 5 || street.GridRows is < 1 or > 5)
@@ -1301,7 +1315,9 @@ public static class LevelValidator
                     "gridColumns/gridRows must be 1..5 (original 5x5 street grid)"));
             }
 
-            if (street.Count > street.GridColumns * street.GridRows)
+            if (street.Count is { } requestedCount &&
+                street.GridColumns is >= 1 and <= 5 && street.GridRows is >= 1 and <= 5 &&
+                requestedCount > LevelSceneMath.StreetGridCellCount(street.GridColumns, street.GridRows))
             {
                 problems.Add(new LevelProblem(source, "$.intro.streetZombies.count",
                     "count exceeds the grid cell count"));

@@ -89,7 +89,7 @@ public sealed class LevelDefinition
     /// <summary>v3：草坪铺设（未铺草行、草皮行、SodRoll、粒子）。null 表示背景已铺好。</summary>
     public LevelLawnDefinition? Lawn { get; set; }
 
-    /// <summary>v3：可选选卡弹窗流程；1-1 显式关闭。</summary>
+    /// <summary>v3：可选选卡流程配置（策略/额外池/音乐）。是否显示由 SeedChooserPolicy 按存档派生。</summary>
     public LevelChooserFlowDefinition? Chooser { get; set; }
 
     /// <summary>v3：可选 READY SET PLANT；1-1 原版 source 为关闭。</summary>
@@ -484,7 +484,12 @@ public sealed class LevelUiDefinition
     /// <summary>关卡标签贴图（有旗帜进度条时）。</summary>
     public string LabelArtMeter { get; set; } = string.Empty;
 
-    /// <summary>按 SEED id 覆盖卡面贴图，如 { "PEASHOOTER": "packet_peashooter_1_2.png" }。</summary>
+    /// <summary>
+    /// Legacy schema slot for level-specific baked packet PNGs (kept for reading old level
+    /// files / validator compatibility only). r21: the runtime ignores this map completely —
+    /// SeedPackets are composed from seeds.png + the plant's own reanim first frame + a
+    /// Pico129 price read from PlantDef.Cost, so 1-1/1-2 carry no entries.
+    /// </summary>
     public Dictionary<string, string> CardPackets { get; set; } = new();
 }
 
@@ -641,8 +646,11 @@ public sealed class LevelStreetZombiesDefinition
     /// <summary>Actor 目录 id（1-1 = Z_01，普通僵尸；不会随机 cone/pail）。</summary>
     public string Type { get; set; } = "Z_01";
 
-    /// <summary>预览数量（1..10）。</summary>
-    public int Count { get; set; }
+    /// <summary>
+    /// 可选的数据 override（0..10）。缺省/null 时由 StreetPreviewInterpreter 从波表候选数推导：
+    /// min(c, max(1, floor(c*10/total)))，total/c 均剔除旗手。0 可显式关闭预览。
+    /// </summary>
+    public int? Count { get; set; }
 
     /// <summary>落点网格列数（原版 5）。</summary>
     public int GridColumns { get; set; } = 5;
@@ -791,15 +799,19 @@ public sealed class LevelLawnParticleDefinition
     public int Order { get; set; } = 1;
 }
 
-/// <summary>v3 选卡弹窗流程；1-1 显式 enabled=false。</summary>
+/// <summary>
+/// v3 选卡弹窗流程配置。是否显示不再由静态 enabled 写死，而是由 SeedChooserPolicy 根据存档派生
+/// （chooser.policy 可覆盖全局策略；为空时继承全局默认，默认 unlock-count）。
+/// </summary>
 public sealed class LevelChooserFlowDefinition
 {
-    public bool Enabled { get; set; } = true;
+    /// <summary>关卡级策略覆盖：unlock-count / first-time；空 = 继承全局配置（PVZ_CHOOSER_POLICY 或内建 unlock-count）。</summary>
+    public string Policy { get; set; } = string.Empty;
 
-    /// <summary>必须选几张；0 = 沿用 seedBank.chooser.required。</summary>
+    /// <summary>仅 legacy 静态 chooser 的覆盖；策略模式的目标张数由 SeedChooserPolicy 按容量/原版 mNumPackets 派生。</summary>
     public int Required { get; set; }
 
-    /// <summary>可选卡池；空 = 沿用 seedBank.chooser.pool。</summary>
+    /// <summary>可选卡池过滤；空 = 全部 available（初始植物 + Unlocks 中有效的植物，按 seedIndex 排序）。</summary>
     public List<string> Pool { get; set; } = new();
 
     /// <summary>选卡背景音乐；空 = 沿用 intro.music。</summary>
@@ -849,6 +861,9 @@ public static class LevelVocab
     public static readonly string[] LevelTypes = { "adventure", "tutorial" };
 
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser" };
+
+    /// <summary>选卡策略名：产品默认 unlock-count / 零售原版 first-time。见 <see cref="SeedChooserPolicy"/>。</summary>
+    public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;
 
     public static readonly string[] WaveModes = { "script", "points" };
 

@@ -104,6 +104,13 @@ public sealed partial class ZombieActor : Actor
     private double _gaspSeconds;
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
+    private bool _flagDropVisualApplied;
+    // Companion clock hand-off: normal Actor.Tick steps advance the flag in OnSimulationTick.
+    // House-entry (LevelScene.UpdateHouseEntryZombie) freezes Bridge.Tick and only updates
+    // State.WalkLocalFrame then calls SyncVisualFrame; detecting that gait change here keeps
+    // the attached flag waving on the winner zombie without advancing twice in normal ticks.
+    private float _lastCompanionGaitFrame = float.NaN;
+    private bool _companionAdvancedInVisualSync;
     // ReanimPlayer.PlaySerial of the idle seek we applied. The preview spawn path calls
     // Sprite.PlayBody(request.IdleAnimation, force: true) after Bind; when that (or any
     // other forced replay) resets the body, the next sync restores the chosen variant,
@@ -149,6 +156,17 @@ public sealed partial class ZombieActor : Actor
         // state (rather than only the scene event) also keeps preview/headless paths exact.
         // Normal damage thresholds drop Arm then Head (UpdateDamageStates); UpdateMowered
         // calls DropHead then DropArm at the end of the mower squash.
+        // FLAG_ZOMBIE DropFlag fires from DropHead (same tick as head loss) and at the
+        // start of MowDown (before the squash overlay); after it the companion flag is gone
+        // and the normal inner-arm tracks are restored.
+        if (State.FlagDropped && !_flagDropVisualApplied)
+        {
+            _flagDropVisualApplied = true;
+            ApplyFlagDrop();
+        }
+
+        AdvanceCompanionOnExternalGait();
+
         if (State.MowerSquashStarted)
         {
             if (State.HeadDropped && !_headDropVisualApplied)
@@ -299,6 +317,22 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
+        // Zombie_FlagPole is an attached reanimation updated once per board tick by
+        // Reanimation::Update (15 fps over its 13 frames; see companion.rateFps).
+        // Advancing here, never from render delta, makes equal board ticks identical at
+        // 30/60/144 FPS. DropFlag hides the companion and stops this.
+        if (Sprite?.Companion is { Visible: true, IsFrozen: false } companion)
+        {
+            if (_companionAdvancedInVisualSync)
+                _companionAdvancedInVisualSync = false; // already stepped by this tick's visual sync
+            else
+                companion.Advance(0.01f);
+        }
+        else
+        {
+            _companionAdvancedInVisualSync = false;
+        }
+
         for (var i = _limbParticles.Count - 1; i >= 0; i--)
         {
             var particle = _limbParticles[i];
@@ -328,6 +362,10 @@ public sealed partial class ZombieActor : Actor
         if (!string.IsNullOrWhiteSpace(damageStates.ArmUpperTrack) &&
             !string.IsNullOrWhiteSpace(damageStates.ArmUpperImage))
             Sprite.SetTrackImageOverride(damageStates.ArmUpperTrack, damageStates.ArmUpperImage);
+        // Zombie::SetupReanimForLostArm ZOMBIE_FLAG branch: the attached flag stays in
+        // hand but its brain-flag cel is swapped to the torn IMAGE_REANIM_ZOMBIE_FLAG3.
+        if (!State.FlagDropped)
+            Sprite.ApplyCompanionArmDropImage();
 
         var mowerDrop = State.MowerSquashStarted;
         var particle = mowerDrop
@@ -352,11 +390,64 @@ public sealed partial class ZombieActor : Actor
         SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
     }
 
-    private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback, bool tickDriven = false)
+    /// <summary>
+    /// Zombie::DropFlag: RemoveReanimation(flag), show anim_innerarm*, hide the flag hand
+    /// tracks, then AddPvzpParticle(track centre + (6,-45), mRenderOrder+1, ZombieFlag).
+    /// </summary>
+    private void AdvanceCompanionOnExternalGait()
+    {
+        if (Sprite?.Companion is not { Visible: true, IsFrozen: false } companion ||
+            !State.GaitDriven || State.Definition.Walk is not { } walk)
+            return;
+        var frame = State.WalkLocalFrame;
+        if (!float.IsNaN(_lastCompanionGaitFrame) &&
+            Math.Abs(frame - _lastCompanionGaitFrame) > 0.0001f)
+        {
+            var ticks = 1;
+            if (_companionAdvancedInVisualSync)
+            {
+                // Two visual syncs without an OnSimulationTick hand-off: the owner (house-entry
+                // cutscene) owns the gait cursor directly. At 30/60 FPS several 100 Hz cutscene
+                // ticks can elapse per rendered frame, so recover the tick count from the
+                // gait cursor delta (normal battle ticks always hand off via OnSimulationTick).
+                var span = walk.FrameCount - 1f;
+                var step = State.WalkRateFps / 100f * (span / walk.FrameCount);
+                if (step > 1e-5f && span > 0f)
+                {
+                    var delta = frame - _lastCompanionGaitFrame;
+                    if (delta < 0f)
+                        delta += span;
+                    ticks = Math.Clamp((int)MathF.Round(delta / step), 1, 12);
+                }
+            }
+            for (var i = 0; i < ticks; i++)
+                companion.Advance(0.01f);
+            _companionAdvancedInVisualSync = true;
+        }
+        _lastCompanionGaitFrame = frame;
+    }
+
+    private void ApplyFlagDrop()
+    {
+        if (Sprite is null || State.Definition.Reanim?.Companion is not { Drop: { } drop } companion)
+            return;
+        Sprite.SetCompanionVisible(false);
+        Sprite.HideTracks(drop.HideTracks);
+        Sprite.ShowTracksWithPrefix(drop.ShowTrackPrefixes);
+        var track = string.IsNullOrWhiteSpace(companion.AttachTrack) ? "Zombie_flaghand" : companion.AttachTrack;
+        // AddPvzpParticle immediately runs UpdateParticle once on creation, then the app
+        // particle system owns it: it survives DieWithLoot and advances once per board tick
+        // (tick-driven, like the mower drops), independent of render FPS.
+        SpawnLimbParticle(drop.Particle, track, Vector2.Zero, tickDriven: true,
+            worldOffset: new Vector2(drop.OffsetX, drop.OffsetY));
+    }
+
+    private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback,
+        bool tickDriven = false, Vector2? worldOffset = null)
     {
         if (spec is null || Sprite is null)
             return;
-        var texture = LimbParticleTextures.Load(spec.Image);
+        var texture = LimbParticleTextures.Load(spec.Image, Assets);
         if (texture is null)
         {
             GD.PushWarning($"ZOMBIE limb particle texture missing: {spec.Image}");
@@ -373,6 +464,8 @@ public sealed partial class ZombieActor : Actor
         var world = IsInsideTree() && Sprite.IsInsideTree()
             ? Sprite.ToGlobal(local)
             : new Vector2(State.X, State.Y) + Sprite.Position + local;
+        if (worldOffset is { } offset)
+            world += offset;
 
         var node = new LimbParticleNode
         {

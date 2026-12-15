@@ -17,7 +17,7 @@ public class ZombieCriticalDeathTests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void Z01_CarriesSourceDamageAndDeathContracts_OnlyZ01OptsIn()
+    public void Z01_CarriesSourceDamageAndDeathContracts_OnlyZ01AndFlagOptIn()
     {
         var catalog = Catalog;
         var zombie = catalog.GetZombie(0);
@@ -56,8 +56,12 @@ public class ZombieCriticalDeathTests
         Assert.Equal(100, death.HoldTicks);
         Assert.Equal(10, death.FadeAlphaTicks);
 
-        // User scope: do not spread the new mechanics to the other 32 zombies.
-        Assert.All(catalog.Zombies.Skip(1), other =>
+        // r21-flag: FLAG_ZOMBIE is the only other body that opts into the same
+        // critical-damage/death contract (Zombie::UpdateDamageStates is shared; flag adds
+        // DropFlag and the damaged-flag art). The remaining 31 zombies stay unchanged.
+        Assert.NotNull(catalog.GetZombie(1).DamageStates);
+        Assert.NotNull(catalog.GetZombie(1).Death);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_04")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

@@ -15,6 +15,7 @@
     <Compile Include="..\Data\**\*.cs" LinkBase="Data" />
     <Compile Include="..\Simulation\**\*.cs" LinkBase="Simulation" />
     <Compile Include="..\Actors\**\*.cs" LinkBase="Actors" />
+    <Compile Include="..\Level\LevelSceneRoute.cs" Link="Level\LevelSceneRoute.cs" />
   </ItemGroup>
 
   <ItemGroup>

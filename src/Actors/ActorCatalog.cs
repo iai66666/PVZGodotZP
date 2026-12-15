@@ -27,8 +27,6 @@ public sealed class ActorDataException : Exception
 public sealed class ActorCatalog
 {
     public const string EmbeddedResource = "PVZGodotZP.Data.actors.json";
-    public const int ExpectedPlantCount = 49;
-    public const int ExpectedZombieCount = 33;
 
     public static readonly IReadOnlySet<string> KnownComponentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -189,16 +187,13 @@ public sealed class ActorCatalog
         if (string.IsNullOrWhiteSpace(Source))
             errors.Add("source must not be empty (evidence pointer).");
 
-        if (Plants.Count != ExpectedPlantCount)
-            errors.Add($"Expected {ExpectedPlantCount} plants, got {Plants.Count}.");
-        if (Zombies.Count != ExpectedZombieCount)
-            errors.Add($"Expected {ExpectedZombieCount} zombies, got {Zombies.Count}.");
-
         ValidateProjectiles(errors);
-        ValidateActors(Plants, ActorKind.Plant, 'P', ExpectedPlantCount, errors);
-        ValidateActors(Zombies, ActorKind.Zombie, 'Z', ExpectedZombieCount, errors);
-        ValidateIndexCoverage(Plants, 0, ExpectedPlantCount, "plant", errors);
-        ValidateIndexCoverage(Zombies, 0, ExpectedZombieCount, "zombie", errors);
+        // Count is defined by the catalog file itself; ids and legacy indices are validated
+        // densely against each list's actual length instead of a fixed 49/33.
+        ValidateActors(Plants, ActorKind.Plant, 'P', errors);
+        ValidateActors(Zombies, ActorKind.Zombie, 'Z', errors);
+        ValidateIndexCoverage(Plants, "plant", errors);
+        ValidateIndexCoverage(Zombies, "zombie", errors);
 
         foreach (var actor in All)
         {
@@ -236,7 +231,6 @@ public sealed class ActorCatalog
         IReadOnlyList<ActorDefinition> actors,
         ActorKind expectedKind,
         char expectedPrefix,
-        int expectedCount,
         List<string> errors)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -278,8 +272,6 @@ public sealed class ActorCatalog
             ValidateAppearance(actor, errors);
         }
 
-        if (actors.Count == expectedCount && ids.Count != expectedCount)
-            errors.Add($"expected {expectedCount} unique {expectedKind} ids, got {ids.Count}.");
     }
 
     private void ValidateVisual(ActorDefinition actor, List<string> errors)
@@ -325,6 +317,31 @@ public sealed class ActorCatalog
                     errors.Add($"{actor.Id} muzzle.track must not be empty.");
                 if (actor.Muzzle.Follow is not ("head" or "body"))
                     errors.Add($"{actor.Id} muzzle.follow must be 'head' or 'body'.");
+            }
+        }
+
+        if (visual.Companion is { } companion)
+        {
+            if (string.IsNullOrWhiteSpace(companion.Reanim))
+                errors.Add($"{actor.Id} reanim.companion.reanim must not be empty.");
+            if (string.IsNullOrWhiteSpace(companion.AttachTrack))
+                errors.Add($"{actor.Id} reanim.companion.attachTrack must not be empty.");
+            if (companion.RateFps < 0f)
+                errors.Add($"{actor.Id} reanim.companion.rateFps must be >= 0.");
+            if (companion.AttachBaseFrame < -1)
+                errors.Add($"{actor.Id} reanim.companion.attachBaseFrame must be >= -1.");
+            if (companion.ArmDropImage is { } swap &&
+                (string.IsNullOrWhiteSpace(swap.Track) || string.IsNullOrWhiteSpace(swap.ImageSymbol) ||
+                 string.IsNullOrWhiteSpace(swap.ImageFile)))
+                errors.Add($"{actor.Id} reanim.companion.armDropImage needs track/imageSymbol/imageFile.");
+            if (companion.Drop is { } drop)
+            {
+                if (drop.Particle is null)
+                    errors.Add($"{actor.Id} reanim.companion.drop.particle is required.");
+                else if (string.IsNullOrWhiteSpace(drop.Particle.Image) || drop.Particle.DurationTicks <= 0)
+                    errors.Add($"{actor.Id} reanim.companion.drop.particle needs image and durationTicks > 0.");
+                if (!float.IsFinite(drop.OffsetX) || !float.IsFinite(drop.OffsetY))
+                    errors.Add($"{actor.Id} reanim.companion.drop offsets must be finite.");
             }
         }
     }
@@ -419,6 +436,11 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} walk.groundX must contain exactly frameCount samples.");
             if (walk.Distance <= 0f || walk.Scale <= 0f)
                 errors.Add($"{actor.Id} walk.distance/scale must be > 0.");
+            if (walk.AlternativeGroundX.Count > 0 && walk.AlternativeGroundX.Count != walk.FrameCount)
+                errors.Add($"{actor.Id} walk.alternativeGroundX must contain exactly frameCount samples when present.");
+            if (walk.ForceAlternative &&
+                (string.IsNullOrWhiteSpace(walk.AlternativeAnimation) || walk.AlternativeGroundX.Count != walk.FrameCount))
+                errors.Add($"{actor.Id} walk.forceAlternative requires alternativeAnimation and alternativeGroundX.");
             if (walk.EndFrame - walk.StartFrame + 1 != walk.FrameCount)
                 errors.Add($"{actor.Id} walk start/end/frameCount are inconsistent.");
             if (walk.PlantedRanges.Any(r => r.StartFrame < walk.StartFrame || r.EndFrame > walk.EndFrame || r.EndFrame < r.StartFrame))
@@ -464,21 +486,20 @@ public sealed class ActorCatalog
 
     private static void ValidateIndexCoverage(
         IReadOnlyList<ActorDefinition> actors,
-        int min,
-        int count,
         string label,
         List<string> errors)
     {
         var seen = new HashSet<int>();
+        var count = actors.Count;
         foreach (var actor in actors)
         {
-            if (actor.LegacyIndex < min || actor.LegacyIndex >= min + count)
-                errors.Add($"{actor.Id} legacyIndex {actor.LegacyIndex} is outside {min}..{min + count - 1}.");
+            if (actor.LegacyIndex < 0 || actor.LegacyIndex >= count)
+                errors.Add($"{actor.Id} legacyIndex {actor.LegacyIndex} is outside 0..{count - 1}.");
             else if (!seen.Add(actor.LegacyIndex))
                 errors.Add($"{actor.Id} duplicate legacy {label} index {actor.LegacyIndex}.");
         }
 
         if (seen.Count != count)
-            errors.Add($"expected {count} unique legacy {label} indices, got {seen.Count}.");
+            errors.Add($"expected {count} unique legacy {label} indices for {count} {label} definitions, got {seen.Count}.");
     }
 }

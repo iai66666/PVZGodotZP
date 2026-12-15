@@ -122,10 +122,16 @@ public partial class LevelScene : Control
     private static readonly Color UiYellow = new(1f, 0.898f, 0.286f);
     private static readonly Rect2 LetRockRect = new(150, 545, 170, 30);
     private const int ChooserGridX = 28;
-    private const int ChooserGridY = 165;
+    private const int ChooserGridY = 150;
     private const int ChooserColumns = 5;
     private const int ChooserCellWidth = 84;
-    private const int ChooserCellHeight = 80;
+    private const int ChooserCellHeight = 69;
+    // 49 个 SeedType 都必须可选：前 25 张保持原 5×5 主网格；其余 24 张排在右侧 6×4 次网格。
+    private const int ChooserPrimaryCells = 25;
+    private const int ChooserMaxPool = 49;
+    private const int ChooserSecondaryX = 460;
+    private const int ChooserSecondaryColumns = 6;
+    private const int ChooserSecondaryCellWidth = 54;
 
     // AwardScreen (assets-r6 §5; r6_native_ui manifest screens.award): native 800x600
     // page, screen-space. Positions/colours are the measured native DrawBottom/DrawAwardSeed.
@@ -149,6 +155,9 @@ public partial class LevelScene : Control
 
     private LevelAssets _assets = null!;
     private GameData _data = null!;
+    // r21: runtime SeedPacket compositor (original packet cel + plant reanim first-frame
+    // cache + Pico129 cost from PlantDef.Cost + grayness/darkening).
+    private RuntimeSeedPacketRenderer _packetRenderer = null!;
     private LevelDefinition _definition = null!;
     private LevelPlan _plan = null!;
     private LevelRuntime _runtime = null!;
@@ -237,7 +246,7 @@ public partial class LevelScene : Control
     private int _awardSavedLevel;
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
-    private readonly Dictionary<int, ReanimPlayer> _sunViews = new();
+    private readonly Dictionary<int, SunSprite> _sunViews = new();
 
     // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
     private readonly List<ReanimPlayer> _sodRollNodes = new();
@@ -257,8 +266,12 @@ public partial class LevelScene : Control
     private string? _screenshotPath;
     private bool _keepOpen;
     private bool _selfTest;
+    private bool _selfTestChooser;
     private bool _autoDemo;
     private bool _autoChooser;
+    // --chooser-policy=<unlock-count|first-time>：本次运行的全局选卡策略覆盖（空=数据/环境/默认）。
+    private string _chooserPolicyOverride = string.Empty;
+    private string? _selftestGuardProfilePath;
     private bool _notMigrated;
     private LevelDrawLayer? _notMigratedLayer;
     private bool _paused;
@@ -301,6 +314,12 @@ public partial class LevelScene : Control
         ProcessMode = ProcessModeEnum.Always;
         MouseFilter = MouseFilterEnum.Stop;
         ParseArguments(OS.GetCmdlineUserArgs());
+        // Selftests must never derive chooser/cards from the real player's profile.json.
+        if (_selfTest && string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH")))
+        {
+            _selftestGuardProfilePath = Path.Combine(Path.GetTempPath(), $"pvz-selftest-guard-{System.Environment.ProcessId}.json");
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", _selftestGuardProfilePath);
+        }
         // A pending navigation request (e.g. AwardScreen NEXT LEVEL -> 1-2) always wins,
         // even when this scene was launched with an explicit --level for automation.
         var pendingLevelId = StartupTransition.ConsumePendingLevelId() ?? _fallbackPendingLevelId;
@@ -339,10 +358,13 @@ public partial class LevelScene : Control
             GetTree().Quit(1);
             return;
         }
+        _packetRenderer = new RuntimeSeedPacketRenderer(_assets, _data);
 
         var level = ResolveLevel(_levelId);
-        if (!LevelSceneRoute.IsImplemented(level.Id))
+        var unsupportedReason = LevelSceneRoute.GetUnsupportedReason(level.Definition, _data);
+        if (unsupportedReason is not null)
         {
+            GD.Print($"LEVEL route pending id={level.Id}: {unsupportedReason}");
             ShowNotMigrated(level);
             return;
         }
@@ -731,9 +753,25 @@ public partial class LevelScene : Control
         _outcomeResumeCleared = false;
         ResetHouseEntryVisual();
         _bridge.Clear();
+        _chooserSelection.Clear();
 
+        // 选卡开关/池/目标张数/自动卡统一来自 SeedChooserPolicy（profile -> decision）。
+        // 默认 unlock-count；--chooser-policy / chooser.policy / PVZ_CHOOSER_POLICY 可切 first-time。
+        var chooserProfile = UserProfileStore.LoadOrCreate();
+        var chooserPolicy = SeedChooserPolicy.ResolvePolicy(
+            _definition.Chooser?.Policy,
+            _chooserPolicyOverride,
+            System.Environment.GetEnvironmentVariable(SeedChooserPolicy.PolicyEnvironmentVariable));
+        var chooserSnapshot = new SeedChooserProfile
+        {
+            Unlocks = chooserProfile.Unlocks.ToArray(),
+            AdventureFinished = chooserProfile.AdventureFinished,
+            Purchases = chooserProfile.Purchases,
+            Level = chooserProfile.Level,
+        };
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
-            _seed, _playerName, deferStartupAudio: _pendingResume != null);
+            _seed, _playerName, deferStartupAudio: _pendingResume != null,
+            chooserProfile: chooserSnapshot, chooserPolicy: chooserPolicy);
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -1939,7 +1977,12 @@ public partial class LevelScene : Control
         }
     }
 
-    /// <summary>阳光用原版 Sun.reanim 绘制；收集反馈由 runtime 负责（无 +25/粒子）。</summary>
+    /// <summary>
+    /// Sun coins are drawn by the shared SunSprite (original Sun.reanim / anim_all at 6 fps).
+    /// Position/scale/alpha come from the SunToken (produced-sun pop, collection flight, fade).
+    /// All suns stay on SunLayer (effective z=56, above the seed bank); collected suns are
+    /// one step above the rest inside their own sprite. No +25 text/particles (user rule).
+    /// </summary>
     private void SyncSunViews()
     {
         var alive = new HashSet<int>();
@@ -1951,37 +1994,12 @@ public partial class LevelScene : Control
                 var definition = _assets.Reanim("Sun");
                 if (definition == null)
                     break;
-                view = new ReanimPlayer
-                {
-                    Name = $"Sun{sun.Id}",
-                    AutoAdvance = true,
-                    Scale = new Vector2(0.9f, 0.9f),
-                    ZIndex = 20,
-                };
+                view = new SunSprite { Name = $"Sun{sun.Id}" };
                 _sunLayer.AddChild(view);
-                view.Configure(definition, "anim_all");
-                view.SeekNormalized((sun.Id * 0.173f) % 1f);
+                view.Configure(definition);
                 _sunViews[sun.Id] = view;
             }
-            view.Position = new Vector2(sun.X, sun.Y);
-            // All suns live on SunLayer (effective z=56, above the seed bank), so the
-            // bank/slot is always behind the sun and the collected sun can land on the
-            // sun-counter icon. Collected sun is one step above other suns, never HUD-clipped.
-            view.ZIndex = sun.Collected ? 1 : 0;
-            if (sun.Collected)
-            {
-                var distance = new Vector2(sun.X, sun.Y).DistanceTo(_runtime.SunCollectTarget);
-                var scale = Mathf.Clamp(distance * 0.05f, 0.5f, 1.0f) * 0.9f;
-                view.Scale = new Vector2(scale, scale);
-                // Coin::GetColor: collected sun fades toward 0.35 alpha as it reaches
-                // the counter, matching the original flight instead of a hard pop.
-                view.Opacity = Mathf.Clamp(distance * 0.035f, 0.35f, 1f);
-            }
-            else
-            {
-                view.Scale = new Vector2(0.9f, 0.9f);
-                view.Opacity = 1f;
-            }
+            view.Apply(sun, _runtime.SunCollectTarget);
         }
 
         if (_sunViews.Count <= alive.Count)
@@ -4036,14 +4054,14 @@ public partial class LevelScene : Control
         // and never on the AwardScreen page).
         DrawSeedPacketPickupParticle(canvas, x, y);
 
-        var packet = CardPacket(_runtime.LevelAwardSeedId);
-        if (packet == null)
-            return;
         var w = SeedPacketWidth * scale;
         var h = SeedPacketHeight * scale;
         // Coin::Draw: DrawSeedPacket at 0.5*(mWidth - mScale*mWidth) + mPosX etc.
         var rect = new Rect2(x + (SeedPacketWidth - w) * 0.5f, y + (SeedPacketHeight - h) * 0.5f, w, h);
-        canvas.DrawTextureRect(packet, rect, false, Colors.White);
+        // r21: runtime SeedPacket at the coin's graphics scale (switch to SeedPacket_Larger
+        // above 1x, exactly like DrawSeedPacket g->mScaleX > 1).
+        _packetRenderer.Draw(canvas, _runtime.LevelAwardSeedId, rect.Position, scale,
+            SeedPacketStyle.Normal, _fontPrice);
     }
 
     private void HandleDemoHooks()
@@ -4219,18 +4237,18 @@ public partial class LevelScene : Control
 
     private List<PlannedCard> ActiveCards()
     {
-        var cards = _plan.Cards.ToList();
-        if (_runtime.ChooserSelected.Count == 0)
-            return cards;
+        var autoIds = _runtime.ChooserSelected.Count == 0
+            ? _runtime.AutoCardSeedIds
+            : _runtime.ChooserSelected;
         var selected = new List<PlannedCard>();
-        for (var i = 0; i < _runtime.ChooserSelected.Count; i++)
+        for (var i = 0; i < autoIds.Count; i++)
         {
-            var id = _runtime.ChooserSelected[i];
+            var id = autoIds[i];
             var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.Ordinal));
             if (plant != null)
                 selected.Add(new PlannedCard { Slot = i, SeedIndex = plant.SeedIndex, SeedId = plant.Id });
         }
-        return selected.Count > 0 ? selected : cards;
+        return selected;
     }
 
     private List<CardHudState> CurrentCardHudStates()
@@ -4286,52 +4304,23 @@ public partial class LevelScene : Control
                     continue;
                 var card = cards[slot];
                 var art = CardArtRect(slot);
-                // User rule: no drawn packet shadow. The packet art already carries its
-                // baked outline; a separate offset rect made the card look like it had a
-                // black drop shadow inside the bank.
-
-                // Source SeedPacket::Draw: insufficient sun (CanTakeSunMoney false)
-                // colorizes the whole packet with grayness 128, alpha untouched.
-                var unaffordable = _runtime.Phase == LevelPhase.Battle && card.Cost > 0 &&
-                                   _runtime.Sun < card.Cost;
-                var packetTint = unaffordable ? new Color(128 / 255f, 128 / 255f, 128 / 255f) : Colors.White;
-
-                var packet = CardPacket(card.SeedId);
-                if (packet != null)
-                {
-                    canvas.DrawTextureRect(packet, art, false, packetTint);
-                }
-                else
-                {
-                    canvas.DrawRect(art, new Color(0.18f, 0.2f, 0.12f));
-                    // Fallback only: startup_slice packets already bake the original price.
-                    // Source: FONT_PICO129, x=packetX+32-width, y=packetY+ascent+54.
-                    var cost = card.Cost.ToString(CultureInfo.InvariantCulture);
-                    if (_fontPrice != null)
-                    {
-                        var width = _fontPrice.Measure(cost, 1f);
-                        _fontPrice.Draw(canvas, cost,
-                            new Vector2(art.Position.X + 32f - width, art.Position.Y + _fontPrice.Base + 54f), 1f,
-                            Colors.Black);
-                    }
-                }
-
+                // r21: same runtime pipeline for 1-1 and 1-2. SeedPacket::Draw inputs:
+                //   percentDark = selected (Deactivate() → full card) or cooldown/recharge;
+                //   grayness 128 when battle sun cannot pay the LIVE PlantDef.Cost, else 255;
+                //   Pico129 price is drawn after and outside the darkening clip, always black.
+                // The cost is read from GameData plants.json every frame: changing
+                // PlantDef.Cost (or a reanim texture) updates the card on the next draw.
+                var liveCost = _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
                 var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
-                var darkHeight = CardDarkHeight(selected, card.Cooldown, card.Recharge);
-                if (darkHeight > 0f)
-                {
-                    // Source SeedPacket::Draw redraws the packet cel colorized RGB(64,64,64)
-                    // clipped to the cooldown height; a selected packet uses the same
-                    // pass at fraction 1.0 (full card), never a DrawRect/outline.
-                    var darkRect = new Rect2(art.Position.X, art.Position.Y, art.Size.X, darkHeight);
-                    if (packet != null)
-                        canvas.DrawTextureRectRegion(packet, darkRect,
-                            new Rect2(0f, 0f, art.Size.X, darkHeight), CardDarkTint);
-                    else
-                        canvas.DrawRect(darkRect, new Color(0.25f, 0.25f, 0.25f, 0.9f));
-                }
-                // Unaffordable packets were already grayed above with the source 128
-                // colorize; a failed click only adds the buzzer + sun-counter flash.
+                var style = SeedPacketLayout.ResolveStyle(
+                    inBattle: _runtime.Phase == LevelPhase.Battle,
+                    sun: _runtime.Sun,
+                    cost: liveCost,
+                    selected: selected,
+                    remainingCooldownTicks: card.Cooldown,
+                    rechargeTicks: card.Recharge,
+                    drawCost: true);
+                _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);
             }
 
             if (_fontSun != null)
@@ -4417,12 +4406,10 @@ public partial class LevelScene : Control
     /// </summary>
     private static float CardDarkHeight(bool selected, int cooldownTicks, int rechargeTicks)
     {
-        if (selected)
-            return SeedPacketHeight;
-        if (cooldownTicks <= 0 || rechargeTicks <= 0)
-            return 0f;
-        var ratio = cooldownTicks / (float)rechargeTicks;
-        return Mathf.Clamp(68f * ratio + 2f, 0f, SeedPacketHeight);
+        // Source: FloatRoundToInt(68*percentDark)+2; selected packets are Deactivate()d
+        // (refreshTime=0) → percentDark 1.0. Shared with the runtime compositor/tests.
+        return SeedPacketLayout.DarkHeight(
+            SeedPacketLayout.PercentDark(selected, cooldownTicks, rechargeTicks));
     }
 
     private bool SunMoneyIsRed() => SunMoneyFlashOn(_sunMoneyFlashUntilTick - _runtime.Tick);
@@ -4665,28 +4652,10 @@ public partial class LevelScene : Control
     private bool IsFlagMeterVisible() =>
         _runtime.Phase == LevelPhase.Battle && _runtime.ProgressMeterWidth > 0;
 
-    private Texture2D? CardPacket(string seedId)
-    {
-        if (string.IsNullOrWhiteSpace(seedId))
-            return null;
-        var packets = _definition.Ui?.CardPackets;
-        if (packets != null && packets.TryGetValue(seedId, out var overrideName) && !string.IsNullOrWhiteSpace(overrideName))
-        {
-            var overridden = _assets.Texture(overrideName);
-            if (overridden != null)
-                return overridden;
-            // A missing localized/override packet must not leave the card black or
-            // empty; fall through to the bright generic packet art.
-        }
-        var generic = "packet_" + seedId.Replace("_", string.Empty).ToLowerInvariant() + ".png";
-        return _assets.Texture(generic);
-    }
-
-    private string PlantCost(string seedId)
-    {
-        var plant = _data.Plants.FirstOrDefault(p => string.Equals(p.Id, seedId, StringComparison.Ordinal));
-        return plant?.Cost.ToString(CultureInfo.InvariantCulture) ?? "?";
-    }
+    // r21 removed CardPacket(): it returned the baked packet_<seed>_cn.png override /
+    // packet_<seed>.png fallback. Every packet now goes through _packetRenderer.
+    private string PlantCost(string seedId) =>
+        _packetRenderer.FindCost(seedId)?.ToString(CultureInfo.InvariantCulture) ?? "?";
 
     private void DrawOverlay(CanvasItem canvas)
     {
@@ -4852,45 +4821,11 @@ public partial class LevelScene : Control
             AwardPrimaryRect.Position.Y + 27f, 1f, AwardGold);
     }
 
-    /// <summary>Native-only fallback for the 2x packet if the actor/reanim pose is unavailable.</summary>
+    /// <summary>2x runtime composition fallback if the live actor/reanim pose is unavailable
+    /// (r21: SeedPacket_Larger + cached first frame ×1.0 + Pico129 cost ×2; no baked CN packet).</summary>
     private void DrawAwardPacketFallback(CanvasItem canvas, string seedId)
     {
-        var full = CardPacket(seedId);
-        if (full != null)
-        {
-            canvas.DrawTextureRect(full, AwardPacketRect, false, Colors.White);
-            return;
-        }
-        // assets-r6 native 1x SeedPacket sheets: seeds.png (9 cels of 50x70; cel 2 =
-        // normal day green packet) and packet_plants.png (13 cels of 50x70 for the
-        // upgrade/non-reanim seed types, SeedPacket.cpp L228-285). Drawn 2x here only
-        // when no per-plant packet/reanim exists; the normal Award path above is
-        // SeedPacket_Larger.png + real SunFlower reanim per r6-native-ui-assets §5.1.
-        var seeds = _assets.Texture("seeds.png");
-        if (seeds != null)
-            canvas.DrawTextureRectRegion(seeds, AwardPacketRect, new Rect2(2 * 50f, 0f, 50f, 70f));
-        var plants = _assets.Texture("packet_plants.png");
-        if (plants == null)
-            return;
-        var cel = seedId switch
-        {
-            "POTATO_MINE" => 0,
-            "CHOMPER" => 1,
-            "HYPNO_SHROOM" => 2,
-            "WALL_NUT" => 3,
-            "BLOVER" => 4,
-            "PUMPKIN" => 5,
-            "TWIN_SUNFLOWER" => 6,
-            "COB_CANNON" => 7,
-            "CABBAGE_PULT" => 8,
-            "KERNEL_PULT" => 9,
-            "MELON_PULT" => 10,
-            "WINTER_MELON" => 11,
-            "SPIKEROCK" => 12,
-            _ => -1,
-        };
-        if (cel >= 0)
-            canvas.DrawTextureRectRegion(plants, AwardPacketRect, new Rect2(cel * 50f, 0f, 50f, 70f));
+        _packetRenderer.Draw(canvas, seedId, AwardPacketRect.Position, 2f, SeedPacketStyle.Normal, _fontPrice);
     }
 
     /// <summary>GameButton hover overlay: normal image stays, additive Glow layered above.</summary>
@@ -4922,25 +4857,18 @@ public partial class LevelScene : Control
                 UiCream, Colors.Black, 2);
         var pool = ChooserPool();
         var selected = _runtime.ChooserSelected;
-        for (var i = 0; i < pool.Count && i < 25; i++)
+        for (var i = 0; i < pool.Count && i < ChooserMaxPool; i++)
         {
             var plant = pool[i];
             var cell = ChooserCellRect(i);
-            var packet = CardPacket(plant);
-            if (packet != null)
-                canvas.DrawTextureRect(packet, new Rect2(cell.Position + new Vector2(17, 5), new Vector2(50, 70)), false);
-            else
-                canvas.DrawRect(cell.Grow(-3), new Color(0.16f, 0.12f, 0.08f));
-            if (selected.Contains(plant))
-            {
-                // SeedChooserScreen draws chosen seeds as the same RGB(64,64,64)
-                // darkened packet in the grid, not outlined.
-                var packetRect = new Rect2(cell.Position + new Vector2(17, 5), new Vector2(50, 70));
-                if (packet != null)
-                    canvas.DrawTextureRect(packet, packetRect, false, CardDarkTint);
-                else
-                    canvas.DrawRect(packetRect, new Color(0.25f, 0.25f, 0.25f, 0.9f));
-            }
+            // r21: the chooser grid uses the same runtime compositor. Chosen seeds use
+            // percentDark = 1.0 (SeedChooserScreen darkens the chosen packet, not outlined).
+            var packetLeft = cell.Position + new Vector2((cell.Size.X - SeedPacketWidth) * 0.5f, 0);
+            var packetRect = new Rect2(packetLeft, new Vector2(SeedPacketWidth, SeedPacketHeight));
+            var chooserStyle = selected.Contains(plant)
+                ? new SeedPacketStyle(1f, SeedPacketLayout.FullGrayness, true)
+                : SeedPacketStyle.Normal;
+            _packetRenderer.Draw(canvas, plant, packetRect.Position, 1f, chooserStyle, _fontPrice);
         }
         var required = RequiredChooserCount();
         if (_fontSmall != null)
@@ -5100,35 +5028,29 @@ public partial class LevelScene : Control
         }
     }
 
-    private Rect2 ChooserCellRect(int index) =>
-        new(ChooserGridX + index % ChooserColumns * ChooserCellWidth,
-            ChooserGridY + index / ChooserColumns * ChooserCellHeight,
-            ChooserCellWidth, ChooserCellHeight);
-
-    private List<string> ChooserPool()
+    private Rect2 ChooserCellRect(int index)
     {
-        var flow = _definition.Chooser;
-        var seedBank = _definition.SeedBank;
-        var pool = flow?.Pool is { Count: > 0 } ? flow.Pool
-            : seedBank?.Chooser?.Pool is { Count: > 0 } ? seedBank.Chooser.Pool
-            : _data.Plants.Select(plant => plant.Id).Take(10).ToList();
-        return pool.ToList();
+        if (index < ChooserPrimaryCells)
+            return new(ChooserGridX + index % ChooserColumns * ChooserCellWidth,
+                ChooserGridY + index / ChooserColumns * ChooserCellHeight,
+                ChooserCellWidth, ChooserCellHeight);
+        var secondary = index - ChooserPrimaryCells;
+        return new(ChooserSecondaryX + secondary % ChooserSecondaryColumns * ChooserSecondaryCellWidth,
+            ChooserGridY + secondary / ChooserSecondaryColumns * ChooserCellHeight,
+            ChooserSecondaryCellWidth, ChooserCellHeight);
     }
 
-    private int RequiredChooserCount()
-    {
-        var flow = _definition.Chooser;
-        var required = flow?.Required > 0 ? flow.Required
-            : _definition.SeedBank?.Chooser?.Required ?? 0;
-        return Math.Min(required, ChooserPool().Count);
-    }
+    // 同一通用 SeedChooser：池与目标张数由运行时策略判定派生（不再读静态种子表）。
+    private List<string> ChooserPool() => _runtime.ChooserPoolSeedIds.ToList();
+
+    private int RequiredChooserCount() => Math.Min(_runtime.ChooserRequiredCount, ChooserPool().Count);
 
     private List<string> AllChooserPool() => ChooserPool().Take(RequiredChooserCount()).ToList();
 
     private bool HandleChooserClick(Vector2 position)
     {
         var pool = ChooserPool();
-        for (var i = 0; i < pool.Count && i < 25; i++)
+        for (var i = 0; i < pool.Count && i < ChooserMaxPool; i++)
         {
             if (!ChooserCellRect(i).HasPoint(position))
                 continue;
@@ -5172,6 +5094,21 @@ public partial class LevelScene : Control
         }
     }
 
+    // r22-wavetiming: original Board::UpdateZombieSpawning takes the normal-health/countdown
+    // branch after SpawnZombieWave whenever the just-incremented current-wave index is NOT
+    // flagged (including the final wave, whose out-of-range successor is not a flag wave).
+    private bool NormalNextWaveCounterOk(int healthStart, int threshold, int countdown, int countdownStart)
+    {
+        var waves = _plan.Waves;
+        var normal = waves.Points?.NormalCountdown ?? 2500;
+        var range = Math.Max(1, waves.Points?.CountdownRandomRange ?? 600);
+        if (healthStart <= 0 || countdown < normal || countdown >= normal + range || countdownStart != countdown)
+            return false;
+        var minThreshold = (int)(healthStart * waves.HealthMinFraction);
+        var maxThreshold = (int)(healthStart * waves.HealthMaxFraction) + 1;
+        return threshold >= minThreshold && threshold <= maxThreshold;
+    }
+
     private void RunSelfTest12()
     {
         GD.Print("LEVEL SELFTEST12 begin");
@@ -5182,26 +5119,38 @@ public partial class LevelScene : Control
         File.WriteAllText(selftestProfilePath,
             "{\"Name\":\"Player\",\"Language\":\"zh-Hans\",\"Level\":2,\"Unlocks\":[\"SUNFLOWER\"]}");
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfilePath);
+        // Policy snapshot is read when the runtime is built; rebuild with the seeded profile.
+        RebuildActorsAndRuntime();
 
         Check("12 definition is schema v3 id=1-2", _definition.SchemaVersion == 3 && _definition.Id == "1-2");
         Check("12 first-time terrain: rows1..3 only, 5 logical rows",
             _plan.Rows == 5 && _plan.PlayableRows.SequenceEqual(new[] { 1, 2, 3 }));
-        Check("12 starts with 50 sun and two bright CN packets with source-aligned prices in two slots",
+        Check("12 starts with 50 sun and two runtime-composed packets from source plant reanims (no baked CN packets)",
             _plan.StartingSun == 50 && _definition.StartingSun == 50 &&
             _plan.Cards.Select(card => card.SeedId).SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
             _definition.SeedBank.Capacity == 10 &&
             _definition.Presentation!.SeedBankSlots == 2 && BankSlotCount() == 2 &&
-            _definition.Ui!.CardPackets["PEASHOOTER"] == "packet_peashooter_cn.png" &&
-            _definition.Ui.CardPackets["SUNFLOWER"] == "packet_sunflower_cn.png" &&
-            _assets.Texture("packet_peashooter_cn.png") != null &&
-            _assets.Texture("packet_sunflower_cn.png") != null &&
-            CardPacket("PEASHOOTER") == _assets.Texture("packet_peashooter_cn.png") &&
-            CardPacket("SUNFLOWER") == _assets.Texture("packet_sunflower_cn.png"));
+            _definition.Ui!.CardPackets.Count == 0 &&
+            _packetRenderer.IsReady("PEASHOOTER") && _packetRenderer.IsReady("SUNFLOWER") &&
+            _packetRenderer.CachedArt["PEASHOOTER"].BodyDefinition == "PeaShooterSingle" &&
+            _packetRenderer.CachedArt["PEASHOOTER"].BodyAnimation == "anim_idle" &&
+            _packetRenderer.CachedArt["PEASHOOTER"].BodyAnimTime == 0f &&
+            _packetRenderer.CachedArt["SUNFLOWER"].BodyDefinition == "SunFlower" &&
+            _packetRenderer.CachedArt["SUNFLOWER"].BodyAnimation == "anim_idle" &&
+            Math.Abs(_packetRenderer.CachedArt["SUNFLOWER"].BodyAnimTime - 0.15f) < 1e-6f &&
+            Math.Abs(_packetRenderer.CachedArt["SUNFLOWER"].BodyFramePosition - 3.6f) < 0.001f &&
+            _packetRenderer.FindCost("PEASHOOTER") == 100 && _packetRenderer.FindCost("SUNFLOWER") == 50);
         Check("12 nextLevel=1-3 and reward is CHERRY_BOMB",
             _definition.NextLevel == "1-3" &&
             _definition.Reward?.Seeds.SequenceEqual(new[] { "CHERRY_BOMB" }) == true);
         Check("12 neither chooser nor READY SET PLANT is enabled on first-time",
-            _definition.Chooser is { Enabled: false } && _definition.ReadySetPlant is { Enabled: false } &&
+            _definition.Chooser == null && _definition.ReadySetPlant is { Enabled: false } &&
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 2,
+                EffectiveCapacity: 6, Required: 0, Purchases: 0,
+            } &&
+            _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
             !_runtime.ChooserEnabled && !_runtime.ReadySetPlantEnabled && _definition.Tutorial == null);
         Check("12 background is unsodded day with original offsets",
             _definition.Background is { Texture: "background1unsodded.jpg", OffsetX: -220, OffsetY: 0, CameraX: 0 });
@@ -5335,9 +5284,26 @@ public partial class LevelScene : Control
         var sawFinalWaveBanner = false;
         var finalWaveBannerPeakAge = -1;
         var finalWaveBannerFrameAt96 = false;
+        // r22-wavetiming: observe the post-SpawnWave state (new _waveIndex/threshold/countdown)
+        // at the exact Step of each transition. Zombie-only spawn requests give the wave sizes
+        // without including AutoDemo's plant requests.
+        var waveSpawns12 = new List<(int Index, int BattleTick, int Countdown, int CountdownStart, int Threshold, int Health, int Zombies)>();
+        var trackedWave12 = _runtime.WaveIndex;
+        var trackedZombieRequests12 = _bridge.SpawnRequests.Count(request =>
+            !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
         while (_runtime.Phase == LevelPhase.Battle && simGuard++ < 300000)
         {
             _runtime.Step();
+            if (_runtime.WaveIndex != trackedWave12)
+            {
+                var zombieRequests12 = _bridge.SpawnRequests.Count(request =>
+                    !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+                waveSpawns12.Add((trackedWave12, _runtime.BattleTick, _runtime.WaveCountdown,
+                    _runtime.WaveCountdownStart, _runtime.ZombieHealthToNextWave, _runtime.ZombieHealthWaveStart,
+                    zombieRequests12 - trackedZombieRequests12));
+                trackedWave12 = _runtime.WaveIndex;
+                trackedZombieRequests12 = zombieRequests12;
+            }
             if (!_runtime.FinalWaveBannerActive)
                 continue;
             sawFinalWaveBanner = true;
@@ -5383,6 +5349,22 @@ public partial class LevelScene : Control
             lastFive.SequenceEqual(new[] { "Z_01", "Z_01", "Z_04", "Z_01", "Z_01" }) &&
             combatRequests.Take(7).All(request => request.WorldX >= 780f && request.WorldX <= 819f) &&
             combatRequests.Skip(7).All(request => request.WorldX >= 820f && request.WorldX <= 859f));
+        GD.Print("LEVEL SELFTEST12 r22 wave timing " + string.Join(" ", waveSpawns12.Select(wave =>
+            $"[w{wave.Index} z={wave.Zombies} tick={wave.BattleTick} health={wave.Health} " +
+            $"threshold={wave.Threshold} countdown={wave.Countdown}/{wave.CountdownStart}]")));
+        var wave12CountsOk = waveSpawns12.Count == 6 &&
+            waveSpawns12.Select(wave => wave.Index).SequenceEqual(new[] { 0, 1, 2, 3, 4, 5 }) &&
+            waveSpawns12.Select(wave => wave.Zombies).SequenceEqual(new[] { 1, 1, 1, 2, 2, 5 });
+        var wave12PreFlagOk = waveSpawns12.Count == 6 && _plan.Waves.IsFlagWave(5) && !_plan.Waves.IsFlagWave(4) &&
+            waveSpawns12[4] is { Threshold: 0, Countdown: 4500, CountdownStart: 4500, Health: > 0 };
+        var wave12NormalOk = waveSpawns12.Count == 6 &&
+            new[] { 0, 1, 2, 3, 5 }.All(index => NormalNextWaveCounterOk(waveSpawns12[index].Health,
+                waveSpawns12[index].Threshold, waveSpawns12[index].Countdown, waveSpawns12[index].CountdownStart));
+        Check("r22-wavetiming 1-2 wave counts [1,1,1,2,2,5] for six waves", wave12CountsOk);
+        Check("r22-wavetiming 1-2 after wave5 index4 (next is flag index5): threshold=0 countdown=4500/start=4500",
+            wave12PreFlagOk);
+        Check("r22-wavetiming 1-2 waves 0..3 and post-flag wave5 index5 use normal threshold/countdown (not 4500/0)",
+            wave12NormalOk);
         Check("12 award packet is CHERRY_BOMB and native AwardScreen/pose are live",
             _runtime.LevelAwardSeedId == "CHERRY_BOMB" && AwardSeedId == "CHERRY_BOMB" &&
             _audio.AwardMusicPlayCount >= 1 &&
@@ -5406,7 +5388,7 @@ public partial class LevelScene : Control
             afterPersist.Unlocks.Contains("SUNFLOWER") && afterPersist.Unlocks.Contains("CHERRY_BOMB") &&
             afterPersist.Unlocks.Count == 2);
         Check("12 NEXT LEVEL routes to still-pending 1-3 (never a dead button) and stays idempotent",
-            LevelSceneRoute.IsPendingMigration("1-3") && !LevelSceneRoute.IsImplemented("1-3") &&
+            LevelSceneRoute.IsPendingMigration("1-3", _data) && !LevelSceneRoute.IsImplemented("1-3", _data) &&
             ResolveLevel("1-3").Id == "1-3" && _runtime.Phase == LevelPhase.Won);
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = AwardPrimaryRect.GetCenter() });
         var afterClick = UserProfileStore.LoadOrCreate();
@@ -5418,11 +5400,281 @@ public partial class LevelScene : Control
         GD.Print($"LEVEL SELFTEST12 done passes={_selftestPasses} failures={_selftestFailures}");
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previousProfile);
         try { File.Delete(selftestProfilePath); } catch { }
+        if (!string.IsNullOrEmpty(_selftestGuardProfilePath)) { try { File.Delete(_selftestGuardProfilePath); } catch { } }
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
     }
 
+    /// <summary>
+    /// r22-chooser2：不依赖关卡 id 的通用选卡策略自测。用真实 LevelScene/LevelRuntime/UserProfileStore 逐档
+    /// 验证 unlock-count、原版 first-time、多解锁/去重、边界 cap、Purchases、作弊解锁 1-1 及同屏点击选择。
+    /// 运行：Godot --headless --path . -- --level=1-1 --selftest-chooser
+    /// </summary>
+    private void RunChooserPolicySelfTest()
+    {
+        GD.Print("LEVEL CHOOSER SELFTEST begin");
+        var previousProfile = System.Environment.GetEnvironmentVariable("PVZ_PROFILE_PATH");
+        var previousPolicyOverride = _chooserPolicyOverride;
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"pvz-chooser-selftest-{System.Environment.ProcessId}");
+        Directory.CreateDirectory(tempDirectory);
+        var profileIndex = 0;
+
+        string SeedProfile(string[] unlocks, bool finished = false, int purchases = 0, int level = 1)
+        {
+            var path = Path.Combine(tempDirectory, $"profile-{++profileIndex}.json");
+            var ids = string.Join(",", unlocks.Select(id => $"\"{id}\""));
+            File.WriteAllText(path,
+                $"{{\"Name\":\"ChooserR22\",\"Language\":\"en\",\"Level\":{level}," +
+                $"\"Unlocks\":[{ids}],\"AdventureFinished\":{(finished ? "true" : "false")},\"Purchases\":{purchases}}}");
+            System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", path);
+            return path;
+        }
+        void Rebuild(string policyOverride = "")
+        {
+            _chooserSelection.Clear();
+            _pendingResume = null;
+            _chooserPolicyOverride = policyOverride;
+            RebuildActorsAndRuntime();
+        }
+
+        var firstFive = new[] { "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA" };
+        var firstSix = firstFive.Concat(new[] { "CHOMPER" }).ToArray();
+        var firstSeven = firstSix.Concat(new[] { "REPEATER" }).ToArray();
+        // firstSeven 是 7 个非初始植物；加 Peashooter 后分别为 10 / 11 张可用。
+        var tenAvailable = firstSeven.Concat(new[] { "PUFF_SHROOM", "SUN_SHROOM" }).ToArray();
+        var elevenAvailable = tenAvailable.Concat(new[] { "FUME_SHROOM" }).ToArray();
+
+        // ---- built-in default + data cleanup + fresh 1-1 / 1-2 auto-bring-all ----
+        Check("r22 policy default is unlock-count; data has no static 1-1/1-2 chooser.enabled",
+            SeedChooserPolicy.ResolvePolicy(null, null, null) == SeedChooserPolicyKind.UnlockCount &&
+            _definition.Chooser == null && _data.GetLevel(2).Definition.Chooser == null);
+        SeedProfile(Array.Empty<string>());
+        Rebuild();
+        Check("r22 unlock-count fresh 1-1: available=1<=cap6 auto [PEASHOOTER], no chooser",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 1,
+                EffectiveCapacity: 6, Required: 0, Purchases: 0, RetailSeedsAvailable: 1,
+            } &&
+            _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER" }) && !_runtime.ChooserEnabled);
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r22 unlock-count fresh 1-1 runtime bypasses Chooser phase",
+            _runtime.Phase == LevelPhase.LawnLay &&
+            !_runtime.PhaseLog.Any(line => line.Contains(":Chooser:", StringComparison.Ordinal)));
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("r22 unlock-count fresh 1-1 battle actually auto-carries one PEASHOOTER card",
+            _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count == 1 &&
+            _runtime.BattleCards[0].SeedId == "PEASHOOTER");
+
+        var fresh12 = new SeedChooserProfile { Unlocks = new[] { "SUNFLOWER" }, Level = 2 };
+        var decision12 = SeedChooserPolicy.Evaluate(_data, _data.GetLevel(2).Definition, fresh12);
+        Check("r22 unlock-count fresh 1-2: available=2<=cap6 auto [PEASHOOTER,SUNFLOWER], no chooser",
+            decision12.Policy == SeedChooserPolicyKind.UnlockCount && !decision12.ShowChooser &&
+            decision12.AvailableCount == 2 && decision12.EffectiveCapacity == 6 &&
+            decision12.AutoSeeds.SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
+            decision12.Pool.SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }));
+
+        // ---- unlock-count boundary: available == cap auto all; > cap chooser ----
+        SeedProfile(firstFive);
+        Rebuild();
+        Check("r22 unlock-count boundary cap6: available=6==cap auto all 6, no chooser",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 6,
+                EffectiveCapacity: 6, Required: 0,
+            } &&
+            _runtime.AutoCardSeedIds.Count == 6 && _runtime.AutoCardSeedIds[0] == "PEASHOOTER" &&
+            _runtime.AutoCardSeedIds[^1] == "SNOW_PEA" && !_runtime.ChooserEnabled);
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r22 boundary cap6 fresh runtime skips Chooser", _runtime.Phase != LevelPhase.Chooser);
+
+        // ---- cheat 1-1: 7 available > 6 -> same generic SeedChooser; click 6 + Let's Rock ----
+        SeedProfile(firstSix);
+        Rebuild();
+        Check("r22 cheat-unlocks 1-1: available=7>cap6 -> SeedChooser required6 pool7, no auto cards",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: true, AvailableCount: 7,
+                EffectiveCapacity: 6, Required: 6, AutoSeeds.Count: 0,
+            } &&
+            _runtime.ChooserEnabled && _runtime.AutoCardSeedIds.Count == 0 &&
+            _runtime.ChooserPoolSeedIds.SequenceEqual(new[]
+            {
+                "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA", "CHOMPER",
+            }));
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r22 cheat-unlocks 1-1 enters the common SeedChooser phase after Intro",
+            _runtime.Phase == LevelPhase.Chooser && ChooserPool().Count == 7 && RequiredChooserCount() == 6);
+        var clickOk = true;
+        for (var i = 0; i < 6; i++)
+            clickOk &= HandleChooserClick(ChooserCellRect(i).GetCenter());
+        var cappedAtSix = _chooserSelection.Count == 6;
+        var extraClick = HandleChooserClick(ChooserCellRect(6).GetCenter());
+        Check("r22 cheat 1-1 SeedChooser accepts 6 picks and caps selection at required=6 (7th click ignored)",
+            clickOk && cappedAtSix && extraClick && _chooserSelection.Count == 6 &&
+            !_chooserSelection.Contains("CHOMPER") && _runtime.Phase == LevelPhase.Chooser);
+        var expectedPicks = new[] { "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA" };
+        var confirmed = HandleChooserClick(LetRockRect.GetCenter());
+        Check("r22 cheat 1-1 Let's Rock confirms 6 picks into LawnLay",
+            confirmed && _runtime.Phase == LevelPhase.LawnLay &&
+            _runtime.ChooserSelected.SequenceEqual(expectedPicks));
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("r22 cheat 1-1 battle cards are exactly the 6 chosen seeds (no auto 7th card)",
+            _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count == 6 &&
+            _runtime.BattleCards.Select(card => card.SeedId).SequenceEqual(expectedPicks));
+
+        // ---- multi unlocks: duplicates/case/non-plant tokens ignored; ordered by seedIndex ----
+        var messy = new[]
+        {
+            "sunflower", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA",
+            "CHOMPER", "REPEATER", "MINIGAMES", "SLOT_UPGRADE", "WALLNUT", "PEASHOOTER",
+        };
+        var messyDecision = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = messy, Level = 1 });
+        Check("r22 multi-unlock dedupe: 8 valid available (junk/dupes ignored), >cap6 chooser required6",
+            messyDecision.ShowChooser && messyDecision.AvailableCount == 8 && messyDecision.Required == 6 &&
+            messyDecision.Pool.SequenceEqual(new[]
+            {
+                "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA",
+                "CHOMPER", "REPEATER",
+            }));
+
+
+        // ---- 多解锁到全部 49 种：池必须完整，通用 SeedChooser 的前 25+后 24 格都要可点 ----
+        var all49 = _data.Plants.OrderBy(plant => plant.SeedIndex).Select(plant => plant.Id).ToArray();
+        var all49Decision = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = all49, Level = 1 });
+        var all49Rects = Enumerable.Range(0, all49Decision.Pool.Count).Select(ChooserCellRect).ToList();
+        Check("r22 all49 unlocked: pool49 required6, chooser grid 0..48 all inside 800x500 and non-overlapping",
+            all49Decision.ShowChooser && all49Decision.AvailableCount == 49 && all49Decision.Required == 6 &&
+            all49Decision.Pool.SequenceEqual(all49) && all49Rects.Count == 49 &&
+            all49Rects.All(rect => rect.Position.X >= 0 && rect.End.X <= 800 &&
+                                  rect.Position.Y >= 0 && rect.End.Y <= 500) &&
+            all49Rects.Select(rect => rect.Position).Distinct().Count() == 49);
+        SeedProfile(all49);
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        var lastPoolId = _runtime.ChooserPoolSeedIds.Count == 49 ? _runtime.ChooserPoolSeedIds[48] : string.Empty;
+        var lastCellClick = _runtime.Phase == LevelPhase.Chooser &&
+            HandleChooserClick(ChooserCellRect(48).GetCenter());
+        Check("r22 all49 runtime: 1-1 enters chooser with pool49, clicking secondary cell48 selects its seed",
+            _runtime.Phase == LevelPhase.Chooser && _runtime.ChooserPoolSeedIds.Count == 49 &&
+            RequiredChooserCount() == 6 && lastCellClick &&
+            _chooserSelection.SequenceEqual(new[] { lastPoolId }) && lastPoolId.Length > 0);
+
+        // ---- purchases: effective cap = min(data capacity 10, 6 + Purchases) ----
+        var p1Path = SeedProfile(firstSix, purchases: 1);
+        var storedP1 = UserProfileStore.LoadOrCreate();
+        Check("r22 profile Purchases round-trips from JSON (1) and is not confused with Unlocks",
+            UserProfileStore.ProfilePath == p1Path && storedP1.Purchases == 1 && storedP1.Unlocks.Count == 6);
+        Rebuild();
+        Check("r22 cap boundary with Purchases=1: available=7==cap7 auto all 7, no chooser",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 7,
+                EffectiveCapacity: 7, Required: 0, Purchases: 1, AutoSeeds.Count: 7,
+            } && _runtime.AutoCardSeedIds.SequenceEqual(_runtime.ChooserDecision.Pool) &&
+            !_runtime.ChooserEnabled);
+
+        SeedProfile(firstSeven, purchases: 1);
+        Rebuild();
+        Check("r22 Purchases=1 available=8>cap7: chooser required7 pool8",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: true, AvailableCount: 8,
+                EffectiveCapacity: 7, Required: 7, Purchases: 1, AutoSeeds.Count: 0,
+            } && _runtime.ChooserEnabled && _runtime.ChooserRequiredCount == 7);
+
+        var p4 = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = tenAvailable, Purchases = 4, Level = 1 });
+        Check("r22 Purchases=4 boundary: available=10==cap10 auto all 10, no chooser",
+            !p4.ShowChooser && p4.EffectiveCapacity == 10 && p4.AvailableCount == 10 &&
+            p4.Required == 0 && p4.AutoSeeds.Count == 10);
+        var p4Over = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = elevenAvailable, Purchases = 4, Level = 1 });
+        var p99 = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = elevenAvailable, Purchases = 99, Level = 1 });
+        Check("r22 Purchases=4 available=11>cap10: chooser required10; purchases clamp at capacity10",
+            p4Over.ShowChooser && p4Over.EffectiveCapacity == 10 && p4Over.Required == 10 && p4Over.Pool.Count == 11 &&
+            p99.EffectiveCapacity == 10 && p99.ShowChooser && p99.Required == 10);
+
+        // ---- retail-original first-time policy (switchable; separate from product default) ----
+        SeedProfile(firstSix);
+        Rebuild("first-time");
+        Check("r22 first-time mode on unfinished 1-1 ignores 7-unlock count: no chooser, auto only retail GetSeedsAvailable(1)=1",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.FirstTime, ShowChooser: false, AvailableCount: 7,
+                EffectiveCapacity: 6, Required: 0, RetailSeedsAvailable: 1, AutoSeeds.Count: 1,
+            } && _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER" }) && !_runtime.ChooserEnabled);
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r22 first-time mode fresh 1-1 runtime skips Chooser", _runtime.Phase != LevelPhase.Chooser);
+
+        var firstTimeLevel8 = SeedChooserPolicy.Evaluate(_data, _data.GetLevel(8).Definition,
+            new SeedChooserProfile { Unlocks = firstSix, Purchases = 1, Level = 8 },
+            SeedChooserPolicyKind.FirstTime);
+        var unlockCountLevel8 = SeedChooserPolicy.Evaluate(_data, _data.GetLevel(8).Definition,
+            new SeedChooserProfile { Unlocks = firstSix, Purchases = 1, Level = 8 },
+            SeedChooserPolicyKind.UnlockCount);
+        Check("r22 first-time vs unlock-count at level index8 with purchases=1: retail still chooses 7 of 7, default auto-brings",
+            firstTimeLevel8.Policy == SeedChooserPolicyKind.FirstTime && firstTimeLevel8.ShowChooser &&
+            firstTimeLevel8.AvailableCount == 7 && firstTimeLevel8.EffectiveCapacity == 7 &&
+            firstTimeLevel8.Required == 7 && firstTimeLevel8.RetailSeedsAvailable == 7 &&
+            !unlockCountLevel8.ShowChooser && unlockCountLevel8.AutoSeeds.Count == 7);
+
+        var ftAuto8 = SeedChooserPolicy.Evaluate(_data, _definition,
+            new SeedChooserProfile { Unlocks = firstSix, Level = 8 },
+            SeedChooserPolicyKind.FirstTime);
+        Check("r22 first-time first-pass level1..7 auto fills mNumPackets=GetSeedsAvailable(profile.Level=8)=7 capped at cap6 -> first6",
+            !ftAuto8.ShowChooser && ftAuto8.RetailSeedsAvailable == 7 && ftAuto8.AutoSeeds.Count == 6 &&
+            ftAuto8.AutoSeeds.SequenceEqual(new[]
+            {
+                "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA",
+            }));
+
+        SeedProfile(firstSix, finished: true, level: 50);
+        Rebuild("first-time");
+        Check("r22 first-time mode finished adventure replay 1-1: SeedChooser required6 pool7",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.FirstTime, ShowChooser: true, AvailableCount: 7,
+                EffectiveCapacity: 6, Required: 6, RetailSeedsAvailable: 49, AutoSeeds.Count: 0,
+            } && _runtime.ChooserEnabled);
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r22 first-time replay 1-1 runtime enters the same SeedChooser phase",
+            _runtime.Phase == LevelPhase.Chooser && ChooserPool().Count == 7 && RequiredChooserCount() == 6);
+
+        // ---- retail GetSeedsAvailable formula + precedence (data/global/CLI) ----
+        var retailChecks = new (int Level, int Expected)[]
+        {
+            (1, 1), (2, 2), (3, 3), (4, 4), (5, 4), (6, 5), (7, 6), (8, 7), (11, 9), (50, 40),
+        };
+        var retailOk = retailChecks.All(pair =>
+            SeedChooserPolicy.RetailSeedsAvailable(new SeedChooserProfile { Level = pair.Level }) == pair.Expected);
+        Check("r22 retail GetSeedsAvailable formula: L1..8=[1..7 with L5=4], L11=9, L50=40, finished=49",
+            retailOk && SeedChooserPolicy.RetailSeedsAvailable(new SeedChooserProfile
+            { AdventureFinished = true, Level = 3 }) == 49);
+        Check("r22 policy precedence: CLI > data chooser.policy > env PVZ_CHOOSER_POLICY > default unlock-count",
+            SeedChooserPolicy.ResolvePolicy(null, null, null) == SeedChooserPolicyKind.UnlockCount &&
+            SeedChooserPolicy.ResolvePolicy(null, null, "first-time") == SeedChooserPolicyKind.FirstTime &&
+            SeedChooserPolicy.ResolvePolicy("first-time", null, "unlock-count") == SeedChooserPolicyKind.FirstTime &&
+            SeedChooserPolicy.ResolvePolicy("first-time", "unlock-count", "first-time") == SeedChooserPolicyKind.UnlockCount);
+
+        GD.Print($"LEVEL CHOOSER SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
+        System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previousProfile);
+        _chooserPolicyOverride = previousPolicyOverride;
+        try { Directory.Delete(tempDirectory, true); } catch { }
+        if (!string.IsNullOrEmpty(_selftestGuardProfilePath)) { try { File.Delete(_selftestGuardProfilePath); } catch { } }
+        GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
+    }
+
+
     private void RunSelfTest()
     {
+        if (_selfTestChooser)
+        {
+            RunChooserPolicySelfTest();
+            return;
+        }
         if (string.Equals(_definition.Id, "1-2", StringComparison.Ordinal))
         {
             RunSelfTest12();
@@ -5434,13 +5686,21 @@ public partial class LevelScene : Control
         var selftestProfilePath = Path.Combine(Path.GetTempPath(), $"pvz-level-selftest-{System.Environment.ProcessId}.json");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfilePath);
+        // Policy snapshot is read when the runtime is built; rebuild with the fresh isolated profile.
+        RebuildActorsAndRuntime();
         Check("definition is schema v3", _definition.SchemaVersion == 3);
         Check("1-1 intro/lawn/chooser/ready sections present",
             _definition.Intro != null && _definition.Lawn != null &&
-            _definition.Chooser != null && _definition.ReadySetPlant != null);
+            _definition.Chooser == null && _definition.ReadySetPlant != null);
         Check("1-1 is a normal adventure level (tutorial removed)",
             _definition.Type == "adventure" && _definition.Tutorial == null);
-        Check("chooser disabled for 1-1", !_definition.Chooser!.Enabled);
+        Check("1-1 fresh profile: unlock-count auto-brings Peashooter and skips chooser",
+            _runtime.ChooserDecision is
+            {
+                Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 1,
+                EffectiveCapacity: 6, Required: 0, Purchases: 0,
+            } &&
+            _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER" }) && !_runtime.ChooserEnabled);
         Check("initial phase is Intro", _runtime.Phase == LevelPhase.Intro);
         Check("preview actors spawned", _runtime.PreviewSpawned && _runtime.PreviewHandles.Count == 5);
         Check("preview actors use Z_01", _runtime.PreviewHandles.All(handle => handle.ActorId == "Z_01"));
@@ -5507,11 +5767,12 @@ public partial class LevelScene : Control
             !SunMoneyFlashOn(59) && SunMoneyFlashOn(49) && !SunMoneyFlashOn(39) &&
             SunMoneyFlashOn(29) && !SunMoneyFlashOn(19) && SunMoneyFlashOn(9) &&
             !SunMoneyFlashOn(0));
-        Check("card packet is the bright CN bank art (not the dark flash capture)",
-            _definition.Ui!.CardPackets.TryGetValue("PEASHOOTER", out var packetName) &&
-            packetName == "packet_peashooter_cn.png" &&
-            _assets.Texture(packetName) != null &&
-            SeedPacketX(0, 1) == 95 && SeedPacketY == 8);
+        Check("1-1 card packet is composed at runtime (no baked packet map) at source screen x=95",
+            _definition.Ui!.CardPackets.Count == 0 &&
+            SeedPacketX(0, 1) == 95 && SeedPacketY == 8 &&
+            _packetRenderer.IsReady("PEASHOOTER") &&
+            _packetRenderer.CachedArt["PEASHOOTER"].BodyDefinition == "PeaShooterSingle" &&
+            _packetRenderer.FindCost("PEASHOOTER") == 100);
 
         _runtime.TriggerHugeWave();
         Check("hugewave cue persistent recorded", _audio.CueLog.Contains("persistent:hugewave") && _runtime.HugeWaveCueCount == 1);
@@ -6539,11 +6800,11 @@ public partial class LevelScene : Control
             _audio.CueLog.Skip(r8bClickCuesBefore).Count(cue => cue == "sfx:tap.ogg") == 1 &&
             _audio.StopMusicCount == r18LeaveStopBefore + 1);
         Check("A nextLevel 1-2 resolves to the implemented LevelScene route (1-1 Award never a dead button)",
-            LevelSceneRoute.IsImplemented(_awardNextLevelId) && !LevelSceneRoute.IsPendingMigration(_awardNextLevelId) &&
+            LevelSceneRoute.IsImplemented(_awardNextLevelId, _data) && !LevelSceneRoute.IsPendingMigration(_awardNextLevelId, _data) &&
             ResolveLevel(_awardNextLevelId).Id == "1-2" &&
             _runtime.Phase == LevelPhase.Won);
         Check("1-3 stays pending migration after 1-2 (no unimplemented route is claimed)",
-            LevelSceneRoute.IsPendingMigration("1-3") && !LevelSceneRoute.IsImplemented("1-3") &&
+            LevelSceneRoute.IsPendingMigration("1-3", _data) && !LevelSceneRoute.IsImplemented("1-3", _data) &&
             ResolveLevel("1-3").Id == "1-3");
 
         // Keyboard activation (AwardScreen::KeyDown): fresh clean profile/runtime, Enter at Won.
@@ -7007,9 +7268,45 @@ public partial class LevelScene : Control
         Check("r15 occupied sod cell keeps the seed cursor (failed planting is not bare-terrain cancel)",
             r15OccupiedPrep && r15OccupiedKept && _runtime.SelectedCard < 0);
 
+        // ---- r22-wavetiming: real 1-1 end-to-end regression. No flag wave exists here, so every
+        // post-spawn segment (including after the final wave) must roll the normal threshold and
+        // normal 2500..3099 countdown; the flag-predecessor 4500/threshold-0 branch must not fire.
+        RebuildActorsAndRuntime();
+        _runtime.AutoDemo = true;
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        var waveSpawns11 = new List<(int Index, int BattleTick, int Countdown, int CountdownStart, int Threshold, int Health, int Zombies)>();
+        var trackedWave11 = _runtime.WaveIndex;
+        var trackedZombieRequests11 = _bridge.SpawnRequests.Count(request =>
+            !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+        var wave11Guard = 0;
+        while (_runtime.Phase == LevelPhase.Battle && wave11Guard++ < 300000)
+        {
+            _runtime.Step();
+            if (_runtime.WaveIndex == trackedWave11)
+                continue;
+            var zombieRequests11 = _bridge.SpawnRequests.Count(request =>
+                !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+            waveSpawns11.Add((trackedWave11, _runtime.BattleTick, _runtime.WaveCountdown,
+                _runtime.WaveCountdownStart, _runtime.ZombieHealthToNextWave, _runtime.ZombieHealthWaveStart,
+                zombieRequests11 - trackedZombieRequests11));
+            trackedWave11 = _runtime.WaveIndex;
+            trackedZombieRequests11 = zombieRequests11;
+        }
+        GD.Print("LEVEL SELFTEST r22 1-1 wave timing " + string.Join(" ", waveSpawns11.Select(wave =>
+            $"[w{wave.Index} z={wave.Zombies} tick={wave.BattleTick} health={wave.Health} " +
+            $"threshold={wave.Threshold} countdown={wave.Countdown}/{wave.CountdownStart}]")));
+        var wave11CountsOk = waveSpawns11.Count == 4 &&
+            waveSpawns11.Select(wave => wave.Index).SequenceEqual(new[] { 0, 1, 2, 3 }) &&
+            waveSpawns11.Select(wave => wave.Zombies).SequenceEqual(new[] { 1, 1, 1, 2 });
+        var wave11NormalOk = waveSpawns11.Count == 4 && waveSpawns11.All(wave =>
+            NormalNextWaveCounterOk(wave.Health, wave.Threshold, wave.Countdown, wave.CountdownStart));
+        Check("r22-wavetiming 1-1 autoplay full battle: Phase=Won, 4 waves [1,1,1,2], all segments normal (no 4500/0)",
+            _runtime.Phase == LevelPhase.Won && _runtime.WaveIndex == 4 && wave11CountsOk && wave11NormalOk);
+
         GD.Print($"LEVEL SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         try { if (File.Exists(selftestProfilePath)) File.Delete(selftestProfilePath); } catch { }
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", selftestProfileBefore);
+        if (!string.IsNullOrEmpty(_selftestGuardProfilePath)) { try { File.Delete(_selftestGuardProfilePath); } catch { } }
         GetTree().Quit(_selftestFailures == 0 ? 0 : 1);
     }
 
@@ -7062,6 +7359,13 @@ public partial class LevelScene : Control
                     break;
                 case "selftest":
                     _selfTest = true;
+                    break;
+                case "selftest-chooser":
+                    _selfTest = true;
+                    _selfTestChooser = true;
+                    break;
+                case "chooser-policy":
+                    _chooserPolicyOverride = value.Trim();
                     break;
                 case "mute":
                     _mute = true;

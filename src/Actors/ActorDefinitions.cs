@@ -225,6 +225,11 @@ public sealed class ReanimVisualDefinition
     /// at normalized 0.14 and 0.68. 0 = unknown bundle clip; caller falls back to old seek.</summary>
     public int EatFrameCount { get; set; }
 
+    /// <summary>ReanimatorCache::MakeCachedPlantFrame sampling time (original Reanimation::mAnimTime).
+    /// 0 = first frame of the idle clip. REANIM_SUNFLOWER uses 0.15 (ReanimationLawn.cpp L98-101)
+    /// so its cached card/cursor frame is the idle pose at 15% instead of frame 0.</summary>
+    public float CacheAnimTime { get; set; }
+
     public float ScaleX { get; set; } = 1f;
     public float ScaleY { get; set; } = 1f;
     public float OffsetX { get; set; }
@@ -242,12 +247,64 @@ public sealed class ReanimVisualDefinition
     public CompanionVisualDefinition? Companion { get; set; }
 }
 
+/// <summary>
+/// Extra reanimation attached to a body track (Zombie_flaghand + Zombie_FlagPole for
+/// FLAG_ZOMBIE). Evidence: Zombie::ZombieInitialize GOTY Zombie.cpp:584-600,
+/// Zombie::SetupReanimLayers:961-966, Zombie::DropFlag:3372-3388,
+/// Zombie::SetupReanimForLostArm:3793-3804, Zombie::MowDown:8627-8630.
+/// </summary>
 public sealed class CompanionVisualDefinition
 {
     public string Reanim { get; set; } = string.Empty;
     public string Animation { get; set; } = string.Empty;
+
+    /// <summary>Original PlayReanim rate (Zombie_flag 15 fps). 0 = definition fps.</summary>
+    public float RateFps { get; set; }
+
     public string AttachTrack { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Original body reanim mFrameBasePose. FLAG_ZOMBIE sets 0 explicitly, so the
+    /// attachment delta is current track matrix * inverse(track matrix at global frame 0),
+    /// independent of the playing clip (anim_walk2 starts at frame 91). -1 keeps the
+    /// legacy behavior (current animation's start frame).
+    /// </summary>
+    public int AttachBaseFrame { get; set; } = -1;
+
     public bool Behind { get; set; } = true;
+
+    /// <summary>
+    /// DropArm artwork swap: FLAG_ZOMBIE keeps the attached flag waving after arm loss,
+    /// but SetupReanimForLostArm→SetImageOverride("Zombie_flag", IMAGE_REANIM_ZOMBIE_FLAG3)
+    /// changes the brain flag to its torn/dropped-art cel.
+    /// </summary>
+    public CompanionImageSwapDefinition? ArmDropImage { get; set; }
+
+    /// <summary>DropFlag contract: also triggered by DropHead and at the start of MowDown.</summary>
+    public CompanionDropDefinition? Drop { get; set; }
+}
+
+public sealed class CompanionImageSwapDefinition
+{
+    public string Track { get; set; } = string.Empty;
+    public string ImageSymbol { get; set; } = string.Empty;
+    /// <summary>Image path relative to the asset root (reanim/Zombie_flag3.png).</summary>
+    public string ImageFile { get; set; } = string.Empty;
+}
+
+public sealed class CompanionDropDefinition
+{
+    /// <summary>ReanimShowTrack(..., HIDDEN): Zombie_flaghand, Zombie_innerarm_screendoor.</summary>
+    public List<string> HideTracks { get; set; } = new();
+
+    /// <summary>ReanimShowPrefix(..., NORMAL): anim_innerarm (anim_innerarm1..3).</summary>
+    public List<string> ShowTrackPrefixes { get; set; } = new();
+
+    /// <summary>AddPvzpParticle(aFlagPosX + OffsetX, aFlagPosY + OffsetY): +6,-45 from flaghand centre.</summary>
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+
+    public LimbParticleDefinition? Particle { get; set; }
 }
 
 public sealed class AttachmentDefinition
@@ -319,7 +376,15 @@ public sealed class DamageStateDefinition
 public sealed class LimbParticleDefinition
 {
     public string Image { get; set; } = string.Empty;
+    /// <summary>Emitter lifetime in 100 Hz ticks (systemDuration).</summary>
     public int DurationTicks { get; set; } = 180;
+
+    /// <summary>
+    /// Original ParticleDuration track used to normalize particle-time tracks
+    /// (t = age / (particleDuration - 1)). 0 = same as DurationTicks. ZombieFlag has
+    /// ParticleDuration=100 while its single-particle emitter dies at systemDuration=50.
+    /// </summary>
+    public int ParticleDurationTicks { get; set; }
 
     /// <summary>FIELD_ACCELERATION y * 0.01 per tick (17 -&gt; 0.17 px/tick^2).</summary>
     public float GravityPerTick { get; set; } = 0.17f;
@@ -336,6 +401,13 @@ public sealed class LimbParticleDefinition
     public float SpinSpeedMin { get; set; } = -720f;
     public float SpinSpeedMax { get; set; } = 720f;
     public float SpinSpeedStopAt { get; set; } = 0.4f;
+
+    /// <summary>
+    /// Final fraction of the spawn spin speed at SpinSpeedStopAt. Normal limbs decay to
+    /// 0; ZombieFlag's track is -200..-600 at t=0 to -100..-300 at t=1, i.e. exactly
+    /// half the sampled spawn speed at t=1 (StopAt=1, EndFactor=0.5).
+    /// </summary>
+    public float SpinSpeedEndFactor { get; set; }
 
     /// <summary>
     /// Original particleSpinAngle track (constant degrees). PvzpParticle::SpawnParticle starts
@@ -356,10 +428,17 @@ public sealed class LimbParticleDefinition
     public float CollisionReflectFadeStart { get; set; } = 0.4f;
     public float CollisionReflectStopAt { get; set; } = 0.5f;
 
-    /// <summary>collisionSpin / 1000: random value in [min,max] until StopAt, then 0.</summary>
+    /// <summary>collisionSpin / 1000: random value in [min,max], linearly toward EndFactor at StopAt.</summary>
     public float CollisionSpinMin { get; set; } = -3f;
     public float CollisionSpinMax { get; set; } = -6f;
     public float CollisionSpinStopAt { get; set; } = 0.4f;
+
+    /// <summary>
+    /// Fraction of the spawned collisionSpin reached at CollisionSpinStopAt. Normal
+    /// limbs decay to 0; ZombieFlag's particle has a constant collisionSpin track
+    /// (StopAt=1, EndFactor=1).
+    /// </summary>
+    public float CollisionSpinEndFactor { get; set; }
 
     /// <summary>emitterOffsetX/Y: added to the spawned particle position only; the ground
     /// constraint stays relative to the emitter origin (MoweredZombieArm: +30, ground 0).</summary>
@@ -567,6 +646,11 @@ public sealed class WalkDefinition
     /// <summary>Second walk loop (anim_walk2); original StartWalkAnim picks it on Rand(2)==0.</summary>
     public string AlternativeAnimation { get; set; } = string.Empty;
     public float VariantChance { get; set; } = 0.5f;
+    /// <summary>
+    /// Zombie::StartWalkAnim still burns Rand(2) for FLAG_ZOMBIE and then forces
+    /// aWalkAnimVariant=0 (anim_walk2). Other zombies keep the 50/50 result.
+    /// </summary>
+    public bool ForceAlternative { get; set; }
     public int StartFrame { get; set; } = 44;
     public int EndFrame { get; set; } = 90;
     public int FrameCount { get; set; } = 47;

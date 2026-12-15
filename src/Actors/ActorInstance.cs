@@ -96,6 +96,15 @@ public sealed class ActorInstance
     public bool ArmDropPending { get; private set; }
     public bool HeadDropPending { get; private set; }
 
+    /// <summary>
+    /// Original FLAG_ZOMBIE DropFlag state: called from DropHead (arm+head data above)
+    /// and at the START of Zombie::MowDown, before the mower squash overlay. DropArm alone
+    /// does not drop the flag (it only swaps the flag art to IMAGE_REANIM_ZOMBIE_FLAG3).
+    /// Only actors whose data declare reanim.companion.drop participate.
+    /// </summary>
+    public bool FlagDropped =>
+        Definition.Reanim?.Companion?.Drop is not null && (HeadDropped || MowerSquashStarted);
+
     // Original death timeline (Zombie::PlayDeathAnim @0x533240 / UpdateDeath). These
     // fields are only active when Definition.Death is present (currently Z_01).
     public bool DeathStarted { get; private set; }

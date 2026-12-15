@@ -64,6 +64,8 @@ public interface IActorSceneHost
     void PlayCue(string cue);
     int NextRandom(int maxExclusive);
     void SpawnSun(int value, float worldX, float worldY);
+    /// <summary>Coin::COIN_MOTION_FROM_PLANT sun: centre/velocity/ground target/initial scale after the host's Rand draws.</summary>
+    void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY, float groundY, float startScale);
 }
 
 public readonly record struct PlantTarget(int EntityId, float WorldX, float WorldY, int Row, int Health);

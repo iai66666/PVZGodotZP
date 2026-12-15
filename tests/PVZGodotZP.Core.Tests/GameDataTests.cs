@@ -94,18 +94,72 @@ public class GameDataTests
     }
 
     [Fact]
-    public void Validation_RejectsMissingPlants()
+    public void Validation_DerivesCountsFromCatalogAndAllowsGrowth()
     {
         var data = GameDataLoader.LoadEmbedded();
-        var broken = new GameData(
-            data.VersionProfile,
-            data.Plants.Take(48).ToList(),
-            data.Zombies,
-            data.Levels,
-            data.Waves);
+        var plants = data.Plants.Append(new PlantDef
+        {
+            SeedIndex = data.Plants.Count,
+            Id = "SYNTHETIC_TEST_PLANT",
+            RechargeTicks = 750,
+            Health = 300,
+            Subclass = 1,
+            LaunchRateTicks = 150,
+            Damage = 20,
+            Projectile = "PEA",
+        }).ToList();
+        var zombies = data.Zombies.Append(new ZombieDef
+        {
+            TypeIndex = data.Zombies.Count,
+            Id = "SYNTHETIC_TEST_ZOMBIE",
+            Value = 1,
+            StartingLevel = 1,
+            FirstAllowedWave = 1,
+            PickWeight = 1,
+            BodyHealth = 270,
+        }).ToList();
+        var waves = data.Waves.Append(5).ToList();
+        var extended = new GameData(data.VersionProfile, plants, zombies, data.Levels, waves);
 
-        var ex = Assert.Throws<GameDataValidationException>(() => GameDataLoader.Validate(broken));
-        Assert.Contains(ex.Errors, e => e.Contains("49 plants", StringComparison.Ordinal));
+        GameDataLoader.Validate(extended);
+        Assert.Equal(50, extended.Plants.Count);
+        Assert.Equal(34, extended.Zombies.Count);
+        Assert.Equal(51, extended.Waves.Count);
+    }
+
+    [Fact]
+    public void Validation_AllowsCatalogsSmallerThanTheBaseline_AndRejectsOutOfRangeIndices()
+    {
+        var data = GameDataLoader.LoadEmbedded();
+        var level = data.GetLevel(1);
+        level.Definition.NextLevel = string.Empty;
+        var tiny = new GameData(
+            data.VersionProfile,
+            data.Plants.Take(2).ToList(),
+            data.Zombies.Take(2).ToList(),
+            new[] { level },
+            new[] { data.Waves[0] });
+
+        GameDataLoader.Validate(tiny);
+        Assert.Equal(2, tiny.Plants.Count);
+        Assert.Equal(2, tiny.Zombies.Count);
+        Assert.Single(tiny.Waves);
+
+        var badPlants = data.Plants.Take(48)
+            .Append(new PlantDef { SeedIndex = 49, Id = "OUT_OF_RANGE_PLANT", RechargeTicks = 750, Health = 300 })
+            .ToList();
+        var badPlantData = new GameData(data.VersionProfile, badPlants, data.Zombies, data.Levels, data.Waves);
+        var plantError = Assert.Throws<GameDataValidationException>(() => GameDataLoader.Validate(badPlantData));
+        Assert.Contains(plantError.Errors, error => error.Contains("seedIndex", StringComparison.Ordinal) &&
+                                                    error.Contains("OUT_OF_RANGE_PLANT", StringComparison.Ordinal));
+
+        var badZombies = data.Zombies.Take(32)
+            .Append(new ZombieDef { TypeIndex = 33, Id = "OUT_OF_RANGE_ZOMBIE", Value = 1, StartingLevel = 1, PickWeight = 1, BodyHealth = 270 })
+            .ToList();
+        var badZombieData = new GameData(data.VersionProfile, data.Plants, badZombies, data.Levels, data.Waves);
+        var zombieError = Assert.Throws<GameDataValidationException>(() => GameDataLoader.Validate(badZombieData));
+        Assert.Contains(zombieError.Errors, error => error.Contains("typeIndex", StringComparison.Ordinal) &&
+                                                    error.Contains("OUT_OF_RANGE_ZOMBIE", StringComparison.Ordinal));
     }
 
     [Fact]

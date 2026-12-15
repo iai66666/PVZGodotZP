@@ -17,7 +17,7 @@ public static class ActorComponentFactory
             "health" => new HealthComponent(),
             "armor" => new ArmorComponent(definition),
             "shooter" => new ShooterComponent(definition, actor, catalog),
-            "sunproducer" => new SunProducerComponent(definition),
+            "sunproducer" => new SunProducerComponent(definition, actor.AttackInterval),
             "fuseexplosion" => new FuseExplosionComponent(definition),
             "proximitymine" => new ProximityMineComponent(definition),
             "meleeconsume" => new MeleeConsumeComponent(definition),
@@ -229,35 +229,69 @@ public sealed class ShooterComponent : IActorComponent
         };
 }
 
+/// <summary>
+/// Local 1.0.0.1051 Plant::PlantInitialize 0x45DEAD..0x45DEDA: MakesSun (seed 1/0x29/0x9)
+/// rolls Rand(launchRate/2 - 299) + 300 for the FIRST production only (P_02: 300..1250).
+/// Plant::UpdateProductionPlant 0x45F9A0: decrement mLaunchCounter; while <=100 set
+/// mEatenFlashCountdown=max(old, linear(100..0 -> 0..100)) (the additive production glow, last
+/// 1.00 s); at <=0 reset to (launchRate-150)+Rand(151), play FOLEY_SPAWN_SUN (throw.ogg),
+/// then AddCoin(mX, mY, COIN_SUN, COIN_MOTION_FROM_PLANT): Sun reanim centre is +30,+30.
+/// </summary>
 public sealed class SunProducerComponent : IActorComponent
 {
     private readonly int _minTicks;
     private readonly int _maxTicks;
+    private readonly int _firstMinTicks;
+    private readonly int _firstMaxTicks;
+    private readonly int _productionGlowTicks;
     private readonly int _value;
+    private readonly float _sunOffsetX;
+    private readonly float _sunOffsetY;
 
-    public SunProducerComponent(ComponentDefinition definition)
+    public SunProducerComponent(ComponentDefinition definition, int launchRateTicks = 0)
     {
         _minTicks = definition.GetInt("intervalMinTicks", 2350);
         _maxTicks = Math.Max(_minTicks, definition.GetInt("intervalMaxTicks", 2500));
+        // Original first counter for MakesSun is 300 + Rand(launchRate/2 - 299).
+        // Keep overrides explicit so the generic component also serves later sun producers.
+        var originalFirstMax = launchRateTicks > 0 ? launchRateTicks / 2 : _maxTicks;
+        _firstMinTicks = Math.Max(1, definition.GetInt("initialMinTicks", 300));
+        _firstMaxTicks = Math.Max(_firstMinTicks, definition.GetInt("initialMaxTicks", originalFirstMax));
+        _productionGlowTicks = Math.Max(0, definition.GetInt("productionGlowTicks", 100));
         _value = definition.GetInt("sunValue", 25);
+        _sunOffsetX = definition.GetFloat("sunOffsetX", SunCoinRules.SunCenterOffset);
+        _sunOffsetY = definition.GetFloat("sunOffsetY", SunCoinRules.SunCenterOffset);
     }
 
     public string Type => "sunProducer";
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
-        actor.StateTimer = context.Rng.NextRange(_minTicks, _maxTicks + 1);
+        actor.StateTimer = context.Rng.NextRange(_firstMinTicks, _firstMaxTicks + 1);
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
         actor.StateTimer--;
+        // Original 0x45FA60..: only counter < 101 enters the glow branch. PvzpAnimateCurve(
+        // 100,0,counter,0,100,LINEAR) = 100 - counter; max() lets an eaten flash coexist.
+        if (_productionGlowTicks > 0 && actor.StateTimer < _productionGlowTicks + 1)
+        {
+            var glow = Math.Clamp(_productionGlowTicks - actor.StateTimer, 0, _productionGlowTicks);
+            if (glow > actor.EatenFlashCountdown)
+                actor.EatenFlashCountdown = glow;
+        }
         if (actor.StateTimer > 0)
             return;
 
-        context.Host.SunRequest(actor, _value, actor.X + 40f, actor.Y + 40f);
-        context.Report(ActorEventType.SunProduced, 0, _value, 0, 0, actor.X + 40f, actor.Y + 40f);
+        // Original order: reset counter (Rand(151)) BEFORE AddCoin's three random draws.
         actor.StateTimer = context.Rng.NextRange(_minTicks, _maxTicks + 1);
+        var sunX = actor.X + _sunOffsetX;
+        var sunY = actor.Y + _sunOffsetY;
+        context.Host.SunRequest(actor, _value, sunX, sunY);
+        context.Report(ActorEventType.SunProduced, 0, _value, 0, 0, sunX, sunY);
+        // Local routine also calls 0x453630 (FOLEY_SPAWN_SUN = SOUND_THROW, pitch range 10);
+        // this task wires the original glow/pop motion and leaves that foley cue for the audio pass.
     }
 }
 
@@ -596,10 +630,11 @@ public sealed class WalkerComponent : IActorComponent
         var current = actor.EatAnimTime;
         if (last < 0f)
             return; // first Animate after StartEating: mLastFrameTime = -1
-        // Normal Z_01..Z_04/Z_07 timed events; pole vaulting (legacy type 3) uses
-        // 0x67A108/0x679664 = 0.38/0.80 instead of the default 0x67A10C/0x679644.
+        // Normal timed events are 0x67A10C/0x679644 (.14/.68). The vault primitive uses
+        // the pole-vaulter clip's 0x67A108/0x679664 = (.38/.80); data selects it by component
+        // instead of the legacy zombie type index.
         var fired = false;
-        var events = actor.Definition.LegacyIndex == 3 ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
+        var events = actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
         if (current >= last)
         {
             // Normal interval [last, current), inclusive-left/exclusive-right.
@@ -656,13 +691,20 @@ public sealed class WalkerComponent : IActorComponent
             : _speedMin;
     }
 
-    /// <summary>StartWalkAnim's default branch: Rand(2)==0 and anim_walk2 exists → anim_walk2, else anim_walk.</summary>
+    /// <summary>
+    /// StartWalkAnim's default branch: Rand(2)==0 and anim_walk2 exists → anim_walk2,
+    /// else anim_walk. FLAG_ZOMBIE still burns the Rand(2) call (keeps the wave RNG
+    /// sequence intact) and forces the anim_walk2 branch.
+    /// </summary>
     private void RollWalkAnimation(ActorInstance actor, IActorHost host)
     {
         if (_walk is null)
             return;
         actor.WalkAnimation = _walk.Animation;
-        if (!string.IsNullOrWhiteSpace(_walk.AlternativeAnimation) && host.Rng.NextBelow(2) == 0)
+        if (string.IsNullOrWhiteSpace(_walk.AlternativeAnimation))
+            return;
+        var roll = host.Rng.NextBelow(2);
+        if (roll == 0 || _walk.ForceAlternative)
             actor.WalkAnimation = _walk.AlternativeAnimation;
     }
 

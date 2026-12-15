@@ -136,6 +136,24 @@ public sealed class ReanimAssetLibrary
         return null;
     }
 
+    /// <summary>
+    /// Registers an additional original image symbol on an already loaded definition.
+    /// Used by data-driven image swaps (FLAG_ZOMBIE DropArm:
+    /// IMAGE_REANIM_ZOMBIE_FLAG3 = reanim/Zombie_flag3.png) that are not referenced by
+    /// any track in the stock JSON and therefore absent from its images map.
+    /// </summary>
+    public bool RegisterImageAlias(ReanimDefinition definition, string symbol, string relativeOrName)
+    {
+        if (definition.GetTexture(symbol) != null)
+            return true;
+        var relative = string.IsNullOrWhiteSpace(relativeOrName)
+            ? (definition.ImageFiles.TryGetValue(symbol, out var mapped) ? mapped : string.Empty)
+            : relativeOrName;
+        if (string.IsNullOrWhiteSpace(relative))
+            return false;
+        return TryAttachImage(definition, symbol, relative);
+    }
+
     private void AttachImages(ReanimDefinition definition)
     {
         var symbols = new HashSet<string>(definition.ImageFiles.Keys, StringComparer.OrdinalIgnoreCase);
@@ -155,37 +173,43 @@ public sealed class ReanimAssetLibrary
                 _warnings.Add($"missing image mapping: {symbol}");
                 continue;
             }
+            TryAttachImage(definition, symbol, relative);
+        }
+    }
 
-            var path = ResolveImagePath(relative);
-            if (path == null)
+    private bool TryAttachImage(ReanimDefinition definition, string symbol, string relative)
+    {
+        var path = ResolveImagePath(relative);
+        if (path == null)
+        {
+            definition.MarkMissingImage(symbol);
+            _warnings.Add($"image file not found: {symbol} -> {relative}");
+            GD.PushWarning($"REANIM image not found: {symbol} -> {relative}");
+            return false;
+        }
+
+        try
+        {
+            if (!_texturesByPath.TryGetValue(path, out var texture))
             {
-                definition.MarkMissingImage(symbol);
-                _warnings.Add($"image file not found: {symbol} -> {relative}");
-                GD.PushWarning($"REANIM image not found: {symbol} -> {relative}");
-                continue;
+                var image = Image.LoadFromFile(path);
+                if (image == null || image.IsEmpty())
+                    throw new InvalidDataException("Image.LoadFromFile returned an empty image");
+                SandAlphaEdges(image);
+                texture = ImageTexture.CreateFromImage(image);
+                _texturesByPath[path] = texture;
             }
 
-            try
-            {
-                if (!_texturesByPath.TryGetValue(path, out var texture))
-                {
-                    var image = Image.LoadFromFile(path);
-                    if (image == null || image.IsEmpty())
-                        throw new InvalidDataException("Image.LoadFromFile returned an empty image");
-                    SandAlphaEdges(image);
-                    texture = ImageTexture.CreateFromImage(image);
-                    _texturesByPath[path] = texture;
-                }
-
-                definition.SetTexture(symbol,
-                    new ReanimTextureInfo(texture, ResolveColumns(symbol, relative), 1, path));
-            }
-            catch (Exception ex)
-            {
-                definition.MarkMissingImage(symbol);
-                _warnings.Add($"image load failed: {symbol}: {ex.Message}");
-                GD.PushWarning($"REANIM image load failed: {symbol}: {ex}");
-            }
+            definition.SetTexture(symbol,
+                new ReanimTextureInfo(texture, ResolveColumns(symbol, relative), 1, path));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            definition.MarkMissingImage(symbol);
+            _warnings.Add($"image load failed: {symbol}: {ex.Message}");
+            GD.PushWarning($"REANIM image load failed: {symbol}: {ex}");
+            return false;
         }
     }
 

@@ -166,11 +166,7 @@
   "ui": {
     "label": "Level 1-2",
     "labelArt": "level_label_1_2.png",
-    "labelArtMeter": "level_label_1_2_meter.png",
-    "cardPackets": {
-      "PEASHOOTER": "packet_peashooter_cn.png",
-      "SUNFLOWER": "packet_sunflower_cn.png"
-    }
+    "labelArtMeter": "level_label_1_2_meter.png"
   },
   "presentation": {
     "background": "background1unsodded.jpg",
@@ -213,7 +209,6 @@
     },
     "streetZombies": {
       "type": "Z_01",
-      "count": 10,
       "gridColumns": 5,
       "gridRows": 5,
       "originX": 830,
@@ -332,9 +327,6 @@
         "foleyVolumeDb": -3
       }
     ]
-  },
-  "chooser": {
-    "enabled": false
   },
   "readySetPlant": {
     "enabled": false

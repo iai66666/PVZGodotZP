@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
@@ -35,6 +37,37 @@ public class ActorRuntimeTests
         Assert.Equal("Z_02", catalog.GetZombie(2).Id);
         Assert.Equal("CONEHEAD_ZOMBIE", catalog.GetZombie(2).LegacyId);
         Assert.Equal(2, catalog.GetZombie(2).LegacyIndex);
+    }
+
+    [Fact]
+    public void Catalog_AcceptsCountsAbove49And33_FromDefinitions()
+    {
+        var assembly = typeof(ActorCatalog).Assembly;
+        using var stream = assembly.GetManifestResourceStream(ActorCatalog.EmbeddedResource)!;
+        using var reader = new StreamReader(stream);
+        var root = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
+
+        var plants = root["plants"]!.AsArray();
+        var plant = plants[^1]!.DeepClone().AsObject();
+        plant["actorId"] = "P_50";
+        plant["legacyId"] = "SYNTHETIC_R22_PLANT";
+        plant["legacyIndex"] = 49;
+        plants.Add(plant);
+
+        var zombies = root["zombies"]!.AsArray();
+        var zombie = zombies[^1]!.DeepClone().AsObject();
+        zombie["actorId"] = "Z_34";
+        zombie["legacyId"] = "SYNTHETIC_R22_ZOMBIE";
+        zombie["legacyIndex"] = 33;
+        zombies.Add(zombie);
+
+        var catalog = ActorCatalog.FromJson(root.ToJsonString(), "<synthetic 50/34>");
+
+        Assert.Equal(50, catalog.Plants.Count);
+        Assert.Equal(34, catalog.Zombies.Count);
+        Assert.Equal("P_50", catalog.GetPlant(49).Id);
+        Assert.Equal("Z_34", catalog.GetZombie(33).Id);
+        Assert.Equal("SYNTHETIC_R22_PLANT", catalog.GetPlant(49).LegacyId);
     }
 
     [Fact]

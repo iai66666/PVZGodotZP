@@ -23,10 +23,10 @@ public class LevelV3Tests
         Assert.NotNull(level.Intro!.StreetZombies);
         Assert.NotNull(level.Intro.Music);
         Assert.NotNull(level.Lawn);
-        Assert.NotNull(level.Chooser);
+        // 1-1 不再写死 chooser.enabled=false；是否选卡由 SeedChooserPolicy 从存档派生。
+        Assert.Null(level.Chooser);
         Assert.NotNull(level.ReadySetPlant);
 
-        Assert.False(level.Chooser!.Enabled);
         // Design override: user requires READY SET PLANT for 1-1 even though source disables it.
         Assert.True(level.ReadySetPlant!.Enabled);
         Assert.Equal("chooseyourseeds", level.Intro.Music!.Track);
@@ -43,9 +43,15 @@ public class LevelV3Tests
     [Fact]
     public void Intro11_StreetPreviewIsFivePlainZombiesOnA5x5Grid()
     {
-        var street = Level11.Intro!.StreetZombies!;
+        var data = Data;
+        var level = data.GetLevel(1).Definition;
+        var street = level.Intro!.StreetZombies!;
         Assert.Equal("Z_01", street.Type);
-        Assert.Equal(5, street.Count);
+        Assert.Null(street.Count);
+        var preview = StreetPreviewInterpreter.Interpret(
+            street, LevelInterpreter.Interpret(level, data).Waves, data, 20261213);
+        Assert.False(preview.IsDataOverride);
+        Assert.Equal(5, preview.Count);
         Assert.Equal(5, street.GridColumns);
         Assert.Equal(5, street.GridRows);
         Assert.False(street.AiEnabled);
@@ -61,7 +67,7 @@ public class LevelV3Tests
         Assert.Contains("anim_bucket", street.HideTracks);
 
         var slots = LevelSceneMath.CreateStreetZombieSlots(
-            street.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
+            preview.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
             street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
             new Mt19937(20261213));
         Assert.Equal(5, slots.Count);
@@ -77,7 +83,7 @@ public class LevelV3Tests
         }
 
         var again = LevelSceneMath.CreateStreetZombieSlots(
-            street.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
+            preview.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
             street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
             new Mt19937(20261213));
         Assert.Equal(slots, again);
@@ -232,18 +238,55 @@ public class LevelV3Tests
     }
 
     [Fact]
-    public void V3_ChooserEnabledWithLockedSeedBank_IsRejected()
+    public void V3_ChooserPolicyOnLockedSeedBank_IsAccepted()
     {
         using var temp = new TempDirectory();
         var level = LevelJsonTestHelper.DefaultV3Level();
-        Assert.IsType<JsonObject>(level["chooser"])["enabled"] = true;
+        Assert.IsType<JsonObject>(level["chooser"])["policy"] = "first-time";
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var catalog = LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path });
+        var loaded = Assert.Single(catalog.Levels);
+        Assert.Equal("first-time", loaded.Chooser!.Policy);
+    }
+
+    [Fact]
+    public void V3_UnknownChooserPolicy_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level();
+        Assert.IsType<JsonObject>(level["chooser"])["policy"] = "first-run-guess";
         var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
 
         var exception = Assert.Throws<LevelLoadException>(() =>
             LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
 
         Assert.Contains(exception.Problems, problem =>
-            problem.Path.Contains("chooser.enabled", StringComparison.Ordinal));
+            problem.Path == "$.chooser.policy" &&
+            problem.Message.Contains("unknown chooser policy", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void V3_UnknownChooserFlowPoolPlant_IsRejected()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level();
+        Assert.IsType<JsonObject>(level["chooser"])["pool"] = new JsonArray("NOT_A_PLANT");
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var catalog = LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path });
+        var loaded = Assert.Single(catalog.Levels);
+        var data = Data;
+        var problems = new List<LevelProblem>();
+        LevelValidator.ValidateReferences(loaded, "test",
+            data.Plants.ToDictionary(plant => plant.Id),
+            data.Zombies.ToDictionary(zombie => zombie.Id),
+            data.Levels.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal),
+            problems);
+
+        Assert.Contains(problems, problem =>
+            problem.Path == "$.chooser.pool[0]" &&
+            problem.Message.Contains("NOT_A_PLANT", StringComparison.Ordinal));
     }
 
     [Fact]

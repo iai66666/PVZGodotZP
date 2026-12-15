@@ -151,9 +151,10 @@ public class LevelSchemaTests
     {
         var data = Data;
 
-        // 1-1 uses the bright CN bank packet with the price in the bottom strip
-        // (the old *_source capture was a dark tutorial-flash frame; tutorial removed).
-        Assert.Equal("packet_peashooter_cn.png", data.GetLevel(1).Definition.Ui.CardPackets["PEASHOOTER"]);
+        // r21: seed packets are composed at runtime (seeds.png cel 2 + the plant reanim
+        // idle first frame + Pico129 cost read from PlantDef.Cost). Levels must not pin
+        // baked packet_*_cn.png images; the old files stay on disk but are unreferenced.
+        Assert.Empty(data.GetLevel(1).Definition.Ui.CardPackets);
         var ready = data.GetLevel(1).Definition.ReadySetPlant!;
         Assert.True(ready.Enabled);
         Assert.Equal(400, ready.X);
@@ -162,12 +163,7 @@ public class LevelSchemaTests
         Assert.Equal(string.Empty, ready.TextEn);
         Assert.Equal("Level 1-2", data.GetLevel(2).Definition.Ui.Label);
         Assert.Equal("level_label_1_2.png", data.GetLevel(2).Definition.Ui.LabelArt);
-        // r19-12/r20: the old packet_peashooter_1_2.png was a 50-sun gray screenshot crop and
-        // packet_sunflower.png had its price over the plant art. 1-2 now uses the native CN
-        // bright bank crops with the price on the bottom strip; SeedPacket::Draw still grays
-        // unaffordable cards dynamically.
-        Assert.Equal("packet_peashooter_cn.png", data.GetLevel(2).Definition.Ui.CardPackets["PEASHOOTER"]);
-        Assert.Equal("packet_sunflower_cn.png", data.GetLevel(2).Definition.Ui.CardPackets["SUNFLOWER"]);
+        Assert.Empty(data.GetLevel(2).Definition.Ui.CardPackets);
         Assert.Equal("Level 2-1", data.GetLevel(11).Definition.Ui.Label);
         Assert.Equal("Level 5-10", data.GetLevel(50).Definition.Ui.Label);
     }
@@ -297,6 +293,45 @@ public class LevelSchemaTests
 
         Assert.Contains(exception.Problems, problem =>
             problem.Path == "$.schemaVersion" && problem.Message.Contains("99", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void V2Level_WithV3Blocks_IsRejectedAndNestedFieldsAreStillValidated()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level();
+        level["schemaVersion"] = 2;
+        ((JsonObject)level["background"]!)["texture"] = string.Empty;
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+
+        foreach (var block in new[] { "background", "intro", "lawn", "chooser", "readySetPlant" })
+        {
+            Assert.Contains(exception.Problems, problem =>
+                problem.Path == "$." + block && problem.Message.Contains("schemaVersion >= 3", StringComparison.Ordinal));
+        }
+        // The old early return skipped ValidateV3 for v2 entirely; the bad nested field must be reported too.
+        Assert.Contains(exception.Problems, problem =>
+            problem.Path == "$.background.texture" && problem.Message.Contains("texture", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void V3Level_OverrideOfExistingIndex_IsAuthoritativeForItsOwnWaveCount()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level(index: 1, id: "1-1", area: 1, sub: 1);
+        ((JsonObject)level["waves"]!)["count"] = 7;
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+        var loaded = data.GetLevel(1);
+
+        Assert.Equal(7, loaded.WaveCount);
+        Assert.Equal(7, loaded.Definition.Waves.Count);
+        Assert.Equal(4, data.Waves[0]); // legacy companion table stays untouched
+        Assert.Equal(7, LevelInterpreter.Interpret(loaded, data).Waves.WaveCount);
     }
 
     [Fact]

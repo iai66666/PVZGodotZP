@@ -150,30 +150,17 @@ public static class GameDataLoader
             errors.Add("versionProfile must not be empty.");
         }
 
-        if (data.Plants.Count != 49)
-        {
-            errors.Add($"Expected 49 plants, got {data.Plants.Count}.");
-        }
-
+        // Catalog sizes come from the loaded content (plants.json / zombies.json / wave table).
+        // Per-entry uniqueness and dense legacy-index coverage are validated against those counts.
         ValidatePlants(data, errors);
-
-        if (data.Zombies.Count != 33)
-        {
-            errors.Add($"Expected 33 zombies, got {data.Zombies.Count}.");
-        }
 
         ValidateZombies(data, errors);
 
-        if (data.Waves.Count != 50)
-        {
-            errors.Add($"Expected 50 wave counts, got {data.Waves.Count}.");
-        }
-
         for (var i = 0; i < data.Waves.Count; i++)
         {
-            if (data.Waves[i] is < 1 or > 100)
+            if (data.Waves[i] is < 1 || data.Waves[i] > SimConstants.MaxZombieWaves)
             {
-                errors.Add($"Level {i + 1} wave count {data.Waves[i]} is outside 1..100.");
+                errors.Add($"Legacy wave table entry {i} has wave count {data.Waves[i]} outside 1..{SimConstants.MaxZombieWaves}.");
             }
         }
 
@@ -197,13 +184,18 @@ public static class GameDataLoader
         var zombiesById = data.Zombies.ToDictionary(zombie => zombie.Id, StringComparer.Ordinal);
         var levelIds = new HashSet<string>(data.Levels.Select(level => level.Id), StringComparer.Ordinal);
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var indices = new HashSet<int>();
 
         for (var i = 0; i < data.Levels.Count; i++)
         {
             var level = data.Levels[i];
-            if (level.Index != i + 1)
+            if (level.Index < 1)
             {
-                errors.Add($"Level at position {i} has index {level.Index}; expected {i + 1}.");
+                errors.Add($"Level at position {i} has invalid index {level.Index}; index must be >= 1.");
+            }
+            else if (!indices.Add(level.Index))
+            {
+                errors.Add($"Duplicate level index {level.Index} at position {i}.");
             }
 
             if (string.IsNullOrWhiteSpace(level.Id) || !ids.Add(level.Id))
@@ -216,9 +208,14 @@ public static class GameDataLoader
                 errors.Add($"Level {level.Id} waveCount {level.WaveCount} is outside 1..{SimConstants.MaxZombieWaves}.");
             }
 
-            if (i < data.Waves.Count && level.WaveCount != data.Waves[i])
+            // waves.json is the legacy companion table for flat LevelDef records. JSON level
+            // definitions (v2/v3) are authoritative for their own wave count, so adding or
+            // overriding a level never requires editing the legacy table.
+            if (!level.Definition.IsDefined &&
+                level.Index >= 1 && level.Index <= data.Waves.Count &&
+                level.WaveCount != data.Waves[level.Index - 1])
             {
-                errors.Add($"Level {level.Id} waveCount {level.WaveCount} != wave table {data.Waves[i]}.");
+                errors.Add($"Legacy level {level.Id} waveCount {level.WaveCount} != wave table {data.Waves[level.Index - 1]}.");
             }
 
             if (level.Rows is < 1 or > BoardGeometry.MaxRows)
@@ -359,9 +356,10 @@ public static class GameDataLoader
                 errors.Add($"Duplicate or empty plant id '{plant.Id}'.");
             }
 
-            if (!indices.Add(plant.SeedIndex) || plant.SeedIndex is < 0 or > 48)
+            if (!indices.Add(plant.SeedIndex) || plant.SeedIndex < 0 || plant.SeedIndex >= data.Plants.Count)
             {
-                errors.Add($"Plant '{plant.Id}' has invalid/duplicate seedIndex {plant.SeedIndex}.");
+                errors.Add($"Plant '{plant.Id}' has invalid/duplicate seedIndex {plant.SeedIndex}; " +
+                    $"catalog defines {data.Plants.Count} plants (valid 0..{data.Plants.Count - 1}).");
             }
 
             if (plant.Cost < 0)
@@ -397,9 +395,10 @@ public static class GameDataLoader
                 errors.Add($"Duplicate or empty zombie id '{zombie.Id}'.");
             }
 
-            if (!indices.Add(zombie.TypeIndex) || zombie.TypeIndex is < 0 or > 32)
+            if (!indices.Add(zombie.TypeIndex) || zombie.TypeIndex < 0 || zombie.TypeIndex >= data.Zombies.Count)
             {
-                errors.Add($"Zombie '{zombie.Id}' has invalid/duplicate typeIndex {zombie.TypeIndex}.");
+                errors.Add($"Zombie '{zombie.Id}' has invalid/duplicate typeIndex {zombie.TypeIndex}; " +
+                    $"catalog defines {data.Zombies.Count} zombies (valid 0..{data.Zombies.Count - 1}).");
             }
 
             if (zombie.Value < 1)

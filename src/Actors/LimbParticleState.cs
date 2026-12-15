@@ -52,14 +52,32 @@ public sealed class LimbParticleState
     public bool Expired => Age >= _definition.DurationTicks;
     public float Scale => _definition.Scale;
 
-    public float NormalizedTime => Age / (float)Math.Max(1, _definition.DurationTicks - 1);
+    /// <summary>ParticleDuration track: 100 for ZombieFlag even though the emitter lifetime (DurationTicks) is 50.</summary>
+    public int TrackDurationTicks => _definition.ParticleDurationTicks > 0
+        ? _definition.ParticleDurationTicks
+        : _definition.DurationTicks;
 
-    /// <summary>systemAlpha: 1 until AlphaHoldUntil, then linearly to 0 at t=1.</summary>
+    public float NormalizedTime => Age / (float)Math.Max(1, TrackDurationTicks - 1);
+
+    /// <summary>
+    /// Emitter-time normalization for system tracks (systemAlpha): systemAge / (systemDuration-1).
+    /// State Age is post-update (1 on the spawn tick, when the original mSystemAge is 0).
+    /// ZombieFlag: systemDuration 50 / ParticleDuration 100, so alpha holds until age 40 then
+    /// fades to 0 at age 50 while particle-time spin still runs over 99 intervals. Legacy
+    /// head/arm particles (ParticleDurationTicks=0) keep their previously accepted Age/N
+    /// alpha ramp.
+    /// </summary>
+    public float SystemNormalizedTime =>
+        _definition.ParticleDurationTicks > 0
+            ? Math.Clamp((Age - 1) / (float)Math.Max(1, _definition.DurationTicks - 1), 0f, 1f)
+            : NormalizedTime;
+
+    /// <summary>systemAlpha: 1 until AlphaHoldUntil, then linearly to 0 at system t=1.</summary>
     public float Alpha
     {
         get
         {
-            var t = NormalizedTime;
+            var t = SystemNormalizedTime;
             if (t <= _definition.AlphaHoldUntil)
                 return 1f;
             var span = Math.Max(1e-6f, 1f - _definition.AlphaHoldUntil);
@@ -141,10 +159,15 @@ public sealed class LimbParticleState
 
     private float SpinSpeedAt(float t)
     {
-        if (t >= _definition.SpinSpeedStopAt)
-            return 0f;
-        var fraction = _definition.SpinSpeedStopAt <= 1e-6f ? 1f : 1f - t / _definition.SpinSpeedStopAt;
-        return _spinSpeedAtSpawn * fraction;
+        // Source particleSpinSpeed track: spawn speed at t=0 and a linearly interpolated
+        // final value at StopAt. Normal limbs end at 0 (EndFactor=0); ZombieFlag's
+        // -200..-600 → -100..-300 track ends at exactly 0.5 × its own sampled speed.
+        var stopAt = _definition.SpinSpeedStopAt;
+        var endFactor = _definition.SpinSpeedEndFactor;
+        if (t >= stopAt)
+            return _spinSpeedAtSpawn * endFactor;
+        var fraction = stopAt <= 1e-6f ? 1f : t / stopAt;
+        return _spinSpeedAtSpawn * (1f + (endFactor - 1f) * fraction);
     }
 
     private float CollisionReflectAt(float t)
@@ -160,9 +183,11 @@ public sealed class LimbParticleState
 
     private float CollisionSpinAt(float t)
     {
-        if (t >= _definition.CollisionSpinStopAt)
-            return 0f;
-        var fraction = _definition.CollisionSpinStopAt <= 1e-6f ? 1f : 1f - t / _definition.CollisionSpinStopAt;
-        return _collisionSpinAtSpawn * fraction;
+        var stopAt = _definition.CollisionSpinStopAt;
+        var endFactor = _definition.CollisionSpinEndFactor;
+        if (stopAt <= 1e-6f)
+            return _collisionSpinAtSpawn * endFactor;
+        var progress = Math.Clamp(t / stopAt, 0f, 1f);
+        return _collisionSpinAtSpawn * (1f + (endFactor - 1f) * progress);
     }
 }
