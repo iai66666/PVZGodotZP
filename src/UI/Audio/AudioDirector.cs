@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Audio;
@@ -64,32 +66,38 @@ public partial class AudioDirector : Node
     };
 
     // Local PvzpFoley (0x515020 / 0x514fe0 / 0x514f70): every Foley type owns 8 instance
-    // slots (FoleyTypeData stride 0xA4 = 8 * 0x14) and a non-looping Foley may not be
-    // restarted within 10 cs (100 ms) of its previous start (mUpdateCount - mStartTime < 10).
-    private const int FoleyVoiceLimit = 8;
-    private const ulong FoleySameTypeMinGapMs = 100;
+    // slots (FoleyTypeData stride 0xA4 = 8 * 0x14) and a non-looping Foley is suppressed
+    // while ANY still-active slot of the same type has (mUpdateCount - startTime) < 10
+    // in the 100 Hz update count (not wall-clock milliseconds). See FoleyRules.cs.
 
     private sealed class CueDef
     {
         public CueDef(string[] files, float volumeDb, float pitchJitter = 0f, float pitchSemitonesUp = 0f,
-            bool foley = false)
+            bool foley = false, bool foleyPitchBeforeCore = false)
         {
             Files = files;
             VolumeDb = volumeDb;
             PitchJitter = pitchJitter;
             PitchSemitonesUp = pitchSemitonesUp;
             Foley = foley;
+            FoleyPitchBeforeCore = foleyPitchBeforeCore;
         }
         public string[] Files { get; }
         public float VolumeDb { get; }
         public float PitchJitter { get; }
         /// <summary>Original PlayFoley: Rand(0..pitchRange) semitones upward; pitch ratio = 2^(steps/12).</summary>
         public float PitchSemitonesUp { get; }
-        /// <summary>Original Foley pool semantics: 8 voices + 100 ms same-type replay guard.</summary>
+        /// <summary>Original Foley pool semantics: 8 voices + 10-update same-type replay guard (0x514fe0).</summary>
         public bool Foley { get; }
+        /// <summary>
+        /// r44: PlayFoley wrapper 0x515240 / PlayZombieAppearSound inline path consumes
+        /// RandFloat(pitchRange) in the caller BEFORE core 0x515020 guard/slot checks.
+        /// PlayFoleyPitch(GROAN/BRAINS, pitch=0) passes an explicit pitch and never draws.
+        /// </summary>
+        public bool FoleyPitchBeforeCore { get; }
         public List<AudioStreamPlayer> FoleyVoices { get; } = new();
-        public ulong LastStartMsec;
-        public bool FoleyStarted;
+        /// <summary>Per-slot 100 Hz update count captured when that voice started (+0xC in local).</summary>
+        public List<int> FoleyStartUpdates { get; } = new();
     }
 
     private sealed class Fade
@@ -221,16 +229,29 @@ public partial class AudioDirector : Node
         //                        Only ZOMBIE_GARGANTUAR (type 0x17) via PlayFoley, not Redeye 0x20.
         //  0x10 ZAMBONI, 0x33 DOLPHIN_APPEARS, 0x3C BALLOONINFLATE: PlayZombieAppearSound on
         //  on-board Initialize (Zamboni 5.0 / Dolphin 0 / Balloon 10.0 pitchRange).
-        // Volume: original Foley has no per-type gain (global SFX volume only, no pan); the
-        // -11 dB trim continues the old zombie_spawned balance on our Sfx bus.
+        // Volume (r44 / R43A-03, verified in local PlayFoleyPitch 0x515020 + portable
+        // PvzpFoley.cpp:281-291): original Foley has NO per-type gain for flags=0 rows;
+        // only the global SFX volume applies (no pan, USES_MUSIC_VOLUME not set). The
+        // old -11/-9 dB project trims are removed: player VolumeDb=0, Sfx bus owns volume.
+        //
+        // r44 shared-RNG draw shapes (FoleyRules.cs; board RNG + 100 Hz update count are
+        // supplied by LevelRuntime -> LevelAudioBridge.PlayCueWithBoardRandom):
+        //  GROAN/BRAINS: PlayFoleyPitch(cue,0) → accepted core consumes Rand(6)/Rand(9).
+        //  LOW_GROAN: PlayFoley wrapper → RandFloat(2.0) BEFORE core, then Rand(2).
+        //  ZAMBONI/DOLPHIN/BALLOON via appear inline → RandFloat(5.0)/none/RandFloat(10.0)
+        //  BEFORE core, then Rand(1). Pitch tokens are spent even if core drops the voice.
         ["zombie_groan"] = new(new[] { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg" },
-            -11f, 0f, 0f, foley: true),
+            0f, 0f, 0f, foley: true),
         ["zombie_brains"] = new(new[] { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg",
-            "sukhbir4.ogg", "sukhbir5.ogg", "sukhbir6.ogg" }, -11f, 0f, 0f, foley: true),
-        ["zombie_low_groan"] = new(new[] { "lowgroan.ogg", "lowgroan2.ogg" }, -11f, 0f, 2f, foley: true),
-        ["zombie_appear_zamboni"] = new(new[] { "zamboni.ogg" }, -9f, 0f, 5f, foley: true),
-        ["zombie_appear_dolphin"] = new(new[] { "dolphin_appears.ogg" }, -9f, 0f, 0f, foley: true),
-        ["zombie_appear_balloon"] = new(new[] { "ballooninflate.ogg" }, -9f, 0f, 10f, foley: true),
+            "sukhbir4.ogg", "sukhbir5.ogg", "sukhbir6.ogg" }, 0f, 0f, 0f, foley: true),
+        ["zombie_low_groan"] = new(new[] { "lowgroan.ogg", "lowgroan2.ogg" }, 0f, 0f, 2f,
+            foley: true, foleyPitchBeforeCore: true),
+        ["zombie_appear_zamboni"] = new(new[] { "zamboni.ogg" }, 0f, 0f, 5f,
+            foley: true, foleyPitchBeforeCore: true),
+        ["zombie_appear_dolphin"] = new(new[] { "dolphin_appears.ogg" }, 0f, 0f, 0f,
+            foley: true, foleyPitchBeforeCore: true),
+        ["zombie_appear_balloon"] = new(new[] { "ballooninflate.ogg" }, 0f, 0f, 10f,
+            foley: true, foleyPitchBeforeCore: true),
         ["zombie_died"] = new(new[] { "limbs_pop.ogg" }, -8f, 0.04f),
         // Zombie::UpdateDeath @0x5336b0 -> FOLEY_ZOMBIE_FALLING: the body-hits-ground
         // foley at normalized death time .77 (anim_death) / .71 (anim_death2).
@@ -315,6 +336,16 @@ public partial class AudioDirector : Node
     public double MusicPositionSeconds => _music?.GetPlaybackPosition() ?? 0d;
     public int LoadedCueCount => Cues.Count;
 
+    // r44 observability: the outcome of the most recent Foley request (diagnostics/probe).
+    public string LastFoleyCue { get; private set; } = string.Empty;
+    public string LastFoleyFile { get; private set; } = string.Empty;
+    public bool LastFoleyPitchDrawn { get; private set; }
+    public float LastFoleyPitchSemitones { get; private set; }
+    public bool LastFoleyVariantDrawn { get; private set; }
+    public int LastFoleyVariant { get; private set; } = -1;
+    public bool LastFoleyStarted { get; private set; }
+    public int LastFoleyUpdateCount { get; private set; }
+
     private AudioStreamPlayer _musicA = null!;
     private AudioStreamPlayer _musicB = null!;
     private AudioStreamPlayer? _music;
@@ -353,7 +384,15 @@ public partial class AudioDirector : Node
         179.345125, 181.429116, 183.518912, 185.602902, 187.686893,
     };
     private readonly Burst _burst = new();
+    // Non-Foley cue approximations keep the historical private Godot RNG (other cues stay
+    // untouched by r44). Foley rows NEVER use this generator: they consume the shared
+    // board Mt19937 through PlayCueWithBoardRandom.
     private readonly RandomNumberGenerator _rng = new();
+    // Only for direct AudioDirector.PlayCue(...) Foley calls outside any level board (e.g.
+    // standalone tools). The production LevelRuntime path binds its shared board RNG and
+    // 100 Hz Tick through LevelAudioBridge, so this detached generator is never used there.
+    private readonly Mt19937 _detachedFoleyRng = new(0x51EE5u);
+    private int _detachedFoleyUpdateCount;
     private int _sfxCursor;
     private int _clickCursor;
     private AudioStream? _clickStream;
@@ -787,9 +826,35 @@ public partial class AudioDirector : Node
         if (!Cues.TryGetValue(cue, out var def) || def.Files.Length == 0) return;
         if (def.Foley)
         {
-            PlayFoleyCue(cue, def);
+            // Direct callers outside a board: isolated deterministic fallback with a
+            // one-update-per-call detached clock. Board playback never comes here.
+            PlayFoleyCue(cue, def, _detachedFoleyRng, _detachedFoleyUpdateCount++);
             return;
         }
+        PlayNonFoleyCue(cue, def);
+    }
+
+    /// <summary>
+    /// r44 / R43A-02b,c — production LevelRuntime path. Foley cue variant/pitch draws use
+    /// the SAME shared board Mt19937 (<paramref name="boardRng"/>) as zombie spawn, groan
+    /// chance (Rand(size)) and groan reset (Rand(1000)+500), and the replay guard uses the
+    /// board's 100 Hz update count (<paramref name="updateCount"/>, LevelRuntime.Tick).
+    /// Non-Foley cue approximations are deliberately untouched (still PlayCue / private RNG).
+    /// </summary>
+    public void PlayCueWithBoardRandom(string cue, Mt19937 boardRng, int updateCount)
+    {
+        ArgumentNullException.ThrowIfNull(boardRng);
+        if (!Cues.TryGetValue(cue, out var def) || def.Files.Length == 0) return;
+        if (!def.Foley)
+        {
+            PlayNonFoleyCue(cue, def);
+            return;
+        }
+        PlayFoleyCue(cue, def, boardRng, updateCount);
+    }
+
+    private void PlayNonFoleyCue(string cue, CueDef def)
+    {
         var file = def.Files[_rng.RandiRange(0, def.Files.Length - 1)];
         var stream = LoadSfxStream(file);
         if (stream == null) return;
@@ -803,53 +868,75 @@ public partial class AudioDirector : Node
     }
 
     /// <summary>
-    /// Original PvzpFoley::PlayFoleyPitch / PlayFoley (local 0x515020, 0x515240, 0x514fe0):
-    ///  1. a non-loop Foley started less than 10 cs (100 ms) ago suppresses this request
-    ///     entirely (0x514fe0: updateCount - startTime &lt; 10);
-    ///  2. pick the first free slot out of 8 for this Foley type; all 8 live → drop (no steal);
-    ///  3. uniform variation from the type pool (mLastVariationPlayed is only used by the
-    ///     DONT_REPEAT flag, which none of the groan/appear Foley rows sets);
-    ///  4. PlayFoley rows with a non-zero pitchRange add Rand(0..range) semitones upward
-    ///     (ratio 2^(steps/12), SDLSoundInstance::AdjustPitch). PlayFoleyPitch(GROAN, 0)
-    ///     and BRAINS pass pitch 0 → no shift.
-    /// Volume stays the cue's SFX-bus trim; the original table has no per-type gain and no pan.
+    /// Original PvzpFoley::PlayFoley / PlayFoleyPitch (local 0x515240 / 0x515020 / 0x514fe0),
+    /// implemented through the pure FoleyRules.Plan oracle:
+    ///  1. caller-side pitch for PlayFoley wrapper rows (pitchRange != 0): RandFloat(range)
+    ///     is consumed BEFORE core, even if the core then rejects the request;
+    ///  2. core releases finished instances, then HasFoleyPlayedTooRecently scans all 8
+    ///     slots of this Foley type: any active slot with (updateCount - startTime) &lt; 10
+    ///     (signed 100 Hz update-count difference) suppresses this non-loop request;
+    ///  3. pick the first free slot out of 8; all 8 live → drop without touching the RNG;
+    ///  4. one shared Rand(candidate count) = Rand(6/9/2/1) at 0x515188 selects the file;
+    ///     DONT_REPEAT is 0 for all six zombie rows so every listed file is a candidate;
+    ///  5. pitch ratio = powf(1.0594630943592953, semitones) (SDLSoundInstance.AdjustPitch);
+    ///     PlayFoleyPitch(GROAN/BRAINS, pitch=0) passes zero → no pitch shift/draw.
+    /// Volume: original Foley has no per-type gain; the six rows are 0 dB on the global Sfx
+    /// bus and the original -11/-9 dB project trims are gone.
     /// </summary>
-    private void PlayFoleyCue(string cue, CueDef def)
+    private void PlayFoleyCue(string cue, CueDef def, Mt19937 rng, int updateCount)
     {
-        var now = Time.GetTicksMsec();
-        if (def.FoleyStarted && now - def.LastStartMsec < FoleySameTypeMinGapMs)
+        var voices = def.FoleyVoices;
+        var starts = def.FoleyStartUpdates;
+        var slotCount = Math.Min(voices.Count, FoleyRules.VoiceLimit);
+        var states = new List<FoleyVoiceState>(slotCount);
+        for (var i = 0; i < slotCount; i++)
+        {
+            var candidate = voices[i];
+            var active = GodotObject.IsInstanceValid(candidate) && candidate.Playing;
+            states.Add(new FoleyVoiceState(active, i < starts.Count ? starts[i] : 0));
+        }
+
+        var attempt = FoleyRules.Plan(rng, updateCount, states, def.Files.Length, def.PitchSemitonesUp,
+            def.FoleyPitchBeforeCore);
+        LastFoleyCue = cue;
+        LastFoleyUpdateCount = updateCount;
+        LastFoleyPitchDrawn = attempt.PitchDrawn;
+        LastFoleyPitchSemitones = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
+        LastFoleyVariantDrawn = attempt.VariantDrawn;
+        LastFoleyVariant = attempt.VariantIndex;
+        LastFoleyFile = string.Empty;
+        LastFoleyStarted = false;
+        if (!attempt.Accepted)
             return;
+
+        var slot = attempt.SlotIndex;
         AudioStreamPlayer? voice = null;
-        foreach (var candidate in def.FoleyVoices)
-        {
-            if (GodotObject.IsInstanceValid(candidate) && !candidate.Playing)
-            {
-                voice = candidate;
-                break;
-            }
-        }
-        if (voice is null && def.FoleyVoices.Count < FoleyVoiceLimit)
-        {
-            voice = MakePlayer($"Foley_{cue}_{def.FoleyVoices.Count}", SfxBus);
-            def.FoleyVoices.Add(voice);
-        }
+        if (slot < voices.Count && GodotObject.IsInstanceValid(voices[slot]))
+            voice = voices[slot];
         if (voice is null)
-            return;
-        var file = def.Files[_rng.RandiRange(0, def.Files.Length - 1)];
+        {
+            voice = MakePlayer($"Foley_{cue}_{slot}", SfxBus);
+            if (slot < voices.Count) voices[slot] = voice;
+            else voices.Add(voice);
+        }
+        while (starts.Count <= slot)
+            starts.Add(int.MinValue);
+
+        var file = def.Files[attempt.VariantIndex];
+        LastFoleyFile = file;
         var stream = LoadSfxStream(file);
         if (stream is null)
-            return;
-        var pitch = def.PitchSemitonesUp > 0f
-            ? MathF.Pow(2f, _rng.RandfRange(0f, def.PitchSemitonesUp) / 12f)
-            : 1f;
+            return; // original consumed Rand(N) before GetSoundInstance returned null
+
+        var pitch = attempt.PitchDrawn ? FoleyRules.PitchScale(attempt.PitchSemitones) : 1f;
         if (AudioVerbose)
-            GD.Print($"[AUDIO] foley cue={cue} file={file} pitch={pitch:F3} vol={def.VolumeDb:F1}dB");
+            GD.Print($"[AUDIO] foley cue={cue} variant={attempt.VariantIndex} file={file} pitch={pitch:F3} vol={def.VolumeDb:F1}dB update={updateCount}");
         voice.Stream = stream;
         voice.VolumeDb = def.VolumeDb;
         voice.PitchScale = pitch;
         voice.Play();
-        def.FoleyStarted = true;
-        def.LastStartMsec = now;
+        starts[slot] = updateCount;
+        LastFoleyStarted = true;
     }
 
     public void PlayUiClick()

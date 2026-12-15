@@ -106,6 +106,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);
+        // r44 / R43A-02b,c: AudioDirector Foley variant/pitch draws and its <10 update
+        // replay guard consume THIS shared board generator and the monotonic 100 Hz Tick
+        // (local 0x515188 call 0x5af400, 0x515262/PlayZombieAppearSound 0x5af410, 0x514fe0).
+        Audio.BindBoardRandom(_rng, () => Tick);
         // r41/B17: compose the complete wave table on the fresh board RNG as the first consumer,
         // exactly where original InitLevel→InitZombieWaves→PickZombieWaves runs (before CutScene
         // preview placement, sky-sun countdown and all battle draws). Composition is never
@@ -1126,7 +1130,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 street.AiEnabled,
                 true,
                 street.IdleAnimation,
-                street.HideTracks);
+                street.HideTracks,
+                // r44: original off-board LoadReanim zombies still run Zombie::Initialize, so
+                // the generic x Rand(40) and the Z_05 branch Rand(10) are consumed from the
+                // shared RNG; the rolled X is then discarded and the street-slot X stays pinned.
+                RollInitializeSpawnX: true);
             _previewHandles.Add(Bridge.Spawn(request));
         }
         var mix = StreetPreview is { Entries.Count: > 0 } previewPlan
@@ -2214,9 +2222,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var typeIndices = _waveZombiePlan[waveIndex];
         var spawned = new List<int>(typeIndices.Count);
         var spawnedRows = new List<int>(typeIndices.Count);
-        // Board::SpawnZombieWave: flag-wave zombies spawn +40 px further right
-        // (x = 780 + Rand(40) + 40). 1-1 has no flag waves, so its stream is unchanged.
-        var flagWaveX = Plan.Waves.IsFlagWave(waveIndex) ? 40 : 0;
+        // r44 / R43A-01: Board::SpawnZombieWave -> AddZombieInRow -> Zombie::Initialize now
+        // draws variant Rand(5) -> x Rand(40) (+40 on a flag wave) -> groan Rand(101) inside
+        // the actor spawn on the SAME shared RNG. LevelRuntime must NOT draw x here before
+        // Bridge.Spawn: that swapped the original variant and x tokens (R43A-02). The data
+        // flags RollInitializeSpawnX + IsFlagWave carry the wave context; the bridge records
+        // the actually rolled X in SpawnRequests.
+        var isFlagWave = Plan.Waves.IsFlagWave(waveIndex);
         foreach (var typeIndex in typeIndices)
         {
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
@@ -2226,11 +2238,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // same wave already sees updated counters; recently mowered rows use 0.01/0.5/1.0.
             // One RandFloat draw per pick, the same 31-bit draw count as the replaced row pick.
             var row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
-            // Source-r40 Zombie::Initialize 0x522597: x=780+Rand(40); flag-wave zombies +40.
-            var x = 780 + _rng.NextBelow(40) + flagWaveX;
             spawnedRows.Add(row);
-            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row, true, false,
-                string.Empty, Array.Empty<string>()));
+            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
+                string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave));
             if (handle.Id != 0)
                 spawned.Add(handle.Id);
         }

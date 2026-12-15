@@ -1,4 +1,6 @@
 using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.UI.Audio;
 
 namespace PVZGodotZP.Level;
 
@@ -26,6 +28,11 @@ public sealed class LevelAudioBridge
     // and release on the exact cue named in that data block (not a hardcoded file name).
     private bool _holdPreviewStopUntilReady;
     private string _readyCue = string.Empty;
+    // r44: shared board random stream + 100 Hz update count for Foley cues. Bound by
+    // LevelRuntime (its _rng and Tick); a bridge without a board (pure menu/legacy use)
+    // leaves these null and falls back to AudioDirector.PlayCue(string).
+    private Mt19937? _boardRng;
+    private Func<int>? _boardUpdateCount;
 
     public LevelAudioBridge(Node sceneOwner)
     {
@@ -163,7 +170,24 @@ public sealed class LevelAudioBridge
             WarnMissing("PlayCue " + cue);
             return;
         }
-        _director.Call("PlayCue", cue);
+        // r44: Foley rows (groan/brains/low_groan/appear) consume variant/pitch tokens from
+        // the shared board Mt19937 and time the <10 update guard in the board's 100 Hz Tick.
+        // Other cues are delegated unchanged to AudioDirector.PlayCue (private RNG).
+        if (_boardRng is not null && _director is AudioDirector audio)
+            audio.PlayCueWithBoardRandom(cue, _boardRng, _boardUpdateCount?.Invoke() ?? 0);
+        else
+            _director.Call("PlayCue", cue);
+    }
+
+    /// <summary>
+    /// r44: bind Foley randomization to the same shared board generator and monotonic 100 Hz
+    /// update counter the level uses for spawn/groan/ammo draws (original global Sexy RNG +
+    /// App::mUpdateCount). Must be called before the first cue; LevelRuntime does this.
+    /// </summary>
+    public void BindBoardRandom(Mt19937 rng, Func<int> updateCount)
+    {
+        _boardRng = rng ?? throw new ArgumentNullException(nameof(rng));
+        _boardUpdateCount = updateCount ?? throw new ArgumentNullException(nameof(updateCount));
     }
 
     public void PlaySfxPersistent(string id, float volumeDb)

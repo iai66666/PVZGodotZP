@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// r44 / R43A-02b,c — pure local 1.0.0.1051 PvzpFoley request semantics shared by
+/// AudioDirector and the headless tests/oracle (no Godot types so Core.Tests can run it).
+///
+/// Local evidence (r10_cn.exe):
+///   * PlayFoley wrapper 0x515240 (and PlayZombieAppearSound 0x530640, which inlines the
+///     same sequence): when the row's pitchRange != 0 it calls RandFloat(pitchRange) at
+///     0x515262 / 0x530684 / 0x5306e6 / 0x530744 BEFORE entering core 0x515020. That
+///     shared-RNG token is consumed even when the core later drops the request.
+///   * PlayFoleyPitch core 0x515020: ReleaseFinishedInstances → HasFoleyPlayedTooRecently
+///     (0x514fe0) → if a non-loop row was played too recently return; → take first free
+///     voice out of 8 (all live → return) → build candidate variants → call 0x5af400
+///     = global shared Rand(candidate count) at 0x515188. The selected variant is one
+///     31-bit shared token for every accepted request; blocked requests draw nothing.
+///   * HasFoleyPlayedTooRecently 0x514fe0 scans all 8 voice slots of the SAME Foley
+///     type: if any slot is active and (mUpdateCount - slot.startTime) &lt; 10 (signed
+///     100 Hz update-count difference; both are App+0x484 mUpdateCount) it returns true.
+///     So delta 0..9 is blocked and delta 10 is the first accepted boundary tick. It is
+///     not a wall-clock millisecond timer, and a finished voice no longer blocks even
+///     inside the 10-tick window.
+///   * PlayFoleyPitch never sets a per-type gain for flags=0 rows: only the global SFX
+///     volume applies (USES_MUSIC_VOLUME is not set for these six rows).
+///
+/// The original DONT_REPEAT flag is 0 for all six r44 zombie rows (FOLEY 0xB GROAN,
+/// 0xC BRAINS, 0x46 LOW_GROAN, 0x10 ZAMBONI, 0x33 DOLPHIN_APPEARS, 0x3C BALLOONINFLATE),
+/// so every listed file is always a candidate.
+/// </summary>
+/// <param name="Active">Voice slot holds a currently playing instance (mRefCount != 0).</param>
+/// <param name="StartUpdate">mUpdateCount stored when that voice started (voice slot +0xC).</param>
+public readonly record struct FoleyVoiceState(bool Active, int StartUpdate);
+
+/// <summary>Outcome of one FoleyRules.Plan call (all RNG draws already applied to the rng).</summary>
+public readonly record struct FoleyAttempt(
+    bool PitchDrawn,
+    float PitchSemitones,
+    bool VariantDrawn,
+    int VariantIndex,
+    int SlotIndex,
+    bool Accepted);
+
+public static class FoleyRules
+{
+    /// <summary>Original MAX_FOLEY_INSTANCES: 8 voices per Foley type (stride 0xA4 = 4 + 8*0x14).</summary>
+    public const int VoiceLimit = 8;
+
+    /// <summary>Original 10 cs guard: (mUpdateCount - startTime) &lt; 10 blocks (0x515004..0x515007).</summary>
+    public const int SameTypeGuardUpdates = 10;
+
+    /// <summary>
+    /// Local 0x514fe0 HasFoleyPlayedTooRecently: any Active slot of this Foley type whose
+    /// signed (updateCount - StartUpdate) is &lt; 10 blocks non-loop playback.
+    /// </summary>
+    public static bool IsBlockedByGuard(int updateCount, IReadOnlyList<FoleyVoiceState> voices)
+    {
+        ArgumentNullException.ThrowIfNull(voices);
+        var count = Math.Min(voices.Count, VoiceLimit);
+        for (var i = 0; i < count; i++)
+        {
+            var voice = voices[i];
+            if (!voice.Active)
+                continue;
+            // 0x514ffc mov esi,[app+0x484]; 0x515002 sub esi,[eax]; 0x515004 cmp esi,0xa; 0x515007 jl
+            var delta = unchecked(updateCount - voice.StartUpdate);
+            if (delta < SameTypeGuardUpdates)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// One PlayFoley/PlayFoleyPitch request with the exact local RNG order: optional
+    /// wrapper pitch draw first, then guard, then free-slot lookup, then the shared
+    /// Rand(candidateCount) variant draw. The caller supplies the already-masked active
+    /// slice and applies Accepted/SlotIndex/VariantIndex/PitchSemitones to its voices.
+    /// </summary>
+    public static FoleyAttempt Plan(
+        Mt19937 rng,
+        int updateCount,
+        IReadOnlyList<FoleyVoiceState> voices,
+        int variantCount,
+        float pitchRange,
+        bool pitchBeforeCore)
+    {
+        ArgumentNullException.ThrowIfNull(rng);
+        ArgumentNullException.ThrowIfNull(voices);
+
+        var pitchDrawn = false;
+        var pitch = 0f;
+        // PlayFoley wrapper 0x515240 / PlayZombieAppearSound 0x530640: caller-side pitch draw.
+        if (pitchBeforeCore && pitchRange != 0f)
+        {
+            pitch = (float)rng.NextFloatRange(pitchRange);
+            pitchDrawn = true;
+        }
+
+        // Core 0x515020: ReleaseFinishedInstances (Active == playing) then guard.
+        // A guard-blocked request returns before the candidate loop / Rand(N) at 0x515188.
+        if (IsBlockedByGuard(updateCount, voices))
+            return new FoleyAttempt(pitchDrawn, pitch, false, -1, -1, false);
+
+        // 0x515086..0x5150c7: first free slot out of 8; all live returns without Rand(N).
+        var slot = -1;
+        var existing = Math.Min(voices.Count, VoiceLimit);
+        for (var i = 0; i < existing; i++)
+        {
+            if (!voices[i].Active)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0 && existing < VoiceLimit)
+            slot = existing;
+        if (slot < 0 || variantCount <= 0)
+            return new FoleyAttempt(pitchDrawn, pitch, false, -1, -1, false);
+
+        // 0x515188 call 0x5af400: global shared Rand(candidate count).
+        var variant = rng.NextBelow(variantCount);
+        return new FoleyAttempt(pitchDrawn, pitch, true, variant, slot, true);
+    }
+
+    /// <summary>SDLSoundInstance::AdjustPitch(theNumSteps) = powf(1.0594630943592953, steps).</summary>
+    public static float PitchScale(float semitones) =>
+        semitones == 0f ? 1f : MathF.Pow(1.0594630943592953f, semitones);
+}
+

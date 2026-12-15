@@ -3601,6 +3601,9 @@
       "speed": 0.67,
       "speedMin": 0.66,
       "speedMax": 0.68,
+      "spawnX": 870.0,
+      "spawnXRandomRange": 10,
+      "forceNoVariant": true,
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
@@ -4010,7 +4013,7 @@
         "evidence": "EN 1.0.0.1051 compiled/reanim/LawnMoweredZombie.reanim.compiled (205 B, sha256 cad19176...): 1 locator track, no images/anim tracks, fps 12, timeline 8 frames (0..7). Zombie::MowDown adds REANIM_LAWN_MOWERED_ZOMBIE (rate 8.0, PLAY_ONCE_AND_HOLD) and multiplies its attachment overlay into the body reanim: rotation kx 32.6→65.2→97.8°, body sx 1→0.815→0.631→0.447→0.263, sy→1.042, x→184.9, y→119.8 (tips back and flattens under the mower). source-r8 fresh 1.0.0.1051: Zombie::MowDown @0x5327E0 adds REANIM_LAWN_MOWERED_ZOMBIE (mAnimRate 8.0, PLAY_ONCE_AND_HOLD); Zombie::Update @0x52AE60 starts with UpdateMowered @0x533F10 and ends with Zombie::UpdateReanim @0x52C310 which updates the overlay AND the still-walking body. Reanimation::Update @0x471BC0: mAnimTime += 0.01f*rate/frameCount (float32); 100 updates=0.99999934<1, 101st=1.009999>1 sets mLoopCount=1, clamps mAnimTime=1.0. GetFrameTime @0x472D90 uses mFrameCount-1=7 intervals: sourceFrame=animTime*7. CORRECTION (source-r13): MowDown sets mIsAttachment[+0x64]=false; Board::Update calls EffectSystem::Update (0x445890) which auto-updates every non-attachment reanim, so the overlay gets TWO Reanimation::Update calls per tick (EffectSystem at tick start + Zombie::UpdateReanim 0x52C310 at tick end). T=0 updates; T+1..T+50 = 100 updates; the 101st at the start of T+51 sets mLoopCount=1 and this tick's UpdateMowered runs DropHead(0)→DropArm(0)→DieNoLoot→DropLoot (MOWERED particles, 2x FOLEY_LIMBS_POP): updateTicks=101 update CALLS, durationTicks=51 ticks. Body reanim is attachment (1 update/tick). No anim_death / corpse fade. Pole-vaulter overrides for DropHead/DropArm particles use ZombiePoleVaulterHead and Zombie_outerarm_hand images; overlay locator LawnMoweredZombie is shared."
       },
       "status": "implemented",
-      "evidence": "zombies.json; PickRandomSpeed .66...68; generic VaultDefinition + anim_jump 24fps/anim_walk post-vault; shadow (+21,+111) from DrawShadow POLEVAULTER branch; body 500 damageStates/death(27f)/mowerSquash from original Zombie_polevaulter; pole/shadow pixels verified."
+      "evidence": "r44 / R43A-01: Zombie::Initialize 0x522cb4..0x522d0f pole-vaulter branch: health=500, phase=0xB, mVariant=0 (forceNoVariant), mPosX=SpawnX+Rand(SpawnXRandomRange)=870+Rand(10) overwriting the generic 780+Rand(40) and flag-wave +40, then anim_run + third PickRandomSpeed .66...68; previews also consume Rand(10). spawnX/spawnXRandomRange/forceNoVariant are declared only here. zombies.json; PickRandomSpeed .66...68; generic VaultDefinition + anim_jump 24fps/anim_walk post-vault; shadow (+21,+111) from DrawShadow POLEVAULTER branch; body 500 damageStates/death(27f)/mowerSquash from original Zombie_polevaulter; pole/shadow pixels verified."
     },
     {
       "actorId": "Z_06",

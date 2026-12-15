@@ -103,6 +103,16 @@ public sealed class Mt19937
         return (h ^ (uint)_index) * 1099511628211UL;
     }
 
+    /// <summary>Snapshot copy of the generator state (used by reference oracles/probes to
+    /// replay the exact next draw without advancing the live board stream).</summary>
+    public Mt19937 Clone()
+    {
+        var copy = new Mt19937(0);
+        Array.Copy(_state, copy._state, N);
+        copy._index = _index;
+        return copy;
+    }
+
     private void Twist()
     {
         for (var i = 0; i < N; i++)

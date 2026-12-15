@@ -280,6 +280,7 @@ public sealed class ActorCatalog
             ValidateAnimation(actor, errors);
             ValidateComponents(actor, errors);
             ValidateAppearance(actor, errors);
+            ValidateSpawnBranch(actor, errors);
             ValidatePlantFeedback(actor, errors);
         }
 
@@ -627,6 +628,34 @@ public sealed class ActorCatalog
             errors.Add($"{actor.Id} must not randomize Zombie_mustache.");
         if (appearance.VariantChance > 0f && actor.Kind != ActorKind.Zombie)
             errors.Add($"{actor.Id} random appearance is zombie-only.");
+    }
+
+    /// <summary>
+    /// r44 / R43A-01: data contract of the Zombie::Initialize placement branch
+    /// (spawnX / spawnXRandomRange / forceNoVariant, local 0x522cb4..0x522d0f). Only a
+    /// zombie whose data also opts into vault.enterPreVaultOnSpawn (and owns a walker) may
+    /// declare it; the generic Initialize placement fields apply to every zombie.
+    /// </summary>
+    private static void ValidateSpawnBranch(ActorDefinition actor, List<string> errors)
+    {
+        if (!float.IsFinite(actor.InitializeSpawnX) || !float.IsFinite(actor.FlagWaveSpawnXBonus))
+            errors.Add($"{actor.Id} initializeSpawnX / flagWaveSpawnXBonus must be finite.");
+        if (actor.InitializeSpawnXRandomRange <= 0)
+            errors.Add($"{actor.Id} initializeSpawnXRandomRange must be > 0.");
+
+        var declaresBranch = actor.SpawnX is not null || actor.SpawnXRandomRange != 0 || actor.ForceNoVariant;
+        if (!declaresBranch)
+            return;
+        if (actor.Kind != ActorKind.Zombie)
+            errors.Add($"{actor.Id} spawnX / spawnXRandomRange / forceNoVariant are zombie-only (Zombie::Initialize branch).");
+        if (actor.SpawnX is not { } spawnX || !float.IsFinite(spawnX))
+            errors.Add($"{actor.Id} spawnX is required when the Initialize spawn branch is declared.");
+        if (actor.SpawnXRandomRange <= 0)
+            errors.Add($"{actor.Id} spawnXRandomRange must be > 0 when spawnX is declared.");
+        if (actor.Vault is not { EnterPreVaultOnSpawn: true })
+            errors.Add($"{actor.Id} spawnX branch requires vault.enterPreVaultOnSpawn (original pole-vaulter Initialize branch).");
+        if (!actor.HasComponent("walker"))
+            errors.Add($"{actor.Id} spawnX branch requires a walker component.");
     }
 
     private static void ValidateIndexCoverage(

@@ -154,14 +154,24 @@ public class FlagZombieR21Tests
             Assert.Equal(walk.AnimRateFps(0.45f, "anim_walk2"), actor.WalkRateFps, 3);
         }
 
-        // Spawn RNG order for flag: appearance Rand(5), walker RollWalkAnimation Rand(2) is
-        // still consumed and then overridden, no speed range roll (fixed 0.45).
+        // r44 / R43A-02 original wave order for a flag wave: AddZombieInRow variant Rand(5)
+        // -> Zombie::Initialize x = 780 + Rand(40) + 40 (IsFlagWave) -> groan Rand(101) ->
+        // walker RollWalkAnimation Rand(2) (still consumed, anim_walk2 forced), no speed
+        // range roll because the data range is fixed .45...45.
         var hostOne = new NullActorHost(2026);
-        _ = ActorSimulation.Spawn(Catalog, Flag, 50, 700f, 280f, 2, 0, true, hostOne);
+        var flagActor = ActorSimulation.Spawn(Catalog, Flag, 50, 0f, 280f, 2, 0, true, hostOne,
+            rollInitializeSpawnX: true, isFlagWave: true);
         var reference = new Mt19937(2026);
-        reference.NextBelow(5);
-        reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
-        reference.NextBelow(2);
+        var variantRoll = reference.NextBelow(5);
+        var xRoll = reference.NextBelow(40);
+        var groanRoll = reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
+        var clipRoll = reference.NextBelow(2);
+        Assert.Equal(780 + xRoll + 40, flagActor.X);
+        Assert.InRange(flagActor.X, 820f, 859f);
+        Assert.Equal(variantRoll == 0, flagActor.Variant);
+        Assert.Equal(400 + groanRoll, flagActor.GroanCounter);
+        Assert.Equal("anim_walk2", flagActor.WalkAnimation);
+        _ = clipRoll;
         Assert.Equal(reference.NextBelow(1_000_000), hostOne.Rng.NextBelow(1_000_000));
 
         var moveHost = new NullActorHost(31);

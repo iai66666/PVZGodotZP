@@ -832,8 +832,22 @@ public sealed class WalkerComponent : IActorComponent
         // is the value that survives; the generic rolls and the walk-clip Rand(2) are
         // discarded. VaultDefinition data opts in (never an actor id / legacy type), so
         // ordinary walkers and previews keep their previous roll counts and ranges.
-        if (!actor.IsPreview && _vault?.Spec is { EnterPreVaultOnSpawn: true })
+        if (!actor.IsPreview && _vault?.Spec is { EnterPreVaultOnSpawn: true } vaultSpec)
         {
+            // r44 / R43A-01: local Zombie::Initialize 0x522cb4..0x522d0f. After the generic
+            // StartWalkAnim PickRandomSpeed + Rand(2) above, the pole-vaulter branch clears
+            // mVariant and overwrites mPosX = SpawnX + Rand(SpawnXRandomRange) (0x522cdb..
+            // 0x522cef) BEFORE the kept third PickRandomSpeed. Data (ActorDefinition.SpawnX /
+            // SpawnXRandomRange / ForceNoVariant) selects and sizes the branch; no actor id,
+            // legacy type index or level id is read. The real wave path is unpinned so the
+            // rolled X survives (Z_05: 870..879, dropping the generic roll and flag bonus);
+            // scripted pinned spawns still consume the draw but keep their explicit X.
+            if (ZombieSpawnRules.HasInitializeBranch(actor.Definition, vaultSpec))
+            {
+                var branchX = ZombieSpawnRules.RollInitializeBranch(actor, context.Host.Rng);
+                if (!actor.SpawnXIsPinned)
+                    actor.X = branchX;
+            }
             actor.InPreVaultPhase = true;
             PickRandomSpeed(actor, context.Host);
             if (_walk is not null)

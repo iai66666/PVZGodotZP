@@ -19,7 +19,9 @@ public static class ActorSimulation
         int column,
         bool aiEnabled,
         IActorHost host,
-        bool isPreview = false)
+        bool isPreview = false,
+        bool rollInitializeSpawnX = false,
+        bool isFlagWave = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
@@ -27,6 +29,11 @@ public static class ActorSimulation
 
         var actor = new ActorInstance();
         actor.Initialize(definition, handle, x, y, row, column, aiEnabled, isPreview);
+        // r44 / R43A-01: the original wave path pins nothing: Zombie::Initialize rolls its own
+        // mPosX on the shared RNG. Scripted/unit spawns pass an explicit final x, and off-board
+        // previews keep their street-slot coordinates, so those actors stay pinned after the
+        // original rolls (which are still consumed).
+        actor.SpawnXIsPinned = !rollInitializeSpawnX || isPreview;
         var context = new ActorContext(actor, host);
 
         // Original order: Board::AddZombieInRow rolls !Rand(5) before ZombieInitialize;
@@ -36,10 +43,23 @@ public static class ActorSimulation
             actor.Variant = host.Rng.NextBelow(5) == 0;
         }
 
+        // Local Zombie::Initialize 0x522597..0x522798: mPosX = 780 + Rand(40) (+40 on a flag
+        // wave). This draw sits on the SAME shared RNG as the variant roll above and the
+        // groan / speed rolls below: variant Rand(5) -> x Rand(40) -> groan Rand(101).
+        // LevelRuntime used to draw x before calling Spawn, which swapped the x and variant
+        // tokens (R43A-02). Only real Initialize placements pass rollInitializeSpawnX; an
+        // explicit x (scripted probe/test spawn) is pinned and consumes no generic x draw.
+        if (rollInitializeSpawnX && actor.IsZombie)
+        {
+            var rolledX = ZombieSpawnRules.RollInitializeX(definition, host.Rng, isFlagWave);
+            if (!isPreview)
+                actor.X = rolledX;
+        }
+
         // Local Zombie::Initialize 0x5225dd..0x52265b: mGroanCounter = Rand(101) + 400.
         // One shared board/global RNG draw for every zombie (off-board previews draw it
-        // in the original Initialize too), placed after Board::AddZombieInRow's variant
-        // roll and before the first PickRandomSpeed at 0x52279d (walker OnSpawn below).
+        // in the original Initialize too), placed after the variant + placement rolls and
+        // before the first PickRandomSpeed at 0x52279d (walker OnSpawn below).
         if (actor.IsZombie)
             actor.GroanCounter = ZombieAudioRules.RollInitialCounter(host.Rng);
 
@@ -60,7 +80,17 @@ public static class ActorSimulation
         // Original LoadReanim only runs the idle variant roll off-board. Preview/AI-disabled
         // actors use the same variants; battle on-board zombies start walking instead.
         if (isPreview)
+        {
             ChooseIdle(actor, host);
+            // Local Zombie::Initialize calls LoadReanim before the type-3 branch at 0x522cb4.
+            // Off-board LoadReanim made its idle rolls above; the branch then still consumes
+            // its Rand(10) (+ clears mVariant for Z_05) even though IsOnBoard()==false skips
+            // anim_run and the third PickRandomSpeed. The rolled X is discarded: the preview
+            // keeps its street-slot pin. On-board actors run the same branch inside
+            // WalkerComponent.OnSpawn right after the StartWalkAnim speed/Rand(2) rolls.
+            if (ZombieSpawnRules.HasInitializeBranch(definition, definition.Vault))
+                _ = ZombieSpawnRules.RollInitializeBranch(actor, host.Rng);
+        }
 
         // Local Zombie::Initialize tail 0x524013..0x524029: IsOnBoard() (row != -2/-3) calls
         // PlayZombieAppearSound 0x530640 before UpdateReanim. Only the data-declared special
@@ -68,7 +98,7 @@ public static class ActorSimulation
         ZombieAudioRules.PlaySpawnAppearSound(actor, host);
 
         host.ReportActorEvent(new ActorEvent(
-            ActorEventType.Spawned, actor.Handle, actor.ActorId, 0, definition.LegacyIndex, row, 0, x, y));
+            ActorEventType.Spawned, actor.Handle, actor.ActorId, 0, definition.LegacyIndex, row, 0, actor.X, actor.Y));
         return actor;
     }
 

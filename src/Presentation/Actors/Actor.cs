@@ -407,7 +407,9 @@ public abstract partial class Actor : Node2D
         long handle = 0,
         string? idleAnimation = null,
         IReadOnlyList<string>? hideTracks = null,
-        Node? parent = null)
+        Node? parent = null,
+        bool rollInitializeSpawnX = false,
+        bool isFlagWave = false)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(assets);
@@ -419,7 +421,7 @@ public abstract partial class Actor : Node2D
             handle = Interlocked.Increment(ref _nextHandle);
 
         var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column,
-            aiEnabled, host, isPreview);
+            aiEnabled, host, isPreview, rollInitializeSpawnX, isFlagWave);
 
         Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
         actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);

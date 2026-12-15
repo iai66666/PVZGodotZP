@@ -146,7 +146,9 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 host: this,
                 idleAnimation: request.IdleAnimation,
                 hideTracks: request.HideTracks,
-                parent: _entityLayer);
+                parent: _entityLayer,
+                rollInitializeSpawnX: request.RollInitializeSpawnX,
+                isFlagWave: request.IsFlagWave);
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
             if (request.IsPreview)
@@ -162,11 +164,17 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
             }
             _actors[actor.Handle] = actor;
-            _requests.Add(request);
+            // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
+            // X until ActorSimulation.Spawn has drawn it in the original RNG order. Record
+            // the actually spawned state (rolled X/Y for waves, pinned slot for previews /
+            // explicit spawns) so SpawnRequests and the selftests observe real positions.
+            var actual = request with { WorldX = actor.State.X, WorldY = actor.State.Y };
+            _requests.Add(actual);
             _activeCount = _actors.Count;
-            GD.Print($"LEVEL actor spawned id={id} handle={actor.Handle} x={request.WorldX:F1} " +
-                     $"y={request.WorldY:F1} row={request.Row} ai={request.AiEnabled} preview={request.IsPreview}");
-            return new ActorSceneHandle((int)actor.Handle, id.ToString(), request.WorldX, request.WorldY,
+            GD.Print($"LEVEL actor spawned id={id} handle={actor.Handle} x={actor.State.X:F1} " +
+                     $"y={actor.State.Y:F1} row={request.Row} ai={request.AiEnabled} preview={request.IsPreview} " +
+                     $"variant={actor.State.Variant} speed={actor.State.Speed:F4} anim={actor.State.WalkAnimation}");
+            return new ActorSceneHandle((int)actor.Handle, id.ToString(), actor.State.X, actor.State.Y,
                 request.Row, request.AiEnabled);
         }
         catch (Exception exception)
@@ -541,6 +549,18 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     }
 
     // IActorCombatBridge ---------------------------------------------------------
+    /// <summary>
+    /// r44 read-only diagnostic: the live ActorInstance state for a handle (includes
+    /// Variant / Speed / GroanCounter / WalkAnimation, which ActorSnapshot omits).
+    /// Returns null for unknown handles. Used by SpawnRngR44Probe to verify real Z_05 waves.
+    /// </summary>
+    public ActorInstance? TryGetActorState(int handle)
+    {
+        if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor))
+            return actor.State;
+        return null;
+    }
+
     public IReadOnlyList<ActorSnapshot> SnapshotActors()
     {
         var list = new List<ActorSnapshot>(_actors.Count);

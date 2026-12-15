@@ -32,7 +32,14 @@ public readonly record struct ActorSpawnRequest(
     bool AiEnabled,
     bool IsPreview,
     string IdleAnimation,
-    IReadOnlyList<string> HideTracks);
+    IReadOnlyList<string> HideTracks,
+    // r44 / R43A-01. When true, ActorSimulation.Spawn executes the original Zombie::Initialize
+    // placement roll (mPosX = data.InitializeSpawnX + Rand(data.InitializeSpawnXRandomRange),
+    // +data.FlagWaveSpawnXBonus when IsFlagWave) on the shared RNG after the AddZombieInRow
+    // variant draw and before the groan/speed rolls. WorldX then only is a pinned slot for
+    // previews; the bridge records the actually spawned actor state X in SpawnRequests.
+    bool RollInitializeSpawnX = false,
+    bool IsFlagWave = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

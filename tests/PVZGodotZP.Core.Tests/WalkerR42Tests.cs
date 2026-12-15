@@ -31,8 +31,13 @@ public class WalkerR42Tests
         {
             var host = new NullActorHost(seed);
             var reference = new Mt19937(seed);
-            // Board::AddZombieInRow variant roll, then Zombie::Initialize PickRandomSpeed.
+            // Board::AddZombieInRow variant roll, then Zombie::Initialize x=Rand(40)+780
+            // (r44 / R43A-02: x is drawn AFTER the variant roll on the shared RNG), groan
+            // Rand(101), then PickRandomSpeed #1. Real wave placements pass
+            // rollInitializeSpawnX:true so the actor itself rolls x in this position.
             var expectedVariant = reference.NextBelow(5) == 0;
+            var xRoll = reference.NextBelow(40);
+            var expectedX = 780 + xRoll;
             // Zombie::Initialize 0x5225dd..0x52265b: mGroanCounter=Rand(101)+400 (r43 R42A2-02),
             // drawn from the shared board RNG before the first PickRandomSpeed.
             reference.NextBelow(101);
@@ -42,9 +47,13 @@ public class WalkerR42Tests
             var clipRoll = reference.NextBelow(2);
             var expectedClip = clipRoll == 0 ? walk.AlternativeAnimation : walk.Animation;
 
-            var actor = ActorSimulation.Spawn(catalog, definition, seed, 780f, 280f, 2, 0, true, host);
+            var actor = ActorSimulation.Spawn(catalog, definition, seed, 0f, 280f, 2, 0, true, host,
+                rollInitializeSpawnX: true);
 
             Assert.Equal(expectedVariant, actor.Variant);
+            Assert.Equal(expectedX, actor.X);
+            Assert.InRange(actor.X, 780f, 819f);
+            Assert.False(actor.SpawnXIsPinned);
             Assert.Equal(secondRoll, actor.Speed, 5);
             Assert.Equal(expectedClip, actor.WalkAnimation);
             Assert.Equal(walk.AnimRateFps(secondRoll, expectedClip), actor.WalkRateFps, 4);
@@ -71,6 +80,7 @@ public class WalkerR42Tests
             var host = new NullActorHost(seed);
             var reference = new Mt19937(seed);
             reference.NextBelow(5); // appearance variant
+            reference.NextBelow(40); // Zombie::Initialize generic x roll (r44): discarded, preview pins slot X
             reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
             var speed = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
             // LoadReanim off-board: Rand(4)>0 -> anim_idle2 rate 12..24, else anim_idle 12..18;
@@ -82,8 +92,9 @@ public class WalkerR42Tests
             var start = (float)reference.NextFloatRange(idle.StartTimeMax);
 
             var actor = ActorSimulation.Spawn(catalog, definition, seed, 1000f, 280f, 2, 0,
-                aiEnabled: false, host, isPreview: true);
+                aiEnabled: false, host, isPreview: true, rollInitializeSpawnX: true);
 
+            Assert.Equal(1000f, actor.X); // street-slot pin survives the consumed generic x roll
             Assert.Equal(speed, actor.Speed, 5);
             Assert.Equal(useVariant ? idle.VariantAnimation : idle.Animation, actor.IdleAnimation);
             Assert.Equal(rate, actor.IdleRateFps, 5);
@@ -102,19 +113,23 @@ public class WalkerR42Tests
         var reference = new Mt19937(20261216u);
 
         // An entire wave is created serially in one Board update. Every zombie consumes
-        // variant Rand(5), Initialize PickRandomSpeed, StartWalkAnim PickRandomSpeed,
-        // then Rand(2) -- and the stream stays aligned for the next zombie and after.
+        // variant Rand(5), Initialize x Rand(40), groan Rand(101), PickRandomSpeed #1,
+        // StartWalkAnim PickRandomSpeed #2, then Rand(2) -- r44 restores the original order
+        // (the old runtime drew x BEFORE variant, swapping those two tokens).
         for (var i = 0; i < 24; i++)
         {
             var expectedVariant = reference.NextBelow(5) == 0;
+            var expectedX = 780 + reference.NextBelow(40);
             reference.NextBelow(101); // Zombie::Initialize mGroanCounter=Rand(101)+400 (r43)
             _ = reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin); // overwritten Initialize roll
             var keptSpeed = definition.SpeedMin + (float)reference.NextFloatRange(definition.SpeedMax - definition.SpeedMin);
             var expectedClip = reference.NextBelow(2) == 0 ? walk.AlternativeAnimation : walk.Animation;
 
-            var actor = ActorSimulation.Spawn(catalog, definition, 100 + i, 780f + i, 280f, 2, 0, true, host);
+            var actor = ActorSimulation.Spawn(catalog, definition, 100 + i, 0f, 280f, 2, 0, true, host,
+                rollInitializeSpawnX: true);
 
             Assert.Equal(expectedVariant, actor.Variant);
+            Assert.Equal(expectedX, actor.X);
             Assert.Equal(keptSpeed, actor.Speed, 5);
             Assert.Equal(expectedClip, actor.WalkAnimation);
         }

@@ -109,6 +109,16 @@ public sealed class ActorInstance
     /// </summary>
     public bool InPreVaultPhase { get; set; }
     /// <summary>
+    /// r44: true when the caller pinned the final X after the original Initialize rolls
+    /// (scripted/unit spawns with an explicit x, and off-board previews whose street-slot
+    /// coordinates replace the rolled mPosX). False for the real wave path, where
+    /// ActorSimulation.Spawn rolls mPosX from the zombie data in the original RNG position
+    /// after the AddZombieInRow variant draw. The Initialize branch still consumes its
+    /// Rand(N) draw and clears the variant for pinned actors; only the final X is pinned.
+    /// Reset by Initialize. Owned by ActorSimulation.Spawn.
+    /// </summary>
+    public bool SpawnXIsPinned { get; set; }
+    /// <summary>
     /// Original Zombie::mGroanCounter (+0x3C): ambient groan countdown in 100 Hz ticks.
     /// Spawn draws Rand(101)+400; a 0 check rolls Rand(board zombie count)==0; success
     /// plays a groan and resets to Rand(1000)+500, failure falls below zero and never
@@ -334,6 +344,7 @@ public sealed class ActorInstance
         Variant = false;
         Vaulted = false;
         InPreVaultPhase = false;
+        SpawnXIsPinned = true;
         GroanCounter = 0;
         VaultTicks = 0;
         VaultDurationTicks = 0;

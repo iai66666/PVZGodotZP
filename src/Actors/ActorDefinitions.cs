@@ -84,6 +84,55 @@ public sealed class ActorDefinition
     /// </summary>
     public bool ExcludeFromWaveHealth { get; set; }
 
+    // ---------------------------------------------------------------------------------
+    // r44 / R43A-01: local 1.0.0.1051 Zombie::Initialize spawn placement and the
+    // pole-vaulter Initialize branch (0x522cb4..0x522d0f). All numbers are data; the
+    // runtime never keys on an actor id, a legacy type index or a level id.
+    //
+    // Original wave order for one zombie (after Board::PickRowForNewZombie):
+    //   Board::AddZombieInRow variant = !Rand(5)                      (0x40ddf2)
+    //   Zombie::Initialize x = 780 + Rand(40) (+40 on a flag wave)    (0x522597..0x522798)
+    //   Zombie::Initialize mGroanCounter = 400 + Rand(101)             (0x522651)
+    //   PickRandomSpeed #1 .23...37 (discarded)                        (0x52279d)
+    //   LoadReanim -> StartWalkAnim: PickRandomSpeed #2 + Rand(2)      (0x52f3..)
+    //   [type-3 branch, only when SpawnX is declared]
+    //       mVariant = 0; mPosX = 870 + Rand(10)                       (0x522cd8..0x522cef)
+    //       on-board: anim_run + PickRandomSpeed #3 .66...68 kept      (0x522d03..0x522d0f)
+    //   off-board LoadReanim idle rolls happen before that branch.
+    // ---------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Generic Zombie::Initialize 0x522597 placement base for every zombie: the first
+    /// mPosX roll is InitializeSpawnX + Rand(InitializeSpawnXRandomRange). 780 in source.
+    /// </summary>
+    public float InitializeSpawnX { get; set; } = 780f;
+
+    /// <summary>Range of the generic Zombie::Initialize Rand(N) placement roll (40).</summary>
+    public int InitializeSpawnXRandomRange { get; set; } = 40;
+
+    /// <summary>Zombie::Initialize 0x52278f..0x522798 IsFlagWave(mFromWave) adds +40 to mPosX.</summary>
+    public float FlagWaveSpawnXBonus { get; set; } = 40f;
+
+    /// <summary>
+    /// R43A-01 data override: when declared, this zombie's Initialize branch runs after
+    /// the generic walk-clip roll and overwrites mPosX with SpawnX + Rand(SpawnXRandomRange)
+    /// (local 0x522cdb..0x522cef), discarding the earlier generic placement roll and any
+    /// flag-wave +40. Only Z_05 (pole vaulter) declares it: 870 / 10. Null = ordinary
+    /// zombie, generic placement above is kept. The branch also consumes its Rand(N) for
+    /// off-board previews (which then pin X to the street slot).
+    /// </summary>
+    public float? SpawnX { get; set; }
+
+    /// <summary>Rand(N) range of the Initialize branch placement override (10 for Z_05).</summary>
+    public int SpawnXRandomRange { get; set; }
+
+    /// <summary>
+    /// Initialize branch 0x522cd8: mVariant = 0. The original still consumes the earlier
+    /// AddZombieInRow Rand(5); this flag only forces the final variant to false for the
+    /// data-declared branch (Z_05 = true; every other zombie keeps its normal 20% roll).
+    /// </summary>
+    public bool ForceNoVariant { get; set; }
+
     /// <summary>Nominal movement speed in board pixels per 100 Hz tick.</summary>
     public float Speed { get; set; }
 

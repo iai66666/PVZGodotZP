@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/SpawnRngR44Probe.cs" id="1_r44sr"]
+
+[node name="SpawnRngR44Probe" type="Node2D"]
+script = ExtResource("1_r44sr")
