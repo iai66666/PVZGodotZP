@@ -1573,9 +1573,14 @@ public partial class LevelScene : Control
         // these from ReanimatorCache too, so the cursor/preview must use the same cached pose.
         var isReanimCard = !identity.IsPlant && identity.ArtKind == CardArtKind.Reanim &&
                            !string.IsNullOrWhiteSpace(identity.Reanim);
+        // The cached pose depends on CardIdentity.ActorArt* (animation/time/cache transform),
+        // so the reuse key covers every input that configures the two views.
         var poseKey = isReanimCard
-            ? $"card-reanim:{identity.Reanim}:{identity.Animation}"
-            : actorId;
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"card-reanim:{identity.Reanim}:{identity.Animation}:{identity.AnimTime}")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"actor:{actorId}:{identity.ActorArtAnimation}:{identity.ActorArtAnimTime}:{identity.ActorArtCacheScaleX}:" +
+                $"{identity.ActorArtCacheScaleY}:{identity.ActorArtCacheOriginX}:{identity.ActorArtCacheOriginY}");
         if (string.Equals(_plantPoseActorId, poseKey, StringComparison.Ordinal) &&
             _plantCursorGhost.IsConfigured && _plantGridPreview.IsConfigured)
             return;
@@ -1591,8 +1596,8 @@ public partial class LevelScene : Control
                 var reanim = _assets.Reanim(identity.Reanim);
                 if (reanim == null)
                     return;
-                _plantCursorGhost.ConfigureReanim(reanim, identity.Animation);
-                _plantGridPreview.ConfigureReanim(reanim, identity.Animation);
+                _plantCursorGhost.ConfigureReanim(reanim, identity.Animation, identity.AnimTime);
+                _plantGridPreview.ConfigureReanim(reanim, identity.Animation, identity.AnimTime);
             }
             else
             {
@@ -1600,8 +1605,19 @@ public partial class LevelScene : Control
                 if (!ActorId.TryParse(actorId, out var actorKey) ||
                     !_actorCatalog.TryGet(actorKey, out var definition) || definition.Reanim == null)
                     return;
-                _plantCursorGhost.Configure(definition, _assets.ReanimLibrary);
-                _plantGridPreview.Configure(definition, _assets.ReanimLibrary);
+                // Plant::DrawSeedType -> ReanimatorCache::MakeCachedPlantFrame: an Actor card's
+                // cached pose comes from CardIdentity.ActorArt* (cards.json actorCardArt), not
+                // from the in-play body idle/display transform. Source data samples e.g.
+                // anim_armed at animTime 0 with graphics scale .8 around cache origin (32,32);
+                // other actor cards default to bodyIdle / cacheAnimTime / scale 1 / origin (20,20).
+                _plantCursorGhost.Configure(definition, _assets.ReanimLibrary,
+                    identity.ActorArtAnimation, identity.ActorArtAnimTime,
+                    identity.ActorArtCacheScaleX, identity.ActorArtCacheScaleY,
+                    identity.ActorArtCacheOriginX, identity.ActorArtCacheOriginY);
+                _plantGridPreview.Configure(definition, _assets.ReanimLibrary,
+                    identity.ActorArtAnimation, identity.ActorArtAnimTime,
+                    identity.ActorArtCacheScaleX, identity.ActorArtCacheScaleY,
+                    identity.ActorArtCacheOriginX, identity.ActorArtCacheOriginY);
             }
             // ReanimatorCache colors: Actor cards keep the plain art; CardIdentity.ArtTint
             // (Explode-o-nut 255,64,64) multiplies every part of both ghost copies.
@@ -1813,10 +1829,12 @@ public partial class LevelScene : Control
         {
             // CursorPreview::Update uses GridToPixelX/Y; our runtime spawns the real plant
             // at rowY-3 (ActorSceneBridge alignment), so the preview uses the same spawn
-            // origin to be pixel-identical with the plant that appears on click.
+            // origin to be pixel-identical with the plant that appears on click. Go through
+            // SetPosePosition so the cached-frame origin delta (P_05: cacheOrigin 32,32 minus
+            // the 20 px cache padding = +12,+12 at scale .8) matches ActorSprite.Position.
             var cell = new Vector2(BoardGeometry.GridToPixelX(gridX),
                 BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) - 3f);
-            _plantGridPreview.Position = cell;
+            _plantGridPreview.SetPosePosition(cell);
             _plantGridPreview.Visible = true;
         }
         else
@@ -2452,7 +2470,9 @@ public partial class LevelScene : Control
     /// as the board completes, before AwardScreen is constructed (source-r12 §2.2). Advance
     /// the persistent profile here rather than on the NEXT LEVEL click: UserProfile.Level
     /// becomes the next Adventure ordinal, reward.GetUnlockIds() joins Unlocks and the consumed
-    /// mid-level resume slot is cleared. The click only routes and stays idempotent.
+    /// mid-level resume slot is cleared. A level whose generic data sets
+    /// completion.finishesAdventure=true also marks profile.AdventureFinished (original
+    /// mFinishedAdventure++; no level-id branch). The click only routes and stays idempotent.
     /// </summary>
     private bool PersistLevelCompletion(string source)
     {
@@ -2465,6 +2485,8 @@ public partial class LevelScene : Control
         {
             var profile = UserProfileStore.LoadOrCreate();
             var previousLevel = profile.Level;
+            var previousFinished = profile.AdventureFinished;
+            var finishesAdventure = _definition.Completion?.FinishesAdventure == true;
             var added = new List<string>();
             if (nextOrdinal > profile.Level)
                 profile.Level = nextOrdinal;
@@ -2477,6 +2499,10 @@ public partial class LevelScene : Control
                 profile.Unlocks.Add(unlock);
                 added.Add(unlock);
             }
+            // completion.finishesAdventure: generic level-data switch (no level id). Set before
+            // Save so the bool round-trips through the profile roster like Level/Unlocks.
+            if (finishesAdventure)
+                profile.AdventureFinished = true;
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
             _awardSavedLevel = profile.Level;
@@ -2484,6 +2510,8 @@ public partial class LevelScene : Control
             _awardNextLevelId = nextLevelId;
             GD.Print($"LEVEL award COMPLETION saved source={source} level {previousLevel}->{profile.Level} " +
                      $"unlocks=[{string.Join(",", profile.Unlocks)}] added=[{string.Join(",", added)}] " +
+                     $"adventureFinished {previousFinished}->{profile.AdventureFinished} " +
+                     $"finishesAdventure={finishesAdventure} " +
                      $"next={nextLevelId} path={ProjectSettings.GlobalizePath(UserProfileStore.ProfilePath)}");
             return true;
         }
@@ -4653,7 +4681,10 @@ public partial class LevelScene : Control
             return new Rect2(91f + slot * 50f + offset, SeedPacketY + _runtime.SeedBankSlideOffsetY,
                 SeedPacketWidth, SeedPacketHeight);
         }
-        return new Rect2(SeedPacketX(slot, BankSlotCount()), SeedPacketY + _runtime.SeedBankSlideOffsetY,
+        // r41 CutScene bank animation: SeedPacketX is the battle (mX=10) layout; the runtime
+        // bank origin is 0 while choosing and eases to 10 after the chooser slides off.
+        var bankSlide = _runtime.SeedBankOffsetX - SeedBankX;
+        return new Rect2(SeedPacketX(slot, BankSlotCount()) + bankSlide, SeedPacketY + _runtime.SeedBankSlideOffsetY,
             SeedPacketWidth, SeedPacketHeight);
     }
 
@@ -4710,9 +4741,10 @@ public partial class LevelScene : Control
         }
         else if (bankVisible)
         {
+            var bankX = _runtime.SeedBankOffsetX;
             var bank = _assets.Texture("SeedBank.png");
             if (bank != null)
-                canvas.DrawTexture(bank, new Vector2(SeedBankX, bankOffset));
+                canvas.DrawTexture(bank, new Vector2(bankX, bankOffset));
 
             var slots = BankSlotCount();
             var extraWidth = SeedBankExtraWidth(slots);
@@ -4720,7 +4752,7 @@ public partial class LevelScene : Control
             {
                 var source = new Rect2(446 - 12, 0, extraWidth + 12, 87);
                 canvas.DrawTextureRectRegion(bank,
-                    new Rect2(SeedBankX + 446 - 12, bankOffset, extraWidth + 12, 87), source);
+                    new Rect2(bankX + 446 - 12, bankOffset, extraWidth + 12, 87), source);
             }
 
             var cards = CurrentCardHudStates();
@@ -4738,14 +4770,13 @@ public partial class LevelScene : Control
                 // PlantDef.Cost (or a reanim texture) updates the card on the next draw.
                 var liveCost = _packetRenderer.FindCost(card.SeedId) ?? card.Cost;
                 var selected = card.SelectIndex >= 0 && _runtime.SelectedCard == card.SelectIndex;
-                var style = SeedPacketLayout.ResolveStyle(
-                    inBattle: _runtime.Phase == LevelPhase.Battle,
-                    sun: _runtime.Sun,
-                    cost: liveCost,
-                    selected: selected,
-                    remainingCooldownTicks: card.Cooldown,
-                    rechargeTicks: card.Recharge,
-                    drawCost: true);
+                // Source SeedPacket::Draw: while gameScene != PLAYING the packet grayness is
+                // mSeedBank->mCutSceneDarken (255 -> 128 across the bank right-shift); battle
+                // switches to normal selected/cooldown/affordability styling.
+                var style = _runtime.Phase == LevelPhase.Battle
+                    ? SeedPacketLayout.ResolveStyle(true, _runtime.Sun, liveCost, selected,
+                        card.Cooldown, card.Recharge, drawCost: true)
+                    : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);
             }
 
@@ -4757,7 +4788,7 @@ public partial class LevelScene : Control
                 // that advance/baseline pair, so centering the measured ink box at
                 // (39,73.5) is the same glyph placement (pixel-verified vs EN/CN 1-1).
                 _fontSun.DrawCentered(canvas, sun.ToString(CultureInfo.InvariantCulture),
-                    new Vector2(SeedBankX + 39, 73.5f + bankOffset), 1.0f,
+                    new Vector2(bankX + 39, 73.5f + bankOffset), 1.0f,
                     SunMoneyIsRed() ? new Color(1f, 0f, 0f) : Colors.Black);
             }
 
@@ -6119,7 +6150,7 @@ public partial class LevelScene : Control
             disabledStartClick && _runtime.Phase == LevelPhase.Chooser && _chooserSelection.Count == 0);
         var tapsBeforePick = _audio.CueLog.Count(cue => cue == "sfx:tap.ogg");
         var pick0 = HandleChooserClick(ChooserSlotCenterForTest(0));
-        Check("r40 click seed0: FLYING_TO_BANK 25 ticks to (85,8), bank 1/6, SOUND_TAP, order recorded",
+        Check("r40 click seed0: FLYING_TO_BANK 25 ticks to (85,8) [chooser bank x=0], bank 1/6, SOUND_TAP, order recorded",
             pick0 && _chooserSeeds[0].State == ChooserSeedState.FlyingToBank && _chooserSeeds[0].EndX == 85 &&
             _chooserSeeds[0].EndY == 8 && _chooserSeeds[0].TimeEndMotion == 50 && _chooserSeedsInBank == 1 &&
             _chooserSeedsInFlight == 1 && _chooserSelection.SequenceEqual(new[] { "PEASHOOTER" }) &&
@@ -6187,7 +6218,10 @@ public partial class LevelScene : Control
         Check("r22 cheat 1-1 Let's Rock confirms 6 picks into LawnLay; in-flight seeds land first",
             confirmed && _runtime.Phase == LevelPhase.LawnLay && _chooserSeedsInFlight == 0 &&
             _runtime.ChooserSelected.SequenceEqual(expectedPicks));
-        Check("r40 confirmed chooser starts its 25-tick slide-out on top of the LawnLay phase",
+        Check("r41 confirmed chooser holds the panel at the CutScene checkpoint (4250..4500) before its slide-off",
+            _chooserUiPhase == ChooserUiPhase.SlidingOut && ChooserPanelOffsetY() == 0f);
+        AdvanceChooserForTest(SeedChooserLayout.SlideTicks);
+        Check("r41 panel stays fully visible during the 25-tick cutscene hold before sliding",
             _chooserUiPhase == ChooserUiPhase.SlidingOut && ChooserPanelOffsetY() == 0f);
         AdvanceChooserForTest(SeedChooserLayout.SlideTicks);
         Check("r40 chooser slide-out finished -> UI hidden while the runtime continues LawnLay -> Battle",
@@ -8652,10 +8686,15 @@ public partial class LevelProjectileLayer : Node2D
 }
 
 /// <summary>
-/// Frozen first-frame plant pose used by the seed cursor ghost and the lawn-cell
-/// planting preview. Mirrors ReanimatorCache::MakeCachedPlantFrame: the body layer
-/// plays <c>anim_idle</c> and, for two-layer plants (Peashooter ...), the head layer
-/// plays <c>anim_head_idle</c> over the body's attachment track (anim_stem).
+/// Frozen cached-frame plant pose used by the seed cursor ghost and the lawn-cell
+/// planting preview. Mirrors Plant::DrawSeedType -> ReanimatorCache::MakeCachedPlantFrame:
+/// the body samples the card's cached clip (Actor card: CardIdentity.ActorArtAnimation,
+/// default actor bodyIdle; e.g. PotatoMine uses anim_armed at animTime 0 with cache
+/// graphics scale .8 around cache origin 32,32) and, for two-layer plants (Peashooter ...),
+/// the head layer plays <c>anim_head_idle</c> over the body's attachment track (anim_stem).
+/// The cache pixel mapping is cacheOrigin + cacheScale * track; DrawCachedPlant draws the
+/// 120x120 cache at (-20,-20), hence SetPosePosition adds (cacheOrigin - padding, scaled
+/// as the node transform) exactly like the planted ActorSprite.Position/Scale.
 /// </summary>
 public partial class LevelPlantPoseView : Node2D
 {
@@ -8686,10 +8725,10 @@ public partial class LevelPlantPoseView : Node2D
 
     /// <summary>
     /// Non-Actor card with explicit reanim art (cards.json ArtKind=Reanim, e.g. EXPLODE_O_NUT)
-    /// uses the same cached first frame as ReanimatorCache: the named reanim's idle animation at
-    /// animTime 0, no head layer and no body offset. The caller applies CardIdentity.ArtTint.
+    /// uses the same cached frame as ReanimatorCache: the named animation sampled at the
+    /// identity's AnimTime, tinted by CardIdentity.ArtTint, no head layer and no body offset.
     /// </summary>
-    public void ConfigureReanim(ReanimDefinition definition, string animation)
+    public void ConfigureReanim(ReanimDefinition definition, string animation, float animTime = 0f)
     {
         ClearPose();
         var anim = definition.FindAnimation(animation)?.Name ?? definition.FirstAnimation?.Name;
@@ -8699,13 +8738,37 @@ public partial class LevelPlantPoseView : Node2D
         AddChild(Body);
         Body.Configure(definition, anim, true, 1f);
         Body.Pause();
-        Body.SeekNormalized(0f);
+        SeekCachedPose(Body, animTime);
         _visualOffset = Vector2.Zero;
         Scale = Vector2.One;
         Visible = false;
     }
 
-    public void Configure(ActorDefinition definition, ReanimAssetLibrary library)
+    /// <summary>
+    /// ReanimatorCache sample time: Reanimation::mAnimTime maps over the clip's FrameCount-1
+    /// span (GetFrameTime: mFrameStart + mAnimTime * (mFrameCount - 1)). 0 = first frame;
+    /// source data uses .15 for SunFlower and an actorCardArt override can change both clip
+    /// (PotatoMine anim_armed) and time.
+    /// </summary>
+    private static void SeekCachedPose(ReanimPlayer player, float animTime)
+    {
+        var animation = player.CurrentAnimation;
+        if (animation == null)
+            return;
+        var time = Math.Clamp(animTime, 0f, 0.99999f);
+        player.SeekFramePosition(time * Math.Max(0, animation.FrameCount - 1));
+    }
+
+    /// <summary>
+    /// Configures one cached plant pose from an ActorDefinition plus optional CardIdentity
+    /// actorCardArt overrides (animation, normalized time, 120x120 cache scale and origin).
+    /// Omitted cache fields mean the ReanimatorCache defaults: actor bodyIdle +
+    /// reanim.cacheAnimTime, scale 1, origin (20,20) = CachedFramePadding.
+    /// </summary>
+    public void Configure(ActorDefinition definition, ReanimAssetLibrary library,
+        string? animationOverride = null, float? animationTime = null,
+        float? cacheScaleX = null, float? cacheScaleY = null,
+        float? cacheOriginX = null, float? cacheOriginY = null)
     {
         ClearPose();
         var visual = definition.Reanim;
@@ -8713,7 +8776,12 @@ public partial class LevelPlantPoseView : Node2D
             return;
 
         var bodyDefinition = library.LoadDefinition(visual.Body);
-        var bodyAnimation = bodyDefinition.FindAnimation(visual.BodyIdle)?.Name
+        // MakeCachedPlantFrame samples the cached clip, not necessarily the in-play body idle:
+        // actorCardArt.animation overrides it (PotatoMine anim_armed); missing override or
+        // missing clip falls back to the actor bodyIdle.
+        var wantedAnimation = string.IsNullOrWhiteSpace(animationOverride) ? visual.BodyIdle : animationOverride;
+        var bodyAnimation = bodyDefinition.FindAnimation(wantedAnimation)?.Name
+                            ?? bodyDefinition.FindAnimation(visual.BodyIdle)?.Name
                             ?? bodyDefinition.FirstAnimation?.Name;
         if (bodyAnimation == null)
             return;
@@ -8721,7 +8789,7 @@ public partial class LevelPlantPoseView : Node2D
         AddChild(Body);
         Body.Configure(bodyDefinition, bodyAnimation, true, 1f);
         Body.Pause();
-        Body.SeekNormalized(0f);
+        SeekCachedPose(Body, animationTime ?? visual.CacheAnimTime);
         foreach (var track in visual.HiddenTracks)
             Body.HiddenTracks.Add(track);
 
@@ -8756,8 +8824,18 @@ public partial class LevelPlantPoseView : Node2D
             }
         }
 
-        _visualOffset = new Vector2(visual.OffsetX, visual.OffsetY);
-        Scale = new Vector2(visual.ScaleX, visual.ScaleY);
+        // MakeCachedPlantFrame graphics transform: cache pixel = cacheOrigin + cacheScale*track.
+        // DrawCachedPlant draws the 120x120 cache at (-20,-20), so relative to the draw origin
+        // the reanim origin sits at cacheOrigin - padding. P_05 source data (32,32 and .8)
+        // therefore places the cached pose at +12,+12 with scale .8 — the same visual origin
+        // the planted ActorSprite gets from its Reanim definition; defaults are 0,0 and 1.
+        const float padding = SeedPacketLayout.CachedFramePadding;
+        _visualOffset = new Vector2((cacheOriginX ?? padding) - padding,
+            (cacheOriginY ?? padding) - padding);
+        var scaleX = cacheScaleX ?? 1f;
+        var scaleY = cacheScaleY ?? 1f;
+        Scale = new Vector2(MathF.Abs(scaleX) > 1e-6f ? scaleX : 1f,
+            MathF.Abs(scaleY) > 1e-6f ? scaleY : 1f);
         Visible = false;
     }
 

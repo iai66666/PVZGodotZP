@@ -6,11 +6,12 @@ using Godot;
 namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
-/// Source plant ground shadow (IMAGE_PLANTSHADOW, 86x36). Plant::DrawShadow draws the
-/// image top-left at (mX-3, mY+51) (FUN_005127C0 builds a scale matrix whose translation
-/// is that point), so this node treats its local Position as the texture top-left and
-/// scales from there. The actor-local anchor and relative z live in actors.json
-/// (ShadowDefinition).
+/// Source plant ground shadow (IMAGE_PLANTSHADOW, 86x36). Plant::DrawShadow passes the
+/// source offset relative to (mX,mY) to Graphics::DrawImageCel (FUN_005127C0). Its
+/// half-cel translation cancels the ±cel/2 raster vertices at scale 1, so the actual
+/// image TOP-LEFT is that point, not its centre. This node draws at local (0,0); the
+/// actor-local top-left (including the Godot plant origin rowY-3) and relative z live
+/// in actors.json (ShadowDefinition).
 /// </summary>
 public partial class ActorShadow : Node2D
 {
@@ -19,15 +20,21 @@ public partial class ActorShadow : Node2D
     public Texture2D? Texture { get; set; }
     public Vector2 ShadowScale { get; set; } = Vector2.One;
 
+    /// <summary>Draw size in this node's local space (texture size after scale compensation).</summary>
+    public Vector2 LocalDrawSize => Texture is null
+        ? Vector2.Zero
+        : new Vector2(Texture.GetWidth(), Texture.GetHeight()) * ShadowScale;
+
+    /// <summary>Top-left anchored rect drawn by _Draw; never centre the baked shadow image.</summary>
+    public Rect2 LocalDrawRect => new Rect2(Vector2.Zero, LocalDrawSize);
+
     public override void _Draw()
     {
         if (Texture is null)
             return;
-        var size = new Vector2(Texture.GetWidth(), Texture.GetHeight()) * ShadowScale;
-        // Source draws the 86x36 image from its top-left; its baked ellipse is already
-        // offset inside the image (alpha bbox x=12..75), so centering here would move the
-        // shadow 43 px left / 18 px up.
-        DrawTextureRect(Texture, new Rect2(Vector2.Zero, size), false);
+        // The source image is top-left anchored; its baked ellipse already sits inside
+        // the 86x36 cell (alpha bbox x=12..75, y=4..31). Do not centre this rect.
+        DrawTextureRect(Texture, LocalDrawRect, false);
     }
 
     /// <summary>

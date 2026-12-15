@@ -220,6 +220,15 @@ public partial class AudioDirector : Node
         // r9: Zombie::AnimateChewSound 0x52B940 -> FOLEY_CHOMP(id 5); random chomp/chomp2,
         // source pitch range is 0 (no pitch jitter). Eating timed events are driven by the actor.
         ["chomp"] = new(new[] { "chomp.ogg", "chomp2.ogg" }, -7f),
+        // r41 Chomper: local 1.0.0.1051 Plant::UpdateChomper 0x4613e5..0x461427 calls
+        // PlayFoley(foley=0x3d=61) at the 70-tick bite commit. Local FoleyType 61 =
+        // FOLEY_BIGCHOMP -> SOUND_BIGCHOMP = bigchomp.ogg (r6_en/en/sounds, 11680 B), NOT
+        // FOLEY_CHOMP/chomp.ogg. PvZ-Portable PvzpFoley.cpp:94 pitchRange -2.0 (≈±2% here).
+        // No swallow/gulp sound exists in UpdateChomper; gulp belongs to zombie-eats-plant.
+        ["bigchomp"] = new(new[] { "bigchomp.ogg" }, -6f, 0.02f),
+        // r41 Chomper heavy-target branch: local 0x4614d7 PlayFoley(foley=1) = FOLEY_SPLAT
+        // (splat/splat2/splat3), followed by TakeDamage(40) for Gargantuar/Redeye/Boss.
+        ["splat"] = new(new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, -4f, 0.08f),
         // r24: EN 1.0.0.1051 Foley table (PvzpFoley.cpp:88-98): FOLEY_CHERRYBOMB -> cherrybomb.ogg
         // (pitchRange 0); FOLEY_REVERSE_EXPLOSION -> reverse_explosion.ogg (0); FOLEY_JUICY -> juicy.ogg
         // (pitchRange 2.0 -> +-2%, same scale as other cues); FOLEY_CHOMP_SOFT -> chompsoft.ogg
@@ -235,11 +244,18 @@ public partial class AudioDirector : Node
         ["potato_mine"] = new(new[] { "potato_mine.ogg" }, -3f),
         // r39: Wall-nut Bowling foley (source-15-110.md §2.2): bowling.ogg (roll),
         // bowlingimpact.ogg (normal hit), bowlingimpact2.ogg (Explode-o-nut explosion),
-        // plastichit.ogg (cone/bucket helmet hit). Assets copied into startup_slice/sounds.
+        // plastichit.ogg (cone/football/digger helmet hit). Assets copied into startup_slice/sounds.
         ["bowling"] = new(new[] { "bowling.ogg" }, -7f),
         ["bowlingimpact"] = new(new[] { "bowlingimpact.ogg" }, -5f),
         ["bowlingimpact2"] = new(new[] { "bowlingimpact2.ogg" }, -4f),
-        ["plastichit"] = new(new[] { "plastichit.ogg" }, -5f),
+        // r41-armor: local 1.0.0.1051 FOLEY_PLASTIC_HIT (0x3A) = SOUND_PLASTICHIT +
+        // SOUND_PLASTICHIT2, pitchRange 5 (GOTY PvzpFoley.cpp:91; local call sites 0x46df93 /
+        // 0x46d71b-family). Both OGGs are in startup_slice/sounds (EN main.pak verified).
+        ["plastichit"] = new(new[] { "plastichit.ogg", "plastichit2.ogg" }, -5f, 0.05f),
+        // r41-armor: local FOLEY_SHIELD_HIT (0x2E) = SOUND_SHIELDHIT + SOUND_SHIELDHIT2,
+        // pitchRange 10 (GOTY PvzpFoley.cpp:79). Engine/armor hit sites: 0x46df2b pail helm
+        // (also 0x530c50 door/ladder TakeShieldDamage; 0x5313a5 zamboni/boss body).
+        ["shield_hit"] = new(new[] { "shieldhit.ogg", "shieldhit2.ogg" }, -5f, 0.10f),
         ["scream"] = new(new[] { "scream.ogg" }, -3f),
         ["newspaper_rip"] = new(new[] { "newspaper_rip.ogg" }, -7f),
         ["mower"] = new(new[] { "lawnmower.ogg" }, -4f),

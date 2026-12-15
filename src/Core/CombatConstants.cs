@@ -61,7 +61,11 @@ public static class SimCombat
     public const int ExplosionDamage = 1800;
     public const int ChomperBiteTicks = 30;
     public const int ChomperDigestTicks = 4200;
-    public const int RepeaterBurstDelayTicks = 15;
+    // Local 1.0.0.1051 Repeater (seed 7): FindTargetAndFire sets mShootingCounter=26 and
+    // anim rate 45fps; UpdateShooting fires when the decremented counter hits 1 (25 ticks).
+    // UpdateShooter triggers an extra FindTargetAndFire when mLaunchCounter==25.
+    public const int RepeaterShootingCounter = 26;
+    public const int RepeaterSecondaryLaunchCounter = 25;
 
     public const int MowerTriggerX = 40;
     public const int HouseX = -40;

@@ -1,0 +1,20 @@
+{
+  "Version": 1,
+  "Current": "Preset 02",
+  "NextProfileId": 2,
+  "NextUseSeq": 2,
+  "Profiles": [
+    {
+      "Name": "Preset 02",
+      "Language": "zh-Hans",
+      "Level": 2,
+      "Unlocks": [
+        "SUNFLOWER"
+      ],
+      "AdventureFinished": false,
+      "Purchases": 0,
+      "Id": 1,
+      "UseSeq": 1
+    }
+  ]
+}

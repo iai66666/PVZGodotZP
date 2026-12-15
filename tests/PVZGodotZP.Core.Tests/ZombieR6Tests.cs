@@ -155,20 +155,21 @@ public class ZombieR6Tests
             Assert.Equal(0f, zombie.Reanim.OffsetY, 3);
         }
 
-        // Plant shadows stay on the source top-left; actor origin = mX/mY. Generic plants use
-        // (mX-3, mY+51); Chomper has the original Plant::DrawShadow special branch (-21, 57).
+        // Plant shadows stay on the source top-left. Original plant mY=rowY, while Godot
+        // spawns plants at rowY-3: generic source (mX-3,mY+51) becomes actor-local (-3,54);
+        // Chomper's special source (-21,57) becomes actor-local (-21,60).
         foreach (var plant in catalog.Plants.Where(p => p.Shadow is not null))
         {
             if (plant.LegacyId == "CHOMPER")
             {
                 Assert.Equal(-21f, plant.Shadow!.OffsetX, 3);
-                Assert.Equal(57f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(60f, plant.Shadow.OffsetY, 3);
                 Assert.Equal(1f, plant.Shadow.ScaleX, 3);
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
             }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
-            Assert.Equal(51f, plant.Shadow.OffsetY, 3);
+            Assert.Equal(54f, plant.Shadow.OffsetY, 3);
         }
     }
 

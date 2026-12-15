@@ -150,9 +150,22 @@ public abstract partial class Actor : Node2D
         ApplyArmorAppearance();
 
         var shoot = State.Definition.Shoot;
+        // Local order in one 100 Hz tick: UpdateShooting decrements mShootingCounter to 1
+        // and Fire()s using the head pose/muzzle it has at that moment; UpdateShooter then
+        // runs and a Repeater's next FindTargetAndFire restarts anim_shooting (to counter 26).
+        // Step() already produced both state changes, so sample the owed release FIRST at
+        // its own pending frame/generation, then seek the newly started animation below.
+        if (Sprite is not null && shoot is not null && State.ShotReleasePending &&
+            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration) &&
+            Sprite.TryGetMuzzleLocal(out var releaseMuzzle))
+        {
+            State.SetVisualMuzzle(releaseMuzzle.X, releaseMuzzle.Y);
+            ActorSimulation.ReleaseShot(State, Host, releaseMuzzle.X, releaseMuzzle.Y);
+        }
+
         var shotActive = State.ShotActive && shoot is not null;
         if (shotActive && Sprite is not null)
-            Sprite.SeekShootFrame(shoot!, State.ShotFrame);
+            Sprite.SeekShootFrame(shoot!, State.ShotFrame, State.ShotGeneration);
         else if (_wasShotActive && Sprite is not null)
             Sprite.EndShootSeek(shoot);
         _wasShotActive = shotActive;
@@ -177,13 +190,13 @@ public abstract partial class Actor : Node2D
         if (Sprite is null || State.Definition.ArmorAppearance is not { } armor)
             return;
         ApplyArmorLayer(armor.Helmet, "helmet", State.HelmetHealth, State.HelmetMaxHealth,
-            ref _helmetStage, ref _helmetDepletedApplied);
+            ref _helmetStage, ref _helmetDepletedApplied, State.HelmetDropParticleSuppressed);
         ApplyArmorLayer(armor.Shield, "shield", State.ShieldHealth, State.ShieldMaxHealth,
-            ref _shieldStage, ref _shieldDepletedApplied);
+            ref _shieldStage, ref _shieldDepletedApplied, State.ShieldDropParticleSuppressed);
     }
 
     private void ApplyArmorLayer(ArmorLayerAppearanceDefinition? layer, string slot, int health, int maxHealth,
-        ref int appliedStage, ref bool depletedApplied)
+        ref int appliedStage, ref bool depletedApplied, bool suppressDropParticle)
     {
         if (layer is null || Sprite is null || maxHealth <= 0)
             return;
@@ -192,7 +205,7 @@ public abstract partial class Actor : Node2D
             if (!depletedApplied)
             {
                 depletedApplied = true;
-                ApplyArmorDepleted(layer, slot);
+                ApplyArmorDepleted(layer, slot, suppressDropParticle);
             }
             return;
         }
@@ -214,7 +227,7 @@ public abstract partial class Actor : Node2D
             GD.PushWarning($"ARMOR {slot}: image override '{stage.ImageSymbol}' on track '{layer.Track}' failed for {State.ActorId.Value}");
     }
 
-    private void ApplyArmorDepleted(ArmorLayerAppearanceDefinition layer, string slot)
+    private void ApplyArmorDepleted(ArmorLayerAppearanceDefinition layer, string slot, bool suppressDropParticle)
     {
         if (Sprite is null || layer.Depleted is not { } depleted)
             return;
@@ -223,6 +236,9 @@ public abstract partial class Actor : Node2D
         Sprite.HideTracksWithPrefixLocked(depleted.HideTrackPrefixes);
         Sprite.HideTracksLocked(depleted.HideTracks);
         Sprite.ShowTracksWithPrefix(depleted.ShowTrackPrefixes);
+        // DropHelm/DropShield skip AddPvzpParticle when the hit carries DoesntLeaveBody.
+        if (suppressDropParticle)
+            return;
         var track = string.IsNullOrWhiteSpace(depleted.ParticleTrack) ? layer.Track : depleted.ParticleTrack;
         SpawnArmorDropParticle(depleted.Particle, track, slot);
     }
@@ -277,6 +293,13 @@ public abstract partial class Actor : Node2D
     }
 
     public virtual void ApplyVisualState() { }
+
+    /// <summary>
+    /// Called by the scene bridge once before the actor node is freed. App-layer nodes that
+    /// were spawned as siblings (limb particles) must outlive the actor: subclasses hand any
+    /// still-ticking manual nodes to an independent clock here instead of orphaning them.
+    /// </summary>
+    public virtual void PrepareForRemoval() { }
 
     /// <summary>Advance the actor's AI for exactly one 100 Hz tick (LevelScene owns the clock).</summary>
     public void Tick()

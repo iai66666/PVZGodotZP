@@ -19,7 +19,8 @@ public static class WaveBudgetComposer
 {
     /// <summary>
     /// Composes every budget in ascending wave-index order. Kept for callers that need the whole
-    /// schedule up front; each wave is produced by the same per-wave entry as LevelRuntime.
+    /// schedule up front from resolved point rules; each wave is produced by the same per-wave
+    /// entry as <see cref="ComposeSchedule"/>, which is the production init-time entry.
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<int>> Compose(
         ResolvedPointRules rules,
@@ -57,9 +58,43 @@ public static class WaveBudgetComposer
     }
 
     /// <summary>
-    /// Production wave entry used by LevelRuntime.SpawnWave. Waves are looked up by their
-    /// declared index (not list position): points mode composes that wave's budget on demand
-    /// (consuming RNG at the same moment as before so fixed-seed runs stay reproducible), while
+    /// Original Board::InitLevel → PickZombieWaves (0x4092e0): compose the entire wave table once
+    /// when the level opens, in ascending wave-index order, on the shared board RNG. LevelRuntime
+    /// calls this at construction (before street-preview / sky-sun / battle draws); SpawnWave
+    /// later only reads the stored lists. Per-wave rules are exactly ComposeWave's, so budgets,
+    /// weights and forced/missing zombies keep their existing results and failures.
+    ///
+    /// Script mode copies the authored lists unchanged (including an intentionally empty one) and
+    /// consumes no RNG. Points mode performs every weighted pick of wave 0, then wave 1, ... with
+    /// no other RNG draws interleaved (one NextBelow per pick). Missing or duplicate waves /
+    /// budgets still throw WaveCompositionException instead of fabricating zombie type 0.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<int>> ComposeSchedule(
+        LevelWaveSchedule schedule,
+        GameData data,
+        Mt19937 rng)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(rng);
+        if (schedule.Mode != WaveMode.Script && schedule.Mode != WaveMode.Points)
+            throw new WaveCompositionException($"Unknown wave mode '{schedule.Mode}'.");
+
+        var zombiesByTypeIndex = new Dictionary<int, ZombieDef>(data.Zombies.Count);
+        foreach (var zombie in data.Zombies)
+            zombiesByTypeIndex[zombie.TypeIndex] = zombie;
+
+        var waves = new List<IReadOnlyList<int>>(Math.Max(0, schedule.WaveCount));
+        for (var waveIndex = 0; waveIndex < schedule.WaveCount; waveIndex++)
+            waves.Add(ComposeWave(schedule, zombiesByTypeIndex, rng, waveIndex));
+        return waves;
+    }
+
+    /// <summary>
+    /// Composes one wave addressed by its declared index (not list position). LevelRuntime no
+    /// longer calls this at spawn time: the whole table is precomposed by ComposeSchedule at init
+    /// (original PickZombieWaves). Kept as the shared per-wave rule entry for ComposeSchedule,
+    /// tools/tests and single-wave callers: points mode consumes that wave's budget RNG, while
     /// script mode returns the authored zombie list unchanged. Missing or empty waves throw.
     /// </summary>
     public static IReadOnlyList<int> ComposeWave(

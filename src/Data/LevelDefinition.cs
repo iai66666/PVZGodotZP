@@ -85,6 +85,14 @@ public sealed class LevelDefinition
     /// <summary>通关奖励；null 表示没有奖励数据。</summary>
     public LevelRewardDefinition? Reward { get; set; }
 
+    /// <summary>
+    /// v3 可选：通关结算语义（数据驱动，不按关卡 id 分支）。缺省 = 只推进进度/奖励；
+    /// completion.finishesAdventure=true 表示通关本关即完成一轮冒险（原版
+    /// LawnApp::UpdatePlayerProfileForFinishingLevel 的 mFinishedAdventure++），结算时写入
+    /// UserProfile.AdventureFinished。读取方（SeedChooserPolicy / Selector）策略不变。
+    /// </summary>
+    public LevelCompletionDefinition? Completion { get; set; }
+
     /// <summary>重玩时的首波倒计时（tick）；0 表示与 <see cref="Waves"/>.FirstCountdown 相同。
     /// 例如 1-2 首通 5000 / 重玩 1800。</summary>
     public int FirstCountdownReplay { get; set; }
@@ -614,6 +622,19 @@ public sealed class LevelRewardDefinition
             Add("SHOVEL");
         return unlocks;
     }
+}
+
+/// <summary>
+/// 通关结算的通用语义（schema v3 可选字段）。只由关卡 JSON 的 completion 决定，不在代码中写
+/// 关卡 id：finishesAdventure=true 的关卡通关后把 profile.AdventureFinished 置 true
+/// （原版 mFinishedAdventure&gt;0）。读取方保持各自原有策略：SeedChooserPolicy 的默认
+/// unlock-count 规则不变，RetailSeedsAvailable 返回 49；first-time 重玩进入选卡；
+/// Selector 完成态按 AdventureFinished 解锁。
+/// </summary>
+public sealed class LevelCompletionDefinition
+{
+    /// <summary>通关本关是否完成一轮冒险（原版 FINAL_LEVEL 结算 mFinishedAdventure++ → bool 持久化）。</summary>
+    public bool FinishesAdventure { get; set; }
 }
 
 /// <summary>关卡音乐。</summary>

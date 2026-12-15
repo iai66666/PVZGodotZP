@@ -77,7 +77,7 @@
       "components": [
         { "type": "health" },
         { "type": "armor", "params": { "helmetHealth": 0, "shieldHealth": 0 } },
-        { "type": "walker", "params": { "speedMin": 0.23, "speedMax": 0.37, "eatDamage": 4, "eatIntervalTicks": 4 } }
+        { "type": "walker", "params": { "speedMin": 0.23, "speedMax": 0.37, "eatDamage": 4, "eatIntervalTicks": 4, "chilledEatIntervalFactor": 2.0 } }
       ],
       "status": "implemented"
     }
@@ -109,12 +109,12 @@
 |---|---|---|---|
 | `health` | 全部 | 无（生命在 health 字段） | PlantEntity.Health / ZombieEntity.Health |
 | `armor` | 僵尸 | helmetHealth / shieldHealth | 路障、铁桶、报纸、铁门护甲 |
-| `shooter` | 射手植物 | burstCount / burstIntervalTicks / nocturnal | ShooterBehavior |
+| `shooter` | 射手植物 | burstCount / launchRate / launchResetJitter / nocturnal；第二发起射由 `shoot.secondaryStartDelayTicks` 驱动（Repeater 125 → launchCounter 25） | ShooterBehavior |
 | `sunProducer` | 向日葵等 | intervalMinTicks / intervalMaxTicks / sunValue | SunflowerBehavior |
 | `fuseExplosion` | 樱桃等 | fuseTicks / damage / 半径 | CherryBombBehavior |
 | `proximityMine` | 土豆雷 | armTicks / triggerRadiusX / damage / 半径 | PotatoMineBehavior |
-| `meleeConsume` | 大嘴花 | biteTicks / digestTicks / rangeX | ChomperBehavior |
-| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks | ZombieSystem.UpdateWalking/UpdateEating |
+| `meleeConsume` | 大嘴花 | biteTicks / digestTicks / swallowTicks / biteAnimationTicks / rangeX / biteCue / biteResistantLegacyIndices / biteResistantDamage / biteResistantCue。P_07=70/4000/234/105、bigchomp、重甲 legacy {23,32,25}→splat+40；biteAnimationTicks 到期前保持同一 anim_bite（口含 0xB），随后 anim_chew loop→anim_swallow→idle；普通目标 ChompRequest→Zombie::DieWithLoot 立即移除、无尸无掉落音 | ChomperBehavior |
+| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks / chilledEatIntervalFactor（B10：寒冰状态下的啃食间隔倍率，全部33只原版=2.0 → 4tick变8tick；chill解除当tick即回到基础间隔；仅吃植物计时，不改移速/行走动画） | ZombieSystem.UpdateWalking/UpdateEating |
 | `vault` | 撑杆 | durationTicks / landOffsetX | ZombieSystem.UpdateVault（TypeIndex==Pole 特判） |
 
 ## 4. 类与文件
@@ -177,13 +177,18 @@ src/Presentation/Actors/
 (196.1, 307.4) 相差 <1px（旧 head 轨+缩放偏移的中心约 (208, 321)，低约 15px）。
 `PuffShroom_head` 等非豌豆族仍按旧轨空间计算，待各自 source 公式补齐。
 
-### 6.1 影子契约（2026-12-14 source-r4，r5 校正 top-left）
+### 6.1 影子契约（source-r4/r6 top-left；r41 原版实帧像素复核）
 
 - 植物：`Plant::DrawShadow` 默认 `IMAGE_PLANTSHADOW` 以 **top-left** (mX-3, mY+51)
   绘制（白天 type 0；`FUN_005127C0` 的矩阵 m02/m12 就是该点，缩放从图左上角开始），
   在 body 之前、同一 plant render order 绘制。`plantshadow.png` 86x36，暗部 alpha 128，
-  椭圆已烘在图内 (alpha bbox x=12..75, y=4..31)。actor origin 即 mX/mY，所以 actor-local
-  top-left = (-3, 51)。
+  椭圆已烘在图内 (alpha bbox x=12..75, y=4..31)。原版 mY=rowY，但 Godot 植物 Actor 生成在
+  rowY-3，所以 actor-local top-left = **(-3, 54)**（数据含 +3；P_01/P_02/P_03/P_04/P_05/P_06/P_08）。
+  Chomper 源码特例 (-21,57) → actor-local **(-21, 60)**。P_05 的 body scale 0.8 / offset (+12,+12)
+  仍由 ActorSprite 对父变换反补偿到 actor-local ( -3, 54 )。**不是中心锚点**：r41 原版 1-2 实帧
+  `work/r5_orig_seq/f_0001_t000.png` vs 干净背景 `f_0050_t061.png`，左上向日葵 (mX=40,mY=180)
+  阴影可见底边 y≈262、alpha 支撑与 top-left (37,231) 的 86x36 纹理吻合；center 候选 (-6..80,210..246)
+  实测无暗化。证据/脚本在 `work/shadow-r41/`。
 - 僵尸（source-r6 最终值）：`Zombie::DrawShadow` 普通分支 `IMAGE_PLANTSHADOW` 世界 **top-left**
   = (mPosX+23, mPosY+92)，z = `RENDER_LAYER_GROUND+3`；但 `Zombie::UpdateReanim` 把 reanim overlay
   原点放在 (mPosX+15, mPosY−8)（scale 1），而 Actor 的 Position=(state.X,state.Y) 就是该原点，
@@ -250,6 +255,28 @@ var preview = Actor.Spawn(ActorId.Parse("Z_01"), catalog, assets, x, y, row: 2,
   采样当前 muzzle，再调用 `ActorSimulation.ReleaseShot`。headless `Actor.Tick` 也会调用
   `SyncVisualFrame`，所以 SeekTo/无渲染也能在动画帧触发。
 - 子弹不再在 launcher tick 生成；`ShotsFired`/`ShotFrameReached` 事件可验收。
+
+### Repeater 双发（r41，本地 1.0.0.1051）
+
+- 本地 0x45F8A0 `UpdateShooter`：`mLaunchCounter--`；`<=0` 时重置 `150-Rand(15)` 并 `FindTargetAndFire`；
+  **之后**仍检查 `mLaunchCounter==25`（0x45F935..0x45F975），Repeater(seed 7/0x34) 再次 `FindTargetAndFire`。
+  这是普通流程不是仅限后续周期：初始 `mLaunchCounter=Rand(151)`，seed1234 为144，tick119 首次到25，
+  先起一次射击动画（tick144 发），tick144 到期再起 primary（tick169 发）；之后每轮 reset 都成对。
+- `FindTargetAndFire` 0x45EF10 对 Repeater 设 `mShootingCounter=26`、`mAnimRate=45.0f`（[0x679680]），
+  不检查已有 `ShotActive/ShotReleasePending`；0x464820 `UpdateShooting` 每 tick 先递减，mShootingCounter==1
+  时 `Fire`（= `ShotTick=25`、`ShotFrame=11.25`），到0才回 idle。第二发起射动画的 Fire 与下一轮 primary
+  的 `FindTargetAndFire` 落在同一 100Hz tick（局部原版顺序：UpdateShooting→Fire→UpdateShooter→重启动画）。
+- 本项目 `ShooterComponent` 的通用数据：`burstCount>1` + `shoot.secondaryStartDelayTicks=125` →
+  `secondaryLaunchCounter=launchRate-125=25`；不用 primary 的 `BurstRemaining` 当门控（死字段 `burstIntervalTicks` 已删）。
+- 视觉绑定运行时的关键顺序：`ActorSimulation.Step` 先把这个 tick 该发的 shot 记成 pending（带自己的
+  `PendingShotTick/PendingShotFrame/PendingShotGeneration`），同 tick 稍后 `StartShot` 新 generation 只重置当前
+  `ShotTick/ShotFrame`，不清 pending；`Actor.Tick` 随后 `SyncVisualFrame` **先**用 pending 的旧帧 seek/采样 muzzle
+  并 `ReleaseShot`（仅 pending generation==当前 generation 时清 `ShotActive`），**再** seek 新 generation 的 frame0
+  （`StartBlend(20)` 重启混合）。旧实现用 `!ShotActive` 门控 primary 且 `StartShot` 清 pending，导致实际只发一颗。
+- 验收：`RepeaterR41Tests`（纯模拟+Core 模拟 VisualBound deferred release+seed1234 全序列）与
+  `src/Dev/RepeaterR41Probe.tscn`（真实 PlantActor/ReanimPlayer：seed1234 144,169,288,313,...；真实
+  LevelRuntime+ActorSceneBridge 合成1行通用关 2600 tick 36颗 PEA，gaps交替25与111..125，成对时池中2..4颗 distinct PEA；
+  P_01/P_06 保持单发 `[178,322,459,597,736,875]`）。
 
 ### Z_01 / 步态（2026-12-14 修正，source-r2 反汇编）
 
@@ -347,7 +374,8 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
   `anOffsetY=imageOffsetY+bodyY−28.0+20.0`，`m02=anOffsetX+30−30*scale`，`m12=anOffsetY+120−120*scale`。
   本项目 Actor Position 就是该 reanim overlay 原点 → actor-local top-left = (23−15, 92+8) = **(8, 100)**。
 - `actors.json` Z_01..Z_04 `shadow.offsetX=8.0, offsetY=100.0`；`GroundShadowLayer` 仍直接画
-  `state.X+offsetX / state.Y+offsetY`，无需改桥。植物影子 `ActorShadow` 保持 (-3,51)（同一 top-left 结论）。
+  `state.X+offsetX / state.Y+offsetY`，无需改桥。植物影子 `ActorShadow` 保持 top-left；
+  actor-local 数据为 (-3,54)（Chomper -21,60），已含 Godot 植物 rowY-3 的 origin 差 +3（r41 原版实帧复核）。
 - 未覆盖：特殊僵尸各自的 DrawShadow 分支偏移（撑杆/橄榄球等）、夜间 plantshadow2、池水 shadow（沿用原状）。
 
 ## 9. 与 LevelScene 的接口（解耦）

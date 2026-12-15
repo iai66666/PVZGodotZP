@@ -123,7 +123,7 @@ PLANT_COMPONENTS = {
     ],
     "REPEATER": [
         {"type": "health"},
-        {"type": "shooter", "params": {"burstCount": 2, "burstIntervalTicks": 15}},
+        {"type": "shooter", "params": {"burstCount": 2, "launchRate": 150, "launchResetJitter": 15}},
     ],
     "PUFF_SHROOM": [
         {"type": "health"},
@@ -492,12 +492,15 @@ def main() -> None:
             {"type": "armor", "params": {
                 "helmetHealth": zombie.get("helmetHealth", 0),
                 "shieldHealth": zombie.get("shieldHealth", 0),
+                "helmetType": zombie.get("helmetType", 0),
+                "shieldType": zombie.get("shieldType", 0),
             }},
             {"type": "walker", "params": {
                 "speedMin": speed[1],
                 "speedMax": speed[2],
                 "eatDamage": 4,
                 "eatIntervalTicks": 4,
+                "chilledEatIntervalFactor": 2.0,
             }},
         ]
         if name == "POLE_VAULTING_ZOMBIE":
@@ -544,6 +547,10 @@ def main() -> None:
             "status": "implemented" if implemented else "dataOnly",
             "evidence": evidence,
         })
+        if name == "BUNGEE_ZOMBIE":
+            # Board::TotalZombiesHealthInWave skips ZOMBIE_BUNGEE (type 0x14); keep that
+            # exclusion as actor data consumed generically by LevelRuntime.
+            out_zombies[-1]["excludeFromWaveHealth"] = True
 
     out = {
         "schemaVersion": 1,

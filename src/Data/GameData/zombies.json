@@ -37,7 +37,9 @@
       "pickWeight": 4000,
       "bodyHealth": 270,
       "helmetHealth": 370,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 1,
+      "shieldType": 0
     },
     {
       "actorId": "Z_05",
@@ -61,7 +63,9 @@
       "pickWeight": 3000,
       "bodyHealth": 270,
       "helmetHealth": 1100,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 2,
+      "shieldType": 0
     },
     {
       "actorId": "Z_06",
@@ -74,6 +78,8 @@
       "bodyHealth": 270,
       "helmetHealth": 0,
       "shieldHealth": 150,
+      "helmetType": 0,
+      "shieldType": 2,
       "shieldBreakSpeedMin": 0.89,
       "shieldBreakSpeedMax": 0.91
     },
@@ -87,7 +93,9 @@
       "pickWeight": 3500,
       "bodyHealth": 270,
       "helmetHealth": 0,
-      "shieldHealth": 1100
+      "shieldHealth": 1100,
+      "helmetType": 0,
+      "shieldType": 1
     },
     {
       "actorId": "Z_08",
@@ -99,7 +107,9 @@
       "pickWeight": 2000,
       "bodyHealth": 270,
       "helmetHealth": 1400,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 3,
+      "shieldType": 0
     },
     {
       "actorId": "Z_09",
@@ -219,7 +229,9 @@
       "pickWeight": 1000,
       "bodyHealth": 270,
       "helmetHealth": 100,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 4,
+      "shieldType": 0
     },
     {
       "actorId": "Z_19",
@@ -267,7 +279,9 @@
       "pickWeight": 1000,
       "bodyHealth": 500,
       "helmetHealth": 0,
-      "shieldHealth": 500
+      "shieldHealth": 500,
+      "helmetType": 0,
+      "shieldType": 3
     },
     {
       "actorId": "Z_23",
@@ -339,7 +353,9 @@
       "pickWeight": 3000,
       "bodyHealth": 270,
       "helmetHealth": 1100,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 8,
+      "shieldType": 0
     },
     {
       "actorId": "Z_29",
@@ -387,7 +403,9 @@
       "pickWeight": 2000,
       "bodyHealth": 270,
       "helmetHealth": 2200,
-      "shieldHealth": 0
+      "shieldHealth": 0,
+      "helmetType": 9,
+      "shieldType": 0
     },
     {
       "actorId": "Z_33",

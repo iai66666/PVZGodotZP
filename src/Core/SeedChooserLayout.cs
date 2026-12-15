@@ -41,6 +41,51 @@ public static class SeedChooserLayout
     public const int GhostGrayness = 55;
     public const int FullGrayness = 255;
 
+    // CutScene::StartLevelIntro / AnimateBoard (PvZ-Portable CutScene.cpp L666,1159-1174):
+    // the bank sits at x=0 while seeds are chosen. After Let's Rock, once the chooser has
+    // slid off (4500..4750), mSeedBank->Move animates 0 -> 10 over TimeSeedBankRightStart..End
+    // (local/source 4750..6000 = 125 ticks, CURVE_EASE_OUT) and mCutSceneDarken animates
+    // 255 -> 128 over the same window. r40 drew chooser x=0 and battle HUD x=10 with no
+    // transition, so every slot jumped 10 px at handoff. These constants play that native move.
+    public const int SeedBankOffsetX = 0;
+    public const int SeedBankOffsetXEnd = 10;
+    // Fallback relative timing for chooser fixtures without an intro camera: 4750/6000 minus
+    // the 4250 checkpoint = 50/175 ticks after confirmation (same absolute window).
+    public const int BankSlideDelayTicks = 50;
+    public const int BankSlideTicks = 125;
+    public const int BankCutSceneDarkenStart = 255;
+    public const int BankCutSceneDarkenEnd = 128;
+    // CutScene.cpp timing constants (ms, TimelineTick advances 10 per 100 Hz Step).
+    // These are generic cutscene states, never level ids: slide-on 4000..4250, freeze at
+    // 4250 while choosing, slide-off 4500..4750, bank right-shift 4750..6000 + darken, and
+    // camera pan-left 4500..6000 evaluated by the intro camera track.
+    public const int ChooserSlideOnCutsceneStartTick = 4000;
+    public const int ChooserSlideOnCutsceneEndTick = 4250;
+    public const int ChooserSlideOffCutsceneStartTick = 4500;
+    public const int ChooserSlideOffCutsceneEndTick = 4750;
+    public const int BankRightCutsceneStartTick = 4750;
+    public const int BankRightCutsceneEndTick = 6000;
+
+    // ToolTipWidget::CalculateSize (local FUN_0051a710; PvZ-Portable ToolTipWidget.cpp):
+    // the wrap threshold depends only on title/warning width (NOT the unwrapped body), with
+    // a 100 px floor; after wrapping, the box is the widest title/line + 10 px padding.
+    // Height = (title ? titleAscent+8 : 6) + (warning ? bodyAscent+2 : 0) + lineCount*bodyAscent
+    //          + lineCount*2 - 2.  Callers pass the measured MenuFont.Base (ascent) of
+    // FONT_TINYBOLD=Pix118Bold (9) and FONT_PICO129 (10 EN / cn12); e.g. Split Pea 2 lines
+    // => 9+8+2*10+4-2=39 px, matching reference en_18_seed_chooser.png.
+
+    // Board::UpdateToolTip SCENE_LEVEL_INTRO preview-zombie tooltip uses
+    // Zombie::GetZombieRect (mPosX + 36, mPosY, 42 x 115). SpawnPreviewActors passes the
+    // raw PlaceAZombie slot.X/slot.Y as Actor.State.X/Y, Actor.Bind Position=(State.X,State.Y)
+    // and the Z_01..03 reanim offset is (0,0), so State == mPos: hit rect is +36,+0.
+    // Confirmed against runtime Actor.Bind/Sprite offset0 and the real-screenshot pixel overlay
+    // in work/chooser-r41/hitbox_overlay_right.png; do not add the zombie overlay +15,-8 here.
+    public const float PreviewZombieHitOffsetX = 36f;
+    public const float PreviewZombieHitOffsetY = 0f;
+    public const float PreviewZombieHitWidth = 42f;
+    public const float PreviewZombieHitHeight = 115f;
+    public const float PreviewZombieTooltipMaxLeft = PanelWidth;
+
     // Widget-local rects (ctor 0x483380). The chooser widget is offset by CurrentOffsetY.
     public static readonly ChooserRect StartButton = new(154, 545, 156, 42);
     public static readonly ChooserRect MenuButton = new(681, -10, 117, 46);
@@ -106,7 +151,7 @@ public static class SeedChooserLayout
     /// <summary>Board::GetSeedBankExtraWidth (tiled copy of the bank's right side).</summary>
     public static int BankExtraWidth(int count) => count <= 6 ? 0 : count == 7 ? 60 : count == 8 ? 76 : count == 9 ? 112 : 153;
 
-    /// <summary>Seed chooser bank packet position: bank moves to x=0 during chooser, y=8.</summary>
+    /// <summary>Chooser bank packet: mSeedBank->mX(0) + GetSeedPacketPositionX, y=8 (chooser/widget space).</summary>
     public static (int X, int Y) BankPosition(int index, int count) => (BankPacketX(index, count), 8);
 
     public static ChooserRect BankRectFor(int index, int count)
@@ -114,6 +159,145 @@ public static class SeedChooserLayout
         var (x, y) = BankPosition(index, count);
         return new ChooserRect(x, y, SeedPacketWidth, SeedPacketHeight);
     }
+
+    /// <summary>PvzpCurveInvQuad(t) = 2t - t^2 = 1 - (1-t)^2, the CURVE_EASE_OUT curve.</summary>
+    public static float EaseOut(float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return 2f * t - t * t;
+    }
+
+    /// <summary>PvzpAnimateCurveFloat(..., CURVE_EASE_OUT).</summary>
+    public static float AnimateCurveEaseOut(float start, float end, float age, float from, float to)
+    {
+        if (age <= start) return from;
+        if (age >= end) return to;
+        return from + (to - from) * EaseOut((age - start) / (end - start));
+    }
+
+    /// <summary>Runtime ticks since ConfirmChooser -> bank X offset 0..10 (4750..6000 ms).</summary>
+    public static float BankOffsetXForExit(float elapsedTicks) =>
+        AnimateCurveEaseOut(BankSlideDelayTicks, BankSlideDelayTicks + BankSlideTicks, elapsedTicks,
+            SeedBankOffsetX, SeedBankOffsetXEnd);
+
+    /// <summary>Runtime ticks since ConfirmChooser -> mCutSceneDarken 255..128 (CURVE_EASE_OUT, same window).</summary>
+    public static int BankDarkenForExit(float elapsedTicks) =>
+        RoundToInt(AnimateCurveEaseOut(BankSlideDelayTicks, BankSlideDelayTicks + BankSlideTicks, elapsedTicks,
+            BankCutSceneDarkenStart, BankCutSceneDarkenEnd));
+
+    /// <summary>CutScene tick (ms) -> mSeedBank->Move X: 0 until 4750, CURVE_EASE_OUT to 10 at 6000.</summary>
+    public static float BankOffsetXAtCutsceneTick(int timelineTick) =>
+        AnimateCurveEaseOut(BankRightCutsceneStartTick, BankRightCutsceneEndTick, timelineTick,
+            SeedBankOffsetX, SeedBankOffsetXEnd);
+
+    /// <summary>CutScene tick (ms) -> mCutSceneDarken: 255 until 4750, CURVE_EASE_OUT to 128 at 6000.</summary>
+    public static int BankDarkenAtCutsceneTick(int timelineTick) =>
+        RoundToInt(AnimateCurveEaseOut(BankRightCutsceneStartTick, BankRightCutsceneEndTick, timelineTick,
+            BankCutSceneDarkenStart, BankCutSceneDarkenEnd));
+
+    /// <summary>ToolTipWidget::CalculateSize wrap threshold: max(title, warning) - 30, min 100.</summary>
+    public static float TooltipWrapWidth(float titleWidth, float warningWidth = 0f) =>
+        MathF.Max(MathF.Max(titleWidth, warningWidth) - TooltipWrapInset, TooltipMinWrapWidth);
+
+    /// <summary>ToolTipWidget::mWidth = widest title/warning/wrapped line + 10.</summary>
+    public static float TooltipBoxWidth(float titleWidth, IReadOnlyList<float> lineWidths, float warningWidth = 0f)
+    {
+        var widest = MathF.Max(titleWidth, warningWidth);
+        if (lineWidths != null)
+        {
+            foreach (var lineWidth in lineWidths)
+                widest = MathF.Max(widest, lineWidth);
+        }
+        return widest + TooltipPaddingX;
+    }
+
+    public const float TooltipWrapInset = 30f;
+    public const float TooltipMinWrapWidth = 100f;
+    public const float TooltipPaddingX = 10f;
+    public const float TooltipLineSpacing = 2f;
+
+    /// <summary>ToolTipWidget::mHeight using the actual measured font ascents (MenuFont.Base).</summary>
+    public static float TooltipBoxHeight(float titleAscent, float bodyAscent, bool hasTitle, int lineCount,
+        bool hasWarning = false)
+    {
+        var height = hasTitle ? titleAscent + 8f : 6f;
+        if (hasWarning) height += bodyAscent + TooltipLineSpacing;
+        height += lineCount * bodyAscent + lineCount * TooltipLineSpacing - TooltipLineSpacing;
+        return height;
+    }
+
+    /// <summary>
+    /// ToolTipWidget::GetLines (local FUN_0051a530): accumulate FONT_PICO129 CharWidth; a
+    /// space breaks AFTER the line has reached the wrap width (the overflowing word stays),
+    /// '\n' forces a line, consecutive spaces after a break are skipped. CJK auto-break chars
+    /// break before themselves at the same threshold. Returns unwrapped trimmed lines in order.
+    /// </summary>
+    public static List<string> WrapTooltipLines(string text, float wrapWidth, Func<char, float> charWidth)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text)) return lines;
+        var lineStart = 0;
+        var lineWidth = 0f;
+        var previous = '\0';
+        var cur = 0;
+        while (cur < text.Length)
+        {
+            var charStart = cur;
+            var ch = text[cur++];
+            if (ch == '\r') continue;
+            if (ch == '\n')
+            {
+                lines.Add(text[lineStart..charStart]);
+                lineWidth = 0f;
+                lineStart = cur;
+                previous = '\0';
+                continue;
+            }
+            lineWidth += charWidth(ch);
+            if (ch == ' ')
+            {
+                if (lineWidth >= wrapWidth)
+                {
+                    lines.Add(text[lineStart..charStart]);
+                    while (cur < text.Length && text[cur] == ' ') cur++;
+                    lineStart = cur;
+                    lineWidth = 0f;
+                    previous = '\0';
+                    continue;
+                }
+            }
+            else if (IsTooltipAutoBreakChar(ch) && !IsTooltipClosingPunctuation(ch) &&
+                     charStart > lineStart && !IsTooltipOpeningPunctuation(previous))
+            {
+                if (lineWidth >= wrapWidth)
+                {
+                    lines.Add(text[lineStart..charStart]);
+                    cur = charStart;
+                    lineStart = cur;
+                    lineWidth = 0f;
+                    previous = '\0';
+                    continue;
+                }
+            }
+            previous = ch;
+        }
+        if (lineStart < text.Length)
+            lines.Add(text[lineStart..]);
+        return lines;
+    }
+
+    private static bool IsTooltipAutoBreakChar(char ch) => ch >= 0x2E80;
+
+    private static bool IsTooltipClosingPunctuation(char ch) =>
+        "，。、；：？！）》」』】〕〉…".IndexOf(ch) >= 0 || ch is ')' or ']' or '}' or ',' or '.' or ';' or ':' or '!' or '?';
+
+    private static bool IsTooltipOpeningPunctuation(char ch) =>
+        "（《「『【〔〈".IndexOf(ch) >= 0 || ch is '(' or '[' or '{';
+
+    /// <summary>Screen-space hit rect of a preview zombie (world actor origin + camera).</summary>
+    public static (float X, float Y, float Width, float Height) PreviewZombieScreenRect(float actorX, float actorY, float cameraX) =>
+        (actorX + PreviewZombieHitOffsetX - cameraX, actorY + PreviewZombieHitOffsetY,
+            PreviewZombieHitWidth, PreviewZombieHitHeight);
 
     /// <summary>PvzpCurveS(PvzpCurveS(t)): CURVE_EASE_IN_OUT used by seed flight and chooser slide.</summary>
     public static float EaseInOut(float t)

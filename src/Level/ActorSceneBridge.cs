@@ -182,6 +182,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             return;
         if (GodotObject.IsInstanceValid(actor))
         {
+            actor.PrepareForRemoval();
             actor.Remove();
             actor.QueueFree();
         }
@@ -218,7 +219,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             foreach (var handle in finished)
             {
                 if (_actors.Remove(handle, out var actor) && GodotObject.IsInstanceValid(actor))
+                {
+                    // Manual sibling limb particles (normal DropArm/DropHead) must not
+                    // freeze when their owner leaves via DieNoLoot/ash in this same tick.
+                    actor.PrepareForRemoval();
                     actor.QueueFree();
+                }
                 _dyingTicks.Remove(handle);
             }
             _activeCount = _actors.Count;
@@ -448,7 +454,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public void ChompRequest(ActorInstance source, ActorTarget target)
     {
         if (_actors.TryGetValue(target.Handle, out var victim) && GodotObject.IsInstanceValid(victim))
-            ActorSimulation.ApplyDamage(victim.State, 1800, DamageKind.Chomp, this);
+        {
+            // Local 1.0.0.1051 0x4614f9 → Zombie::DieWithLoot 0x5302f0 (not TakeDamage(1800)/
+            // PlayDeathAnim): the swallowed zombie is removed immediately, with no corpse,
+            // death clip, limb/armor drops or fading timeline. Sync now so the sprite+shadow
+            // are hidden on this tick before the bridge's end-of-tick QueueFree.
+            if (ActorSimulation.DieWithLoot(victim.State, this))
+                victim.SyncVisualFrame();
+        }
         _host?.Report(new ActorSceneEvent("chomp", (int)source.Handle, (int)target.Handle, source.ActorId.ToString()));
     }
 
@@ -506,7 +519,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
                 state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
                 state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
-                state.ShieldHealth, state.ShieldMaxHealth));
+                state.ShieldHealth, state.ShieldMaxHealth,
+                state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth));
         }
         return list;
     }

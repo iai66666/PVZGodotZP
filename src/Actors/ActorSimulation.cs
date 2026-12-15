@@ -171,6 +171,17 @@ public static class ActorSimulation
             ApplyHelmetOnlyDamage(actor, amount, host);
             return false;
         }
+        // Zombie::TakeShieldDamage 0x530bc0 plays FOLEY_SHIELD_HIT (0x2E) before subtracting
+        // shield health when the layer is DOOR(1) or LADDER(3) and the flags contain neither
+        // DAMAGE_DOESNT_CAUSE_FLASH(0x8) nor DAMAGE_HITS_SHIELD_AND_BODY(0x2). It belongs to
+        // the damage routine itself (any source reaching TakeDamage plays it), unlike the
+        // helmet cue which only Projectile::PlayImpactSound emits.
+        if (actor.IsAlive && amount > 0 && actor.IsZombie && actor.ShieldHealth > 0 &&
+            !flags.HasFlag(DamageFlags.BypassShield) &&
+            ArmorFoley.PlaysShieldHit(actor.ShieldType, flags))
+        {
+            host.PlayCue(ArmorFoley.ShieldHitCue);
+        }
         var died = actor.ApplyDamage(amount, kind, flags);
         if (kind == DamageKind.Eaten && actor.IsPlant)
             actor.RecentlyEatenSetTick = host.Tick;
@@ -306,6 +317,22 @@ public static class ActorSimulation
     public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
 
     /// <summary>
+    /// Zombie::DieWithLoot for instant-removal attacks (Chomper bite; local 1.0.0.1051
+    /// 0x4614f9 calls 0x5302f0). No damage pipeline, no death timeline, no limb/armor drops:
+    /// the zombie state is dead + RemoveRequested at once so the bridge frees it this tick.
+    /// Emits Died only (there is no Damaged event in the original DieWithLoot).
+    /// </summary>
+    public static bool DieWithLoot(ActorInstance actor, IActorHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (actor is null || !actor.DieWithLoot())
+            return false;
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+        return true;
+    }
+
+    /// <summary>
     /// Local Zombie::UpdatePlaying 0x52B4D0..0x52B551. Ordinary living headless zombies
     /// (Z_01: max body health 270 &lt; 500) take 1 extra body damage when Rand(5)==0. The
     /// roll uses the shared host RNG exactly like the original global Sexy::Rand(5); it
@@ -339,14 +366,24 @@ public static class ActorSimulation
         var shoot = actor.Definition.Shoot;
         var x = shoot?.OriginX is { } originX ? actor.X + originX : actor.X + muzzleX;
         var y = shoot?.OriginY is { } originY ? actor.Y + originY : actor.Y + muzzleY;
+        // The owed release carries the animation frame/counter at which it reached FireTick.
+        // ShotTick/ShotFrame/ShotActive may already belong to the next Repeater animation
+        // restarted by FindTargetAndFire in the same 100 Hz tick (local 0x45F8A0 counter==0
+        // after 0x464820 fired the animation whose mShootingCounter just reached 1).
+        var shotTick = actor.PendingShotTick;
+        var shotFrame = actor.PendingShotFrame;
+        var pendingGeneration = actor.PendingShotGeneration;
         host.SpawnProjectileRequest(actor, projectile, x, y, actor.Row, 1);
         host.ReportActorEvent(new ActorEvent(
-            ActorEventType.Shot, actor.Handle, actor.ActorId, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f),
+            ActorEventType.Shot, actor.Handle, actor.ActorId, 0, shotTick, (int)(shotFrame * 100f),
             0, x, y));
         foreach (var cue in ShooterComponent.CuesFor(projectile))
             host.PlayCue(cue);
         actor.ShotReleasePending = false;
-        actor.ShotActive = false;
+        // Only the animation that owed this release becomes idle. A new shot started
+        // earlier in this same tick keeps ShotActive=true and its ShotTick=0.
+        if (actor.ShotGeneration == pendingGeneration)
+            actor.ShotActive = false;
         actor.ShotsFired++;
     }
 

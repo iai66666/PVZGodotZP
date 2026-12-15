@@ -73,11 +73,11 @@ public partial class SunflowerR21Probe : Node2D
         var library = assets.ReanimLibrary!;
         var sunflower = catalog.GetPlant(1);
         var shadow = sunflower.Shadow;
-        Check("P_02 has generic Plant shadow (-3,51) plantshadow.png z=0",
-            shadow is { Texture: "plantshadow.png", OffsetX: -3f, OffsetY: 51f, ScaleX: 1f, ScaleY: 1f, ZIndex: 0 });
+        Check("P_02 has generic Plant shadow actor-local (-3,54) plantshadow.png z=0",
+            shadow is { Texture: "plantshadow.png", OffsetX: -3f, OffsetY: 54f, ScaleX: 1f, ScaleY: 1f, ZIndex: 0 });
         Check("P_02 shadow texture loads from the real bundle",
             shadow is not null && ActorShadow.LoadTexture(library.RootPath, shadow.Texture) is { } tex && tex.GetWidth() == 86 && tex.GetHeight() == 36);
-        Check("P_01 keeps its generic Plant shadow", catalog.GetPlant(0).Shadow is { Texture: "plantshadow.png", OffsetX: -3f, OffsetY: 51f });
+        Check("P_01 keeps its generic Plant shadow", catalog.GetPlant(0).Shadow is { Texture: "plantshadow.png", OffsetX: -3f, OffsetY: 54f });
 
         var trace30 = RunProducer(30, out var summary30);
         var trace60 = RunProducer(60, out var summary60);
@@ -97,8 +97,8 @@ public partial class SunflowerR21Probe : Node2D
             aiEnabled: true, isPreview: false, host: host, handle: 7000 + fps);
         var body = actor.Sprite!.Body!;
         var shadowNode = actor.Sprite.GetNodeOrNull<ActorShadow>("Shadow");
-        Check($"{fps}fps P_02 sprite owns a visible ActorShadow at (-3,51) with texture",
-            shadowNode is { Visible: true, Texture: not null, Position: var pos, ZIndex: 0 } && pos == new Vector2(-3, 51));
+        Check($"{fps}fps P_02 sprite owns a visible ActorShadow at (-3,54) with texture",
+            shadowNode is { Visible: true, Texture: not null, Position: var pos, ZIndex: 0 } && pos == new Vector2(-3, 54));
         var initial = actor.State.StateTimer;
         Check($"{fps}fps P_02 initial launch counter is original 300..1250 (got {initial})", initial is >= 300 and <= 1250);
         var clock = new ActorFrameClock();

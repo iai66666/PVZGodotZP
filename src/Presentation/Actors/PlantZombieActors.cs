@@ -16,6 +16,11 @@ public sealed partial class PlantActor : Actor
     private ReanimPlayer? _glowPlayer;
     private int _glowBaseFrame;
     private float _mineArmedRate;
+    // r41 Chomper stateAnimations: clip is selected on state change and advanced once per
+    // 100Hz simulation tick (Reanimation::Update 0x471BC0 = rate*0.01/frameCount per tick).
+    // Never re-Play on every SyncVisualFrame: REANIM_LOOP restarted to frame 0 each frame.
+    private bool _stateAnimationActive;
+    private int _stateAnimationState = -1;
     // r24 generic plant contracts, driven only by actors.json component params / healthStages / chewFeedback.
     private bool _fuseAnimationStarted;
     private bool _healthStageInitialized;
@@ -46,6 +51,8 @@ public sealed partial class PlantActor : Actor
         EndMineGlow();
         _mineVisualState = -1;
         _mineArmedRate = 0f;
+        _stateAnimationActive = false;
+        _stateAnimationState = -1;
         RegisterHealthStageAliases();
         InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
@@ -181,19 +188,49 @@ public sealed partial class PlantActor : Actor
                 break;
             }
         }
-        if (match is null || string.IsNullOrWhiteSpace(match.Animation))
+        if (match is null || string.IsNullOrWhiteSpace(match.Animation) || Sprite.Body is null)
+        {
+            _stateAnimationActive = false;
+            _stateAnimationState = -1;
             return false;
+        }
+        var body = Sprite.Body;
         var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
         var speed = match.RateFps > 0f ? match.RateFps / baseFps : 1f;
-        var body = Sprite.Body;
-        if (!match.Loop && body is not null && body.IsPlaying && !body.IsFinished &&
-            string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase))
-            return true; // the same one-shot clip is still playing (missed bite keeps anim_bite)
-        if (!Sprite.PlayBody(match.Animation, match.Loop, speed, force: true))
+        var sameClip = string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase);
+        // BITING → MISSED (and the 0xB GOT_ONE hold, which keeps public state 1) reuse the same
+        // anim_bite PLAY_ONCE_AND_HOLD clip. The original only continues updating it; it never
+        // calls PlayBodyReanim again, so the remaining frames/cursor stay untouched.
+        var continueOneShot = !match.Loop && sameClip && !body.IsFinished;
+        if (!_stateAnimationActive || _stateAnimationState != State.State || !sameClip)
         {
-            PlayPlantIdle();
-            return true;
+            if (continueOneShot)
+            {
+                body.Speed = speed;
+            }
+            else if (!Sprite.PlayBody(match.Animation, match.Loop, speed, force: true))
+            {
+                _stateAnimationActive = false;
+                _stateAnimationState = -1;
+                PlayPlantIdle();
+                return true;
+            }
+            else
+            {
+                body.SeekFramePosition(0f);
+            }
         }
+        else if (Math.Abs(body.Speed - speed) > 0.0001f)
+        {
+            // Same state + same clip (e.g. anim_chew REANIM_LOOP): refresh rate only.
+            // Re-playing here reset cursor=0 every rendered frame → no visible chewing.
+            body.Speed = speed;
+        }
+        // Driven once per 100 Hz Actor.Tick in OnSimulationTick by body.Advance(0.01f):
+        // rate 24/15/12fps over 25/16/28 frames = 0.0096/0.009375/0.0042857 anim-time per tick.
+        body.AutoAdvance = false;
+        _stateAnimationActive = true;
+        _stateAnimationState = State.State;
         return true;
     }
 
@@ -523,6 +560,13 @@ public sealed partial class PlantActor : Actor
     /// </summary>
     protected override void OnSimulationTick()
     {
+        // Plant::UpdateReanim 0x463920 calls Reanimation::Update 0x471BC0 exactly once at the
+        // end of every plant tick. State clips (Chomper anim_bite/anim_chew/anim_swallow) are
+        // seek/advance-driven on this 100Hz clock, not on render delta, so 30/60/144 FPS and
+        // headless Tick probes all see identical frames and loopCount/completion ticks.
+        if (_stateAnimationActive && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+            Sprite?.Body is { } stateBody)
+            stateBody.Advance(0.01f);
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;
         if (State.Sleeping && !_blink.Active)
@@ -685,6 +729,32 @@ public sealed partial class ZombieActor : Actor
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
+    /// <summary>
+    /// Manual arm/head particles normally step from this actor's 100 Hz tick. When DieNoLoot
+    /// or another immediate removal frees the owner, they must not freeze as orphaned
+    /// siblings: hand each still-live manual node to the host tick (the app particle system)
+    /// so it finishes its original DurationTicks. Already tick-driven drops are independent.
+    /// </summary>
+    public override void PrepareForRemoval()
+    {
+        if (_limbParticles.Count == 0)
+            return;
+        foreach (var particle in _limbParticles)
+        {
+            if (!GodotObject.IsInstanceValid(particle) || particle.IsQueuedForDeletion())
+                continue;
+            if (particle.Finished)
+            {
+                if (particle.IsInsideTree())
+                    particle.QueueFree();
+                continue;
+            }
+            if (particle.ManualStep && particle.IsInsideTree())
+                particle.ContinueAsTickDriven(Host, Host.Tick);
+        }
+        _limbParticles.Clear();
+    }
+
     protected override void OnBound()
     {
         _chillColorInitialized = false;
@@ -723,6 +793,17 @@ public sealed partial class ZombieActor : Actor
             ApplyAshDeath();
             return;
         }
+        // Zombie::PlayDeathAnim (local 0x533240): DoesntLeaveBody + non-Boss/non-Garg calls
+        // DieNoLoot before StopEating, anim_death, or any drop. DieNoLoot removes the body,
+        // mower overlay and special heads from the reanimation pool; no visual fallback may
+        // run after that. Previously this fell through to PlayDeath and the DropHead state
+        // spawned a manual LimbParticleNode whose owner was freed in the same bridge tick.
+        if (State.ImmediateBodyRemoval)
+        {
+            Sprite.Visible = false;
+            Sprite.SetShadowVisible(false);
+            return;
+        }
 
         // The simulation sets these state flags; the actual particle must be spawned from
         // the current reanim track pose, so it happens on the next visual sync. Reading the
@@ -754,12 +835,12 @@ public sealed partial class ZombieActor : Actor
             if (State.HeadDropped && !_headDropVisualApplied)
             {
                 _headDropVisualApplied = true;
-                ApplyHeadDrop();
+                ApplyHeadDrop(State.HeadDropParticleRequested);
             }
             if (State.ArmDropped && !_armDropVisualApplied)
             {
                 _armDropVisualApplied = true;
-                ApplyArmDrop();
+                ApplyArmDrop(State.ArmDropParticleRequested);
             }
         }
         else
@@ -767,12 +848,12 @@ public sealed partial class ZombieActor : Actor
             if (State.ArmDropped && !_armDropVisualApplied)
             {
                 _armDropVisualApplied = true;
-                ApplyArmDrop();
+                ApplyArmDrop(State.ArmDropParticleRequested);
             }
             if (State.HeadDropped && !_headDropVisualApplied)
             {
                 _headDropVisualApplied = true;
-                ApplyHeadDrop();
+                ApplyHeadDrop(State.HeadDropParticleRequested);
             }
         }
 
@@ -1003,7 +1084,7 @@ public sealed partial class ZombieActor : Actor
         }
     }
 
-    private void ApplyArmDrop()
+    private void ApplyArmDrop(bool spawnParticle)
     {
         if (Sprite is null || State.Definition.DamageStates is not { } damageStates)
             return;
@@ -1021,10 +1102,12 @@ public sealed partial class ZombieActor : Actor
         var particle = mowerDrop
             ? State.Definition.MowerSquash?.ArmParticle ?? damageStates.ArmParticle
             : damageStates.ArmParticle;
-        SpawnLimbParticle(particle, damageStates.ArmTrack, new Vector2(45f, -37f), tickDriven: mowerDrop);
+        // DropArm(flags) hides the arm first and skips the particle when flags&0x10.
+        if (spawnParticle)
+            SpawnLimbParticle(particle, damageStates.ArmTrack, new Vector2(45f, -37f), tickDriven: mowerDrop);
     }
 
-    private void ApplyHeadDrop()
+    private void ApplyHeadDrop(bool spawnParticle)
     {
         if (Sprite is null || State.Definition.DamageStates is not { } damageStates)
             return;
@@ -1037,7 +1120,10 @@ public sealed partial class ZombieActor : Actor
         var particle = mowerDrop
             ? State.Definition.MowerSquash?.HeadParticle ?? damageStates.HeadParticle
             : damageStates.HeadParticle;
-        SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
+        // DropHead(flags) hides the head tracks first and skips the particle (and DropFlag)
+        // when flags&0x10. Keep that separately from the persistent HeadDropped state.
+        if (spawnParticle)
+            SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
     }
 
     /// <summary>

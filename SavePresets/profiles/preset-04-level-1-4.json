@@ -1,0 +1,22 @@
+{
+  "Version": 1,
+  "Current": "Preset 04",
+  "NextProfileId": 2,
+  "NextUseSeq": 2,
+  "Profiles": [
+    {
+      "Name": "Preset 04",
+      "Language": "zh-Hans",
+      "Level": 4,
+      "Unlocks": [
+        "SUNFLOWER",
+        "CHERRY_BOMB",
+        "WALL_NUT"
+      ],
+      "AdventureFinished": false,
+      "Purchases": 0,
+      "Id": 1,
+      "UseSeq": 1
+    }
+  ]
+}

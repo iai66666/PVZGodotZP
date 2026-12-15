@@ -101,6 +101,7 @@ a packet is missing.
   head returns to anim_head_idle.
 - PotatoMine: anim_rise once on placement, anim_armed after simulation State 1.
 - Chomper: anim_idle / anim_bite (State 1) / anim_chew (State 2).
+- Chomper: anim_idle / anim_bite (State 1，起口至吞下后保持到 105t) / anim_chew (State 2) / anim_swallow (State 4，234t).
 - CherryBomb/Sunflower/WallNut: idle; CherryBomb explosion effect is still
   particle-only (the plant is removed immediately).
 

@@ -15,8 +15,9 @@ namespace PVZGodotZP.Core.Tests;
 ///    DoSpecial: cue potato_mine, ExplosionSpec circle radius 60 at actor+(20,40), rowSpan 0,
 ///    1800 damage, Explosion report at that centre (the actor then emits PARTICLE_POTATO_MINE
 ///    at centre+(20,0)), same-tick removal.
-///  - P_07 Chomper: anim_bite@24 one-shot, countdown 70 → cue chomp → ChompRequest → anim_chew
-///    @15 loop 4000t → anim_swallow@12 one-shot 234t → idle; missed bite finishes anim_bite.
+///  - P_07 Chomper (r41 local 0x461320): anim_bite@24 one-shot, countdown 70 → bigchomp cue →
+///    ChompRequest + hold same anim_bite to tick 105 → anim_chew@15 loop 4000t →
+///    anim_swallow@12 one-shot 234t → idle; missed bite finishes the same anim_bite.
 /// </summary>
 public class PlantMechanismsR39Tests
 {
@@ -54,7 +55,7 @@ public class PlantMechanismsR39Tests
         Assert.Equal(12f, mine.Reanim.OffsetY, 3);
         Assert.NotNull(mine.Shadow);
         Assert.Equal(-3f, mine.Shadow!.OffsetX, 3);
-        Assert.Equal(51f, mine.Shadow.OffsetY, 3);
+        Assert.Equal(54f, mine.Shadow.OffsetY, 3); // source (-3,51) + Godot plant origin rowY-3
         Assert.Equal(1f, mine.Shadow.ScaleX, 3);
         Assert.Equal(1f, mine.Shadow.ScaleY, 3);
         var c = mine.FindComponent("proximityMine");
@@ -218,9 +219,12 @@ public class PlantMechanismsR39Tests
         Assert.Equal(4000, c.GetInt("digestTicks", -1));
         Assert.Equal(234, c.GetInt("swallowTicks", -1)); // ceil(28 frames / 12 fps * 100)
         Assert.Equal(105, c.GetInt("biteAnimationTicks", -1)); // ceil(25 frames / 24 fps * 100)
-        Assert.Equal("chomp", c.GetString("biteCue", ""));
+        Assert.Equal("bigchomp", c.GetString("biteCue", ""));
+        Assert.Equal(new[] { 23, 32, 25 }, c.GetIntList("biteResistantLegacyIndices"));
+        Assert.Equal(40, c.GetInt("biteResistantDamage", -1));
+        Assert.Equal("splat", c.GetString("biteResistantCue", ""));
         Assert.Equal(-21f, chomper.Shadow!.OffsetX, 3);
-        Assert.Equal(57f, chomper.Shadow.OffsetY, 3);
+        Assert.Equal(60f, chomper.Shadow.OffsetY, 3); // special source (-21,57) + rowY-3 origin
     }
 
     [Fact]
@@ -246,7 +250,21 @@ public class PlantMechanismsR39Tests
         var chomp = Assert.Single(host.Chomps);
         Assert.Equal(zombie.Handle, chomp.TargetHandle);
         Assert.Equal(chomper.Handle, chomp.ActorHandle);
-        Assert.Equal(new[] { "chomp" }, host.Cues);
+        Assert.Equal(new[] { "bigchomp" }, host.Cues);
+        // r41 local 1.0.0.1051 Plant::UpdateChomper 0x461320: after DieWithLoot the machine
+        // waits in state 0xB while the same anim_bite clip completes. The 105 body updates
+        // counted from acquisition tick 1 finish at tick 105; the switch is observed on tick 106.
+        Assert.Equal(MeleeConsumeComponent.StateBiting, chomper.State);
+        Assert.Equal(35, chomper.StateTimer);
+        for (var i = 0; i < 34; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(chomper, host);
+            Assert.Equal(MeleeConsumeComponent.StateBiting, chomper.State);
+        }
+        Assert.Equal(105, host.Tick);
+        host.Tick++;
+        ActorSimulation.Step(chomper, host);
         Assert.Equal(MeleeConsumeComponent.StateDigesting, chomper.State);
         Assert.Equal(4000, chomper.StateTimer);
         for (var i = 0; i < 3999; i++)
@@ -259,6 +277,7 @@ public class PlantMechanismsR39Tests
         ActorSimulation.Step(chomper, host);
         Assert.Equal(MeleeConsumeComponent.StateSwallowing, chomper.State);
         Assert.Equal(234, chomper.StateTimer);
+        Assert.Equal(4106, host.Tick);
         for (var i = 0; i < 233; i++)
         {
             host.Tick++;
@@ -269,6 +288,8 @@ public class PlantMechanismsR39Tests
         ActorSimulation.Step(chomper, host);
         Assert.Equal(MeleeConsumeComponent.StateReady, chomper.State);
         Assert.Equal(0, chomper.StateTimer);
+        Assert.Equal(4340, host.Tick);
+        Assert.Equal(new[] { "bigchomp" }, host.Cues); // no chomp/gulp on swallow: source has none
 
         // Idle again: a new zombie in range starts another bite.
         NewZombie(host, "Z_01", 250f, 240f, 2);
@@ -296,10 +317,10 @@ public class PlantMechanismsR39Tests
         host.Tick++;
         ActorSimulation.Step(chomper, host);
         Assert.Equal(MeleeConsumeComponent.StateMissed, chomper.State);
-        Assert.Equal(36, chomper.StateTimer); // 105 - 70 + 1 remaining ticks of anim_bite
+        Assert.Equal(35, chomper.StateTimer); // 105 - 70 remaining ticks of the same anim_bite
         Assert.Empty(host.Chomps);
-        Assert.Equal(new[] { "chomp" }, host.Cues); // the big-chomp foley still plays
-        for (var i = 0; i < 35; i++) { host.Tick++; ActorSimulation.Step(chomper, host); }
+        Assert.Equal(new[] { "bigchomp" }, host.Cues); // FOLEY_BIGCHOMP still plays on miss
+        for (var i = 0; i < 34; i++) { host.Tick++; ActorSimulation.Step(chomper, host); }
         Assert.Equal(MeleeConsumeComponent.StateMissed, chomper.State);
         host.Tick++;
         ActorSimulation.Step(chomper, host);

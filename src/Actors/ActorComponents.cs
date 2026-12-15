@@ -40,11 +40,18 @@ public sealed class ArmorComponent : IActorComponent
 {
     private readonly int _helmet;
     private readonly int _shield;
+    private readonly int _helmetType;
+    private readonly int _shieldType;
 
     public ArmorComponent(ComponentDefinition definition)
     {
         _helmet = definition.GetInt("helmetHealth", 0);
         _shield = definition.GetInt("shieldHealth", 0);
+        // Original Zombie::mHelmType (+0xC4) / mShieldType (+0xD8). Two independent armor
+        // slots: helmet kinds 1=cone,2=pail,3=football,4=digger,7=bobsled,8=wallnut,9=tallnut;
+        // shield kinds 1=screen door,2=newspaper,3=ladder (Zombie::Initialize 0x522580).
+        _helmetType = definition.GetInt("helmetType", 0);
+        _shieldType = definition.GetInt("shieldType", 0);
     }
 
     public string Type => "armor";
@@ -55,6 +62,8 @@ public sealed class ArmorComponent : IActorComponent
         actor.HelmetHealth = _helmet;
         actor.ShieldMaxHealth = _shield;
         actor.ShieldHealth = _shield;
+        actor.HelmetType = _helmet > 0 ? _helmetType : 0;
+        actor.ShieldType = _shield > 0 ? _shieldType : 0;
     }
 
     public void Tick(ActorInstance actor, ActorContext context) { }
@@ -72,10 +81,12 @@ public sealed class ShooterComponent : IActorComponent
     // UpdateShooter 0x45F8A0 (0x4633F6), NOT the sun-producer routine 0x45F9A0.
     private readonly int _launchRate;
     private readonly int _launchResetJitter;
-    // Repeater's second shot is fired by UpdateShooter when mLaunchCounter reaches 25
-    // (0x45F935..0x45F975: cmp [esi+0x58],0x19; seedType 7). The counter resets to
-    // 150-Rand(15), so the gap after the first launch is reset-25 = 111..125 ticks,
-    // not the old fixed 125-tick burst timer.
+    // Local 1.0.0.1051 UpdateShooter 0x45F935..0x45F975: after the expiry block, when
+    // mLaunchCounter==25 (0x19) Repeater (seed 7/0x34) calls FindTargetAndFire again.
+    // That call is data-driven here by burstCount>1 + shoot.secondaryStartDelayTicks
+    // (150-125=25). It restarts the 26-counter/45fps shooting animation; the shot itself
+    // fires 25 ticks later when UpdateShooting decrements counter 26 to 1. There is no
+    // ShotActive/prior-primary gate in the original. burstIntervalTicks is dead data.
     private readonly int _secondaryLaunchCounter;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
@@ -105,6 +116,10 @@ public sealed class ShooterComponent : IActorComponent
         actor.ShotTick = 0;
         actor.ShotFrame = 0f;
         actor.ShotReleasePending = false;
+        actor.ShotGeneration = 0;
+        actor.PendingShotTick = 0;
+        actor.PendingShotFrame = 0f;
+        actor.PendingShotGeneration = 0;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -140,19 +155,28 @@ public sealed class ShooterComponent : IActorComponent
             actor.AttackCooldown = _launchRate - context.Rng.NextBelow(_launchResetJitter);
             actor.BurstRemaining = 0;
             // 0x45F90F..0x45F917: default FindTargetAndFire(this, board, 0). @0x45EF10
-            // returns false without starting anything when the row has no target.
-            if (!actor.ShotActive && context.Host.TryGetZombieTarget(actor, out _))
+            // returns false without starting anything when the row has no target. It does
+            // not require an idle shooting counter: on the same tick a previous animation
+            // reaches mShootingCounter==1 (UpdateShooting fires first), FindTargetAndFire
+            // restarts it here for the next launch. Gating on ShotActive/ShotReleasePending
+            // silently swallowed the primary launch for visual-bound actors because their
+            // release happens after Step in Actor.SyncVisualFrame.
+            if (context.Host.TryGetZombieTarget(actor, out _))
                 StartShot(actor, context);
-            return;
         }
 
-        // 0x45F935..0x45F975: when mLaunchCounter reaches 25 a Repeater fires its
-        // second shot (seedType 7/0x34), SplitPea its secondary pea (seedType 0x1c).
-        if (_secondaryLaunchCounter > 0 && actor.BurstRemaining > 0 &&
+        // 0x45F935..0x45F975: when the decremented mLaunchCounter==25 a Repeater starts
+        // its second shot animation (seedType 7/0x34), SplitPea its secondary pea (0x1c).
+        // Original code falls through here after the expiry block and has no
+        // ShotActive/BurstRemaining guard: the trigger runs every time the counter passes
+        // 25, including the initial Rand(151) countdown when it starts at >=26. Its
+        // animation then fires on its own mShootingCounter==1, 25 ticks later.
+        if (_burstCount > 1 && _secondaryLaunchCounter > 0 &&
             actor.AttackCooldown == _secondaryLaunchCounter &&
-            !actor.ShotActive && context.Host.TryGetZombieTarget(actor, out _))
+            context.Host.TryGetZombieTarget(actor, out _))
         {
-            actor.BurstRemaining--;
+            if (actor.BurstRemaining > 0)
+                actor.BurstRemaining--;
             StartShot(actor, context, secondary: true);
         }
     }
@@ -180,10 +204,15 @@ public sealed class ShooterComponent : IActorComponent
             return;
         }
 
+        // Every FindTargetAndFire starts a fresh animation/counter. Keep any release that
+        // is already owed from the animation which just reached FireTick in this same
+        // 100 Hz tick; Actor.SyncVisualFrame releases it at its own frame before seeking
+        // this new generation. Clearing ShotReleasePending here lost the Repeater's
+        // second pea (or, when gated on ShotActive, lost the following primary launch).
+        actor.ShotGeneration++;
         actor.ShotActive = true;
         actor.ShotTick = 0;
         actor.ShotFrame = 0f;
-        actor.ShotReleasePending = false;
         // FindTargetAndFire only starts the shooting animation/counter; it does not
         // touch mLaunchCounter. The cadence counter is owned by the UpdateShooter block.
         if (!secondary && _burstCount > 1)
@@ -198,10 +227,14 @@ public sealed class ShooterComponent : IActorComponent
 
         actor.ShotTick++;
         actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
-        if (!actor.ShotReleasePending && actor.ShotFrame >= _shoot.FireFrame)
+        if (actor.ShotFrame >= _shoot.FireFrame &&
+            !(actor.ShotReleasePending && actor.PendingShotGeneration == actor.ShotGeneration))
         {
             actor.ShotReleasePending = true;
-            context.Report(ActorEventType.ShotFrameReached, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f), 0,
+            actor.PendingShotTick = actor.ShotTick;
+            actor.PendingShotFrame = actor.ShotFrame;
+            actor.PendingShotGeneration = actor.ShotGeneration;
+            context.Report(ActorEventType.ShotFrameReached, 0, actor.PendingShotTick, (int)(actor.PendingShotFrame * 100f), 0,
                 actor.X + actor.MuzzleLocalX, actor.Y + actor.MuzzleLocalY);
         }
 
@@ -539,21 +572,28 @@ public sealed class ProximityMineComponent : IActorComponent
 }
 
 /// <summary>
-/// Generic bite → chew → swallow plant (r39; original Plant::UpdateChomper GOTY Plant.cpp:1752-1838;
-/// source-15-110):
-///   State 0 READY: when a zombie target enters [actor.X, actor.X + rangeX] → State 1 BITING
-///     (StateTimer = biteTicks=70; presentation plays anim_bite one-shot at 24 fps).
-///   State 1 BITING: at countdown 0 plays biteCue and re-checks the target; if it is still the
-///     same zombie → ChompRequest + Chomp event → State 2 DIGESTING (anim_chew loop 15 fps,
-///     StateTimer = digestTicks=4000). A missed bite → State 5 MISSED (same one-shot bite
-///     clip finishes over biteAnimationTicks; no damage).
-///   State 2 DIGESTING: at 0 → State 4 SWALLOWING (anim_swallow one-shot 12 fps,
-///     swallowTicks=ceil(28 frames/12fps*100)=234) → back to State 0.
-/// Animation names/loops/rates come from the actor's stateAnimations data (PlantActor), all
-/// timings from this component's params. No actor / legacy / level id is consulted.
-/// (Simplifications vs. the PC source: the bite ends at biteTicks instead of holding the
-/// first clip until it finishes; ChompRequest deals the bridge's fixed 1800 Chomp damage
-/// instead of DieWithLoot, which kills every 1-7/1-8 pool zombie.)
+/// Generic bite → chew → swallow plant. Local 1.0.0.1051 Plant::UpdateChomper 0x461320
+/// (dispatched by UpdateAbilities 0x4632c0 for seed 6):
+///   State 1 READY: FindTargetZombie → anim_bite PLAY_ONCE_AND_HOLD @24fps (25 frames),
+///     machine state 0xA, mStateCountdown = 70. UpdateAbilities decrements mStateCountdown
+///     BEFORE dispatch, and Plant::UpdateReanim advances anim_bite once at the end of the tick.
+///   State 0xA BITING, countdown 0: PlayFoley(0x3D = FOLEY_BIGCHOMP), FindTargetZombie again.
+///     Normal target → DieWithLoot (ChompRequest) and machine state 0xB; anim_bite KEEPS
+///     RUNNING until its 105th update (mLoopCount>0), 35 ticks after the commit, and only then
+///     switches to anim_chew. No target → machine state 0xC (MISSED): same anim_bite clip
+///     simply finishes, no restart, no damage, and the plant is READY after those 35 ticks.
+///     Gargantuar / Redeye Gargantuar / Boss (data: biteResistantLegacyIndices) take
+///     FOLEY_SPLAT + TakeDamage(40) instead of DieWithLoot and enter state 0xC.
+///   State 0xB GOT_ONE when anim_bite completes → anim_chew REANIM_LOOP @15fps (16 frames),
+///     state 0xD DIGESTING, mStateCountdown = 4000.
+///   State 0xD countdown 0 → anim_swallow PLAY_ONCE_AND_HOLD @12fps (28 frames), state 0xE.
+///   State 0xE / 0xC when the one-shot clip completes → PlayIdleAnim(definition fps), READY.
+///     (234 ticks for swallow from its start tick; local source plays NO swallow/gulp foley.)
+/// Animation names/loops/rates come from the actor's stateAnimations data (PlantActor); clip
+/// cursors are driven once per 100Hz simulation tick there. Public state values stay
+/// 0/1/2/4/5; State 1 spans the wind-up and the post-chomp hold, as in the original
+/// STATE_CHOMPER_BITING → STATE_CHOMPER_BITING_GOT_ONE pair. No actor/level id is branched
+/// on here: the anti-swallow types and all timings/cues are component params in actors.json.
 /// </summary>
 public sealed class MeleeConsumeComponent : IActorComponent
 {
@@ -566,19 +606,30 @@ public sealed class MeleeConsumeComponent : IActorComponent
     private readonly int _biteTicks;
     private readonly int _digestTicks;
     private readonly int _swallowTicks;
-    private readonly int _missedTicks;
+    // Original 0xB/0xC wait for anim_bite mLoopCount>0: ceil(25 frames / 24 fps * 100) = 105
+    // body updates counted from the acquisition tick, i.e. 105 - 70 = 35 ticks after commit.
+    private readonly int _biteRemainderTicks;
     private readonly float _rangeX;
     private readonly string _biteCue;
+    private readonly HashSet<int> _biteResistantLegacyIndices;
+    private readonly int _biteResistantDamage;
+    private readonly string _biteResistantCue;
+    // Internal 0xB equivalent: chomp already landed, State still StateBiting while anim_bite
+    // completes. OnSpawn resets it.
+    private bool _gotOne;
 
     public MeleeConsumeComponent(ComponentDefinition definition)
     {
         _biteTicks = Math.Max(1, definition.GetInt("biteTicks", 70));
         _digestTicks = Math.Max(1, definition.GetInt("digestTicks", 4000));
         _swallowTicks = Math.Max(1, definition.GetInt("swallowTicks", 234));
-        var biteAnimTicks = Math.Max(_biteTicks, definition.GetInt("biteAnimationTicks", 105));
-        _missedTicks = Math.Max(1, biteAnimTicks - _biteTicks + 1);
+        var biteAnimationTicks = Math.Max(_biteTicks, definition.GetInt("biteAnimationTicks", 105));
+        _biteRemainderTicks = Math.Max(0, biteAnimationTicks - _biteTicks);
         _rangeX = definition.GetFloat("rangeX", 100f);
         _biteCue = definition.GetString("biteCue", string.Empty);
+        _biteResistantLegacyIndices = new HashSet<int>(definition.GetIntList("biteResistantLegacyIndices"));
+        _biteResistantDamage = Math.Max(0, definition.GetInt("biteResistantDamage", 40));
+        _biteResistantCue = definition.GetString("biteResistantCue", "splat");
     }
 
     public string Type => "meleeConsume";
@@ -588,10 +639,27 @@ public sealed class MeleeConsumeComponent : IActorComponent
         actor.State = StateReady;
         actor.StateTimer = 0;
         actor.TargetHandle = 0;
+        _gotOne = false;
     }
 
     private bool TargetInRange(ActorInstance actor, ActorTarget target) =>
         target.X >= actor.X && target.X - actor.X <= _rangeX;
+
+    private bool IsBiteResistant(ActorTarget target) =>
+        target.Definition is { } definition && _biteResistantLegacyIndices.Contains(definition.LegacyIndex);
+
+    private void EnterMissed(ActorInstance actor)
+    {
+        actor.TargetHandle = 0;
+        if (_biteRemainderTicks <= 0)
+        {
+            actor.State = StateReady;
+            actor.StateTimer = 0;
+            return;
+        }
+        actor.State = StateMissed;
+        actor.StateTimer = _biteRemainderTicks;
+    }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
@@ -606,29 +674,58 @@ public sealed class MeleeConsumeComponent : IActorComponent
                 actor.TargetHandle = target.Handle;
                 actor.State = StateBiting;
                 actor.StateTimer = _biteTicks;
+                _gotOne = false;
                 return;
             }
             case StateBiting:
             {
+                if (_gotOne)
+                {
+                    // State 0xB: chomp landed at countdown 0; hold anim_bite until its last
+                    // update has been applied, then start anim_chew + 4000 digest countdown.
+                    if (actor.StateTimer > 0)
+                        actor.StateTimer--;
+                    if (actor.StateTimer > 0)
+                        return;
+                    _gotOne = false;
+                    actor.State = StateDigesting;
+                    actor.StateTimer = _digestTicks;
+                    return;
+                }
                 actor.StateTimer--;
                 if (actor.StateTimer > 0)
                     return;
                 if (_biteCue.Length > 0)
                     context.Cue(_biteCue);
-                if (context.Host.TryGetZombieTarget(actor, out var target) &&
-                    target.Handle == actor.TargetHandle && TargetInRange(actor, target))
+                // Local source calls FindTargetZombie again; it stores no target handle.
+                if (!context.Host.TryGetZombieTarget(actor, out var biteTarget) ||
+                    !TargetInRange(actor, biteTarget))
                 {
-                    context.Host.ChompRequest(actor, target);
-                    context.Report(ActorEventType.Chomp, target.Handle, 0, 0, 0, target.X, target.Y);
-                    actor.TargetHandle = 0;
+                    EnterMissed(actor);
+                    return;
+                }
+                if (IsBiteResistant(biteTarget))
+                {
+                    // Local 0x46148e..0x4614e5: FOLEY_SPLAT then TakeDamage(40); state 0xC.
+                    if (_biteResistantCue.Length > 0)
+                        context.Cue(_biteResistantCue);
+                    if (_biteResistantDamage > 0)
+                        context.Host.DamageRequest(actor, biteTarget, _biteResistantDamage, DamageKind.Normal);
+                    EnterMissed(actor);
+                    return;
+                }
+                context.Host.ChompRequest(actor, biteTarget);
+                context.Report(ActorEventType.Chomp, biteTarget.Handle, 0, 0, 0, biteTarget.X, biteTarget.Y);
+                actor.TargetHandle = 0;
+                if (_biteRemainderTicks <= 0)
+                {
                     actor.State = StateDigesting;
                     actor.StateTimer = _digestTicks;
                 }
                 else
                 {
-                    actor.TargetHandle = 0;
-                    actor.State = StateMissed;
-                    actor.StateTimer = _missedTicks;
+                    _gotOne = true;
+                    actor.StateTimer = _biteRemainderTicks;
                 }
                 return;
             }
@@ -680,6 +777,8 @@ public sealed class WalkerComponent : IActorComponent
     private static readonly float[] PoleVaultEatTimedEvents = { 0.38f, 0.80f };
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
+    private readonly float _chilledEatIntervalFactor;
+    private bool _eatChilled;
     private readonly float _speedMin;
     private readonly float _speedMax;
     private readonly WalkDefinition? _walk;
@@ -691,6 +790,13 @@ public sealed class WalkerComponent : IActorComponent
         _speedMax = definition.GetFloat("speedMax", _speedMin);
         _eatIntervalTicks = Math.Max(1, definition.GetInt("eatIntervalTicks", 4));
         _eatDamage = definition.GetInt("eatDamage", 4);
+        // Zombie::UpdateEating 0x52F4C0 chooses the bite period from mChilledCounter:
+        // 4 ticks warm, 8 ticks chilled. The 4 -> 8 ratio is data (walker
+        // chilledEatIntervalFactor, 2.0 for every original zombie); 2 is only the
+        // compatibility fallback for catalogs authored before the field existed.
+        _chilledEatIntervalFactor = definition.GetFloat("chilledEatIntervalFactor", 2f);
+        if (!float.IsFinite(_chilledEatIntervalFactor) || _chilledEatIntervalFactor <= 0f)
+            _chilledEatIntervalFactor = 2f;
         _walk = actorDefinition.Walk;
     }
 
@@ -789,6 +895,19 @@ public sealed class WalkerComponent : IActorComponent
                 return;
             }
 
+            // B10 / Zombie::UpdateEating 0x52F4C0: the bite countdown runs at half speed
+            // while chilled (mChilledCounter > 0). Rescale the remaining wait when the chill
+            // state flips so the bite already pending also obeys the active 4/8-tick period;
+            // on thaw the countdown shortens straight back to the base period.
+            var eatChilled = actor.ChilledTicks > 0;
+            if (eatChilled != _eatChilled)
+            {
+                var scaled = eatChilled
+                    ? actor.AttackCooldown * (double)_chilledEatIntervalFactor
+                    : actor.AttackCooldown / (double)_chilledEatIntervalFactor;
+                actor.AttackCooldown = scaled >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)Math.Ceiling(scaled));
+                _eatChilled = eatChilled;
+            }
             actor.AttackCooldown--;
             if (actor.AttackCooldown <= 0)
             {
@@ -796,7 +915,7 @@ public sealed class WalkerComponent : IActorComponent
                 // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
                 context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
                 context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
-                actor.AttackCooldown = _eatIntervalTicks;
+                actor.AttackCooldown = EatIntervalTicks(actor);
             }
             // Source order inside Zombie::Update: UpdatePlaying/UpdateEating -> Animate
             // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
@@ -870,7 +989,8 @@ public sealed class WalkerComponent : IActorComponent
 
         // Attack animation starts at its own frame 0; the walker no longer moves while eating.
         actor.Phase = ActorPhase.Attacking;
-        actor.AttackCooldown = _eatIntervalTicks;
+        actor.AttackCooldown = EatIntervalTicks(actor);
+        _eatChilled = actor.ChilledTicks > 0;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
         actor.WalkFrame = 0;
@@ -965,6 +1085,23 @@ public sealed class WalkerComponent : IActorComponent
             next -= 1f;
         actor.EatAnimTime = next;
     }
+
+    /// <summary>Chilled eat period: ceil(eatIntervalTicks * chilledEatIntervalFactor), at least 1.
+    /// Data 4 x 2.0 = 8 matches Zombie::UpdateEating 0x52F4C0 (mChilledCounter>0 ? 8 : 4).</summary>
+    private int ChilledEatIntervalTicks
+    {
+        get
+        {
+            var scaled = _eatIntervalTicks * (double)_chilledEatIntervalFactor;
+            if (!double.IsFinite(scaled) || scaled <= 0d)
+                return _eatIntervalTicks;
+            return scaled >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)Math.Ceiling(scaled));
+        }
+    }
+
+    /// <summary>Active EatPlant period from the actor's live chill state: base warm, scaled chilled.</summary>
+    private int EatIntervalTicks(ActorInstance actor) =>
+        actor.ChilledTicks > 0 ? ChilledEatIntervalTicks : _eatIntervalTicks;
 
     /// <summary>
     /// Zombie::StopEating (0x52f440) -> StartWalkAnim(20): when a zombie is killed while

@@ -141,4 +141,136 @@ public class SeedChooserLayoutTests
         Assert.False(rect.Contains(10, 90));
         Assert.True(rect.Contains(rect.Center.X, rect.Center.Y));
     }
+
+    [Fact]
+    public void Bank_Starts_At_X0_In_Chooser_And_Animates_To_X10_After_The_Slide_Off()
+    {
+        // CutScene: chooser bank mX=0 (packets 85..), battle bank mX=10 (packets 95..).
+        Assert.Equal(0, SeedChooserLayout.SeedBankOffsetX);
+        Assert.Equal(10, SeedChooserLayout.SeedBankOffsetXEnd);
+        Assert.Equal((85, 8), SeedChooserLayout.BankPosition(0, 6));
+        Assert.Equal(new ChooserRect(85, 8, 50, 70), SeedChooserLayout.BankRectFor(0, 6));
+        // CutScene constants: slide-on 4000..4250, freeze 4250, slide-off 4500..4750,
+        // bank right-shift + darken 4750..6000 (125 ticks, CURVE_EASE_OUT).
+        Assert.Equal(4250, SeedChooserLayout.ChooserSlideOnCutsceneEndTick);
+        Assert.Equal(4750, SeedChooserLayout.BankRightCutsceneStartTick);
+        Assert.Equal(6000, SeedChooserLayout.BankRightCutsceneEndTick);
+        Assert.Equal(0f, SeedChooserLayout.BankOffsetXAtCutsceneTick(4250));
+        Assert.Equal(0f, SeedChooserLayout.BankOffsetXAtCutsceneTick(4750));
+        Assert.Equal(7.5f, SeedChooserLayout.BankOffsetXAtCutsceneTick(5375), 4); // t=.5 EaseOut=.75
+        Assert.Equal(10f, SeedChooserLayout.BankOffsetXAtCutsceneTick(6000));
+        Assert.Equal(10f, SeedChooserLayout.BankOffsetXAtCutsceneTick(9000));
+        // The r40 bug was no transition at handoff. Adjacent 100 Hz ticks move <0.4 px;
+        // there is never a 10 px snap.
+        var previous = -1f;
+        for (var tick = 4700; tick <= 6050; tick += 10)
+        {
+            var x = SeedChooserLayout.BankOffsetXAtCutsceneTick(tick);
+            Assert.InRange(x, 0f, 10f);
+            if (previous >= 0f) Assert.True(MathF.Abs(x - previous) < 0.4f);
+            previous = x;
+        }
+        // Elapsed-tick fallback (no camera track) mirrors 4750..6000 from the 4250 checkpoint.
+        Assert.Equal(SeedChooserLayout.BankOffsetXAtCutsceneTick(5375),
+            SeedChooserLayout.BankOffsetXForExit(112.5f), 4);
+        Assert.Equal(10f, SeedChooserLayout.BankOffsetXForExit(175));
+    }
+
+    [Fact]
+    public void Bank_CutSceneDarken_Animates_From_255_To_128_With_The_Same_EaseOut_Window()
+    {
+        Assert.Equal(255, SeedChooserLayout.BankDarkenAtCutsceneTick(4250));
+        Assert.Equal(255, SeedChooserLayout.BankDarkenAtCutsceneTick(4750));
+        Assert.Equal(160, SeedChooserLayout.BankDarkenAtCutsceneTick(5375)); // half of 4750..6000
+        Assert.Equal(128, SeedChooserLayout.BankDarkenAtCutsceneTick(6000));
+        Assert.Equal(128, SeedChooserLayout.BankDarkenAtCutsceneTick(9000));
+        Assert.Equal(128, SeedChooserLayout.BankDarkenForExit(175));
+        Assert.True(SeedChooserLayout.BankDarkenAtCutsceneTick(5000) < 255 &&
+            SeedChooserLayout.BankDarkenAtCutsceneTick(5000) > 128);
+    }
+
+
+    [Fact]
+    public void Tooltip_Wrap_Width_Comes_From_Title_Only_Not_The_Unwrapped_Body()
+    {
+        // ToolTipWidget::CalculateSize: aMaxWidth starts as max(titleWidth, warningWidth);
+        // mGetsLinesWidth = max(aMaxWidth - 30, 100). A long body cannot widen the wrap column.
+        Assert.Equal(100f, SeedChooserLayout.TooltipWrapWidth(0f));
+        Assert.Equal(100f, SeedChooserLayout.TooltipWrapWidth(80f));
+        Assert.Equal(100f, SeedChooserLayout.TooltipWrapWidth(129f));
+        Assert.Equal(150f, SeedChooserLayout.TooltipWrapWidth(180f));
+        Assert.Equal(150f, SeedChooserLayout.TooltipWrapWidth(40f, 180f));
+    }
+
+    [Fact]
+    public void Tooltip_Box_Matches_Reference_Fonts_Pix118Bold_Title_And_Pico129_Body()
+    {
+        // Measured advances: title Pix118Bold (ascent 9), body Pico129 (ascent 10).
+        // Peashooter: title 69, wrapped lines 111 + 35 -> width 121, height 9+8+2*10+2=39.
+        Assert.Equal(121f, SeedChooserLayout.TooltipBoxWidth(69f, new[] { 111f, 35f }));
+        Assert.Equal(39f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, true, 2));
+        // Sunflower title 61, lines 115 + 21 -> 125 x 39.
+        Assert.Equal(125f, SeedChooserLayout.TooltipBoxWidth(61f, new[] { 115f, 21f }));
+        // Chomper title 52, lines 100 + 136 + 75 -> 146 x (9+8+3*10+6-2=51).
+        Assert.Equal(146f, SeedChooserLayout.TooltipBoxWidth(52f, new[] { 100f, 136f, 75f }));
+        Assert.Equal(51f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, true, 3));
+        // Split Pea reference capture: title 54, lines 122 + 87 -> 132 x 39.
+        Assert.Equal(132f, SeedChooserLayout.TooltipBoxWidth(54f, new[] { 122f, 87f }));
+        Assert.Equal(39f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, true, 2));
+        // Title-only tooltip (preview zombie): Pix118Bold ascent 9 + 8 = 17 px.
+        Assert.Equal(15f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, true, 0)); // 9+8-2, title-only
+        Assert.Equal(4f, SeedChooserLayout.TooltipBoxHeight(9f, 10f, false, 0)); // 6 - 2 like original
+        // The old BrianneTod16 title ascent 19 would give 49 px for Split Pea, not 39.
+        Assert.NotEqual(39f, SeedChooserLayout.TooltipBoxHeight(19f, 10f, true, 2));
+    }
+
+    [Fact]
+    public void Tooltip_Wrap_Breaks_At_First_Space_After_Reaching_Threshold_Like_GetLines()
+    {
+        // Unit-width glyphs: wrap 10. 'abcd efgh ijkl' -> 'abcd efgh' is 9, then adding
+        // ' ' reaches 10 and breaks there, so the overflowing word stays on the line.
+        var lines = SeedChooserLayout.WrapTooltipLines("abcd efgh ijkl", 10f, _ => 1f);
+        Assert.Equal(new[] { "abcd efgh", "ijkl" }, lines);
+        // Newline forces a break; spaces right after the break are dropped.
+        var forced = SeedChooserLayout.WrapTooltipLines("ab\ncd  efgh ij", 5f, _ => 1f);
+        Assert.Equal(new[] { "ab", "cd  efgh", "ij" }, forced);
+        // Title-dependent thresholds: 100 -> Peashooter 121, Chomper 146, never body-driven growth.
+        Assert.True(SeedChooserLayout.TooltipWrapWidth(69f) == 100f);
+        Assert.True(SeedChooserLayout.TooltipWrapWidth(52f) == 100f);
+    }
+
+    [Fact]
+    public void Preview_Zombie_Hit_Rect_Converts_Actor_Origin_And_Camera_To_Screen()
+    {
+        // Actor.State.X/Y is the raw PlaceAZombie mPosX/mPosY (Actor.Bind Position=State,
+        // zombie reanim offset 0,0); GetZombieRect relative to mPos is +36,+0, 42x115.
+        var (x, y, width, height) = SeedChooserLayout.PreviewZombieScreenRect(1010f, 378f, 380f);
+        Assert.Equal((666f, 378f, 42f, 115f), (x, y, width, height));
+        var (x2, y2, width2, height2) = SeedChooserLayout.PreviewZombieScreenRect(1010f, 378f, 0f);
+        Assert.Equal((1046f, 378f, 42f, 115f), (x2, y2, width2, height2));
+        // The preview camera (380) brings several 890..1068 world zombies into the right strip.
+        Assert.True(x >= 0 && x + width <= 800 && y >= 0 && y + height <= 600);
+    }
+
+    [Fact]
+    public void Chooser_Preview_Camera_Comes_From_Second_Last_Keyframe_And_Pans_After_Confirm()
+    {
+        var track = new LevelSceneMath.CameraTrack(new[]
+        {
+            (0, -220f), (1500, -220f), (3500, 380f), (4500, 380f), (6000, 0f),
+        }, "easeInOut");
+        Assert.Equal(4500, track.ChooserPreviewTick);
+        Assert.Equal(380f, track.ChooserPreviewX);
+        Assert.Equal(150, track.ChooserPanTicks);
+        // Pan-left uses CalcPosition CURVE_EASE_IN_OUT (double smoothstep), 4500..6000.
+        Assert.Equal(380f, LevelSceneMath.ChooserPanX(380f, 0f, 0, 150));
+        Assert.Equal(190f, LevelSceneMath.ChooserPanX(380f, 0f, 75, 150), 4);
+        Assert.Equal(380f - 380f * SeedChooserLayout.EaseInOut(37f / 150f),
+            LevelSceneMath.ChooserPanX(380f, 0f, 37, 150), 4);
+        Assert.Equal(0f, LevelSceneMath.ChooserPanX(380f, 0f, 150, 150));
+        Assert.Equal(0f, LevelSceneMath.ChooserPanX(380f, 0f, 999, 150));
+        // Tracks without a hold/pan still report their only keyframe.
+        var flat = new LevelSceneMath.CameraTrack(new[] { (0, 0f) }, "easeInOut");
+        Assert.Equal((0, 0f, 0), (flat.ChooserPreviewTick, flat.ChooserPreviewX, flat.ChooserPanTicks));
+    }
 }

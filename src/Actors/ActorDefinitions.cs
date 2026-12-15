@@ -77,6 +77,13 @@ public sealed class ActorDefinition
     public int Health { get; set; }
     public int Damage { get; set; }
 
+    /// <summary>
+    /// Board::TotalZombiesHealthInWave 0x412E30 skips ZOMBIE_BUNGEE (type 0x14). The actor
+    /// data declares that exclusion (only Z_21 Bungee); the wave-health sum reads this flag
+    /// generically instead of branching on a zombie/actor id or level id.
+    /// </summary>
+    public bool ExcludeFromWaveHealth { get; set; }
+
     /// <summary>Nominal movement speed in board pixels per 100 Hz tick.</summary>
     public float Speed { get; set; }
 
@@ -229,13 +236,14 @@ public sealed class StateAnimationDefinition
 }
 
 /// <summary>
-/// Source shadow contract. IMAGE_PLANTSHADOW is passed to Graphics::DrawImageCel
-/// (0x5127C0) as the image TOP-LEFT: the function adds half a cel to its SexyApp
-/// matrix, whose BltMatrix vertices are ±cel/2, so the image starts at the passed
-/// (x,y) and scales from there. Plant::DrawShadow passes (mX-3, mY+51) before the
-/// body; Zombie::DrawShadow passes (mPosX+23, mPosY+92) [Z_01, scale 1, daytime]
-/// on RENDER_LAYER_GROUND+3. Actor-local anchors live in the data because the scene
-/// spawns actors at slightly different origins (plant y-3, zombie y-40).
+/// Source shadow contract. IMAGE_PLANTSHADOW is drawn with Graphics::DrawImageCel
+/// (0x5127C0): its translation adds half a cel, but the SexyApp BltMatrix raster
+/// vertices are ±cel/2, so at scale 1 the passed point is the image TOP-LEFT (not
+/// its centre). Plant::DrawShadow passes the source offset relative to (mX,mY)
+/// (generic -3,+51; Chomper -21,+57) before the body. Godot plants spawn at rowY-3
+/// while original mY=rowY, so plant actor-local definitions carry +3 on Y (generic
+/// -3,+54; Chomper -21,+60). Zombie::DrawShadow is the ground-layer top-left anchor;
+/// zombie actor-local offsets are relative to the reanim overlay origin.
 /// </summary>
 public sealed class ShadowDefinition
 {
@@ -249,7 +257,11 @@ public sealed class ShadowDefinition
     /// <summary>Image relative to the asset root (images/ prefix added when missing).</summary>
     public string Texture { get; set; } = "plantshadow.png";
 
-    /// <summary>Source image top-left in actor-local pixels (what DrawImageCel receives).</summary>
+    /// <summary>
+    /// Source image TOP-LEFT in actor-local pixels (never a centre). For plants this
+    /// already includes the +3 difference between original mY=rowY and Godot's rowY-3
+    /// plant actor origin; e.g. source (mX-3,mY+51) becomes actor-local (-3,+54).
+    /// </summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
 
@@ -1020,6 +1032,20 @@ public sealed class ComponentDefinition
         {
             if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } text)
                 list.Add(text);
+        }
+        return list;
+    }
+
+    /// <summary>Reads an optional JSON array of integers (e.g. meleeConsume.biteResistantLegacyIndices).</summary>
+    public List<int> GetIntList(string name)
+    {
+        var list = new List<int>();
+        if (!TryGet(name, out var value) || value.ValueKind != JsonValueKind.Array)
+            return list;
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var n))
+                list.Add(n);
         }
         return list;
     }

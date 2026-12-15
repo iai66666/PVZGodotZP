@@ -68,6 +68,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `tutorial` | object? | `null` | 显式教学状态机（§8） |
 | `specialEvents` | object[] | `[]` | 关卡内定时事件（§9） |
 | `reward` | object? | `null` | 通关奖励（§10） |
+| `completion` | object? | `null` | 通关结算语义；schema v3（§10.1） |
 | `nextLevel` | string | 空 | 下一关 id；必须存在于同一数据集 |
 | `music` | object | `{}` | 音乐（§11） |
 | `ui` | object | `{}` | 文案/贴图（§11） |
@@ -271,6 +272,21 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
 - 解锁统一来自 `Reward.GetUnlockIds()`：`seeds`（`GetUnlockSeedIds` 去空白/大写/去重）+ `unlockIds` + shovel 默认 `SHOVEL`；该 token 是非植物项，选卡策略会忽略它。下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
 - `nextLevel` 链覆盖 50 关；1-1..1-4 已升 v3 并由上面的通用 Reward 定义驱动（1-1 `SUNFLOWER` / 1-2 `CHERRY_BOMB` / 1-3 `WALL_NUT` / 1-4 `shovel`）。其余关的旧 `seeds` 列表仍是 v2 兼容输入，待逐关迁移。
+
+### 10.1 `completion`（schema v3）
+
+```json
+"completion": { "finishesAdventure": true }
+```
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `finishesAdventure` | bool | `false` | 通关本关是否完成一轮冒险（原版 `LawnApp::UpdatePlayerProfileForFinishingLevel` 的 `mFinishedAdventure++`） |
+
+- 通用数据字段，代码不按关卡 id 分支；缺省 `completion: null` 的关卡结算行为不变（只写 `Level` / `Unlocks`）。
+- `PersistLevelCompletion` 在 `Won` 结算时若 `completion.finishesAdventure=true`，在 `UserProfileStore.Save(profile)` 前把 `profile.AdventureFinished` 置为 `true`（与 `Level` / `Unlocks` 同一次原子落盘）；1-10 是当前唯一启用该字段的关卡。
+- 读取方策略不变：`SeedChooserPolicy` 默认仍为产品规则 `unlock-count`（候选池仍是 `PEASHOOTER ∪ Unlocks` 中的有效植物），`RetailSeedsAvailable` 在 `AdventureFinished=true` 时按原版返回 49；仅显式选择 `first-time` 时，已通关档重玩低关也进入选卡。`SelectorMenuScreen` 的完成态/模式锁读取 `AdventureFinished`。
+- schema v2 文件携带 `completion` 会被 `LevelValidator` 以 `$.completion: completion requires schemaVersion >= 3` 拒绝；`completion` 内的未知子字段由严格 JSON（`JsonUnmappedMemberHandling.Disallow`）拒绝。
 
 ```json
 "reward": {

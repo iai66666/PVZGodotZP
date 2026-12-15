@@ -56,6 +56,32 @@ public partial class LimbParticleNode : Node2D
     public LimbParticleState? State => _state;
     public bool Finished => _state is null || _state.Expired;
 
+    /// <summary>
+    /// Transfer an actor-owned manual particle to the host 100 Hz clock when its owner is
+    /// removed (e.g. DieNoLoot). The original particle lives in the app particle system,
+    /// not under the zombie, and keeps stepping until its own DurationTicks expires. Preserve
+    /// the already-applied age by back-dating the virtual spawn tick so the next SyncToHostTick
+    /// takes exactly one more step; without this the sibling node was never advanced again
+    /// and stayed on screen forever after its owner was freed.
+    /// </summary>
+    public void ContinueAsTickDriven(IActorHost host, int nowHostTick)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (_state is null || _state.Expired)
+        {
+            QueueFree();
+            return;
+        }
+        _tickHost = host;
+        // Age N (N >= 1) at the end of tick T maps to spawnHostTick = T - N + 1, so
+        // SyncToHostTick(T) computes targetAge == N and does not double-step. Age 0 gets
+        // its original immediate SpawnParticle update now (targetAge 1).
+        _spawnHostTick = nowHostTick - Math.Max(0, _state.Age - 1);
+        ManualStep = false;
+        if (_state.Age == 0)
+            SyncToHostTick(nowHostTick);
+    }
+
     public void Configure(Texture2D texture, LimbParticleState state)
     {
         _texture = texture;

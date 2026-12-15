@@ -179,12 +179,12 @@ public partial class PlantsR24Probe : Node2D
         foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04" })
         {
             var shadow = catalog.Get(id).Shadow;
-            Check($"{id} shadow matches the P_02 template: plantshadow.png, offset (-3,51), scale 1, actor-local z 0",
+            Check($"{id} shadow matches the P_02 template: plantshadow.png, offset (-3,54), scale 1, actor-local z 0",
                 shadow is not null && template is not null && shadow.Texture == template.Texture &&
                 shadow.OffsetX == template.OffsetX && shadow.OffsetY == template.OffsetY &&
                 shadow.ScaleX == template.ScaleX && shadow.ScaleY == template.ScaleY &&
                 shadow.ZIndex == template.ZIndex && shadow.Layer == template.Layer &&
-                shadow.Texture == "plantshadow.png" && shadow.OffsetX == -3f && shadow.OffsetY == 51f &&
+                shadow.Texture == "plantshadow.png" && shadow.OffsetX == -3f && shadow.OffsetY == 54f &&
                 shadow.ScaleX == 1f && shadow.ScaleY == 1f && shadow.ZIndex == 0 && shadow.Layer == "actor");
         }
         var templateTexture = ActorShadow.LoadTexture(library.RootPath, template?.Texture ?? "plantshadow.png");
@@ -213,9 +213,9 @@ public partial class PlantsR24Probe : Node2D
         var sprite = cherry.Sprite!;
         var body = sprite.Body!;
         var cherryShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("CherryBomb Sprite owns a visible ActorShadow child built from actors.json shadow data (86x36, (-3,51), scale 1, z 0)",
+        Check("CherryBomb Sprite owns a visible ActorShadow child built from actors.json shadow data (86x36, (-3,54), scale 1, z 0)",
             cherryShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
-            cherryShadow.Position == new Vector2(-3, 51) && cherryShadow.ShadowScale == Vector2.One &&
+            cherryShadow.Position == new Vector2(-3, 54) && cherryShadow.ShadowScale == Vector2.One &&
             cherryShadow.Texture.GetWidth() == 86 && cherryShadow.Texture.GetHeight() == 36);
         Check("CherryBomb shadow child is added before the Body (drawn underneath, same actor-local z=0)",
             cherryShadow is not null && body.GetIndex() > cherryShadow.GetIndex());
@@ -356,9 +356,9 @@ public partial class PlantsR24Probe : Node2D
         var sprite = walnut.Sprite!;
         var body = sprite.Body!;
         var walnutShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("Wall-nut Sprite owns a visible ActorShadow child (plantshadow.png 86x36 at (-3,51), scale 1, z 0, before Body)",
+        Check("Wall-nut Sprite owns a visible ActorShadow child (plantshadow.png 86x36 at (-3,54), scale 1, z 0, before Body)",
             walnutShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
-            walnutShadow.Position == new Vector2(-3, 51) && walnutShadow.ShadowScale == Vector2.One &&
+            walnutShadow.Position == new Vector2(-3, 54) && walnutShadow.ShadowScale == Vector2.One &&
             walnutShadow.Texture.GetWidth() == 86 && walnutShadow.Texture.GetHeight() == 36 &&
             body.GetIndex() > walnutShadow.GetIndex());
         const string face = "anim_face";

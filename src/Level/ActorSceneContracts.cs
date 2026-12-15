@@ -94,7 +94,16 @@ public readonly record struct ActorSnapshot(
     int HelmetHealth = 0,
     int HelmetMaxHealth = 0,
     int ShieldHealth = 0,
-    int ShieldMaxHealth = 0)
+    int ShieldMaxHealth = 0,
+    /// <summary>
+    /// Active armor class currently absorbing hits: original mHelmType (+0xC4) / mShieldType
+    /// (+0xD8). Already cleared to 0 once that layer's health reached zero, matching
+    /// DropHelm/DropShield; sampled BEFORE damage it gives the original impact-sound class.
+    /// </summary>
+    int HelmetType = 0,
+    int ShieldType = 0,
+    /// <summary>Data-declared exclusion from Board::TotalZombiesHealthInWave (Bungee Z_21).</summary>
+    bool ExcludeFromWaveHealth = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;

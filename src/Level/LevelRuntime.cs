@@ -54,6 +54,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private readonly SimClock _clock = new();
     private readonly Mt19937 _rng;
     private readonly uint _seed;
+    // r41/B17: original Board::InitLevel → PickZombieWaves (0x4092e0) fills the whole
+    // mZombiesInWave[wave] table once before any battle RNG draw. SpawnWave only reads this.
+    private readonly IReadOnlyList<IReadOnlyList<int>> _waveZombiePlan;
     private readonly List<ActorSceneHandle> _previewHandles = new();
     private readonly List<ActorProjectileRequest> _projectileRequests = new();
     private readonly List<ActorSceneEvent> _actorEvents = new();
@@ -72,6 +75,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private bool _readyCuePlayed;
     private bool _sodFoleyPlayed;
     private string _houseLabel = string.Empty;
+    // r41: seed choosing is a CutScene freeze checkpoint (source-r41 / critic B01).
+    // Intro holds the street-preview camera at TimelineTick=4250 while Phase==Chooser;
+    // Let's Rock resumes the SAME cutscene timeline (pan-left 4500..6000, bank 4750..6000,
+    // sod/mower at their existing absolute ticks) instead of starting a second animation.
+    private bool _chooserConfirmed;
+    private int _chooserConfirmTick = -1;
 
     public LevelRuntime(
         GameData data,
@@ -97,6 +106,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);
+        // r41/B17: compose the complete wave table on the fresh board RNG as the first consumer,
+        // exactly where original InitLevel→InitZombieWaves→PickZombieWaves runs (before CutScene
+        // preview placement, sky-sun countdown and all battle draws). Composition is never
+        // interleaved with spawn row/x/threshold/countdown RNG again.
+        _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(Plan.Waves, Data, _rng);
+        GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={Plan.Waves.Mode} " +
+                 $"waves={_waveZombiePlan.Count} counts=[{string.Join(",", _waveZombiePlan.Select(wave => wave.Count))}]");
         // 通用铲子能力：1-4 奖励写入 profile.Unlocks 的 SHOVEL token（无关卡 id 分支）。
         _shovelUnlocked = ShovelPolicy.HasShovelUnlock(chooserProfile?.Unlocks);
         InitializeModes();
@@ -389,6 +405,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int PlantsPlaced => _plantsPlaced;
     public int WaveIndex => _waveIndex;
     public int WaveCount => Plan.Waves.WaveCount;
+    /// <summary>r41/B17: whole wave table composed at level init (original PickZombieWaves); each entry is one wave's zombie type-index list.</summary>
+    public IReadOnlyList<IReadOnlyList<int>> WaveZombiePlan => _waveZombiePlan;
     public int WaveCountdown => _waveCountdown;
     /// <summary>本轮波次倒计时起点（原版 mZombieCountDownStart）；血量提前按 elapsed 判断。</summary>
     public int WaveCountdownStart => _waveCountdownStart;
@@ -516,6 +534,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         get
         {
+            // Chooser levels freeze TimelineTick at 4250 (camera x=380, right-shifted street
+            // preview). After Let's Rock the SAME track resumes: 4250..4500 holds 380, then
+            // the keyframes pan-left 4500..6000 to the lawn x=0; Battle stays at 0.
+            if (_cameraTrack != null && ChooserEnabled)
+                return _cameraTrack.Evaluate(TimelineTick);
             if (Phase == LevelPhase.Intro && _cameraTrack != null)
                 return _cameraTrack.Evaluate(TimelineTick);
             return _cameraTrack?.Evaluate(_introEndTick) ?? 0f;
@@ -523,6 +546,25 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     public float BattleCameraX => Definition.Background?.CameraX ?? 0f;
+
+    /// <summary>Camera X held at the CutScene checkpoint while choosing seeds (380 for the standard track).</summary>
+    public float ChooserPreviewCameraX => _cameraTrack != null ? _cameraTrack.ChooserPreviewX : BattleCameraX;
+
+    /// <summary>Data-derived CutScene pan-left span in 100 Hz ticks (150 for the standard track).</summary>
+    public int ChooserCameraPanTicks => _cameraTrack?.ChooserPanTicks ?? 0;
+
+    /// <summary>CutScene freezes at TimeSeedChoserSlideOnEnd (4250 ms) while choosing seeds.</summary>
+    public int ChooserEntryTick =>
+        _cameraTrack != null && ChooserEnabled
+            ? Math.Min(SeedChooserLayout.ChooserSlideOnCutsceneEndTick, _introEndTick)
+            : 0;
+
+    /// <summary>Sliding panel/bank is due during Intro's 4000..4250 window so it is fully in at the freeze.</summary>
+    public bool ChooserSlideOnDue =>
+        ChooserEnabled && Phase == LevelPhase.Intro && _cameraTrack != null && !_chooserConfirmed &&
+        TimelineTick >= SeedChooserLayout.ChooserSlideOnCutsceneStartTick;
+
+    public bool ChooserConfirmed => _chooserConfirmed;
 
     /// <summary>
     /// True when the lawn has a timed reveal but no SodRoll reanim (first-time 1-2:
@@ -567,6 +609,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
                 return -87f;
+            // CutScene::AnimateBoard: the bank is already on screen at y=0 throughout a
+            // chooser level (the chooser draws from it), so after Let's Rock the HUD bank must
+            // stay at y=0; only non-chooser cutscenes slide it on after the sod (6000+ mSodTime).
+            if (ChooserEnabled)
+                return 0f;
             // Source CutScene: seed bank slides on at 6000 + mSodTime (1-3: 6000..6250;
             // 1-1/1-2/1-4: 8000..8250). With no timed roll SodEndTick == IntroEndTick.
             var start = SodEndTick;
@@ -576,6 +623,43 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (TimelineTick >= end)
                 return 0f;
             return Mathf.Lerp(-87f, 0f, (TimelineTick - start) / 250f);
+        }
+    }
+
+    /// <summary>
+    /// CutScene::AnimateBoard seed-bank X. Before/while choosing the bank is at mX=0; after
+    /// Let's Rock the HUD bank moves to mX=10 (SEED_BANK_OFFSET_X_END) over the original
+    /// 4750..6000 ms window (CURVE_EASE_OUT, 125 ticks). Non-chooser levels use the battle inset.
+    /// </summary>
+    public float SeedBankOffsetX
+    {
+        get
+        {
+            if (!ChooserEnabled)
+                return SeedChooserLayout.SeedBankOffsetXEnd;
+            if (!_chooserConfirmed)
+                return SeedChooserLayout.SeedBankOffsetX;
+            if (_cameraTrack != null)
+                return SeedChooserLayout.BankOffsetXAtCutsceneTick(TimelineTick);
+            // Levels without an intro camera track (non-migrated chooser fixtures): elapsed fallback.
+            return SeedChooserLayout.BankOffsetXForExit(Math.Max(0, Tick - Math.Max(0, _chooserConfirmTick)));
+        }
+    }
+
+    /// <summary>
+    /// SeedPacket::Draw grayness from mSeedBank->mCutSceneDarken while gameScene != PLAYING:
+    /// 255 until the bank right-shift starts at 4750 ms, then EASE_OUT to 128 at 6000 ms
+    /// (CutScene.cpp L1170-1173; local source-r41 §3). Battle resolves normal styles.
+    /// </summary>
+    public int SeedBankCutsceneDarken
+    {
+        get
+        {
+            if (!ChooserEnabled || Phase == LevelPhase.Battle || !_chooserConfirmed)
+                return SeedChooserLayout.BankCutSceneDarkenStart;
+            if (_cameraTrack != null)
+                return SeedChooserLayout.BankDarkenAtCutsceneTick(TimelineTick);
+            return SeedChooserLayout.BankDarkenForExit(Math.Max(0, Tick - Math.Max(0, _chooserConfirmTick)));
         }
     }
 
@@ -877,6 +961,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
             case LevelPhase.Intro:
                 TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
                 AdvanceAudioTimeline();
+                if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed &&
+                    TimelineTick >= ChooserEntryTick)
+                {
+                    // CutScene::Update stops at TimeSeedChoserSlideOnEnd (4250 ms) when the
+                    // chooser is fully on screen; mSeedChoosing freezes this timeline/camera.
+                    Phase = LevelPhase.Chooser;
+                    LogPhase(Phase, "cutscene checkpoint -> chooser wait");
+                    break;
+                }
                 if (TimelineTick >= _introEndTick)
                     EnterAfterIntro();
                 break;
@@ -936,10 +1029,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void EnterAfterIntro()
     {
-        if (ChooserEnabled)
+        if (ChooserEnabled && !_chooserConfirmed)
         {
             Phase = LevelPhase.Chooser;
-            LogPhase(Phase, "intro end -> chooser wait");
+            LogPhase(Phase, "cutscene checkpoint -> chooser wait");
             return;
         }
         if (HasLawnLay)
@@ -958,10 +1051,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _chooserSelected.Clear();
         _chooserSelected.AddRange(selected);
         LogResumeAction("chooser", items: selected);
-        if (HasLawnLay)
+        // Let's Rock: resume the SAME CutScene timeline from the 4250 ms checkpoint.
+        // 4260..4500 holds the street preview while the panel slides off; 4500..6000 pans
+        // left via the intro camera track, 4750..6000 shifts the bank 0->10 and darkens
+        // 255->128; sod/mower/Ready use their existing absolute timeline ticks.
+        _chooserConfirmed = true;
+        _chooserConfirmTick = Tick;
+        if (HasLawnLay || (_cameraTrack != null && TimelineTick < _introEndTick))
         {
             Phase = LevelPhase.LawnLay;
-            LogPhase(Phase, "chooser confirmed -> lawn lay");
+            LogPhase(Phase, "chooser confirmed -> resume cutscene/lawn lay");
         }
         else
         {
@@ -1087,7 +1186,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (timelineTick < 0)
             return;
         var guard = 0;
-        while (TimelineTick < timelineTick && Phase != LevelPhase.Battle && guard++ < 1_000_000)
+        while (TimelineTick < timelineTick && Phase is not (LevelPhase.Battle or LevelPhase.Chooser) && guard++ < 1_000_000)
             Step();
         // A target beyond the battle start seeks inside the battle timeline (100 Hz ticks).
         if (Phase is LevelPhase.Battle or LevelPhase.Won or LevelPhase.Lost && timelineTick > _battleStartTick)
@@ -1103,8 +1202,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         if (Phase == LevelPhase.Intro)
         {
-            TimelineTick = _introEndTick;
-            EnterAfterIntro();
+            if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed)
+            {
+                TimelineTick = ChooserEntryTick;
+                Phase = LevelPhase.Chooser;
+                LogPhase(Phase, "skip -> cutscene checkpoint chooser wait");
+            }
+            else
+            {
+                TimelineTick = _introEndTick;
+                EnterAfterIntro();
+            }
             LogResumeAction("skipintro");
         }
     }
@@ -1929,9 +2037,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
             }
             if (hit is { } zombie)
             {
-                // Projectile::DoImpact: impact foley first, then TakeDamage, whose freeze
-                // flag applies chill before the body-health subtraction (0x5312d0).
-                if (!ResumeAudioSilent) Audio.PlayCue("hit");
+                // Projectile::DoImpact 0x46e000 calls Projectile::PlayImpactSound 0x46dd30
+                // BEFORE TakeDamage 0x5317c0. The helmet class sampled here is therefore the
+                // pre-hit mHelmType: PAIL → FOLEY_SHIELD_HIT only; CONE/FOOTBALL/DIGGER →
+                // FOLEY_PLASTIC_HIT then FOLEY_SPLAT; otherwise FOLEY_SPLAT. The hit that
+                // breaks the armor still plays the armor cue; the next hit sees the cleared
+                // HelmetType and plays the ordinary body splat. TakeShieldDamage adds its
+                // own FOLEY_SHIELD_HIT for DOOR/LADDER inside ApplyDamageToActor below.
+                if (!ResumeAudioSilent)
+                {
+                    var impactCues = new List<string>(2);
+                    ArmorFoley.AppendProjectileImpactCues(impactCues, zombie.HelmetType);
+                    foreach (var impactCue in impactCues)
+                        Audio.PlayCue(impactCue);
+                }
                 // Generic projectile chill (definition chillTicks=1000, x0.4).
                 // Zombie::ApplyChill 0x530950 plays FOLEY_FROZEN only on 0 → positive.
                 if (projectile.ChillTicks > 0)
@@ -2089,11 +2208,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void SpawnWave(int waveIndex)
     {
-        // Single shared wave-composition path: per-wave JSON budget, weighted pick with
-        // FirstAllowedWave / affordability / MaxZombiesPerWave, and no zombie-type-0 fallback.
-        // Composition happens here, before spawn RNG below, so fixed-seed runs keep the same
-        // RNG interleaving as before (for 1-1/1-2 each pick still consumes exactly one draw).
-        var typeIndices = WaveBudgetComposer.ComposeWave(Plan.Waves, Data, _rng, waveIndex);
+        // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
+        // SpawnWave must not spend composition RNG: only row/x/threshold/countdown draws remain,
+        // identical to the original battle consuming the already-filled wave table.
+        var typeIndices = _waveZombiePlan[waveIndex];
         var spawned = new List<int>(typeIndices.Count);
         var spawnedRows = new List<int>(typeIndices.Count);
         // Board::SpawnZombieWave: flag-wave zombies spawn +40 px further right
@@ -2161,8 +2279,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     /// <summary>
-    /// 原版 Board::TotalZombiesHealthInWave：只统计该波仍未死亡僵尸的当前血量
-    /// （原版 = mBodyHealth + mHelmHealth；ActorSnapshot 暴露 body 血量，1-1 的 Z_01 无头盔）。
+    /// 原版 Board::TotalZombiesHealthInWave 0x412E30：只统计该波仍未死亡僵尸的当前分层血量，
+    /// 每只累加 (int)(body + mHelmHealth + acc + mShieldHealth * 0.2f) + mFlyingHealth。
+    /// 防具是独立池：盔全算、盾只按 20% 计入波次总血（不是 body-only，也不是全盾）。
+    /// 原版还排除 Bungee（本工程由 ActorDefinition.ExcludeFromWaveHealth 数据标志声明，仅 Z_21）；
+    /// 同波由 _waveZombieHandles 限定，未死由 snapshot.IsAlive 限定（含Dying/Dead/Mowered/charred）。
+    /// 魅惑、related zombie、flyingHealth 在本工程尚无对应状态，未计入本函数。
+    /// 常量 0x6793E8=(double)0.2f，__ftol2 截断；公式见 Actors/ArmorRules.cs ArmorHealth。
     /// </summary>
     private int TotalZombiesHealthInWave(int waveIndex)
     {
@@ -2172,10 +2295,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var total = 0;
         foreach (var snapshot in combat.SnapshotActors())
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive)
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.ExcludeFromWaveHealth)
                 continue;
             if (handles.Contains(snapshot.Handle))
-                total += Math.Max(0, snapshot.Health);
+                total += ArmorHealth.WaveHealth(Math.Max(0, snapshot.Health),
+                    Math.Max(0, snapshot.HelmetHealth), Math.Max(0, snapshot.ShieldHealth));
         }
         return total;
     }

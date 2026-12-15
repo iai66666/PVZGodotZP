@@ -10,7 +10,8 @@ namespace PVZGodotZP.Core.Tests;
 /// <summary>
 /// Conformance for the single production wave-composition path.
 /// The 10 reverse-engineered vectors are executed through the same WaveBudgetComposer.ComposeWave
-/// entry LevelRuntime.SpawnWave calls, plus synthetic budgets for every selection rule and
+/// per-wave rule entry that ComposeSchedule (called once at LevelRuntime init since r41/B17) uses,
+/// plus synthetic budgets for every selection rule and
 /// regression tests that the embedded 1-1/1-2 JSON budgets remain RNG-compatible.
 /// </summary>
 public class WaveBudgetComposerTests
@@ -35,8 +36,9 @@ public class WaveBudgetComposerTests
             Assert.NotNull(plan.Waves.Points);
             Assert.NotEmpty(plan.Waves.Points!.Budgets);
 
-            // Exactly the call LevelRuntime.SpawnWave makes, one wave at a time so RNG draws
-            // stay interleaved in battle order (no eager whole-schedule composition).
+            // Historical lazy per-wave oracle: SpawnWave used to call ComposeWave on demand;
+            // since r41/B17 LevelRuntime instead calls ComposeSchedule once at init (see
+            // WavePregenR41Tests). The per-wave rules and one-draw-per-pick stream are unchanged.
             var rng = new Mt19937(seed);
             var waves = new List<int[]>();
             for (var waveIndex = 0; waveIndex < plan.Waves.WaveCount; waveIndex++)

@@ -196,11 +196,15 @@ public class ActorGapR8BTests
                 shots.Add(tick);
             }
         }
-        // Local 0x45F8A0: after a launch reset to 150-Rand(15), mLaunchCounter reaches 25
-        // and fires the Repeater's second shot (counter==25 branch), then the next primary
-        // launch happens 25 ticks later when the counter reaches 0 again.
-        // Seed 1234: launches P144 S263 P288 S400 P425 S538 P563 S677 P702; FireTick=25.
-        Assert.Equal(new long[] { 169, 288, 313, 425, 450, 563, 588, 702, 727 }, shots);
+        // Local 0x45F8A0: every tick that finds mLaunchCounter==25 calls FindTargetAndFire
+        // for Repeater (seed 7), including the initial Rand(151) countdown: seed 1234 starts
+        // at 144, so tick 119 hits 25 and starts a 26-counter/45fps animation that fires 25
+        // ticks later at tick 144. On tick 144 the expiry trigger restarts the animation
+        // (fires 169); tick 288 has the second animation's fire and the next expiry restart.
+        // Local UpdateShooting 0x464820 fires at mShootingCounter==1. The complete original
+        // schedule (also covering the VisualBound pending-release overlap) is pinned in
+        // RepeaterR41Tests; this pure-simulation test keeps the shared burst/shooter cadence.
+        Assert.Equal(new long[] { 144, 169, 288, 313, 425, 450, 563, 588, 702, 727 }, shots);
     }
     [Fact]
     public void EatenCountdown_ChewEffectRefreshesFlash_AndDecaysOncePer100HzTick()

@@ -319,9 +319,14 @@ public sealed partial class LevelRuntime
                     var snapshot = target;
                     if (snapshot.HasHelmet)
                     {
+                        // Local Plant::DoSpecial bowling helmet branch: after FOLEY_BOWLINGIMPACT,
+                        // cone/football/digger play FOLEY_PLASTIC_HIT and pail plays FOLEY_SHIELD_HIT
+                        // BEFORE TakeHelmDamage(900,0). Classify by original mHelmType, never by
+                        // HelmetMaxHealth (1100 bucket vs 1100 wallnut were not distinguishable).
+                        var helmetCue = ArmorFoley.HelmetImpactCue(snapshot.HelmetType);
+                        if (!_host.ResumeAudioSilent && helmetCue is not null)
+                            _host.Audio.PlayCue(helmetCue);
                         var absorbed = combat!.ApplyHelmetOnlyDamage(snapshot.Handle, 900);
-                        if (!_host.ResumeAudioSilent && snapshot.HelmetMaxHealth <= 500)
-                            _host.Audio.PlaySfx("plastichit.ogg", -4f);
                         GD.Print($"LEVEL bowling helmet-hit handle={snapshot.Handle} absorbed={absorbed} " +
                                  $"helmetLeft={Math.Max(0, snapshot.HelmetHealth - absorbed)}");
                     }

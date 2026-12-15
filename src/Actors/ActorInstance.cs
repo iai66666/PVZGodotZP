@@ -32,6 +32,19 @@ public sealed class ActorInstance
     public int HelmetMaxHealth { get; set; }
     public int ShieldMaxHealth { get; set; }
 
+    /// <summary>
+    /// Original Zombie::mHelmType (+0xC4) and mShieldType (+0xD8): two independent armor
+    /// slots, each with its own class enum. Helmet: 1 cone, 2 pail, 3 football, 4 digger,
+    /// 5 redeyes, 6 headband, 7 bobsled, 8 wallnut, 9 tallnut. Shield: 1 screen door,
+    /// 2 newspaper, 3 ladder. Filled by ArmorComponent from actors.json and cleared to 0
+    /// by DropHelm / DropShield when that layer's health reaches zero (0x530e30 / 0x530a00).
+    /// </summary>
+    public int HelmetType { get; set; }
+    public int ShieldType { get; set; }
+    /// <summary>Type that is actually present: zero once the layer was depleted or empty.</summary>
+    public int ActiveHelmetType => HelmetHealth > 0 ? HelmetType : 0;
+    public int ActiveShieldType => ShieldHealth > 0 ? ShieldType : 0;
+
     public float Speed { get; set; }
     public float ChillSpeedFactor { get; set; } = 0.4f;
     public int ChilledTicks { get; set; }
@@ -106,6 +119,24 @@ public sealed class ActorInstance
     public bool HeadDropped { get; private set; }
     public bool ArmDropPending { get; private set; }
     public bool HeadDropPending { get; private set; }
+    /// <summary>DropArm/DropHead may leave a limb particle in the app particle system.
+    /// Original DropArm/DropHead return after hiding the tracks when the damage flags
+    /// contain DoesntLeaveBody (0x10), so the state change is separate from the particle
+    /// request. The presentation consumes these persistent flags to spawn exactly one node.</summary>
+    public bool ArmDropParticleRequested { get; private set; }
+    public bool HeadDropParticleRequested { get; private set; }
+    // DropHelm/DropShield with DoesntLeaveBody detach the armor without an app-layer
+    // particle. These records let ApplyArmorDepleted know the depletion came from such a hit.
+    public bool HelmetDropParticleSuppressed { get; private set; }
+    public bool ShieldDropParticleSuppressed { get; private set; }
+    // Original PlayDeathAnim flags&0x10 branch (ordinary zombies): DieNoLoot immediately,
+    // before StopEating/m_anim_death or any drop. The presentation must stay fully removed
+    // (no anim_death fallback, no limb/flag/armor particles).
+    public bool ImmediateBodyRemoval { get; private set; }
+    // DropFlag is invoked by DropHead only after its DoesntLeaveBody early return. Do not
+    // derive it from HeadDropped alone or a flagged hit would spawn a flag particle that the
+    // original never creates.
+    private bool _flagDropTriggered;
 
     /// <summary>
     /// Original FLAG_ZOMBIE DropFlag state: called from DropHead (arm+head data above)
@@ -114,7 +145,7 @@ public sealed class ActorInstance
     /// Only actors whose data declare reanim.companion.drop participate.
     /// </summary>
     public bool FlagDropped =>
-        Definition.Reanim?.Companion?.Drop is not null && (HeadDropped || MowerSquashStarted);
+        Definition.Reanim?.Companion?.Drop is not null && (_flagDropTriggered || MowerSquashStarted);
 
     // Original death timeline (Zombie::PlayDeathAnim @0x533240 / UpdateDeath). These
     // fields are only active when Definition.Death is present (currently Z_01).
@@ -215,6 +246,21 @@ public sealed class ActorInstance
     public float ShotFrame { get; set; }
     public bool ShotReleasePending { get; set; }
     public int ShotsFired { get; set; }
+    /// <summary>
+    /// Identity of the current shooting animation (FindTargetAndFire / StartShot).
+    /// Original 0x45F8A0 can call FindTargetAndFire at mLaunchCounter==25 (starting the
+    /// second Repeater shot animation) and again at mLaunchCounter==0 on the SAME tick
+    /// that the first animation reaches mShootingCounter==1 and fires. The new animation
+    /// gets a new generation while the fired shot's pending release keeps its own metadata.
+    /// </summary>
+    public int ShotGeneration { get; set; }
+    /// <summary>Animation elapsed-tick/frame of the owed shot release. Unlike ShotTick/ShotFrame
+    /// this is not reset when a new animation starts on the same tick before visual sync.</summary>
+    public int PendingShotTick { get; set; }
+    public float PendingShotFrame { get; set; }
+    /// <summary>Generation that owns the pending release; ReleaseShot clears ShotActive only
+    /// when it still matches the current generation.</summary>
+    public int PendingShotGeneration { get; set; }
 
     /// <summary>_ground gait cursor in source REANIM_LOOP frame-time units:
     /// mAnimTime * (FrameCount - 1), so WalkLocalFrame spans [0, FrameCount - 1) like
@@ -286,6 +332,8 @@ public sealed class ActorInstance
         ShieldMaxHealth = 0;
         HelmetHealth = 0;
         ShieldHealth = 0;
+        HelmetType = 0;
+        ShieldType = 0;
         HasVisualMuzzle = false;
         MuzzleLocalX = definition.Muzzle?.FallbackX ?? 40f;
         MuzzleLocalY = definition.Muzzle?.FallbackY ?? -5f;
@@ -296,6 +344,10 @@ public sealed class ActorInstance
         ShotFrame = 0f;
         ShotReleasePending = false;
         ShotsFired = 0;
+        ShotGeneration = 0;
+        PendingShotTick = 0;
+        PendingShotFrame = 0f;
+        PendingShotGeneration = 0;
         GaitDriven = false;
         WalkAnimation = definition.Walk?.Animation ?? string.Empty;
         WalkFrameCursor = 0f;
@@ -311,6 +363,12 @@ public sealed class ActorInstance
         HeadDropped = false;
         ArmDropPending = false;
         HeadDropPending = false;
+        ArmDropParticleRequested = false;
+        HeadDropParticleRequested = false;
+        HelmetDropParticleSuppressed = false;
+        ShieldDropParticleSuppressed = false;
+        ImmediateBodyRemoval = false;
+        _flagDropTriggered = false;
         DeathStarted = false;
         DeathAnimation = string.Empty;
         DeathRateFps = 0f;
@@ -411,22 +469,43 @@ public sealed class ActorInstance
         }
 
         var remaining = amount;
+        var shieldDepleted = false;
         if (ShieldHealth > 0 && !flags.HasFlag(DamageFlags.BypassShield))
         {
             var absorbed = Math.Min(ShieldHealth, remaining);
             ShieldHealth -= absorbed;
             remaining -= absorbed;
+            shieldDepleted = ShieldHealth == 0;
             // Zombie::TakeDamage: DAMAGE_HITS_SHIELD_AND_BODY resets aDamageRemaining = theDamage
             // after TakeShieldDamage, so the full hit also reaches helmet/body.
             if (flags.HasFlag(DamageFlags.HitsShieldAndBody))
                 remaining = amount;
         }
 
+        var helmetDepleted = false;
         if (remaining > 0 && HelmetHealth > 0)
         {
             var absorbed = Math.Min(HelmetHealth, remaining);
             HelmetHealth -= absorbed;
             remaining -= absorbed;
+            helmetDepleted = HelmetHealth == 0;
+        }
+        // DropShield / DropHelm set mShieldType / mHelmType to NONE when the layer reaches 0.
+        // The projectile impact sound was already chosen from the pre-hit type (DoImpact
+        // calls PlayImpactSound first), so the breaking hit keeps the armor sound and only
+        // subsequent hits see the cleared class and fall back to the body/plain foley.
+        if (shieldDepleted)
+            ShieldType = 0;
+        if (helmetDepleted)
+            HelmetType = 0;
+        if (flags.HasFlag(DamageFlags.DoesntLeaveBody))
+        {
+            // Zombie::DropShield / DropHelm: the DoesntLeaveBody bit suppresses the drop
+            // particle while still performing the armor depletion itself.
+            if (shieldDepleted)
+                ShieldDropParticleSuppressed = true;
+            if (helmetDepleted)
+                HelmetDropParticleSuppressed = true;
         }
 
         if (remaining > 0)
@@ -446,18 +525,30 @@ public sealed class ActorInstance
         var mowerKill = kind == DamageKind.Mower && Definition.MowerSquash is not null;
         if (Definition.DamageStates is { } damageStates && !mowerKill)
         {
+            var suppressDropParticles = flags.HasFlag(DamageFlags.DoesntLeaveBody);
             if (!ArmDropped && BodyHealth > 0 &&
                 BodyHealth < (BodyMaxHealth * damageStates.ArmNumerator) / damageStates.ArmDenominator)
             {
                 ArmDropped = true;
-                ArmDropPending = true;
+                if (!suppressDropParticles)
+                {
+                    ArmDropPending = true;
+                    ArmDropParticleRequested = true;
+                }
             }
 
             if (!HeadDropped &&
                 BodyHealth < (BodyMaxHealth * damageStates.HeadNumerator) / damageStates.HeadDenominator)
             {
                 HeadDropped = true;
-                HeadDropPending = true;
+                if (!suppressDropParticles)
+                {
+                    HeadDropPending = true;
+                    HeadDropParticleRequested = true;
+                    // DropHead calls DropFlag only after its DoesntLeaveBody early return.
+                    if (Definition.Reanim?.Companion?.Drop is not null)
+                        _flagDropTriggered = true;
+                }
             }
         }
 
@@ -490,6 +581,7 @@ public sealed class ActorInstance
                 _eatingWhenKilled = false;
                 Phase = ActorPhase.Dead;
                 RemoveRequested = true;
+                ImmediateBodyRemoval = true;
             }
             return true;
         }
@@ -530,6 +622,36 @@ public sealed class ActorInstance
     public void SetAshRateFactor(float factor) => AshRateFactor = Math.Clamp(factor, 0.0001f, 100f);
 
     /// <summary>
+    /// Zombie::DieWithLoot (local 1.0.0.1051 0x5302f0 → DieNoLoot 0x530510 + DropLoot 0x530170).
+    /// Kills the zombie directly: DieNoLoot deletes body/overlay/special-head reanims, sets
+    /// mDead and returns WITHOUT TakeDamage, armor drops, DropHead/DropArm, PlayDeathAnim or
+    /// UpdateDeath/mZombieFade. Nothing here consumes RNG. The presentation sees
+    /// ImmediateBodyRemoval and hides the sprite + shadow without playing anim_death; the
+    /// bridge removes the actor at the end of this same 100 Hz tick. DropLoot's level-award
+    /// part is owned by LevelRuntime (last-zombie reward); no regular coin drop exists in
+    /// this runtime. Used generically by Chomper's swallow; callers decide eligibility.
+    /// </summary>
+    public bool DieWithLoot()
+    {
+        if (!IsAlive || !IsZombie)
+            return false;
+        Health = 0;
+        ArmDropPending = false;
+        HeadDropPending = false;
+        ArmDropParticleRequested = false;
+        HeadDropParticleRequested = false;
+        _eatingWhenKilled = false;
+        DeathStarted = false;
+        DeathAnimation = string.Empty;
+        DeathTicks = 0;
+        CorpseFade = -1;
+        ImmediateBodyRemoval = true;
+        Phase = ActorPhase.Dead;
+        RemoveRequested = true;
+        return true;
+    }
+
+    /// <summary>
     /// Zombie::TakeHelmDamage path: subtract min(HelmetHealth, amount) from the helmet only.
     /// Overflow is discarded (no shield/body damage, no arm/head thresholds, no death).
     /// Returns the armor health actually absorbed (0 = no helmet target or invalid amount).
@@ -541,6 +663,8 @@ public sealed class ActorInstance
             return 0;
         var absorbed = Math.Min(HelmetHealth, amount);
         HelmetHealth -= absorbed;
+        if (HelmetHealth == 0)
+            HelmetType = 0; // DropHelm ends with mHelmType = HELMTYPE_NONE
         return absorbed;
     }
 
@@ -767,11 +891,13 @@ public sealed class ActorInstance
             {
                 HeadDropped = true;
                 HeadDropPending = true;
+                HeadDropParticleRequested = true;
             }
             if (!ArmDropped)
             {
                 ArmDropped = true;
                 ArmDropPending = true;
+                ArmDropParticleRequested = true;
             }
         }
         MowerSquashTicks = Math.Max(MowerSquashTicks + 1, MowerDurationTicks);

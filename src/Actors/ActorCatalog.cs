@@ -444,6 +444,9 @@ public sealed class ActorCatalog
                 case "walker":
                     if (actor.Kind != ActorKind.Zombie)
                         errors.Add($"{actor.Id} walker component is zombie-only.");
+                    if (!float.IsFinite(component.GetFloat("chilledEatIntervalFactor", 2f)) ||
+                        component.GetFloat("chilledEatIntervalFactor", 2f) <= 0f)
+                        errors.Add($"{actor.Id} walker chilledEatIntervalFactor must be > 0.");
                     break;
                 case "sunProducer":
                     if (component.GetInt("intervalMinTicks", 0) <= 0 || component.GetInt("intervalMaxTicks", 0) < component.GetInt("intervalMinTicks", 0))

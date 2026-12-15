@@ -17,6 +17,12 @@ public enum DamageFlags
     /// <summary>Original DAMAGE_HITS_SHIELD_AND_BODY (bit 1): shield absorbs, then the full damage still hits helmet/body.</summary>
     HitsShieldAndBody = 1 << 1,
     /// <summary>
+    /// Original DAMAGE_DOESNT_CAUSE_FLASH (bit 3, value 8). TakeShieldDamage / TakeHelmDamage /
+    /// TakeBodyDamage skip the just-got-shot flash, and TakeShieldDamage also skips its shield
+    /// recoil and FOLEY_SHIELD_HIT (local 0x530bc0 checks (flags &amp; 8) == 0 before both).
+    /// </summary>
+    DoesntCauseFlash = 1 << 3,
+    /// <summary>
     /// Original DAMAGE_DOESNT_LEAVE_BODY (bit 4, value 16): used by the 0x12 burn/explosion
     /// TakeDamage call. A lethal hit removes the zombie without the normal death clip and
     /// DropHead/DropArm skip their limb particles. (Boss/Gargantuar keep their death clip.)

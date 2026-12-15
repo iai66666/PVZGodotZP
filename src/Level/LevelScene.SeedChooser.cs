@@ -2,6 +2,7 @@ using System.Globalization;
 using Godot;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
@@ -52,6 +53,9 @@ public partial class LevelScene
     // rather than GetLocalMousePosition keeps hover / tooltip identical for real OS input and
     // for Viewport.PushInput synthetic clicks in probes/selftests.
     private Vector2 _chooserPointer = new(-1f, -1f);
+    // Last tooltip rectangle painted by DrawChooserTooltip (empty = hidden); read by the
+    // real-input probe/selftests to assert original width and preview-area clamping.
+    private Rect2 _chooserLastTooltipRect = new();
 
     private bool IsChooserUiVisible => _chooserUiPhase != ChooserUiPhase.None;
     private bool IsChooserInteractive => _chooserUiPhase == ChooserUiPhase.Interactive;
@@ -72,13 +76,19 @@ public partial class LevelScene
         _chooserTickAccumulator = 0;
         _chooserSeedsInBank = 0;
         _chooserSeedsInFlight = 0;
+        _chooserLastTooltipRect = new Rect2();
     }
 
     private void EnsureChooserState()
     {
         if (_runtime == null)
             return;
-        if (_runtime.Phase == LevelPhase.Chooser && _chooserUiPhase == ChooserUiPhase.None)
+        // CutScene slide-on window starts at 4000 ms so the panel/bank finish their 25-tick
+        // slide exactly at the 4250 ms freeze checkpoint (original TimeSeedChoserSlideOnEnd).
+        // Synthetic --start-phase=chooser seeks stop at Phase Chooser; BeginChooser then runs
+        // on the next frame while the runtime is already frozen at 4250.
+        if (_chooserUiPhase == ChooserUiPhase.None &&
+            (_runtime.Phase == LevelPhase.Chooser || _runtime.ChooserSlideOnDue))
             BeginChooser();
     }
 
@@ -122,7 +132,8 @@ public partial class LevelScene
         _chooserTickAccumulator = 0;
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
-                 $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks}");
+                 $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
+                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick}");
     }
 
     /// <summary>Advance the scene-local 100 Hz chooser clock (SeedChooserScreen::Update).</summary>
@@ -492,9 +503,16 @@ public partial class LevelScene
         if (interactive)
         {
             _chooserUiPhase = ChooserUiPhase.SlidingOut;
-            _chooserCloseStartTick = _chooserAgeTicks;
+            // CutScene: EndSeedChooser resumes at ~4260; the panel itself slides off at
+            // 4500..4750 (TimeSeedChoserSlideOffStart/End), the bank shifts 4750..6000.
+            // The runtime is already at the 4250 freeze; hold the panel fully on for the
+            // 4500-4250 = 250 ms = 25 tick delay, then play its 25-tick slide-off.
+            var delayTicks = _runtime.ChooserEntryTick > 0
+                ? Math.Max(0, (SeedChooserLayout.ChooserSlideOffCutsceneStartTick - _runtime.TimelineTick) / 10)
+                : 0;
+            _chooserCloseStartTick = _chooserAgeTicks + delayTicks;
             GD.Print($"LEVEL chooser confirmed [{string.Join(",", selection)}] -> phase={_runtime.Phase} " +
-                     $"close={_chooserCloseStartTick}..{_chooserCloseStartTick + SeedChooserLayout.SlideTicks}");
+                     $"close={_chooserCloseStartTick}..{_chooserCloseStartTick + SeedChooserLayout.SlideTicks} timeline={_runtime.TimelineTick}");
         }
         else
         {
@@ -519,8 +537,13 @@ public partial class LevelScene
         var required = RequiredChooserCount();
         var bankOffsetY = ChooserBankOffsetY();
 
-        // The board's seed bank sits behind the panel: at x=0 during seed choosing.
-        DrawChooserSeedBank(canvas, required, bankOffsetY);
+        // CutScene: during Intro/Chooser the HUD is suppressed, so the overlay owns the bank.
+        // Once Let's Rock resumes the cutscene (Phase=LawnLay/Ready), DrawHud owns the bank
+        // (runtime SeedBankOffsetX 0->10, cutsceneDarken 255->128); the overlay draws only
+        // the sliding panel/grid/flying cards on top, so the two layers never double-draw.
+        var chooserOwnsBank = _runtime.Phase is LevelPhase.Chooser or LevelPhase.Intro;
+        if (chooserOwnsBank)
+            DrawChooserSeedBank(canvas, required, bankOffsetY);
 
         var background = _assets.Texture("SeedChooser_Background.png");
         if (background != null)
@@ -568,32 +591,35 @@ public partial class LevelScene
             }
         }
 
-        // Empty bank slots show IMAGE_SEEDPACKETSILHOUETTE, then every landed bank seed.
-        for (var slot = 0; slot < required; slot++)
+        if (chooserOwnsBank)
         {
-            var occupied = false;
+            // Empty bank slots show IMAGE_SEEDPACKETSILHOUETTE, then every landed bank seed.
+            for (var slot = 0; slot < required; slot++)
+            {
+                var occupied = false;
+                foreach (var seed in _chooserSeeds)
+                {
+                    if (seed.State == ChooserSeedState.InBank && seed.SeedIndexInBank == slot)
+                    {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (occupied || silhouette == null)
+                    continue;
+                var (bx, by) = SeedChooserLayout.BankPosition(slot, required);
+                // SeedChooserScreen::Draw places bank silhouettes in board space (GetSeedPositionInBank),
+                // so they stay with the seed bank instead of moving with the chooser widget.
+                canvas.DrawTexture(silhouette, new Vector2(bx, by + bankOffsetY));
+            }
+
             foreach (var seed in _chooserSeeds)
             {
-                if (seed.State == ChooserSeedState.InBank && seed.SeedIndexInBank == slot)
-                {
-                    occupied = true;
-                    break;
-                }
+                if (seed.State == ChooserSeedState.InBank)
+                    // In-bank packets subtract the widget offset (aPosY -= mY) and stay at the top
+                    // bank while the chooser panel slides out after Let's Rock.
+                    DrawChooserPacket(canvas, seed.SeedId, new Vector2(seed.X, seed.Y), ghost: false);
             }
-            if (occupied || silhouette == null)
-                continue;
-            var (bx, by) = SeedChooserLayout.BankPosition(slot, required);
-            // SeedChooserScreen::Draw places bank silhouettes in board space (GetSeedPositionInBank),
-            // so they stay with the seed bank instead of moving with the chooser widget.
-            canvas.DrawTexture(silhouette, new Vector2(bx, by + bankOffsetY));
-        }
-
-        foreach (var seed in _chooserSeeds)
-        {
-            if (seed.State == ChooserSeedState.InBank)
-                // In-bank packets subtract the widget offset (aPosY -= mY) and stay at the top
-                // bank while the chooser panel slides out after Let's Rock.
-                DrawChooserPacket(canvas, seed.SeedId, new Vector2(seed.X, seed.Y), ghost: false);
         }
 
         // The Imitater is not a grid cell: it is IMAGE_IMITATERSEED at (464,515); the disabled
@@ -641,27 +667,31 @@ public partial class LevelScene
 
     private void DrawChooserSeedBank(CanvasItem canvas, int required, float bankOffsetY)
     {
+        // CutScene: the bank sits at mSeedBank->mX = SEED_BANK_OFFSET_X = 0 in the chooser.
+        // After Let's Rock the runtime plays the bank 0 -> 10 move (DrawHud reads SeedBankOffsetX)
+        // over the CutScene 4750..6000 ms window, so no frame snaps the slots by 10 px.
+        var bankX = (float)SeedChooserLayout.SeedBankOffsetX;
         var bank = _assets.Texture("SeedBank.png");
         if (bank != null)
         {
-            canvas.DrawTexture(bank, new Vector2(0f, bankOffsetY));
+            canvas.DrawTexture(bank, new Vector2(bankX, bankOffsetY));
             var extra = SeedChooserLayout.BankExtraWidth(required);
             if (extra > 0)
             {
                 var source = new Rect2(446 - 12, 0, extra + 12, 87);
-                canvas.DrawTextureRectRegion(bank, new Rect2(446 - 12, bankOffsetY, extra + 12, 87), source);
+                canvas.DrawTextureRectRegion(bank, new Rect2(bankX + 446 - 12, bankOffsetY, extra + 12, 87), source);
             }
         }
         else
         {
-            canvas.DrawRect(new Rect2(0f, bankOffsetY, Math.Max(446, 446 + SeedChooserLayout.BankExtraWidth(required)), 87f),
+            canvas.DrawRect(new Rect2(bankX, bankOffsetY, Math.Max(446, 446 + SeedChooserLayout.BankExtraWidth(required)), 87f),
                 new Color(0.45f, 0.24f, 0.11f));
         }
         if (_fontSun != null)
         {
-            // SeedBank::Draw: SunMoney centered at x=34 (bank-local; bank is at x=0), baseline 78.
+            // SeedBank::Draw: SunMoney centered at x=39 board-space, baseline 78.
             _fontSun.DrawCentered(canvas, _plan.StartingSun.ToString(CultureInfo.InvariantCulture),
-                new Vector2(39f, 73.5f + bankOffsetY), 1f, Colors.Black);
+                new Vector2(bankX + 39f, 73.5f + bankOffsetY), 1f, Colors.Black);
         }
     }
 
@@ -746,50 +776,177 @@ public partial class LevelScene
         return _loc.Text(seed.SeedId + "_TOOLTIP", string.Empty);
     }
 
+    private MenuFont? ChooserTooltipBodyFont() => _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
+
+    private MenuFont? ChooserTooltipTitleFont(MenuFont? bodyFont) =>
+        // Local 1.0.0.1051 FONT_TINYBOLD = Pix118Bold (resources.xml: TINYBOLD path Pix118Bold.txt;
+        // BMFont base/ascent 9). r40 used BrianneTod16 (ascent 19), inflating every box.
+        _loc.IsChinese ? _loc.LabelFont ?? bodyFont : _assets.Font("Pix118Bold") ?? _fontSmall ?? bodyFont;
+
+    /// <summary>BMFont base is the original GetAscent() (Pix118Bold 9, Pico129 10 EN / cn12).</summary>
+    private static float ChooserTooltipAscent(MenuFont font) => font.Base > 0 ? font.Base : font.LineHeight;
+
+    private static string ChooserHumanizeToken(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return string.Empty;
+        var parts = key.Replace('_', ' ').ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < parts.Length; i++)
+            parts[i] = char.ToUpperInvariant(parts[i][0]) + parts[i][1..];
+        return string.Join(" ", parts);
+    }
+
+    private string ChooserZombieDisplayName(Actor actor)
+    {
+        var definition = actor.State.Definition;
+        var key = string.IsNullOrWhiteSpace(definition.DisplayNameKey) ? definition.LegacyId : definition.DisplayNameKey;
+        if (string.IsNullOrWhiteSpace(key))
+            return string.Empty;
+        // Localized LawnStrings name where present (CN); EN has no zombie-name table in the
+        // current slice, so derive a readable title from the actor's own data key.
+        return _loc.Text(key, ChooserHumanizeToken(key));
+    }
+
     private void DrawChooserTooltip(CanvasItem canvas, float offsetY)
     {
-        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserSeedsInFlight > 0)
+        _chooserLastTooltipRect = new Rect2();
+        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused)
             return;
         var pointer = _chooserPointer;
         if (!new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(pointer))
             return;
-        var seed = ChooserSeedHitTest(pointer);
-        if (seed == null)
-            return;
+        // SeedChooserScreen::ShowToolTip: the seed tooltip is hidden while packets fly.
+        if (_chooserSeedsInFlight <= 0)
+        {
+            var seed = ChooserSeedHitTest(pointer);
+            if (seed != null)
+            {
+                DrawChooserSeedTooltip(canvas, seed, offsetY);
+                return;
+            }
+        }
+        // Board::UpdateToolTip SCENE_LEVEL_INTRO + mSeedChoosing: preview zombies own the
+        // shared ToolTipWidget. It exists only in the interactive chooser (not battle, not
+        // pause/dialog) and is clamped to the 400 px preview strip right of the panel.
+        var zombie = ChooserPreviewZombieAt(pointer);
+        if (zombie != null)
+            DrawChooserZombieTooltip(canvas, zombie);
+    }
+
+    private Actor? ChooserPreviewZombieAt(Vector2 pointer)
+    {
+        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive)
+            return null;
+        Actor? hit = null;
+        var camera = _runtime.CameraX;
+        // Later children draw on top; keep the last overlapping preview zombie.
+        foreach (var actor in ActivePreviewActors())
+        {
+            if (actor == null || !GodotObject.IsInstanceValid(actor) || !actor.State.IsZombie || !actor.State.IsAlive)
+                continue;
+            var (x, y, width, height) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, camera);
+            if (pointer.X >= x && pointer.X < x + width && pointer.Y >= y && pointer.Y < y + height)
+                hit = actor;
+        }
+        return hit;
+    }
+
+    private void DrawChooserSeedTooltip(CanvasItem canvas, ChooserSeed seed, float offsetY)
+    {
         var title = CardDisplayName(seed.SeedId);
         var body = ChooserTooltipBody(seed);
         if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(body))
             return;
-        var bodyFont = _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
-        var titleFont = _loc.IsChinese ? _loc.LabelFont ?? bodyFont : _assets.Font("BrianneTod16") ?? bodyFont;
+        var bodyFont = ChooserTooltipBodyFont();
+        var titleFont = ChooserTooltipTitleFont(bodyFont);
         if (bodyFont == null || titleFont == null)
             return;
-        var maxWidth = Math.Max(titleFont.Measure(title, 1f), body.Length > 0 ? bodyFont.Measure(body, 1f) : 0f);
-        var wrapWidth = Math.Max(maxWidth - 30f, 100f);
-        var lines = body.Length > 0 ? WrapTooltipLines(bodyFont, body, wrapWidth) : new List<string>();
+        // ToolTipWidget::CalculateSize (local FUN_0051a710): wrap width comes from the TITLE
+        // only (min 100), using per-char FONT_PICO129 advances with the original break rule
+        // (FUN_0051a530); the box then grows to the widest actually wrapped line + 10.
+        // r40 fed the unwrapped body width back into the threshold and used BrianneTod16 as
+        // the title font, so Chomper grew far wider than Peashooter; real widths: Peashooter
+        // 121, Sunflower 125, Chomper 146, Split Pea 132 (reference capture). Height uses
+        // the measured ascents: Split Pea 9+8+2*10+4-2=39 = reference capture.
+        var titleWidth = title.Length > 0 ? titleFont.Measure(title, 1f) : 0f;
+        var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth);
+        var lines = body.Length > 0
+            ? SeedChooserLayout.WrapTooltipLines(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
+            : new List<string>();
+        var lineWidths = new List<float>(lines.Count);
         foreach (var line in lines)
-            maxWidth = Math.Max(maxWidth, bodyFont.Measure(line, 1f));
-        const float titleSlot = 18f;
-        const float bodySlot = 14f;
-        var width = maxWidth + 10f;
-        var height = 6f + (title.Length > 0 ? titleSlot : 0f);
-        if (lines.Count > 0) height += lines.Count * bodySlot - 2f;
-        var x = Mathf.Clamp((SeedPacketWidth - width) * 0.5f + seed.X, 0f, ReferenceWidth - width);
-        var y = seed.Y + SeedPacketHeight + offsetY;
+            lineWidths.Add(bodyFont.Measure(line, 1f));
+        var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
+        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont),
+            ChooserTooltipAscent(bodyFont), title.Length > 0, lines.Count);
+        var maxX = Math.Max(0f, ReferenceWidth - width);
+        var x = Mathf.Clamp((SeedPacketWidth - width) * 0.5f + seed.X, 0f, maxX);
+        // ToolTipWidget::Draw clamps y to [0, maxBottom(600)-height]; bottom-row packets (5-row
+        // row4 y=420, 6-row row5 y=473) would otherwise push a tall tooltip below the 600 px screen.
+        var y = Mathf.Clamp(seed.Y + SeedPacketHeight + offsetY, 0f, Mathf.Max(0f, ReferenceHeight - height));
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont);
+    }
+
+    private void DrawChooserZombieTooltip(CanvasItem canvas, Actor actor)
+    {
+        var bodyFont = ChooserTooltipBodyFont();
+        var titleFont = ChooserTooltipTitleFont(bodyFont);
+        if (titleFont == null)
+            return;
+        var title = ChooserZombieDisplayName(actor);
+        if (string.IsNullOrWhiteSpace(title))
+            return;
+        var width = titleFont.Measure(title, 1f) + SeedChooserLayout.TooltipPaddingX;
+        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), 0f, true, 0);
+        var (zx, zy, zw, zh) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, _runtime.CameraX);
+        // Board::UpdateToolTip: Center=true at zombie rect middle.x + 5, top = rect.bottom - 10;
+        // mMinLeft=465 keeps the box out of the seed panel; no almanac/store here, so the
+        // floor limit is 600 (503 above the Imitater button band when that button is shown).
+        var minLeft = SeedChooserLayout.PreviewZombieTooltipMaxLeft;
+        var maxRight = Math.Max(minLeft, ReferenceWidth - width);
+        var x = Mathf.Clamp(zx + zw * 0.5f + 5f - width * 0.5f, minLeft, maxRight);
+        var maxBottom = _chooserHasImitater && x < 524f ? 503f : (float)ReferenceHeight;
+        var y = Mathf.Clamp(zy + zh - 10f, 0f, Math.Max(0f, maxBottom - height));
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, null, bodyFont);
+    }
+
+    private void DrawChooserTooltipCard(CanvasItem canvas, float x, float y, float width, float height,
+        string title, MenuFont? titleFont, List<string>? lines, MenuFont? bodyFont)
+    {
         var rect = new Rect2(x, y, width, height);
         canvas.DrawRect(rect, new Color(1f, 1f, 200f / 255f));
         canvas.DrawRect(new Rect2(x, y, width - 1f, height - 1f), Colors.Black, false, 1f);
+        // ToolTipWidget::Draw: aPosY = top+1; title baseline = aPosY + titleAscent; then
+        // aPosY += titleAscent+2; each body line baseline = aPosY + bodyAscent and advances
+        // bodyAscent+2. Text is centered by advance width (integer division), not ink bounds.
         var penY = y + 1f;
-        if (title.Length > 0)
+        if (title.Length > 0 && titleFont != null)
         {
-            titleFont.DrawCentered(canvas, title, new Vector2(x + width * 0.5f, penY + titleSlot * 0.5f - 1f), 1f, Colors.Black);
-            penY += titleSlot;
+            var titleAscent = ChooserTooltipAscent(titleFont);
+            DrawChooserTooltipLine(canvas, titleFont, title, x, width, penY + titleAscent);
+            penY += titleAscent + SeedChooserLayout.TooltipLineSpacing;
         }
-        for (var i = 0; i < lines.Count; i++)
+        if (lines != null && bodyFont != null)
         {
-            if (lines[i].Length == 0) continue;
-            bodyFont.DrawCentered(canvas, lines[i], new Vector2(x + width * 0.5f, penY + bodySlot * 0.5f), 1f, Colors.Black);
-            penY += bodySlot;
+            var bodyAscent = ChooserTooltipAscent(bodyFont);
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].Length > 0)
+                    DrawChooserTooltipLine(canvas, bodyFont, lines[i], x, width, penY + bodyAscent);
+                penY += bodyAscent + SeedChooserLayout.TooltipLineSpacing;
+            }
         }
+        _chooserLastTooltipRect = rect;
+    }
+
+    private static void DrawChooserTooltipLine(CanvasItem canvas, MenuFont font, string text, float boxX,
+        float boxWidth, float baselineY)
+    {
+        var advance = font.Measure(text, 1f);
+        var bounds = font.InkBounds(text, 1f);
+        // DrawString starts at the glyph origin; MenuFont.Draw takes ink-top-left, so shift by
+        // InkBounds.Left/Top to land the same advance-centered baseline as ToolTipWidget::Draw.
+        var originX = boxX + Mathf.Floor((boxWidth - advance) * 0.5f);
+        font.Draw(canvas, text, new Vector2(originX + bounds.Left, baselineY + bounds.Top), 1f, Colors.Black);
     }
 }

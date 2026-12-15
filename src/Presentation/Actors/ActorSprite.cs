@@ -28,6 +28,7 @@ public abstract partial class ActorSprite : Node2D
     private bool _shootPlaying;
     private ReanimPlayer? _shootPlayer;
     private float _lastShootFrame = float.NaN;
+    private int _lastShootGeneration = -1;
     private float _lastWalkSeekFrame = float.NaN;
     private float _lastEatNormalized = float.NaN;
     private float _lastDeathFrame = float.NaN;
@@ -159,11 +160,13 @@ public abstract partial class ActorSprite : Node2D
             Texture = texture,
             ZIndex = spec.ZIndex,
         };
-        // ShadowDefinition offsets/scales are actor-local (Plant::DrawShadow runs after
-        // the body reanim transform is set, on the unscaled Graphics). ActorSprite may
-        // itself carry a scaled/offset body (P_05 PotatoMine: 0.8 at +12,+12), so invert
-        // that parent transform here to keep the shadow at its original raw 86x36 at
-        // actor+(-3,51) instead of inheriting the body scale and shrinking to 68.8x28.8.
+        // ShadowDefinition offsets are already actor-local top-lefts: the source anchors
+        // (Plant::DrawShadow relative to mX/mY) include the +3 for Godot's rowY-3 plant
+        // origin. Plant::DrawShadow also runs on unscaled Graphics, independent of the
+        // body reanim pose. ActorSprite may itself carry a scaled/offset body (P_05
+        // PotatoMine: 0.8 at +12,+12), so invert that parent transform here to keep the
+        // shadow raw 86x36 at actor+spec.Offset instead of inheriting the body scale and
+        // shrinking to 68.8x28.8. Body animations never affect this sibling node.
         var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
         var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
         _shadow.Position = new Vector2((spec.OffsetX - Position.X) / parentScaleX,
@@ -535,8 +538,14 @@ public abstract partial class ActorSprite : Node2D
         return true;
     }
 
-    /// <summary>Seek the shooting layer to the original counter's current animation frame.</summary>
-    public bool SeekShootFrame(ShootDefinition shoot, float localFrame)
+    /// <summary>
+    /// Seek the shooting layer to the original counter's current animation frame.
+    /// <paramref name="shotGeneration"/> is ActorInstance.ShotGeneration. A new generation
+    /// restarts the clip (StartBlend 20) even when the layer already played anim_shooting:
+    /// local FindTargetAndFire calls StartBlend(20)+PlayReanim again when the Repeater's
+    /// second shot fires on the same tick that the next primary launch restarts the animation.
+    /// </summary>
+    public bool SeekShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration = 0)
     {
         var player = string.Equals(shoot.Layer, "body", StringComparison.OrdinalIgnoreCase) ? Body : Head;
         player ??= Body;
@@ -548,7 +557,8 @@ public abstract partial class ActorSprite : Node2D
         // Plant::FindTargetAndFire: aHeadReanim->StartBlend(20) then anim_shooting.
         // Snapshot the current idle pose before PlayHead/PlayBody resets the clip.
         var switched = !string.Equals(player.CurrentAnimation?.Name, shoot.Animation, StringComparison.OrdinalIgnoreCase);
-        if (switched)
+        var newShot = shotGeneration != 0 && shotGeneration != _lastShootGeneration;
+        if (switched || newShot)
             player.StartBlend(20);
         var played = ReferenceEquals(player, Head)
             ? PlayHead(shoot.Animation, false, speed)
@@ -569,12 +579,14 @@ public abstract partial class ActorSprite : Node2D
         // consume one blend tick per new source frame (SyncVisualFrame can run more
         // than once for the same tick at high render FPS). The switch tick itself is
         // the StartBlend snapshot (factor 1.0), matching Reanimation::Update order.
-        if (!switched)
+        // A restarted shot generation is the same StartBlend snapshot tick, not a blend step.
+        if (!switched && !newShot)
         {
             if (float.IsNaN(_lastShootFrame) || Math.Abs(localFrame - _lastShootFrame) > 0.0001f)
                 player.StepBlendTick();
         }
         _lastShootFrame = localFrame;
+        _lastShootGeneration = shotGeneration;
         return true;
     }
 

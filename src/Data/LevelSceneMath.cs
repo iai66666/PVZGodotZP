@@ -73,6 +73,18 @@ public static class LevelSceneMath
 
         public float LastX => _values[^1];
 
+        /// <summary>
+        /// Chooser preview hold: the start of the final pan to the battle camera (the second-last
+        /// keyframe; 1-8/1-9: tick 4500, x=380). CutScene freezes here while mSeedChoosing, before
+        /// TimePanLeftStart=4500; the same span is the post-confirm pan duration. Data-derived, no ids.
+        /// </summary>
+        public int ChooserPreviewTick => _ticks.Length >= 2 ? _ticks[^2] : _ticks[0];
+
+        public float ChooserPreviewX => _values.Length >= 2 ? _values[^2] : _values[0];
+
+        // Camera keyframe ticks are CutScene milliseconds (TimelineTick += 10 per 100 Hz tick).
+        public int ChooserPanTicks => Math.Max(0, (LastTick - ChooserPreviewTick) / 10);
+
         public CameraEasing Easing => _easing;
 
         public float Evaluate(int tick)
@@ -144,6 +156,19 @@ public static class LevelSceneMath
             u = Math.Clamp(u, 0f, 1f);
             return _easing == CameraEasing.Linear ? u : u * u * (3f - 2f * u);
         }
+    }
+
+    /// <summary>
+    /// CutScene::AnimateBoard pan-left after Let's Rock: CalcPosition(4500, 6000, previewX, 0,
+    /// CURVE_EASE_IN_OUT). Runtime evaluates this in 100 Hz ticks from ConfirmChooser over
+    /// the data-derived ChooserPanTicks (150 for the current intro tracks).
+    /// </summary>
+    public static float ChooserPanX(float previewX, float battleX, int elapsedTicks, int durationTicks)
+    {
+        if (durationTicks <= 0 || elapsedTicks >= durationTicks)
+            return battleX;
+        var u = Math.Clamp(elapsedTicks / (float)durationTicks, 0f, 1f);
+        return previewX + (battleX - previewX) * SeedChooserLayout.EaseInOut(u);
     }
 
     /// <summary>街道预览僵尸的一次落点（舞台坐标）。</summary>

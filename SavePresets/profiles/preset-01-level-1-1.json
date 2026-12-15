@@ -1,0 +1,18 @@
+{
+  "Version": 1,
+  "Current": "Preset 01",
+  "NextProfileId": 2,
+  "NextUseSeq": 2,
+  "Profiles": [
+    {
+      "Name": "Preset 01",
+      "Language": "zh-Hans",
+      "Level": 1,
+      "Unlocks": [],
+      "AdventureFinished": false,
+      "Purchases": 0,
+      "Id": 1,
+      "UseSeq": 1
+    }
+  ]
+}

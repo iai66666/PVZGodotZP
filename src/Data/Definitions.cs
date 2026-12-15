@@ -49,6 +49,9 @@ public sealed class ZombieDef
     public int BodyHealth { get; set; }
     public int HelmetHealth { get; set; }
     public int ShieldHealth { get; set; }
+    /// <summary>Original Zombie::mHelmType (+0xC4) / mShieldType (+0xD8) armor class ids; 0 = none.</summary>
+    public int HelmetType { get; set; }
+    public int ShieldType { get; set; }
 
     /// <summary>Speed range after a breakable shield is destroyed (newspaper MAD: 0.89..0.91).
     /// Null = keep the current speed when the shield breaks.</summary>
