@@ -215,6 +215,9 @@ public sealed class LevelHugeWaveDefinition
 
     /// <summary>倒计时走到该值（默认 5）时触发预警。</summary>
     public int TriggerAtCountdown { get; set; } = 5;
+
+    /// <summary>大波/旗帜波预警期间显示的文案本地化 key（默认原版 [ADVICE_HUGE_WAVE]）；空字符串 = 不显示文字。仅预警期显示，隐藏与 WarningTicks 同周期。</summary>
+    public string WarningTextKey { get; set; } = "ADVICE_HUGE_WAVE";
 }
 
 /// <summary>点数模式规则。默认值为 1.0.0.1051 现行生成算法的参数。</summary>
@@ -479,6 +482,15 @@ public sealed class LevelRewardDefinition
     /// <summary>非 seed 掉落中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel 20，其余沿用包中心 35）。</summary>
     public float? DropOffsetY { get; set; }
 
+    /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
+    public string DropPickupEffect { get; set; } = string.Empty;
+
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 X 偏移；null = 按 Kind 的原版公式（seed=25；shovel=40 = COIN_SHOVEL mWidth 80/2）。</summary>
+    public float? DropPickupOffsetX { get; set; }
+
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel=-20 = mHeight 80/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
+    public float? DropPickupOffsetY { get; set; }
+
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
     public string? Fade { get; set; }
 
@@ -513,6 +525,20 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
     [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind == "shovel" ? 20f : 25f);
     [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind == "shovel" ? 20f : 35f);
+    [JsonIgnore] public string EffectiveDropPickupEffect
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(DropPickupEffect))
+            {
+                var effect = DropPickupEffect.Trim().ToLowerInvariant();
+                return effect == "none" ? string.Empty : effect;
+            }
+            return EffectiveKind switch { "seed" => "seed_packet", "shovel" => "award_pickup_arrow", _ => string.Empty };
+        }
+    }
+    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, _ => EffectiveDropOffsetX });
+    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, _ => EffectiveDropOffsetY - 60f });
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
@@ -641,7 +667,7 @@ public sealed class LevelPresentationDefinition
     public LevelShovelTutorialDefinition? ShovelTutorial { get; set; }
 
     /// <summary>波次开始音效（1-1 教学关为 false）。</summary>
-    public bool WaveStartedSound { get; set; } = true;
+    public bool WaveStartedSound { get; set; } = false;
 
     /// <summary>胜利贴图文件名；空表示使用程序化面板。</summary>
     public string VictoryArt { get; set; } = string.Empty;
@@ -1029,6 +1055,9 @@ public static class LevelVocab
 
     /// <summary>Reward.Fade：White 关卡淡出 / Black 原版便条关卡淡出。</summary>
     public static readonly string[] RewardFades = { "white", "black" };
+
+    /// <summary>Reward.DropPickupEffect：落物落地后原版粒子系统（空=按 Kind 默认）。</summary>
+    public static readonly string[] RewardPickupEffects = { "none", "seed_packet", "award_pickup_arrow" };
 
     public static readonly string[] WaveModes = { "script", "points" };
 

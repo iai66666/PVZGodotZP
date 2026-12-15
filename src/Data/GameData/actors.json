@@ -191,6 +191,16 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow generic branch (GOTY Plant.cpp:3810-3936; EN 1.0.0.1051 FUN_00465680): CHERRY_BOMB is not in the no-shadow list (LILYPAD/STARFRUIT/TANGLE_KELP/SEASHROOM/COBCANNON/SPIKEWEED/SPIKEROCK/GRAVEBUSTER/CATTAIL) and has no special-offset branch, so daytime IMAGE_PLANTSHADOW is drawn as cel-centre-scaled top-left (mX-3, mY+51), scale 1.0, before the body (actor-local z=0). Same standard ActorShadow template as P_01/P_02."
+      },
+
       "reanim": {
         "body": "CherryBomb",
         "head": "",
@@ -256,6 +266,16 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "Plant::DrawShadow generic branch (GOTY Plant.cpp:3810-3936; EN 1.0.0.1051 FUN_00465680): WALL_NUT is not in the no-shadow list and only TALLNUT (offsetY 54, scale 1.3) / GIANT_WALLNUT have special branches, so WALL_NUT uses daytime IMAGE_PLANTSHADOW at (mX-3, mY+51), scale 1.0, before the body (actor-local z=0). Same standard ActorShadow template as P_01/P_02."
+      },
+
       "reanim": {
         "body": "Wallnut",
         "head": "",
@@ -313,9 +333,36 @@
         "particle": "wallnut_eat_small",
         "emitterOffsetX": 37,
         "emitterOffsetY": 40,
-        "particleZIndex": 44,
-        "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
+            "particleZIndex": 44,
+            "evidence": "Zombie::AnimateChewSound (PvZ-Portable Zombie.cpp:4863-4866): target Wallnut/Tallnut/PumpkinShell -> FOLEY_CHOMP_SOFT (chompsoft.ogg, pitchRange 4). AnimateChewEffect (:4901-4934): target Wallnut/Tallnut -> AddPvzpParticle(mPosX+37, mPosY+40+mBodyY, makeRenderOrder(RENDER_LAYER_PROJECTILE,row,0), PARTICLE_WALLNUT_EAT_SMALL). Actor coordinates: actor.X=mPosX, actor.Y=mPosY (reanim origin, rowTop-40), bodyY=0 for the plain zombie -> emitter = eater actor origin + (37, 40). Timed events at eat reanim normalized .14/.68 (WalkerComponent)."
       },
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 1000,
+        "initialDelayJitterTicks": 1000,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "repeatDelayMinTicks": 1000,
+        "repeatDelayJitterTicks": 1000,
+        "attachTrack": "anim_face",
+        "hideTrackPrefix": "anim_eye",
+        "clips": [
+          {
+            "animation": "anim_blink_twitch",
+            "weight": 1
+          },
+          {
+            "animation": "anim_blink_twice",
+            "weight": 6
+          },
+          {
+            "animation": "anim_blink_thrice",
+            "weight": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize Wallnut branch mBlinkCountdown=1000+Rand(1000) (GOTY Plant.cpp:289-292); UpdateBlink/EN 0x464410 decrements each 100Hz tick, at 0 calls DoBlink/EN 0x464230 (ghidra_s1314_plant2.txt:228-269): countdown=400+Rand(400), then nut family {WALLNUT seed3, TALLNUT 0x17, 0x31, 0x32} countdown=1000+Rand(1000), then AttachBlinkAnim/EN FUN_00463f30 (ghidra_s1314_plants.txt:4045-4158): hit=Rand(10), hit<1 && anim_blink_twitch exists -> anim_blink_twitch (17..21, 5f), else hit<7 -> anim_blink_twice (23..29, 7f), else anim_blink_thrice (31..41, 11f); clip plays at DAT_0067967c=15.0 fps, loop type 5=PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD, attached to body anim_face track, hides anim_eye prefix while running. Wallnut is not suppressed at any cracked stage (only TALLNUT+CRACKED2 returns in DoBlink). Body keeps anim_idle 0..16 at its own rate (12fps base / 0.1fps while eaten); blink layer is a separate attached reanim at 15fps and follows the body anim_face track delta."
+      },
+
       "components": [
         {
           "type": "health"
@@ -2197,6 +2244,55 @@
           39.900002,
           40.0
         ],
+        "alternativeGroundX": [
+          -9.800000190734863,
+          -8.5,
+          -7.300000190734863,
+          -6.0,
+          -4.699999809265137,
+          -3.4000000953674316,
+          -2.0999999046325684,
+          -0.8999999761581421,
+          0.30000001192092896,
+          1.600000023841858,
+          2.799999952316284,
+          4.099999904632568,
+          5.400000095367432,
+          6.699999809265137,
+          8.0,
+          9.199999809265137,
+          10.5,
+          10.600000381469727,
+          10.699999809265137,
+          10.699999809265137,
+          10.800000190734863,
+          10.800000190734863,
+          10.899999618530273,
+          11.0,
+          12.800000190734863,
+          14.5,
+          16.299999237060547,
+          18.100000381469727,
+          19.899999618530273,
+          21.600000381469727,
+          23.399999618530273,
+          25.200000762939453,
+          27.0,
+          28.799999237060547,
+          30.5,
+          32.29999923706055,
+          34.0,
+          35.900001525878906,
+          37.599998474121094,
+          39.400001525878906,
+          39.5,
+          39.5,
+          39.599998474121094,
+          39.79999923706055,
+          39.900001525878906,
+          39.900001525878906,
+          40.0
+        ],
         "plantedRanges": [
           {
             "startFrame": 61,
@@ -2208,8 +2304,8 @@
           }
         ],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -2566,6 +2662,55 @@
           39.900002,
           40.0
         ],
+        "alternativeGroundX": [
+          -9.800000190734863,
+          -8.5,
+          -7.300000190734863,
+          -6.0,
+          -4.699999809265137,
+          -3.4000000953674316,
+          -2.0999999046325684,
+          -0.8999999761581421,
+          0.30000001192092896,
+          1.600000023841858,
+          2.799999952316284,
+          4.099999904632568,
+          5.400000095367432,
+          6.699999809265137,
+          8.0,
+          9.199999809265137,
+          10.5,
+          10.600000381469727,
+          10.699999809265137,
+          10.699999809265137,
+          10.800000190734863,
+          10.800000190734863,
+          10.899999618530273,
+          11.0,
+          12.800000190734863,
+          14.5,
+          16.299999237060547,
+          18.100000381469727,
+          19.899999618530273,
+          21.600000381469727,
+          23.399999618530273,
+          25.200000762939453,
+          27.0,
+          28.799999237060547,
+          30.5,
+          32.29999923706055,
+          34.0,
+          35.900001525878906,
+          37.599998474121094,
+          39.400001525878906,
+          39.5,
+          39.5,
+          39.599998474121094,
+          39.79999923706055,
+          39.900001525878906,
+          39.900001525878906,
+          40.0
+        ],
         "plantedRanges": [
           {
             "startFrame": 61,
@@ -2577,8 +2722,8 @@
           }
         ],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -3136,8 +3281,8 @@
         ],
         "plantedRanges": [],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -3282,8 +3427,8 @@
         ],
         "plantedRanges": [],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -3426,6 +3571,55 @@
           39.900002,
           40.0
         ],
+        "alternativeGroundX": [
+          -9.800000190734863,
+          -8.5,
+          -7.300000190734863,
+          -6.0,
+          -4.699999809265137,
+          -3.4000000953674316,
+          -2.0999999046325684,
+          -0.8999999761581421,
+          0.30000001192092896,
+          1.600000023841858,
+          2.799999952316284,
+          4.099999904632568,
+          5.400000095367432,
+          6.699999809265137,
+          8.0,
+          9.199999809265137,
+          10.5,
+          10.600000381469727,
+          10.699999809265137,
+          10.699999809265137,
+          10.800000190734863,
+          10.800000190734863,
+          10.899999618530273,
+          11.0,
+          12.800000190734863,
+          14.5,
+          16.299999237060547,
+          18.100000381469727,
+          19.899999618530273,
+          21.600000381469727,
+          23.399999618530273,
+          25.200000762939453,
+          27.0,
+          28.799999237060547,
+          30.5,
+          32.29999923706055,
+          34.0,
+          35.900001525878906,
+          37.599998474121094,
+          39.400001525878906,
+          39.5,
+          39.5,
+          39.599998474121094,
+          39.79999923706055,
+          39.900001525878906,
+          39.900001525878906,
+          40.0
+        ],
         "plantedRanges": [
           {
             "startFrame": 61,
@@ -3437,8 +3631,8 @@
           }
         ],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -3573,8 +3767,8 @@
         ],
         "plantedRanges": [],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
@@ -3861,8 +4055,8 @@
         ],
         "plantedRanges": [],
         "scale": 1.0,
-        "pixelsPerUnit": 2.127659574468085,
-        "evidence": "Zombie::UpdateAnimSpeed: animRate=mVelX*(frameCount/distance)*47/scale; UpdateWalking moves from the same _ground cursor; planted windows stop X"
+        "pixelsPerUnit": 1.0,
+        "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",

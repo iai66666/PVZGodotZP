@@ -114,7 +114,8 @@
     },
     "hugeWave": {
       "warningTicks": 750,
-      "triggerAtCountdown": 5
+      "triggerAtCountdown": 5,
+      "warningTextKey": "ADVICE_HUGE_WAVE"
     },
     "healthAdvance": {
       "minFraction": 0.5,

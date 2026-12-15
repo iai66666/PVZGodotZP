@@ -214,7 +214,8 @@
     },
     "hugeWave": {
       "warningTicks": 750,
-      "triggerAtCountdown": 5
+      "triggerAtCountdown": 5,
+      "warningTextKey": "ADVICE_HUGE_WAVE"
     },
     "healthAdvance": {
       "minFraction": 0.5,
@@ -425,6 +426,7 @@
     "money": 0,
     "dropTexture": "Shovel_hi_res.png",
     "dropScale": 0.5,
+    "dropPickupEffect": "award_pickup_arrow",
     "fade": "white",
     "awardMusic": "zen_garden",
     "awardTitleKey": "GOT_SHOVEL",

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Presentation.Actors;
 
@@ -20,6 +21,13 @@ public sealed partial class PlantActor : Actor
     private float _idleSpeed = 1f;
     private bool _eatenSlowdownActive;
     private int _feedbackOrdinal;
+    // r24-blink: generic idle blink (Plant::DoBlink / AttachBlinkAnim / UpdateBlink).
+    private PlantBlinkState? _blink;
+    private BlinkDefinition? _blinkDefinition;
+    private ReanimPlayer? _blinkPlayer;
+    private string _blinkAttachTrack = string.Empty;
+    private int _blinkBaseFrame;
+    private readonly List<string> _blinkHiddenTracks = new();
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
@@ -33,6 +41,7 @@ public sealed partial class PlantActor : Actor
         _eatenSlowdownActive = false;
         _feedbackOrdinal = 0;
         RegisterHealthStageAliases();
+        InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
         {
             StartFuseAnimation(fuse);
@@ -93,6 +102,7 @@ public sealed partial class PlantActor : Actor
         if (!State.IsAlive || State.RemoveRequested ||
             State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
+            EndBlinkLayer();
             Sprite.SetShadowVisible(false);
             Sprite.Visible = false;
             return;
@@ -104,10 +114,15 @@ public sealed partial class PlantActor : Actor
             ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
             : 0f;
         Sprite.SetExtraAdditive(flashGray);
+        // Plant::UpdateReanimColor -> PropogateColorToAttachments: the attached blink reanim
+        // receives the same eaten-flash additive strength as the body.
+        ApplyBlinkFlash(flashGray);
 
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
         ApplyHealthStage();
+        if (_blinkPlayer is not null)
+            UpdateBlinkLayerPose();
 
         // In-play fused plants show the fuse clip for their whole short life; the component
         // removes them on the detonation tick (DoSpecial -> Die). Never restart anim_idle here.
@@ -322,6 +337,159 @@ public sealed partial class PlantActor : Actor
         }
         return node;
     }
+
+    // ------------------------------------------------------------ r24-blink (generic idle blink)
+
+    private void InitializeBlink()
+    {
+        EndBlinkLayer();
+        _blink = null;
+        _blinkDefinition = null;
+        _blinkAttachTrack = string.Empty;
+        var definition = State.Definition.Blink;
+        var sprite = Sprite;
+        var bodyDefinition = sprite?.BodyDefinition;
+        if (definition is null || sprite is null || bodyDefinition is null)
+            return;
+        if (State.IsPreview)
+            return; // previews keep a still idle body; blink is advanced only by the 100 Hz simulation tick
+        var frames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var clip in definition.Clips)
+        {
+            // Original TrackExists(aTrackToPlay): clips absent from the body reanim are skipped.
+            var animation = bodyDefinition.FindAnimation(clip.Animation);
+            if (animation is not null && animation.FrameCount > 0)
+                frames[clip.Animation] = animation.FrameCount;
+        }
+        if (frames.Count == 0)
+            return;
+        // Local deterministic stream seeded from the actor handle: presentation never consumes
+        // the shared wave/board RNG (same policy as fuse rate / eaten resume rate).
+        var seed = unchecked((uint)State.Handle * 2654435761u + 0xB11B1u);
+        _blink = new PlantBlinkState(definition, seed, frames);
+        _blinkDefinition = definition;
+        _blinkAttachTrack = string.IsNullOrWhiteSpace(definition.AttachTrack) ? "anim_face" : definition.AttachTrack;
+        _blinkBaseFrame = bodyDefinition.FindAnimation(sprite.Visual?.BodyIdle ?? "anim_idle")?.StartFrame ?? 0;
+    }
+
+    /// <summary>
+    /// Plant::UpdateBlink (GOTY Plant.cpp:3067-3089) on the fixed 100 Hz simulation clock:
+    /// an active blink clip progresses/ends first, then the countdown decrements and fires
+    /// DoBlink at zero. Sleeping plants freeze the countdown (mIsAsleep early return).
+    /// Runs after Actor.Tick's SyncVisualFrame; layer start/stop is applied immediately.
+    /// </summary>
+    protected override void OnSimulationTick()
+    {
+        if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
+            return;
+        if (State.Sleeping && !_blink.Active)
+            return;
+        var wasActive = _blink.Active;
+        var wasAnimation = _blink.ActiveAnimation;
+        _blink.Step();
+        if (_blink.Active)
+        {
+            if (!wasActive || !string.Equals(wasAnimation, _blink.ActiveAnimation, StringComparison.Ordinal))
+                StartBlinkLayer(_blink.ActiveAnimation, _blink.ActiveFrames);
+            UpdateBlinkLayerPose();
+        }
+        else if (wasActive)
+        {
+            EndBlinkLayer();
+        }
+    }
+
+    /// <summary>
+    /// Plant::DoBlink -> AttachBlinkAnim: a separate reanim instance plays the chosen blink
+    /// clip once at 15 fps with the full last frame (anim_blink_twitch 17..21 / twice 23..29 /
+    /// thrice 31..41 in Wallnut.json) and is attached to the body's anim_face track. The
+    /// overlay is body anim_face current transform * inverse(base pose) — the original
+    /// GetAttachmentOverlayMatrix, same contract as the existing Head attachments.
+    /// The body keeps its idle clip (0..16) and its CRACKED1/2 image override untouched.
+    /// </summary>
+    private void StartBlinkLayer(string animation, int frames)
+    {
+        _ = frames;
+        var sprite = Sprite;
+        var definition = _blinkDefinition;
+        if (sprite is null || sprite.Body is null || sprite.BodyDefinition is not { } bodyDefinition || definition is null)
+            return;
+        EndBlinkLayer();
+        var fps = MathF.Max(0.001f, bodyDefinition.Fps);
+        var player = new ReanimPlayer
+        {
+            Name = "Blink",
+            AutoAdvance = false,
+            ZIndex = 1,
+        };
+        player.Configure(bodyDefinition, animation, loop: false, speed: definition.RateFps / fps);
+        player.AutoAdvance = false;
+        sprite.AddChild(player);
+        _blinkPlayer = player;
+        HideBlinkPrefix(definition.HideTrackPrefix);
+        ApplyBlinkFlash(CurrentFlashStrength());
+        UpdateBlinkLayerPose();
+    }
+
+    private float CurrentFlashStrength() =>
+        State.EatenFlashCountdown > 0 ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f : 0f;
+
+    private void ApplyBlinkFlash(float strength)
+    {
+        if (_blinkPlayer is not null && GodotObject.IsInstanceValid(_blinkPlayer))
+            _blinkPlayer.SetExtraAdditive(strength);
+    }
+
+    /// <summary>FULL_LAST_FRAME_AND_HOLD cursor: elapsedTicks * rate / 100 in frames.</summary>
+    private void UpdateBlinkLayerPose()
+    {
+        if (_blink is null || _blinkPlayer is null || !GodotObject.IsInstanceValid(_blinkPlayer) || Sprite?.Body is not { } body)
+            return;
+        var frames = Math.Max(1f, _blink.ActiveFrames);
+        var localFrame = Mathf.Clamp(_blink.ActiveLocalFrame, 0f, frames - 0.0001f);
+        _blinkPlayer.SeekFramePosition(localFrame);
+        _blinkPlayer.OverlayTransform = body.HasTrack(_blinkAttachTrack)
+            ? body.GetAttachOverlayTransform(_blinkAttachTrack, _blinkBaseFrame)
+            : Transform2D.Identity;
+    }
+
+    private void HideBlinkPrefix(string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix) || Sprite?.Body is not { } body || Sprite.BodyDefinition is not { } definition)
+            return;
+        foreach (var track in definition.Tracks)
+        {
+            if (!track.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (body.HiddenTracks.Add(track.Name))
+                _blinkHiddenTracks.Add(track.Name);
+        }
+    }
+
+    /// <summary>Plant::EndBlink: remove the attached blink reanim and restore the hidden eye tracks.</summary>
+    private void EndBlinkLayer()
+    {
+        if (_blinkHiddenTracks.Count > 0 && Sprite?.Body is { } body)
+        {
+            foreach (var track in _blinkHiddenTracks)
+                body.HiddenTracks.Remove(track);
+            _blinkHiddenTracks.Clear();
+        }
+        if (_blinkPlayer is not null)
+        {
+            if (GodotObject.IsInstanceValid(_blinkPlayer))
+            {
+                _blinkPlayer.GetParent()?.RemoveChild(_blinkPlayer);
+                _blinkPlayer.QueueFree();
+            }
+            _blinkPlayer = null;
+        }
+    }
+
+    /// <summary>Acceptance view: the currently attached blink overlay player, or null when not blinking.</summary>
+    public ReanimPlayer? BlinkLayer => _blinkPlayer;
+    /// <summary>Acceptance view: the blink scheduler (null for plants without blink data or previews).</summary>
+    public PlantBlinkState? BlinkState => _blink;
 
     public override void OnShot()
     {

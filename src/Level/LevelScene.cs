@@ -4055,24 +4055,32 @@ public partial class LevelScene : Control
         return SeedPacketArrowBobPixels * (3f * f * f - 2f * f * f * f);
     }
 
-    /// <summary>Coin::UpdateFall: AddTodParticle(mPosX + mWidth/2, mPosY + mHeight/2 − 60, 0, PARTICLE_SEED_PACKET).</summary>
+    /// <summary>Coin::Update landing anchor: AddTodParticle(mPosX + mWidth/2, mPosY + mHeight/2 − 60, 0, effect).</summary>
     private static Vector2 SeedPacketPickupOrigin(float packetX, float packetY) =>
         new(packetX + SeedPacketWidth * 0.5f, packetY + SeedPacketHeight * 0.5f - 60f);
 
-    /// <summary>SeedPacket particle is attached when the reward packet lands and detached on Collect.</summary>
-    private bool SeedPacketPickupParticleVisible =>
+    /// <summary>Native pickup particle systems are attached to the landing coin and detached immediately on Collect (Coin::Collect 0x43244a..0x43246b).</summary>
+    private bool LevelAwardPickupEffectVisible =>
         _runtime.LevelAwardActive && _runtime.LevelAwardLanded && !_runtime.LevelAwardCollecting;
+
+    /// <summary>Legacy r12 name retained: seed packets use PARTICLE_SEED_PACKET while landed and not collecting.</summary>
+    private bool SeedPacketPickupParticleVisible => LevelAwardPickupEffectVisible;
+
+    /// <summary>Data-driven landing pickup system anchor (relative to the coin top-left) from Reward defaults/overrides.</summary>
+    private static Vector2 LevelAwardPickupOrigin(float packetX, float packetY, LevelRewardDefinition? reward) =>
+        new(packetX + (reward?.EffectiveDropPickupOffsetX ?? SeedPacketWidth * 0.5f),
+            packetY + (reward?.EffectiveDropPickupOffsetY ?? (SeedPacketHeight * 0.5f - 60f)));
 
     /// <summary>Native SeedPacket.xml (both emitters flags 24 = SYSTEM_LOOPS | PARTICLE_LOOPS):
     ///   emitter 0 DownArrow.png 32×26 centered on the system origin, RGB(1,.9,.4), alpha 1,
     ///     scale 1, particleDuration 40 → POSITION y 0→10→0, loops every 40 ticks.
     ///   emitter 1 SeedPacketGlow.png 120×145 centered at origin+(0,62) (emitterOffsetY 62),
     ///     white alpha 1, scale 1, particleDuration 100, behind/around the packet card.</summary>
-    private void DrawSeedPacketPickupParticle(CanvasItem canvas, float x, float y)
+    private void DrawSeedPacketPickupParticle(CanvasItem canvas, float x, float y, LevelRewardDefinition? reward = null)
     {
-        if (!SeedPacketPickupParticleVisible)
+        if (!LevelAwardPickupEffectVisible)
             return;
-        var origin = SeedPacketPickupOrigin(x, y);
+        var origin = LevelAwardPickupOrigin(x, y, reward);
         // SeedPacket.xml emitter order: 0 = DownArrow, 1 = SeedPacketGlow (glow drawn after arrow).
         var arrow = _assets.Texture("DownArrow.png");
         if (arrow != null)
@@ -4094,6 +4102,61 @@ public partial class LevelScene : Control
         }
     }
 
+    // ---- local 1.0.0.1051: PARTICLE_AWARD_PICKUP_ARROW (0x5c, AwardPickupArrow.xml) ----
+    public const int AwardPickupGlowDurationTicks = 100;
+    public const int AwardPickupArrowDurationTicks = 40;
+    public const float AwardPickupGlowOffsetY = 62f;
+
+    /// <summary>Original non-seed/non-money level-award pickup effect (Coin::Update 0x430ccc..0x430ce4 picks 0x5c).
+    /// AwardPickupArrow.xml has two looping emitters (flags 24, spawnMinActive 1), drawn in emitter list order:
+    ///   0: AwardPickupGlow.png 176×176 at system origin+(0,62), white alpha 1 scale 1, particleDuration 100 (no pulse/fade);
+    ///   1: DownArrow.png 32×26 at system origin, tint (1,.9,.4), particleDuration 40, POSITION y 0→10→0.
+    /// The particle system is created on landing at coin+(mWidth/2,mHeight/2−60) with renderOrder 0, then attached.
+    /// For COIN_SHOVEL (type 9) mWidth=mHeight=80 → system origin coin+(40,−20), glow centre coin+(40,42).
+    /// Coin::Draw draws its attachment BEFORE the coin body, so both are behind the drop. Collect detaches 0x5c.</summary>
+    private void DrawAwardPickupArrowParticle(CanvasItem canvas, float x, float y, LevelRewardDefinition? reward)
+    {
+        if (!LevelAwardPickupEffectVisible)
+            return;
+        var origin = LevelAwardPickupOrigin(x, y, reward);
+        // Emitter 0: AwardPickupGlow. Normal blend, fully opaque texture alpha; system loops every 100 ticks.
+        var glow = _assets.Texture("AwardPickupGlow.png");
+        if (glow != null)
+        {
+            var gw = glow.GetWidth();
+            var gh = glow.GetHeight();
+            var gc = origin + new Vector2(0f, AwardPickupGlowOffsetY);
+            canvas.DrawTextureRect(glow, new Rect2(gc.X - gw * 0.5f, gc.Y - gh * 0.5f, gw, gh),
+                false, Colors.White);
+        }
+        // Emitter 1: DownArrow, same 40-tick bob/tint as SeedPacket.xml.
+        var arrow = _assets.Texture("DownArrow.png");
+        if (arrow != null)
+        {
+            var aw = arrow.GetWidth();
+            var ah = arrow.GetHeight();
+            var ac = origin + new Vector2(0f, SeedPacketArrowBobOffset(_runtime.LevelAwardLandedTicks));
+            canvas.DrawTextureRect(arrow, new Rect2(ac.X - aw * 0.5f, ac.Y - ah * 0.5f, aw, ah),
+                false, SeedPacketArrowTint);
+        }
+    }
+
+    /// <summary>Draws the Reward data-selected landing pickup system. No level-id branches.</summary>
+    private void DrawLevelAwardPickupEffect(CanvasItem canvas, float x, float y, LevelRewardDefinition? reward)
+    {
+        if (!LevelAwardPickupEffectVisible || reward == null)
+            return;
+        switch (reward.EffectiveDropPickupEffect)
+        {
+            case "seed_packet":
+                DrawSeedPacketPickupParticle(canvas, x, y, reward);
+                break;
+            case "award_pickup_arrow":
+                DrawAwardPickupArrowParticle(canvas, x, y, reward);
+                break;
+        }
+    }
+
     private void DrawAward(CanvasItem canvas)
     {
         if (!_runtime.LevelAwardActive)
@@ -4108,6 +4171,8 @@ public partial class LevelScene : Control
             _awardParticles.DrawNormalFlashes(canvas, _runtime.Tick,
                 LevelAwardPacketCenter(x, y), _assets.Texture("AwardGlow.png"));
         var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+        // Coin::Draw: attachment particle systems are painted before the coin/drop image (same render layer).
+        DrawLevelAwardPickupEffect(canvas, x, y, reward);
         if (reward is { EffectiveKind: not "seed" })
         {
             var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
@@ -4118,12 +4183,6 @@ public partial class LevelScene : Control
             canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
             return;
         }
-
-        // r12: native PARTICLE_SEED_PACKET (SeedPacket.xml) — bouncing yellow DownArrow +
-        // SeedPacketGlow above/around the reward packet while it is landed and waiting to
-        // be picked up. Coin::Collect detaches the whole system (no arrow when collecting,
-        // and never on the AwardScreen page).
-        DrawSeedPacketPickupParticle(canvas, x, y);
 
         var w = SeedPacketWidth * scale;
         var h = SeedPacketHeight * scale;
@@ -4445,12 +4504,9 @@ public partial class LevelScene : Control
         }
 
         var hintBand = _definition.Presentation?.HintBand;
-        if (hintBand != null && _fontHint != null)
+        if (hintBand != null && _fontHint != null &&
+            !(hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0))
         {
-            if (hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0)
-            {
-                return;
-            }
             canvas.DrawRect(new Rect2(0, hintBand.Y, ReferenceWidth, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
             var hintKey = _runtime.TutorialStage != LevelTutorialStage.None
                 ? _runtime.TutorialHintKey
@@ -4473,6 +4529,70 @@ public partial class LevelScene : Control
                 new Vector2(400, hintBand.Y + hintBand.Height / 2f), 0.8f,
                 new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
         }
+
+        DrawHugeWaveWarning(canvas);
+    }
+
+    // MessageWidget::Draw MESSAGE_STYLE_HUGE_WAVE (PvZ-Portable MessageWidget.cpp): centered at
+    // board x=400, baseline aPosY=330 with FONT_HOUSEOFTERROR28 (ascent 41), fill (255,0,0).
+    // Shown only while the data-driven huge-wave warning countdown is active (750 ticks default);
+    // cleared at countdown 0, same as Board::UpdateZombieSpawning ClearAdvice(ADVICE_HUGE_WAVE).
+    private static readonly Color HugeWaveWarningColor = new(1f, 0f, 0f, 1f);
+    private const float HugeWaveWarningCenterX = 400f;
+    private const float HugeWaveWarningBaselineY = 330f;
+    private const float HugeWaveWarningAscent = 41f;
+    private const float HugeWaveWarningCnOffsetX = -140f;
+    private const string HugeWaveWarningFallbackEn = "A HUGE WAVE OF ZOMBIES IS APPROACHING!";
+    private const string HugeWaveWarningFallbackZh = "一大波僵尸正在接近！";
+
+    /// <summary>Flag/huge-wave warning message (ADVICE_HUGE_WAVE by default), driven by waves.hugeWave.warningTextKey.</summary>
+    private void DrawHugeWaveWarning(CanvasItem canvas)
+    {
+        if (!_runtime.HugeWaveWarningActive)
+            return;
+        var key = _runtime.HugeWaveWarningTextKey;
+        if (string.IsNullOrWhiteSpace(key))
+            return;
+        var text = _loc.Text(key, HugeWaveWarningFallbackEn);
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        if (_loc.IsChinese && IsBakedWarningGlyph(text))
+        {
+            // CN LawnStrings stores U+0001 here: HouseofTerror28 bakes the whole 288x39 line
+            // (white fill + black outline). Draw that original art red-modulated at the same
+            // anchor as the CN font glyph (xoffset -140, yoffset -41 relative to baseline 330).
+            var baked = _assets.Texture("locale/cn_shared/images/HugeWaveAdvice_cn.png");
+            if (baked != null)
+            {
+                var height = baked.GetHeight();
+                var top = HugeWaveWarningBaselineY - HugeWaveWarningAscent;
+                canvas.DrawTextureRect(baked,
+                    new Rect2(HugeWaveWarningCenterX + HugeWaveWarningCnOffsetX, top, baked.GetWidth(), height),
+                    false, HugeWaveWarningColor);
+                return;
+            }
+            text = HugeWaveWarningFallbackZh;
+        }
+        if (_loc.IsChinese)
+        {
+            var cnFont = _assets.Font("cn36") ?? _assets.Font("cn24b") ?? _loc.HintFont ?? _fontHint;
+            DrawFontBaselineCenteredWithOutline(canvas, cnFont, text, HugeWaveWarningCenterX,
+                HugeWaveWarningBaselineY, 1f, HugeWaveWarningColor, Colors.Black, 2);
+            return;
+        }
+        var font = _assets.Font("HouseofTerror28") ?? _fontHint;
+        DrawFontBaselineCentered(canvas, font, text, HugeWaveWarningCenterX, HugeWaveWarningBaselineY, 1f,
+            HugeWaveWarningColor);
+    }
+
+    private static bool IsBakedWarningGlyph(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch != '\u0001' && ch != '\uE001' && !char.IsWhiteSpace(ch))
+                return false;
+        }
+        return text.Length > 0;
     }
 
     /// <summary>SeedBank::Draw: red while mOutOfMoneyCounter &gt; 0 and counter%20 &lt; 10.</summary>
@@ -5473,6 +5593,13 @@ public partial class LevelScene : Control
         var sawFinalWaveBanner = false;
         var finalWaveBannerPeakAge = -1;
         var finalWaveBannerFrameAt96 = false;
+        var sawHugeWarning12 = false;
+        var hugeWarningFirstBattleTick12 = -1;
+        var hugeWarningLastBattleTick12 = -1;
+        var hugeWarningTicks12 = 0;
+        var hugeWarningStartCountdown12 = -1;
+        var hugeWarningKey12 = string.Empty;
+        var hugeWarningEnded12 = false;
         // r22-wavetiming: observe the post-SpawnWave state (new _waveIndex/threshold/countdown)
         // at the exact Step of each transition. Zombie-only spawn requests give the wave sizes
         // without including AutoDemo's plant requests.
@@ -5483,6 +5610,22 @@ public partial class LevelScene : Control
         while (_runtime.Phase == LevelPhase.Battle && simGuard++ < 300000)
         {
             _runtime.Step();
+            if (_runtime.HugeWaveWarningActive)
+            {
+                if (!sawHugeWarning12)
+                {
+                    sawHugeWarning12 = true;
+                    hugeWarningFirstBattleTick12 = _runtime.BattleTick;
+                    hugeWarningStartCountdown12 = _runtime.HugeWaveCountdown;
+                    hugeWarningKey12 = _runtime.HugeWaveWarningTextKey;
+                }
+                hugeWarningLastBattleTick12 = _runtime.BattleTick;
+                hugeWarningTicks12++;
+            }
+            else if (sawHugeWarning12)
+            {
+                hugeWarningEnded12 = true;
+            }
             if (_runtime.WaveIndex != trackedWave12)
             {
                 var zombieRequests12 = _bridge.SpawnRequests.Count(request =>
@@ -5554,6 +5697,15 @@ public partial class LevelScene : Control
             wave12PreFlagOk);
         Check("r22-wavetiming 1-2 waves 0..3 and post-flag wave5 index5 use normal threshold/countdown (not 4500/0)",
             wave12NormalOk);
+        Check("r23 flag-wave warning text: ADVICE_HUGE_WAVE data key active exactly 750 ticks before final flag wave, then hides",
+            sawHugeWarning12 && hugeWarningKey12 == "ADVICE_HUGE_WAVE" &&
+            hugeWarningStartCountdown12 == 750 && hugeWarningTicks12 == 750 &&
+            hugeWarningLastBattleTick12 - hugeWarningFirstBattleTick12 == 749 &&
+            hugeWarningEnded12 && !_runtime.HugeWaveWarningActive &&
+            _plan.Waves.IsFlagWave(5) && waveSpawns12.Count == 6 &&
+            waveSpawns12[5].BattleTick - hugeWarningFirstBattleTick12 == 751);
+        Check("r23 flag-wave warning keeps hugewave sound at huge==725 (one persistent cue)",
+            _runtime.HugeWaveCueCount == 1 && _audio.CueLog.Contains("persistent:hugewave"));
         Check("12 award packet is CHERRY_BOMB and native AwardScreen/pose are live",
             _runtime.LevelAwardSeedId == "CHERRY_BOMB" && AwardSeedId == "CHERRY_BOMB" &&
             _audio.AwardMusicPlayCount >= 1 &&
@@ -6323,6 +6475,23 @@ public partial class LevelScene : Control
             SeedPacketArrowBobOffset(30) < SeedPacketArrowBobOffset(20) &&
             SeedPacketArrowBobOffset(39) < SeedPacketArrowBobOffset(30) &&
             SeedPacketArrowTint == new Color(1f, 0.9f, 0.4f, 1f));
+        var r24ShovelReward = new LevelRewardDefinition { Kind = "shovel" };
+        var r24SeedReward = new LevelRewardDefinition { Kind = "seed", SeedId = "WALL_NUT", Seeds = { "WALL_NUT" } };
+        var r24ShovelOrigin = LevelAwardPickupOrigin(100f, 200f, r24ShovelReward);
+        var r24AwardGlow = _assets.Texture("AwardPickupGlow.png");
+        Check("r24 AwardPickupArrow (0x5c) data: shovel→award_pickup_arrow, anchor coin+(40,−20), glow centre +(40,+42)",
+            r24ShovelReward.EffectiveDropPickupEffect == "award_pickup_arrow" &&
+            r24ShovelOrigin == new Vector2(140f, 180f) &&
+            r24ShovelOrigin + new Vector2(0f, AwardPickupGlowOffsetY) == new Vector2(140f, 242f) &&
+            r24SeedReward.EffectiveDropPickupEffect == "seed_packet" &&
+            r24SeedReward.EffectiveDropPickupOffsetX == 25f && r24SeedReward.EffectiveDropPickupOffsetY == -25f &&
+            new LevelRewardDefinition { Kind = "trophy" }.EffectiveDropPickupEffect == string.Empty);
+        Check("r24 AwardPickupArrow assets/emitters: AwardPickupGlow 176x176 loop100 offsetY62 then DownArrow 32x26 loop40 tint(1,.9,.4)",
+            r24AwardGlow != null && r24AwardGlow.GetSize() == new Vector2(176, 176) &&
+            r12Arrow != null && r12Arrow.GetSize() == new Vector2(32, 26) &&
+            AwardPickupGlowDurationTicks == 100 && AwardPickupArrowDurationTicks == 40 &&
+            AwardPickupGlowDurationTicks == SeedPacketGlowDurationTicks &&
+            AwardPickupArrowDurationTicks == SeedPacketArrowDurationTicks && AwardPickupGlowOffsetY == 62f);
         // User rule: the victory packet must not lock input. Click a sun while the
         // packet is active; the click must collect the sun (not return early).
         _runtime.SpawnSun(25, 300f, 500f);
@@ -6334,6 +6503,9 @@ public partial class LevelScene : Control
             _runtime.LevelAwardCollecting);
         Check("r12 SeedPacket arrow/glow detaches on Collect (collecting draws only Award.xml pickup)",
             !SeedPacketPickupParticleVisible && _runtime.LevelAwardCollecting);
+        Check("r24 landing pickup attachment visibility is shared: hidden on Collect",
+            !LevelAwardPickupEffectVisible && _runtime.LevelAwardCollecting &&
+            _runtime.Phase == LevelPhase.Battle);
         UpdateAwardParticles();
         Check("award pickup spawns STARBURST + AwardRay particles",
             _awardParticles != null && _awardEffectStarted &&

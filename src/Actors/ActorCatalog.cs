@@ -201,6 +201,16 @@ public sealed class ActorCatalog
             {
                 _warnings.Add($"{actor.Id} ({actor.LegacyId}) is data-only but has a visual mapping; visual fidelity is TODO.");
             }
+            // r24-shadow guard (user feedback: CherryBomb/Wall-nut shipped without shadows):
+            // every implemented plant that draws a body reanim must declare its Plant::DrawShadow
+            // data (generic template: plantshadow.png, offsetX -3, offsetY 51, scale 1, local z 0;
+            // source-specific offsets or an explicit no-shadow species are data too). Non-blocking
+            // warning so the legacy implemented plants can be migrated one at a time.
+            if (actor.Kind == ActorKind.Plant && actor.Status == ActorImplementationStatus.Implemented &&
+                actor.Reanim is not null && actor.Shadow is null)
+            {
+                _warnings.Add($"{actor.Id} ({actor.LegacyId}) is an implemented plant with a reanim but declares no shadow; add the generic Plant::DrawShadow template (plantshadow.png, offsetX -3, offsetY 51, scale 1, z 0) or its source-specific variant.");
+            }
         }
 
         if (errors.Count > 0)
@@ -312,6 +322,26 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} chewFeedback.soundCue must not be empty.");
             if (chew.Particle.Length > 0 && !ParticleCatalog.TryGet(chew.Particle, out _))
                 errors.Add($"{actor.Id} chewFeedback references unknown particle '{chew.Particle}'.");
+        }
+        if (actor.Blink is { } blink)
+        {
+            if (blink.RateFps <= 0f)
+                errors.Add($"{actor.Id} blink.rateFps must be > 0.");
+            if (blink.InitialDelayMinTicks < 0 || blink.InitialDelayJitterTicks < 0 ||
+                blink.PreRollMinTicks < 0 || blink.PreRollJitterTicks < 0 ||
+                blink.RepeatDelayMinTicks < 0 || blink.RepeatDelayJitterTicks < 0)
+                errors.Add($"{actor.Id} blink delay min/jitter values must be >= 0.");
+            if (actor.Reanim is null)
+                errors.Add($"{actor.Id} blink requires a reanim visual.");
+            if (blink.Clips.Count == 0)
+                errors.Add($"{actor.Id} blink must declare at least one clip.");
+            foreach (var clip in blink.Clips)
+            {
+                if (string.IsNullOrWhiteSpace(clip.Animation))
+                    errors.Add($"{actor.Id} blink clip animation must not be empty.");
+                if (clip.Weight <= 0)
+                    errors.Add($"{actor.Id} blink clip '{clip.Animation}' weight must be > 0.");
+            }
         }
     }
 
@@ -484,8 +514,23 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} walk.groundX must contain exactly frameCount samples.");
             if (walk.Distance <= 0f || walk.Scale <= 0f)
                 errors.Add($"{actor.Id} walk.distance/scale must be > 0.");
+            // Original UpdateWalking (0x52AA40 -> GetTrackVelocity 0x4738D0) multiplies the
+            // track delta by 0.01*mAnimRate*mScaleZombie. mAnimRate already contains /scale
+            // in UpdateAnimSpeed (0x52F050), so the data conversion must equal walk.scale
+            // (1.0 for every board-space reanim; the old 100/47 placeholder doubled motion).
+            if (float.IsNaN(walk.PixelsPerUnit) || float.IsInfinity(walk.PixelsPerUnit) || walk.PixelsPerUnit <= 0f)
+                errors.Add($"{actor.Id} walk.pixelsPerUnit must be a positive finite number.");
+            else if (MathF.Abs(walk.PixelsPerUnit - walk.Scale) > 0.0001f)
+                errors.Add($"{actor.Id} walk.pixelsPerUnit ({walk.PixelsPerUnit}) must equal walk.scale ({walk.Scale}); reanim units are board pixels and 47 is rate scaling, not a unit conversion.");
             if (walk.AlternativeGroundX.Count > 0 && walk.AlternativeGroundX.Count != walk.FrameCount)
                 errors.Add($"{actor.Id} walk.alternativeGroundX must contain exactly frameCount samples when present.");
+            // StartWalkAnim chooses anim_walk2 ~50% (and again after a meal). UpdateAnimSpeed
+            // and UpdateWalking both read the playing clip's own _ground, so a declared
+            // alternativeAnimation without its own samples would silently reuse groundX and
+            // desynchronise the planted foot. Fail fast instead of falling back.
+            if (!string.IsNullOrWhiteSpace(walk.AlternativeAnimation) &&
+                walk.AlternativeGroundX.Count != walk.FrameCount)
+                errors.Add($"{actor.Id} walk.alternativeAnimation '{walk.AlternativeAnimation}' requires alternativeGroundX with exactly frameCount samples.");
             if (walk.ForceAlternative &&
                 (string.IsNullOrWhiteSpace(walk.AlternativeAnimation) || walk.AlternativeGroundX.Count != walk.FrameCount))
                 errors.Add($"{actor.Id} walk.forceAlternative requires alternativeAnimation and alternativeGroundX.");

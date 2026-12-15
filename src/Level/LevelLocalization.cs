@@ -60,7 +60,7 @@ public sealed class LevelLocalization
     {
         "NEW_PLANT", "GOT_TROPHY", "GOT_SHOVEL", "FOUND_NOTE", "TROPHY",
         "SHOVEL", "SHOVEL_DESCRIPTION",
-        "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON",
+        "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON", "ADVICE_HUGE_WAVE",
     };
     private readonly StartupLocalization? _startup;
     private readonly string _assetsRoot;

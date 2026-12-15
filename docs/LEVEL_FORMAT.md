@@ -109,6 +109,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `firstCountdown` | int | 必填 | 首波倒计时（tick） |
 | `hugeWave.warningTicks` | int | `750` | 大波预警时长 |
 | `hugeWave.triggerAtCountdown` | int | `5` | 倒计时走到该值时触发预警 |
+| `hugeWave.warningTextKey` | string | `"ADVICE_HUGE_WAVE"` | 预警期间 HUD 文案本地化 key；空串 = 不显示文字；校验为 1..64 位 `A-Z0-9_`（字母开头） |
 | `healthAdvance.*` | object | 见下 | 血量阈值提前推进（仅 points 模式生效） |
 | `script[]` | object[] | `[]` | script 模式必填 |
 | `points` | object | `null` | points 模式必填 |
@@ -159,6 +160,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 旗帜判定优先级：`budgets[].isFlag`（有 budgets 时权威，校验会与 `flagWaves`/`flagWaveEvery` 对账）→ `flagWaves` → `flagWaveEvery`。
 大波判定：points 模式 = 旗帜波；script 模式 = `hugeWave ?? flag`。
+
+大波/旗帜波预警：倒计时到 `triggerAtCountdown` 后进入 `warningTicks`（默认 750）冻结期，期间 HUD 显示 `hugeWave.warningTextKey` 的文案（原版 `ADVICE_HUGE_WAVE`：EN “A HUGE WAVE OF ZOMBIES IS APPROACHING!”，CN 原版烘焙字“一大波僵尸正在接近!”）；`huge` 归 0 即隐藏。样式沿用原版 `MessageWidget` HUGE_WAVE：红色填充、HouseofTerror28、x=400 居中、基线 y=330。与教学/关卡 id 无关；`hugewave.ogg` 仍在 huge==725 播放，`huge==0` 才 SIREN/FinalWave。
 
 ### 7.3 `budgets[]`（逐波预算，Ghidra 逆向）
 
@@ -250,6 +253,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`；`note` 必须显式给出 |
 | `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 | 落物绘制缩放，>0 且 <=4 |
 | `dropOffsetX` / `dropOffsetY` | number? | shovel 20/20，其余 25/35 | 非 seed 落物中心相对掉落原点的偏移（原版 Coin::Draw；shovel 用 0.5× 的 116×125 图，中心在 +20,+20） |
+| `dropPickupEffect` | string | seed→`seed_packet`；shovel→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
+| `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
 | `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
 | `awardMusic` | string? | paper→静音，其余 `zen_garden` | AwardScreen 入场循环音乐 track id；空串可显式静音 |
 | `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` | AwardScreen 标题本地化 key（baseline 58） |
@@ -261,6 +266,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 - `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
 - `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。默认落物为 0.5× `Shovel_hi_res.png`、中心 +20,+20；Award 为 `GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行 + 原图 `(342,137)`，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值、加载与文本/图片资产。
+- 落地 pickup（本地 1.0.0.1051 `Coin::Update 0x430ac0`）：非钱非 COIN_FINAL_SEED_PACKET 的奖励在落地 tick 发 `PARTICLE_AWARD_PICKUP_ARROW (0x5c)`，所以 shovel(type 9) 用 `AwardPickupArrow.xml` 而不是 seed 的 `SeedPacket.xml`。该 XML 两个 emitter 都 flags=24 循环、spawnMinActive=1：emitter 0 `AwardPickupGlow.png` 176×176 在系统原点 +(0,62)、白色 alpha1、100 tick 循环且无脉动/淡出；emitter 1 `DownArrow.png` 32×26 在系统原点、tint(1,.9,.4)、40 tick 内 y 0→10→0。系统建在 `coin+(40,−20)`（shovel mWidth/mHeight=80），即 glow 中心 `coin+(40,+42)`；`AttachParticle` 后随落物移动，`Coin::Draw` 先画 attachment 再画落物，故 glow 在铲子后景，arrow 画在 glow 之上（emitter 顺序 0→1）但仍在铲子后景。`Coin::Collect` 一开始 detach 0x5c，收集飞行/AwardScreen 不画。`Reward.DropPickupEffect` / `EffectiveDropPickupOffsetX/Y` 对所有 kind 通用，无 level-id 分支。
 - `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
 - 解锁统一来自 `Reward.GetUnlockIds()`：`seeds`（`GetUnlockSeedIds` 去空白/大写/去重）+ `unlockIds` + shovel 默认 `SHOVEL`；该 token 是非植物项，选卡策略会忽略它。下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
@@ -270,6 +276,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 "reward": {
   "kind": "shovel", "seeds": [], "money": 0,
   "dropTexture": "Shovel_hi_res.png", "dropScale": 0.5,
+  "dropPickupEffect": "award_pickup_arrow",
   "awardTitleKey": "GOT_SHOVEL", "awardNameKey": "SHOVEL",
   "awardDescriptionKey": "SHOVEL_DESCRIPTION",
   "awardArt": "Shovel_hi_res.png", "awardArtX": 342, "awardArtY": 137, "awardArtScale": 1.0,

@@ -139,6 +139,13 @@ public sealed class ActorDefinition
     /// </summary>
     public ChewFeedbackDefinition? ChewFeedback { get; set; }
 
+    /// <summary>
+    /// Generic idle blink contract (r24-blink). Plant::DoBlink / AttachBlinkAnim / UpdateBlink:
+    /// a separate attached reanim plays one blink clip at 15 fps on a randomized 10..20 s
+    /// interval. Only actors whose data declares this block blink (Wall-nut family); null = no blink.
+    /// </summary>
+    public BlinkDefinition? Blink { get; set; }
+
     public List<ComponentDefinition> Components { get; set; } = new();
 
     public ActorImplementationStatus Status { get; set; } = ActorImplementationStatus.DataOnly;
@@ -1016,4 +1023,54 @@ public sealed class ChewFeedbackDefinition
     public int ParticleZIndex { get; set; }
 
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Idle blink contract (r24-blink). Evidence: Plant::PlantInitialize (GOTY Plant.cpp:289-305:
+/// Wall-nut/Tall-nut mBlinkCountdown = 1000 + Rand(1000)), Plant::UpdateBlink
+/// (GOTY Plant.cpp:3067-3089: decrement countdown; at 0 DoBlink; end when the blink reanim's
+/// loop count is reached; asleep freezes the countdown), Plant::DoBlink (GOTY :3015-3050;
+/// EN 1.0.0.1051 0x464230 / ghidra_s1314_plant2.txt:228-269) and Plant::AttachBlinkAnim
+/// (EN FUN_00463f30 / ghidra_s1314_plants.txt:4045-4158). DoBlink first assigns
+/// 400 + Rand(400), then for the nut family 1000 + Rand(1000); hit = Rand(10):
+/// hit &lt; 1 &amp;&amp; anim_blink_twitch exists → twitch, else hit &lt; 7 → twice, else thrice. The
+/// attached reanim plays the clip once at 15 fps (PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD) on the
+/// body track "anim_face", and the body's "anim_eye" prefix is hidden while it runs.
+/// </summary>
+public sealed class BlinkDefinition
+{
+    /// <summary>Blink clip playback rate in fps (original 15.0; the body keeps its own rate).</summary>
+    public float RateFps { get; set; } = 15f;
+
+    /// <summary>Initial countdown = min + Rand(jitter) in 100 Hz ticks (Wall-nut: 1000 + Rand(1000)).</summary>
+    public int InitialDelayMinTicks { get; set; } = 1000;
+    public int InitialDelayJitterTicks { get; set; } = 1000;
+
+    /// <summary>DoBlink always draws 400 + Rand(400) first, even when the nut-family override follows.</summary>
+    public int PreRollMinTicks { get; set; } = 400;
+    public int PreRollJitterTicks { get; set; } = 400;
+
+    /// <summary>Next countdown assigned inside DoBlink for the nut family: min + Rand(jitter).</summary>
+    public int RepeatDelayMinTicks { get; set; } = 1000;
+    public int RepeatDelayJitterTicks { get; set; } = 1000;
+
+    /// <summary>Body reanim track the blink overlay attaches to (original "anim_face").</summary>
+    public string AttachTrack { get; set; } = "anim_face";
+
+    /// <summary>Track-name prefix hidden on the body while blinking (original "anim_eye"; Wallnut.json has none).</summary>
+    public string HideTrackPrefix { get; set; } = "anim_eye";
+
+    /// <summary>Weighted blink clips; weights follow the original Rand(10) buckets (twitch 1, twice 6, thrice 3).</summary>
+    public List<BlinkClipDefinition> Clips { get; set; } = new();
+
+    public string Evidence { get; set; } = string.Empty;
+}
+
+public sealed class BlinkClipDefinition
+{
+    /// <summary>Reanim animation name, e.g. anim_blink_twice (Wallnut frames 23..29).</summary>
+    public string Animation { get; set; } = string.Empty;
+
+    /// <summary>Weight out of the original Rand(10) roll: twitch 1, twice 6, thrice 3.</summary>
+    public int Weight { get; set; } = 1;
 }

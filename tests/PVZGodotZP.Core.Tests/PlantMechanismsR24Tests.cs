@@ -124,6 +124,197 @@ public class PlantMechanismsR24Tests
         Assert.Equal("cracked2", stages.StageFor(live.Health, live.MaxHealth)!.Id);
     }
 
+    // ---------------------------------------------------------------- Wallnut blink (r24-blink)
+
+    private static Dictionary<string, int> WallnutBlinkFrames => new()
+    {
+        ["anim_blink_twitch"] = 5,
+        ["anim_blink_twice"] = 7,
+        ["anim_blink_thrice"] = 11,
+    };
+
+    [Fact]
+    public void Wallnut_BlinkData_IsOriginalNutBlinkContract()
+    {
+        var catalog = Catalog;
+        var blink = Plant(catalog, "P_04").Blink;
+        Assert.NotNull(blink);
+        Assert.Equal(15f, blink!.RateFps); // original blink reanim rate DAT_0067967c = 15 fps
+        Assert.Equal(1000, blink.InitialDelayMinTicks); // 1000 + Rand(1000)
+        Assert.Equal(1000, blink.InitialDelayJitterTicks);
+        Assert.Equal(400, blink.PreRollMinTicks); // DoBlink always burns 400 + Rand(400) first
+        Assert.Equal(400, blink.PreRollJitterTicks);
+        Assert.Equal(1000, blink.RepeatDelayMinTicks); // then 1000 + Rand(1000) for the nut family
+        Assert.Equal(1000, blink.RepeatDelayJitterTicks);
+        Assert.Equal("anim_face", blink.AttachTrack);
+        Assert.Equal("anim_eye", blink.HideTrackPrefix);
+        Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" },
+            blink.Clips.Select(c => c.Animation));
+        Assert.Equal(new[] { 1, 6, 3 }, blink.Clips.Select(c => c.Weight));
+        // Only the Wallnut declaration opts in; the pea/sunflower/cherry data do not blink.
+        Assert.Null(Plant(catalog, "P_01").Blink);
+        Assert.Null(Plant(catalog, "P_02").Blink);
+        Assert.Null(Plant(catalog, "P_03").Blink);
+    }
+
+    [Fact]
+    public void PlantBlinkState_WallnutClipDurations_AreFullLastFrameAt15Fps()
+    {
+        var blink = Plant(Catalog, "P_04").Blink!;
+        var state = new PlantBlinkState(blink, 12345u, WallnutBlinkFrames);
+        Assert.False(state.Active);
+        Assert.InRange(state.Countdown, 1000, 1999); // first blink after 1000 + Rand(1000) ticks
+        // PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: ceil(frameCount / 15 fps * 100 Hz)
+        Assert.Equal(34, state.DurationTicksFor(5));  // anim_blink_twitch 17..21
+        Assert.Equal(47, state.DurationTicksFor(7));  // anim_blink_twice 23..29
+        Assert.Equal(74, state.DurationTicksFor(11)); // anim_blink_thrice 31..41
+        Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" }, state.AvailableAnimations);
+    }
+
+    [Fact]
+    public void PlantBlinkState_FirstBlinkTiming_FramesAndEndTick_MatchOriginalUpdateBlink()
+    {
+        var blink = Plant(Catalog, "P_04").Blink!;
+        var state = new PlantBlinkState(blink, 777u, WallnutBlinkFrames);
+        var initial = state.Countdown;
+        for (var tick = 1; tick < initial; tick++)
+        {
+            state.Step();
+            Assert.False(state.Active);
+            Assert.Equal(initial - tick, state.Countdown);
+        }
+        state.Step(); // the tick the countdown reaches 0: DoBlink fires
+        Assert.True(state.Active);
+        Assert.Equal(1, state.StartedBlinks);
+        Assert.InRange(state.Countdown, 1000, 1999); // next interval rolled inside DoBlink
+        Assert.Contains(state.ActiveAnimation, WallnutBlinkFrames.Keys);
+        var frames = WallnutBlinkFrames[state.ActiveAnimation];
+        Assert.Equal(frames, state.ActiveFrames);
+        Assert.Equal(state.DurationTicksFor(frames), state.ActiveDurationTicks);
+        Assert.Equal(0, state.ActiveElapsedTicks);
+        Assert.Equal(0f, state.ActiveLocalFrame, 4);
+
+        // Each following tick advances the clip cursor by rate/100 = 0.15 frames.
+        for (var i = 1; i < state.ActiveDurationTicks; i++)
+        {
+            state.Step();
+            Assert.True(state.Active, $"blink clip must still be visible at elapsed {i}");
+            Assert.Equal(i, state.ActiveElapsedTicks);
+            Assert.Equal(i * 0.15f, state.ActiveLocalFrame, 3);
+            Assert.Equal(1, state.StartedBlinks);
+        }
+        // The tick after the last shown frame ends the clip and no new blink starts before 1000 ticks.
+        state.Step();
+        Assert.False(state.Active);
+        Assert.Equal(1, state.CompletedBlinks);
+        Assert.Equal(1, state.StartedBlinks);
+    }
+
+    [Fact]
+    public void PlantBlinkState_RepeatsEvery1000To1999Ticks_WithOriginalClipWeights()
+    {
+        var blink = Plant(Catalog, "P_04").Blink!;
+        var state = new PlantBlinkState(blink, 0xBEEFu, WallnutBlinkFrames);
+        var starts = new List<int>();
+        var animations = new List<string>();
+        const int totalTicks = 400000;
+        for (var tick = 1; tick <= totalTicks; tick++)
+        {
+            var before = state.StartedBlinks;
+            state.Step();
+            if (state.StartedBlinks > before)
+            {
+                starts.Add(tick);
+                animations.Add(state.ActiveAnimation);
+            }
+        }
+        // 1000..1999 tick initial + gaps; long run gives ~260 blinks.
+        Assert.InRange(starts.Count, 190, 340);
+        Assert.InRange(starts[0], 1000, 1999);
+        for (var i = 1; i < starts.Count; i++)
+            Assert.InRange(starts[i] - starts[i - 1], 1000, 1999);
+        // Rand(10): hit 0 twitch (if exists), 1..6 twice, 7..9 thrice → 10% / 60% / 30%.
+        Assert.Contains("anim_blink_twitch", animations);
+        Assert.Contains("anim_blink_twice", animations);
+        Assert.Contains("anim_blink_thrice", animations);
+        Assert.DoesNotContain(animations, a => !WallnutBlinkFrames.ContainsKey(a));
+        var twitch = animations.Count(a => a == "anim_blink_twitch");
+        var twice = animations.Count(a => a == "anim_blink_twice");
+        var thrice = animations.Count(a => a == "anim_blink_thrice");
+        Assert.True(twitch < thrice && thrice < twice,
+            $"expected twitch < thrice < twice, got {twitch}/{twice}/{thrice} of {animations.Count}");
+        Assert.InRange(twitch / (double)animations.Count, 0.03, 0.20);
+        Assert.InRange(twice / (double)animations.Count, 0.45, 0.75);
+        Assert.InRange(thrice / (double)animations.Count, 0.18, 0.45);
+
+        // Deterministic per seed: a second state with the same seed repeats the same clip sequence.
+        var replay = new PlantBlinkState(blink, 0xBEEFu, WallnutBlinkFrames);
+        var replayed = new List<string>();
+        var replayedStarts = new List<int>();
+        for (var tick = 1; tick <= starts[^1]; tick++)
+        {
+            var before = replay.StartedBlinks;
+            replay.Step();
+            if (replay.StartedBlinks > before)
+            {
+                replayed.Add(replay.ActiveAnimation);
+                replayedStarts.Add(tick);
+            }
+        }
+        Assert.Equal(animations, replayed);
+        Assert.Equal(starts, replayedStarts);
+    }
+
+    // ---------------------------------------------------------------- Plant shadow template (r24-shadow)
+
+    [Fact]
+    public void CherryBombAndWallnut_DeclareTheGenericPlantShadowTemplate()
+    {
+        var catalog = Catalog;
+        var template = Plant(catalog, "P_02").Shadow;
+        Assert.NotNull(template);
+        // P_01/P_02 already had the generic Plant::DrawShadow template; P_03/P_04 must match it
+        // field-for-field (same texture, offset, scale and actor-local z).
+        foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04" })
+        {
+            var shadow = Plant(catalog, id).Shadow;
+            Assert.NotNull(shadow);
+            Assert.Equal("plantshadow.png", shadow!.Texture);
+            Assert.Equal(-3f, shadow.OffsetX);
+            Assert.Equal(51f, shadow.OffsetY);
+            Assert.Equal(1f, shadow.ScaleX);
+            Assert.Equal(1f, shadow.ScaleY);
+            Assert.Equal(0, shadow.ZIndex);
+            Assert.Equal("actor", shadow.Layer);
+            Assert.Equal(template!.Texture, shadow.Texture);
+            Assert.Equal(template.OffsetX, shadow.OffsetX);
+            Assert.Equal(template.OffsetY, shadow.OffsetY);
+            Assert.Equal(template.ScaleX, shadow.ScaleX);
+            Assert.Equal(template.ScaleY, shadow.ScaleY);
+            Assert.Equal(template.ZIndex, shadow.ZIndex);
+        }
+    }
+
+    [Fact]
+    public void ImplementedPlantsWithReanim_WithoutShadow_AreFlaggedByCatalogGuard()
+    {
+        var catalog = Catalog;
+        var missing = catalog.Plants
+            .Where(p => p.Status == ActorImplementationStatus.Implemented && p.Reanim is not null && p.Shadow is null)
+            .Select(p => p.Id).ToList();
+        // The reported plants are fixed: no longer part of the missing set and not warned about.
+        Assert.DoesNotContain("P_03", missing);
+        Assert.DoesNotContain("P_04", missing);
+        Assert.DoesNotContain(catalog.Warnings, w => w.Contains("P_03") && w.Contains("shadow"));
+        Assert.DoesNotContain(catalog.Warnings, w => w.Contains("P_04") && w.Contains("shadow"));
+        // Any remaining implemented plant without a shadow must be surfaced by the guard so a
+        // future new plant cannot silently ship without one again.
+        foreach (var id in missing)
+            Assert.Contains(catalog.Warnings, w => w.Contains(id) && w.Contains("shadow") && w.Contains("implemented plant"));
+        // P_02/Sunflower is the reference template used above and must never be flagged.
+        Assert.DoesNotContain(catalog.Warnings, w => w.Contains("P_02") && w.Contains("shadow"));
+    }
+
     // ---------------------------------------------------------------- CherryBomb component
 
     [Fact]

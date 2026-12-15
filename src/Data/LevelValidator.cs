@@ -453,15 +453,19 @@ public static class LevelValidator
         {
             problems.Add(new LevelProblem(source, "$.waves.hugeWave", "must not be null"));
         }
-        else if (waves.HugeWave.WarningTicks is < 0 or > MaxTickValue)
+        else
         {
-            problems.Add(new LevelProblem(source, "$.waves.hugeWave.warningTicks",
-                $"warningTicks {waves.HugeWave.WarningTicks} outside 0..{MaxTickValue}"));
-        }
-        else if (waves.HugeWave.TriggerAtCountdown is < 0 or > 100_000)
-        {
-            problems.Add(new LevelProblem(source, "$.waves.hugeWave.triggerAtCountdown",
-                $"triggerAtCountdown {waves.HugeWave.TriggerAtCountdown} outside 0..100000"));
+            if (waves.HugeWave.WarningTicks is < 0 or > MaxTickValue)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.hugeWave.warningTicks",
+                    $"warningTicks {waves.HugeWave.WarningTicks} outside 0..{MaxTickValue}"));
+            }
+            if (waves.HugeWave.TriggerAtCountdown is < 0 or > 100_000)
+            {
+                problems.Add(new LevelProblem(source, "$.waves.hugeWave.triggerAtCountdown",
+                    $"triggerAtCountdown {waves.HugeWave.TriggerAtCountdown} outside 0..100000"));
+            }
+            ValidateHugeWaveWarningKey(waves.HugeWave.WarningTextKey, "$.waves.hugeWave.warningTextKey", source, problems);
         }
 
         ValidateHealthAdvance(waves.HealthAdvance, "$.waves.healthAdvance", source, problems);
@@ -785,6 +789,28 @@ public static class LevelValidator
         }
     }
 
+    private static void ValidateHugeWaveWarningKey(string? key, string path, string source, List<LevelProblem> problems)
+    {
+        if (string.IsNullOrEmpty(key))
+            return; // empty = explicitly no warning text
+        var valid = key.Length <= 64 && key[0] is >= 'A' and <= 'Z';
+        if (valid)
+        {
+            foreach (var ch in key)
+            {
+                if (ch is >= 'A' and <= 'Z' or >= '0' and <= '9' or '_')
+                    continue;
+                valid = false;
+                break;
+            }
+        }
+        if (!valid)
+        {
+            problems.Add(new LevelProblem(source, path,
+                $"warningTextKey '{key}' must be 1..64 chars of A-Z, 0-9, _ (starting with a letter), or empty to disable"));
+        }
+    }
+
     private static void ValidateHealthAdvance(
         LevelHealthAdvanceDefinition? health,
         string path,
@@ -1026,6 +1052,13 @@ public static class LevelValidator
                 $"unknown reward fade '{reward.Fade}'; known: {LevelVocab.Allowed(LevelVocab.RewardFades)}"));
         }
 
+        if (!string.IsNullOrWhiteSpace(reward.DropPickupEffect) &&
+            !LevelVocab.Contains(LevelVocab.RewardPickupEffects, reward.DropPickupEffect.Trim().ToLowerInvariant()))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropPickupEffect",
+                $"unknown reward pickup effect '{reward.DropPickupEffect}'; known: {LevelVocab.Allowed(LevelVocab.RewardPickupEffects)}"));
+        }
+
         if (!string.IsNullOrWhiteSpace(reward.SeedId) &&
             !reward.Seeds.Any(seed => string.Equals(seed, reward.SeedId.Trim(), StringComparison.Ordinal)))
         {
@@ -1061,6 +1094,18 @@ public static class LevelValidator
         {
             problems.Add(new LevelProblem(source, "$.reward.dropOffsetY",
                 $"dropOffsetY {dropOffsetY} outside -10000..10000"));
+        }
+
+        if (reward.DropPickupOffsetX is { } dropPickupOffsetX && (!float.IsFinite(dropPickupOffsetX) || dropPickupOffsetX is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropPickupOffsetX",
+                $"dropPickupOffsetX {dropPickupOffsetX} outside -10000..10000"));
+        }
+
+        if (reward.DropPickupOffsetY is { } dropPickupOffsetY && (!float.IsFinite(dropPickupOffsetY) || dropPickupOffsetY is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropPickupOffsetY",
+                $"dropPickupOffsetY {dropPickupOffsetY} outside -10000..10000"));
         }
 
         if (reward.AwardArtX is { } awardArtX && (!float.IsFinite(awardArtX) || awardArtX is < -10_000f or > 10_000f))

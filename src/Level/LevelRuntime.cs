@@ -368,6 +368,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int ProgressMeterWavesPerFlag => WaveCount < 10 ? Math.Max(1, WaveCount) : 10;
     /// <summary>Non-zero while the original 750-tick huge-wave warning freezes the countdown.</summary>
     public int HugeWaveCountdown => _hugeWaveCountdown;
+    /// <summary>True only during the huge-wave warning window (750 ticks by default, source MessageWidget duration).</summary>
+    public bool HugeWaveWarningActive => Phase == LevelPhase.Battle && _hugeWaveCountdown > 0;
+    /// <summary>文案 key from waves.hugeWave.warningTextKey (empty = no warning text).</summary>
+    public string HugeWaveWarningTextKey => Plan.Waves.HugeWaveWarningTextKey;
     /// <summary>Number of original NextWaveComing triggers (5 ticks before each spawn).</summary>
     public int WaveIncomingCount => _waveIncomingCount;
     /// <summary>True once the original final-wave announcement fired (HUD-owned banner/sound).</summary>
@@ -1826,6 +1830,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _hugeWaveCountdown--;
             if (_hugeWaveCountdown == 0)
             {
+                GD.Print($"LEVEL huge wave warning ended battle={BattleTick} wave={_waveIndex + 1}/{WaveCount}");
                 NextWaveComing();
                 _waveCountdown = 1;
             }
@@ -1870,7 +1875,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             {
                 _hugeWaveCountdown = Math.Max(1, waves.HugeWaveWarningTicks);
                 GD.Print($"LEVEL huge wave warning battle={BattleTick} wave={_waveIndex + 1}/{WaveCount} " +
-                         $"ticks={_hugeWaveCountdown} flag={waves.IsFlagWave(_waveIndex)}");
+                         $"ticks={_hugeWaveCountdown} flag={waves.IsFlagWave(_waveIndex)} " +
+                         $"textKey={waves.HugeWaveWarningTextKey}");
                 return;
             }
             NextWaveComing();
@@ -1948,7 +1954,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // 旗帜/大波音效由 750-tick 警告期在 725 播放（原版）；只有未启用警告的脚本波在此补。
         if ((isHuge || isFlag) && waves.HugeWaveTriggerCountdown <= 0)
             TriggerHugeWave();
-        if (Definition.Presentation?.WaveStartedSound != false && !ResumeAudioSilent)
+        if (Definition.Presentation?.WaveStartedSound == true && !ResumeAudioSilent)
             Audio.PlayCue("wave_started");
         if (!ResumeAudioSilent) Audio.PlayCue("zombie_spawned");
 

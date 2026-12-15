@@ -109,6 +109,8 @@ public sealed class LevelWaveSchedule
     public IReadOnlyList<bool> HugeWaves { get; init; } = Array.Empty<bool>();
     public int HugeWaveWarningTicks { get; init; } = 750;
     public int HugeWaveTriggerCountdown { get; init; } = 5;
+    /// <summary>大波/旗帜波预警期间显示的文案 key（空 = 不显示）；由 waves.hugeWave.warningTextKey 提供。</summary>
+    public string HugeWaveWarningTextKey { get; init; } = "ADVICE_HUGE_WAVE";
     public double HealthMinFraction { get; init; } = 0.5;
     public double HealthMaxFraction { get; init; } = 0.65;
     public int HealthFloorCountdown { get; init; } = 200;
@@ -490,6 +492,7 @@ public static class LevelInterpreter
         var count = Math.Max(1, waves.Count);
         var hugeWarning = waves.HugeWave?.WarningTicks ?? 750;
         var hugeTrigger = waves.HugeWave?.TriggerAtCountdown ?? 5;
+        var hugeWarningTextKey = (waves.HugeWave?.WarningTextKey ?? string.Empty).Trim();
         var health = waves.HealthAdvance ?? new LevelHealthAdvanceDefinition();
 
         if (string.Equals(waves.Mode, "script", StringComparison.Ordinal))
@@ -540,6 +543,7 @@ public static class LevelInterpreter
                 HugeWaves = huge,
                 HugeWaveWarningTicks = hugeWarning,
                 HugeWaveTriggerCountdown = hugeTrigger,
+                HugeWaveWarningTextKey = hugeWarningTextKey,
                 HealthMinFraction = health.MinFraction,
                 HealthMaxFraction = health.MaxFraction,
                 HealthFloorCountdown = health.FloorCountdown,
@@ -645,6 +649,7 @@ public static class LevelInterpreter
                 HugeWaves = huge,
                 HugeWaveWarningTicks = hugeWarning,
                 HugeWaveTriggerCountdown = hugeTrigger,
+                HugeWaveWarningTextKey = hugeWarningTextKey,
                 HealthMinFraction = health.MinFraction,
                 HealthMaxFraction = health.MaxFraction,
                 HealthFloorCountdown = health.FloorCountdown,

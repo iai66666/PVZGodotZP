@@ -88,10 +88,13 @@ public partial class PlantsR24Probe : Node2D
         var catalog = ActorCatalog.LoadEmbedded();
         Check("asset library + actor catalog loaded (particles.json validation passed)", library is not null);
         CheckParticleCatalog(library);
+        CheckPlantShadows(library, catalog);
+        CheckAudio();
         CheckAudio();
 
         RunCherryFuse(library, catalog);
         RunWallnutStages(library, catalog);
+        RunWallnutBlink(library, catalog);
         RunBridgeIntegration(assets, catalog);
     }
 
@@ -149,6 +152,39 @@ public partial class PlantsR24Probe : Node2D
 
     // ------------------------------------------------------------ CherryBomb
 
+    // ------------------------------------------------------------ plant shadow data template (r24-shadow)
+
+    private void CheckPlantShadows(ReanimAssetLibrary library, ActorCatalog catalog)
+    {
+        var template = catalog.Get("P_02").Shadow;
+        Check("shadow template P_02 exists", template is not null);
+        foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04" })
+        {
+            var shadow = catalog.Get(id).Shadow;
+            Check($"{id} shadow matches the P_02 template: plantshadow.png, offset (-3,51), scale 1, actor-local z 0",
+                shadow is not null && template is not null && shadow.Texture == template.Texture &&
+                shadow.OffsetX == template.OffsetX && shadow.OffsetY == template.OffsetY &&
+                shadow.ScaleX == template.ScaleX && shadow.ScaleY == template.ScaleY &&
+                shadow.ZIndex == template.ZIndex && shadow.Layer == template.Layer &&
+                shadow.Texture == "plantshadow.png" && shadow.OffsetX == -3f && shadow.OffsetY == 51f &&
+                shadow.ScaleX == 1f && shadow.ScaleY == 1f && shadow.ZIndex == 0 && shadow.Layer == "actor");
+        }
+        var templateTexture = ActorShadow.LoadTexture(library.RootPath, template?.Texture ?? "plantshadow.png");
+        Check("shadow texture plantshadow.png loads through the P_02 template path as 86x36",
+            templateTexture is not null && templateTexture.GetWidth() == 86 && templateTexture.GetHeight() == 36);
+        var templatePath = Path.GetFullPath(Path.Combine(library.RootPath, "..", "images", "plantshadow.png"));
+        Check($"shadow template file exists on the same startup_slice path: {templatePath}",
+            File.Exists(templatePath) && templatePath.Replace('\\', '/').EndsWith("startup_slice/images/plantshadow.png"));
+        var implementedWithoutShadow = catalog.Plants
+            .Where(p => p.Status == ActorImplementationStatus.Implemented && p.Reanim is not null && p.Shadow is null)
+            .Select(p => p.Id).ToList();
+        Check($"shadow guard: P_03/P_04 are no longer in the implemented-without-shadow set (remaining legacy: {string.Join(",", implementedWithoutShadow)})",
+            !implementedWithoutShadow.Contains("P_03") && !implementedWithoutShadow.Contains("P_04"));
+        Check("shadow guard warns for remaining implemented plants without shadow & not for P_03/P_04",
+            implementedWithoutShadow.All(id => catalog.Warnings.Any(w => w.Contains(id) && w.Contains("shadow"))) &&
+            !catalog.Warnings.Any(w => w.Contains("shadow") && (w.Contains("P_03") || w.Contains("P_04"))));
+    }
+
     private void RunCherryFuse(ReanimAssetLibrary library, ActorCatalog catalog)
     {
         var host = new ProbeHost(0x24u) { Tick = 1000 };
@@ -158,6 +194,13 @@ public partial class PlantsR24Probe : Node2D
         host.Actors[cherry.Handle] = cherry;
         var sprite = cherry.Sprite!;
         var body = sprite.Body!;
+        var cherryShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
+        Check("CherryBomb Sprite owns a visible ActorShadow child built from actors.json shadow data (86x36, (-3,51), scale 1, z 0)",
+            cherryShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
+            cherryShadow.Position == new Vector2(-3, 51) && cherryShadow.ShadowScale == Vector2.One &&
+            cherryShadow.Texture.GetWidth() == 86 && cherryShadow.Texture.GetHeight() == 36);
+        Check("CherryBomb shadow child is added before the Body (drawn underneath, same actor-local z=0)",
+            cherryShadow is not null && body.GetIndex() > cherryShadow.GetIndex());
         var anim = body.CurrentAnimation;
 
         Check("CherryBomb body starts on anim_explode (not anim_idle)", anim?.Name == "anim_explode");
@@ -218,6 +261,8 @@ public partial class PlantsR24Probe : Node2D
             boom.Count == 1 && boom[0].X == 280f && boom[0].Y == 340f && boom[0].A == 1800 && boom[0].B == 115 && boom[0].C == 1);
         Check("CherryBomb removes itself on the detonation tick (RequestRemove, sprite hidden, no corpse)",
             cherry.State.RemoveRequested && !cherry.State.IsAlive && !cherry.Sprite!.Visible && cherry.Phase == ActorPhase.Dead);
+        Check("CherryBomb detonation hides its Sprite shadow on the same tick (no floating shadow after Die)",
+            cherryShadow is not null && !cherryShadow.Visible);
 
         var effects = ChildrenOfType<ParticleEffectNode>();
         var powie = effects.LastOrDefault(e => e.State?.Name == "powie");
@@ -292,6 +337,12 @@ public partial class PlantsR24Probe : Node2D
         host.Actors[walnut.Handle] = walnut;
         var sprite = walnut.Sprite!;
         var body = sprite.Body!;
+        var walnutShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
+        Check("Wall-nut Sprite owns a visible ActorShadow child (plantshadow.png 86x36 at (-3,51), scale 1, z 0, before Body)",
+            walnutShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
+            walnutShadow.Position == new Vector2(-3, 51) && walnutShadow.ShadowScale == Vector2.One &&
+            walnutShadow.Texture.GetWidth() == 86 && walnutShadow.Texture.GetHeight() == 36 &&
+            body.GetIndex() > walnutShadow.GetIndex());
         const string face = "anim_face";
         const string cracked1 = "IMAGE_REANIM_WALLNUT_CRACKED1";
         const string cracked2 = "IMAGE_REANIM_WALLNUT_CRACKED2";
@@ -397,10 +448,215 @@ public partial class PlantsR24Probe : Node2D
 
         Check("Wall-nut cue list stayed empty through health-stage changes (no stage cues declared)",
             host.Cues.Count == 0);
+        Check("Wall-nut shadow is still visible while alive after the stage changes", walnutShadow?.Visible == true);
+        walnut.ApplyDamage(9999, DamageKind.Eaten);
+        walnut.SyncVisualFrame();
+        Check("Wall-nut death hides the Sprite shadow and body immediately (Plant::Die no corpse)",
+            !walnut.State.IsAlive && !walnut.Sprite!.Visible && walnutShadow is not null && !walnutShadow.Visible);
         RemoveChild(walnut);
         walnut.Free();
     }
 
+
+    // ------------------------------------------------------------ Wallnut blink (r24-blink)
+
+    /// <summary>
+    /// Drives the real PlantActor through 100 Hz Actor.Tick: verifies the generic blink data
+    /// contract, the attached Blink ReanimPlayer (clip names/ranges/rate/cursor/overlay),
+    /// full-last-frame duration, 1000..1999 repeat gap, and compatibility with CRACKED2 + eaten flash/slowdown.
+    /// </summary>
+    private void RunWallnutBlink(ReanimAssetLibrary library, ActorCatalog catalog)
+    {
+        var host = new ProbeHost(0x55u) { Tick = 4000 };
+        var walnut = (PlantActor)Actor.Spawn(ActorId.Parse("P_04"), catalog, library, 160f, 277f, 1,
+            aiEnabled: true, isPreview: false, host: host, handle: 9501, parent: this);
+        host.Actors[walnut.Handle] = walnut;
+        var sprite = walnut.Sprite!;
+        var body = sprite.Body!;
+        var blink = walnut.BlinkState;
+        Check("Wallnut blink scheduler initialised from actors.json blink data; no Blink layer at spawn",
+            blink is not null && blink.Countdown is >= 1000 and <= 1999 && walnut.BlinkLayer is null);
+        if (blink is null) return;
+        var initial = blink.Countdown;
+
+        var previewHost = new ProbeHost(0x56u);
+        var preview = (PlantActor)Actor.Spawn(ActorId.Parse("P_04"), catalog, library, 400f, 277f, 1,
+            aiEnabled: false, isPreview: true, host: previewHost, handle: 9502, parent: this);
+        Check("Wallnut preview has no blink scheduler/layer and stays on anim_idle",
+            preview.BlinkState is null && preview.BlinkLayer is null &&
+            preview.Sprite?.Body?.CurrentAnimation?.Name == "anim_idle");
+        RemoveChild(preview);
+        preview.Free();
+
+        ReanimPlayer? layer = null;
+        var startedTick = -1;
+        for (var i = 1; i <= 2200; i++)
+        {
+            host.Tick++;
+            walnut.Tick(host);
+            if (walnut.BlinkLayer is { } found)
+            {
+                startedTick = i;
+                layer = found;
+                break;
+            }
+        }
+        Check($"Wallnut first blink fires on exactly the initial countdown tick {initial} (in original 1000..1999)",
+            layer is not null && startedTick == initial && initial is >= 1000 and <= 1999 && blink.Active);
+        if (layer is null)
+        {
+            RemoveChild(walnut);
+            walnut.Free();
+            return;
+        }
+        var animName = blink.ActiveAnimation;
+        var animDef = sprite.BodyDefinition!.FindAnimation(animName);
+        var range = animName switch
+        {
+            "anim_blink_twitch" => (Start: 17, End: 21),
+            "anim_blink_twice" => (Start: 23, End: 29),
+            "anim_blink_thrice" => (Start: 31, End: 41),
+            _ => (Start: -1, End: -1),
+        };
+        Check($"first blink uses a Wallnut blink clip from data ({animName}: {range.Start}..{range.End})",
+            animDef is not null && range.Start >= 0 && animDef.StartFrame == range.Start &&
+            animDef.EndFrame == range.End && animDef.FrameCount == range.End - range.Start + 1);
+        Check("Blink layer: child of Sprite added after Body, ZIndex 1, manual 15 fps one-shot on the body reanim definition",
+            layer.Name == "Blink" && layer.GetParent() == sprite && layer.GetIndex() > body.GetIndex() && layer.ZIndex == 1 &&
+            layer.AutoAdvance == false && layer.CurrentAnimation?.Name == animName &&
+            Mathf.Abs(layer.Speed * sprite.BodyDefinition!.Fps - 15f) < 0.01f && !layer.IsFinished && layer.IsPlaying);
+        Check("at blink start cursor=0 → CurrentGlobalFrame = clip StartFrame; blink track visible on the layer",
+            blink.ActiveElapsedTicks == 0 && Mathf.Abs(layer.Cursor) < 0.01f &&
+            layer.CurrentGlobalFrame == range.Start && layer.GetVisibleTrackNames().Contains(animName));
+        Check("body keeps anim_idle and still draws anim_face under the blink overlay",
+            body.CurrentAnimation?.Name == "anim_idle" && body.GetVisibleTrackNames().Contains("anim_face") && sprite.Visible);
+        var expectedOverlay = body.GetAttachOverlayTransform("anim_face", 0);
+        Check("blink overlay transform = body anim_face current * inverse(base pose 0) (GetAttachmentOverlayMatrix analogue)",
+            (layer.OverlayTransform.Origin - expectedOverlay.Origin).Length() < 0.01f &&
+            Mathf.Abs(layer.OverlayTransform.X.X - expectedOverlay.X.X) < 0.001f &&
+            Mathf.Abs(layer.OverlayTransform.Y.Y - expectedOverlay.Y.Y) < 0.001f);
+        Check("blink layer does not disturb the body's authored anim_face texture (no override at full health)",
+            !sprite.HasTrackImageOverride("anim_face"));
+
+        var frames = animDef!.FrameCount;
+        var duration = blink.ActiveDurationTicks;
+        Check($"clip duration {duration} ticks = ceil({frames}f / 15fps * 100Hz) full-last-frame hold",
+            duration == (int)Math.Ceiling(frames * 100f / 15f));
+        var gapAfterFirst = blink.Countdown; // DoBlink rolled 1000 + Rand(1000)
+        Check($"DoBlink rolls the next interval 1000..1999 ticks (got {gapAfterFirst})", gapAfterFirst is >= 1000 and <= 1999);
+
+        var cursorOk = true;
+        var frameSequence = new List<int>();
+        var hiddenGapSeen = false;
+        for (var k = 1; k < duration; k++)
+        {
+            host.Tick++;
+            walnut.Tick(host);
+            var bl = walnut.BlinkLayer;
+            if (bl is null) { cursorOk = false; break; }
+            var expectedLocal = Mathf.Min(frames - 0.0001f, k * 0.15f);
+            if (Mathf.Abs(bl.Cursor - expectedLocal) > 0.001f) cursorOk = false;
+            var expectedFrame = animDef.StartFrame + Math.Min((int)MathF.Floor(k * 0.15f), frames - 1);
+            if (bl.CurrentGlobalFrame != expectedFrame) cursorOk = false;
+            if (!frameSequence.Contains(bl.CurrentGlobalFrame)) frameSequence.Add(bl.CurrentGlobalFrame);
+            if (!bl.GetVisibleTrackNames().Contains(animName)) hiddenGapSeen = true;
+            if (bl.CurrentAnimation?.Name != animName) cursorOk = false;
+        }
+        _ = hiddenGapSeen;
+        Check($"blink cursor advances 0.15 frame/tick at 100Hz for all {duration - 1} following ticks; global frames visited {string.Join(",", frameSequence)}",
+            cursorOk && frameSequence.Count >= 3);
+        host.Tick++;
+        walnut.Tick(host);
+        Check("blink ends after its full-last-frame duration: layer child removed, scheduler inactive, body keeps anim_idle",
+            walnut.BlinkLayer is null && !blink.Active && blink.CompletedBlinks == 1 && blink.StartedBlinks == 1 &&
+            body.CurrentAnimation?.Name == "anim_idle" && sprite.Visible &&
+            sprite.GetNodeOrNull<ReanimPlayer>("Blink") is null && body.GetVisibleTrackNames().Contains("anim_face"));
+
+        var steps = 0;
+        var second = false;
+        for (var i = 0; i < 2500; i++)
+        {
+            host.Tick++;
+            walnut.Tick(host);
+            steps++;
+            if (walnut.BlinkLayer is not null) { second = true; break; }
+        }
+        Check($"second blink starts exactly on the repeat countdown: {duration} active ticks + {steps} further ticks = {duration + steps} (rolled {gapAfterFirst})",
+            second && steps + duration == gapAfterFirst && blink.StartedBlinks == 2 && blink.Active);
+        RemoveChild(walnut);
+        walnut.Free();
+
+        // ---- cracked2 + eaten flash + eaten slowdown compatibility (same schedule, separate actor)
+        var host2 = new ProbeHost(0x57u) { Tick = 5000 };
+        var cracked = (PlantActor)Actor.Spawn(ActorId.Parse("P_04"), catalog, library, 320f, 277f, 2,
+            aiEnabled: true, isPreview: false, host: host2, handle: 9503, parent: this);
+        host2.Actors[cracked.Handle] = cracked;
+        var crackedSprite = cracked.Sprite!;
+        var crackedBody = crackedSprite.Body!;
+        cracked.ApplyDamage(3100, DamageKind.Normal); // 4000 -> 900: cracked2
+        cracked.SyncVisualFrame();
+        Check("compatibility fixture: Wallnut at 900 HP shows CRACKED2 on anim_face",
+            cracked.State.Health == 900 && crackedSprite.HasTrackImageOverride("anim_face") &&
+            crackedBody.TrackImageOverrides.TryGetValue("anim_face", out var c2) && c2 == "IMAGE_REANIM_WALLNUT_CRACKED2");
+        var crackedBlink = cracked.BlinkState!;
+        for (var i = 0; i < 2200 && cracked.BlinkLayer is null; i++)
+        {
+            host2.Tick++;
+            cracked.Tick(host2);
+        }
+        var crackedLayer = cracked.BlinkLayer;
+        Check("CRACKED2 Wallnut still blinks (no cracked suppression for Wall-nut; only TALLNUT+CRACKED2 is suppressed in DoBlink)",
+            crackedLayer is not null && crackedBlink.Active);
+        if (crackedLayer is not null)
+        {
+            Check("CRACKED2 override persists while the blink overlay is drawn over the cracked body",
+                crackedBody.TrackImageOverrides.TryGetValue("anim_face", out var c2now) && c2now == "IMAGE_REANIM_WALLNUT_CRACKED2" &&
+                crackedBody.GetVisibleTrackNames().Contains("anim_face") &&
+                crackedLayer.GetVisibleTrackNames().Contains(crackedBlink.ActiveAnimation) && crackedBody.CurrentAnimation?.Name == "anim_idle");
+            Check("cracked blink layer uses the same 15 fps clip from data",
+                Mathf.Abs(crackedLayer.Speed * crackedSprite.BodyDefinition!.Fps - 15f) < 0.01f &&
+                crackedBlink.ActiveDurationTicks == (int)Math.Ceiling(crackedBlink.ActiveFrames * 100f / 15f));
+
+            // Eaten flash propagation (PropogateColorToAttachments) and eaten slowdown.
+            cracked.State.EatenFlashCountdown = 30;
+            cracked.SyncVisualFrame();
+            var flashExpected = 30 * 3f / 255f;
+            Check("eaten flash additive is propagated to the blink layer (UpdateReanimColor -> PropogateColorToAttachments)",
+                Mathf.Abs(crackedBody.ExtraAdditiveStrength - flashExpected) < 0.001f &&
+                Mathf.Abs(crackedLayer.ExtraAdditiveStrength - flashExpected) < 0.001f);
+            cracked.State.RecentlyEatenCountdown = 50;
+            cracked.SyncVisualFrame();
+            Check("while being eaten the body slows to 0.1 fps (CRACKED2 override intact) and the blink layer keeps its own 15 fps rate",
+                Mathf.Abs(crackedBody.Speed * 12f - 0.1f) < 0.001f &&
+                Mathf.Abs(crackedLayer.Speed * 12f - 15f) < 0.01f &&
+                crackedBody.TrackImageOverrides.TryGetValue("anim_face", out var c2eaten) && c2eaten == "IMAGE_REANIM_WALLNUT_CRACKED2");
+            var activeBefore = crackedBlink.ActiveElapsedTicks;
+            var stillActiveThroughEat = true;
+            var eatenTicks = Mathf.Min(12, crackedBlink.ActiveDurationTicks - 1 - crackedBlink.ActiveElapsedTicks);
+            for (var i = 0; i < eatenTicks; i++)
+            {
+                host2.Tick++;
+                cracked.Tick(host2);
+                if (cracked.BlinkLayer is null || cracked.State.RecentlyEatenCountdown <= 0) { stillActiveThroughEat = false; break; }
+            }
+            Check($"blink continues on its own 15 fps cursor while RecentlyEatenCountdown>0 and body slowed ({eatenTicks} ticks sampled)",
+                stillActiveThroughEat && cracked.BlinkLayer is not null &&
+                crackedBlink.ActiveElapsedTicks == activeBefore + eatenTicks &&
+                Mathf.Abs(crackedBody.Speed * 12f - 0.1f) < 0.001f);
+            // Finish the clip and confirm the layer is removed, cracked appearance unaffected.
+            for (var i = 0; i < 100 && cracked.BlinkLayer is not null; i++)
+            {
+                host2.Tick++;
+                cracked.Tick(host2);
+            }
+            var c2endOk = crackedBody.TrackImageOverrides.TryGetValue("anim_face", out var c2end) && c2end == "IMAGE_REANIM_WALLNUT_CRACKED2";
+            Check("after the blink clip ends the layer is removed; CRACKED2 override and body anim_idle remain",
+                cracked.BlinkLayer is null && !crackedBlink.Active &&
+                crackedBody.CurrentAnimation?.Name == "anim_idle" && c2endOk && crackedSprite.HasTrackImageOverride("anim_face"));
+        }
+        RemoveChild(cracked);
+        cracked.Free();
+    }
 
     // ------------------------------------------------------------ real ActorSceneBridge integration
 
@@ -567,20 +823,46 @@ public partial class PlantsR24Probe : Node2D
         AddChild(powieLabel);
 
         // Wall-nut: pristine, cracked1, cracked2 (same real actors, healed via state).
-        foreach (var (x, hp, label) in new[] { (110f, 4000, "Wallnut 4000\nfresh (BODY)"), (250f, 2000, "Wallnut 2000\nCRACKED1 (<2666)"), (400f, 900, "Wallnut 900\nCRACKED2 (<1333)") })
+        foreach (var (x, hp, label) in new[] { (110f, 4000, "Wallnut 4000\nfresh (BODY)"), (250f, 2000, "Wallnut 2000\nCRACKED1 (<2666)"), (400f, 900, "Wallnut 900\nCRACKED2 + blink") })
         {
             var nut = Actor.Spawn(ActorId.Parse("P_04"), catalog, library, x, 330f, 3, aiEnabled: true, isPreview: false,
                 host: host, handle: 9400 + (int)x, parent: this);
             if (hp < 4000) ActorSimulation.ApplyDamage(nut.State, 4000 - hp, DamageKind.Normal, host);
+            if (hp == 900 && nut is PlantActor blinkNut)
+            {
+                // Advance the real actor until a data-driven eyelid blink (twice 23..29 / thrice
+                // 31..41; the rare 10% twitch is a mouth patch) fires, then step 7 ticks to local
+                // frame 1.05 = BLINK2 (fully closed eyes) for the shot.
+                var eyelidBlink = false;
+                for (var i = 0; i < 9000; i++)
+                {
+                    host.Tick++;
+                    blinkNut.Tick(host);
+                    if (blinkNut.BlinkLayer is not null && blinkNut.BlinkState is { } bs && bs.ActiveAnimation != "anim_blink_twitch")
+                    {
+                        eyelidBlink = true;
+                        break;
+                    }
+                }
+                if (eyelidBlink)
+                {
+                    for (var i = 0; i < 7 && blinkNut.BlinkLayer is not null; i++)
+                    {
+                        host.Tick++;
+                        blinkNut.Tick(host);
+                    }
+                }
+                GD.Print($"R24 STAGE blink x={x} eyelidBlink={eyelidBlink} layer={(blinkNut.BlinkLayer is not null)} anim={blinkNut.BlinkState?.ActiveAnimation} active={blinkNut.BlinkState?.Active} elapsed={blinkNut.BlinkState?.ActiveElapsedTicks} cursor={blinkNut.BlinkLayer?.Cursor} tracks={(blinkNut.BlinkLayer is null ? "-" : string.Join(",", blinkNut.BlinkLayer.GetVisibleTrackNames()))}");
+            }
             nut.SetProcess(false);
             nut.SyncVisualFrame();
             var body = nut.Sprite!.Body!;
             body.AutoAdvance = false;
             body.SeekFramePosition(8f);
+            nut.SyncVisualFrame();
             body.QueueRedraw();
             nut.Sprite.QueueRedraw();
             var nutLabel = new Label { Text = label, Position = new Vector2(x - 52, 455), Modulate = Colors.White, ZIndex = 90 };
-            nutLabel.AddThemeFontSizeOverride("font_size", 14);
             nutLabel.AddThemeFontSizeOverride("font_size", 13);
             AddChild(nutLabel);
         }

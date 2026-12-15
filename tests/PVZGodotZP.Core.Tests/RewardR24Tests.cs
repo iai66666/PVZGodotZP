@@ -19,6 +19,9 @@ public class RewardR24Tests
         Assert.Equal(0.5f, reward.EffectiveDropScale);
         Assert.Equal(20f, reward.EffectiveDropOffsetX);
         Assert.Equal(20f, reward.EffectiveDropOffsetY);
+        Assert.Equal("award_pickup_arrow", reward.EffectiveDropPickupEffect);
+        Assert.Equal(40f, reward.EffectiveDropPickupOffsetX);
+        Assert.Equal(-20f, reward.EffectiveDropPickupOffsetY);
         Assert.Equal("GOT_SHOVEL", reward.EffectiveAwardTitleKey);
         Assert.Equal("SHOVEL", reward.EffectiveAwardNameKey);
         Assert.Equal("SHOVEL_DESCRIPTION", reward.EffectiveAwardDescriptionKey);
@@ -49,6 +52,9 @@ public class RewardR24Tests
             ["dropScale"] = 0.5,
             ["dropOffsetX"] = 20,
             ["dropOffsetY"] = 20,
+            ["dropPickupEffect"] = "award_pickup_arrow",
+            ["dropPickupOffsetX"] = 40,
+            ["dropPickupOffsetY"] = -20,
             ["fade"] = "white",
             ["awardMusic"] = "zen_garden",
             ["awardTitleKey"] = "GOT_SHOVEL",
@@ -71,6 +77,9 @@ public class RewardR24Tests
         Assert.Equal(0.5f, reward.EffectiveDropScale);
         Assert.Equal(20f, reward.EffectiveDropOffsetX);
         Assert.Equal(20f, reward.EffectiveDropOffsetY);
+        Assert.Equal("award_pickup_arrow", reward.EffectiveDropPickupEffect);
+        Assert.Equal(40f, reward.EffectiveDropPickupOffsetX);
+        Assert.Equal(-20f, reward.EffectiveDropPickupOffsetY);
         Assert.Equal("GOT_SHOVEL", reward.EffectiveAwardTitleKey);
         Assert.Equal("SHOVEL", reward.EffectiveAwardNameKey);
         Assert.Equal("SHOVEL_DESCRIPTION", reward.EffectiveAwardDescriptionKey);
@@ -141,6 +150,9 @@ public class RewardR24Tests
         Assert.Equal("WALL_NUT", reward3.EffectiveSeedId);
         Assert.Equal(new[] { "WALL_NUT" }, reward3.GetUnlockSeedIds());
         Assert.Equal(new[] { "WALL_NUT" }, reward3.GetUnlockIds());
+        Assert.Equal("seed_packet", reward3.EffectiveDropPickupEffect);
+        Assert.Equal(25f, reward3.EffectiveDropPickupOffsetX);
+        Assert.Equal(-25f, reward3.EffectiveDropPickupOffsetY);
 
         var reward4 = data.GetLevel(4).Definition.Reward!;
         Assert.Equal("shovel", reward4.EffectiveKind);
@@ -153,6 +165,9 @@ public class RewardR24Tests
         Assert.Equal(0.5f, reward4.EffectiveDropScale);
         Assert.Equal(20f, reward4.EffectiveDropOffsetX);
         Assert.Equal(20f, reward4.EffectiveDropOffsetY);
+        Assert.Equal("award_pickup_arrow", reward4.EffectiveDropPickupEffect);
+        Assert.Equal(40f, reward4.EffectiveDropPickupOffsetX);
+        Assert.Equal(-20f, reward4.EffectiveDropPickupOffsetY);
         Assert.Equal("GOT_SHOVEL", reward4.EffectiveAwardTitleKey);
         Assert.Equal("SHOVEL", reward4.EffectiveAwardNameKey);
         Assert.Equal("SHOVEL_DESCRIPTION", reward4.EffectiveAwardDescriptionKey);
@@ -162,6 +177,63 @@ public class RewardR24Tests
         Assert.Equal(1f, reward4.EffectiveAwardArtScale);
         Assert.Equal("zen_garden", reward4.EffectiveAwardMusic);
         Assert.Equal("white", reward4.EffectiveFade);
+    }
+
+    [Fact]
+    public void DropPickupEffect_DefaultsAndOverridesAreGenericRewardData()
+    {
+        var seed = new LevelRewardDefinition { Kind = "seed", SeedId = "WALL_NUT", Seeds = { "WALL_NUT" } };
+        Assert.Equal("seed_packet", seed.EffectiveDropPickupEffect);
+        Assert.Equal(25f, seed.EffectiveDropPickupOffsetX);
+        Assert.Equal(-25f, seed.EffectiveDropPickupOffsetY);
+
+        var shovel = new LevelRewardDefinition { Kind = "shovel" };
+        Assert.Equal("award_pickup_arrow", shovel.EffectiveDropPickupEffect);
+        Assert.Equal(40f, shovel.EffectiveDropPickupOffsetX);
+        Assert.Equal(-20f, shovel.EffectiveDropPickupOffsetY);
+
+        var disabled = new LevelRewardDefinition { Kind = "shovel", DropPickupEffect = "none" };
+        Assert.Equal(string.Empty, disabled.EffectiveDropPickupEffect);
+
+        var explicitEffect = new LevelRewardDefinition
+        {
+            Kind = "trophy",
+            DropPickupEffect = " AWARD_PICKUP_ARROW ",
+            DropPickupOffsetX = 12f,
+            DropPickupOffsetY = -34f,
+        };
+        Assert.Equal("award_pickup_arrow", explicitEffect.EffectiveDropPickupEffect);
+        Assert.Equal(12f, explicitEffect.EffectiveDropPickupOffsetX);
+        Assert.Equal(-34f, explicitEffect.EffectiveDropPickupOffsetY);
+
+        var legacyTrophy = new LevelRewardDefinition { Kind = "trophy" };
+        Assert.Equal(string.Empty, legacyTrophy.EffectiveDropPickupEffect);
+    }
+
+    [Fact]
+    public void Loader_RejectsUnknownRewardPickupEffect()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level();
+        level["reward"] = new JsonObject { ["kind"] = "shovel", ["dropPickupEffect"] = "mystery" };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path }));
+        Assert.Contains(exception.Problems, problem => problem.Path == "$.reward.dropPickupEffect");
+    }
+
+    [Fact]
+    public void Loader_RejectsOutOfRangeDropPickupOffset()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level();
+        level["reward"] = new JsonObject { ["kind"] = "shovel", ["dropPickupOffsetY"] = -10001 };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path }));
+        Assert.Contains(exception.Problems, problem => problem.Path == "$.reward.dropPickupOffsetY");
     }
 
     [Fact]
@@ -191,6 +263,15 @@ public class RewardR24Tests
         Assert.Equal("Shovel_hi_res.png", Path.GetFileName(path));
         Assert.Equal(116, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16, 4)));
         Assert.Equal(125, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20, 4)));
+
+        var glowPath = FindUpward(Path.Combine("assets_local", "generated", "startup_slice", "images", "AwardPickupGlow.png"));
+        using (var stream = File.OpenRead(glowPath))
+        {
+            Assert.Equal(24, stream.Read(header, 0, header.Length));
+        }
+        Assert.Equal("AwardPickupGlow.png", Path.GetFileName(glowPath));
+        Assert.Equal(176, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16, 4)));
+        Assert.Equal(176, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20, 4)));
     }
 
     private static JsonElement LoadStrings(string relativePath)
