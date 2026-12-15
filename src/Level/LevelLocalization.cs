@@ -54,6 +54,13 @@ public sealed class LevelLocalization
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);
+    // English fallback data (/text/LawnStrings_en.json) is limited to seed names/tooltips and
+    // reward titles so existing English menu/HUD defaults are not changed.
+    private static readonly HashSet<string> EnglishRewardKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "NEW_PLANT", "GOT_TROPHY", "GOT_SHOVEL", "FOUND_NOTE", "TROPHY",
+        "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON",
+    };
     private readonly StartupLocalization? _startup;
     private readonly string _assetsRoot;
 
@@ -90,7 +97,10 @@ public sealed class LevelLocalization
 
         IsChinese = _startup?.IsChinese == true;
         if (!IsChinese)
+        {
+            LoadEnglishRewardStrings();
             return;
+        }
 
         foreach (var path in Candidates(requested))
         {
@@ -159,6 +169,35 @@ public sealed class LevelLocalization
         Text("CHOOSER_HELP", "Select {COUNT} more plant(s) for Level {LEVEL}")
             .Replace("{COUNT}", required.ToString(), StringComparison.Ordinal)
             .Replace("{LEVEL}", levelId, StringComparison.Ordinal);
+
+    /// <summary>Loads original English [SEED]/[SEED_TOOLTIP] and award title strings from data.</summary>
+    private void LoadEnglishRewardStrings()
+    {
+        var path = Path.Combine(_assetsRoot, "text", "LawnStrings_en.json");
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            foreach (var property in root.EnumerateObject())
+            {
+                if (property.Value.ValueKind != JsonValueKind.String)
+                    continue;
+                var key = property.Name;
+                var isSeedName = root.TryGetProperty(key + "_TOOLTIP", out _);
+                var isSeedTooltip = key.EndsWith("_TOOLTIP", StringComparison.OrdinalIgnoreCase);
+                if (!isSeedName && !isSeedTooltip && !EnglishRewardKeys.Contains(key))
+                    continue;
+                _lawnStrings[key] = property.Value.GetString() ?? string.Empty;
+            }
+            GD.Print($"LEVEL locale English seed/reward strings={_lawnStrings.Count}");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL locale: English LawnStrings {path} failed: {exception.Message}");
+        }
+    }
 
     private IEnumerable<string> Candidates(string requested)
     {

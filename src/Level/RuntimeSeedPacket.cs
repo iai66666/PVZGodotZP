@@ -47,7 +47,10 @@ public sealed class SeedPacketPlantArt
 ///      anim_stem; 120x120 buffer, origin (20,20), drawn at scale 0.5 at card (5,9)
 ///      → screen rect (cardX-5, cardY-1, 60, 60)
 ///   3. darkening pass: round(68 * percentDark) + 2 px of background + plant redrawn
-///      with RGB(64,64,64), clipped to the packet; the price is never darkened
+///      with RGB(64,64,64), clipped to the packet; the price is never darkened.
+///      Before that clip the original colorizes the whole base packet + plant to
+///      RGB(128,128,128) whenever percentDark > 0 and grayness is 255 (affordable
+///      cooldown/selected); an unaffordable grayness of 128 is already that base gray.
 ///   4. Pico129 cost, black, drawn last: x = cardX + 32 - StringWidth(cost),
 ///      baseline = cardY + (native ascent 10 + 54) × scale (64 px card-local)
 /// Grayness 128 (unaffordable) multiplies background and plant by 128/255; the original
@@ -194,10 +197,14 @@ public sealed class RuntimeSeedPacketRenderer
         var y = origin.Y;
         var w = SeedPacketLayout.Width * scale;
         var h = SeedPacketLayout.Height * scale;
-        var gray = style.Grayness;
-        var tint = gray >= SeedPacketLayout.FullGrayness
+        // DrawSeedPacket L274-283: the base colorize of the whole packet (background +
+        // cached plant). Grayness != 255 wins (unaffordable 128 / cutscene gray); else a
+        // positive percentDark colorizes the base to RGB 128. This is a generic cooldown
+        // layer, independent of plant art, frame, size, cost or affordability.
+        var baseGrayness = SeedPacketLayout.BaseGrayness(style.Grayness, style.PercentDark);
+        var tint = baseGrayness == SeedPacketLayout.FullGrayness
             ? Colors.White
-            : new Color(gray / 255f, gray / 255f, gray / 255f, 1f);
+            : new Color(baseGrayness / 255f, baseGrayness / 255f, baseGrayness / 255f, 1f);
 
         // 1. original packet cel: seeds.png cel 2 at <=1x, SeedPacket_Larger above 1x.
         var seeds = _assets.Texture(SeedsTextureName);

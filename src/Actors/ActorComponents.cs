@@ -683,6 +683,24 @@ public sealed class WalkerComponent : IActorComponent
         actor.EatAnimTime = next;
     }
 
+    /// <summary>
+    /// Zombie::StopEating (0x52f440) -> StartWalkAnim(20): when a zombie is killed while
+    /// eating, the original clears mIsEating and rerolls PickRandomSpeed plus Rand(2)
+    /// walk clip before PlayDeathAnim draws the death rate/clip. The dying phase prevents
+    /// walking afterwards, but the walk values and RNG draw order stay observable.
+    /// </summary>
+    public void RollStopEatingForDeath(ActorInstance actor, IActorHost host)
+    {
+        if (_walk is null)
+            return;
+        PickRandomSpeed(actor, host);
+        RollWalkAnimation(actor, host);
+        actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+    }
+
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
     private void PickRandomSpeed(ActorInstance actor, IActorHost host)
     {

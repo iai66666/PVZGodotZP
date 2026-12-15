@@ -29,6 +29,7 @@ public abstract partial class ActorSprite : Node2D
     private float _lastShootFrame = float.NaN;
     private float _lastWalkSeekFrame = float.NaN;
     private float _lastEatNormalized = float.NaN;
+    private float _lastDeathFrame = float.NaN;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     private float _bodySpeed = 1f;
@@ -547,23 +548,47 @@ public abstract partial class ActorSprite : Node2D
         if (_visual is null)
             return false;
         EndAllSeek();
+        // Legacy actors use the auto-advanced path, but still enter death with the
+        // original 20-tick blend (Zombie::PlayDeathAnim -> PlayZombieReanim(..., 3, 20, rate)).
+        var switched = Body is not null &&
+                       !string.Equals(Body.CurrentAnimation?.Name, _visual.Death, StringComparison.OrdinalIgnoreCase);
+        if (switched && BodyDefinition?.FindAnimation(_visual.Death) is not null)
+            Body!.StartBlend(20);
         return PlayBody(_visual.Death, false, speed);
     }
 
     /// <summary>
     /// Seek the original one-shot death clip from the 100 Hz state cursor. The clip is
-    /// PLAY_ONCE_AND_HOLD, so the cursor stops at the last source frame.
+    /// PLAY_ONCE_AND_HOLD, so the cursor stops at the last source frame. PlayDeathAnim ->
+    /// PlayZombieReanim(track, 3, 20, rate) snapshots the current (possibly eating) pose
+    /// with StartBlend(20) and sets mAnimRate to the absolute death FPS. Because this clip
+    /// is seek-driven, each new 100 Hz death cursor consumes one blend tick explicitly.
     /// </summary>
-    public bool SeekDeathFrame(string animation, float localFrame)
+    public bool SeekDeathFrame(string animation, float localFrame, float rateFps = 0f)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
-        if (!PlayBody(animation, false, 1f))
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched && BodyDefinition?.FindAnimation(animation) is null)
+            return false;
+        // Must snapshot the eat/previous clip BEFORE PlayBody resets its cursor to frame 0.
+        if (switched)
+            Body.StartBlend(20);
+        var fps = Math.Max(0.001f, BodyDefinition?.Fps ?? 12f);
+        var speed = rateFps > 0f ? rateFps / fps : 1f;
+        if (!PlayBody(animation, false, speed))
             return false;
         Body.AutoAdvance = false;
         _bodySeekControlled = true;
         var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
         Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        // The switch tick is the StartBlend snapshot (counter=20, matching SeekEatFrame).
+        // Later ticks consume exactly one blend tick per new death frame cursor, never per
+        // repeated SyncVisualFrame call at an unchanged DeathTicks value.
+        if (!switched &&
+            (float.IsNaN(_lastDeathFrame) || Math.Abs(localFrame - _lastDeathFrame) > 0.0001f))
+            Body.StepBlendTick();
+        _lastDeathFrame = localFrame;
         return true;
     }
 

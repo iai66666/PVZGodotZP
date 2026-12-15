@@ -218,8 +218,9 @@ public sealed partial class ZombieActor : Actor
             if (State.Definition.Death is not null && State.DeathStarted)
             {
                 // PLAY_ONCE_AND_HOLD, driven by the 100 Hz DeathTicks cursor: the same
-                // source frame at 30/60/144 render FPS.
-                Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame);
+                // source frame at 30/60/144 render FPS. DeathRateFps sets mAnimRate and
+                // SeekDeathFrame does the 20-tick eating -> death StartBlend transition.
+                Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame, State.DeathRateFps);
                 Sprite.SetDeathAlpha(State.CorpseAlpha);
             }
             else

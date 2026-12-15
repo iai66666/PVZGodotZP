@@ -15,20 +15,17 @@ public sealed class LevelAudioBridge
     private Node? _director;
     private bool _warnedMissing;
 
-    // User bug: the 1-1 data asks for the choose-your-seeds fade at tick 6550,
-    // but the original tune plays through the seed chooser and the sod roll and
-    // only stops when READY SET PLANT appears (or the battle theme takes over).
-    // Hold the request here and flush it from those level-tick events. No timer,
-    // no change to the SFX pool or to the pause path.
+    // The level's intro.music may ask for a preview fade before READY SET PLANT.
+    // When readySetPlant.enabled=true, hold that stop and flush it on the level's
+    // configured ready cue (or the battle theme). No timer, no SFX-pool change.
     private bool _previewHeld;
     private bool _previewStopPending;
     private float _previewStopFade = 0.2f;
     private ulong _previewStartMsec;
-    // r19-12: the 1-1 hold is only correct when a READY SET PLANT cue will release
-    // the preview at 8550. Levels that play preview music without READY (first-time
-    // 1-2) need the original 6550 FadeOut(200) to reach AudioDirector immediately.
-    // PlayPreviewMusic sets this from the level's readySetPlant.enabled data.
-    private bool _holdPreviewStopUntilReady = true;
+    // Set from level data by PlayPreviewMusic: hold only when readySetPlant is enabled,
+    // and release on the exact cue named in that data block (not a hardcoded file name).
+    private bool _holdPreviewStopUntilReady;
+    private string _readyCue = string.Empty;
 
     public LevelAudioBridge(Node sceneOwner)
     {
@@ -55,12 +52,13 @@ public sealed class LevelAudioBridge
 
     /// <summary>预览音乐：从曲首（startAt=0），循环点由数据提供。</summary>
     public void PlayPreviewMusic(string track, double loopOffsetSeconds, float volumeDb, float fadeSeconds,
-        double startAtSeconds = 0, bool holdStopUntilReady = true)
+        double startAtSeconds = 0, bool holdStopUntilReady = false, string readyCue = "")
     {
         track = NormalizeTrack(track);
         _previewHeld = true;
         _previewStopPending = false;
         _holdPreviewStopUntilReady = holdStopUntilReady;
+        _readyCue = holdStopUntilReady ? NormalizeTrack(readyCue) : string.Empty;
         _previewStartMsec = Time.GetTicksMsec();
         LastMusicTrack = track;
         LastMusicStartAt = startAtSeconds;
@@ -146,8 +144,7 @@ public sealed class LevelAudioBridge
         }
         if (_previewHeld)
         {
-            // No READY cue exists for this level (first-time 1-2): the data's
-            // fade (6550 ms -> 200 ms FadeOut) is the real stop request.
+            // No READY cue exists in this level's data: the intro.music fade is the real stop request.
             _previewHeld = false;
             _previewStopPending = false;
             GD.Print($"[AUDIO] preview stop immediate track={LastMusicTrack} " +
@@ -232,12 +229,9 @@ public sealed class LevelAudioBridge
         _director?.Call("StopMusic", fade);
     }
 
-    private static bool IsReadyCue(string id)
-    {
-        var name = NormalizeTrack(id);
-        return name.Equals("ready", StringComparison.OrdinalIgnoreCase) ||
-               name.Contains("readysetplant", StringComparison.OrdinalIgnoreCase);
-    }
+    private bool IsReadyCue(string id) =>
+        !string.IsNullOrWhiteSpace(_readyCue) &&
+        NormalizeTrack(id).Equals(_readyCue, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>AudioDirector 用 track id（chooseyourseeds / mainmusic），兼容旧 JSON 的 bgm/x.ogg。</summary>
     private static string NormalizeTrack(string track)

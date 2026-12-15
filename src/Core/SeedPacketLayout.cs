@@ -47,6 +47,10 @@ public static class SeedPacketLayout
     public const int DarkRGB = 64;
     public const int UnaffordableGrayness = 128;
     public const int FullGrayness = 255;
+    // DrawSeedPacket base colorize before the dark clip: when the packet is not already
+    // grayed (grayness == 255) but percentDark > 0, the original sets Color(128, 128, 128)
+    // for the whole packet (background + cached plant) before the RGB 64 clipped redraw.
+    public const int CooldownBaseGrayness = 128;
 
     public static string CostText(int cost) => cost.ToString(CultureInfo.InvariantCulture);
 
@@ -91,6 +95,15 @@ public static class SeedPacketLayout
         !canAfford && drawCost ? UnaffordableGrayness : FullGrayness;
 
     /// <summary>
+    /// DrawSeedPacket L274-283 colorize before the top dark clip. A non-255 grayness wins
+    /// (unaffordable / planting requirements = 128, cutscene = mCutSceneDarken); otherwise
+    /// any positive percentDark (cooldown, selected Deactivate) colorizes the whole packet
+    /// base to RGB 128. The clipped pass afterwards always uses DarkRGB (64).
+    /// </summary>
+    public static int BaseGrayness(int grayness, float percentDark) =>
+        grayness != FullGrayness ? grayness : percentDark > 0f ? CooldownBaseGrayness : FullGrayness;
+
+    /// <summary>
     /// SeedPacket::Draw style inputs for one packet. Before battle (seed bank sliding in)
     /// affordability is not applied, matching the previous runtime HUD behaviour.
     /// </summary>
@@ -108,5 +121,7 @@ public static class SeedPacketLayout
 /// <summary>Inputs to the runtime DrawSeedPacket composition (mirrors the source arguments).</summary>
 public readonly record struct SeedPacketStyle(float PercentDark, int Grayness, bool DrawCost)
 {
+    /// <summary>Whole-packet colorize before the clipped RGB-64 cooldown pass.</summary>
+    public int BaseGrayness => SeedPacketLayout.BaseGrayness(Grayness, PercentDark);
     public static SeedPacketStyle Normal => new(0f, SeedPacketLayout.FullGrayness, true);
 }

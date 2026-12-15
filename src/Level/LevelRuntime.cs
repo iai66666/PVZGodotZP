@@ -317,6 +317,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private bool _levelAwardCollecting;
     private bool _winMusicStarted;
     private string _levelAwardSeedId = string.Empty;
+    private LevelRewardDefinition? _levelAwardReward;
     private float _levelAwardX;
     private float _levelAwardY;
     private float _levelAwardVelX;
@@ -417,6 +418,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public bool LevelAwardCollecting => _levelAwardCollecting;
     public bool LevelAwardAutoCollect { get; set; }
     public string LevelAwardSeedId => _levelAwardSeedId;
+    /// <summary>当前掉落的通用 Reward 定义（kind/seed/drop/award 全部由数据派生）。</summary>
+    public LevelRewardDefinition? LevelAwardReward => _levelAwardReward;
+    public string LevelAwardKind => _levelAwardReward?.EffectiveKind ?? string.Empty;
     public float LevelAwardX => _levelAwardX;
     public float LevelAwardY => _levelAwardY;
     public float LevelAwardScale => _levelAwardScale;
@@ -425,7 +429,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int AwardScreenTicks { get; private set; }
 
     /// <summary>Board::DrawFadeOut: 0 until collect tick 400, then 0→1 linearly to collect tick 600.
-    /// The fill is white for normal levels and black only for the paper-note levels 9/19/29/39/49.</summary>
+    /// The fill comes from Reward.Fade (white default, black for note rewards) — no ordinal rule.</summary>
     public float LevelAwardFadeAlpha
     {
         get
@@ -993,16 +997,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         if (!ResumeAudioSilent)
         {
-            // The old 1-1 hold defers the 6550 stop to its READY cue at 8550. First-time
-            // 1-2 has readySetPlant.enabled=false (and no cue), so its 6550/200 fade
-            // must reach AudioDirector immediately; this is driven only by level data.
-            var holdStopUntilReady = Definition.ReadySetPlant is { Enabled: true };
+            // Only hold the timeline fade when this level's data enables READY SET PLANT.
+            // The bridge flushes the deferred stop on the configured cue (or battle music).
+            var ready = Definition.ReadySetPlant is { Enabled: true } enabledReady ? enabledReady : null;
+            var holdStopUntilReady = ready != null;
+            var readyCue = ready?.Cue ?? string.Empty;
             if (music.FromStart)
                 Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, 0.0, holdStopUntilReady);
+                    music.FadeInTicks / 1000f, 0.0, holdStopUntilReady, readyCue);
             else
                 Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds, holdStopUntilReady);
+                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds, holdStopUntilReady, readyCue);
         }
         GD.Print($"LEVEL preview music track={music.Track} fromStart={music.FromStart} " +
                  $"loopOffset={music.LoopOffsetSeconds:F6}");
@@ -2087,15 +2092,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         if (Phase != LevelPhase.Battle || _levelAwardActive)
             return;
-        var seedId = Definition.Reward?.Seeds.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(seedId))
+        var reward = Definition.Reward;
+        if (reward is null || !reward.HasDrop)
         {
             CompleteLevel();
             return;
         }
         // Zombie::TrySpawnLevelAward: coin at the defeated zombie's rect centre;
         // CoinMotion::COIN_MOTION_COIN throws it up, it then falls with gravity.
-        BeginLevelAward(seedId, _lastZombieX + 40f, _lastZombieY + 20f);
+        BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
     }
 
     private void TrackLastAliveZombie()
@@ -2111,14 +2116,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
     }
 
-    private void BeginLevelAward(string seedId, float x, float y)
+    private void BeginLevelAward(LevelRewardDefinition reward, float x, float y)
     {
-        if (_levelAwardActive || string.IsNullOrWhiteSpace(seedId))
+        if (_levelAwardActive || reward is null || !reward.HasDrop)
             return;
         _levelAwardActive = true;
         _levelAwardLanded = false;
         _levelAwardCollecting = false;
-        _levelAwardSeedId = seedId;
+        _levelAwardReward = reward;
+        _levelAwardSeedId = reward.EffectiveKind == "seed" ? reward.EffectiveSeedId : string.Empty;
         _levelAwardX = x;
         _levelAwardY = y;
         _levelAwardVelX = -0.5f + (float)_rng.NextFloatRange(1.0);
@@ -2136,7 +2142,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // Keep the pitch roll even while replaying: it is one draw from the shared RNG.
         var throwPitch = 0.9f + (float)_rng.NextFloatRange(0.2);
         if (!ResumeAudioSilent) Audio.PlaySfx("throw.ogg", -8f, throwPitch);
-        GD.Print($"LEVEL level award dropped seed={seedId} x={x:F1} y={y:F1} " +
+        GD.Print($"LEVEL level award dropped kind={reward.EffectiveKind} seed={_levelAwardSeedId} " +
+                 $"texture={reward.EffectiveDropTexture} x={x:F1} y={y:F1} " +
                  $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
     }
 
@@ -2245,14 +2252,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN) after the board is destroyed.
         // The pickup's FOLEY_WINMUSIC is only 4.421 s and this Phase is reached at
         // collect tick 600 (6 s), so it has already ended before this tune begins.
-        // Paper-note awards (ordinals 9/19/29/39/49) do not play it.
-        if (!ResumeAudioSilent && !IsPaperNoteRewardOrdinal(Definition.Index))
-            Audio.PlayAwardMusic(LevelAudioBridge.AwardMusicTrack, 0f, 0f);
+        // The track is Reward.AwardMusic: null = paper note silent / all other awards zen_garden,
+        // empty = explicitly silent (paper notes). No ordinal/level-id rule.
+        var awardMusic = Definition.Reward?.EffectiveAwardMusic ?? string.Empty;
+        if (!ResumeAudioSilent && !string.IsNullOrWhiteSpace(awardMusic))
+            Audio.PlayAwardMusic(awardMusic, 0f, 0f);
         LogPhase(Phase, "all waves cleared");
     }
-
-    private static bool IsPaperNoteRewardOrdinal(int ordinal) =>
-        ordinal is 9 or 19 or 29 or 39 or 49;
 
     /// <summary>Test/demo hook: run the full 11000 ms source WalkIntoHouse cutscene without an actor.</summary>
     public bool StartHouseEntryForTest(int row = 2, float startX = -100f)
@@ -2313,10 +2319,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         if (_levelAwardActive || Phase != LevelPhase.Battle)
             return false;
-        var seedId = Definition.Reward?.Seeds.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(seedId))
+        if (Definition.Reward is not { HasDrop: true } reward)
             return false;
-        BeginLevelAward(seedId, x, y);
+        BeginLevelAward(reward, x, y);
         return true;
     }
 

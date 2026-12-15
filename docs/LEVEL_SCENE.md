@@ -65,8 +65,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 
 **时间单位**：`tick` 字段沿用原版 CutScene 时间轴（100 Hz 每次 +10，等价毫秒）。
 1-1 预览 Intro 6000 ms：0-1500 ms 停房屋，1500-3500 ms 右移街道，3500-4500 ms 停 1000t 看 5 只 Z_01，4500-6000 ms 回 0；
-4000-6000 ms 铺草、6000-6250 ms 卡槽滑入、6200-6450 ms mower 滑入、6550 ms Ready；
-6550-8380 ms ReadySetPlant，8380 ms Battle。Intro 结束与 SOD start 同为 4000，无空档。
+4000-6000 ms 铺草、6000-6250 ms 卡槽滑入、6200-6450 ms mower 滑入；铺草完成 8550 ms 进入 1830 tick 的 READY SET PLANT（数据 `readySetPlant` 驱动），10380 ms Battle。1-2 同一时间轴。
 
 **相机**（源常数 BOARD_OFFSET=220、BOARD_IMAGE_WIDTH_OFFSET=1180、800 宽）：
 舞台相机 -220 → 380（600 px / 2000 ms，EASE_IN_OUT）→ 0（380 px / 1500 ms，EASE_IN_OUT），街道停 1000t。
@@ -151,7 +150,7 @@ dotnet test tests\PVZGodotZP.Core.Tests\PVZGodotZP.Core.Tests.csproj
 
 可选选卡/Ready 用 `shots/level_1_1_optional.json` 覆盖 + `--auto-chooser`：
 `--level-file=shots/level_1_1_optional.json --start-tick=6000`（选卡等待），
-`--start-phase=ready --auto-chooser`（READY）。1-1 本身已按用户要求内置 Ready 设计覆盖。
+`--start-phase=ready --auto-chooser`（READY）。1-1 与 1-2 均按用户要求启用 Ready 设计覆盖（同一数据字段/时间线/音效；原版首通 level<=2 无 Ready）。`reward` 的通用字段见 `LEVEL_FORMAT.md` §10，掉落/Award/解锁全部由 `reward.kind`/`seedId`/`seeds`/`nextLevel` 派生。
 
 当前验证：`dotnet test` 130/130；`LevelScene --selftest` 56/0；flow30r13/flow60r13 各 558 帧，Intro 21.96–27.87（camera 6000ms，含 1000t 街道停），Battle 32.3–56.0s。价格用 source-composed packet；小推车 EASE 入场、front≈-15、底对齐 rowY+42、大部分屏外；教程 PICK_UP→PLANT→REFRESH→PICK_UP→COMPLETED（400/99，hints 不循环）；Ready 中/英单一语言；SOD 原版 roll clip，粒子在卷草，战斗无残留；WaveMeter 原版资源。
 

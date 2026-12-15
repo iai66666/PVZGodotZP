@@ -231,6 +231,10 @@ public static class LevelValidator
             {
                 CheckPlant(definition.Reward.Seeds[i], $"$.reward.seeds[{i}]", source, plants, problems);
             }
+            if (!string.IsNullOrWhiteSpace(definition.Reward.SeedId))
+            {
+                CheckPlant(definition.Reward.SeedId, "$.reward.seedId", source, plants, problems);
+            }
         }
 
         if (definition.Ui is not null)
@@ -999,11 +1003,51 @@ public static class LevelValidator
             return;
         }
 
-        CheckUniqueStrings(definition.Reward.Seeds, "$.reward.seeds", source, problems);
-        if (definition.Reward.Money is < 0 or > 999_999)
+        var reward = definition.Reward;
+        CheckUniqueStrings(reward.Seeds, "$.reward.seeds", source, problems);
+        if (reward.Money is < 0 or > 999_999)
         {
             problems.Add(new LevelProblem(source, "$.reward.money",
-                $"money {definition.Reward.Money} outside 0..999999"));
+                $"money {reward.Money} outside 0..999999"));
+        }
+
+        var kind = reward.EffectiveKind;
+        if (!LevelVocab.Contains(LevelVocab.RewardKinds, kind))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.kind",
+                $"unknown reward kind '{reward.Kind}'; known: {LevelVocab.Allowed(LevelVocab.RewardKinds)}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(reward.Fade) &&
+            !LevelVocab.Contains(LevelVocab.RewardFades, reward.Fade.Trim().ToLowerInvariant()))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.fade",
+                $"unknown reward fade '{reward.Fade}'; known: {LevelVocab.Allowed(LevelVocab.RewardFades)}"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(reward.SeedId) &&
+            !reward.Seeds.Any(seed => string.Equals(seed, reward.SeedId.Trim(), StringComparison.Ordinal)))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.seedId",
+                "seedId must be one of reward.seeds"));
+        }
+
+        if (kind == "seed" && string.IsNullOrWhiteSpace(reward.EffectiveSeedId))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.seeds",
+                "at least one seed is required for reward.kind='seed'"));
+        }
+
+        if (kind == "note" && string.IsNullOrWhiteSpace(reward.DropTexture))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropTexture",
+                "dropTexture is required for reward.kind='note'"));
+        }
+
+        if (reward.DropScale is { } dropScale && (!float.IsFinite(dropScale) || dropScale <= 0f || dropScale > 4f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropScale",
+                $"dropScale {dropScale} outside 0..4 (must be > 0)"));
         }
     }
 

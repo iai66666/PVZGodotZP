@@ -229,14 +229,34 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 ## 10. `reward` / `nextLevel`
 
 ```json
-"reward": { "seeds": ["SUNFLOWER"], "money": 0, "text": "" },
+"reward": {
+  "kind": "seed",
+  "seedId": "SUNFLOWER",
+  "seeds": ["SUNFLOWER"], "money": 0, "text": ""
+},
 "nextLevel": "1-2"
 ```
 
-- `reward.seeds` 必须是已存在的 SEED id；`money` 0..999999。
-- `nextLevel` 必须指向同一数据集内存在的关卡；最后一关留空。
+`reward` 是掉落、AwardScreen、解锁与下一关共用的通用定义（代码不按关卡序号或植物 id 分支）：
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden） |
+| `seedId` | string | `seeds[0]` | 掉落卡包与 AwardScreen 展示的主 SeedId；若填写必须也在 `seeds` 里 |
+| `seeds` | string[] | `[]` | 结算写入存档 Unlocks 的全部 SEED id（必须存在且不重复；seed 类至少一个） |
+| `money` | int | `0` | 0..999999 |
+| `text` | string | 空 | 非 seed 奖励的 Award 描述文本 |
+| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`；`note` 必须显式给出 |
+| `dropScale` | number | seed 1 / trophy 0.5 | 落物绘制缩放，>0 且 <=4 |
+| `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
+| `awardMusic` | string? | paper→静音，其余 `zen_garden` | AwardScreen 入场循环音乐 track id；空串可显式静音 |
+| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` | AwardScreen 标题本地化 key |
+
+- `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
+- `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
+- `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
+- 解锁统一来自 `reward.seeds`（`GetUnlockSeedIds` 去空白/大写/去重）；下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
 - 50 关已迁移 `nextLevel` 链与 1-1..5-10 奖励；奖励按原版解锁计数差（每关只在新植物数增加时给出 1 个 SEED），无新植物的关为 `null`。
-- 原版奖励页文本键为 `[NEW_PLANT]`，植物名/说明来自 `gPlantDefs` 名称与 `[<SEED>_TOOLTIP]`；数据只存 `seeds`，文本由表现层本地化。
 
 ## 11. `music` / `ui` / `presentation`
 
@@ -279,7 +299,7 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 | `lawn.sodRoll` | object? | `startTick`/`endTick`/`reanim`/`x`/`y`/`layer`/`order`/`foley`/`foleyVolumeDb` |
 | `lawn.particles[]` | object[] | `effect`/`x`/`y`/`layer`/`order`；同层 order 必须大于 SodRoll（原版 0/1） |
 | `chooser` | object? | `enabled`/`required`/`pool`/`music`；enabled=true 时 seedBank.mode 必须为 chooser；1-1 enabled=false |
-| `readySetPlant` | object? | `enabled`/`durationTicks`/`cue`/`reanim`/`x`/`y`/`bannerReady`/`bannerSet`/`bannerPlant`/`textZh`/`textEn`/`subtitleY`；1-1 enabled=true 是用户要求的设计覆盖（source 首通 level<=2 为 0） |
+| `readySetPlant` | object? | `enabled`/`durationTicks`/`cue`/`reanim`/`x`/`y`/`bannerReady`/`bannerSet`/`bannerPlant`/`textZh`/`textEn`/`subtitleY`；1-1 与 1-2 都 enabled=true（产品规则：所有教学不做→统一启用；source 原版首通 level<=2 无 Ready、冒险通关后重玩与 level>=3 才有，记为设计覆盖）。时长/横幅/cue 全由该块驱动，Ready 阶段仅在 `enabled=true` 时插入时间线；预览音乐延迟由数据里的 `cue` 释放 |
 
 校验（`LevelValidator.ValidateV3`）：相机首帧 0/严格递增/范围、街道 5x5 去重与容量、
 铺草行范围/playableRows 覆盖/同层粒子 order、chooser 与 seedBank 一致性、READY 时长/音效。

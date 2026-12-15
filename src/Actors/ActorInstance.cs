@@ -118,6 +118,9 @@ public sealed class ActorInstance
     public float DeathAnimLastTime { get; private set; } = -1f;
     /// <summary>True once Zombie::UpdateDeath's FOLEY_ZOMBIE_FALLING timed event has fired.</summary>
     public bool FallingSoundTriggered { get; private set; }
+    // Set on the lethal hit while Phase==Attacking; consumed by BeginDeath so StopEating's
+    // StartWalkAnim(20) side effects run only when the actor was actually eating.
+    private bool _eatingWhenKilled;
 
     /// <summary>Original mZombieFade: -1 before the death clip completes, then 100 (land).</summary>
     public int CorpseFade { get; private set; } = -1;
@@ -293,6 +296,7 @@ public sealed class ActorInstance
         DeathAnimLastTime = -1f;
         FallingSoundTriggered = false;
         CorpseFade = -1;
+        _eatingWhenKilled = false;
         MowerSquashStarted = false;
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;
@@ -412,6 +416,19 @@ public sealed class ActorInstance
         if (Health <= 0)
         {
             Health = 0;
+            var wasEating = Phase == ActorPhase.Attacking;
+            if (wasEating)
+            {
+                // Zombie::PlayDeathAnim calls StopEating (0x52f440) BEFORE setting the
+                // dying phase. StopEating clears mIsEating so the eating branch no longer
+                // runs; mirror that by clearing the eat cursor/countdown here. BeginDeath
+                // performs StopEating's StartWalkAnim(20) speed/walk reroll.
+                _eatingWhenKilled = true;
+                AttackCooldown = 0;
+                EatAnimTime = 0f;
+                EatAnimLastTime = -1f;
+                WalkDeltaX = 0f;
+            }
             Phase = ActorPhase.Dying;
             return true;
         }
@@ -436,20 +453,38 @@ public sealed class ActorInstance
     }
 
     /// <summary>
-    /// Zombie::PlayDeathAnim selection. The rate is RandRangeFloat(24, 30); Rand(100) &gt; 50
-    /// chooses anim_death2 when the alternative exists, otherwise anim_death. The clip is
-    /// driven by 100 Hz ticks from 0 to frameCount, so 30/60/144 rendering cannot change it.
+    /// Zombie::PlayDeathAnim selection (local 1.0.0.1051 0x533240). StartDeath/PlayDeathAnim
+    /// first calls StopEating (0x52f440), which clears the eating flag and, when a body
+    /// reanim exists, invokes StartWalkAnim(20): PickRandomSpeed then Rand(2) for walk clip,
+    /// BEFORE the death rolls. For the default zombie rate RandRangeFloat(24, 30) is drawn
+    /// before Rand(100); values &gt; 50 choose anim_death2 when the track exists, otherwise
+    /// anim_death. PlayZombieReanim(track, PLAY_ONCE_AND_HOLD, blend 20, death rate).
+    /// The clip is driven by 100 Hz ticks from 0 to frameCount, so 30/60/144 rendering
+    /// cannot change it.
     /// </summary>
     public void BeginDeath(IActorHost host)
     {
-        if (DeathStarted || MowerSquashStarted || Definition.Death is not { } death)
+        if (DeathStarted || MowerSquashStarted)
+            return;
+
+        var stoppedEating = _eatingWhenKilled;
+        _eatingWhenKilled = false;
+        if (stoppedEating)
+        {
+            // StopEating -> StartWalkAnim(20) rerolls speed and walk clip even though this
+            // death immediately replaces the clip. Keep the original RNG draw order for
+            // the following death-rate and anim_death/anim_death2 draws.
+            GetComponent<WalkerComponent>()?.RollStopEatingForDeath(this, host);
+        }
+
+        if (Definition.Death is not { } death)
             return;
 
         DeathStarted = true;
+        DeathRateFps = death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
         var useAlternative = !string.IsNullOrWhiteSpace(death.AlternativeAnimation) &&
                              host.Rng.NextBelow(100) > death.AlternativeThreshold;
         DeathAnimation = useAlternative ? death.AlternativeAnimation : death.Animation;
-        DeathRateFps = death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
         var frames = death.FramesFor(DeathAnimation);
         DeathAnimationTicks = Math.Max(1, (int)MathF.Ceiling(frames / MathF.Max(1f, DeathRateFps) * 100f));
         DeathTicks = 0;
@@ -567,6 +602,7 @@ public sealed class ActorInstance
         DeathStarted = false;
         DeathAnimation = string.Empty;
         CorpseFade = -1;
+        _eatingWhenKilled = false;
         Health = 0;
         Phase = ActorPhase.Dying;
         return true;

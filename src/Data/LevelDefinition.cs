@@ -92,7 +92,7 @@ public sealed class LevelDefinition
     /// <summary>v3：可选选卡流程配置（策略/额外池/音乐）。是否显示由 SeedChooserPolicy 按存档派生。</summary>
     public LevelChooserFlowDefinition? Chooser { get; set; }
 
-    /// <summary>v3：可选 READY SET PLANT；1-1 原版 source 为关闭。</summary>
+    /// <summary>v3：可选 READY SET PLANT；1-1/1-2 数据均 enabled=true（无教学产品规则；原版首通 level&lt;=2 为 0）。</summary>
     public LevelReadySetPlantDefinition? ReadySetPlant { get; set; }
 
     /// <summary>是否是一个真正加载过的定义（手工构造的空对象返回 false）。</summary>
@@ -457,6 +457,59 @@ public sealed class LevelRewardDefinition
 
     /// <summary>奖励展示文本。</summary>
     public string Text { get; set; } = string.Empty;
+
+    /// <summary>奖励类型：seed = 新植物卡包（默认）/ trophy = 奖杯 / note = 便条（黑场且默认不播 Award 音乐）。</summary>
+    public string Kind { get; set; } = "seed";
+
+    /// <summary>奖励主 SeedId：掉落卡包与 AwardScreen 展示它；空 = Seeds 第一项。seed 类奖励使用。</summary>
+    public string SeedId { get; set; } = string.Empty;
+
+    /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
+    public string DropTexture { get; set; } = string.Empty;
+
+    /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5（原版 IMAGE_TROPHY_HI_RES 为 0.5 倍）。</summary>
+    public float? DropScale { get; set; }
+
+    /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
+    public string? Fade { get; set; }
+
+    /// <summary>AwardScreen 背景音乐 track id；null = 按呈现默认（paper note 静音，其余 zen_garden），空串 = 明确静音。</summary>
+    public string? AwardMusic { get; set; }
+
+    /// <summary>AwardScreen 标题本地化 key；空 = 按 Kind 默认（seed→NEW_PLANT / trophy→GOT_TROPHY / note→FOUND_NOTE）。</summary>
+    public string AwardTitleKey { get; set; } = string.Empty;
+
+    [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
+    [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
+    [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
+        : EffectiveKind == "trophy" ? "trophy_hi_res.png" : string.Empty;
+    [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind == "trophy" ? 0.5f : 1.0f);
+    [JsonIgnore] public string EffectiveFade =>
+        string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
+        (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
+    [JsonIgnore] public bool IsBlackFade => EffectiveFade == "black";
+    /// <summary>原版 paper note 呈现（便条或显式黑场）：无 Zen Garden，AwardScreen 黑幕。</summary>
+    [JsonIgnore] public bool IsPaperAward => EffectiveKind == "note" || IsBlackFade;
+    /// <summary>原版非纸便条的新植物/特殊道具/奖杯 AwardScreen 都循环 Zen Garden；paper note 静音。空串可显式静音。</summary>
+    [JsonIgnore] public string EffectiveAwardMusic => AwardMusic ?? (IsPaperAward ? string.Empty : "zen_garden");
+    [JsonIgnore] public string EffectiveAwardTitleKey => !string.IsNullOrWhiteSpace(AwardTitleKey) ? AwardTitleKey.Trim()
+        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", _ => "NEW_PLANT" };
+    [JsonIgnore] public bool HasDrop => EffectiveKind == "seed" ? !string.IsNullOrWhiteSpace(EffectiveSeedId) : !string.IsNullOrWhiteSpace(EffectiveDropTexture);
+
+    /// <summary>结算解锁列表（去空白、大写、去重）；统一供存档写入使用，不按关卡/植物 id 特判。</summary>
+    public IReadOnlyList<string> GetUnlockSeedIds()
+    {
+        var unlocks = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var seed in Seeds)
+        {
+            var normalized = (seed ?? string.Empty).Trim().ToUpperInvariant();
+            if (normalized.Length == 0 || !seen.Add(normalized))
+                continue;
+            unlocks.Add(normalized);
+        }
+        return unlocks;
+    }
 }
 
 /// <summary>关卡音乐。</summary>
@@ -864,6 +917,12 @@ public static class LevelVocab
 
     /// <summary>选卡策略名：产品默认 unlock-count / 零售原版 first-time。见 <see cref="SeedChooserPolicy"/>。</summary>
     public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;
+
+    /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条。</summary>
+    public static readonly string[] RewardKinds = { "seed", "trophy", "note" };
+
+    /// <summary>Reward.Fade：White 关卡淡出 / Black 原版便条关卡淡出。</summary>
+    public static readonly string[] RewardFades = { "white", "black" };
 
     public static readonly string[] WaveModes = { "script", "points" };
 

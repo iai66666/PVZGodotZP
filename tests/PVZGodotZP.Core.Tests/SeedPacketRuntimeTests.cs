@@ -136,6 +136,7 @@ public class SeedPacketRuntimeTests
             remainingCooldownTicks: 0, rechargeTicks: 750);
         Assert.Equal(0f, normal.PercentDark);
         Assert.Equal(255, normal.Grayness);
+        Assert.Equal(255, normal.BaseGrayness);
         Assert.Equal(0f, SeedPacketLayout.DarkHeight(normal.PercentDark));
         Assert.True(normal.DrawCost);
 
@@ -144,6 +145,7 @@ public class SeedPacketRuntimeTests
             remainingCooldownTicks: 0, rechargeTicks: 750);
         Assert.Equal(0f, grayed.PercentDark);
         Assert.Equal(128, grayed.Grayness);
+        Assert.Equal(128, grayed.BaseGrayness);
 
         // selected → Deactivate() (refreshTime=0) → percentDark 1.0 → full 70 px dark clip.
         var selected = SeedPacketLayout.ResolveStyle(inBattle: true, sun: 50, cost: 100, selected: true,
@@ -158,6 +160,9 @@ public class SeedPacketRuntimeTests
         Assert.Equal(0.5f, half.PercentDark);
         Assert.Equal(36f, SeedPacketLayout.DarkHeight(half.PercentDark));
         Assert.Equal(255, half.Grayness);
+        // Even while affordable (grayness 255) the original DrawSeedPacket colors the whole
+        // base packet + plant RGB 128 when percentDark > 0, before the RGB 64 top clip.
+        Assert.Equal(128, half.BaseGrayness);
 
         // selected always wins over a remaining cooldown (original Deactivate() clears refresh).
         Assert.Equal(70f, SeedPacketLayout.DarkHeight(
@@ -168,6 +173,7 @@ public class SeedPacketRuntimeTests
             remainingCooldownTicks: 0, rechargeTicks: 0);
         Assert.Equal(255, prebattle.Grayness);
         Assert.Equal(0f, prebattle.PercentDark);
+        Assert.Equal(255, prebattle.BaseGrayness);
 
         // cost 0 is always affordable; no drawn cost disables graying in the source branch.
         Assert.Equal(255, SeedPacketLayout.Grayness(canAfford: true, drawCost: true));
@@ -191,6 +197,87 @@ public class SeedPacketRuntimeTests
         Assert.Equal(0f, SeedPacketLayout.CooldownPercentDark(-5, 750));
         Assert.Equal(1f, SeedPacketLayout.CooldownPercentDark(900, 750));
         Assert.Equal(0.5f, SeedPacketLayout.CooldownPercentDark(375, 750));
+    }
+
+    [Fact]
+    public void CooldownBaseTint_IsOriginalDrawSeedPacketGray128_AndIsPlantIndependent()
+    {
+        // DrawSeedPacket L274-283: grayness != 255 wins; else percentDark > 0 colorizes
+        // the whole packet base (background + cached plant) to RGB 128, before the
+        // RGB 64 clip redrawn over floor(68p+0.5)+2 top rows (L523-535).
+        Assert.Equal(255, SeedPacketLayout.BaseGrayness(255, 0f));
+        Assert.Equal(128, SeedPacketLayout.BaseGrayness(255, 0.0001f));
+        Assert.Equal(128, SeedPacketLayout.BaseGrayness(255, 0.5f));
+        Assert.Equal(128, SeedPacketLayout.BaseGrayness(255, 1f));
+        Assert.Equal(128, SeedPacketLayout.BaseGrayness(128, 0f));       // unaffordable idle
+        Assert.Equal(128, SeedPacketLayout.BaseGrayness(128, 0.5f));     // unaffordable cooldown
+        Assert.Equal(200, SeedPacketLayout.BaseGrayness(200, 1f));       // cutscene gray wins
+
+        var data = GameDataLoader.LoadEmbedded();
+        foreach (var id in new[] { "PEASHOOTER", "SUNFLOWER" })
+        {
+            var plant = data.GetPlant(id);
+            // Same stock recharge for both 1-1 Pea and 1-2 Sunflower, read from plants.json.
+            Assert.Equal(750, plant.RechargeTicks);
+            var affordableHalf = SeedPacketLayout.ResolveStyle(inBattle: true, sun: 500, cost: plant.Cost,
+                selected: false, remainingCooldownTicks: plant.RechargeTicks / 2, rechargeTicks: plant.RechargeTicks);
+            var unaffordableHalf = SeedPacketLayout.ResolveStyle(inBattle: true, sun: 0, cost: plant.Cost,
+                selected: false, remainingCooldownTicks: plant.RechargeTicks / 2, rechargeTicks: plant.RechargeTicks);
+            Assert.Equal(255, affordableHalf.Grayness);
+            Assert.Equal(128, unaffordableHalf.Grayness);
+            // The cooldown base color is the same 128 whether or not the card is affordable.
+            Assert.Equal(128, affordableHalf.BaseGrayness);
+            Assert.Equal(128, unaffordableHalf.BaseGrayness);
+            // Same dark clip path for both seeds: floor(68 * 0.5 + 0.5) + 2 = 36 rows @ 64.
+            Assert.Equal(0.5f, affordableHalf.PercentDark);
+            Assert.Equal(36f, SeedPacketLayout.DarkHeight(affordableHalf.PercentDark));
+            Assert.Equal(SeedPacketLayout.DarkHeight(affordableHalf.PercentDark),
+                SeedPacketLayout.DarkHeight(unaffordableHalf.PercentDark));
+            // Unaffordable does not cancel the clip: same percentDark, base stays 128.
+            Assert.Equal(0.5f, unaffordableHalf.PercentDark);
+            Assert.Equal(128, unaffordableHalf.BaseGrayness);
+            // Ready/not on cooldown returns to the ordinary affordability gray only.
+            var readyAffordable = SeedPacketLayout.ResolveStyle(inBattle: true, sun: 500, cost: plant.Cost,
+                selected: false, remainingCooldownTicks: 0, rechargeTicks: plant.RechargeTicks);
+            Assert.Equal(0f, readyAffordable.PercentDark);
+            Assert.Equal(255, readyAffordable.BaseGrayness);
+        }
+    }
+
+    [Fact]
+    public void CooldownDurationAndClip_AreDrivenByEachPlantsRechargeTicks()
+    {
+        var data = GameDataLoader.LoadEmbedded();
+        var sunflower = data.GetPlant("SUNFLOWER");
+        Assert.Equal(750, sunflower.RechargeTicks);
+        // Simulate editing the plant data: no hard-coded 750 anywhere in the layout math.
+        sunflower.RechargeTicks = 1250;
+        foreach (var id in new[] { "PEASHOOTER", "SUNFLOWER" })
+        {
+            var plant = data.GetPlant(id);
+            var recharge = plant.RechargeTicks;
+            // SeedPacket::Draw: percentDark = (refreshTime - refreshCounter) / refreshTime.
+            // At planting the runtime's remaining cooldown is RechargeTicks -> 1.0.
+            Assert.Equal(1f, SeedPacketLayout.CooldownPercentDark(recharge, recharge));
+            Assert.Equal(70f, SeedPacketLayout.DarkHeight(SeedPacketLayout.CooldownPercentDark(recharge, recharge)));
+            Assert.Equal(0.5f, SeedPacketLayout.CooldownPercentDark(recharge / 2, recharge));
+            Assert.Equal(36f, SeedPacketLayout.DarkHeight(SeedPacketLayout.CooldownPercentDark(recharge / 2, recharge)));
+            // 1 tick before ready: percentDark = 1/recharge > 0 -> base already gray128, clip 2px.
+            // (floor(68/recharge + 0.5) + 2 = 2 for any recharge > 68.)
+            var lastTick = SeedPacketLayout.ResolveStyle(inBattle: true, sun: 500, cost: plant.Cost,
+                selected: false, remainingCooldownTicks: 1, rechargeTicks: recharge);
+            Assert.Equal(128, lastTick.BaseGrayness);
+            Assert.Equal(2f, SeedPacketLayout.DarkHeight(lastTick.PercentDark));
+            // Zero remaining -> no cooldown style at all.
+            Assert.Equal(0f, SeedPacketLayout.CooldownPercentDark(0, recharge));
+            Assert.Equal(0f, SeedPacketLayout.DarkHeight(0f));
+        }
+        // Peashooter's own data value is untouched; only the edited plant changed.
+        Assert.Equal(750, data.GetPlant("PEASHOOTER").RechargeTicks);
+        Assert.Equal(1250, data.GetPlant("SUNFLOWER").RechargeTicks);
+        // At 1/4 of a 1250-tick recharge, percentDark = 0.2 -> floor(13.6+0.5)+2 = 16 px.
+        Assert.Equal(0.2f, SeedPacketLayout.CooldownPercentDark(250, 1250));
+        Assert.Equal(16f, SeedPacketLayout.DarkHeight(SeedPacketLayout.CooldownPercentDark(250, 1250)));
     }
 
     [Fact]

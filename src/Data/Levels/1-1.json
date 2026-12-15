@@ -261,6 +261,8 @@
   },
   "nextLevel": "1-2",
   "reward": {
+    "kind": "seed",
+    "seedId": "SUNFLOWER",
     "seeds": [
       "SUNFLOWER"
     ],

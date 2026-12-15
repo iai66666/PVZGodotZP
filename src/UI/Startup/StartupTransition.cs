@@ -292,6 +292,19 @@ public partial class StartupTransition : CanvasLayer
         return value;
     }
 
+    /// <summary>
+    /// Keeps the stable id of the current level in the pending-entry slot for the scene
+    /// reload that immediately follows. The fresh LevelScene consumes it once in _Ready,
+    /// using the same route as a menu/Award entry. Returns false when the autoload is absent.
+    /// </summary>
+    public static bool QueueLevelRestart(string? levelId)
+    {
+        if (Instance == null || string.IsNullOrWhiteSpace(levelId))
+            return false;
+        Instance._pendingLevelId = levelId.Trim();
+        return true;
+    }
+
     public override void _Process(double delta)
     {
         StartupFrameCapture.Tick(this, delta);

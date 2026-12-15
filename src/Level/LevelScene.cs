@@ -255,7 +255,7 @@ public partial class LevelScene : Control
     private int _frames;
     private bool _notified;
     private bool _startApplied;
-    private string _levelId = "1-1";
+    private string _levelId = string.Empty;
     // Fallback only for hosts without the StartupTransition autoload (normal play uses it).
     private static string? _fallbackPendingLevelId;
     private bool _levelFromArgs;
@@ -325,7 +325,7 @@ public partial class LevelScene : Control
         var pendingLevelId = StartupTransition.ConsumePendingLevelId() ?? _fallbackPendingLevelId;
         _fallbackPendingLevelId = null;
         if (!string.IsNullOrWhiteSpace(pendingLevelId))
-            _levelId = pendingLevelId;
+            _levelId = pendingLevelId.Trim();
         Engine.MaxFps = _maxFps;
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
@@ -361,6 +361,9 @@ public partial class LevelScene : Control
         _packetRenderer = new RuntimeSeedPacketRenderer(_assets, _data);
 
         var level = ResolveLevel(_levelId);
+        // The catalog's stable id is the current-level context (used by restart), even
+        // when the caller reached it via the empty-id default or an external alias.
+        _levelId = level.Id;
         var unsupportedReason = LevelSceneRoute.GetUnsupportedReason(level.Definition, _data);
         if (unsupportedReason is not null)
         {
@@ -429,11 +432,9 @@ public partial class LevelScene : Control
 
     private LevelDef ResolveLevel(string id)
     {
-        if (_data.TryGetLevel(1, out var first) && (string.IsNullOrWhiteSpace(id) || id == "1-1"))
-        {
-            var byId = _data.Levels.FirstOrDefault(level => string.Equals(level.Id, id, StringComparison.Ordinal));
-            return byId ?? first;
-        }
+        // Empty id = the first loaded level (no 1-1 special case); otherwise lookup by data id.
+        if (string.IsNullOrWhiteSpace(id))
+            return _data.Levels.FirstOrDefault() ?? throw new InvalidOperationException("no levels loaded");
         return _data.Levels.FirstOrDefault(level => string.Equals(level.Id, id, StringComparison.Ordinal))
                ?? _data.Levels.FirstOrDefault()
                ?? throw new InvalidOperationException("no levels loaded");
@@ -1583,7 +1584,9 @@ public partial class LevelScene : Control
         _awardPlantPose = null;
         if (_awardScreenPlantLayer == null || _assets.ReanimLibrary == null)
             return;
-        var seedId = _definition.Reward?.Seeds.FirstOrDefault();
+        if (_definition.Reward is not { EffectiveKind: "seed" } reward)
+            return;
+        var seedId = reward.EffectiveSeedId;
         if (string.IsNullOrWhiteSpace(seedId))
             return;
         PlantDef plant;
@@ -2196,11 +2199,13 @@ public partial class LevelScene : Control
     private int ResolveNextLevelOrdinal()
     {
         var nextId = ResolveNextLevelId();
-        var dash = nextId.LastIndexOf('-');
-        if (dash >= 0 && dash + 1 < nextId.Length &&
-            int.TryParse(nextId[(dash + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ordinal))
-            return Math.Clamp(ordinal, 1, 50);
-        return Math.Clamp(_definition.Index + 1, 1, 50);
+        if (!string.IsNullOrWhiteSpace(nextId))
+        {
+            var next = _data.Levels.FirstOrDefault(level => string.Equals(level.Id, nextId, StringComparison.Ordinal));
+            if (next != null)
+                return next.Index;
+        }
+        return _definition.Index + 1;
     }
 
     /// <summary>
@@ -2224,7 +2229,7 @@ public partial class LevelScene : Control
             var added = new List<string>();
             if (nextOrdinal > profile.Level)
                 profile.Level = nextOrdinal;
-            foreach (var seed in _definition.Reward?.Seeds ?? new List<string>())
+            foreach (var seed in _definition.Reward?.GetUnlockSeedIds() ?? Array.Empty<string>())
             {
                 var unlock = seed.Trim().ToUpperInvariant();
                 if (unlock.Length == 0 ||
@@ -3764,7 +3769,13 @@ public partial class LevelScene : Control
         GetTree().Paused = false;
         _treePaused = false;
         _audio.StopMusic(0.2f);
-        GD.Print("LEVEL RESTART_LEVEL -> reload scene");
+        // Reload constructs a fresh LevelScene: hand the canonical current-level id
+        // (from the resolved catalog definition, never a level-specific literal) to its
+        // one-shot pending slot so pause/game-over/resume restart all reopen this level.
+        var restartLevelId = _definition.Id;
+        if (!StartupTransition.QueueLevelRestart(restartLevelId))
+            _fallbackPendingLevelId = restartLevelId;
+        GD.Print($"LEVEL RESTART_LEVEL level={restartLevelId} -> reload scene");
         var current = GetTree().CurrentScene;
         if (current == this || current == GetParent())
             GetTree().ReloadCurrentScene();
@@ -3908,9 +3919,28 @@ public partial class LevelScene : Control
     // ---------------------------------------------------------------------
     private Rect2 LevelAwardHitRect()
     {
+        return LevelAwardVisualRect().Grow(4f);
+    }
+
+    /// <summary>On-lawn rect of the active reward drop: seed packet or Reward.DropTexture.</summary>
+    private Rect2 LevelAwardVisualRect()
+    {
+        var x = _runtime.LevelAwardX;
+        var y = _runtime.LevelAwardY;
         var scale = _runtime.LevelAwardScale;
-        return new Rect2(_runtime.LevelAwardX, _runtime.LevelAwardY,
-            SeedPacketWidth * scale, SeedPacketHeight * scale).Grow(4f);
+        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+        if (reward is { EffectiveKind: not "seed" })
+        {
+            var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
+            var width = (texture?.GetWidth() ?? SeedPacketWidth) * reward.EffectiveDropScale * scale;
+            var height = (texture?.GetHeight() ?? SeedPacketHeight) * reward.EffectiveDropScale * scale;
+            var center = LevelAwardPacketCenter(x, y);
+            return new Rect2(center.X - width * 0.5f, center.Y - height * 0.5f, width, height);
+        }
+        var w = SeedPacketWidth * scale;
+        var h = SeedPacketHeight * scale;
+        // Coin::Draw: DrawSeedPacket at 0.5*(mWidth - mScale*mWidth) + mPosX etc.
+        return new Rect2(x + (SeedPacketWidth - w) * 0.5f, y + (SeedPacketHeight - h) * 0.5f, w, h);
     }
 
     private void UpdateAwardParticles()
@@ -4048,6 +4078,18 @@ public partial class LevelScene : Control
         if (_awardParticles != null && _runtime.LevelAwardCollecting)
             _awardParticles.DrawNormalFlashes(canvas, _runtime.Tick,
                 LevelAwardPacketCenter(x, y), _assets.Texture("AwardGlow.png"));
+        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+        if (reward is { EffectiveKind: not "seed" })
+        {
+            var texture = _assets.TextureLocalized(reward.EffectiveDropTexture);
+            if (texture == null)
+                return;
+            var size = new Vector2(texture.GetWidth(), texture.GetHeight()) * reward.EffectiveDropScale * scale;
+            var center = LevelAwardPacketCenter(x, y);
+            canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
+            return;
+        }
+
         // r12: native PARTICLE_SEED_PACKET (SeedPacket.xml) — bouncing yellow DownArrow +
         // SeedPacketGlow above/around the reward packet while it is landed and waiting to
         // be picked up. Coin::Collect detaches the whole system (no arrow when collecting,
@@ -4516,17 +4558,38 @@ public partial class LevelScene : Control
                 continue;
             }
             var line = string.Empty;
-            foreach (var character in paragraph)
+            // Word-boundary wrap (matches original AwardScreen tooltips: 'Blows up all zombies in an' / 'area').
+            // A single word wider than the box falls back to per-character splitting.
+            foreach (var word in paragraph.Split(' '))
             {
-                var candidate = line + character;
-                if (line.Length > 0 && font.Measure(candidate, 1f) > wrapWidth)
-                {
-                    result.Add(line);
-                    line = character == ' ' ? string.Empty : character.ToString();
-                }
-                else
+                var candidate = line.Length == 0 ? word : line + " " + word;
+                if (font.Measure(candidate, 1f) <= wrapWidth)
                 {
                     line = candidate;
+                    continue;
+                }
+                if (line.Length > 0)
+                {
+                    result.Add(line);
+                    line = string.Empty;
+                }
+                if (font.Measure(word, 1f) <= wrapWidth)
+                {
+                    line = word;
+                    continue;
+                }
+                foreach (var character in word)
+                {
+                    candidate = line + character;
+                    if (line.Length > 0 && font.Measure(candidate, 1f) > wrapWidth)
+                    {
+                        result.Add(line);
+                        line = character.ToString();
+                    }
+                    else
+                    {
+                        line = candidate;
+                    }
                 }
             }
             if (line.Length > 0)
@@ -4688,50 +4751,41 @@ public partial class LevelScene : Control
     // Native AwardScreen (assets-r6 §5; r6_native_ui manifest screens.award)
     // ---------------------------------------------------------------------
     private string AwardSeedId =>
-        !string.IsNullOrWhiteSpace(_runtime.LevelAwardSeedId)
-            ? _runtime.LevelAwardSeedId
-            : _definition.Reward?.Seeds.FirstOrDefault() ?? string.Empty;
+        _definition.Reward is not { EffectiveKind: "seed" } reward
+            ? string.Empty
+            : !string.IsNullOrWhiteSpace(_runtime.LevelAwardSeedId)
+                ? _runtime.LevelAwardSeedId
+                : reward.EffectiveSeedId;
 
-    /// <summary>Native paper-note reward levels (global ordinal 9/19/29/39/49): their board
-    /// fade is black; every other level uses the white Board::DrawFadeOut fill.</summary>
-    private static bool IsPaperNoteRewardLevel(int ordinal) => ordinal is 9 or 19 or 29 or 39 or 49;
-    private bool IsPaperNoteAwardLevel => IsPaperNoteRewardLevel(_definition.Index);
-    private Color LevelAwardFadeColor(float alpha) => IsPaperNoteAwardLevel
+    /// <summary>Board::DrawFadeOut fill: Reward.Fade data (white default, black for note rewards).</summary>
+    private Color LevelAwardFadeColor(float alpha) => _definition.Reward?.IsBlackFade == true
         ? new Color(0f, 0f, 0f, alpha)
         : new Color(1f, 1f, 1f, alpha);
 
-    private static string AwardTitleFor(LevelLocalization loc) =>
-        loc.Text("NEW_PLANT", loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!");
+    private static string AwardTitleFor(LevelLocalization loc, LevelRewardDefinition? reward = null)
+    {
+        var key = reward?.EffectiveAwardTitleKey ?? "NEW_PLANT";
+        var fallback = key switch
+        {
+            "GOT_TROPHY" => loc.IsChinese ? "你得到了一座奖杯！" : "YOU GOT A TROPHY!",
+            "FOUND_NOTE" => loc.IsChinese ? "你发现了张便签：" : "YOU FOUND A NOTE!",
+            _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
+        };
+        return loc.Text(key, fallback);
+    }
 
     private static string AwardNextLevelLabelFor(LevelLocalization loc) =>
         loc.Text("NEXT_LEVEL_BUTTON", loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
 
-    private static (string En, string Zh) AwardPlantNameFallback(string seedId) => seedId switch
-    {
-        "SUNFLOWER" => ("Sunflower", "向日葵"),
-        "CHERRY_BOMB" => ("Cherry Bomb", "樱桃炸弹"),
-        _ => (CultureInfo.InvariantCulture.TextInfo.ToTitleCase(seedId.Replace('_', ' ').ToLowerInvariant()), seedId),
-    };
+    /// <summary>Last-resort label only; every shipped seed has a LawnStrings name/tooltip loaded by LevelLocalization.</summary>
+    private static string AwardPlantNameFallback(string seedId) =>
+        CultureInfo.InvariantCulture.TextInfo.ToTitleCase(seedId.Replace('_', ' ').ToLowerInvariant());
 
-    private static (string En, string Zh) AwardTooltipFallback(string seedId) => seedId switch
-    {
-        // Native r6_en/en/properties/LawnStrings.txt L10-11 and CN LawnStrings.json.
-        "SUNFLOWER" => ("Gives you additional sun", "提供你额外的阳光"),
-        "CHERRY_BOMB" => ("Blows up all zombies in an area", "炸掉一定区域内的所有僵尸"),
-        _ => (string.Empty, string.Empty),
-    };
+    private static string AwardPlantNameFor(LevelLocalization loc, string seedId) =>
+        loc.Text(seedId, AwardPlantNameFallback(seedId));
 
-    private static string AwardPlantNameFor(LevelLocalization loc, string seedId)
-    {
-        var fallback = AwardPlantNameFallback(seedId);
-        return loc.Text(seedId, loc.IsChinese ? fallback.Zh : fallback.En);
-    }
-
-    private static string AwardDescriptionFor(LevelLocalization loc, string seedId)
-    {
-        var fallback = AwardTooltipFallback(seedId);
-        return loc.Text(seedId + "_TOOLTIP", loc.IsChinese ? fallback.Zh : fallback.En);
-    }
+    private static string AwardDescriptionFor(LevelLocalization loc, string seedId) =>
+        loc.Text(seedId + "_TOOLTIP", string.Empty);
 
     /// <summary>
     /// AwardScreen::DrawAwardSeed / DrawBottom (GOTY ref AwardScreen.cpp L264-286) with
@@ -4749,61 +4803,57 @@ public partial class LevelScene : Control
         else
             canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.62f, 0.42f, 0.25f));
 
+        var reward = _definition.Reward;
+        var kind = reward?.EffectiveKind ?? "seed";
         var seedId = AwardSeedId;
         // Title: DwarvenTodcraft24 @ baseline (400,58), gold 213,159,43; CN cn36.
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
             : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
-        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc), 400f, 58f, 1f, AwardGold);
+        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 58f, 1f, AwardGold);
 
-        // Plant name: DwarvenTodcraft18Yellow (white) @ baseline (400,326); CN cn19.
-        var nameFont = _loc.IsChinese
-            ? _assets.Font("cn19") ?? _assets.Font("cn24b") ?? _fontSmall
-            : _assets.Font("DwarvenTodcraft18Yellow") ?? _fontSmall;
-        DrawFontBaselineCentered(canvas, nameFont, AwardPlantNameFor(_loc, seedId), 400f, 326f, 1f, Colors.White);
-
-        // Tooltip: BrianneTod16 / cn15, deep blue 40,50,90, wrapped in (285,360,230,90),
-        // centered horizontally and vertically.
+        // Tooltip: BrianneTod16 / cn15, deep blue 40,50,90, wrapped in (285,360,230,90).
         var descFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
             : _assets.Font("BrianneTod16") ?? _fontSmall;
-        if (descFont != null)
+        if (kind == "seed")
         {
-            var lines = WrapTooltipLines(descFont, AwardDescriptionFor(_loc, seedId), AwardDescriptionRect.Size.X);
-            var lineHeight = Math.Max(1, descFont.LineHeight);
-            var blockHeight = lines.Count * lineHeight;
-            var top = AwardDescriptionRect.Position.Y + (AwardDescriptionRect.Size.Y - blockHeight) * 0.5f;
-            for (var i = 0; i < lines.Count; i++)
-            {
-                if (lines[i].Length == 0)
-                    continue;
-                descFont.DrawCentered(canvas, lines[i],
-                    new Vector2(AwardDescriptionRect.Position.X + AwardDescriptionRect.Size.X * 0.5f,
-                        top + (i + 0.5f) * lineHeight), 1f, AwardDescriptionInk);
-            }
-        }
+            // Plant name: DwarvenTodcraft18Yellow (white) @ baseline (400,326); CN cn19.
+            var nameFont = _loc.IsChinese
+                ? _assets.Font("cn19") ?? _assets.Font("cn24b") ?? _fontSmall
+                : _assets.Font("DwarvenTodcraft18Yellow") ?? _fontSmall;
+            DrawFontBaselineCentered(canvas, nameFont, AwardPlantNameFor(_loc, seedId), 400f, 326f, 1f, Colors.White);
+            DrawAwardDescriptionBlock(canvas, descFont, AwardDescriptionFor(_loc, seedId));
 
-        // Native large packet (SeedPacket_Larger 100x140) + cost only when the real reanim
-        // pose is configured; the plant art itself is our z64 LevelPlantPoseView child. If that path is
-        // unavailable fall back to the native 1x packet sheets instead of blank art.
-        var poseReady = _awardPlantPose != null && _awardPlantPose.IsConfigured;
-        var larger = poseReady ? _assets.Texture("SeedPacket_Larger.png") : null;
-        if (larger != null)
-        {
-            canvas.DrawTextureRect(larger, AwardPacketRect, false, Colors.White);
-            // SeedPacket.cpp L586-602: Pico129 black, 2x nearest matrix; origin
-            // (350+2*(32-StringWidth(cost)), 129+2*64); DrawSeedPacket cost text.
-            var cost = PlantCost(seedId);
-            if (_fontPrice != null)
+            // Native large packet (SeedPacket_Larger 100x140) + cost only when the real reanim
+            // pose is configured; the plant art itself is our z64 LevelPlantPoseView child. If that path is
+            // unavailable fall back to the runtime-composed packet instead of blank art.
+            var poseReady = _awardPlantPose != null && _awardPlantPose.IsConfigured;
+            var larger = poseReady ? _assets.Texture("SeedPacket_Larger.png") : null;
+            if (larger != null)
             {
-                var costX = AwardPacketRect.Position.X + 2f * (32f - _fontPrice.Measure(cost, 1f));
-                var costBaseline = AwardPacketRect.Position.Y + 2f * 64f;
-                DrawFontBaseline(canvas, _fontPrice, cost, costX, costBaseline, 2f, Colors.Black);
+                canvas.DrawTextureRect(larger, AwardPacketRect, false, Colors.White);
+                // SeedPacket.cpp L586-602: Pico129 black, 2x nearest matrix; origin
+                // (350+2*(32-StringWidth(cost)), 129+2*64); DrawSeedPacket cost text.
+                var cost = PlantCost(seedId);
+                if (_fontPrice != null)
+                {
+                    var costX = AwardPacketRect.Position.X + 2f * (32f - _fontPrice.Measure(cost, 1f));
+                    var costBaseline = AwardPacketRect.Position.Y + 2f * 64f;
+                    DrawFontBaseline(canvas, _fontPrice, cost, costX, costBaseline, 2f, Colors.Black);
+                }
+            }
+            else
+            {
+                DrawAwardPacketFallback(canvas, seedId);
             }
         }
         else
         {
-            DrawAwardPacketFallback(canvas, seedId);
+            // Non-seed rewards (trophy / note): the Reward.DropTexture is the award art.
+            DrawAwardIcon(canvas, reward, AwardPacketRect.GetCenter(), scaleCap: 2.5f);
+            if (!string.IsNullOrWhiteSpace(reward?.Text))
+                DrawAwardDescriptionBlock(canvas, descFont, reward!.Text);
         }
 
         // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42);
@@ -4820,6 +4870,40 @@ public partial class LevelScene : Control
             AwardPrimaryRect.Position.X + AwardPrimaryRect.Size.X * 0.5f,
             AwardPrimaryRect.Position.Y + 27f, 1f, AwardGold);
     }
+
+    /// <summary>Centered wrapped description block shared by seed tooltips and non-seed reward text.</summary>
+    private static void DrawAwardDescriptionBlock(CanvasItem canvas, MenuFont? descFont, string text)
+    {
+        if (descFont == null || string.IsNullOrWhiteSpace(text))
+            return;
+        var lines = WrapTooltipLines(descFont, text, AwardDescriptionRect.Size.X);
+        var lineHeight = Math.Max(1, descFont.LineHeight);
+        var blockHeight = lines.Count * lineHeight;
+        var top = AwardDescriptionRect.Position.Y + (AwardDescriptionRect.Size.Y - blockHeight) * 0.5f;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0)
+                continue;
+            descFont.DrawCentered(canvas, lines[i],
+                new Vector2(AwardDescriptionRect.Position.X + AwardDescriptionRect.Size.X * 0.5f,
+                    top + (i + 0.5f) * lineHeight), 1f, AwardDescriptionInk);
+        }
+    }
+
+    /// <summary>Draws a non-seed reward icon (Reward.DropTexture) centered on the award art area.</summary>
+    private void DrawAwardIcon(CanvasItem canvas, LevelRewardDefinition? reward, Vector2 center, float scaleCap = 1f)
+    {
+        var texture = _assets.TextureLocalized(reward?.EffectiveDropTexture ?? string.Empty);
+        if (texture == null)
+            return;
+        var width = Math.Max(1, texture.GetWidth());
+        var height = Math.Max(1, texture.GetHeight());
+        var fit = Math.Min(AwardPacketRect.Size.X * 2f / width, AwardPacketRect.Size.Y * 2f / height);
+        var scale = Math.Min(scaleCap, fit);
+        var size = new Vector2(width * scale, height * scale);
+        canvas.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, Colors.White);
+    }
+
 
     /// <summary>2x runtime composition fallback if the live actor/reanim pose is unavailable
     /// (r21: SeedPacket_Larger + cached first frame ×1.0 + Pico129 cost ×2; no baked CN packet).</summary>
@@ -5140,18 +5224,23 @@ public partial class LevelScene : Control
             Math.Abs(_packetRenderer.CachedArt["SUNFLOWER"].BodyAnimTime - 0.15f) < 1e-6f &&
             Math.Abs(_packetRenderer.CachedArt["SUNFLOWER"].BodyFramePosition - 3.6f) < 0.001f &&
             _packetRenderer.FindCost("PEASHOOTER") == 100 && _packetRenderer.FindCost("SUNFLOWER") == 50);
-        Check("12 nextLevel=1-3 and reward is CHERRY_BOMB",
+        Check("12 nextLevel=1-3 and reward kind=seed seedId=CHERRY_BOMB seeds=[CHERRY_BOMB]",
             _definition.NextLevel == "1-3" &&
-            _definition.Reward?.Seeds.SequenceEqual(new[] { "CHERRY_BOMB" }) == true);
-        Check("12 neither chooser nor READY SET PLANT is enabled on first-time",
-            _definition.Chooser == null && _definition.ReadySetPlant is { Enabled: false } &&
+            _definition.Reward is { Kind: "seed", SeedId: "CHERRY_BOMB" } &&
+            _definition.Reward.Seeds.SequenceEqual(new[] { "CHERRY_BOMB" }) &&
+            _definition.Reward.EffectiveAwardMusic == "zen_garden");
+        Check("12 no chooser on fresh progress; READY SET PLANT enabled by shared no-tutorial product rule",
+            _definition.Chooser == null && _definition.ReadySetPlant is { Enabled: true } ready12 &&
+            ready12.DurationTicks == 1830 && ready12.Cue == "readysetplant.ogg" &&
+            ready12.BannerReady == "StartReady.png" && ready12.BannerSet == "StartSet.png" &&
+            ready12.BannerPlant == "StartPlant.png" &&
             _runtime.ChooserDecision is
             {
                 Policy: SeedChooserPolicyKind.UnlockCount, ShowChooser: false, AvailableCount: 2,
                 EffectiveCapacity: 6, Required: 0, Purchases: 0,
             } &&
             _runtime.AutoCardSeedIds.SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
-            !_runtime.ChooserEnabled && !_runtime.ReadySetPlantEnabled && _definition.Tutorial == null);
+            !_runtime.ChooserEnabled && _runtime.ReadySetPlantEnabled && _definition.Tutorial == null);
         Check("12 background is unsodded day with original offsets",
             _definition.Background is { Texture: "background1unsodded.jpg", OffsetX: -220, OffsetY: 0, CameraX: 0 });
         Check("12 lawn rows: unsodded [0,4], sod3row rows1/3 dedup rect, sod1row row2 pre-drawn",
@@ -5172,11 +5261,12 @@ public partial class LevelScene : Control
             _definition.Lawn.Particles[1] is { Effect: "sod_roll", X: 35, Y: 459, Layer: "top", Order: 1 } &&
             _sodParticles.Origin == new Vector2(35, 246) &&
             _sodParticles.AdditionalOrigins.SequenceEqual(new[] { new Vector2(35, 459) }));
-        Check("12 intro source timeline: camera6000, sod6000..8000, LawnEnd/ReadyStart/BattleStart=8550",
+        Check("12 intro timeline: camera6000, sod6000..8000, LawnEnd/ReadyStart=8550, BattleStart=8550+1830",
             _definition.Intro is { DurationTicks: 8550 } intro12 &&
             intro12.Camera.Keyframes.Select(frame => frame.Tick).SequenceEqual(new[] { 0, 1500, 3500, 4500, 6000 }) &&
             _runtime.IntroEndTick == 6000 && _runtime.SodStartTick == 6000 && _runtime.SodEndTick == 8000 &&
-            _runtime.LawnEndTick == 8550 && _runtime.ReadySetPlantStartTick == 8550 && _runtime.BattleStartTick == 8550);
+            _runtime.LawnEndTick == 8550 && _runtime.ReadySetPlantStartTick == 8550 &&
+            _runtime.BattleStartTick == 8550 + 1830);
         Check("12 initial phase is Intro with 10 Z_01 street previews (11 normals*10/11)",
             _runtime.Phase == LevelPhase.Intro && _runtime.PreviewSpawned &&
             _runtime.PreviewHandles.Count == 10 && ActivePreviewActors().Count == 10 &&
@@ -5205,9 +5295,9 @@ public partial class LevelScene : Control
             _runtime.SodRollVisible && _runtime.SodParticlesActive &&
             _audio.CueLog.Contains("sfx:digger_zombie.ogg") &&
             _runtime.SeedBankSlideOffsetY < -1f && !_runtime.IsMowerVisible(2));
-        Check("12 no-Ready preview music stops at data fade 6550/200 immediately (not held to battle)",
-            _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 0 &&
-            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.StopMusicCount == 1);
+        Check("12 preview music fade 6550/200 is held for the enabled READY cue",
+            _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 1 &&
+            _audio.PreviewStopPending && _audio.PreviewMusicHeld && _audio.StopMusicCount == 1);
         Check("12 mowers only exist for playable rows and start at source ticks (8250/8200/8150)",
             _runtime.MowerPhaseFor(0) == MowerPhase.Hidden && _runtime.MowerPhaseFor(4) == MowerPhase.Hidden &&
             Math.Abs(_runtime.MowerStartTick(1) - 8250f) < 0.5f &&
@@ -5218,13 +5308,24 @@ public partial class LevelScene : Control
             _runtime.Phase == LevelPhase.LawnLay &&
             _runtime.IsMowerVisible(1) && _runtime.IsMowerVisible(2) && _runtime.IsMowerVisible(3));
 
+        _runtime.SeekTo(_runtime.ReadySetPlantStartTick + 200);
+        var ready12Pose = ReadyBannerPoseAt(_definition.ReadySetPlant!, 200);
+        Check("12 READY SET PLANT starts after lawn lay via the same data-driven phase as 1-1",
+            _runtime.Phase == LevelPhase.ReadySetPlant && _runtime.ReadyBannerVisible &&
+            _runtime.TimelineTick == _runtime.ReadySetPlantStartTick + 200 &&
+            ready12Pose.Visible && ready12Pose.BannerName == _definition.ReadySetPlant!.BannerReady);
+        Check("12 READY cue from level data plays once and releases the held preview fade",
+            _audio.CueLog.Contains("sfx:" + _definition.ReadySetPlant!.Cue) &&
+            !_audio.PreviewStopPending && !_audio.PreviewMusicHeld && _audio.DeferredPreviewStops == 1);
+
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
-        Check("12 phase log Intro->LawnLay->Battle with no READY phase",
+        Check("12 phase log Intro->LawnLay->ReadySetPlant->Battle",
             _runtime.Phase == LevelPhase.Battle &&
             _runtime.PhaseLog.Any(line => line.Contains(":Intro:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":LawnLay:", StringComparison.Ordinal)) &&
+            _runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) &&
             _runtime.PhaseLog.Any(line => line.Contains(":Battle:", StringComparison.Ordinal)) &&
-            !_runtime.PhaseLog.Any(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)));
+            _runtime.PhaseLog.Count(line => line.Contains(":ReadySetPlant:", StringComparison.Ordinal)) == 1);
         Check("12 battle prefade: seed bank fully slid in, mowers idle, preview actors removed",
             Math.Abs(_runtime.SeedBankSlideOffsetY) < 0.01f &&
             _runtime.MowerPhaseFor(1) == MowerPhase.Idle && _runtime.MowerPhaseFor(2) == MowerPhase.Idle &&
@@ -6693,10 +6794,11 @@ public partial class LevelScene : Control
             Math.Abs(r12FadeAt500 - 0.5f) < 0.0001f &&
             r12FadeColor500 == new Color(1f, 1f, 1f, 0.5f) &&
             LevelAwardFadeColor(1f) == new Color(1f, 1f, 1f, 1f));
-        Check("r12 board fade: black only for native paper-note levels 9/19/29/39/49; 1-1 is white",
-            !IsPaperNoteAwardLevel &&
-            new[] { 9, 19, 29, 39, 49 }.All(IsPaperNoteRewardLevel) &&
-            new[] { 1, 8, 10, 18, 20, 28, 30, 38, 40, 48, 50 }.All(n => !IsPaperNoteRewardLevel(n)));
+        Check("r12 board fade: Reward.Fade drives white/black (1-1 white; black only when data sets it)",
+            _definition.Reward is { EffectiveFade: "white" } && !_definition.Reward.IsBlackFade &&
+            !new LevelRewardDefinition { Fade = "white" }.IsBlackFade &&
+            new LevelRewardDefinition { Fade = "black" }.IsBlackFade &&
+            LevelAwardFadeColor(1f) == new Color(1f, 1f, 1f, 1f));
 
         var r8bWonGuard = 0;
         Check("r18 AwardScreen music waits for the AwardScreen, not the packet pickup",
@@ -6757,6 +6859,19 @@ public partial class LevelScene : Control
             AwardDescriptionFor(r8bZhLoc, "SUNFLOWER") == "提供你额外的阳光" &&
             AwardNextLevelLabelFor(r8bEnLoc) == "NEXT LEVEL!" &&
             AwardNextLevelLabelFor(r8bZhLoc) == "下一关！");
+        Check("Award copy is generic: any SeedId resolves via LawnStrings; trophy title from Reward.Kind",
+            AwardPlantNameFor(r8bEnLoc, "WALL_NUT") == "Wall-nut" &&
+            AwardPlantNameFor(r8bZhLoc, "WALL_NUT") == "坚果" &&
+            AwardDescriptionFor(r8bEnLoc, "WALL_NUT") == "Blocks off zombies and protects your other plants" &&
+            AwardDescriptionFor(r8bZhLoc, "WALL_NUT") == "阻碍僵尸前进, 并保护你其他的植物" &&
+            AwardTitleFor(r8bEnLoc, new LevelRewardDefinition { Kind = "trophy" }) == "You got a Trophy!" &&
+            AwardTitleFor(r8bZhLoc, new LevelRewardDefinition { Kind = "trophy" }) == "你得到了一座奖杯！" &&
+            new LevelRewardDefinition { Kind = "trophy" }.EffectiveAwardTitleKey == "GOT_TROPHY" &&
+            new LevelRewardDefinition { Kind = "trophy" }.EffectiveAwardMusic == "zen_garden" &&
+            new LevelRewardDefinition { Kind = "trophy" }.EffectiveFade == "white" &&
+            new LevelRewardDefinition { Kind = "note" }.EffectiveFade == "black" &&
+            new LevelRewardDefinition { Kind = "note" }.EffectiveAwardMusic == string.Empty &&
+            new LevelRewardDefinition { Seeds = { "WALL_NUT" } }.EffectiveAwardMusic == "zen_garden");
 
         var r8bOutsideCuesBefore = _audio.CueLog.Count;
         _GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(10f, 10f) });

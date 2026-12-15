@@ -329,10 +329,19 @@
     ]
   },
   "readySetPlant": {
-    "enabled": false
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
   },
   "nextLevel": "1-3",
   "reward": {
+    "kind": "seed",
+    "seedId": "CHERRY_BOMB",
     "seeds": [
       "CHERRY_BOMB"
     ],
