@@ -67,13 +67,13 @@ public class LevelSchemaTests
         var level1 = data.GetLevel(1).Definition;
         Assert.Equal("adventure", level1.Type);
         Assert.Equal(4, level1.Waves.Count);
-        Assert.Equal(1800, level1.Waves.FirstCountdown);
+        Assert.Equal(1600, level1.Waves.FirstCountdown);
         Assert.Equal(1800, level1.FirstCountdownReplay);
         Assert.Equal(0, level1.Waves.Points!.FlagWaveEvery);
         Assert.Equal(new[] { 1, 1, 1, 1 }, level1.Waves.Points.Budgets.Select(budget => budget.SpendBudget).ToArray());
 
         var level2 = data.GetLevel(2).Definition;
-        Assert.Equal(5000, level2.Waves.FirstCountdown);
+        Assert.Equal(1600, level2.Waves.FirstCountdown);
         Assert.Equal(1800, level2.FirstCountdownReplay);
         var finalBudget = level2.Waves.Points!.Budgets[5];
         Assert.Equal(5, finalBudget.Index);

@@ -627,7 +627,10 @@
             "digestTicks": 4000,
             "swallowTicks": 234,
             "biteAnimationTicks": 105,
-            "rangeX": 100,
+            "attackOffsetX": 80.0,
+            "attackWidth": 40.0,
+            "bitingExtraRange": 60.0,
+            "eatingExtraRange": 60.0,
             "biteCue": "bigchomp",
             "biteResistantLegacyIndices": [23, 32, 25],
             "biteResistantDamage": 40,
@@ -636,7 +639,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "Local 1.0.0.1051 Plant::UpdateChomper 0x461320 (UpdateAbilities 0x4632c0 call): state 1 READY -> FindTargetZombie -> anim_bite PLAY_ONCE_AND_HOLD @24fps (Chomper.json 25..49, 25 frames = 105 updates incl. acquisition tick), state 0xA, countdown 70; countdown 0 -> PlayFoley(0x3d=FOLEY_BIGCHOMP=bigchomp.ogg) -> FindTargetZombie again -> normal target DieWithLoot (0x5302f0) -> state 0xB waits mLoopCount>0 (anim_bite finishes 35t later) -> anim_chew REANIM_LOOP @15fps (50..65, 16 frames) state 0xD countdown 4000 -> 0 -> anim_swallow PLAY_ONCE_AND_HOLD @12fps (66..93, 28 frames=234t) state 0xE -> loopCount>0 -> idle. Miss -> state 0xC: the same anim_bite clip finishes (no restart) -> idle. No swallow/gulp foley in UpdateChomper. Gargantuar/Redeye/Boss legacy {23,32,25}: FOLEY_SPLAT + TakeDamage(40) -> state 0xC (no swallow). Shadow source top-left (mX-21,mY+57) => actor-local (-21,60) because Godot plant actor origin = rowY-3."
+      "evidence": "Local 1.0.0.1051 Plant::UpdateChomper 0x461320 (UpdateAbilities 0x4632c0 call): state 1 READY -> FindTargetZombie -> anim_bite PLAY_ONCE_AND_HOLD @24fps (Chomper.json 25..49, 25 frames = 105 updates incl. acquisition tick), state 0xA, countdown 70; countdown 0 -> PlayFoley(0x3d=FOLEY_BIGCHOMP=bigchomp.ogg) -> FindTargetZombie again -> normal target DieWithLoot (0x5302f0) -> state 0xB waits mLoopCount>0 (anim_bite finishes 35t later) -> anim_chew REANIM_LOOP @15fps (50..65, 16 frames) state 0xD countdown 4000 -> 0 -> anim_swallow PLAY_ONCE_AND_HOLD @12fps (66..93, 28 frames=234t) state 0xE -> loopCount>0 -> idle. Miss -> state 0xC: the same anim_bite clip finishes (no restart) -> idle. No swallow/gulp foley in UpdateChomper. Gargantuar/Redeye/Boss legacy {23,32,25}: FOLEY_SPLAT + TakeDamage(40) -> state 0xC (no swallow). Target selection (0x4675c0 + GetPlantAttackRect 0x467f90 + GetRectOverlap 0x41c820 + Zombie::GetZombieRect 0x5320b0): attackRect=(mX+80,mY,40,mHeight) vs zombie body [zX+36,zX+78], same row, alive, headed; aExtraRange=60 when zombie IsEating or plant state 0xA, else 0; leftmost (weight=-zombieRect.x) wins. attackOffsetX=80/attackWidth=40/bitingExtraRange=60/eatingExtraRange=60. Zombies stopped in the eating pose at an adjacent plant sit at X~mX+135..140, inside the original -60 allowance, so they are reachable through/behind that plant. Shadow source top-left (mX-21,mY+57) => actor-local (-21,60) because Godot plant actor origin = rowY-3."
     },
     {
       "actorId": "P_08",
@@ -2249,7 +2252,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -2675,7 +2679,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -2960,7 +2965,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -3437,7 +3443,8 @@
             "speedMax": 0.45,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -3809,7 +3816,8 @@
             "speedMax": 0.68,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         },
         {
@@ -4166,7 +4174,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4385,7 +4394,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4518,7 +4528,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4576,7 +4587,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4634,7 +4646,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4692,7 +4705,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4829,7 +4843,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4890,7 +4905,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -4948,7 +4964,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5009,7 +5026,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5067,7 +5085,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5128,7 +5147,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5188,7 +5208,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5246,7 +5267,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5304,7 +5326,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5362,7 +5385,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5423,7 +5447,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5508,7 +5533,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5569,7 +5595,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5627,7 +5654,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5688,7 +5716,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5746,7 +5775,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5806,7 +5836,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5864,7 +5895,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5922,7 +5954,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -5980,7 +6013,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -6040,7 +6074,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
@@ -6098,7 +6133,8 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0
+            "chilledEatIntervalFactor": 2.0,
+            "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],

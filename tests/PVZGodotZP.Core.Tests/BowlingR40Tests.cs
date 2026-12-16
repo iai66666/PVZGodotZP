@@ -21,13 +21,13 @@ public class BowlingR40Tests
         // as a loop-only OGG "loonboon" (loop offset 0).
         Assert.Equal("loonboon", level.Music.Track);
         Assert.Equal(0d, level.Music.LoopOffsetSeconds);
-        // Adventure entry plays CRAZY_DAVE_MAIN_THEME (tune 7, order 0x98) instead of
-        // chooseyourseeds. The lead's product override keeps 1-5's r39 ReadySetPlant=true
-        // (teaching is omitted globally) and its 6550/150 preview fade data; only the tune
-        // and loop offset change here.
-        Assert.Equal("crazy_dave", level.Intro!.Music!.Track);
+        // Product r52: teaching is omitted globally, so 1-5 no longer selects the retaught
+        // Dave theme (tune 7) for its preview. It uses the ordinary chooseyourseeds preview
+        // (from start, loop 3.598844) while the Loonboon battle tune above stays unchanged.
+        // ReadySetPlant=true and the 6550/150 preview fade data are also retained.
+        Assert.Equal("chooseyourseeds", level.Intro!.Music!.Track);
         Assert.True(level.Intro.Music.FromStart);
-        Assert.Equal(0d, level.Intro.Music.LoopOffsetSeconds);
+        Assert.Equal(3.598844, level.Intro.Music.LoopOffsetSeconds, 6);
         Assert.Equal(6550, level.Intro.Music.FadeOutStartTick);
         Assert.Equal(150, level.Intro.Music.FadeOutTicks);
         Assert.True(level.ReadySetPlant is { Enabled: true, DurationTicks: 1830 });

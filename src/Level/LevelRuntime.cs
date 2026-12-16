@@ -1477,8 +1477,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>
     /// Board::ToolHitTest / MouseHitTestPlant 的通用格子命中：PixelToGridX/Y 定位格，
     /// 取该格内坐标匹配的活植物（本项目每格最多一株）。屋顶/泳池由 BoardGeometry 处理。
+    /// 铲子点击与持铲悬停高亮共用这一只读查询（Board::MouseHitTestPlant）。
     /// </summary>
-    private ActorSnapshot? FindShovelTarget(Vector2 position)
+    public ActorSnapshot? FindShovelTarget(Vector2 position)
     {
         if (Bridge is not IActorCombatBridge combat)
             return null;
@@ -2661,9 +2662,17 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // collect tick 600 (6 s), so it has already ended before this tune begins.
         // The track is Reward.AwardMusic: null = paper note silent / all other awards zen_garden,
         // empty = explicitly silent (paper notes). No ordinal/level-id rule.
-        var awardMusic = Definition.Reward?.EffectiveAwardMusic ?? string.Empty;
-        if (!ResumeAudioSilent && !string.IsNullOrWhiteSpace(awardMusic))
-            Audio.PlayAwardMusic(awardMusic, 0f, 0f);
+        var reward = Definition.Reward;
+        var awardMusic = reward?.EffectiveAwardMusic ?? string.Empty;
+        if (!ResumeAudioSilent)
+        {
+            if (!string.IsNullOrWhiteSpace(awardMusic))
+                Audio.PlayAwardMusic(awardMusic, 0f, 0f);
+            else if (reward != null)
+                Audio.StopMusic(0f); // AwardScreen ctor: IsPaperNote() => StopAllMusic (no Zen Garden).
+            if (reward?.IsPaperAward == true)
+                Audio.PlaySfx("paper.ogg", 0f); // AwardScreen ctor: PlayFoley(FOLEY_PAPER) -> SOUND_PAPER once.
+        }
         LogPhase(Phase, "all waves cleared");
     }
 

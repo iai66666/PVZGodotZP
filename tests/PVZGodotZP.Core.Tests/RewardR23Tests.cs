@@ -59,8 +59,9 @@ public class RewardR23Tests
         var noteReward = data.GetLevel(9).Definition.Reward!;
         Assert.Equal("note", noteReward.EffectiveKind);
         Assert.True(noteReward.IsBlackFade);
-        Assert.All(data.Levels.Where(level => level.Definition.Reward != null && level.Index != 9),
-            level => Assert.False(level.Definition.Reward!.IsBlackFade));
+        // r52: every COIN_NOTE level (9/19/29/39/49) is a paper note with a black fade; other rewards stay white.
+        Assert.All(data.Levels.Where(level => level.Definition.Reward != null),
+            level => Assert.Equal(level.Definition.Reward!.EffectiveKind == "note", level.Definition.Reward!.IsBlackFade));
     }
 
     [Fact]

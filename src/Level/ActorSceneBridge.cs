@@ -198,6 +198,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             actor.SetAiEnabled(enabled);
     }
 
+    public void SetPlantHighlight(int handle, bool highlighted)
+    {
+        if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor) && actor is PlantActor plant)
+            plant.SetHighlighted(highlighted);
+    }
+
     public void Remove(ActorSceneHandle handle)
     {
         if (!_actors.Remove(handle.Id, out var actor))
@@ -377,6 +383,43 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                           MathF.Max(attackLeft, zombieLeft);
             var extraRange = other.State.Phase == ActorPhase.Attacking ? MathF.Max(0f, eatingExtraRange) : 0f;
             if (overlap < -extraRange)
+                continue;
+            if (best == null || other.State.X < best.X)
+                best = other.State;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
+            best.Definition, best.CanBeEaten);
+        return true;
+    }
+
+    /// <summary>
+    /// Original Plant::FindTargetZombie for the generic melee-consume attack rect (local
+    /// 1.0.0.1051 0x4675c0): horizontal GetRectOverlap 0x41c820 between [attackLeft,
+    /// attackRight] and every same-row living headed zombie body [zX+36,zX+78].
+    /// extraRange is the allowance for a non-eating candidate (the Chomper passes 60 only
+    /// while its state is STATE_CHOMPER_BITING 0xA); eatingExtraRange is the allowance for
+    /// a zombie in its eating pose (mIsEating maps to ActorPhase.Attacking). The highest
+    /// weight is -zombieRect.x, i.e. the leftmost qualifying zombie body wins. Other
+    /// plants' plants do not block the query, matching the original's melee reach through
+    /// a Wall-nut or any other plant in the same row.
+    /// </summary>
+    public bool TryGetZombieTargetInAttackRect(ActorInstance actor, float attackLeft, float attackRight,
+        float extraRange, float eatingExtraRange, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
+                continue;
+            if (other.State.Row != actor.Row || other.State.HeadDropped)
+                continue;
+            var allowed = other.State.Phase == ActorPhase.Attacking
+                ? MathF.Max(extraRange, eatingExtraRange)
+                : extraRange;
+            if (!MeleeTargetRules.IsInRange(attackLeft, attackRight, other.State.X, allowed))
                 continue;
             if (best == null || other.State.X < best.X)
                 best = other.State;

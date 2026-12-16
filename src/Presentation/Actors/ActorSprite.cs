@@ -200,6 +200,14 @@ public abstract partial class ActorSprite : Node2D
         Companion?.SetExtraAdditive(strength);
     }
 
+    /// <summary>Explicit Reanimation::mExtraAdditiveColor for every attached layer (white + alpha 196 for Plant::mHighlighted).</summary>
+    public void SetExtraAdditiveColor(Color color)
+    {
+        Body?.SetExtraAdditiveColor(color);
+        Head?.SetExtraAdditiveColor(color);
+        Companion?.SetExtraAdditiveColor(color);
+    }
+
     /// <summary>
     /// Original Reanimation::mColorOverride + mExtraAdditiveColor for every attached
     /// layer. Zombie::DrawReanim (0x52bf60) uses Color(75,75,255,alpha) for a chilled
@@ -764,8 +772,8 @@ public abstract partial class ActorSprite : Node2D
     public bool PlayWalkNoPaper() =>
         _visual?.PaperWalkNoPaper is { } animation && PlayBody(animation, true, 1f);
 
-    public bool PlayEatNoPaper() =>
-        _visual?.PaperEatNoPaper is { } animation && PlayBody(animation, true, 1f);
+    public bool PlayEatNoPaper(float speed = 1f) =>
+        _visual?.PaperEatNoPaper is { } animation && PlayBody(animation, true, speed);
 
     public bool TryGetMuzzleLocal(out Vector2 muzzle)
     {

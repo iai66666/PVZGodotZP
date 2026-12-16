@@ -23,6 +23,8 @@ public sealed class BowlingNutState
     public int Direction;
     public float RateFps;
     public float AnimTime;
+    /// <summary>r52: zombies already hit during the current continuous attack-rect overlap; released on separation.</summary>
+    public HashSet<int> ContactHitHandles { get; } = new();
 }
 
 /// <summary>
@@ -265,7 +267,7 @@ public sealed partial class LevelRuntime
             {
                 var nut = Nuts[i];
                 var rowY = BoardGeometry.GridToPixelY(0, nut.Row, _host.Plan.Terrain);
-                // Original UpdateBowling order: Y state first, then grid-alignment gate, then X motion.
+                // Original UpdateBowling order: Y interpolation first, then X motion, then row state machine.
                 if (nut.Direction < 0)
                     nut.Y -= 2f;
                 else if (nut.Direction > 0)
@@ -284,15 +286,17 @@ public sealed partial class LevelRuntime
                     continue;
                 }
 
-                var distToGrid = rowY - nut.Y;
-                if (distToGrid < -2f || distToGrid > 2f)
-                    continue;
-
-                var zombie = combat == null ? null : FindTargetZombie(combat, nut);
                 var dir = nut.Direction;
                 var newDir = dir;
+                // r52: collision is evaluated every tick against the real 2D body rectangle,
+                // including while Y interpolates between rows. The original early-return
+                // alignment gate only throttled the row-target state machine (and made the
+                // ball sample middle rows every ~220px horizontally, missing bodies in between).
+                var zombie = combat == null ? null : FindTargetZombie(combat, nut);
                 if (zombie is { } target)
                 {
+                    // One damage application per zombie per continuous contact (see FindTargetZombie).
+                    nut.ContactHitHandles.Add(target.Handle);
                     if (nut.Explosive)
                     {
                         var cx = nut.X + 40f;
@@ -346,12 +350,20 @@ public sealed partial class LevelRuntime
                     else
                         newDir = _host.NextRandom(2) == 0 ? -1 : 1;
                 }
-                else
+                else if ((rowY - nut.Y) >= -2f && (rowY - nut.Y) <= 2f)
                 {
+                    // Original Plant::UpdateBowling 0x462ce0: only after Y reaches its row
+                    // target (|GridToPixelY(mRow)-mY| <= 2) does the no-hit state machine
+                    // reverse at rows 0 / rows-1 or step mRow one more row in the same state.
                     if (dir < 0 && nut.Row <= 0)
                         newDir = 1;
                     else if (dir > 0 && nut.Row >= rows - 1)
                         newDir = -1;
+                }
+                else
+                {
+                    // Mid-row with no contact: keep interpolating Y±2 toward nut.Row.
+                    newDir = 0;
                 }
 
                 if (newDir < 0)
@@ -393,23 +405,75 @@ public sealed partial class LevelRuntime
                 nut.AnimTime -= 1f;
         }
 
+        /// <summary>
+        /// r52: continuous 60x80 attack rect vs zombie body rect. Original 1.0.0.1051
+        /// Plant::GetPlantAttackRect (0x467f90) in a Wallnut Bowling level returns
+        /// Rect(mX, mY, mWidth-20, mHeight) = (mX, mY, 60, 80); Zombie::GetZombieRect
+        /// (0x5320b0) for the normal body is (mX+36, rowTop, 42, 115) and our actor snapshot
+        /// Y is rowTop-40. GetRectOverlap accepts touching edges (FindTargetZombie rejects
+        /// only overlap &lt; -extraRange, where extraRange is 0 for the bowling weapon); weight is
+        /// -zombieRect.mX, i.e. leftmost zombie body left. Original FindTargetZombie also
+        /// required zombie.Row == plant.Row and was only called on aligned ticks; we keep
+        /// the same rect/weight but test every tick so a ball crossing rows cannot pass
+        /// through a body it is visibly overlapping.
+        /// </summary>
         private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut)
         {
-            ActorSnapshot? best = null;
-            foreach (var snapshot in combat.SnapshotActors())
+            var snapshots = combat.SnapshotActors();
+            if (nut.ContactHitHandles.Count > 0)
             {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != nut.Row)
+                List<int>? released = null;
+                foreach (var locked in nut.ContactHitHandles)
+                {
+                    var stillTouching = false;
+                    foreach (var snapshot in snapshots)
+                    {
+                        if (snapshot.Handle != locked || !snapshot.IsZombie || !snapshot.IsAlive)
+                            continue;
+                        stillTouching = OverlapsAttackRect(nut, snapshot);
+                        break;
+                    }
+                    if (!stillTouching)
+                        (released ??= new List<int>()).Add(locked);
+                }
+                if (released != null)
+                {
+                    foreach (var locked in released)
+                        nut.ContactHitHandles.Remove(locked);
+                }
+            }
+
+            ActorSnapshot? best = null;
+            foreach (var snapshot in snapshots)
+            {
+                if (!snapshot.IsZombie || !snapshot.IsAlive)
                     continue;
-                var zLeft = snapshot.X + ExplosionGeometry.ZombieBodyLeft;
-                var zTop = snapshot.Y + ExplosionGeometry.ZombieBodyTop;
-                var overlapX = MathF.Min(nut.X + 60f, zLeft + ExplosionGeometry.ZombieBodyWidth) - MathF.Max(nut.X, zLeft);
-                var overlapY = MathF.Min(nut.Y + 80f, zTop + ExplosionGeometry.ZombieBodyHeight) - MathF.Max(nut.Y, zTop);
-                if (overlapX <= 0f || overlapY <= 0f)
+                if (!OverlapsAttackRect(nut, snapshot))
+                    continue;
+                // Repeat-hit guard: one damage application per zombie per continuous contact.
+                // Original only avoided repeats because the bounce made it leave row alignment;
+                // with continuous 2D collision this explicit contact latch reproduces that
+                // without an arbitrary cooldown: the zombie unlocks the moment the rects separate.
+                if (nut.ContactHitHandles.Contains(snapshot.Handle))
                     continue;
                 if (best == null || snapshot.X < best.Value.X)
                     best = snapshot;
             }
             return best;
+        }
+
+        private static bool OverlapsAttackRect(BowlingNutState nut, ActorSnapshot snapshot)
+        {
+            // Original Plant::GetPlantAttackRect Wallnut-Bowling branch: (mX,mY,mWidth-20,mHeight).
+            const float nutWidth = 60f;
+            const float nutHeight = 80f;
+            var zLeft = snapshot.X + ExplosionGeometry.ZombieBodyLeft;
+            var zTop = snapshot.Y + ExplosionGeometry.ZombieBodyTop;
+            var overlapX = MathF.Min(nut.X + nutWidth, zLeft + ExplosionGeometry.ZombieBodyWidth) -
+                           MathF.Max(nut.X, zLeft);
+            var overlapY = MathF.Min(nut.Y + nutHeight, zTop + ExplosionGeometry.ZombieBodyHeight) -
+                           MathF.Max(nut.Y, zTop);
+            return overlapX >= 0f && overlapY >= 0f;
         }
     }
 

@@ -53,6 +53,24 @@ public interface IActorHost
         return overlap >= 0f;
     }
 
+    /// <summary>
+    /// Original Plant::FindTargetZombie horizontal-overlap selection for the melee-consume
+    /// attack rect (local 1.0.0.1051 0x4675c0, called by Plant::UpdateChomper 0x461320).
+    /// Same-row living headed zombies qualify when GetRectOverlap(attackRect, zombieRect)
+    /// is at least -extraRange, or -eatingExtraRange while the zombie is in its eating pose
+    /// (mIsEating / ActorPhase.Attacking). The leftmost qualifying zombie body wins. Hosts
+    /// that only implement the legacy nearest-target query inherit a single-target
+    /// geometric fallback with the wider of the two allowances.
+    /// </summary>
+    bool TryGetZombieTargetInAttackRect(ActorInstance actor, float attackLeft, float attackRight,
+        float extraRange, float eatingExtraRange, out ActorTarget target)
+    {
+        if (!TryGetZombieTarget(actor, out target))
+            return false;
+        var allowed = MathF.Max(MathF.Max(0f, extraRange), MathF.Max(0f, eatingExtraRange));
+        return MeleeTargetRules.IsInRange(attackLeft, attackRight, target.X, allowed);
+    }
+
     /// <summary>Zombie-side query: the plant this walker should eat.</summary>
     bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target);
 

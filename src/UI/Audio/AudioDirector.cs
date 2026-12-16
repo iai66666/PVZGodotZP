@@ -61,7 +61,8 @@ public partial class AudioDirector : Node
         "mainmusic", "nightmusic",
         // r40: original mainmusic.mo3 order segments rendered as loop-only OGGs.
         // loonboon = tune10 order 0xA6 (Wall-nut Bowling battle); conveyer = tune11
-        // order 0xD4 (mainline conveyor tune); crazy_dave = tune7 order 0x98 (1-5 intro).
+        // order 0xD4 (mainline conveyor tune); crazy_dave = tune7 order 0x98 (Dave leitmotif;
+        // registered/resolvable, but shipped 1-5 intro uses ordinary chooseyourseeds since r52).
         "loonboon", "conveyer", "crazy_dave",
     };
 

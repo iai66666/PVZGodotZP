@@ -363,6 +363,8 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 
 音乐 `music.track` / `intro.music.track` 是 AudioDirector 曲目 id。r40 从 `mainmusic.mo3` 渲染并安装到 `assets_local/generated/startup_slice/sounds/bgm/`：`loonboon.ogg`（tune10，order 0xA6，loop-only，1-5 Battle）、`crazy_dave.ogg`（tune7，order 0x98，loop-only，1-5 入场）、`conveyer.ogg`（tune11，order 0xD4 起，0..15.998549 s 为 intro、其后循环，1-10 Battle 用 `loopOffsetSeconds: 15.998549`）。单流曲目不参与 MusicBurst 白天鼓点分层。1-5 的 `readySetPlant.enabled` 依产品规则保留 `true`（不随原版无 Ready 改数据）。
 
+> **r52 无教学产品覆盖（仅数据，无关卡 id 代码）**：1-5 入场不再使用只在 Dave 教学场景选用的主题，`intro.music.track` 改为普通关的 `chooseyourseeds`、`fromStart:true`、`loopOffsetSeconds:3.598844`（与 1-6 相同；`crazy_dave.ogg` 仍可解析）；战斗 `music.track` 仍为 `loonboon`。1-1/1-2 保留首通铺草/推车/Ready 的全部原时序（BattleStart=10380ms 过场单位），将 `waves.firstCountdown` 调为 `1600`（16s），让从开局起的首波实际进场都为 1038+1600=2638 个 100Hz tick=26.38s，与普通关 1-6 的 838+1800=2638 一致；`firstCountdownReplay` 仍为 1800。
+
 ## 12. `type` / `handler` 扩展点
 
 - 已实现：`adventure`（普通关卡）、`tutorial`（教学状态机关卡，玩法同 adventure + `tutorial`）。

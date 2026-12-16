@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/ChomperR52Probe.cs" id="1_r52chomper"]
+
+[node name="ChomperR52Probe" type="Node"]
+script = ExtResource("1_r52chomper")

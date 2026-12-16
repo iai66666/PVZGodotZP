@@ -38,7 +38,9 @@ public class LevelInterpreterTests
         Assert.Equal(CardSelectionMode.Locked, plan.CardSelection);
         Assert.Equal(WaveMode.Points, plan.Waves.Mode);
         Assert.Equal(4, plan.Waves.WaveCount);
-        Assert.Equal(1800, plan.Waves.FirstCountdownTicks);
+        // r52 product override: 2s sod prelude is retained, so the battle countdown is 16s
+        // to keep the overall first-wave entry at the 1-6 ordinary 26.38s mark.
+        Assert.Equal(1600, plan.Waves.FirstCountdownTicks);
         Assert.Equal(1800, plan.Waves.FirstCountdownReplayTicks);
         Assert.False(plan.Waves.IsFlagWave(0));
         Assert.False(plan.Waves.IsFlagWave(3));
@@ -55,7 +57,7 @@ public class LevelInterpreterTests
     {
         var plan = LevelInterpreter.Interpret(Data.GetLevel(2), Data);
 
-        Assert.Equal(5000, plan.Waves.FirstCountdownTicks);
+        Assert.Equal(1600, plan.Waves.FirstCountdownTicks);
         Assert.Equal(1800, plan.Waves.FirstCountdownReplayTicks);
         Assert.True(plan.Waves.IsFlagWave(5));
         Assert.False(plan.Waves.IsFlagWave(4));

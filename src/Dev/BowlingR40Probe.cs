@@ -18,8 +18,9 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r40 Wall-nut Bowling acceptance probe (source-r40-ui §3/§4). Boots the real LevelScene
 /// for 1-5 with a temporary profile and drives real input / runtime ticks:
-///   * data & music: 1-5 battle tune is Loonboon (mainmusic order 0xA6), intro tune is
-///     Crazy Dave's theme, readySetPlant is disabled, stripe is shown from the intro;
+///   * data & music: 1-5 battle tune is Loonboon (mainmusic order 0xA6); r52 product no-tutorial
+///     rule uses ordinary chooseyourseeds preview (from start, loop 3.598844), ReadySetPlant
+///     stays enabled and stripe is shown from the intro;
 ///   * stripe: runtime mShowBowlingLine visible in Intro (data showStripeFromIntro) and Battle,
 ///     drawn at (268,77) 22x502 in the backdrop; pixel-diff proves it is painted during Intro;
 ///   * cursor: real mouse click on the conveyor WALL_NUT packet -> held plant ghost at
@@ -287,8 +288,8 @@ public partial class BowlingR40Probe : Node
         Check(runtime.WallnutBowlingActive && runtime.Plan.MinigameMode == "wallnut_bowling", "1-5 runs the generic wallnut_bowling mode");
         Check(definition.Music!.Track == "loonboon" && definition.Music.LoopOffsetSeconds == 0,
             $"1-5 battle music data = loonboon/0 (got {definition.Music.Track}/{definition.Music.LoopOffsetSeconds})");
-        Check(definition.Intro?.Music is { Track: "crazy_dave", FromStart: true, LoopOffsetSeconds: 0 },
-            $"1-5 intro music data = crazy_dave from start (got {definition.Intro?.Music?.Track})");
+        Check(definition.Intro?.Music is { Track: "chooseyourseeds", FromStart: true, LoopOffsetSeconds: 3.598844 },
+            $"1-5 intro preview data = ordinary chooseyourseeds from start, loop 3.598844 (got {definition.Intro?.Music?.Track}/{definition.Intro?.Music?.LoopOffsetSeconds})");
         // Lead override: keep r39/product ReadySetPlant=true on 1-5 (teaching omitted globally); ready is out of r40-bowling scope.
         Check(definition.ReadySetPlant is { Enabled: true, DurationTicks: 1830 },
             "1-5 keeps r39/product ReadySetPlant=true (lead override; untouched)");
@@ -300,10 +301,11 @@ public partial class BowlingR40Probe : Node
         Check(runtime.Phase == LevelPhase.Intro && runtime.TimelineTick == 0,
             $"1-5 boots frozen at Intro tick 0 (phase={runtime.Phase} timeline={runtime.TimelineTick})");
         Check(runtime.BowlingStripeVisible, "mShowBowlingLine=true at Intro start (data showStripeFromIntro)");
-        Check(audio.LastMusicTrack == "crazy_dave" && audio.MusicPlayCount == 1,
-            $"Intro preview music request = crazy_dave once (got {audio.LastMusicTrack} count={audio.MusicPlayCount})");
-        Check(director != null && director.CurrentMusic?.Track == "crazy_dave",
-            $"AudioDirector current tune = crazy_dave (got {director?.CurrentMusic?.Track})");
+        Check(audio.LastMusicTrack == "chooseyourseeds" && audio.MusicPlayCount == 1 &&
+              Math.Abs(audio.LastMusicLoopOffset - 3.598844) < 1e-6 && Math.Abs(audio.LastMusicStartAt) < 1e-9,
+            $"Intro preview music request = chooseyourseeds from start, loop 3.598844 once (got {audio.LastMusicTrack} loop={audio.LastMusicLoopOffset} start={audio.LastMusicStartAt} count={audio.MusicPlayCount})");
+        Check(director != null && director.CurrentMusic?.Track == "chooseyourseeds",
+            $"AudioDirector current tune = chooseyourseeds (got {director?.CurrentMusic?.Track})");
         Check(director?.ResolveMusicPath("loonboon")?.EndsWith("loonboon.ogg", StringComparison.OrdinalIgnoreCase) == true &&
               director.ResolveMusicPath("conveyer")?.EndsWith("conveyer.ogg", StringComparison.OrdinalIgnoreCase) == true &&
               director.ResolveMusicPath("crazy_dave")?.EndsWith("crazy_dave.ogg", StringComparison.OrdinalIgnoreCase) == true,
@@ -330,8 +332,8 @@ public partial class BowlingR40Probe : Node
         await NextFrames(2);
         Check(runtime.Phase == LevelPhase.Intro && Near(runtime.CameraX, -220f, 0.5f),
             $"intro tick 500 camera={runtime.CameraX:F1} phase={runtime.Phase}");
-        Check(runtime.BowlingStripeVisible, "stripe still visible during Crazy Dave intro");
-        await CaptureAsync(level, "01_intro_tick500_crazy_dave_stripe.png");
+        Check(runtime.BowlingStripeVisible, "stripe still visible during ordinary chooseyourseeds preview intro");
+        await CaptureAsync(level, "01_intro_tick500_chooseyourseeds_stripe.png");
         var introDiff = await StripePixelDiffAsync(level, runtime);
         if (introDiff is { } introPixels)
         {

@@ -77,7 +77,7 @@
       "components": [
         { "type": "health" },
         { "type": "armor", "params": { "helmetHealth": 0, "shieldHealth": 0 } },
-        { "type": "walker", "params": { "speedMin": 0.23, "speedMax": 0.37, "eatDamage": 4, "eatIntervalTicks": 4, "chilledEatIntervalFactor": 2.0 } }
+        { "type": "walker", "params": { "speedMin": 0.23, "speedMax": 0.37, "eatDamage": 4, "eatIntervalTicks": 4, "chilledEatIntervalFactor": 2.0, "chilledEatAnimationRateFactor": 0.5 } }
       ],
       "status": "implemented"
     }
@@ -113,8 +113,8 @@
 | `sunProducer` | 向日葵等 | intervalMinTicks / intervalMaxTicks / sunValue | SunflowerBehavior |
 | `fuseExplosion` | 樱桃等 | fuseTicks / damage / 半径 | CherryBombBehavior |
 | `proximityMine` | 土豆雷 | armTicks / triggerRadiusX / damage / 半径 | PotatoMineBehavior |
-| `meleeConsume` | 大嘴花 | biteTicks / digestTicks / swallowTicks / biteAnimationTicks / rangeX / biteCue / biteResistantLegacyIndices / biteResistantDamage / biteResistantCue。P_07=70/4000/234/105、bigchomp、重甲 legacy {23,32,25}→splat+40；biteAnimationTicks 到期前保持同一 anim_bite（口含 0xB），随后 anim_chew loop→anim_swallow→idle；普通目标 ChompRequest→Zombie::DieWithLoot 立即移除、无尸无掉落音 | ChomperBehavior |
-| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks / chilledEatIntervalFactor（B10/r42：原版 Zombie::UpdateEating 只在 mZombieAge % 周期 == 0 时咬；暖周期=eatIntervalTicks=4，冷周期=ceil(4×factor)=8，全部33只原版 factor=2.0；chill解除当tick按 mChilledCounter==0 选回4；仅吃植物计时，不改移速/行走动画） | ZombieSystem.UpdateWalking/UpdateEating |
+| `meleeConsume` | 大嘴花 | biteTicks / digestTicks / swallowTicks / biteAnimationTicks / attackOffsetX / attackWidth / bitingExtraRange / eatingExtraRange / biteCue / biteResistantLegacyIndices / biteResistantDamage / biteResistantCue。P_07=70/4000/234/105、attackOffsetX 80 / attackWidth 40 / bitingExtraRange 60 / eatingExtraRange 60、bigchomp、重甲 legacy {23,32,25}→splat+40；目标按原版 Plant::FindTargetZombie 0x4675c0 的 attackRect 水平重叠选：同排、存活、有头，zombie body [zX+36,zX+78] 对 [mX+80,mX+120]，READY 仅 eating 目标享 aExtraRange 60，state 0xA 时所有候选享 60，最左目标优先（不检查中间植物，可隔同排植物咬到）；biteAnimationTicks 到期前保持同一 anim_bite（口含 0xB），随后 anim_chew loop→anim_swallow→idle；普通目标 ChompRequest→Zombie::DieWithLoot 立即移除、无尸无掉落音 | ChomperBehavior |
+| `walker` | 全部僵尸 | speedMin/Max / eatDamage / eatIntervalTicks / chilledEatIntervalFactor / chilledEatAnimationRateFactor（B10/r42：原版 Zombie::UpdateEating 只在 mZombieAge % 周期 == 0 时咬；暖周期=eatIntervalTicks=4，冷周期=ceil(4×factor)=8，全部33只原版 factor=2.0；chill解除当tick按 mChilledCounter==0 选回4；仅吃植物计时，不改移速/行走动画。r52：原版 UpdateAnimSpeed 0x52F050→0x52EFF0 在吃植物 mAnimRate=36/20fps 后再乘 chilledEatAnimationRateFactor=0.5（36→18、20→10fps），冷态 anim_eat 的 100Hz 游标步长减半，解除/到期同 tick 恢复；不改咬间隔；全部33只原版 factor=0.5） | ZombieSystem.UpdateWalking/UpdateEating；ZombieActor anim_eat |
 | `vault` | 撑杆 | durationTicks / landOffsetX | ZombieSystem.UpdateVault（TypeIndex==Pole 特判） |
 
 ## 4. 类与文件

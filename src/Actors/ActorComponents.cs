@@ -612,7 +612,10 @@ public sealed class MeleeConsumeComponent : IActorComponent
     // Original 0xB/0xC wait for anim_bite mLoopCount>0: ceil(25 frames / 24 fps * 100) = 105
     // body updates counted from the acquisition tick, i.e. 105 - 70 = 35 ticks after commit.
     private readonly int _biteRemainderTicks;
-    private readonly float _rangeX;
+    private readonly float _attackOffsetX;
+    private readonly float _attackWidth;
+    private readonly float _bitingExtraRange;
+    private readonly float _eatingExtraRange;
     private readonly string _biteCue;
     private readonly HashSet<int> _biteResistantLegacyIndices;
     private readonly int _biteResistantDamage;
@@ -628,7 +631,16 @@ public sealed class MeleeConsumeComponent : IActorComponent
         _swallowTicks = Math.Max(1, definition.GetInt("swallowTicks", 234));
         var biteAnimationTicks = Math.Max(_biteTicks, definition.GetInt("biteAnimationTicks", 105));
         _biteRemainderTicks = Math.Max(0, biteAnimationTicks - _biteTicks);
-        _rangeX = definition.GetFloat("rangeX", 100f);
+        // Local 1.0.0.1051 Plant::GetPlantAttackRect 0x467f90 seed 6 branch:
+        // Rect(mX + 80, mY, 40, mHeight). Plant::FindTargetZombie 0x4675c0 compares its
+        // horizontal GetRectOverlap (0x41c820) with the zombie body x+36..x+78 and allows
+        // negative overlap down to -60 when the zombie IsEating or this plant's state is
+        // STATE_CHOMPER_BITING (0xA); otherwise the allowance is 0. No plant or actor id
+        // is branched on: every field comes from meleeConsume data.
+        _attackOffsetX = definition.GetFloat("attackOffsetX", 80f);
+        _attackWidth = Math.Max(1f, definition.GetFloat("attackWidth", 40f));
+        _bitingExtraRange = Math.Max(0f, definition.GetFloat("bitingExtraRange", 60f));
+        _eatingExtraRange = Math.Max(0f, definition.GetFloat("eatingExtraRange", 60f));
         _biteCue = definition.GetString("biteCue", string.Empty);
         _biteResistantLegacyIndices = new HashSet<int>(definition.GetIntList("biteResistantLegacyIndices"));
         _biteResistantDamage = Math.Max(0, definition.GetInt("biteResistantDamage", 40));
@@ -645,8 +657,19 @@ public sealed class MeleeConsumeComponent : IActorComponent
         _gotOne = false;
     }
 
-    private bool TargetInRange(ActorInstance actor, ActorTarget target) =>
-        target.X >= actor.X && target.X - actor.X <= _rangeX;
+    /// <summary>
+    /// Original FindTargetZombie candidate query (not a plain forward-X window). In READY
+    /// only a zombie in its eating pose gets the 60 px extra allowance; while this plant
+    /// is in state 0xA (our StateBiting wind-up / got-one hold) every candidate gets it.
+    /// </summary>
+    private bool TryFindTarget(ActorInstance actor, ActorContext context, out ActorTarget target)
+    {
+        var attackLeft = actor.X + _attackOffsetX;
+        var attackRight = attackLeft + _attackWidth;
+        var generalExtraRange = actor.State == StateBiting ? _bitingExtraRange : 0f;
+        return context.Host.TryGetZombieTargetInAttackRect(actor, attackLeft, attackRight,
+            generalExtraRange, _eatingExtraRange, out target);
+    }
 
     private bool IsBiteResistant(ActorTarget target) =>
         target.Definition is { } definition && _biteResistantLegacyIndices.Contains(definition.LegacyIndex);
@@ -670,9 +693,7 @@ public sealed class MeleeConsumeComponent : IActorComponent
         {
             case StateReady:
             {
-                if (!context.Host.TryGetZombieTarget(actor, out var target))
-                    return;
-                if (!TargetInRange(actor, target))
+                if (!TryFindTarget(actor, context, out var target))
                     return;
                 actor.TargetHandle = target.Handle;
                 actor.State = StateBiting;
@@ -701,8 +722,7 @@ public sealed class MeleeConsumeComponent : IActorComponent
                 if (_biteCue.Length > 0)
                     context.Cue(_biteCue);
                 // Local source calls FindTargetZombie again; it stores no target handle.
-                if (!context.Host.TryGetZombieTarget(actor, out var biteTarget) ||
-                    !TargetInRange(actor, biteTarget))
+                if (!TryFindTarget(actor, context, out var biteTarget))
                 {
                     EnterMissed(actor);
                     return;
@@ -781,6 +801,7 @@ public sealed class WalkerComponent : IActorComponent
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
     private readonly float _chilledEatIntervalFactor;
+    private readonly float _chilledEatAnimationRateFactor;
     private readonly float _speedMin;
     private readonly float _speedMax;
     private readonly WalkDefinition? _walk;
@@ -799,6 +820,14 @@ public sealed class WalkerComponent : IActorComponent
         _chilledEatIntervalFactor = definition.GetFloat("chilledEatIntervalFactor", 2f);
         if (!float.IsFinite(_chilledEatIntervalFactor) || _chilledEatIntervalFactor <= 0f)
             _chilledEatIntervalFactor = 2f;
+        // Zombie::UpdateAnimSpeed 0x52F050 -> FUN_0052eff0 (0x52EFF0): after selecting the
+        // eating mAnimRate (36 fps, or 20 fps for the special types), the helper multiplies
+        // the current track's rate by [0x679300]=0.5 while the zombie is chilled. This is
+        // the eating animation-rate factor, separate from ChillSpeedFactor (walk ×0.4)
+        // and chilledEatIntervalFactor (bite period ×2).
+        _chilledEatAnimationRateFactor = definition.GetFloat("chilledEatAnimationRateFactor", 0.5f);
+        if (!float.IsFinite(_chilledEatAnimationRateFactor) || _chilledEatAnimationRateFactor <= 0f)
+            _chilledEatAnimationRateFactor = 0.5f;
         _walk = actorDefinition.Walk;
     }
 
@@ -1063,6 +1092,8 @@ public sealed class WalkerComponent : IActorComponent
     /// to normalized mAnimTime per 100Hz tick. At tick s+1 Animate 0x52BCA0 checks the
     /// interval [last=0, current=.009) completed by tick s; s+16 checks [.135,.144) and
     /// is the first default timed event (.14). Final UpdateReanim then moves to .153.
+    /// r52: while chilled, 0x52EFF0 multiplies that mAnimRate by 0.5 (36→18, 20→10), so
+    /// the normalized cursor and these timed events both progress at half speed.
     /// </summary>
     private static void CheckEatTimedEvents(ActorInstance actor, ActorContext context)
     {
@@ -1171,12 +1202,15 @@ public sealed class WalkerComponent : IActorComponent
     /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
     /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
     /// </summary>
-    private static void AdvanceEatReanim(ActorInstance actor)
+    private void AdvanceEatReanim(ActorInstance actor)
     {
         if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
             return;
         var frames = visual.EatFrameCount;
-        var step = actor.Definition.EatAnimationRateFps * 0.01f / frames;
+        // UpdateAnimSpeed sets mAnimRate=36/20 fps, then 0x52EFF0 halves the playing
+        // track's rate when chilled. Reanimation::Update advances mAnimTime by rate*0.01/N.
+        var rate = actor.Definition.EatAnimationRateFps * EatAnimationRateScale(actor.ChilledTicks > 0);
+        var step = rate * 0.01f / frames;
         if (frames <= 0 || step <= 0f)
             return;
         var current = actor.EatAnimTime;
@@ -1203,6 +1237,12 @@ public sealed class WalkerComponent : IActorComponent
     /// <summary>Active EatPlant period from the actor's live chill state: base warm, scaled chilled.</summary>
     private int EatIntervalTicks(ActorInstance actor) =>
         actor.ChilledTicks > 0 ? ChilledEatIntervalTicks : _eatIntervalTicks;
+
+    /// <summary>Zombie::UpdateAnimSpeed 0x52F050 -> 0x52EFF0: the eating reanim rate is
+    /// multiplied by walker.chilledEatAnimationRateFactor (0.5) while chilled; warm is 1.
+    /// Shared with ZombieActor so seek-driven and auto-advanced anim_eat use one rate.</summary>
+    public float EatAnimationRateScale(bool chilled) =>
+        chilled ? _chilledEatAnimationRateFactor : 1f;
 
     /// <summary>
     /// Zombie::StopEating (0x52f440) -> StartWalkAnim(20): when a zombie is killed while

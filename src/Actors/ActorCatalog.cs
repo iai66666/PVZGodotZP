@@ -460,6 +460,9 @@ public sealed class ActorCatalog
                     if (!float.IsFinite(component.GetFloat("chilledEatIntervalFactor", 2f)) ||
                         component.GetFloat("chilledEatIntervalFactor", 2f) <= 0f)
                         errors.Add($"{actor.Id} walker chilledEatIntervalFactor must be > 0.");
+                    if (!float.IsFinite(component.GetFloat("chilledEatAnimationRateFactor", 0.5f)) ||
+                        component.GetFloat("chilledEatAnimationRateFactor", 0.5f) <= 0f)
+                        errors.Add($"{actor.Id} walker chilledEatAnimationRateFactor must be > 0.");
                     break;
                 case "sunProducer":
                     if (component.GetInt("intervalMinTicks", 0) <= 0 || component.GetInt("intervalMaxTicks", 0) < component.GetInt("intervalMinTicks", 0))

@@ -141,6 +141,8 @@ public partial class LevelScene : Control
     private static readonly Vector2 AwardPlantOrigin = new(360f, 147f);
     private static readonly Color AwardGold = new(213f / 255f, 159f / 255f, 43f / 255f, 1f);
     private static readonly Color AwardDescriptionInk = new(40f / 255f, 50f / 255f, 90f / 255f, 1f);
+    // Paper-note AwardScreen::Draw: FOUND_NOTE is (400,70) in Color(255,200,0), not the seed title baseline/colour.
+    private static readonly Color AwardNoteTitleGold = new(1f, 200f / 255f, 0f, 1f);
     private const int AwardScreenFadeTicks = 180;
 
     private LevelAssets _assets = null!;
@@ -205,6 +207,8 @@ public partial class LevelScene : Control
     private LevelPlantPoseView? _plantCursorGhost;
     // r40 通用铲子光标（CursorObject::Draw CURSOR_TYPE_SHOVEL → Shovel.png at cursor origin +(10,-30)）。
     private Sprite2D? _shovelCursorSprite;
+    // 当前 Plant::mHighlighted 的活植物 handle（0=无）；铲子离开/取消时立即清除。
+    private int _shovelHoverHandle;
     private string _plantPoseActorId = string.Empty;
     private ActorCatalog? _actorCatalog;
     private readonly Dictionary<string, ReanimDefinition?> _plantPoseDefinitions = new(StringComparer.Ordinal);
@@ -1869,24 +1873,45 @@ public partial class LevelScene : Control
 
     private void UpdateShovelCursorPreview(Vector2? forcedMouse = null)
     {
-        if (_shovelCursorSprite == null)
-            return;
         var active = _runtime.ShovelSelected && !_paused && _runtime.Phase == LevelPhase.Battle &&
                      !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
         if (!active)
         {
-            _shovelCursorSprite.Visible = false;
+            if (_shovelCursorSprite != null)
+                _shovelCursorSprite.Visible = false;
+            ApplyShovelHoverTarget(0);
+            return;
+        }
+        if (_shovelCursorSprite == null)
+        {
+            ApplyShovelHoverTarget(0);
             return;
         }
         var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
         if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
         {
             _shovelCursorSprite.Visible = false;
+            ApplyShovelHoverTarget(0);
             return;
         }
         // CursorObject::Update (mouse-25,-35) + DrawImage(IMAGE_SHOVEL, 10,-30).
         _shovelCursorSprite.Position = mouse + ShovelCursorOffset;
         _shovelCursorSprite.Visible = true;
+        // Board::UpdateMousePosition -> HighlightPlantsForMouse: with CURSOR_TYPE_SHOVEL the
+        // hit plant gets mHighlighted. Reuse the shovel hit-test target so highlight and dig agree.
+        ApplyShovelHoverTarget(_runtime.FindShovelTarget(mouse)?.Handle ?? 0);
+    }
+
+    /// <summary>Exclusive Plant::mHighlighted target update across actor handles (0 = none).</summary>
+    private void ApplyShovelHoverTarget(int handle)
+    {
+        if (handle == _shovelHoverHandle)
+            return;
+        if (_shovelHoverHandle != 0)
+            _bridge.SetPlantHighlight(_shovelHoverHandle, false);
+        _shovelHoverHandle = handle;
+        if (handle != 0)
+            _bridge.SetPlantHighlight(handle, true);
     }
 
     /// <summary>Mode-owned bowling nuts are not plant actors; ReanimPlayer nodes mirror runtime positions.</summary>
@@ -2430,7 +2455,7 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
             return;
-        if (!AwardPrimaryRect.HasPoint(position))
+        if (!AwardPrimaryRectFor(_definition.Reward).HasPoint(position))
             return;
         GD.Print($"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
         // AwardScreen::MouseDown plays SOUND_TAP for the primary/menu buttons.
@@ -4628,7 +4653,7 @@ public partial class LevelScene : Control
                     _runtime.AwardScreenTicks >= 200 && !_demoNextLevelClicked)
                 {
                     _demoNextLevelClicked = true;
-                    HandleAwardScreenClick(AwardPrimaryRect.GetCenter());
+                    HandleAwardScreenClick(AwardPrimaryRectFor(_definition.Reward).GetCenter());
                 }
                 break;
         }
@@ -5347,13 +5372,22 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Won)
             return;
+        var reward = _definition.Reward;
+        if (reward is { EffectiveKind: "note" })
+        {
+            // Paper-note AwardScreen (AwardScreen::Draw note branches, retail 0x4068d0):
+            // zoomed Background1/2 crop, ZombieNote paper, ZombieNote1..4/FinalNote ink,
+            // FOUND_NOTE title, and the primary button shifted down 20 px by the ctor.
+            // Every texture/coordinate comes from Reward JSON; no level id/ordinal is read.
+            DrawAwardNoteScreen(canvas, reward);
+            return;
+        }
         var back = _assets.Texture("AwardScreen_Back.jpg");
         if (back != null)
             canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
         else
             canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.62f, 0.42f, 0.25f));
 
-        var reward = _definition.Reward;
         var kind = reward?.EffectiveKind ?? "seed";
         var seedId = AwardSeedId;
         // Title: DwarvenTodcraft24 @ baseline (400,58), gold 213,159,43; CN cn36.
@@ -5419,19 +5453,100 @@ public partial class LevelScene : Control
                 DrawAwardDescriptionBlock(canvas, descFont, reward!.Text);
         }
 
-        // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42);
+        DrawAwardPrimaryButton(canvas, reward);
+    }
+
+    /// <summary>Primary GameButton rectangle: base (324,500,156,42) plus Reward.AwardButtonOffsetY
+    /// (paper note ctor does mStartButton->mY += 20). Hit-testing, hover glow and drawing share this.</summary>
+    private static Rect2 AwardPrimaryRectFor(LevelRewardDefinition? reward)
+    {
+        var offsetY = reward?.EffectiveAwardButtonOffsetY ?? 0f;
+        return new Rect2(AwardPrimaryRect.Position.X, AwardPrimaryRect.Position.Y + offsetY,
+            AwardPrimaryRect.Size.X, AwardPrimaryRect.Size.Y);
+    }
+
+    /// <summary>Draws the shared primary button (SeedChooser_Button.png + NEXT_LEVEL label) at its Reward-driven rect.</summary>
+    private void DrawAwardPrimaryButton(CanvasItem canvas, LevelRewardDefinition? reward)
+    {
+        var rect = AwardPrimaryRectFor(reward);
+        // Primary GameButton: normal SeedChooser_Button.png at (324,500,156,42) (+20 y for paper note);
         // label DwarvenTodcraft15 / cn15 in gold; text offset y=-1 => baseline y+27.
         var button = _assets.Texture("SeedChooser_Button.png");
         if (button != null)
-            canvas.DrawTextureRect(button, AwardPrimaryRect, false, Colors.White);
+            canvas.DrawTextureRect(button, rect, false, Colors.White);
         else
-            canvas.DrawRect(AwardPrimaryRect, new Color(0.45f, 0.32f, 0.13f));
+            canvas.DrawRect(rect, new Color(0.45f, 0.32f, 0.13f));
         var labelFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
         DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc),
-            AwardPrimaryRect.Position.X + AwardPrimaryRect.Size.X * 0.5f,
-            AwardPrimaryRect.Position.Y + 27f, 1f, AwardGold);
+            rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 27f, 1f, AwardGold);
+    }
+
+    /// <summary>Paper-note AwardScreen::Draw branch. Reads only Reward note fields so any level JSON can use it.</summary>
+    private void DrawAwardNoteScreen(CanvasItem canvas, LevelRewardDefinition reward)
+    {
+        var background = _assets.TextureLocalized(reward.EffectiveNoteBackgroundTexture);
+        if (background != null)
+            canvas.DrawTextureRect(background,
+                new Rect2(reward.EffectiveNoteBackgroundX, reward.EffectiveNoteBackgroundY,
+                    reward.EffectiveNoteBackgroundWidth, reward.EffectiveNoteBackgroundHeight),
+                false, Colors.White);
+        else
+            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.05f, 0.07f, 0.05f));
+
+        var paper = _assets.TextureLocalized(reward.EffectiveNotePaperTexture);
+        if (paper != null)
+            canvas.DrawTextureRect(paper,
+                new Rect2(reward.EffectiveNotePaperX, reward.EffectiveNotePaperY, paper.GetWidth(), paper.GetHeight()),
+                false, Colors.White);
+
+        var ink = _assets.TextureLocalized(reward.EffectiveNoteTextTexture);
+        if (ink != null)
+            canvas.DrawTextureRect(ink,
+                new Rect2(reward.EffectiveNoteTextX, reward.EffectiveNoteTextY, ink.GetWidth(), ink.GetHeight()),
+                false, Colors.White);
+        else
+            DrawAwardNoteBodyText(canvas, reward, paper);
+
+        // Local AwardScreen::Draw note branches: PvzpDrawString("[FOUND_NOTE]", 400, 70,
+        // FONT_DWARVENTODCRAFT24, Color(255,200,0)); no DrawBottom name/description lines.
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
+        DrawFontBaselineCentered(canvas, titleFont, AwardTitleFor(_loc, reward), 400f, 70f, 1f, AwardNoteTitleGold);
+        DrawAwardPrimaryButton(canvas, reward);
+    }
+
+    /// <summary>Optional live-text note body (Reward.NoteTextKey, AwardDescriptionKey or Text).
+    /// The retail notes use NoteTextTexture bitmaps; this fallback only runs when no ink texture is configured.</summary>
+    private void DrawAwardNoteBodyText(CanvasItem canvas, LevelRewardDefinition reward, Texture2D? paper)
+    {
+        var key = !string.IsNullOrWhiteSpace(reward.NoteTextKey) ? reward.NoteTextKey.Trim() : reward.EffectiveAwardDescriptionKey;
+        var text = !string.IsNullOrWhiteSpace(key) ? _loc.Text(key, string.Empty) : string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+            text = reward.Text;
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+        var descFont = _loc.IsChinese
+            ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
+            : _assets.Font("BrianneTod16") ?? _fontSmall;
+        if (descFont == null)
+            return;
+        var paperWidth = paper?.GetWidth() ?? 654f;
+        var paperHeight = paper?.GetHeight() ?? 427f;
+        var left = reward.EffectiveNotePaperX + 40f;
+        var top = reward.EffectiveNotePaperY + 54f;
+        var width = Math.Max(1f, paperWidth - 80f);
+        var lines = WrapTooltipLines(descFont, text, width);
+        var lineHeight = Math.Max(1, descFont.LineHeight);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0)
+                continue;
+            descFont.DrawCentered(canvas, lines[i], new Vector2(left + width * 0.5f, top + (i + 0.5f) * lineHeight),
+                1f, AwardDescriptionInk);
+        }
     }
 
     /// <summary>Centered wrapped description block shared by seed tooltips and non-seed reward text.</summary>
@@ -5494,11 +5609,12 @@ public partial class LevelScene : Control
     /// <summary>GameButton hover overlay: normal image stays, additive Glow layered above.</summary>
     private void DrawAwardScreenGlow(CanvasItem canvas)
     {
-        if (_runtime.Phase != LevelPhase.Won || !AwardPrimaryRect.HasPoint(GetLocalMousePosition()))
+        var rect = AwardPrimaryRectFor(_definition.Reward);
+        if (_runtime.Phase != LevelPhase.Won || !rect.HasPoint(GetLocalMousePosition()))
             return;
         var glow = _assets.Texture("SeedChooser_Button_Glow.png");
         if (glow != null)
-            canvas.DrawTextureRect(glow, AwardPrimaryRect, false, Colors.White);
+            canvas.DrawTextureRect(glow, rect, false, Colors.White);
     }
 
     /// <summary>AwardScreen::Draw final FillRect: Reward.Fade colour (white default, black for paper) alpha 255->0 over 180 updates.</summary>
@@ -5832,9 +5948,11 @@ public partial class LevelScene : Control
             _runtime.BattleCards[1] is { SeedId: "SUNFLOWER", ActorId: "P_02", Cost: 50, SeedIndex: 1 } &&
             _runtime.BattleCards[1].RechargeTicks == 750 &&
             CardArtRect(0).Position == new Vector2(95, 8) && CardArtRect(1).Position == new Vector2(154, 8));
-        Check("12 waves: six, firstCountdown start 5000, flag meter uses 6 waves per flag",
-            _runtime.WaveCount == 6 && _runtime.WaveIndex == 0 && _runtime.WaveCountdownStart == 5000 &&
-            _runtime.WaveCountdown is >= 4988 and <= 4990 &&
+        // r52 product override: tutorial removed; 1600t (16s) battle countdown compensates the
+        // retained 2s sod prelude (BattleStart 10380 vs ordinary 8380) -> overall 26.38s = 1-6.
+        Check("12 waves: six, firstCountdown start 1600 (compensates 2s sod prelude), flag meter uses 6 waves per flag",
+            _runtime.WaveCount == 6 && _runtime.WaveIndex == 0 && _runtime.WaveCountdownStart == 1600 &&
+            _runtime.WaveCountdown is >= 1588 and <= 1590 &&
             _runtime.ProgressMeterHasFlags && _runtime.ProgressMeterWavesPerFlag == 6 &&
             _runtime.ProgressMeterWidth == 0 && !IsFlagMeterVisible());
         Check("12 data budgets: 6 with last flag, forced 2 normals+flag, spend2, total 12",

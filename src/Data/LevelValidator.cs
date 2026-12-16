@@ -1133,6 +1133,32 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.reward.awardArtScale",
                 $"awardArtScale {awardArtScale} outside 0..4 (must be > 0)"));
         }
+
+        // Generic paper-note AwardScreen geometry (no level-id rules: every note config is validated the same way).
+        if (reward.AwardButtonOffsetY is { } awardButtonOffsetY &&
+            (!float.IsFinite(awardButtonOffsetY) || awardButtonOffsetY is < -10_000f or > 10_000f))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardButtonOffsetY",
+                $"awardButtonOffsetY {awardButtonOffsetY} outside -10000..10000"));
+        }
+        foreach (var (field, value) in new (string Field, float? Value)[]
+                 {
+                     ("noteBackgroundX", reward.NoteBackgroundX), ("noteBackgroundY", reward.NoteBackgroundY),
+                     ("notePaperX", reward.NotePaperX), ("notePaperY", reward.NotePaperY),
+                     ("noteTextX", reward.NoteTextX), ("noteTextY", reward.NoteTextY),
+                 })
+        {
+            if (value is { } position && (!float.IsFinite(position) || position is < -10_000f or > 10_000f))
+                problems.Add(new LevelProblem(source, "$.reward." + field, $"{field} {position} outside -10000..10000"));
+        }
+        foreach (var (field, value) in new (string Field, float? Value)[]
+                 {
+                     ("noteBackgroundWidth", reward.NoteBackgroundWidth), ("noteBackgroundHeight", reward.NoteBackgroundHeight),
+                 })
+        {
+            if (value is { } size && (!float.IsFinite(size) || size <= 0f || size > 10_000f))
+                problems.Add(new LevelProblem(source, "$.reward." + field, $"{field} {size} outside 0..10000 (must be > 0)"));
+        }
     }
 
     private static void ValidateMusic(LevelDefinition definition, string source, List<LevelProblem> problems)

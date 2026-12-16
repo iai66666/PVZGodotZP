@@ -550,5 +550,27 @@
     "gameOverArt": "gameover_1_2.png",
     "showShovel": true
   },
-  "nextLevel": "5-10"
+  "nextLevel": "5-10",
+  "reward": {
+    "kind": "note",
+    "seeds": [],
+    "money": 0,
+    "dropTexture": "ZombieNoteSmall.png",
+    "dropPickupEffect": "award_pickup_arrow",
+    "fade": "black",
+    "awardMusic": "",
+    "awardTitleKey": "FOUND_NOTE",
+    "noteId": "finalNote",
+    "noteBackgroundTexture": "background1.jpg",
+    "noteBackgroundX": -700,
+    "noteBackgroundY": -300,
+    "noteBackgroundWidth": 2800,
+    "noteBackgroundHeight": 1200,
+    "notePaperTexture": "ZombieNote.png",
+    "notePaperX": 80,
+    "notePaperY": 80,
+    "noteTextTexture": "Zombiefinalnote.png",
+    "noteTextX": 114,
+    "noteTextY": 138
+  }
 }

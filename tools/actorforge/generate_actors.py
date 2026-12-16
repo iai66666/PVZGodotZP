@@ -143,7 +143,7 @@ PLANT_COMPONENTS = {
     ],
     "CHOMPER": [
         {"type": "health"},
-        {"type": "meleeConsume", "params": {"biteTicks": 30, "digestTicks": 4200, "rangeX": 100}},
+        {"type": "meleeConsume", "params": {"biteTicks": 30, "digestTicks": 4200, "attackOffsetX": 80, "attackWidth": 40, "bitingExtraRange": 60, "eatingExtraRange": 60}},
     ],
 }
 
@@ -512,6 +512,7 @@ def main() -> None:
                 "eatDamage": 4,
                 "eatIntervalTicks": 4,
                 "chilledEatIntervalFactor": 2.0,
+                "chilledEatAnimationRateFactor": 0.5,
             }},
         ]
         if name == "POLE_VAULTING_ZOMBIE":

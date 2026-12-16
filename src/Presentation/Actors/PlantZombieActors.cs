@@ -36,11 +36,17 @@ public sealed partial class PlantActor : Actor
     private string _blinkAttachTrack = string.Empty;
     private int _blinkBaseFrame;
     private readonly List<string> _blinkHiddenTracks = new();
+    // Plant::mHighlighted (EN 1.0.0.1051 Plant::UpdateReanimColor 0x4635C0): shovel-hovered
+    // plants get a white additive pass at alpha 0xC4=196 until mHighlighted is cleared.
+    private static readonly Color HighlightAdditiveColor = new(1f, 1f, 1f, 196f / 255f);
+    private bool _highlighted;
+    public bool IsHighlighted => _highlighted;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
 
     protected override void OnBound()
     {
+        _highlighted = false;
         _fuseAnimationStarted = false;
         _healthStageInitialized = false;
         _healthStage = null;
@@ -123,15 +129,19 @@ public sealed partial class PlantActor : Actor
             return;
         }
 
-        // Plant::UpdateReanimColor (GOTY Plant.cpp:2701-2706): mEatenFlashCountdown>0
-        // adds a second additive pass with gray = clamp(mEatenFlashCountdown*3, 0, 255).
+        // Plant::UpdateReanimColor (EN 1.0.0.1051 0x4635C0): mHighlighted takes precedence
+        // over the eaten-flash branch and sets Color(255,255,255,196) white additive.
+        // Otherwise mEatenFlashCountdown>0 uses gray = clamp(mEatenFlashCountdown*3, 0, 255).
         var flashGray = State.EatenFlashCountdown > 0
             ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f
             : 0f;
-        Sprite.SetExtraAdditive(flashGray);
+        var additiveColor = _highlighted
+            ? HighlightAdditiveColor
+            : new Color(flashGray, flashGray, flashGray, 1f);
+        Sprite.SetExtraAdditiveColor(additiveColor);
         // Plant::UpdateReanimColor -> PropogateColorToAttachments: the attached blink reanim
         // receives the same eaten-flash additive strength as the body.
-        ApplyBlinkFlash(flashGray);
+        ApplyBlinkFlash(additiveColor);
 
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
@@ -614,17 +624,22 @@ public sealed partial class PlantActor : Actor
         sprite.AddChild(player);
         _blinkPlayer = player;
         HideBlinkPrefix(definition.HideTrackPrefix);
-        ApplyBlinkFlash(CurrentFlashStrength());
+        ApplyBlinkFlash(CurrentAdditiveColor());
         UpdateBlinkLayerPose();
     }
 
     private float CurrentFlashStrength() =>
         State.EatenFlashCountdown > 0 ? Mathf.Clamp(State.EatenFlashCountdown * 3f, 0f, 255f) / 255f : 0f;
 
-    private void ApplyBlinkFlash(float strength)
+    private Color CurrentAdditiveColor() =>
+        _highlighted
+            ? HighlightAdditiveColor
+            : new Color(CurrentFlashStrength(), CurrentFlashStrength(), CurrentFlashStrength(), 1f);
+
+    private void ApplyBlinkFlash(Color color)
     {
         if (_blinkPlayer is not null && GodotObject.IsInstanceValid(_blinkPlayer))
-            _blinkPlayer.SetExtraAdditive(strength);
+            _blinkPlayer.SetExtraAdditiveColor(color);
     }
 
     /// <summary>FULL_LAST_FRAME_AND_HOLD cursor: elapsedTicks * rate / 100 in frames.</summary>
@@ -677,6 +692,20 @@ public sealed partial class PlantActor : Actor
     public ReanimPlayer? BlinkLayer => _blinkPlayer;
     /// <summary>Acceptance view: the blink scheduler (null for plants without blink data or previews).</summary>
     public PlantBlinkState? BlinkState => _blink;
+
+    /// <summary>
+    /// Plant::mHighlighted (Board::UpdateMousePosition -> HighlightPlantsForMouse): true while
+    /// this planted plant is the shovel hover target. ApplyVisualState paints the original white
+    /// additive immediately, including when the actor is frozen by pause.
+    /// </summary>
+    public void SetHighlighted(bool highlighted)
+    {
+        if (_highlighted == highlighted)
+            return;
+        _highlighted = highlighted;
+        if (Sprite is not null && State is not null)
+            ApplyVisualState();
+    }
 
     public override void OnShot()
     {
@@ -899,15 +928,23 @@ public sealed partial class ZombieActor : Actor
         switch (State.Phase)
         {
             case ActorPhase.Attacking:
+            {
                 Sprite.EndWalkSeek();
+                // Zombie::UpdateAnimSpeed 0x52F050 -> 0x52EFF0 multiplies the eating
+                // mAnimRate (36f or 20f) by the walker's data-driven chilled factor 0.5.
+                // Seek-driven anim_eat uses the WalkerComponent cursor; the auto-advance
+                // fallback and paperless newspaper clip consume the same scaled speed.
+                var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
                 if (_paperBroken)
-                    Sprite.PlayEatNoPaper();
+                    Sprite.PlayEatNoPaper(eatScale);
                 else
                 {
                     // Zombie::UpdateAnimSpeed 0x52F050: eating Z_01 uses 36fps (3x the
-                    // clip's stored 12fps). The walker advances normalized mAnimTime on
-                    // the fixed 100Hz tick; render FPS only samples that cursor.
-                    var eatRate = State.Definition.EatAnimationRateFps;
+                    // clip's stored 12fps) warm and 18fps chilled. The walker advances
+                    // normalized mAnimTime on the fixed 100Hz tick; render FPS only
+                    // samples that cursor. Walkers without an eatFrameCount are advanced
+                    // by the ReanimPlayer at this same scaled speed.
+                    var eatRate = State.Definition.EatAnimationRateFps * eatScale;
                     var fps = Sprite.BodyDefinition?.Fps ?? 12f;
                     var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
                     if (State.Definition.Reanim is not { EatFrameCount: > 0 } ||
@@ -915,6 +952,7 @@ public sealed partial class ZombieActor : Actor
                         Sprite.PlayEat(eatSpeed);
                 }
                 break;
+            }
             case ActorPhase.Vaulting:
                 Sprite.EndWalkSeek();
                 _vaulting = true;

@@ -89,7 +89,9 @@ public class GameDataTests
         Assert.Equal(4, data.GetLevel(1).WaveCount); // Ghidra: 1-1 is 4 waves (1/1/1/2 zombies).
         Assert.Equal(TerrainKind.Day, data.GetLevel(1).Background);
         Assert.Equal(50, data.GetLevel(2).StartingSun);
-        Assert.Equal(5000, data.GetLevel(2).FirstWaveCountdownTicks);
+        // Product r52: no tutorial; compensated for 1-2's 2s longer sod prelude so the
+        // first wave still enters at the ordinary 26.38s overall time (1038 + 1600 ticks).
+        Assert.Equal(1600, data.GetLevel(2).FirstWaveCountdownTicks);
         Assert.Equal(2, data.GetLevel(2).AvailableSeedCount);
     }
 

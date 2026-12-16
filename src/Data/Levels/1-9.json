@@ -508,9 +508,22 @@
     "kind": "note",
     "seeds": [],
     "money": 0,
-    "dropTexture": "locale/cn_shared/images/ZombieNote1.png",
+    "dropTexture": "ZombieNoteSmall.png",
+    "dropPickupEffect": "award_pickup_arrow",
     "fade": "black",
     "awardMusic": "",
-    "awardTitleKey": "FOUND_NOTE"
+    "awardTitleKey": "FOUND_NOTE",
+    "noteId": "note1",
+    "noteBackgroundTexture": "background1.jpg",
+    "noteBackgroundX": -700,
+    "noteBackgroundY": -300,
+    "noteBackgroundWidth": 2800,
+    "noteBackgroundHeight": 1200,
+    "notePaperTexture": "ZombieNote.png",
+    "notePaperX": 80,
+    "notePaperY": 80,
+    "noteTextTexture": "ZombieNote1.png",
+    "noteTextX": 131,
+    "noteTextY": 132
   }
 }

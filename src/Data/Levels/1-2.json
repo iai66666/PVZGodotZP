@@ -29,7 +29,7 @@
   "waves": {
     "mode": "points",
     "count": 6,
-    "firstCountdown": 5000,
+    "firstCountdown": 1600,
     "points": {
       "basePoints": 1,
       "pointsEveryWaves": 3,

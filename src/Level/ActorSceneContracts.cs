@@ -18,6 +18,8 @@ public interface IActorSceneBridge
     ActorSceneHandle Spawn(ActorSpawnRequest request);
     void SetAiEnabled(ActorSceneHandle handle, bool enabled);
     void Remove(ActorSceneHandle handle);
+    /// <summary>Plant::mHighlighted presentation toggle; no-op for non-plant or unknown handles.</summary>
+    void SetPlantHighlight(int handle, bool highlighted);
     void Tick(int tick);
     void Clear();
     bool TryGetActorIdForSeed(int seedIndex, out string actorId);
@@ -198,6 +200,8 @@ public sealed class NullActorSceneBridge : IActorSceneBridge
     }
 
     public void Remove(ActorSceneHandle handle) => _handles.Remove(handle.Id);
+
+    public void SetPlantHighlight(int handle, bool highlighted) { }
 
     public void Tick(int tick) => _ = _host;
 

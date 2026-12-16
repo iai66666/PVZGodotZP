@@ -502,19 +502,19 @@ public sealed class LevelRewardDefinition
     /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5 / shovel 0.5（原版 hi-res 图按 0.5 倍画）。</summary>
     public float? DropScale { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38：hi_res 116 宽×0.5 以 coin+(−20,−20) 为未缩放锚点，rect x=+9..+67；其余沿用包中心 25）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38：hi_res 116 宽×0.5 以 coin+(−20,−20) 为未缩放锚点，rect x=+9..+67；note=39：78 宽 COIN_NOTE_SMALL 顶左在 coin 原点；其余沿用包中心 25）。</summary>
     public float? DropOffsetX { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=42.5：hi_res 125 高×0.5，rect y=+11.25..+73.75；其余沿用包中心 35）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=42.5：hi_res 125 高×0.5，rect y=+11.25..+73.75；note=26：52 高 COIN_NOTE_SMALL 顶左在 coin 原点；其余沿用包中心 35）。</summary>
     public float? DropOffsetY { get; set; }
 
-    /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
+    /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认（seed=seed_packet / shovel、note=award_pickup_arrow / 其余 none）；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
     public string DropPickupEffect { get; set; } = string.Empty;
 
-    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 X 偏移；null = 按 Kind 的原版公式（seed=25；shovel=40 = COIN_SHOVEL mWidth 80/2）。</summary>
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 X 偏移；null = 按 Kind 的原版公式（seed=25；shovel=40 = COIN_SHOVEL mWidth 80/2；note=39 = COIN_NOTE_SMALL mWidth 78/2）。</summary>
     public float? DropPickupOffsetX { get; set; }
 
-    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel=-20 = mHeight 80/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel=-20 = mHeight 80/2−60；note=-34 = mHeight 52/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
     public float? DropPickupOffsetY { get; set; }
 
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
@@ -544,13 +544,41 @@ public sealed class LevelRewardDefinition
     /// <summary>AwardScreen 展示图缩放；null = 1。</summary>
     public float? AwardArtScale { get; set; }
 
+    /// <summary>AwardScreen 主按钮的 Y 偏移；null = paper note(AwardScreen::ctor &lt;IsPaperNote&gt; y+=20) 为 20，其余为 0。</summary>
+    public float? AwardButtonOffsetY { get; set; }
+
+    /// <summary>纸便条的逻辑 id（note1..note4/finalNote）；仅作数据/诊断标识，代码绝不按它选择关卡或分支。</summary>
+    public string NoteId { get; set; } = string.Empty;
+
+    /// <summary>AwardScreen note 页的放大背景贴图（AwardScreen::Draw：Background1/2 画到 800x600 的 (-700,-300,2800,1200) 区域）；空 = background1.jpg。</summary>
+    public string NoteBackgroundTexture { get; set; } = string.Empty;
+    public float? NoteBackgroundX { get; set; }
+    public float? NoteBackgroundY { get; set; }
+    public float? NoteBackgroundWidth { get; set; }
+    public float? NoteBackgroundHeight { get; set; }
+
+    /// <summary>便条纸本体 RGBA 贴图（原版 ZombieNote 的 JPEG 底色 + 下划线 PNG 纸形 alpha）；空 = ZombieNote.png。</summary>
+    public string NotePaperTexture { get; set; } = string.Empty;
+    public float? NotePaperX { get; set; }
+    public float? NotePaperY { get; set; }
+
+    /// <summary>便条正文的手写墨迹 RGBA 贴图（ZombieNote1..4 / Zombiefinalnote，原版 alphagrid 合成后的透明墨迹）；空 = 不使用图片正文。</summary>
+    public string NoteTextTexture { get; set; } = string.Empty;
+    public float? NoteTextX { get; set; }
+    public float? NoteTextY { get; set; }
+
+    /// <summary>可选正文 LawnStrings key（仅 NoteTextTexture 为空时作为纯文字回退；原版便条正文为本地化位图，没有可用的 LawnStrings key）。</summary>
+    public string NoteTextKey { get; set; } = string.Empty;
+
     [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
     [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
         : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", _ => string.Empty };
     [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
-    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind == "shovel" ? 38f : 25f);
-    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind == "shovel" ? 42.5f : 35f);
+    // 非 seed 绘制以贴图中心相对 coin 原点定位。原版 COIN_NOTE_SMALL 78x52 以 coin+(0,0) 为左上角、scale=1，
+    // 故可见中心 = coin+(39,26)；其 AwardPickupArrow 附着原点 = coin+(mWidth/2, mHeight/2-60) = coin+(39,-34)。
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, _ => 25f });
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, _ => 35f });
     [JsonIgnore] public string EffectiveDropPickupEffect
     {
         get
@@ -560,7 +588,7 @@ public sealed class LevelRewardDefinition
                 var effect = DropPickupEffect.Trim().ToLowerInvariant();
                 return effect == "none" ? string.Empty : effect;
             }
-            return EffectiveKind switch { "seed" => "seed_packet", "shovel" => "award_pickup_arrow", _ => string.Empty };
+            return EffectiveKind switch { "seed" => "seed_packet", "shovel" or "note" => "award_pickup_arrow", _ => string.Empty };
         }
     }
     [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, _ => EffectiveDropOffsetX });
@@ -584,6 +612,18 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public float EffectiveAwardArtY => AwardArtY ?? 137f;
     [JsonIgnore] public float EffectiveAwardArtScale => AwardArtScale ?? 1f;
     [JsonIgnore] public bool HasDrop => EffectiveKind == "seed" ? !string.IsNullOrWhiteSpace(EffectiveSeedId) : !string.IsNullOrWhiteSpace(EffectiveDropTexture);
+    [JsonIgnore] public float EffectiveAwardButtonOffsetY => AwardButtonOffsetY ?? (IsPaperAward ? 20f : 0f);
+    [JsonIgnore] public string EffectiveNoteBackgroundTexture => !string.IsNullOrWhiteSpace(NoteBackgroundTexture) ? NoteBackgroundTexture.Trim() : "background1.jpg";
+    [JsonIgnore] public float EffectiveNoteBackgroundX => NoteBackgroundX ?? -700f;
+    [JsonIgnore] public float EffectiveNoteBackgroundY => NoteBackgroundY ?? -300f;
+    [JsonIgnore] public float EffectiveNoteBackgroundWidth => NoteBackgroundWidth ?? 2800f;
+    [JsonIgnore] public float EffectiveNoteBackgroundHeight => NoteBackgroundHeight ?? 1200f;
+    [JsonIgnore] public string EffectiveNotePaperTexture => !string.IsNullOrWhiteSpace(NotePaperTexture) ? NotePaperTexture.Trim() : "ZombieNote.png";
+    [JsonIgnore] public float EffectiveNotePaperX => NotePaperX ?? 80f;
+    [JsonIgnore] public float EffectiveNotePaperY => NotePaperY ?? 80f;
+    [JsonIgnore] public string EffectiveNoteTextTexture => !string.IsNullOrWhiteSpace(NoteTextTexture) ? NoteTextTexture.Trim() : string.Empty;
+    [JsonIgnore] public float EffectiveNoteTextX => NoteTextX ?? 131f;
+    [JsonIgnore] public float EffectiveNoteTextY => NoteTextY ?? 132f;
 
     /// <summary>结算解锁列表（去空白、大写、去重）；统一供存档写入使用，不按关卡/植物 id 特判。</summary>
     public IReadOnlyList<string> GetUnlockSeedIds()

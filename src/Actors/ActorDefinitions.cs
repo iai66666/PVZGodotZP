@@ -251,7 +251,9 @@ public sealed class ActorDefinition
 
     /// <summary>Zombie::UpdateAnimSpeed @0x52F050 (local 1.0.0.1051): eating non-special
     /// zombies use reanim rate 36.0 fps ([0x679558]); the seven special types listed at
-    /// 0x52F105..0x52F158 use 20.0 fps ([0x679508]).</summary>
+    /// 0x52F105..0x52F158 use 20.0 fps ([0x679508]), the warm rates. While chilled,
+    /// 0x52EFF0 multiplies the playing eat track by the walker's
+    /// chilledEatAnimationRateFactor=0.5, so 18 or 10 fps.</summary>
     [JsonIgnore]
     public float EatAnimationRateFps =>
         LegacyIndex is 3 or 0x10 or 0x18 or 0x11 or 0xf or 0xb or 0x13 ? 20f : 36f;
