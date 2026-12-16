@@ -266,7 +266,8 @@ public partial class PlantSleepR59Probe : Node2D
             var reference = runtime.Rng.Clone();
             var expected = Oracle(definition, reference, day: true);
             var baseX = BoardGeometry.GridToPixelX(1);
-            var baseY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain) - 3f;
+            // r60: live plant root Y is original mY = GridToPixelY(row 0) = 80; Zzz world = root + (50,40).
+            var baseY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain);
             var planted = runtime.TryPlant(Slot(runtime, card), 1, 0);
             var plant = FindPlant(rig, id);
             if (!planted || plant is null || plant is not { State.VisualBound: true })
@@ -348,7 +349,8 @@ public partial class PlantSleepR59Probe : Node2D
             var reference = runtime.Rng.Clone();
             var expected = Oracle(definition, reference, day: false);
             var baseX = BoardGeometry.GridToPixelX(1);
-            var baseY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain) - 3f;
+            // r60: live plant root Y is original mY = GridToPixelY(row 0) = 80 (no -3 offset).
+            var baseY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain);
             var planted = runtime.TryPlant(Slot(runtime, card), 1, 0);
             var plant = FindPlant(rig, id);
             if (!planted || plant is null)

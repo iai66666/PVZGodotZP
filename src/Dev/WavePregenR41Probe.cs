@@ -13,10 +13,12 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r41/B17 wave-pregen probe. Verifies with the real LevelRuntime that:
 ///  - every embedded level (all 50 JSON wave tables) constructs with a pregenerated table
-///    identical to the original-ordered init-time ComposeSchedule oracle;
+///    identical to the original-ordered init-time oracle (graves first, then composition;
+///    whack-a-zombie 2-5 keeps its empty carrier plan);
 ///  - points/script modes consume template RNG at init in the original order (composition
 ///    picks first, then sky-sun countdown) and SpawnWave only reads the table;
-///  - 1-1..1-10 real battles can drive every wave to victory with the pregenerated table.
+///  - 1-1..1-10 and the non-whack area-2 levels 2-1..2-4, 2-6..2-10 real battles can drive
+///    every wave to victory with the pregenerated table (2-5 whack: WhackR54Probe/WhackResumeR55Probe).
 /// Synthetic generic fixtures only; no level-id branch is added to production code.
 /// Run: Godot_console.exe --headless --path . res://src/Dev/WavePregenR41Probe.tscn
 /// </summary>
@@ -91,34 +93,63 @@ public partial class WavePregenR41Probe : Node2D
         return true;
     }
 
+    /// <summary>
+    /// Init-time oracle in original Board::InitLevel order: gravestones are created first
+    /// (shared-board Rand(counterRange) per stone plus one Rand(count) PickSpecialGraveStone
+    /// draw; the row pick uses the separate level RNG), then PickZombieWaves composes every
+    /// point budget on the same shared board RNG. r60's night levels (2-1..2-4, 2-6..2-10)
+    /// own graves, so the old fresh-RNG-only expectation is stale for them. Whack-a-Zombie
+    /// (2-5) never runs the point-budget composer: it publishes an empty carrier plan and its
+    /// challenge spawner is covered by WhackR54Probe / WhackResumeR55Probe.
+    /// </summary>
+    private static IReadOnlyList<IReadOnlyList<int>> ExpectedInitWavePlan(LevelPlan plan, GameData data, uint seed)
+    {
+        if (plan.WhackAZombie is { Enabled: true })
+            return Array.Empty<IReadOnlyList<int>>();
+        var rng = new Mt19937(seed);
+        if (plan.Graves.Count > 0)
+        {
+            var levelRng = new Mt19937(GravePlacementRules.LevelRandSeed(seed, plan.Index, 0, 0));
+            _ = GravePlacementRules.Place(plan.Graves, plan.Rows, levelRng, rng);
+        }
+        return WaveBudgetComposer.ComposeSchedule(plan.Waves, data, rng);
+    }
+
     // ---------------------------------------------------------------- all 50 embedded levels
     private void RunAll50Embedded(LevelAssets assets, GameData data)
     {
         var okCount = 0;
         var totalWaves = 0;
+        var graveFedCount = 0;
+        var whackCarrierCount = 0;
         var failureMessages = new List<string>();
         foreach (var level in data.Levels)
         {
             var plan = LevelInterpreter.Interpret(level, data);
-            var expected = WaveBudgetComposer.ComposeSchedule(plan.Waves, data, new Mt19937(DefaultSeed));
             Rig? rig = null;
             try
             {
                 rig = CreateRig(assets, data, level.Definition, plan, DefaultSeed, "all50_" + level.Id);
                 var actual = rig.Runtime.WaveZombiePlan;
+                var expected = ExpectedInitWavePlan(plan, data, DefaultSeed);
                 var same = SameWaves(actual, expected);
-                var ok = same && actual.Count == plan.Waves.WaveCount && actual.Count == plan.Waves.WaveCount &&
-                         (plan.Waves.Points is null || plan.Waves.Points.Budgets.Count == plan.Waves.WaveCount);
+                var whack = plan.WhackAZombie is { Enabled: true };
+                var ok = same && (whack
+                    ? actual.Count == 0 && rig.Runtime.WhackAZombieActive
+                    : actual.Count == plan.Waves.WaveCount &&
+                      (plan.Waves.Points is null || plan.Waves.Points.Budgets.Count == plan.Waves.WaveCount));
                 if (ok)
                 {
                     okCount++;
                     totalWaves += actual.Count;
+                    if (whack) whackCarrierCount++;
+                    else if (plan.Graves.Count > 0) graveFedCount++;
                 }
                 else
                 {
-                    failureMessages.Add($"{level.Id}: same={same} planCount={actual.Count}/{plan.Waves.WaveCount}");
+                    failureMessages.Add($"{level.Id}: same={same} planCount={actual.Count}/{plan.Waves.WaveCount} whack={whack}");
                     Check($"embedded {level.Id}: runtime WaveZombiePlan equals init oracle", false,
-                        $"actualCount={actual.Count} expectedCount={expected.Count} counts=[{string.Join(",", actual.Select(w => w.Count))}]");
+                        $"actualCount={actual.Count} expectedCount={expected.Count} counts=[{string.Join(",", actual.Select(w => w.Count))}] whack={whack}");
                 }
                 DisposeRig(rig);
             }
@@ -130,9 +161,9 @@ public partial class WavePregenR41Probe : Node2D
                     ex.GetType().Name + ": " + ex.Message);
             }
         }
-        Check("all 50 embedded levels construct real LevelRuntime with WaveZombiePlan == per-seed init oracle",
-            okCount == 50 && data.Levels.Count == 50,
-            $"passed={okCount}/50 totalWaves={totalWaves} failures=[{string.Join(" || ", failureMessages)}]");
+        Check("all 50 embedded levels construct real LevelRuntime with original-order init WaveZombiePlan oracle (graves->composition; 2-5 whack empty carrier)",
+            okCount == 50 && data.Levels.Count == 50 && graveFedCount == 9 && whackCarrierCount == 1,
+            $"passed={okCount}/50 totalWaves={totalWaves} graveFedLevels={graveFedCount} whackCarriers={whackCarrierCount} failures=[{string.Join(" || ", failureMessages)}]");
     }
 
     // ---------------------------------------------------------------- synthetic points/script RNG order
@@ -241,14 +272,22 @@ public partial class WavePregenR41Probe : Node2D
         }
     }
 
-    // ---------------------------------------------------------------- real 1-1..1-10 wave drive
+    // ---------------------------------------------------------------- real 1-1..2-10 wave drive
+    // r60's shipped night levels belong to the same embedded set. 2-5 is Whack-a-Zombie: it has
+    // no point budgets (empty carrier WaveZombiePlan) and its own spawner/win flow, verified by
+    // WhackR54Probe (71 checks incl. award -> Won) and WhackResumeR55Probe (48 checks). Every
+    // other area-1/2 adventure level is driven here through the real pregenerated plan.
     private void RunDriveLevels(LevelAssets assets, GameData data)
     {
+        var driveLevels = data.Levels
+            .Where(level => level.Area == 1 || (level.Area == 2 && level.Sub != 5))
+            .OrderBy(level => level.Area).ThenBy(level => level.Sub)
+            .ToList();
         var okCount = 0;
-        foreach (var level in data.Levels.Where(level => level.Area == 1).OrderBy(level => level.Sub))
+        foreach (var level in driveLevels)
         {
             var plan = LevelInterpreter.Interpret(level, data);
-            var expected = WaveBudgetComposer.ComposeSchedule(plan.Waves, data, new Mt19937(DefaultSeed));
+            var expected = ExpectedInitWavePlan(plan, data, DefaultSeed);
             var expectedTotal = expected.Sum(wave => wave.Count);
             Rig? rig = null;
             try
@@ -308,6 +347,7 @@ public partial class WavePregenR41Probe : Node2D
                 Check($"{level.Id}: real battle wave drive", false, ex.GetType().Name + ": " + ex.Message);
             }
         }
-        Check("1-1..1-10 real battles complete every pregenerated wave to Won", okCount == 10, $"passed={okCount}/10");
+        Check("1-1..1-10 + 2-1..2-4,2-6..2-10 real battles complete every pregenerated wave to Won (2-5 whack: WhackR54Probe/WhackResumeR55Probe)",
+            okCount == 19 && driveLevels.Count == 19, $"passed={okCount}/{driveLevels.Count}");
     }
 }

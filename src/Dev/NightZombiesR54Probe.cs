@@ -232,15 +232,31 @@ public partial class NightZombiesR54Probe : Node2D
             $"body={actor?.Sprite?.BodyDefinition?.Name} helm={state?.HelmetHealth} ht={state?.HelmetType} speed={state?.Speed:F3}");
         if (state is null || actor?.Sprite is null) { DisposeRig(rig); return; }
         var sp = actor.Sprite;
+        // r61: Football keeps its original 50px-wide body rect (left = zX+50). A PEA spawned
+        // at zX+1 (right edge X+40) needs several board ticks to reach that real boundary, so
+        // each shot is advanced until the armor/body actually loses HP. Return every cue from
+        // spawn through the impact tick; do not hard-code a one-Step hit and do not relax the
+        // exact helmet / body / cue-count expectations below.
+        List<string> FirePeaUntilFootballHit()
+        {
+            var helmBefore = state.HelmetHealth;
+            var bodyBefore = state.Health;
+            var cueMark = rig.Audio.CueLog.Count;
+            rig.Runtime.SpawnProjectile(new ActorProjectileRequest(0, "PEA", state.X + 1f, state.Y + 40f, state.Row, 3.33f, 20));
+            var waited = 0;
+            while (state.HelmetHealth == helmBefore && state.Health == bodyBefore && waited < 60)
+            {
+                rig.Runtime.Step();
+                waited++;
+            }
+            if (state.HelmetHealth == helmBefore && state.Health == bodyBefore)
+                throw new InvalidOperationException($"football PEA did not hit within {waited} ticks: helm={state.HelmetHealth} body={state.Health} x={state.X:F2}");
+            return rig.Audio.CueLog.Skip(cueMark).ToList();
+        }
         // Real LevelRuntime projectile path: 24 PEA hits (480 dmg) -> helmet 920 (<933) stage1.
         var cues = new List<string>();
         for (var hit = 1; hit <= 24; hit++)
-        {
-            var beforeCue = rig.Audio.CueLog.Count;
-            rig.Runtime.SpawnProjectile(new ActorProjectileRequest(0, "PEA", state.X + 1f, state.Y + 40f, state.Row, 3.33f, 20));
-            rig.Runtime.Step();
-            cues.AddRange(rig.Audio.CueLog.Skip(beforeCue));
-        }
+            cues.AddRange(FirePeaUntilFootballHit());
         rig.Runtime.Step(); // the visual sync for the last impact runs at the next board tick
         Check("football real PEA x24: helmet920, plastichit+hit impact cues reused on every hit",
             state.HelmetHealth == 920 && state.Health == 270 && cues.Count(c => c == "plastichit") == 24 && cues.Count(c => c == "hit") == 24 && !cues.Contains("shield_hit"),
@@ -250,20 +266,15 @@ public partial class NightZombiesR54Probe : Node2D
             sp.Body.IsTrackVisibleNow("zombie_football_helmet"), $"override={f1}");
         // 26 more PEA hits -> helmet400 (<466) stage2, then 20 more break it at 0.
         for (var hit = 1; hit <= 26; hit++)
-        {
-            rig.Runtime.SpawnProjectile(new ActorProjectileRequest(0, "PEA", state.X + 1f, state.Y + 40f, state.Row, 3.33f, 20));
-            rig.Runtime.Step();
-        }
+            _ = FirePeaUntilFootballHit();
+        rig.Runtime.Step(); // the visual sync for the last impact runs at the next board tick
         var f2 = string.Empty;
         Check("football stage2 (<466): HELMET3 override; helmet remains",
             state.HelmetHealth == 400 && sp.Body.TrackImageOverrides.TryGetValue("zombie_football_helmet", out f2) &&
             f2 == "IMAGE_REANIM_ZOMBIE_FOOTBALL_HELMET3" && sp.Body.IsTrackVisibleNow("zombie_football_helmet"), $"helm={state.HelmetHealth} override={f2}");
         var breakMark = rig.Audio.CueLog.Count;
         for (var hit = 1; hit <= 20; hit++)
-        {
-            rig.Runtime.SpawnProjectile(new ActorProjectileRequest(0, "PEA", state.X + 1f, state.Y + 40f, state.Row, 3.33f, 20));
-            rig.Runtime.Step();
-        }
+            _ = FirePeaUntilFootballHit();
         rig.Runtime.Step(); // sync the helmet-drop visuals at the next board tick
         var breakCues = rig.Audio.CueLog.Skip(breakMark).ToList();
         Check("football helmet breaks on 70th hit (exact 1400): plastichit+hit still played (pre-hit helmet type), body270",
@@ -274,10 +285,7 @@ public partial class NightZombiesR54Probe : Node2D
             !sp.Body.IsTrackVisibleNow("zombie_football_helmet") && sp.Body.HiddenTracks.Contains("zombie_football_helmet") &&
             sp.Body.IsTrackVisibleNow("anim_hair") && CountParticles(rig, "zombie_football_helmet") > 0,
             $"hair={sp.Body.IsTrackVisibleNow("anim_hair")} particles={CountParticles(rig, "zombie_football_helmet")}");
-        var before = rig.Audio.CueLog.Count;
-        rig.Runtime.SpawnProjectile(new ActorProjectileRequest(0, "PEA", state.X + 1f, state.Y + 40f, state.Row, 3.33f, 20));
-        rig.Runtime.Step();
-        var post = rig.Audio.CueLog.Skip(before).ToList();
+        var post = FirePeaUntilFootballHit();
         Check("football 71st hit after helmet gone: only plain 'hit', no plastichit",
             post.Contains("hit") && !post.Contains("plastichit") && state.Health == 250, $"cues=[{string.Join(",", post)}] body={state.Health}");
         DisposeRig(rig);

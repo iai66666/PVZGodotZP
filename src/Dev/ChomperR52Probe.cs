@@ -182,9 +182,11 @@ public partial class ChomperR52Probe : Node
             var snaps = combat.SnapshotActors();
             var wallSnap = snaps.FirstOrDefault(s => s.IsPlant && s.ActorId == "P_04" && s.Row == 2);
             var chompSnap = snaps.FirstOrDefault(s => s.IsPlant && s.ActorId == "P_07" && s.Row == 2);
-            Check("real bridge actors exist: P_04 Wall-nut at (200,277), P_07 Chomper at (120,277)",
-                wallSnap.Handle != 0 && chompSnap.Handle != 0 && Near(wallSnap.X, 200f) && Near(wallSnap.Y, 277f) &&
-                Near(chompSnap.X, 120f) && Near(chompSnap.Y, 277f) && wallSnap.Health == 4000 && chompSnap.Health == 300,
+            // r60: the live plant root is original mY = GridToPixelY(row 2) = 280; the old -3
+            // visual offset is gone (same contract already checked at line ~203 for P_07).
+            Check("real bridge actors exist: P_04 Wall-nut at (200,280), P_07 Chomper at (120,280)",
+                wallSnap.Handle != 0 && chompSnap.Handle != 0 && Near(wallSnap.X, 200f) && Near(wallSnap.Y, 280f) &&
+                Near(chompSnap.X, 120f) && Near(chompSnap.Y, 280f) && wallSnap.Health == 4000 && chompSnap.Health == 300,
                 $"wall=({wallSnap.X},{wallSnap.Y}) hp={wallSnap.Health} chomp=({chompSnap.X},{chompSnap.Y}) hp={chompSnap.Health}");
             var wallHandle = wallSnap.Handle; var chompHandle = chompSnap.Handle;
             var chompState = bridge.TryGetActorState(chompHandle)!;
@@ -322,7 +324,7 @@ public partial class ChomperR52Probe : Node
                 chompState.TargetHandle == 0 &&
                 (afterZ is null || (!afterZ.IsAlive && afterZ.RemoveRequested && afterZ.ImmediateBodyRemoval)),
                 $"state={chompState.State} timer={chompState.StateTimer} target={chompState.TargetHandle} afterZ={(afterZ is null ? "removed" : "alive=" + afterZ.IsAlive + " remove=" + afterZ.RemoveRequested + " immediate=" + afterZ.ImmediateBodyRemoval)}");
-            Check("Wall-nut survived: alive, took eating damage during wind-up, still at (200,277); Chomper HP still 300",
+            Check("Wall-nut survived: alive, took eating damage during wind-up, still at (200,280); Chomper HP still 300",
                 wallState.IsAlive && nutHealthAtCommit < nutHealthStart && nutHealthAtCommit > 0 &&
                 Near(wallState.X, 200f) && chompState.IsAlive && chompState.Health == 300,
                 $"nutHp={nutHealthAtCommit}/{nutHealthStart} chompHp={chompState.Health} nutX={wallState.X}");

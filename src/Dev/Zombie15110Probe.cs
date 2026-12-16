@@ -166,13 +166,26 @@ public partial class Zombie15110Probe : Node2D
             def.Shadow.Layer == "ground" && def.Shadow.OffsetX == 21f && def.Shadow.OffsetY == 111f && def.Shadow.ScaleX == 1f && def.Shadow.ScaleY == 1f,
             $"shadow=({def.Shadow.OffsetX},{def.Shadow.OffsetY}) scale={def.Shadow.ScaleX}");
 
-        Step(pole, host);
-        Check("Z_05 PRE_VAULT: anim_run, speed .66..68, pole + pole2 + innerhand tracks visible",
+        // r60: original Zombie::UpdateActions calls UpdateZombiePolevaulter on EVERY 100 Hz tick
+        // (rv-r60-v1/orig-Zombie.cpp:4462-4465; local EN 0x525dc0; ActorComponents.cs:1248-1254),
+        // not only on a walk-frame event. ProbeHost.TryGetPlantTarget returns its Plant
+        // unconditionally, so the very first Tick already enters IN_VAULT. Observe the PRE_VAULT
+        // anim_run/pole pose before that Tick (state is finalized by OnSpawn; SyncVisualFrame
+        // presents it), then verify that one Tick triggers Vaulting with no frame-event delay.
+        pole.SyncVisualFrame();
+        Check("Z_05 PRE_VAULT at spawn (before any Tick): anim_run, speed .66..68, pole + pole2 + innerhand tracks visible",
             pole.State.Phase == ActorPhase.Walking && pole.State.WalkAnimation == "anim_run" &&
             pole.State.Speed >= 0.66f && pole.State.Speed <= 0.68f && body.CurrentAnimation?.Name == "anim_run" &&
             body.IsTrackVisibleNow("Zombie_polevaulter_pole") && body.IsTrackVisibleNow("Zombie_polevaulter_pole2") &&
             body.IsTrackVisibleNow("Zombie_polevaulter_innerhand") && !pole.State.VaultPoleDropped,
-            $"speed={F(pole.State.Speed)} anim={body.CurrentAnimation?.Name} poleVisible={body.IsTrackVisibleNow("Zombie_polevaulter_pole")}");
+            $"phase={pole.State.Phase} speed={F(pole.State.Speed)} anim={body.CurrentAnimation?.Name} poleVisible={body.IsTrackVisibleNow("Zombie_polevaulter_pole")}");
+        Step(pole, host);
+        Check("Z_05 r60 every-100Hz-tick trigger: unconditional ProbeHost plant -> first Tick (host.Tick=1) enters Vaulting 180, elapsed0, anim_jump frame0, pole visible",
+            host.Tick == 1 && pole.State.Phase == ActorPhase.Vaulting && pole.State.VaultDurationTicks == 180 &&
+            pole.State.VaultTicks == 180 && pole.State.VaultElapsedTicks == 0 && pole.State.VaultPoleDropped && !pole.State.Vaulted &&
+            body.CurrentAnimation?.Name == "anim_jump" && MathF.Abs(body.Cursor) < 0.001f &&
+            body.IsTrackVisibleNow("Zombie_polevaulter_pole"),
+            $"tick={host.Tick} phase={pole.State.Phase} elapsed={pole.State.VaultElapsedTicks} anim={body.CurrentAnimation?.Name} cursor={F(body.Cursor)} poleVisible={body.IsTrackVisibleNow("Zombie_polevaulter_pole")}");
 
         var guard = 0;
         while (pole.State.Phase == ActorPhase.Walking && guard++ < 80) Step(pole, host);

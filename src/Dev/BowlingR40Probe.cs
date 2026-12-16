@@ -419,8 +419,10 @@ public partial class BowlingR40Probe : Node
             $"held WALL_NUT ghost top-left = mouse+(-35,-60) = {mouse + new Vector2(-35f, -60f)} (got {ghost?.Position})");
         Check(grid is { Visible: true, IsConfigured: true } && grid.Body?.CurrentAnimation?.Name == "anim_idle",
             $"WALL_NUT planting preview visible on allowed cell (2,2) anim_idle (visible={grid?.Visible})");
-        Check(grid != null && grid.Position == new Vector2(200f, 277f) && Near(grid.Tint.A, 100f / 255f),
-            $"grid ghost at GridToPixel(2,2)-3=(200,277), alpha 100/255 (pos={grid?.Position} a={grid?.Tint.A:F4})");
+        // r60: the live plant root and its placement preview use original mY = rowY = 280
+        // (no legacy -3 drawing offset); grid cell (col 2,row 2) => (200,280).
+        Check(grid != null && grid.Position == new Vector2(200f, 280f) && Near(grid.Tint.A, 100f / 255f),
+            $"grid ghost at GridToPixel(2,2)=(200,280), alpha 100/255 (pos={grid?.Position} a={grid?.Tint.A:F4})");
         await CaptureAsync(level, "03_wallnut_cursor_preview_allowed_col2.png");
 
         SetDemoPointer(level, new Vector2(360f, 330f)); // col 3: right of the stripe, not allowed
@@ -645,9 +647,9 @@ public partial class BowlingR40Probe : Node
             $"EXPLODE_O_NUT held ghost at mouse+(-35,-60) tinted 255,64,64 (pos={ghost?.Position} tint={ghost?.Tint})");
         Check(grid is { Visible: true, IsConfigured: true } && grid.Body?.CurrentAnimation?.Name == "anim_idle",
             $"EXPLODE_O_NUT planting preview visible on allowed cell (visible={grid?.Visible} anim={grid?.Body?.CurrentAnimation?.Name})");
-        Check(grid != null && grid.Position == new Vector2(200f, 277f) &&
+        Check(grid != null && grid.Position == new Vector2(200f, 280f) &&
               NearColor(grid.Tint, new Color(1f, 64f / 255f, 64f / 255f, 100f / 255f)),
-            $"EXPLODE_O_NUT grid ghost at (200,277), tint (1,64/255,64/255,100/255) (pos={grid?.Position} tint={grid?.Tint})");
+            $"EXPLODE_O_NUT grid ghost at (200,280), tint (1,64/255,64/255,100/255) (pos={grid?.Position} tint={grid?.Tint})");
         await CaptureAsync(level, "06_explode_onut_cursor_preview_tinted_red.png");
 
         var nutsBefore = runtime.BowlingNuts.Count;

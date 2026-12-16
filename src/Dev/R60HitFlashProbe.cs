@@ -568,14 +568,21 @@ public partial class R60HitFlashProbe : Node
         var guard = 0;
         while (z8s.Phase != ActorPhase.Attacking && guard++ < 200) rt.Step();
         await Frames(2);
+        // r61: Football keeps its original 50px-wide body rect (mZombieRect.left=50, not the
+        // generic 36). A PEA spawned at zX+1 has its right edge at X+40 and advances 3.33px
+        // per tick, so it only touches the real body boundary on a later board tick. Advance
+        // up to the first tick that changes helmet HP, then assert the unchanged flash/render
+        // expectations on THAT impact tick instead of assuming a one-Step hit.
+        var helmetBeforePea = z8s.HelmetHealth;
         rt.SpawnProjectile(new ActorProjectileRequest(0, "PEA", z8s.X + 1f, z8s.Y + 40f, z8s.Row, 3.33f, 20));
-        rt.Step();
+        var peaTicksToHit = 0;
+        while (z8s.HelmetHealth == helmetBeforePea && peaTicksToHit < 60) { rt.Step(); peaTicksToHit++; }
         await Frames(2);
         var g250 = 250f / 255f;
         Check("C real PEA 20 on Z08 football: helmet 1400->1380, body270, bodyFlash=25 (TakeHelmDamage), shieldFlash/recoil 0",
             z8s.HelmetHealth == 1380 && z8s.Health == 270 && z8s.JustGotShotCounter == 25 && z8s.ShieldJustGotShotCounter == 0 &&
             z8s.ShieldRecoilCounter == 0 && z8.Sprite?.BodyDefinition?.Name == "Zombie_football",
-            $"helm={z8s.HelmetHealth} body={z8s.Health} bf={z8s.JustGotShotCounter} sf={z8s.ShieldJustGotShotCounter} rc={z8s.ShieldRecoilCounter}");
+            $"helm={helmetBeforePea}->{z8s.HelmetHealth} body={z8s.Health} bf={z8s.JustGotShotCounter} sf={z8s.ShieldJustGotShotCounter} rc={z8s.ShieldRecoilCounter} ticksToHit={peaTicksToHit}");
         Check("C Z08 body flash render: whole base reanim gets additive gray250 (helmet incl.), tint white, offset0, no shield pass",
             NearColor(b8.Tint, Colors.White) && Near(b8.ExtraAdditiveColor.R, g250) && b8.ExtraAdditiveColor.G == b8.ExtraAdditiveColor.R &&
             b8.HasExtraAdditivePass && !b8.HasShieldExtraAdditivePass && Near(b8.ShieldOffsetX, 0f) &&

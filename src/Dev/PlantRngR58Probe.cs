@@ -248,7 +248,8 @@ public partial class PlantRngR58Probe : Node2D
         var dx = reference.NextBelow(10) - 5;
         var dy = reference.NextBelow(6) - 3;
         var baselineX = BoardGeometry.GridToPixelX(1);
-        var baselineY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain) - 3f;
+        // r60: live plant root Y is original mY = GridToPixelY(row 0) = 80 (no -3 offset).
+        var baselineY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain);
         var planted = runtime.TryPlant(Slot(runtime, "PUFF_SHROOM"), 1, 0);
         var puff = FindPlant(rig, "P_09");
         Check("runtime P_09: real TryPlant creates a visual-bound PlantActor", planted && puff is not null && puff.State.VisualBound);
@@ -256,7 +257,7 @@ public partial class PlantRngR58Probe : Node2D
         puff.SetProcess(false);
         Check("runtime P_09: real spawn State.X/Y = baseline + PlantInitialize Rand(10)-5 / Rand(6)-3; Actor node Position uses the same jittered State",
             MathF.Abs(puff.State.X - (baselineX + dx)) < 0.0001f && MathF.Abs(puff.State.Y - (baselineY + dy)) < 0.0001f &&
-            puff.Position.X == puff.State.X && puff.Position.Y == puff.State.Y && puff.State.X is >= 115f and <= 124f && puff.State.Y is >= 72f and <= 81f,
+            puff.Position.X == puff.State.X && puff.Position.Y == puff.State.Y && puff.State.X is >= 115f and <= 124f && puff.State.Y is >= 77f and <= 82f,
             $"baseline=({F(baselineX)},{F(baselineY)}) delta={dx}/{dy} expected=({F(baselineX + dx)},{F(baselineY + dy)}) actual=({F(puff.State.X)},{F(puff.State.Y)}) node=({F(puff.Position.X)},{F(puff.Position.Y)})");
         Check("runtime P_09: jitter is after rate/blink/launch and does not alter them; body anim shows rolled rate",
             MathF.Abs(puff.State.PlantInitializeRateFps - rate) < 0.00001f && MathF.Abs(puff.State.BodyAnimationRateFps - rate) < 0.00001f &&
@@ -282,7 +283,8 @@ public partial class PlantRngR58Probe : Node2D
         var dx = reference.NextBelow(10) - 5;
         var dy = reference.NextBelow(10) - 5;
         var baselineX = BoardGeometry.GridToPixelX(1);
-        var baselineY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain) - 3f;
+        // r60: live plant root Y is original mY = GridToPixelY(row 0) = 80 (no -3 offset).
+        var baselineY = BoardGeometry.GridToPixelY(0, 0, rig.Plan.Terrain);
         var planted = runtime.TryPlant(Slot(runtime, "SUN_SHROOM"), 1, 0);
         var sun = FindPlant(rig, "P_10");
         Check("runtime P_10: real TryPlant creates a visual-bound PlantActor", planted && sun is not null && sun.State.VisualBound);
@@ -290,7 +292,7 @@ public partial class PlantRngR58Probe : Node2D
         sun.SetProcess(false);
         Check("runtime P_10: real spawn State.X/Y = baseline + PlantInitialize Rand(10)-5 / Rand(10)-5; Actor node Position uses the same jittered State",
             MathF.Abs(sun.State.X - (baselineX + dx)) < 0.0001f && MathF.Abs(sun.State.Y - (baselineY + dy)) < 0.0001f &&
-            sun.Position.X == sun.State.X && sun.Position.Y == sun.State.Y && sun.State.X is >= 115f and <= 124f && sun.State.Y is >= 72f and <= 81f,
+            sun.Position.X == sun.State.X && sun.Position.Y == sun.State.Y && sun.State.X is >= 115f and <= 124f && sun.State.Y is >= 75f and <= 84f,
             $"baseline=({F(baselineX)},{F(baselineY)}) delta={dx}/{dy} expected=({F(baselineX + dx)},{F(baselineY + dy)}) actual=({F(sun.State.X)},{F(sun.State.Y)}) node=({F(sun.Position.X)},{F(sun.Position.Y)})");
         Check("runtime P_10: jitter is after rate/blink/first-sun counter and does not alter them",
             MathF.Abs(sun.State.PlantInitializeRateFps - rate) < 0.00001f && MathF.Abs(sun.State.BodyAnimationRateFps - rate) < 0.00001f &&
@@ -322,8 +324,8 @@ public partial class PlantRngR58Probe : Node2D
         var shadowPosition = shadow?.Position ?? Vector2.Zero;
         var shadowScale = shadow?.ShadowScale ?? Vector2.Zero;
         var initialBlink = cherry.State.PlantBlink?.Countdown ?? -1;
-        Check("runtime P_03: spawn shake offsets are zero; logical X/Y = TryPlant grid baseline (120,77)",
-            cherry.State.PlantShakeOffsetX == 0f && cherry.State.PlantShakeOffsetY == 0f && spawnX == 120f && spawnY == 77f && body.Position == Vector2.Zero,
+        Check("runtime P_03: spawn shake offsets are zero; logical X/Y = TryPlant grid baseline (120,80)",
+            cherry.State.PlantShakeOffsetX == 0f && cherry.State.PlantShakeOffsetY == 0f && spawnX == 120f && spawnY == 80f && body.Position == Vector2.Zero,
             $"xy=({F(spawnX)},{F(spawnY)}) shake=({F(cherry.State.PlantShakeOffsetX)},{F(cherry.State.PlantShakeOffsetY)}) bodyPos=({F(body.Position.X)},{F(body.Position.Y)})");
 
         var everyTickOk = true;
