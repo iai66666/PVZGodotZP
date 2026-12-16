@@ -192,6 +192,7 @@ public partial class PlantSleepR59Probe : Node2D
             RunRuntimeAllImplemented();
             RunRuntimeNightPreservesOrder();
             RunRuntimeWakeResleepShovel();
+            RunRuntimeWakeStateAnimationPlants();
             RunDaySnapshotReplay();
         }
         catch (Exception exception)
@@ -438,6 +439,48 @@ public partial class PlantSleepR59Probe : Node2D
         var body = plant.Sprite?.Body;
         var zpos = zzz?.Position ?? new Vector2(float.NaN, float.NaN);
         return $"{s.ActorId.Value}|sleep={s.Sleeping}|x={Bits(s.X)}|y={Bits(s.Y)}|bodyRate={Bits(s.BodyAnimationRateFps)}|sleepRate={Bits(s.SleepAnimationRateFps)}|sleepStart={Bits(s.SleepAnimationStartTime)}|zx={Bits(s.SleepReanimX)}|zy={Bits(s.SleepReanimY)}|anim={body?.CurrentAnimation?.Name}|zAnim={zzz?.CurrentAnimation?.Name}|zCursor={Bits(zzz?.Cursor ?? float.NaN)}|zPos={Bits(zpos.X)}/{Bits(zpos.Y)}|zFps={Bits(ZzzFps(zzz))}|bodyFps={Bits(BodyFps(plant))}";
+    }
+
+    private void RunRuntimeWakeStateAnimationPlants()
+    {
+        // Sun-shroom and Scaredy-shroom have stateAnimations entry 0 (anim_idle with the rolled
+        // range). After SetSleeping(false) the same frame must choose that idle clip at the
+        // rolled body rate and resume their timers instead of remaining on sleeping-body state.
+        var cards = new[] { "SUN_SHROOM", "SCAREDY_SHROOM" };
+        for (var index = 0; index < cards.Length; index++)
+        {
+            var card = cards[index];
+            var rig = NewRig("day-wake-" + index, "day", 0x59D211u + (uint)index, card);
+            var runtime = rig.Runtime;
+            var planted = runtime.TryPlant(Slot(runtime, card), 1, 0);
+            var plant = rig.Layer.GetChildren().OfType<PlantActor>().FirstOrDefault(a => a.State.IsPlant && a.State.IsAlive);
+            if (!planted || plant is null)
+            {
+                Check($"runtime wake {card}: planted via real TryPlant", planted && plant is not null);
+                continue;
+            }
+            plant.SetProcess(false);
+            plant.SyncVisualFrame();
+            var st = plant.State;
+            var rate = st.BodyAnimationRateFps;
+            var wasSleepAnim = plant.Sprite?.Body?.CurrentAnimation?.Name == "anim_sleep";
+            var hash = runtime.Rng.StateHash();
+            var wake = PlantSleepRules.SetSleeping(st, false, rig.Bridge);
+            plant.SyncVisualFrame();
+            var bodyAnim = plant.Sprite?.Body?.CurrentAnimation?.Name;
+            Check($"runtime wake {card}: stateAnimation plant switches anim_sleep -> anim_idle at rolled rate, removes Zzz, no shared RNG draw",
+                wasSleepAnim && wake && !st.Sleeping && runtime.Rng.StateHash() == hash &&
+                bodyAnim == "anim_idle" && !plant.IsSleepingBody && plant.SleepReanimation is null &&
+                MathF.Abs(BodyFps(plant) - rate) < 0.001f,
+                $"wasSleep={wasSleepAnim} wake={wake} sleeping={st.Sleeping} anim={bodyAnim} bodyFps={F(BodyFps(plant))}/{F(rate)} zzz={(plant.SleepReanimation is null ? "null" : "present")} hashEqual={runtime.Rng.StateHash() == hash}");
+            var timerBefore = st.StateTimer;
+            var cooldownBefore = st.AttackCooldown;
+            runtime.Step();
+            Check($"runtime wake {card}: next real tick resumes the sleeping-frozen counter and stays awake",
+                !st.Sleeping && plant.Sprite?.Body?.CurrentAnimation?.Name == "anim_idle" &&
+                (st.StateTimer == timerBefore - 1 || st.AttackCooldown == cooldownBefore - 1 || st.AttackCooldown == cooldownBefore),
+                $"sleeping={st.Sleeping} timer={st.StateTimer}/{timerBefore} cooldown={st.AttackCooldown}/{cooldownBefore} anim={plant.Sprite?.Body?.CurrentAnimation?.Name}");
+        }
     }
 
     private static string PlantsDigest(Rig rig)

@@ -1,6 +1,6 @@
 # r59 / R57-A04 — 夜性植物白天 SetSleeping 的共享 RNG 与睡眠表现
 
-- 树：`tree-5d470a7717e64da6`；基线：`528e1f8`（未 commit，窄 apply_patch 保留并发 hunks）。
+- 树：`tree-5d470a7717e64da6`；实施基线：`528e1f8`；本代理只用窄 apply_patch 保留并发 hunks（lead 汇总提交在 c6af0a7，尾随 probe 扩展见工作区提交）。
 - 范围：白天/夜性植物（原版 `Plant::IsNocturnal`）在 `PlantInitialize` 的 `SetSleeping(true)`；不改夜关正常抽取。
 - 通用数据：`ActorDefinition.Nocturnal`、`ActorDefinition.PlantSleep`（`PlantSleepDefinition`）；代码没有 actor/legacy/level id 分支。
 
@@ -51,7 +51,7 @@ Puff Rand(10)-5 X, Rand(6)-3 Y / Sun Rand(10)-5 X, Rand(10)-5 Y   (r58)
 
 - `dotnet build PVZGodotZP.sln`：0 errors（并发 blink 改动同在）。
 - `dotnet test tests/PVZGodotZP.Core.Tests ...`：823 passed / 0 failed（含新增 11 个 `PlantSleepR59Tests`）。
-- `Godot --headless --path . res://src/Dev/PlantSleepR59Probe.tscn`：**54/54**，exit 0。覆盖真实 `LevelRuntime+TryPlant` 7 株白天、Zzz/ anim_sleep 率/原点/起始帧、5 tick Z 动画、7 株夜关旧序列、显式唤醒/再入睡、真实铲除、白天中局快照 replay（live/replay hash `35A71DC8A8549669`，再 20 ticks 仍同 hash/digest）。
+- `Godot --headless --path . res://src/Dev/PlantSleepR59Probe.tscn`：**58/58**，exit 0。覆盖真实 `LevelRuntime+TryPlant` 7 株白天、Zzz/ anim_sleep 率/原点/起始帧、5 tick Z 动画、7 株夜关旧序列、显式唤醒（含 Sun/Scaredy 的 stateAnimations 恢复）/再入睡、真实铲除、白天中局快照 replay（live/replay hash `35A71DC8A8549669`，再 20 ticks 仍同 hash/digest）。
 - 回归：`PlantRngR58Probe` 30/30、`PlantRateRngR57Probe` 38/38、`PlantRateRngR56Probe` 44/44、`BlinkClipsR58Probe` 240/240、`NightPlantsAR54Probe` 34/34、`NightPlantsBR54Probe` 42/42、`NightShadowR56Probe` 50/50。
 - 截图证据（临时窗口探针，已删除源码）：`work/r59-sleep/logs/sleep_day_visual.png`，可见 Puff/Sun/Scaredy 白天睡姿与各自头顶 Zzz。
 - 日志目录：`work/r59-sleep/logs/`（`PlantSleepR59Probe.log`、`PlantRngR58Probe.log` 等）。

@@ -96,9 +96,9 @@ public sealed partial class PlantActor : Actor
         }
         else
         {
-        // r57: the first bound frame already reads the PlantInitialize body rate (generic 10..15 /
-        // pea override 15..20 / mine fixed 12) instead of flashing definition fps 12.
-        PlayPlantIdle();
+            // r57: the first bound frame already reads the PlantInitialize body rate (generic 10..15 /
+            // pea override 15..20 / mine fixed 12) instead of flashing definition fps 12.
+            PlayPlantIdle();
         }
         // Actor state/components were initialized before Bind (SunProducer.OnSpawn sets SMALL),
         // so Plant::DrawShadow's small .5 multiplier must already be live on the very first
