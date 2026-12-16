@@ -6,17 +6,22 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Simulation;
 
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r45 / critic-r44-a2 interim: REAL LevelRuntime preview RNG parity for 1-6..1-10.
+/// r45 / critic-r44-a2 interim + r46 / critic-r45-a R45A-03:
+/// REAL LevelRuntime preview RNG parity for 1-1..1-10 over 7 seeds (607 previews).
 /// Constructs the actual LevelRuntime (ActorSceneBridge + shared Mt19937) and checks:
 ///   - StreetSlots and every preview ActorInstance match an explicit original-order oracle;
 ///   - per preview: 0x4394a0 cell pick -> variant Rand(5) -> x Rand(40) -> groan Rand(101)
 ///     -> speed1 -> idle Rand(4) (always, even Z_05 empty idle.variantAnimation) -> rate float
 ///     -> start float -> [Z_05 branch Rand(10)] -> jitterY Rand(15) -> jitterX Rand(15);
+///   - every preview Actor node's ZIndex and presentation position use the FINAL jittered Y:
+///     State.Y, Actor.Position, returned handle, recorded SpawnRequest and ZIndex
+///     (5 + finalY/20 bucket, never the pre-jitter baseY bucket r45 passed to the bridge);
 ///   - Z_05 previews are anim_idle, primary rate range 12..18, variant cleared, position pinned;
 ///   - the next raw shared-RNG token after construction equals the oracle (no preview stream
 ///     drift left for the intro / battle).
@@ -24,9 +29,15 @@ namespace PVZGodotZP.Dev;
 /// </summary>
 public partial class PreviewRngR45Probe : Node2D
 {
-    private static readonly uint[] Seeds = { 20261213u, 20261216u };
+    // Same seven seeds as critic-r45-a R45A-03's 607-preview rngprobe.
+    private static readonly uint[] Seeds = { 1u, 42u, 12345u, 20261213u, 20261216u, 0xDEADBEEFu, 0x7FFFFFFFu };
     private int _checks;
     private int _failures;
+    private int _allPreviews;
+    private int _zIndexChecked;
+    private int _zIndexMismatches;
+    private int _staleZIndexDiffs;
+    private int _staleZIndexLogged;
 
     private void Check(string name, bool ok, string detail = "")
     {
@@ -93,6 +104,16 @@ public partial class PreviewRngR45Probe : Node2D
             useVariant ? idle.VariantAnimation : idle.Animation, rate, start, idleRoll, branchRoll);
     }
 
+    private static Actor? FindActor(Node2D layer, long handleId)
+    {
+        foreach (var child in layer.GetChildren())
+        {
+            if (child is Actor actor && actor.State.Handle == handleId)
+                return actor;
+        }
+        return null;
+    }
+
     public override void _Ready()
     {
         try
@@ -100,8 +121,8 @@ public partial class PreviewRngR45Probe : Node2D
             var assets = new LevelAssets();
             var data = GameDataLoader.LoadEmbedded();
             var catalog = ActorCatalog.LoadEmbedded();
-            var levels = new[] { 6, 7, 8, 9, 10 }.Select(index => data.GetLevel(index)).ToList();
-            Check("1-6..1-10 embedded levels", levels.Count == 5 && levels[0].Id == "1-6" && levels[4].Id == "1-10",
+            var levels = Enumerable.Range(1, 10).Select(index => data.GetLevel(index)).ToList();
+            Check("1-1..1-10 embedded levels", levels.Count == 10 && levels[0].Id == "1-1" && levels[9].Id == "1-10",
                 string.Join(",", levels.Select(l => l.Id)));
             foreach (var seed in Seeds)
                 RunSeed(assets, data, catalog, levels, seed);
@@ -111,6 +132,12 @@ public partial class PreviewRngR45Probe : Node2D
             _failures++;
             GD.PrintErr("PREVIEWRNG45 EXCEPTION " + ex);
         }
+        Check("607 real previews: Actor.ZIndex equals the final State.Y bucket on all 607 previews",
+            _allPreviews == 607 && _zIndexChecked == 607 && _zIndexMismatches == 0,
+            $"previews={_allPreviews} zIndexChecked={_zIndexChecked} zIndexMismatches={_zIndexMismatches}");
+        Check("R45A-03 sensitivity: the pre-jitter baseY ZIndex bucket differs on the critic's 113 previews",
+            _staleZIndexDiffs == 113,
+            $"baseY-vs-finalY ZIndex bucket differences={_staleZIndexDiffs}");
         GD.Print($"PREVIEWRNG45 DONE checks={_checks} failures={_failures}");
         GetTree().Quit(_failures == 0 && _checks > 0 ? 0 : 1);
     }
@@ -172,6 +199,30 @@ public partial class PreviewRngR45Probe : Node2D
                     var request = previewRequests[i];
                     var handle = i < runtime.PreviewHandles.Count ? runtime.PreviewHandles[i] : default;
                     var state = handle.Id != 0 ? bridge.TryGetActorState(handle.Id) : null;
+                    var actorNode = handle.Id != 0 ? FindActor(layer, handle.Id) : null;
+                    var expectedZIndex = state is not null
+                        ? 5 + (int)Math.Clamp(state.Y / 20f, 0f, 40f)
+                        : int.MinValue;
+                    var preJitterY = street.OriginY + exp.Row * street.StepY +
+                                     (exp.Column % 2 == 1 ? street.OddColumnYOffset : 0);
+                    var staleBaseZIndex = 5 + (int)Math.Clamp(preJitterY / 20f, 0f, 40f);
+                    var zOk = state is not null && actorNode is not null &&
+                              actorNode.ZIndex == expectedZIndex &&
+                              actorNode.Position == new Vector2(state.X, state.Y) &&
+                              actorNode.WorldX == state.X && actorNode.WorldY == state.Y;
+                    _allPreviews++;
+                    _zIndexChecked++;
+                    if (!zOk) _zIndexMismatches++;
+                    if (expectedZIndex != staleBaseZIndex)
+                    {
+                        _staleZIndexDiffs++;
+                        if (_staleZIndexLogged < 6)
+                        {
+                            _staleZIndexLogged++;
+                            GD.Print($"PREVIEWRNG45 ZINDEX seed={seed} level={level.Id} i={i} id={actorId} " +
+                                     $"baseY={preJitterY} finalY={state?.Y} staleZ={staleBaseZIndex} actualZ={actorNode?.ZIndex} expectedZ={expectedZIndex}");
+                        }
+                    }
                     var ok = slot.Column == exp.Column && slot.Row == exp.Row && slot.X == exp.X && slot.Y == exp.Y &&
                              request.WorldX == exp.X && request.WorldY == exp.Y && request.ActorId == actorId &&
                              handle.WorldX == exp.X && handle.WorldY == exp.Y && state is not null &&
@@ -180,7 +231,7 @@ public partial class PreviewRngR45Probe : Node2D
                              state.IdleAnimation == exp.IdleAnimation && state.IdleRateFps == exp.IdleRateFps &&
                              state.IdleStartNormalized == exp.IdleStartNormalized &&
                              state.InPreVaultPhase == false && state.Vaulted == false && state.IdleChosen &&
-                             state.SpawnXIsPinned;
+                             state.SpawnXIsPinned && zOk;
                     if (actorId == "Z_05")
                     {
                         z05++;
@@ -192,12 +243,13 @@ public partial class PreviewRngR45Probe : Node2D
                         levelOk = false;
                         detail += $"mismatch i={i} id={actorId} slot=({slot.Column},{slot.Row})@{slot.X},{slot.Y} oracle=({exp.Column},{exp.Row})@{exp.X},{exp.Y} " +
                                   $"req=({request.WorldX},{request.WorldY}) state=({state?.X},{state?.Y}) variant={state?.Variant}/{exp.Variant} groan={state?.GroanCounter}/{exp.GroanCounter} " +
-                                  $"speed={state?.Speed}/{exp.Speed} idle={state?.IdleAnimation}/{exp.IdleAnimation} rate={state?.IdleRateFps}/{exp.IdleRateFps} start={state?.IdleStartNormalized}/{exp.IdleStartNormalized}; ";
+                                  $"speed={state?.Speed}/{exp.Speed} idle={state?.IdleAnimation}/{exp.IdleAnimation} rate={state?.IdleRateFps}/{exp.IdleRateFps} start={state?.IdleStartNormalized}/{exp.IdleStartNormalized} " +
+                                  $"z={actorNode?.ZIndex}/{expectedZIndex} staleZ={staleBaseZIndex} posY={actorNode?.Position.Y}/{state?.Y}; ";
                     }
                     if (i == 0 || i == preview.ActorIds.Count - 1 || actorId == "Z_05")
                     {
                         GD.Print($"PREVIEWRNG45 SAMPLE seed={seed} level={level.Id} i={i} id={actorId} " +
-                                 $"cell=({slot.Column},{slot.Row}) pos=({slot.X:F0},{slot.Y:F0}) variant={state?.Variant} groan={state?.GroanCounter} " +
+                                 $"cell=({slot.Column},{slot.Row}) pos=({slot.X:F0},{slot.Y:F0}) z={actorNode?.ZIndex} variant={state?.Variant} groan={state?.GroanCounter} " +
                                  $"speed={state?.Speed:F6} idle={state?.IdleAnimation} rate={state?.IdleRateFps:F6} start={state?.IdleStartNormalized:F6} " +
                                  $"idleRand4={exp.IdleVariantRoll} branchRand10={exp.BranchRoll}");
                     }

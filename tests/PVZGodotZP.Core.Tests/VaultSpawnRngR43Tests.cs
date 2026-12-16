@@ -347,6 +347,7 @@ public class VaultSpawnRngR43Tests
             ActorSimulation.Step(actor, host);
         }
         Assert.Equal(ActorPhase.Vaulting, actor.Phase);
+        var vaultStartTick = host.Tick;
         for (var i = 0; i < vault.JumpDurationTicks; i++)
         {
             host.Tick++;
@@ -355,6 +356,24 @@ public class VaultSpawnRngR43Tests
 
         Assert.True(actor.Vaulted);
         Assert.Equal(ActorPhase.Walking, actor.Phase);
+        // r46 / R45A-02: while Vaulting, local UpdateZombiePolevaulter fires two timed
+        // Foley calls before the landing rolls: 0.2 -> FOLEY_GRASSSTEP (type 0x4A, pitch 2.0),
+        // 0.4 -> FOLEY_POLEVAULT (type 0x4E, pitch 5.0). anim_jump (43f at 24fps) reaches
+        // them on Vaulting ticks 36 and 72. PlantHost.PlayCue mirrors the production
+        // AudioDirector Foley path on the same shared RNG, so each accepted request draws
+        // RandFloat(range) then Rand(1) BEFORE the post-vault PickRandomSpeed/Rand(2).
+        Assert.Equal(new[] { "grassstep", "polevault" }, host.Cues);
+        Assert.Equal(2, host.FoleyRecords.Count);
+        Assert.Equal(new[] { "grassstep", "polevault" }, host.FoleyRecords.Select(r => r.Cue));
+        Assert.Equal(new[] { 0x4A, 0x4E }, host.FoleyRecords.Select(r => r.FoleyType));
+        Assert.Equal(new[] { vaultStartTick + 36, vaultStartTick + 72 }, host.FoleyRecords.Select(r => r.Tick));
+        Assert.All(host.FoleyRecords, r => Assert.True(r.Accepted && r.PitchDrawn && r.VariantDrawn));
+        var expectedGrassPitch = (float)(reference.NextUInt31() / 2147483647.0 * 2.0);
+        Assert.Equal(0, reference.NextBelow(1));
+        var expectedPolePitch = (float)(reference.NextUInt31() / 2147483647.0 * 5.0);
+        Assert.Equal(0, reference.NextBelow(1));
+        Assert.Equal(expectedGrassPitch, host.FoleyRecords[0].PitchSemitones);
+        Assert.Equal(expectedPolePitch, host.FoleyRecords[1].PitchSemitones);
         // Landing: one POST_VAULT PickRandomSpeed (.23...37), then Rand(2) for StartWalkAnim.
         var expectedPostSpeed = RollSpeed(reference, vault.PostVaultSpeedMin, vault.PostVaultSpeedMax);
         _ = reference.NextBelow(2); // StartWalkAnim still burns Rand(2) for the absent anim_walk2.
@@ -381,6 +400,8 @@ public class VaultSpawnRngR43Tests
         public ActorTarget Plant { get; set; }
         public List<ActorEvent> Events { get; } = new();
         public List<string> Cues { get; } = new();
+        private readonly Dictionary<int, List<FoleyVoiceState>> _foleyPools = new();
+        public List<(string Cue, int Tick, int FoleyType, bool Accepted, bool PitchDrawn, float PitchSemitones, bool VariantDrawn, int Variant)> FoleyRecords { get; } = new();
         public float GetRowY(int row) => 280f;
         public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
         public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
@@ -399,6 +420,25 @@ public class VaultSpawnRngR43Tests
         public void SunRequest(ActorInstance source, int value, float x, float y) { }
         public void ChompRequest(ActorInstance source, ActorTarget target) { }
         public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
-        public void PlayCue(string cue) => Cues.Add(cue);
+        public void PlayCue(string cue)
+        {
+            Cues.Add(cue);
+            if (!FoleyCueTable.TryGet(cue, out var spec))
+                return; // non-Foley cues never touch the shared board Rng
+            if (!_foleyPools.TryGetValue(spec.FoleyType, out var voices))
+                _foleyPools[spec.FoleyType] = voices = new List<FoleyVoiceState>();
+            // r46: mirror production AudioDirector.PlayFoleyCue (FoleyRules.Plan on the
+            // shared host Rng at the current update count, per-FoleyType voice state).
+            var attempt = FoleyRules.Plan(Rng, Tick, voices, spec.VariantCount, spec.PitchRange,
+                spec.PitchBeforeCore, spec.Loop, spec.OneAtATime);
+            if (attempt.Accepted && !attempt.Reused)
+            {
+                while (voices.Count <= attempt.SlotIndex)
+                    voices.Add(new FoleyVoiceState(false, 0));
+                voices[attempt.SlotIndex] = new FoleyVoiceState(true, Tick);
+            }
+            FoleyRecords.Add((cue, Tick, spec.FoleyType, attempt.Accepted, attempt.PitchDrawn,
+                attempt.PitchSemitones, attempt.VariantDrawn, attempt.VariantIndex));
+        }
     }
 }

@@ -3718,6 +3718,10 @@
         "jumpFrameCount": 43,
         "jumpRateFps": 24.0,
         "jumpBlendTicks": 20,
+        "timedCues": [
+          { "time": 0.2, "cue": "grassstep" },
+          { "time": 0.4, "cue": "polevault" }
+        ],
         "jumpDistanceOffsetX": 80.0,
         "landShiftX": 150.0,
         "postVaultSpeedMin": 0.23,

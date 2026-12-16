@@ -1053,6 +1053,15 @@ public sealed class VaultDefinition
     /// is approximately plant.X - (LandShiftX - JumpDistanceOffsetX) = plant.X - 70.</summary>
     public float LandShiftX { get; set; } = 150f;
 
+    /// <summary>
+    /// r46 / R45A-02: Reanimation::ShouldTriggerTimedEvent cues of the anim_jump clip
+    /// (local UpdateZombiePolevaulter 0x526038/0x5260a5 check 0.2/0.4; 0x526090
+    /// FOLEY_GRASSSTEP 0x4A and 0x5260fd FOLEY_POLEVAULT 0x4E). Sorted normalized clip
+    /// times in (0,1); the walker fires each once per jump, before landing rolls.
+    /// Data-driven: no actor/legacy/level id selects these cues or their timings.
+    /// </summary>
+    public List<VaultTimedCueDefinition> TimedCues { get; set; } = new();
+
     /// <summary>PickRandomSpeed after landing (POST_VAULT falls into the ordinary 0.23..0.37 branch).</summary>
     public float PostVaultSpeedMin { get; set; } = 0.23f;
     public float PostVaultSpeedMax { get; set; } = 0.37f;
@@ -1091,6 +1100,15 @@ public sealed class VaultDefinition
     /// <summary>ceil(frameCount / rate * 100): original aAnimDuration=179.1667, finishes on tick 180.</summary>
     [JsonIgnore]
     public int JumpDurationTicks => Math.Max(1, (int)MathF.Ceiling(JumpFrameCount * 100f / MathF.Max(1f, JumpRateFps)));
+}
+
+/// <summary>One normalized-time cue of the vault jump reanimation (data: vault.timedCues).</summary>
+public sealed class VaultTimedCueDefinition
+{
+    /// <summary>Normalized mAnimTime threshold in (0,1), tested as [last, current) by ShouldTriggerTimedEvent.</summary>
+    public float Time { get; set; }
+    /// <summary>Cue routed through ActorContext.Cue -> runtime host -> shared-RNG Foley/audio path.</summary>
+    public string Cue { get; set; } = string.Empty;
 }
 
 /// <summary>

@@ -152,6 +152,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 previewPosition: request.PreviewPosition);
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
+            // r46 / critic-r45-a R45A-03: the preview position resolver (street-grid Y/X
+            // jitter) runs inside Actor.Spawn before Actor.Bind, after this preview's
+            // Zombie::Initialize draws. That resolved State is the only valid presentation
+            // position: replace the request's pre-jitter WorldX/WorldY with State.X/Y here,
+            // BEFORE ZIndex or any other presentation reads request.WorldY. ZIndex, Position,
+            // SpawnRequests, the returned handle and events then all consume the same final
+            // jittered Y, while the caller's draw order, RNG and final positions stay unchanged.
+            request = request with { WorldX = actor.State.X, WorldY = actor.State.Y };
             if (request.IsPreview)
             {
                 // r7b: do NOT force PlayBody(request.IdleAnimation) here. Actor.Bind already ran
@@ -167,10 +175,9 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             _actors[actor.Handle] = actor;
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
             // X until ActorSimulation.Spawn has drawn it in the original RNG order. Record
-            // the actually spawned state (rolled X/Y for waves, pinned slot for previews /
+            // the actually spawned state (rolled X/Y for waves, resolved jitter for previews /
             // explicit spawns) so SpawnRequests and the selftests observe real positions.
-            var actual = request with { WorldX = actor.State.X, WorldY = actor.State.Y };
-            _requests.Add(actual);
+            _requests.Add(request);
             _activeCount = _actors.Count;
             GD.Print($"LEVEL actor spawned id={id} handle={actor.Handle} x={actor.State.X:F1} " +
                      $"y={actor.State.Y:F1} row={request.Row} ai={request.AiEnabled} preview={request.IsPreview} " +

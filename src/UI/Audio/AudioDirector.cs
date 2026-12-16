@@ -81,6 +81,44 @@ public partial class AudioDirector : Node
         public List<AudioStreamPlayer> Voices { get; } = new();
         /// <summary>Per-slot 100 Hz update count captured when that voice started (+0xC in local).</summary>
         public List<int> Starts { get; } = new();
+        // r46: deterministic 100 Hz slot lifetime. Liveness is decoded ONLY from Starts and
+        // these lists (never from AudioStreamPlayer.Playing): a non-loop slot is live while
+        // updateCount < ExpiresAt[slot]; a loop slot stays live until StopFoley marks it done.
+        public List<long> ExpiresAt { get; } = new();
+        public List<int> Lifetimes { get; } = new();
+        public List<bool> Looping { get; } = new();
+        public List<bool> MusicVolume { get; } = new();
+        public List<string> Files { get; } = new();
+        public List<float> Pitches { get; } = new();
+
+        /// <summary>Slots present in both legacy lists (external probes may clear Voices+Starts together).</summary>
+        public int SlotCount => Math.Min(Voices.Count, Starts.Count);
+
+        public void EnsureMetadata(int slot)
+        {
+            while (ExpiresAt.Count <= slot)
+            {
+                ExpiresAt.Add(0L); Lifetimes.Add(0); Looping.Add(false); MusicVolume.Add(false);
+                Files.Add(string.Empty); Pitches.Add(1f);
+            }
+        }
+
+        /// <summary>r46: tick-scheduled liveness; wall-clock audio .Playing is never consulted.</summary>
+        public bool IsActive(int slot, int updateCount)
+        {
+            if (slot < 0 || slot >= SlotCount || slot >= FoleyRules.VoiceLimit) return false;
+            if (Starts[slot] == int.MinValue) return false;
+            return slot < ExpiresAt.Count &&
+                   FoleyRules.IsSlotLive(updateCount, ExpiresAt[slot], slot < Looping.Count && Looping[slot]);
+        }
+
+        public int ActiveCount(int updateCount)
+        {
+            var count = 0;
+            for (var i = 0; i < Math.Min(SlotCount, FoleyRules.VoiceLimit); i++)
+                if (IsActive(i, updateCount)) count++;
+            return count;
+        }
     }
 
     public sealed class FoleyBank
@@ -93,6 +131,7 @@ public partial class AudioDirector : Node
             return pool;
         }
         public bool TryGetPool(int foleyType, out FoleyPool pool) => _pools.TryGetValue(foleyType, out pool!);
+        public IEnumerable<FoleyPool> Pools => _pools.Values;
     }
 
     private static readonly FoleyBank DefaultBank = new();
@@ -307,6 +346,8 @@ public partial class AudioDirector : Node
         ["shovel"] = Foley("shovel"),
         ["use_shovel"] = Foley("use_shovel"),
         ["foley_digger"] = Foley("foley_digger"),
+        ["grassstep"] = Foley("grassstep"),
+        ["polevault"] = Foley("polevault"),
         ["zombie_groan"] = Foley("zombie_groan"),
         ["zombie_brains"] = Foley("zombie_brains"),
         ["zombie_low_groan"] = Foley("zombie_low_groan"),
@@ -355,6 +396,12 @@ public partial class AudioDirector : Node
     /// <summary>r45: board Mt19937 StateHash immediately before/after the Plan draws (diagnostics).</summary>
     public ulong LastFoleyRngHashBefore { get; private set; }
     public ulong LastFoleyRngHashAfter { get; private set; }
+    // r46 observability: deterministic 100 Hz slot lifetime of the last request.
+    public long LastFoleyExpiresAt { get; private set; }
+    public int LastFoleyLifetimeUpdates { get; private set; }
+    public bool LastFoleyLoop { get; private set; }
+    public bool LastFoleyAudible { get; private set; }
+    public float LastFoleyVolumeDb { get; private set; }
 
     private AudioStreamPlayer _musicA = null!;
     private AudioStreamPlayer _musicB = null!;
@@ -904,8 +951,14 @@ public partial class AudioDirector : Node
     ///     DONT_REPEAT is not set for any modelled row.
     ///  6. pitch ratio = powf(1.0594630943592953, semitones) (SDLSoundInstance.AdjustPitch).
     /// Volume: original Foley has no per-type gain; modelled rows are 0 dB on the global Sfx
-    /// bus. During silent replay the voice is still played through Godot's audio stream so
-    /// its Playing lifetime/guard state matches normal play, but at SilentDb (-80 dB).
+    /// bus, except flags 0x08 USES_MUSIC_VOLUME (win) which applies mMusicVolume/mSfxVolume
+    /// (local 0x515460) so the Sfx bus scaling leaves the Music volume. During silent replay
+    /// the request still mutates the RNG and 100 Hz slot schedule, but no Godot stream is
+    /// started (the voice is prepared at SilentDb); no audible tail leaks after resume.
+    /// r46: slot liveness comes from the deterministic 100 Hz schedule, never from Godot's
+    /// wall-clock AudioStreamPlayer.Playing, so a synchronous fast-forward expires voices
+    /// exactly like real-time play. Lifetime = ceil(stream length / pitchScale * 100) ticks;
+    /// loop rows stay live until StopFoleyCue (FOLEY_DIGGER -> SodEndTick).
     /// </summary>
     private void PlayFoleyCue(string cue, FoleyCueSpec spec, Mt19937 rng, int updateCount,
         bool audible, FoleyBank bank)
@@ -913,13 +966,11 @@ public partial class AudioDirector : Node
         var pool = bank.GetPool(spec.FoleyType);
         var voices = pool.Voices;
         var starts = pool.Starts;
-        var slotCount = Math.Min(voices.Count, FoleyRules.VoiceLimit);
+        var slotCount = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
         var states = new List<FoleyVoiceState>(slotCount);
         for (var i = 0; i < slotCount; i++)
         {
-            var candidate = voices[i];
-            var active = GodotObject.IsInstanceValid(candidate) && candidate.Playing;
-            states.Add(new FoleyVoiceState(active, i < starts.Count ? starts[i] : 0));
+            states.Add(new FoleyVoiceState(pool.IsActive(i, updateCount), starts[i]));
         }
 
         var rngHashBefore = rng.StateHash();
@@ -936,16 +987,26 @@ public partial class AudioDirector : Node
         LastFoleyFile = string.Empty;
         LastFoleyStarted = false;
         LastFoleyReused = attempt.Reused;
+        LastFoleyExpiresAt = 0;
+        LastFoleyLifetimeUpdates = 0;
+        LastFoleyLoop = spec.Loop;
+        LastFoleyAudible = audible;
+        LastFoleyVolumeDb = SilentDb;
         if (!attempt.Accepted)
             return;
 
         var slot = attempt.SlotIndex;
+        pool.EnsureMetadata(slot);
         if (attempt.Reused)
         {
             // 0x5150ad..0x5150c6: live one-at-a-time instance, refcount++ and startTime refresh.
             while (starts.Count <= slot)
                 starts.Add(int.MinValue);
             starts[slot] = updateCount;
+            LastFoleyExpiresAt = pool.ExpiresAt[slot];
+            LastFoleyLifetimeUpdates = pool.Lifetimes[slot];
+            LastFoleyLoop = pool.Looping[slot];
+            LastFoleyVolumeDb = pool.MusicVolume[slot] ? FoleyMusicVolumeDb() : 0f;
             return;
         }
         AudioStreamPlayer? voice = null;
@@ -967,14 +1028,53 @@ public partial class AudioDirector : Node
             return; // original consumed Rand(N) before GetSoundInstance returned null
 
         var pitch = attempt.PitchDrawn ? FoleyRules.PitchScale(attempt.PitchSemitones) : 1f;
+        // r46: 100 Hz lifetime schedule from the selected clip's decoded length and pitch.
+        var loop = spec.Loop;
+        var lifetimeUpdates = FoleyRules.VoiceLifeUpdates(stream.GetLength(), pitch);
+        var expiresAt = FoleyRules.SlotExpiresAt(updateCount, lifetimeUpdates, loop);
+        var volumeDb = !audible ? SilentDb : spec.UsesMusicVolume ? FoleyMusicVolumeDb() : 0f;
+        if (stream is AudioStreamOggVorbis ogg)
+        {
+            // Original Play(aIsLooping) keeps FOLEY_DIGGER looping until StopFoley(0x21).
+            ogg.Loop = loop;
+            if (loop) ogg.LoopOffset = 0d;
+        }
         if (AudioVerbose)
-            GD.Print($"[AUDIO] foley cue={cue} type={spec.FoleyType} variant={attempt.VariantIndex} file={file} pitch={pitch:F3} vol={(audible ? 0f : SilentDb):F1}dB update={updateCount}");
+            GD.Print($"[AUDIO] foley cue={cue} type={spec.FoleyType} variant={attempt.VariantIndex} file={file} pitch={pitch:F3} vol={volumeDb:F1}dB update={updateCount} life={lifetimeUpdates} expire={expiresAt} loop={loop} audible={audible}");
         voice.Stream = stream;
-        voice.VolumeDb = audible ? 0f : SilentDb;
+        voice.VolumeDb = volumeDb;
         voice.PitchScale = pitch;
-        voice.Play();
+        if (audible)
+            voice.Play();
+        else if (voice.Playing)
+            voice.Stop(); // silent replay: plan/slot state only, no wall-clock stream
         starts[slot] = updateCount;
+        pool.ExpiresAt[slot] = expiresAt;
+        pool.Lifetimes[slot] = lifetimeUpdates;
+        pool.Looping[slot] = loop;
+        pool.MusicVolume[slot] = spec.UsesMusicVolume;
+        pool.Files[slot] = file;
+        pool.Pitches[slot] = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
+        LastFoleyExpiresAt = expiresAt;
+        LastFoleyLifetimeUpdates = lifetimeUpdates;
+        LastFoleyLoop = loop;
+        LastFoleyVolumeDb = volumeDb;
         LastFoleyStarted = true;
+    }
+
+    /// <summary>r46: effective per-voice gain for FOLEYFLAGS_USES_MUSIC_VOLUME (local 0x515460).</summary>
+    private static float FoleyMusicVolumeDb()
+    {
+        try
+        {
+            MenuSettings.EnsureLoaded();
+            return FoleyRules.UsesMusicVolumeDb(MenuSettings.MusicVolume, MenuSettings.SfxVolume);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[AUDIO] foley music volume read failed: {ex.Message}");
+            return SilentDb;
+        }
     }
 
     public void PlayUiClick()
@@ -1013,17 +1113,103 @@ public partial class AudioDirector : Node
     private void StopFoleyType(int foleyType)
     {
         if (DefaultBank.TryGetPool(foleyType, out var defaultPool))
-            StopFoleyPool(defaultPool);
+            StopFoleyPool(defaultPool, long.MinValue);
         foreach (var bank in _banks)
             if (bank.TryGetPool(foleyType, out var pool))
-                StopFoleyPool(pool);
+                StopFoleyPool(pool, long.MinValue);
     }
 
-    private static void StopFoleyPool(FoleyPool pool)
+    /// <summary>
+    /// r46: bank-aware StopFoley for a tick-scheduled cue (FOLEY_DIGGER at SodEndTick).
+    /// Marks every slot of that type inactive at <paramref name="updateCount"/> so the
+    /// deterministic schedule matches the stopped audio (0x515020 StopFoley semantics).
+    /// </summary>
+    public void StopFoleyCue(string cue, FoleyBank? bank, int updateCount)
     {
-        foreach (var voice in pool.Voices)
+        if (!FoleyCueTable.TryGet(cue, out var spec)) return;
+        var target = bank ?? DefaultBank;
+        if (target.TryGetPool(spec.FoleyType, out var pool))
+            StopFoleyPool(pool, updateCount);
+    }
+
+    private static void StopFoleyPool(FoleyPool pool, long expiresAtTick)
+    {
+        pool.EnsureMetadata(Math.Max(0, pool.Voices.Count - 1));
+        for (var i = 0; i < pool.Voices.Count; i++)
+        {
+            if (i < pool.Looping.Count) pool.Looping[i] = false;
+            if (i < pool.ExpiresAt.Count) pool.ExpiresAt[i] = expiresAtTick;
+            var voice = pool.Voices[i];
             if (GodotObject.IsInstanceValid(voice))
                 voice.Stop();
+        }
+    }
+
+    // ------------------------------------------------------------ r46: bank lifetime / music-volume foley
+
+    /// <summary>
+    /// r46: drop a per-board Foley bank and free its AudioStreamPlayer nodes. Called from
+    /// LevelAudioBridge when its scene owner leaves the tree, so reopening/restarting
+    /// levels no longer leaves every old bank attached to the autoload forever.
+    /// Idempotent; the process-wide DefaultBank is never released here.
+    /// </summary>
+    public void ReleaseFoleyBank(FoleyBank? bank)
+    {
+        if (bank == null || !_banks.Remove(bank)) return;
+        foreach (var pool in bank.Pools)
+        {
+            foreach (var voice in pool.Voices)
+            {
+                if (!GodotObject.IsInstanceValid(voice)) continue;
+                voice.Stop();
+                voice.QueueFree();
+            }
+            pool.Voices.Clear();
+            pool.Starts.Clear();
+            pool.ExpiresAt.Clear();
+            pool.Lifetimes.Clear();
+            pool.Looping.Clear();
+            pool.MusicVolume.Clear();
+            pool.Files.Clear();
+            pool.Pitches.Clear();
+        }
+    }
+
+    /// <summary>r46: current count of live per-board banks (diagnostics/leak probe).</summary>
+    public int RuntimeFoleyBankCount => _banks.Count;
+
+    /// <summary>r46: original PvzpFoley::RehookupSoundWithMusicVolume for USES_MUSIC_VOLUME rows.</summary>
+    public void RefreshMusicVolumeFoleys()
+    {
+        try
+        {
+            MenuSettings.EnsureLoaded();
+            RefreshMusicVolumeFoleys(MenuSettings.MusicVolume, MenuSettings.SfxVolume);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[AUDIO] foley music volume refresh failed: {ex.Message}");
+        }
+    }
+
+    public void RefreshMusicVolumeFoleys(float musicLinear, float sfxLinear)
+    {
+        var db = FoleyRules.UsesMusicVolumeDb(musicLinear, sfxLinear);
+        ApplyMusicVolumeFoleys(DefaultBank, db);
+        foreach (var bank in _banks) ApplyMusicVolumeFoleys(bank, db);
+    }
+
+    private static void ApplyMusicVolumeFoleys(FoleyBank bank, float volumeDb)
+    {
+        foreach (var pool in bank.Pools)
+        {
+            var count = Math.Min(pool.SlotCount, Math.Min(pool.MusicVolume.Count, pool.Voices.Count));
+            for (var i = 0; i < count; i++)
+            {
+                if (!pool.MusicVolume[i] || !GodotObject.IsInstanceValid(pool.Voices[i])) continue;
+                pool.Voices[i].VolumeDb = volumeDb;
+            }
+        }
     }
 
     public void StopAllSfx(float fadeSeconds = 0)
@@ -1065,6 +1251,8 @@ public partial class AudioDirector : Node
     {
         SetBusVolume(MusicBus, musicLinear);
         SetBusVolume(SfxBus, sfxLinear);
+        // r46: flags 0x08 Foley (win) follows MusicVolume at fixed Sfx bus gain (0x515460).
+        RefreshMusicVolumeFoleys(musicLinear, sfxLinear);
     }
 
     public static void SetBusVolume(string bus, float linear)

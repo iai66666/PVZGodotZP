@@ -129,6 +129,10 @@ public sealed class ActorInstance
     /// <summary>Total jump ticks (ceil(frameCount/JumpRateFps*100)) and completed jump ticks.</summary>
     public int VaultDurationTicks { get; set; }
     public int VaultElapsedTicks { get; set; }
+    /// <summary>r46: normalized mAnimTime of the anim_jump body reanim (PLAY_ONCE_AND_HOLD, rate*0.01/frameCount per 100 Hz update).</summary>
+    public float VaultAnimTime { get; set; }
+    /// <summary>Previous update's jump mAnimTime (Reanimation::mLastFrameTime); -1 before the clip's first update.</summary>
+    public float VaultAnimLastTime { get; set; } = -1f;
     /// <summary>mHasObject=false at the jump-start tick (pole is gone logically; frames drop its pixels).</summary>
     public bool VaultPoleDropped { get; set; }
     public float VaultSpeed { get; set; }
@@ -349,6 +353,8 @@ public sealed class ActorInstance
         VaultTicks = 0;
         VaultDurationTicks = 0;
         VaultElapsedTicks = 0;
+        VaultAnimTime = 0f;
+        VaultAnimLastTime = -1f;
         VaultPoleDropped = false;
         VaultSpeed = 0f;
         TargetHandle = 0;

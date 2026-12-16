@@ -44,6 +44,10 @@ public readonly record struct ActorSpawnRequest(
     // AddZombieInRow/Zombie::Initialize RNG draws. The bridge forwards this callback into
     // ActorSimulation.Spawn so street Y/X jitter is drawn at that exact interleaved point and
     // the final jittered WorldX/WorldY are stored in actor State, handle and SpawnRequests.
+    // r46 / critic-r45-a R45A-03: the bridge replaces the request's pre-jitter WorldX/WorldY
+    // with that final State position immediately after Actor.Spawn returns, before ZIndex or
+    // any other presentation reads request.WorldY. WorldY is therefore the final jittered Y
+    // in every presentation value, SpawnRequests, handle and event after the resolver runs.
     ActorPreviewPositionResolver? PreviewPosition = null);
 
 public readonly record struct ActorSceneHandle(

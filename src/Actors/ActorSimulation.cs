@@ -7,6 +7,9 @@ namespace PVZGodotZP.Actors;
 /// Original CutScene::PlaceAZombie 0x439140 second phase: after AddZombieInRow/Zombie::Initialize
 /// returned, the preview slot position is resolved. The callback consumes any remaining
 /// placement draws (street grid jitter) at that exact point on the shared host RNG.
+/// Its returned (X,Y) is written to the actor State before Actor.Bind and before the Spawned
+/// event, so every presentation value (Position, ZIndex, SpawnRequests, handle) derives from
+/// the final jittered position, never from the pre-jitter spawn arguments (r46 / R45A-03).
 /// </summary>
 public delegate (float X, float Y) ActorPreviewPositionResolver(IActorHost host);
 

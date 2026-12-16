@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/FoleyTickR46Probe.cs" id="1_ft46"]
+
+[node name="FoleyTickR46Probe" type="Node2D"]
+script = ExtResource("1_ft46")

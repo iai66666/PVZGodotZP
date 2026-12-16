@@ -16,6 +16,9 @@ public sealed class LevelAudioBridge
 
     private Node? _director;
     private bool _warnedMissing;
+    // r46: banks created through this bridge; freed when the owning scene leaves the tree.
+    private readonly List<AudioDirector.FoleyBank> _ownedBanks = new();
+    private readonly Node? _sceneOwner;
 
     // The level's intro.music may ask for a preview fade before READY SET PLANT.
     // When readySetPlant.enabled=true, hold that stop and flush it on the level's
@@ -42,9 +45,29 @@ public sealed class LevelAudioBridge
 
     public LevelAudioBridge(Node sceneOwner)
     {
+        _sceneOwner = sceneOwner;
         _director = sceneOwner.GetNodeOrNull<Node>("/root/AudioDirector");
         if (_director == null)
             GD.PushWarning("LEVEL audio: /root/AudioDirector not found; music/sfx calls are recorded but silent");
+        // r46: LevelScene is replaced on restart/exit; release this bridge's per-board Foley
+        // players then instead of leaving a dead bank attached to the autoload forever.
+        sceneOwner.TreeExiting += OnSceneOwnerTreeExiting;
+    }
+
+    private void OnSceneOwnerTreeExiting() => ReleaseFoleyBank();
+
+    /// <summary>r46: free every Foley bank created by this bridge (idempotent).</summary>
+    public void ReleaseFoleyBank()
+    {
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+        {
+            foreach (var bank in _ownedBanks)
+                audio.ReleaseFoleyBank(bank);
+        }
+        _ownedBanks.Clear();
+        _foleyBank = null;
+        if (_sceneOwner is not null && GodotObject.IsInstanceValid(_sceneOwner))
+            _sceneOwner.TreeExiting -= OnSceneOwnerTreeExiting;
     }
 
     public bool Available => _director != null;
@@ -207,14 +230,26 @@ public sealed class LevelAudioBridge
         _boardRng = rng ?? throw new ArgumentNullException(nameof(rng));
         _boardUpdateCount = updateCount ?? throw new ArgumentNullException(nameof(updateCount));
         _foleyBank = (_director as AudioDirector)?.NewFoleyBank();
+        if (_foleyBank != null) _ownedBanks.Add(_foleyBank);
     }
 
     /// <summary>
-    /// r45: resume replay silent-output switch. LevelRuntime sets true for the deferred
+    /// r45/r46: resume replay silent-output switch. LevelRuntime sets true for the deferred
     /// startup/replay window and false once the resumed runtime is live again. Muted Foley
-    /// voices stay in this runtime's bank so guard/slot state continues seamlessly.
+    /// requests still occupy their tick-scheduled bank slots (no Godot stream is started),
+    /// so guard/slot state continues seamlessly without depending on wall-clock playback.
     /// </summary>
     public void SetOutputSilent(bool silent) => _silentOutput = silent;
+
+    /// <summary>
+    /// r46: tick-scheduled StopFoley for this runtime's bank (FOLEY_DIGGER at SodEndTick).
+    /// Called in both audible play and silent replay so the slot schedule ends identically.
+    /// </summary>
+    public void StopFoleyCue(string cue)
+    {
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+            audio.StopFoleyCue(cue, _foleyBank, _boardUpdateCount?.Invoke() ?? 0);
+    }
 
     public void PlaySfxPersistent(string id, float volumeDb)
     {

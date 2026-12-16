@@ -56,6 +56,50 @@ public static class FoleyRules
     /// <summary>Original 10 cs guard: (mUpdateCount - startTime) &lt; 10 blocks (0x515004..0x515007).</summary>
     public const int SameTypeGuardUpdates = 10;
 
+    /// <summary>r46: wall-clock independent Foley lifetime clock (original update count is 100 Hz).</summary>
+    public const int UpdatesPerSecond = 100;
+
+    /// <summary>
+    /// r46: deterministic lifetime of one accepted Foley instance in 100 Hz updates.
+    /// Original SDLSoundInstance is released on its own playback end (refcount -> 0).
+    /// Godot's AudioStreamPlayer.Playing follows wall clock, while a synchronous resume
+    /// replay fast-forwards thousands of updates in milliseconds, so slot release must be
+    /// scheduled from clip length and pitch in the SAME 100 Hz update count as the guard.
+    /// Lifetime = ceil(clipSeconds / pitchScale * 100): the first update at/after real
+    /// playback end. Always at least one update. Loop rows never expire by this value;
+    /// they stay active until the original StopFoley point (FOLEY_DIGGER -> SodEndTick).
+    /// </summary>
+    public static int VoiceLifeUpdates(double clipSeconds, float pitchScale)
+    {
+        if (!(clipSeconds > 0d) || !(pitchScale > 0f)) return 1;
+        var updates = Math.Ceiling(clipSeconds / pitchScale * UpdatesPerSecond - 1e-9);
+        if (double.IsNaN(updates) || updates < 1d) return 1;
+        if (updates >= int.MaxValue) return int.MaxValue;
+        return (int)updates;
+    }
+
+    /// <summary>r46: expiry in the same update count; loop rows stay live until StopFoley.</summary>
+    public static long SlotExpiresAt(int startUpdate, int lifetimeUpdates, bool loop) =>
+        loop ? long.MaxValue : (long)startUpdate + Math.Max(1, lifetimeUpdates);
+
+    /// <summary>r46: tick-scheduled slot liveness (Active means updateCount &lt; expiry for non-loop; loop until stopped).</summary>
+    public static bool IsSlotLive(int updateCount, long expiresAtTick, bool looping) =>
+        looping || updateCount < expiresAtTick;
+
+    /// <summary>
+    /// r46: local PvzpFoley::ApplyMusicVolume (0x515460) for FOLEYFLAGS_USES_MUSIC_VOLUME
+    /// rows (only FOLEY_WINMUSIC 0x3B flags 0x08 in the modelled catalog). The original
+    /// sets the sample volume to mMusicVolume / mSfxVolume because the SFX channel then
+    /// applies mSfxVolume, so the audible result equals the Music volume. It checks
+    /// mSfxVolume against 1e-6 and uses volume 0 below that. Godot's Sfx bus is already
+    /// scaled by SfxVolume, so this per-voice dB gives the same effective gain.
+    /// </summary>
+    public static float UsesMusicVolumeDb(float musicVolume, float sfxVolume)
+    {
+        if (!(sfxVolume >= 1e-6f) || !(musicVolume > 0f)) return -80f;
+        return MathF.Max(-80f, 20f * MathF.Log10(musicVolume / sfxVolume));
+    }
+
     /// <summary>
     /// Local 0x514fe0 HasFoleyPlayedTooRecently: any Active slot of this Foley type whose
     /// signed (updateCount - StartUpdate) is &lt; 10 blocks non-loop playback.

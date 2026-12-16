@@ -74,6 +74,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private bool _battleMusicStarted;
     private bool _readyCuePlayed;
     private bool _sodFoleyPlayed;
+    private bool _sodFoleyStopped;
     private string _houseLabel = string.Empty;
     // r41: seed choosing is a CutScene freeze checkpoint (source-r41 / critic B01).
     // Intro holds the street-preview camera at TimelineTick=4250 while Phase==Chooser;
@@ -1034,6 +1035,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (!string.IsNullOrWhiteSpace(foley))
                 Audio.PlayCue("foley_digger");
             GD.Print($"LEVEL sod start tick={TimelineTick} foley={foley}");
+        }
+        // r46: CutScene::TimeRollSodEnd -> StopFoley(FOLEY_DIGGER 0x21). FOLEYFLAGS_LOOP keeps
+        // the slot active for the whole roll; end it in this same 100 Hz timeline on both real
+        // play and silent replay so the tick schedule never depends on wall-clock playback.
+        if (_sodFoleyPlayed && !_sodFoleyStopped && TimelineTick >= SodEndTick)
+        {
+            _sodFoleyStopped = true;
+            Audio.StopFoleyCue("foley_digger");
+            GD.Print($"LEVEL sod end tick={TimelineTick} foley_digger stop");
         }
     }
 

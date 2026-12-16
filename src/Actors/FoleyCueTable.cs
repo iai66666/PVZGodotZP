@@ -13,7 +13,8 @@ namespace PVZGodotZP.Actors;
 public sealed class FoleyCueSpec
 {
     public FoleyCueSpec(int foleyType, string[] candidates, float pitchRange,
-        bool pitchBeforeCore = true, bool loop = false, bool oneAtATime = false)
+        bool pitchBeforeCore = true, bool loop = false, bool oneAtATime = false,
+        bool usesMusicVolume = false)
     {
         FoleyType = foleyType;
         Candidates = candidates;
@@ -21,6 +22,7 @@ public sealed class FoleyCueSpec
         PitchBeforeCore = pitchBeforeCore;
         Loop = loop;
         OneAtATime = oneAtATime;
+        UsesMusicVolume = usesMusicVolume;
     }
 
     /// <summary>Local FoleyType id (= table index). Voice pools and the 10-update guard are per type.</summary>
@@ -35,6 +37,8 @@ public sealed class FoleyCueSpec
     public bool Loop { get; }
     /// <summary>FOLEYFLAGS_ONE_AT_A_TIME (bit 1): an existing live instance only refreshes start time, no Rand(N).</summary>
     public bool OneAtATime { get; }
+    /// <summary>FOLEYFLAGS_USES_MUSIC_VOLUME (bit 3, 0x08): sample gain follows MusicVolume/SfxVolume (0x515460).</summary>
+    public bool UsesMusicVolume { get; }
     public int VariantCount => Candidates.Length;
 }
 
@@ -86,7 +90,9 @@ public static class FoleyCueTable
     public const int Juicy = 65;
     public const int NewspaperRip = 67;
     public const int LowGroan = 70;
+    public const int Grassstep = 74;
     public const int Shovel = 75;
+    public const int PoleVault = 78;
     public const int DirtRise = 80;
     public const int Scream = 85;
     public const int FinalFanfare = 101;
@@ -121,6 +127,11 @@ public static class FoleyCueTable
         ["shovel"] = new(Shovel, new[] { "shovel.ogg" }, 5f),                           // 0x4B FOLEY_SHOVEL
         ["use_shovel"] = new(UseShovel, new[] { "plant2.ogg" }, 0f),                    // 0x08 FOLEY_USE_SHOVEL
         ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true), // 0x21 FOLEY_DIGGER flags 0x07
+        // r46 / R45A-02: pole-vaulter anim_jump timed-event Foley (local 0x526086/0x5260f3).
+        // Table rows 74/78: pitchRange 2.0/5.0, flags 0, one candidate each. Both call
+        // PlayFoleyPitch after a caller RandFloat(pitchRange) and consume Rand(1) when accepted.
+        ["grassstep"] = new(Grassstep, new[] { "grassstep.ogg" }, 2f),                  // 0x4A FOLEY_GRASSSTEP
+        ["polevault"] = new(PoleVault, new[] { "polevault.ogg" }, 5f),                  // 0x4E FOLEY_POLEVAULT
 
         // --- zombie ambience / appear / death Foley ---
         ["zombie_groan"] = new(Groan, GroanFiles, 0f, pitchBeforeCore: false),           // 0x0B PlayFoleyPitch(GROAN,0)
@@ -147,7 +158,7 @@ public static class FoleyCueTable
         ["coin_collected"] = new(Coin, new[] { "coin.ogg" }, 10f),                      // 0x1F FOLEY_COIN
         ["newspaper_rip"] = new(NewspaperRip, new[] { "newspaper_rip.ogg" }, -2f),      // 0x43 FOLEY_NEWSPAPER_RIP
         ["mower"] = new(LawnMower, new[] { "lawnmower.ogg" }, 10f),                     // 0x02 FOLEY_LAWNMOWER
-        ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f),                          // 0x3B FOLEY_WINMUSIC (USES_MUSIC_VOLUME flag only)
+        ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f, usesMusicVolume: true),  // 0x3B FOLEY_WINMUSIC flags 0x08 USES_MUSIC_VOLUME
         ["finalfanfare"] = new(FinalFanfare, new[] { "finalfanfare.ogg" }, 0f),         // 0x65 FOLEY_FINAL_FANFARE
     };
 

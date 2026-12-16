@@ -70,6 +70,69 @@ public class FoleyR45Tests
     }
 
     [Fact]
+    public void Catalog_VaultJumpRows_MatchLocalFoleyTable_AndDrawPitchThenRand1()
+    {
+        // r46 / R45A-02: local Foley table rows 0x4A/0x4E (r10_cn.exe 0x69fad0) have
+        // pitchRange 2.0/5.0, flags 0, and one candidate each; UpdateZombiePolevaulter
+        // 0x526075/0x5260e2 draws RandFloat(range) before PlayFoleyPitch 0x515020.
+        var grass = FoleyCueTable.Get("grassstep");
+        Assert.Equal(0x4A, grass.FoleyType);
+        Assert.Equal(2f, grass.PitchRange);
+        Assert.Equal(new[] { "grassstep.ogg" }, grass.Candidates);
+        Assert.True(grass.PitchBeforeCore);
+        Assert.False(grass.Loop);
+        Assert.False(grass.OneAtATime);
+
+        var pole = FoleyCueTable.Get("polevault");
+        Assert.Equal(0x4E, pole.FoleyType);
+        Assert.Equal(5f, pole.PitchRange);
+        Assert.Equal(new[] { "polevault.ogg" }, pole.Candidates);
+        Assert.True(pole.PitchBeforeCore);
+        Assert.False(pole.Loop);
+        Assert.False(pole.OneAtATime);
+
+        foreach (var (cue, range) in new[] { ("grassstep", 2f), ("polevault", 5f) })
+        {
+            var spec = FoleyCueTable.Get(cue);
+            var rng = new Mt19937(0x46A000u + (uint)spec.FoleyType);
+            var reference = new Mt19937(0x46A000u + (uint)spec.FoleyType);
+            var pitch = (float)(reference.NextUInt31() / 2147483647.0 * range);
+            var variant = reference.NextBelow(1); // accepted core still consumes Rand(1)
+            var attempt = FoleyRules.Plan(rng, 7000, Array.Empty<FoleyVoiceState>(), spec.VariantCount, spec.PitchRange, true);
+            Assert.True(attempt.Accepted);
+            Assert.True(attempt.PitchDrawn);
+            Assert.Equal(pitch, attempt.PitchSemitones);
+            Assert.True(attempt.VariantDrawn);
+            Assert.Equal(variant, attempt.VariantIndex);
+            Assert.Equal(0, attempt.SlotIndex);
+            Assert.Equal(reference.NextUInt32(), rng.NextUInt32());
+            Assert.True(FoleyRules.PitchScale(pitch) >= 1f);
+        }
+
+        // Guard blocks only the candidate: the second same-type request inside 9 updates
+        // still paid its wrapper pitch; delta 10 admits Rand(1) into the next free slot.
+        var voices = new List<FoleyVoiceState> { new(true, 7100) };
+        var blockedRng = new Mt19937(0x46A101u);
+        var blockedRef = new Mt19937(0x46A101u);
+        var expectedBlockedPitch = (float)(blockedRef.NextUInt31() / 2147483647.0 * 5.0);
+        var blocked = FoleyRules.Plan(blockedRng, 7109, voices, 1, 5f, true);
+        Assert.False(blocked.Accepted);
+        Assert.True(blocked.PitchDrawn);
+        Assert.Equal(expectedBlockedPitch, blocked.PitchSemitones);
+        Assert.False(blocked.VariantDrawn);
+        Assert.Equal(blockedRef.NextUInt32(), blockedRng.NextUInt32());
+        var admittedRng = new Mt19937(0x46A102u);
+        var admittedRef = new Mt19937(0x46A102u);
+        var p2 = (float)(admittedRef.NextUInt31() / 2147483647.0 * 5.0);
+        _ = admittedRef.NextBelow(1);
+        var admitted = FoleyRules.Plan(admittedRng, 7110, voices, 1, 5f, true);
+        Assert.True(admitted.Accepted);
+        Assert.Equal(p2, admitted.PitchSemitones);
+        Assert.Equal(1, admitted.SlotIndex);
+        Assert.Equal(admittedRef.NextUInt32(), admittedRng.NextUInt32());
+    }
+
+    [Fact]
     public void Catalog_DiggerRow_IsLoopAndOneAtATime_NonFoleySamplesAbsent()
     {
         var digger = FoleyCueTable.Get("foley_digger");

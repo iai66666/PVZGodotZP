@@ -114,12 +114,16 @@ public static class MenuAudio
     {
         MenuSettings.MusicVolume = Mathf.Clamp(value, 0f, 1f);
         SetBusVolume(MusicBus, MenuSettings.MusicVolume);
+        // r46: FOLEY_WINMUSIC (flags 0x08) follows MusicVolume at fixed Sfx gain (0x515460).
+        AudioDirector.Instance?.RefreshMusicVolumeFoleys();
     }
 
     public static void SetSfxVolume(float value)
     {
         MenuSettings.SfxVolume = Mathf.Clamp(value, 0f, 1f);
         SetBusVolume(SfxBus, MenuSettings.SfxVolume);
+        // r46: USES_MUSIC_VOLUME rows compensate the Sfx bus with MusicVolume/SfxVolume.
+        AudioDirector.Instance?.RefreshMusicVolumeFoleys();
     }
 
     public static void SetBusVolume(string bus, float linear)

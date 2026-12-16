@@ -874,6 +874,14 @@ public sealed class WalkerComponent : IActorComponent
         {
             if (_vault?.Spec is { } vaultSpec)
             {
+                // r46 / R45A-02: local UpdateZombiePolevaulter 0x526038..0x5260fd. The anim_jump
+                // body reanim was advanced by the end of the previous 100 Hz tick; this tick
+                // tests its [mLastFrameTime, mAnimTime) interval for the data-declared timed cues
+                // (Z_05: 0.2 -> grassstep, 0.4 -> polevault) before movement/landing. Both cues
+                // reach the host synchronously, so their wrapper pitch + accepted variant draws
+                // precede the loop-end StartWalkAnim rolls in the shared board RNG stream.
+                AdvanceJumpReanim(actor, vaultSpec);
+                EmitJumpTimedCues(actor, vaultSpec, context);
                 // Zombie::UpdateZombieWalking uses aSpeed=mVelX and mPosX -= aSpeed during IN_VAULT.
                 actor.X -= actor.VaultSpeed;
                 actor.Y = context.Host.GetRowY(actor.Row);
@@ -1012,6 +1020,11 @@ public sealed class WalkerComponent : IActorComponent
                 actor.Phase = ActorPhase.Vaulting;
                 actor.VaultDurationTicks = vaultSpec.JumpDurationTicks;
                 actor.VaultElapsedTicks = 0;
+                // r46 / R45A-02: PlayZombieReanim(anim_jump, PLAY_ONCE_AND_HOLD, 20, 24fps)
+                // resets mAnimTime=0 / mLastFrameTime=-1; end-of-tick UpdateReanim supplies
+                // the first step before the next Vaulting tick checks timed cues.
+                actor.VaultAnimTime = 0f;
+                actor.VaultAnimLastTime = -1f;
                 actor.VaultTicks = vaultSpec.JumpDurationTicks;
                 var jumpDistance = MathF.Truncate(actor.X) - plant.X - vaultSpec.JumpDistanceOffsetX;
                 var duration = vaultSpec.JumpFrameCount * 100f / MathF.Max(1f, vaultSpec.JumpRateFps);
@@ -1105,6 +1118,51 @@ public sealed class WalkerComponent : IActorComponent
             context.Host.ReportActorEvent(new ActorEvent(
                 ActorEventType.ChewParticle, food.Handle, food.ActorId, actor.Handle, 0, 0, 0,
                 actor.X + feedback.EmitterOffsetX, actor.Y + feedback.EmitterOffsetY));
+        }
+    }
+
+    /// <summary>
+    /// Reanimation::Update 0x471BC0: mLastFrameTime = current mAnimTime, then
+    /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
+    /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
+    /// </summary>
+    private static void AdvanceJumpReanim(ActorInstance actor, VaultDefinition vault)
+    {
+        if (!float.IsFinite(vault.JumpRateFps) || vault.JumpRateFps <= 0f)
+            return;
+        var frames = Math.Max(1, vault.JumpFrameCount);
+        // PLAY_ONCE_AND_HOLD: float32 accumulation clamps at 1.0 (mLoopCount becomes 1);
+        // it never wraps. 0.2 fires on the 36th Vaulting tick, 0.4 on the 72nd for Z_05.
+        var step = vault.JumpRateFps * 0.01f / frames;
+        actor.VaultAnimLastTime = actor.VaultAnimTime;
+        var next = actor.VaultAnimTime + step;
+        actor.VaultAnimTime = next > 1f ? 1f : next;
+    }
+
+    /// <summary>
+    /// r46 / R45A-02: local UpdateZombiePolevaulter checks Reanimation::ShouldTriggerTimedEvent
+    /// (0x473b70) at 0x526038 for 0.2 (FOLEY_GRASSSTEP 0x4A) and at 0x5260a5 for 0.4
+    /// (FOLEY_POLEVAULT 0x4E). The helper requires mLastFrameTime > 0 / positive rate and
+    /// uses the normal half-open interval [mLastFrameTime, mAnimTime). Timings and cue names
+    /// come only from VaultDefinition.TimedCues; the walker keys nothing off actor/legacy/level ids.
+    /// </summary>
+    private static void EmitJumpTimedCues(ActorInstance actor, VaultDefinition vault, ActorContext context)
+    {
+        if (vault.TimedCues is not { Count: > 0 } cues)
+            return;
+        if (actor.VaultAnimLastTime <= 0f || !(vault.JumpRateFps > 0f))
+            return;
+        var last = actor.VaultAnimLastTime;
+        var current = actor.VaultAnimTime;
+        foreach (var timed in cues)
+        {
+            if (timed is null || string.IsNullOrWhiteSpace(timed.Cue))
+                continue;
+            var fired = current >= last
+                ? timed.Time >= last && timed.Time < current
+                : timed.Time >= last || timed.Time < current;
+            if (fired)
+                context.Cue(timed.Cue);
         }
     }
 

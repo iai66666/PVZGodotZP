@@ -591,6 +591,25 @@ public sealed class ActorCatalog
                 if (post.EndFrame - post.StartFrame + 1 != post.FrameCount)
                     errors.Add($"{actor.Id} vault.postVaultWalk start/end/frameCount are inconsistent.");
             }
+            if (vault.TimedCues is { Count: > 0 } timedCues)
+            {
+                var previousTime = 0f;
+                foreach (var timedCue in timedCues)
+                {
+                    if (timedCue is null)
+                    {
+                        errors.Add($"{actor.Id} vault.timedCues entries must not be null.");
+                        continue;
+                    }
+                    if (!float.IsFinite(timedCue.Time) || timedCue.Time <= 0f || timedCue.Time >= 1f)
+                        errors.Add($"{actor.Id} vault.timedCues time must be in (0,1); got {timedCue.Time}.");
+                    if (timedCue.Time <= previousTime)
+                        errors.Add($"{actor.Id} vault.timedCues must be sorted by strictly increasing time.");
+                    if (string.IsNullOrWhiteSpace(timedCue.Cue))
+                        errors.Add($"{actor.Id} vault.timedCues requires a non-empty cue name.");
+                    previousTime = timedCue.Time;
+                }
+            }
         }
 
         if (actor.MowerSquash is { } mower)
