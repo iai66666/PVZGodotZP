@@ -5,6 +5,9 @@
   "area": 1,
   "sub": 10,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": true
+  },
   "terrain": {
     "kind": "day",
     "rows": 5,

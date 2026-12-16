@@ -101,6 +101,15 @@ public partial class ReanimPlayer : Node2D
     public float Cursor => _cursor;
 
     /// <summary>
+    /// Source Reanimation::mAnimTime for a PLAY_ONCE clip: cursor / frameCount, clamped to
+    /// 0..1. Plant::DrawShadow's growing Sun-shroom shadow reads the body reanim's mAnimTime,
+    /// so one 100 Hz Advance(0.01) at its configured 12 fps adds 12 * .01 / 12 = .01.
+    /// </summary>
+    public float SourceAnimTime => _animation is null || _animation.FrameCount <= 0
+        ? 0f
+        : Mathf.Clamp(_cursor / _animation.FrameCount, 0f, 1f);
+
+    /// <summary>
     /// Bumped whenever <see cref="Play"/> (re)starts a clip. State-driven sprites use it
     /// to notice an external forced replay (the preview spawn path forces PlayBody once)
     /// and restore their chosen variant, rate and random start instead of losing them.

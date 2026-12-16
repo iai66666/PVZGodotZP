@@ -40,7 +40,14 @@ public enum GroundShadowKind
 /// </summary>
 public partial class GroundShadowLayer : Node2D
 {
+    /// <summary>IMAGE_PLANTSHADOW for zombie ground shadows on ordinary daytime boards.</summary>
     public Texture2D? PlantShadow { get; set; }
+    /// <summary>IMAGE_PLANTSHADOW2 selected for zombie shadows when StageIsNight is true.</summary>
+    public Texture2D? NightPlantShadow { get; set; }
+    /// <summary>Original Board::StageIsNight (project terrain: Night/Fog), supplied by the bridge.</summary>
+    public bool StageIsNight { get; set; }
+    /// <summary>Active zombie-shadow cel; nights use NightPlantShadow, with day as a missing-asset fallback.</summary>
+    public Texture2D? ActiveZombieShadow => StageIsNight && NightPlantShadow is not null ? NightPlantShadow : PlantShadow;
     public Texture2D? PeaShadow { get; set; }
     public Func<IReadOnlyList<GroundShadowItem>>? Source { get; set; }
 
@@ -54,14 +61,15 @@ public partial class GroundShadowLayer : Node2D
     {
         if (Source is null)
             return;
+        var zombieShadow = ActiveZombieShadow;
         foreach (var item in Source())
         {
             switch (item.Kind)
             {
                 case GroundShadowKind.Zombie:
-                    if (PlantShadow is null)
+                    if (zombieShadow is null)
                         continue;
-                    DrawTopLeft(PlantShadow, item);
+                    DrawTopLeft(zombieShadow, item);
                     break;
                 case GroundShadowKind.Pea:
                 case GroundShadowKind.SnowPea:

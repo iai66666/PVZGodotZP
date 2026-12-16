@@ -20,6 +20,9 @@ namespace PVZGodotZP.Dev;
 /// top-left = source offset + (0,+3): generic (-3,54), Chomper (-21,60). Body
 /// scale/offset (P_05 0.8 at +12,+12) is inverse-compensated and animations never
 /// move the sibling ActorShadow. No production plant/level ids are consulted.
+/// r56: expectations now use the full data-driven Plant::DrawShadow table (night cel,
+/// Puff .5, Fume 1.3, Sun small/growing/big stage multiplier) instead of the old
+/// r41 eight-plant snapshot. NightShadowR56Probe covers the StageIsNight + render path.
 ///
 /// Run checks:
 ///   Godot_v4.8-stable_mono_win64_console.exe --headless --path . res://src/Dev/ShadowR41Probe.tscn
@@ -169,13 +172,22 @@ public partial class ShadowR41Probe : Node2D
             var effectiveOrigin = EffectiveTopLeft(sprite, shadow);
             var effectiveScale = EffectiveScale(sprite, shadow);
             var expectedOrigin = new Vector2(spec.OffsetX, spec.OffsetY);
-            var expectedScale = new Vector2(spec.ScaleX, spec.ScaleY);
-            Check($"{id} sprite.Position+Scale*shadow.Position == spec.Offset {V(expectedOrigin)} and effective scale {V(expectedScale)}",
+            var stageFactor = spec.ScaleFactorFor(actor.State.State, body.SourceAnimTime);
+            var expectedScale = new Vector2(spec.ScaleX, spec.ScaleY) * stageFactor;
+            Check($"{id} sprite.Position+Scale*shadow.Position == spec.Offset {V(expectedOrigin)} and effective scale {V(expectedScale)} (stage x{stageFactor:0.###})",
                 Near(effectiveOrigin, expectedOrigin) && Near(effectiveScale, expectedScale),
                 $"spritePos={V(sprite.Position)} spriteScale={V(sprite.Scale)} shadowPos={V(shadow.Position)} shadowScale={V(shadow.ShadowScale)} effectivePos={V(effectiveOrigin)} effectiveScale={V(effectiveScale)}");
 
-            // Data contract: source top-left + the rowY-3 plant origin correction (test-only ID branch).
-            var sourceExpected = id == "CHOMPER" ? new Vector2(-21f, 60f) : new Vector2(-3f, 54f);
+            // Data contract: source Plant::DrawShadow special offsets + the rowY-3 plant origin correction.
+            var sourceExpected = id switch
+            {
+                "CHOMPER" => new Vector2(-21f, 60f),
+                "SUN_SHROOM" => new Vector2(-3f, 45f),
+                "PUFF_SHROOM" => new Vector2(-3f, 45f),
+                "FUME_SHROOM" => new Vector2(-3f, 50f),
+                "SCAREDY_SHROOM" => new Vector2(-9f, 58f),
+                _ => new Vector2(-3f, 54f),
+            };
             Check($"{id} actor-local top-left is source+origin(+3Y): expected {V(sourceExpected)}",
                 Near(expectedOrigin, sourceExpected),
                 $"spec=({spec.OffsetX},{spec.OffsetY}) expected={V(sourceExpected)}");
@@ -268,8 +280,8 @@ public partial class ShadowR41Probe : Node2D
             }
         }
 
-        Check("catalog-scanned all shadowed plants: Pea/Sunflower/Chomper/PotatoMine all exercised",
-            shadowed.Count == 8 && sawPea && sawSunflower && sawChomper && sawMine,
+        Check("catalog-scanned all 15 DrawShadow plants incl. Puff; Pea/Sunflower/Chomper/PotatoMine exercised",
+            shadowed.Count == 15 && sawPea && sawSunflower && sawChomper && sawMine,
             $"shadowedPlants={shadowed.Count} pea={sawPea} sunflower={sawSunflower} chomper={sawChomper} mine={sawMine}");
     }
 

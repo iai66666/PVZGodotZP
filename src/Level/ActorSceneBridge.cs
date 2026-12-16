@@ -66,11 +66,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         if (_entityLayer?.GetParent() is not { } entityRoot)
             return;
         entityRoot.GetNodeOrNull<GroundShadowLayer>("GroundShadowLayer")?.QueueFree();
+        var terrain = (_host?.Layout ?? new BoardLayout(TerrainKind.Day, 5)).Terrain;
         _groundShadows = new GroundShadowLayer
         {
             Name = "GroundShadowLayer",
             ZIndex = -3,
             PlantShadow = _assets.Texture("plantshadow.png"),
+            NightPlantShadow = _assets.Texture("plantshadow2.png"),
+            StageIsNight = BoardGeometry.StageIsNight(terrain),
             PeaShadow = _assets.Texture("pea_shadows.png"),
             Source = BuildGroundShadowItems,
         };
@@ -313,7 +316,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     // IActorHost -----------------------------------------------------------------
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
-    public bool IsNight => _host?.Layout.Terrain is TerrainKind.Night or TerrainKind.Fog;
+    public bool IsNight => _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
     public int RowCount => _host?.Layout.Rows ?? 5;
 

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
+using PVZGodotZP.Level;
 using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
@@ -9,9 +10,11 @@ namespace PVZGodotZP.Core.Tests;
 /// r41 B14 + F-03: completion.finishesAdventure is generic level data (no level-id branch).
 /// Only the final adventure level (5-10, ordinal 50 = original FINAL_LEVEL) opts in; 1-10
 /// only advances to 2-1 and must not mark a completed adventure. Loading is strict and the
-/// field is v3-only. The default product seed-chooser policy (unlock-count) is deliberately
-/// NOT changed: AdventureFinished only feeds RetailSeedsAvailable and the opt-in first-time
-/// replay rule.
+/// field is v3-only. r56 F-05: v3 schema/completion metadata does NOT grant LevelScene
+/// execution; 5-10 must explicitly keep capabilities.levelScene=false so it stays pending
+/// until Roof/Boss exist, while the completion metadata and settlement semantics remain.
+/// The default product seed-chooser policy (unlock-count) is deliberately NOT changed:
+/// AdventureFinished only feeds RetailSeedsAvailable and the opt-in first-time replay rule.
 /// </summary>
 public class AdventureCompletionR41Tests
 {
@@ -38,8 +41,35 @@ public class AdventureCompletionR41Tests
 
         var final = data.GetLevel(50).Definition;
         Assert.Equal("5-10", final.Id);
-        Assert.Equal(3, final.SchemaVersion); // completion is v3-only; schemaVersion is the only migration needed.
+        Assert.Equal(3, final.SchemaVersion); // completion metadata is v3 shape; routing is a separate capability.
         Assert.True(final.Completion?.FinishesAdventure == true);
+        Assert.True(final.Capabilities is { LevelScene: false });
+        Assert.False(LevelSceneRoute.IsImplemented(final, data));
+        Assert.True(LevelSceneRoute.IsPendingMigration(final, data));
+        var routeReason = LevelSceneRoute.GetUnsupportedReason(final, data);
+        Assert.NotNull(routeReason);
+        Assert.Contains("capabilities.levelScene", routeReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MetadataOnlyV3Completion_LoadsAndInterpretsButIsNotRouted()
+    {
+        using var temp = new TempDirectory();
+        var level = LevelJsonTestHelper.DefaultV3Level(index: 142, id: "synthetic-completion-metadata-only", area: 9, sub: 6);
+        level["capabilities"] = new JsonObject { ["levelScene"] = false };
+        level["completion"] = new JsonObject { ["finishesAdventure"] = true };
+        var path = LevelJsonTestHelper.WriteFile(level, temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+        var loaded = Assert.Single(data.Levels, candidate => candidate.Id == "synthetic-completion-metadata-only");
+
+        Assert.Equal(3, loaded.Definition.SchemaVersion);
+        Assert.True(loaded.Definition.Completion?.FinishesAdventure == true);
+        Assert.True(loaded.Definition.Capabilities is { LevelScene: false });
+        var plan = LevelInterpreter.Interpret(loaded.Definition, data);
+        Assert.Equal(142, plan.Index);
+        Assert.False(LevelSceneRoute.IsImplemented(loaded.Definition, data));
+        Assert.True(LevelSceneRoute.IsPendingMigration(loaded.Definition, data));
     }
 
     [Fact]
@@ -65,6 +95,36 @@ public class AdventureCompletionR41Tests
         Assert.Equal(20261325u, staleSeed);
         var stalePlaced = GravePlacementRules.Place(plan21.Graves, plan21.Rows, new Mt19937(staleSeed), new Mt19937(boardSeed));
         Assert.Equal(new[] { (6, 0), (7, 0), (8, 4), (8, 0) }, stalePlaced.Select(grave => (grave.Column, grave.Row)).ToArray());
+    }
+
+    [Fact]
+    public void NaturalNewProfileChain_After110And21_NeverSkipsPending31Into510()
+    {
+        var data = Data;
+        // A natural fresh adventure is unfinished after 1-10 and resumes at ordinal 11 (2-1).
+        var after110Ordinal = 11;
+        Assert.Equal("2-1", data.GetLevel(after110Ordinal).Id);
+        Assert.False(data.GetLevel(10).Definition.Completion?.FinishesAdventure == true);
+
+        // Follow the data's nextLevel chain from that saved ordinal until the first level
+        // without an executable LevelScene capability. No jump over it into 5-10 exists.
+        var ordinal = after110Ordinal;
+        var visited = new List<string>();
+        while (LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data))
+        {
+            var definition = data.GetLevel(ordinal).Definition;
+            visited.Add(definition.Id);
+            Assert.False(string.IsNullOrWhiteSpace(definition.NextLevel));
+            ordinal = data.GetLevel(ordinal + 1).Index;
+            Assert.Equal(data.GetLevel(ordinal - 1).Definition.NextLevel, data.GetLevel(ordinal).Id);
+        }
+
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10" }, visited.ToArray());
+        Assert.Equal(21, ordinal);
+        Assert.Equal("3-1", data.GetLevel(ordinal).Id);
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented("5-10", data));
+        Assert.NotEqual("5-10", data.GetLevel(ordinal).Id);
     }
 
     [Fact]

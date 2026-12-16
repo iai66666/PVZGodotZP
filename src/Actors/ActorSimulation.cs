@@ -91,6 +91,15 @@ public static class ActorSimulation
             actor.AddComponent(component);
         }
 
+        // r56 / O-01: PlantInitialize 0x45db60 (GOTY Plant.cpp:168) draws the body re-anim
+        // rate RandRangeFloat(10,15) for every in-play plant BEFORE the launch-counter and
+        // switch/PlayFoley draws that components execute in OnSpawn. States whose data
+        // declares a randomized StateAnimations rate range (Sun-shroom / Scaredy idle 10..15)
+        // consume that one shared token here; state transitions roll at their own ticks.
+        // Seed-packet / ghost previews are not Plant objects in the original and stay silent.
+        if (actor.IsPlant && !isPreview)
+            PlantAnimationRates.RollStateRangeOnEnter(actor, actor.State, host.Rng);
+
         foreach (var component in created)
             component.OnSpawn(actor, context);
 
@@ -185,6 +194,11 @@ public static class ActorSimulation
         }
         foreach (var component in actor.Components)
             component.Tick(actor, context);
+
+        // Plant::Animate (after UpdateAbilities -> component ticks): AnimateNuts' eaten
+        // slowdown and its shared-RNG resume roll (GOTY Plant.cpp:3143-3154 / 0x464480).
+        if (actor.IsPlant)
+            PlantAnimationRates.TickAnimateNuts(actor, host);
 
         // Zombie::UpdatePlaying @0x52B4D0..0x52B551 (local 1.0.0.1051): after the
         // normal updates, a headless zombie rolls global Rand(5) once per 100Hz tick;

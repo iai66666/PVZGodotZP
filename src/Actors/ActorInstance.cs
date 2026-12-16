@@ -321,6 +321,18 @@ public sealed partial class ActorInstance
     public bool IdleChosen { get; set; }
     public bool IdleSeeked { get; set; }
 
+    // r56 / O-01: plant body-reanim rates that originally came from shared board RNG
+    // (PlantInitialize mAnimRate, UpdateSunShroom/UpdatePotato/UpdateScaredyShroom/AnimateNuts
+    // re-rolls). Rolled by PlantAnimationRates inside the simulation; PlantActor only reads.
+    // StateAnimationRateFps is the rolled rate for StateAnimationRateState; -1 means the
+    // original PlayIdleAnim(definition FPS) sentinel (Scaredy after its shooting clip).
+    public float StateAnimationRateFps { get; set; } = -1f;
+    public int StateAnimationRateState { get; set; } = -1;
+    public float FuseAnimationRateFps { get; set; }
+    public float MineArmedRateFps { get; set; }
+    /// <summary>Wall-nut-family AnimateNuts idle rate: -1 = not rolled yet, 0.1 while eaten, 10..15 after resume.</summary>
+    public float PlantIdleRateFps { get; set; } = -1f;
+
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
@@ -406,6 +418,11 @@ public sealed partial class ActorInstance
         IdleStartNormalized = 0f;
         IdleChosen = false;
         IdleSeeked = false;
+        StateAnimationRateFps = -1f;
+        StateAnimationRateState = -1;
+        FuseAnimationRateFps = 0f;
+        MineArmedRateFps = 0f;
+        PlantIdleRateFps = -1f;
         ArmDropped = false;
         HeadDropped = false;
         ArmDropPending = false;

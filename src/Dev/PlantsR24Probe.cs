@@ -128,8 +128,11 @@ public partial class PlantsR24Probe : Node2D
             // resources.xml: DIRTSMALL path="dirtsmall" cols="8" rows="2" (40x40 cels).
             ["IMAGE_DIRTSMALL"] = ("images/dirtsmall.png", 8, 2, 320, 80),
         };
-        Check("particle image table has 9 original texture sheets (4 r24 + 5 potato mine)",
-            particles.Images.Count == expected.Count);
+        // r56 oracle upkeep: later rounds (r39/r54) legitimately added night/ice/doom particle
+        // sheets (particles.json HEAD has 18). This r24 block owns the 9 below; keep validating
+        // those entries instead of pinning the global count to the r24-era total of 9.
+        Check($"particle image table still contains the 9 r24/potato texture sheets (now {particles.Images.Count} total incl. later rounds)",
+            particles.Images.Count >= expected.Count && expected.Keys.All(particles.Images.ContainsKey));
         Check("particle catalog: potato_mine 5 emitters, potato_mine_rise 1 emitter",
             particles.Systems["potato_mine"].Emitters.Count == 5 &&
             particles.Systems["potato_mine_rise"].Emitters.Count == 1);
@@ -227,6 +230,14 @@ public partial class PlantsR24Probe : Node2D
         var effectiveFps = body.Speed * (body.Definition?.Fps ?? 0f);
         Check($"CherryBomb fuse reanim rate {effectiveFps:F2} fps is within the original RandRangeFloat(10,15)",
             effectiveFps >= 9.999f && effectiveFps <= 15.001f);
+        // r56 / O-01: the 10..15 roll is PlantInitialize's shared board RNG draw (local 0x45db60 /
+        // GOTY Plant.cpp:168), consumed in FuseExplosionComponent.OnSpawn BEFORE the fuse cue.
+        var fuseReference = new Mt19937(0x24u);
+        var fuseExpected = 10f + (float)fuseReference.NextFloatRange(5f);
+        Check($"CherryBomb fuse rate is the shared board RNG draw at PlantInitialize (10..15) before the cue, not a handle hash | stored={cherry.State.FuseAnimationRateFps:F4} expected={fuseExpected:F4} rngEqual={host.Rng.StateHash() == fuseReference.StateHash()}",
+            Mathf.Abs(cherry.State.FuseAnimationRateFps - fuseExpected) < 0.0001f &&
+            Mathf.Abs(effectiveFps - fuseExpected) < 0.001f &&
+            host.Rng.StateHash() == fuseReference.StateHash());
         Check("CherryBomb fuse clip is playing one-shot (not finished/not looping at spawn)",
             body.IsPlaying && !body.IsFinished && body.Cursor < 0.001f);
         Check("CherryBomb spawn cue is exactly reverse_explosion",
@@ -434,19 +445,44 @@ public partial class PlantsR24Probe : Node2D
         Check("HP back to 4000 clears the anim_face override (no override key, authored BODY draws again)",
             !sprite.HasTrackImageOverride(face) && !body.TrackImageOverrides.ContainsKey(face) && body.IsTrackVisibleNow(face));
 
-        // Plant::AnimateNuts eaten slowdown: rate 0.1 while RecentlyEatenCountdown > 0; resume 10..15.
+        // r56 / O-01: Plant::AnimateNuts' eaten slowdown and resume roll now live in the
+        // simulation (ActorSimulation.Step -> PlantAnimationRates.TickAnimateNuts) and consume
+        // the shared board RNG on the tick the countdown reaches zero. Presentation reads the
+        // stored rate; it must not draw anything on SyncVisualFrame.
+        var rngBeforeEat = host.Rng.StateHash();
         walnut.State.RecentlyEatenCountdown = 25;
-        walnut.SyncVisualFrame();
+        host.Tick++;
+        walnut.Tick(host); // TickEatenCountdowns 25->24, then AnimateNuts pins 0.1 fps
         var slowFps = body.Speed * body.Definition.Fps;
-        Check($"RecentlyEatenCountdown>0: body rate {slowFps:F3} fps = original 0.1 fps",
-            Mathf.Abs(slowFps - 0.1f) < 0.0005f && body.CurrentAnimation?.Name == "anim_idle");
+        Check($"RecentlyEatenCountdown>0: body rate {slowFps:F3} fps = original 0.1 fps (countdown={walnut.State.RecentlyEatenCountdown} rate={walnut.State.PlantIdleRateFps:F4})",
+            Mathf.Abs(slowFps - 0.1f) < 0.0005f && body.CurrentAnimation?.Name == "anim_idle" &&
+            walnut.State.RecentlyEatenCountdown == 24 && Mathf.Abs(walnut.State.PlantIdleRateFps - 0.1f) < 0.0001f);
+        Check("Eaten slowdown consumes no shared board RNG (pinned ticks)",
+            host.Rng.StateHash() == rngBeforeEat);
+        for (var i = 0; i < 23; i++)
+        {
+            host.Tick++;
+            ActorSimulation.Step(walnut.State, host);
+        }
+        walnut.SyncVisualFrame();
+        Check("Countdown still positive at 1: 0.1 fps persisted with no shared RNG draw",
+            walnut.State.RecentlyEatenCountdown == 1 && Mathf.Abs(body.Speed * body.Definition.Fps - 0.1f) < 0.0005f &&
+            host.Rng.StateHash() == rngBeforeEat);
+        var rngBeforeResume = host.Rng.Clone();
+        var expectedResume = 10f + (float)rngBeforeResume.NextFloatRange(5f);
         walnut.State.RecentlyEatenCountdown = 0;
+        host.Tick++;
+        ActorSimulation.Step(walnut.State, host); // AnimateNuts: rate 0.1 < 1 -> shared RandRangeFloat(10,15)
         walnut.SyncVisualFrame();
         var resumedFps = body.Speed * body.Definition.Fps;
-        Check($"Countdown expired: idle rate resumes in original RandRangeFloat(10,15) -> {resumedFps:F2} fps",
-            resumedFps >= 9.999f && resumedFps <= 15.001f && body.CurrentAnimation?.Name == "anim_idle");
+        Check($"Countdown expired: idle rate resumes from shared board RNG RandRangeFloat(10,15) -> {resumedFps:F2} fps (expected {expectedResume:F2})",
+            Mathf.Abs(resumedFps - expectedResume) < 0.001f && body.CurrentAnimation?.Name == "anim_idle");
+        Check("Resume roll consumed exactly one shared board RNG token at the AnimateNuts tick",
+            host.Rng.StateHash() == rngBeforeResume.StateHash());
         walnut.SyncVisualFrame();
-        Check("Resume rate is stable across frames", Mathf.Abs(body.Speed * body.Definition.Fps - resumedFps) < 0.0001f);
+        Check("Resume rate is stable across render syncs and consumes no further RNG",
+            Mathf.Abs(body.Speed * body.Definition.Fps - resumedFps) < 0.0001f &&
+            host.Rng.StateHash() == rngBeforeResume.StateHash());
 
         // Chew particle event (WalkerComponent emits it with the eater mouth position).
         var chewBefore = ChildrenOfType<ParticleEffectNode>().Count;

@@ -5,6 +5,9 @@
   "area": 5,
   "sub": 10,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": false
+  },
   "terrain": {
     "kind": "roof",
     "rows": 5

@@ -14,16 +14,20 @@ using PVZGodotZP.UI.Menus;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r41 B14 / F-03 probe: completion.finishesAdventure is generic level data driven by JSON.
-/// Only the final embedded level (5-10, ordinal 50 = original FINAL_LEVEL) opts in. Boots the
-/// real LevelScene with temporary profiles (PVZ_PROFILE_PATH), reaches Won through the real
-/// runtime award flow for reward levels (1-10: StartLevelAwardForTest -> CollectLevelAward ->
-/// 600 ticks -> Won) and through the real no-drop WinLevel -> CompleteLevel branch for 5-10
-/// (which has no reward packet), then checks that 1-10 only advances Level to 11 and keeps
-/// AdventureFinished=false on disk and
-/// (20261224) and rows [(6,3),(7,4),(8,1),(8,4)], and that the real 5-10 win persists
-/// AdventureFinished=true (surviving reload and an in-scene rebuild). The default unlock-count
-/// seed-chooser policy is unchanged. No production branch keys on a level id.
+/// r41 B14 / F-03 / r56 F-05 probe: completion.finishesAdventure is generic level data driven
+/// by JSON. Only the final embedded level (5-10, ordinal 50 = original FINAL_LEVEL) opts in.
+/// r56: 5-10 stays schema v3 for that completion metadata but has capabilities.levelScene=false,
+/// so real LevelScene startup must take the pending/rebuild screen and never build a runtime.
+/// The completion semantics are checked by directly invoking the production
+/// PersistLevelCompletion settlement writer with the real 5-10 definition (deliberately
+/// bypassing the route gate only for that isolated persistence check); a fresh boot afterwards
+/// still stays pending. For 1-10 the probe boots the real LevelScene, reaches Won through the
+/// real runtime award flow (StartLevelAwardForTest -> CollectLevelAward -> 600 ticks -> Won),
+/// then checks that 1-10 only advances Level to 11 and keeps AdventureFinished=false on disk
+/// and reload, that 2-1 keeps the original grave seed (20261224) and rows
+/// [(6,3),(7,4),(8,1),(8,4)], and that the natural new-profile nextLevel chain from 2-1 stops
+/// at pending 3-1 and can never jump to 5-10. The default unlock-count seed-chooser policy is
+/// unchanged. No production branch keys on a level id.
 /// Run:
 ///   godot --path . --resolution 800x600 --fixed-fps 60 -- --scene=res://src/Dev/AdventureFinishR41Probe.tscn
 ///       --mute --r41-profiles=<output-dir>
@@ -190,7 +194,8 @@ public partial class AdventureFinishR41Probe : Node
         {
             ScenarioDataScope();
             await ScenarioNonFinal110WinAndGraveRngAsync();
-            await ScenarioFinal510WinAsync();
+            await ScenarioFinal510PendingRealBootAsync();
+            await ScenarioFinal510CompletionSettlementAsync();
             await ScenarioNonFinalRealWinAsync();
             await ScenarioEarlierLevelsUnaffectedAsync();
             GD.Print($"R41 B14 PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures}");
@@ -225,6 +230,23 @@ public partial class AdventureFinishR41Probe : Node
             $"final embedded level: id={final.Id} index={final.Index} schemaVersion={final.SchemaVersion} (original FINAL_LEVEL=50; completion needs v3)");
         Check(final.Completion?.FinishesAdventure == true,
             "5-10 JSON carries completion.finishesAdventure=true");
+        Check(final.Capabilities is { LevelScene: false },
+            $"5-10 JSON carries capabilities.levelScene=false (actual={final.Capabilities?.LevelScene.ToString() ?? "missing"})");
+        var routeReason = LevelSceneRoute.GetUnsupportedReason(final, data);
+        Check(routeReason is not null && routeReason.Contains("capabilities.levelScene", StringComparison.Ordinal),
+            $"5-10 is pending for the generic capability gap: reason={routeReason ?? "<null: routable>"}");
+        Check(!LevelSceneRoute.IsImplemented(final, data) && LevelSceneRoute.IsPendingMigration(final, data),
+            "5-10 LevelSceneRoute.IsImplemented=false and IsPendingMigration=true");
+        var routedIds = data.Levels.Where(level => LevelSceneRoute.IsImplemented(level.Definition, data))
+            .Select(level => level.Id).ToArray();
+        var baselineIds = Enumerable.Range(1, 20).Select(index => data.GetLevel(index).Id).ToArray();
+        Check(routedIds.SequenceEqual(baselineIds),
+            $"routed embedded levels are exactly 1-1..2-10 ({routedIds.Length}): [{string.Join(",", routedIds)}]");
+        Check(!LevelSceneRoute.IsImplemented("3-1", data) && !LevelSceneRoute.IsImplemented("5-9", data),
+            $"3-1 and 5-9 remain pending: 3-1={LevelSceneRoute.GetUnsupportedReason(data.GetLevel(21).Definition, data) ?? "<null>"}; 5-9={LevelSceneRoute.GetUnsupportedReason(data.GetLevel(49).Definition, data) ?? "<null>"}");
+        var finalPlan = LevelInterpreter.Interpret(final, data);
+        Check(finalPlan.Index == 50 && finalPlan.Id == "5-10",
+            $"5-10 metadata remains valid/interpretable without being routed: plan id={finalPlan.Id} index={finalPlan.Index} terrain={finalPlan.Terrain}");
         Check(SeedChooserPolicy.DefaultPolicyName == "unlock-count",
             "product default SeedChooserPolicy remains unlock-count");
     }
@@ -418,46 +440,108 @@ public partial class AdventureFinishR41Probe : Node
         Check(controlRuntime.Phase == LevelPhase.Battle && controlRuntime.Plan.Id == "2-1" && controlRows == staleRows,
             $"positive control finished=true profile on 2-1: rows=[{controlRows}] expected stale=[{staleRows}]");
         await CloseAsync(controlLevel);
+
+        // F-05 natural new-profile path: from the 1-10 save state (Level=11, unfinished)
+        // follow the data-driven nextLevel chain through 2-1..2-10. The first non-routable
+        // destination is 3-1 (legacy v2), never 5-10; a real boot of that next stop must show
+        // the pending/rebuild screen instead of creating a battle runtime.
+        var naturalOrdinal = 11;
+        var naturalVisited = new List<string>();
+        while (LevelSceneRoute.IsImplemented(data.GetLevel(naturalOrdinal).Definition, data))
+        {
+            naturalVisited.Add(data.GetLevel(naturalOrdinal).Id);
+            var nextId = data.GetLevel(naturalOrdinal).Definition.NextLevel;
+            if (string.IsNullOrWhiteSpace(nextId))
+                throw new InvalidOperationException($"natural route unexpectedly dead-ended at {data.GetLevel(naturalOrdinal).Id}");
+            naturalOrdinal = data.GetLevel(naturalOrdinal + 1).Index;
+        }
+        var naturalExpected = Enumerable.Range(11, 10).Select(index => data.GetLevel(index).Id).ToArray();
+        Check(naturalVisited.SequenceEqual(naturalExpected),
+            $"natural unfinished profile chain after 2-1 graves visits [{string.Join(",", naturalVisited)}] (expected 2-1..2-10)");
+        var naturalStopReason = LevelSceneRoute.GetUnsupportedReason(data.GetLevel(naturalOrdinal).Definition, data);
+        Check(naturalOrdinal == 21 && data.GetLevel(21).Id == "3-1" &&
+              !LevelSceneRoute.IsImplemented(data.GetLevel(21).Definition, data) && naturalStopReason is not null &&
+              naturalStopReason.Contains("schemaVersion 2", StringComparison.Ordinal),
+            $"natural chain stops at ordinal {naturalOrdinal} id={data.GetLevel(naturalOrdinal).Id} pending reason={naturalStopReason ?? "<null>"}");
+        Check(!naturalVisited.Contains("5-10") && !LevelSceneRoute.IsImplemented("5-10", data),
+            "natural new-profile path never selects/routes 5-10");
+        var naturalProfile = WriteLegacyProfile("natural-after-2-10", naturalOrdinal, false, controlUnlocks);
+        var naturalLevel = Boot(data.GetLevel(naturalOrdinal).Id, naturalProfile);
+        await NextFrames(2);
+        Check((bool?)RawField(naturalLevel, "_notMigrated") == true && Field<LevelRuntime>(naturalLevel, "_runtime") == null,
+            $"natural next stop {data.GetLevel(naturalOrdinal).Id} opens the pending/rebuild screen, not a Battle runtime");
+        await CloseAsync(naturalLevel);
     }
 
-    private async Task ScenarioFinal510WinAsync()
+    private async Task ScenarioFinal510PendingRealBootAsync()
     {
-        GD.Print("R41 B14 PHASE final-5-10-real-win");
+        GD.Print("R41 B14 PHASE final-5-10-pending-real-boot");
         var data = GameDataLoader.LoadEmbedded();
         var allPlants = data.Plants.Select(plant => plant.Id).Distinct().ToArray();
         var profilePath = WriteLegacyProfile("before-5-10", 50, false, allPlants);
         var before = ReadPersisted(profilePath);
         Check(before.Found && !before.Finished && before.Level == 50,
-            $"before 5-10 clear: file AdventureFinished={before.Finished} Level={before.Level} plants={allPlants.Length}");
-        var (level, runtime) = await BootToBattleAsync("5-10", profilePath);
-        Check(runtime.Phase == LevelPhase.Battle && runtime.Plan.Id == "5-10" && runtime.Plan.Index == 50,
-            $"real v3 5-10 boots to Battle (phase={runtime.Phase} id={runtime.Plan.Id} index={runtime.Plan.Index})");
+            $"before 5-10 pending boot: file AdventureFinished={before.Finished} Level={before.Level} plants={allPlants.Length}");
+        var level = Boot("5-10", profilePath);
+        await NextFrames(2);
+        Check((bool?)RawField(level, "_notMigrated") == true,
+            "_notMigrated=true: real 5-10 startup enters the pending/rebuild screen");
+        Check(Field<LevelRuntime>(level, "_runtime") == null,
+            "real 5-10 startup builds no LevelRuntime (no Chooser/Battle)");
+        Check(level.GetNodeOrNull<Node>("NotMigratedLayer") != null && RawField(level, "_notMigratedLayer") != null,
+            "real 5-10 startup mounts NotMigratedLayer (rebuild screen), not StageLayer/battle layers");
+        Check(RawField(level, "_plan") == null && RawField(level, "_stageLayer") == null,
+            "pending 5-10 has no LevelPlan and no StageLayer");
+        var afterBoot = ReadPersisted(profilePath);
+        var afterStore = UserProfileStore.LoadOrCreate();
+        Check(!afterBoot.Finished && !afterStore.AdventureFinished && afterBoot.Level == 50 && afterStore.Level == 50,
+            $"pending 5-10 boot leaves profile untouched: fileFinished={afterBoot.Finished} storeFinished={afterStore.AdventureFinished} fileLevel={afterBoot.Level} storeLevel={afterStore.Level}");
+        await NextFrames(5);
+        Check((bool?)RawField(level, "_notMigrated") == true && Field<LevelRuntime>(level, "_runtime") == null,
+            "after 5 more frames real 5-10 remains pending (no delayed Battle entry)");
+        await CloseAsync(level);
+    }
+
+    private async Task ScenarioFinal510CompletionSettlementAsync()
+    {
+        GD.Print("R41 B14 PHASE final-5-10-direct-completion-settlement");
+        var data = GameDataLoader.LoadEmbedded();
+        var allPlants = data.Plants.Select(plant => plant.Id).Distinct().ToArray();
+        var final = data.GetLevel(50).Definition;
+        var profilePath = WriteLegacyProfile("final-5-10-direct-settlement", 50, false, allPlants);
+        var level = Boot("5-10", profilePath);
+        await NextFrames(2);
+        Check((bool?)RawField(level, "_notMigrated") == true && Field<LevelRuntime>(level, "_runtime") == null,
+            "5-10 settlement fixture starts on the pending screen with no real runtime");
+        Check(RawField(level, "_definition") == null,
+            "route gate returned before assigning _definition; direct settlement injects final data only");
+        Check(final.Reward == null,
+            "5-10 data remains reward-less (no drop packet); completion is completion.finishesAdventure metadata");
         var beforeAward = UserProfileStore.LoadOrCreate();
         Check(!beforeAward.AdventureFinished && beforeAward.Level == 50,
-            $"before 5-10 award store: AdventureFinished={beforeAward.AdventureFinished} Level={beforeAward.Level}");
+            $"before 5-10 direct settlement store: AdventureFinished={beforeAward.AdventureFinished} Level={beforeAward.Level}");
 
-        // 5-10 has no Reward/drop in its embedded data. WinLevel (called by UpdateWaves once all
-        // waves are cleared) takes its reward-null branch and calls CompleteLevel directly. There
-        // is no public reward-less test hook, so call that same production transition on the real
-        // runtime, then let the real LevelScene._Process persist Won from the next frames.
-        var rewardHasDrop = runtime.Definition.Reward is { HasDrop: true };
-        Check(!rewardHasDrop, $"5-10 reward has no drop packet (data reward={(runtime.Definition.Reward is null ? "null" : "non-drop")}); completion uses WinLevel -> CompleteLevel");
-        if (rewardHasDrop)
-            throw new InvalidOperationException("5-10 unexpectedly has a drop reward; use the award flow instead of WinLevel");
-        Call(runtime, "WinLevel");
-        Check(runtime.Phase == LevelPhase.Won,
-            $"5-10 no-drop WinLevel -> CompleteLevel reached Phase=Won (phase={runtime.Phase})");
-        await NextFrames(3);
-        Check((bool?)RawField(level, "_awardCompletionPersisted") == true,
-            "LevelScene._Process persisted final 5-10 completion on Won without any NEXT LEVEL click");
-        Check((bool?)RawField(level, "_awardSaveFailed") == false, "5-10 _awardSaveFailed=false");
+        // Isolated direct settlement: exercise the production PersistLevelCompletion writer with
+        // the real final definition, deliberately bypassing only the route gate. No LevelRuntime
+        // is built and no Battle flow runs for 5-10.
+        typeof(LevelScene).GetField("_definition", Flags)!.SetValue(level, final);
+        var persisted = (bool)(Call(level, "PersistLevelCompletion", "r56-direct-settlement") ?? false);
+        Check(persisted, "direct PersistLevelCompletion on real 5-10 data returned true");
+        Check((bool?)RawField(level, "_awardCompletionPersisted") == true && (bool?)RawField(level, "_awardSaveFailed") == false,
+            "direct settlement set _awardCompletionPersisted=true and _awardSaveFailed=false");
+        Check(Field<LevelRuntime>(level, "_runtime") == null,
+            "direct settlement created/left no LevelRuntime (5-10 stayed pending)");
         var after = ReadPersisted(profilePath);
         var afterStore = UserProfileStore.LoadOrCreate();
-        GD.Print($"R41 B14 FINAL 5-10 after win: rawFinished={after.Finished} storeFinished={afterStore.AdventureFinished} rawLevel={after.Level} storeLevel={afterStore.Level} unlocks={after.Unlocks.Count} savedLevel={RawField(level, "_awardSavedLevel")} nextId='{RawField(level, "_awardNextLevelId")}'");
-        Check(after.Finished, "profile FILE after real 5-10 Won: AdventureFinished=true (raw JsonDocument)");
-        Check(afterStore.AdventureFinished, $"reload after real 5-10 Won: AdventureFinished={afterStore.AdventureFinished}");
+        GD.Print($"R41 B14 FINAL 5-10 after direct settlement: rawFinished={after.Finished} storeFinished={afterStore.AdventureFinished} rawLevel={after.Level} storeLevel={afterStore.Level} unlocks={after.Unlocks.Count} savedLevel={RawField(level, "_awardSavedLevel")} nextId='{RawField(level, "_awardNextLevelId")}'");
+        Check(after.Found && after.Finished, "profile FILE after direct final 5-10 settlement: AdventureFinished=true (raw JsonDocument)");
+        Check(after.Level == 50, $"profile FILE after direct final 5-10 settlement keeps normalized Level={after.Level} (50)");
+        Check(afterStore.AdventureFinished && afterStore.Level == 50,
+            $"reload after direct final 5-10 settlement: AdventureFinished={afterStore.AdventureFinished} Level={afterStore.Level}");
         Check(allPlants.All(id => after.Unlocks.Contains(id, StringComparer.OrdinalIgnoreCase)),
-            $"profile FILE after 5-10 win keeps all earlier unlocks ({after.Unlocks.Count})");
+            $"profile FILE after final settlement keeps all earlier unlocks ({after.Unlocks.Count})");
+        Check((string?)RawField(level, "_awardNextLevelId") == string.Empty && (int?)RawField(level, "_awardSavedLevel") == 50,
+            $"final settlement nextId='{RawField(level, "_awardNextLevelId")}' savedLevel={RawField(level, "_awardSavedLevel")}");
         var snapshot = new SeedChooserProfile
         {
             Unlocks = afterStore.Unlocks.ToArray(),
@@ -467,33 +551,24 @@ public partial class AdventureFinishR41Probe : Node
         };
         var policyAfter = SeedChooserPolicy.Evaluate(data, data.GetLevel(1).Definition, snapshot);
         Check(policyAfter.Policy == SeedChooserPolicyKind.UnlockCount && policyAfter.RetailSeedsAvailable == 49,
-            $"finished profile policy after 5-10: policy={policyAfter.PolicyName} retail={policyAfter.RetailSeedsAvailable} (49)");
-
-        // In-scene rebuild reads the persisted true flag into the fresh 5-10 runtime snapshot.
-        Call(level, "RebuildActorsAndRuntime");
-        await NextFrames(2);
-        var rebuilt = Field<LevelRuntime>(level, "_runtime")!;
-        Check(!ReferenceEquals(rebuilt, runtime), "in-scene rebuild created a new LevelRuntime for 5-10");
-        Check((bool?)RawField(level, "_awardCompletionPersisted") == false,
-            "in-scene rebuild reset _awardCompletionPersisted for the replayed final level");
-        var afterRebuild = UserProfileStore.LoadOrCreate();
-        Check(afterRebuild.AdventureFinished,
-            $"in-scene rebuild re-reads persisted 5-10 profile: AdventureFinished={afterRebuild.AdventureFinished}");
-        Check(rebuilt.Phase != LevelPhase.Won, $"rebuilt 5-10 runtime starts a fresh run (phase={rebuilt.Phase})");
+            $"finished profile policy after final settlement: policy={policyAfter.PolicyName} retail={policyAfter.RetailSeedsAvailable} (49)");
         await CloseAsync(level);
 
-        // Fresh scene instance = finish persisted through a game restart.
-        var (level2, runtime2) = await BootToBattleAsync("5-10", profilePath);
-        Check(runtime2.Phase == LevelPhase.Battle, $"fresh 5-10 boot after reload reached Battle (phase={runtime2.Phase})");
+        // Fresh real LevelScene boot after settlement: finished=true cannot bypass the capability gate.
+        var level2 = Boot("5-10", profilePath);
+        await NextFrames(2);
+        Check((bool?)RawField(level2, "_notMigrated") == true && Field<LevelRuntime>(level2, "_runtime") == null,
+            "fresh real 5-10 boot after settlement still shows pending/rebuild (no Battle with finished=true)");
         var afterBoot = UserProfileStore.LoadOrCreate();
         Check(afterBoot.AdventureFinished,
-            $"fresh 5-10 boot after reload: AdventureFinished={afterBoot.AdventureFinished} Level={afterBoot.Level}");
-        await CloseAsync(level2);
+            $"fresh 5-10 pending boot after settlement re-reads persisted AdventureFinished={afterBoot.AdventureFinished}");
         var finalProfile = ReadPersisted(profilePath);
-        Check(finalProfile.Finished, "after 5-10 reload/restart cycles file still AdventureFinished=true");
+        Check(finalProfile.Finished && finalProfile.Level == 50,
+            $"after 5-10 settlement + reload cycles file still AdventureFinished={finalProfile.Finished} Level={finalProfile.Level}");
+        await CloseAsync(level2);
     }
 
-   private async Task ScenarioNonFinalRealWinAsync()
+    private async Task ScenarioNonFinalRealWinAsync()
     {
         GD.Print("R41 B14 PHASE 1-1-real-win-not-finished");
         var profilePath = WriteLegacyProfile("real-win-1-1", 1, false);

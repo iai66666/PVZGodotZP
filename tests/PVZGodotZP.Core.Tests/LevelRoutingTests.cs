@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
 using Xunit;
@@ -9,33 +10,35 @@ public class LevelRoutingTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Baseline_FirstTwentyAndFinal510Route_LegacyV2StaysPending()
+    public void Baseline_FirstTwentyRoute_Final510AndLegacyStayPending()
     {
         var data = Data;
-        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(1).Definition, data));
-        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(2).Definition, data));
-        Assert.False(LevelSceneRoute.IsPendingMigration("1-1", data));
-        Assert.True(LevelSceneRoute.IsImplemented("1-2", data));
-        Assert.True(LevelSceneRoute.IsImplemented("1-3", data));
-        Assert.True(LevelSceneRoute.IsImplemented("1-4", data));
-        Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
-        Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
-        for (var index = 5; index <= 10; index++)
-        {
-            var migrated = data.GetLevel(index).Definition;
-            Assert.Equal(3, migrated.SchemaVersion);
-            Assert.True(LevelSceneRoute.IsImplemented(migrated, data), $"v3 level {migrated.Id} must route");
-            Assert.False(LevelSceneRoute.IsPendingMigration(migrated, data));
-        }
 
-        for (var index = 11; index <= 20; index++)
+        // Baseline playable range: 1-1..2-10 (ordinals 1..20). Each v3 level must explicitly
+        // declare the generic capabilities.levelScene=true; schemaVersion alone is not enough.
+        for (var index = 1; index <= 20; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(3, level.Definition.SchemaVersion);
-            Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data), $"v3 level {level.Id} must route");
+            Assert.True(level.Definition.Capabilities?.LevelScene == true,
+                $"{level.Id} must explicitly declare capabilities.levelScene=true");
+            Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data),
+                $"v3 level {level.Id} with LevelScene capability must route");
             Assert.False(LevelSceneRoute.IsPendingMigration(level.Definition, data));
+            Assert.Null(LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
 
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(1).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(2).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("1-2", data));
+        Assert.True(LevelSceneRoute.IsImplemented("1-3", data));
+        Assert.False(LevelSceneRoute.IsPendingMigration("1-1", data));
+        Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
+        Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
+        Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
+        Assert.Equal(20, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+
+        // 3-1..5-9 are still legacy v2 data and remain pending for the schema-version reason.
         for (var index = 21; index <= 49; index++)
         {
             var level = data.GetLevel(index);
@@ -46,14 +49,27 @@ public class LevelRoutingTests
             Assert.NotNull(reason);
             Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
         }
+        Assert.False(LevelSceneRoute.IsImplemented("3-1", data));
+        Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
-        // 5-10 (ordinal 50) is bumped to v3 only to carry completion.finishesAdventure;
-        // the other legacy levels above stay v2 and unrouted.
+        // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime
+        // capability (M7 Roof/Boss is unfinished). schemaVersion and capability are separate:
+        // the data still loads/interprets for validation and settlement, but real startup is pending.
         var final = data.GetLevel(50);
         Assert.Equal("5-10", final.Id);
         Assert.Equal(3, final.Definition.SchemaVersion);
-        Assert.True(LevelSceneRoute.IsImplemented(final.Definition, data), "v3 final level 5-10 must route");
-        Assert.False(LevelSceneRoute.IsPendingMigration(final.Definition, data));
+        Assert.True(final.Definition.Capabilities is { LevelScene: false });
+        Assert.True(final.Definition.Completion?.FinishesAdventure == true);
+        Assert.False(LevelSceneRoute.IsImplemented(final.Definition, data));
+        Assert.True(LevelSceneRoute.IsPendingMigration(final.Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented("5-10", data));
+        var finalReason = LevelSceneRoute.GetUnsupportedReason(final.Definition, data);
+        Assert.NotNull(finalReason);
+        Assert.Contains("capabilities.levelScene", finalReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("cannot be interpreted", finalReason, StringComparison.OrdinalIgnoreCase);
+        var finalPlan = LevelInterpreter.Interpret(final.Definition, data);
+        Assert.Equal(50, finalPlan.Index);
+        Assert.Equal("5-10", finalPlan.Id);
 
         Assert.False(LevelSceneRoute.IsImplemented("no-such-level", data));
         Assert.False(LevelSceneRoute.IsImplemented((LevelDefinition?)null, data));
@@ -71,10 +87,53 @@ public class LevelRoutingTests
 
         Assert.Equal(137, level.Index);
         Assert.Equal(3, level.Definition.SchemaVersion);
+        Assert.True(level.Definition.Capabilities?.LevelScene == true);
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("synthetic-v3-route", data));
         Assert.False(LevelSceneRoute.IsPendingMigration(level.Definition, data));
+    }
+
+    [Fact]
+    public void SyntheticV3Level_WithoutCapability_StaysPendingWhileMetadataAndInterpreterWork()
+    {
+        using var temp = new TempDirectory();
+        var json = LevelJsonTestHelper.DefaultV3Level(index: 140, id: "synthetic-v3-metadata-only", area: 9, sub: 4);
+        Assert.True(json.Remove("capabilities"));
+        json["completion"] = new JsonObject { ["finishesAdventure"] = true };
+        var path = LevelJsonTestHelper.WriteFile(json, temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+        var level = Assert.Single(data.Levels, candidate => candidate.Id == "synthetic-v3-metadata-only");
+
+        Assert.Equal(3, level.Definition.SchemaVersion);
+        Assert.Null(level.Definition.Capabilities);
+        Assert.True(level.Definition.Completion?.FinishesAdventure == true);
+        var plan = LevelInterpreter.Interpret(level.Definition, data);
+        Assert.Equal(140, plan.Index);
+        Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data));
+        Assert.True(LevelSceneRoute.IsPendingMigration("synthetic-v3-metadata-only", data));
+        var reason = LevelSceneRoute.GetUnsupportedReason(level.Definition, data);
+        Assert.NotNull(reason);
+        Assert.Contains("capabilities.levelScene", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SyntheticV3Level_WithCapabilityExplicitlyFalse_StaysPending()
+    {
+        using var temp = new TempDirectory();
+        var json = LevelJsonTestHelper.DefaultV3Level(index: 141, id: "synthetic-v3-disabled", area: 9, sub: 5);
+        json["capabilities"] = new JsonObject { ["levelScene"] = false };
+        var path = LevelJsonTestHelper.WriteFile(json, temp.Path);
+
+        var data = GameDataLoader.LoadEmbedded(new LevelLoadOptions { FilePath = path });
+        var level = Assert.Single(data.Levels, candidate => candidate.Id == "synthetic-v3-disabled");
+
+        Assert.True(level.Definition.Capabilities is { LevelScene: false });
+        Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data));
+        var reason = LevelSceneRoute.GetUnsupportedReason(level.Definition, data);
+        Assert.NotNull(reason);
+        Assert.Contains("capabilities.levelScene", reason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -93,6 +152,21 @@ public class LevelRoutingTests
         var reason = LevelSceneRoute.GetUnsupportedReason(level.Definition, data);
         Assert.NotNull(reason);
         Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Capabilities_RequireSchemaV3()
+    {
+        using var temp = new TempDirectory();
+        var json = LevelJsonTestHelper.DefaultLevel(index: 143, id: "synthetic-v2-capability", area: 9, sub: 7);
+        json["capabilities"] = new JsonObject { ["levelScene"] = true };
+        var path = LevelJsonTestHelper.WriteFile(json, temp.Path);
+
+        var exception = Assert.Throws<LevelLoadException>(() =>
+            LevelLoader.Load(new LevelLoadOptions { IncludeEmbedded = false, FilePath = path }));
+        Assert.Contains(exception.Problems, problem =>
+            problem.Path == "$.capabilities" &&
+            problem.Message.Contains("requires schemaVersion >= 3", StringComparison.Ordinal));
     }
 
     [Fact]

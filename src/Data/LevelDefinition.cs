@@ -41,6 +41,14 @@ public sealed class LevelDefinition
     /// <summary>玩法 handler；空表示与 <see cref="Type"/> 相同。新玩法在此挂接。</summary>
     public string Handler { get; set; } = string.Empty;
 
+    /// <summary>
+    /// v3 可选：已实现的可执行能力声明，与只描述数据形状的 schemaVersion 解耦。
+    /// 当前仅 capabilities.levelScene：必须显式 true 才允许共享 LevelScene 路由执行；
+    /// 缺省/false 时数据仍可加载、解释和携带 completion 等元数据，但真实启动保持 pending。
+    /// 不按关卡 id 特判。
+    /// </summary>
+    public LevelCapabilitiesDefinition? Capabilities { get; set; }
+
     /// <summary>选关/存档界面显示名；空则使用 <see cref="Id"/>。</summary>
     public string DisplayName { get; set; } = string.Empty;
 
@@ -698,6 +706,16 @@ public sealed class LevelCompletionDefinition
 {
     /// <summary>通关本关是否完成一轮冒险（原版 FINAL_LEVEL 结算 mFinishedAdventure++ → bool 持久化）。</summary>
     public bool FinishesAdventure { get; set; }
+}
+
+/// <summary>
+/// 关卡可执行能力（schema v3 可选字段，通用且与关卡 id 无关）。schemaVersion 只表示
+/// JSON 形状版本，不自动授予执行资格；运行时按能力声明决定是否可路由到共享 LevelScene。
+/// </summary>
+public sealed class LevelCapabilitiesDefinition
+{
+    /// <summary>共享 LevelScene 是否已实现并允许执行本关。必须显式 true；缺省 false。</summary>
+    public bool LevelScene { get; set; }
 }
 
 /// <summary>关卡音乐。</summary>

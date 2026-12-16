@@ -27,7 +27,6 @@ public sealed partial class PlantActor : Actor
     private HealthStageDefinition? _healthStage;
     private string _healthStageTrack = string.Empty;
     private float _idleSpeed = 1f;
-    private bool _eatenSlowdownActive;
     private int _feedbackOrdinal;
     // r24-blink: generic idle blink (Plant::DoBlink / AttachBlinkAnim / UpdateBlink).
     private PlantBlinkState? _blink;
@@ -57,7 +56,6 @@ public sealed partial class PlantActor : Actor
         _healthStage = null;
         _healthStageTrack = string.Empty;
         _idleSpeed = 1f;
-        _eatenSlowdownActive = false;
         _feedbackOrdinal = 0;
         EndMineGlow();
         _mineVisualState = -1;
@@ -75,13 +73,19 @@ public sealed partial class PlantActor : Actor
             return;
         }
         Sprite?.PlayIdle();
+        // Actor state/components were initialized before Bind (SunProducer.OnSpawn sets SMALL),
+        // so Plant::DrawShadow's small .5 multiplier must already be live on the very first
+        // presented frame, even if the caller freezes the actor before its first SyncVisualFrame.
+        if (!State.IsPreview)
+            Sprite?.ApplyShadowStage(State.State, Sprite.Body?.SourceAnimTime ?? 0f);
     }
 
     /// <summary>
     /// Plant::PlantInitialize (EN 1.0.0.1051 0x45db60): an in-play fused plant switches its
     /// body to the fuse clip (CherryBomb: anim_explode, 0..13) as PLAY_ONCE_AND_HOLD. The
-    /// in-play body reanim rate is RandRangeFloat(10,15) fps; to keep the shared wave RNG
-    /// untouched by presentation, the draw is taken from a handle-derived local stream.
+    /// body reanim rate (RandRangeFloat(10,15) in the original) is drawn from the shared board
+    /// RNG by FuseExplosionComponent.OnSpawn at the PlantInitialize point and stored in
+    /// State.FuseAnimationRateFps (r56 / O-01); presentation only reads it.
     /// Previews / AI-disabled actors never call this (they stay on anim_idle).
     /// </summary>
     private void StartFuseAnimation(ComponentDefinition fuse)
@@ -94,27 +98,11 @@ public sealed partial class PlantActor : Actor
             return;
         }
         var speed = 1f;
-        var min = fuse.GetFloat("fuseAnimationRateMin", 0f);
-        var max = Mathf.Max(min, fuse.GetFloat("fuseAnimationRateMax", min));
         var baseFps = Sprite?.BodyDefinition?.Fps ?? 12f;
-        if (min > 0f && baseFps > 0f)
-        {
-            var rate = min + (max - min) * NextFeedbackUnit();
-            speed = rate / baseFps;
-        }
+        if (baseFps > 0f && State.FuseAnimationRateFps > 0f)
+            speed = State.FuseAnimationRateFps / baseFps;
         if (Sprite is null || !Sprite.PlayBody(animation, false, speed, force: true))
             Sprite?.PlayIdle();
-    }
-
-    private float NextFeedbackUnit()
-    {
-        var h = unchecked((uint)State.Handle * 2654435761u + (uint)(_feedbackOrdinal++) * 2246822519u + 0x9E3779B9u);
-        h ^= h >> 15;
-        h *= 0x2C1B3C6Du;
-        h ^= h >> 12;
-        h *= 0x297A2D39u;
-        h ^= h >> 15;
-        return (h & 0xFFFFFFu) / 16777215f;
     }
 
     public override void ApplyVisualState()
@@ -246,11 +234,23 @@ public sealed partial class PlantActor : Actor
         }
         var body = Sprite.Body;
         var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
-        // r54 night plants: optional deterministic entry-rate range (original Plant::UpdateScaredyShroom
-        // RandRangeFloat(7,12), big-idle 12..15) and rate-0 freeze (anim_scaredidle). The roll uses
-        // the presentation-local feedback stream, never the shared board RNG.
+        // r54 night plants / r56 O-01: randomized state-entry rate (original Plant::UpdateScaredyShroom
+        // RandRangeFloat(7,12), UpdateSunShroom big-idle 12..15) and rate-0 freeze (anim_scaredidle).
+        // The shared board RNG roll already happened in the simulation at the original transition
+        // tick (PlantAnimationRates) and is stored on State; presentation only reads it, so replays
+        // and snapshot restores consume exactly the same tokens at the same points.
         var usesRange = match.RateMinFps > 0f && match.RateMaxFps >= match.RateMinFps;
         var fixedSpeed = match.Freeze ? 0f : (match.RateFps > 0f ? match.RateFps / baseFps : 1f);
+        if (!match.Freeze && usesRange)
+        {
+            // -1 is the definition-FPS sentinel (PlayIdleAnim(mDefinition->mFPS) after Scaredy's
+            // shooting clip completes). A state without a stored roll falls back to the range mid;
+            // it is not a RNG draw (all real entries roll in PlantAnimationRates).
+            var fps = State.StateAnimationRateState == State.State
+                ? (State.StateAnimationRateFps > 0f ? State.StateAnimationRateFps : baseFps)
+                : (match.RateMinFps + match.RateMaxFps) * 0.5f;
+            fixedSpeed = fps / baseFps;
+        }
         var sameClip = string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase);
         // BITING → MISSED (and the 0xB GOT_ONE hold, which keeps public state 1) reuse the same
         // anim_bite PLAY_ONCE_AND_HOLD clip. The original only continues updating it; it never
@@ -259,11 +259,6 @@ public sealed partial class PlantActor : Actor
         if (!_stateAnimationActive || _stateAnimationState != State.State || !sameClip)
         {
             var speed = fixedSpeed;
-            if (!match.Freeze && usesRange)
-            {
-                var fps = match.RateMinFps + (match.RateMaxFps - match.RateMinFps) * NextFeedbackUnit();
-                speed = fps / baseFps;
-            }
             if (continueOneShot)
             {
                 body.Speed = speed;
@@ -280,10 +275,11 @@ public sealed partial class PlantActor : Actor
                 body.SeekFramePosition(0f);
             }
         }
-        else if (!usesRange && Math.Abs(body.Speed - fixedSpeed) > 0.0001f)
+        else if (Math.Abs(body.Speed - fixedSpeed) > 0.0001f)
         {
-            // Same state + same clip (e.g. anim_chew REANIM_LOOP): refresh rate only.
-            // Re-playing here reset cursor=0 every rendered frame → no visible chewing.
+            // Same state + same clip (e.g. anim_chew REANIM_LOOP or the Scaredy post-shot
+            // definition-FPS reset): refresh rate only. Re-playing here reset cursor=0 every
+            // rendered frame → no visible chewing.
             body.Speed = fixedSpeed;
         }
         // Driven once per 100 Hz Actor.Tick in OnSimulationTick by body.Advance(0.01f):
@@ -300,8 +296,9 @@ public sealed partial class PlantActor : Actor
     ///  - State 0 BURIED: idle clip (anim_idle 0..0, buried) until the component raises rise;
     ///  - State 1 RISING: anim_rise PLAY_ONCE_AND_HOLD at riseRateFps (18) + rise particle at
     ///    actor+(riseParticleOffsetX, riseParticleOffsetY);
-    ///  - State 2 ARMED: anim_armed loop at a handle-seeded [armedRateMinFps..armedRateMaxFps]
-    ///    (12..15) fps + a second ReanimPlayer on the same body definition playing anim_glow,
+    ///  - State 2 ARMED: anim_armed loop at the shared-RNG [armedRateMinFps..armedRateMaxFps]
+    ///    (12..15) fps rolled by ProximityMineComponent at the rise-complete transition
+    ///    (State.MineArmedRateFps) + a second ReanimPlayer on the same body definition playing anim_glow,
     ///    hidden to only that track (original ShowOnlyTrack("anim_glow")), rate armed-2, attached
     ///    through the body's anim_light track (GetAttachOverlayTransform, base = anim_armed start).
     /// </summary>
@@ -356,8 +353,7 @@ public sealed partial class PlantActor : Actor
                 {
                     _mineVisualState = 2;
                     var min = mine.GetFloat("armedRateMinFps", 12f);
-                    var max = MathF.Max(min, mine.GetFloat("armedRateMaxFps", 15f));
-                    _mineArmedRate = max > min ? min + (max - min) * NextFeedbackUnit() : min;
+                    _mineArmedRate = State.MineArmedRateFps > 0f ? State.MineArmedRateFps : min;
                     var armedAnimation = mine.GetString("armedAnimation", "anim_armed");
                     if (!sprite.PlayBody(armedAnimation, true, _mineArmedRate / baseFps, force: true))
                         sprite.PlayIdle();
@@ -410,9 +406,10 @@ public sealed partial class PlantActor : Actor
 
     /// <summary>
     /// Idle with Plant::AnimateNuts' eaten slowdown: while State.RecentlyEatenCountdown &gt; 0
-    /// the body reanim runs at healthStages.eatenAnimationRateFps (Wall-nut 0.1 fps); once the
-    /// countdown has been zero for a tick, the rate is re-rolled in the original
-    /// [resumeAnimationRateMin, resumeAnimationRateMax] range (10..15 fps).
+    /// the body reanim runs at healthStages.eatenAnimationRateFps (Wall-nut 0.1 fps); the
+    /// resume rate RandRangeFloat(10,15) is rolled from the shared board RNG by the simulation
+    /// on the tick the countdown reaches zero (PlantAnimationRates.TickAnimateNuts) and stored
+    /// in State.PlantIdleRateFps. Presentation only reads both values.
     /// </summary>
     private void PlayPlantIdle()
     {
@@ -422,19 +419,10 @@ public sealed partial class PlantActor : Actor
             Sprite.BodyDefinition is { } bodyDefinition)
         {
             var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
-            if (State.RecentlyEatenCountdown > 0)
-            {
-                _eatenSlowdownActive = true;
-                _idleSpeed = stages.EatenAnimationRateFps / baseFps;
-            }
-            else if (_eatenSlowdownActive)
-            {
-                _eatenSlowdownActive = false;
-                var min = stages.ResumeAnimationRateMin;
-                var max = stages.ResumeAnimationRateMax;
-                var fps = max > min ? min + (max - min) * NextFeedbackUnit() : (min > 0f ? min : baseFps);
-                _idleSpeed = fps / baseFps;
-            }
+            var fps = State.RecentlyEatenCountdown > 0
+                ? stages.EatenAnimationRateFps
+                : (State.PlantIdleRateFps >= 0f ? State.PlantIdleRateFps : baseFps);
+            _idleSpeed = fps / baseFps;
         }
         Sprite.PlayIdle(_idleSpeed);
     }
@@ -627,8 +615,13 @@ public sealed partial class PlantActor : Actor
         // While the shooter animation owns the body (State.ShotActive), Actor.SyncVisualFrame
         // seeks it deterministically; do not also auto-advance the state-animation cursor.
         if (_stateAnimationActive && !State.ShotActive && !State.IsPreview && State.AiEnabled && State.IsAlive &&
-            Sprite?.Body is { } stateBody)
+            Sprite is { Body: { } stateBody } sprite)
+        {
             stateBody.Advance(0.01f);
+            // Keep the tick-driven shadow multiplier in step with the just-advanced body
+            // so a headless Tick and a rendered frame observe the same mAnimTime.
+            sprite.ApplyShadowStage(State.State, stateBody.SourceAnimTime);
+        }
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;
         if (State.Sleeping && !_blink.Active)

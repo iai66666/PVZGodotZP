@@ -362,10 +362,28 @@ public sealed class ActorCatalog
         {
             if (string.IsNullOrWhiteSpace(shadow.Texture))
                 errors.Add($"{actor.Id} shadow.texture must not be empty.");
+            if (string.IsNullOrWhiteSpace(shadow.NightTexture))
+                errors.Add($"{actor.Id} shadow.nightTexture must not be empty.");
             if (shadow.ScaleX <= 0f || shadow.ScaleY <= 0f)
                 errors.Add($"{actor.Id} shadow scale must be > 0.");
             if (shadow.Layer is not ("actor" or "ground"))
                 errors.Add($"{actor.Id} shadow.layer must be 'actor' or 'ground'.");
+            var stageStates = new HashSet<int>();
+            foreach (var stage in shadow.StageScales)
+            {
+                if (!stageStates.Add(stage.State))
+                    errors.Add($"{actor.Id} shadow.stageScales has duplicate state {stage.State}.");
+                if (stage.AnimateWithBody)
+                {
+                    if (!float.IsFinite(stage.ScaleStart) || !float.IsFinite(stage.ScaleEnd) ||
+                        stage.ScaleStart <= 0f || stage.ScaleEnd <= 0f)
+                        errors.Add($"{actor.Id} shadow stage {stage.State} animated scale range must be finite and > 0.");
+                }
+                else if (!float.IsFinite(stage.Scale) || stage.Scale <= 0f)
+                {
+                    errors.Add($"{actor.Id} shadow stage {stage.State} scale must be finite and > 0.");
+                }
+            }
         }
 
         // r42: every zombie declares its visual-root offset from logical mPos (source

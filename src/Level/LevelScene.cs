@@ -2454,6 +2454,10 @@ public partial class LevelScene : Control
 
     public override void _GuiInput(InputEvent @event)
     {
+        // Pending/rebuild screen returns before EnsureLayers creates the HUD/tooltip/overlay
+        // layers; pointer motion must stay inert there instead of dereferencing null layers.
+        if (_notMigrated)
+            return;
         if (_resumePrompt)
         {
             if (@event is InputEventMouseMotion)
@@ -3217,7 +3221,12 @@ public partial class LevelScene : Control
 
     private void DrawMowerShadows(CanvasItem canvas)
     {
-        var shadow = _assets.Texture("plantshadow.png");
+        // LawnMower::DrawShadow selects IMAGE_PLANTSHADOW2 whenever StageIsNight is true;
+        // the anchor/scale is unchanged. Fall back to the day cel only if the night asset
+        // is absent, so a partial asset install never erases the mower shadow.
+        var nightStage = BoardGeometry.StageIsNight(_plan.Terrain);
+        var shadow = _assets.Texture(nightStage ? "plantshadow2.png" : "plantshadow.png")
+                     ?? (nightStage ? _assets.Texture("plantshadow.png") : null);
         foreach (var row in _plan.PlayableRows)
         {
             if (!_runtime.IsMowerVisible(row))

@@ -52,12 +52,13 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `schemaVersion` | int | 必填 | 必须等于 `2` |
+| `schemaVersion` | int | 必填 | 加载器接受 `2` / `3`；新关卡与携带 v3 字段的关卡写 `3`。它只声明 JSON 形状，不单独决定可路由（见 §10.2） |
 | `index` | int | 必填 | 1 起，关卡序号；数据集内连续 |
 | `id` | string | 必填 | 稳定 id，推荐 `{area}-{sub}`，全局唯一 |
 | `area` / `sub` | int | 必填 | 大关/小关；用于 UI 与存档 |
 | `type` | string | `adventure` | 关卡模式：`adventure` / `tutorial`（见 §12） |
 | `handler` | string | 空 | 玩法 handler；空 = 与 `type` 相同 |
+| `capabilities` | object? | `null` | schema v3 可选的可执行能力声明；`levelScene` 必须显式 `true` 才允许共享 LevelScene 路由执行，缺省/false 表示数据可加载/解释但保持 pending（§10.2） |
 | `displayName` | string | 空 | 显示名；空 = 使用 `id` |
 | `terrain` | object | 必填 | 地形与行（§5） |
 | `startingSun` | int | 必填 | 初始阳光（0..9999） |
@@ -286,9 +287,27 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `finishesAdventure` | bool | `false` | 通关本关是否完成一轮冒险（原版 `LawnApp::UpdatePlayerProfileForFinishingLevel` 的 `mFinishedAdventure++`） |
 
 - 通用数据字段，代码不按关卡 id 分支；缺省 `completion: null` 的关卡结算行为不变（只写 `Level` / `Unlocks`）。
-- `PersistLevelCompletion` 在 `Won` 结算时若 `completion.finishesAdventure=true`，在 `UserProfileStore.Save(profile)` 前把 `profile.AdventureFinished` 置为 `true`（与 `Level` / `Unlocks` 同一次原子落盘）；当前唯一启用该字段的是终关 5-10（序号 50）；1-10 通关只把 Level 推进到 11，不置 AdventureFinished。5-10 为携带 completion 升为 v3（其余旧关不改）。
+- `PersistLevelCompletion` 在 `Won` 结算时若 `completion.finishesAdventure=true`，在 `UserProfileStore.Save(profile)` 前把 `profile.AdventureFinished` 置为 `true`（与 `Level` / `Unlocks` 同一次原子落盘）；当前唯一启用该字段的是终关 5-10（序号 50）；1-10 通关只把 Level 推进到 11，不置 AdventureFinished。5-10 为携带 completion 升为 v3（其余旧关不改），但其 Roof/Boss 运行时尚未实作：`capabilities.levelScene=false` 让它继续 pending，completion 元数据仍保留并可由直接结算写入 `AdventureFinished`。
 - 读取方策略不变：`SeedChooserPolicy` 默认仍为产品规则 `unlock-count`（候选池仍是 `PEASHOOTER ∪ Unlocks` 中的有效植物），`RetailSeedsAvailable` 在 `AdventureFinished=true` 时按原版返回 49；仅显式选择 `first-time` 时，已通关档重玩低关也进入选卡。`SelectorMenuScreen` 的完成态/模式锁读取 `AdventureFinished`。
 - schema v2 文件携带 `completion` 会被 `LevelValidator` 以 `$.completion: completion requires schemaVersion >= 3` 拒绝；`completion` 内的未知子字段由严格 JSON（`JsonUnmappedMemberHandling.Disallow`）拒绝。
+
+### 10.2 `capabilities`（schema v3，可执行能力与 schema 分离）
+
+```json
+// 已实现完整 LevelScene 运行时的关卡：显式声明能力
+"capabilities": { "levelScene": true }
+// 仅借 v3 携带元数据、运行时未完成的关卡：保持 pending
+"capabilities": { "levelScene": false }
+```
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `capabilities.levelScene` | bool | `false` | 共享 LevelScene/LevelRuntime 是否已实现并允许真实启动本关；必须显式 `true`。缺省或 `false` 时 `LevelSceneRoute.IsImplemented` 为 false，直接进入 LevelScene 会显示“关卡重建中” pending 画面，不会创建 LevelRuntime/Battle |
+
+- `schemaVersion` 只表示数据形状版本（`completion` 等 v3 字段需要 v3），不自动授予执行资格；`handler` 只选玩法，`capabilities.levelScene` 才声明当前运行时是否交付了该关。
+- 路由顺序（`LevelSceneRoute.GetUnsupportedReason`）：已加载定义 → `schemaVersion >= 3` → handler 已实现（当前 `adventure`）→ `capabilities.levelScene == true` → `LevelInterpreter.Interpret` 可编译。全部通过才可路由；不按关卡 id 设 allowlist/特判。
+- 内置数据：1-1..2-10（序号 1..20）显式 `levelScene:true`；5-10（序号 50）为 schema v3 + `completion.finishesAdventure:true` + `levelScene:false`，保持 pending；3-1..5-9 仍是 legacy v2（pending）。
+- 通用完成结算仍只读 `completion.finishesAdventure`；5-10 的真实启动被 pending 拦截，不代表删除了终关完成置 `profile.AdventureFinished=true` 的能力（`PersistLevelCompletion` 为共享路径）。
 
 ```json
 "reward": {
@@ -330,7 +349,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 ### 11.1 schema v3：`background` / `intro` / `lawn` / `chooser` / `readySetPlant`
 
 v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接受 `schemaVersion` 2 或 3，
-新关卡建议写 3。运行时入口见 `docs/LEVEL_SCENE.md`。
+新关卡建议写 3。是否允许共享 LevelScene 执行由独立的 `capabilities.levelScene` 决定（§10.2），
+不是 schemaVersion 的副作用。运行时入口见 `docs/LEVEL_SCENE.md`。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -372,6 +392,7 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 - 已实现：`adventure`（普通关卡）、`tutorial`（教学状态机关卡，玩法同 adventure + `tutorial`）。
 - `handler` 为空时等于 `type`；`LevelPlan.Handler` 暴露最终值，表现/模拟层按它分派。
 - 新增玩法（传送带、坚果保龄球等）：在 `LevelVocab.LevelTypes` 注册 type/handler，并实现对应 handler；加载器会明确拒绝未注册的值，而不是静默忽略。
+- 迁入共享 LevelScene：除 v3 数据与已实现 handler 外，关卡 JSON 必须显式声明 `capabilities.levelScene:true`；只升 `schemaVersion` 或只加 `completion` 元数据不会获得可执行路由（`LevelSceneRoute`，§10.2）。
 
 ## 13. 示例一：1-1 教学关（完整）
 

@@ -276,6 +276,9 @@ public sealed class ShooterComponent : IActorComponent
         {
             actor.ShotActive = false;
             actor.ShotReleasePending = false;
+            // UpdateShooting 3411-3414: the shooting clip finishing restores idle at the
+            // reanim definition FPS (PlayIdleAnim(mDefinition->mFPS)) with NO fresh roll.
+            PlantAnimationRates.OnShootingClipCompleted(actor);
         }
     }
 
@@ -408,6 +411,10 @@ public sealed class SunProducerComponent : IActorComponent
                 if (_growAnimationRemaining <= 0)
                 {
                     actor.State = StateBig;
+                    // UpdateSunShroom (GOTY Plant.cpp 1095 / local 0x45fb70): the grow clip
+                    // finishing draws RandRangeFloat(12,15) from the shared board RNG for
+                    // anim_bigidle. The range is the state-2 StateAnimations entry.
+                    PlantAnimationRates.RollStateRangeOnEnter(actor, StateBig, context.Rng);
                     context.Report(ActorEventType.StateChanged, 0, StateBig, 0, 0, actor.X, actor.Y);
                 }
                 return;
@@ -468,6 +475,10 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
     private readonly bool _burn;
+    // r56 / O-01: PlantInitialize's body-rate range (10..15) for this fuse body, rolled from
+    // the shared board RNG on the in-play spawn before the reverse-explosion cue draws.
+    private readonly float _fuseRateMin;
+    private readonly float _fuseRateMax;
     private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
@@ -484,6 +495,8 @@ public sealed class FuseExplosionComponent : IActorComponent
         // generic component parameter decides whether this explosion routes to ApplyBurn;
         // omitted/false keeps plain damage (e.g. a non-burning fuse explosion).
         _burn = definition.GetBool("burn", false);
+        _fuseRateMin = definition.GetFloat("fuseAnimationRateMin", 0f);
+        _fuseRateMax = MathF.Max(_fuseRateMin, definition.GetFloat("fuseAnimationRateMax", _fuseRateMin));
         // Only used by legacy IActorHost implementations that do not override the pixel overload.
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
@@ -499,6 +512,13 @@ public sealed class FuseExplosionComponent : IActorComponent
     {
         actor.StateTimer = _fuseTicks;
         _detonated = false;
+        // r56 / O-01: PlantInitialize 0x45db60 (GOTY Plant.cpp:168) draws the body reanim
+        // rate RandRangeFloat(10,15) for the in-play fused plant before the switch's
+        // FOLEY_REVERSE_EXPLOSION PlayFoley draw. The fuse clip uses that same mAnimRate.
+        // Previews are not Plant objects in the original and draw nothing.
+        if (!actor.IsPreview && _fuseRateMin > 0f)
+            actor.FuseAnimationRateFps =
+                _fuseRateMin + (float)context.Rng.NextFloatRange(_fuseRateMax - _fuseRateMin);
         // PlantInitialize: only in-play plants play the reverse-explosion fuse foley; previews
         // and AI-disabled actors stay silent and never tick this component.
         if (!actor.IsPreview && actor.AiEnabled && _fuseCue.Length > 0)
@@ -574,6 +594,8 @@ public sealed class ProximityMineComponent : IActorComponent
     private readonly float _centerOffsetX;
     private readonly float _centerOffsetY;
     private readonly string _riseCue;
+    private readonly float _armedRateMinFps;
+    private readonly float _armedRateMaxFps;
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
     private bool _exploded;
@@ -594,6 +616,8 @@ public sealed class ProximityMineComponent : IActorComponent
         _centerOffsetX = definition.GetFloat("centerOffsetX", 20f);
         _centerOffsetY = definition.GetFloat("centerOffsetY", 40f);
         _riseCue = definition.GetString("riseCue", string.Empty);
+        _armedRateMinFps = Math.Max(0f, definition.GetFloat("armedRateMinFps", 12f));
+        _armedRateMaxFps = Math.Max(_armedRateMinFps, definition.GetFloat("armedRateMaxFps", 15f));
         _detonationCues = definition.GetStringList("detonationCues");
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
@@ -647,7 +671,12 @@ public sealed class ProximityMineComponent : IActorComponent
                 actor.StateTimer--;
                 if (actor.StateTimer <= 0)
                 {
-                    // UpdatePotato state 15: rise clip finished → armed loop + glow (presentation).
+                    // UpdatePotato state 15 (GOTY Plant.cpp 1164 / local 0x45fc70): the rise
+                    // clip finishing draws RandRangeFloat(12,15) from the shared board RNG for
+                    // anim_armed; the light reanim uses that same rate - 2 (StartMineGlow).
+                    if (_armedRateMinFps > 0f)
+                        actor.MineArmedRateFps = _armedRateMinFps +
+                            (float)context.Rng.NextFloatRange(_armedRateMaxFps - _armedRateMinFps);
                     actor.State = StateArmed;
                     actor.StateTimer = 0;
                 }
@@ -1820,9 +1849,11 @@ public sealed class ThreatHideComponent : IActorComponent
             case StateScared:
                 if (!threat)
                 {
-                    // Original RandRangeFloat(7.0f, 12.0f) consumes the shared board RNG.
+                    // Original RandRangeFloat(7.0f, 12.0f) consumes the shared board RNG and
+                    // feeds BOTH the raising StateTimer and the anim_grow body rate (1357).
                     var roll = (float)context.Rng.NextFloatRange(_raiseRateMaxFps - _raiseRateMinFps);
                     var rate = _raiseRateMinFps + roll;
+                    PlantAnimationRates.StoreStateRate(actor, StateRaising, rate);
                     actor.State = StateRaising;
                     actor.StateTimer = Math.Max(1, (int)MathF.Ceiling(_raiseFrames * 100f / rate));
                     context.Report(ActorEventType.StateChanged, 0, StateRaising, 0, 0, actor.X, actor.Y);
@@ -1835,6 +1866,9 @@ public sealed class ThreatHideComponent : IActorComponent
                 {
                     actor.State = StateReady;
                     actor.StateTimer = 0;
+                    // GOTY 1367 / local 0x460060: raising completes -> shared RandRangeFloat(10,15)
+                    // for the idle body rate. The range is the state-0 StateAnimations entry.
+                    PlantAnimationRates.RollStateRangeOnEnter(actor, StateReady, context.Rng);
                     context.Report(ActorEventType.StateChanged, 0, StateReady, 0, 0, actor.X, actor.Y);
                 }
                 break;

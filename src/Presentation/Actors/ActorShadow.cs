@@ -6,7 +6,10 @@ using Godot;
 namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
-/// Source plant ground shadow (IMAGE_PLANTSHADOW, 86x36). Plant::DrawShadow passes the
+/// Source plant ground shadow cel: IMAGE_PLANTSHADOW (plantshadow.png) on day boards or
+/// IMAGE_PLANTSHADOW2 (plantshadow2.png) when Board::StageIsNight() is true, 86x36.
+/// ActorSprite selects the data-declared texture and stage multiplier; this node just draws it.
+/// Plant::DrawShadow passes the
 /// source offset relative to (mX,mY) to Graphics::DrawImageCel (FUN_005127C0). Its
 /// half-cel translation cancels the ±cel/2 raster vertices at scale 1, so the actual
 /// image TOP-LEFT is that point, not its centre. This node draws at local (0,0); the

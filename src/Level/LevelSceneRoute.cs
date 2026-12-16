@@ -6,10 +6,12 @@ using PVZGodotZP.Data;
 namespace PVZGodotZP.Level;
 
 /// <summary>
-/// Data-driven route gate for the unified LevelScene. A level is executable only when its JSON
-/// schema carries the complete LevelScene opening world (v3+) and the interpreter can compile
-/// it against the loaded catalog into a LevelPlan. There is no level-id allowlist: ids are only
-/// looked up in the catalog, and unsupported content (legacy v2, unhandled modes) stays pending.
+/// Data-driven route gate for the unified LevelScene. schemaVersion only declares the JSON shape:
+/// a level is executable only when that shape is v3+, its handler is implemented, its data
+/// explicitly declares capabilities.levelScene=true, and the interpreter can compile it against
+/// the loaded catalog into a LevelPlan. There is no level-id allowlist: ids are only looked up
+/// in the catalog. Metadata-only v3 data (e.g. completion.finishesAdventure without a finished
+/// runtime), legacy v2 and unhandled modes stay pending.
 /// </summary>
 public static class LevelSceneRoute
 {
@@ -35,6 +37,8 @@ public static class LevelSceneRoute
             return $"schemaVersion {definition.SchemaVersion} is legacy; LevelScene needs v{FirstExecutableSchemaVersion}+";
         if (definition.HandlerId is not { } handler || !ImplementedHandlers.Contains(handler))
             return $"level handler '{definition.HandlerId}' has no LevelScene runtime";
+        if (definition.Capabilities?.LevelScene != true)
+            return "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability";
         if (data is null)
             return "game data is not loaded";
 

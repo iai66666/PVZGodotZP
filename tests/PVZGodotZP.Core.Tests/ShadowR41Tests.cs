@@ -27,8 +27,17 @@ public class ShadowR41Tests
             var shadow = plant.Shadow!;
             Assert.Equal("actor", shadow.Layer);
             Assert.Equal("plantshadow.png", shadow.Texture);
-            Assert.Equal(1f, shadow.ScaleX);
-            Assert.Equal(1f, shadow.ScaleY);
+            Assert.Equal("plantshadow2.png", shadow.NightTexture);
+            // r56: base DrawShadow aScale by source branch (Puff .5, Fume 1.3); Sun's
+            // small/growing stages are applied dynamically from StageScales below.
+            var expectedBaseScale = plant.LegacyId switch
+            {
+                "PUFF_SHROOM" => 0.5f,
+                "FUME_SHROOM" => 1.3f,
+                _ => 1f,
+            };
+            Assert.Equal(expectedBaseScale, shadow.ScaleX);
+            Assert.Equal(expectedBaseScale, shadow.ScaleY);
             Assert.Equal(0, shadow.ZIndex);
             if (plant.LegacyId == "CHOMPER")
             {
@@ -39,6 +48,17 @@ public class ShadowR41Tests
             else if (plant.LegacyId == "SUN_SHROOM")
             {
                 // r54 GOTY Plant::DrawShadow SEED_SUNSHROOM: default x=-3, y=42 (+3) => (-3,45).
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(45f, shadow.OffsetY);
+                Assert.Equal(0.5f, shadow.ScaleFactorFor(0, 0.4f));
+                Assert.Equal(0.5f, shadow.ScaleFactorFor(1, 0f));
+                Assert.Equal(0.7f, shadow.ScaleFactorFor(1, 0.4f), 5);
+                Assert.Equal(1f, shadow.ScaleFactorFor(1, 1f), 5);
+                Assert.Equal(1f, shadow.ScaleFactorFor(2, 0f));
+            }
+            else if (plant.LegacyId == "PUFF_SHROOM")
+            {
+                // r56 SEED_PUFFSHROOM: aScale=.5, y=42 (+3) => (-3,45).
                 Assert.Equal(-3f, shadow.OffsetX);
                 Assert.Equal(45f, shadow.OffsetY);
             }

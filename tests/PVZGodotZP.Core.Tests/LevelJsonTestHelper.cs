@@ -54,6 +54,9 @@ internal static class LevelJsonTestHelper
     {
         var level = DefaultLevel(index, id, area, sub);
         level["schemaVersion"] = 3;
+        // schemaVersion only describes the JSON shape. A synthetic level intended to be
+        // executable by LevelScene must opt in to the generic capability explicitly.
+        level["capabilities"] = new JsonObject { ["levelScene"] = true };
         level["terrain"] = new JsonObject
         {
             ["kind"] = "day",

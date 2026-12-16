@@ -101,7 +101,8 @@ public abstract partial class Actor : Node2D
             Sprite.Configure(visual, assets, state.IsZombie, state.Definition.Appearance,
                 state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow,
                 state.Definition.ArmorAppearance,
-                new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY));
+                new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY),
+                host.IsNight);
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
@@ -150,6 +151,11 @@ public abstract partial class Actor : Node2D
 
         ApplyVisualState();
         ApplyArmorAppearance();
+        // Plant::DrawShadow uses StageIsNight for its image and reads the live body
+        // mAnimTime for the growing Sun-shroom shadow. Preview actors are off-board
+        // and keep the unscaled idle shadow they historically exposed.
+        if (!State.IsPreview)
+            Sprite?.ApplyShadowStage(State.State, Sprite.Body?.SourceAnimTime ?? 0f);
 
         var shoot = State.Definition.Shoot;
         // Local order in one 100 Hz tick: UpdateShooting decrements mShootingCounter to 1

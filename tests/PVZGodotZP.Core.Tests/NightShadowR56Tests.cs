@@ -1,0 +1,122 @@
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+/// <summary>
+/// r56 F-06 data contract: Plant::DrawShadow / StageIsNight. The night cel is data on
+/// every shadow, and per-state DrawShadow aScale is data (Sun-shroom small/growing/big,
+/// Puff static .5, Fume static 1.3). Runtime image selection and binding are verified by
+/// NightShadowR56Probe in the real Godot window.
+/// </summary>
+public class NightShadowR56Tests
+{
+    private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
+
+    [Theory]
+    [InlineData(TerrainKind.Day, false)]
+    [InlineData(TerrainKind.Night, true)]
+    [InlineData(TerrainKind.Pool, false)]
+    [InlineData(TerrainKind.Fog, true)]
+    [InlineData(TerrainKind.Roof, false)]
+    public void StageIsNight_MatchesBoardStageSet(TerrainKind terrain, bool expected)
+    {
+        Assert.Equal(expected, BoardGeometry.StageIsNight(terrain));
+        Assert.Equal(expected ? 1 : 0, ProjectileShadow.CelCol(terrain));
+    }
+
+    [Fact]
+    public void EveryDeclaredActorShadow_HasDayAndNightCels()
+    {
+        var catalog = Catalog;
+        var shadows = catalog.Plants.Concat(catalog.Zombies).Where(a => a.Shadow is not null).ToList();
+        Assert.Equal(22, shadows.Count);
+        foreach (var actor in shadows)
+        {
+            var shadow = actor.Shadow!;
+            Assert.Equal("plantshadow.png", shadow.Texture);
+            Assert.Equal("plantshadow2.png", shadow.NightTexture);
+            Assert.Equal(shadow.Texture, shadow.TextureNameFor(stageIsNight: false));
+            Assert.Equal(shadow.NightTexture, shadow.TextureNameFor(stageIsNight: true));
+        }
+    }
+
+    [Fact]
+    public void EmptyNightTexture_FallsBackToDayTexture()
+    {
+        var shadow = new ShadowDefinition { Texture = "custom.png", NightTexture = "" };
+        Assert.Equal("custom.png", shadow.TextureNameFor(stageIsNight: true));
+    }
+
+    [Fact]
+    public void PuffShroom_NowDeclaresHalfScaleShadow_AndGraveBusterStaysShadowless()
+    {
+        var catalog = Catalog;
+        var puff = catalog.Plants.Single(p => p.LegacyId == "PUFF_SHROOM");
+        var shadow = Assert.IsType<ShadowDefinition>(puff.Shadow);
+        Assert.Equal("actor", shadow.Layer);
+        Assert.Equal(-3f, shadow.OffsetX);
+        Assert.Equal(45f, shadow.OffsetY);
+        Assert.Equal(0.5f, shadow.ScaleX);
+        Assert.Equal(0.5f, shadow.ScaleY);
+        Assert.Equal(0, shadow.ZIndex);
+        Assert.Equal(1f, shadow.ScaleFactorFor(0)); // no stage row: base .5 is already in ScaleX/Y
+        Assert.Empty(shadow.StageScales);
+        Assert.Null(catalog.Plants.Single(p => p.LegacyId == "GRAVE_BUSTER").Shadow);
+        Assert.DoesNotContain(catalog.Warnings, w => w.Contains("PUFF_SHROOM") && w.Contains("shadow"));
+    }
+
+    [Fact]
+    public void FumeShroom_StaticShadowScaleIsOnePointThree()
+    {
+        var fume = Catalog.Plants.Single(p => p.LegacyId == "FUME_SHROOM");
+        var shadow = fume.Shadow!;
+        Assert.Equal(-3f, shadow.OffsetX);
+        Assert.Equal(50f, shadow.OffsetY);
+        Assert.Equal(1.3f, shadow.ScaleX, 4);
+        Assert.Equal(1.3f, shadow.ScaleY, 4);
+        Assert.Equal(1f, shadow.ScaleFactorFor(0, 0f), 4); // base 1.3 already in ScaleX/Y
+        Assert.Equal(1f, shadow.ScaleFactorFor(1, 0.5f), 4);
+        Assert.Empty(shadow.StageScales);
+    }
+
+    [Fact]
+    public void SunShroom_ShadowScaleFollowsSmallGrowingBig_UsingSourceAnimTime()
+    {
+        var sun = Catalog.Plants.Single(p => p.LegacyId == "SUN_SHROOM");
+        var shadow = sun.Shadow!;
+        Assert.Equal(-3f, shadow.OffsetX);
+        Assert.Equal(45f, shadow.OffsetY);
+        Assert.Equal(1f, shadow.ScaleX, 4);
+        Assert.Equal(1f, shadow.ScaleY, 4);
+        Assert.Equal(3, shadow.StageScales.Count);
+        Assert.Equal(new[] { 0, 1, 2 }, shadow.StageScales.Select(s => s.State).ToArray());
+        Assert.Equal(0.5f, shadow.ScaleFactorFor(0, 0f), 5);
+        Assert.Equal(0.5f, shadow.ScaleFactorFor(0, 1f), 5);
+        // .5 + .5 * mAnimTime, including clamping out-of-range mAnimTime.
+        Assert.Equal(0.5f, shadow.ScaleFactorFor(1, 0f), 5);
+        Assert.Equal(0.5275f, shadow.ScaleFactorFor(1, 0.055f), 5);
+        Assert.Equal(0.75f, shadow.ScaleFactorFor(1, 0.5f), 5);
+        Assert.Equal(1f, shadow.ScaleFactorFor(1, 1f), 5);
+        Assert.Equal(1f, shadow.ScaleFactorFor(1, 2f), 5);
+        Assert.Equal(1f, shadow.ScaleFactorFor(2, 0f), 5);
+        Assert.Equal(1f, shadow.ScaleFactorFor(7, 0.25f), 5);
+    }
+
+    [Fact]
+    public void ExistingDayPlantBaseScales_RemainUnchangedOutsideSourceSpecialCases()
+    {
+        var catalog = Catalog;
+        foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04", "P_05", "P_06", "P_07", "P_08", "P_13", "P_15", "P_16" })
+        {
+            var shadow = catalog.Get(id).Shadow!;
+            Assert.Equal(1f, shadow.ScaleX);
+            Assert.Equal(1f, shadow.ScaleY);
+            Assert.Equal(1f, shadow.ScaleFactorFor(0));
+            Assert.Equal(1f, shadow.ScaleFactorFor(1, 0.5f));
+            Assert.Empty(shadow.StageScales);
+        }
+    }
+}

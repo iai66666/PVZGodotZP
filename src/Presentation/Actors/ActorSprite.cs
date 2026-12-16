@@ -19,6 +19,9 @@ public abstract partial class ActorSprite : Node2D
     private ArmorAppearanceDefinition? _armorAppearance;
     private ShadowDefinition? _shadowSpec;
     private ActorShadow? _shadow;
+    private bool _stageIsNight;
+    private bool _usesNightShadow;
+    private float _shadowStageFactor = 1f;
     private string _bodyAnimation = string.Empty;
     private string _headAnimation = string.Empty;
     private string _attachmentTrack = string.Empty;
@@ -76,13 +79,15 @@ public abstract partial class ActorSprite : Node2D
         MuzzleDefinition? muzzle,
         ShadowDefinition? shadow = null,
         ArmorAppearanceDefinition? armorAppearance = null,
-        Vector2 visualRootOffset = default)
+        Vector2 visualRootOffset = default,
+        bool stageIsNight = false)
     {
         _visual = visual;
         _appearance = appearance;
         _armorAppearance = armorAppearance;
         _muzzle = muzzle;
         _shadowSpec = shadow;
+        _stageIsNight = stageIsNight;
         _attachmentTrack = attachment?.Track ?? string.Empty;
         // Actor stays at the logical mPos (State.X/Y), so every visible layer is anchored
         // at that state plus the data-driven visual-root offset (r42: zombies carry
@@ -162,12 +167,25 @@ public abstract partial class ActorSprite : Node2D
             return;
         if (string.Equals(spec.Layer, "ground", StringComparison.OrdinalIgnoreCase))
             return;
-        var texture = ActorShadow.LoadTexture(library.RootPath, spec.Texture);
+        var textureName = spec.TextureNameFor(_stageIsNight);
+        var texture = ActorShadow.LoadTexture(library.RootPath, textureName);
+        var usesNightShadow = _stageIsNight &&
+            !string.IsNullOrWhiteSpace(spec.NightTexture) &&
+            string.Equals(textureName, spec.NightTexture, StringComparison.OrdinalIgnoreCase);
+        if (texture is null && usesNightShadow)
+        {
+            // A partial asset install must not erase actor shadows: the day cel is the
+            // same geometry and is the previous fallback, while normal installs load p2.
+            usesNightShadow = false;
+            textureName = spec.Texture;
+            texture = ActorShadow.LoadTexture(library.RootPath, textureName);
+        }
         if (texture is null)
         {
-            GD.PrintErr($"ActorSprite: shadow texture '{spec.Texture}' not found for {Name}");
+            GD.PrintErr($"ActorSprite: shadow texture '{textureName}' not found for {Name}");
             return;
         }
+        _usesNightShadow = usesNightShadow;
 
         _shadow = new ActorShadow
         {
@@ -186,9 +204,44 @@ public abstract partial class ActorSprite : Node2D
         var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
         _shadow.Position = new Vector2((spec.OffsetX - Position.X) / parentScaleX,
             (spec.OffsetY - Position.Y) / parentScaleY);
-        _shadow.ShadowScale = new Vector2(spec.ScaleX / parentScaleX, spec.ScaleY / parentScaleY);
         AddChild(_shadow);
+        ApplyShadowScale(1f);
         QueueRedraw();
+    }
+
+    /// <summary>
+    /// Recompute the inverse-parent-compensated node scale from ShadowDefinition's base
+    /// ScaleX/Y and the uniform stage multiplier from data (stage-scale rows and base scale).
+    /// </summary>
+    private void ApplyShadowScale(float stageFactor)
+    {
+        if (_shadow is null || _shadowSpec is not { } spec)
+            return;
+        _shadowStageFactor = stageFactor;
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        _shadow.ShadowScale = new Vector2(spec.ScaleX * stageFactor / parentScaleX,
+            spec.ScaleY * stageFactor / parentScaleY);
+        _shadow.QueueRedraw();
+    }
+
+    /// <summary>True when this actor built its shadow with the data-declared NightTexture.</summary>
+    public bool UsesNightShadow => _usesNightShadow && _shadow is not null;
+
+    /// <summary>Uniform source DrawShadow aScale currently applied (1 for generic actors).</summary>
+    public float ShadowStageFactor => _shadowStageFactor;
+
+    /// <summary>
+    /// Apply ShadowDefinition.StageScales for the current actor state. The growing state
+    /// interpolates with the body's source mAnimTime; static states use their data Scale.
+    /// </summary>
+    public void ApplyShadowStage(int state, float sourceAnimationTime = 0f)
+    {
+        if (_shadow is null || _shadowSpec is not { } spec)
+            return;
+        var factor = spec.ScaleFactorFor(state, sourceAnimationTime);
+        if (float.IsFinite(factor) && factor > 0f)
+            ApplyShadowScale(factor);
     }
 
     /// <summary>Hide the shadow while dying/dead (Zombie::HasShadow is false in PHASE_ZOMBIE_DYING).</summary>

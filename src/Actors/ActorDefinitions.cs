@@ -369,6 +369,14 @@ public sealed class ShadowDefinition
     public string Texture { get; set; } = "plantshadow.png";
 
     /// <summary>
+    /// IMAGE_PLANTSHADOW2 selected when the board's StageIsNight is true. Original
+    /// Plant::DrawShadow sets aShadowType=1 on mBoard->StageIsNight() and draws
+    /// this sibling of plantshadow.png at the same anchor/scale; Zombie::DrawShadow
+    /// and LawnMower::DrawShadow use the same day/night pair. Empty falls back to Texture.
+    /// </summary>
+    public string NightTexture { get; set; } = "plantshadow2.png";
+
+    /// <summary>
     /// Source image TOP-LEFT in actor-local pixels (never a centre). For plants this
     /// already includes the +3 difference between original mY=rowY and Godot's rowY-3
     /// plant actor origin; e.g. source (mX-3,mY+51) becomes actor-local (-3,+54).
@@ -379,10 +387,57 @@ public sealed class ShadowDefinition
     public float ScaleX { get; set; } = 1f;
     public float ScaleY { get; set; } = 1f;
 
+    /// <summary>
+    /// Optional state -> uniform shadow scale. The original Sun-shroom branch changes
+    /// only DrawShadow's aScale with the plant state (small .5, growing .5+.5*mAnimTime,
+    /// big 1) while keeping its anchor and texture. A state without an entry keeps 1.
+    /// </summary>
+    public List<ShadowStageScaleDefinition> StageScales { get; set; } = new();
+
     /// <summary>Relative z. Plants draw the shadow before the body (0); zombies sit below the plant layer (-2).</summary>
     public int ZIndex { get; set; }
 
     public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>Select the IMAGE_PLANTSHADOW / IMAGE_PLANTSHADOW2 source by board state.</summary>
+    public string TextureNameFor(bool stageIsNight) =>
+        stageIsNight && !string.IsNullOrWhiteSpace(NightTexture) ? NightTexture : Texture;
+
+    /// <summary>Uniform stage multiplier applied on top of ScaleX/ScaleY.</summary>
+    public float ScaleFactorFor(int state, float sourceAnimationTime = 0f)
+    {
+        if (StageScales is { Count: > 0 })
+        {
+            foreach (var stage in StageScales)
+            {
+                if (stage.State == state)
+                    return stage.FactorAt(sourceAnimationTime);
+            }
+        }
+        return 1f;
+    }
+}
+
+/// <summary>
+/// One DrawShadow stage-scale row. Static stages use Scale; animated stages
+/// interpolate ScaleStart -> ScaleEnd with the body reanim's normalized mAnimTime
+/// (GOTY Plant::DrawShadow SEED_SUNSHROOM). Values are multipliers, not pixels.
+/// </summary>
+public sealed class ShadowStageScaleDefinition
+{
+    public int State { get; set; }
+    public float Scale { get; set; } = 1f;
+    public float ScaleStart { get; set; } = 1f;
+    public float ScaleEnd { get; set; } = 1f;
+    public bool AnimateWithBody { get; set; }
+
+    public float FactorAt(float sourceAnimationTime)
+    {
+        if (!AnimateWithBody)
+            return Scale;
+        var t = Math.Clamp(sourceAnimationTime, 0f, 1f);
+        return ScaleStart + (ScaleEnd - ScaleStart) * t;
+    }
 }
 
 public sealed class ReanimVisualDefinition

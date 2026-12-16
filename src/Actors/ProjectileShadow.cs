@@ -59,7 +59,7 @@ public static class ProjectileShadow
 
     /// <summary>Night / fog boards use IMAGE_PEA_SHADOWS cel column 1 (DrawShadow 0x46e95a).</summary>
     public static int CelCol(TerrainKind terrain) =>
-        terrain is TerrainKind.Night or TerrainKind.Fog ? NightCelCol : 0;
+        BoardGeometry.StageIsNight(terrain) ? NightCelCol : 0;
 
     /// <summary>Grid square type HIGH_GROUND exists on roof columns 4..8 only.</summary>
     public static bool IsHighGround(TerrainKind terrain, float x, int row)

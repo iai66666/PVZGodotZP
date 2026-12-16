@@ -1334,6 +1334,8 @@ public static class LevelValidator
                 problems.Add(new LevelProblem(source, "$.readySetPlant", "readySetPlant requires schemaVersion >= 3"));
             if (definition.Completion is not null)
                 problems.Add(new LevelProblem(source, "$.completion", "completion requires schemaVersion >= 3"));
+            if (definition.Capabilities is not null)
+                problems.Add(new LevelProblem(source, "$.capabilities", "capabilities requires schemaVersion >= 3"));
         }
 
         if (definition.Background is { } background)

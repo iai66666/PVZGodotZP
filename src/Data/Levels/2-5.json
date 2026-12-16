@@ -5,6 +5,9 @@
   "area": 2,
   "sub": 5,
   "type": "adventure",
+  "capabilities": {
+    "levelScene": true
+  },
   "terrain": {
     "kind": "night",
     "rows": 5,

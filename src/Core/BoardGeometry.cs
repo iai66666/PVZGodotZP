@@ -32,6 +32,14 @@ public static class BoardGeometry
 
     public static bool HasPool(TerrainKind terrain) => terrain is TerrainKind.Pool or TerrainKind.Fog;
 
+    /// <summary>
+    /// Original Board::StageIsNight() background set. The project models the two
+    /// ordinary StageIsNight terrains (Night and Fog) that occur in its level slice;
+    /// the remaining source backgrounds (Boss, Mushroom Garden, Zombiquarium) have
+    /// no TerrainKind yet. Shadow code consumes this one shared board predicate.
+    /// </summary>
+    public static bool StageIsNight(TerrainKind terrain) => terrain is TerrainKind.Night or TerrainKind.Fog;
+
     public static int GridToPixelX(int gridX) => gridX * ColumnWidth + LawnXMin;
 
     /// <summary>High ground is roof columns 4..8 on the five lawn rows.</summary>
