@@ -148,7 +148,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 hideTracks: request.HideTracks,
                 parent: _entityLayer,
                 rollInitializeSpawnX: request.RollInitializeSpawnX,
-                isFlagWave: request.IsFlagWave);
+                isFlagWave: request.IsFlagWave,
+                previewPosition: request.PreviewPosition);
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
             if (request.IsPreview)

@@ -110,6 +110,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // replay guard consume THIS shared board generator and the monotonic 100 Hz Tick
         // (local 0x515188 call 0x5af400, 0x515262/PlayZombieAppearSound 0x5af410, 0x514fe0).
         Audio.BindBoardRandom(_rng, () => Tick);
+        // r45: silent until the ready cue / after a successful resume replay. Foley cues still
+        // consume the shared board RNG while muted (LevelAudioBridge.PlayCue -> audible:false).
+        Audio.SetOutputSilent(deferStartupAudio);
         // r41/B17: compose the complete wave table on the fresh board RNG as the first consumer,
         // exactly where original InitLevel→InitZombieWaves→PickZombieWaves runs (before CutScene
         // preview placement, sky-sun countdown and all battle draws). Composition is never
@@ -176,11 +179,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
             StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed);
             if (StreetPreview.Count > 0)
             {
-                StreetSlots = LevelSceneMath.CreateStreetZombieSlots(
-                    StreetPreview.Count, street.GridColumns, street.GridRows, street.OriginX, street.OriginY,
-                    street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                    _rng);
-                SpawnPreviewActors(street);
+                // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls
+                // 0x439590 per preview -> 0x4394a0 picks its grid cell -> 0x439140 runs
+                // AddZombieInRow/Zombie::Initialize and then that zombie's Y/X jitter.
+                // SpawnPreviewActors interleaves exactly that sequence on the shared _rng.
+                StreetSlots = SpawnPreviewActors(street);
             }
             else
             {
@@ -869,7 +872,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _rowPicker.RecordMowerTriggered(mower.Row, _waveIndex);
         mower.Phase = MowerPhase.Running;
         mower.RunTicks = 0;
-        if (!ResumeAudioSilent) Audio.PlayCue("mower");
+        Audio.PlayCue("mower");
         GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={zombieX:F1} " +
                  $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
     }
@@ -881,7 +884,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // tick EffectSystem::Update + Zombie::UpdateReanim update it twice. T+1..T+50 give
         // 100 updates (mAnimTime .99999934); the 101st at the start of T+51 sets loopCount
         // and the same tick's UpdateMowered runs DropHead/DropArm -> DieWithLoot (source-r13).
-        if (!ResumeAudioSilent) Audio.PlayCue("mower_splat");
+        Audio.PlayCue("mower_splat");
         combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
         mower.Kills++;
         GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
@@ -1025,8 +1028,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             _sodFoleyPlayed = true;
             var foley = Definition.Lawn?.SodRoll?.Foley;
-            if (!ResumeAudioSilent && !string.IsNullOrWhiteSpace(foley))
-                Audio.PlaySfx(foley, (float)(Definition.Lawn?.SodRoll?.FoleyVolumeDb ?? -3));
+            // CutScene.cpp TimeRollSodStart: PlayFoley(FOLEY_DIGGER 0x21), flags LOOP|ONE_AT_A_TIME,
+            // pitchRange 0, single candidate digger_zombie.ogg -> shared board RNG on first start.
+            // r45: always request; silent replay executes the plan muted so resume stays in sync.
+            if (!string.IsNullOrWhiteSpace(foley))
+                Audio.PlayCue("foley_digger");
             GD.Print($"LEVEL sod start tick={TimelineTick} foley={foley}");
         }
     }
@@ -1112,20 +1118,34 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
     }
 
-    private void SpawnPreviewActors(LevelStreetZombiesDefinition street)
+    private List<LevelSceneMath.StreetZombieSlot> SpawnPreviewActors(LevelStreetZombiesDefinition street)
     {
         _previewSpawned = true;
         var actorIds = StreetPreview?.ActorIds ?? Array.Empty<string>();
-        for (var i = 0; i < StreetSlots.Count; i++)
+        var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
+        var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
+        var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
+        for (var i = 0; i < count; i++)
         {
-            var slot = StreetSlots[i];
+            // 0x43a625..0x43a66c: one 0x439590 per preview, in ascending legacy type order.
+            // Its 0x4394a0 slot pick (0x511570 -> Rand(available.Count)) is the FIRST draw
+            // of this preview and must happen before the actor's Initialize draws.
+            var cell = LevelSceneMath.PickStreetZombieCell(available, _rng);
+            var (baseX, baseY) = LevelSceneMath.StreetZombieBasePosition(cell,
+                street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
             var actorId = i < actorIds.Count && !string.IsNullOrWhiteSpace(actorIds[i])
                 ? actorIds[i]
                 : street.Type;
+            // 0x439140: AddZombieInRow/Zombie::Initialize (variant/x/groan/speed/idle/branch)
+            // returns first, THEN the jitter Y/X Rand(15) draws and the slot coordinates are
+            // written. ActorSimulation resolves that final position at this exact point so
+            // the next preview's cell pick follows this preview's jitter.
+            LevelSceneMath.StreetZombieSlot resolvedSlot = default;
+            var hasResolvedSlot = false;
             var request = new ActorSpawnRequest(
                 actorId,
-                slot.X,
-                slot.Y,
+                baseX,
+                baseY,
                 -2,
                 street.AiEnabled,
                 true,
@@ -1134,8 +1154,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // r44: original off-board LoadReanim zombies still run Zombie::Initialize, so
                 // the generic x Rand(40) and the Z_05 branch Rand(10) are consumed from the
                 // shared RNG; the rolled X is then discarded and the street-slot X stays pinned.
-                RollInitializeSpawnX: true);
-            _previewHandles.Add(Bridge.Spawn(request));
+                RollInitializeSpawnX: true,
+                PreviewPosition: host =>
+                {
+                    resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
+                        street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
+                        host.Rng);
+                    hasResolvedSlot = true;
+                    return (resolvedSlot.X, resolvedSlot.Y);
+                });
+            var handle = Bridge.Spawn(request);
+            _previewHandles.Add(handle);
+            slots.Add(hasResolvedSlot
+                ? resolvedSlot
+                : new LevelSceneMath.StreetZombieSlot(cell.Column, cell.Row, baseX, baseY));
         }
         var mix = StreetPreview is { Entries.Count: > 0 } previewPlan
             ? string.Join(",", previewPlan.Entries.Select(entry =>
@@ -1144,11 +1176,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} types=[{mix}] " +
                  $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
                  $"hideTracks={street.HideTracks.Count}");
-        GD.Print($"LEVEL street preview layout seed={_seed} count={StreetSlots.Count} " +
+        GD.Print($"LEVEL street preview layout seed={_seed} count={slots.Count} " +
                  $"source={(StreetPreview?.IsDataOverride == true ? "override" : "waves")} " +
                  $"candidates={StreetPreview?.CandidateCount}/{StreetPreview?.TotalCandidateCount} " +
                  $"candidateCounts=[{string.Join(",", (StreetPreview?.CandidateCounts ?? new Dictionary<int, int>()).OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"))}] " +
-                 $"slots=[{string.Join(";", StreetSlots.Select(slot => $"({slot.Column},{slot.Row})@{slot.X},{slot.Y}"))}]");
+                 $"slots=[{string.Join(";", slots.Select(slot => $"({slot.Column},{slot.Row})@{slot.X},{slot.Y}"))}]");
+        return slots;
     }
 
     /// <summary>Independent deterministic stream per level + street preview slot.</summary>
@@ -1364,7 +1397,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _selectedCard = slot;
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
-        if (!ResumeAudioSilent) Audio.PlayCue("card");
+        Audio.PlayCue("card");
         LogResumeAction("select", a: slot);
         return true;
     }
@@ -1379,7 +1412,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         _selectedCard = -1;
         _shovelSelected = false;
-        if (playDropSound && !ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        // r45: FOLEY_DROP (type 0x09, pitch 0, Rand(1)) -> shared board RNG; muted on replay.
+        if (playDropSound) Audio.PlayCue("drop");
         LogResumeAction("cancel");
     }
 
@@ -1395,7 +1429,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (_houseEntryActive || _levelAwardCollecting)
             return false;
         _shovelSelected = true;
-        if (!ResumeAudioSilent) Audio.PlayCue("shovel");
+        Audio.PlayCue("shovel");
         LogResumeAction("shovel");
         GD.Print($"LEVEL shovel picked up tick={Tick}");
         return true;
@@ -1417,7 +1451,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             _plantsShoveled++;
             _shovelSelected = false;
-            if (!ResumeAudioSilent) Audio.PlayCue("use_shovel");
+            Audio.PlayCue("use_shovel");
             LogResumeAction("dig", x: position.X, y: position.Y);
             GD.Print($"LEVEL shovel dug plant handle={plant.Value.Handle} id={plant.Value.ActorId} " +
                      $"at=({position.X:F0},{position.Y:F0}) total={_plantsShoveled}");
@@ -1425,7 +1459,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
         // ToolHitTest == null → FOLEY_DROP then ClearCursor（没有植物时空点取消）。
         _shovelSelected = false;
-        if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        Audio.PlayCue("drop"); // FOLEY_DROP (r45 shared board RNG)
         LogResumeAction("cancel");
         return false;
     }
@@ -1543,7 +1577,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         card.CooldownTicks = card.RechargeTicks;
         _selectedCard = -1;
         _plantsPlaced++;
-        if (!ResumeAudioSilent) Audio.PlayCue("plant_placed");
+        Audio.PlayCue("plant_placed");
         LogResumeAction("plant", a: slot, b: gridX, c: gridY);
         // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
         // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
@@ -1618,7 +1652,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _suns[i] = sun with { Collected = true };
             // User requirement: the pickup sound must fire at the mouse click, not after
             // the flight; the sun value is still added only when the flight completes.
-            if (!ResumeAudioSilent) Audio.PlayCue("sun_collected");
+            Audio.PlayCue("sun_collected");
             LogResumeAction("sun", x: position.X, y: position.Y);
             return true;
         }
@@ -2052,7 +2086,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // breaks the armor still plays the armor cue; the next hit sees the cleared
                 // HelmetType and plays the ordinary body splat. TakeShieldDamage adds its
                 // own FOLEY_SHIELD_HIT for DOOR/LADDER inside ApplyDamageToActor below.
-                if (!ResumeAudioSilent)
+                // r45: always request the cues; silent replay still consumes the
+                // FOLEY_SPLAT / FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT pitch+guard+variant
+                // draws on the shared board RNG (players are muted by the bridge).
                 {
                     var impactCues = new List<string>(2);
                     ArmorFoley.AppendProjectileImpactCues(impactCues, zombie.HelmetType);
@@ -2065,7 +2101,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 {
                     var newlyChilled = combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks,
                         projectile.ChillSpeedFactor);
-                    if (newlyChilled && !ResumeAudioSilent && !string.IsNullOrWhiteSpace(projectile.ChillCue))
+                    if (newlyChilled && !string.IsNullOrWhiteSpace(projectile.ChillCue))
                         Audio.PlayCue(projectile.ChillCue);
                 }
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
@@ -2254,7 +2290,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // 旗帜/大波音效由 750-tick 警告期在 725 播放（原版）；只有未启用警告的脚本波在此补。
         if ((isHuge || isFlag) && waves.HugeWaveTriggerCountdown <= 0)
             TriggerHugeWave();
-        if (Definition.Presentation?.WaveStartedSound == true && !ResumeAudioSilent)
+        if (Definition.Presentation?.WaveStartedSound == true)
             Audio.PlayCue("wave_started");
         // r43 / R42A2-02: no per-wave groan. Original Board::SpawnZombieWave has no zombie
         // sound; every on-board zombie owns its own Foley — PlayZombieAppearSound at
@@ -2411,7 +2447,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if ((t == HouseEntryChomp1Ms || t == HouseEntryChomp2Ms) && _houseEntryChompCount < 2)
         {
             _houseEntryChompCount++;
-            if (!ResumeAudioSilent) Audio.PlayCue("chomp");
+            Audio.PlayCue("chomp");
             GD.Print($"LEVEL house entry chomp #{_houseEntryChompCount}/2 FOLEY_CHOMP(id=5) t={t}ms");
         }
 
@@ -2422,7 +2458,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _houseEntryScreamPlayed = true;
             // Reanim object itself is created by LevelScene from HouseEntryReanimFrame;
             // source also plays FOLEY_SCREAM at this exact ms.
-            if (!ResumeAudioSilent) Audio.PlayCue("scream");
+            Audio.PlayCue("scream");
             GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream FOLEY_SCREAM(id=0x55) t={t}ms");
         }
 
@@ -2497,10 +2533,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _levelAwardCollectTicks = 0;
         _levelAwardCollectStartX = x;
         _levelAwardCollectStartY = y;
-        // Zombie::TrySpawnLevelAward plays FOLEY_SPAWN_SUN (SOUND_THROW, pitch range 10).
-        // Keep the pitch roll even while replaying: it is one draw from the shared RNG.
-        var throwPitch = 0.9f + (float)_rng.NextFloatRange(0.2);
-        if (!ResumeAudioSilent) Audio.PlaySfx("throw.ogg", -8f, throwPitch);
+        // Zombie::TrySpawnLevelAward: PlayFoley(FOLEY_SPAWN_SUN 0x04, SOUND_THROW, pitch range 10).
+        // r45: wrapper RandFloat(10) then (if core accepts) Rand(1) on the shared board RNG;
+        // silent replay still consumes both. Replaces the old private 0.9..1.1 manual pitch.
+        Audio.PlayCue("spawn_sun");
         GD.Print($"LEVEL level award dropped kind={reward.EffectiveKind} seed={_levelAwardSeedId} " +
                  $"texture={reward.EffectiveDropTexture} x={x:F1} y={y:F1} " +
                  $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
@@ -2598,7 +2634,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
         // PlayCue("win") is the one persistent SOUND_WINMUSIC path. The old extra
         // PlaySfx("winmusic.ogg", -3f) started the same OGG a second time in the SFX pool.
-        if (!ResumeAudioSilent) Audio.PlayCue("win");
+        Audio.PlayCue("win");
     }
 
     private void CompleteLevel()
@@ -2655,7 +2691,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void PlayStartZombiesWonMusic()
     {
         if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
-        if (!ResumeAudioSilent) Audio.PlayCue("lose");
+        Audio.PlayCue("lose");
         GD.Print("LEVEL house entry t=0 StartZombiesWon -> StopAllMusic + SOUND_LOSEMUSIC (lose)");
     }
 
@@ -2697,7 +2733,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Phase = LevelPhase.Lost;
         LogPhase(Phase, "zombie reached the house");
         if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
-        if (!ResumeAudioSilent) Audio.PlayCue("lose");
+        Audio.PlayCue("lose");
     }
 
     private static float GetRowYForRow(LevelPlan plan, int row) =>
@@ -2743,7 +2779,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             "snow_pea" => "shoot",
             _ => cue,
         };
-        if (!ResumeAudioSilent) Audio.PlayCue(cue);
+        // r45: always reach the bridge; a silent replay runs Foley RNG plans muted and drops
+        // non-Foley cues without sound/CueLog/private RNG.
+        Audio.PlayCue(cue);
     }
 
     public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);

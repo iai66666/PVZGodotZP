@@ -42,7 +42,11 @@ public readonly record struct FoleyAttempt(
     bool VariantDrawn,
     int VariantIndex,
     int SlotIndex,
-    bool Accepted);
+    bool Accepted,
+    // r45: FOLEYFLAGS_ONE_AT_A_TIME found a live instance of this type. Original only
+    // bumps its refcount and refreshes startTime (0x5150ad..0x5150c6): no Rand(N) draw,
+    // no new stream. Pitch (if the wrapper drew one) was already consumed before core.
+    bool Reused = false);
 
 public static class FoleyRules
 {
@@ -78,6 +82,8 @@ public static class FoleyRules
     /// wrapper pitch draw first, then guard, then free-slot lookup, then the shared
     /// Rand(candidateCount) variant draw. The caller supplies the already-masked active
     /// slice and applies Accepted/SlotIndex/VariantIndex/PitchSemitones to its voices.
+    /// r45: loop rows skip the 10-update guard (0x515057 test byte [ebx+0x30],1), and
+    /// one-at-a-time rows (FOLEY_DIGGER flags 0x07) reuse a live instance without a draw.
     /// </summary>
     public static FoleyAttempt Plan(
         Mt19937 rng,
@@ -85,7 +91,9 @@ public static class FoleyRules
         IReadOnlyList<FoleyVoiceState> voices,
         int variantCount,
         float pitchRange,
-        bool pitchBeforeCore)
+        bool pitchBeforeCore,
+        bool loop = false,
+        bool oneAtATime = false)
     {
         ArgumentNullException.ThrowIfNull(rng);
         ArgumentNullException.ThrowIfNull(voices);
@@ -93,20 +101,35 @@ public static class FoleyRules
         var pitchDrawn = false;
         var pitch = 0f;
         // PlayFoley wrapper 0x515240 / PlayZombieAppearSound 0x530640: caller-side pitch draw.
+        // Local RandFloat(range): float(rand31 / 2147483647.0 * range). Negative pitchRange rows
+        // (BIGCHOMP -2, MELONIMPACT -5, BOWLINGIMPACT -3, ...) return a negative semitone offset
+        // and still consume exactly one 31-bit draw before core.
         if (pitchBeforeCore && pitchRange != 0f)
         {
-            pitch = (float)rng.NextFloatRange(pitchRange);
+            pitch = (float)(rng.NextUInt31() / 2147483647.0 * pitchRange);
             pitchDrawn = true;
         }
 
         // Core 0x515020: ReleaseFinishedInstances (Active == playing) then guard.
         // A guard-blocked request returns before the candidate loop / Rand(N) at 0x515188.
-        if (IsBlockedByGuard(updateCount, voices))
+        // FOLEYFLAGS_LOOP rows bypass the guard entirely (0x515057 test byte [ebx+0x30],1).
+        if (!loop && IsBlockedByGuard(updateCount, voices))
             return new FoleyAttempt(pitchDrawn, pitch, false, -1, -1, false);
+
+        // FOLEYFLAGS_ONE_AT_A_TIME (0x515061..0x5150c6): a live instance of this type is
+        // refreshed in place (refcount++ / startTime = updateCount) with no Rand(N) draw.
+        var existing = Math.Min(voices.Count, VoiceLimit);
+        if (oneAtATime)
+        {
+            for (var i = 0; i < existing; i++)
+            {
+                if (voices[i].Active)
+                    return new FoleyAttempt(pitchDrawn, pitch, false, -1, i, true, true);
+            }
+        }
 
         // 0x515086..0x5150c7: first free slot out of 8; all live returns without Rand(N).
         var slot = -1;
-        var existing = Math.Min(voices.Count, VoiceLimit);
         for (var i = 0; i < existing; i++)
         {
             if (!voices[i].Active)
@@ -129,4 +152,3 @@ public static class FoleyRules
     public static float PitchScale(float semitones) =>
         semitones == 0f ? 1f : MathF.Pow(1.0594630943592953f, semitones);
 }
-

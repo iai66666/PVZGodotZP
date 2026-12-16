@@ -246,7 +246,7 @@ public partial class ShovelR40Probe : Node
                 await CaptureAsync(level, $"03_fresh_{id}_first_time_shovel.png");
                 cues = audio.CueLog.Count;
                 Click(level, new Vector2(360f, 330f), MouseButton.Right);
-                Check(!runtime.ShovelSelected && CuesSince(audio, cues).SequenceEqual(new[] { "sfx:tap2.ogg" }),
+                Check(!runtime.ShovelSelected && CuesSince(audio, cues).SequenceEqual(new[] { "drop" }),
                     $"fresh {id}: right-click cancels shovel with FOLEY_DROP");
             }
             else
@@ -297,7 +297,7 @@ public partial class ShovelR40Probe : Node
             }
             before = audio.CueLog.Count;
             Click(level, new Vector2(360f, 330f), MouseButton.Right);
-            Check(!runtime.ShovelSelected && CuesSince(audio, before).SequenceEqual(new[] { "sfx:tap2.ogg" }),
+            Check(!runtime.ShovelSelected && CuesSince(audio, before).SequenceEqual(new[] { "drop" }),
                 $"unlocked {id}: right-click cancels with FOLEY_DROP");
             if (n is 1 or 5 or 10)
             {
@@ -375,8 +375,8 @@ public partial class ShovelR40Probe : Node
         Click(level, new Vector2(600f, 230f)); // grid col 7, row 1 – empty
         Check(!runtime.ShovelSelected && runtime.PlantsShoveled == 0 && LivingPlants(runtime).Count == 1,
             "interaction: empty click cancels shovel and leaves plant alive");
-        Check(CuesSince(audio, before).SequenceEqual(new[] { "sfx:tap2.ogg" }),
-            $"interaction: empty click cue exactly [sfx:tap2.ogg] (actual [{string.Join(",", CuesSince(audio, before))}])");
+        Check(CuesSince(audio, before).SequenceEqual(new[] { "drop" }),
+            $"interaction: empty click cue exactly [drop] (actual [{string.Join(",", CuesSince(audio, before))}])");
         await NextFrames(2);
         Check(sprite != null && !sprite.Visible, "interaction: shovel cursor hides after empty click");
 
@@ -405,7 +405,7 @@ public partial class ShovelR40Probe : Node
         Check(runtime.ShovelSelected, "interaction: pick before right-click cancel");
         before = audio.CueLog.Count;
         Click(level, new Vector2(360f, 330f), MouseButton.Right);
-        Check(!runtime.ShovelSelected && CuesSince(audio, before).SequenceEqual(new[] { "sfx:tap2.ogg" }),
+        Check(!runtime.ShovelSelected && CuesSince(audio, before).SequenceEqual(new[] { "drop" }),
             $"interaction: right-click clears shovel with FOLEY_DROP [{string.Join(",", CuesSince(audio, before))}]");
 
         // ESC cancel: silent, does not open pause menu.
@@ -428,7 +428,7 @@ public partial class ShovelR40Probe : Node
         before = audio.CueLog.Count;
         Click(level, shovelCenter);
         Check(runtime.SelectedCard == -1 && !runtime.ShovelSelected &&
-              CuesSince(audio, before).SequenceEqual(new[] { "sfx:tap2.ogg" }),
+              CuesSince(audio, before).SequenceEqual(new[] { "drop" }),
             $"interaction: card→shovel click only drops seed [{string.Join(",", CuesSince(audio, before))}]");
         // Next click picks shovel.
         Click(level, shovelCenter);
@@ -437,7 +437,7 @@ public partial class ShovelR40Probe : Node
         before = audio.CueLog.Count;
         Click(level, cardRect.GetCenter());
         Check(!runtime.ShovelSelected && runtime.SelectedCard == -1 &&
-              CuesSince(audio, before).SequenceEqual(new[] { "sfx:tap2.ogg" }),
+              CuesSince(audio, before).SequenceEqual(new[] { "drop" }),
             $"interaction: shovel→card click only drops shovel [{string.Join(",", CuesSince(audio, before))}]");
 
         // Sun click (Coin) while shovel is held: sun is collected, shovel stays in cursor.

@@ -5787,7 +5787,7 @@ public partial class LevelScene : Control
         Check("12 lawn reveal at 7000 (50% of 6000..8000) with two roll reanims + two dirt bursts",
             _runtime.Phase == LevelPhase.LawnLay && Math.Abs(_runtime.SodProgress - 0.5f) < 0.001f &&
             _runtime.SodRollVisible && _runtime.SodParticlesActive &&
-            _audio.CueLog.Contains("sfx:digger_zombie.ogg") &&
+            _audio.CueLog.Contains("foley_digger") &&
             _runtime.SeedBankSlideOffsetY < -1f && !_runtime.IsMowerVisible(2));
         Check("12 preview music fade 6550/200 is held for the enabled READY cue",
             _runtime.PreviewMusicFaded && _audio.DeferredPreviewStops == 1 &&
@@ -7928,7 +7928,7 @@ public partial class LevelScene : Control
         var r14CueReclick = _audio.CueLog.Count;
         HandleBattleClick(r14CardPoint);
         var r14ReclickOk = _runtime.SelectedCard < 0 &&
-            _audio.CueLog.Skip(r14CueReclick).Contains("sfx:tap2.ogg") &&
+            _audio.CueLog.Skip(r14CueReclick).Contains("drop") &&
             !_audio.CueLog.Skip(r14CueReclick).Contains("card");
         Check("r14 selected seed re-click cancels with FOLEY_DROP tap2.ogg (not seedlift)",
             r14SunReady && r14PickOk && r14ReclickOk);
@@ -7937,21 +7937,21 @@ public partial class LevelScene : Control
         var r14CueBlank = _audio.CueLog.Count;
         HandleBattleClick(new Vector2(760f, 180f));
         Check("r14 blank/non-grid click cancels selected seed with tap2.ogg",
-            _runtime.SelectedCard < 0 && _audio.CueLog.Skip(r14CueBlank).Contains("sfx:tap2.ogg"));
+            _runtime.SelectedCard < 0 && _audio.CueLog.Skip(r14CueBlank).Contains("drop"));
 
         HandleBattleClick(r14CardPoint);
         var r14CueEsc = _audio.CueLog.Count;
         _UnhandledKeyInput(new InputEventKey { Keycode = Key.Escape, Pressed = true });
         Check("r14 ESC cancels selected seed silently and does not open the menu",
             _runtime.SelectedCard < 0 && !_paused &&
-            !_audio.CueLog.Skip(r14CueEsc).Contains("sfx:tap2.ogg"));
+            !_audio.CueLog.Skip(r14CueEsc).Contains("drop"));
 
         HandleBattleClick(r14CardPoint);
         var r15BareCues = _audio.CueLog.Count;
         var r14InvalidGrid = new Vector2(BoardX + CellWidth * 1.5f, BoardY + CellHeight * 1.5f);
         HandleBattleClick(r14InvalidGrid);
         var r15BareCanceled = _runtime.SelectedCard < 0 && _runtime.PlantsPlaced == 0 &&
-            _audio.CueLog.Skip(r15BareCues).Contains("sfx:tap2.ogg");
+            _audio.CueLog.Skip(r15BareCues).Contains("drop");
         Check("r15 no-sod in-grid click cancels selected seed with tap2.ogg (no plant)",
             r15BareCanceled);
 
@@ -7962,7 +7962,7 @@ public partial class LevelScene : Control
         var r14Planted = _runtime.PlantsPlaced == 1 && _runtime.SelectedCard < 0;
         Check("r15 legal sod cell still plants the selected seed and does not drop/cancel it",
             r14Planted && _runtime.IsPlantableTerrain(4, 2) &&
-            !_audio.CueLog.Skip(r15PlantCues).Contains("sfx:tap2.ogg"));
+            !_audio.CueLog.Skip(r15PlantCues).Contains("drop"));
         // Also exercise a real sky-sun click action in the saved replay stream.
         for (var i = 0; i < 1400 && _runtime.Phase == LevelPhase.Battle; i++)
         {
@@ -8048,7 +8048,7 @@ public partial class LevelScene : Control
         var r15OccupiedCues = _audio.CueLog.Count;
         HandleBattleClick(r14PlantPoint);
         var r15OccupiedKept = r15OccupiedSelected && _runtime.SelectedCard == 0 &&
-            _runtime.PlantsPlaced == 1 && !_audio.CueLog.Skip(r15OccupiedCues).Contains("sfx:tap2.ogg");
+            _runtime.PlantsPlaced == 1 && !_audio.CueLog.Skip(r15OccupiedCues).Contains("drop");
         _runtime.CancelBattleSelection();
         Check("r15 occupied sod cell keeps the seed cursor (failed planting is not bare-terrain cancel)",
             r15OccupiedPrep && r15OccupiedKept && _runtime.SelectedCard < 0);

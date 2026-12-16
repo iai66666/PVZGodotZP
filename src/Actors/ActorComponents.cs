@@ -315,14 +315,17 @@ public sealed class SunProducerComponent : IActorComponent
         if (actor.StateTimer > 0)
             return;
 
-        // Original order: reset counter (Rand(151)) BEFORE AddCoin's three random draws.
+        // Original order: reset counter (Rand(151)) BEFORE the foley and AddCoin's three random draws.
         actor.StateTimer = context.Rng.NextRange(_minTicks, _maxTicks + 1);
+        // r45: local 0x453630 PlayFoley(FOLEY_SPAWN_SUN 0x04: SOUND_THROW, pitchRange 10). The
+        // PlayFoley wrapper consumes RandFloat(10) here and, when the core guard/slot accept,
+        // one shared Rand(1) candidate-0 draw - from the SAME board RNG as AddCoin below.
+        // Requested unconditionally so silent resume replay still executes those draws muted.
+        context.Cue("spawn_sun");
         var sunX = actor.X + _sunOffsetX;
         var sunY = actor.Y + _sunOffsetY;
         context.Host.SunRequest(actor, _value, sunX, sunY);
         context.Report(ActorEventType.SunProduced, 0, _value, 0, 0, sunX, sunY);
-        // Local routine also calls 0x453630 (FOLEY_SPAWN_SUN = SOUND_THROW, pitch range 10);
-        // this task wires the original glow/pop motion and leaves that foley cue for the audio pass.
     }
 }
 

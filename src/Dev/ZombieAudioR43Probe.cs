@@ -72,6 +72,14 @@ public partial class ZombieAudioR43Probe : Node2D
     private static List<int> StartsOf(object def) =>
         (List<int>)def.GetType().GetProperty("FoleyStartUpdates")!.GetValue(def)!;
 
+    // r45: LevelRuntime owns an isolated FoleyBank per runtime (normal vs resumed replay must
+    // not share live voice slots). Runtime checks read that bank through the bridge.
+    private static AudioDirector.FoleyPool PoolOf(LevelAudioBridge audio, object def)
+    {
+        var type = (int)def.GetType().GetProperty("FoleyType")!.GetValue(def)!;
+        return audio.FoleyBank!.GetPool(type);
+    }
+
     private static bool SameNext(Mt19937 live, Mt19937 reference) =>
         live.Clone().NextUInt32() == reference.Clone().NextUInt32();
 
@@ -482,8 +490,9 @@ public partial class ZombieAudioR43Probe : Node2D
                 tr.Step();
                 var groany = cues["zombie_groan"]!;
                 var gf = FilesOf(groany);
-                var starts = StartsOf(groany);
-                var voices = VoicesOf(groany);
+                var pool = PoolOf(ta, groany);
+                var starts = pool.Starts;
+                var voices = pool.Voices;
                 Check("r44 forced runtime GROAN counter=1: board RNG chance→Foley Rand(6)→reset Rand(1000)+500, exact state after tick",
                     chance == 0 && director.LastFoleyCue == "zombie_groan" && director.LastFoleyStarted &&
                     director.LastFoleyVariant == variant && variant < gf.Length && director.LastFoleyFile == gf[variant] &&
@@ -501,7 +510,7 @@ public partial class ZombieAudioR43Probe : Node2D
         // OnBoardZombieCount=2 makes each chance Rand(2)==0; try REAL rigs (spawn draws move
         // the stream) until both same-tick chances hit 0 on the actual post-spawn board RNG.
         ResetRuntimeAudio(director, cues);
-        LevelRuntime? gr = null; ActorSceneBridge? gb = null; Node2D? glLayer = null;
+        LevelRuntime? gr = null; ActorSceneBridge? gb = null; Node2D? glLayer = null; LevelAudioBridge? gAudio = null;
         Actor? a1 = null; Actor? a2 = null;
         var gseed = 0x44A1u;
         for (var attempt = 0; attempt < 64 && gr is null; attempt++)
@@ -524,9 +533,9 @@ public partial class ZombieAudioR43Probe : Node2D
                 good = probeStream.NextBelow(2) == 0;
             }
             if (!good) { cb.Clear(); cl.QueueFree(); continue; }
-            gr = cr; gb = cb; glLayer = cl; a1 = ca1; a2 = ca2;
+            gr = cr; gb = cb; glLayer = cl; gAudio = ca; a1 = ca1; a2 = ca2;
         }
-        if (gr is null || gb is null || glLayer is null || a1 is null || a2 is null || director is null || cues is null)
+        if (gr is null || gb is null || glLayer is null || gAudio is null || a1 is null || a2 is null || director is null || cues is null)
         {
             Check("r44 two same-cue groans in one 100Hz tick: qualifying 2-zombie seed found", false, "no rig where both Rand(2) chances succeed");
         }
@@ -544,8 +553,9 @@ public partial class ZombieAudioR43Probe : Node2D
             var r2 = 500 + oracle.NextBelow(1000);
             gr.Step();
             var groany = cues["zombie_groan"]!;
-            var starts = StartsOf(groany);
-            var voices = VoicesOf(groany);
+            var pool = PoolOf(gAudio, groany);
+            var starts = pool.Starts;
+            var voices = pool.Voices;
             Check("r44 two same-cue groans in one 100Hz tick: 1st accepted (Rand6), 2nd guard delta0 blocked (no Rand6) but resets; shared RNG exact",
                 c1 == 0 && c2 == 0 && director.LastFoleyCue == "zombie_groan" &&
                 !director.LastFoleyStarted && !director.LastFoleyVariantDrawn && director.LastFoleyUpdateCount == gr.Tick &&

@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// r45 - one original Foley table row (local r10_cn.exe 1.0.0.1051 table at 0x69fad0, stride
+/// 0x34: int FoleyType, float PitchRange, 10 candidate SfxIDs, flags at +0x30) used by a
+/// project cue. Candidates are the original mSfxID array in order, including duplicates:
+/// FOLEY_THROW has four candidates [throw, throw, throw, throw2], so a shared Rand(4)
+/// returns file throw.ogg with probability 3/4 (not a uniform 2-file pool).
+/// </summary>
+public sealed class FoleyCueSpec
+{
+    public FoleyCueSpec(int foleyType, string[] candidates, float pitchRange,
+        bool pitchBeforeCore = true, bool loop = false, bool oneAtATime = false)
+    {
+        FoleyType = foleyType;
+        Candidates = candidates;
+        PitchRange = pitchRange;
+        PitchBeforeCore = pitchBeforeCore;
+        Loop = loop;
+        OneAtATime = oneAtATime;
+    }
+
+    /// <summary>Local FoleyType id (= table index). Voice pools and the 10-update guard are per type.</summary>
+    public int FoleyType { get; }
+    /// <summary>Original mSfxID candidate list in index order (may contain repeated files).</summary>
+    public string[] Candidates { get; }
+    /// <summary>Original mPitchRange: RandFloat(range) semitones upward; negative rows pitch down.</summary>
+    public float PitchRange { get; }
+    /// <summary>PlayFoley wrapper / inline caller draws RandFloat before core guard/slot checks.</summary>
+    public bool PitchBeforeCore { get; }
+    /// <summary>FOLEYFLAGS_LOOP (bit 0): never suppressed by the 10-update guard.</summary>
+    public bool Loop { get; }
+    /// <summary>FOLEYFLAGS_ONE_AT_A_TIME (bit 1): an existing live instance only refreshes start time, no Rand(N).</summary>
+    public bool OneAtATime { get; }
+    public int VariantCount => Candidates.Length;
+}
+
+/// <summary>
+/// r45 - project cue name -> original Foley row. Every cue listed here is played by the
+/// original through PvzpFoley::PlayFoley (wrapper 0x515240), PlayFoleyPitch (core 0x515020)
+/// or PlayZombieAppearSound (0x530640) and therefore consumes the shared board Mt19937 as
+/// implemented by FoleyRules.Plan. Cues not listed here are PlaySample/UI/music paths and
+/// keep the historical private Godot RNG approximation.
+///
+/// Evidence: local table dump at 0x69fad0 (work/rv-r44-a2/tools/foley_table_all_a2.py),
+/// local call sites 0x46dd30 Projectile::PlayImpactSound / 0x46df9a..0x46dfe5 FOLEY_SPLAT
+/// default, 0x461427 FOLEY_BIGCHOMP, 0x4614d7 FOLEY_SPLAT, 0x411ce5 FOLEY_SHOVEL,
+/// 0x530950 FOLEY_FROZEN, 0x530640 appear, and the matching GOTY PvzpFoley.cpp table used
+/// only as a name map (local pitch/count/flags values are taken from the local exe).
+/// </summary>
+public static class FoleyCueTable
+{
+    // Local FoleyType ids actually modelled (see FoleyType enum).
+    public const int Sun = 0;
+    public const int Splat = 1;
+    public const int LawnMower = 2;
+    public const int Throw = 3;
+    public const int SpawnSun = 4;
+    public const int Chomp = 5;
+    public const int ChompSoft = 6;
+    public const int Plant = 7;
+    public const int UseShovel = 8;
+    public const int Drop = 9;
+    public const int Groan = 11;
+    public const int Brains = 12;
+    public const int Zamboni = 16;
+    public const int Frozen = 18;
+    public const int BowlingImpact = 20;
+    public const int LimbsPop = 25;
+    public const int SnowPeaSparkles = 27;
+    public const int ZombieFalling = 28;
+    public const int Puff = 29;
+    public const int Coin = 31;
+    public const int Digger = 33;
+    public const int ShieldHit = 46;
+    public const int DolphinAppears = 51;
+    public const int CherryBomb = 55;
+    public const int ReverseExplosion = 57;
+    public const int PlasticHit = 58;
+    public const int WinMusic = 59;
+    public const int BalloonInflate = 60;
+    public const int BigChomp = 61;
+    public const int Juicy = 65;
+    public const int NewspaperRip = 67;
+    public const int LowGroan = 70;
+    public const int Shovel = 75;
+    public const int DirtRise = 80;
+    public const int Scream = 85;
+    public const int FinalFanfare = 101;
+
+    private static readonly string[] GroanFiles =
+        { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg" };
+    private static readonly string[] SplatFiles = { "splat.ogg", "splat2.ogg", "splat3.ogg" };
+
+    // Original rows shared by several project cue spellings (same type, same 8-voice pool).
+    public static readonly FoleyCueSpec SplatSpec = new(Splat, SplatFiles, 10f);
+    public static readonly FoleyCueSpec PlasticHitSpec = new(PlasticHit, new[] { "plastichit.ogg", "plastichit2.ogg" }, 5f);
+    public static readonly FoleyCueSpec ShieldHitSpec = new(ShieldHit, new[] { "shieldhit.ogg", "shieldhit2.ogg" }, 10f);
+    public static readonly FoleyCueSpec CherryBombSpec = new(CherryBomb, new[] { "cherrybomb.ogg" }, 0f);
+    public static readonly FoleyCueSpec BowlingImpactSpec = new(BowlingImpact, new[] { "bowlingimpact.ogg" }, -3f);
+
+    private static readonly Dictionary<string, FoleyCueSpec> ByCue = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // --- impact Foley (Projectile::PlayImpactSound, TakeShieldDamage, bowling, Chomper) ---
+        ["hit"] = SplatSpec,                              // 0x01 FOLEY_SPLAT: RandFloat(10) then Rand(3)
+        ["splat"] = SplatSpec,                            // same type 0x01 (Chomper resistant bite)
+        ["mower_splat"] = SplatSpec,                      // same type 0x01 (LawnMower::MowZombie)
+        ["plastichit"] = PlasticHitSpec,                  // 0x3A FOLEY_PLASTIC_HIT: RandFloat(5) then Rand(2)
+        ["shield_hit"] = ShieldHitSpec,                   // 0x2E FOLEY_SHIELD_HIT: RandFloat(10) then Rand(2)
+        ["bowlingimpact"] = BowlingImpactSpec,            // 0x14 FOLEY_BOWLINGIMPACT: RandFloat(-3) then Rand(1)
+        ["cherrybomb"] = CherryBombSpec,                  // 0x37 FOLEY_CHERRYBOMB: no pitch draw, Rand(1)
+
+        // --- plant / shovel / cursor / drop Foley ---
+        ["plant_placed"] = new(Plant, new[] { "plant.ogg", "plant2.ogg" }, 0f),          // 0x07 FOLEY_PLANT
+        ["shoot"] = new(Throw, new[] { "throw.ogg", "throw.ogg", "throw.ogg", "throw2.ogg" }, 10f), // 0x03 FOLEY_THROW (4 candidates)
+        ["spawn_sun"] = new(SpawnSun, new[] { "throw.ogg" }, 10f),                      // 0x04 FOLEY_SPAWN_SUN (drop/throw.ogg)
+        ["drop"] = new(Drop, new[] { "tap2.ogg" }, 0f),                                 // 0x09 FOLEY_DROP (tap2.ogg)
+        ["shovel"] = new(Shovel, new[] { "shovel.ogg" }, 5f),                           // 0x4B FOLEY_SHOVEL
+        ["use_shovel"] = new(UseShovel, new[] { "plant2.ogg" }, 0f),                    // 0x08 FOLEY_USE_SHOVEL
+        ["foley_digger"] = new(Digger, new[] { "digger_zombie.ogg" }, 0f, loop: true, oneAtATime: true), // 0x21 FOLEY_DIGGER flags 0x07
+
+        // --- zombie ambience / appear / death Foley ---
+        ["zombie_groan"] = new(Groan, GroanFiles, 0f, pitchBeforeCore: false),           // 0x0B PlayFoleyPitch(GROAN,0)
+        ["zombie_brains"] = new(Brains, new[] { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg", "sukhbir4.ogg", "sukhbir5.ogg", "sukhbir6.ogg" }, 0f, pitchBeforeCore: false), // 0x0C
+        ["zombie_low_groan"] = new(LowGroan, new[] { "lowgroan.ogg", "lowgroan2.ogg" }, 2f), // 0x46
+        ["zombie_appear_zamboni"] = new(Zamboni, new[] { "zamboni.ogg" }, 5f),           // 0x10
+        ["zombie_appear_dolphin"] = new(DolphinAppears, new[] { "dolphin_appears.ogg" }, 0f), // 0x33
+        ["zombie_appear_balloon"] = new(BalloonInflate, new[] { "ballooninflate.ogg" }, 10f), // 0x3C
+        ["zombie_died"] = new(LimbsPop, new[] { "limbs_pop.ogg" }, 10f),                 // 0x19 FOLEY_LIMBS_POP
+        ["zombie_falling"] = new(ZombieFalling, new[] { "zombie_falling_1.ogg", "zombie_falling_2.ogg" }, 10f), // 0x1C
+
+        // --- plant actions / explosions / collectibles Foley ---
+        ["chomp"] = new(Chomp, new[] { "chomp.ogg", "chomp2.ogg" }, 0f),               // 0x05 FOLEY_CHOMP
+        ["chomp_soft"] = new(ChompSoft, new[] { "chompsoft.ogg" }, 4f),                 // 0x06 FOLEY_CHOMP_SOFT
+        ["bigchomp"] = new(BigChomp, new[] { "bigchomp.ogg" }, -2f),                    // 0x3D FOLEY_BIGCHOMP
+        ["scream"] = new(Scream, new[] { "scream.ogg" }, 0f),                           // 0x55 FOLEY_SCREAM
+        ["reverse_explosion"] = new(ReverseExplosion, new[] { "reverse_explosion.ogg" }, 0f), // 0x39
+        ["juicy"] = new(Juicy, new[] { "juicy.ogg" }, 2f),                              // 0x41 FOLEY_JUICY
+        ["dirt_rise"] = new(DirtRise, new[] { "dirt_rise.ogg" }, 5f),                   // 0x50 FOLEY_DIRT_RISE
+        ["frozen"] = new(Frozen, new[] { "frozen.ogg" }, 0f),                           // 0x12 FOLEY_FROZEN
+        ["puff"] = new(Puff, new[] { "puff.ogg" }, 10f),                                // 0x1D FOLEY_PUFF
+        ["snow_pea_sparkles"] = new(SnowPeaSparkles, new[] { "snow_pea_sparkles.ogg" }, 10f), // 0x1B
+        ["sun_collected"] = new(Sun, new[] { "points.ogg" }, 10f),                      // 0x00 FOLEY_SUN
+        ["coin_collected"] = new(Coin, new[] { "coin.ogg" }, 10f),                      // 0x1F FOLEY_COIN
+        ["newspaper_rip"] = new(NewspaperRip, new[] { "newspaper_rip.ogg" }, -2f),      // 0x43 FOLEY_NEWSPAPER_RIP
+        ["mower"] = new(LawnMower, new[] { "lawnmower.ogg" }, 10f),                     // 0x02 FOLEY_LAWNMOWER
+        ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f),                          // 0x3B FOLEY_WINMUSIC (USES_MUSIC_VOLUME flag only)
+        ["finalfanfare"] = new(FinalFanfare, new[] { "finalfanfare.ogg" }, 0f),         // 0x65 FOLEY_FINAL_FANFARE
+    };
+
+    public static IReadOnlyDictionary<string, FoleyCueSpec> All => ByCue;
+
+    public static bool TryGet(string cue, out FoleyCueSpec spec)
+    {
+        if (!string.IsNullOrEmpty(cue) && ByCue.TryGetValue(cue, out var found))
+        {
+            spec = found;
+            return true;
+        }
+        spec = null!;
+        return false;
+    }
+
+    public static FoleyCueSpec Get(string cue) =>
+        TryGet(cue, out var spec) ? spec : throw new KeyNotFoundException("not a Foley cue: " + cue);
+}

@@ -4,6 +4,13 @@ using System.Collections.Generic;
 namespace PVZGodotZP.Actors;
 
 /// <summary>
+/// Original CutScene::PlaceAZombie 0x439140 second phase: after AddZombieInRow/Zombie::Initialize
+/// returned, the preview slot position is resolved. The callback consumes any remaining
+/// placement draws (street grid jitter) at that exact point on the shared host RNG.
+/// </summary>
+public delegate (float X, float Y) ActorPreviewPositionResolver(IActorHost host);
+
+/// <summary>
 /// Steps one actor instance. The scene bridge can call this from Actor.Tick; the
 /// headless tests call it directly. No entity pool or scene object is referenced.
 /// </summary>
@@ -21,7 +28,8 @@ public static class ActorSimulation
         IActorHost host,
         bool isPreview = false,
         bool rollInitializeSpawnX = false,
-        bool isFlagWave = false)
+        bool isFlagWave = false,
+        ActorPreviewPositionResolver? previewPosition = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
@@ -96,6 +104,19 @@ public static class ActorSimulation
         // PlayZombieAppearSound 0x530640 before UpdateReanim. Only the data-declared special
         // types (Zamboni / Dolphin Rider / Balloon) own an appear cue; ordinary zombies none.
         ZombieAudioRules.PlaySpawnAppearSound(actor, host);
+
+        // Local CutScene::PlaceAZombie 0x439140: after AddZombieInRow -> Zombie::Initialize
+        // returned (including the appear-sound tail), the preview zombie is written to its
+        // street slot and then gets its Y/X jitter. That jitter is therefore interleaved
+        // AFTER this actor's Initialize/LoadReanim draws and BEFORE the next preview's grid
+        // pick; resolving it here keeps the actor's final X/Y in State, Spawned event, handle
+        // and presentation position. Battle actors never pass a resolver.
+        if (isPreview && previewPosition is not null)
+        {
+            var (resolvedX, resolvedY) = previewPosition(host);
+            actor.X = resolvedX;
+            actor.Y = resolvedY;
+        }
 
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Spawned, actor.Handle, actor.ActorId, 0, definition.LegacyIndex, row, 0, actor.X, actor.Y));
@@ -352,7 +373,12 @@ public static class ActorSimulation
         if (actor.IdleChosen || actor.Definition.Idle is not { } idle)
             return;
 
-        var useVariant = !string.IsNullOrWhiteSpace(idle.VariantAnimation) && host.Rng.NextBelow(4) > 0;
+        // Local LoadReanim 0x5244db..0x5244f5 (row == -2/-3): Rand(4) is drawn BEFORE the
+        // anim_idle2 existence check. It must be consumed even when the definition has no
+        // variant idle track (Z_05 idle.variantAnimation is empty): only the clip selection
+        // is gated on the track existing, not the RNG draw.
+        var variantRoll = host.Rng.NextBelow(4);
+        var useVariant = !string.IsNullOrWhiteSpace(idle.VariantAnimation) && variantRoll > 0;
         actor.IdleAnimation = useVariant ? idle.VariantAnimation : idle.Animation;
         var min = useVariant ? idle.VariantRateMin : idle.AnimationRateMin;
         var max = useVariant ? idle.VariantRateMax : idle.AnimationRateMax;

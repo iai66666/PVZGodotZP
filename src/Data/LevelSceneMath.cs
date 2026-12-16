@@ -187,12 +187,84 @@ public static class LevelSceneMath
         return gridColumns * gridRows - blocked;
     }
 
+    /// <summary>街道预览被抽中的一个网格坐标（尚未加 Y/X 抖动）。</summary>
+    public readonly record struct StreetZombieCell(int Column, int Row);
+
     /// <summary>
-    /// 原版 CutScene::PlaceStreetZombies / PlaceAZombie 的落点公式：
-    /// 在 5x5 网格（禁 (4,0)，共 24 格）里用一次 Rand(available.Count) 均匀抽格，不重复；
-    /// x = gridX*56 + 830 + Rand(15)，y = gridY*90 + 70 (+奇数列 30) + Rand(15)。
-    /// 随机顺序同原版：先抽格，再加 Y 抖动 Rand(jitterY)，再加 X 抖动 Rand(jitterX)。
-    /// 同一个 RNG 种子/状态回放一致。
+    /// CutScene::PlaceStreetZombies / PlaceAZombie 的候选格表：x 外层、y 内层，
+    /// 跳过禁格 (4,0)。5x5 原版为 24 格。
+    /// </summary>
+    public static List<(int X, int Y)> CreateStreetZombieCells(int gridColumns, int gridRows)
+    {
+        if (gridColumns <= 0 || gridRows <= 0)
+            throw new ArgumentException("street grid must be positive");
+        var availableCells = StreetGridCellCount(gridColumns, gridRows);
+        var available = new List<(int X, int Y)>(availableCells);
+        for (var x = 0; x < gridColumns; x++)
+        {
+            for (var y = 0; y < gridRows; y++)
+            {
+                if (x == StreetForbiddenColumn && y == StreetForbiddenRow)
+                    continue;
+                available.Add((x, y));
+            }
+        }
+        return available;
+    }
+
+    /// <summary>
+    /// 0x43a625 → 0x439590 → 0x4394a0 → 0x511570：每个预览僵尸先对当前剩余格
+    /// 做一次 Rand(available.Count) 均匀抽格并移除（不重复）。只消耗这一抽；
+    /// 抖动必须在同一个 preview 的 AddZombieInRow/Zombie::Initialize RNG 之后再由
+    /// <see cref="ApplyStreetZombieJitter"/> 抽取（0x439140）。
+    /// </summary>
+    public static StreetZombieCell PickStreetZombieCell(List<(int X, int Y)> available, Mt19937 rng)
+    {
+        ArgumentNullException.ThrowIfNull(available);
+        ArgumentNullException.ThrowIfNull(rng);
+        if (available.Count == 0)
+            throw new InvalidOperationException("street preview has no available cells");
+        var pick = rng.NextBelow(available.Count);
+        var (gridX, gridY) = available[pick];
+        available.RemoveAt(pick);
+        return new StreetZombieCell(gridX, gridY);
+    }
+
+    /// <summary>抽格后、抖动前的基础落点：x = originX + col*stepX, y = originY + row*stepY (+奇数列偏移)。</summary>
+    public static (float X, float Y) StreetZombieBasePosition(
+        StreetZombieCell cell, int originX, int originY, int stepX, int stepY, int oddColumnYOffset) =>
+        (originX + cell.Column * stepX,
+         originY + cell.Row * stepY + (cell.Column % 2 == 1 ? oddColumnYOffset : 0));
+
+    /// <summary>
+    /// 0x439140 的抖动阶段：在同一个 preview 的网格抽取与 Initialize RNG 都完成后，
+    /// 先 Y 抖动 Rand(jitterY) 再 X 抖动 Rand(jitterX)（原版普通分支顺序）。
+    /// x = baseX + jitterX，y = baseY + jitterY。
+    /// </summary>
+    public static StreetZombieSlot ApplyStreetZombieJitter(
+        StreetZombieCell cell,
+        int originX,
+        int originY,
+        int stepX,
+        int stepY,
+        int oddColumnYOffset,
+        int jitterX,
+        int jitterY,
+        Mt19937 rng)
+    {
+        ArgumentNullException.ThrowIfNull(rng);
+        var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
+        var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
+        var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
+        return new StreetZombieSlot(cell.Column, cell.Row, x + jitterOffsetX, y + jitterOffsetY);
+    }
+
+    /// <summary>
+    /// 纯落点便捷算法（无 Actor RNG 的调用方/单元测试用）：逐个抽格后立即抽 Y/X 抖动。
+    /// 真实街景预览由 LevelRuntime 在每个 preview 的抽格与抖动之间插入该 zombie 的
+    /// AddZombieInRow/Zombie::Initialize RNG（0x439590：0x4394a0 抽格 → 0x439140 先初始化再抖动），
+    /// 所以生产路径使用 <see cref="PickStreetZombieCell"/> + PreviewPosition resolver +
+    /// <see cref="ApplyStreetZombieJitter"/>，不能直接调用本方法后再统一 spawn。
     /// </summary>
     public static List<StreetZombieSlot> CreateStreetZombieSlots(
         int count,
@@ -213,32 +285,15 @@ public static class LevelSceneMath
             throw new ArgumentException("street grid must be positive");
         }
 
-        var availableCells = StreetGridCellCount(gridColumns, gridRows);
-        count = Math.Clamp(count, 0, availableCells);
-        var available = new List<(int X, int Y)>(availableCells);
-        for (var x = 0; x < gridColumns; x++)
-        {
-            for (var y = 0; y < gridRows; y++)
-            {
-                if (x == StreetForbiddenColumn && y == StreetForbiddenRow)
-                    continue;
-                available.Add((x, y));
-            }
-        }
-
+        var available = CreateStreetZombieCells(gridColumns, gridRows);
+        count = Math.Clamp(count, 0, available.Count);
         var slots = new List<StreetZombieSlot>(count);
         for (var i = 0; i < count; i++)
         {
-            var pick = rng.NextBelow(available.Count);
-            var (gridX, gridY) = available[pick];
-            available.RemoveAt(pick);
-            var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
-            var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
-            var x = originX + gridX * stepX + jitterOffsetX;
-            var y = originY + gridY * stepY + (gridX % 2 == 1 ? oddColumnYOffset : 0) + jitterOffsetY;
-            slots.Add(new StreetZombieSlot(gridX, gridY, x, y));
+            var cell = PickStreetZombieCell(available, rng);
+            slots.Add(ApplyStreetZombieJitter(cell, originX, originY, stepX, stepY,
+                oddColumnYOffset, jitterX, jitterY, rng));
         }
-
         return slots;
     }
 

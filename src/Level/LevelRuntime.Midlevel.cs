@@ -246,6 +246,9 @@ public sealed partial class LevelRuntime
         _resumeActions.Clear();
         _resumeRecording = false;
         _replayingResume = true;
+        // r45: keep the replay muted, but let Foley requests still execute their shared-RNG
+        // pitch/guard/slot/variant plan (muted voice bank) so the resumed stream stays identical.
+        Audio.SetOutputSilent(true);
         string? failure = null;
         try
         {
@@ -312,6 +315,7 @@ public sealed partial class LevelRuntime
             }
         }
         _deferResumeAudio = false;
+        Audio.SetOutputSilent(false);
         if (_battleMusicStarted)
         {
             var music = Definition.Music;

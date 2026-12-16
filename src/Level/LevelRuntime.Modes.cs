@@ -297,11 +297,12 @@ public sealed partial class LevelRuntime
                     {
                         var cx = nut.X + 40f;
                         var cy = nut.Y + 40f;
-                        if (!_host.ResumeAudioSilent)
-                        {
-                            _host.Audio.PlaySfx("cherrybomb.ogg", -5f);
-                            _host.Audio.PlaySfx("bowlingimpact2.ogg", -4f);
-                        }
+                        // Plant::UpdateBowling EXPLODE_O_NUT: PlayFoley(FOLEY_CHERRYBOMB 0x37) THEN
+                        // PlaySample(SOUND_BOWLINGIMPACT2). r45: cherrybomb is a shared-RNG Foley
+                        // cue and still runs muted during replay; bowlingimpact2 stays a gated
+                        // private PlaySample (non-Foley, no board draw).
+                        _host.Audio.PlayCue("cherrybomb");
+                        if (!_host.ResumeAudioSilent) _host.Audio.PlaySfx("bowlingimpact2.ogg", -4f);
                         combat!.ApplyAreaDamage(new AreaDamageSpec(cx, cy, 90f, nut.Row, 1, 1800,
                             DamageKind.Explosion, DamageFlags.Burn)); // original burn=true → Zombie::ApplyBurn
                         if (_host._entityLayerForFx is { } fxLayer && _host.Bridge is IActorHost actorHost)
@@ -315,7 +316,8 @@ public sealed partial class LevelRuntime
                         continue;
                     }
 
-                    if (!_host.ResumeAudioSilent) _host.Audio.PlaySfx("bowlingimpact.ogg", -4f);
+                    // FOLEY_BOWLINGIMPACT (0x14, pitchRange -3, Rand(1)) -> shared board RNG, muted on replay.
+                    _host.Audio.PlayCue("bowlingimpact");
                     var snapshot = target;
                     if (snapshot.HasHelmet)
                     {
@@ -324,7 +326,8 @@ public sealed partial class LevelRuntime
                         // BEFORE TakeHelmDamage(900,0). Classify by original mHelmType, never by
                         // HelmetMaxHealth (1100 bucket vs 1100 wallnut were not distinguishable).
                         var helmetCue = ArmorFoley.HelmetImpactCue(snapshot.HelmetType);
-                        if (!_host.ResumeAudioSilent && helmetCue is not null)
+                        // FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT after the impact cue, also on replay.
+                        if (helmetCue is not null)
                             _host.Audio.PlayCue(helmetCue);
                         var absorbed = combat!.ApplyHelmetOnlyDamage(snapshot.Handle, 900);
                         GD.Print($"LEVEL bowling helmet-hit handle={snapshot.Handle} absorbed={absorbed} " +

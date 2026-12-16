@@ -33,6 +33,12 @@ public sealed class LevelAudioBridge
     // leaves these null and falls back to AudioDirector.PlayCue(string).
     private Mt19937? _boardRng;
     private Func<int>? _boardUpdateCount;
+    // r45: each runtime owns its own Foley voice bank (8 slots per original FoleyType).
+    private AudioDirector.FoleyBank? _foleyBank;
+    // r45: true while the runtime is a silent resume replay (deferStartupAudio or
+    // _replayingResume). Foley cues still execute their RNG/pool plan but are muted and not
+    // recorded in CueLog; non-Foley samples/music are simply skipped as before.
+    private bool _silentOutput;
 
     public LevelAudioBridge(Node sceneOwner)
     {
@@ -42,6 +48,8 @@ public sealed class LevelAudioBridge
     }
 
     public bool Available => _director != null;
+    /// <summary>r45: this runtime's isolated Foley voice bank (null before BindBoardRandom).</summary>
+    public AudioDirector.FoleyBank? FoleyBank => _foleyBank;
 
     public List<string> CueLog { get; } = new();
     public string LastMusicTrack { get; private set; } = string.Empty;
@@ -163,35 +171,54 @@ public sealed class LevelAudioBridge
     /// <summary>hugewave/siren 等 cutscene 音效：autoload 持久槽，跨阶段不截断。</summary>
     public void PlayCue(string cue)
     {
-        CueLog.Add(cue);
-        if (IsReadyCue(cue)) FlushPreviewStop("ready cue");
+        // r45: during silent resume replay every cue request still reaches the AudioDirector.
+        // Foley rows run the original pitch/guard/slot/Rand(candidate count) plan on the
+        // shared board RNG against this runtime's own voice bank, but muted; non-Foley cues
+        // are dropped without sound, CueLog entry or private RNG draw. CueLog keeps the
+        // historical behaviour of containing no entries recorded during a silent replay.
+        if (!_silentOutput)
+        {
+            CueLog.Add(cue);
+            if (IsReadyCue(cue)) FlushPreviewStop("ready cue");
+        }
         if (_director == null)
         {
-            WarnMissing("PlayCue " + cue);
+            if (!_silentOutput) WarnMissing("PlayCue " + cue);
             return;
         }
-        // r44: Foley rows (groan/brains/low_groan/appear) consume variant/pitch tokens from
-        // the shared board Mt19937 and time the <10 update guard in the board's 100 Hz Tick.
-        // Other cues are delegated unchanged to AudioDirector.PlayCue (private RNG).
         if (_boardRng is not null && _director is AudioDirector audio)
-            audio.PlayCueWithBoardRandom(cue, _boardRng, _boardUpdateCount?.Invoke() ?? 0);
-        else
+        {
+            audio.PlayCueWithBoardRandom(cue, _boardRng, _boardUpdateCount?.Invoke() ?? 0,
+                audible: !_silentOutput, bank: _foleyBank);
+            return;
+        }
+        if (!_silentOutput)
             _director.Call("PlayCue", cue);
     }
 
     /// <summary>
-    /// r44: bind Foley randomization to the same shared board generator and monotonic 100 Hz
-    /// update counter the level uses for spawn/groan/ammo draws (original global Sexy RNG +
-    /// App::mUpdateCount). Must be called before the first cue; LevelRuntime does this.
+    /// r44/r45: bind Foley randomization to the same shared board generator and monotonic
+    /// 100 Hz update counter the level uses for spawn/groan/ammo draws (original global Sexy
+    /// RNG + App::mUpdateCount), and allocate this runtime's isolated per-type Foley bank.
+    /// Must be called before the first cue; LevelRuntime does this in its constructor.
     /// </summary>
     public void BindBoardRandom(Mt19937 rng, Func<int> updateCount)
     {
         _boardRng = rng ?? throw new ArgumentNullException(nameof(rng));
         _boardUpdateCount = updateCount ?? throw new ArgumentNullException(nameof(updateCount));
+        _foleyBank = (_director as AudioDirector)?.NewFoleyBank();
     }
+
+    /// <summary>
+    /// r45: resume replay silent-output switch. LevelRuntime sets true for the deferred
+    /// startup/replay window and false once the resumed runtime is live again. Muted Foley
+    /// voices stay in this runtime's bank so guard/slot state continues seamlessly.
+    /// </summary>
+    public void SetOutputSilent(bool silent) => _silentOutput = silent;
 
     public void PlaySfxPersistent(string id, float volumeDb)
     {
+        if (_silentOutput) return; // non-Foley persistent sample: never audible during replay
         CueLog.Add("persistent:" + id);
         PersistentSfxCount++;
         if (_director == null)
@@ -204,6 +231,11 @@ public sealed class LevelAudioBridge
 
     public void PlaySfx(string id, float volumeDb = 0f, float pitch = 1f)
     {
+        // r45: PlaySfx is reserved for original PlaySample/UI rows (non-Foley, private RNG).
+        // Foley-origin files (tap2@drop, throw@spawn_sun, cherrybomb, bowlingimpact, ...)
+        // are requested through PlayCue so they share the board RNG. During silent replay
+        // these non-Foley samples are dropped completely (no sound, CueLog or board draw).
+        if (_silentOutput) return;
         CueLog.Add("sfx:" + id);
         // LevelRuntime plays readySetPlant.cue on the first ReadySetPlant tick;
         // that is the original "Ready" moment the preview tune must end on.

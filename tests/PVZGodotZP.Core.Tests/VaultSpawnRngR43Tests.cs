@@ -24,6 +24,8 @@ namespace PVZGodotZP.Core.Tests;
 /// Off-board previews consume the same variant/x40/groan/speed1 and LoadReanim idle draws
 /// first, then the branch Rand(10) (0x522cb4 is reached after LoadReanim returns), but never
 /// the third PickRandomSpeed; the rolled X is discarded in favour of the street-slot pin.
+/// LoadReanim 0x5244e0 always draws Rand(4) BEFORE checking anim_idle2: even with Z_05's
+/// empty idle.variantAnimation the roll is consumed, then rate/start come from anim_idle.
 /// The branch is selected and sized only by ActorDefinition data (spawnX=870,
 /// spawnXRandomRange=10, forceNoVariant=true on Z_05; vault.enterPreVaultOnSpawn=true);
 /// no actor id, legacy type index or level id is read.
@@ -210,7 +212,11 @@ public class VaultSpawnRngR43Tests
             // Initialize's only PickRandomSpeed before phase=0xB: ordinary .23...37 range.
             var expectedSpeed = RollSpeed(reference, vault.SpawnSpeedMin, vault.SpawnSpeedMax);
             // LoadReanim off-board idle runs before the type-3 branch at 0x522cb4.
-            var useVariant = !string.IsNullOrWhiteSpace(idle.VariantAnimation) && reference.NextBelow(4) > 0;
+            // 0x5244db..0x5244e7: Rand(4) is ALWAYS drawn before the anim_idle2 lookup; Z_05's
+            // idle.variantAnimation is empty, so the roll is consumed but only anim_idle can win.
+            Assert.Equal(string.Empty, idle.VariantAnimation);
+            var idleVariantRoll = reference.NextBelow(4);
+            var useVariant = !string.IsNullOrWhiteSpace(idle.VariantAnimation) && idleVariantRoll > 0;
             var rateMin = useVariant ? idle.VariantRateMin : idle.AnimationRateMin;
             var rateMax = useVariant ? idle.VariantRateMax : idle.AnimationRateMax;
             var expectedRate = rateMin + (float)reference.NextFloatRange(Math.Max(0f, rateMax - rateMin));

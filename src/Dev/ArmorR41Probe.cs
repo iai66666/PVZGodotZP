@@ -109,11 +109,14 @@ public partial class ArmorR41Probe : Node2D
         var cues = typeof(AudioDirector).GetField("Cues", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as IDictionary;
         Check("AudioDirector.Cues table found", cues is not null);
         if (cues is null) return;
-        foreach (var (cue, files, jitter) in new[]
+        // r45: impact cues are original Foley rows (FoleyRules.Plan + shared board RNG), not
+        // non-Foley pitch-jitter approximations: 0 dB, pitchRange drawn BEFORE core, candidate
+        // count = original mSfxID array. hit/splat/mower_splat all share FOLEY_SPLAT type 1.
+        foreach (var (cue, files, foleyType, pitchRange) in new[]
         {
-            ("plastichit", new[] { "plastichit.ogg", "plastichit2.ogg" }, 0.05f),
-            ("shield_hit", new[] { "shieldhit.ogg", "shieldhit2.ogg" }, 0.10f),
-            ("hit", new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, 0.08f),
+            ("plastichit", new[] { "plastichit.ogg", "plastichit2.ogg" }, 0x3A, 5f),
+            ("shield_hit", new[] { "shieldhit.ogg", "shieldhit2.ogg" }, 0x2E, 10f),
+            ("hit", new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, 0x01, 10f),
         })
         {
             Check($"cue '{cue}' registered", cues.Contains(cue));
@@ -122,9 +125,15 @@ public partial class ArmorR41Probe : Node2D
             var t = def.GetType();
             var gotFiles = t.GetProperty("Files")!.GetValue(def) as string[] ?? Array.Empty<string>();
             var gotJitter = (float)t.GetProperty("PitchJitter")!.GetValue(def)!;
-            Check($"cue '{cue}' variant pool = [{string.Join(",", files)}], pitchJitter={jitter:F2}",
-                gotFiles.SequenceEqual(files) && MathF.Abs(gotJitter - jitter) < 0.0001f,
-                $"files=[{string.Join(",", gotFiles)}] jitter={gotJitter:F3}");
+            var gotFoley = (bool)t.GetProperty("Foley")!.GetValue(def)!;
+            var gotType = (int)t.GetProperty("FoleyType")!.GetValue(def)!;
+            var gotPitch = (float)t.GetProperty("PitchSemitonesUp")!.GetValue(def)!;
+            var gotBefore = (bool)t.GetProperty("FoleyPitchBeforeCore")!.GetValue(def)!;
+            var gotVol = (float)t.GetProperty("VolumeDb")!.GetValue(def)!;
+            Check($"r45 cue '{cue}' foley type={foleyType} pool=[{string.Join(",", files)}] pitchRange={pitchRange:F0} preCore=true 0dB",
+                gotFiles.SequenceEqual(files) && gotFoley && gotType == foleyType && MathF.Abs(gotPitch - pitchRange) < 0.0001f &&
+                gotBefore && MathF.Abs(gotJitter) < 0.0001f && MathF.Abs(gotVol) < 0.0001f,
+                $"files=[{string.Join(",", gotFiles)}] foley={gotFoley} type={gotType} pitchRange={gotPitch:F1} beforeCore={gotBefore} jitter={gotJitter:F3} vol={gotVol:F2}");
         }
         var hashes = new Dictionary<string, string>
         {
@@ -152,21 +161,46 @@ public partial class ArmorR41Probe : Node2D
                 Check($"{file} decodes via AudioStreamOggVorbis.LoadFromFile", false, ex.Message);
             }
         }
+        // r45: impact Foley now draws from the shared board stream in original order:
+        // wrapper RandFloat(pitchRange) BEFORE core, then Rand(candidate count) when accepted.
         try
         {
-            var sfx = typeof(AudioDirector).GetField("_sfx", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(director) as List<AudioStreamPlayer>;
-            var beforeStreams = sfx?.Count(p => p.Stream is not null) ?? 0;
-            director.PlayCue("plastichit");
-            director.PlayCue("shield_hit");
-            director.PlayCue("hit");
-            var afterStreams = sfx?.Count(p => p.Stream is not null) ?? 0;
-            Check("AudioDirector.PlayCue plastichit/shield_hit/hit loaded real streams into SFX voices (no throw)",
-                sfx is not null && afterStreams >= beforeStreams + 3,
-                $"sfxVoices={sfx?.Count ?? -1} withStream={beforeStreams}->{afterStreams}");
+            var probes = new (string Cue, float PitchRange, string[] Files, int Update, uint Seed)[]
+            {
+                ("plastichit", 5f, new[] { "plastichit.ogg", "plastichit2.ogg" }, 9000, 0xA45A1u),
+                ("shield_hit", 10f, new[] { "shieldhit.ogg", "shieldhit2.ogg" }, 9100, 0xA45A2u),
+                ("hit", 10f, new[] { "splat.ogg", "splat2.ogg", "splat3.ogg" }, 9200, 0xA45A3u),
+            };
+            foreach (var item in probes)
+            {
+                var rng = new Mt19937(item.Seed);
+                var reference = new Mt19937(item.Seed);
+                var expectedPitch = (float)(reference.NextUInt31() / 2147483647.0 * item.PitchRange);
+                var expectedVariant = reference.NextBelow(item.Files.Length);
+                var beforeHash = rng.StateHash();
+                director.PlayCueWithBoardRandom(item.Cue, rng, item.Update);
+                var afterHash = rng.StateHash();
+                var nextLive = rng.NextUInt32(); var nextRef = reference.NextUInt32();
+                var def = cues[item.Cue]!;
+                var t = def.GetType();
+                var voices = t.GetProperty("FoleyVoices")!.GetValue(def) as List<AudioStreamPlayer> ?? new();
+                var started = voices.LastOrDefault();
+                Check($"r45 '{item.Cue}' Foley plan: RandFloat({item.PitchRange:F0}) then Rand({item.Files.Length}), exact shared stream",
+                    director.LastFoleyCue == item.Cue && director.LastFoleyStarted && director.LastFoleyPitchDrawn &&
+                    MathF.Abs(director.LastFoleyPitchSemitones - expectedPitch) < 1e-4f &&
+                    director.LastFoleyVariantDrawn && director.LastFoleyVariant == expectedVariant &&
+                    director.LastFoleyFile == item.Files[expectedVariant] &&
+                    director.LastFoleyRngHashBefore == beforeHash && director.LastFoleyRngHashAfter == afterHash &&
+                    director.LastFoleyUpdateCount == item.Update && nextLive == nextRef &&
+                    started is not null && started.Stream is not null && started.Playing &&
+                    MathF.Abs(started.VolumeDb) < 1e-4f &&
+                    MathF.Abs(started.PitchScale - FoleyRules.PitchScale(expectedPitch)) < 1e-4f,
+                    $"variant={director.LastFoleyVariant}/{expectedVariant} file={director.LastFoleyFile} pitch={director.LastFoleyPitchSemitones:F4} nextSame={nextLive == nextRef} voices={voices.Count}");
+            }
         }
         catch (Exception ex)
         {
-            Check("AudioDirector.PlayCue plastichit/shield_hit/hit loaded real streams into SFX voices (no throw)", false, ex.Message);
+            Check("r45 impact Foley shared-RNG checks", false, ex.Message);
         }
     }
 

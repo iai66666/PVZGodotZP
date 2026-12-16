@@ -39,7 +39,12 @@ public readonly record struct ActorSpawnRequest(
     // variant draw and before the groan/speed rolls. WorldX then only is a pinned slot for
     // previews; the bridge records the actually spawned actor state X in SpawnRequests.
     bool RollInitializeSpawnX = false,
-    bool IsFlagWave = false);
+    bool IsFlagWave = false,
+    // r45 / critic preview RNG: local CutScene::PlaceAZombie 0x439140 runs after this preview's
+    // AddZombieInRow/Zombie::Initialize RNG draws. The bridge forwards this callback into
+    // ActorSimulation.Spawn so street Y/X jitter is drawn at that exact interleaved point and
+    // the final jittered WorldX/WorldY are stored in actor State, handle and SpawnRequests.
+    ActorPreviewPositionResolver? PreviewPosition = null);
 
 public readonly record struct ActorSceneHandle(
     int Id,
