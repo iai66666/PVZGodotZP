@@ -81,7 +81,8 @@ public class NightPlantsBR54Tests
                     continue;
                 var area = new AreaDamageSpec(spec.CenterX, spec.CenterY, spec.RadiusPixels, spec.Row, spec.RowSpan,
                     spec.Damage, DamageKind.Explosion, spec.Flags);
-                if (!AreaDamageFilter.Hits(in area, zombie.X, zombie.Y, zombie.Row))
+                if (!AreaDamageFilter.Hits(in area, zombie.X, zombie.Y, zombie.Row,
+                        ZombieBodySpan.From(zombie.Definition)))
                     continue;
                 ActorSimulation.ApplyDamage(zombie, spec.Damage, DamageKind.Explosion, this, spec.Flags);
             }

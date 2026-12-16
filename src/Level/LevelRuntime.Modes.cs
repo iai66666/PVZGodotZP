@@ -429,7 +429,8 @@ public sealed partial class LevelRuntime
         /// Only called by Tick after |GridToPixelY(mRow)-mY| &lt;= 2; it never rescues a
         /// mid-transit nut. Same-row living, non-mind-controlled, ground-reachable zombies
         /// only (EffectedByDamage(primary=Ground): a pole-vaulter in vault is not hittable);
-        /// GetRectOverlap is X-only ([mX,mX+60] vs [zX+36,zX+78], touching counts) and the
+        /// GetRectOverlap is X-only ([mX,mX+60] vs the data body ZombieBodySpan: ordinary
+        /// [zX+36,zX+78], Football [zX+50,zX+107]; touching counts) and the
         /// winner is the leftmost body rect, as in the original -zombieRect.mX weight. One
         /// tick yields at most one target; no contact latch or previous-row permission.
         /// </summary>
@@ -446,7 +447,7 @@ public sealed partial class LevelRuntime
                 // and other off-ground phases are skipped; mind control is also checked there.
                 if (!snapshot.EffectedByDamage(DamageRangeFlags.Ground))
                     continue;
-                if (!BowlingRules.OverlapsAttackX(nut.X, snapshot.X))
+                if (!BowlingRules.OverlapsAttackX(nut.X, snapshot.X, snapshot.Body))
                     continue;
                 if (best == null || snapshot.X < best.Value.X)
                     best = snapshot;

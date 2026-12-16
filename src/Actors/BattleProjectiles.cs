@@ -12,6 +12,19 @@ public enum ProjectileMotionKind
     Puff = 1,
 }
 
+/// <summary>
+/// r61 original ProjectileType sprite/body family, independent of the physical motion.
+/// PEA / SNOW_PEA → Pea (pea rect + ground shadow + pea/snow splat). PROJECTILE_PUFF → Spore
+/// (plain 40x40 rect, no ground shadow, PuffSplat, static scaled puff1 cel + trail): the same
+/// spore body is used by Puff-shroom/Sea-shroom with MOTION_PUFF and by Scaredy-shroom with
+/// MOTION_STRAIGHT (Projectile.cpp:1005-1008,1129-1130; Plant.cpp:4510-4513,4740-4743).
+/// </summary>
+public enum ProjectileFamily
+{
+    Pea = 0,
+    Spore = 1,
+}
+
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
 public readonly record struct ProjectileDrawFrame(float X, float Y, float Width, float Height);
 
@@ -21,9 +34,13 @@ public readonly record struct ProjectileDrawFrame(float X, float Y, float Width,
 ///   PeaProjectile      — MOTION_STRAIGHT, GetProjectileRect extends 15px left, ground shadow,
 ///                        the only family eligible for Torchwood conversion (with SnowPea).
 ///   SnowPeaProjectile  — PeaProjectile with the chill payload (ChillTicks 1000 / x0.4 / cue).
-///   PuffProjectile     — MOTION_PUFF: 40x40 rect (no left extend), no ground shadow, age
-///                        curve .3→1 over ticks 0..30, static puff1 centered at (X+16,Y+13.5),
-///                        dies at age>=75 BEFORE collision, never converts at Torchwood.
+///   SporeProjectile    — abstract PROJECTILE_PUFF body/draw policy: 40x40 rect (no left extend),
+///                        no ground shadow, PuffSplat, age curve .3→1 over ticks 0..30, static
+///                        puff1 centered at (X+16,Y+13.5), never converts at Torchwood.
+///   PuffProjectile     — Spore + MOTION_PUFF (Puff-shroom/Sea-shroom): dies at age>=75 BEFORE
+///                        collision, otherwise at board bounds.
+///   StraightSporeProjectile — Spore + MOTION_STRAIGHT (Scaredy-shroom): no age-75 death; only
+///                        expires at the original board bounds (WIDE_BOARD_WIDTH=800, X+40<0).
 /// The runtime (LevelRuntime.UpdateProjectiles) still owns the damage pipeline, audio and
 /// particle hand-off; this hierarchy owns the projectile-specific geometry, lifetime, shadow
 /// and draw placement.
@@ -94,12 +111,14 @@ public abstract class BattleProjectile
     public abstract bool ExpiredAfterMotion();
 
     /// <summary>GetRectOverlap(GetProjectileRect(), GetZombieRect()) >= 0 against the ordinary body [zX+36,zX+78].</summary>
-    public bool OverlapsZombieBody(float zombieX)
+    public bool OverlapsZombieBody(float zombieX) => OverlapsZombieBody(zombieX, ZombieBodySpan.Default);
+
+    /// <summary>Same collision test against the zombie's data body span (Football [zX+50,zX+107]).</summary>
+    public bool OverlapsZombieBody(float zombieX, ZombieBodySpan body)
     {
         var left = X - CollisionLeftExtend;
         var right = X + ProjectileCollision.BodySize;
-        return right >= zombieX + ProjectileCollision.ZombieBodyLeft &&
-               left <= zombieX + ProjectileCollision.ZombieBodyLeft + ProjectileCollision.ZombieBodyWidth;
+        return right >= zombieX + body.Left && left <= zombieX + body.Right;
     }
 
     /// <summary>Per-tick shadow row-slope hand-off for projectiles that draw IMAGE_PEA_SHADOWS.</summary>
@@ -124,8 +143,9 @@ public abstract class BattleProjectile
 
     /// <summary>
     /// Class factory: the projectile definition's Motion selects the motion family; a straight
-    /// projectile carrying the chill payload becomes SnowPeaProjectile. No callers switch on
-    /// an id string.
+    /// projectile with the Spore body becomes StraightSporeProjectile; a straight projectile
+    /// carrying the chill payload becomes SnowPeaProjectile. All choices come from definition
+    /// data (Motion / Family / ChillTicks); no caller switches on an id string.
     /// </summary>
     public static BattleProjectile Create(int id, ProjectileDefinition definition, float x, float y, int row,
         float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
@@ -133,6 +153,8 @@ public abstract class BattleProjectile
         ArgumentNullException.ThrowIfNull(definition);
         if (definition.Motion == ProjectileMotionKind.Puff)
             return new PuffProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
+        if (definition.Family == ProjectileFamily.Spore)
+            return new StraightSporeProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.ChillTicks > 0)
             return new SnowPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         return new PeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
@@ -183,27 +205,27 @@ public sealed class SnowPeaProjectile : PeaProjectile
 }
 
 /// <summary>
-/// PROJECTILE_PUFF / MOTION_PUFF (EN 1.0.0.1051 Projectile.cpp:132-136,266-272,1005-1008,1129-1130).
-/// 40x40 collision rect, no left extension; dies at age>=75 before collision; no ground shadow;
-/// draws the static 32x27 PuffShroom_puff1 centered on (X+16,Y+13.5), scale = linear(age 0..30, .3→1),
-/// held at 1.0 for ages 30..74. Torchwood conversion is Pea/Snow-only (MOTION_STRAIGHT).
+/// PROJECTILE_PUFF body/draw policy shared by every spore projectile (EN 1.0.0.1051
+/// Projectile.cpp:132-136,888-891,1005-1008,1129-1130,1169-1196): plain 40x40 collision rect
+/// (no pea left extension), no ground shadow, PuffSplat, static 32x27 PuffShroom_puff1 centered
+/// on (X+16,Y+13.5), scale = linear(age 0..30, .3→1), held at 1.0 afterwards. Torchwood
+/// conversion is PEA/SNOW_PEA only (PeaAboutToHitTorchwood, Projectile.cpp:198-204). The
+/// concrete subclass owns the motion/lifetime: MOTION_PUFF vs MOTION_STRAIGHT.
 /// </summary>
-public sealed class PuffProjectile : BattleProjectile
+public abstract class SporeProjectile : BattleProjectile
 {
     public const float SpriteCenterX = 16f;
     public const float SpriteCenterY = 13.5f;
     public const int ScaleEndAge = 30;
     public const float ScaleStart = 0.3f;
     public const float ScaleEnd = 1.0f;
-    public const int DeathAge = 75;
 
-    public PuffProjectile(int id, ProjectileDefinition definition, float x, float y, int row, float velocityX,
+    protected SporeProjectile(int id, ProjectileDefinition definition, float x, float y, int row, float velocityX,
         int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
         : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
     {
     }
 
-    public override ProjectileMotionKind Motion => ProjectileMotionKind.Puff;
     public override bool HasGroundShadow => false;
     public override int CollisionLeftExtend => 0;
     public override bool CanConvertAtTorchwood => false;
@@ -214,13 +236,6 @@ public sealed class PuffProjectile : BattleProjectile
     {
         var t = Math.Clamp(age, 0, ScaleEndAge) / (float)ScaleEndAge;
         return ScaleStart + (ScaleEnd - ScaleStart) * t;
-    }
-
-    public override bool ExpiredAfterMotion()
-    {
-        if (AgeTicks >= MaxAgeTicks)
-            return true;
-        return X > Definition.MaxX || X < -80f;
     }
 
     public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight)
@@ -234,9 +249,57 @@ public sealed class PuffProjectile : BattleProjectile
 }
 
 /// <summary>
+/// PROJECTILE_PUFF + MOTION_PUFF (Projectile.cpp:266-272; Plant.cpp:4740-4743 only Puff-shroom /
+/// Sea-shroom): dies at age>=75 in CheckForCollision BEFORE collision, otherwise at board
+/// bounds. The short-range spore fired by Puff-shroom.
+/// </summary>
+public sealed class PuffProjectile : SporeProjectile
+{
+    public const int DeathAge = 75;
+
+    public PuffProjectile(int id, ProjectileDefinition definition, float x, float y, int row, float velocityX,
+        int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Puff;
+
+    public override bool ExpiredAfterMotion()
+    {
+        if (AgeTicks >= MaxAgeTicks)
+            return true;
+        return X > Definition.MaxX || X < -80f;
+    }
+}
+
+/// <summary>
+/// PROJECTILE_PUFF + MOTION_STRAIGHT: Scaredy-shroom's shot. Plant::Fire creates the same
+/// PROJECTILE_PUFF type for Puff/Scaredy/Sea (Plant.cpp:4510-4513) but only Puff/Sea assign
+/// mMotionType=MOTION_PUFF (4740-4743); Scaredy keeps Projectile's default MOTION_STRAIGHT
+/// (Projectile.cpp:78). It shares every spore body/visual rule above, has NO age-75 death
+/// (266-272 is gated on MOTION_PUFF) and only expires at the board bounds in CheckForCollision
+/// (Projectile.cpp:274: mPosX > WIDE_BOARD_WIDTH=800 || mPosX + 40 < 0): full-row travel.
+/// </summary>
+public sealed class StraightSporeProjectile : SporeProjectile
+{
+    public StraightSporeProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Straight;
+
+    public override bool ExpiredAfterMotion() =>
+        X > Definition.MaxX || X + ProjectileCollision.BodySize < 0f;
+}
+
+/// <summary>
 /// r60 pure geometry of original Plant::FindTargetZombie for ranged weapons:
 /// GetPlantAttackRect spans actor.X + offset .. + width (Puff 60/230, Fume 60/340, default 60/800,
-/// height 80); zombie GetZombieRect is the ordinary 42-wide body [zX+36,zX+78]. The horizontal
+/// height 80); zombie GetZombieRect is the data body (ZombieBodySpan: ordinary 42-wide
+/// [zX+36,zX+78], Football 57-wide [zX+50,zX+107]). The horizontal
 /// GetRectOverlap must be &gt;= 0 (touch qualifies) for targeting, while DoRowAreaDamage uses
 /// STRICT &gt; 0 (RowAreaDamageFilter). Highest weight -zombieRect.x = leftmost zombie wins.
 /// </summary>
@@ -249,13 +312,19 @@ public static class RangedAttackTargetRules
     public static (float Left, float Right) AttackSpan(float actorX, float offsetX, float width) =>
         (actorX + offsetX, actorX + offsetX + width);
 
-    public static float Overlap(float attackLeft, float attackRight, float zombieX)
+    public static float Overlap(float attackLeft, float attackRight, float zombieX) =>
+        Overlap(attackLeft, attackRight, zombieX, ZombieBodySpan.Default);
+
+    public static float Overlap(float attackLeft, float attackRight, float zombieX, ZombieBodySpan body)
     {
-        var zombieLeft = zombieX + ExplosionGeometry.ZombieBodyLeft;
-        var zombieRight = zombieLeft + ExplosionGeometry.ZombieBodyWidth;
+        var zombieLeft = zombieX + body.Left;
+        var zombieRight = zombieLeft + body.Width;
         return MathF.Min(attackRight, zombieRight) - MathF.Max(attackLeft, zombieLeft);
     }
 
     public static bool Qualifies(float attackLeft, float attackRight, float zombieX) =>
-        Overlap(attackLeft, attackRight, zombieX) >= 0f;
+        Qualifies(attackLeft, attackRight, zombieX, ZombieBodySpan.Default);
+
+    public static bool Qualifies(float attackLeft, float attackRight, float zombieX, ZombieBodySpan body) =>
+        Overlap(attackLeft, attackRight, zombieX, body) >= 0f;
 }

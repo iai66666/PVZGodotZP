@@ -475,8 +475,9 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// <summary>
     /// r60 original Plant::FindTargetZombie for ranged plant weapons (GetPlantAttackRect):
     /// scans EVERY live same-row zombie, requires EffectedByDamage(rangeFlags), then tests
-    /// GetRectOverlap(attackRect, zombie body rect) &gt;= 0. Ordinary body = [zX+36,zX+78]
-    /// (42 wide). Highest weight is -aZombieRect.mX so the leftmost qualifying zombie wins.
+    /// GetRectOverlap(attackRect, zombie body rect) &gt;= 0. The body rect is the zombie's
+    /// data ZombieBodySpan (ordinary [zX+36,zX+78], Football [zX+50,zX+107]). Highest weight
+    /// is -aZombieRect.mX so the leftmost qualifying zombie wins.
     /// Headless zombies remain valid (the original only skips them for mine/chomper/tanglekelp).
     /// Geometry is horizontal only: every same-row zombie shares the flat row top (mY), so the
     /// 80px tall attack rect and the 115px body rect always overlap vertically on this terrain.
@@ -494,7 +495,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, rangeFlags))
                 continue;
-            if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.State.X))
+            if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.State.X,
+                    ZombieBodySpan.From(other.State.Definition)))
                 continue;
             if (best == null || other.State.X < best.X)
                 best = other.State;
@@ -536,7 +538,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
                 continue;
-            if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row))
+            if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row, snapshot.Body))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
@@ -548,8 +550,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// <summary>
     /// UpdateScaredyShroom threat scan: living zombies within |row-actor.Row| &lt;= rowSpan
     /// whose GetZombieRect overlaps the inclusive circle (center, radius) by
-    /// GetCircleRectOverlap. Uses the shared ordinary zombie body rect and ignores the
-    /// result ordering (the original only needs the boolean).
+    /// GetCircleRectOverlap. Uses the zombie's data body rect (ZombieBodySpan: Football
+    /// 50/57) and ignores the result ordering (the original only needs the boolean).
     /// </summary>
     public bool TryGetZombieNearPoint(ActorInstance actor, float centerX, float centerY,
         float radiusPixels, int rowSpan, out ActorTarget target)
@@ -568,7 +570,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
                     DamageRangeFlags.Ground))
                 continue;
-            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X, other.State.Y))
+            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X,
+                    other.State.Y, ZombieBodySpan.From(other.State.Definition)))
                 continue;
             if (found == null || other.State.Handle < found.Handle)
                 found = other.State;
@@ -624,7 +627,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// <summary>
     /// Original Plant::FindTargetZombie for the generic melee-consume attack rect (local
     /// 1.0.0.1051 0x4675c0): horizontal GetRectOverlap 0x41c820 between [attackLeft,
-    /// attackRight] and every same-row living headed zombie body [zX+36,zX+78].
+    /// attackRight] and every same-row living headed zombie data body (ZombieBodySpan:
+    /// ordinary [zX+36,zX+78], Football [zX+50,zX+107]).
     /// extraRange is the allowance for a non-eating candidate (the Chomper passes 60 only
     /// while its state is STATE_CHOMPER_BITING 0xA); eatingExtraRange is the allowance for
     /// a zombie in its eating pose (mIsEating maps to ActorPhase.Attacking). The highest
@@ -653,7 +657,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             var allowed = other.State.Phase == ActorPhase.Attacking
                 ? MathF.Max(extraRange, eatingExtraRange)
                 : extraRange;
-            if (!MeleeTargetRules.IsInRange(attackLeft, attackRight, other.State.X, allowed))
+            if (!MeleeTargetRules.IsInRange(attackLeft, attackRight, other.State.X, allowed,
+                    ZombieBodySpan.From(other.State.Definition)))
                 continue;
             if (best == null || other.State.X < best.X)
                 best = other.State;
@@ -880,12 +885,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
             var state = actor.State;
+            var body = ZombieBodySpan.From(state.Definition);
             list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
                 state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
                 state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
                 state.ShieldHealth, state.ShieldMaxHealth,
                 state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
-                state.MindControlled, state.IceTrapTicks, state.Phase));
+                state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width));
         }
         return list;
     }
@@ -956,7 +962,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
             if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
                 continue;
-            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row))
+            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;

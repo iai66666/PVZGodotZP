@@ -201,14 +201,27 @@ public static class ProjectileParticleCatalog
         _ => null,
     };
 
-    public static ProjectileSplatKind KindFor(string? projectileId) => projectileId switch
+    private static readonly Lazy<ActorCatalog> KindCatalog = new(ActorCatalog.LoadEmbedded);
+
+    /// <summary>
+    /// Legacy id → splat lookup kept for the existing ProjectileParticles tests; the live
+    /// runtime uses BattleProjectile.SplatKind. r61: resolved from the embedded
+    /// ProjectileDefinition (Family / ChillTicks) instead of hard-coded ids, so the straight
+    /// spore SCAREDY_PUFF and any future spore definition map to the same Puff splat.
+    /// Unknown ids still return None.
+    /// </summary>
+    public static ProjectileSplatKind KindFor(string? projectileId)
     {
-        null => ProjectileSplatKind.None,
-        _ when string.Equals(projectileId, "PEA", StringComparison.OrdinalIgnoreCase) => ProjectileSplatKind.Pea,
-        _ when string.Equals(projectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase) => ProjectileSplatKind.SnowPea,
-        _ when string.Equals(projectileId, "PUFF", StringComparison.OrdinalIgnoreCase) => ProjectileSplatKind.Puff,
-        _ => ProjectileSplatKind.None,
-    };
+        if (string.IsNullOrWhiteSpace(projectileId))
+            return ProjectileSplatKind.None;
+        if (!KindCatalog.Value.TryGetProjectile(projectileId, out var definition))
+            return ProjectileSplatKind.None;
+        if (definition.Family == ProjectileFamily.Spore || definition.Motion == ProjectileMotionKind.Puff)
+            return ProjectileSplatKind.Puff;
+        if (definition.ChillTicks > 0)
+            return ProjectileSplatKind.SnowPea;
+        return ProjectileSplatKind.Pea;
+    }
 }
 
 /// <summary>One drawable particle: source cel plus current transform.</summary>

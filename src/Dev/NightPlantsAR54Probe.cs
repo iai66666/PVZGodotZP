@@ -25,7 +25,7 @@ namespace PVZGodotZP.Dev;
 ///     first big sun 25; night sky sun stays disabled.
 ///  2) P_11: real Z_07 screen door (shield+body) and Z_01 in-row both lose 20 body and the
 ///     door loses 20 shield from one Fume hit; other row/far zombie unchanged; anim_shooting.
-///  3) P_14: real PUFF projectile from mX+29,mY+21; waits out the shooting clip tail;
+///  3) P_14: real SCAREDY_PUFF (StraightSporeProjectile, r61) from mX+29,mY+21; waits out the shooting clip tail;
 ///     inclusive 120px boundary (zX+36 == plantX+120) lowers, 130 ticks to SCARED, stays
 ///     hidden and loses its launch charge; 1px outside raises, then ~149 reload ticks and
 ///     the next shot 172 ticks after READY.
@@ -194,9 +194,9 @@ public partial class NightPlantsAR54Probe : Node
             HarvestSuns();
             // r58: PlantInitialize switch tail 0x45db60 lines 1032-1053 / GOTY Plant.cpp:372-391:
             // in-play Sun-shroom mX += Rand(10)-5, mY += Rand(10)-5 (X then Y). Baseline col1
-            // row0 = (120,77); the integer jitter gives x in 115..124 and y in 72..81.
-            Check("TryPlant P_10 Sun-shroom on real night board: col1 row0 base (120,77) + PlantInitialize Rand(10)-5 on X/Y, full HP, awake",
-                sunPlanted && sunState is not null && sunSnap.X >= 115f && sunSnap.X <= 124f && sunSnap.Y >= 72f && sunSnap.Y <= 81f &&
+            // row0 = (120,80) raw mY=rowY (r60 geometry); the integer jitter gives x in 115..124 and y in 75..84.
+            Check("TryPlant P_10 Sun-shroom on real night board: col1 row0 base (120,80) + PlantInitialize Rand(10)-5 on X/Y, full HP, awake",
+                sunPlanted && sunState is not null && sunSnap.X >= 115f && sunSnap.X <= 124f && sunSnap.Y >= 75f && sunSnap.Y <= 84f &&
                 Near(sunSnap.X, MathF.Round(sunSnap.X)) && Near(sunSnap.Y, MathF.Round(sunSnap.Y)) && sunState.Health == 300 &&
                 sunState.State == SunProducerComponent.StateSmall && !sunState.Sleeping && sunActor?.Sprite?.Body?.CurrentAnimation?.Name == "anim_idle",
                 $"planted={sunPlanted} pos=({sunSnap.X},{sunSnap.Y}) state={sunState?.State} sleeping={sunState?.Sleeping} anim={sunActor?.Sprite?.Body?.CurrentAnimation?.Name} initialTimer={sunState?.StateTimer}");
@@ -257,8 +257,8 @@ public partial class NightPlantsAR54Probe : Node
             var fumeHandle = fumeSnap.Handle;
             var fumeState = bridge.TryGetActorState(fumeHandle)!;
             var fumeActor = (PlantActor?)ActorNodeFor(bridge, fumeHandle);
-            Check("TryPlant P_11 Fume-shroom at col1 row4 x=120,y=477, awake at night",
-                fumePlanted && Near(fumeSnap.X, 120f) && Near(fumeSnap.Y, 477f) && fumeState.Health == 300 && !fumeState.Sleeping,
+            Check("TryPlant P_11 Fume-shroom at col1 row4 x=120,y=480, awake at night",
+                fumePlanted && Near(fumeSnap.X, 120f) && Near(fumeSnap.Y, 480f) && fumeState.Health == 300 && !fumeState.Sleeping,
                 $"planted={fumePlanted} pos=({fumeSnap.X},{fumeSnap.Y}) hp={fumeState.Health} sleeping={fumeState.Sleeping}");
             var beforeZombieHandles = new HashSet<int>(combat.SnapshotActors().Where(s => s.IsZombie).Select(s => s.Handle));
             var spawnDoor = runtime.SpawnZombieAtForTest("Z_07", 300f, 4);
@@ -318,8 +318,8 @@ public partial class NightPlantsAR54Probe : Node
             var scaredyHandle = scaredySnap.Handle;
             var scaredyState = bridge.TryGetActorState(scaredyHandle)!;
             var scaredyActor = (PlantActor?)ActorNodeFor(bridge, scaredyHandle);
-            Check("TryPlant P_14 Scaredy-shroom at col1 row3 x=120,y=377, READY and awake at night",
-                scaredyPlanted && Near(scaredySnap.X, 120f) && Near(scaredySnap.Y, 377f) && scaredyState.Health == 300 && !scaredyState.Sleeping && scaredyState.State == 0,
+            Check("TryPlant P_14 Scaredy-shroom at col1 row3 x=120,y=380, READY and awake at night",
+                scaredyPlanted && Near(scaredySnap.X, 120f) && Near(scaredySnap.Y, 380f) && scaredyState.Health == 300 && !scaredyState.Sleeping && scaredyState.State == 0,
                 $"planted={scaredyPlanted} pos=({scaredySnap.X},{scaredySnap.Y}) state={scaredyState.State} sleeping={scaredyState.Sleeping} cooldown={scaredyState.AttackCooldown}");
             var spawnScaredTarget = runtime.SpawnZombieAtForTest("Z_01", 500f, 3);
             var szSnap = combat.SnapshotActors().First(s => s.IsZombie && s.Row == 3 && s.ActorId == "Z_01" && Near(s.X, 500f, 0.6f));
@@ -335,19 +335,19 @@ public partial class NightPlantsAR54Probe : Node
             for (var i = 0; i < 400 && !firstPuffObserved; i++)
             {
                 runtime.Step();
-                if (runtime.Projectiles.Any(p => p.ProjectileId == "PUFF"))
+                if (runtime.Projectiles.Any(p => p.ProjectileId == "SCAREDY_PUFF"))
                 {
-                    firstPuff = runtime.Projectiles.First(p => p.ProjectileId == "PUFF");
+                    firstPuff = runtime.Projectiles.First(p => p.ProjectileId == "SCAREDY_PUFF");
                     firstPuffObserved = true;
                     firstPuffTick = runtime.BattleTick;
                 }
             }
             // Bridge actor step spawns at (plantX+29, plantY+21); UpdateProjectiles in the same Step advances X by 3.33.
-            Check("P_14 fires real PUFF at original origin mX+29,mY+21 (observed after same-tick projectile move +3.33)",
-                firstPuffObserved && firstPuff is not null && firstPuff.ProjectileId == "PUFF" && firstPuff.Row == 3 && firstPuff.Damage == 20 &&
-                Near(firstPuff.X, 120f + 29f + 3.33f) && Near(firstPuff.Y, 377f + 21f) && firstPuff.VelocityX > 3.32f && firstPuff.VelocityX < 3.34f,
-                firstPuff is not null ? $"PUFF x={firstPuff.X} y={firstPuff.Y} vx={firstPuff.VelocityX} dmg={firstPuff.Damage} row={firstPuff.Row}" : "no projectile");
-            Check("P_14 fire released a PUFF and shot clip is still active (ShotsFired=1, ShotTick=24)",
+            Check("P_14 fires real SCAREDY_PUFF StraightSporeProjectile at original origin mX+29,mY+21 (observed after same-tick projectile move +3.33)",
+                firstPuffObserved && firstPuff is StraightSporeProjectile && firstPuff.ProjectileId == "SCAREDY_PUFF" && firstPuff.Row == 3 && firstPuff.Damage == 20 &&
+                Near(firstPuff.X, 120f + 29f + 3.33f) && Near(firstPuff.Y, 380f + 21f) && firstPuff.VelocityX > 3.32f && firstPuff.VelocityX < 3.34f,
+                firstPuff is not null ? $"{firstPuff.GetType().Name} {firstPuff.ProjectileId} x={firstPuff.X} y={firstPuff.Y} vx={firstPuff.VelocityX} dmg={firstPuff.Damage} row={firstPuff.Row}" : "no projectile");
+            Check("P_14 fire released a SCAREDY_PUFF and shot clip is still active (ShotsFired=1, ShotTick=24)",
                 scaredyState.ShotsFired == shotsBeforeScaredy + 1 && scaredyState.ShotActive && scaredyState.ShotTick == 24 &&
                 scaredyActor?.Sprite?.Body?.CurrentAnimation?.Name == "anim_shooting",
                 $"shots={scaredyState.ShotsFired} active={scaredyState.ShotActive} tick={scaredyState.ShotTick} anim={scaredyActor?.Sprite?.Body?.CurrentAnimation?.Name}");
@@ -389,7 +389,7 @@ public partial class NightPlantsAR54Probe : Node
                 scaredAnim == "anim_scaredidle" && Math.Abs(scaredyActor?.Sprite?.Body?.Speed ?? -1f) < 0.0001f,
                 $"offset={runtime.BattleTick - lowerStart} state={scaredyState.State} anim={scaredAnim} speed={scaredyActor?.Sprite?.Body?.Speed}");
             for (var i = 0; i < 300; i++) runtime.Step();
-            Check("P_14 while SCARED stays hidden and never starts/shoots a PUFF (cooldown reset to149 each tick)",
+            Check("P_14 while SCARED stays hidden and never starts/shoots a SCAREDY_PUFF (cooldown reset to149 each tick)",
                 scaredyState.State == ThreatHideComponent.StateScared && scaredyState.ShotsFired == shotsBeforeScaredy + 1 && scaredyState.AttackCooldown == 149,
                 $"state={scaredyState.State} shots={scaredyState.ShotsFired} cooldown={scaredyState.AttackCooldown}");
             // One pixel past the inclusive radius: body left=241 => dx=121 >120. Still within shooter range.

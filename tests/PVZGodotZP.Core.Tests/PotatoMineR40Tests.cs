@@ -205,8 +205,9 @@ public class PotatoMineR40Tests
             float eatingExtraRange, out ActorTarget target)
         {
             if (!TryMakeTarget(Zombie, out target)) return false;
-            var left = target.X + ExplosionGeometry.ZombieBodyLeft;
-            var overlap = MathF.Min(attackRight, left + ExplosionGeometry.ZombieBodyWidth) - MathF.Max(attackLeft, left);
+            var body = ZombieBodySpan.From(Zombie!.Definition);
+            var left = target.X + body.Left;
+            var overlap = MathF.Min(attackRight, left + body.Width) - MathF.Max(attackLeft, left);
             var extra = Zombie!.Phase == ActorPhase.Attacking ? MathF.Max(0f, eatingExtraRange) : 0f;
             return overlap >= -extra;
         }

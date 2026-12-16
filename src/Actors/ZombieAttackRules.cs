@@ -3,6 +3,32 @@ using System;
 namespace PVZGodotZP.Actors;
 
 /// <summary>
+/// Original Zombie::GetZombieRect horizontal body footprint relative to mX, read from the
+/// actor definition (ActorDefinition.Melee.bodyLeft/bodyWidth; default 36/42, Football 50/57).
+/// Every target, projectile, bowling, row-area, explosion and circle-overlap rule takes this
+/// data span instead of hardcoding the ordinary zombie body. (r61)
+/// </summary>
+public readonly record struct ZombieBodySpan(float Left, float Width)
+{
+    public const float DefaultLeft = 36f;
+    public const float DefaultWidth = 42f;
+    public static ZombieBodySpan Default => new(DefaultLeft, DefaultWidth);
+    public float Right => Left + Width;
+    public float WorldLeft(float zombieX) => zombieX + Left;
+    public float WorldRight(float zombieX) => zombieX + Right;
+
+    /// <summary>Data body rect of a zombie definition; null Melee = ordinary 36/42.</summary>
+    public static ZombieBodySpan From(ActorDefinition? definition)
+    {
+        if (definition?.Melee is not { } melee)
+            return Default;
+        return new ZombieBodySpan(melee.BodyLeft, melee.BodyWidth);
+    }
+
+    public static ZombieBodySpan From(ActorInstance zombie) => From(zombie.Definition);
+}
+
+/// <summary>
 /// r60 combat geometry shared by the actor bridge and pure tests. Original EN evidence:
 ///   Zombie::Initialize 0x522580 pole-vaulter branch 0x522d1d..0x522d4c stores
 ///     mZombieAttackRect = (-29, 0, 70, 115) (0x522d30 -29, 0x522d35 70, 0x522d1d 115);
@@ -69,9 +95,9 @@ public static class ZombieAttackRules
     /// <summary>Original GetZombieRect horizontal span: data bodyLeft/bodyWidth from integer mX.</summary>
     public static (float Left, float Right) GetWorldBodySpan(ActorInstance zombie)
     {
-        var melee = MeleeOf(zombie);
+        var body = ZombieBodySpan.From(zombie.Definition);
         var mX = MathF.Truncate(zombie.X);
-        return (mX + melee.BodyLeft, mX + melee.BodyLeft + melee.BodyWidth);
+        return (mX + body.Left, mX + body.Right);
     }
 
     /// <summary>Pure overlap for a candidate zombie origin/rect against the normal plant rect.</summary>

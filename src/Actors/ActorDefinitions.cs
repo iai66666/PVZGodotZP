@@ -1521,11 +1521,18 @@ public sealed class ProjectileDefinition
     public int Damage { get; set; }
     public float Speed { get; set; } = 3.33f;
     public float HitRadius { get; set; } = 30f;
+    /// <summary>Right-hand CheckForCollision bound (Projectile.cpp:274 mPosX &gt; WIDE_BOARD_WIDTH).</summary>
     public float MaxX { get; set; } = 900f;
 
     /// <summary>r60 original ProjectileMotion family selector. Straight (default) = MOTION_STRAIGHT;
-    /// Puff = MOTION_PUFF (age-75 death before collision, 40x40 rect, no shadow, puff1 draw).</summary>
+    /// Puff = MOTION_PUFF (age-75 death before collision). r61: physical motion only — the sprite /
+    /// collision body / splat / shadow family is the independent Family property below.</summary>
     public ProjectileMotionKind Motion { get; set; } = ProjectileMotionKind.Straight;
+    /// <summary>r61 original ProjectileType sprite/body family, independent of Motion (default Pea).
+    /// Spore = PROJECTILE_PUFF: plain 40x40 rect, no ground shadow, PuffSplat, static scaled
+    /// puff1 draw + PuffShroomTrail. Puff-shroom/Sea-shroom pair it with MOTION_PUFF, while
+    /// Scaredy-shroom pairs the same body with MOTION_STRAIGHT (Plant.cpp:4510-4513,4740-4743).</summary>
+    public ProjectileFamily Family { get; set; } = ProjectileFamily.Pea;
 
     /// <summary>r60 particles.json system attached as the flying trail (Puff: puff_shroom_trail).
     /// The runtime creates one system at (spawnX+13, spawnY+13), follows the projectile and
@@ -1536,8 +1543,9 @@ public sealed class ProjectileDefinition
     public float TrailOffsetY { get; set; } = 13f;
 
     /// <summary>Original Plant::GetDamageRangeFlags carried on Projectile::mDamageRangeFlags.
-    /// PEA/SNOW_PEA = 1 (ground), PUFF = 9 (ground|dog); only bit4 OffGround hits a Vaulting
-    /// zombie. JSON key: damageRangeFlags.</summary>
+    /// PEA/SNOW_PEA = 1 (ground), PUFF = 9 (ground|dog; r61: Puff/Sea only), SCAREDY_PUFF = 1
+    /// (Plant::GetDamageRangeFlags 605-640 has no Scaredy case → default 1); only bit4 OffGround
+    /// hits a Vaulting zombie. JSON key: damageRangeFlags.</summary>
     [JsonPropertyName("damageRangeFlags")]
     public DamageRangeFlags RangeFlags { get; set; } = DamageRangeFlags.Ground;
 
@@ -1547,7 +1555,8 @@ public sealed class ProjectileDefinition
     /// <summary>
     /// r39: maximum age in 100 Hz ticks before the projectile expires (original
     /// Projectile::CheckForCollision: MOTION_PUFF &amp;&amp; mProjectileAge &gt;= 75 → Die()).
-    /// 0 = no age limit (pea family); PUFF declares 75 → 75*3.33 ≈ 250 px (about 4 tiles) short range.
+    /// 0 = no age limit (straight family); PUFF declares 75 → 75*3.33 ≈ 250 px (about 4 tiles)
+    /// short range. r61: SCAREDY_PUFF (Motion=Straight) declares 0 and expires only at board bounds.
     /// </summary>
     public int MaxAgeTicks { get; set; }
     public int SplashDamage { get; set; }

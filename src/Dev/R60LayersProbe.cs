@@ -148,6 +148,14 @@ public partial class R60LayersProbe : Node
         return count;
     }
 
+    private static int MaskIntersect(byte[] baseline, byte[] a, byte[] b)
+    {
+        var count = 0;
+        for (var i = 0; i + 3 < baseline.Length; i += 4)
+            if (Changed(baseline, a, i) && Changed(baseline, b, i)) count++;
+        return count;
+    }
+
     private static int MaskDiff(byte[] none, byte[] onTop, byte[] actual, out int hiddenByRocks)
     {
         // Pixels painted by the glow when drawn on top (oracle) but NOT painted in the actual
@@ -161,6 +169,24 @@ public partial class R60LayersProbe : Node
             if (!Changed(none, actual, i)) hiddenByRocks++;
         }
         return top;
+    }
+
+    /// <summary>True while a transient potato-mine rise dirt system still paints particles.
+    /// It is a sibling ParticleEffectNode (effective Z equals the plant sprite slot) drawn after
+    /// the mine; a live dirt clod over the bulb is not a body track and must not be counted as
+    /// front-rock occlusion. Source: Plant::UpdatePotato spawns PARTICLE_POTATO_MINE_RISE at
+    /// STATE_POTATO_RISING; it expires after about 120 ticks of particle system time.</summary>
+    private static bool HasLiveRiseDirt(Node root)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is ParticleEffectNode p && p.State is { } st &&
+                string.Equals(st.Name, "potato_mine_rise", StringComparison.OrdinalIgnoreCase) &&
+                !st.Finished)
+                return true;
+            if (HasLiveRiseDirt(child)) return true;
+        }
+        return false;
     }
 
     private string Profile(string name, int level)
@@ -421,32 +447,77 @@ public partial class R60LayersProbe : Node
                 glow.GetVisibleTrackNames().Count == 1 && glow.GetVisibleTrackNames()[0] == "anim_glow",
                 $"cursor={Num(glow.Cursor)} override={glow.FrameCountOverride} visible=[{string.Join(",", glow.GetVisibleTrackNames())}]");
 
-            // Make sure the light is in its visible frame window for the pixel captures.
-            for (var i = 0; i < 80 && !glow.GetVisibleTrackNames().Contains("anim_glow"); i++)
+            // Make sure the light is in its visible frame window for the pixel captures, and let
+            // the transient potato mine rise dirt (potato_mine_rise) expire first. Those dirt
+            // clods are a sibling ParticleEffectNode at the plant's own effective Z drawn after
+            // the sprite, so while alive they paint over the bulb (and over the inline light).
+            // They are NOT body tracks 18..21 and must not be mistaken for front-rock occlusion.
+            var dirtWait = 0;
+            for (; dirtWait < 300 &&
+                   (!glow.GetVisibleTrackNames().Contains("anim_glow") || HasLiveRiseDirt(lv)); dirtWait++)
             {
                 rt.Step();
                 mine.SyncVisualFrame();
             }
-            Check("glow is in its visible frame window for the real-window rock occlusion oracle",
-                glow.GetVisibleTrackNames().Contains("anim_glow"), $"cursor={Num(glow.Cursor)} frame={glow.CurrentGlobalFrame} override={glow.FrameCountOverride}");
+            var dirtFinished = !HasLiveRiseDirt(lv);
+            if (dirtWait > 0) await Frames(2);
+            Check("glow is in its visible frame window for the real-window rock occlusion oracle (transient rise dirt expired)",
+                glow.GetVisibleTrackNames().Contains("anim_glow") && dirtFinished,
+                $"cursor={Num(glow.Cursor)} frame={glow.CurrentGlobalFrame} override={glow.FrameCountOverride} dirtWaitSteps={dirtWait} dirtFinished={dirtFinished} mineState={mineState.State}");
 
-            // Capture actual inline render, then without the light, then with a probe-only oracle
-            // that draws the same light frame as a sibling ABOVE Body (what the old sibling path did).
-            var actual = await ShotBytes("03_mine_inline_actual.png");
+            // Clean-state capture: after the rise dirt has expired nothing from a later body
+            // track overlaps the light at its authored pose, so the inline render must equal an
+            // independent oracle that draws only anim_glow above the whole sprite. This proves
+            // the light really paints above its host track16 (anim_light) and earlier tracks.
+            var actualNatural = await ShotBytes("03_mine_natural_inline_actual.png");
             glow.HiddenTracks.Add("anim_glow");
             mbody.QueueRedraw();
             foreach (var l in layers) l.QueueRedraw();
             await Frames(2);
-            var without = await ShotBytes("03_mine_without_glow.png");
+            var withoutNatural = await ShotBytes("03_mine_natural_without_glow.png");
+            glow.HiddenTracks.Remove("anim_glow");
+            mbody.QueueRedraw();
+            foreach (var l in layers) l.QueueRedraw();
+            await Frames(2);
             var top = new ReanimPlayer { Name = "OracleGlowOnTop", AutoAdvance = false, ZIndex = 1 };
             sprite.AddChild(top);
             top.Configure(mbody.Definition!, "anim_glow", true, glow.Speed);
             foreach (var t in mbody.Definition!.Tracks)
                 if (!string.Equals(t.Name, "anim_glow", StringComparison.OrdinalIgnoreCase))
                     top.HiddenTracks.Add(t.Name);
-            top.OverlayTransform = glow.OverlayTransform;
+            var authoredOverlay = glow.OverlayTransform;
+            top.OverlayTransform = authoredOverlay;
             top.FrameCountOverride = glow.FrameCountOverride;
             top.SeekFramePosition(glow.Cursor);
+            top.Visible = true;
+            await Frames(2);
+            var onTopNatural = await ShotBytes("03_mine_natural_oracle_on_top.png");
+            top.Visible = false;
+            await Frames(1);
+            var naturalActualPx = DiffCount(withoutNatural, actualNatural);
+            var naturalTopPx = DiffCount(withoutNatural, onTopNatural);
+            var naturalShared = MaskIntersect(withoutNatural, actualNatural, onTopNatural);
+            Log($"CLEAN NATURAL ORACLE actualGlowPixels={naturalActualPx} topOraclePixels={naturalTopPx} shared={naturalShared}");
+
+            // Front-rock order pixel oracle. Source geometry (PotatoMine.json armed frame 20):
+            // the attached light quad sits at x21.1..57.9,y5.3..42.1 while the later front-rock
+            // tracks 18..21 (rock6/rock1/rock3/rock5) occupy y>=63.7 through the armed loop --
+            // the authored pose never overlaps, so original draw order is not observable there
+            // (the old 3/14 px came from the transient rise dirt, see HasLiveRiseDirt above).
+            // Probe-only: slide the real rock5 leaf layers (host track 21, x38.5..55.8,y70.4..80.0)
+            // up 42 reanim units so that real opaque rock paints across the real anim_glow quad.
+            // The light stays at its authored overlay; layer order, tracks, definitions,
+            // textures and production code are untouched and the layer positions are restored.
+            const float probeRockLiftY = -42f;
+            var rock5Layers = layers.Where(l => l.Name.ToString().StartsWith("Track_21_", StringComparison.Ordinal)).ToList();
+            foreach (var rl in rock5Layers) rl.Position = new Vector2(0f, probeRockLiftY);
+            await Frames(3);
+            var actual = await ShotBytes("03_mine_inline_actual.png");
+            glow.HiddenTracks.Add("anim_glow");
+            mbody.QueueRedraw();
+            foreach (var l in layers) l.QueueRedraw();
+            await Frames(2);
+            var without = await ShotBytes("03_mine_without_glow.png");
             top.Visible = true;
             await Frames(2);
             var onTop = await ShotBytes("03_oracle_glow_on_top.png");
@@ -455,11 +526,14 @@ public partial class R60LayersProbe : Node
             mbody.QueueRedraw();
             foreach (var l in layers) l.QueueRedraw();
             await Frames(2);
+            foreach (var rl in rock5Layers) rl.Position = Vector2.Zero;
+            await Frames(2);
             var occluded = MaskDiff(without, onTop, actual, out var hiddenByRocks);
             var actualPixels = DiffCount(without, actual);
-            Check("PIXEL ORACLE: inline glow (track16) is partially occluded by later body tracks; a top-drawn oracle paints those pixels",
+            Check("PIXEL ORACLE: inline glow (host track16) equals the top oracle when clean and is occluded by the later front-rock layer in a probe-only forced overlap",
+                naturalShared >= naturalActualPx * 0.98 && naturalActualPx >= naturalTopPx * 0.85 && naturalActualPx <= naturalTopPx * 1.05 &&
                 occluded > 25 && hiddenByRocks > 8 && actualPixels > 10 && actualPixels < occluded,
-                $"oracleTopPixels={occluded} actualInlinePixels={actualPixels} hiddenByFrontRocks={hiddenByRocks}");
+                $"naturalActualGlowPixels={naturalActualPx} naturalTopOraclePixels={naturalTopPx} naturalShared={naturalShared} oracleTopPixels={occluded} actualInlinePixels={actualPixels} hiddenByFrontRocks={hiddenByRocks} rockLiftY={Num(probeRockLiftY)} rock5Layers={rock5Layers.Count} dirtWaitSteps={dirtWait} dirtFinished={dirtFinished}");
             sprite.RemoveChild(top);
             top.QueueFree();
             await Frames(1);

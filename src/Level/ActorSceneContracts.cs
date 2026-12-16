@@ -140,11 +140,18 @@ public readonly record struct ActorSnapshot(
     int IceTrapTicks = 0,
     /// <summary>r60: live ActorPhase for EffectedByDamage reach filtering (Vaulting =
     /// PHASE_POLEVAULTER_IN_VAULT: only DamageRangeFlags.OffGround attacks may hit it).</summary>
-    ActorPhase Phase = ActorPhase.Idle)
+    ActorPhase Phase = ActorPhase.Idle,
+    /// <summary>r61: data-driven Zombie::GetZombieRect horizontal body span relative to X
+    /// (ActorDefinition.Melee.bodyLeft/bodyWidth: ordinary 36/42, Football 50/57). Not part of
+    /// positional equality semantics beyond the record's own fields; defaults are ordinary.</summary>
+    float BodyLeft = ZombieBodySpan.DefaultLeft,
+    float BodyWidth = ZombieBodySpan.DefaultWidth)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
     public bool Frozen => IceTrapTicks > 0;
+    /// <summary>Data horizontal body footprint used by every snapshot-based hit rule.</summary>
+    public ZombieBodySpan Body => new(BodyLeft, BodyWidth);
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
         CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags);

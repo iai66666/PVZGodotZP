@@ -21,7 +21,8 @@ public enum BowlingImpactRoute
 ///    while the nut interpolates between rows it neither hits nor advances its row;
 ///  - FindTargetZombie(mRow) only accepts the nut's own Row, ground-damage-eligible
 ///    living non-mind-controlled zombies, and GetRectOverlap is X-only and inclusive
-///    (attack rect [mX, mX+60), zombie body rect [zX+36, zX+78]); Y never takes part;
+///    (attack rect [mX, mX+60), zombie data body rect ZombieBodySpan: ordinary [zX+36, zX+78],
+///    Football [zX+50, zX+107]); Y never takes part;
 ///  - hit reversal uses the PRE-HIT state and row (before the post-hit row±1 write);
 ///  - Sexy::Rand(2) is NextBelow(2): 0 chooses DOWN(+1), 1 chooses UP(-1).
 /// No level id, actor id or plant id is consulted here.
@@ -48,10 +49,14 @@ public static class BowlingRules
     /// absent: the alignment gate already decided the row, and the original helper
     /// never looks at the rectangles' Y fields.
     /// </summary>
-    public static bool OverlapsAttackX(float nutX, float zombieX)
+    public static bool OverlapsAttackX(float nutX, float zombieX) =>
+        OverlapsAttackX(nutX, zombieX, ZombieBodySpan.Default);
+
+    /// <summary>Same X-only inclusive test against the zombie's data body span.</summary>
+    public static bool OverlapsAttackX(float nutX, float zombieX, ZombieBodySpan body)
     {
-        var zombieLeft = zombieX + ExplosionGeometry.ZombieBodyLeft;
-        var overlap = MathF.Min(nutX + AttackWidth, zombieLeft + ExplosionGeometry.ZombieBodyWidth) -
+        var zombieLeft = zombieX + body.Left;
+        var overlap = MathF.Min(nutX + AttackWidth, zombieLeft + body.Width) -
                       MathF.Max(nutX, zombieLeft);
         return overlap >= 0f;
     }

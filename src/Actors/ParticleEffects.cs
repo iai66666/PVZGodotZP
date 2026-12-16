@@ -881,22 +881,28 @@ public sealed class ParticleEffectState
 /// <summary>
 /// Original circle-vs-zombie-rect test used by Board::KillAllZombiesInRadius
 /// (GetCircleRectOverlap): nearest point of the rectangle to the circle centre, inclusive.
-/// Zombie body rect = Rect(mX+36, mY, 42, 115) for an ordinary zombie (Z_01..Z_04 share the
-/// plain zombie reanim): actor Y is the reanim origin (rowTop - 40), so the rectangle top is
-/// Y + 40 (same convention as LevelRuntime.MowerOverlapsZombie).
+/// Zombie body rect = Rect(mX + body.Left, mY, body.Width, 115), where the horizontal span
+/// comes from the actor definition (ZombieBodySpan: ordinary 36/42, Football 50/57); actor Y
+/// is the reanim origin (rowTop - 40), so the rectangle top is Y + 40 (same convention as
+/// LevelRuntime.MowerOverlapsZombie).
 /// </summary>
 public static class ExplosionGeometry
 {
-    public const float ZombieBodyLeft = 36f;
+    public const float ZombieBodyLeft = ZombieBodySpan.DefaultLeft;
     public const float ZombieBodyTop = 40f;
-    public const float ZombieBodyWidth = 42f;
+    public const float ZombieBodyWidth = ZombieBodySpan.DefaultWidth;
     public const float ZombieBodyHeight = 115f;
 
-    public static bool OverlapsZombieBody(float centerX, float centerY, float radius, float zombieX, float zombieY)
+    public static bool OverlapsZombieBody(float centerX, float centerY, float radius, float zombieX, float zombieY) =>
+        OverlapsZombieBody(centerX, centerY, radius, zombieX, zombieY, ZombieBodySpan.Default);
+
+    /// <summary>Same inclusive circle/body test with the zombie's data body span.</summary>
+    public static bool OverlapsZombieBody(float centerX, float centerY, float radius, float zombieX, float zombieY,
+        ZombieBodySpan body)
     {
-        var left = zombieX + ZombieBodyLeft;
+        var left = zombieX + body.Left;
         var top = zombieY + ZombieBodyTop;
-        var nearestX = Math.Clamp(centerX, left, left + ZombieBodyWidth);
+        var nearestX = Math.Clamp(centerX, left, left + body.Width);
         var nearestY = Math.Clamp(centerY, top, top + ZombieBodyHeight);
         var dx = centerX - nearestX;
         var dy = centerY - nearestY;

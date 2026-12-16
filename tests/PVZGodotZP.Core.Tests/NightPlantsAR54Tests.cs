@@ -103,7 +103,7 @@ public class NightPlantsAR54Tests
         Assert.True(shooter.GetBool("holdShotAfterRelease", false));
         Assert.True(shooter.GetBool("nocturnal", false));
         Assert.Equal((1, 150, 15), (shooter.GetInt("burstCount", 0), shooter.GetInt("launchRate", 0), shooter.GetInt("launchResetJitter", 0)));
-        Assert.Equal("PUFF", scaredy.Projectile);
+        Assert.Equal("SCAREDY_PUFF", scaredy.Projectile); // r61: spore body, Motion=Straight (D1)
         Assert.NotNull(scaredy.Shoot);
         Assert.Equal((25, 35f, 15, 24, 29f, 21f), (scaredy.Shoot!.Counter, scaredy.Shoot.Rate, scaredy.Shoot.FrameCount, scaredy.Shoot.FireTick, scaredy.Shoot.OriginX ?? -1f, scaredy.Shoot.OriginY ?? -1f));
         Assert.Contains(scaredy.StateAnimations!, a => a.State == 0 && a.Animation == "anim_idle" && a.Loop && a.RateMinFps == 10f && a.RateMaxFps == 15f);
@@ -218,7 +218,7 @@ public class NightPlantsAR54Tests
             Step(host, plant);
         Assert.Single(host.Projectiles);
         var first = host.Projectiles[0];
-        Assert.Equal(("PUFF", 20, 229f, 298f, 2), (first.ProjectileId, first.Damage, first.X, first.Y, first.Row));
+        Assert.Equal(("SCAREDY_PUFF", 20, 229f, 298f, 2), (first.ProjectileId, first.Damage, first.X, first.Y, first.Row));
         var fireTick = host.Tick;
         Assert.True(plant.ShotActive, "holdShotAfterRelease keeps ShotActive after the fire release");
         Assert.Equal(24, plant.ShotTick);
@@ -387,7 +387,8 @@ public class NightPlantsAR54Tests
             {
                 if (!z.IsAlive || Math.Abs(z.Row - actor.Row) > rowSpan)
                     continue;
-                if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, z.X, z.Y))
+                if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, z.X, z.Y,
+                        ZombieBodySpan.From(z.Definition)))
                     continue;
                 target = new ActorTarget(z.Handle, z.ActorId, z.X, z.Y, z.Row, z.Health, z.Definition);
                 return true;
@@ -419,7 +420,7 @@ public class NightPlantsAR54Tests
             var hits = 0;
             foreach (var z in Zombies)
             {
-                if (!z.IsAlive || !RowAreaDamageFilter.Hits(in spec, z.X, z.Row))
+                if (!z.IsAlive || !RowAreaDamageFilter.Hits(in spec, z.X, z.Row, ZombieBodySpan.From(z.Definition)))
                     continue;
                 ActorSimulation.ApplyDamage(z, spec.Damage, spec.Kind, this, spec.Flags);
                 hits++;

@@ -21,7 +21,8 @@ public sealed class ProjectileInstance
     public float ChillSpeedFactor => Definition.ChillSpeedFactor;
 }
 
-public readonly record struct ProjectileTarget(long Handle, float X, float Y, int Row, bool Alive);
+public readonly record struct ProjectileTarget(long Handle, float X, float Y, int Row, bool Alive,
+    ZombieBodySpan? Body = null);
 
 /// <summary>
 /// Original 1.0.0.1051 projectile/zombie hit boxes (Lawn/Projectile.cpp, Lawn/Zombie.cpp):
@@ -44,11 +45,14 @@ public static class ProjectileCollision
         string.Equals(projectileId, "ZOMBIE_PEA", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Horizontal overlap of GetProjectileRect() with GetZombieRect().</summary>
-    public static bool OverlapsZombieBody(float projectileX, float zombieX, bool peaFamily)
+    public static bool OverlapsZombieBody(float projectileX, float zombieX, bool peaFamily) =>
+        OverlapsZombieBody(projectileX, zombieX, peaFamily, ZombieBodySpan.Default);
+
+    public static bool OverlapsZombieBody(float projectileX, float zombieX, bool peaFamily, ZombieBodySpan body)
     {
         var left = projectileX - (peaFamily ? PeaLeftExtend : 0f);
         var right = projectileX + BodySize;
-        return right >= zombieX + ZombieBodyLeft && left <= zombieX + ZombieBodyLeft + ZombieBodyWidth;
+        return right >= zombieX + body.Left && left <= zombieX + body.Right;
     }
 }
 
@@ -83,7 +87,8 @@ public static class ProjectileMotion
         {
             if (!target.Alive || target.Row != projectile.Row)
                 continue;
-            if (!ProjectileCollision.OverlapsZombieBody(projectile.X, target.X, peaFamily))
+            if (!ProjectileCollision.OverlapsZombieBody(projectile.X, target.X, peaFamily,
+                    target.Body ?? ZombieBodySpan.Default))
                 continue;
             if (target.X >= bestX)
                 continue;

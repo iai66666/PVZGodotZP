@@ -548,7 +548,8 @@ public class PuffFumeR60Tests
                     continue;
                 if (!CombatEligibility.EffectedByDamage(z.Phase, z.MindControlled, rangeFlags))
                     continue;
-                if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, z.X))
+                if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, z.X,
+                        ZombieBodySpan.From(z.Definition)))
                     continue;
                 if (best is null || z.X < best.X)
                     best = z;
@@ -585,7 +586,8 @@ public class PuffFumeR60Tests
             var hits = 0;
             foreach (var z in Zombies)
             {
-                if (!z.IsAlive || z.Row != spec.Row || !RowAreaDamageFilter.Hits(in spec, z.X, z.Row))
+                if (!z.IsAlive || z.Row != spec.Row ||
+                    !RowAreaDamageFilter.Hits(in spec, z.X, z.Row, ZombieBodySpan.From(z.Definition)))
                     continue;
                 ActorSimulation.ApplyDamage(z, spec.Damage, spec.Kind, this, spec.Flags);
                 hits++;
@@ -604,7 +606,7 @@ public class PuffFumeR60Tests
                     continue;
                 if (!CombatEligibility.EffectedByDamage(z.Phase, z.MindControlled, spec.RangeFlags))
                     continue;
-                if (!RowAreaDamageFilter.Hits(in spec, z.X, z.Row))
+                if (!RowAreaDamageFilter.Hits(in spec, z.X, z.Row, ZombieBodySpan.From(z.Definition)))
                     continue;
                 ActorSimulation.ApplyDamage(z, spec.Damage, spec.Kind, this, spec.Flags);
                 Sequence.Add($"dmg:{z.Handle}");

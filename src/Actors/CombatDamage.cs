@@ -111,14 +111,19 @@ public static class AreaDamageFilter
 {
     /// <summary>Row and body-rectangle test shared by the bridge and pure tests.</summary>
     public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow) =>
+        Hits(in spec, zombieX, zombieY, zombieRow, ZombieBodySpan.Default);
+
+    /// <summary>Row + circle/body test with the zombie's data body span (Football 50/57).</summary>
+    public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body) =>
         Math.Abs(zombieRow - spec.Row) <= Math.Max(0, spec.RowSpan) &&
-        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY);
+        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY, body);
 }
 
 /// <summary>
 /// Generic horizontal row-area attack (original Plant::DoRowAreaDamage + Fume-shroom's
 /// attack rectangle mX+60..mX+400). Hits every living zombie in the same row whose body
-/// rectangle [X+36, X+78] has STRICTLY positive overlap with [AttackLeft, AttackRight].
+/// rectangle (data ZombieBodySpan: [X+36, X+78] ordinary, [X+50, X+107] Football) has
+/// STRICTLY positive overlap with [AttackLeft, AttackRight].
 /// DamageFlags are forwarded unchanged, so 0b10 (HitsShieldAndBody) damages the shield
 /// and the body/helmet with the same hit (Fume-shroom).
 /// </summary>
@@ -135,13 +140,17 @@ public readonly record struct RowAreaDamageSpec(
 
 public static class RowAreaDamageFilter
 {
-    /// <summary>Same-row strict horizontal overlap against the ordinary zombie body rect.</summary>
-    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow)
+    /// <summary>Same-row strict horizontal overlap against the ordinary (default) zombie body.</summary>
+    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow) =>
+        Hits(in spec, zombieX, zombieRow, ZombieBodySpan.Default);
+
+    /// <summary>Same-row strict horizontal overlap against the zombie's data body span.</summary>
+    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow, ZombieBodySpan body)
     {
         if (zombieRow != spec.Row || spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft)
             return false;
-        var bodyLeft = zombieX + ExplosionGeometry.ZombieBodyLeft;
-        var bodyRight = bodyLeft + ExplosionGeometry.ZombieBodyWidth;
+        var bodyLeft = zombieX + body.Left;
+        var bodyRight = bodyLeft + body.Width;
         var overlap = MathF.Min(spec.AttackRight, bodyRight) - MathF.Max(spec.AttackLeft, bodyLeft);
         return overlap > 0f;
     }

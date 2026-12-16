@@ -485,7 +485,8 @@ public sealed partial class LevelRuntime
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.MindControlled)
                 continue;
-            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, cfg.Hammer.Radius, snapshot.X, snapshot.Y))
+            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, cfg.Hammer.Radius, snapshot.X, snapshot.Y,
+                    snapshot.Body))
                 continue;
             // Zombie render order = row * 10000 + RENDER_LAYER_ZOMBIE + 4; ties keep the later
             // board-list entry (>= in the source), i.e. the larger spawn handle.
@@ -559,7 +560,7 @@ public sealed partial class LevelRuntime
         if (dropHit < 2500 * dropFactor || dropHit > chanceMax * dropFactor)
             return;
         Audio.PlayCue("spawn_sun");
-        var centerX = zombie.X + ExplosionGeometry.ZombieBodyLeft + ExplosionGeometry.ZombieBodyWidth / 2f;
+        var centerX = zombie.X + zombie.BodyLeft + zombie.BodyWidth / 2f;
         var centerY = zombie.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
         for (var i = 1; i <= 3; i++)
         {

@@ -414,7 +414,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
             {
                 if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
                     continue;
-                if (!projectile.OverlapsZombieBody(snapshot.X))
+                if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
                     continue;
                 if (hit is { } previous && snapshot.X >= previous.X)
                     continue;

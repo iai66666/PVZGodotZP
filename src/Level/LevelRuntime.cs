@@ -882,8 +882,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>
     /// LawnMower::Update per-zombie gate: !dead, same row, not already MOWERED and
     /// Rect(mPosX, mPosY, 50, 80) vs Zombie::GetZombieRect overlapping by > 0 pixels.
-    /// Zombie::mZombieRect = (mX+36, rowY, 42, 115) (Z_01 normal, bodyY 0);
-    /// mower mPosY = GetPosYBasedOnRow(row) + 23. ActorSnapshot.X is the zombie mX.
+    /// Zombie::mZombieRect = (mX+bodyLeft, rowY, bodyWidth, 115) from the actor data
+    /// (ordinary 36/42, Football 50/57; bodyY 0); mower mPosY = GetPosYBasedOnRow(row) + 23.
+    /// ActorSnapshot.X is the zombie mX.
     /// </summary>
     private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
     {
@@ -892,9 +893,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         var rowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
         var mowerY = rowTop + MowerYOffset;
-        var zombieLeft = zombie.X + ProjectileCollision.ZombieBodyLeft;
+        var zombieLeft = zombie.X + zombie.BodyLeft;
         var zombieTop = rowTop;
-        var overlapX = MathF.Min(mower.X + MowerAttackWidth, zombieLeft + ProjectileCollision.ZombieBodyWidth) -
+        var overlapX = MathF.Min(mower.X + MowerAttackWidth, zombieLeft + zombie.BodyWidth) -
                        MathF.Max(mower.X, zombieLeft);
         var overlapY = MathF.Min(mowerY + MowerAttackHeight, zombieTop + ProjectileCollision.ZombieBodyHeight) -
                        MathF.Max(mowerY, zombieTop);
@@ -2150,7 +2151,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
                 // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).
                 // Touch (overlap == 0) counts, as in the original >= 0 test.
-                if (!projectile.OverlapsZombieBody(snapshot.X))
+                if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
                     continue;
                 if (hit is { } previous && snapshot.X >= previous.X)
                     continue;
