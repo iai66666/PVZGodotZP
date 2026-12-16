@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Level;
 
@@ -47,6 +48,11 @@ public sealed class LevelMidlevelSnapshot
     public int SelectedCard { get; set; } = -1;
     public int SunCollectedCount { get; set; }
     public List<LevelResumeAction> Actions { get; set; } = new();
+    /// <summary>r48: sparse replayable pre-guard (0x514f70) release directives from paused
+    /// audible Foley play. Older snapshots without these fields stay valid and empty.</summary>
+    public List<FoleyReleaseEvent> FoleyReleases { get; set; } = new();
+    /// <summary>r48: pause-ended voices not yet consumed by a same-type request at capture.</summary>
+    public List<FoleyPendingRelease> FoleyPending { get; set; } = new();
 }
 
 public sealed partial class LevelRuntime
@@ -94,6 +100,8 @@ public sealed partial class LevelRuntime
                 action.Kind ??= string.Empty;
                 action.Items ??= new List<string>();
             }
+            parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
+            parsed.FoleyPending ??= new List<FoleyPendingRelease>();
             if (!ValidateSnapshot(parsed, out error))
                 return false;
             snapshot = parsed;
@@ -132,6 +140,8 @@ public sealed partial class LevelRuntime
             error = "resume has no actions";
             return false;
         }
+        snapshot.FoleyReleases ??= new List<FoleyReleaseEvent>();
+        snapshot.FoleyPending ??= new List<FoleyPendingRelease>();
         var lastTick = -1;
         foreach (var action in snapshot.Actions)
         {
@@ -163,6 +173,33 @@ public sealed partial class LevelRuntime
                     return false;
             }
         }
+        foreach (var release in snapshot.FoleyReleases)
+        {
+            if (release == null)
+            {
+                error = "resume has a null foley release record";
+                return false;
+            }
+            if (release.FoleyType < 0 || release.TypeRequestIndex < 0 ||
+                !FoleyPausePolicy.IsValidSlotMask(release.SlotMask))
+            {
+                error = $"invalid foley release record type={release.FoleyType} request={release.TypeRequestIndex} mask={release.SlotMask}";
+                return false;
+            }
+        }
+        foreach (var pending in snapshot.FoleyPending)
+        {
+            if (pending == null)
+            {
+                error = "resume has a null foley pending record";
+                return false;
+            }
+            if (pending.FoleyType < 0 || !FoleyPausePolicy.IsValidSlotMask(pending.SlotMask))
+            {
+                error = $"invalid foley pending record type={pending.FoleyType} mask={pending.SlotMask}";
+                return false;
+            }
+        }
         return true;
     }
 
@@ -191,6 +228,8 @@ public sealed partial class LevelRuntime
             SelectedCard = _selectedCard,
             SunCollectedCount = SunCollectedCount,
             Actions = _resumeActions.Select(action => action.Clone()).ToList(),
+            FoleyReleases = Audio.ExportFoleyReleases(),
+            FoleyPending = Audio.ExportFoleyPendingReleases(),
         };
         return true;
     }
@@ -246,6 +285,10 @@ public sealed partial class LevelRuntime
         _resumeActions.Clear();
         _resumeRecording = false;
         _replayingResume = true;
+        // r48: the silent replay bank consumes the normal run's pause-boundary release
+        // journal before it re-executes actions, so pre-guard releases/guard/RNG agree.
+        Audio.PrepareFoleyReplay(snapshot.FoleyReleases);
+        var foleyReplayCompleted = false;
         // r45: keep the replay muted, but let Foley requests still execute their shared-RNG
         // pitch/guard/slot/variant plan (muted voice bank) so the resumed stream stays identical.
         Audio.SetOutputSilent(true);
@@ -292,6 +335,8 @@ public sealed partial class LevelRuntime
                         $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
                 return false;
             }
+            Audio.CompleteFoleyReplay(snapshot.FoleyPending);
+            foleyReplayCompleted = true;
         }
         catch (Exception exception)
         {
@@ -300,6 +345,8 @@ public sealed partial class LevelRuntime
         }
         finally
         {
+            if (!foleyReplayCompleted)
+                Audio.CompleteFoleyReplay(Array.Empty<FoleyPendingRelease>());
             _replayingResume = false;
             _resumeRecording = true;
             if (error.Length == 0)

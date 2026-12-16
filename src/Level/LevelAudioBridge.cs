@@ -1,4 +1,5 @@
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.UI.Audio;
 
@@ -73,6 +74,31 @@ public sealed class LevelAudioBridge
     public bool Available => _director != null;
     /// <summary>r45: this runtime's isolated Foley voice bank (null before BindBoardRandom).</summary>
     public AudioDirector.FoleyBank? FoleyBank => _foleyBank;
+
+    /// <summary>r48: midlevel snapshot capture of the 0x514f70 release directives recorded
+    /// by this runtime's normal audible Foley play (empty for old snapshots/no pauses).</summary>
+    public List<FoleyReleaseEvent> ExportFoleyReleases() =>
+        _foleyBank?.ExportReleaseJournal() ?? new List<FoleyReleaseEvent>();
+
+    public List<FoleyPendingRelease> ExportFoleyPendingReleases() =>
+        _foleyBank != null && _director is AudioDirector pendingAudio && GodotObject.IsInstanceValid(pendingAudio)
+            ? pendingAudio.ExportFoleyPendingReleases(_foleyBank) : new List<FoleyPendingRelease>();
+
+    /// <summary>r48: before ReplayMidlevelSnapshot replays actions, feed the fresh bank the
+    /// normal run's recorded release journal so silent guards free the same slots.</summary>
+    public void PrepareFoleyReplay(IEnumerable<FoleyReleaseEvent>? releases)
+    {
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio) && _foleyBank != null)
+            audio.ConfigureFoleyReplay(_foleyBank, releases);
+    }
+
+    /// <summary>r48: after the replay reached the saved tick, restore pending pause-ended
+    /// releases and turn the bank back into a live journal-recording bank.</summary>
+    public void CompleteFoleyReplay(IEnumerable<FoleyPendingRelease>? pending)
+    {
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio) && _foleyBank != null)
+            audio.FinishFoleyReplay(_foleyBank, pending);
+    }
 
     public List<string> CueLog { get; } = new();
     public string LastMusicTrack { get; private set; } = string.Empty;

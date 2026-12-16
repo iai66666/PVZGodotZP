@@ -96,6 +96,12 @@ public partial class AudioDirector : Node
         /// stream and stay false, so their tick schedule is never mistaken for a wall-clock end.
         /// </summary>
         public List<bool> Sounded { get; } = new();
+        /// <summary>r48: transient pause-boundary bookkeeping (was this audible slot really
+        /// Playing when the tree paused?). Cleared on release, stop, or reuse.</summary>
+        public List<bool> PauseCandidate { get; } = new();
+        /// <summary>r48: an audible candidate that was found !Playing at unpause; the next
+        /// same-type request performs 0x514f70 release on it before the guard.</summary>
+        public List<bool> PendingRelease { get; } = new();
 
         /// <summary>Slots present in both legacy lists (external probes may clear Voices+Starts together).</summary>
         public int SlotCount => Math.Min(Voices.Count, Starts.Count);
@@ -106,10 +112,11 @@ public partial class AudioDirector : Node
             {
                 ExpiresAt.Add(0L); Lifetimes.Add(0); Looping.Add(false); MusicVolume.Add(false);
                 Files.Add(string.Empty); Pitches.Add(1f); Sounded.Add(false);
+                PauseCandidate.Add(false); PendingRelease.Add(false);
             }
         }
 
-        /// <summary>r46: tick-scheduled liveness; wall-clock audio .Playing is never consulted here (the per-request 0x514f70 pass turns a finished real voice into an early ReleaseSlot).</summary>
+        /// <summary>r46/r48: tick-scheduled liveness; wall-clock audio .Playing is never consulted here. A real voice that ended during pause becomes PendingRelease at the pause boundary and is released by the next same-type request's 0x514f70 pass.</summary>
         public bool IsActive(int slot, int updateCount)
         {
             if (slot < 0 || slot >= SlotCount || slot >= FoleyRules.VoiceLimit) return false;
@@ -120,6 +127,8 @@ public partial class AudioDirector : Node
 
         /// <summary>r47: whether this slot's current instance was started as real audio (not silent replay).</summary>
         public bool IsSounded(int slot) => slot >= 0 && slot < Sounded.Count && Sounded[slot];
+        public bool IsPauseCandidate(int slot) => slot >= 0 && slot < PauseCandidate.Count && PauseCandidate[slot];
+        public bool IsPendingRelease(int slot) => slot >= 0 && slot < PendingRelease.Count && PendingRelease[slot];
 
         /// <summary>
         /// r47 / R46A-01: original 0x514f70 clears mInstance/mRefCount for a finished
@@ -136,6 +145,8 @@ public partial class AudioDirector : Node
             Looping[slot] = false;
             Sounded[slot] = false;
             MusicVolume[slot] = false;
+            PauseCandidate[slot] = false;
+            PendingRelease[slot] = false;
         }
 
         public int ActiveCount(int updateCount)
@@ -150,6 +161,14 @@ public partial class AudioDirector : Node
     public sealed class FoleyBank
     {
         private readonly Dictionary<int, FoleyPool> _pools = new();
+        private readonly Dictionary<int, int> _typeRequestCounts = new();
+        private Dictionary<(int FoleyType, int TypeRequestIndex), int>? _replayReleaseMasks;
+        private bool _replayingReleaseJournal;
+        /// <summary>r48: sparse per-(FoleyType, type-request ordinal) release directives produced
+        /// by paused audible play. MidlevelSnapshot captures this journal; a fresh silent
+        /// replay bank consumes the identical directives before its guards.</summary>
+        public List<FoleyReleaseEvent> ReleaseJournal { get; } = new();
+        public bool IsReplayingReleaseJournal => _replayingReleaseJournal;
         public FoleyPool GetPool(int foleyType)
         {
             if (!_pools.TryGetValue(foleyType, out var pool))
@@ -158,6 +177,133 @@ public partial class AudioDirector : Node
         }
         public bool TryGetPool(int foleyType, out FoleyPool pool) => _pools.TryGetValue(foleyType, out pool!);
         public IEnumerable<FoleyPool> Pools => _pools.Values;
+
+        internal int NextTypeRequestIndex(int foleyType)
+        {
+            _typeRequestCounts.TryGetValue(foleyType, out var index);
+            _typeRequestCounts[foleyType] = index + 1;
+            return index;
+        }
+
+        internal int SlotsToReleaseForReplay(int foleyType, int typeRequestIndex)
+        {
+            if (!_replayingReleaseJournal || _replayReleaseMasks == null) return 0;
+            return _replayReleaseMasks.TryGetValue((foleyType, typeRequestIndex), out var mask) ? mask : 0;
+        }
+
+        internal void RecordLiveRelease(int foleyType, int typeRequestIndex, int slotMask)
+        {
+            if (_replayingReleaseJournal || slotMask == 0) return;
+            ReleaseJournal.Add(new FoleyReleaseEvent
+            {
+                FoleyType = foleyType,
+                TypeRequestIndex = typeRequestIndex,
+                SlotMask = slotMask & FoleyPausePolicy.VoiceSlotMask,
+            });
+        }
+
+        internal void BeginReplayJournal(IEnumerable<FoleyReleaseEvent>? events)
+        {
+            ReleaseJournal.Clear();
+            _typeRequestCounts.Clear();
+            _replayReleaseMasks = new Dictionary<(int FoleyType, int TypeRequestIndex), int>();
+            _replayingReleaseJournal = true;
+            if (events == null) return;
+            foreach (var item in events)
+            {
+                if (item == null) continue;
+                var clone = item.Clone();
+                clone.SlotMask &= FoleyPausePolicy.VoiceSlotMask;
+                ReleaseJournal.Add(clone);
+                var key = (clone.FoleyType, clone.TypeRequestIndex);
+                _replayReleaseMasks.TryGetValue(key, out var existing);
+                _replayReleaseMasks[key] = existing | clone.SlotMask;
+            }
+        }
+
+        internal void EndReplayJournal()
+        {
+            _replayingReleaseJournal = false;
+            _replayReleaseMasks = null;
+        }
+
+        public List<FoleyReleaseEvent> ExportReleaseJournal()
+        {
+            var copy = new List<FoleyReleaseEvent>(ReleaseJournal.Count);
+            for (var i = 0; i < ReleaseJournal.Count; i++)
+            {
+                if (ReleaseJournal[i] != null) copy.Add(ReleaseJournal[i].Clone());
+            }
+            return copy;
+        }
+
+        /// <summary>r48: PendingRelease flags plus, when a snapshot is captured while the tree
+        /// is still paused (real Leave Game save path), pause candidates already !Playing.
+        /// Those are exactly the slots normal unpause would resolve to PendingRelease.</summary>
+        public List<FoleyPendingRelease> ExportPendingReleases(bool includeEndedPauseCandidates = false)
+        {
+            var copy = new List<FoleyPendingRelease>();
+            foreach (var pair in _pools)
+            {
+                var pool = pair.Value;
+                var mask = FoleyPausePolicy.PendingSlotMask(pool.PendingRelease, pool.SlotCount);
+                if (includeEndedPauseCandidates)
+                {
+                    var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+                    for (var i = 0; i < count; i++)
+                    {
+                        if (!pool.IsPauseCandidate(i)) continue;
+                        if (!IsPlayerPlaying(pool.Voices[i])) mask |= 1 << i;
+                    }
+                }
+                if (mask != 0) copy.Add(new FoleyPendingRelease { FoleyType = pair.Key, SlotMask = mask });
+            }
+            return copy;
+        }
+
+        internal void RestorePendingReleases(IEnumerable<FoleyPendingRelease>? pending)
+        {
+            if (pending == null) return;
+            foreach (var item in pending)
+            {
+                if (item == null) continue;
+                var mask = item.SlotMask & FoleyPausePolicy.VoiceSlotMask;
+                for (var i = 0; i < FoleyRules.VoiceLimit; i++)
+                {
+                    if ((mask & (1 << i)) == 0) continue;
+                    var pool = GetPool(item.FoleyType);
+                    pool.EnsureMetadata(i);
+                    pool.PendingRelease[i] = true;
+                }
+            }
+        }
+
+        /// <summary>r48: StopAllSfx immediately frees every Foley slot. Record the same
+        /// effect as release directives for the next request of each affected type so a
+        /// later snapshot replay does not keep stale tick-live voices.</summary>
+        internal void RecordStopAllReleaseDirectives()
+        {
+            if (_replayingReleaseJournal) return;
+            foreach (var pair in _pools)
+            {
+                var pool = pair.Value;
+                var mask = 0;
+                var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+                for (var i = 0; i < count; i++)
+                {
+                    if (pool.Starts[i] == int.MinValue) continue;
+                    mask |= 1 << i;
+                }
+                if (mask == 0) continue;
+                _typeRequestCounts.TryGetValue(pair.Key, out var index);
+                ReleaseJournal.Add(new FoleyReleaseEvent
+                {
+                    FoleyType = pair.Key,
+                    TypeRequestIndex = index,
+                    SlotMask = mask,
+                });
+            }
+        }
     }
 
     private static readonly FoleyBank DefaultBank = new();
@@ -169,6 +315,35 @@ public partial class AudioDirector : Node
         var bank = new FoleyBank();
         _banks.Add(bank);
         return bank;
+    }
+
+    /// <summary>r48: start feeding a fresh runtime bank the normal run's recorded 0x514f70
+    /// release directives (from LevelMidlevelSnapshot). It becomes a live recording bank
+    /// again after FinishFoleyReplay.</summary>
+    public void ConfigureFoleyReplay(FoleyBank bank, IEnumerable<FoleyReleaseEvent>? releases)
+    {
+        ArgumentNullException.ThrowIfNull(bank);
+        bank.BeginReplayJournal(releases);
+    }
+
+    /// <summary>r48: replay reached the snapshot tick; restore not-yet-consumed pause-ended
+    /// slots and resume normal live journal recording for any later snapshot.</summary>
+    public void FinishFoleyReplay(FoleyBank bank, IEnumerable<FoleyPendingRelease>? pending)
+    {
+        ArgumentNullException.ThrowIfNull(bank);
+        bank.RestorePendingReleases(pending);
+        bank.EndReplayJournal();
+    }
+
+    /// <summary>r48: snapshot-time export. Syncs the pause boundary first; if the save is
+    /// taken while the tree is still paused, already-ended pause candidates are included as
+    /// pending so a resumed replay releases them at the next same-type request.</summary>
+    public List<FoleyPendingRelease> ExportFoleyPendingReleases(FoleyBank bank)
+    {
+        ArgumentNullException.ThrowIfNull(bank);
+        var inside = IsInsideTree();
+        if (inside) SyncFoleyPauseState(GetTree().Paused);
+        return bank.ExportPendingReleases(inside && GetTree().Paused && _foleyPauseObserved);
     }
 
     private sealed class CueDef
@@ -427,7 +602,7 @@ public partial class AudioDirector : Node
     public int LastFoleyLifetimeUpdates { get; private set; }
     public bool LastFoleyLoop { get; private set; }
     public bool LastFoleyAudible { get; private set; }
-    /// <summary>r47: tick-live real voices released by the pre-guard 0x514f70 pass of the last Foley request.</summary>
+    /// <summary>r48: tick-live slots released before the guard of the last Foley request (normal pending pause-ended slots or replay journal directives).</summary>
     public int LastFoleyReleasedFinished { get; private set; }
     public float LastFoleyVolumeDb { get; private set; }
 
@@ -487,6 +662,8 @@ public partial class AudioDirector : Node
     // feedback keep playing. StreamPaused preserves the song clock, so
     // unpausing resumes at the exact position instead of restarting/muting.
     private bool _musicPaused;
+    // r48: tree-pause state already folded into the Foley pause-boundary lifecycle.
+    private bool _foleyPauseObserved;
 
     public override void _Ready()
     {
@@ -667,6 +844,7 @@ public partial class AudioDirector : Node
     {
         var paused = GetTree().Paused;
         if (_musicPaused != paused) PauseMusic(paused);
+        SyncFoleyPauseState(paused);
     }
 
     public void DuckMusic(float targetDb, float fadeSeconds = 0.25f)
@@ -927,8 +1105,9 @@ public partial class AudioDirector : Node
     /// (<paramref name="updateCount"/>, LevelRuntime.Tick) and per-type 8-voice pools.
     /// <paramref name="audible"/> = false is the resume replay path: the request still runs
     /// through the full plan/RNG/pool state (so a silent fast-forward consumes exactly the
-    /// same tokens and keeps the same guard decisions) but the started voice is muted (-80 dB)
-    /// and, in the bridge, no CueLog entry is recorded. Non-Foley approximations are dropped
+    /// same tokens and keeps the same guard decisions when the bank is fed the snapshot's
+    /// Foley release journal) but the started voice is muted (-80 dB) and, in the bridge,
+    /// no CueLog entry is recorded. Non-Foley approximations are dropped
     /// silently on replay and still use the historical private RNG during normal play.
     /// <paramref name="bank"/> is the runtime's isolated Foley voice table (r45); null keeps
     /// the process-wide DefaultBank for direct probe/tool calls.
@@ -987,27 +1166,47 @@ public partial class AudioDirector : Node
     /// wall-clock AudioStreamPlayer.Playing, so a synchronous fast-forward expires voices
     /// exactly like real-time play. Lifetime = ceil(stream length / pitchScale * 100) ticks;
     /// loop rows stay live until StopFoleyCue (FOLEY_DIGGER -> SodEndTick).
-    /// r47 / R46A-01: before every request's guard (0x514fe0) the core's
-    /// ReleaseFinishedInstances pass (0x514f70) is applied: a slot whose real stream was
-    /// started (audible=true, per-slot Sounded) and has actually stopped (!Playing) is
-    /// cleared even while a frozen pause tick still calls it active. Silent replay
-    /// (audible=false) slots never started a stream and still expire by tick only.
+    /// r48 / R47A-01/02: unpaused liveness is purely the r46 tick schedule; a real
+    /// AudioStreamPlayer.Playing=false before tick expiry never moves guard/RNG (no jitter).
+    /// Only at the pause boundary are real Playing states observed: candidates Playing at
+    /// pause start that are !Playing at unpause become PendingRelease and are released
+    /// before the next same-type request's guard (original 0x514f70 effect). Silent replay
+    /// rows still expire by tick. Silent replay (audible=false) consumes the normal run's
+    /// recorded FoleyReleaseEvent journal / pending mask, never wall-clock audio.
     /// </summary>
     private void PlayFoleyCue(string cue, FoleyCueSpec spec, Mt19937 rng, int updateCount,
         bool audible, FoleyBank bank)
     {
+        // r48: catch pause/unpause even when a probe (or UI) requests audio in the same
+        // frame it clears the tree pause, before the next _Process runs.
+        if (IsInsideTree()) SyncFoleyPauseState(GetTree().Paused);
         var pool = bank.GetPool(spec.FoleyType);
         var voices = pool.Voices;
         var starts = pool.Starts;
         var slotCount = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
-        var releasedFinished = ReleaseFinishedVoices(pool, updateCount);
+        var typeRequestIndex = bank.NextTypeRequestIndex(spec.FoleyType);
+        int releasedFinished;
+        if (bank.IsReplayingReleaseJournal)
+        {
+            // r48 silent resume replay: consume the same pause-ended release directives
+            // the normal run recorded, at the same (Foley type, request ordinal).
+            var releaseMask = bank.SlotsToReleaseForReplay(spec.FoleyType, typeRequestIndex);
+            releasedFinished = ReleaseSlotsByMask(pool, releaseMask, updateCount);
+        }
+        else
+        {
+            // r48 normal play: only voices verified as really finished at the unpause
+            // boundary are pending. Unpaused liveness is the deterministic r46 tick
+            // schedule; real AudioStreamPlayer.Playing is never consulted here.
+            releasedFinished = ReleasePendingFinished(pool, updateCount, out var releasedMask);
+            bank.RecordLiveRelease(spec.FoleyType, typeRequestIndex, releasedMask);
+        }
         var states = new List<FoleyVoiceState>(slotCount);
         for (var i = 0; i < slotCount; i++)
         {
-            var slotVoice = voices[i];
-            var playing = slotVoice is not null && GodotObject.IsInstanceValid(slotVoice) && slotVoice.Playing;
-            states.Add(new FoleyVoiceState(pool.IsActive(i, updateCount), starts[i],
-                pool.IsSounded(i), playing));
+            // Every pre-guard release (0x514f70) was already applied to the real pool
+            // above, so Plan sees truthful post-release tick-active states.
+            states.Add(new FoleyVoiceState(pool.IsActive(i, updateCount), starts[i]));
         }
 
         var rngHashBefore = rng.StateHash();
@@ -1041,6 +1240,8 @@ public partial class AudioDirector : Node
             while (starts.Count <= slot)
                 starts.Add(int.MinValue);
             starts[slot] = updateCount;
+            pool.PendingRelease[slot] = false;
+            pool.PauseCandidate[slot] = false;
             LastFoleyExpiresAt = pool.ExpiresAt[slot];
             LastFoleyLifetimeUpdates = pool.Lifetimes[slot];
             LastFoleyLoop = pool.Looping[slot];
@@ -1092,6 +1293,8 @@ public partial class AudioDirector : Node
         pool.Looping[slot] = loop;
         pool.MusicVolume[slot] = spec.UsesMusicVolume;
         pool.Sounded[slot] = audible;
+        pool.PendingRelease[slot] = false;
+        pool.PauseCandidate[slot] = false;
         pool.Files[slot] = file;
         pool.Pitches[slot] = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
         LastFoleyExpiresAt = expiresAt;
@@ -1102,26 +1305,94 @@ public partial class AudioDirector : Node
     }
 
     /// <summary>
-    /// r47 / R46A-01: original PvzpFoley::ReleaseFinishedInstances (0x514f70), run before
-    /// the 10-update guard on every request. Sounded is per slot (not per call) so silent
-    /// replay requests, whose players never started and whose Playing is always false,
-    /// remain on the r46 tick schedule. Only audible-origin instances that really stopped
-    /// are released. Returns how many slots were freed for diagnostics/probes.
+    /// r48 / R46A-01 + R47A-01/02: original PvzpFoley::ReleaseFinishedInstances (0x514f70)
+    /// effect before the 10-update guard. Wall-clock end is only evaluated at the pause
+    /// boundary (BeginFoleyPause/EndFoleyPause -> PendingRelease); normal unpaused play
+    /// stays on the deterministic tick schedule. Silent replay never starts a stream and
+    /// applies the normal run's recorded journal instead. Returns freed slot count and mask.
     /// </summary>
-    private static int ReleaseFinishedVoices(FoleyPool pool, int updateCount)
+    private static int ReleasePendingFinished(FoleyPool pool, int updateCount, out int releasedMask)
     {
+        releasedMask = 0;
         var released = 0;
         var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
         for (var i = 0; i < count; i++)
         {
-            var voice = pool.Voices[i];
-            var playing = voice is not null && GodotObject.IsInstanceValid(voice) && voice.Playing;
-            if (!FoleyRules.ShouldReleaseFinished(pool.IsActive(i, updateCount), pool.IsSounded(i), playing))
-                continue;
+            if (!pool.IsPendingRelease(i)) continue;
+            pool.PendingRelease[i] = false;
+            if (!pool.IsActive(i, updateCount)) continue;
+            pool.ReleaseSlot(i, updateCount);
+            releasedMask |= 1 << i;
+            released++;
+        }
+        return released;
+    }
+
+    /// <summary>r48 replay side of 0x514f70: release exactly the recorded slots before Plan.</summary>
+    private static int ReleaseSlotsByMask(FoleyPool pool, int releaseMask, int updateCount)
+    {
+        if (releaseMask == 0) return 0;
+        var released = 0;
+        var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+        for (var i = 0; i < count; i++)
+        {
+            if ((releaseMask & (1 << i)) == 0) continue;
+            if (i < pool.PendingRelease.Count) pool.PendingRelease[i] = false;
+            if (!pool.IsActive(i, updateCount)) continue;
             pool.ReleaseSlot(i, updateCount);
             released++;
         }
         return released;
+    }
+
+    private static bool IsPlayerPlaying(AudioStreamPlayer? player) =>
+        player is not null && GodotObject.IsInstanceValid(player) && player.Playing;
+
+    /// <summary>r48: mirror GetTree().Paused transitions into the pause-boundary Foley lifecycle.</summary>
+    private void SyncFoleyPauseState(bool paused)
+    {
+        if (_foleyPauseObserved == paused) return;
+        _foleyPauseObserved = paused;
+        if (paused)
+        {
+            MarkPauseCandidates(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) MarkPauseCandidates(_banks[b]);
+        }
+        else
+        {
+            ResolvePauseCandidates(DefaultBank);
+            for (var b = 0; b < _banks.Count; b++) ResolvePauseCandidates(_banks[b]);
+        }
+    }
+
+    /// <summary>Only audible slots whose real stream is Playing at pause start are candidates.</summary>
+    private static void MarkPauseCandidates(FoleyBank bank)
+    {
+        foreach (var pool in bank.Pools)
+        {
+            var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+            if (count > 0) pool.EnsureMetadata(count - 1);
+            for (var i = 0; i < pool.PauseCandidate.Count; i++) pool.PauseCandidate[i] = false;
+            for (var i = 0; i < count; i++)
+                pool.PauseCandidate[i] = pool.IsSounded(i) && IsPlayerPlaying(pool.Voices[i]);
+        }
+    }
+
+    /// <summary>At unpause, a candidate that is no longer Playing becomes PendingRelease (0x514f70 next request).</summary>
+    private static void ResolvePauseCandidates(FoleyBank bank)
+    {
+        foreach (var pool in bank.Pools)
+        {
+            var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+            for (var i = 0; i < count; i++)
+            {
+                if (!pool.IsPauseCandidate(i)) continue;
+                pool.PauseCandidate[i] = false;
+                var playing = IsPlayerPlaying(pool.Voices[i]);
+                if (FoleyPausePolicy.ShouldScheduleRelease(true, playing, pool.IsSounded(i)))
+                    pool.PendingRelease[i] = true;
+            }
+        }
     }
 
     /// <summary>r46: effective per-voice gain for FOLEYFLAGS_USES_MUSIC_VOLUME (local 0x515460).</summary>
@@ -1202,6 +1473,8 @@ public partial class AudioDirector : Node
             if (i < pool.Looping.Count) pool.Looping[i] = false;
             if (i < pool.ExpiresAt.Count) pool.ExpiresAt[i] = expiresAtTick;
             if (i < pool.Sounded.Count) pool.Sounded[i] = false;
+            if (i < pool.PauseCandidate.Count) pool.PauseCandidate[i] = false;
+            if (i < pool.PendingRelease.Count) pool.PendingRelease[i] = false;
             var voice = pool.Voices[i];
             if (GodotObject.IsInstanceValid(voice))
                 voice.Stop();
@@ -1236,6 +1509,8 @@ public partial class AudioDirector : Node
             pool.Files.Clear();
             pool.Pitches.Clear();
             pool.Sounded.Clear();
+            pool.PauseCandidate.Clear();
+            pool.PendingRelease.Clear();
         }
     }
 
@@ -1281,6 +1556,16 @@ public partial class AudioDirector : Node
         foreach (var player in _sfx) player.Stop();
         foreach (var player in _clicks) player.Stop();
         foreach (var player in _persistent.Values) player.Stop();
+        // r48 / R47A P3: Foley voices live in per-type bank pools with ProcessMode.Always;
+        // stopping only the generic voice arrays left them sounding and tick-active.
+        StopAllFoleyVoices(DefaultBank);
+        for (var b = 0; b < _banks.Count; b++) StopAllFoleyVoices(_banks[b]);
+    }
+
+    private static void StopAllFoleyVoices(FoleyBank bank)
+    {
+        bank.RecordStopAllReleaseDirectives();
+        foreach (var pool in bank.Pools) StopFoleyPool(pool, long.MinValue);
     }
 
     // ---------------------------------------------------------------- volumes/buses

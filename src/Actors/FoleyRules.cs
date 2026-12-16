@@ -33,6 +33,14 @@ namespace PVZGodotZP.Actors;
 ///     100 Hz update count is frozen while non-loop SFX players (ProcessMode=Always) play
 ///     to their natural end. Silent replay never starts a stream, so it has no wall-clock
 ///     end and remains governed by the r46 tick schedule only.
+ ///   * r48 / R47A-01, R47A-02: AudioDirector applies that real-Playing release only at
+ ///     the pause boundary (a candidate that was Playing when the tree paused and is
+ ///     !Playing when it resumes becomes PendingRelease; the next same-type request
+ ///     releases it before Plan). During unpaused play liveness is tick-only, so real
+ ///     player jitter before tick expiry cannot move guard/RNG. Silence replay consumes
+ ///     the normal run's recorded FoleyReleaseEvent journal/pending directives instead of
+ ///     wall-clock state; see FoleyReplayState.cs. ShouldReleaseFinished below is the
+ ///     original r47 pure predicate retained for explicit state inputs/tests.
 ///
 /// The original DONT_REPEAT flag is 0 for all six r44 zombie rows (FOLEY 0xB GROAN,
 /// 0xC BRAINS, 0x46 LOW_GROAN, 0x10 ZAMBONI, 0x33 DOLPHIN_APPEARS, 0x3C BALLOONINFLATE),
@@ -104,11 +112,13 @@ public static class FoleyRules
         looping || updateCount < expiresAtTick;
 
     /// <summary>
-    /// r47 / R46A-01: original core 0x515020 calls ReleaseFinishedInstances (0x514f70)
-    /// before HasFoleyPlayedTooRecently (0x514fe0). Only a tick-live slot that was really
-    /// started (audible=true -> Play()) and whose stream has actually stopped (!Playing)
-    /// is released. Silent replay slots never started a stream (Sounded=false) and stay
-    /// tick-scheduled; a real voice still playing keeps blocking/occupying its slot.
+    /// r47: pure predicate for original core 0x515020's ReleaseFinishedInstances (0x514f70)
+    /// before HasFoleyPlayedTooRecently (0x514fe0): a tick-live slot that was really started
+    /// and whose stream has actually stopped is released. r48 AudioDirector no longer feeds
+    /// raw unpaused wall-clock state here; it only turns pause-ended candidates into
+    /// PendingRelease (or applies the recorded replay journal) before Plan, so during normal
+    /// play Plan receives truthful post-release tick-active voices. The predicate is kept
+    /// unchanged for the r47 oracle truth table and explicit tests.
     /// </summary>
     public static bool ShouldReleaseFinished(bool tickActive, bool reallySounded, bool playing) =>
         tickActive && reallySounded && !playing;
