@@ -324,9 +324,16 @@ public partial class NightPlantsBR54Probe : Node
             var hypnoHandle = hypnoSnap.Handle;
             var hypnoState = bridge.TryGetActorState(hypnoHandle);
             var hypnoActor = (PlantActor?)ActorNodeFor(bridge, hypnoHandle);
-            Check("TryPlant P_13 awake on night row2 col1 at (120,277), idle anim, HP300",
-                hypnoPlanted && hypnoState is not null && !hypnoState.Sleeping && Near(hypnoSnap.X, 120f) && Near(hypnoSnap.Y, 277f) && hypnoState.Health == 300,
-                $"planted={hypnoPlanted} sleeping={hypnoState?.Sleeping} pos=({hypnoSnap.X},{hypnoSnap.Y}) anim={hypnoActor?.Sprite?.Body?.CurrentAnimation?.Name}");
+            // r60: live plant root is the original PlantInitialize mX/mY = GridToPixel(col,row), no -3 offset.
+            // Night row 2 col 1 => (120,280); P_13 draws with PlantDrawHeightOffset 0 (Sprite-local Y 0).
+            var hypnoRowX = (float)BoardGeometry.GridToPixelX(1);
+            var hypnoRowY = (float)BoardGeometry.GridToPixelY(1, 2, runtime.Layout.Terrain);
+            Check("TryPlant P_13 awake on night row2 col1 at original rowY (120,280), Sprite draw offset 0, idle anim, HP300",
+                hypnoPlanted && hypnoState is not null && !hypnoState.Sleeping &&
+                Near(hypnoSnap.X, hypnoRowX) && Near(hypnoSnap.Y, hypnoRowY) && Near(hypnoRowY, 280f) &&
+                hypnoActor?.Sprite is { } hypnoSprite && Near(hypnoSprite.Position.Y, 0f) &&
+                hypnoSprite.Body?.CurrentAnimation?.Name == "anim_idle" && hypnoState.Health == 300,
+                $"planted={hypnoPlanted} sleeping={hypnoState?.Sleeping} pos=({hypnoSnap.X},{hypnoSnap.Y}) rowY={hypnoRowY} spriteOffsetY={hypnoActor?.Sprite?.Position.Y} anim={hypnoActor?.Sprite?.Body?.CurrentAnimation?.Name}");
             var zHandle = SpawnZombie(runtime, combat, "Z_01", 300f, 2);
             var zombieState = bridge.TryGetActorState(zHandle);
             var zombieActor = (ZombieActor?)ActorNodeFor(bridge, zHandle);
@@ -371,15 +378,27 @@ public partial class NightPlantsBR54Probe : Node
             var wallPlanted = runtime.TryPlant(wallSlot, 3, 2);
             var wallSnap = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.ActorId == "P_04" && s.Row == 2);
             var wallState = bridge.TryGetActorState(wallSnap.Handle);
+            // r60 original chew geometry (Zombie::FindPlantTarget via ZombieAttackRules):
+            // an ordinary zombie now starts eating only once its [mX+20,mX+70] attack rect overlaps
+            // the Wall-nut rect [290,350] by >=20, i.e. mX<=150.  Charm therefore fires at X~150
+            // instead of the legacy ~180, and the charmed walk to X>=300 is ~30px longer.
+            // Keep the X>=300 crossing oracle and only enlarge the bounded step budget.  In the
+            // initial 1200 ticks the charmed gait moved 152.08->286.0 (~0.1116 px/tick avg),
+            // reaching X>=300 at step 1289.  2400 is ~1.8x the steps needed, not a relaxed X bound.
+            var passStartX = zombieState.X;
             var charmedAttack = false; var passSteps = 0;
-            while (zombieState.X < 300f && passSteps++ < 1200)
+            const int passBudget = 2400;
+            while (zombieState.X < 300f && passSteps < passBudget)
             {
                 runtime.Step();
+                passSteps++;
                 if (zombieState.Phase == ActorPhase.Attacking) charmedAttack = true;
             }
-            Check("charmed zombie ignores a Wall-nut in its path: reaches X>=300 past the Wall-nut cell without attacking, Wall-nut HP 4000",
-                wallPlanted && passSteps < 1200 && zombieState.X >= 300f && !charmedAttack && wallState!.IsAlive && wallState.Health == 4000,
-                $"wall={wallPlanted} x={zombieState.X:F1} steps={passSteps} attacked={charmedAttack} hp={wallState?.Health}");
+            Check("charmed zombie ignores the Wall-nut in its path: walks from charm to X>=300 past the Wall-nut at col3 row2 without ever attacking, Wall-nut HP 4000",
+                wallPlanted && wallSnap.Handle != 0 && Near(wallSnap.X, 280f) && wallSnap.Row == 2 &&
+                passSteps <= passBudget && zombieState.X >= 300f && !charmedAttack &&
+                zombieState.IsAlive && zombieState.MindControlled && wallState!.IsAlive && wallState.Health == 4000,
+                $"wall={wallPlanted} wallX={wallSnap.X} row={wallSnap.Row} x={passStartX:F2}->{zombieState.X:F2} steps={passSteps}/{passBudget} avgDxPerTick={(zombieState.X - passStartX) / Math.Max(1, passSteps):F4} attacked={charmedAttack} hp={wallState?.Health}");
             // Normal Z_03 in reach: both sides chew (4 damage, bypass shield, no flash).
             var rivalHandle = SpawnZombie(runtime, combat, "Z_03", zombieState.X + 14f, 2);
             var rivalState = bridge.TryGetActorState(rivalHandle)!;
@@ -441,10 +460,29 @@ public partial class NightPlantsBR54Probe : Node
                 iceZ1S.IceTrapTicks is >= 400 and <= 599 && iceDoorS.IceTrapTicks is >= 400 and <= 599 &&
                 iceConeS.IceTrapTicks is >= 300 and <= 399 && iceBucketS.IceTrapTicks is >= 300 and <= 399,
                 $"chill=[{iceZ1S.ChilledTicks},{iceDoorS.ChilledTicks},{iceConeS.ChilledTicks},{iceBucketS.ChilledTicks}] trap=[{iceZ1S.IceTrapTicks},{iceDoorS.IceTrapTicks},{iceConeS.IceTrapTicks},{iceBucketS.IceTrapTicks}]");
-            Check("frozen cue + ice_trap particle at plant+(40,40) z45; no explosion request",
-                runtime.Audio.CueLog.Contains("frozen") && HasParticle(entityLayer!, "ice_trap") &&
-                Near(iceSnap.X + 40f, 160f) && Near(iceSnap.Y + 40f, 217f),
-                $"cues={runtime.Audio.CueLog.Count(c => c == "frozen")} particle={HasParticle(entityLayer!, "ice_trap")} plantPos=({iceSnap.X},{iceSnap.Y})");
+            // r60: live Ice-shroom root is (120,180) = original mX/mY on night row 1 (not the legacy
+            // 177 draw hack).  Original Plant::DoSpecial 4292-4295 / DoSpecial SEED_ICESHROOM:
+            // AddPvzpParticle(mX+mWidth/2, mY+mHeight/2, RENDER_LAYER_TOP, PARTICLE_ICE_TRAP);
+            // default plant mWidth=mHeight=80 => root +(40,40) = (160,220), zIndex (top layer) 45.
+            // Resolve the actual node by its particle-definition name (HasParticle("ice_trap")
+            // also prefix-matched ice_trap_release), then verify its rendered system centre and z.
+            ParticleEffectNode? iceTrapNode = null;
+            foreach (var child in entityLayer!.GetChildren())
+                if (child is ParticleEffectNode fx && string.Equals(fx.State?.Name, "ice_trap", StringComparison.OrdinalIgnoreCase))
+                    iceTrapNode = fx;
+            var iceFx = iceTrapNode?.State;
+            var iceRowX = (float)BoardGeometry.GridToPixelX(1);
+            var iceRowY = (float)BoardGeometry.GridToPixelY(1, 1, runtime.Layout.Terrain);
+            var iceFxX = iceRowX + 40f; var iceFxY = iceRowY + 40f;
+            var iceExplosionEvents = runtime.ActorEvents.Count(e => e.Kind == "explosion");
+            Check("frozen cue + ice_trap particle at plant root (120,180 rowY) +(40,40) = (160,220), ZIndex 45 top layer; no explosion request",
+                runtime.Audio.CueLog.Contains("frozen") && iceTrapNode is not null && iceFx is not null &&
+                Near(iceSnap.X, iceRowX) && Near(iceSnap.Y, iceRowY) && Near(iceRowY, 180f) &&
+                Near(iceFx.CenterX, iceSnap.X + 40f) && Near(iceFx.CenterY, iceSnap.Y + 40f) &&
+                Near(iceFx.CenterX, iceFxX) && Near(iceFx.CenterY, iceFxY) &&
+                iceTrapNode!.ZIndex == 45 && iceTrapNode.GetParent() == entityLayer && iceTrapNode.Position == Vector2.Zero &&
+                iceExplosionEvents == 0,
+                $"cues={runtime.Audio.CueLog.Count(c => c == "frozen")} particle={iceFx?.Name} centre=({iceFx?.CenterX},{iceFx?.CenterY}) expected=({iceFxX},{iceFxY}) z={iceTrapNode?.ZIndex} parentOk={iceTrapNode?.GetParent() == entityLayer} nodePos=({iceTrapNode?.Position}) plantPos=({iceSnap.X},{iceSnap.Y}) explosionEvents={iceExplosionEvents}");
             await CaptureAsync("06_ice_frozen.png", runtime);
             // Ice overlay presentation (sync now because zombies ticked before the plant this tick)
             var z1Actor = (ZombieActor?)ActorNodeFor(bridge, iceZ1);

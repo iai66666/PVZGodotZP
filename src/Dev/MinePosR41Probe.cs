@@ -377,12 +377,39 @@ public partial class MinePosR41Probe : Node
         var maskPlanted = DiffMask(plantedArmed, baseImage, lawnL, lawnT, lawnR, lawnB);
         Note($"MASK planted_armed_frame0_body {maskPlanted}");
         Note($"MASK preview {maskPreview} cursor {maskCursor}");
-        Check("planted body mask equals grid preview mask (same origin, scale and cached clip)",
-            Math.Abs(maskPlanted.MinX - maskPreview.MinX) <= 2 &&
-            Math.Abs(maskPlanted.MinY - maskPreview.MinY) <= 2 &&
-            Math.Abs(maskPlanted.MaxX - maskPreview.MaxX) <= 2 &&
-            Math.Abs(maskPlanted.MaxY - maskPreview.MaxY) <= 2 && maskPlanted.Count > 100,
-            $"planted={maskPlanted} preview={maskPreview}");
+        // r60-layers / original PlantInitialize POTATOMINE: an in-play mine hides its body's
+        // own anim_glow track (AssignRenderGroupToTrack("anim_glow", HIDDEN)); the light is
+        // a second MineGlow player attached at anim_light only once the mine is really ARMED.
+        // This buried actor is only posed to anim_armed for a BODY geometry oracle, so it has
+        // no MineGlow and now correctly lacks the body-glow halo present in the standalone
+        // ActorArt preview.  Hide the same authored track on the preview Body before comparing
+        // origin/scale/clip.  The armed inline MineGlow layer has its own R60LayersProbe oracle;
+        // the preview/cursor checks above keep using the untouched full authored pose.
+        var glowTrack = p05.FindComponent("proximityMine")?.GetString("glowAnimation", "anim_glow") ?? "anim_glow";
+        var plantedGlowHidden = sprite.Body is { } plantedBody && plantedBody.HiddenTracks.Contains(glowTrack);
+        level.SetProcess(false);
+        ghost.Visible = false;
+        if (grid.Body is { } previewBody)
+        {
+            previewBody.HiddenTracks.Add(glowTrack);
+            previewBody.QueueRedraw();
+        }
+        grid.Visible = true;
+        await NextFrames(2);
+        var previewBodyOnly = await CaptureAsync("06b_grid_preview_body_only_glow_hidden.png");
+        var maskPreviewBody = DiffMask(previewBodyOnly, baseImage, lawnL, lawnT, lawnR, lawnB);
+        grid.Visible = false;
+        level.SetProcess(true);
+        Note($"MASK preview_body_only_anim_glow_hidden {maskPreviewBody}");
+        Check("planted armed body (in-play anim_glow hidden) mask equals grid preview body mask with the same track hidden (same origin, scale and cached clip)",
+            plantedGlowHidden && grid.Body is not null && grid.Body.HiddenTracks.Contains(glowTrack) &&
+            Math.Abs(maskPlanted.MinX - maskPreviewBody.MinX) <= 2 &&
+            Math.Abs(maskPlanted.MinY - maskPreviewBody.MinY) <= 2 &&
+            Math.Abs(maskPlanted.MaxX - maskPreviewBody.MaxX) <= 2 &&
+            Math.Abs(maskPlanted.MaxY - maskPreviewBody.MaxY) <= 2 &&
+            maskPlanted.Count > 100 && maskPreviewBody.Count > 100 &&
+            Math.Abs(maskPlanted.Count - maskPreviewBody.Count) <= 0.05 * Math.Max(maskPlanted.Count, maskPreviewBody.Count),
+            $"planted={maskPlanted} previewBody={maskPreviewBody} glowTrack={glowTrack} plantedGlowHidden={plantedGlowHidden} previewGlowHidden={grid.Body?.HiddenTracks.Contains(glowTrack)} countRatio={(double)maskPlanted.Count / Math.Max(1, maskPreviewBody.Count):F3}");
 
         _ = hover; _ = buriedImage; _ = maskCursor;
         await CloseAsync(level);

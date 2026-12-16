@@ -813,7 +813,15 @@ public partial class PlantsR24Probe : Node2D
         var walnut = bridge.Spawn(new ActorSpawnRequest("P_04", nutX, nutTop - 3f, nutRow, true, false, string.Empty, Array.Empty<string>()));
         var eater = bridge.Spawn(new ActorSpawnRequest("Z_01", nutX + 45f, ZombieY(nutRow), nutRow, true, false, string.Empty, Array.Empty<string>()));
         var cuesBefore = sceneHost.Cues.Count(c => c == "chomp_soft");
-        for (var t = 5111; t <= 5250; t++) { sceneHost.Tick = t; bridge.Tick(t); }
+        // r60 original chew geometry: the Wall-nut at X=120 has FindTarget rect [130,190]; the
+        // Z_01 spawned at X=165 has attack rect [185,235] => overlap 5 (<20), so it first walks
+        // in (attack starts at X<=150) and only then chews.  The old 140-tick (5111..5250)
+        // window was sized for the legacy immediate-chew range and cuts off after the first
+        // timed chew (.14).  Run 300 ticks so the real walk + two .14/.68 chew beats complete;
+        // wallnut_eat_small lives 200 ticks (particles.json systemDuration=200), so the second
+        // and later chew particles are still live nodes with Updates>0 at the end of the loop.
+        const int chewTicks = 300;
+        for (var t = 5111; t < 5111 + chewTicks; t++) { sceneHost.Tick = t; bridge.Tick(t); }
         var chewNodes = layer.GetChildren().OfType<ParticleEffectNode>().Where(n => n.State?.Name == "wallnut_eat_small").ToList();
         Check($"bridge: chewing a Wall-nut emits chomp_soft (count={sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore}) and no plain chomp",
             sceneHost.Cues.Count(c => c == "chomp_soft") - cuesBefore >= 2 && !sceneHost.Cues.Contains("chomp"));
