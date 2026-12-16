@@ -150,6 +150,8 @@ public class PlantMechanismsR24Tests
         Assert.Equal(1000, blink.RepeatDelayJitterTicks);
         Assert.Equal("anim_face", blink.AttachTrack);
         Assert.Equal("anim_eye", blink.HideTrackPrefix);
+        Assert.Equal("body", blink.AttachTo); // r58: nut blink attaches to the body reanim
+        Assert.Equal(10, blink.ClipRoll); // r58: one Rand(10) bucket draw, weights 1/6/3
         Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" },
             blink.Clips.Select(c => c.Animation));
         Assert.Equal(new[] { 1, 6, 3 }, blink.Clips.Select(c => c.Weight));
@@ -166,7 +168,20 @@ public class PlantMechanismsR24Tests
             Assert.True(plant.Blink!.InitialDelayMinTicks >= 0 && plant.Blink.InitialDelayJitterTicks >= 0);
         }
         var peaBlink = Plant(catalog, "P_01").Blink!;
-        Assert.Empty(peaBlink.Clips);
+        // r58: original AttachBlinkAnim has a default anim_blink branch (15 fps, once-hold, no
+        // clip-selection RNG draw); pea family attaches it to the head reanim's anim_face.
+        var peaClip = Assert.Single(peaBlink.Clips);
+        Assert.Equal("anim_blink", peaClip.Animation);
+        Assert.Equal(3, peaClip.Frames);
+        Assert.Equal(0, peaBlink.ClipRoll); // no Rand() for the default branch
+        Assert.Equal("head", peaBlink.AttachTo);
+        Assert.Equal("anim_face", peaBlink.AttachTrack);
+        Assert.Equal("anim_idle", Plant(catalog, "P_02").Blink!.AttachTrack); // SunFlower.json has no anim_face
+        Assert.Equal("anim_idle", Plant(catalog, "P_17").Blink!.AttachTrack); // Lilypad.json has no anim_face
+        Assert.Equal(3, Assert.Single(Plant(catalog, "P_05").Blink!.Clips).Frames); // PotatoMine anim_blink 32..34
+        Assert.Equal(4, Assert.Single(Plant(catalog, "P_23").Blink!.Clips).Frames); // Torchwood anim_blink 0..3
+        foreach (var noBlink in new[] { "P_03", "P_07", "P_12", "P_13", "P_16", "P_19" })
+            Assert.Empty(Plant(catalog, noBlink).Blink!.Clips); // no anim_blink layer / deferred multi-head Three-peater
         Assert.Equal(400, peaBlink.InitialDelayMinTicks);
         Assert.Equal(400, peaBlink.InitialDelayJitterTicks);
         Assert.Equal(0, peaBlink.InitialOverrideJitterTicks);

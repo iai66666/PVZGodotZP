@@ -133,8 +133,16 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim EN 0x463f30 (source-13-14-evidence/ghidra_s1314_plants.txt:4045-4158, pea-family branch 4125-4138 / GOTY Plant.cpp:2965-2977) attaches the whole anim_blink reanim to the head reanimation found through body anim_stem; it plays anim_blink 1..3 (3 frames; PeaShooter_blink1/BLINK2/BLINK1) attached to head anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; Plant::FindTargetAndFire/Plant::Fire"
@@ -207,14 +215,28 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "attachTrack": "anim_idle",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch (EN 0x463f30:4061-4064,4140-4153 / GOTY Plant.cpp:2891-3013) plays body anim_blink 1..3 from SunFlower.json (3 frames; BLINK2/BLINK1/BLINK2) at 15 fps once-hold with NO clip-selection RNG draw (clipRoll 0). SunFlower.json has no anim_face, so the overlay attaches to body anim_idle (data attachTrack). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; Sunflower 2350..2500 ticks (baseline §10)"
     },
     {
       "actorId": "P_03",
+      "plantAnimateShake": {
+        "minX": -1.0,
+        "maxX": 1.0,
+        "minY": -1.0,
+        "maxY": 1.0,
+        "evidence": "EN 1.0.0.1051 Plant::Animate 0x464db0 (ghidra_r21_plantall.txt:5347-5352 / GOTY Plant.cpp:3420-3426): CHERRYBOMB/JALAPENO and not ZEN_GARDEN -> mShakeOffsetX=RandRangeFloat(-1,1), mShakeOffsetY=RandRangeFloat(-1,1) at the top of every Animate call (after UpdateAbilities, before countdowns/AnimateNuts/UpdateBlink); Plant::Update 0x463e40 calls it without an asleep gate and on the DoSpecial->Die detonation tick too. Plant::Draw applies it only to the body after DrawShadow."
+      },
       "kind": "plant",
       "legacyId": "CHERRY_BOMB",
       "legacyIndex": 2,
@@ -296,8 +318,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: CherryBomb.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
       "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_s1314_plants.txt:436-442): in-play countdown=100 (mDoSpecialCountdown), GetFramesForLayer(anim_explode)+PLAY_ONCE_AND_HOLD, FOLEY_REVERSE_EXPLOSION; body reanim rate RandRangeFloat(10,15) fps. DoSpecial 0x4666a0 (ghidra_s1314_plant2.txt:33-52): FOLEY_CHERRYBOMB then FOLEY_JUICY; KillAllZombiesInRadius(mRow, mX+40, mY+40, 115, 1, burn=true, flags=0x7f); AddPvzpParticle(mX+40,mY+40,RENDER_LAYER_TOP=400000,PARTICLE_POWIE id4); ShakeBoard 12/3/-4; Die same tick. Powie.xml.compiled decoded in particles.json; sounds cherrybomb/juicy/reverse_explosion.ogg extracted in startup_slice."
@@ -400,6 +423,7 @@
         "repeatDelayJitterTicks": 1000,
         "attachTrack": "anim_face",
         "hideTrackPrefix": "anim_eye",
+        "clipRoll": 10,
         "clips": [
           {
             "animation": "anim_blink_twitch",
@@ -417,7 +441,7 @@
             "frames": 11
           }
         ],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-866,1164-1165): body rate RandRangeFloat(10,15), then generic mBlinkCountdown=Rand(400)+400, then the nut-family switch override Rand(1000)+1000. UpdateBlink 0x464410/0x464230 (ghidra_r21_plantall.txt:4875-4916,4948-4973 / GOTY Plant.cpp:3015-3050,3067-3089): DoBlink first draws 400+Rand(400), then the nut-family override 1000+Rand(1000), then AttachBlinkAnim 0x463f30 selects a clip with Rand(10) weights twitch 1 / twice 6 / thrice 3 (twitch falls back to twice when absent). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: anim_blink_twitch 17..21 (5f), anim_blink_twice 23..29 (7f), anim_blink_thrice 31..41 (11f); attached to body anim_face, hides anim_eye prefix. All draws use the shared board RNG at the simulation tick."
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-866,1164-1165): body rate RandRangeFloat(10,15), then generic mBlinkCountdown=Rand(400)+400, then the nut-family switch override Rand(1000)+1000. UpdateBlink 0x464410/0x464230 (ghidra_r21_plantall.txt:4875-4916,4948-4973 / GOTY Plant.cpp:3015-3050,3067-3089): DoBlink first draws 400+Rand(400), then the nut-family override 1000+Rand(1000), then AttachBlinkAnim 0x463f30 selects a clip with Rand(10) weights twitch 1 / twice 6 / thrice 3 (twitch falls back to twice when absent). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: anim_blink_twitch 17..21 (5f), anim_blink_twice 23..29 (7f), anim_blink_thrice 31..41 (11f); attached to body anim_face, hides anim_eye prefix. All draws use the shared board RNG at the simulation tick. r58: clipRoll=10 records the one Rand(10) selection draw (weights 1/6/3); plain species declare clipRoll 0 and consume no clip-selection draw."
       },
 
       "components": [
@@ -536,8 +560,14 @@
         "preRollJitterTicks": 400,
         "armedDelayMinTicks": 400,
         "armedDelayJitterTicks": 4000,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev. UpdatePotato rise-complete 0x45fc70 (ghidra_r21_plantall.txt:2251-2253 / GOTY Plant.cpp:1178): entering STATE_POTATO_ARMED sets mBlinkCountdown=400+Rand(4000)."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: DoBlink mine guard (EN 0x464230:4890-4891 / GOTY Plant.cpp:3022-3023) returns until STATE_POTATO_ARMED. Then the default AttachBlinkAnim branch plays body anim_blink 32..34 from PotatoMine.json (3 frames; PotatoMine_blink BLINK1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0); body anim_eye is hidden while the overlay runs. Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "EN 1.0.0.1051 PlantInitialize seed4 (ghidra_s1314_plants.txt:297-307; source-13-14.md §6.3): in-play body idle (anim_idle 0..0) + mStateCountdown=1500 + hide anim_glow; UpdatePotato 0x45fe20 (plants:1486-1560): at 0 AddPvzpParticle(mX+40,mY+40,PARTICLE_POTATO_MINE_RISE id49) + PlayBodyReanim(anim_rise, PLAY_ONCE_AND_HOLD, 18fps) + FOLEY_DIRT_RISE → wait rise loop (19f@18 = 106 ticks) → armed LOOP at RandRangeFloat(12,15) + light reanim anim_glow attached to anim_light at armedRate-2 (ShowOnlyTrack anim_glow, hidden until armed) → armed FindTargetZombie(attack rect mX..mX+55 × mY..mY+80 vs zombie rect mX+36..78) → DoSpecial seed4 (plant2:98-102): SOUND_POTATO_MINE → KillAllZombiesInRadius(row, mX+20, mY+40, 60, rowRange 0, burn=false, flags 0x4d) 1800 dmg flags 18 → PARTICLE_POTATO_MINE id30 at center+(20,0) RENDER_LAYER_TOP → ShakeBoard(12,3,-4) → Die. particles.json potato_mine(id30)/potato_mine_rise(id49); anim_glow track frame 20 only; blink (32..34) not yet wired. riseTicks=ceil(19/18*100)=106; damageFlagsRaw=18 recorded (engine explosion uses DamageKind.Explosion default flags; 1800 ⇒ lethal for all 1-6..1-10 pool targets incl. bucket max 1370)."
@@ -633,8 +663,16 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim EN 0x463f30 (ghidra_s1314_plants.txt:4045-4158, pea-family branch 4125-4138 / GOTY Plant.cpp:2965-2977) attaches the whole anim_blink reanim to the head reanimation found through body anim_stem; SnowPea.json anim_blink 1..3 (3 frames; SnowPea_blink1/BLINK2/BLINK1) is attached to head anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; Plant::FindTargetAndFire/Plant::Fire"
@@ -741,8 +779,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Chomper.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
       "evidence": "Local 1.0.0.1051 Plant::UpdateChomper 0x461320 (UpdateAbilities 0x4632c0 call): state 1 READY -> FindTargetZombie -> anim_bite PLAY_ONCE_AND_HOLD @24fps (Chomper.json 25..49, 25 frames = 105 updates incl. acquisition tick), state 0xA, countdown 70; countdown 0 -> PlayFoley(0x3d=FOLEY_BIGCHOMP=bigchomp.ogg) -> FindTargetZombie again -> normal target DieWithLoot (0x5302f0) -> state 0xB waits mLoopCount>0 (anim_bite finishes 35t later) -> anim_chew REANIM_LOOP @15fps (50..65, 16 frames) state 0xD countdown 4000 -> 0 -> anim_swallow PLAY_ONCE_AND_HOLD @12fps (66..93, 28 frames=234t) state 0xE -> loopCount>0 -> idle. Miss -> state 0xC: the same anim_bite clip finishes (no restart) -> idle. No swallow/gulp foley in UpdateChomper. Gargantuar/Redeye/Boss legacy {23,32,25}: FOLEY_SPLAT + TakeDamage(40) -> state 0xC (no swallow). Target selection (0x4675c0 + GetPlantAttackRect 0x467f90 + GetRectOverlap 0x41c820 + Zombie::GetZombieRect 0x5320b0): attackRect=(mX+80,mY,40,mHeight) vs zombie body [zX+36,zX+78], same row, alive, headed; aExtraRange=60 when zombie IsEating or plant state 0xA, else 0; leftmost (weight=-zombieRect.x) wins. attackOffsetX=80/attackWidth=40/bitingExtraRange=60/eatingExtraRange=60. Zombies stopped in the eating pose at an adjacent plant sit at X~mX+135..140, inside the original -60 allowance, so they are reachable through/behind that plant. Shadow source top-left (mX-21,mY+57) => actor-local (-21,60) because Godot plant actor origin = rowY-3."
@@ -839,14 +878,29 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "attachTo": "head",
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim EN 0x463f30 (ghidra_s1314_plants.txt:4045-4158, pea-family branch 4125-4138 / GOTY Plant.cpp:2965-2977) attaches the whole anim_blink reanim to the head reanimation found through body anim_stem; PeaShooter.json (Repeater) anim_blink 1..3 (3 frames; PeaShooter_blink1/BLINK2/BLINK1) is attached to head anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; Plant::FindTargetAndFire/Plant::Fire"
     },
     {
       "actorId": "P_09",
+      "plantInitializeJitter": {
+        "xRandomRange": 10,
+        "xOffset": -5.0,
+        "yRandomRange": 6,
+        "yOffset": -3.0,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:1055-1062 / GOTY Plant.cpp:393-400): SEED_PUFFSHROOM/SEED_SEASHROOM in-play switch tail mX += Rand(10)-5, mY += Rand(6)-3 (X before Y), after the generic body rate/blink and launch counter draws."
+      },
       "kind": "plant",
       "legacyId": "PUFF_SHROOM",
       "legacyIndex": 8,
@@ -933,14 +987,27 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Puffshroom.json (3 frames; PuffShroom_blink1, frame 2 is an intentional empty f=-1, frame 3 BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; Plant::FindTargetAndFire/Plant::Fire"
     },
     {
       "actorId": "P_10",
+      "plantInitializeJitter": {
+        "xRandomRange": 10,
+        "xOffset": -5.0,
+        "yRandomRange": 10,
+        "yOffset": -5.0,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:1032-1053 / GOTY Plant.cpp:372-391): SEED_SUNSHROOM in-play switch tail mX += Rand(10)-5, mY += Rand(10)-5 (X before Y), after the generic body rate/blink and MakesSun first-counter draws."
+      },
       "kind": "plant",
       "legacyId": "SUN_SHROOM",
       "legacyIndex": 9,
@@ -1042,8 +1109,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from SunShroom.json (3 frames; SunShroom_blink1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0); the base pose follows the current body clip (anim_idle or anim_bigidle). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "source-night.md §7.2/§8.2; GOTY Plant.cpp PlantInitialize 372-391, UpdateSunShroom 1077-1103, UpdateProductionPlant 1005-1075: COIN_SMALLSUN 15 -> 12000tick anim_grow(12 frames@12fps=100 ticks) -> anim_bigidle randomized 12..15fps -> COIN_SUN 25; first RandRangeInt(300,1250), reset RandRangeInt(2350,2500); SunShroom.reanim/startup_slice textures already present."
@@ -1132,8 +1205,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Fumeshroom.json (3 frames; FumeShroom_blink1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "source-night.md §8.2; GOTY Plant.cpp Fire 4479-4483 (FUME_SHROOM -> DoRowAreaDamage(20,2U); FOLEY_FUME), DoRowAreaDamage 674-717 (same-row EffectedByDamage, attack rect overlap>0, TakeDamage(20,0x2), FOLEY_SPLAT per hit), GetPlantAttackRect 5183 (mX+60 width 340), UpdateShooting 3212-3216 (FumeCloud at counter 15); flags 2 = DAMAGE_HITS_SHIELD_AND_BODY. Fumeshroom.reanim/textures present in startup_slice."
@@ -1210,8 +1289,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Gravebuster.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
       "evidence": "GOTY Plant.cpp:357-371 PlantInitialize seed11 (in play: anim_land PLAY_ONCE_AND_HOLD, state GRAVEBUSTER_LANDING, FOLEY_GRAVEBUSTERCHOMP); 1105-1129 UpdateGraveBuster (loopCount>0 -> anim_idle LOOP blend10 rate12fps, countdown=400, state EATING, PARTICLE_GRAVE_BUSTER mX+40,mY+40 renderOrder+4; countdown==0 -> GetGraveStoneAt(mPlantCol,row) GridItemDie + mGravesCleared++, PARTICLE_GRAVE_BUSTER_DIE mX+40,mY+80 renderOrder+4, Die, DropLootPiece(mX+40,mY,12)); 2780-2783 Animate: EATING offsetY += curve(400..0 -> 0..30, linear). Gravebuster.reanim anim_land = 7f@12fps -> 59 reanim updates + 1 pre-update check tick = landingTicks 60; anim_idle 28f loop. Plant::DrawShadow seed11 returns early: no shadow. DropLootPiece coin RNG not modelled by this runtime (same policy as zombie loot). Place only on live grave + no normal plant: PlantPlacement.RequiresGrave."
@@ -1280,8 +1360,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Hypnoshroom.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
       "evidence": "GOTY Zombie::AnimateChewSound 4838-4849: awake Hypno (not asleep) target -> PlayFoley(FOLEY_FLOOP=68, floop.ogg) -> aPlant->Die() -> StartMindControlled (PlaySample SOUND_MINDCONTROLLED=mindcontrolled.ogg, mMindControlled=true, clears relations) -> AddPvzpParticle(mPosX+60,mPosY+40,mRenderOrder+1,PARTICLE_MIND_CONTROL) -> TrySpawnLevelAward -> mVelX=0.17; mAnimTicksPerFrame=18; UpdateAnimSpeed. Zombie::EatPlant 7057-7072 returns before DAMAGE_PER_EAT for HYPNOSHROOM (no bite damage). Sleep: NORMAL mushroom; Hypnoshroom.reanim anim_idle 20f / anim_sleep 20f @12fps. Mind-controlled zombies: DrawReanim color(128,64,192)+additive, mirrored; EffectedByDamage false for player damage; FindZombieTarget fights only opposite mind-controlled zombies; IsWalkingBackwards -> mPosX += velocity and DieNoLoot at >850 (CheckForBoardEdge 4546); never eats plants (UpdateEating 6883 if !mMindControlled)."
@@ -1420,8 +1501,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from ScaredyShroom.json (3 frames = the anim_eye1/anim_eye2 tracks EYE1/EYE2 visible in that layer) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0); DoBlink hides the body anim_eye prefix (anim_eye1/anim_eye2) while the overlay runs and EndBlink restores them. Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "source-night.md §8.2; GOTY Plant.cpp UpdateScaredyShroom 1314-1376 (README→LOWERING anim_scared 36..48@10fps→SCARED anim_scaredidle@0→RAISING anim_grow 60..69@RandRangeFloat(7,12)→READY; any non-READY resets mLaunchCounter=mLaunchRate; hide while mShootingCounter>0; circle center mX,mY+20 radius120 inclusive, row±1, zombie body rect), Fire 4510-4513/4548-4551/4630-4634/4673-4677 (PUFF, FOLEY_PUFF, origin mX+29,mY+21). ScaredyShroom.reanim/textures present in startup_slice."
@@ -1497,8 +1584,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch would play body anim_blink 1..3 from Iceshroom.json (3 frames; IceShroom_blink1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Reachability note: in normal battle the 100-tick iceBlast delayTicks self-destruct precedes the 400..799-tick initial countdown (and the armed/awake countdown never reaches 0 first). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
       "evidence": "GOTY Plant::UpdateIceShroom 1604-1611 (awake, state=DOINGSPECIAL, mDoSpecialCountdown=100; Plant::Update then decrements) / DoSpecial SEED_ICESHROOM 4363-4371: FOLEY_FROZEN (18, frozen.ogg) -> IceZombies 4204-4225: every board zombie HitIceTrap, mBoard->mIceTrapCounter=300 -> PARTICLE_ICE_TRAP at mX+mWidth/2=mX+40,mY+40 RENDER_LAYER_TOP -> Die. Zombie::HitIceTrap 8392-8429: cold=(mChilledCounter>0||mIceTrapCounter!=0) BEFORE; ApplyChill(true) -> mChilledCounter=max(2000,old) x0.4 speed & FOLEY_FROZEN on 0->pos; CanBeFrozen?; mIceTrapCounter=RandRangeInt(cold?300:400, cold?400:600); TakeDamage(20, 1U) = bypass shield, helmet still absorbs. UpdatePlaying 4617-4625: decrement first; at 0 RemoveIceTrap + AddAttachedParticle(75,106,ICE_TRAP_RELEASE). CanBeChilled 8039-8063 false for mind controlled/dying; CanBeFrozen 8065-8086 also excludes vaulting/flying. Nocturnal mushroom: day asleep, anim_sleep, no countdown. Original DrawIceTrap 6205-6245: icetrap.png (54x30) behind + icetrap2.png in front at actor+(46,92)."
@@ -1574,8 +1667,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: DoomShroom.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
       "evidence": "GOTY Plant::UpdateDoomShroom 1584-1602: awake, state=DOINGSPECIAL, mDoSpecialCountdown=100, body SetFramesForLayer(anim_explode) mAnimRate=23 PLAY_ONCE_AND_HOLD, ShakeOverride heads 1/2/2, PlayFoley(FOLEY_REVERSE_EXPLOSION=57 reverse_explosion.ogg). DoomShroom.reanim anim_explode=33f. Plant::Update 2583-2589 decrements mDoSpecialCountdown -> DoSpecial SEED_DOOMSHROOM 4323-4336: PlaySample(SOUND_DOOMSHROOM=doomshroom.ogg); KillAllZombiesInRadius(mRow,aPosX=mX+40,aPosY=mY+40,250,3,burn=true,flags127); KillAllPlantsNearDoom (all plants same mPlantCol/mRow); AddPvzpParticle(aPosX,aPosY,RENDER_LAYER_TOP=45,PARTICLE_DOOM); AddACrater(mPlantCol,mRow)->counter=18000; ShakeBoard(3,-4); Die. Board::KillAllZombiesInRadius 9372-9399 -> ApplyBurn (body>=1800/Boss TakeDamage(1800,0x12), else charred death; armor ignored) and EffectedByDamage(127) excludes mind-controlled. GridItem::DrawCrater 241-313: night cell col=1 of crater.png/crater_fading.png at GridToPixelX-8, GridToPixelY+40; Counter<9000 fading image, <25 alpha fade. Board::CanPlantAt 2787-2790 rejects crater cell. Nocturnal mushroom: day asleep, anim_sleep, no countdown/cue. ShakeOverride track jitter not yet modelled by ReanimPlayer (documented residual)."
@@ -1629,8 +1723,15 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "attachTrack": "anim_idle",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Lilypad.json (3 frames; LilyPad_blink1/BLINK2/BLINK1) at 15 fps once-hold; Lilypad.json has no anim_face so it attaches to body anim_idle (data attachTrack) with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
@@ -1712,8 +1813,9 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 RESIDUAL: ThreePeater.json does have anim_blink1/2/3 (3 frames each: ThreePeater_head1/2/3_blink BLINK1/BLINK2/BLINK1) but the original Three-peater branch (EN 0x463f30:4078-4097 / GOTY Plant.cpp:2912-2936) draws Rand(3) and attaches to three separate head reanims via anim_head1/2/3 then anim_face1/2/3. This actor is status=dataOnly, attachment=null and its three head layers are not modeled yet, so clips stay empty rather than showing a floating overlay; wiring it needs the head layers plus clipRoll=3."
       },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
@@ -1819,8 +1921,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Caltrop.json (3 frames; Caltrop_blink1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
@@ -1874,8 +1982,14 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). Countdown parity only: this species declares no blink overlay clips in this rev."
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 4
+          }
+        ],
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 0..3 from Torchwood.json (4 frames: frame 0 is blank, Torchwood_blink EYES1/EYES2/EYES1 on frames 1..3; 4/15s = 27 ticks) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "dataOnly",
       "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"

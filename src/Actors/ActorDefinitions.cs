@@ -258,6 +258,21 @@ public sealed class ActorDefinition
     public PlantBodyRateDefinition? BodyRate { get; set; }
 
     /// <summary>
+    /// r58: PlantInitialize switch-tail position jitter (EN 0x45db60 lines 1032-1062 / GOTY
+    /// Plant.cpp:372-400). In-play only: X then Y integer draws offset = offset + Rand(range),
+    /// applied to the logical spawn position. Null = no jitter (previews never reach this switch).
+    /// </summary>
+    public PlantInitializeJitterDefinition? PlantInitializeJitter { get; set; }
+
+    /// <summary>
+    /// r58: Plant::Animate top-of-tick body shake (EN 0x464db0 lines 5347-5352 / GOTY
+    /// Plant.cpp:3420-3426): two RandRangeFloat draws on the shared board RNG every tick the
+    /// simulation reaches Plant::Animate. Null = no shake draws. Presentation-only draw offset;
+    /// logical X/Y, collision and targeting stay raw mPos.
+    /// </summary>
+    public PlantAnimateShakeDefinition? PlantAnimateShake { get; set; }
+
+    /// <summary>
     /// Generic state-driven body animation table (r39): when an actor's component State is N,
     /// presentation plays StateAnimations[N].Animation with its loop flag and RateFps (0 = use
     /// the reanim definition fps). Acted on by PlantActor; e.g. Chomper bite(1)/chew(2)/
@@ -1583,10 +1598,28 @@ public sealed class BlinkDefinition
     /// <summary>Body reanim track the blink overlay attaches to (original "anim_face").</summary>
     public string AttachTrack { get; set; } = "anim_face";
 
+    /// <summary>
+    /// r58: host reanim the blink overlay attaches to. "body" = default AttachBlinkAnim branch
+    /// (aAnimToAttach = body; anim_face then anim_idle fallback). "head" = pea-family branch
+    /// (the head reanim attached at body anim_stem/anim_idle; its anim_face carries the blink).
+    /// Data-driven only: no actor/legacy id is consulted.
+    /// </summary>
+    public string AttachTo { get; set; } = "body";
+
     /// <summary>Track-name prefix hidden on the body while blinking (original "anim_eye"; Wallnut.json has none).</summary>
     public string HideTrackPrefix { get; set; } = "anim_eye";
 
-    /// <summary>Weighted blink clips; weights follow the original Rand(10) buckets (twitch 1, twice 6, thrice 3).</summary>
+    /// <summary>
+    /// r58: original AttachBlinkAnim clip-selection roll range. 0 = no RNG draw: the single
+    /// declared clip plays deterministically (plain anim_blink plants). &gt; 0 = one shared
+    /// Rand(ClipRoll) draw selects a clip by Weight buckets: nut family Rand(10) weights
+    /// 1/6/3; Three-peater Rand(3) heads. The draw happens after the DoBlink countdown draws
+    /// and only when the same guards as the original passed. The sum of weights must equal
+    /// ClipRoll when ClipRoll &gt; 0.
+    /// </summary>
+    public int ClipRoll { get; set; }
+
+    /// <summary>Blink clips; with ClipRoll &gt; 0 weights are the original Rand buckets (twitch 1, twice 6, thrice 3).</summary>
     public List<BlinkClipDefinition> Clips { get; set; } = new();
 
     public string Evidence { get; set; } = string.Empty;
@@ -1622,6 +1655,42 @@ public sealed class PlantBodyRateDefinition
     public float? OverrideMinFps { get; set; }
     public float? OverrideMaxFps { get; set; }
     public float FixedFps { get; set; }
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// r58 / PlantInitialize switch-tail jitter. Local EN 0x45db60 ghidra_r21_plantall.txt:1032-1062;
+/// GOTY Plant.cpp:372-400:
+///   SEED_SUNSHROOM:  mX += Rand(10) - 5; mY += Rand(10) - 5;
+///   SEED_PUFFSHROOM / SEED_SEASHROOM: mX += Rand(10) - 5; mY += Rand(6) - 3;
+/// Both draws happen only when IsInPlay() (not a seed-packet preview) and after the body-rate,
+/// blink and component launch/timer draws. Data stores the Rand argument + offset per axis.
+/// </summary>
+public sealed class PlantInitializeJitterDefinition
+{
+    /// <summary>Sexy::Rand argument for X (Puff/Sun-shroom 10). 0 skips the X draw.</summary>
+    public int XRandomRange { get; set; }
+    /// <summary>Added after Rand(xRandomRange): Puff/Sun-shroom -5.</summary>
+    public float XOffset { get; set; }
+    /// <summary>Sexy::Rand argument for Y (Puff 6, Sun-shroom 10). 0 skips the Y draw.</summary>
+    public int YRandomRange { get; set; }
+    /// <summary>Added after Rand(yRandomRange): Puff -3, Sun-shroom -5.</summary>
+    public float YOffset { get; set; }
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// r58 / Plant::Animate top-of-tick body shake (EN 0x464db0 ghidra_r21_plantall.txt:5347-5352;
+/// GOTY Plant.cpp:3420-3426): for CHERRYBOMB / JALAPENO each tick draws
+///   mShakeOffsetX = RandRangeFloat(minX,maxX); mShakeOffsetY = RandRangeFloat(minY,maxY);
+/// before countdowns / AnimateNuts / UpdateBlink / UpdateReanim. Values are -1..1 in vanilla.
+/// </summary>
+public sealed class PlantAnimateShakeDefinition
+{
+    public float MinX { get; set; } = -1f;
+    public float MaxX { get; set; } = 1f;
+    public float MinY { get; set; } = -1f;
+    public float MaxY { get; set; } = 1f;
     public string Evidence { get; set; } = string.Empty;
 }
 

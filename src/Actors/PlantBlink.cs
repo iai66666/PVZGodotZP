@@ -123,8 +123,14 @@ public sealed class PlantBlinkState
             Countdown = DrawDelay(_definition.RepeatDelayMinTicks, _definition.RepeatDelayJitterTicks, rng);
         if (_clips.Count == 0 || _totalWeight <= 0)
             return false;
-        // AttachBlinkAnim / 0x464230: one weighted roll (Wallnut Rand(10): twitch 1, twice 6, thrice 3).
-        var hit = rng.NextBelow(_totalWeight);
+        // r58: original AttachBlinkAnim 0x463f30. The default branch plays the single
+        // anim_blink track WITHOUT a clip-selection random draw; pea-family attaches it to the
+        // head reanim; only a declared ClipRoll consumes one shared bucket draw (nut family
+        // Rand(10): twitch 1, twice 6, thrice 3; Three-peater Rand(3) heads).
+        var rollRange = _definition.ClipRoll;
+        var hit = 0;
+        if (rollRange > 0)
+            hit = rng.NextBelow(rollRange);
         Clip? chosen = null;
         var cumulative = 0;
         foreach (var clip in _clips)
@@ -136,7 +142,7 @@ public sealed class PlantBlinkState
                 break;
             }
         }
-        chosen ??= _clips[^1];
+        chosen ??= rollRange > 0 ? _clips[^1] : _clips[0];
         Active = true;
         ActiveAnimation = chosen.Animation;
         ActiveFrames = chosen.Frames;

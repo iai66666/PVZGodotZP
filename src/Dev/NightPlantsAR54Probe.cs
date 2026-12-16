@@ -192,8 +192,12 @@ public partial class NightPlantsAR54Probe : Node
             var sunActor = (PlantActor?)ActorNodeFor(bridge, sunHandle);
             var sunPlantedTick = runtime.BattleTick;
             HarvestSuns();
-            Check("TryPlant P_10 Sun-shroom on real night board: col1 row0 at x=120,y=77, full HP, awake",
-                sunPlanted && sunState is not null && Near(sunSnap.X, 120f) && Near(sunSnap.Y, 77f) && sunState.Health == 300 &&
+            // r58: PlantInitialize switch tail 0x45db60 lines 1032-1053 / GOTY Plant.cpp:372-391:
+            // in-play Sun-shroom mX += Rand(10)-5, mY += Rand(10)-5 (X then Y). Baseline col1
+            // row0 = (120,77); the integer jitter gives x in 115..124 and y in 72..81.
+            Check("TryPlant P_10 Sun-shroom on real night board: col1 row0 base (120,77) + PlantInitialize Rand(10)-5 on X/Y, full HP, awake",
+                sunPlanted && sunState is not null && sunSnap.X >= 115f && sunSnap.X <= 124f && sunSnap.Y >= 72f && sunSnap.Y <= 81f &&
+                Near(sunSnap.X, MathF.Round(sunSnap.X)) && Near(sunSnap.Y, MathF.Round(sunSnap.Y)) && sunState.Health == 300 &&
                 sunState.State == SunProducerComponent.StateSmall && !sunState.Sleeping && sunActor?.Sprite?.Body?.CurrentAnimation?.Name == "anim_idle",
                 $"planted={sunPlanted} pos=({sunSnap.X},{sunSnap.Y}) state={sunState?.State} sleeping={sunState?.Sleeping} anim={sunActor?.Sprite?.Body?.CurrentAnimation?.Name} initialTimer={sunState?.StateTimer}");
             var growTick = -1;
@@ -228,9 +232,12 @@ public partial class NightPlantsAR54Probe : Node
             Check("P_10 small phase produces 15-value plant suns; first within first 1250 ticks",
                 smallSuns.Count > 0 && smallSuns.All(p => p.Value == 15) && smallSuns[0].Tick - sunPlantedTick <= 1250,
                 $"smallSuns=[{string.Join(",", smallSuns.Select(p => p.Value + "@+" + (p.Tick - sunPlantedTick))) }]");
-            // SpawnProducedSun is called at actor+(30,30)=(150,107); the same runtime.Step then updates the coin physics once.
+            // r58: SpawnProducedSun is called at the jittered actor mPos + (30,30); the same
+            // runtime.Step then updates the coin physics once.
+            var firstSunSpawnX = sunSnap.X + SunCoinRules.SunCenterOffset;
+            var firstSunSpawnY = sunSnap.Y + SunCoinRules.SunCenterOffset;
             Check("P_10 first plant sun spawns at actor+(30,30) and is FromPlant (observed after same-tick coin physics)",
-                produced.Count > 0 && produced[0].FromPlant && Near(produced[0].X, 150f, 1f) && produced[0].Y > 100f && produced[0].Y < 110f,
+                produced.Count > 0 && produced[0].FromPlant && Near(produced[0].X, firstSunSpawnX, 1f) && produced[0].Y > firstSunSpawnY - 10f && produced[0].Y < firstSunSpawnY,
                 produced.Count > 0 ? $"first=({produced[0].X},{produced[0].Y}) fromPlant={produced[0].FromPlant} value={produced[0].Value}" : "none");
             Check("P_10 produces nothing while anim_grow plays (ticks grow+1..big inclusive)",
                 bigTick > growTick && !produced.Any(p => p.Tick > growTick && p.Tick <= bigTick),

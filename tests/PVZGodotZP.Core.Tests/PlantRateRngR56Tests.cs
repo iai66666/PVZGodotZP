@@ -83,6 +83,16 @@ public class PlantRateRngR56Tests
             var expectedBlinkFinal = expectedBlink;
             if (def.Blink.InitialOverrideJitterTicks > 0)
                 expectedBlinkFinal = def.Blink.InitialOverrideMinTicks + reference.NextBelow(def.Blink.InitialOverrideJitterTicks);
+            // r58: PlantInitialize switch tail jitter (P_09 Puff Rand(10)-5/Rand(6)-3,
+            // P_10 Sun-shroom Rand(10)-5/Rand(10)-5), X draw then Y draw, after the component
+            // OnSpawn counter and after any override above.
+            var expectedX = 200f;
+            var expectedY = 277f;
+            if (def.PlantInitializeJitter is { } jitter)
+            {
+                if (jitter.XRandomRange > 0) expectedX += jitter.XOffset + reference.NextBelow(jitter.XRandomRange);
+                if (jitter.YRandomRange > 0) expectedY += jitter.YOffset + reference.NextBelow(jitter.YRandomRange);
+            }
 
             var actor = Spawn(host, def.Id);
 
@@ -90,6 +100,8 @@ public class PlantRateRngR56Tests
             Assert.Equal(F(expectedInitial), F(actor.PlantInitializeRateFps));
             Assert.Equal(F(expectedFinal), F(actor.BodyAnimationRateFps));
             Assert.Equal(expectedBlinkFinal, actor.PlantBlink!.Countdown);
+            Assert.Equal(expectedX, actor.X);
+            Assert.Equal(expectedY, actor.Y);
             if (expectedCooldown is { } cooldown)
                 Assert.True(cooldown == actor.AttackCooldown, $"{def.Id} expected cooldown {cooldown}, got {actor.AttackCooldown}");
             if (expectedStateTimer is { } timer)
@@ -148,7 +160,9 @@ public class PlantRateRngR56Tests
         Assert.Equal(reference.StateHash(), host.Rng.StateHash());
 
         // Suppress the production counter so this test isolates the generic UpdateBlink/DoBlink
-        // 400+Rand(400) pre-roll. No clip is declared for Sunflower: countdown parity only.
+        // 400+Rand(400) pre-roll. r58: Sunflower declares one anim_blink clip (3 frames) and
+        // clipRoll=0: the original default AttachBlinkAnim branch starts that clip WITHOUT any
+        // extra RNG draw, so the shared stream differs from the countdown-only r57 probe by zero tokens.
         sun.StateTimer = 1_000_000;
         var countdown = sun.PlantBlink.Countdown;
         var quietHash = host.Rng.StateHash();
@@ -164,7 +178,11 @@ public class PlantRateRngR56Tests
         Step(host, sun); // awake countdown reaches zero -> DoBlink pre-roll on the shared board RNG
         Assert.Equal(expectedNext, sun.PlantBlink.Countdown);
         Assert.Equal(beforeRoll.StateHash(), host.Rng.StateHash());
-        Assert.Equal(0, sun.PlantBlink.StartedBlinks); // no blink clips declared -> no active clip
+        Assert.True(sun.PlantBlink.Active); // r58: visible anim_blink clip now starts deterministically
+        Assert.Equal(1, sun.PlantBlink.StartedBlinks);
+        Assert.Equal("anim_blink", sun.PlantBlink.ActiveAnimation);
+        Assert.Equal(3, sun.PlantBlink.ActiveFrames);
+        Assert.Equal(20, sun.PlantBlink.ActiveDurationTicks); // ceil(3 / 15 fps * 100 Hz)
 
         // Sleeping freezes the countdown (Plant::UpdateBlink returns after Active progress).
         sun.Sleeping = true;
@@ -382,6 +400,9 @@ public class PlantRateRngR56Tests
         var expectedInitial = 10f + (float)reference.NextFloatRange(5f);
         var expectedBlink = 400 + reference.NextBelow(400);
         var expectedFirstCounter = reference.NextRange(300, 1251);
+        // r58: Sun-shroom PlantInitialize switch tail jitter: X Rand(10)-5 then Y Rand(10)-5.
+        var expectedJitterX = reference.NextBelow(10) - 5;
+        var expectedJitterY = reference.NextBelow(10) - 5;
         var sun = Spawn(host, "P_10");
         Assert.Equal(0, sun.State);
         Assert.Equal(0, sun.StateAnimationRateState);
@@ -389,6 +410,8 @@ public class PlantRateRngR56Tests
         Assert.Equal(expectedInitial, sun.BodyAnimationRateFps, 5);
         Assert.Equal(expectedBlink, sun.PlantBlink!.Countdown);
         Assert.Equal(expectedFirstCounter, sun.StateTimer);
+        Assert.Equal(200f + expectedJitterX, sun.X);
+        Assert.Equal(277f + expectedJitterY, sun.Y);
         Assert.Equal(reference.StateHash(), host.Rng.StateHash());
 
         var guard = 0;

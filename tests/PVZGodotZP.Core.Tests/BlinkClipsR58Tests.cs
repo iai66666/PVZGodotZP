@@ -1,0 +1,198 @@
+using System;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+/// <summary>
+/// r58 visible idle blink clips (critic-r57-a P3): original Plant::AttachBlinkAnim (EN 0x463f30 /
+/// GOTY Plant.cpp:2891-3013) has a default anim_blink branch for every body reanim that owns the
+/// anim_blink layer, plus the nut-family Rand(10) weights. These tests lock the data contract and
+/// its shared-RNG consequences: plain clips consume NO clip-selection draw; Wall-nut still
+/// consumes exactly preRoll + repeat + Rand(10). Asset spans/frames are asserted separately by
+/// the Godot BlinkClipsR58Probe against startup_slice JSONs + real ReanimPlayers.
+/// </summary>
+public class BlinkClipsR58Tests
+{
+    private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
+
+    private static ActorInstance Spawn(NullActorHost host, string actorId, long handle = 1)
+    {
+        var catalog = Catalog;
+        return ActorSimulation.Spawn(catalog, catalog.Get(actorId), handle, 200f, 277f, 2, 2,
+            true, host);
+    }
+
+    private static void Step(NullActorHost host, ActorInstance actor)
+    {
+        host.Advance();
+        ActorSimulation.Step(actor, host);
+    }
+
+    [Fact]
+    public void BlinkClipData_FollowsOriginalAttachBlinkAnimBranches()
+    {
+        var catalog = Catalog;
+        var visible = catalog.Plants.Where(p => p.Reanim is not null && p.Blink!.Clips.Count > 0)
+            .Select(p => p.Id).OrderBy(id => id).ToArray();
+        Assert.Equal(new[]
+        {
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_22", "P_23"
+        }, visible);
+        // Original reanims without an anim_blink layer have no overlay (and P_19 Three-peater is
+        // the dataOnly three-head branch whose head sub-reanims are not modelled yet).
+        foreach (var id in new[] { "P_03", "P_07", "P_12", "P_13", "P_16", "P_19" })
+        {
+            var noClips = catalog.Get(id).Blink!;
+            Assert.Empty(noClips.Clips);
+            Assert.Equal(0, noClips.ClipRoll);
+        }
+
+        var expected = new (string Id, string Animation, int Frames, string AttachTo, string AttachTrack)[]
+        {
+            ("P_01", "anim_blink", 3, "head", "anim_face"),
+            ("P_02", "anim_blink", 3, "body", "anim_idle"),
+            ("P_05", "anim_blink", 3, "body", "anim_face"),
+            ("P_06", "anim_blink", 3, "head", "anim_face"),
+            ("P_08", "anim_blink", 3, "head", "anim_face"),
+            ("P_09", "anim_blink", 3, "body", "anim_face"),
+            ("P_10", "anim_blink", 3, "body", "anim_face"),
+            ("P_11", "anim_blink", 3, "body", "anim_face"),
+            ("P_14", "anim_blink", 3, "body", "anim_face"),
+            ("P_15", "anim_blink", 3, "body", "anim_face"),
+            ("P_17", "anim_blink", 3, "body", "anim_idle"),
+            ("P_22", "anim_blink", 3, "body", "anim_face"),
+            ("P_23", "anim_blink", 4, "body", "anim_face"),
+        };
+        foreach (var e in expected)
+        {
+            var blink = catalog.Get(e.Id).Blink!;
+            var clip = Assert.Single(blink.Clips);
+            Assert.Equal(e.Animation, clip.Animation);
+            Assert.Equal(e.Frames, clip.Frames);
+            Assert.Equal(1, clip.Weight);
+            Assert.Equal(0, blink.ClipRoll); // no clip-selection draw for the default anim_blink branch
+            Assert.Equal(e.AttachTo, blink.AttachTo);
+            Assert.Equal(e.AttachTrack, blink.AttachTrack);
+            Assert.Equal(15f, blink.RateFps);
+            Assert.Equal(400, blink.PreRollMinTicks);
+            Assert.Equal(400, blink.PreRollJitterTicks);
+            Assert.Equal(0, blink.RepeatDelayMinTicks);
+            Assert.Equal(0, blink.RepeatDelayJitterTicks);
+            Assert.Equal("anim_eye", blink.HideTrackPrefix);
+        }
+
+        var nut = catalog.Get("P_04").Blink!;
+        Assert.Equal(10, nut.ClipRoll); // original nut-family Rand(10) bucket draw
+        Assert.Equal("body", nut.AttachTo);
+        Assert.Equal(new[] { 1, 6, 3 }, nut.Clips.Select(c => c.Weight));
+        Assert.Equal(new[] { 5, 7, 11 }, nut.Clips.Select(c => c.Frames));
+        Assert.Equal(1000, nut.InitialOverrideMinTicks);
+        Assert.Equal(1000, nut.InitialOverrideJitterTicks);
+        Assert.Equal(1000, nut.RepeatDelayMinTicks);
+        Assert.Equal(1000, nut.RepeatDelayJitterTicks);
+        foreach (var plant in catalog.Plants.Where(p => p.Reanim is not null))
+        {
+            Assert.Equal(15f, plant.Blink!.RateFps);
+            Assert.Equal(400, plant.Blink.PreRollMinTicks);
+            Assert.Equal(400, plant.Blink.PreRollJitterTicks);
+        }
+        Assert.Equal(400, catalog.Get("P_05").Blink!.ArmedDelayMinTicks);
+        Assert.Equal(4000, catalog.Get("P_05").Blink!.ArmedDelayJitterTicks);
+    }
+
+    [Fact]
+    public void PlainAnimBlinkClips_StartDeterministically_NoClipSelectionDraw_AndAdvanceWithoutRng()
+    {
+        var catalog = Catalog;
+        var checkedCount = 0;
+        foreach (var plant in catalog.Plants.Where(p => p.Blink is { ClipRoll: 0, Clips.Count: 1 } && p.Id != "P_05"))
+        {
+            checkedCount++;
+            var host = new NullActorHost(0x5800u + (uint)plant.LegacyIndex) { IsNight = true };
+            var actor = Spawn(host, plant.Id, 100 + plant.LegacyIndex);
+            // Isolate the blink RNG from shooter / rowAreaAttack / production / ice timers.
+            actor.AttackCooldown = 1_000_000;
+            actor.StateTimer = 1_000_000;
+            var blink = actor.PlantBlink!;
+            var clip = plant.Blink!.Clips[0];
+            Assert.NotNull(blink);
+            blink.Countdown = 1;
+            var before = host.Rng.Clone();
+            var expectedPreRoll = 400 + before.NextBelow(400);
+            Step(host, actor);
+            Assert.True(blink.Active, plant.Id);
+            Assert.Equal(clip.Animation, blink.ActiveAnimation);
+            Assert.Equal(clip.Frames, blink.ActiveFrames);
+            Assert.Equal(expectedPreRoll, blink.Countdown); // plain species: no repeat override
+            Assert.Equal(before.StateHash(), host.Rng.StateHash()); // only the unconditional preRoll token
+            Assert.Equal((int)MathF.Ceiling(clip.Frames * 100f / 15f), blink.ActiveDurationTicks);
+            var quietHash = host.Rng.StateHash();
+            for (var i = 1; i < blink.ActiveDurationTicks; i++)
+            {
+                Step(host, actor);
+                Assert.True(blink.Active, $"{plant.Id} @{i}");
+                Assert.Equal(i, blink.ActiveElapsedTicks);
+                Assert.Equal(i * 0.15f, blink.ActiveLocalFrame, 3);
+                Assert.Equal(quietHash, host.Rng.StateHash());
+            }
+            Step(host, actor);
+            Assert.False(blink.Active, plant.Id);
+            Assert.Equal(1, blink.CompletedBlinks);
+            Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
+        }
+        Assert.Equal(12, checkedCount); // all plain ClipRoll=0 single-clip species (P_04 nut + P_05 mine are separate)
+    }
+
+    [Fact]
+    public void PotatoMineBlink_IsGuardedUntilArmed_ThenStartsAnimBlinkWithoutClipDraw()
+    {
+        var host = new NullActorHost(0x5805u) { IsNight = true };
+        var mine = Spawn(host, "P_05");
+        var blink = mine.PlantBlink!;
+        // DoBlink first draws the unconditional 400+Rand(400) pre-roll, then the
+        // STATE_POTATO_ARMED guard returns without starting a clip.
+        blink.Countdown = 1;
+        var beforeBuried = host.Rng.Clone();
+        var buriedPreRoll = 400 + beforeBuried.NextBelow(400);
+        Step(host, mine);
+        Assert.False(blink.Active);
+        Assert.Equal(buriedPreRoll, blink.Countdown);
+        Assert.Equal(beforeBuried.StateHash(), host.Rng.StateHash());
+        Assert.Equal(0, blink.StartedBlinks);
+
+        // Armed: the same shared-RNG draw, then the plain anim_blink clip starts deterministically.
+        mine.State = ProximityMineComponent.StateArmed;
+        blink.Countdown = 1;
+        var before = host.Rng.Clone();
+        var expectedPreRoll = 400 + before.NextBelow(400);
+        Step(host, mine);
+        Assert.True(blink.Active);
+        Assert.Equal("anim_blink", blink.ActiveAnimation);
+        Assert.Equal(3, blink.ActiveFrames);
+        Assert.Equal(expectedPreRoll, blink.Countdown);
+        Assert.Equal(before.StateHash(), host.Rng.StateHash());
+    }
+
+    [Fact]
+    public void WallnutBlink_StillDrawsTheOriginalRand10BucketAfterPreRollAndRepeat()
+    {
+        var host = new NullActorHost(0x5804u) { IsNight = true };
+        var walnut = Spawn(host, "P_04");
+        var blink = walnut.PlantBlink!;
+        blink.Countdown = 1;
+        var before = host.Rng.Clone();
+        var preRoll = 400 + before.NextBelow(400);
+        Assert.InRange(preRoll, 400, 799);
+        var expectedRepeat = 1000 + before.NextBelow(1000);
+        var hit = before.NextBelow(10);
+        var wanted = hit < 1 ? "anim_blink_twitch" : hit < 7 ? "anim_blink_twice" : "anim_blink_thrice";
+        Step(host, walnut);
+        Assert.True(blink.Active);
+        Assert.Equal(wanted, blink.ActiveAnimation);
+        Assert.Equal(expectedRepeat, blink.Countdown);
+        Assert.Equal(before.StateHash(), host.Rng.StateHash()); // exactly 3 tokens: preRoll + repeat + hit
+    }
+}

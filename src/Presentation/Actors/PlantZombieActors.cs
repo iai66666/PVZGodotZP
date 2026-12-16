@@ -34,7 +34,7 @@ public sealed partial class PlantActor : Actor
     private ReanimPlayer? _blinkPlayer;
     private string _blinkLayerAnimation = string.Empty;
     private string _blinkAttachTrack = string.Empty;
-    private int _blinkBaseFrame;
+    private bool _blinkAttachToHead;
     private readonly List<string> _blinkHiddenTracks = new();
     // Plant::mHighlighted (EN 1.0.0.1051 Plant::UpdateReanimColor 0x4635C0): shovel-hovered
     // plants get a white additive pass at alpha 0xC4=196 until mHighlighted is cleared.
@@ -45,6 +45,9 @@ public sealed partial class PlantActor : Actor
     private Vector2 _plantBaseSpritePosition;
     private bool _plantBaseSpritePositionCaptured;
     private float _plantBodyOffsetY;
+    // r58: Plant::Animate top-of-tick mShakeOffsetX/Y body draw offset (Plant::Draw GOTY
+    // 4025-4026, added after DrawShadow), copied from State.PlantShakeOffsetX/Y.
+    private Vector2 _plantShakeOffset = new(float.NaN, float.NaN);
     public bool IsHighlighted => _highlighted;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
@@ -66,6 +69,7 @@ public sealed partial class PlantActor : Actor
         _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
         _plantBaseSpritePositionCaptured = Sprite is not null;
         _plantBodyOffsetY = float.NaN;
+        _plantShakeOffset = new Vector2(float.NaN, float.NaN);
         RegisterHealthStageAliases();
         InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
@@ -113,6 +117,7 @@ public sealed partial class PlantActor : Actor
         if (Sprite is null)
             return;
         ApplyPlantBodyOffset();
+        ApplyPlantShakeOffset();
 
         // Plant::Die (GOTY Plant.cpp:4932-4965): mDead=true and RemoveEffects(); there is
         // no death animation, no corpse clip and no fade. ActorSimulation sets
@@ -210,6 +215,25 @@ public sealed partial class PlantActor : Actor
             _plantBodyOffsetY = sink;
             Sprite.Position = _plantBaseSpritePosition + new Vector2(0f, sink);
         }
+    }
+
+    /// <summary>
+    /// r58 Plant::Animate 0x464db0 top: mShakeOffsetX/Y = RandRangeFloat(-1,1) twice per
+    /// simulated tick. ActorSimulation already consumed both shared-RNG draws and stored them
+    /// in State.PlantShakeOffsetX/Y; presentation only mirrors them on the body player so the
+    /// shadow (drawn before the shake is added in Plant::Draw, GOTY 4005 vs 4025-4026) stays put.
+    /// Logical State.X/Y and collision remain the un-shaken mPos.
+    /// </summary>
+    private void ApplyPlantShakeOffset()
+    {
+        if (Sprite is null)
+            return;
+        var offset = new Vector2(State.PlantShakeOffsetX, State.PlantShakeOffsetY);
+        if (!float.IsNaN(_plantShakeOffset.X) && offset == _plantShakeOffset)
+            return;
+        _plantShakeOffset = offset;
+        if (Sprite.Body is { } body)
+            body.Position = offset;
     }
 
     /// <summary>Data-driven state → body clip mapping (ActorDefinition.StateAnimations; r39).</summary>
@@ -591,6 +615,7 @@ public sealed partial class PlantActor : Actor
         _blink = null;
         _blinkDefinition = null;
         _blinkAttachTrack = string.Empty;
+        _blinkAttachToHead = false;
         var definition = State.Definition.Blink;
         var sprite = Sprite;
         var bodyDefinition = sprite?.BodyDefinition;
@@ -606,7 +631,7 @@ public sealed partial class PlantActor : Actor
             return;
         _blinkDefinition = definition;
         _blinkAttachTrack = string.IsNullOrWhiteSpace(definition.AttachTrack) ? "anim_face" : definition.AttachTrack;
-        _blinkBaseFrame = bodyDefinition.FindAnimation(sprite.Visual?.BodyIdle ?? "anim_idle")?.StartFrame ?? 0;
+        _blinkAttachToHead = string.Equals(definition.AttachTo, "head", StringComparison.OrdinalIgnoreCase) && sprite.Head is not null;
     }
 
     /// <summary>
@@ -705,9 +730,24 @@ public sealed partial class PlantActor : Actor
         var frames = Math.Max(1f, _blink.ActiveFrames);
         var localFrame = Mathf.Clamp(_blink.ActiveLocalFrame, 0f, frames - 0.0001f);
         _blinkPlayer.SeekFramePosition(localFrame);
-        _blinkPlayer.OverlayTransform = body.HasTrack(_blinkAttachTrack)
-            ? body.GetAttachOverlayTransform(_blinkAttachTrack, _blinkBaseFrame)
-            : Transform2D.Identity;
+        // r58: follow the original AttachBlinkAnim target (data-driven). Default = body, whose
+        // anim_face (or anim_idle fallback for one-layer plants such as Sunflower/Lilypad)
+        // carries the blink. Pea family = the head reanimation attached at body anim_stem; its
+        // anim_face is then mapped through the head layer's already-composed body overlay.
+        // Reanimation::GetAttachmentOverlayMatrix uses the host's CURRENT animation start as
+        // its base pose (mFrameBasePose == -1 -> mFrameStart): Potato Mine armed anim_armed
+        // 20..30 and Sun-shroom anim_bigidle must therefore use their own start frame.
+        var host = _blinkAttachToHead ? Sprite.Head : body;
+        if (host is null || !host.HasTrack(_blinkAttachTrack))
+        {
+            _blinkPlayer.OverlayTransform = Transform2D.Identity;
+            return;
+        }
+        var baseFrame = host.CurrentAnimation?.StartFrame ?? 0;
+        var overlay = host.GetAttachOverlayTransform(_blinkAttachTrack, baseFrame);
+        if (_blinkAttachToHead)
+            overlay = host.OverlayTransform * overlay;
+        _blinkPlayer.OverlayTransform = overlay;
     }
 
     private void HideBlinkPrefix(string prefix)

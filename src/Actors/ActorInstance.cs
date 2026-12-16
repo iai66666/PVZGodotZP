@@ -339,6 +339,12 @@ public sealed partial class ActorInstance
     public float PlantInitializeRateFps { get; set; }
     public float BodyAnimationRateFps { get; set; }
     public PlantBlinkState? PlantBlink { get; set; }
+    // r58: Plant::Animate 0x464db0 top draws mShakeOffsetX/Y = RandRangeFloat(-1,1) twice per
+    // awake 100 Hz tick for data-declared plants (Cherry Bomb / Jalapeno). Rolled by
+    // PlantAnimateRng.TickAnimate on the shared board RNG; PlantActor applies the stored values
+    // as a body draw offset only. Logical X/Y, collision and targeting are never modified.
+    public float PlantShakeOffsetX { get; set; }
+    public float PlantShakeOffsetY { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
@@ -433,6 +439,8 @@ public sealed partial class ActorInstance
         PlantInitializeRateFps = 0f;
         BodyAnimationRateFps = 0f;
         PlantBlink = null;
+        PlantShakeOffsetX = 0f;
+        PlantShakeOffsetY = 0f;
         ArmDropped = false;
         HeadDropped = false;
         ArmDropPending = false;

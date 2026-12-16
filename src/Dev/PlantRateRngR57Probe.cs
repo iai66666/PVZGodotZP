@@ -202,14 +202,22 @@ public partial class PlantRateRngR57Probe : Node2D
         var before = runtime.Rng.Clone();
         var expectedPreRoll = 400 + before.NextBelow(400);
         runtime.Step();
-        Check(label + ": DoBlink pre-roll 400+Rand(400) is the FIRST shared token when countdown reaches 0 (no clip data -> no active overlay)",
+        // r58: these plain species now carry the original anim_blink clip (3 frames, clipRoll 0).
+        // The default AttachBlinkAnim branch starts it deterministically: the only shared-RNG
+        // token on this tick is still the unconditional 400+Rand(400) pre-roll (zero added draws).
+        Check(label + ": DoBlink pre-roll 400+Rand(400) is the ONLY shared token when countdown reaches 0; plain anim_blink starts without a clip draw",
             state.Countdown == expectedPreRoll && state.Countdown is >= 400 and <= 799 &&
-            runtime.Rng.StateHash() == before.StateHash() && state.StartedBlinks == 0 && !state.Active && actor.BlinkLayer is null,
-            $"countdown={state.Countdown} expectedPreRoll={expectedPreRoll} rngEqual={runtime.Rng.StateHash() == before.StateHash()} started={state.StartedBlinks}");
+            runtime.Rng.StateHash() == before.StateHash() && state.StartedBlinks == 1 && state.Active &&
+            state.ActiveAnimation == "anim_blink" && state.ActiveFrames == 3 && state.ActiveDurationTicks == 20,
+            $"countdown={state.Countdown} expectedPreRoll={expectedPreRoll} rngEqual={runtime.Rng.StateHash() == before.StateHash()} started={state.StartedBlinks} active={state.Active} anim={state.ActiveAnimation} frames={state.ActiveFrames}");
         actor.SyncVisualFrame();
-        Check(label + ": presentation keeps the rolled body idle rate and no blink layer after the countdown-only DoBlink",
-            actor.Sprite!.Body?.CurrentAnimation?.Name == "anim_idle" && MathF.Abs(BodyFps(actor) - expectedBodyFps) < 0.001f && actor.BlinkLayer is null,
-            $"anim={actor.Sprite.Body?.CurrentAnimation?.Name} bodyFps={F(BodyFps(actor))} expected={F(expectedBodyFps)}");
+        var blinkLayer = actor.BlinkLayer;
+        Check(label + ": presentation keeps the rolled body idle rate and attaches the real Blink overlay (anim_blink, 15 fps, manual cursor)",
+            actor.Sprite!.Body?.CurrentAnimation?.Name == "anim_idle" && MathF.Abs(BodyFps(actor) - expectedBodyFps) < 0.001f &&
+            blinkLayer is not null && blinkLayer.Name == "Blink" && blinkLayer.GetParent() == actor.Sprite && !blinkLayer.AutoAdvance &&
+            blinkLayer.CurrentAnimation?.Name == "anim_blink" && MathF.Abs(blinkLayer.Speed * actor.Sprite.BodyDefinition!.Fps - 15f) < 0.01f &&
+            blinkLayer.Definition!.Fps > 0f,
+            $"anim={actor.Sprite.Body?.CurrentAnimation?.Name} bodyFps={F(BodyFps(actor))} expected={F(expectedBodyFps)} layer={(blinkLayer is null ? "null" : blinkLayer.CurrentAnimation?.Name)} layerFps={(blinkLayer is null ? 0f : blinkLayer.Speed * blinkLayer.Definition!.Fps)}");
     }
 
     // ------------------------------------------------------------------ P_02 Sunflower

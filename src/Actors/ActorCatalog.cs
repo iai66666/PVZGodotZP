@@ -367,6 +367,12 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} blink delay min/jitter values must be >= 0.");
             if (actor.Reanim is null)
                 errors.Add($"{actor.Id} blink requires a reanim visual.");
+            if (blink.ClipRoll < 0)
+                errors.Add($"{actor.Id} blink clipRoll must be >= 0.");
+            if (blink.AttachTo is not ("body" or "head"))
+                errors.Add($"{actor.Id} blink attachTo must be 'body' or 'head'.");
+            if (string.IsNullOrWhiteSpace(blink.AttachTrack))
+                errors.Add($"{actor.Id} blink attachTrack must not be empty.");
             var totalWeight = 0;
             foreach (var clip in blink.Clips)
             {
@@ -380,6 +386,33 @@ public sealed class ActorCatalog
             }
             if (blink.Clips.Count > 0 && totalWeight <= 0)
                 errors.Add($"{actor.Id} blink clips must sum to a positive weight.");
+            if (blink.Clips.Count > 0 && blink.ClipRoll > 0 && totalWeight != blink.ClipRoll)
+                errors.Add($"{actor.Id} blink clipRoll must equal the sum of clip weights.");
+            if (blink.Clips.Count > 1 && blink.ClipRoll == 0)
+                errors.Add($"{actor.Id} blink clipRoll > 0 is required to choose between multiple clips.");
+            if (blink.Clips.Count == 0 && blink.ClipRoll > 0)
+                errors.Add($"{actor.Id} blink clipRoll requires at least one clip.");
+        }
+        // r58: PlantInitialize switch-tail position jitter and Plant::Animate top-of-tick shake.
+        if (actor.PlantInitializeJitter is { } jitter)
+        {
+            if (actor.Kind != ActorKind.Plant || actor.Reanim is null)
+                errors.Add($"{actor.Id} plantInitializeJitter is only valid for a plant with a reanim visual.");
+            if (jitter.XRandomRange < 0 || jitter.YRandomRange < 0)
+                errors.Add($"{actor.Id} plantInitializeJitter random ranges must be >= 0.");
+            if (jitter.XRandomRange == 0 && jitter.YRandomRange == 0)
+                errors.Add($"{actor.Id} plantInitializeJitter must declare at least one axis draw.");
+            if (!float.IsFinite(jitter.XOffset) || !float.IsFinite(jitter.YOffset))
+                errors.Add($"{actor.Id} plantInitializeJitter offsets must be finite.");
+        }
+        if (actor.PlantAnimateShake is { } shake)
+        {
+            if (actor.Kind != ActorKind.Plant || actor.Reanim is null)
+                errors.Add($"{actor.Id} plantAnimateShake is only valid for a plant with a reanim visual.");
+            if (!float.IsFinite(shake.MinX) || !float.IsFinite(shake.MaxX) ||
+                !float.IsFinite(shake.MinY) || !float.IsFinite(shake.MaxY) ||
+                shake.MaxX <= shake.MinX || shake.MaxY <= shake.MinY)
+                errors.Add($"{actor.Id} plantAnimateShake x/y ranges must be finite with min < max.");
         }
     }
 

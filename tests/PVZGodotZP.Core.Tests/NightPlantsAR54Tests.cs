@@ -154,7 +154,12 @@ public class NightPlantsAR54Tests
         Assert.Empty(host.Produced.Where(p => p.Tick > growTick && p.Tick <= bigTick));
         Assert.Single(host.Cues, c => c == "plantgrow");
         Assert.Single(host.Events, e => e.Type == ActorEventType.StateChanged && e.A == SunProducerComponent.StateBig);
-        Assert.All(host.Suns, s => Assert.True(s.X >= 229f && s.Y >= 306f)); // 30px Sun reanim centre offsets
+        // r58: PlantInitialize switch tail jitter moves the logical Sun-shroom by
+        // Rand(10)-5 on both axes; the sun centre is still mX/mY + 30px (SunCoinRules).
+        Assert.InRange(sun.X, 195f, 204f);
+        Assert.InRange(sun.Y, 272f, 281f);
+        Assert.All(host.Suns, s => Assert.Equal(sun.X + SunCoinRules.SunCenterOffset, s.X));
+        Assert.All(host.Suns, s => Assert.Equal(sun.Y + SunCoinRules.SunCenterOffset, s.Y));
         Assert.Equal(0, sun.Health - 300);
     }
 

@@ -113,6 +113,11 @@ public static class ActorSimulation
         {
             PlantAnimationRates.CompletePlantInitialize(actor, host.Rng);
             PlantBlinkRules.CompletePlantInitialize(actor, host.Rng);
+            // r58: PlantInitialize switch tail (EN 0x45db60 lines 1032-1062 / GOTY
+            // Plant.cpp:372-400): Puff-shroom Rand(10)-5 / Rand(6)-3, Sun-shroom
+            // Rand(10)-5 / Rand(10)-5, X before Y, after the component OnSpawn counters.
+            // Data-driven (ActorDefinition.PlantInitializeJitter); in-play plants only.
+            PlantAnimateRng.ApplyInitializeJitter(actor, host.Rng);
         }
 
         // Original LoadReanim only runs the idle variant roll off-board. Preview/AI-disabled
@@ -213,6 +218,11 @@ public static class ActorSimulation
         // (r57 / R56-A02). It runs for every awake in-play body-reanim plant.
         if (actor.IsPlant)
         {
+            // r58: Plant::Animate 0x464db0 top (GOTY Plant.cpp:3420-3426): the two
+            // RandRangeFloat(-1,1) shake draws happen before eaten countdowns / AnimateNuts /
+            // UpdateBlink. Runs after the component ticks (UpdateAbilities) even when they
+            // killed the plant this tick (DoSpecial -> Die still falls through to Animate).
+            PlantAnimateRng.TickAnimate(actor, host.Rng);
             PlantAnimationRates.TickAnimateNuts(actor, host);
             PlantBlinkRules.Tick(actor, host);
         }
