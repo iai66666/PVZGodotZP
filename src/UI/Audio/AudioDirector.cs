@@ -90,6 +90,12 @@ public partial class AudioDirector : Node
         public List<bool> MusicVolume { get; } = new();
         public List<string> Files { get; } = new();
         public List<float> Pitches { get; } = new();
+        /// <summary>
+        /// r47: true iff this slot's current instance was really started (audible=true ->
+        /// AudioStreamPlayer.Play()). Silent replay (audible=false) slots never start a
+        /// stream and stay false, so their tick schedule is never mistaken for a wall-clock end.
+        /// </summary>
+        public List<bool> Sounded { get; } = new();
 
         /// <summary>Slots present in both legacy lists (external probes may clear Voices+Starts together).</summary>
         public int SlotCount => Math.Min(Voices.Count, Starts.Count);
@@ -99,17 +105,37 @@ public partial class AudioDirector : Node
             while (ExpiresAt.Count <= slot)
             {
                 ExpiresAt.Add(0L); Lifetimes.Add(0); Looping.Add(false); MusicVolume.Add(false);
-                Files.Add(string.Empty); Pitches.Add(1f);
+                Files.Add(string.Empty); Pitches.Add(1f); Sounded.Add(false);
             }
         }
 
-        /// <summary>r46: tick-scheduled liveness; wall-clock audio .Playing is never consulted.</summary>
+        /// <summary>r46: tick-scheduled liveness; wall-clock audio .Playing is never consulted here (the per-request 0x514f70 pass turns a finished real voice into an early ReleaseSlot).</summary>
         public bool IsActive(int slot, int updateCount)
         {
             if (slot < 0 || slot >= SlotCount || slot >= FoleyRules.VoiceLimit) return false;
             if (Starts[slot] == int.MinValue) return false;
             return slot < ExpiresAt.Count &&
                    FoleyRules.IsSlotLive(updateCount, ExpiresAt[slot], slot < Looping.Count && Looping[slot]);
+        }
+
+        /// <summary>r47: whether this slot's current instance was started as real audio (not silent replay).</summary>
+        public bool IsSounded(int slot) => slot >= 0 && slot < Sounded.Count && Sounded[slot];
+
+        /// <summary>
+        /// r47 / R46A-01: original 0x514f70 clears mInstance/mRefCount for a finished
+        /// instance. Drop the slot out of the tick schedule at <paramref name="updateCount"/>
+        /// (same inactive representation as StopFoley), leaving its AudioStreamPlayer node
+        /// allocated for the next free-slot reuse.
+        /// </summary>
+        public void ReleaseSlot(int slot, int updateCount)
+        {
+            if (slot < 0 || slot >= SlotCount || slot >= FoleyRules.VoiceLimit) return;
+            EnsureMetadata(slot);
+            Starts[slot] = int.MinValue;
+            ExpiresAt[slot] = updateCount;
+            Looping[slot] = false;
+            Sounded[slot] = false;
+            MusicVolume[slot] = false;
         }
 
         public int ActiveCount(int updateCount)
@@ -401,6 +427,8 @@ public partial class AudioDirector : Node
     public int LastFoleyLifetimeUpdates { get; private set; }
     public bool LastFoleyLoop { get; private set; }
     public bool LastFoleyAudible { get; private set; }
+    /// <summary>r47: tick-live real voices released by the pre-guard 0x514f70 pass of the last Foley request.</summary>
+    public int LastFoleyReleasedFinished { get; private set; }
     public float LastFoleyVolumeDb { get; private set; }
 
     private AudioStreamPlayer _musicA = null!;
@@ -959,6 +987,11 @@ public partial class AudioDirector : Node
     /// wall-clock AudioStreamPlayer.Playing, so a synchronous fast-forward expires voices
     /// exactly like real-time play. Lifetime = ceil(stream length / pitchScale * 100) ticks;
     /// loop rows stay live until StopFoleyCue (FOLEY_DIGGER -> SodEndTick).
+    /// r47 / R46A-01: before every request's guard (0x514fe0) the core's
+    /// ReleaseFinishedInstances pass (0x514f70) is applied: a slot whose real stream was
+    /// started (audible=true, per-slot Sounded) and has actually stopped (!Playing) is
+    /// cleared even while a frozen pause tick still calls it active. Silent replay
+    /// (audible=false) slots never started a stream and still expire by tick only.
     /// </summary>
     private void PlayFoleyCue(string cue, FoleyCueSpec spec, Mt19937 rng, int updateCount,
         bool audible, FoleyBank bank)
@@ -967,10 +1000,14 @@ public partial class AudioDirector : Node
         var voices = pool.Voices;
         var starts = pool.Starts;
         var slotCount = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+        var releasedFinished = ReleaseFinishedVoices(pool, updateCount);
         var states = new List<FoleyVoiceState>(slotCount);
         for (var i = 0; i < slotCount; i++)
         {
-            states.Add(new FoleyVoiceState(pool.IsActive(i, updateCount), starts[i]));
+            var slotVoice = voices[i];
+            var playing = slotVoice is not null && GodotObject.IsInstanceValid(slotVoice) && slotVoice.Playing;
+            states.Add(new FoleyVoiceState(pool.IsActive(i, updateCount), starts[i],
+                pool.IsSounded(i), playing));
         }
 
         var rngHashBefore = rng.StateHash();
@@ -980,6 +1017,7 @@ public partial class AudioDirector : Node
         LastFoleyRngHashAfter = rng.StateHash();
         LastFoleyCue = cue;
         LastFoleyUpdateCount = updateCount;
+        LastFoleyReleasedFinished = releasedFinished;
         LastFoleyPitchDrawn = attempt.PitchDrawn;
         LastFoleyPitchSemitones = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
         LastFoleyVariantDrawn = attempt.VariantDrawn;
@@ -1053,6 +1091,7 @@ public partial class AudioDirector : Node
         pool.Lifetimes[slot] = lifetimeUpdates;
         pool.Looping[slot] = loop;
         pool.MusicVolume[slot] = spec.UsesMusicVolume;
+        pool.Sounded[slot] = audible;
         pool.Files[slot] = file;
         pool.Pitches[slot] = attempt.PitchDrawn ? attempt.PitchSemitones : 0f;
         LastFoleyExpiresAt = expiresAt;
@@ -1060,6 +1099,29 @@ public partial class AudioDirector : Node
         LastFoleyLoop = loop;
         LastFoleyVolumeDb = volumeDb;
         LastFoleyStarted = true;
+    }
+
+    /// <summary>
+    /// r47 / R46A-01: original PvzpFoley::ReleaseFinishedInstances (0x514f70), run before
+    /// the 10-update guard on every request. Sounded is per slot (not per call) so silent
+    /// replay requests, whose players never started and whose Playing is always false,
+    /// remain on the r46 tick schedule. Only audible-origin instances that really stopped
+    /// are released. Returns how many slots were freed for diagnostics/probes.
+    /// </summary>
+    private static int ReleaseFinishedVoices(FoleyPool pool, int updateCount)
+    {
+        var released = 0;
+        var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+        for (var i = 0; i < count; i++)
+        {
+            var voice = pool.Voices[i];
+            var playing = voice is not null && GodotObject.IsInstanceValid(voice) && voice.Playing;
+            if (!FoleyRules.ShouldReleaseFinished(pool.IsActive(i, updateCount), pool.IsSounded(i), playing))
+                continue;
+            pool.ReleaseSlot(i, updateCount);
+            released++;
+        }
+        return released;
     }
 
     /// <summary>r46: effective per-voice gain for FOLEYFLAGS_USES_MUSIC_VOLUME (local 0x515460).</summary>
@@ -1139,6 +1201,7 @@ public partial class AudioDirector : Node
         {
             if (i < pool.Looping.Count) pool.Looping[i] = false;
             if (i < pool.ExpiresAt.Count) pool.ExpiresAt[i] = expiresAtTick;
+            if (i < pool.Sounded.Count) pool.Sounded[i] = false;
             var voice = pool.Voices[i];
             if (GodotObject.IsInstanceValid(voice))
                 voice.Stop();
@@ -1172,6 +1235,7 @@ public partial class AudioDirector : Node
             pool.MusicVolume.Clear();
             pool.Files.Clear();
             pool.Pitches.Clear();
+            pool.Sounded.Clear();
         }
     }
 

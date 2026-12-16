@@ -26,14 +26,31 @@ namespace PVZGodotZP.Actors;
 ///     inside the 10-tick window.
 ///   * PlayFoleyPitch never sets a per-type gain for flags=0 rows: only the global SFX
 ///     volume applies (USES_MUSIC_VOLUME is not set for these six rows).
+///   * r47 / R46A-01: core 0x515020 calls ReleaseFinishedInstances (0x514f70) BEFORE
+///     HasFoleyPlayedTooRecently (0x514fe0). Every slot with mRefCount != 0 whose real
+///     instance returns IsPlaying() == false is released there and can neither block the
+///     guard nor occupy a voice. This matters after an in-game pause: LevelRuntime's
+///     100 Hz update count is frozen while non-loop SFX players (ProcessMode=Always) play
+///     to their natural end. Silent replay never starts a stream, so it has no wall-clock
+///     end and remains governed by the r46 tick schedule only.
 ///
 /// The original DONT_REPEAT flag is 0 for all six r44 zombie rows (FOLEY 0xB GROAN,
 /// 0xC BRAINS, 0x46 LOW_GROAN, 0x10 ZAMBONI, 0x33 DOLPHIN_APPEARS, 0x3C BALLOONINFLATE),
 /// so every listed file is always a candidate.
 /// </summary>
-/// <param name="Active">Voice slot holds a currently playing instance (mRefCount != 0).</param>
+/// <param name="Active">Tick-scheduled liveness before the per-request release-finished pass (mRefCount != 0 in the r46 100 Hz model).</param>
 /// <param name="StartUpdate">mUpdateCount stored when that voice started (voice slot +0xC).</param>
-public readonly record struct FoleyVoiceState(bool Active, int StartUpdate);
+/// <param name="Sounded">r47: true only when this slot was really started by an audible request (Play()); silent replay slots never start a stream.</param>
+/// <param name="Playing">Current AudioStreamPlayer.Playing for a really sounded slot.</param>
+public readonly record struct FoleyVoiceState(bool Active, int StartUpdate, bool Sounded = false, bool Playing = false)
+{
+    /// <summary>
+    /// r47: effective mRefCount after core 0x515020's pre-guard ReleaseFinishedInstances.
+    /// A tick-live slot is released when its real stream has actually ended; silent replay
+    /// slots (Sounded=false) remain governed by the r46 tick expiry only.
+    /// </summary>
+    public bool RemainsActive => Active && !(Sounded && !Playing);
+}
 
 /// <summary>Outcome of one FoleyRules.Plan call (all RNG draws already applied to the rng).</summary>
 public readonly record struct FoleyAttempt(
@@ -87,6 +104,16 @@ public static class FoleyRules
         looping || updateCount < expiresAtTick;
 
     /// <summary>
+    /// r47 / R46A-01: original core 0x515020 calls ReleaseFinishedInstances (0x514f70)
+    /// before HasFoleyPlayedTooRecently (0x514fe0). Only a tick-live slot that was really
+    /// started (audible=true -> Play()) and whose stream has actually stopped (!Playing)
+    /// is released. Silent replay slots never started a stream (Sounded=false) and stay
+    /// tick-scheduled; a real voice still playing keeps blocking/occupying its slot.
+    /// </summary>
+    public static bool ShouldReleaseFinished(bool tickActive, bool reallySounded, bool playing) =>
+        tickActive && reallySounded && !playing;
+
+    /// <summary>
     /// r46: local PvzpFoley::ApplyMusicVolume (0x515460) for FOLEYFLAGS_USES_MUSIC_VOLUME
     /// rows (only FOLEY_WINMUSIC 0x3B flags 0x08 in the modelled catalog). The original
     /// sets the sample volume to mMusicVolume / mSfxVolume because the SFX channel then
@@ -103,6 +130,8 @@ public static class FoleyRules
     /// <summary>
     /// Local 0x514fe0 HasFoleyPlayedTooRecently: any Active slot of this Foley type whose
     /// signed (updateCount - StartUpdate) is &lt; 10 blocks non-loop playback.
+    /// r47: a real voice that already finished (Sounded &amp;&amp; !Playing) is released first
+    /// by 0x514f70, so RemainsActive is false and it never blocks the guard.
     /// </summary>
     public static bool IsBlockedByGuard(int updateCount, IReadOnlyList<FoleyVoiceState> voices)
     {
@@ -111,7 +140,7 @@ public static class FoleyRules
         for (var i = 0; i < count; i++)
         {
             var voice = voices[i];
-            if (!voice.Active)
+            if (!voice.RemainsActive)
                 continue;
             // 0x514ffc mov esi,[app+0x484]; 0x515002 sub esi,[eax]; 0x515004 cmp esi,0xa; 0x515007 jl
             var delta = unchecked(updateCount - voice.StartUpdate);
@@ -154,7 +183,8 @@ public static class FoleyRules
             pitchDrawn = true;
         }
 
-        // Core 0x515020: ReleaseFinishedInstances (Active == playing) then guard.
+        // Core 0x515020: ReleaseFinishedInstances (0x514f70) then guard (0x514fe0).
+        // RemainsActive already applies that pre-guard release to finished real voices.
         // A guard-blocked request returns before the candidate loop / Rand(N) at 0x515188.
         // FOLEYFLAGS_LOOP rows bypass the guard entirely (0x515057 test byte [ebx+0x30],1).
         if (!loop && IsBlockedByGuard(updateCount, voices))
@@ -167,7 +197,7 @@ public static class FoleyRules
         {
             for (var i = 0; i < existing; i++)
             {
-                if (voices[i].Active)
+                if (voices[i].RemainsActive)
                     return new FoleyAttempt(pitchDrawn, pitch, false, -1, i, true, true);
             }
         }
@@ -176,7 +206,7 @@ public static class FoleyRules
         var slot = -1;
         for (var i = 0; i < existing; i++)
         {
-            if (!voices[i].Active)
+            if (!voices[i].RemainsActive)
             {
                 slot = i;
                 break;
