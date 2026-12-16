@@ -371,6 +371,8 @@ public sealed class ActorCatalog
                 errors.Add($"{actor.Id} blink clipRoll must be >= 0.");
             if (blink.AttachTo is not ("body" or "head"))
                 errors.Add($"{actor.Id} blink attachTo must be 'body' or 'head'.");
+            if (blink.BasePoseFrame < -1)
+                errors.Add($"{actor.Id} blink basePoseFrame must be >= -1 (original mFrameBasePose default -1 = current animation start).");
             if (string.IsNullOrWhiteSpace(blink.AttachTrack))
                 errors.Add($"{actor.Id} blink attachTrack must not be empty.");
             var totalWeight = 0;

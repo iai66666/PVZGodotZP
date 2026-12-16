@@ -101,6 +101,17 @@ public class BlinkClipsR58Tests
         }
         Assert.Equal(400, catalog.Get("P_05").Blink!.ArmedDelayMinTicks);
         Assert.Equal(4000, catalog.Get("P_05").Blink!.ArmedDelayJitterTicks);
+        // r59 (critic R58-A01): the blink overlay's inverse base pose is the host reanim's
+        // original mFrameBasePose. PlantInitialize sets aBodyReanim->mFrameBasePose = 6 only
+        // for Sun-shroom (GOTY Plant.cpp:372-376; EN 0x45db60 switch tail); every other
+        // species keeps the original default -1 = host current animation start frame.
+        Assert.Equal(6, catalog.Get("P_10").Blink!.BasePoseFrame);
+        Assert.All(catalog.Plants.Where(p => p.Blink is not null && p.Id != "P_10"),
+            p => Assert.Equal(-1, p.Blink!.BasePoseFrame));
+        // This fixed frame is presentation-only: it must not add a clip-selection draw or
+        // alter the shared blink clock. P_10 remains the original plain single-clip branch.
+        Assert.Equal(0, catalog.Get("P_10").Blink!.ClipRoll);
+        Assert.Single(catalog.Get("P_10").Blink!.Clips);
     }
 
     [Fact]

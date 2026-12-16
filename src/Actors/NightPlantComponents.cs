@@ -25,7 +25,6 @@ public sealed class GraveConsumeComponent : IActorComponent
 
     private readonly int _landingTicks;
     private readonly int _eatTicks;
-    private readonly bool _nocturnal;
     private readonly string _landingCue;
     private readonly float _eatingSinkOffsetY;
     private readonly string _startParticle;
@@ -42,7 +41,6 @@ public sealed class GraveConsumeComponent : IActorComponent
     {
         _landingTicks = Math.Max(1, definition.GetInt("landingTicks", 60));
         _eatTicks = Math.Max(1, definition.GetInt("eatTicks", 400));
-        _nocturnal = definition.GetBool("nocturnal", false);
         _landingCue = definition.GetString("landingCue", string.Empty);
         _eatingSinkOffsetY = definition.GetFloat("eatingSinkOffsetY", 30f);
         _startParticle = definition.GetString("startParticle", string.Empty);
@@ -68,7 +66,7 @@ public sealed class GraveConsumeComponent : IActorComponent
         actor.CanBeEaten = true;
         actor.State = actor.IsPreview ? -1 : StateLanding;
         actor.StateTimer = _landingTicks;
-        actor.Sleeping = !actor.IsPreview && _nocturnal && !context.IsNight;
+        // r59: actor.Sleeping was set by PlantSleepRules at PlantInitialize (data-driven).
         // GOTY PlantInitialize seed GRAVEBUSTER: in play -> PlayFoley(FOLEY_GRAVEBUSTERCHOMP).
         if (!actor.IsPreview && actor.AiEnabled && _landingCue.Length > 0)
             context.Cue(_landingCue);
@@ -76,12 +74,8 @@ public sealed class GraveConsumeComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_nocturnal && !context.IsNight)
-        {
-            actor.Sleeping = true;
+        if (actor.Sleeping)
             return;
-        }
-        actor.Sleeping = false;
         switch (actor.State)
         {
             case StateLanding:
@@ -126,15 +120,14 @@ public sealed class GraveConsumeComponent : IActorComponent
 /// 7057-7072); at the next eat-reanim timed event WalkerComponent calls ActorSimulation.Charm:
 /// FOLEY_FLOOP, plant Die immediately, zombie StartMindControlled (SOUND_MINDCONTROLLED,
 /// mVelX=0.17, mAnimTicksPerFrame=18), PARTICLE_MIND_CONTROL at zombie+(60,40), renderOrder+1.
-/// Tick only owns nocturnal sleeping (day: Sleeping = true, no charm; a sleeping Hypno is eaten
-/// normally by Walker). The charm parameters live in this component so Walker stays ID-agnostic.
+/// r59: actor.Sleeping is owned by PlantSleepRules.SetSleeping at PlantInitialize/wake (day:
+/// Sleeping = true, no charm; a sleeping Hypno is eaten normally by Walker). This component no
+/// longer mutates the sleep flag; the charm parameters keep Walker ID-agnostic.
 /// </summary>
 public sealed class CharmOnBiteComponent : IActorComponent
 {
-    private readonly bool _nocturnal;
     public CharmOnBiteComponent(ComponentDefinition definition)
     {
-        _nocturnal = definition.GetBool("nocturnal", true);
         CharmCue = definition.GetString("charmCue", "floop");
         ControlCue = definition.GetString("controlCue", "mindcontrolled");
         CharmSpeed = definition.GetFloat("charmSpeed", 0.17f);
@@ -156,12 +149,12 @@ public sealed class CharmOnBiteComponent : IActorComponent
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
-        actor.Sleeping = !actor.IsPreview && _nocturnal && !context.IsNight;
+        // r59: sleeping is owned by PlantSleepRules.SetSleeping; charm checks read actor.Sleeping.
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        actor.Sleeping = _nocturnal && !context.IsNight;
+        // No per-tick sleep mutation: a plant does not re-evaluate StageIsNight every update.
     }
 }
 
@@ -200,7 +193,6 @@ public sealed class IceBlastComponent : IActorComponent
 {
     public const int StateDoingSpecial = 1;
     private readonly int _delayTicks;
-    private readonly bool _nocturnal;
     private readonly int _chillTicks;
     private readonly float _chillSpeedFactor;
     private readonly string _chillCue;
@@ -220,7 +212,6 @@ public sealed class IceBlastComponent : IActorComponent
     public IceBlastComponent(ComponentDefinition definition)
     {
         _delayTicks = Math.Max(1, definition.GetInt("delayTicks", 100));
-        _nocturnal = definition.GetBool("nocturnal", true);
         _chillTicks = Math.Max(1, definition.GetInt("chillTicks", 2000));
         _chillSpeedFactor = Math.Clamp(definition.GetFloat("chillSpeedFactor", 0.4f), 0.05f, 1f);
         _chillCue = definition.GetString("chillCue", "frozen");
@@ -253,22 +244,18 @@ public sealed class IceBlastComponent : IActorComponent
         actor.StateTimer = 0;
         if (actor.IsPreview || !actor.AiEnabled)
             return;
-        var asleep = _nocturnal && !context.IsNight;
-        actor.Sleeping = asleep;
-        if (!asleep)
-        {
-            actor.State = StateDoingSpecial;
-            actor.StateTimer = _delayTicks;
-        }
+        // r59: PlantInitialize's SetSleeping ran before this OnSpawn. Asleep stays in
+        // State 0/StateTimer 0 (UpdateIceShroom's !mIsAsleep gate); awake enters
+        // DOINGSPECIAL immediately with delayTicks, as before.
+        if (actor.Sleeping)
+            return;
+        actor.State = StateDoingSpecial;
+        actor.StateTimer = _delayTicks;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_done)
-            return;
-        var asleep = _nocturnal && !context.IsNight;
-        actor.Sleeping = asleep;
-        if (asleep)
+        if (_done || actor.Sleeping)
             return;
         if (actor.State != StateDoingSpecial)
         {
@@ -332,7 +319,6 @@ public sealed class DoomBlastComponent : IActorComponent
 {
     public const int StateDoingSpecial = 1;
     private readonly int _delayTicks;
-    private readonly bool _nocturnal;
     private readonly float _radiusPixels;
     private readonly int _rowSpan;
     private readonly float _centerOffsetX;
@@ -350,7 +336,6 @@ public sealed class DoomBlastComponent : IActorComponent
     public DoomBlastComponent(ComponentDefinition definition)
     {
         _delayTicks = Math.Max(1, definition.GetInt("delayTicks", 100));
-        _nocturnal = definition.GetBool("nocturnal", true);
         _radiusPixels = Math.Max(1f, definition.GetFloat("radiusPixels", 250f));
         _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 3));
         _centerOffsetX = definition.GetFloat("centerOffsetX", 40f);
@@ -383,16 +368,11 @@ public sealed class DoomBlastComponent : IActorComponent
         // countdown=100, anim_explode and FOLEY_REVERSE_EXPLOSION all happen in the first
         // awake Plant::Update (UpdateDoomShroom). Leaving state/cue to Tick keeps the original
         // cue order (DoPlantingEffects plant_placed first) and the same 100-tick detonation.
-        actor.Sleeping = _nocturnal && !context.IsNight;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_detonated)
-            return;
-        var asleep = _nocturnal && !context.IsNight;
-        actor.Sleeping = asleep;
-        if (asleep)
+        if (_detonated || actor.Sleeping)
             return;
         if (actor.State != StateDoingSpecial)
         {

@@ -138,20 +138,13 @@ public partial class BlinkClipsR58Probe : Node2D
                MathF.Abs(a.Origin.X - b.Origin.X) < eps && MathF.Abs(a.Origin.Y - b.Origin.Y) < eps;
     }
 
-    /// <summary>Same expression as PlantActor.UpdateBlinkLayerPose, re-derived from the real players.</summary>
-    private static Transform2D ExpectedOverlay(PlantActor actor, BlinkDefinition blink)
-    {
-        var sprite = actor.Sprite!;
-        var body = sprite.Body!;
-        if (string.Equals(blink.AttachTo, "head", StringComparison.OrdinalIgnoreCase) && sprite.Head is { } head && head.HasTrack(blink.AttachTrack))
-        {
-            var headDelta = head.GetAttachOverlayTransform(blink.AttachTrack, head.CurrentAnimation?.StartFrame ?? 0);
-            return head.OverlayTransform * headDelta;
-        }
-        return body.HasTrack(blink.AttachTrack)
-            ? body.GetAttachOverlayTransform(blink.AttachTrack, body.CurrentAnimation?.StartFrame ?? 0)
-            : Transform2D.Identity;
-    }
+    /// <summary>
+    /// r59: independent oracle (BlinkPoseR59Oracle) computed from raw track frames, not from
+    /// PlantActor.UpdateBlinkLayerPose or ReanimPlayer.GetAttachOverlayTransform. Original rule:
+    /// Sun-shroom body uses fixed mFrameBasePose=6; every other host uses its current animation start.
+    /// </summary>
+    private static Transform2D ExpectedOverlay(PlantActor actor, BlinkDefinition blink) =>
+        BlinkPoseOracle.ExpectedOverlay(actor, blink).ToGodot();
 
     public override void _Ready()
     {
@@ -348,7 +341,7 @@ public partial class BlinkClipsR58Probe : Node2D
             var act0 = new HashSet<string>(layer.GetVisibleTrackNames(), StringComparer.OrdinalIgnoreCase);
             Check($"{id}: Blink layer draws the asset's frame-0 tracks [{string.Join(",", exp0)}]", exp0.SetEquals(act0), $"actual=[{string.Join(",", act0)}]");
             var expectedOverlay = ExpectedOverlay(actor, blink);
-            Check($"{id}: overlay follows data target {blink.AttachTo}/{blink.AttachTrack} at the host current-animation start frame",
+            Check($"{id}: overlay follows data target {blink.AttachTo}/{blink.AttachTrack} with the original base pose (Sun-shroom fixed 6, others current-animation start)",
                 Approx(layer.OverlayTransform, expectedOverlay), $"actual={layer.OverlayTransform} expected={expectedOverlay}");
             if (string.Equals(blink.AttachTo, "head", StringComparison.OrdinalIgnoreCase) && actor.Sprite.Head is { } attachedHead)
             {

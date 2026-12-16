@@ -258,6 +258,20 @@ public sealed class ActorDefinition
     public PlantBodyRateDefinition? BodyRate { get; set; }
 
     /// <summary>
+    /// r59 / R57-A04: original Plant::IsNocturnal (GOTY Plant.cpp:5081-5094). On a day board
+    /// (StageIsNight false) an in-play nocturnal plant calls SetSleeping(true) inside
+    /// PlantInitialize, after its body rate/blink draws and before component OnSpawn counters.
+    /// On a night board it never sleeps. Per-plant behaviour data, never an actor/legacy/level id.
+    /// </summary>
+    public bool Nocturnal { get; set; }
+
+    /// <summary>
+    /// r59: Plant::SetSleeping animation/RNG contract for a nocturnal plant (GOTY Plant.cpp:533-603;
+    /// local EN FUN_0045e860). Null on day plants and on non-playable definitions without the contract.
+    /// </summary>
+    public PlantSleepDefinition? PlantSleep { get; set; }
+
+    /// <summary>
     /// r58: PlantInitialize switch-tail position jitter (EN 0x45db60 lines 1032-1062 / GOTY
     /// Plant.cpp:372-400). In-play only: X then Y integer draws offset = offset + Rand(range),
     /// applied to the logical spawn position. Null = no jitter (previews never reach this switch).
@@ -1606,6 +1620,18 @@ public sealed class BlinkDefinition
     /// </summary>
     public string AttachTo { get; set; } = "body";
 
+    /// <summary>
+    /// r59: host reanim mFrameBasePose for the attached blink overlay's base-pose inverse
+    /// (Reanimation::GetTrackBasePoseMatrix, Reanimator.cpp:1000-1012: explicit frame when >= 0,
+    /// else the host's current animation start mFrameStart). Original Plant::PlantInitialize
+    /// sets aBodyReanim->mFrameBasePose = 6 only for Sun-shroom (EN 0x45db60 switch tail,
+    /// GOTY Plant.cpp:372-376), so its body-attached blink is based on global frame 6 for both
+    /// SMALL anim_idle[5..16] and BIG anim_bigidle[39..50]/anim_bigsleep[51..62]. Every other
+    /// plant leaves the original default -1 (Potato Mine anim_armed start 20, pea-family head
+    /// reanim anim_head_idle start, etc.). Data-driven: presentation never consults actor ids.
+    /// </summary>
+    public int BasePoseFrame { get; set; } = -1;
+
     /// <summary>Track-name prefix hidden on the body while blinking (original "anim_eye"; Wallnut.json has none).</summary>
     public string HideTrackPrefix { get; set; } = "anim_eye";
 
@@ -1655,6 +1681,41 @@ public sealed class PlantBodyRateDefinition
     public float? OverrideMinFps { get; set; }
     public float? OverrideMaxFps { get; set; }
     public float FixedFps { get; set; }
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// r59 / R57-A04 Plant::SetSleeping data. The sleep reanim (original REANIM_SLEEPING,
+/// reanim/Z.reanim) is spawned at logical (X+ReanimOffsetX, Y+ReanimOffsetY) with
+/// ZIndex+ReanimZOffset, loop animation SleepReanimAnimation, animRate =
+/// RandRangeFloat(ReanimRateMinFps,ReanimRateMaxFps) and mAnimTime =
+/// RandRangeFloat(ReanimStartTimeMin,ReanimStartTimeMax). The body switches to
+/// SleepAnimation while keeping its rolled PlantInitialize rate when HasSleepTrack; otherwise
+/// NoSleepTrackRateFps (1.0) is assigned and the wake roll uses WakeRateMin/Max if the rate
+/// is below WakeRateThresholdFps. Values are per-plant data; code contains no id special cases.
+/// </summary>
+public sealed class PlantSleepDefinition
+{
+    public string SleepAnimation { get; set; } = "anim_sleep";
+    public string IdleAnimation { get; set; } = "anim_idle";
+    /// <summary>Reanim asset stem loaded for the Zzz overlay (original REANIM_SLEEPING = reanim/Z.reanim).</summary>
+    public string SleepReanim { get; set; } = "Z";
+    /// <summary>Animation inside SleepReanim. Z.reanim has no anim_* tracks; loader adds anim_all.</summary>
+    public string SleepReanimAnimation { get; set; } = "anim_all";
+    public float ReanimOffsetX { get; set; } = 50f;
+    public float ReanimOffsetY { get; set; } = 40f;
+    /// <summary>Original AddReanimation(..., mRenderOrder + 2, REANIM_SLEEPING).</summary>
+    public int ReanimZOffset { get; set; } = 2;
+    public float ReanimRateMinFps { get; set; } = 6f;
+    public float ReanimRateMaxFps { get; set; } = 8f;
+    public float ReanimStartTimeMin { get; set; }
+    public float ReanimStartTimeMax { get; set; } = 0.9f;
+    /// <summary>False only for a body without anim_sleep: SetSleeping pins mAnimRate to this.</summary>
+    public bool HasSleepTrack { get; set; } = true;
+    public float NoSleepTrackRateFps { get; set; } = 1f;
+    public float WakeRateThresholdFps { get; set; } = 2f;
+    public float WakeRateMinFps { get; set; } = 10f;
+    public float WakeRateMaxFps { get; set; } = 15f;
     public string Evidence { get; set; } = string.Empty;
 }
 

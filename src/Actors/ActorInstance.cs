@@ -106,6 +106,8 @@ public sealed partial class ActorInstance
     /// completed [EatAnimLastTime, EatAnimTime) interval; -1 = clip just started.</summary>
     public float EatAnimLastTime { get; set; } = -1f;
 
+    /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
+    /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
     public bool Variant { get; set; }
     public bool Vaulted { get; set; }
@@ -345,6 +347,14 @@ public sealed partial class ActorInstance
     // as a body draw offset only. Logical X/Y, collision and targeting are never modified.
     public float PlantShakeOffsetX { get; set; }
     public float PlantShakeOffsetY { get; set; }
+    // r59 / R57-A04: SetSleeping(true)'s two shared-RNG rolls and the absolute origin of its
+    // REANIM_SLEEPING (Z) reanim, captured before any switch-tail position jitter. Sleeping
+    // itself is already the mIsAsleep flag; PlantActor only reads these fields. On wake the
+    // sleep reanim is removed and these four values return to 0.
+    public float SleepAnimationRateFps { get; set; }
+    public float SleepAnimationStartTime { get; set; }
+    public float SleepReanimX { get; set; }
+    public float SleepReanimY { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
@@ -441,6 +451,10 @@ public sealed partial class ActorInstance
         PlantBlink = null;
         PlantShakeOffsetX = 0f;
         PlantShakeOffsetY = 0f;
+        SleepAnimationRateFps = 0f;
+        SleepAnimationStartTime = 0f;
+        SleepReanimX = 0f;
+        SleepReanimY = 0f;
         ArmDropped = false;
         HeadDropped = false;
         ArmDropPending = false;

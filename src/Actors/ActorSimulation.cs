@@ -101,6 +101,13 @@ public static class ActorSimulation
         {
             PlantAnimationRates.BeginPlantInitialize(actor, host.Rng);
             PlantBlinkRules.BeginPlantInitialize(actor, host.Rng);
+            // r59 / R57-A04: PlantInitialize 0x45db60 lines 868-876 / GOTY Plant.cpp:187-188.
+            // For a nocturnal plant on a day board SetSleeping(true) runs HERE, after the
+            // body-rate/blink draws and BEFORE the launch/first-sun counter rolls in OnSpawn
+            // and before the switch tail (rate/blink overrides, Puff/Sun jitter). Its two
+            // shared floats are the REANIM_SLEEPING rate 6..8 and start time 0..0.9. Night
+            // boards take no branch and keep their previous RNG stream exactly.
+            PlantSleepRules.BeginPlantInitialize(actor, host);
         }
 
         foreach (var component in created)

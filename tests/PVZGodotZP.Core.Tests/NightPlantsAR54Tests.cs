@@ -305,7 +305,7 @@ public class NightPlantsAR54Tests
     }
 
     [Fact]
-    public void NightOnlyPlants_SleepInDay_FreezeTimers_AndWakeAtNight()
+    public void NightOnlyPlants_SleepInDay_FreezeTimers_NoStageAutoWake_ExplicitWakeResumes()
     {
         var catalog = Catalog;
         var host = new R54Host(99u) { IsNight = false };
@@ -324,6 +324,19 @@ public class NightPlantsAR54Tests
         Assert.Empty(host.RowAreaSpecs);
         Assert.Empty(host.Projectiles);
         host.IsNight = true;
+        Step(host, sun, fume, scaredy);
+        // r59 / R57-A04: GOTY SetSleeping is called by PlantInitialize (day) and the Coffee Bean
+        // wake counter / upgrade paths, never from a per-tick StageIsNight re-evaluation.
+        // StageIsNight is constant for a board, so flipping the test host alone must not wake.
+        Assert.True(sun.Sleeping && fume.Sleeping && scaredy.Sleeping);
+        Assert.Empty(host.Produced);
+        // The terminal SetSleeping(false): all three body rates are already >= 2 fps, so the
+        // GOTY:600 conditional 10..15 roll is skipped and the shared RNG stays untouched.
+        var wakeHash = host.Rng.StateHash();
+        Assert.True(PlantSleepRules.SetSleeping(sun, false, host));
+        Assert.True(PlantSleepRules.SetSleeping(fume, false, host));
+        Assert.True(PlantSleepRules.SetSleeping(scaredy, false, host));
+        Assert.Equal(wakeHash, host.Rng.StateHash());
         Step(host, sun, fume, scaredy);
         Assert.False(sun.Sleeping || fume.Sleeping || scaredy.Sleeping);
         for (var i = 0; i < 1500 && host.Produced.Count == 0; i++)

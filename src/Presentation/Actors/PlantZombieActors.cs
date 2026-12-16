@@ -11,6 +11,12 @@ namespace PVZGodotZP.Presentation.Actors;
 public sealed partial class PlantActor : Actor
 {
     private bool _sleeping;
+    // r59 / R57-A04: Plant::SetSleeping sleeping reanim (source REANIM_SLEEPING = reanim/Z.reanim).
+    // A separately drawn Zzz overlay at the State-captured absolute origin; advanced once per
+    // 100 Hz simulation tick at State.SleepAnimationRateFps, starting at mAnimTime roll 0..0.9.
+    private ReanimPlayer? _sleepPlayer;
+    private bool _sleepReanimUnavailable;
+    private float _restoreIdleNormalized = -1f;
     // r39 generic proximity mine presentation (buried idle → rise@18fps → armed@12..15fps + glow).
     private int _mineVisualState = -1;
     private ReanimPlayer? _glowPlayer;
@@ -55,6 +61,10 @@ public sealed partial class PlantActor : Actor
     protected override void OnBound()
     {
         _highlighted = false;
+        _sleeping = false;
+        _sleepPlayer = null;
+        _sleepReanimUnavailable = false;
+        _restoreIdleNormalized = -1f;
         _fuseAnimationStarted = false;
         _healthStageInitialized = false;
         _healthStage = null;
@@ -77,9 +87,19 @@ public sealed partial class PlantActor : Actor
             StartFuseAnimation(fuse);
             return;
         }
+        // r59: a daytime nocturnal plant is already asleep at bind: PlantInitialize's
+        // SetSleeping(true) switched the body to anim_sleep at the rolled rate and created
+        // the Zzz reanim before the first rendered frame. Never flash anim_idle on bind.
+        if (State.Sleeping)
+        {
+            ApplySleepingVisual();
+        }
+        else
+        {
         // r57: the first bound frame already reads the PlantInitialize body rate (generic 10..15 /
         // pea override 15..20 / mine fixed 12) instead of flashing definition fps 12.
         PlayPlantIdle();
+        }
         // Actor state/components were initialized before Bind (SunProducer.OnSpawn sets SMALL),
         // so Plant::DrawShadow's small .5 multiplier must already be live on the very first
         // presented frame, even if the caller freezes the actor before its first SyncVisualFrame.
@@ -127,6 +147,9 @@ public sealed partial class PlantActor : Actor
             State.Phase is ActorPhase.Dying or ActorPhase.Dead)
         {
             EndBlinkLayer();
+            EndSleepReanimation();
+            _sleeping = false;
+            _restoreIdleNormalized = -1f;
             EndMineGlow();
             _mineVisualState = -1;
             Sprite.SetShadowVisible(false);
@@ -168,13 +191,13 @@ public sealed partial class PlantActor : Actor
 
         if (State.Sleeping)
         {
-            if (!Sprite.PlayBody("anim_sleep", true, force: !_sleeping))
-                Sprite.PlayIdle();
-            _sleeping = true;
+            // r59: original SetSleeping(true) switches TrackExists(anim_sleep) to the sleep
+            // clip while keeping the rolled body mAnimRate; no anim_sleep track pins rate 1.
+            ApplySleepingVisual();
             return;
         }
-
-        _sleeping = false;
+        if (_sleeping)
+            LeaveSleepingVisual();
         // r39: state-driven plant mechanics are data-only. No LegacyId / actor-id switches:
         //   - proximityMine: buried idle → anim_rise@18fps (one-shot) → anim_armed@12..15fps + glow
         //     (all names/rates/particles are the component's params in actors.json).
@@ -307,7 +330,13 @@ public sealed partial class PlantActor : Actor
             }
             else
             {
-                body.SeekFramePosition(0f);
+                // A wake transition restores the preserved normalized mAnimTime (SetSleeping(false));
+                // every other state entry starts its clip at frame 0 as before.
+                var restore = _restoreIdleNormalized;
+                var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+                body.SeekFramePosition(restore >= 0f ? restore * Math.Max(0, frames - 1) : 0f);
+                if (restore >= 0f)
+                    _restoreIdleNormalized = -1f;
             }
         }
         else if (Math.Abs(body.Speed - fixedSpeed) > 0.0001f)
@@ -466,6 +495,14 @@ public sealed partial class PlantActor : Actor
         }
         _idleSpeed = fps / baseFps;
         Sprite.PlayIdle(_idleSpeed);
+        // SetSleeping(false) preserves the body mAnimTime across the anim_sleep -> anim_idle
+        // frame switch (GOTY Plant.cpp:592-598). Apply it once on the first awake sync.
+        if (_restoreIdleNormalized >= 0f && Sprite.Body is { CurrentAnimation: { } idleAnim } body &&
+            string.Equals(idleAnim.Name, Sprite.Visual?.BodyIdle, StringComparison.OrdinalIgnoreCase))
+        {
+            body.SeekFramePosition(_restoreIdleNormalized * Math.Max(0, idleAnim.FrameCount - 1));
+            _restoreIdleNormalized = -1f;
+        }
     }
 
     /// <summary>Register cracked stage images (not in Wallnut.json's stock images map) on the shared body definition.</summary>
@@ -642,6 +679,12 @@ public sealed partial class PlantActor : Actor
     /// </summary>
     protected override void OnSimulationTick()
     {
+        // r59: the REANIM_SLEEPING Z reanim is a non-attached effect updated once per 100 Hz
+        // plant update (Reanimation::Update). Drive it from the fixed tick, not render delta;
+        // speed is the shared-RNG rolled 6..8 fps and the start frame is the rolled 0..0.9 time.
+        if (_sleepPlayer is not null && GodotObject.IsInstanceValid(_sleepPlayer) &&
+            State.Sleeping && State.IsAlive && !State.IsPreview)
+            _sleepPlayer.Advance(0.01f);
         // Plant::UpdateReanim 0x463920 calls Reanimation::Update 0x471BC0 exactly once at the
         // end of every plant tick. State clips (Chomper anim_bite/anim_chew/anim_swallow) are
         // seek/advance-driven on this 100Hz clock, not on render delta, so 30/60/144 FPS and
@@ -734,20 +777,35 @@ public sealed partial class PlantActor : Actor
         // anim_face (or anim_idle fallback for one-layer plants such as Sunflower/Lilypad)
         // carries the blink. Pea family = the head reanimation attached at body anim_stem; its
         // anim_face is then mapped through the head layer's already-composed body overlay.
-        // Reanimation::GetAttachmentOverlayMatrix uses the host's CURRENT animation start as
-        // its base pose (mFrameBasePose == -1 -> mFrameStart): Potato Mine armed anim_armed
-        // 20..30 and Sun-shroom anim_bigidle must therefore use their own start frame.
+        // Reanimation::GetAttachmentOverlayMatrix (Reanimator.cpp:1000-1038) inverts the host
+        // base pose: explicit mFrameBasePose when set, else the CURRENT animation start.
         var host = _blinkAttachToHead ? Sprite.Head : body;
         if (host is null || !host.HasTrack(_blinkAttachTrack))
         {
             _blinkPlayer.OverlayTransform = Transform2D.Identity;
+            _blinkPlayer.Position = host?.Position ?? Vector2.Zero;
             return;
         }
-        var baseFrame = host.CurrentAnimation?.StartFrame ?? 0;
+        // r59: Reanimation::GetTrackBasePoseMatrix (Reanimator.cpp:1000-1012) uses an explicit
+        // mFrameBasePose when it is >= 0, otherwise the host's current animation start mFrameStart.
+        // Original PlantInitialize only Sun-shroom sets aBodyReanim->mFrameBasePose = 6
+        // (GOTY Plant.cpp:372-376; EN 0x45db60 switch tail). That fixed frame is what scales the
+        // small blink cel (anim_blink[1..3], sx~0.35) up onto the BIG anim_bigidle[39..50] face;
+        // using anim_bigidle's start 39 as the base left it at ~1.0x and misplaced. Potato Mine
+        // (-1 -> anim_armed start 20) and pea-family head hosts (-1 -> head idle start) stay on
+        // their original current-animation-start base. Data-driven via BlinkDefinition.BasePoseFrame.
+        var baseFrame = _blinkDefinition?.BasePoseFrame >= 0
+            ? _blinkDefinition.BasePoseFrame
+            : host.CurrentAnimation?.StartFrame ?? 0;
         var overlay = host.GetAttachOverlayTransform(_blinkAttachTrack, baseFrame);
         if (_blinkAttachToHead)
             overlay = host.OverlayTransform * overlay;
         _blinkPlayer.OverlayTransform = overlay;
+        // Plant::Draw adds mShakeOffsetX/Y to the body's graphics translation before drawing
+        // the body and its attachments (GOTY :4025-4026,4043). The blink player is a sibling of
+        // the host player, so mirror the host node offset (body-host blinks follow the shake;
+        // head hosts keep their own position, unchanged from r58).
+        _blinkPlayer.Position = host.Position;
     }
 
     private void HideBlinkPrefix(string prefix)
@@ -783,6 +841,165 @@ public sealed partial class PlantActor : Actor
         }
         _blinkLayerAnimation = string.Empty;
     }
+
+
+    // ------------------------------------------------------------ r59 / R57-A04 sleeping
+
+    private static float BodyNormalizedTime(ReanimPlayer? body)
+    {
+        if (body?.CurrentAnimation is not { } anim || anim.FrameCount <= 1)
+            return 0f;
+        return Mathf.Clamp(body.Cursor / (anim.FrameCount - 1f), 0f, 0.999999f);
+    }
+
+    /// <summary>
+    /// Plant::SetSleeping(true) body part (GOTY Plant.cpp:566-585 / EN FUN_0045e860 lines 1277-1295):
+    /// if the body has anim_sleep, StartBlend(20) and switch frames while keeping mAnimTime and
+    /// the rolled mAnimRate; otherwise keep the frames and pin mAnimRate to 1.0. EndBlink is
+    /// reflected by dropping our overlay when asleep. Presentation only reads simulation state.
+    /// </summary>
+    private void ApplySleepingVisual()
+    {
+        var sprite = Sprite;
+        if (sprite is null)
+            return;
+        var sleep = State.Definition.PlantSleep;
+        var target = string.IsNullOrWhiteSpace(sleep?.SleepAnimation) ? "anim_sleep" : sleep!.SleepAnimation;
+        var baseFps = MathF.Max(0.001f, sprite.BodyDefinition?.Fps ?? 12f);
+        var fps = State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps;
+        var speed = fps / baseFps;
+        if (!_sleeping)
+        {
+            _restoreIdleNormalized = -1f;
+            // Plant::SetSleeping(true) -> EndBlink(): remove the attached eye overlay now; the
+            // countdown itself stays frozen through UpdateBlink's mIsAsleep early return.
+            EndBlinkLayer();
+            var normalized = BodyNormalizedTime(sprite.Body);
+            var switched = sprite.Body is not null &&
+                !string.Equals(sprite.Body.CurrentAnimation?.Name, target, StringComparison.OrdinalIgnoreCase);
+            if (switched)
+                sprite.Body!.StartBlend(20); // SetSleeping: StartBlend(20) then SetFramesForLayer
+            var useSleepTrack = sleep is null || sleep.HasSleepTrack;
+            if (useSleepTrack && sprite.PlayBody(target, true, speed, force: switched))
+            {
+                if (sprite.Body is { CurrentAnimation: { } sleepAnim } body && switched)
+                    body.SeekFramePosition(normalized * Math.Max(0, sleepAnim.FrameCount - 1));
+            }
+            else
+            {
+                // No anim_sleep track: SetSleeping leaves the frames alone and sets mAnimRate=1.0.
+                // PlayPlantIdle reads State.BodyAnimationRateFps (1.0 from the data contract).
+                PlayPlantIdle();
+            }
+            _sleeping = true;
+        }
+        else if (sprite.Body is { } current)
+        {
+            if (MathF.Abs(current.Speed - speed) > 0.0001f && string.Equals(
+                    current.CurrentAnimation?.Name, target, StringComparison.OrdinalIgnoreCase))
+                current.Speed = speed;
+        }
+        ApplySleepReanimation(sleep);
+    }
+
+    /// <summary>
+    /// Plant::SetSleeping(false) body part: remove the Zzz reanim and StartBlend(20) back to
+    /// anim_idle at the preserved mAnimTime. The actual idle body selection runs on the same
+    /// frame through PlayPlantIdle/ApplyStateAnimation using State.BodyAnimationRateFps (which
+    /// PlantSleepRules may have re-rolled 10..15 when the old rate was below 2).
+    /// </summary>
+    private void LeaveSleepingVisual()
+    {
+        var normalized = BodyNormalizedTime(Sprite?.Body);
+        EndSleepReanimation();
+        _sleeping = false;
+        if (State.Definition.PlantSleep is not null && Sprite?.Body is { } body)
+        {
+            body.StartBlend(20); // SetSleeping(false): StartBlend(20), SetFramesForLayer(anim_idle)
+            _restoreIdleNormalized = normalized;
+        }
+    }
+
+    private void ApplySleepReanimation(PlantSleepDefinition? sleep)
+    {
+        if (Sprite is null || State.IsPreview || !State.IsAlive || !State.Sleeping ||
+            State.SleepAnimationRateFps <= 0f || string.IsNullOrWhiteSpace(sleep?.SleepReanim))
+        {
+            EndSleepReanimation();
+            return;
+        }
+        if (_sleepPlayer is null)
+        {
+            if (_sleepReanimUnavailable)
+                return;
+            ReanimDefinition? definition = null;
+            try
+            {
+                definition = Assets?.LoadDefinition(sleep.SleepReanim);
+            }
+            catch (Exception exception)
+            {
+                _sleepReanimUnavailable = true;
+                GD.PushWarning($"PLANT sleep reanim '{sleep.SleepReanim}' unavailable for {State.ActorId.Value}: {exception.Message}");
+                return;
+            }
+            if (definition is null)
+            {
+                _sleepReanimUnavailable = true;
+                return;
+            }
+            var animation = string.IsNullOrWhiteSpace(sleep.SleepReanimAnimation) ? "anim_all" : sleep.SleepReanimAnimation;
+            if (definition.FindAnimation(animation) is null)
+                animation = definition.FirstAnimation?.Name ?? string.Empty;
+            if (string.IsNullOrEmpty(animation) || definition.FindAnimation(animation) is null)
+            {
+                _sleepReanimUnavailable = true;
+                return;
+            }
+            var player = new ReanimPlayer
+            {
+                Name = "SleepReanimation",
+                ZIndex = sleep.ReanimZOffset,
+                AutoAdvance = false,
+            };
+            player.Configure(definition, animation, loop: true,
+                speed: State.SleepAnimationRateFps / MathF.Max(0.001f, definition.Fps));
+            player.AutoAdvance = false;
+            var frames = Math.Max(1, player.CurrentAnimation?.FrameCount ?? 1);
+            var start = Mathf.Clamp(State.SleepAnimationStartTime, 0f, 0.999999f);
+            player.SeekFramePosition(start * Math.Max(0, frames - 1));
+            AddChild(player);
+            _sleepPlayer = player;
+        }
+        var def = _sleepPlayer.Definition;
+        if (def is not null)
+        {
+            var want = State.SleepAnimationRateFps / MathF.Max(0.001f, def.Fps);
+            if (MathF.Abs(_sleepPlayer.Speed - want) > 0.0001f)
+                _sleepPlayer.Speed = want;
+        }
+        // Reanimation::AddReanimation used mRenderOrder+2 at the SetSleeping position. The
+        // actor root is at the final logical State.X/Y (which includes Puff/Sun jitter rolled
+        // after SetSleeping); the stored absolute origin keeps the Zzz where the source put it.
+        _sleepPlayer.Position = new Vector2(State.SleepReanimX - State.X, State.SleepReanimY - State.Y);
+    }
+
+    private void EndSleepReanimation()
+    {
+        if (_sleepPlayer is null)
+            return;
+        if (GodotObject.IsInstanceValid(_sleepPlayer))
+        {
+            _sleepPlayer.GetParent()?.RemoveChild(_sleepPlayer);
+            _sleepPlayer.QueueFree();
+        }
+        _sleepPlayer = null;
+    }
+
+    /// <summary>Acceptance view: the REANIM_SLEEPING Zzz overlay player (null when awake/unsupported).</summary>
+    public ReanimPlayer? SleepReanimation => _sleepPlayer;
+    /// <summary>Acceptance view: the body currently shows anim_sleep at the rolled rate.</summary>
+    public bool IsSleepingBody => _sleeping;
 
     /// <summary>Acceptance view: the currently attached blink overlay player, or null when not blinking.</summary>
     public ReanimPlayer? BlinkLayer => _blinkPlayer;

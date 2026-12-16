@@ -83,7 +83,6 @@ public sealed class ShooterComponent : IActorComponent
     private readonly ProjectileDefinition _projectile;
     private readonly ShootDefinition? _shoot;
     private readonly int _burstCount;
-    private readonly bool _nocturnal;
     // Local 1.0.0.1051: Plant::PlantInitialize 0x45DCB9..0x45DCE7 copies mLaunchRate from
     // the plant definition table at 0x69F2B0 (entry size 36, field +0x1C); entry 0
     // (PEASHOOTER) holds 0x96 = 150. Its +0x18 flag is 1, so Plant::Update calls
@@ -110,7 +109,6 @@ public sealed class ShooterComponent : IActorComponent
         _projectile = catalog.GetProjectile(actor.Projectile);
         _shoot = actor.Shoot;
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
-        _nocturnal = definition.GetBool("nocturnal", false);
         _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
         _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
         _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
@@ -147,13 +145,11 @@ public sealed class ShooterComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_nocturnal && !context.IsNight)
-        {
-            actor.Sleeping = true;
+        // r59: Plant::UpdateAbilities returns early while mIsAsleep. The sleeping flag is
+        // owned by PlantSleepRules (SetSleeping at PlantInitialize / wake), not re-derived
+        // from the stage each tick; nothing wakes on its own on a fixed-stage board.
+        if (actor.Sleeping)
             return;
-        }
-
-        actor.Sleeping = false;
 
         if (_shoot is null)
         {
@@ -321,7 +317,6 @@ public sealed class SunProducerComponent : IActorComponent
     private readonly int _grownValue;
     private readonly int _growthTicks;
     private readonly int _growAnimationTicks;
-    private readonly bool _nocturnal;
     private readonly string _growCue;
     private readonly float _sunOffsetX;
     private readonly float _sunOffsetY;
@@ -346,7 +341,6 @@ public sealed class SunProducerComponent : IActorComponent
         _grownValue = definition.GetInt("grownSunValue", _value);
         _growthTicks = Math.Max(0, definition.GetInt("growthTicks", 0));
         _growAnimationTicks = Math.Max(1, definition.GetInt("growAnimationTicks", 100));
-        _nocturnal = definition.GetBool("nocturnal", false);
         _growCue = definition.GetString("growCue", string.Empty);
         _sunOffsetX = definition.GetFloat("sunOffsetX", SunCoinRules.SunCenterOffset);
         _sunOffsetY = definition.GetFloat("sunOffsetY", SunCoinRules.SunCenterOffset);
@@ -369,13 +363,9 @@ public sealed class SunProducerComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_nocturnal)
-        {
-            var asleep = !context.IsNight;
-            actor.Sleeping = asleep;
-            if (asleep)
-                return;
-        }
+        // r59: mIsAsleep early return before UpdateSunShroom / UpdateProductionPlant.
+        if (actor.Sleeping)
+            return;
 
         if (_growthTicks > 0)
         {
@@ -1609,7 +1599,6 @@ public sealed class RowAreaAttackComponent : IActorComponent
 {
     private readonly ShootDefinition? _shoot;
     private readonly int _burstCount;
-    private readonly bool _nocturnal;
     private readonly int _launchRate;
     private readonly int _launchResetJitter;
     private readonly int _secondaryLaunchCounter;
@@ -1627,7 +1616,6 @@ public sealed class RowAreaAttackComponent : IActorComponent
     {
         _shoot = actor.Shoot;
         _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
-        _nocturnal = definition.GetBool("nocturnal", false);
         _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
         _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
         _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
@@ -1669,13 +1657,8 @@ public sealed class RowAreaAttackComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_nocturnal)
-        {
-            var asleep = !context.IsNight;
-            actor.Sleeping = asleep;
-            if (asleep)
-                return;
-        }
+        if (actor.Sleeping)
+            return;
         if (_shoot is null)
             return;
 
@@ -1771,7 +1754,6 @@ public sealed class ThreatHideComponent : IActorComponent
     public const int StateScared = 2;
     public const int StateRaising = 3;
 
-    private readonly bool _nocturnal;
     private readonly float _centerOffsetX;
     private readonly float _centerOffsetY;
     private readonly float _radiusPixels;
@@ -1785,7 +1767,6 @@ public sealed class ThreatHideComponent : IActorComponent
     public ThreatHideComponent(ComponentDefinition definition, ActorDefinition actor)
     {
         _ = actor;
-        _nocturnal = definition.GetBool("nocturnal", false);
         _centerOffsetX = definition.GetFloat("centerOffsetX", 0f);
         _centerOffsetY = definition.GetFloat("centerOffsetY", 20f);
         _radiusPixels = Math.Max(0.01f, definition.GetFloat("radiusPixels", 120f));
@@ -1813,13 +1794,10 @@ public sealed class ThreatHideComponent : IActorComponent
 
     public void Tick(ActorInstance actor, ActorContext context)
     {
-        if (_nocturnal)
-        {
-            var asleep = !context.IsNight;
-            actor.Sleeping = asleep;
-            if (asleep)
-                return;
-        }
+        // r59: sleeping Scaredy-shroom never sees threats or runs UpdateScaredyShroom;
+        // plant.Sleeping is set/cleared only by PlantSleepRules.SetSleeping.
+        if (actor.Sleeping)
+            return;
         // UpdateScaredyShroom: if (mShootingCounter > 0) return; — including the post-fire
         // tail during which the shooter keeps ShotActive true (holdShotAfterRelease).
         if (actor.ShotActive)
