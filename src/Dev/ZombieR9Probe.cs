@@ -59,8 +59,11 @@ public partial class ZombieR9Probe : Node2D
         }
         Check(chompLists[30].SequenceEqual(chompLists[60]) && chompLists[30].SequenceEqual(chompLists[144]),
             "chomp relative ticks differ across 30/60/144");
-        Check(chompLists[30].SequenceEqual(new[] { 16, 76, 127, 187, 238, 298 }),
-            $"chomp ticks [{string.Join(",", chompLists[30])}] != [16,76,127,187,238,298]");
+        // r57: the shared-RNG PlantInitialize rate+blink draws shift this seed's zombie entry to
+        // tick 7; the plant is eaten at tick 304, one tick before the sixth reanim beat (305).
+        // Beat spacing is unchanged: five chomp timers within the plant's life.
+        Check(chompLists[30].SequenceEqual(new[] { 16, 76, 127, 187, 238 }),
+            $"chomp ticks [{string.Join(",", chompLists[30])}] != [16,76,127,187,238]");
 
         RunFreeze(library, catalog);
 

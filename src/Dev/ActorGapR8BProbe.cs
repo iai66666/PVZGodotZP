@@ -116,7 +116,7 @@ public partial class ActorGapR8BProbe : Node2D
                     firstLaunchSeen = true;
                     firstLaunchTick = simulationTick;
                     firstLaunchFrame = frame;
-                    Check(firstLaunchTick == 144, $"{fps}fps first launch tick {firstLaunchTick} != 144 (Rand(151)=144, tick 144 decrements to 0)");
+                    Check(firstLaunchTick == 109, $"{fps}fps first launch tick {firstLaunchTick} != 109 (r57 order: rate, blink 400+Rand(400), then Rand(151)=109, override; tick 109 decrements to 0)");
                     Check(actor.State.AttackCooldown == new Mt19937AfterOne(seed).FirstReset,
                         $"{fps}fps reset at first launch is {actor.State.AttackCooldown}, expected {new Mt19937AfterOne(seed).FirstReset}");
                     Check(head.CurrentAnimation?.Name == shoot.Animation, $"{fps}fps head not in anim_shooting at launch (got {head.CurrentAnimation?.Name})");
@@ -182,7 +182,7 @@ public partial class ActorGapR8BProbe : Node2D
                 head.Advance((float)dt);
         }
 
-        var expectedShots = new long[] { 178, 322, 459, 597, 736, 875 };
+        var expectedShots = new long[] { 143, 282, 421, 567, 710, 858 };
         Check(shotTicks.SequenceEqual(expectedShots), $"{fps}fps shot ticks [{Join(shotTicks)}] != [{Join(expectedShots)}]");
         for (var i = 1; i < shotTicks.Count; i++)
             Check(shotTicks[i] - shotTicks[i - 1] is >= 136 and <= 150,
@@ -345,7 +345,12 @@ public partial class ActorGapR8BProbe : Node2D
         public Mt19937AfterOne(uint seed)
         {
             var rng = new Mt19937(seed);
-            rng.NextBelow(151);
+            // r57 PlantInitialize order: generic body rate, generic blink 400+Rand(400),
+            // launch counter Rand(151), pea-family override 15..20; then UpdateShooter's reset.
+            _ = rng.NextFloatRange(5f);
+            _ = 400 + rng.NextBelow(400);
+            _ = rng.NextBelow(151);
+            _ = rng.NextFloatRange(5f);
             FirstReset = 150 - rng.NextBelow(15);
         }
         public int FirstReset { get; }

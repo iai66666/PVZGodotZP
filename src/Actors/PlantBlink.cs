@@ -5,19 +5,27 @@ using PVZGodotZP.Core;
 namespace PVZGodotZP.Actors;
 
 /// <summary>
-/// Pure 100 Hz idle-blink scheduler for the original nut-family blink.
-/// Evidence: Plant::UpdateBlink (GOTY Plant.cpp:3067-3089), Plant::DoBlink (GOTY :3015-3050;
-/// EN 1.0.0.1051 0x464230 / ghidra_s1314_plant2.txt:228-269), Plant::AttachBlinkAnim
-/// (EN FUN_00463f30 / ghidra_s1314_plants.txt:4045-4158):
-///  - initial countdown = 1000 + Rand(1000) ticks (Wall-nut PlantInitialize; 10..19.99 s);
-///  - every tick: active blink advances; countdown-- until 0 → DoBlink;
-///  - DoBlink draws 400 + Rand(400) into the countdown, then (nut family) overrides it with
-///    1000 + Rand(1000), then rolls hit = Rand(10): hit 0 → anim_blink_twitch (if the clip
-///    exists in the body reanim), 1..6 → anim_blink_twice, 7..9 → anim_blink_thrice;
-///  - the blink clip plays once at 15 fps with the full last frame
-///    (PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD → ceil(frames*100/15) ticks) and then ends.
-/// The local Mt19937 stream is seeded by the actor handle so presentation never perturbs the
-/// shared wave RNG. No actor, legacy or level id is consulted: the data block drives all.
+/// Simulation-owned 100 Hz idle-blink clock and countdown (r24-blink, moved to the shared board
+/// RNG in r57 / R56-A02). The state is created in ActorSimulation.Spawn for every in-play
+/// plant with a body reanim (never for previews) and advanced in ActorSimulation.Step after
+/// AnimateNuts, so headless, replayed and visual-bound runs consume the same tokens. PlantActor
+/// only reads Active/ActiveAnimation/ActiveFrames/ActiveElapsedTicks to draw the overlay.
+///
+/// Original call points (EN 1.0.0.1051 / GOTY Plant.cpp):
+///  - PlantInitialize (0x45db60; ghidra_r21_plantall.txt:865-866, GOTY :184): every body-reanim
+///    plant mBlinkCountdown = 400 + Rand(400), before the launch-counter roll;
+///  - the PlantInitialize switch re-rolls 1000 + Rand(1000) for the nut family (WALLNUT,
+///    TALLNUT, EXPLODE_O_NUT, GIANT_WALLNUT; local 1164-1165, GOTY :289-305); the data field
+///    InitialOverride* selects it;
+///  - UpdateBlink (0x464410, GOTY :3067-3089): an active clip advances/ends first; sleeping
+///    freezes the countdown; awake countdown--; at zero DoBlink/0x464230 (GOTY :3015-3050):
+///    mBlinkCountdown = 400 + Rand(400) UNCONDITIONALLY, then the shooting / armed-mine guards
+///    may return; EndBlink; nut-family second roll 1000 + Rand(1000); AttachBlinkAnim's
+///    weighted Rand(10) clip pick (twitch 1, twice 6, thrice 3);
+///  - UpdatePotato rise-complete (0x45fc70, GOTY :1178): armed sets 400 + Rand(4000).
+///
+/// The old handle-hash local Mt19937 stream is gone: every draw uses the host's shared board RNG
+/// at the step tick. No actor, legacy or level id is consulted: the data block drives all.
 /// </summary>
 public sealed class PlantBlinkState
 {
@@ -29,42 +37,29 @@ public sealed class PlantBlinkState
     }
 
     private readonly BlinkDefinition _definition;
-    private readonly Mt19937 _rng;
     private readonly List<Clip> _clips = new();
     private readonly int _totalWeight;
 
-    /// <param name="definition">Blink data from actors.json.</param>
-    /// <param name="seed">Local deterministic seed (actor handle derived).</param>
-    /// <param name="clipFrameCounts">Frame counts of the clips resolved from the body reanim definition
-    /// (null = accept every declared clip with 1 frame; used by data-only tests).</param>
-    public PlantBlinkState(BlinkDefinition definition, uint seed,
-        IReadOnlyDictionary<string, int>? clipFrameCounts = null)
+    /// <param name="definition">Blink data from actors.json (countdown contract, optional clips).</param>
+    public PlantBlinkState(BlinkDefinition definition)
     {
         _definition = definition ?? throw new ArgumentNullException(nameof(definition));
-        _rng = new Mt19937(seed);
         foreach (var clip in definition.Clips)
         {
             if (string.IsNullOrWhiteSpace(clip.Animation) || clip.Weight <= 0)
                 continue;
-            int frames;
-            if (clipFrameCounts is not null)
+            _clips.Add(new Clip
             {
-                // Original: TrackExists(anim_blink_twitch) / TrackExists(aTrackToPlay).
-                if (!clipFrameCounts.TryGetValue(clip.Animation, out frames) || frames <= 0)
-                    continue;
-            }
-            else
-            {
-                frames = 1;
-            }
-            _clips.Add(new Clip { Animation = clip.Animation, Frames = frames, Weight = clip.Weight });
+                Animation = clip.Animation,
+                Frames = Math.Max(1, clip.Frames),
+                Weight = clip.Weight,
+            });
             _totalWeight += clip.Weight;
         }
-        Countdown = DrawDelay(definition.InitialDelayMinTicks, definition.InitialDelayJitterTicks);
     }
 
-    /// <summary>Ticks until the next blink (100 Hz).</summary>
-    public int Countdown { get; private set; }
+    /// <summary>Ticks until the next blink (100 Hz). Rolled from the shared board RNG by PlantBlinkRules.</summary>
+    public int Countdown { get; set; }
     public bool Active { get; private set; }
     public string ActiveAnimation { get; private set; } = string.Empty;
     public int ActiveFrames { get; private set; }
@@ -87,42 +82,49 @@ public sealed class PlantBlinkState
     /// <summary>Reanimation::GetFrameTime for FULL_LAST_FRAME_AND_HOLD: elapsedTicks * rate / 100.</summary>
     public float ActiveLocalFrame => ActiveElapsedTicks * _definition.RateFps / 100f;
 
-    private int DrawDelay(int minTicks, int jitterTicks)
-    {
-        var min = Math.Max(0, minTicks);
-        return jitterTicks > 0 ? min + _rng.NextBelow(jitterTicks) : min;
-    }
-
     /// <summary>One 100 Hz tick of Plant::UpdateBlink plus the blink reanim's own one-shot progress.</summary>
-    public void Step()
+    /// <param name="rng">The shared board RNG (never a private stream).</param>
+    /// <param name="asleep">Plant::UpdateBlink returns before countdown-- while asleep.</param>
+    /// <param name="blinkBlocked">DoBlink guards after its unconditional 400 + Rand(400) pre-roll:
+    /// mShootingCounter != 0, or Potato Mine not in the armed state.</param>
+    public void Step(Mt19937 rng, bool asleep = false, bool blinkBlocked = false)
     {
+        if (rng is null)
+            throw new ArgumentNullException(nameof(rng));
         if (Active)
         {
             ActiveElapsedTicks++;
             if (ActiveElapsedTicks >= ActiveDurationTicks)
                 EndBlink();
         }
+        if (asleep)
+            return;
         if (Countdown > 0)
         {
             Countdown--;
             if (Countdown == 0)
-                DoBlink();
+                DoBlink(rng, blinkBlocked);
         }
     }
 
     /// <summary>
-    /// Plant::DoBlink for a Wall-nut-class plant. Returns true when a blink clip started.
+    /// Plant::DoBlink: the generic 400 + Rand(400) pre-roll always runs first, then the guards,
+    /// then (nut family) 1000 + Rand(1000) and the weighted clip pick. Returns true when a blink
+    /// clip started.
     /// </summary>
-    public bool DoBlink()
+    private bool DoBlink(Mt19937 rng, bool blinkBlocked)
     {
-        // DoBlink line 3017: mBlinkCountdown = 400 + Rand(400) for every plant.
-        Countdown = DrawDelay(_definition.PreRollMinTicks, _definition.PreRollJitterTicks);
+        Countdown = DrawDelay(_definition.PreRollMinTicks, _definition.PreRollJitterTicks, rng);
+        if (blinkBlocked)
+            return false;
+        EndBlink();
+        // DoBlink 0x464230 / GOTY :3041 (nut family): mBlinkCountdown = 1000 + Rand(1000).
+        if (_definition.RepeatDelayJitterTicks > 0 || _definition.RepeatDelayMinTicks > 0)
+            Countdown = DrawDelay(_definition.RepeatDelayMinTicks, _definition.RepeatDelayJitterTicks, rng);
         if (_clips.Count == 0 || _totalWeight <= 0)
             return false;
-        // DoBlink line 3041 (nut family): mBlinkCountdown = 1000 + Rand(1000).
-        Countdown = DrawDelay(_definition.RepeatDelayMinTicks, _definition.RepeatDelayJitterTicks);
-        // AttachBlinkAnim: hit = Rand(10); hit < 1 && twitch exists → twitch; hit < 7 → twice; else thrice.
-        var hit = _rng.NextBelow(10);
+        // AttachBlinkAnim / 0x464230: one weighted roll (Wallnut Rand(10): twitch 1, twice 6, thrice 3).
+        var hit = rng.NextBelow(_totalWeight);
         Clip? chosen = null;
         var cumulative = 0;
         foreach (var clip in _clips)
@@ -144,6 +146,12 @@ public sealed class PlantBlinkState
         return true;
     }
 
+    private static int DrawDelay(int minTicks, int jitterTicks, Mt19937 rng)
+    {
+        var min = Math.Max(0, minTicks);
+        return jitterTicks > 0 ? min + rng.NextBelow(jitterTicks) : min;
+    }
+
     /// <summary>PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD duration at RateFps in 100 Hz ticks.</summary>
     public int DurationTicksFor(int frames) =>
         Math.Max(1, (int)MathF.Ceiling(frames * 100f / MathF.Max(0.001f, _definition.RateFps)));
@@ -155,5 +163,76 @@ public sealed class PlantBlinkState
         Active = false;
         ActiveElapsedTicks = 0;
         CompletedBlinks++;
+    }
+}
+
+/// <summary>
+/// Shared-RNG blink rules called by ActorSimulation (spawn / tick) and ProximityMineComponent
+/// (armed). Keeps the original PlantInitialize / DoBlink / UpdateBlink token order in one place.
+/// </summary>
+public static class PlantBlinkRules
+{
+    /// <summary>Every in-play plant with a body reanim has a blink countdown (original PlantInitialize).</summary>
+    public static bool Applies(ActorInstance actor) =>
+        actor.IsPlant && PlantAnimationRates.HasBodyReanim(actor.Definition) && actor.Definition.Blink is not null;
+
+    /// <summary>
+    /// PlantInitialize 0x45db60 inside the body-reanim branch: the generic 400 + Rand(400)
+    /// countdown. Runs right after the generic body-rate draw and BEFORE component OnSpawn
+    /// (launch counters, fuse Foley). Previews never call this.
+    /// </summary>
+    public static void BeginPlantInitialize(ActorInstance actor, Mt19937 rng)
+    {
+        if (!Applies(actor) || actor.PlantBlink is not null)
+            return;
+        var definition = actor.Definition.Blink!;
+        var state = new PlantBlinkState(definition)
+        {
+            Countdown = DrawDelay(definition.InitialDelayMinTicks, definition.InitialDelayJitterTicks, rng),
+        };
+        actor.PlantBlink = state;
+    }
+
+    /// <summary>
+    /// PlantInitialize switch tail: data-declared initial countdown override (Wall-nut family
+    /// 1000 + Rand(1000)). This is a second shared draw after the generic 400 + Rand(400).
+    /// </summary>
+    public static void CompletePlantInitialize(ActorInstance actor, Mt19937 rng)
+    {
+        if (actor.PlantBlink is not { } state)
+            return;
+        var definition = state.Definition;
+        if (definition.InitialOverrideJitterTicks > 0 || definition.InitialOverrideMinTicks > 0)
+            state.Countdown = DrawDelay(definition.InitialOverrideMinTicks, definition.InitialOverrideJitterTicks, rng);
+    }
+
+    /// <summary>UpdatePotato rise-complete (state ARMED): data-declared 400 + Rand(4000).</summary>
+    public static void OnMineArmed(ActorInstance actor, Mt19937 rng)
+    {
+        if (actor.PlantBlink is not { } state)
+            return;
+        var definition = state.Definition;
+        if (definition.ArmedDelayJitterTicks > 0 || definition.ArmedDelayMinTicks > 0)
+            state.Countdown = DrawDelay(definition.ArmedDelayMinTicks, definition.ArmedDelayJitterTicks, rng);
+    }
+
+    /// <summary>
+    /// One awake simulation tick: Plant::Animate calls AnimateNuts then UpdateBlink. The generic
+    /// countdown + DoBlink draws happen here on the shared host RNG, exactly once per live
+    /// non-preview plant per 100 Hz tick (headless and bound alike).
+    /// </summary>
+    public static void Tick(ActorInstance actor, IActorHost host)
+    {
+        if (actor.PlantBlink is not { } state)
+            return;
+        var blocked = actor.ShotActive ||
+            (actor.GetComponent<ProximityMineComponent>() is not null && actor.State != ProximityMineComponent.StateArmed);
+        state.Step(host.Rng, actor.Sleeping, blocked);
+    }
+
+    private static int DrawDelay(int minTicks, int jitterTicks, Mt19937 rng)
+    {
+        var min = Math.Max(0, minTicks);
+        return jitterTicks > 0 ? min + rng.NextBelow(jitterTicks) : min;
     }
 }

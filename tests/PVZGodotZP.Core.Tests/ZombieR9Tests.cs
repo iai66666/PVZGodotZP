@@ -70,10 +70,15 @@ public class ZombieR9Tests
         var relEffects = host.ChewTicks.Select(t => (int)(t - entryTick)).ToArray();
         // Source order: s UpdateReanim -> .009; s+16 Animate checks [.135,.144) -> first
         // chomp/flash. s+15 only has [.126,.135) (not .14), so it must NOT fire early.
-        Assert.Equal(new[] { 16, 76, 127, 187, 238, 298 }, relChomps);
+        // r57: the new shared-RNG PlantInitialize tokens (generic rate + generic blink) move
+        // this seed's zombie entry to tick 7; the plant is eaten at tick 304. The sixth reanim
+        // beat would be at entry+298 = tick 305, one tick after the plant is already removed,
+        // so only five chomp timers fire. The beat spacing is unchanged.
+        Assert.Equal(new[] { 16, 76, 127, 187, 238 }, relChomps);
         Assert.Equal(relChomps, relEffects);
         Assert.DoesNotContain(entryTick + 15, host.ChompTicks);
-        Assert.Equal(6, host.Cues.Count(c => c == "chomp"));
+        Assert.Equal(5, host.Cues.Count(c => c == "chomp"));
+        Assert.Equal(304, entryTick + 238 + 59); // last beat, then the plant dies before the next one
         Assert.Equal(1, host.Cues.Count(c => c == "gulp"));
         // The eat clock is normalized mAnimTime: +36*0.01/40 = +0.009 per 100Hz tick.
         Assert.InRange(zombie.EatAnimTime, 0f, 1f);
@@ -181,14 +186,18 @@ public class ZombieR9Tests
             if (entry > 0 && tick == entry + 17)
             {
                 Assert.Equal(24, plant.EatenFlashCountdown);
-                // Warm bites follow the global age multiples. r43 adds Zombie::Initialize's
-                // shared-RNG mGroanCounter draw (Rand(101)+400), which moves this seed's
-                // spawn speed/clip roll: entry is now tick 8, the last bite tick 24 (entry+16)
-                // and the chomp tick 24 (entry+16). At tick 25 (entry+17) exactly one
-                // Plant::Animate tick has decremented the countdown: 50 - 1 = 49.
+                // Warm bites follow the global age multiples. r43 added Zombie::Initialize's
+                // shared-RNG mGroanCounter draw; r57 adds the plant's generic PlantInitialize
+                // body-rate + blink countdown draws. For this seed the entry is now tick 7,
+                // first bite tick 8, and bites land on 8,12,16,20,24: tick 24 (entry+17) IS
+                // a bite tick again, so the just-refreshed countdown is 50 (the stamp keeps
+                // the plant's earlier same-tick decrement from consuming it). One tick later
+                // it would read 49.
                 var lastBite = host.DamageTicks[^1];
+                Assert.Equal(24, tick);
+                Assert.Equal(24, lastBite);
                 Assert.Equal(50 - (tick - lastBite), plant.RecentlyEatenCountdown);
-                Assert.Equal(49, plant.RecentlyEatenCountdown);
+                Assert.Equal(50, plant.RecentlyEatenCountdown);
             }
             if (entry > 0 && tick == entry + 41)
                 Assert.Equal(0, plant.EatenFlashCountdown);

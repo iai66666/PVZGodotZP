@@ -236,11 +236,26 @@ public sealed class ActorDefinition
     public ChewFeedbackDefinition? ChewFeedback { get; set; }
 
     /// <summary>
-    /// Generic idle blink contract (r24-blink). Plant::DoBlink / AttachBlinkAnim / UpdateBlink:
-    /// a separate attached reanim plays one blink clip at 15 fps on a randomized 10..20 s
-    /// interval. Only actors whose data declares this block blink (Wall-nut family); null = no blink.
+    /// Blink countdown + clip contract (r24-blink, migrated to the shared board RNG in r57).
+    /// Every plant with a body reanim declares this block: PlantInitialize consumes the generic
+    /// 400 + Rand(400) countdown for all of them (r57 / R56-A02). Data-declared clips (currently
+    /// the Wall-nut family) additionally render the original attached blink reanim: DoBlink
+    /// draws 400 + Rand(400), the nut override 1000 + Rand(1000), then the weighted Rand(10)
+    /// clip selection. Null only on non-reanim plants and zombies.
     /// </summary>
     public BlinkDefinition? Blink { get; set; }
+
+    /// <summary>
+    /// Plant::PlantInitialize body-reanim animation-rate contract (r57 / R56-A01). Required for
+    /// every plant definition that declares a body reanim; null on non-reanim plants and on
+    /// zombies. InitialMin/Max is the generic RandRangeFloat(10,15) every body reanim draws
+    /// first (EN 1.0.0.1051 PlantInitialize 0x45db60 ghidra_r21_plantall.txt:837-844; GOTY
+    /// Plant.cpp:162-168). OverrideMin/Max is the later PlantInitialize switch re-roll for the
+    /// pea family (15..20 for PEASHOOTER/SNOW_PEA/REPEATER/THREEPEATER). FixedFps is the
+    /// constant switch assignment that does not consume a draw (POTATO_MINE mAnimRate = 12.0f).
+    /// The generic draw always happens before any override.
+    /// </summary>
+    public PlantBodyRateDefinition? BodyRate { get; set; }
 
     /// <summary>
     /// Generic state-driven body animation table (r39): when an actor's component State is N,
@@ -1525,17 +1540,45 @@ public sealed class BlinkDefinition
     /// <summary>Blink clip playback rate in fps (original 15.0; the body keeps its own rate).</summary>
     public float RateFps { get; set; } = 15f;
 
-    /// <summary>Initial countdown = min + Rand(jitter) in 100 Hz ticks (Wall-nut: 1000 + Rand(1000)).</summary>
-    public int InitialDelayMinTicks { get; set; } = 1000;
-    public int InitialDelayJitterTicks { get; set; } = 1000;
+    /// <summary>
+    /// r57 / R56-A02: declared by every plant with a body reanim. PlantInitialize (EN 1.0.0.1051
+    /// 0x45db60, ghidra_r21_plantall.txt:865-866; GOTY Plant.cpp:184) always assigns
+    /// mBlinkCountdown = 400 + Rand(400) inside the body-reanim branch, before the launch-counter
+    /// roll and the switch. Clips may be empty: the countdown still drives the shared board RNG
+    /// (DoBlink 0x464230's 400 + Rand(400)) even when this rev renders no blink overlay for that
+    /// species. All counts live on the simulation clock (ActorInstance) and are rolled from the
+    /// shared board RNG; presentation only reads them. Generic initial countdown = 400 + Rand(400).
+    /// </summary>
+    public int InitialDelayMinTicks { get; set; } = 400;
+    public int InitialDelayJitterTicks { get; set; } = 400;
+
+    /// <summary>
+    /// PlantInitialize switch override for the nut family (WALLNUT/TALLNUT/EXPLODE_O_NUT/
+    /// GIANT_WALLNUT: 1000 + Rand(1000), local lines 1164-1165 / GOTY :289-305). It runs after
+    /// the generic 400 + Rand(400) draw, so both tokens are consumed. 0 = no override.
+    /// </summary>
+    public int InitialOverrideMinTicks { get; set; }
+    public int InitialOverrideJitterTicks { get; set; }
 
     /// <summary>DoBlink always draws 400 + Rand(400) first, even when the nut-family override follows.</summary>
     public int PreRollMinTicks { get; set; } = 400;
     public int PreRollJitterTicks { get; set; } = 400;
 
-    /// <summary>Next countdown assigned inside DoBlink for the nut family: min + Rand(jitter).</summary>
-    public int RepeatDelayMinTicks { get; set; } = 1000;
-    public int RepeatDelayJitterTicks { get; set; } = 1000;
+    /// <summary>
+    /// Second DoBlink countdown assigned for the nut family: 1000 + Rand(1000). Runs only when
+    /// the plant is awake, not shooting, on the ground and (for the mine) armed. 0 = no override
+    /// (plain plants keep the 400 + Rand(400) pre-roll).
+    /// </summary>
+    public int RepeatDelayMinTicks { get; set; }
+    public int RepeatDelayJitterTicks { get; set; }
+
+    /// <summary>
+    /// UpdatePotato rise-complete (EN 0x45fc70 ghidra_r21_plantall.txt:2251-2253; GOTY
+    /// Plant.cpp:1178): after entering STATE_POTATO_ARMED, mBlinkCountdown = 400 + Rand(4000).
+    /// 0 = not a mine.
+    /// </summary>
+    public int ArmedDelayMinTicks { get; set; }
+    public int ArmedDelayJitterTicks { get; set; }
 
     /// <summary>Body reanim track the blink overlay attaches to (original "anim_face").</summary>
     public string AttachTrack { get; set; } = "anim_face";
@@ -1556,6 +1599,30 @@ public sealed class BlinkClipDefinition
 
     /// <summary>Weight out of the original Rand(10) roll: twitch 1, twice 6, thrice 3.</summary>
     public int Weight { get; set; } = 1;
+
+    /// <summary>
+    /// Frame count of the clip in the body reanim (Wallnut: twitch 5, twice 7, thrice 11).
+    /// The simulation-owned blink clock (PlantBlinkState) derives the original
+    /// PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD duration ceil(frames / RateFps * 100) from it.
+    /// </summary>
+    public int Frames { get; set; }
+}
+
+/// <summary>
+/// Plant::PlantInitialize body-reanim animation-rate contract (r57 / R56-A01). See
+/// ActorDefinition.BodyRate. InitialMin/Max = RandRangeFloat(10,15) for every plant that has a
+/// body reanim (the generic first token; seed-packet/preview plants are not Plant objects and
+/// draw nothing). OverrideMin/Max = the later pea-family switch draw RandRangeFloat(15,20).
+/// FixedFps &gt; 0 = constant switch assignment after the generic draw (Potato Mine 12 fps).
+/// </summary>
+public sealed class PlantBodyRateDefinition
+{
+    public float InitialMinFps { get; set; } = 10f;
+    public float InitialMaxFps { get; set; } = 15f;
+    public float? OverrideMinFps { get; set; }
+    public float? OverrideMaxFps { get; set; }
+    public float FixedFps { get; set; }
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>

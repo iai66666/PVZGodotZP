@@ -91,17 +91,29 @@ public static class ActorSimulation
             actor.AddComponent(component);
         }
 
-        // r56 / O-01: PlantInitialize 0x45db60 (GOTY Plant.cpp:168) draws the body re-anim
-        // rate RandRangeFloat(10,15) for every in-play plant BEFORE the launch-counter and
-        // switch/PlayFoley draws that components execute in OnSpawn. States whose data
-        // declares a randomized StateAnimations rate range (Sun-shroom / Scaredy idle 10..15)
-        // consume that one shared token here; state transitions roll at their own ticks.
-        // Seed-packet / ghost previews are not Plant objects in the original and stay silent.
+        // r57 / R56-A01-A02: PlantInitialize 0x45db60 order, read from local EN
+        // ghidra_r21_plantall.txt:837-866 / GOTY Plant.cpp:162-184: every in-play plant with a
+        // body reanim first draws the generic body rate RandRangeFloat(10,15), then the generic
+        // blink countdown 400 + Rand(400), BEFORE the component OnSpawn rolls (mLaunchCounter
+        // 0x45de... / MakesSun, fuse reverse_explosion Foley, self-owned timers). Previews are
+        // seed packets, not Plant objects: they draw none of these tokens.
         if (actor.IsPlant && !isPreview)
-            PlantAnimationRates.RollStateRangeOnEnter(actor, actor.State, host.Rng);
+        {
+            PlantAnimationRates.BeginPlantInitialize(actor, host.Rng);
+            PlantBlinkRules.BeginPlantInitialize(actor, host.Rng);
+        }
 
         foreach (var component in created)
             component.OnSpawn(actor, context);
+
+        // PlantInitialize switch tail (after the launch-counter roll): pea-family body-rate
+        // override RandRangeFloat(15,20) / Potato Mine fixed 12 / nut-family blink override
+        // 1000 + Rand(1000). Data-driven from BodyRate + Blink; no generic draw here.
+        if (actor.IsPlant && !isPreview)
+        {
+            PlantAnimationRates.CompletePlantInitialize(actor, host.Rng);
+            PlantBlinkRules.CompletePlantInitialize(actor, host.Rng);
+        }
 
         // Original LoadReanim only runs the idle variant roll off-board. Preview/AI-disabled
         // actors use the same variants; battle on-board zombies start walking instead.
@@ -196,9 +208,14 @@ public static class ActorSimulation
             component.Tick(actor, context);
 
         // Plant::Animate (after UpdateAbilities -> component ticks): AnimateNuts' eaten
-        // slowdown and its shared-RNG resume roll (GOTY Plant.cpp:3143-3154 / 0x464480).
+        // slowdown and its shared-RNG resume roll (GOTY Plant.cpp:3143-3154 / 0x464480),
+        // then UpdateBlink 0x464410 / DoBlink 0x464230 on the same shared board RNG
+        // (r57 / R56-A02). It runs for every awake in-play body-reanim plant.
         if (actor.IsPlant)
+        {
             PlantAnimationRates.TickAnimateNuts(actor, host);
+            PlantBlinkRules.Tick(actor, host);
+        }
 
         // Zombie::UpdatePlaying @0x52B4D0..0x52B551 (local 1.0.0.1051): after the
         // normal updates, a headless zombie rolls global Rand(5) once per 100Hz tick;
@@ -590,7 +607,13 @@ public static class ActorSimulation
         // original UpdateShooting keeps mShootingCounter>0 until anim_shooting completes.
         var holdsShotClip = actor.GetComponent<ShooterComponent>()?.HoldsShotUntilClipEnd == true;
         if (actor.ShotGeneration == pendingGeneration && !holdsShotClip)
+        {
             actor.ShotActive = false;
+            // r57: body-layer shooting (Puff-shroom) finishes with PlayIdleAnim(def FPS) and
+            // therefore returns to definition fps without a draw; head-layer shooters keep the
+            // rolled body rate. (Scaredy holds its clip; its own sentinel path handles it.)
+            PlantAnimationRates.OnBodyShootingClipCompleted(actor);
+        }
         actor.ShotsFired++;
     }
 

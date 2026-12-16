@@ -159,9 +159,13 @@ public class ActorRuntimeTests
         Assert.Equal(1000, ticks);
         // Local 1.0.0.1051 Plant::UpdateShooter 0x45F8A0: mLaunchCounter--; when <=0
         // it resets to mLaunchRate - Rand(15) (136..150 for mLaunchRate 150) and calls
-        // FindTargetAndFire. Seed 1234 rolls 144 (launch tick 144) then 144,137,138,139,139,146;
-        // the shooting animation still releases at FireTick=34 elapsed ticks (+34).
-        Assert.Equal(new long[] { 178, 322, 459, 597, 736, 875 }, shots);
+        // FindTargetAndFire. r57 PlantInitialize consumes generic body rate, generic blink
+        // 400+Rand(400), launch Rand(151)=109, then the pea override 15..20; periodic generic
+        // blink pre-rolls (400+Rand(400)) run after the shooter tick on the shared RNG.
+        // The shooting animation still releases at FireTick=34 elapsed ticks (+34).
+        var expected = ReferencePeashooterShotTicks(1234, 1000);
+        Assert.Equal(new long[] { 143, 282, 421, 567, 710, 858 }, expected);
+        Assert.Equal(expected, shots);
         for (var i = 1; i < shots.Count; i++)
             Assert.InRange(shots[i] - shots[i - 1], 136, 150);
     }
@@ -178,16 +182,22 @@ public class ActorRuntimeTests
 
         var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
 
-        // PlantInitialize 0x45DEAD: first mLaunchCounter = Rand(mLaunchRate+1) = Rand(151).
-        // Seed 7 rolls 41: no shot before launch tick 41, the anim_shooting counter then
-        // runs 34 ticks and releases at tick 75. The reset at tick 41 is 150-Rand(15)=143,
-        // so the second launch is tick 184 and its release is tick 218.
+        // r57 PlantInitialize order: generic body rate 10..15, generic blink 400+Rand(400),
+        // then ShooterComponent.OnSpawn mLaunchCounter = Rand(mLaunchRate+1) = Rand(151),
+        // then the pea-family override 15..20. Seed 7 rolls initial counter 5: no shot
+        // before launch tick 5, the anim_shooting counter then runs 34 ticks and releases
+        // at tick 39. The reset at tick 5 is 150-Rand(15)=137, so the second launch is
+        // tick 142 and its release is tick 176 (the generic blink countdown stays above 0
+        // through the window, so it consumes no token before this reset draw).
         var referenceRng = new Mt19937(7);
+        _ = referenceRng.NextFloatRange(5f); // generic PlantInitialize body rate
+        _ = referenceRng.NextBelow(400); // generic PlantInitialize blink countdown
         var initialCounter = referenceRng.NextBelow(151);
+        _ = referenceRng.NextFloatRange(5f); // pea-family override 15..20
         var firstLaunchTick = Math.Max(1, initialCounter);
         var firstFireTick = firstLaunchTick + 34;
-        Assert.Equal(41, firstLaunchTick);
-        Assert.Equal(75, firstFireTick);
+        Assert.Equal(5, firstLaunchTick);
+        Assert.Equal(39, firstFireTick);
         while (host.Tick < firstFireTick - 1)
         {
             host.Tick++;
@@ -196,7 +206,7 @@ public class ActorRuntimeTests
             Assert.Empty(host.Projectiles);
         }
 
-        Assert.Equal(74, host.Tick);
+        Assert.Equal(firstFireTick - 1, host.Tick);
         Assert.Empty(host.Projectiles);
         Assert.True(actor.ShotActive);
 
@@ -211,11 +221,11 @@ public class ActorRuntimeTests
         Assert.Equal(34, actor.ShotTick);
         Assert.True(actor.ShotFrame >= definition.Shoot!.FireFrame);
 
-        // Second launch is the first reset value (143) after the first launch: tick 184.
+        // Second launch is the first reset value (137) after the first launch: tick 142.
         var resetCounter = 150 - referenceRng.NextBelow(15);
-        Assert.Equal(143, resetCounter);
+        Assert.Equal(137, resetCounter);
         var secondFireTick = firstLaunchTick + resetCounter + 34;
-        Assert.Equal(218, secondFireTick);
+        Assert.Equal(176, secondFireTick);
         while (host.Projectiles.Count < 2 && host.Tick < secondFireTick + 10)
         {
             host.Tick++;
@@ -393,10 +403,14 @@ public class ActorRuntimeTests
             Zombie = new ActorTarget(99, ActorId.Zombie(1), 500f, 280f, 2, 270),
         };
         var battle = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, aiEnabled: true, battleHost);
-        // Seed 1 -> initial launch counter 134, shot animation releases at tick 134+34=168.
+        // r57 seed 1 PlantInitialize order: generic rate, generic blink 400+Rand(400), launch
+        // counter Rand(151)=129, pea override 15..20; the shot animation releases at +34.
         var referenceRng = new Mt19937(1);
+        _ = referenceRng.NextFloatRange(5f);
+        _ = referenceRng.NextBelow(400);
         var expectedFireTick = referenceRng.NextBelow(151) + 34;
-        Assert.Equal(168, expectedFireTick);
+        _ = referenceRng.NextFloatRange(5f);
+        Assert.Equal(163, expectedFireTick);
         for (var i = 0; i < expectedFireTick - 1; i++)
         {
             battleHost.Tick++;
@@ -561,6 +575,44 @@ public class ActorRuntimeTests
 
         Assert.Equal(1000, clock.Tick);
         Assert.InRange(clock.Alpha, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Independent model of local PlantInitialize (r57 order) + UpdateShooter + UpdateBlink for
+    /// a Peashooter: generic body rate 10..15, generic blink 400+Rand(400), launch counter
+    /// Rand(151), pea-family override 15..20; each tick UpdateShooter's reset Rand(15) runs
+    /// before UpdateBlink's generic DoBlink pre-roll 400+Rand(400). Shoots at reset+34.
+    /// </summary>
+    private static List<long> ReferencePeashooterShotTicks(uint seed, int ticks)
+    {
+        var rng = new Mt19937(seed);
+        _ = rng.NextFloatRange(5f);
+        var blinkCountdown = 400 + rng.NextBelow(400);
+        var counter = rng.NextBelow(151);
+        _ = rng.NextFloatRange(5f);
+        var shots = new List<long>();
+        long? pendingFireTick = null;
+        for (long tick = 1; tick <= ticks; tick++)
+        {
+            if (pendingFireTick == tick)
+            {
+                shots.Add(tick);
+                pendingFireTick = null;
+            }
+            counter--;
+            if (counter <= 0)
+            {
+                counter = 150 - rng.NextBelow(15);
+                pendingFireTick = tick + 34;
+            }
+            if (blinkCountdown > 0)
+            {
+                blinkCountdown--;
+                if (blinkCountdown == 0)
+                    blinkCountdown = 400 + rng.NextBelow(400);
+            }
+        }
+        return shots;
     }
 
     private static List<long> RunShooterAtFps(int fps, int seconds, out long finalTick)

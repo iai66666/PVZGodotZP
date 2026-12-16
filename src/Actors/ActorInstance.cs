@@ -332,6 +332,13 @@ public sealed partial class ActorInstance
     public float MineArmedRateFps { get; set; }
     /// <summary>Wall-nut-family AnimateNuts idle rate: -1 = not rolled yet, 0.1 while eaten, 10..15 after resume.</summary>
     public float PlantIdleRateFps { get; set; } = -1f;
+    // r57 / R56-A01-A02: PlantInitialize's generic body-reanim rate draw RandRangeFloat(10,15)
+    // (first token; stored even when a switch override/fixed value follows), the final body
+    // rate that the PlantInitialize switch leaves on the body (0 = no reanim roll), and the
+    // simulation-owned blink clock + countdown (shared board RNG, never a handle-local stream).
+    public float PlantInitializeRateFps { get; set; }
+    public float BodyAnimationRateFps { get; set; }
+    public PlantBlinkState? PlantBlink { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
@@ -423,6 +430,9 @@ public sealed partial class ActorInstance
         FuseAnimationRateFps = 0f;
         MineArmedRateFps = 0f;
         PlantIdleRateFps = -1f;
+        PlantInitializeRateFps = 0f;
+        BodyAnimationRateFps = 0f;
+        PlantBlink = null;
         ArmDropped = false;
         HeadDropped = false;
         ArmDropPending = false;

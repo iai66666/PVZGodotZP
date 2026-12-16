@@ -92,7 +92,13 @@ public partial class RepeaterR41Probe : Node2D
     private static List<long> ReferenceRepeaterShotTicks(uint seed, int ticks)
     {
         var rng = new Mt19937(seed);
+        // r57 / R56-A01-A02 PlantInitialize order: generic body rate RandRangeFloat(10,15),
+        // generic blink 400+Rand(400), launch counter Rand(151) (ShooterComponent.OnSpawn),
+        // then the pea-family rate override RandRangeFloat(15,20).
+        _ = rng.NextFloatRange(5f);
+        var blinkCountdown = 400 + rng.NextBelow(400);
         var launch = rng.NextBelow(151);
+        _ = rng.NextFloatRange(5f);
         var shooting = 0;
         var shots = new List<long>();
         for (var tick = 1; tick <= ticks; tick++)
@@ -111,6 +117,14 @@ public partial class RepeaterR41Probe : Node2D
             }
             if (launch == 25)
                 shooting = 26;
+            // UpdateBlink (after the shooter tick): the generic DoBlink pre-roll
+            // 400+Rand(400) is unconditional when the awake countdown reaches zero.
+            if (blinkCountdown > 0)
+            {
+                blinkCountdown--;
+                if (blinkCountdown == 0)
+                    blinkCountdown = 400 + rng.NextBelow(400);
+            }
         }
         return shots;
     }
@@ -191,9 +205,9 @@ public partial class RepeaterR41Probe : Node2D
             repeater.ShotTicks.SequenceEqual(expected),
             $"actual=[{string.Join(",", repeater.ShotTicks)}] expected=[{string.Join(",", expected)}]");
         if (expected.Count >= 2)
-            Check("original seed 1234 first burst is ticks 144 then 169 (25 ticks apart, not one pea per cadence)",
-                expected[0] == 144 && expected[1] == 169 && repeater.ShotTicks.Count >= 2 &&
-                repeater.ShotTicks[0] == 144 && repeater.ShotTicks[1] == 169);
+            Check("original seed 1234 first burst is ticks 109 then 134 after r57's rate/blink/launch/override spawn order (25 ticks apart, not one pea per cadence)",
+                expected[0] == 109 && expected[1] == 134 && repeater.ShotTicks.Count >= 2 &&
+                repeater.ShotTicks[0] == 109 && repeater.ShotTicks[1] == 134);
         var starts = repeater.Events.Where(e => e.Type == ActorEventType.ShotStarted).ToList();
         var reached = repeater.Events.Where(e => e.Type == ActorEventType.ShotFrameReached).ToList();
         var shots = repeater.Events.Where(e => e.Type == ActorEventType.Shot).ToList();
@@ -218,7 +232,7 @@ public partial class RepeaterR41Probe : Node2D
         // Pea and SnowPea are single-shot shooters. They run through the same real Actor/Sprite path.
         var pea = RunVisualShooter(catalog, library, "P_01", seed, 1000, out var peaInitial);
         var snow = RunVisualShooter(catalog, library, "P_06", seed, 1000, out var snowInitial);
-        long[] singleExpected = { 178, 322, 459, 597, 736, 875 };
+        long[] singleExpected = { 143, 282, 421, 567, 710, 858 };
         Note($"P_01 seed={seed} initial={peaInitial} shots=[{string.Join(",", pea.ShotTicks)}]");
         Note($"P_06 seed={seed} initial={snowInitial} shots=[{string.Join(",", snow.ShotTicks)}]");
         Check("visual-bound Pea P_01 keeps exactly its original single-shot schedule (no new Repeater burst)",

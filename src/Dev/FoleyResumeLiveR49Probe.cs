@@ -124,11 +124,11 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             bool parsed = LevelRuntime.TryParseMidlevelSnapshot(json, out var readSnap, out var parseErr);
             var liveA = LiveOf(readSnap, 7, 0);
             GD.Print($"FOLEYRESUMELIVE49 A SNAP T={T} battle={nb} plant0={p0} cap={cap} err={capErr} bytes={json.Length} parsed={parsed} err={parseErr} releases={Journal(readSnap?.FoleyReleases ?? new())} pending={Pending(readSnap?.FoleyPending ?? new())} live={Live(readSnap?.FoleyLiveVoices ?? new())} normal={PlantPool(normal, T)}");
-            Check("A snapshot: normal plant0 accepted audible Playing at tick T; no pause journal/pending yet; FoleyLiveVoices has type7 slot0 remaining75 non-loop PlayingAtCapture=true",
+            Check("A snapshot: normal plant0 accepted audible Playing at tick T; no pause journal/pending yet; FoleyLiveVoices has type7 slot0 remaining76 non-loop PlayingAtCapture=true (r57 shared-RNG variant/lifetime)",
                 nb && p0 && cap && parsed && readSnap != null &&
-                np0 != null && np0.Voices.Count == 1 && np0.Starts[0] == T && np0.Voices[0].Playing && np0.IsSounded(0) && np0.ExpiresAt[0] - T == 75 &&
+                np0 != null && np0.Voices.Count == 1 && np0.Starts[0] == T && np0.Voices[0].Playing && np0.IsSounded(0) && np0.ExpiresAt[0] - T == 76 &&
                 readSnap.FoleyReleases.Count == 0 && readSnap.FoleyPending.Count == 0 &&
-                liveA != null && liveA.RemainingUpdates == 75 && !liveA.Looping && liveA.PlayingAtCapture && readSnap.FoleyLiveVoices.Count == 1,
+                liveA != null && liveA.RemainingUpdates == 76 && !liveA.Looping && liveA.PlayingAtCapture && readSnap.FoleyLiveVoices.Count == 1,
                 $"live={Live(readSnap?.FoleyLiveVoices ?? new())} normal={PlantPool(normal, T)}");
 
             var resumed = Make(assets, data, def, seed, true, false, "R49ResumedA");
@@ -159,7 +159,7 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             GD.Print($"FOLEYRESUMELIVE49 A NEXT resumed: tick={T1r} plant1={p1r} released={relR} variant={varR} hash={hR1} next={nxR1} journal={Journal(jR)} {PlantPool(resumed, T1r)}");
             Check("A normal == resumed after identical pause+plant: both released1, accepted slot0 at T+1 with same hash/next3/variant, same starts/expires/lifetimes, journal idx1 mask0x01, Sounded+Playing",
                 p1 && p1r && T1 == T + 1 && T1r == T1 && relN == 1 && relR == 1 && varN == varR &&
-                hN1 == 12316894556462864413UL && hR1 == hN1 && nxN1 == nxR1 && SameType7Shape(normal, resumed) &&
+                hN1 == 12316878063788441248UL && hR1 == hN1 && nxN1 == nxR1 && SameType7Shape(normal, resumed) &&
                 PoolAlive(normal, T1, 7, 0, true, true) && PoolAlive(resumed, T1r, 7, 0, true, true) &&
                 Journal(jN) == "[type7:idx1:mask0x01]" && Journal(jR) == Journal(jN),
                 $"relN={relN} relR={relR} hashN={hN1} hashR={hR1} var={varN}/{varR} jN={Journal(jN)} jR={Journal(jR)}");
@@ -177,7 +177,7 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             var liveB = LiveOf(readB, 7, 0);
             GD.Print($"FOLEYRESUMELIVE49 B SNAP releasedFirst={releasedFirstN} tick={Tb1} plant1={plant1B} cap={capB} err={errB} parsed={parsedB} err={parseErrB} hash={hNb} releases={Journal(readB?.FoleyReleases ?? new())} pending={Pending(readB?.FoleyPending ?? new())} live={Live(readB?.FoleyLiveVoices ?? new())} normal={PlantPool(normalB, Tb1)}");
             Check("B snapshot: first pause already consumed (journal type7 idx1 mask0x01), new live voice at T+1 recorded in FoleyLiveVoices remaining75 PlayingAtCapture=true, no pending",
-                releasedFirstN == 1 && plant1B && capB && parsedB && readB != null && hNb == 12316894556462864413UL &&
+                releasedFirstN == 1 && plant1B && capB && parsedB && readB != null && hNb == 12316878063788441248UL &&
                 readB.FoleyReleases.Count == 1 && readB.FoleyReleases[0].FoleyType == 7 && readB.FoleyReleases[0].TypeRequestIndex == 1 && readB.FoleyReleases[0].SlotMask == 0x01 &&
                 readB.FoleyPending.Count == 0 && liveB != null && liveB.RemainingUpdates == 75 && !liveB.Looping && liveB.PlayingAtCapture && readB.FoleyLiveVoices.Count == 1,
                 $"releases={Journal(readB?.FoleyReleases ?? new())} live={Live(readB?.FoleyLiveVoices ?? new())}");
@@ -210,7 +210,7 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             GD.Print($"FOLEYRESUMELIVE49 B NEXT resumed: tick={Tb2r} plant2={p2r} released={releasedSecondR} variant={varRb2} hash={hRb2} next={nxRb2} journal={Journal(jRb)} {PlantPool(resumedB, Tb2r)}");
             Check("B normal == resumed after second pause+plant: both released1, accepted slot0 at T+2, same hash/next3/variant/pool, journals match [idx1,idx2]",
                 p2n && p2r && Tb2 == Tb + 2 && Tb2r == Tb2 && releasedSecondN == 1 && releasedSecondR == 1 && varNb2 == varRb2 &&
-                hNb2 == 12316891257927979780UL && hRb2 == hNb2 && nxNb2 == nxRb2 && SameType7Shape(normalB, resumedB) &&
+                hNb2 == 12316882461834954092UL && hRb2 == hNb2 && nxNb2 == nxRb2 && SameType7Shape(normalB, resumedB) &&
                 PoolAlive(normalB, Tb2, 7, 0, true, true) && PoolAlive(resumedB, Tb2r, 7, 0, true, true) &&
                 Journal(jNb) == "[type7:idx1:mask0x01;type7:idx2:mask0x01]" && Journal(jRb) == Journal(jNb),
                 $"released={releasedSecondN}/{releasedSecondR} hash={hNb2}/{hRb2} variant={varNb2}/{varRb2} jN={Journal(jNb)} jR={Journal(jRb)}");
@@ -273,14 +273,14 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             bool parsedD = LevelRuntime.TryParseMidlevelSnapshot(jsonD, out var readD, out var parseErrD);
             var liveD = LiveOf(readD, 7, 0);
             GD.Print($"FOLEYRESUMELIVE49 D SNAP T={Td} Tmid={TdMid} wallElapsed={tdElapsed}ms plant0={plant0D} cap={capD} err={errD} parsed={parsedD} err={parseErrD} live={Live(readD?.FoleyLiveVoices ?? new())} normal={PlantPool(normalD, TdMid)}");
-            Check("D mid-voice snapshot keeps remaining tick life 50 updates (ExpiresAt - tick) and also records measured r50 progress (0<pos<clip, len~0.743, pitch=1, playedWall~pos) with PlayingAtCapture=true",
+            Check("D mid-voice snapshot keeps remaining tick life 51 updates (ExpiresAt - tick, r57 first-voice lifetime 76) and also records measured r50 progress (0<pos<clip, len~0.755, pitch=1, playedWall~pos) with PlayingAtCapture=true",
                 plant0D && TdMid == Td + 25 && capD && parsedD && readD != null && tdElapsed >= 50 &&
-                liveD != null && liveD.RemainingUpdates == 50 && !liveD.Looping && liveD.PlayingAtCapture && readD.FoleyLiveVoices.Count == 1 &&
+                liveD != null && liveD.RemainingUpdates == 51 && !liveD.Looping && liveD.PlayingAtCapture && readD.FoleyLiveVoices.Count == 1 &&
                 FoleyPausePolicy.HasRecordedProgress(liveD) && liveD.PlaybackPositionSeconds > 0.02f && liveD.PlaybackPositionSeconds < 0.22f &&
                 Math.Abs(liveD.StreamLengthSeconds - 0.743f) < 0.02f && Math.Abs(liveD.PitchScale - 1f) < 0.001f &&
                 Math.Abs(liveD.PlayedWallSeconds - liveD.PlaybackPositionSeconds) < 0.02f && !liveD.PausedAtCapture && !liveD.PauseCandidateAtCapture &&
                 readD.FoleyCapturedUnixMsec > 0 &&
-                npd != null && npd.ExpiresAt[0] - TdMid == 50 && npd.Voices[0].Playing,
+                npd != null && npd.ExpiresAt[0] - TdMid == 51 && npd.Voices[0].Playing,
                 $"live={Live(readD?.FoleyLiveVoices ?? new())} pos={liveD?.PlaybackPositionSeconds:F3} len={liveD?.StreamLengthSeconds:F3} pitch={liveD?.PitchScale:F3} elapsed={tdElapsed} normal={PlantPool(normalD, TdMid)}");
 
             var resumedD = Make(assets, data, def, seed, true, false, "R49ResumedD");

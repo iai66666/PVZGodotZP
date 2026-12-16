@@ -462,12 +462,17 @@ public partial class PlantRateRngR56Probe : Node2D
             LevelRuntime.TryParseMidlevelSnapshot(json, out var parsed, out var parseError), parseError);
         if (parsed is null) return;
         var liveHash = runtime.Rng.StateHash();
-        var livePowers = new Dictionary<string, (float StateFps, int StateId, float Mine, float PlantIdle, float Fuse)>();
+        var livePowers = new Dictionary<string, (float StateFps, int StateId, float Mine, float PlantIdle, float Fuse, float InitRate, float BodyRate, int BlinkCountdown, int BlinkStarted, int BlinkCompleted, bool BlinkActive)>();
         foreach (var plant in rig.Layer.GetChildren().OfType<PlantActor>())
         {
             if (!plant.State.IsPlant || !plant.State.IsAlive) continue;
+            // r57: also pin the PlantInitialize generic/final body rates and the simulation-owned
+            // shared-RNG blink clock across snapshot replay (never a handle-local stream).
             livePowers[plant.State.ActorId.Value] = (plant.State.StateAnimationRateFps, plant.State.StateAnimationRateState,
-                plant.State.MineArmedRateFps, plant.State.PlantIdleRateFps, plant.State.FuseAnimationRateFps);
+                plant.State.MineArmedRateFps, plant.State.PlantIdleRateFps, plant.State.FuseAnimationRateFps,
+                plant.State.PlantInitializeRateFps, plant.State.BodyAnimationRateFps,
+                plant.State.PlantBlink?.Countdown ?? -1, plant.State.PlantBlink?.StartedBlinks ?? -1,
+                plant.State.PlantBlink?.CompletedBlinks ?? -1, plant.State.PlantBlink?.Active ?? false);
         }
 
         var layer2 = new Node2D { Name = "R56Layer_replay2" };
@@ -491,14 +496,17 @@ public partial class PlantRateRngR56Probe : Node2D
             if (!plant.State.IsPlant || !plant.State.IsAlive) continue;
             if (!livePowers.TryGetValue(plant.State.ActorId.Value, out var live)) { rateFieldsOk = false; continue; }
             var now = (plant.State.StateAnimationRateFps, plant.State.StateAnimationRateState,
-                plant.State.MineArmedRateFps, plant.State.PlantIdleRateFps, plant.State.FuseAnimationRateFps);
+                plant.State.MineArmedRateFps, plant.State.PlantIdleRateFps, plant.State.FuseAnimationRateFps,
+                plant.State.PlantInitializeRateFps, plant.State.BodyAnimationRateFps,
+                plant.State.PlantBlink?.Countdown ?? -1, plant.State.PlantBlink?.StartedBlinks ?? -1,
+                plant.State.PlantBlink?.CompletedBlinks ?? -1, plant.State.PlantBlink?.Active ?? false);
             if (now != live) { rateFieldsOk = false; rateDetail.Add(plant.State.ActorId.Value + " differs"); }
             var bodyFps = BodyFps(plant);
             if (plant.State.StateAnimationRateState == plant.State.State && plant.State.StateAnimationRateFps > 0f &&
                 MathF.Abs(bodyFps - plant.State.StateAnimationRateFps) > 0.001f)
                 bodiesOk = false;
         }
-        Check("replay: every replayed plant's rate fields (state/mine/idle/fuse) equal live", rateFieldsOk, string.Join(",", rateDetail));
+        Check("replay: every replayed plant's rate fields (state/mine/idle/fuse + r57 initial/body rate and blink countdown/active/clip counters) equal live", rateFieldsOk, string.Join(",", rateDetail));
         Check("replay: replayed PlantActor body speeds read the replayed rate fields", bodiesOk);
         for (var i = 0; i < 20; i++)
         {
@@ -507,6 +515,6 @@ public partial class PlantRateRngR56Probe : Node2D
         }
         Check("replay: 20 further ticks keep RNG hash identical", runtime2.Rng.StateHash() == runtime.Rng.StateHash(),
             $"live={runtime.Rng.StateHash():X16} replayed={runtime2.Rng.StateHash():X16}");
-        GD.Print($"PLANTRNG56 INFO replay tick={(int)runtime.Tick} rngHash={runtime.Rng.StateHash():X16} rates=[{string.Join(";", livePowers.Select(kv => kv.Key + ":" + F(kv.Value.StateFps) + "/" + F(kv.Value.Mine) + "/" + F(kv.Value.PlantIdle)))}]");
+        GD.Print($"PLANTRNG56 INFO replay tick={(int)runtime.Tick} rngHash={runtime.Rng.StateHash():X16} rates=[{string.Join(";", livePowers.Select(kv => kv.Key + ":state=" + F(kv.Value.StateFps) + "/mine=" + F(kv.Value.Mine) + "/idle=" + F(kv.Value.PlantIdle) + "/init=" + F(kv.Value.InitRate) + "/body=" + F(kv.Value.BodyRate) + "/blinkCd=" + kv.Value.BlinkCountdown + "/blinkStarted=" + kv.Value.BlinkStarted))}]");
     }
 }

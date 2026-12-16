@@ -475,10 +475,6 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
     private readonly bool _burn;
-    // r56 / O-01: PlantInitialize's body-rate range (10..15) for this fuse body, rolled from
-    // the shared board RNG on the in-play spawn before the reverse-explosion cue draws.
-    private readonly float _fuseRateMin;
-    private readonly float _fuseRateMax;
     private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
@@ -495,8 +491,6 @@ public sealed class FuseExplosionComponent : IActorComponent
         // generic component parameter decides whether this explosion routes to ApplyBurn;
         // omitted/false keeps plain damage (e.g. a non-burning fuse explosion).
         _burn = definition.GetBool("burn", false);
-        _fuseRateMin = definition.GetFloat("fuseAnimationRateMin", 0f);
-        _fuseRateMax = MathF.Max(_fuseRateMin, definition.GetFloat("fuseAnimationRateMax", _fuseRateMin));
         // Only used by legacy IActorHost implementations that do not override the pixel overload.
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
     }
@@ -512,13 +506,11 @@ public sealed class FuseExplosionComponent : IActorComponent
     {
         actor.StateTimer = _fuseTicks;
         _detonated = false;
-        // r56 / O-01: PlantInitialize 0x45db60 (GOTY Plant.cpp:168) draws the body reanim
-        // rate RandRangeFloat(10,15) for the in-play fused plant before the switch's
-        // FOLEY_REVERSE_EXPLOSION PlayFoley draw. The fuse clip uses that same mAnimRate.
-        // Previews are not Plant objects in the original and draw nothing.
-        if (!actor.IsPreview && _fuseRateMin > 0f)
-            actor.FuseAnimationRateFps =
-                _fuseRateMin + (float)context.Rng.NextFloatRange(_fuseRateMax - _fuseRateMin);
+        // r57: the fuse body mAnimRate is the generic PlantInitialize draw (RandRangeFloat(10,15),
+        // stored in State.FuseAnimationRateFps by PlantAnimationRates.CompletePlantInitialize)
+        // and is NOT re-rolled here. r56 had this component roll the same token, which now
+        // would duplicate the new all-plant PlantInitialize rate. The cue draw stays below.
+        // The fuse clip reads State.FuseAnimationRateFps (presentation only).
         // PlantInitialize: only in-play plants play the reverse-explosion fuse foley; previews
         // and AI-disabled actors stay silent and never tick this component.
         if (!actor.IsPreview && actor.AiEnabled && _fuseCue.Length > 0)
@@ -679,6 +671,10 @@ public sealed class ProximityMineComponent : IActorComponent
                             (float)context.Rng.NextFloatRange(_armedRateMaxFps - _armedRateMinFps);
                     actor.State = StateArmed;
                     actor.StateTimer = 0;
+                    // UpdatePotato 0x45fc70 lines 2251-2253 / GOTY Plant.cpp:1178: after the
+                    // rate draw and entering STATE_POTATO_ARMED, mBlinkCountdown = 400 + Rand(4000).
+                    // Data: blink.armedDelayMinTicks/armedDelayJitterTicks. r57 / R56-A02.
+                    PlantBlinkRules.OnMineArmed(actor, context.Rng);
                 }
                 return;
 
@@ -1730,7 +1726,12 @@ public sealed class RowAreaAttackComponent : IActorComponent
         // mShootingCounter drifts on 1 until the one-shot clip's mLoopCount>0; the original
         // returns to idle on the following update. ShotTick>clipTicks drops the seek here.
         if (actor.ShotTick > _shotClipTicks)
+        {
             actor.ShotActive = false;
+            // r57: body-layer shooters (Fume-shroom) restore the reanim definition FPS at clip
+            // completion (GOTY UpdateShooting 3411-3414) without an RNG draw.
+            PlantAnimationRates.OnBodyShootingClipCompleted(actor);
+        }
     }
 
     private void Fire(ActorInstance actor, ActorContext context)

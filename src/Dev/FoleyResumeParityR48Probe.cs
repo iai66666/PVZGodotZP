@@ -98,7 +98,10 @@ public partial class FoleyResumeParityR48Probe : Node2D
         {
             GD.Print($"FOLEYRESUME48 ENV os={OS.GetName()} display={DisplayServer.GetName()} audioDriver={AudioServer.GetDriverName()} mixRate={AudioServer.GetMixRate()} dummy={AudioServer.GetDriverName().Contains("Dummy")}");
             var assets = new LevelAssets(); var data = GameDataLoader.LoadEmbedded(); var def = Definition(); const uint seed = 20261216u;
-            const ulong expectedNormal = 12316894556462864413UL;
+            // r57: planting now consumes the generic PlantInitialize body-rate + blink countdown
+            // draws (generated P_01 seed20261216), shifting the shared board RNG stream; this is
+            // the new pinned normal/replay hash for the same seed and plant sequence.
+            const ulong expectedNormal = 12316878063788441248UL;
 
             // ---------------- A. CriticR47RuntimeProbe: plant@T -> pause2s -> plant@T+1 -> capture -> fresh replay ----------------
             var normal = Make(assets, data, def, seed, false, true, "R48NormalPause");
@@ -180,7 +183,7 @@ public partial class FoleyResumeParityR48Probe : Node2D
             Check("r49 B the pending pause-ended type7 slot0 stays in FoleyLiveVoices as Sounded with PlayingAtCapture=false (not resurrected as playing)",
                 snapPending != null && snapPending.FoleyLiveVoices.Count == 1 &&
                 snapPending.FoleyLiveVoices[0].FoleyType == 7 && snapPending.FoleyLiveVoices[0].SlotIndex == 0 &&
-                snapPending.FoleyLiveVoices[0].RemainingUpdates == 75 && !snapPending.FoleyLiveVoices[0].PlayingAtCapture,
+                snapPending.FoleyLiveVoices[0].RemainingUpdates == 76 && !snapPending.FoleyLiveVoices[0].PlayingAtCapture,
                 $"live={Live(snapPending?.FoleyLiveVoices ?? new())}");
             normalB.R.Step(); int Tb1 = normalB.R.Tick; bool plant1B = normalB.R.TryPlant(1, 1, 0);
             int releasedNB = AudioDirector.Instance!.LastFoleyReleasedFinished;

@@ -230,13 +230,17 @@ public partial class PlantsR24Probe : Node2D
         var effectiveFps = body.Speed * (body.Definition?.Fps ?? 0f);
         Check($"CherryBomb fuse reanim rate {effectiveFps:F2} fps is within the original RandRangeFloat(10,15)",
             effectiveFps >= 9.999f && effectiveFps <= 15.001f);
-        // r56 / O-01: the 10..15 roll is PlantInitialize's shared board RNG draw (local 0x45db60 /
-        // GOTY Plant.cpp:168), consumed in FuseExplosionComponent.OnSpawn BEFORE the fuse cue.
+        // r57 / R56-A01-A02: PlantInitialize order is generic body rate RandRangeFloat(10,15)
+        // (local 0x45db60 / GOTY Plant.cpp:168), then generic mBlinkCountdown=400+Rand(400)
+        // (ghidra_r21_plantall.txt:865-866 / GOTY :184), then the fuse cue; the old fuse-local
+        // duplicate rate draw is gone, so the generic draw is the only rate token before the cue.
         var fuseReference = new Mt19937(0x24u);
         var fuseExpected = 10f + (float)fuseReference.NextFloatRange(5f);
-        Check($"CherryBomb fuse rate is the shared board RNG draw at PlantInitialize (10..15) before the cue, not a handle hash | stored={cherry.State.FuseAnimationRateFps:F4} expected={fuseExpected:F4} rngEqual={host.Rng.StateHash() == fuseReference.StateHash()}",
+        var blinkExpected = 400 + fuseReference.NextBelow(400);
+        Check($"CherryBomb fuse rate is the shared PlantInitialize draw (10..15), then generic blink 400+Rand(400), before the cue | stored={cherry.State.FuseAnimationRateFps:F4} expected={fuseExpected:F4} blink={cherry.State.PlantBlink?.Countdown}/{blinkExpected} rngEqual={host.Rng.StateHash() == fuseReference.StateHash()}",
             Mathf.Abs(cherry.State.FuseAnimationRateFps - fuseExpected) < 0.0001f &&
             Mathf.Abs(effectiveFps - fuseExpected) < 0.001f &&
+            cherry.State.PlantBlink is not null && cherry.State.PlantBlink.Countdown == blinkExpected &&
             host.Rng.StateHash() == fuseReference.StateHash());
         Check("CherryBomb fuse clip is playing one-shot (not finished/not looping at spawn)",
             body.IsPlaying && !body.IsFinished && body.Cursor < 0.001f);

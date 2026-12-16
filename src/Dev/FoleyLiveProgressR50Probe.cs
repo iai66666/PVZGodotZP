@@ -167,7 +167,9 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             GD.Print($"FOLEYLIVEPROGRESS50 ENV os={OS.GetName()} display={DisplayServer.GetName()} audioDriver={AudioServer.GetDriverName()} mixRate={AudioServer.GetMixRate()} dummy={AudioServer.GetDriverName().Contains("Dummy")}");
             var assets = new LevelAssets(); var data = GameDataLoader.LoadEmbedded(); var def = Definition();
             const uint seed = 20261216u;
-            const ulong expectedHash = 12316894556462864413UL;
+            // r57: PlantInitialize's generic body-rate + blink countdown draws shift the shared
+            // board RNG; new pinned hash for the same seed/plant sequence (independent oracle).
+            const ulong expectedHash = 12316878063788441248UL;
             const string expectedJournal = "[type7:idx1:mask0x01]";
 
             // ============================================================ M1: mid-pause capture of still-Playing candidate
@@ -185,9 +187,9 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             var live1 = LiveOf(read1, 7, 0);
             double tickImplied1 = live1 == null ? -1d : FoleyPausePolicy.ResumePositionSeconds(live1.StreamLengthSeconds, live1.PitchScale, live1.RemainingUpdates, false);
             GD.Print($"FOLEYLIVEPROGRESS50 M1 SNAP cap={cap1} err={capErr1} parsed={parsed1} err={parseErr1} bytes={json1.Length} normalPosAtCapture={normalPosAtCapture:F3} tickImplied={tickImplied1:F3} candAtCapture={candidateAtCapture} parsedPending={Pending(read1?.FoleyPending ?? new())} live={Live(read1?.FoleyLiveVoices ?? new())} snap=[{PlantPool(normal, T)}] {Pos(normal, 7)}");
-            Check("M1 snapshot records measured progress (pos~normalPos, len~0.743, pitch~1, playedWall~pos), PausedAtCapture=true, PauseCandidateAtCapture=true, timestamp>0; tick-only implied start is stale",
+            Check("M1 snapshot records measured progress (pos~normalPos, len~0.755, pitch~1, playedWall~pos), PausedAtCapture=true, PauseCandidateAtCapture=true, timestamp>0; tick-only implied start is stale",
                 nb && p0 && cap1 && parsed1 && read1 != null && candidateAtCapture && normalPosAtCapture > 0.12 &&
-                live1 != null && FoleyPausePolicy.HasRecordedProgress(live1) && live1.RemainingUpdates == 75 && live1.PlayingAtCapture &&
+                live1 != null && FoleyPausePolicy.HasRecordedProgress(live1) && live1.RemainingUpdates == 76 && live1.PlayingAtCapture &&
                 live1.PausedAtCapture && live1.PauseCandidateAtCapture && read1.FoleyCapturedUnixMsec > 0 &&
                 Math.Abs(live1.PlaybackPositionSeconds - normalPosAtCapture) < 0.12 &&
                 live1.PlaybackPositionSeconds > 0.1f && Math.Abs(live1.StreamLengthSeconds - 0.743f) < 0.03f &&
@@ -253,9 +255,9 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             var live2 = LiveOf(read2, 7, 0);
             double tickImplied2 = live2 == null ? -1d : FoleyPausePolicy.ResumePositionSeconds(live2.StreamLengthSeconds, live2.PitchScale, live2.RemainingUpdates, false);
             GD.Print($"FOLEYLIVEPROGRESS50 M2 SNAP stillAfterShort={stillAfterShort} tick={Tm2} posN2={posN2:F3} tickImplied={tickImplied2:F3} cap={cap2} parsed={parsed2} err={perr2} live={Live(read2?.FoleyLiveVoices ?? new())} normal=[{PlantPool(normal2, Tm2)}] {Pos(normal2, 7)}");
-            Check("M2 snapshot after a real short pause records the measured position (far ahead of tick-implied 0.023), rem72, PlayingAtCapture=true, PausedAtCapture=false, PauseCandidateAtCapture=false",
+            Check("M2 snapshot after a real short pause records the measured position (far ahead of tick-implied), rem73, PlayingAtCapture=true, PausedAtCapture=false, PauseCandidateAtCapture=false",
                 nb2 && p02 && stillAfterShort && cap2 && parsed2 && read2 != null && live2 != null &&
-                live2.RemainingUpdates == 72 && live2.PlayingAtCapture && !live2.PausedAtCapture && !live2.PauseCandidateAtCapture &&
+                live2.RemainingUpdates == 73 && live2.PlayingAtCapture && !live2.PausedAtCapture && !live2.PauseCandidateAtCapture &&
                 FoleyPausePolicy.HasRecordedProgress(live2) && Math.Abs(live2.PlaybackPositionSeconds - posN2) < 0.10 &&
                 live2.PlaybackPositionSeconds > 0.22f && live2.PlaybackPositionSeconds - tickImplied2 > 0.15 &&
                 read2.FoleyCapturedUnixMsec > 0,
@@ -389,7 +391,7 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             oldSyn.A.FoleyBank!.TryGetPool(7, out var sp);
             GD.Print($"FOLEYLIVEPROGRESS50 LEGACY SYN48 ok={okSyn} err={errSyn} pool=[{PlantPool(oldSyn, T4)}] {Pos(oldSyn, 7)}");
             bool synAudible = okSyn && sp != null && sp.IsSounded(0) && sp.Voices[0].Playing && sp.IsPauseCandidate(0) &&
-                              sp.Starts.SequenceEqual(new[] { T4 }) && sp.ExpiresAt[0] == T4 + 75L && sp.Lifetimes[0] == 75 && oldSyn.R.Rng.StateHash() == normal4.R.Rng.StateHash();
+                              sp.Starts.SequenceEqual(new[] { T4 }) && sp.ExpiresAt[0] == T4 + 76L && sp.Lifetimes[0] == 76 && oldSyn.R.Rng.StateHash() == normal4.R.Rng.StateHash();
             Check("synthetic r48 (FoleyLiveVoices deleted, timestamp kept) migrates its tick-live replay slot to a tick-implied audible body advanced by elapsed: Sounded=true, Playing=true, PauseCandidate=true, same tick schedule/hash",
                 synAudible, $"err={errSyn} pool=[{PlantPool(oldSyn, T4)}] {Pos(oldSyn, 7)}");
 
@@ -468,7 +470,7 @@ public partial class FoleyLiveProgressR50Probe : Node2D
             GD.Print($"FOLEYLIVEPROGRESS50 R49 SNAP parsed={parsed49} err={err49} live={Live(read49?.FoleyLiveVoices ?? new())} timestamp={read49?.FoleyCapturedUnixMsec} normal=[{PlantPool(normal5, T5)}] {Pos(normal5, 7)}");
             Check("r49-shaped legacy JSON (live record without r50 progress fields, timestamp removed) parses with one live row flagged HasRecordedProgress=false and PlayingAtCapture=true",
                 nb5 && p05 && cap5 && parsed49 && read49 != null && live49 != null && !FoleyPausePolicy.HasRecordedProgress(live49) &&
-                live49.RemainingUpdates == 75 && live49.PlayingAtCapture && !live49.PausedAtCapture && !live49.PauseCandidateAtCapture &&
+                live49.RemainingUpdates == 76 && live49.PlayingAtCapture && !live49.PausedAtCapture && !live49.PauseCandidateAtCapture &&
                 read49.FoleyCapturedUnixMsec == 0,
                 $"live={Live(read49?.FoleyLiveVoices ?? new())}");
             long pause5 = (long)Time.GetTicksMsec(); GetTree().Paused = true;

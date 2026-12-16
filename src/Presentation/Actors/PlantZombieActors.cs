@@ -32,6 +32,7 @@ public sealed partial class PlantActor : Actor
     private PlantBlinkState? _blink;
     private BlinkDefinition? _blinkDefinition;
     private ReanimPlayer? _blinkPlayer;
+    private string _blinkLayerAnimation = string.Empty;
     private string _blinkAttachTrack = string.Empty;
     private int _blinkBaseFrame;
     private readonly List<string> _blinkHiddenTracks = new();
@@ -72,7 +73,9 @@ public sealed partial class PlantActor : Actor
             StartFuseAnimation(fuse);
             return;
         }
-        Sprite?.PlayIdle();
+        // r57: the first bound frame already reads the PlantInitialize body rate (generic 10..15 /
+        // pea override 15..20 / mine fixed 12) instead of flashing definition fps 12.
+        PlayPlantIdle();
         // Actor state/components were initialized before Bind (SunProducer.OnSpawn sets SMALL),
         // so Plant::DrawShadow's small .5 multiplier must already be live on the very first
         // presented frame, even if the caller freezes the actor before its first SyncVisualFrame.
@@ -83,9 +86,9 @@ public sealed partial class PlantActor : Actor
     /// <summary>
     /// Plant::PlantInitialize (EN 1.0.0.1051 0x45db60): an in-play fused plant switches its
     /// body to the fuse clip (CherryBomb: anim_explode, 0..13) as PLAY_ONCE_AND_HOLD. The
-    /// body reanim rate (RandRangeFloat(10,15) in the original) is drawn from the shared board
-    /// RNG by FuseExplosionComponent.OnSpawn at the PlantInitialize point and stored in
-    /// State.FuseAnimationRateFps (r56 / O-01); presentation only reads it.
+    /// body reanim rate (RandRangeFloat(10,15) in the original) is the generic PlantInitialize
+    /// draw rolled by PlantAnimationRates.BeginPlantInitialize (r57) and mirrored into
+    /// State.FuseAnimationRateFps by CompletePlantInitialize; presentation only reads it.
     /// Previews / AI-disabled actors never call this (they stay on anim_idle).
     /// </summary>
     private void StartFuseAnimation(ComponentDefinition fuse)
@@ -143,7 +146,9 @@ public sealed partial class PlantActor : Actor
         // Plant::AnimateNuts health-stage image override (track anim_face -> CRACKED1/2).
         // Data comes from Definition.HealthStages; the stage particle fires once per change.
         ApplyHealthStage();
-        if (_blinkPlayer is not null)
+        // r57: pose only while the simulation-owned shared-RNG blink clock is active. On the
+        // tick it ends, keep the last shown pose until OnSimulationTick removes the layer.
+        if (_blinkPlayer is not null && _blink is { Active: true })
             UpdateBlinkLayerPose();
 
         // In-play fused plants show the fuse clip for their whole short life; the component
@@ -240,7 +245,13 @@ public sealed partial class PlantActor : Actor
         // tick (PlantAnimationRates) and is stored on State; presentation only reads it, so replays
         // and snapshot restores consume exactly the same tokens at the same points.
         var usesRange = match.RateMinFps > 0f && match.RateMaxFps >= match.RateMinFps;
-        var fixedSpeed = match.Freeze ? 0f : (match.RateFps > 0f ? match.RateFps / baseFps : 1f);
+        // r57: an explicit rateFps is the original PlayBodyReanim(..., rate) argument. A state-0
+        // entry with no explicit rate/range (GraveBuster landing) runs at the rolled
+        // PlantInitialize body rate; other states without an explicit rate use definition fps.
+        var fixedFps = match.RateFps > 0f
+            ? match.RateFps
+            : (match.State == 0 && State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps);
+        var fixedSpeed = match.Freeze ? 0f : fixedFps / baseFps;
         if (!match.Freeze && usesRange)
         {
             // -1 is the definition-FPS sentinel (PlayIdleAnim(mDefinition->mFPS) after Scaredy's
@@ -415,15 +426,21 @@ public sealed partial class PlantActor : Actor
     {
         if (Sprite is null)
             return;
-        if (State.Definition.HealthStages is { EatenAnimationRateFps: > 0f } stages &&
-            Sprite.BodyDefinition is { } bodyDefinition)
+        var bodyDefinition = Sprite.BodyDefinition;
+        var baseFps = MathF.Max(0.001f, bodyDefinition?.Fps ?? 12f);
+        // r57 / R56-A01: the idle body reads the PlantInitialize body rate (generic 10..15,
+        // pea-family override 15..20, Potato Mine fixed 12). The old PlayIdle(1f) pinned 13/16
+        // implemented plants to definition fps 12 and lost both the display rate and parity.
+        var fps = State.BodyAnimationRateFps > 0f ? State.BodyAnimationRateFps : baseFps;
+        if (State.Definition.HealthStages is { EatenAnimationRateFps: > 0f } stages && bodyDefinition is not null)
         {
-            var baseFps = MathF.Max(0.001f, bodyDefinition.Fps);
-            var fps = State.RecentlyEatenCountdown > 0
+            // AnimateNuts: eaten countdown pins 0.1 fps; once resumed the re-rolled 10..15 rate
+            // (State.PlantIdleRateFps >= 0) takes over until the next bite cycle.
+            fps = State.RecentlyEatenCountdown > 0
                 ? stages.EatenAnimationRateFps
-                : (State.PlantIdleRateFps >= 0f ? State.PlantIdleRateFps : baseFps);
-            _idleSpeed = fps / baseFps;
+                : (State.PlantIdleRateFps >= 0f ? State.PlantIdleRateFps : fps);
         }
+        _idleSpeed = fps / baseFps;
         Sprite.PlayIdle(_idleSpeed);
     }
 
@@ -581,20 +598,12 @@ public sealed partial class PlantActor : Actor
             return;
         if (State.IsPreview)
             return; // previews keep a still idle body; blink is advanced only by the 100 Hz simulation tick
-        var frames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var clip in definition.Clips)
-        {
-            // Original TrackExists(aTrackToPlay): clips absent from the body reanim are skipped.
-            var animation = bodyDefinition.FindAnimation(clip.Animation);
-            if (animation is not null && animation.FrameCount > 0)
-                frames[clip.Animation] = animation.FrameCount;
-        }
-        if (frames.Count == 0)
+        // r57 / R56-A02: the blink countdown and clip clock are created and advanced by
+        // ActorSimulation on the SHARED board RNG (PlantBlinkRules + State.PlantBlink). The
+        // handle-hash local Mt19937 stream is gone; presentation only reads the simulation state.
+        _blink = State.PlantBlink;
+        if (_blink is null)
             return;
-        // Local deterministic stream seeded from the actor handle: presentation never consumes
-        // the shared wave/board RNG (same policy as fuse rate / eaten resume rate).
-        var seed = unchecked((uint)State.Handle * 2654435761u + 0xB11B1u);
-        _blink = new PlantBlinkState(definition, seed, frames);
         _blinkDefinition = definition;
         _blinkAttachTrack = string.IsNullOrWhiteSpace(definition.AttachTrack) ? "anim_face" : definition.AttachTrack;
         _blinkBaseFrame = bodyDefinition.FindAnimation(sprite.Visual?.BodyIdle ?? "anim_idle")?.StartFrame ?? 0;
@@ -624,18 +633,18 @@ public sealed partial class PlantActor : Actor
         }
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;
-        if (State.Sleeping && !_blink.Active)
-            return;
-        var wasActive = _blink.Active;
-        var wasAnimation = _blink.ActiveAnimation;
-        _blink.Step();
+        // r57 / R56-A02: ActorSimulation.Step already advanced the simulation-owned blink clock
+        // (shared board RNG: countdown decrement, DoBlink pre-roll/override/clip selection, active
+        // clip progress, asleep freeze). Presentation only mirrors the Active clip into the
+        // attached overlay ReanimPlayer; it never consumes random numbers or advances the clock.
         if (_blink.Active)
         {
-            if (!wasActive || !string.Equals(wasAnimation, _blink.ActiveAnimation, StringComparison.Ordinal))
+            if (_blinkPlayer is null ||
+                !string.Equals(_blinkLayerAnimation, _blink.ActiveAnimation, StringComparison.Ordinal))
                 StartBlinkLayer(_blink.ActiveAnimation, _blink.ActiveFrames);
             UpdateBlinkLayerPose();
         }
-        else if (wasActive)
+        else if (_blinkPlayer is not null)
         {
             EndBlinkLayer();
         }
@@ -668,6 +677,7 @@ public sealed partial class PlantActor : Actor
         player.AutoAdvance = false;
         sprite.AddChild(player);
         _blinkPlayer = player;
+        _blinkLayerAnimation = animation;
         HideBlinkPrefix(definition.HideTrackPrefix);
         ApplyBlinkFlash(CurrentAdditiveColor());
         UpdateBlinkLayerPose();
@@ -731,6 +741,7 @@ public sealed partial class PlantActor : Actor
             }
             _blinkPlayer = null;
         }
+        _blinkLayerAnimation = string.Empty;
     }
 
     /// <summary>Acceptance view: the currently attached blink overlay player, or null when not blinking.</summary>

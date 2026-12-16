@@ -65,7 +65,13 @@ public class RepeaterR41Tests
     private static List<long> ReferenceRepeaterShotTicks(uint seed, int ticks, bool target = true)
     {
         var rng = new Mt19937(seed);
+        // r57 / R56-A01-A02 PlantInitialize order for Repeater (EN 0x45db60):
+        //   generic body rate RandRangeFloat(10,15), generic mBlinkCountdown=400+Rand(400),
+        //   mLaunchCounter=Rand(151) (ShooterComponent.OnSpawn), pea-family override RandRangeFloat(15,20).
+        _ = rng.NextFloatRange(5f);
+        var blinkCountdown = 400 + rng.NextBelow(400);
         var launch = rng.NextBelow(151);
+        _ = rng.NextFloatRange(5f);
         var shooting = 0;
         var shots = new List<long>();
         for (var tick = 1; tick <= ticks; tick++)
@@ -85,6 +91,13 @@ public class RepeaterR41Tests
             }
             if (launch == 25 && target)
                 shooting = 26;
+            // r57: UpdateBlink/DoBlink pre-roll after the shooter tick on the shared board RNG.
+            if (blinkCountdown > 0)
+            {
+                blinkCountdown--;
+                if (blinkCountdown == 0)
+                    blinkCountdown = 400 + rng.NextBelow(400);
+            }
         }
         return shots;
     }
@@ -133,17 +146,19 @@ public class RepeaterR41Tests
     [Fact]
     public void Repeater_Seed1234_OriginalScheduleIncludesInitialCounter25TriggerThenPairsEveryReset()
     {
-        // initial launchCounter = Rand(151) = 144. Local 0x45F8A0 checks ==25 on every tick,
-        // so tick 119 starts the first double-shot animation (fires tick 144), then the expiry
-        // trigger at tick 144 restarts it (fires tick 169), and so on for every reset.
-        var expected = new long[] { 144, 169, 288, 313, 425, 450, 563, 588, 702, 727, 841, 866, 987, 1012, 1130, 1155 };
+        // r57 PlantInitialize order: generic rate, generic blink 400+Rand(400), launch
+        // counter Rand(151) = 109, pea override 15..20. Local 0x45F8A0 checks ==25 on every
+        // tick, so tick 84 starts the first double-shot animation (fires tick 109), then the
+        // expiry trigger at tick 109 restarts it (fires tick 134), and so on for every reset.
+        // The periodic generic blink pre-roll (400+Rand(400)) runs after the shooter tick.
+        var expected = new long[] { 109, 134, 248, 273, 387, 412, 533, 558, 676, 701, 824, 849, 971, 996, 1120, 1145 };
         var reference = ReferenceRepeaterShotTicks(1234, 1200);
         Assert.Equal(expected, reference);
         var catalog = Catalog;
         var definition = catalog.Plants.Single(p => p.Id == "P_08");
         var host = new Host(1234) { Zombie = Target };
         var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
-        Assert.Equal(144, actor.AttackCooldown);
+        Assert.Equal(109, actor.AttackCooldown);
         var shots = new List<long>();
         for (var tick = 1; tick <= 1200; tick++)
         {
@@ -154,7 +169,7 @@ public class RepeaterR41Tests
         }
         Assert.Equal(expected, shots);
         var gaps = shots.Zip(shots.Skip(1), (a, b) => b - a).ToList();
-        Assert.Equal(new long[] { 25, 119, 25, 112, 25, 113, 25, 114, 25, 114, 25, 121, 25, 118, 25 }, gaps);
+        Assert.Equal(new long[] { 25, 114, 25, 114, 25, 121, 25, 118, 25, 123, 25, 122, 25, 124, 25 }, gaps);
         Assert.Equal(16, actor.ShotsFired);
         // ShotStarted occurs 25 ticks before each release (the animation counter is 26 and
         // the first decrement happens on the following 100Hz tick).
@@ -167,7 +182,7 @@ public class RepeaterR41Tests
     }
 
     [Fact]
-    public void Repeater_Seed1234_FirstShotAtTick144_HasPendingReleaseOwnedByPreviousGeneration_AndNextPrimarySurvives()
+    public void Repeater_Seed1234_FirstShotAtTick109_HasPendingReleaseOwnedByPreviousGeneration_AndNextPrimarySurvives()
     {
         // Deterministic core-level reproduction of the visual-bound tick order: Step() marks
         // the secondary animation's shot pending; later in the SAME Step UpdateShooter expires
@@ -183,13 +198,13 @@ public class RepeaterR41Tests
             host.Tick = tick;
             actor.SetVisualMuzzle(10f, 20f);
             ActorSimulation.Step(actor, host);
-            if (tick == 119)
+            if (tick == 84)
             {
                 Assert.True(actor.ShotActive);
                 Assert.Equal(0, actor.ShotTick);
                 Assert.Empty(host.Projectiles);
             }
-            if (tick == 144)
+            if (tick == 109)
             {
                 // UpdateShooting set pending for generator N at tick 25, then UpdateShooter
                 // restarted generator N+1 (ShotTick 0) on the same tick.
@@ -200,7 +215,7 @@ public class RepeaterR41Tests
                 Assert.True(actor.ShotActive);
                 Assert.Equal(0, actor.ShotTick);
                 Assert.Equal(0f, actor.ShotFrame);
-                Assert.Equal(144, actor.AttackCooldown);
+                Assert.Equal(139, actor.AttackCooldown);
                 ActorSimulation.ReleaseShot(actor, host, 10f, 20f);
                 Assert.Single(host.Projectiles);
                 shots.Add(tick);
@@ -218,7 +233,7 @@ public class RepeaterR41Tests
                 var wasSameGeneration = actor.PendingShotGeneration == actor.ShotGeneration;
                 ActorSimulation.ReleaseShot(actor, host, 10f, 20f);
                 shots.Add(tick);
-                if (tick == 169)
+                if (tick == 134)
                 {
                     Assert.True(wasSameGeneration);
                     Assert.Equal(25, actor.ShotTick);
@@ -226,19 +241,20 @@ public class RepeaterR41Tests
                 }
             }
         }
-        Assert.Equal(new long[] { 144, 169, 288, 313 }, shots);
-        Assert.Equal(4, actor.ShotsFired);
-        Assert.Equal(4, host.Projectiles.Count);
+        Assert.Equal(new long[] { 109, 134, 248, 273, 387 }, shots);
+        Assert.Equal(5, actor.ShotsFired);
+        Assert.Equal(5, host.Projectiles.Count);
         Assert.All(host.Projectiles, p => Assert.Equal("PEA", p.ProjectileId));
     }
 
     [Fact]
     public void Repeater_Counter25_TriggersSecondaryAnimation_WithoutAPriorPrimaryAnimationInThatCycle()
     {
-        // Target absent at initial expiry tick 144 (reset is still 144 and consumes Rand(15));
-        // target appears before the launchCounter reaches 25 at tick 263. Local 0x45F8A0
+        // r57: seed 1234 launch counter starts at 109 after the generic rate/blink draws.
+        // Target absent at initial expiry tick 109 (reset=139 consuming Rand(15)); target
+        // appears at tick 200 before the launchCounter reaches 25 at tick 223. Local 0x45F8A0
         // calls FindTargetAndFire at ==25 even though no primary shot animation ran in this
-        // cycle. Its 26/45fps animation fires at tick 288; expiry at 288 restarts primary → 313.
+        // cycle. Its 26/45fps animation fires at tick 248; expiry at 248 restarts primary → 273.
         var catalog = Catalog;
         var definition = catalog.Plants.Single(p => p.Id == "P_08");
         var host = new Host(1234); // no Zombie target initially
@@ -257,14 +273,14 @@ public class RepeaterR41Tests
                 Assert.False(actor.ShotActive);
                 Assert.Empty(host.Projectiles);
             }
-            if (tick == 263)
+            if (tick == 223)
             {
                 Assert.True(actor.ShotActive);
                 Assert.Equal(0, actor.ShotTick);
                 Assert.Equal(25, actor.AttackCooldown);
             }
         }
-        Assert.Equal(new long[] { 288, 313, 425, 450 }, shots);
+        Assert.Equal(new long[] { 248, 273, 387, 412 }, shots);
         Assert.Equal(4, host.Projectiles.Count);
         Assert.All(host.Events.Where(e => e.Type == ActorEventType.ShotStarted), e => Assert.Equal(26, e.A));
         Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(25, e.A));

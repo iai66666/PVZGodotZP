@@ -38,8 +38,15 @@ public class PlantMechanismsR24Tests
         Assert.Equal(115f, fuse.GetFloat("radiusPixels", -1f));
         Assert.Equal(1, fuse.GetInt("rowSpan", -1));
         Assert.Equal("anim_explode", fuse.GetString("fuseAnimation", ""));
-        Assert.Equal(10f, fuse.GetFloat("fuseAnimationRateMin", -1f));
-        Assert.Equal(15f, fuse.GetFloat("fuseAnimationRateMax", -1f));
+        // r57 / R56-A01: the fuse clip uses the generic PlantInitialize body rate (BodyRate
+        // 10..15, one shared draw); the old fuse-local duplicate rate params are gone.
+        Assert.False(fuse.TryGet("fuseAnimationRateMin", out _));
+        Assert.False(fuse.TryGet("fuseAnimationRateMax", out _));
+        Assert.NotNull(cherry.BodyRate);
+        Assert.Equal(10f, cherry.BodyRate!.InitialMinFps);
+        Assert.Equal(15f, cherry.BodyRate.InitialMaxFps);
+        Assert.Null(cherry.BodyRate.OverrideMinFps);
+        Assert.Equal(0f, cherry.BodyRate.FixedFps);
         Assert.Equal("reverse_explosion", fuse.GetString("fuseCue", ""));
         Assert.Equal(new[] { "cherrybomb", "juicy" }, fuse.GetStringList("detonationCues"));
         Assert.Equal("powie", fuse.GetString("detonationParticle", ""));
@@ -124,14 +131,7 @@ public class PlantMechanismsR24Tests
         Assert.Equal("cracked2", stages.StageFor(live.Health, live.MaxHealth)!.Id);
     }
 
-    // ---------------------------------------------------------------- Wallnut blink (r24-blink)
-
-    private static Dictionary<string, int> WallnutBlinkFrames => new()
-    {
-        ["anim_blink_twitch"] = 5,
-        ["anim_blink_twice"] = 7,
-        ["anim_blink_thrice"] = 11,
-    };
+    // ---------------------------------------------------------------- Wallnut blink (r24-blink; shared RNG r57)
 
     [Fact]
     public void Wallnut_BlinkData_IsOriginalNutBlinkContract()
@@ -140,8 +140,10 @@ public class PlantMechanismsR24Tests
         var blink = Plant(catalog, "P_04").Blink;
         Assert.NotNull(blink);
         Assert.Equal(15f, blink!.RateFps); // original blink reanim rate DAT_0067967c = 15 fps
-        Assert.Equal(1000, blink.InitialDelayMinTicks); // 1000 + Rand(1000)
-        Assert.Equal(1000, blink.InitialDelayJitterTicks);
+        Assert.Equal(400, blink.InitialDelayMinTicks); // r57: generic PlantInitialize 400 + Rand(400)
+        Assert.Equal(400, blink.InitialDelayJitterTicks);
+        Assert.Equal(1000, blink.InitialOverrideMinTicks); // nut-family second PlantInitialize draw
+        Assert.Equal(1000, blink.InitialOverrideJitterTicks);
         Assert.Equal(400, blink.PreRollMinTicks); // DoBlink always burns 400 + Rand(400) first
         Assert.Equal(400, blink.PreRollJitterTicks);
         Assert.Equal(1000, blink.RepeatDelayMinTicks); // then 1000 + Rand(1000) for the nut family
@@ -151,44 +153,83 @@ public class PlantMechanismsR24Tests
         Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" },
             blink.Clips.Select(c => c.Animation));
         Assert.Equal(new[] { 1, 6, 3 }, blink.Clips.Select(c => c.Weight));
-        // Only the Wallnut declaration opts in; the pea/sunflower/cherry data do not blink.
-        Assert.Null(Plant(catalog, "P_01").Blink);
-        Assert.Null(Plant(catalog, "P_02").Blink);
-        Assert.Null(Plant(catalog, "P_03").Blink);
+        Assert.Equal(new[] { 5, 7, 11 }, blink.Clips.Select(c => c.Frames));
+        // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
+        // contract and the generic blink countdown block; clips may be empty (countdown parity).
+        var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
+        Assert.Equal(20, bodyReanimPlants.Count);
+        foreach (var plant in bodyReanimPlants)
+        {
+            Assert.NotNull(plant.BodyRate);
+            Assert.True(plant.BodyRate!.InitialMinFps > 0f && plant.BodyRate.InitialMaxFps > plant.BodyRate.InitialMinFps);
+            Assert.NotNull(plant.Blink);
+            Assert.True(plant.Blink!.InitialDelayMinTicks >= 0 && plant.Blink.InitialDelayJitterTicks >= 0);
+        }
+        var peaBlink = Plant(catalog, "P_01").Blink!;
+        Assert.Empty(peaBlink.Clips);
+        Assert.Equal(400, peaBlink.InitialDelayMinTicks);
+        Assert.Equal(400, peaBlink.InitialDelayJitterTicks);
+        Assert.Equal(0, peaBlink.InitialOverrideJitterTicks);
+        Assert.Equal(0, peaBlink.RepeatDelayJitterTicks);
+        Assert.Equal(15f, Plant(catalog, "P_01").BodyRate!.OverrideMinFps);
+        Assert.Equal(20f, Plant(catalog, "P_01").BodyRate!.OverrideMaxFps);
+        Assert.Equal(12f, Plant(catalog, "P_05").BodyRate!.FixedFps);
+        Assert.Equal(4000, Plant(catalog, "P_05").Blink!.ArmedDelayJitterTicks);
+        // Non-reanim plants have no PlantInitialize body-reanim rate or countdown.
+        Assert.Null(Plant(catalog, "P_18").BodyRate);
+        Assert.Null(Plant(catalog, "P_18").Blink);
+        Assert.Null(Plant(catalog, "P_24").BodyRate);
     }
 
     [Fact]
     public void PlantBlinkState_WallnutClipDurations_AreFullLastFrameAt15Fps()
     {
         var blink = Plant(Catalog, "P_04").Blink!;
-        var state = new PlantBlinkState(blink, 12345u, WallnutBlinkFrames);
+        var state = new PlantBlinkState(blink);
         Assert.False(state.Active);
-        Assert.InRange(state.Countdown, 1000, 1999); // first blink after 1000 + Rand(1000) ticks
+        Assert.Equal(0, state.Countdown); // PlantBlinkRules rolls it from the shared board RNG at PlantInitialize
+        Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" }, state.AvailableAnimations);
         // PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD: ceil(frameCount / 15 fps * 100 Hz)
+        Assert.Equal(5, state.Definition.Clips[0].Frames);
+        Assert.Equal(7, state.Definition.Clips[1].Frames);
+        Assert.Equal(11, state.Definition.Clips[2].Frames);
         Assert.Equal(34, state.DurationTicksFor(5));  // anim_blink_twitch 17..21
         Assert.Equal(47, state.DurationTicksFor(7));  // anim_blink_twice 23..29
         Assert.Equal(74, state.DurationTicksFor(11)); // anim_blink_thrice 31..41
-        Assert.Equal(new[] { "anim_blink_twitch", "anim_blink_twice", "anim_blink_thrice" }, state.AvailableAnimations);
     }
 
     [Fact]
     public void PlantBlinkState_FirstBlinkTiming_FramesAndEndTick_MatchOriginalUpdateBlink()
     {
         var blink = Plant(Catalog, "P_04").Blink!;
-        var state = new PlantBlinkState(blink, 777u, WallnutBlinkFrames);
-        var initial = state.Countdown;
+        var rng = new Mt19937(777u);
+        // Independent oracle for the PlantInitialize draw order (r57): generic body rate 10..15,
+        // generic blink 400+Rand(400), then the Wallnut override 1000+Rand(1000).
+        _ = rng.NextFloatRange(5f);
+        Assert.InRange(400 + rng.NextBelow(400), 400, 799);
+        var initial = 1000 + rng.NextBelow(1000);
+        var state = new PlantBlinkState(blink) { Countdown = initial };
         for (var tick = 1; tick < initial; tick++)
         {
-            state.Step();
+            state.Step(rng);
             Assert.False(state.Active);
             Assert.Equal(initial - tick, state.Countdown);
         }
-        state.Step(); // the tick the countdown reaches 0: DoBlink fires
+        // The tick the countdown reaches 0: DoBlink = 400+Rand(400) pre-roll, 1000+Rand(1000)
+        // nut override, then Rand(10) weighted clip pick. Exactly three shared tokens.
+        var before = rng.Clone();
+        var preRoll = 400 + before.NextBelow(400);
+        Assert.InRange(preRoll, 400, 799);
+        var expectedRepeat = 1000 + before.NextBelow(1000);
+        var hit = before.NextBelow(10);
+        var expectedAnimation = hit < 1 ? "anim_blink_twitch" : hit < 7 ? "anim_blink_twice" : "anim_blink_thrice";
+        state.Step(rng);
         Assert.True(state.Active);
         Assert.Equal(1, state.StartedBlinks);
-        Assert.InRange(state.Countdown, 1000, 1999); // next interval rolled inside DoBlink
-        Assert.Contains(state.ActiveAnimation, WallnutBlinkFrames.Keys);
-        var frames = WallnutBlinkFrames[state.ActiveAnimation];
+        Assert.Equal(expectedRepeat, state.Countdown); // pre-roll overwritten by the nut-family second draw
+        Assert.Equal(expectedAnimation, state.ActiveAnimation);
+        Assert.Equal(before.StateHash(), rng.StateHash());
+        var frames = blink.Clips.Single(c => c.Animation == state.ActiveAnimation).Frames;
         Assert.Equal(frames, state.ActiveFrames);
         Assert.Equal(state.DurationTicksFor(frames), state.ActiveDurationTicks);
         Assert.Equal(0, state.ActiveElapsedTicks);
@@ -197,31 +238,58 @@ public class PlantMechanismsR24Tests
         // Each following tick advances the clip cursor by rate/100 = 0.15 frames.
         for (var i = 1; i < state.ActiveDurationTicks; i++)
         {
-            state.Step();
+            state.Step(rng);
             Assert.True(state.Active, $"blink clip must still be visible at elapsed {i}");
             Assert.Equal(i, state.ActiveElapsedTicks);
             Assert.Equal(i * 0.15f, state.ActiveLocalFrame, 3);
             Assert.Equal(1, state.StartedBlinks);
         }
         // The tick after the last shown frame ends the clip and no new blink starts before 1000 ticks.
-        state.Step();
+        var hashAtEnd = rng.StateHash();
+        state.Step(rng);
         Assert.False(state.Active);
         Assert.Equal(1, state.CompletedBlinks);
         Assert.Equal(1, state.StartedBlinks);
+        Assert.Equal(hashAtEnd, rng.StateHash()); // active-clip progress and EndBlink never draw
+        Assert.InRange(state.Countdown, 1, expectedRepeat);
+    }
+
+    [Fact]
+    public void PlantBlinkState_DoBlinkPreRoll_IsUnconditional_AndSleepFreezesCountdown()
+    {
+        var blink = Plant(Catalog, "P_04").Blink!;
+        var rng = new Mt19937(0x1234u);
+        var state = new PlantBlinkState(blink) { Countdown = 1 };
+        // DoBlink's 400+Rand(400) is the first statement, BEFORE the shooting / mine guards.
+        var before = rng.Clone();
+        var preRoll = 400 + before.NextBelow(400);
+        state.Step(rng, asleep: false, blinkBlocked: true);
+        Assert.False(state.Active);
+        Assert.Equal(preRoll, state.Countdown);
+        Assert.Equal(before.StateHash(), rng.StateHash()); // exactly one token, no override/hit
+
+        // Plant::UpdateBlink: mIsAsleep returns before mBlinkCountdown--. Still no draw.
+        var frozen = state.Countdown;
+        var hash = rng.StateHash();
+        for (var i = 0; i < 50; i++)
+            state.Step(rng, asleep: true);
+        Assert.Equal(frozen, state.Countdown);
+        Assert.Equal(hash, rng.StateHash());
     }
 
     [Fact]
     public void PlantBlinkState_RepeatsEvery1000To1999Ticks_WithOriginalClipWeights()
     {
         var blink = Plant(Catalog, "P_04").Blink!;
-        var state = new PlantBlinkState(blink, 0xBEEFu, WallnutBlinkFrames);
+        var rng = new Mt19937(0xBEEFu);
+        var state = new PlantBlinkState(blink) { Countdown = 1000 + rng.NextBelow(1000) };
         var starts = new List<int>();
         var animations = new List<string>();
         const int totalTicks = 400000;
         for (var tick = 1; tick <= totalTicks; tick++)
         {
             var before = state.StartedBlinks;
-            state.Step();
+            state.Step(rng);
             if (state.StartedBlinks > before)
             {
                 starts.Add(tick);
@@ -233,11 +301,12 @@ public class PlantMechanismsR24Tests
         Assert.InRange(starts[0], 1000, 1999);
         for (var i = 1; i < starts.Count; i++)
             Assert.InRange(starts[i] - starts[i - 1], 1000, 1999);
-        // Rand(10): hit 0 twitch (if exists), 1..6 twice, 7..9 thrice → 10% / 60% / 30%.
+        // Rand(10): hit 0 twitch, 1..6 twice, 7..9 thrice → 10% / 60% / 30%.
         Assert.Contains("anim_blink_twitch", animations);
         Assert.Contains("anim_blink_twice", animations);
         Assert.Contains("anim_blink_thrice", animations);
-        Assert.DoesNotContain(animations, a => !WallnutBlinkFrames.ContainsKey(a));
+        var allowed = blink.Clips.Select(c => c.Animation).ToHashSet();
+        Assert.DoesNotContain(animations, a => !allowed.Contains(a));
         var twitch = animations.Count(a => a == "anim_blink_twitch");
         var twice = animations.Count(a => a == "anim_blink_twice");
         var thrice = animations.Count(a => a == "anim_blink_thrice");
@@ -247,14 +316,15 @@ public class PlantMechanismsR24Tests
         Assert.InRange(twice / (double)animations.Count, 0.45, 0.75);
         Assert.InRange(thrice / (double)animations.Count, 0.18, 0.45);
 
-        // Deterministic per seed: a second state with the same seed repeats the same clip sequence.
-        var replay = new PlantBlinkState(blink, 0xBEEFu, WallnutBlinkFrames);
+        // Same seed + same initial countdown draw reproduces the same clip sequence.
+        var replayRng = new Mt19937(0xBEEFu);
+        var replay = new PlantBlinkState(blink) { Countdown = 1000 + replayRng.NextBelow(1000) };
         var replayed = new List<string>();
         var replayedStarts = new List<int>();
         for (var tick = 1; tick <= starts[^1]; tick++)
         {
             var before = replay.StartedBlinks;
-            replay.Step();
+            replay.Step(replayRng);
             if (replay.StartedBlinks > before)
             {
                 replayed.Add(replay.ActiveAnimation);

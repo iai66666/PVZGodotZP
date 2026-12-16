@@ -334,25 +334,52 @@ public sealed class ActorCatalog
             if (chew.Particle.Length > 0 && !ParticleCatalog.TryGet(chew.Particle, out _))
                 errors.Add($"{actor.Id} chewFeedback references unknown particle '{chew.Particle}'.");
         }
+        // r57 / R56-A01: PlantInitialize body-rate contract (generic 10..15 + switch override/fixed).
+        if (actor.BodyRate is { } bodyRate)
+        {
+            if (actor.Kind != ActorKind.Plant || actor.Reanim is null)
+                errors.Add($"{actor.Id} bodyRate is only valid for a plant with a reanim visual.");
+            if (!float.IsFinite(bodyRate.InitialMinFps) || !float.IsFinite(bodyRate.InitialMaxFps) ||
+                bodyRate.InitialMinFps <= 0f || bodyRate.InitialMaxFps <= bodyRate.InitialMinFps)
+                errors.Add($"{actor.Id} bodyRate initial min/max must be finite with 0 < min < max.");
+            if (bodyRate.OverrideMinFps is not null || bodyRate.OverrideMaxFps is not null)
+            {
+                if (bodyRate.OverrideMinFps is not { } omin || bodyRate.OverrideMaxFps is not { } omax ||
+                    !float.IsFinite(omin) || !float.IsFinite(omax) || omin <= 0f || omax <= omin)
+                    errors.Add($"{actor.Id} bodyRate override needs finite min/max with 0 < min < max.");
+                if (bodyRate.FixedFps > 0f)
+                    errors.Add($"{actor.Id} bodyRate cannot declare both override range and fixedFps.");
+            }
+            if (!float.IsFinite(bodyRate.FixedFps) || bodyRate.FixedFps < 0f)
+                errors.Add($"{actor.Id} bodyRate fixedFps must be finite and >= 0.");
+        }
+        // r57 / R56-A02: the blink countdown block is on every body-reanim plant. Clips may be
+        // empty (countdown-only shared-RNG parity); declared clips need weights + frame counts.
         if (actor.Blink is { } blink)
         {
             if (blink.RateFps <= 0f)
                 errors.Add($"{actor.Id} blink.rateFps must be > 0.");
             if (blink.InitialDelayMinTicks < 0 || blink.InitialDelayJitterTicks < 0 ||
+                blink.InitialOverrideMinTicks < 0 || blink.InitialOverrideJitterTicks < 0 ||
                 blink.PreRollMinTicks < 0 || blink.PreRollJitterTicks < 0 ||
-                blink.RepeatDelayMinTicks < 0 || blink.RepeatDelayJitterTicks < 0)
+                blink.RepeatDelayMinTicks < 0 || blink.RepeatDelayJitterTicks < 0 ||
+                blink.ArmedDelayMinTicks < 0 || blink.ArmedDelayJitterTicks < 0)
                 errors.Add($"{actor.Id} blink delay min/jitter values must be >= 0.");
             if (actor.Reanim is null)
                 errors.Add($"{actor.Id} blink requires a reanim visual.");
-            if (blink.Clips.Count == 0)
-                errors.Add($"{actor.Id} blink must declare at least one clip.");
+            var totalWeight = 0;
             foreach (var clip in blink.Clips)
             {
                 if (string.IsNullOrWhiteSpace(clip.Animation))
                     errors.Add($"{actor.Id} blink clip animation must not be empty.");
                 if (clip.Weight <= 0)
                     errors.Add($"{actor.Id} blink clip '{clip.Animation}' weight must be > 0.");
+                if (clip.Frames <= 0)
+                    errors.Add($"{actor.Id} blink clip '{clip.Animation}' frames must be > 0.");
+                totalWeight += Math.Max(0, clip.Weight);
             }
+            if (blink.Clips.Count > 0 && totalWeight <= 0)
+                errors.Add($"{actor.Id} blink clips must sum to a positive weight.");
         }
     }
 
@@ -408,6 +435,16 @@ public sealed class ActorCatalog
 
         if (string.IsNullOrWhiteSpace(visual.Body))
             errors.Add($"{actor.Id} reanim.body must not be empty when reanim is present.");
+
+        // r57 / R56-A01-A02 data completeness: every body-reanim PLANT owns the PlantInitialize
+        // body-rate contract and the generic blink countdown block. Previews draw none of them.
+        if (actor.Kind == ActorKind.Plant)
+        {
+            if (actor.BodyRate is null)
+                errors.Add($"{actor.Id} plant with a body reanim must declare bodyRate (PlantInitialize RandRangeFloat(10,15)).");
+            if (actor.Blink is null)
+                errors.Add($"{actor.Id} plant with a body reanim must declare blink (generic PlantInitialize 400 + Rand(400) countdown).");
+        }
         if (visual.VisibleTracks.Any(t => string.Equals(t, "Zombie_mustache", StringComparison.OrdinalIgnoreCase)))
             errors.Add($"{actor.Id} must never show Zombie_mustache (cheat-only track).");
 

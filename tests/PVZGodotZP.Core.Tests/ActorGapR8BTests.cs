@@ -39,7 +39,13 @@ public class ActorGapR8BTests
     private static List<long> ReferenceShotTicks(uint seed, int ticks)
     {
         var rng = new Mt19937(seed);
+        // r57 / R56-A01-A02 PlantInitialize order (EN 0x45db60, ghidra_r21_plantall.txt:837-919):
+        //   1 body rate RandRangeFloat(10,15);  2 mBlinkCountdown = 400 + Rand(400);
+        //   3 mLaunchCounter = Rand(mLaunchRate + 1);  4 pea-family switch override 15..20.
+        _ = rng.NextFloatRange(5f);
+        var blinkCountdown = 400 + rng.NextBelow(400);
         var counter = rng.NextBelow(151);
+        _ = rng.NextFloatRange(5f);
         var shots = new List<long>();
         long? pendingFireTick = null;
         for (long tick = 1; tick <= ticks; tick++)
@@ -55,6 +61,14 @@ public class ActorGapR8BTests
                 counter = 150 - rng.NextBelow(15);
                 pendingFireTick = tick + 34;
             }
+            // r57: Plant::Animate -> AnimateNuts -> UpdateBlink; the generic DoBlink pre-roll
+            // 400 + Rand(400) is unconditional when the awake countdown reaches zero.
+            if (blinkCountdown > 0)
+            {
+                blinkCountdown--;
+                if (blinkCountdown == 0)
+                    blinkCountdown = 400 + rng.NextBelow(400);
+            }
         }
         return shots;
     }
@@ -69,8 +83,18 @@ public class ActorGapR8BTests
             var host = new TestHost(seed) { Zombie = Target };
             var actor = ActorSimulation.Spawn(catalog, definition, seed, 40f, 280f, 2, 2, true, host);
             var reference = new Mt19937(seed);
-            Assert.Equal(reference.NextBelow(151), actor.AttackCooldown);
+            // r57 PlantInitialize order: generic body rate, generic blink countdown, launch
+            // counter (ShooterComponent.OnSpawn), then the pea-family override 15..20.
+            var expectedInitialRate = 10f + (float)reference.NextFloatRange(5f);
+            var expectedBlink = 400 + reference.NextBelow(400);
+            var expectedCounter = reference.NextBelow(151);
+            var expectedFinalRate = 15f + (float)reference.NextFloatRange(5f);
+            Assert.Equal(expectedCounter, actor.AttackCooldown);
             Assert.InRange(actor.AttackCooldown, 0, 150);
+            Assert.Equal(expectedInitialRate, actor.PlantInitializeRateFps, 5);
+            Assert.Equal(expectedFinalRate, actor.BodyAnimationRateFps, 5);
+            Assert.Equal(expectedBlink, actor.PlantBlink!.Countdown);
+            Assert.Equal(reference.StateHash(), host.Rng.StateHash());
         }
 
         // One continuous stream: all 151 outcomes occur with a roughly flat distribution.
@@ -127,8 +151,12 @@ public class ActorGapR8BTests
         var host = new TestHost(7); // no Zombie target
         var actor = ActorSimulation.Spawn(catalog, definition, 1, 40f, 280f, 2, 2, true, host);
         var reference = new Mt19937(7);
+        // r57 PlantInitialize order: generic body rate, generic blink, launch counter, pea override.
+        _ = reference.NextFloatRange(5f);
+        _ = 400 + reference.NextBelow(400);
         var initial = reference.NextBelow(151);
-        Assert.Equal(41, initial);
+        _ = reference.NextFloatRange(5f);
+        Assert.Equal(5, initial); // pinned: seed 7 draws 5 after the two new PlantInitialize tokens
         Assert.Equal(initial, actor.AttackCooldown);
 
         for (var tick = 1; tick < initial; tick++)
@@ -140,18 +168,18 @@ public class ActorGapR8BTests
         }
         Assert.Equal(1, actor.AttackCooldown);
 
-        host.Tick = initial; // tick 41: counter hits 0 with no target
+        host.Tick = initial; // counter hits 0 with no target
         ActorSimulation.Step(actor, host);
         var firstReset = 150 - reference.NextBelow(15);
         Assert.Equal(firstReset, actor.AttackCooldown);
-        Assert.Equal(143, actor.AttackCooldown);
+        Assert.Equal(137, actor.AttackCooldown); // pinned seed-7 reset after the r57 spawn order
         Assert.False(actor.ShotActive);
         Assert.Empty(host.Projectiles);
 
         // Target appears one tick after the missed window. FindTargetAndFire is only
         // attempted on an expiry tick, so the plant must wait for the next 136..150 window.
         host.Zombie = Target;
-        for (var tick = 42; tick < 41 + firstReset; tick++)
+        for (var tick = initial + 1; tick < initial + firstReset; tick++)
         {
             host.Tick = tick;
             ActorSimulation.Step(actor, host);
@@ -159,7 +187,7 @@ public class ActorGapR8BTests
             Assert.Empty(host.Projectiles);
         }
         Assert.Equal(1, actor.AttackCooldown);
-        host.Tick = 41 + firstReset; // tick 184: next expiry starts the shot
+        host.Tick = initial + firstReset; // next expiry starts the shot
         ActorSimulation.Step(actor, host);
         Assert.True(actor.ShotActive);
         Assert.InRange(actor.AttackCooldown, 136, 150);
@@ -172,8 +200,8 @@ public class ActorGapR8BTests
                 Assert.Empty(host.Projectiles);
         }
         Assert.Single(host.Projectiles);
-        Assert.Equal(41 + firstReset + 34, host.Tick);
-        Assert.Equal(218, host.Tick);
+        Assert.Equal(initial + firstReset + 34, host.Tick);
+        Assert.Equal(176, host.Tick);
     }
 
     [Fact]
@@ -197,14 +225,14 @@ public class ActorGapR8BTests
             }
         }
         // Local 0x45F8A0: every tick that finds mLaunchCounter==25 calls FindTargetAndFire
-        // for Repeater (seed 7), including the initial Rand(151) countdown: seed 1234 starts
-        // at 144, so tick 119 hits 25 and starts a 26-counter/45fps animation that fires 25
-        // ticks later at tick 144. On tick 144 the expiry trigger restarts the animation
-        // (fires 169); tick 288 has the second animation's fire and the next expiry restart.
-        // Local UpdateShooting 0x464820 fires at mShootingCounter==1. The complete original
-        // schedule (also covering the VisualBound pending-release overlap) is pinned in
-        // RepeaterR41Tests; this pure-simulation test keeps the shared burst/shooter cadence.
-        Assert.Equal(new long[] { 144, 169, 288, 313, 425, 450, 563, 588, 702, 727 }, shots);
+        // for Repeater (seed 7), including the initial Rand(151) countdown. With the r57
+        // PlantInitialize order (generic rate, generic blink 400+Rand(400), launch Rand(151),
+        // pea override 15..20) seed 1234 starts at launch counter 109: tick 84 hits 25 and
+        // starts a 26-counter/45fps animation that fires 25 ticks later at tick 109. On tick
+        // 109 the expiry trigger restarts the animation (fires 134); tick 248 has the second
+        // animation's fire and the next expiry restart. The complete model also charges the
+        // periodic generic blink pre-roll after the shooter tick on every tick.
+        Assert.Equal(new long[] { 109, 134, 248, 273, 387, 412, 533, 558, 676, 701 }, shots);
     }
     [Fact]
     public void EatenCountdown_ChewEffectRefreshesFlash_AndDecaysOncePer100HzTick()

@@ -29,8 +29,10 @@ namespace PVZGodotZP.Dev;
 public partial class FoleyReloadR51Probe : Node2D
 {
     private const string Tag = "FOLEYRELOAD51";
-    private const ulong ExpectedHash = 12316894556462864413UL;
-    private const string ExpectedNext = "1481750890,1455357355,2034303065";
+    // r57: PlantInitialize's generic body-rate + blink countdown draws shift the shared board
+    // RNG stream for this seed/plant sequence; pins updated from the independent oracle order.
+    private const ulong ExpectedHash = 12316878063788441248UL;
+    private const string ExpectedNext = "359710020,3919789217,2637941728";
 
     private int _checks, _failures;
 
@@ -222,9 +224,9 @@ public partial class FoleyReloadR51Probe : Node2D
         bool parsed = LevelRuntime.TryParseMidlevelSnapshot(json, out var read, out var perr);
         var live = read?.FoleyLiveVoices.FirstOrDefault(v => v != null && v.FoleyType == 7 && v.SlotIndex == 0);
         GD.Print($"{Tag} SAVE tick={tick} planted={planted} candidate={candidate} playing={playing} pos={pos:F4} len={len:F4} bytes={json.Length} pending={snap?.FoleyPending.Count} live={Describe(live)}");
-        Check("save: mid-pause snapshot has saved candidate=true, playing=true, measured pos>0.10, len~0.743, remaining75, PausedAtCapture=true, PauseCandidateAtCapture=true, timestamp>0, FoleyPending=0",
-            battle && planted && captured && candidate && playing && pos > 0.10 && Math.Abs(len - 0.743) < 0.03 && parsed && read != null && live != null &&
-            live.RemainingUpdates == 75 && live.Looping == false && live.PlayingAtCapture && live.PausedAtCapture && live.PauseCandidateAtCapture &&
+        Check("save: mid-pause snapshot has saved candidate=true, playing=true, measured pos>0.10, len~0.755, remaining76, PausedAtCapture=true, PauseCandidateAtCapture=true, timestamp>0, FoleyPending=0",
+            battle && planted && captured && candidate && playing && pos > 0.10 && Math.Abs(len - 0.755) < 0.03 && parsed && read != null && live != null &&
+            live.RemainingUpdates == 76 && live.Looping == false && live.PlayingAtCapture && live.PausedAtCapture && live.PauseCandidateAtCapture &&
             FoleyPausePolicy.HasRecordedProgress(live) && Math.Abs(live.PlaybackPositionSeconds - pos) < 0.12 &&
             Math.Abs(live.PitchScale - 1f) < 0.002f && read.FoleyCapturedUnixMsec > 0 && read.FoleyPending.Count == 0,
             $"cap={captured}/{capErr} parse={parsed}/{perr} live={Describe(live)} pos={pos:F3} pending={snap?.FoleyPending.Count}");
