@@ -267,7 +267,8 @@ public class ArmorR41Tests
         Assert.Empty(newspaperHost.Cues); // NEWSPAPER has no per-hit shield foley
         Assert.False(ActorSimulation.ApplyDamage(newspaper, 130, DamageKind.Normal, newspaperHost));
         Assert.Equal((0, 270, 0), (newspaper.ShieldHealth, newspaper.Health, newspaper.ShieldType));
-        Assert.Empty(newspaperHost.Cues);
+        // DropShield type NEWSPAPER plays FOLEY_NEWSPAPER_RIP (0x43) when the shield reaches zero.
+        Assert.Equal(new[] { "newspaper_rip" }, newspaperHost.Cues.ToArray());
 
         var ladderHost = new NullActorHost(62u); var ladder = Spawn("Z_22", ladderHost);
         Assert.Equal((500, 3), (ladder.ShieldHealth, ladder.ShieldType));

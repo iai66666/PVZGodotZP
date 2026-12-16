@@ -23,6 +23,15 @@ public static class ActorComponentFactory
             "meleeconsume" => new MeleeConsumeComponent(definition),
             "walker" => new WalkerComponent(definition, actor),
             "vault" => new VaultComponent(definition, actor),
+            "newspaper" => new NewspaperComponent(definition, actor),
+            "dancer" => new DancerComponent(definition, actor),
+            "backupdancer" => new BackupDancerComponent(definition, actor),
+            "rowareaattack" => new RowAreaAttackComponent(definition, actor),
+            "threathide" => new ThreatHideComponent(definition, actor),
+            "graveconsume" => new GraveConsumeComponent(definition),
+            "charmonbite" => new CharmOnBiteComponent(definition),
+            "iceblast" => new IceBlastComponent(definition),
+            "doomblast" => new DoomBlastComponent(definition),
             _ => null,
         };
     }
@@ -88,6 +97,13 @@ public sealed class ShooterComponent : IActorComponent
     // fires 25 ticks later when UpdateShooting decrements counter 26 to 1. There is no
     // ShotActive/prior-primary gate in the original. burstIntervalTicks is dead data.
     private readonly int _secondaryLaunchCounter;
+    // Scaredy-shroom: FoundTargetAndFire sets mShootingCounter=25 but UpdateShooting keeps
+    // the counter at 1 until anim_shooting completes (loopCount>0), so the plant cannot
+    // start hiding during the tail of its shot clip. The generic flag keeps ShotActive
+    // (the presentation/POSTFIRE counter) alive until the clip has run its frame count.
+    private readonly bool _holdShotAfterRelease;
+    private readonly int _shotClipTicks;
+    private int _releasedShotGeneration;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -100,9 +116,15 @@ public sealed class ShooterComponent : IActorComponent
         _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
             ? Math.Max(1, _launchRate - _shoot.SecondaryStartDelayTicks)
             : 0;
+        _holdShotAfterRelease = definition.GetBool("holdShotAfterRelease", false) && _shoot is not null;
+        _shotClipTicks = _shoot is null
+            ? 0
+            : (int)MathF.Ceiling(_shoot.FrameCount * 100f / MathF.Max(0.01f, _shoot.Rate));
     }
 
     public string Type => "shooter";
+    /// <summary>True when this shooter's shot clip continues past ReleaseShot (Scaredy).</summary>
+    internal bool HoldsShotUntilClipEnd => _holdShotAfterRelease;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -120,6 +142,7 @@ public sealed class ShooterComponent : IActorComponent
         actor.PendingShotTick = 0;
         actor.PendingShotFrame = 0f;
         actor.PendingShotGeneration = 0;
+        _releasedShotGeneration = 0;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -228,8 +251,10 @@ public sealed class ShooterComponent : IActorComponent
         actor.ShotTick++;
         actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
         if (actor.ShotFrame >= _shoot.FireFrame &&
+            _releasedShotGeneration != actor.ShotGeneration &&
             !(actor.ShotReleasePending && actor.PendingShotGeneration == actor.ShotGeneration))
         {
+            _releasedShotGeneration = actor.ShotGeneration;
             actor.ShotReleasePending = true;
             actor.PendingShotTick = actor.ShotTick;
             actor.PendingShotFrame = actor.ShotFrame;
@@ -241,6 +266,16 @@ public sealed class ShooterComponent : IActorComponent
         if (actor.ShotReleasePending && !actor.VisualBound)
         {
             ActorSimulation.ReleaseShot(actor, context.Host, actor.MuzzleLocalX, actor.MuzzleLocalY);
+        }
+        // Plant::UpdateShooting: after the fire tick mShootingCounter reaches 0, but the
+        // animation still has to finish (loopCount>0) before the plant is idle again. On
+        // that final update the clip has consumed _shotClipTicks advances; the state is
+        // cleared on the next tick (ShotTick > _shotClipTicks), matching the original
+        // decrement-then-check order.
+        if (_holdShotAfterRelease && actor.ShotTick > _shotClipTicks)
+        {
+            actor.ShotActive = false;
+            actor.ShotReleasePending = false;
         }
     }
 
@@ -270,14 +305,25 @@ public sealed class ShooterComponent : IActorComponent
 /// </summary>
 public sealed class SunProducerComponent : IActorComponent
 {
+    public const int StateSmall = 0;
+    public const int StateGrowing = 1;
+    public const int StateBig = 2;
+
     private readonly int _minTicks;
     private readonly int _maxTicks;
     private readonly int _firstMinTicks;
     private readonly int _firstMaxTicks;
     private readonly int _productionGlowTicks;
     private readonly int _value;
+    private readonly int _grownValue;
+    private readonly int _growthTicks;
+    private readonly int _growAnimationTicks;
+    private readonly bool _nocturnal;
+    private readonly string _growCue;
     private readonly float _sunOffsetX;
     private readonly float _sunOffsetY;
+    private int _growthRemaining;
+    private int _growAnimationRemaining;
 
     public SunProducerComponent(ComponentDefinition definition, int launchRateTicks = 0)
     {
@@ -290,18 +336,87 @@ public sealed class SunProducerComponent : IActorComponent
         _firstMaxTicks = Math.Max(_firstMinTicks, definition.GetInt("initialMaxTicks", originalFirstMax));
         _productionGlowTicks = Math.Max(0, definition.GetInt("productionGlowTicks", 100));
         _value = definition.GetInt("sunValue", 25);
+        // Sun-shroom (Plant::UpdateSunShroom, GOTY Plant.cpp:1077-1103): SMALL for 12000
+        // ticks -> anim_grow (12 frames @12fps = 100 ticks) -> BIG. Small AddCoin is
+        // COIN_SMALLSUN=15, grown coins are COIN_SUN=25. Generic optional growth contract:
+        // growthTicks=0 keeps the historical fixed-value producer (Sunflower/TwinSunflower).
+        _grownValue = definition.GetInt("grownSunValue", _value);
+        _growthTicks = Math.Max(0, definition.GetInt("growthTicks", 0));
+        _growAnimationTicks = Math.Max(1, definition.GetInt("growAnimationTicks", 100));
+        _nocturnal = definition.GetBool("nocturnal", false);
+        _growCue = definition.GetString("growCue", string.Empty);
         _sunOffsetX = definition.GetFloat("sunOffsetX", SunCoinRules.SunCenterOffset);
         _sunOffsetY = definition.GetFloat("sunOffsetY", SunCoinRules.SunCenterOffset);
     }
 
     public string Type => "sunProducer";
+    public int GrowthTicks => _growthTicks;
+    public int GrowAnimationTicks => _growAnimationTicks;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
+        if (_growthTicks > 0)
+        {
+            actor.State = StateSmall;
+            _growthRemaining = _growthTicks;
+        }
+        _growAnimationRemaining = 0;
         actor.StateTimer = context.Rng.NextRange(_firstMinTicks, _firstMaxTicks + 1);
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_nocturnal)
+        {
+            var asleep = !context.IsNight;
+            actor.Sleeping = asleep;
+            if (asleep)
+                return;
+        }
+
+        if (_growthTicks > 0)
+        {
+            if (actor.State == StateSmall)
+            {
+                if (_growthRemaining > 0)
+                    _growthRemaining--;
+                if (_growthRemaining <= 0)
+                {
+                    // UpdateSunShroom SMALL: mStateCountdown==0 -> anim_grow, state GROWING,
+                    // FOLEY_PLANTGROW, then UpdateProductionPlant on this same tick. Because
+                    // the state is already GROWING, a sun that matures on this tick pays 25.
+
+                    actor.State = StateGrowing;
+                    _growAnimationRemaining = _growAnimationTicks;
+                    if (_growCue.Length > 0)
+                        context.Cue(_growCue);
+                    context.Report(ActorEventType.StateChanged, 0, StateGrowing, 0, 0, actor.X, actor.Y);
+                    TickProduction(actor, context);
+                    return;
+                }
+                TickProduction(actor, context);
+                return;
+            }
+            if (actor.State == StateGrowing)
+            {
+                // GROWING does not call UpdateProductionPlant: the production counter is
+                // retained (not reset) and pauses while anim_grow plays. The original
+                // checks mLoopCount>0 before UpdateReanim, i.e. 100 ticks after entering.
+
+                if (_growAnimationRemaining > 0)
+                    _growAnimationRemaining--;
+                if (_growAnimationRemaining <= 0)
+                {
+                    actor.State = StateBig;
+                    context.Report(ActorEventType.StateChanged, 0, StateBig, 0, 0, actor.X, actor.Y);
+                }
+                return;
+            }
+        }
+        TickProduction(actor, context);
+    }
+
+    private void TickProduction(ActorInstance actor, ActorContext context)
     {
         actor.StateTimer--;
         // Original 0x45FA60..: only counter < 101 enters the glow branch. PvzpAnimateCurve(
@@ -322,10 +437,11 @@ public sealed class SunProducerComponent : IActorComponent
         // one shared Rand(1) candidate-0 draw - from the SAME board RNG as AddCoin below.
         // Requested unconditionally so silent resume replay still executes those draws muted.
         context.Cue("spawn_sun");
+        var value = _growthTicks > 0 && actor.State == StateSmall ? _value : _grownValue;
         var sunX = actor.X + _sunOffsetX;
         var sunY = actor.Y + _sunOffsetY;
-        context.Host.SunRequest(actor, _value, sunX, sunY);
-        context.Report(ActorEventType.SunProduced, 0, _value, 0, 0, sunX, sunY);
+        context.Host.SunRequest(actor, value, sunX, sunY);
+        context.Report(ActorEventType.SunProduced, 0, value, 0, 0, sunX, sunY);
     }
 }
 
@@ -898,6 +1014,11 @@ public sealed class WalkerComponent : IActorComponent
     {
         if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead)
             return;
+        // r54 Ice-shroom: Zombie::IsImmobilizied() (mIceTrapCounter>0) skips UpdateActions, so a
+        // frozen zombie does not move, vault, roll timers or chew. ActorSimulation.Step already
+        // decremented IceTrapTicks before components run (thaw tick acts again like the source).
+        if (actor.IceTrapTicks > 0)
+            return;
 
         if (actor.Phase == ActorPhase.Vaulting)
         {
@@ -938,7 +1059,16 @@ public sealed class WalkerComponent : IActorComponent
         if (actor.Phase == ActorPhase.Attacking)
         {
             actor.WalkDeltaX = 0f;
-            if (!context.Host.TryGetPlantTarget(actor, out var food))
+            // r54: Zombie::UpdateEating calls FindZombieTarget first for both normal and
+            // mind-controlled zombies (opposite mind-controlled state, same row, attack rect
+            // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
+            if (context.Host.TryGetZombieFoodTarget(actor, out var rival))
+            {
+                ChewZombieTarget(actor, rival, context);
+                return;
+            }
+            // A mind-controlled zombie never eats plants (UpdateEating: if (!mMindControlled) FindPlantTarget).
+            if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
             {
                 // Zombie::StopEating -> StartWalkAnim(20): PickRandomSpeed() again and
                 // Rand(2)==0 → anim_walk2 / else anim_walk. The walk clip and speed are
@@ -988,7 +1118,11 @@ public sealed class WalkerComponent : IActorComponent
             // pending wait. AttackCooldown only mirrors the remaining wait for probes.
             var eatPeriod = EatIntervalTicks(actor);
             var eatAge = actor.AgeTicks;
-            if (eatAge > 0 && eatAge % eatPeriod == 0)
+            // r54 Hypno-shroom: awake charm plants take no bite damage (Plant::Update/GOTY
+            // Zombie::EatPlant 7057-7072 early-returns for HYPNOSHROOM). The plant dies and the
+            // zombie is charmed at the chew timed event below instead.
+            var charmFood = !food.Sleeping && food.Definition?.FindComponent("charmOnBite") is not null;
+            if (eatAge > 0 && eatAge % eatPeriod == 0 && !charmFood)
             {
                 // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
                 // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
@@ -1005,6 +1139,14 @@ public sealed class WalkerComponent : IActorComponent
         }
 
         var chilled = actor.ChilledTicks > 0;
+        // Phase components (newspaper gasp, dancer finger-snap/hold/arm-raise, backup rising)
+        // run before the walker and hold it in place without disabling the component itself.
+        if (actor.WalkBlocked)
+        {
+            actor.WalkDeltaX = 0f;
+            actor.Y = context.Host.GetRowY(actor.Row);
+            return;
+        }
         var factor = chilled ? actor.ChillSpeedFactor : 1f;
         var frameBefore = actor.WalkFrame;
         var walk = ActiveWalk(actor);
@@ -1020,13 +1162,20 @@ public sealed class WalkerComponent : IActorComponent
         }
         else
         {
-            actor.X -= actor.Speed * factor;
-            actor.WalkDeltaX = -actor.Speed * factor;
+            var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+            actor.X -= actor.Speed * factor * direction;
+            actor.WalkDeltaX = -actor.Speed * factor * direction;
         }
 
         actor.Y = context.Host.GetRowY(actor.Row);
 
-        if (!context.Host.TryGetPlantTarget(actor, out var plant))
+        // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
+        // never acquires plants (it walks right, back towards the zombie spawn).
+        var hasRivalTarget = context.Host.TryGetZombieFoodTarget(actor, out _);
+        ActorTarget plant = default;
+        var hasPlantTarget = !hasRivalTarget && !actor.MindControlled &&
+                            context.Host.TryGetPlantTarget(actor, out plant);
+        if (!hasRivalTarget && !hasPlantTarget)
         {
             actor.Phase = ActorPhase.Walking;
             return;
@@ -1036,7 +1185,7 @@ public sealed class WalkerComponent : IActorComponent
         // arbitrary tick: the walker keeps the current step until the cursor advances.
         var frameEvent = walk is null || actor.WalkFrame != frameBefore;
 
-        if (_vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
+        if (hasPlantTarget && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
         {
             // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
             if (!frameEvent)
@@ -1127,13 +1276,26 @@ public sealed class WalkerComponent : IActorComponent
         }
         if (!fired)
             return;
+        // r54 Hypno-shroom: Zombie::AnimateChewSound 4838-4849 — a chewing zombie whose
+        // FindPlantTarget is an awake charm plant triggers floop + plant Die + StartMindControlled
+        // instead of the normal chew cue/effect. Awake-only: sleeping Hypno is eaten normally.
+        var charmProbe = context.Host.TryGetPlantTarget(actor, out var charmFood) ? charmFood : (ActorTarget?)null;
+        if (charmProbe is { } probe && !probe.Sleeping &&
+            probe.Definition?.FindComponent("charmOnBite") is not null)
+        {
+            var plantState = context.Host.FindActor(probe.Handle);
+            if (plantState is not null && ActorSimulation.Charm(plantState, actor, context.Host))
+                return;
+        }
         // AnimateChewSound: FOLEY_CHOMP normally; a Wall-nut/Tall-nut/Pumpkin target selects
         // FOLEY_CHOMP_SOFT. The target's own ChewFeedback data names the cue (no actor id check).
         // FindPlantTarget is evaluated for the cue; on a lethal-chew tick there is no target and
         // the default chomp still plays. AnimateChewEffect refreshes the plant flash to max(old,25).
         var hasFood = context.Host.TryGetPlantTarget(actor, out var food);
         var feedback = hasFood ? food.Definition?.ChewFeedback : null;
-        var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : "chomp";
+        // r54: a mind-controlled zombie chewing another zombie with no plant target uses
+        // FOLEY_CHOMP_SOFT (GOTY AnimateChewSound 4873-4882); normals keep FOLEY_CHOMP.
+        var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : (actor.MindControlled ? "chomp_soft" : "chomp");
         context.Cue(cue);
         // AnimateChewEffect needs a live chew target (FindPlantTarget); on a lethal-chew
         // tick the plant is already gone, so the sound still plays but no ChewEffect is sent.
@@ -1150,6 +1312,32 @@ public sealed class WalkerComponent : IActorComponent
                 ActorEventType.ChewParticle, food.Handle, food.ActorId, actor.Handle, 0, 0, 0,
                 actor.X + feedback.EmitterOffsetX, actor.Y + feedback.EmitterOffsetY));
         }
+    }
+
+    /// <summary>
+    /// r54 Zombie::UpdateEating 6876-6880 + EatZombie 7134-7142: chew an opposing zombie on the
+    /// same global 4/8-tick eat cadence; 4 body damage (bypass shield + no hit flash, flags 9)
+    /// through the normal damage pipeline; chew animation timed cues advance identically to plants.
+    /// </summary>
+    private void ChewZombieTarget(ActorInstance actor, ActorTarget rival, ActorContext context)
+    {
+        if (actor.HeadDropped)
+        {
+            AdvanceEatReanim(actor);
+            return;
+        }
+        var eatPeriod = EatIntervalTicks(actor);
+        var eatAge = actor.AgeTicks;
+        if (eatAge > 0 && eatAge % eatPeriod == 0)
+        {
+            var rivalState = context.Host.FindActor(rival.Handle);
+            if (rivalState is not null)
+                ActorSimulation.ApplyDamage(rivalState, _eatDamage, DamageKind.Normal, context.Host,
+                    DamageFlags.BypassShield | DamageFlags.DoesntCauseFlash);
+        }
+        actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
+        CheckEatTimedEvents(actor, context);
+        AdvanceEatReanim(actor);
     }
 
     /// <summary>
@@ -1285,11 +1473,14 @@ public sealed class WalkerComponent : IActorComponent
         }
         else
         {
-            min = _speedMin;
-            max = _speedMax;
+            min = actor.WalkSpeedMinOverride ?? _speedMin;
+            max = actor.WalkSpeedMaxOverride ?? _speedMax;
         }
         actor.Speed = max > min ? min + (float)host.Rng.NextFloatRange(max - min) : min;
     }
+
+    /// <summary>Public re-roll for phase components (newspaper MAD, dancer snap) using the active PickRandomSpeed range.</summary>
+    public void RerollSpeed(ActorInstance actor, IActorHost host) => PickRandomSpeed(actor, host);
 
     /// <summary>
     /// StartWalkAnim's default branch: Rand(2)==0 and anim_walk2 exists → anim_walk2,
@@ -1302,6 +1493,8 @@ public sealed class WalkerComponent : IActorComponent
         if (walk is null)
             return;
         actor.WalkAnimation = walk.Animation;
+        if (actor.WalkVariantRollDisabled)
+            return;
         // StartWalkAnim always consumes Rand(2) before checking TrackExists(anim_walk2).
         var roll = host.Rng.NextBelow(2);
         if ((roll == 0 || walk.ForceAlternative) && !string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
@@ -1355,8 +1548,11 @@ public sealed class WalkerComponent : IActorComponent
         var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
         var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f);
 
-        actor.X += deltaX;
-        actor.WalkDeltaX = deltaX;
+        // r54: a mind-controlled zombie walks backwards (Zombie::IsWalkingBackwards -> mPosX +=
+        // speed); like WalkReverse this flips the shared gait displacement sign.
+        var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+        actor.X += deltaX * direction;
+        actor.WalkDeltaX = deltaX * direction;
 
         // Reanimation::Update: mAnimTime += 0.01 * mAnimRate / mFrameCount. For
         // REANIM_LOOP, GetFrameTime maps mAnimTime over mFrameCount-1 intervals
@@ -1372,5 +1568,281 @@ public sealed class WalkerComponent : IActorComponent
         var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
         actor.WalkFrame = before;
         actor.WalkFrameCursor = position - before;
+    }
+}
+
+/// <summary>
+/// Generic row-area shooter (Fume-shroom; EN 1.0.0.1051 Plant::Fire seed 10 → DoRowAreaDamage(20, 2U),
+/// FOLEY_FUME). It shares the ordinary shooter cadence and anim_shooting contract, but at
+/// mShootingCounter==1 it applies a horizontal row-area hit (attack rect mX+60, width 340)
+/// instead of spawning a projectile. Every living zombie in the same row whose body rect
+/// [X+36, X+78] strictly overlaps the rect is hit with DamageFlags.HitsShieldAndBody (0b10):
+/// shield and body/helmet both lose 20. All timings, rect, flags and cues come from component
+/// params; no actor or level id is inspected.
+/// </summary>
+public sealed class RowAreaAttackComponent : IActorComponent
+{
+    private readonly ShootDefinition? _shoot;
+    private readonly int _burstCount;
+    private readonly bool _nocturnal;
+    private readonly int _launchRate;
+    private readonly int _launchResetJitter;
+    private readonly int _secondaryLaunchCounter;
+    private readonly int _shotClipTicks;
+    private readonly float _attackOffsetX;
+    private readonly float _attackWidth;
+    private readonly int _damage;
+    private readonly DamageFlags _flags;
+    private readonly DamageKind _kind;
+    private readonly string _hitCue;
+    private readonly string _attackCue;
+    private int _firedShotGeneration;
+
+    public RowAreaAttackComponent(ComponentDefinition definition, ActorDefinition actor)
+    {
+        _shoot = actor.Shoot;
+        _burstCount = Math.Max(1, definition.GetInt("burstCount", 1));
+        _nocturnal = definition.GetBool("nocturnal", false);
+        _launchRate = Math.Max(1, definition.GetInt("launchRate", actor.AttackInterval));
+        _launchResetJitter = Math.Max(1, definition.GetInt("launchResetJitter", 15));
+        _secondaryLaunchCounter = _shoot is { SecondaryStartDelayTicks: > 0 }
+            ? Math.Max(1, _launchRate - _shoot.SecondaryStartDelayTicks)
+            : 0;
+        _shotClipTicks = _shoot is null
+            ? 0
+            : (int)MathF.Ceiling(_shoot.FrameCount * 100f / MathF.Max(0.01f, _shoot.Rate));
+        _attackOffsetX = definition.GetFloat("attackOffsetX", 60f);
+        _attackWidth = Math.Max(1f, definition.GetFloat("attackWidth", 340f));
+        _damage = Math.Max(0, definition.GetInt("damage", actor.Damage));
+        // Original Fire passes 2U = DAMAGE_HITS_SHIELD_AND_BODY (bit 1).
+        _flags = (DamageFlags)definition.GetInt("damageFlagsRaw", (int)DamageFlags.HitsShieldAndBody);
+        _kind = definition.GetBool("explosiveDamage", false) ? DamageKind.Explosion : DamageKind.Normal;
+        _hitCue = definition.GetString("hitCue", "splat");
+        _attackCue = definition.GetString("attackCue", "fume");
+    }
+
+    public string Type => "rowAreaAttack";
+    public float AttackOffsetX => _attackOffsetX;
+    public float AttackWidth => _attackWidth;
+    public DamageFlags Flags => _flags;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        // Same non-MakesSun PlantInitialize roll as ShooterComponent: Rand(launchRate+1).
+        actor.AttackCooldown = context.Rng.NextBelow(_launchRate + 1);
+        actor.ProjectileDefinition = null;
+        actor.ShotActive = false;
+        actor.ShotTick = 0;
+        actor.ShotFrame = 0f;
+        actor.ShotReleasePending = false;
+        actor.ShotGeneration = 0;
+        actor.PendingShotTick = 0;
+        actor.PendingShotFrame = 0f;
+        actor.PendingShotGeneration = 0;
+        _firedShotGeneration = 0;
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_nocturnal)
+        {
+            var asleep = !context.IsNight;
+            actor.Sleeping = asleep;
+            if (asleep)
+                return;
+        }
+        if (_shoot is null)
+            return;
+
+        // UpdateShooting runs before UpdateShooter in the original 100 Hz update.
+        if (actor.ShotActive)
+            AdvanceShot(actor, context);
+
+        actor.AttackCooldown--;
+        if (actor.AttackCooldown <= 0)
+        {
+            actor.AttackCooldown = _launchRate - context.Rng.NextBelow(_launchResetJitter);
+            actor.BurstRemaining = 0;
+            if (context.Host.TryGetZombieTarget(actor, out _))
+                StartShot(actor, context);
+        }
+        if (_burstCount > 1 && _secondaryLaunchCounter > 0 &&
+            actor.AttackCooldown == _secondaryLaunchCounter &&
+            context.Host.TryGetZombieTarget(actor, out _))
+        {
+            if (actor.BurstRemaining > 0)
+                actor.BurstRemaining--;
+            StartShot(actor, context, secondary: true);
+        }
+    }
+
+    private void StartShot(ActorInstance actor, ActorContext context, bool secondary = false)
+    {
+        actor.ShotGeneration++;
+        actor.ShotActive = true;
+        actor.ShotTick = 0;
+        actor.ShotFrame = 0f;
+        if (!secondary && _burstCount > 1)
+            actor.BurstRemaining = _burstCount - 1;
+        context.Report(ActorEventType.ShotStarted, 0, _shoot!.Counter, 0, 0, actor.X, actor.Y);
+    }
+
+    private void AdvanceShot(ActorInstance actor, ActorContext context)
+    {
+        var shoot = _shoot!;
+        actor.ShotTick++;
+        actor.ShotFrame = actor.ShotTick * shoot.Rate / 100f;
+        // mShootingCounter decrements to 1 on elapsed tick Counter-1 -> Fire().
+        if (_firedShotGeneration != actor.ShotGeneration && actor.ShotTick >= shoot.FireTick)
+        {
+            _firedShotGeneration = actor.ShotGeneration;
+            Fire(actor, context);
+        }
+        // mShootingCounter drifts on 1 until the one-shot clip's mLoopCount>0; the original
+        // returns to idle on the following update. ShotTick>clipTicks drops the seek here.
+        if (actor.ShotTick > _shotClipTicks)
+            actor.ShotActive = false;
+    }
+
+    private void Fire(ActorInstance actor, ActorContext context)
+    {
+        var left = actor.X + _attackOffsetX;
+        var right = left + _attackWidth;
+        var spec = new RowAreaDamageSpec(actor.Handle, actor.Row, left, right, _damage, _flags, _kind);
+        var hits = context.Host.RowAreaDamageRequest(actor, in spec);
+        // Plant::DoRowAreaDamage plays FOLEY_SPLAT inside the hit loop (only for hit zombies),
+        // then Plant::Fire plays FOLEY_FUME after the loop, whether or not anything was hit.
+        for (var i = 0; i < hits; i++)
+        {
+            if (_hitCue.Length > 0)
+                context.Cue(_hitCue);
+        }
+        if (_attackCue.Length > 0)
+            context.Cue(_attackCue);
+        actor.ShotsFired++;
+        context.Report(ActorEventType.Shot, 0, hits, _damage, (int)_flags, left, right);
+    }
+}
+
+/// <summary>
+/// Generic proximity-hide behaviour (Scaredy-shroom; GOTY Plant.cpp UpdateScaredyShroom 1314-1376).
+/// READY → LOWERING (anim_scared PLAY_ONCE_AND_HOLD @10fps, 13 frames = 130 ticks) → SCARED
+/// (anim_scaredidle, rate 0) → RAISING (anim_grow @ RandRangeFloat(7,12) fps, 10 frames) → READY.
+/// Every tick with mShootingCounter&gt;0 skips the state machine. While any non-READY state the
+/// shooter's mLaunchCounter is restored to mLaunchRate BEFORE UpdateShooter decrements it.
+/// Threat test: non-dead zombie in rows actor.Row±rowSpan with original
+/// GetCircleRectOverlap(center=(actor.X+offsetX, actor.Y+offsetY), radius=120, GetZombieRect()).
+/// All geometry, frame counts, rates and the launch rate come from component params.
+/// </summary>
+public sealed class ThreatHideComponent : IActorComponent
+{
+    public const int StateReady = 0;
+    public const int StateLowering = 1;
+    public const int StateScared = 2;
+    public const int StateRaising = 3;
+
+    private readonly bool _nocturnal;
+    private readonly float _centerOffsetX;
+    private readonly float _centerOffsetY;
+    private readonly float _radiusPixels;
+    private readonly int _rowSpan;
+    private readonly int _hideTicks;
+    private readonly int _raiseFrames;
+    private readonly float _raiseRateMinFps;
+    private readonly float _raiseRateMaxFps;
+    private readonly int _launchRate;
+
+    public ThreatHideComponent(ComponentDefinition definition, ActorDefinition actor)
+    {
+        _ = actor;
+        _nocturnal = definition.GetBool("nocturnal", false);
+        _centerOffsetX = definition.GetFloat("centerOffsetX", 0f);
+        _centerOffsetY = definition.GetFloat("centerOffsetY", 20f);
+        _radiusPixels = Math.Max(0.01f, definition.GetFloat("radiusPixels", 120f));
+        _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 1));
+        var hideFrames = Math.Max(1, definition.GetInt("hideAnimationFrames", 13));
+        var hideRate = Math.Max(0.01f, definition.GetFloat("hideAnimationFps", 10f));
+        _hideTicks = (int)MathF.Ceiling(hideFrames * 100f / hideRate);
+        _raiseFrames = Math.Max(1, definition.GetInt("raiseAnimationFrames", 10));
+        _raiseRateMinFps = Math.Max(0.01f, definition.GetFloat("raiseRateMinFps", 7f));
+        _raiseRateMaxFps = Math.Max(_raiseRateMinFps, definition.GetFloat("raiseRateMaxFps", 12f));
+        _launchRate = Math.Max(1, definition.GetInt("launchRate", 150));
+    }
+
+    public string Type => "threatHide";
+    public float RadiusPixels => _radiusPixels;
+    public int HideTicks => _hideTicks;
+    public float RaiseRateMinFps => _raiseRateMinFps;
+    public float RaiseRateMaxFps => _raiseRateMaxFps;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        actor.State = StateReady;
+        actor.StateTimer = 0;
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_nocturnal)
+        {
+            var asleep = !context.IsNight;
+            actor.Sleeping = asleep;
+            if (asleep)
+                return;
+        }
+        // UpdateScaredyShroom: if (mShootingCounter > 0) return; — including the post-fire
+        // tail during which the shooter keeps ShotActive true (holdShotAfterRelease).
+        if (actor.ShotActive)
+            return;
+
+        var threat = context.Host.TryGetZombieNearPoint(actor,
+            actor.X + _centerOffsetX, actor.Y + _centerOffsetY, _radiusPixels, _rowSpan, out _);
+        switch (actor.State)
+        {
+            case StateReady:
+                if (threat)
+                {
+                    actor.State = StateLowering;
+                    actor.StateTimer = _hideTicks;
+                    context.Report(ActorEventType.StateChanged, 0, StateLowering, 0, 0, actor.X, actor.Y);
+                }
+                break;
+            case StateLowering:
+                if (actor.StateTimer > 0)
+                    actor.StateTimer--;
+                if (actor.StateTimer <= 0)
+                {
+                    actor.State = StateScared;
+                    actor.StateTimer = 0;
+                    context.Report(ActorEventType.StateChanged, 0, StateScared, 0, 0, actor.X, actor.Y);
+                }
+                break;
+            case StateScared:
+                if (!threat)
+                {
+                    // Original RandRangeFloat(7.0f, 12.0f) consumes the shared board RNG.
+                    var roll = (float)context.Rng.NextFloatRange(_raiseRateMaxFps - _raiseRateMinFps);
+                    var rate = _raiseRateMinFps + roll;
+                    actor.State = StateRaising;
+                    actor.StateTimer = Math.Max(1, (int)MathF.Ceiling(_raiseFrames * 100f / rate));
+                    context.Report(ActorEventType.StateChanged, 0, StateRaising, 0, 0, actor.X, actor.Y);
+                }
+                break;
+            case StateRaising:
+                if (actor.StateTimer > 0)
+                    actor.StateTimer--;
+                if (actor.StateTimer <= 0)
+                {
+                    actor.State = StateReady;
+                    actor.StateTimer = 0;
+                    context.Report(ActorEventType.StateChanged, 0, StateReady, 0, 0, actor.X, actor.Y);
+                }
+                break;
+        }
+        // UpdateScaredyShroom tail: mLaunchCounter = mLaunchRate while not READY. This runs
+        // before the shooter component Tick (component order), so UpdateShooter decrements
+        // it to 149 on the same tick; coming back READY resumes from that value (≈150).
+        if (actor.State != StateReady)
+            actor.AttackCooldown = _launchRate;
     }
 }

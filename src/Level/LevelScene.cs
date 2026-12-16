@@ -164,6 +164,13 @@ public partial class LevelScene : Control
 
     private LevelDrawLayer _stageLayer = null!;
     private LevelDrawLayer _mowerShadowLayer = null!;
+    // Board::DrawGridItems gravestones: one draw layer per row, local z=row*10-1 inside
+    // EntityLayer so they sit behind that row's plants (z=row*10) but above every earlier row.
+    private readonly List<LevelDrawLayer> _graveLayers = new();
+    // r54 Board::DrawGridItems GRIDITEM_CRATER: one layer per row at local z=row*10-2, below the
+    // row gravestone layer (row*10-1) and row plants (row*10). DrawCrater uses crater.png or,
+    // while counter<9000, crater_fading.png; night boards select cel column 1 (GOTY 241-313).
+    private readonly List<LevelDrawLayer> _craterLayers = new();
     // Board::DrawHouseDoorTop: MakeRenderOrder(GRAVE_STONE=301000,row 3,offset 2)=331002.
     // EntityRoot z=5; this layer is its child at local z=29 -> effective 34: above the
     // row-2 walk-in zombie (5+21=26) and below row-3 actors (5+30=35). The bottom
@@ -207,6 +214,10 @@ public partial class LevelScene : Control
     private LevelPlantPoseView? _plantCursorGhost;
     // r40 通用铲子光标（CursorObject::Draw CURSOR_TYPE_SHOVEL → Shovel.png at cursor origin +(10,-30)）。
     private Sprite2D? _shovelCursorSprite;
+    // r54 whack_a_zombie：CURSOR_TYPE_HAMMER reanim (Hammer.json anim_whack_zombie, 24fps,
+    // PLAY_ONCE_AND_HOLD, mAnimTime=1 -> mouseDown resets to 0.2). Driven by runtime.HammerSwingAge.
+    private Node2D? _hammerCursorLayer;
+    private ReanimPlayer? _hammerCursor;
     // 当前 Plant::mHighlighted 的活植物 handle（0=无）；铲子离开/取消时立即清除。
     private int _shovelHoverHandle;
     private string _plantPoseActorId = string.Empty;
@@ -469,6 +480,32 @@ public partial class LevelScene : Control
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
+        for (var row = 0; row < BoardGeometry.MaxRows; row++)
+        {
+            var graveRow = row;
+            var graveLayer = new LevelDrawLayer
+            {
+                Name = $"GraveLayer_{row}",
+                MouseFilter = MouseFilterEnum.Ignore,
+                ZIndex = row * 10 - 1,
+                DrawAction = canvas => DrawGraveStones(canvas, graveRow),
+            };
+            _entityLayer.AddChild(graveLayer);
+            _graveLayers.Add(graveLayer);
+        }
+        for (var row = 0; row < BoardGeometry.MaxRows; row++)
+        {
+            var craterRow = row;
+            var craterLayer = new LevelDrawLayer
+            {
+                Name = $"CraterLayer_{row}",
+                MouseFilter = MouseFilterEnum.Ignore,
+                ZIndex = row * 10 - 2,
+                DrawAction = canvas => DrawCraters(canvas, craterRow),
+            };
+            _entityLayer.AddChild(craterLayer);
+            _craterLayers.Add(craterLayer);
+        }
         // SetupDrawZombieWon (day/night): g->ClipRect(-123 - mX, -mY, BOARD_WIDTH, BOARDS_HEIGHT)
         // hides every zombie pixel with board x < -123. This Control is the CanvasItem
         // equivalent; the walk-in actor is reparented into it at cutscene start.
@@ -584,6 +621,7 @@ public partial class LevelScene : Control
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
         _plantCursorLayer.AddChild(_shovelCursorSprite);
+        BuildHammerCursor();
 
         // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
         // the falling/growing award packet is above the bank and suns.
@@ -1902,6 +1940,72 @@ public partial class LevelScene : Control
         ApplyShovelHoverTarget(_runtime.FindShovelTarget(mouse)?.Handle ?? 0);
     }
 
+    // ---------------------------------------------------------------------
+    // r54 whack_a_zombie: Hammer cursor (Challenge::StartLevel 0.2/24fps PLAY_ONCE_AND_HOLD)
+    // The reanim is created at cursor-relative (-25,16); CursorObject::Update puts its origin at
+    // mouse-(25,35), so the world position is mouse + (-50,-19).
+    // ---------------------------------------------------------------------
+    private static readonly Vector2 HammerCursorOffset = new(-50f, -19f);
+    private const float HammerCursorRateFps = 24f;
+
+    private void BuildHammerCursor()
+    {
+        // Ordinary levels never load the hammer reanim or allocate the cursor layer.
+        if (_plan.WhackAZombie is not { Enabled: true })
+            return;
+        _hammerCursorLayer = new Node2D { Name = "HammerCursorLayer", ZIndex = 65, ProcessMode = ProcessModeEnum.Always };
+        AddChild(_hammerCursorLayer);
+        var definition = _assets.Reanim("Hammer");
+        if (definition?.FindAnimation("anim_whack_zombie") == null)
+        {
+            GD.PrintErr("LEVEL whack hammer cursor unavailable: reanim Hammer/anim_whack_zombie missing");
+            return;
+        }
+        _hammerCursor = new ReanimPlayer
+        {
+            Name = "HammerCursor",
+            AutoAdvance = false,
+            Visible = false,
+            Position = HammerCursorOffset,
+        };
+        // Source PlayReanim(anim_whack_zombie, PLAY_ONCE_AND_HOLD, 0, 24fps), mAnimTime=1.0.
+        _hammerCursor.Configure(definition, "anim_whack_zombie", loop: false, speed: HammerCursorRateFps / Mathf.Max(1f, definition.Fps));
+        _hammerCursor.SeekFramePosition(8.999f);
+        _hammerCursorLayer.AddChild(_hammerCursor);
+        GD.Print($"LEVEL whack hammer cursor reanim=Hammer anim=anim_whack_zombie frames={_hammerCursor.CurrentAnimation?.FrameCount ?? 0} fps={HammerCursorRateFps} offset=({HammerCursorOffset.X},{HammerCursorOffset.Y})");
+    }
+
+    /// <summary>Replicates CursorObject::Update/Draw CURSOR_TYPE_HAMMER from the battle tick clock.</summary>
+    private void UpdateHammerCursor(Vector2? forcedMouse = null)
+    {
+        if (_hammerCursor == null)
+            return;
+        var active = _runtime.WhackAZombieActive && !_paused && _runtime.Phase == LevelPhase.Battle &&
+                     !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
+        if (!active)
+        {
+            _hammerCursor.Visible = false;
+            return;
+        }
+        var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
+        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        {
+            _hammerCursor.Visible = false;
+            return;
+        }
+        _hammerCursor.Position = mouse + HammerCursorOffset;
+        // PLAY_ONCE_AND_HOLD timeline: mAnimTime advances 24/100s per tick over the animation's
+        // frame count (one-shot frame position 0..FrameCount-1); mouseDown sets mAnimTime=0.2.
+        var frameCount = _hammerCursor.CurrentAnimation?.FrameCount ?? 9;
+        var limit = MathF.Max(0f, frameCount - 0.001f);
+        var age = _runtime.HammerSwingAge;
+        var cursor = age < 0
+            ? limit
+            : Math.Clamp(0.2f * frameCount + age * (HammerCursorRateFps / 100f), 0f, limit);
+        _hammerCursor.SeekFramePosition(cursor);
+        _hammerCursor.Visible = true;
+    }
+
     /// <summary>Exclusive Plant::mHighlighted target update across actor handles (0 = none).</summary>
     private void ApplyShovelHoverTarget(int handle)
     {
@@ -2148,6 +2252,10 @@ public partial class LevelScene : Control
         _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
+        foreach (var graveLayer in _graveLayers)
+            graveLayer.QueueRedraw();
+        foreach (var craterLayer in _craterLayers)
+            craterLayer.QueueRedraw();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();
@@ -2163,6 +2271,7 @@ public partial class LevelScene : Control
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
         UpdateShovelCursorPreview();
+        UpdateHammerCursor();
         UpdateFinalWaveBanner();
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
@@ -2669,6 +2778,12 @@ public partial class LevelScene : Control
             SelectBattleCardFromInput(i);
             return;
         }
+
+        // Board::MouseDown: hit-test NONE with CURSOR_TYPE_HAMMER → Challenge::MouseDownWhackAZombie.
+        // Every UI / sun / award / card / selected-seed case above returned first. The runtime
+        // itself also requires whack_a_zombie, so ordinary levels never reach a hammer.
+        if (_runtime.WhackAZombieActive)
+            _runtime.HammerAt(position);
     }
 
     /// <summary>
@@ -2871,6 +2986,99 @@ public partial class LevelScene : Control
             if (doorBottom != null)
                 canvas.DrawTexture(doorBottom, new Vector2(-126f - camera, 225f));
         }
+    }
+
+    /// <summary>
+    /// Original GridItem::DrawGraveStone (GOTY GridItem.cpp L158-200), per-row draw layer.
+    /// <summary>
+    /// r54 GridItem::DrawCrater (GOTY GridItem.cpp 241-313): night board -> cel column 1;
+    /// counter<9000 uses crater_fading.png; counter<25 linearly fades alpha 255->0;
+    /// draw at (GridToPixelX(gridX)-8, GridToPixelY(gridX,row)+40), cel 90x61 (180x61 two columns).
+    /// </summary>
+    private void DrawCraters(CanvasItem canvas, int row)
+    {
+        if (_runtime is null)
+            return;
+        foreach (var crater in _runtime.Craters)
+        {
+            if (!crater.IsAlive || crater.Row != row)
+                continue;
+            var fading = crater.Counter < 9000;
+            var texture = _assets.Texture(fading ? "crater_fading.png" : "crater.png");
+            if (texture is null)
+                continue;
+            var night = _plan.Terrain is TerrainKind.Night or TerrainKind.Fog;
+            var celCol = night ? 1 : 0;
+            var celWidth = texture.GetWidth() / 2f;
+            var celHeight = texture.GetHeight();
+            var x = BoardGeometry.GridToPixelX(crater.Column) - 8f;
+            var y = BoardGeometry.GridToPixelY(crater.Column, crater.Row, _plan.Terrain) + 40f;
+            var color = Colors.White;
+            if (crater.Counter < 25)
+                color = new Color(1f, 1f, 1f, Mathf.Clamp(crater.Counter / 25f, 0f, 1f));
+            canvas.DrawTextureRectRegion(texture, new Rect2(x, y, celWidth, celHeight),
+                new Rect2(celCol * celWidth, 0f, celWidth, celHeight), color);
+        }
+    }
+
+    /// The atlas is already alpha-composited from Tombstones.jpg + Tombstones_.png;
+    /// Tombstone_mounds.png is the second pass drawn on top. No tint is applied (night art
+    /// already carries its own palette). Counter 1..100 drives the EASE_IN_OUT rise curves.
+    /// </summary>
+    private void DrawGraveStones(CanvasItem canvas, int row)
+    {
+        if (_runtime is null)
+            return;
+        var atlas = _assets.Texture("Tombstones_atlas.png");
+        if (atlas is null)
+            return;
+        var mounds = _assets.Texture("Tombstone_mounds.png");
+        const int celWidth = 86;
+        const int celHeight = 91;
+        foreach (var grave in _runtime.Graves)
+        {
+            if (!grave.IsAlive || grave.Row != row || grave.Counter <= 0)
+                continue;
+            var heightPosition = GraveCurveInt(0, 100, grave.Counter, 1000, 0);
+            var graveColumn = grave.CelLook % 5;
+            var graveRow = grave.Row == 0 ? 1 : grave.IsSpecial ? 0 : 2 + grave.CelLook % 2;
+            var visibleHeight = GraveCurveInt(0, 1000, heightPosition, celHeight, 0);
+            var extraBottomClip = GraveCurveInt(0, 50, heightPosition, 0, 14);
+            var visibleHeightDirt = GraveCurveInt(500, 1000, heightPosition, celHeight, 0);
+            const int extraTopClip = 0;
+            var x = BoardGeometry.GridToPixelX(grave.Column) + grave.CelOffsetX - 4;
+            var y = BoardGeometry.GridToPixelY(grave.Column, grave.Row, _plan.Terrain) +
+                    celHeight + grave.CelOffsetY - 9;
+            var bodyHeight = visibleHeight - extraBottomClip - extraTopClip;
+            if (bodyHeight > 0)
+            {
+                canvas.DrawTextureRectRegion(atlas,
+                    new Rect2(x, y - visibleHeight + extraTopClip, celWidth, bodyHeight),
+                    new Rect2(celWidth * graveColumn, celHeight * graveRow + extraTopClip, celWidth, bodyHeight),
+                    Colors.White);
+            }
+            if (mounds != null && visibleHeightDirt > 0)
+            {
+                canvas.DrawTextureRectRegion(mounds,
+                    new Rect2(x, y - visibleHeightDirt, celWidth, visibleHeightDirt),
+                    new Rect2(celWidth * graveColumn, celHeight * graveRow, celWidth, visibleHeightDirt),
+                    Colors.White);
+            }
+        }
+    }
+
+    /// <summary>PvzpAnimateCurve(..., CURVE_EASE_IN_OUT) integer subset used by DrawGraveStone.</summary>
+    private static int GraveCurveInt(int timeStart, int timeEnd, int timeAge, int posStart, int posEnd)
+    {
+        var t = (timeAge - timeStart) / (float)(timeEnd - timeStart);
+        if (t <= 0f)
+            return posStart;
+        if (t >= 1f)
+            return posEnd;
+        var s = t * t * (3f - 2f * t);
+        var warped = s * s * (3f - 2f * s);
+        var value = posStart + (posEnd - posStart) * warped;
+        return value > 0f ? (int)(value + 0.5f) : (int)(value - 0.5f);
     }
 
     private sealed class SodLayerItem

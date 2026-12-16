@@ -8,7 +8,7 @@ namespace PVZGodotZP.Actors;
 /// Godot Actor node wraps it, the headless simulation steps it, and nothing in it
 /// references a scene, a level or an entity pool.
 /// </summary>
-public sealed class ActorInstance
+public sealed partial class ActorInstance
 {
     private readonly List<IActorComponent> _components = new();
 
@@ -48,6 +48,15 @@ public sealed class ActorInstance
     public float Speed { get; set; }
     public float ChillSpeedFactor { get; set; } = 0.4f;
     public int ChilledTicks { get; set; }
+    // r54 Hypno-shroom / Ice-shroom generic zombie status (GOTY Zombie::StartMindControlled 6991,
+    // HitIceTrap 8392, UpdatePlaying 4617-4633). MindControlled persists until removal;
+    // IceTrapTicks is the frozen countdown; both are reset by Initialize.
+    public bool MindControlled { get; internal set; }
+    public int IceTrapTicks { get; set; }
+    public bool Frozen => IceTrapTicks > 0;
+    /// <summary>Set by phase components for states that cannot be frozen (vaulting, rising backup, etc.).</summary>
+    public bool FreezeImmune { get; set; }
+    public int MindControlAnimTicksPerFrame { get; internal set; } = 18;
 
     public bool AiEnabled { get; set; } = true;
     public bool IsPreview { get; set; }
@@ -303,7 +312,7 @@ public sealed class ActorInstance
     /// <summary>Absolute animation-local frame position: integer before-frame + fraction (0..FrameCount-1).</summary>
     public float WalkLocalFrame => WalkFrame + WalkFrameCursor;
     /// <summary>Walk data for the clip actually playing: primary run before landing; Vault.PostVaultWalk (anim_walk) after landing.</summary>
-    public WalkDefinition? ActiveWalk => Vaulted && Definition.Vault?.PostVaultWalk is { } post ? post : Definition.Walk;
+    public WalkDefinition? ActiveWalk => WalkOverride ?? (Vaulted && Definition.Vault?.PostVaultWalk is { } post ? post : Definition.Walk);
 
     /// <summary>Randomized original idle variant (anim_idle / anim_idle2).</summary>
     public string IdleAnimation { get; set; } = string.Empty;
@@ -359,6 +368,10 @@ public sealed class ActorInstance
         VaultSpeed = 0f;
         TargetHandle = 0;
         ChilledTicks = 0;
+        MindControlled = false;
+        IceTrapTicks = 0;
+        FreezeImmune = false;
+        MindControlAnimTicksPerFrame = 18;
         Speed = definition.Speed;
         MaxHealth = definition.Health;
         Health = definition.Health;
@@ -418,6 +431,7 @@ public sealed class ActorInstance
         MowerSquashStarted = false;
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;
+        ResetNightZombieState();
         _components.Clear();
     }
 

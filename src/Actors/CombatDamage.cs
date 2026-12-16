@@ -68,3 +68,33 @@ public static class AreaDamageFilter
         Math.Abs(zombieRow - spec.Row) <= Math.Max(0, spec.RowSpan) &&
         ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY);
 }
+
+/// <summary>
+/// Generic horizontal row-area attack (original Plant::DoRowAreaDamage + Fume-shroom's
+/// attack rectangle mX+60..mX+400). Hits every living zombie in the same row whose body
+/// rectangle [X+36, X+78] has STRICTLY positive overlap with [AttackLeft, AttackRight].
+/// DamageFlags are forwarded unchanged, so 0b10 (HitsShieldAndBody) damages the shield
+/// and the body/helmet with the same hit (Fume-shroom).
+/// </summary>
+public readonly record struct RowAreaDamageSpec(
+    long SourceHandle,
+    int Row,
+    float AttackLeft,
+    float AttackRight,
+    int Damage,
+    DamageFlags Flags = DamageFlags.HitsShieldAndBody,
+    DamageKind Kind = DamageKind.Normal);
+
+public static class RowAreaDamageFilter
+{
+    /// <summary>Same-row strict horizontal overlap against the ordinary zombie body rect.</summary>
+    public static bool Hits(in RowAreaDamageSpec spec, float zombieX, int zombieRow)
+    {
+        if (zombieRow != spec.Row || spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft)
+            return false;
+        var bodyLeft = zombieX + ExplosionGeometry.ZombieBodyLeft;
+        var bodyRight = bodyLeft + ExplosionGeometry.ZombieBodyWidth;
+        var overlap = MathF.Min(spec.AttackRight, bodyRight) - MathF.Max(spec.AttackLeft, bodyLeft);
+        return overlap > 0f;
+    }
+}

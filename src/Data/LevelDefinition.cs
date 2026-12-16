@@ -51,6 +51,12 @@ public sealed class LevelDefinition
 
     [JsonRequired] public int StartingSun { get; set; }
 
+    /// <summary>
+    /// 通用天空阳光开关。null = 由地形推导（仅 night 关闭，其余开启）；
+    /// true/false = 数据显式覆盖。关闭时运行时不初始化/倒计时/抽取天空阳光 RNG。
+    /// </summary>
+    public bool? SkySunEnabled { get; set; }
+
     [JsonRequired] public LevelSeedBankDefinition SeedBank { get; set; } = new();
 
     /// <summary>允许出现的僵尸 id 列表（点数模式抽怪池；显式脚本模式仅用于校验/展示）。</summary>
@@ -73,6 +79,9 @@ public sealed class LevelDefinition
 
     /// <summary>Wall-nut Bowling 规则参数（minigameMode=wallnut_bowling 时使用；缺省也可运行）。</summary>
     public LevelWallnutBowlingDefinition? WallnutBowling { get; set; }
+
+    /// <summary>Whack-a-Zombie 通用 minigame 参数（minigameMode=whack_a_zombie 时必填且 enabled=true）。</summary>
+    public LevelWhackAZombieDefinition? WhackAZombie { get; set; }
 
     [JsonRequired] public LevelWavesDefinition Waves { get; set; } = new();
 
@@ -151,6 +160,10 @@ public sealed class LevelTerrainDefinition
 public sealed class LevelGravesDefinition
 {
     public List<LevelGraveColumnDefinition> Columns { get; set; } = new();
+
+    /// <summary>入场墓碑升起阶段时长（tick）；普通夜 1000，Whack 无入场升起=0。
+    /// 只描述入场时间线，不改变 Columns 的随机格计划。0..2000。</summary>
+    public int RevealTicks { get; set; }
 }
 
 /// <summary>Gravestones for one board column.</summary>
@@ -1182,6 +1195,10 @@ public sealed class LevelConveyorPoolEntryDefinition
     /// <summary>CardCatalog canonical cardId（如 WALL_NUT / EXPLODE_O_NUT）。</summary>
     public string CardId { get; set; } = string.Empty;
     public int Weight { get; set; }
+
+    /// <summary>true = 仅在还有未被覆盖的墓碑时可抽（墓数 &gt; 已种同卡 + 带上同卡数），否则该项权重归零。
+    /// 目前用于 GRAVE_BUSTER（通用条件，不按关卡 id）。</summary>
+    public bool RequiresUncoveredGraves { get; set; }
 }
 
 public sealed class LevelConveyorCrowdRuleDefinition
@@ -1223,6 +1240,79 @@ public sealed class LevelWallnutBowlingDefinition
     public float ShadowOffsetY { get; set; } = 51f;
 }
 
+/// <summary>
+/// Whack-a-Zombie 通用 minigame 参数。全部为数据字段；运行规则由 whack_a_zombie 模式实现，
+/// 不按关卡 id 分支。仅 minigameMode=whack_a_zombie 时有效。
+/// </summary>
+public sealed class LevelWhackAZombieDefinition
+{
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>开局随机放置的墓碑数（原版 9；只在尚未有墓的格子上放置，先清除占格植物）。</summary>
+    public int InitialGraves { get; set; } = 9;
+
+    /// <summary>潮次开始时回补墓碑的目标下限（原版 5）。</summary>
+    public int MinimumGraves { get; set; } = 5;
+
+    /// <summary>每潮倒计时减到该值且 currentWave&gt;0 时回补墓碑（原版 100）。</summary>
+    public int GraveRefillCountdown { get; set; } = 100;
+
+    // 墓碑候选格矩形（含端点）：原版列 3..8、行 0..4。
+    public int GraveColumnMin { get; set; } = 3;
+    public int GraveColumnMax { get; set; } = 8;
+    public int GraveRowMin { get; set; } = 0;
+    public int GraveRowMax { get; set; } = 4;
+
+    /// <summary>候选格已有植物/为空时的抽选权重（原版 1 / 100000）。</summary>
+    public int OccupiedCellWeight { get; set; } = 1;
+    public int EmptyCellWeight { get; set; } = 100000;
+
+    /// <summary>潮次数（原版 8）；须与 waves.count 一致（waves.points.budgets 必须为空）。</summary>
+    public int WaveCount { get; set; } = 8;
+
+    /// <summary>SCENE_PLAYING 后首潮倒计时 tick（原版 200）；须与 waves.firstCountdown 一致。</summary>
+    public int FirstWaveCountdown { get; set; } = 200;
+
+    /// <summary>每潮间隔 tick（原版 2000）。</summary>
+    public int WaveIntervalTicks { get; set; } = 2000;
+
+    /// <summary>Whack 专用僵尸池（原版 ZOMBIE / CONEHEAD_ZOMBIE / BUCKETHEAD_ZOMBIE）；绕过 allowedLevels 矩阵。</summary>
+    public List<string> AllowedZombies { get; set; } = new();
+
+    public LevelWhackHammerDefinition Hammer { get; set; } = new();
+
+    /// <summary>最终潮一次性生成数量（原版 20，与可用墓格取 min）。</summary>
+    public int FinalWaveCount { get; set; } = 20;
+
+    /// <summary>最终潮僵尸最大速度（原版 2）。</summary>
+    public double FinalWaveMaxSpeed { get; set; } = 2.0;
+
+    // 以下 4 个概率数组均按 phase=0..5 索引，长度必须为 6，值域 0..100。
+    public List<int> DoubleChance { get; set; } = new();
+    public List<int> TripleChance { get; set; } = new();
+    public List<int> PailChance { get; set; } = new();
+    public List<int> ConeChance { get; set; } = new();
+
+    /// <summary>潮内分组倒计时随机范围的 [wave1, wave12] 线性曲线端点（起点/终点）。长度 2。</summary>
+    public List<int> SpawnCounterStart { get; set; } = new();
+    public List<int> SpawnCounterEnd { get; set; } = new();
+
+    /// <summary>僵尸最大速度波次曲线的 [wave1, wave12] 端点（原版 [1, 3]）。长度 2。</summary>
+    public List<double> MaxSpeedCurve { get; set; } = new();
+}
+
+public sealed class LevelWhackHammerDefinition
+{
+    /// <summary>锤击判定圆半径（像素，原版 45）。</summary>
+    public float Radius { get; set; } = 45f;
+
+    /// <summary>锤击圆心相对鼠标 Y 的偏移（像素，原版 -20）。</summary>
+    public float CenterYOffset { get; set; } = -20f;
+
+    /// <summary>命中头盔时对护甲造成的伤害（原版 900；不直接杀死本体）。</summary>
+    public int HelmetDamage { get; set; } = 900;
+}
+
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>
 public static class LevelVocab
 {
@@ -1233,7 +1323,7 @@ public static class LevelVocab
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };

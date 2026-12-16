@@ -18,7 +18,10 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesActorLocalTopLeft_WithRowYMinus3OriginCorrection()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(8, shadowed.Count);
+        // r54: the original r41 snapshot had 8 shadowed day plants; implemented night plants
+        // now add their source shadow definitions (Hypno/Ice/Doom generic -3,54; Grave Buster
+        // is explicitly shadowless). Keep checking every declared shadow uses actor-local top-left.
+        Assert.True(shadowed.Count >= 8, $"expected at least the 8 r41 shadows, got {shadowed.Count}");
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -32,6 +35,24 @@ public class ShadowR41Tests
                 // Source special branch (-21,57) + Godot rowY-3 plant origin.
                 Assert.Equal(-21f, shadow.OffsetX);
                 Assert.Equal(60f, shadow.OffsetY);
+            }
+            else if (plant.LegacyId == "SUN_SHROOM")
+            {
+                // r54 GOTY Plant::DrawShadow SEED_SUNSHROOM: default x=-3, y=42 (+3) => (-3,45).
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(45f, shadow.OffsetY);
+            }
+            else if (plant.LegacyId == "FUME_SHROOM")
+            {
+                // r54 SEED_FUMESHROOM: default x=-3, y=47 (+3) => (-3,50).
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(50f, shadow.OffsetY);
+            }
+            else if (plant.LegacyId == "SCAREDY_SHROOM")
+            {
+                // r54 SEED_SCAREDYSHROOM: x=-9, y=55 (+3) => (-9,58).
+                Assert.Equal(-9f, shadow.OffsetX);
+                Assert.Equal(58f, shadow.OffsetY);
             }
             else
             {

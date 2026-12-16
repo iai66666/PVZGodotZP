@@ -17,6 +17,9 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     private readonly Dictionary<long, Actor> _actors = new();
     private readonly Dictionary<long, int> _dyingTicks = new();
     private readonly List<ActorSpawnRequest> _requests = new();
+    // Followers spawned from a zombie component during Tick (Dancer summon). They are promoted
+    // into _actors after the current iteration so the dictionary is never mutated while iterated.
+    private readonly List<Actor> _pendingSummons = new();
     private readonly LevelAssets _assets;
     private readonly ActorCatalog? _catalog;
     private Node2D? _entityLayer;
@@ -242,6 +245,16 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                     (finished ??= new List<long>()).Add(handle);
             }
         }
+        if (_pendingSummons.Count > 0)
+        {
+            foreach (var summoned in _pendingSummons)
+            {
+                if (GodotObject.IsInstanceValid(summoned))
+                    _actors[summoned.Handle] = summoned;
+            }
+            _pendingSummons.Clear();
+            _activeCount = _actors.Count;
+        }
         if (finished != null)
         {
             foreach (var handle in finished)
@@ -288,6 +301,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 actor.QueueFree();
         }
         _actors.Clear();
+        _pendingSummons.Clear();
         _dyingTicks.Clear();
         _requests.Clear();
         _activeCount = 0;
@@ -301,6 +315,97 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     int IActorHost.Tick => _host?.Tick ?? 0;
     public bool IsNight => _host?.Layout.Terrain is TerrainKind.Night or TerrainKind.Fog;
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
+    public int RowCount => _host?.Layout.Rows ?? 5;
+
+    /// <summary>Board::CountZombiesOnScreen: living, headed, not mind-controlled, on-board zombies.</summary>
+    public int ZombiesOnScreenCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var actor in _actors.Values)
+            {
+                if (!GodotObject.IsInstanceValid(actor))
+                    continue;
+                var state = actor.State;
+                if (state.IsZombie && !state.IsPreview && state.IsAlive && !state.HeadDropped)
+                    count++;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>Generic relation lookup used by dancer/backup components (living or pending summoned actors).</summary>
+    public ActorInstance? FindActor(long handle)
+    {
+        if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor) && actor.State.IsAlive)
+            return actor.State;
+        foreach (var pending in _pendingSummons)
+        {
+            if (pending.Handle == handle && GodotObject.IsInstanceValid(pending) && pending.State.IsAlive)
+                return pending.State;
+        }
+        return null;
+    }
+
+    /// <summary>r54 ice-shroom IceZombies: all on-board zombies in board (spawn) order, including
+    /// pending summoned backup dancers that were appended to the original mZombies list.</summary>
+    public IReadOnlyList<ActorInstance> ZombieInstances
+    {
+        get
+        {
+            var list = new List<ActorInstance>();
+            foreach (var actor in _actors.Values)
+                if (GodotObject.IsInstanceValid(actor) && actor.State.IsZombie && !actor.State.IsPreview)
+                    list.Add(actor.State);
+            foreach (var pending in _pendingSummons)
+                if (GodotObject.IsInstanceValid(pending) && pending.State.IsZombie && !pending.State.IsPreview)
+                    list.Add(pending.State);
+            return list;
+        }
+    }
+
+    /// <summary>
+    /// Original Zombie::SummonBackupDancer → Board::AddZombie(backup, wave) then overwrite
+    /// row/x/altitude/phase/relatedLeader. The actor's normal Initialize RNG draws are consumed
+    /// (variant, x roll, groan, walker speed/variant) and the explicit X replaces the rolled one.
+    /// Returns 0 when the row cannot hold zombies or the id is unknown.
+    /// </summary>
+    public long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot)
+    {
+        if (!RendersVisuals || _host == null || _entityLayer == null || _catalog == null ||
+            _assets.ReanimLibrary == null)
+            return 0;
+        if (leader is null || row < 0 || row >= RowCount)
+            return 0;
+        if (!ActorId.TryParse(actorId, out var id) || !_catalog.TryGet(id, out _))
+            return 0;
+        try
+        {
+            var y = GetRowY(row);
+            var actor = Actor.Spawn(id, _catalog, _assets.ReanimLibrary, x, y, row, column: 0,
+                aiEnabled: true, isPreview: false, host: this, handle: 0, idleAnimation: null,
+                hideTracks: null, parent: _entityLayer, rollInitializeSpawnX: true,
+                isFlagWave: false, previewPosition: null, relatedLeaderHandle: leader.Handle,
+                summonSlot: slot);
+            // SummonBackupDancer overwrites the rolled mPosX/mPosY with the slot values.
+            actor.State.X = x;
+            actor.State.Y = y;
+            actor.Position = new Vector2(x, y);
+            actor.SyncVisualFrame();
+            _pendingSummons.Add(actor);
+            _requests.Add(new ActorSpawnRequest(actorId, x, y, row, true, false, string.Empty,
+                Array.Empty<string>(), false, false, null));
+            GD.Print($"LEVEL actor summoned id={id} handle={actor.Handle} leader={leader.Handle} " +
+                     $"slot={slot} row={row} x={x:F1}");
+            return actor.Handle;
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr($"LEVEL actor summon failed id={actorId}: {exception}");
+            return 0;
+        }
+    }
 
     /// <summary>
     /// Board zombie-list size read by Zombie::UpdatePlaying 0x52b34a..0x52b35c for the
@@ -347,12 +452,71 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.Row != actor.Row || other.State.X < actor.X - 20f)
                 continue;
+            if (other.State.MindControlled)
+                continue; // EffectedByDamage: plant shots do not target a Hypno-charmed zombie
             if (best == null || other.State.X < best.X)
                 best = other.State;
         }
         if (best == null)
             return false;
         target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition);
+        return true;
+    }
+
+    /// <summary>
+    /// Generic row-area damage (Fume-shroom): every living zombie of the source row whose
+    /// body rect has strictly positive horizontal overlap with [AttackLeft, AttackRight].
+    /// Each hit goes through ApplyDamageToActor with the spec's flags, so Fume's 0b10
+    /// HitsShieldAndBody reduces shield and body/helmet by the same 20 damage.
+    /// </summary>
+    public int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec)
+    {
+        if (source is null)
+            return 0;
+        var row = spec.Row;
+        var hits = 0;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row)
+                continue;
+            if (snapshot.MindControlled)
+                continue;
+            if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row))
+                continue;
+            ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
+            hits++;
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// UpdateScaredyShroom threat scan: living zombies within |row-actor.Row| &lt;= rowSpan
+    /// whose GetZombieRect overlaps the inclusive circle (center, radius) by
+    /// GetCircleRectOverlap. Uses the shared ordinary zombie body rect and ignores the
+    /// result ordering (the original only needs the boolean).
+    /// </summary>
+    public bool TryGetZombieNearPoint(ActorInstance actor, float centerX, float centerY,
+        float radiusPixels, int rowSpan, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? found = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
+                continue;
+            if (Math.Abs(other.State.Row - actor.Row) > Math.Max(0, rowSpan))
+                continue;
+            if (other.State.MindControlled)
+                continue;
+            if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X, other.State.Y))
+                continue;
+            if (found == null || other.State.Handle < found.Handle)
+                found = other.State;
+        }
+        if (found == null)
+            return false;
+        target = new ActorTarget(found.Handle, found.ActorId, found.X, found.Y,
+            found.Row, found.Health, found.Definition, found.CanBeEaten, found.Sleeping);
         return true;
     }
 
@@ -375,6 +539,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.Row != actor.Row || other.State.HeadDropped)
                 continue;
+            if (other.State.MindControlled)
+                continue;
             if (other.State.HasComponent("vault") &&
                 (other.State.Phase == ActorPhase.Vaulting || !other.State.Vaulted))
                 continue;
@@ -390,7 +556,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         if (best == null)
             return false;
         target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
-            best.Definition, best.CanBeEaten);
+            best.Definition, best.CanBeEaten, best.Sleeping);
         return true;
     }
 
@@ -416,6 +582,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.Row != actor.Row || other.State.HeadDropped)
                 continue;
+            if (other.State.MindControlled)
+                continue;
             var allowed = other.State.Phase == ActorPhase.Attacking
                 ? MathF.Max(extraRange, eatingExtraRange)
                 : extraRange;
@@ -427,7 +595,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         if (best == null)
             return false;
         target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
-            best.Definition, best.CanBeEaten);
+            best.Definition, best.CanBeEaten, best.Sleeping);
         return true;
     }
 
@@ -468,7 +636,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         if (best == null)
             return false;
         target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition,
-            best.CanBeEaten);
+            best.CanBeEaten, best.Sleeping);
         return true;
     }
 
@@ -566,6 +734,29 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void PlayCue(string cue) => _host?.PlayCue(cue);
 
+    // r54 night plants: Doom-shroom same-cell plant kill + crater, bridge -> LevelRuntime.
+    public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row)
+    {
+        var gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(worldX));
+        var gridPixelX = BoardGeometry.GridToPixelX(gridX);
+        var handles = new List<int>();
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row)
+                continue;
+            if (MathF.Abs(snapshot.X - gridPixelX) >= 30f)
+                continue;
+            handles.Add(snapshot.Handle);
+        }
+        foreach (var handle in handles)
+            ApplyDamageToActor(handle, 1_000_000, DamageKind.Explosion);
+    }
+
+    public void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks)
+    {
+        (_host as LevelRuntime)?.AddCrater(worldX, row, durationTicks);
+    }
+
     // IActorSceneBridge extras ---------------------------------------------------
     public bool TryGetActorIdForSeed(int seedIndex, out string actorId)
     {
@@ -582,6 +773,20 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             return false;
         }
     }
+
+    public bool TryGetActorDefinition(string actorId, out ActorDefinition definition)
+    {
+        definition = null!;
+        if (_catalog == null || !ActorId.TryParse(actorId, out var id))
+            return false;
+        return _catalog.TryGet(id, out definition);
+    }
+
+    public bool HasGraveStoneAt(int column, int row) =>
+        _host is LevelRuntime runtime && runtime.HasGraveAt(column, row);
+
+    public bool TryConsumeGraveStoneAt(float worldX, int row) =>
+        _host is LevelRuntime runtime && runtime.TryConsumeGraveAt(worldX, row);
 
     public bool TryGetActorIdForZombie(int typeIndex, out string actorId)
     {
@@ -624,7 +829,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
                 state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
                 state.ShieldHealth, state.ShieldMaxHealth,
-                state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth));
+                state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
+                state.MindControlled, state.IceTrapTicks));
         }
         return list;
     }
@@ -656,6 +862,18 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         return ActorSimulation.ApplyHelmetOnlyDamage(actor.State, damage, this);
     }
 
+    /// <summary>Generic immediate DieWithLoot removal for non-actor kill sources (whack hammer).</summary>
+    public bool KillActorWithLoot(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        if (!ActorSimulation.DieWithLoot(actor.State, this))
+            return false;
+        // Same visual sync as ChompRequest: sprite+shadow hide on this tick before QueueFree.
+        actor.SyncVisualFrame();
+        return true;
+    }
+
     /// <summary>
     /// Generic pixel-geometry area damage used by explode-o-nut and any other radial attack:
     /// Board::KillAllZombiesInRadius circle-vs-zombie-rect check + |row-Row| &lt;= RowSpan.
@@ -672,6 +890,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive)
                 continue;
+            if (snapshot.MindControlled)
+                continue; // EffectedByDamage(flags 127/other): player area attacks skip mind-controlled zombies
             if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);

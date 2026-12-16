@@ -148,7 +148,14 @@ public sealed class LevelPlan
     /// <summary>Gravestone sites to spawn at board init (empty = none).</summary>
     public IReadOnlyList<GraveSitePlan> Graves { get; init; } = Array.Empty<GraveSitePlan>();
 
+    /// <summary>入场墓碑升起阶段时长（tick）；无 graves 时为 0。</summary>
+    public int GraveRevealTicks { get; init; }
+
     public int StartingSun { get; init; }
+
+    /// <summary>已解析的天空阳光开关：数据显式覆盖优先，否则仅 night 关闭。</summary>
+    public bool SkySunEnabled { get; init; } = true;
+
     public CardSelectionMode CardSelection { get; init; }
     public IReadOnlyList<PlannedCard> Cards { get; init; } = Array.Empty<PlannedCard>();
 
@@ -156,6 +163,10 @@ public sealed class LevelPlan
     public bool IsMinigame { get; init; }
     public string MinigameMode { get; init; } = string.Empty;
     public string ConveyorMode { get; init; } = string.Empty;
+
+    /// <summary>whack_a_zombie 模式的已解析配置（僵尸 id 已解析为类型索引）；其余模式为 null。</summary>
+    public WhackAZombiePlan? WhackAZombie { get; init; }
+
     public int ChooserRequired { get; init; }
     public IReadOnlyList<int> ChooserPoolSeedIndices { get; init; } = Array.Empty<int>();
     public LevelWaveSchedule Waves { get; init; } = new();
@@ -167,6 +178,42 @@ public sealed class LevelPlan
 
     /// <summary>推荐的高亮行（单行教学关用于提示/草皮定位）。</summary>
     public int PrimaryRow => PlayableRows.Count > 0 ? PlayableRows[0] : 0;
+}
+
+/// <summary>Whack-a-Zombie 已解析参数（AllowedZombies 解析成稳定 type index）。</summary>
+public sealed class WhackAZombiePlan
+{
+    public bool Enabled { get; init; }
+    public int InitialGraves { get; init; }
+    public int MinimumGraves { get; init; }
+    public int GraveRefillCountdown { get; init; }
+    public int GraveColumnMin { get; init; }
+    public int GraveColumnMax { get; init; }
+    public int GraveRowMin { get; init; }
+    public int GraveRowMax { get; init; }
+    public int OccupiedCellWeight { get; init; }
+    public int EmptyCellWeight { get; init; }
+    public int WaveCount { get; init; }
+    public int FirstWaveCountdown { get; init; }
+    public int WaveIntervalTicks { get; init; }
+    public IReadOnlyList<int> AllowedZombieTypeIndices { get; init; } = Array.Empty<int>();
+    public WhackHammerPlan Hammer { get; init; } = new();
+    public int FinalWaveCount { get; init; }
+    public double FinalWaveMaxSpeed { get; init; }
+    public IReadOnlyList<int> DoubleChance { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> TripleChance { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> PailChance { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> ConeChance { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> SpawnCounterStart { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<int> SpawnCounterEnd { get; init; } = Array.Empty<int>();
+    public IReadOnlyList<double> MaxSpeedCurve { get; init; } = Array.Empty<double>();
+}
+
+public sealed class WhackHammerPlan
+{
+    public float Radius { get; init; }
+    public float CenterYOffset { get; init; }
+    public int HelmetDamage { get; init; }
 }
 
 /// <summary>教学脚本的一步（已解析）。</summary>
@@ -265,6 +312,18 @@ public static class LevelInterpreter
             chooserPool = Array.Empty<int>();
         }
 
+        if (minigameMode == "whack_a_zombie")
+        {
+            if (definition.WhackAZombie is not { Enabled: true })
+                throw new LevelInterpretationException(id,
+                    "minigameMode whack_a_zombie requires whackAZombie with enabled=true");
+        }
+        else if (definition.WhackAZombie is not null)
+        {
+            throw new LevelInterpretationException(id,
+                "whackAZombie is only valid when minigameMode=whack_a_zombie");
+        }
+
         return new LevelPlan
         {
             Definition = definition,
@@ -278,12 +337,15 @@ public static class LevelInterpreter
             Rows = rows,
             PlayableRows = playableRows,
             Graves = ResolveGraves(definition),
+            GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
             StartingSun = definition.StartingSun,
+            SkySunEnabled = definition.SkySunEnabled ?? terrain != TerrainKind.Night,
             CardSelection = selectionMode,
             Cards = cards,
             IsMinigame = definition.IsMinigame,
             MinigameMode = minigameMode,
             ConveyorMode = conveyorMode,
+            WhackAZombie = ResolveWhackAZombie(definition, data, minigameMode),
             ChooserRequired = chooserRequired,
             ChooserPoolSeedIndices = chooserPool,
             Waves = ResolveWaves(definition, data),
@@ -739,6 +801,49 @@ public static class LevelInterpreter
         }
 
         return budgets;
+    }
+
+    private static WhackAZombiePlan? ResolveWhackAZombie(LevelDefinition definition, GameData data, string minigameMode)
+    {
+        if (minigameMode != "whack_a_zombie" || definition.WhackAZombie is not { } cfg)
+            return null;
+        if (cfg.Hammer is null || cfg.AllowedZombies is null || cfg.DoubleChance is null ||
+            cfg.TripleChance is null || cfg.PailChance is null || cfg.ConeChance is null ||
+            cfg.SpawnCounterStart is null || cfg.SpawnCounterEnd is null || cfg.MaxSpeedCurve is null)
+            throw new LevelInterpretationException(definition.Id, "whackAZombie contains a null section/list");
+        return new WhackAZombiePlan
+        {
+            Enabled = cfg.Enabled,
+            InitialGraves = cfg.InitialGraves,
+            MinimumGraves = cfg.MinimumGraves,
+            GraveRefillCountdown = cfg.GraveRefillCountdown,
+            GraveColumnMin = cfg.GraveColumnMin,
+            GraveColumnMax = cfg.GraveColumnMax,
+            GraveRowMin = cfg.GraveRowMin,
+            GraveRowMax = cfg.GraveRowMax,
+            OccupiedCellWeight = cfg.OccupiedCellWeight,
+            EmptyCellWeight = cfg.EmptyCellWeight,
+            WaveCount = cfg.WaveCount,
+            FirstWaveCountdown = cfg.FirstWaveCountdown,
+            WaveIntervalTicks = cfg.WaveIntervalTicks,
+            AllowedZombieTypeIndices = cfg.AllowedZombies
+                .Select(id => ResolveZombie(id, data, definition.Id).TypeIndex).ToArray(),
+            Hammer = new WhackHammerPlan
+            {
+                Radius = cfg.Hammer.Radius,
+                CenterYOffset = cfg.Hammer.CenterYOffset,
+                HelmetDamage = cfg.Hammer.HelmetDamage,
+            },
+            FinalWaveCount = cfg.FinalWaveCount,
+            FinalWaveMaxSpeed = cfg.FinalWaveMaxSpeed,
+            DoubleChance = cfg.DoubleChance.ToArray(),
+            TripleChance = cfg.TripleChance.ToArray(),
+            PailChance = cfg.PailChance.ToArray(),
+            ConeChance = cfg.ConeChance.ToArray(),
+            SpawnCounterStart = cfg.SpawnCounterStart.ToArray(),
+            SpawnCounterEnd = cfg.SpawnCounterEnd.ToArray(),
+            MaxSpeedCurve = cfg.MaxSpeedCurve.ToArray(),
+        };
     }
 
     private static TutorialPlan? ResolveTutorial(LevelDefinition definition)

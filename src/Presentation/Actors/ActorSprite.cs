@@ -33,10 +33,13 @@ public abstract partial class ActorSprite : Node2D
     private float _lastEatNormalized = float.NaN;
     private float _lastDeathFrame = float.NaN;
     private float _lastVaultFrame = float.NaN;
+    private float _lastTimedClipFrame = float.NaN;
+    private string _lastTimedClip = string.Empty;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     private float _bodySpeed = 1f;
     private float _headSpeed = 1f;
+    private Vector2 _basePosition;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
 
     public ReanimPlayer? Body { get; private set; }
@@ -85,7 +88,8 @@ public abstract partial class ActorSprite : Node2D
         // at that state plus the data-driven visual-root offset (r42: zombies carry
         // (15,-8) = Zombie::UpdateReanim's body-overlay origin; plants carry 0). The
         // reanim OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
-        Position = new Vector2(visual.OffsetX + visualRootOffset.X, visual.OffsetY + visualRootOffset.Y);
+        _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X, visual.OffsetY + visualRootOffset.Y);
+        Position = _basePosition;
         Scale = new Vector2(visual.ScaleX, visual.ScaleY);
 
         // Plant::DrawShadow is painted before the plant body at the same render order;
@@ -95,6 +99,12 @@ public abstract partial class ActorSprite : Node2D
             BuildShadow(library);
 
         BodyDefinition = library.LoadDefinition(visual.Body);
+        // Generic reanim image alias for a special-head override (newspaper madhead is not
+        // present in Zombie_paper.json's images map; the alias is registered before first draw).
+        if (!string.IsNullOrWhiteSpace(visual.PaperMadHeadImageSymbol) &&
+            !string.IsNullOrWhiteSpace(visual.PaperMadHeadImageFile) &&
+            !library.RegisterImageAlias(BodyDefinition, visual.PaperMadHeadImageSymbol, visual.PaperMadHeadImageFile))
+            GD.PushWarning($"ActorSprite: paper madhead alias '{visual.PaperMadHeadImageSymbol}' was not registered for {Name}");
         RegisterArmorImageAliases(library);
         Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
         AddChild(Body);
@@ -745,6 +755,47 @@ public abstract partial class ActorSprite : Node2D
     public void SetDeathAlpha(float alpha)
     {
         Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+    }
+
+    /// <summary>
+    /// Original Zombie::GetDrawPos sets bodyY = -mAltitude. Backup dancers rise from altitude -200
+    /// to 0, so the whole reanim layer is offset down by 200 at spawn and returns to its data root.
+    /// Logical State.X/Y (collision, targeting, shadow anchors) is unchanged.
+    /// </summary>
+    public void SetAltitude(float altitude)
+    {
+        if (!float.IsFinite(altitude) || MathF.Abs(altitude) < 0.0001f)
+            Position = _basePosition;
+        else
+            Position = _basePosition + new Vector2(0f, -altitude);
+    }
+
+    /// <summary>
+    /// Seek a non-looping timed reanim clip from the fixed 100 Hz state cursor (newspaper anim_gasp
+    /// 13 frames @8fps, dancer anim_point 10 frames @24fps). The clip holds its last frame
+    /// (PLAY_ONCE_AND_HOLD); the switch tick snapshots the previous pose with StartBlend.
+    /// </summary>
+    public bool SeekTimedClipFrame(string animation, int elapsedTicks, float rateFps, int blendTicks = 0)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (BodyDefinition?.FindAnimation(animation) is null)
+            return false;
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched && blendTicks > 0)
+            Body.StartBlend(blendTicks);
+        if (!PlayBody(animation, false, 1f))
+            return false;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        var localFrame = Math.Min(count - 1f, Math.Max(0, elapsedTicks) * MathF.Max(0f, rateFps) / 100f);
+        Body.SeekFramePosition(localFrame);
+        if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
+            Body.StepBlendTick();
+        _lastTimedClipFrame = localFrame;
+        _lastTimedClip = animation;
+        return true;
     }
 
     private static IEnumerable<string> EnumerateTrackNames(ReanimPlayer? player)

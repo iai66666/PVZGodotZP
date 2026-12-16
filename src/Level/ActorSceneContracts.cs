@@ -24,6 +24,12 @@ public interface IActorSceneBridge
     void Clear();
     bool TryGetActorIdForSeed(int seedIndex, out string actorId);
     bool TryGetActorIdForZombie(int typeIndex, out string actorId);
+    /// <summary>Generic actor data lookup for runtime placement rules (e.g. ActorDefinition.Placement.RequiresGrave).</summary>
+    bool TryGetActorDefinition(string actorId, out ActorDefinition definition)
+    {
+        definition = null!;
+        return false;
+    }
 }
 
 public readonly record struct ActorSpawnRequest(
@@ -121,10 +127,15 @@ public readonly record struct ActorSnapshot(
     int HelmetType = 0,
     int ShieldType = 0,
     /// <summary>Data-declared exclusion from Board::TotalZombiesHealthInWave (Bungee Z_21).</summary>
-    bool ExcludeFromWaveHealth = false)
+    bool ExcludeFromWaveHealth = false,
+    /// <summary>r54 Hypno-shroom: player attacks/targeting ignore this zombie and it fights other zombies.</summary>
+    bool MindControlled = false,
+    /// <summary>r54 Ice-shroom frozen countdown (mIceTrapCounter) &gt; 0 while frozen.</summary>
+    int IceTrapTicks = 0)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
+    public bool Frozen => IceTrapTicks > 0;
 }
 
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
@@ -145,6 +156,11 @@ public interface IActorCombatBridge
     /// ApplyDamageToActor(handle, 1800, DamageKind.Normal) for an unarmored target).
     /// </summary>
     int ApplyHelmetOnlyDamage(int handle, int damage);
+    /// <summary>
+    /// Immediate Zombie::DieWithLoot removal (no corpse/death clip). Used by generic instant
+    /// kills such as Chomper and the whack_a_zombie hammer. Returns true when the actor died.
+    /// </summary>
+    bool KillActorWithLoot(int handle) => ApplyDamageToActor(handle, 1_000_000, DamageKind.Normal);
     /// <summary>
     /// Generic pixel-circle area damage: living zombies in rows |row - spec.Row| &lt;= RowSpan
     /// whose body rect overlaps (inclusive) the circle receive spec.Damage with spec.Kind/Flags.

@@ -51,6 +51,12 @@ public class WavePregenR41Tests
         foreach (var level in data.Levels)
         {
             var plan = LevelInterpreter.Interpret(level, data);
+            if (string.Equals(plan.MinigameMode, "whack_a_zombie", StringComparison.Ordinal))
+            {
+                Assert.NotNull(plan.Waves.Points);
+                Assert.Empty(plan.Waves.Points!.Budgets);
+                continue;
+            }
             Assert.Equal(WaveMode.Points, plan.Waves.Mode);
             var points = plan.Waves.Points!;
             Assert.Equal(plan.Waves.WaveCount, points.Budgets.Count);

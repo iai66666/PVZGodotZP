@@ -434,6 +434,13 @@ public class WaveBudgetComposerTests
         foreach (var level in data.Levels)
         {
             var plan = LevelInterpreter.Interpret(level, data);
+            if (string.Equals(plan.MinigameMode, "whack_a_zombie", StringComparison.Ordinal))
+            {
+                // Whack-a-Zombie does not use point budgets; the empty carrier must stay empty.
+                Assert.NotNull(plan.Waves.Points);
+                Assert.Empty(plan.Waves.Points!.Budgets);
+                continue;
+            }
             Assert.Equal(WaveMode.Points, plan.Waves.Mode);
             var points = plan.Waves.Points!;
             Assert.Equal(plan.Waves.WaveCount, points.Budgets.Count);
@@ -473,7 +480,7 @@ public class WaveBudgetComposerTests
             }
         }
 
-        Assert.Equal(50, levelCount);
+        Assert.Equal(49, levelCount);
         Assert.True(waveCount > 0);
     }
 

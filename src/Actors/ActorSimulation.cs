@@ -32,7 +32,9 @@ public static class ActorSimulation
         bool isPreview = false,
         bool rollInitializeSpawnX = false,
         bool isFlagWave = false,
-        ActorPreviewPositionResolver? previewPosition = null)
+        ActorPreviewPositionResolver? previewPosition = null,
+        long relatedLeaderHandle = 0,
+        int summonSlot = -1)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
@@ -40,6 +42,10 @@ public static class ActorSimulation
 
         var actor = new ActorInstance();
         actor.Initialize(definition, handle, x, y, row, column, aiEnabled, isPreview);
+        // Relation fields must be visible to component OnSpawn (BackupDancerComponent enters
+        // DANCER_RISING when the summoner passes its leader handle + slot).
+        actor.RelatedLeaderHandle = relatedLeaderHandle;
+        actor.SummonSlot = summonSlot;
         // r44 / R43A-01: the original wave path pins nothing: Zombie::Initialize rolls its own
         // mPosX on the shared RNG. Scripted/unit spawns pass an explicit final x, and off-board
         // previews keep their street-slot coordinates, so those actors stay pinned after the
@@ -147,10 +153,36 @@ public static class ActorSimulation
         // before any phase work (walking, eating, vaulting), using the shared board RNG.
         if (actor.IsZombie)
             ZombieAudioRules.StepAmbientGroan(actor, host);
+        // GOTY Zombie::UpdatePlaying 4617-4625: mIceTrapCounter decrements first; reaching 0
+        // calls RemoveIceTrap and AddAttachedParticle(mX+75,mY+106, ICE_TRAP_RELEASE). The
+        // frozen zombie is skipped by WalkerComponent while the countdown is positive but
+        // becomes actionable on the tick it reaches 0 (same order as UpdatePlaying).
+        if (actor.IsZombie && actor.IceTrapTicks > 0)
+        {
+            actor.IceTrapTicks--;
+            if (actor.IceTrapTicks == 0)
+            {
+                host.ReportActorEvent(new ActorEvent(ActorEventType.IceTrapReleased, actor.Handle,
+                    actor.ActorId, 0, 0, 0, 0, actor.X + IceTrapRules.ReleaseParticleOffsetX,
+                    actor.Y + IceTrapRules.ReleaseParticleOffsetY));
+                host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle,
+                    actor.ActorId, 0, actor.Row * 10 + 2, 0, 0,
+                    actor.X + IceTrapRules.ReleaseParticleOffsetX,
+                    actor.Y + IceTrapRules.ReleaseParticleOffsetY, 0, IceTrapRules.ReleaseParticle));
+            }
+        }
         if (actor.ChilledTicks > 0)
             actor.ChilledTicks--;
 
         var context = new ActorContext(actor, host);
+        // Source order: mPhaseCounter/UpdateZombieDancer/Newspaper/Backup run before the
+        // walking update in the same 100 Hz tick. Pre-tick components own those transitions
+        // so the shared walker reads this tick's WalkBlocked / Speed / WalkOverride.
+        foreach (var component in actor.Components)
+        {
+            if (component is IPreTickActorComponent preTick)
+                preTick.PreTick(actor, context);
+        }
         foreach (var component in actor.Components)
             component.Tick(actor, context);
 
@@ -178,6 +210,11 @@ public static class ActorSimulation
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
+
+        // GOTY Zombie::CheckForBoardEdge: a backwards-walking (mind-controlled) zombie that
+        // passes x=850 leaves the board with DieNoLoot (no corpse, no normal death clip).
+        if (actor.IsZombie && actor.IsAlive && actor.MindControlled && actor.X > MindControlledBoardExitX)
+            DieWithLoot(actor, host);
     }
 
     public static void StepDeath(ActorInstance actor, IActorHost host)
@@ -252,7 +289,31 @@ public static class ActorSimulation
         {
             host.PlayCue(ArmorFoley.ShieldHitCue);
         }
+        // Zombie::DropShield NEWSPAPER(2): when this hit reduces the shield to zero, the
+        // drop plays FOLEY_NEWSPAPER_RIP (and the attached surprise) unless DoesntLeaveBody
+        // or BypassShield is set. The shield type is still the pre-hit class here.
+        var newspaperRip = actor.IsAlive && amount > 0 && actor.IsZombie && actor.ShieldHealth > 0 &&
+                           actor.ShieldType == ArmorFoley.ShieldNewspaper &&
+                           !flags.HasFlag(DamageFlags.BypassShield) &&
+                           !flags.HasFlag(DamageFlags.DoesntLeaveBody);
+        var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
         var died = actor.ApplyDamage(amount, kind, flags);
+        if (newspaperRip && actor.ShieldHealth <= 0)
+        {
+            // DropShield NEWSPAPER calls StopEating BEFORE setting phase MADDENING and playing
+            // the rip cue. StopEating -> StartWalkAnim(20) rolls PickRandomSpeed + Rand(2) on
+            // the shared board RNG while the phase is still READING; keep that draw order.
+            if (wasEatingBeforeShieldDrop && actor.IsAlive)
+            {
+                actor.GetComponent<WalkerComponent>()?.RollStopEatingForDeath(actor, host);
+                actor.Phase = ActorPhase.Walking;
+                actor.AttackCooldown = 0;
+                actor.EatAnimTime = 0f;
+                actor.EatAnimLastTime = -1f;
+                actor.WalkDeltaX = 0f;
+            }
+            host.PlayCue(ArmorFoley.NewspaperRipCue);
+        }
         if (kind == DamageKind.Eaten && actor.IsPlant)
             actor.RecentlyEatenSetTick = host.Tick;
         host.ReportActorEvent(new ActorEvent(
@@ -392,6 +453,59 @@ public static class ActorSimulation
 
     public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
 
+    /// <summary>GOTY Zombie::CheckForBoardEdge 4546: IsWalkingBackwards() &amp;&amp; mPosX &gt; 850 → DieNoLoot.</summary>
+    public const float MindControlledBoardExitX = 850f;
+
+    /// <summary>
+    /// GOTY Zombie::AnimateChewSound 4838-4849 Hypno-shroom trigger: FOLEY_FLOOP, plant Die,
+    /// StartMindControlled(zombie) (SOUND_MINDCONTROLLED), PARTICLE_MIND_CONTROL at zombie+(60,40)
+    /// with renderOrder+1, mVelX=0.17, mAnimTicksPerFrame=18. Called by WalkerComponent at the
+    /// eat-reanim timed event while the plant is awake. Returns false when the plant is asleep
+    /// or either actor is invalid/already controlled (then the normal chew path continues).
+    /// </summary>
+    public static bool Charm(ActorInstance? plant, ActorInstance? zombie, IActorHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (plant is null || zombie is null || !plant.IsPlant || !plant.IsAlive || plant.Sleeping)
+            return false;
+        if (!zombie.IsZombie || !zombie.IsAlive || zombie.MindControlled)
+            return false;
+        if (plant.GetComponent<CharmOnBiteComponent>() is not { } charm)
+            return false;
+        host.PlayCue(charm.CharmCue);
+        // aPlant->Die(): no death animation, no gulp; Report Died keeps the scene event stream consistent.
+        plant.RequestRemove();
+        host.ReportActorEvent(new ActorEvent(ActorEventType.Died, plant.Handle, plant.ActorId, 0,
+            plant.Definition.LegacyIndex, plant.Row, 0, plant.X, plant.Y));
+        return StartMindControlled(zombie, host, charm);
+    }
+
+    /// <summary>GOTY Zombie::StartMindControlled 6991-7031 + AnimateChewSound 4843-4849 for the 2-x zombie set.</summary>
+    public static bool StartMindControlled(ActorInstance? zombie, IActorHost host, CharmOnBiteComponent? charm = null)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (zombie is null || !zombie.IsZombie || !zombie.IsAlive || zombie.MindControlled)
+            return false;
+        var controlCue = charm?.ControlCue ?? "mindcontrolled";
+        if (controlCue.Length > 0)
+            host.PlayCue(controlCue);
+        zombie.MindControlled = true;
+        zombie.Speed = charm?.CharmSpeed ?? 0.17f;
+        zombie.MindControlAnimTicksPerFrame = charm?.AnimTicksPerFrame ?? 18;
+        host.ReportActorEvent(new ActorEvent(ActorEventType.MindControlled, zombie.Handle, zombie.ActorId,
+            0, 0, 0, 0, zombie.X, zombie.Y));
+        var particle = charm?.Particle ?? "mind_control";
+        if (!string.IsNullOrEmpty(particle))
+        {
+            var px = charm?.ParticleOffsetX ?? 60f;
+            var py = charm?.ParticleOffsetY ?? 40f;
+            var pz = charm?.ParticleZOffset ?? 1;
+            host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, zombie.Handle, zombie.ActorId, 0,
+                zombie.Row * 10 + 1 + pz, 0, 0, zombie.X + px, zombie.Y + py, 0, particle));
+        }
+        return true;
+    }
+
     /// <summary>
     /// Zombie::DieWithLoot for instant-removal attacks (Chomper bite; local 1.0.0.1051
     /// 0x4614f9 calls 0x5302f0). No damage pipeline, no death timeline, no limb/armor drops:
@@ -458,7 +572,10 @@ public static class ActorSimulation
         actor.ShotReleasePending = false;
         // Only the animation that owed this release becomes idle. A new shot started
         // earlier in this same tick keeps ShotActive=true and its ShotTick=0.
-        if (actor.ShotGeneration == pendingGeneration)
+        // A shooter with holdShotAfterRelease (Scaredy-shroom) stays in its shooting clip:
+        // original UpdateShooting keeps mShootingCounter>0 until anim_shooting completes.
+        var holdsShotClip = actor.GetComponent<ShooterComponent>()?.HoldsShotUntilClipEnd == true;
+        if (actor.ShotGeneration == pendingGeneration && !holdsShotClip)
             actor.ShotActive = false;
         actor.ShotsFired++;
     }

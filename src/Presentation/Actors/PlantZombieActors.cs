@@ -40,6 +40,11 @@ public sealed partial class PlantActor : Actor
     // plants get a white additive pass at alpha 0xC4=196 until mHighlighted is cleared.
     private static readonly Color HighlightAdditiveColor = new(1f, 1f, 1f, 196f / 255f);
     private bool _highlighted;
+    // r54 generic graveConsume sink: Plant::Animate 2780-2783 adds curve(400..0 -> 0..30, linear)
+    // to the body offsetY while EATING. Stored relative to the configured Sprite.Position.
+    private Vector2 _plantBaseSpritePosition;
+    private bool _plantBaseSpritePositionCaptured;
+    private float _plantBodyOffsetY;
     public bool IsHighlighted => _highlighted;
 
     protected override ActorSprite CreateSprite() => new ReanimActorSprite();
@@ -59,6 +64,9 @@ public sealed partial class PlantActor : Actor
         _mineArmedRate = 0f;
         _stateAnimationActive = false;
         _stateAnimationState = -1;
+        _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
+        _plantBaseSpritePositionCaptured = Sprite is not null;
+        _plantBodyOffsetY = float.NaN;
         RegisterHealthStageAliases();
         InitializeBlink();
         if (!State.IsPreview && State.AiEnabled && State.Definition.FindComponent("fuseExplosion") is { } fuse)
@@ -113,6 +121,7 @@ public sealed partial class PlantActor : Actor
     {
         if (Sprite is null)
             return;
+        ApplyPlantBodyOffset();
 
         // Plant::Die (GOTY Plant.cpp:4932-4965): mDead=true and RemoveEffects(); there is
         // no death animation, no corpse clip and no fade. ActorSimulation sets
@@ -183,9 +192,40 @@ public sealed partial class PlantActor : Actor
         PlayPlantIdle();
     }
 
+    /// <summary>r54 graveConsume: body sinks 0..eatingSinkOffsetY px while eating (GOTY Plant::Animate
+    /// PvzpAnimateCurveFloat(400,0,mStateCountdown,0,30,CURVE_LINEAR)). Only the Sprite node is
+    /// offset; State.X/Y and draw layers stay untouched. All other plants keep offset 0.</summary>
+    private void ApplyPlantBodyOffset()
+    {
+        if (Sprite is null)
+            return;
+        if (!_plantBaseSpritePositionCaptured)
+        {
+            _plantBaseSpritePosition = Sprite.Position;
+            _plantBaseSpritePositionCaptured = true;
+        }
+        var sink = 0f;
+        if (State.Definition.FindComponent("graveConsume") is { } grave &&
+            State.State == GraveConsumeComponent.StateEating)
+        {
+            var eatTicks = Math.Max(1, grave.GetInt("eatTicks", 400));
+            var total = grave.GetFloat("eatingSinkOffsetY", 30f);
+            sink = total * Mathf.Clamp((eatTicks - State.StateTimer) / (float)eatTicks, 0f, 1f);
+        }
+        if (float.IsNaN(_plantBodyOffsetY) || Math.Abs(sink - _plantBodyOffsetY) > 0.0001f)
+        {
+            _plantBodyOffsetY = sink;
+            Sprite.Position = _plantBaseSpritePosition + new Vector2(0f, sink);
+        }
+    }
+
     /// <summary>Data-driven state → body clip mapping (ActorDefinition.StateAnimations; r39).</summary>
     private bool ApplyStateAnimation()
     {
+        // Off-board seed-packet/preview actors keep the plain auto-advancing idle clip.
+        // A state entry for state 0 (night plants) must never freeze the preview.
+        if (State.IsPreview)
+            return false;
         var states = State.Definition.StateAnimations;
         if (states is null || states.Count == 0 || Sprite is null)
             return false;
@@ -206,7 +246,11 @@ public sealed partial class PlantActor : Actor
         }
         var body = Sprite.Body;
         var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
-        var speed = match.RateFps > 0f ? match.RateFps / baseFps : 1f;
+        // r54 night plants: optional deterministic entry-rate range (original Plant::UpdateScaredyShroom
+        // RandRangeFloat(7,12), big-idle 12..15) and rate-0 freeze (anim_scaredidle). The roll uses
+        // the presentation-local feedback stream, never the shared board RNG.
+        var usesRange = match.RateMinFps > 0f && match.RateMaxFps >= match.RateMinFps;
+        var fixedSpeed = match.Freeze ? 0f : (match.RateFps > 0f ? match.RateFps / baseFps : 1f);
         var sameClip = string.Equals(body.CurrentAnimation?.Name, match.Animation, StringComparison.OrdinalIgnoreCase);
         // BITING → MISSED (and the 0xB GOT_ONE hold, which keeps public state 1) reuse the same
         // anim_bite PLAY_ONCE_AND_HOLD clip. The original only continues updating it; it never
@@ -214,6 +258,12 @@ public sealed partial class PlantActor : Actor
         var continueOneShot = !match.Loop && sameClip && !body.IsFinished;
         if (!_stateAnimationActive || _stateAnimationState != State.State || !sameClip)
         {
+            var speed = fixedSpeed;
+            if (!match.Freeze && usesRange)
+            {
+                var fps = match.RateMinFps + (match.RateMaxFps - match.RateMinFps) * NextFeedbackUnit();
+                speed = fps / baseFps;
+            }
             if (continueOneShot)
             {
                 body.Speed = speed;
@@ -230,11 +280,11 @@ public sealed partial class PlantActor : Actor
                 body.SeekFramePosition(0f);
             }
         }
-        else if (Math.Abs(body.Speed - speed) > 0.0001f)
+        else if (!usesRange && Math.Abs(body.Speed - fixedSpeed) > 0.0001f)
         {
             // Same state + same clip (e.g. anim_chew REANIM_LOOP): refresh rate only.
             // Re-playing here reset cursor=0 every rendered frame → no visible chewing.
-            body.Speed = speed;
+            body.Speed = fixedSpeed;
         }
         // Driven once per 100 Hz Actor.Tick in OnSimulationTick by body.Advance(0.01f):
         // rate 24/15/12fps over 25/16/28 frames = 0.0096/0.009375/0.0042857 anim-time per tick.
@@ -574,7 +624,9 @@ public sealed partial class PlantActor : Actor
         // end of every plant tick. State clips (Chomper anim_bite/anim_chew/anim_swallow) are
         // seek/advance-driven on this 100Hz clock, not on render delta, so 30/60/144 FPS and
         // headless Tick probes all see identical frames and loopCount/completion ticks.
-        if (_stateAnimationActive && !State.IsPreview && State.AiEnabled && State.IsAlive &&
+        // While the shooter animation owns the body (State.ShotActive), Actor.SyncVisualFrame
+        // seeks it deterministically; do not also auto-advance the state-animation cursor.
+        if (_stateAnimationActive && !State.ShotActive && !State.IsPreview && State.AiEnabled && State.IsAlive &&
             Sprite?.Body is { } stateBody)
             stateBody.Advance(0.01f);
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
@@ -724,16 +776,28 @@ public sealed partial class ZombieActor : Actor
     // normal pass and extra additive pass both use Color(75,75,255,alpha).
     private static readonly Color ChilledTint = new(
         SimCombat.ChilledTintR / 255f, SimCombat.ChilledTintG / 255f, SimCombat.ChilledTintB / 255f, 1f);
-    private bool _chillColorInitialized;
-    private bool _chillColorActive;
+    // GOTY Zombie.cpp:76 ZOMBIE_MINDCONTROLLED_COLOR = Color(128,64,192,255); mind control
+    // overrides chill for both the normal and additive draw passes (DrawReanim 5706-5718).
+    private static readonly Color MindControlledTint = new(128f / 255f, 64f / 255f, 192f / 255f, 1f);
+    private int _statusColorMode = -1;
+    // r54 charm mirror (DrawReanim 5333-5368): mirrored around the zombie sprite and shifted
+    // +90*scale on X when mind-controlled. Base scale is captured from the configured Sprite.
+    private bool _charmBaseScaleCaptured;
+    private Vector2 _charmBaseScale = Vector2.One;
+    // r54 Ice-shroom frozen overlay (DrawIceTrap 6205-6245): icetrap.png behind the body and
+    // icetrap2.png in front, 54x30 each, at (46, 92 + bodyY). Sibling nodes of the actor root so
+    // they are not flipped/tinted with the body. Toggled from State.IceTrapTicks.
+    private Sprite2D? _iceBack;
+    private Sprite2D? _iceFront;
+    private bool _iceOverlayShown;
     // r40 ash death: one independent Zombie_charred node spawned as a sibling of the dead actor.
     private bool _ashCorpseSpawned;
     private AshCorpseNode? _ashCorpse;
     public AshCorpseNode? AshCorpse => _ashCorpse;
-    private bool _paperBroken;
+    // Newspaper phase presentation state (driven by NewspaperComponent.State, never by an actor id).
+    private bool _paperMad;
+    private bool _paperMadHeadApplied;
     private bool _vaulting;
-    private bool _gasping;
-    private double _gaspSeconds;
     private bool _armDropVisualApplied;
     private bool _headDropVisualApplied;
     private bool _flagDropVisualApplied;
@@ -786,26 +850,27 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnBound()
     {
-        _chillColorInitialized = false;
-        _chillColorActive = false;
+        _statusColorMode = -1;
+        _charmBaseScaleCaptured = false;
+        _iceOverlayShown = false;
         _ashCorpseSpawned = false;
         _ashCorpse = null;
+        _paperMad = false;
+        _paperMadHeadApplied = false;
         _limbRng.Seed(unchecked((uint)State.Handle * 2654435761u + (uint)(State.Row + 2) * 97u));
         if (State.IsPreview || !State.AiEnabled)
             ApplyIdleVariant();
         else
+        {
             Sprite?.PlayWalk();
+            // Dancer moonwalk / backup rise must be visible from the binding frame, not one tick later.
+            if (State.Definition.Dancer is not null || State.Definition.BackupDancer is not null)
+                ApplyVisualState();
+        }
     }
 
     public override void _Process(double delta)
     {
-        if (_gasping)
-        {
-            _gaspSeconds -= delta;
-            if (_gaspSeconds <= 0d)
-                _gasping = false;
-        }
-
         base._Process(delta);
     }
 
@@ -813,7 +878,10 @@ public sealed partial class ZombieActor : Actor
     {
         if (Sprite is null)
             return;
+        Sprite.SetAltitude(State.Altitude);
         ApplyChillColor();
+        ApplyMindControlPose();
+        ApplyIceTrapOverlay();
         // Zombie::ApplyBurn charred branch: the zombie itself is gone on the kill tick
         // (DieWithLoot). Never fall into PlayDeath()/anim_death; hide the body and start the
         // independent one-shot Zombie_charred corpse (rate from the simulation's 0.9..1.1 roll).
@@ -922,8 +990,31 @@ public sealed partial class ZombieActor : Actor
             return;
         }
 
-        if (_gasping)
-            return;
+        // Newspaper DropShield phase chain: MADDENING plays anim_gasp PLAY_ONCE_AND_HOLD at
+        // 8 fps from the fixed 100 Hz StateTimer cursor; when the gasp completes the
+        // simulation enters MAD (State.StopEating, .89.. .91, paperless clips) and the
+        // madhead image is applied once to anim_head1.
+        if (State.Definition.Newspaper is { } newspaper && State.HasComponent("newspaper"))
+        {
+            if (State.State == NewspaperComponent.StateMaddending)
+            {
+                Sprite.EndWalkSeek();
+                var gaspElapsed = Math.Max(0, newspaper.GaspTicks - State.StateTimer);
+                Sprite.SeekTimedClipFrame(newspaper.GaspAnimation, gaspElapsed,
+                    newspaper.GaspRateFps, newspaper.GaspBlendTicks);
+                return;
+            }
+            _paperMad = State.State == NewspaperComponent.StateMad;
+            if (_paperMad && !_paperMadHeadApplied &&
+                !string.IsNullOrWhiteSpace(newspaper.MadHeadImageSymbol))
+            {
+                _paperMadHeadApplied = true;
+                var headTrack = string.IsNullOrWhiteSpace(newspaper.MadHeadTrack)
+                    ? State.Definition.Reanim?.PaperMadHeadTrack ?? "anim_head1"
+                    : newspaper.MadHeadTrack;
+                Sprite.SetTrackImageOverride(headTrack, newspaper.MadHeadImageSymbol);
+            }
+        }
 
         switch (State.Phase)
         {
@@ -935,7 +1026,7 @@ public sealed partial class ZombieActor : Actor
                 // Seek-driven anim_eat uses the WalkerComponent cursor; the auto-advance
                 // fallback and paperless newspaper clip consume the same scaled speed.
                 var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
-                if (_paperBroken)
+                if (_paperMad)
                     Sprite.PlayEatNoPaper(eatScale);
                 else
                 {
@@ -971,13 +1062,67 @@ public sealed partial class ZombieActor : Actor
                 // StartWalkAnim(0), so the jump->walk switch must not blend.
                 var walkBlend = _vaulting ? 0 : 20;
                 _vaulting = false;
+                // Dancer: anim_point snapping / hold is seek-driven from the 100 Hz StateTimer.
+                // After it, the global dance rhythm alternates walking (frames 0..11) and
+                // anim_armraise at 18 fps (frames 12..22, no movement).
+                if (State.Definition.Dancer is { } dancerSpec && State.HasComponent("dancer") && !State.MindControlled)
+                {
+                    if (State.State is DancerComponent.StateSnapping or DancerComponent.StateSnappingRetry
+                        or DancerComponent.StateHold)
+                    {
+                        Sprite.EndWalkSeek();
+                        var snapElapsed = State.State == DancerComponent.StateHold
+                            ? dancerSpec.SnapTicks
+                            : Math.Max(0, dancerSpec.SnapTicks - State.StateTimer);
+                        Sprite.SeekTimedClipFrame(dancerSpec.SnapAnimation, snapElapsed,
+                            dancerSpec.SnapRateFps, dancerSpec.SnapBlendTicks);
+                        break;
+                    }
+                    if (State.State == DancerComponent.StateDancingIn)
+                        walkBlend = 0; // PlayZombieReanim(anim_moonwalk, LOOP, blend 0, ...)
+                    else if (State.State == DancerComponent.StateDancingLeft &&
+                             NightZombieRules.DanceBlocksWalk(Host.Tick, dancerSpec.DanceFrameTicks,
+                                 dancerSpec.DanceFrameCount, dancerSpec.DanceWalkLastFrame))
+                    {
+                        Sprite.EndWalkSeek();
+                        var dancerFps = Sprite.BodyDefinition?.Fps ?? 12f;
+                        Sprite.PlayBody(dancerSpec.RaiseAnimation, true,
+                            dancerSpec.RaiseRateFps / Mathf.Max(0.001f, dancerFps));
+                        break;
+                    }
+                }
+                // Backup dancer: static anim_walk at rate 0 while rising; then the same global
+                // rhythm (armraise 18 fps, no walking).
+                if (State.Definition.BackupDancer is { } backupSpec && State.HasComponent("backupDancer") && !State.MindControlled)
+                {
+                    if (State.State == BackupDancerComponent.StateRising)
+                    {
+                        Sprite.EndWalkSeek();
+                        Sprite.PlayBody(State.Definition.Walk?.Animation ?? "anim_walk", true, 0f);
+                        break;
+                    }
+                    if (State.State == BackupDancerComponent.StateDancingLeft &&
+                        NightZombieRules.DanceBlocksWalk(Host.Tick, backupSpec.DanceFrameTicks,
+                            backupSpec.DanceFrameCount, backupSpec.DanceWalkLastFrame))
+                    {
+                        Sprite.EndWalkSeek();
+                        var backupFps = Sprite.BodyDefinition?.Fps ?? 12f;
+                        Sprite.PlayBody(backupSpec.RaiseAnimation, true,
+                            backupSpec.RaiseRateFps / Mathf.Max(0.001f, backupFps));
+                        break;
+                    }
+                }
                 if (State.GaitDriven && State.ActiveWalk is not null)
                 {
-                    Sprite.SeekWalkFrame(State.WalkAnimation, State.WalkLocalFrame, walkBlend);
+                    var visualWalk = _paperMad &&
+                                     !string.IsNullOrWhiteSpace(State.Definition.Reanim?.PaperWalkNoPaper)
+                        ? State.Definition.Reanim!.PaperWalkNoPaper!
+                        : State.WalkAnimation;
+                    Sprite.SeekWalkFrame(visualWalk, State.WalkLocalFrame, walkBlend);
                     break;
                 }
                 Sprite.EndWalkSeek();
-                if (_paperBroken)
+                if (_paperMad)
                     Sprite.PlayWalkNoPaper();
                 else
                     Sprite.PlayWalk();
@@ -1019,13 +1164,72 @@ public sealed partial class ZombieActor : Actor
     /// </summary>
     private void ApplyChillColor()
     {
-        var active = State.ChilledTicks > 0;
-        if (_chillColorInitialized && _chillColorActive == active)
+        var mode = State.MindControlled ? 2 : (State.ChilledTicks > 0 || State.IceTrapTicks > 0 ? 1 : 0);
+        if (_statusColorMode == mode)
             return;
-        _chillColorInitialized = true;
-        _chillColorActive = active;
-        Sprite!.SetColorOverride(active ? ChilledTint : Colors.White, active ? ChilledTint : Colors.Black);
+        _statusColorMode = mode;
+        var tint = mode == 2 ? MindControlledTint : mode == 1 ? ChilledTint : Colors.White;
+        Sprite!.SetColorOverride(tint, mode == 0 ? Colors.Black : tint);
     }
+
+    /// <summary>r54 DrawReanim mirror override: mMindControlled flips the zombie reanim around
+    /// its 120px frame and shifts the overlay origin by +90*scale on X (anOffsetX += 90*mScaleZombie,
+    /// mOverlayMatrix.m00 = -scale). Shadow/particles/overlays live outside Sprite and are unaffected.</summary>
+    private void ApplyMindControlPose()
+    {
+        if (Sprite is null)
+            return;
+        if (!_charmBaseScaleCaptured)
+        {
+            _charmBaseScale = Sprite.Scale;
+            _charmBaseScaleCaptured = true;
+        }
+        var basePosition = Sprite.Position;
+        if (State.MindControlled)
+        {
+            Sprite.Scale = new Vector2(-_charmBaseScale.X, _charmBaseScale.Y);
+            Sprite.Position = new Vector2(basePosition.X + 90f * MathF.Abs(_charmBaseScale.X), basePosition.Y);
+        }
+        else
+        {
+            Sprite.Scale = _charmBaseScale;
+        }
+    }
+
+    /// <summary>r54 DrawIceTrap: when IceTrapTicks&gt;0 draw IMAGE_ICETRAP behind the zombie body
+    /// and IMAGE_ICETRAP2 in front at actor-local (46, 92 - altitude). No overlay for immediate
+    /// removal/ash, which hide the body entirely. Tick-driven counter lives in ActorSimulation.Step.</summary>
+    private void ApplyIceTrapOverlay()
+    {
+        var show = State.IceTrapTicks > 0 && State.IsAlive && !State.ImmediateBodyRemoval && !State.AshDeathStarted;
+        if (!show)
+        {
+            if (_iceBack is not null) _iceBack.Visible = false;
+            if (_iceFront is not null) _iceFront.Visible = false;
+            _iceOverlayShown = false;
+            return;
+        }
+        if (_iceBack is null || !GodotObject.IsInstanceValid(_iceBack))
+        {
+            var backTexture = LimbParticleTextures.Load("images/icetrap.png");
+            var frontTexture = LimbParticleTextures.Load("images/icetrap2.png");
+            if (backTexture is null || frontTexture is null)
+                return;
+            _iceBack = new Sprite2D { Name = "IceTrapBack", Texture = backTexture, Centered = false, ZIndex = -1 };
+            _iceFront = new Sprite2D { Name = "IceTrapFront", Texture = frontTexture, Centered = false, ZIndex = 1 };
+            AddChild(_iceBack);
+            AddChild(_iceFront);
+        }
+        var local = new Vector2(46f, 92f - State.Altitude);
+        _iceBack!.Position = local;
+        _iceFront!.Position = local;
+        _iceBack.Visible = true;
+        _iceFront.Visible = true;
+        _iceOverlayShown = true;
+    }
+
+    /// <summary>Acceptance view: whether the frozen ice overlay nodes are visible.</summary>
+    public bool IceOverlayVisible => _iceOverlayShown;
 
     /// <summary>
     /// Original Zombie::ApplyBurn regular branch: DieWithLoot removes the walking zombie and
@@ -1075,17 +1279,6 @@ public sealed partial class ZombieActor : Actor
             node.Position = new Vector2(rootX + burn.OffsetX, rootY + burn.OffsetY);
         }
         _ashCorpse = node;
-    }
-
-    public override void OnShieldBroken()
-    {
-        if (_paperBroken)
-            return;
-        _paperBroken = true;
-        _gasping = true;
-        _gaspSeconds = 0.4d; // presentation-only bridge; original newspaper gasp timing TODO
-        Sprite?.SetPaperVisible(false);
-        Sprite?.PlayPaperGasp();
     }
 
     protected override void OnSimulationTick()

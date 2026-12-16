@@ -23,7 +23,7 @@ public class ZombieWalkSyncTests
     {
         var catalog = Catalog;
         var walking = catalog.Zombies.Where(z => z.Walk is not null).ToList();
-        Assert.Equal(9, walking.Count);
+        Assert.Equal(11, walking.Count); // r54 adds Z_09 Dancer + Z_10 Backup (both scale .8)
         Assert.Contains(walking, z => z.Id == "Z_01");
         Assert.Contains(walking, z => z.Id == "Z_02");
         var withAlternative = 0;
@@ -31,10 +31,11 @@ public class ZombieWalkSyncTests
         {
             var walk = zombie.Walk!;
             // UpdateWalking's data conversion must cancel the /scale already inside
-            // AnimRateFps; all board-space zombies currently have scale=1, hence ppu=1.
+            // AnimRateFps. Ordinary zombies scale=1; Dancer/Backup use mScaleZombie=.8
+            // on both UpdateAnimSpeed and UpdateWalking, so ppu=scale=.8 for them.
             Assert.True(walk.Scale > 0f);
             Assert.Equal(walk.Scale, walk.PixelsPerUnit, 4);
-            Assert.Equal(1f, walk.PixelsPerUnit, 4);
+            Assert.Contains(walk.Scale, new[] { 1f, 0.8f });
             Assert.InRange(walk.Distance, walk.GroundX[^1] - walk.GroundX[0] - 0.001f, walk.GroundX[^1] - walk.GroundX[0] + 0.001f);
             if (string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
                 continue;

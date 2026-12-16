@@ -46,6 +46,12 @@ public class ShovelR40Tests
         foreach (var level in data.Levels)
         {
             var presentation = level.Definition.Presentation;
+            if (string.Equals(level.Definition.MinigameMode, "whack_a_zombie", StringComparison.Ordinal))
+            {
+                // Whack-a-Zombie replaces the shovel with the hammer cursor.
+                Assert.False(presentation.ShowShovel, $"{level.Id} whack has no shovel");
+                continue;
+            }
             Assert.True(presentation.ShowShovel, $"{level.Id} should enable presentation.showShovel");
             Assert.True(ShovelPolicy.IsAvailable(presentation.ShowShovel, presentation.ShovelAccess, rewardUnlocks),
                 $"{level.Id} should show shovel after the 1-4 reward unlock");

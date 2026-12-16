@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 17,
   "id": "2-7",
   "area": 2,
@@ -7,9 +7,17 @@
   "type": "adventure",
   "terrain": {
     "kind": "night",
-    "rows": 5
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
+  "skySunEnabled": false,
   "seedBank": {
     "mode": "chooser",
     "capacity": 10,
@@ -39,6 +47,114 @@
     "SCREEN_DOOR_ZOMBIE",
     "FOOTBALL_ZOMBIE"
   ],
+  "firstCountdownReplay": 1800,
+  "music": {
+    "track": "nightmusic",
+    "loopOffsetSeconds": 0
+  },
+  "ui": {
+    "label": "Level 2-7"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true,
+    "seedBankSlots": 6
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 9380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 7550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "graves": {
+    "columns": [
+      {
+        "column": 4,
+        "count": 1
+      },
+      {
+        "column": 5,
+        "count": 2
+      },
+      {
+        "column": 6,
+        "count": 2
+      },
+      {
+        "column": 7,
+        "count": 3
+      },
+      {
+        "column": 8,
+        "count": 3
+      }
+    ],
+    "revealTicks": 1000
+  },
   "waves": {
     "mode": "points",
     "count": 20,
@@ -354,19 +470,10 @@
       ]
     }
   },
-  "music": {
-    "track": "nightmusic",
-    "loopOffsetSeconds": 0
-  },
-  "ui": {
-    "label": "Level 2-7"
-  },
-  "presentation": {
-    "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
-  },
   "nextLevel": "2-8",
   "reward": {
+    "kind": "seed",
+    "seedId": "ICE_SHROOM",
     "seeds": [
       "ICE_SHROOM"
     ],

@@ -48,10 +48,23 @@ public class LevelSchemaTests
         foreach (var level in data.Levels)
         {
             var definition = level.Definition;
+            Assert.NotEmpty(definition.AllowedZombies);
+            if (string.Equals(definition.MinigameMode, "whack_a_zombie", StringComparison.Ordinal))
+            {
+                // 2-5 is a generic Whack-a-Zombie minigame: waves/budgets are deliberately NOT
+                // a normal point schedule. Its rules live in the whackAZombie block.
+                Assert.True(definition.IsMinigame);
+                var whack = Assert.IsType<LevelWhackAZombieDefinition>(definition.WhackAZombie);
+                Assert.True(whack.Enabled);
+                Assert.NotNull(definition.Waves.Points);
+                Assert.Empty(definition.Waves.Points!.Budgets);
+                Assert.Equal(definition.Waves.Count, whack.WaveCount);
+                Assert.Equal(definition.Waves.FirstCountdown, whack.FirstWaveCountdown);
+                continue;
+            }
             Assert.NotNull(definition.Waves.Points);
             Assert.NotEmpty(definition.Waves.Points!.Budgets);
             Assert.Equal(definition.Waves.Count, definition.Waves.Points.Budgets.Count);
-            Assert.NotEmpty(definition.AllowedZombies);
             for (var waveIndex = 0; waveIndex < definition.Waves.Points.Budgets.Count; waveIndex++)
             {
                 Assert.Equal(waveIndex, definition.Waves.Points.Budgets[waveIndex].Index);

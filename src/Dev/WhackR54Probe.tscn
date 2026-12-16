@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/WhackR54Probe.cs" id="1_whack54"]
+
+[node name="WhackR54Probe" type="Node"]
+script = ExtResource("1_whack54")

@@ -72,6 +72,7 @@ public sealed partial class LevelRuntime
         _boardMode = Plan.MinigameMode switch
         {
             "wallnut_bowling" => new WallnutBowlingMode(this),
+            "whack_a_zombie" => new WhackAZombieMode(this),
             _ => new AdventureMode(this),
         };
         GD.Print($"LEVEL mode board={_boardMode.Id} isMinigame={Plan.IsMinigame} " +
@@ -121,11 +122,35 @@ public sealed partial class LevelRuntime
         public string Id => "adventure";
         public bool UsesStandardSeedBankHud => true;
         public bool UsesSunCounter => true;
-        public bool UsesSkySun => true;
+        // Generic level data: Plan.SkySunEnabled defaults from terrain (night=false) and can
+        // be overridden by level JSON. No level id/ordinal is consulted.
+        public bool UsesSkySun => _host.Plan.SkySunEnabled;
         public bool UsesMowers => true;
         public bool UsesSeedChooser => true;
         public void InitializeBattle() { }
         public void Tick() { }
+        public bool IsCellAllowed(int gridX, int gridY) => true;
+        public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
+        public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);
+    }
+
+    /// <summary>
+    /// Generic whack_a_zombie board (2-5 and any JSON level selecting isMinigame +
+    /// minigameMode=whack_a_zombie + whackAZombie.enabled). Fixed seed cards from plan.Cards,
+    /// no sky sun, no chooser; all spawning/graves/hammer work is in LevelRuntime.Whack.cs.
+    /// </summary>
+    private sealed class WhackAZombieMode : IBoardMode
+    {
+        private readonly LevelRuntime _host;
+        public WhackAZombieMode(LevelRuntime host) => _host = host;
+        public string Id => "whack_a_zombie";
+        public bool UsesStandardSeedBankHud => true;
+        public bool UsesSunCounter => true;
+        public bool UsesSkySun => false;
+        public bool UsesMowers => true;
+        public bool UsesSeedChooser => false;
+        public void InitializeBattle() => _host.InitializeWhackBattle();
+        public void Tick() => _host.TickWhackBattle();
         public bool IsCellAllowed(int gridX, int gridY) => true;
         public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
         public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);
@@ -578,6 +603,27 @@ public sealed partial class LevelRuntime
                 var canonical = CardCatalog.CanonicalizeId(entry.CardId);
                 var sameOnBelt = _host._battleCards.Count(card =>
                     string.Equals(card.CardId, canonical, StringComparison.OrdinalIgnoreCase));
+                // Original Challenge::UpdateConveyorBelt special filter: entries marked
+                // requiresUncoveredGraves (Grave Buster) are removed when graves <= planted
+                // same-card actors + same-card packets already on the belt. Generic: the
+                // card's own ActorId from CardCatalog identifies its planted actors.
+                if (entry.RequiresUncoveredGraves)
+                {
+                    var plantedSame = 0;
+                    if (_host._cardCatalog.TryGet(canonical, out var identity) &&
+                        !string.IsNullOrEmpty(identity.ActorId) &&
+                        _host.Bridge is IActorCombatBridge combat)
+                    {
+                        foreach (var snapshot in combat.SnapshotActors())
+                        {
+                            if (snapshot.IsPlant && snapshot.IsAlive &&
+                                string.Equals(snapshot.ActorId, identity.ActorId, StringComparison.OrdinalIgnoreCase))
+                                plantedSame++;
+                        }
+                    }
+                    if (_host.GraveCount <= plantedSame + sameOnBelt)
+                        weight = 0;
+                }
                 // Original Challenge.cpp: this protection only runs when the pool has >2 entries.
                 if (pool.Count > 2 && weight > 0)
                 {

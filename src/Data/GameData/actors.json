@@ -806,16 +806,79 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "layer": "actor",
+        "offsetX": -3.0,
+        "offsetY": 45.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "GOTY Plant.cpp Plant::DrawShadow: default aShadowOffsetX=-3.0f; SEED_SUNSHROOM branch aShadowOffsetY=42.0f; original mY=rowY vs actor origin rowY-3 => actor-local top-left (-3,45)."
+      },
+      "stateAnimations": [
+        {
+          "state": 0,
+          "animation": "anim_idle",
+          "loop": true,
+          "rateMinFps": 10.0,
+          "rateMaxFps": 15.0
+        },
+        {
+          "state": 1,
+          "animation": "anim_grow",
+          "loop": false,
+          "rateFps": 12.0
+        },
+        {
+          "state": 2,
+          "animation": "anim_bigidle",
+          "loop": true,
+          "rateMinFps": 12.0,
+          "rateMaxFps": 15.0
+        }
+      ],
+      "reanim": {
+        "body": "SunShroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "sunProducer",
+          "params": {
+            "nocturnal": true,
+            "intervalMinTicks": 2350,
+            "intervalMaxTicks": 2500,
+            "initialMinTicks": 300,
+            "initialMaxTicks": 1250,
+            "productionGlowTicks": 100,
+            "sunValue": 15,
+            "grownSunValue": 25,
+            "growthTicks": 12000,
+            "growAnimationTicks": 100,
+            "growCue": "plantgrow"
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "source-night.md §7.2/§8.2; GOTY Plant.cpp PlantInitialize 372-391, UpdateSunShroom 1077-1103, UpdateProductionPlant 1005-1075: COIN_SMALLSUN 15 -> 12000tick anim_grow(12 frames@12fps=100 ticks) -> anim_bigidle randomized 12..15fps -> COIN_SUN 25; first RandRangeInt(300,1250), reset RandRangeInt(2350,2500); SunShroom.reanim/startup_slice textures already present."
     },
     {
       "actorId": "P_11",
@@ -829,19 +892,68 @@
       "speedMin": 0.0,
       "speedMax": 0.0,
       "attackInterval": 150,
-      "projectile": "FUME",
+      "projectile": "NONE",
       "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 21,
+        "endFrame": 50,
+        "frameCount": 30,
+        "rate": 35.0,
+        "counter": 50,
+        "evidence": "GOTY Plant.cpp FindTargetAndFire 792/786-789: FUME_SHROOM anim_shooting PLAY_ONCE_AND_HOLD at 35fps with mShootingCounter=50; UpdateShooting fires at counter==1 (elapsed tick 49). Fumeshroom.reanim anim_shooting 21..50 = 30 frames."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "layer": "actor",
+        "offsetX": -3.0,
+        "offsetY": 50.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "GOTY Plant.cpp Plant::DrawShadow: default aShadowOffsetX=-3.0f; SEED_FUMESHROOM branch aShadowOffsetY=47.0f; +3 actor origin correction => actor-local top-left (-3,50)."
+      },
+      "reanim": {
+        "body": "Fumeshroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "rowAreaAttack",
+          "params": {
+            "nocturnal": true,
+            "launchRate": 150,
+            "launchResetJitter": 15,
+            "burstCount": 1,
+            "attackOffsetX": 60.0,
+            "attackWidth": 340.0,
+            "damage": 20,
+            "damageFlagsRaw": 2,
+            "hitCue": "splat",
+            "attackCue": "fume"
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "source-night.md §8.2; GOTY Plant.cpp Fire 4479-4483 (FUME_SHROOM -> DoRowAreaDamage(20,2U); FOLEY_FUME), DoRowAreaDamage 674-717 (same-row EffectedByDamage, attack rect overlap>0, TakeDamage(20,0x2), FOLEY_SPLAT per hit), GetPlantAttackRect 5183 (mX+60 width 340), UpdateShooting 3212-3216 (FumeCloud at counter 15); flags 2 = DAMAGE_HITS_SHIELD_AND_BODY. Fumeshroom.reanim/textures present in startup_slice."
     },
     {
       "actorId": "P_12",
@@ -856,18 +968,56 @@
       "speedMax": 0.0,
       "attackInterval": 0,
       "projectile": "NONE",
+      "placement": { "requiresGrave": true },
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Gravebuster",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
+      "stateAnimations": [
+        { "state": 0, "animation": "anim_land", "loop": false, "rateFps": 12.0 },
+        { "state": 1, "animation": "anim_idle", "loop": true, "rateFps": 12.0 }
+      ],
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "graveConsume",
+          "params": {
+            "landingTicks": 60,
+            "eatTicks": 400,
+            "landingCue": "gravebusterchomp",
+            "nocturnal": false,
+            "eatingSinkOffsetY": 30.0,
+            "startParticle": "grave_buster",
+            "startParticleOffsetX": 40.0,
+            "startParticleOffsetY": 40.0,
+            "startParticleZOffset": 4,
+            "clearedParticle": "grave_buster_die",
+            "clearedParticleOffsetX": 40.0,
+            "clearedParticleOffsetY": 80.0,
+            "clearedParticleZOffset": 4
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "GOTY Plant.cpp:357-371 PlantInitialize seed11 (in play: anim_land PLAY_ONCE_AND_HOLD, state GRAVEBUSTER_LANDING, FOLEY_GRAVEBUSTERCHOMP); 1105-1129 UpdateGraveBuster (loopCount>0 -> anim_idle LOOP blend10 rate12fps, countdown=400, state EATING, PARTICLE_GRAVE_BUSTER mX+40,mY+40 renderOrder+4; countdown==0 -> GetGraveStoneAt(mPlantCol,row) GridItemDie + mGravesCleared++, PARTICLE_GRAVE_BUSTER_DIE mX+40,mY+80 renderOrder+4, Die, DropLootPiece(mX+40,mY,12)); 2780-2783 Animate: EATING offsetY += curve(400..0 -> 0..30, linear). Gravebuster.reanim anim_land = 7f@12fps -> 59 reanim updates + 1 pre-update check tick = landingTicks 60; anim_idle 28f loop. Plant::DrawShadow seed11 returns early: no shadow. DropLootPiece coin RNG not modelled by this runtime (same policy as zombie loot). Place only on live grave + no normal plant: PlantPlacement.RequiresGrave."
     },
     {
       "actorId": "P_13",
@@ -884,16 +1034,46 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Hypnoshroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
+      "shadow": { "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "charmOnBite",
+          "params": {
+            "nocturnal": true,
+            "charmCue": "floop",
+            "controlCue": "mindcontrolled",
+            "charmSpeed": 0.17,
+            "animTicksPerFrame": 18,
+            "particle": "mind_control",
+            "particleOffsetX": 60.0,
+            "particleOffsetY": 40.0,
+            "particleZOffset": 1
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "GOTY Zombie::AnimateChewSound 4838-4849: awake Hypno (not asleep) target -> PlayFoley(FOLEY_FLOOP=68, floop.ogg) -> aPlant->Die() -> StartMindControlled (PlaySample SOUND_MINDCONTROLLED=mindcontrolled.ogg, mMindControlled=true, clears relations) -> AddPvzpParticle(mPosX+60,mPosY+40,mRenderOrder+1,PARTICLE_MIND_CONTROL) -> TrySpawnLevelAward -> mVelX=0.17; mAnimTicksPerFrame=18; UpdateAnimSpeed. Zombie::EatPlant 7057-7072 returns before DAMAGE_PER_EAT for HYPNOSHROOM (no bite damage). Sleep: NORMAL mushroom; Hypnoshroom.reanim anim_idle 20f / anim_sleep 20f @12fps. Mind-controlled zombies: DrawReanim color(128,64,192)+additive, mirrored; EffectedByDamage false for player damage; FindZombieTarget fights only opposite mind-controlled zombies; IsWalkingBackwards -> mPosX += velocity and DieNoLoot at >850 (CheckForBoardEdge 4546); never eats plants (UpdateEating 6883 if !mMindControlled)."
     },
     {
       "actorId": "P_14",
@@ -908,18 +1088,117 @@
       "speedMax": 0.0,
       "attackInterval": 150,
       "projectile": "PUFF",
-      "muzzle": null,
-      "shoot": null,
-      "reanim": null,
+      "muzzle": {
+        "follow": "body",
+        "track": "ScaredyShroom_head",
+        "offsetX": 56.0,
+        "offsetY": 34.0,
+        "offsetInPixels": true,
+        "fallbackX": 29.0,
+        "fallbackY": 21.0,
+        "evidence": "Fire origin mX+29,mY+21; Puffshroom muzzle particle added at origin+(27,13) (GOTY Plant.cpp 4630-4634, 4673-4677). Shoot.originX/Y is authoritative for the actual projectile spawn."
+      },
+      "shoot": {
+        "layer": "body",
+        "animation": "anim_shooting",
+        "startFrame": 21,
+        "endFrame": 35,
+        "frameCount": 15,
+        "rate": 35.0,
+        "counter": 25,
+        "originX": 29.0,
+        "originY": 21.0,
+        "evidence": "GOTY Plant.cpp FindTargetAndFire 794: SCAREDY_SHROOM mShootingCounter=25, anim_shooting PLAY_ONCE_AND_HOLD@35fps; Fire origin 4630-4634 mX+29,mY+21, PROJECTILE_PUFF + FOLEY_PUFF. holdShotAfterRelease keeps mShootingCounter>0 until the 15-frame clip completes."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "layer": "actor",
+        "offsetX": -9.0,
+        "offsetY": 58.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "GOTY Plant.cpp Plant::DrawShadow: SEED_SCAREDYSHROOM branch aShadowOffsetX=-9.0f, aShadowOffsetY=55.0f; +3 actor origin correction => actor-local top-left (-9,58)."
+      },
+      "stateAnimations": [
+        {
+          "state": 0,
+          "animation": "anim_idle",
+          "loop": true,
+          "rateMinFps": 10.0,
+          "rateMaxFps": 15.0
+        },
+        {
+          "state": 1,
+          "animation": "anim_scared",
+          "loop": false,
+          "rateFps": 10.0
+        },
+        {
+          "state": 2,
+          "animation": "anim_scaredidle",
+          "loop": true,
+          "freeze": true
+        },
+        {
+          "state": 3,
+          "animation": "anim_grow",
+          "loop": false,
+          "rateMinFps": 7.0,
+          "rateMaxFps": 12.0
+        }
+      ],
+      "reanim": {
+        "body": "ScaredyShroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "threatHide",
+          "params": {
+            "nocturnal": true,
+            "centerOffsetX": 0.0,
+            "centerOffsetY": 20.0,
+            "radiusPixels": 120.0,
+            "rowSpan": 1,
+            "hideAnimationFrames": 13,
+            "hideAnimationFps": 10.0,
+            "raiseAnimationFrames": 10,
+            "raiseRateMinFps": 7.0,
+            "raiseRateMaxFps": 12.0,
+            "launchRate": 150
+          }
+        },
+        {
+          "type": "shooter",
+          "params": {
+            "burstCount": 1,
+            "nocturnal": true,
+            "launchRate": 150,
+            "launchResetJitter": 15,
+            "holdShotAfterRelease": true
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "source-night.md §8.2; GOTY Plant.cpp UpdateScaredyShroom 1314-1376 (README→LOWERING anim_scared 36..48@10fps→SCARED anim_scaredidle@0→RAISING anim_grow 60..69@RandRangeFloat(7,12)→READY; any non-READY resets mLaunchCounter=mLaunchRate; hide while mShootingCounter>0; circle center mX,mY+20 radius120 inclusive, row±1, zombie body rect), Fire 4510-4513/4548-4551/4630-4634/4673-4677 (PUFF, FOLEY_PUFF, origin mX+29,mY+21). ScaredyShroom.reanim/textures present in startup_slice."
     },
     {
       "actorId": "P_15",
@@ -936,16 +1215,53 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Iceshroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
+      "shadow": { "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "iceBlast",
+          "params": {
+            "delayTicks": 100,
+            "nocturnal": true,
+            "chillTicks": 2000,
+            "chillSpeedFactor": 0.4,
+            "chillCue": "frozen",
+            "freezeMinTicks": 400,
+            "freezeMaxTicks": 600,
+            "coldFreezeMinTicks": 300,
+            "coldFreezeMaxTicks": 400,
+            "damage": 20,
+            "damageFlagsRaw": 1,
+            "freezeCue": "frozen",
+            "blastParticle": "ice_trap",
+            "blastParticleOffsetX": 40.0,
+            "blastParticleOffsetY": 40.0,
+            "blastParticleZIndex": 45
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "GOTY Plant::UpdateIceShroom 1604-1611 (awake, state=DOINGSPECIAL, mDoSpecialCountdown=100; Plant::Update then decrements) / DoSpecial SEED_ICESHROOM 4363-4371: FOLEY_FROZEN (18, frozen.ogg) -> IceZombies 4204-4225: every board zombie HitIceTrap, mBoard->mIceTrapCounter=300 -> PARTICLE_ICE_TRAP at mX+mWidth/2=mX+40,mY+40 RENDER_LAYER_TOP -> Die. Zombie::HitIceTrap 8392-8429: cold=(mChilledCounter>0||mIceTrapCounter!=0) BEFORE; ApplyChill(true) -> mChilledCounter=max(2000,old) x0.4 speed & FOLEY_FROZEN on 0->pos; CanBeFrozen?; mIceTrapCounter=RandRangeInt(cold?300:400, cold?400:600); TakeDamage(20, 1U) = bypass shield, helmet still absorbs. UpdatePlaying 4617-4625: decrement first; at 0 RemoveIceTrap + AddAttachedParticle(75,106,ICE_TRAP_RELEASE). CanBeChilled 8039-8063 false for mind controlled/dying; CanBeFrozen 8065-8086 also excludes vaulting/flying. Nocturnal mushroom: day asleep, anim_sleep, no countdown. Original DrawIceTrap 6205-6245: icetrap.png (54x30) behind + icetrap2.png in front at actor+(46,92)."
     },
     {
       "actorId": "P_16",
@@ -962,16 +1278,53 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "DoomShroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": null,
+      "shadow": { "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
+      "stateAnimations": [
+        { "state": 1, "animation": "anim_explode", "loop": false, "rateFps": 23.0 }
+      ],
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "doomBlast",
+          "params": {
+            "delayTicks": 100,
+            "nocturnal": true,
+            "radiusPixels": 250.0,
+            "rowSpan": 3,
+            "centerOffsetX": 40.0,
+            "centerOffsetY": 40.0,
+            "damage": 1800,
+            "burn": true,
+            "fuseCue": "reverse_explosion",
+            "detonationCue": "doomshroom",
+            "detonationParticle": "doom",
+            "detonationParticleZIndex": 45,
+            "craterTicks": 18000
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "GOTY Plant::UpdateDoomShroom 1584-1602: awake, state=DOINGSPECIAL, mDoSpecialCountdown=100, body SetFramesForLayer(anim_explode) mAnimRate=23 PLAY_ONCE_AND_HOLD, ShakeOverride heads 1/2/2, PlayFoley(FOLEY_REVERSE_EXPLOSION=57 reverse_explosion.ogg). DoomShroom.reanim anim_explode=33f. Plant::Update 2583-2589 decrements mDoSpecialCountdown -> DoSpecial SEED_DOOMSHROOM 4323-4336: PlaySample(SOUND_DOOMSHROOM=doomshroom.ogg); KillAllZombiesInRadius(mRow,aPosX=mX+40,aPosY=mY+40,250,3,burn=true,flags127); KillAllPlantsNearDoom (all plants same mPlantCol/mRow); AddPvzpParticle(aPosX,aPosY,RENDER_LAYER_TOP=45,PARTICLE_DOOM); AddACrater(mPlantCol,mRow)->counter=18000; ShakeBoard(3,-4); Die. Board::KillAllZombiesInRadius 9372-9399 -> ApplyBurn (body>=1800/Boss TakeDamage(1800,0x12), else charred death; armor ignored) and EffectedByDamage(127) excludes mind-controlled. GridItem::DrawCrater 241-313: night cell col=1 of crater.png/crater_fading.png at GridToPixelX-8, GridToPixelY+40; Counter<9000 fading image, <25 alpha fade. Board::CanPlantAt 2787-2790 rejects crater cell. Nocturnal mushroom: day asleep, anim_sleep, no countdown/cue. ShakeOverride track jitter not yet modelled by ReanimPlayer (documented residual)."
     },
     {
       "actorId": "P_17",
@@ -4031,8 +4384,8 @@
       "actorId": "Z_06",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
+        "x": 15,
+        "y": -8,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "NEWSPAPER_ZOMBIE",
@@ -4096,26 +4449,26 @@
           -4.2,
           -3.5,
           -2.7,
-          -2.0,
-          -2.0,
-          -2.0,
-          -2.0,
-          -2.0,
-          -2.0
+          -2,
+          -2,
+          -2,
+          -2,
+          -2,
+          -2
         ],
         "plantedRanges": [],
-        "scale": 1.0,
-        "pixelsPerUnit": 1.0,
+        "scale": 1,
+        "pixelsPerUnit": 1,
         "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
         "variantAnimation": "",
         "variantChance": 0.75,
-        "animationRateMin": 12.0,
-        "animationRateMax": 18.0,
-        "variantRateMin": 12.0,
-        "variantRateMax": 24.0,
+        "animationRateMin": 12,
+        "animationRateMax": 18,
+        "variantRateMin": 12,
+        "variantRateMax": 24,
         "startTimeMax": 0.99,
         "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
@@ -4129,10 +4482,10 @@
         "eat": "anim_eat",
         "eatFrameCount": 24,
         "death": "anim_death",
-        "scaleX": 1.0,
-        "scaleY": 1.0,
-        "offsetX": 0.0,
-        "offsetY": 0.0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
         "hiddenTracks": [],
         "visibleTracks": [
           "Zombie_paper_paper",
@@ -4141,7 +4494,10 @@
         "paperTrack": "Zombie_paper_paper",
         "paperGasp": "anim_gasp",
         "paperWalkNoPaper": "anim_walk_nopaper",
-        "paperEatNoPaper": "anim_eat_nopaper"
+        "paperEatNoPaper": "anim_eat_nopaper",
+        "paperMadHeadTrack": "anim_head1",
+        "paperMadHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
+        "paperMadHeadImageFile": "reanim/Zombie_paper_madhead.png"
       },
       "attachment": null,
       "appearance": {
@@ -4174,20 +4530,91 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
+            "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "newspaper"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range 0.23..0.37; visual map from startup_slice manifest; data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "r54: real runtime phase machine NewspaperComponent: shield150 -> gasp 13f@8fps (163 ticks) -> mad speed .89.. .91, paperless clips, madhead, rip/rarrgh cues; stages/drop via armorAppearance; no actor/level id branch.",
+      "armorAppearance": {
+        "shield": {
+          "track": "Zombie_paper_paper",
+          "stages": [
+            {
+              "damageIndex": 1,
+              "healthBelowNumerator": 2,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_PAPER2",
+              "imageFile": "reanim/Zombie_paper_paper2.png"
+            },
+            {
+              "damageIndex": 2,
+              "healthBelowNumerator": 1,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_PAPER3",
+              "imageFile": "reanim/Zombie_paper_paper3.png"
+            }
+          ],
+          "depleted": {
+            "hideTracks": [
+              "Zombie_paper_paper"
+            ],
+            "particleTrack": "Zombie_paper_paper",
+            "particle": {
+              "image": "reanim/Zombie_paper_paper3.png",
+              "durationTicks": 40,
+              "particleDurationTicks": 100,
+              "gravityPerTick": 0.17,
+              "groundOffsetY": 90,
+              "groundConstraint": false,
+              "launchSpeed": 2,
+              "launchAngleMin": 120,
+              "launchAngleMax": 180,
+              "spinSpeedMin": -200,
+              "spinSpeedMax": -400,
+              "spinSpeedStopAt": 0.4,
+              "scale": 0.8,
+              "alphaHoldUntil": 0.6,
+              "collisionReflect": 0,
+              "collisionReflectFadeStart": 1,
+              "collisionReflectStopAt": 2,
+              "collisionSpinMin": 0,
+              "collisionSpinMax": 0,
+              "collisionSpinStopAt": 1,
+              "collisionSpinEndFactor": 0,
+              "evidence": "ZombieNewspaper.xml.compiled: one emitter, image PAPER_PAPER3, systemDuration 40, particleDuration default 100, gravity y=17*.01, NO FIELD_GROUND_CONSTRAINT (data groundConstraint=false), launchSpeed 200*.01=2, launchAngle 120..180, spin -200..-400 to 0 at t=.4, scale .8, alpha=1 until t=.6 then to 0 at 1, collisionReflect/collisionSpin absent (0)."
+            },
+            "evidence": "Zombie::DropShield type NEWSPAPER: DetachShield restores paper hands and hides Zombie_paper_paper; AddPvzpParticle(GetTrackPosition(Zombie_paper_paper), renderOrder+1, PARTICLE_ZOMBIE_NEWSPAPER)."
+          },
+          "evidence": "Zombie::GetShieldDamageIndex / TakeShieldDamage: mShieldMaxHealth=150, damageIndex 1 (<100, <2/3) => IMAGE_REANIM_ZOMBIE_PAPER_PAPER2 on Zombie_paper_paper; index 2 (<50, <1/3) => PAPER3. The per-hit shield stays silent for NEWSPAPER(2); rip cue belongs to DropShield."
+        },
+        "evidence": "Generic armorAppearance for Z_06 newspaper shield, local EN 1.0.0.1051 Zombie_paper.reanim tracks."
+      },
+      "newspaper": {
+        "madSpeedMin": 0.89,
+        "madSpeedMax": 0.91,
+        "gaspAnimation": "anim_gasp",
+        "gaspFrameCount": 13,
+        "gaspRateFps": 8,
+        "gaspBlendTicks": 10,
+        "rarrghCue": "newspaper_rarrgh",
+        "rarrghMaxOnScreen": 10,
+        "madHeadTrack": "anim_head1",
+        "madHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
+        "madHeadImageFile": "reanim/Zombie_paper_madhead.png",
+        "evidence": "local EN 1.0.0.1051 Zombie::ZombieInitialize 0x522580 NEWSPAPER branch: shieldType NEWSPAPER(2), shieldHealth150, attackRect(20,0,50,115), mVariant=false; Zombie::PickRandomSpeed: normal 0.23..0.37 reading, PHASE_NEWSPAPER_MAD RandRangeFloat(0.89,0.91); DropShield 0x530a00 type2: StopEating, phase MADDENING, anim_gasp PLAY_ONCE_AND_HOLD blend10 rate8, detach shield/paper particle/rip; GetShieldDamageIndex paper2/3; UpdateZombieNewspaper: loop>0 -> MAD, FOLEY_NEWSPAPER_RARRGH when CountZombiesOnScreen<=10, StartWalkAnim(20) -> anim_walk_nopaper/eat_nopaper and anim_head1=IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD. Local Zombie_paper.reanim: anim_gasp 132..144 (13 frames), anim_walk_nopaper 145..191, anim_eat_nopaper 192..215."
+      }
     },
     {
       "actorId": "Z_07",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
+        "x": 15,
+        "y": -8,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "SCREEN_DOOR_ZOMBIE",
@@ -4212,12 +4639,12 @@
         "groundX": [
           -9.8,
           -8.4,
-          -7.0,
+          -7,
           -5.6,
           -4.1,
           -2.7,
           -1.3,
-          0.0,
+          0,
           1.4,
           2.8,
           4.2,
@@ -4230,11 +4657,11 @@
           10.6,
           10.8,
           10.9,
-          11.0,
-          11.0,
-          11.0,
-          11.0,
-          11.0,
+          11,
+          11,
+          11,
+          11,
+          11,
           13.4,
           15.8,
           18.1,
@@ -4248,7 +4675,7 @@
           33.5,
           34.599998,
           35.900002,
-          37.0,
+          37,
           38.200001,
           39.400002,
           39.5,
@@ -4256,13 +4683,13 @@
           39.700001,
           39.799999,
           39.900002,
-          40.0
+          40
         ],
         "alternativeGroundX": [
           -9.800000190734863,
           -8.5,
           -7.300000190734863,
-          -6.0,
+          -6,
           -4.699999809265137,
           -3.4000000953674316,
           -2.0999999046325684,
@@ -4273,7 +4700,7 @@
           4.099999904632568,
           5.400000095367432,
           6.699999809265137,
-          8.0,
+          8,
           9.199999809265137,
           10.5,
           10.600000381469727,
@@ -4282,7 +4709,7 @@
           10.800000190734863,
           10.800000190734863,
           10.899999618530273,
-          11.0,
+          11,
           12.800000190734863,
           14.5,
           16.299999237060547,
@@ -4291,11 +4718,11 @@
           21.600000381469727,
           23.399999618530273,
           25.200000762939453,
-          27.0,
+          27,
           28.799999237060547,
           30.5,
           32.29999923706055,
-          34.0,
+          34,
           35.900001525878906,
           37.599998474121094,
           39.400001525878906,
@@ -4305,7 +4732,7 @@
           39.79999923706055,
           39.900001525878906,
           39.900001525878906,
-          40.0
+          40
         ],
         "plantedRanges": [
           {
@@ -4317,18 +4744,18 @@
             "endFrame": 90
           }
         ],
-        "scale": 1.0,
-        "pixelsPerUnit": 1.0,
+        "scale": 1,
+        "pixelsPerUnit": 1,
         "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
         "variantAnimation": "anim_idle2",
         "variantChance": 0.75,
-        "animationRateMin": 12.0,
-        "animationRateMax": 18.0,
-        "variantRateMin": 12.0,
-        "variantRateMax": 24.0,
+        "animationRateMin": 12,
+        "animationRateMax": 18,
+        "variantRateMin": 12,
+        "variantRateMax": 24,
         "startTimeMax": 0.99,
         "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
@@ -4342,10 +4769,10 @@
         "eat": "anim_eat",
         "eatFrameCount": 40,
         "death": "anim_death",
-        "scaleX": 1.0,
-        "scaleY": 1.0,
-        "offsetX": 0.0,
-        "offsetY": 0.0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
         "hiddenTracks": [
           "Zombie_flaghand",
           "Zombie_duckytube",
@@ -4354,7 +4781,13 @@
           "Zombie_mustache",
           "Zombie_whitewater2",
           "anim_cone",
-          "anim_bucket"
+          "anim_bucket",
+          "anim_innerarm1",
+          "anim_innerarm2",
+          "anim_innerarm3",
+          "Zombie_outerarm_hand",
+          "Zombie_outerarm_upper",
+          "Zombie_outerarm_lower"
         ],
         "visibleTracks": [
           "anim_screendoor",
@@ -4394,20 +4827,81 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
+            "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
       "status": "implemented",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range 0.23..0.37; visual map from startup_slice manifest"
+      "evidence": "r54: shield1100 stays; stage images screendoor2/3 on anim_screendoor, door drop restores normal arm tracks and spawns ZombieDoor particle; shield_hit cue reused through ArmorFoley.PlaysShieldHit(DOOR) before damage, ordinary hit+splash unchanged; no actor/level id branch.",
+      "armorAppearance": {
+        "shield": {
+          "track": "anim_screendoor",
+          "stages": [
+            {
+              "damageIndex": 1,
+              "healthBelowNumerator": 2,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_SCREENDOOR2",
+              "imageFile": "reanim/Zombie_screendoor2.png"
+            },
+            {
+              "damageIndex": 2,
+              "healthBelowNumerator": 1,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_SCREENDOOR3",
+              "imageFile": "reanim/Zombie_screendoor3.png"
+            }
+          ],
+          "depleted": {
+            "hideTrackPrefixes": [
+              "anim_screendoor",
+              "Zombie_innerarm_screendoor",
+              "Zombie_outerarm_screendoor"
+            ],
+            "showTrackPrefixes": [
+              "anim_innerarm",
+              "Zombie_outerarm_hand",
+              "Zombie_outerarm_upper",
+              "Zombie_outerarm_lower"
+            ],
+            "particleTrack": "anim_screendoor",
+            "particle": {
+              "image": "reanim/Zombie_screendoor3.png",
+              "durationTicks": 40,
+              "particleDurationTicks": 100,
+              "gravityPerTick": 0.17,
+              "groundOffsetY": 30,
+              "launchSpeed": 2,
+              "launchAngleMin": 120,
+              "launchAngleMax": 180,
+              "spinSpeedMin": -200,
+              "spinSpeedMax": -400,
+              "spinSpeedStopAt": 0.4,
+              "scale": 0.8,
+              "alphaHoldUntil": 0.6,
+              "collisionReflect": 0.3,
+              "collisionReflectFadeStart": 1,
+              "collisionReflectStopAt": 2,
+              "collisionSpinMin": -3,
+              "collisionSpinMax": -6,
+              "collisionSpinStopAt": 1,
+              "collisionSpinEndFactor": 1,
+              "evidence": "ZombieDoor.xml.compiled: one emitter, IMAGE_REANIM_ZOMBIE_SCREENDOOR3=reanim/Zombie_screendoor3.png, systemDuration 40, particleDuration default 100, gravity y=17*.01, FIELD_GROUND_CONSTRAINT y=30, launchSpeed 200*.01=2, launchAngle 120..180, spin -200..-400 ->0 at t=.4, scale .8, systemAlpha 1 until .6 then to 0 at 1, collisionReflect .3 constant, collisionSpin -3..-6 constant."
+            },
+            "evidence": "Zombie::DropShield type DOOR: DetachShield→ShowDoorArms(false) hides anim_screendoor + inner/outer door arm tracks and restores anim_innerarm*/Zombie_outerarm_*; AddPvzpParticle(GetTrackPosition(anim_screendoor), renderOrder+1, PARTICLE_ZOMBIE_DOOR)."
+          },
+          "evidence": "Zombie::GetShieldDamageIndex / TakeShieldDamage: mShieldMaxHealth=1100, damageIndex 1 (<733) => SCREENDOOR2, index 2 (<366) => SCREENDOOR3 on anim_screendoor. FOLEY_SHIELD_HIT per surviving-shield hit is routed by ArmorFoley.PlaysShieldHit(shieldType=1) before damage; no duplicate cue in DropShield."
+        },
+        "evidence": "Generic armorAppearance for Z_07 screen-door shield, local EN 1.0.0.1051 Zombie.reanim track anim_screendoor. Door arm tracks are hidden while attached and restored on depletion."
+      }
     },
     {
       "actorId": "Z_08",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
+        "x": 15,
+        "y": -8,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "FOOTBALL_ZOMBIE",
@@ -4415,11 +4909,12 @@
       "displayNameKey": "FOOTBALL_ZOMBIE",
       "health": 270,
       "damage": 4,
-      "speed": 0.3,
-      "speedMin": 0.23,
-      "speedMax": 0.37,
+      "speed": 0.67,
+      "speedMin": 0.66,
+      "speedMax": 0.68,
       "attackInterval": 4,
       "projectile": "NONE",
+      "melee": { "bodyLeft": 50.0, "bodyWidth": 57.0, "attackLeft": 50.0, "attackWidth": 20.0, "width": 120.0 },
       "muzzle": null,
       "walk": {
         "animation": "anim_walk",
@@ -4428,17 +4923,17 @@
         "startFrame": 21,
         "endFrame": 50,
         "frameCount": 30,
-        "distance": 30.0,
+        "distance": 30,
         "groundX": [
           -59.799999,
           -57.400002,
-          -55.0,
+          -55,
           -52.599998,
           -50.200001,
           -47.799999,
           -47.5,
           -47.299999,
-          -47.0,
+          -47,
           -46.700001,
           -46.400002,
           -46.099998,
@@ -4453,7 +4948,7 @@
           -33.799999,
           -33.5,
           -33.299999,
-          -33.0,
+          -33,
           -32.700001,
           -32.400002,
           -32.099998,
@@ -4462,18 +4957,18 @@
           -29.799999
         ],
         "plantedRanges": [],
-        "scale": 1.0,
-        "pixelsPerUnit": 1.0,
+        "scale": 1,
+        "pixelsPerUnit": 1,
         "evidence": "Zombie::UpdateWalking 0x52AA40 -> GetTrackVelocity 0x4738D0: mPosX -= (ground[after]-ground[before])*0.01*animRate*scale; UpdateAnimSpeed 0x52F050 uses the current clip's own _ground; 47 is speed scaling, reanim units are board px at scale 1; 61..68/84..90 are toe-roll, not hard stops"
       },
       "idle": {
         "animation": "anim_idle",
         "variantAnimation": "",
         "variantChance": 0.75,
-        "animationRateMin": 12.0,
-        "animationRateMax": 18.0,
-        "variantRateMin": 12.0,
-        "variantRateMax": 24.0,
+        "animationRateMin": 12,
+        "animationRateMax": 18,
+        "variantRateMin": 12,
+        "variantRateMax": 24,
         "startTimeMax": 0.99,
         "evidence": "Zombie::LoadReanim: Rand(4)>0 && anim_idle2 -> anim_idle2 rate 12..24; else anim_idle rate 12..18; mAnimTime=RandFloat(0,0.99)"
       },
@@ -4487,10 +4982,10 @@
         "eat": "anim_eat",
         "eatFrameCount": 36,
         "death": "anim_death",
-        "scaleX": 1.0,
-        "scaleY": 1.0,
-        "offsetX": 0.0,
-        "offsetY": 0.0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
         "hiddenTracks": [
           "Zombie_mustache",
           "anim_hair"
@@ -4524,24 +5019,80 @@
         {
           "type": "walker",
           "params": {
-            "speedMin": 0.23,
-            "speedMax": 0.37,
+            "speedMin": 0.66,
+            "speedMax": 0.68,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
+            "chilledEatIntervalFactor": 2,
             "chilledEatAnimationRateFactor": 0.5
           }
         }
       ],
       "status": "implemented",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range 0.23..0.37; visual map from startup_slice manifest"
+      "evidence": "r54: helmet1400 unchanged; Football walker speed .66...68 per PickRandomSpeed type FOOTBALL; helmet stages helmet2/3 and helmet drop with ZombieHelmet particle; plastichit(+hit) impact cues reused through ArmorFoley for helmetType3. Local EN Zombie_football.reanim is now loaded from startup_slice.",
+      "armorAppearance": {
+        "helmet": {
+          "track": "zombie_football_helmet",
+          "stages": [
+            {
+              "damageIndex": 1,
+              "healthBelowNumerator": 2,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_FOOTBALL_HELMET2",
+              "imageFile": "reanim/Zombie_football_helmet2.png"
+            },
+            {
+              "damageIndex": 2,
+              "healthBelowNumerator": 1,
+              "healthBelowDenominator": 3,
+              "imageSymbol": "IMAGE_REANIM_ZOMBIE_FOOTBALL_HELMET3",
+              "imageFile": "reanim/Zombie_football_helmet3.png"
+            }
+          ],
+          "depleted": {
+            "hideTrackPrefixes": [
+              "zombie_football_helmet"
+            ],
+            "showTrackPrefixes": [
+              "anim_hair"
+            ],
+            "particleTrack": "zombie_football_helmet",
+            "particle": {
+              "image": "reanim/Zombie_football_helmet3.png",
+              "durationTicks": 50,
+              "particleDurationTicks": 100,
+              "gravityPerTick": 0.17,
+              "groundOffsetY": 90,
+              "launchSpeed": 2,
+              "launchAngleMin": 120,
+              "launchAngleMax": 180,
+              "spinSpeedMin": -200,
+              "spinSpeedMax": -400,
+              "spinSpeedStopAt": 0.4,
+              "scale": 0.8,
+              "alphaHoldUntil": 0.8,
+              "collisionReflect": 0.3,
+              "collisionReflectFadeStart": 1,
+              "collisionReflectStopAt": 2,
+              "collisionSpinMin": -3,
+              "collisionSpinMax": -6,
+              "collisionSpinStopAt": 1,
+              "collisionSpinEndFactor": 1,
+              "evidence": "ZombieHelmet.xml.compiled: one emitter, IMAGE_REANIM_ZOMBIE_FOOTBALL_HELMET3=reanim/Zombie_football_helmet3.png, systemDuration 50, particleDuration default 100, gravity y=17*.01, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 200*.01=2, launchAngle 120..180, spin -200..-400 ->0 at t=.4, scale .8, systemAlpha 1 until .8 then to 0 at 1, collisionReflect .3 constant, collisionSpin -3..-6 constant."
+            },
+            "evidence": "Zombie::DropHelm type FOOTBALL: GetTrackPosition(zombie_football_helmet); hide zombie_football_helmet prefix; show anim_hair; AddPvzpParticle(..., renderOrder+1, PARTICLE_ZOMBIE_HELMET)."
+          },
+          "evidence": "Zombie::GetHelmDamageIndex/TakeHelmDamage: mHelmMaxHealth=1400, damageIndex 1 (<933) => FOOTBALL_HELMET2, index 2 (<466) => FOOTBALL_HELMET3 on zombie_football_helmet. HelmetType=3 routes FOLEY_PLASTIC_HIT then FOLEY_SPLAT via ArmorFoley, including the breaking hit."
+        },
+        "evidence": "Generic armorAppearance for Z_08 football helmet, local EN 1.0.0.1051 Zombie_football.reanim track zombie_football_helmet and ZombieHelmet.xml.compiled."
+      }
     },
     {
       "actorId": "Z_09",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
+        "x": 15,
+        "y": -8,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "DANCING_ZOMBIE",
@@ -4549,15 +5100,76 @@
       "displayNameKey": "DANCING_ZOMBIE",
       "health": 500,
       "damage": 4,
-      "speed": 0.3,
-      "speedMin": 0.23,
-      "speedMax": 0.37,
+      "speed": 0.45,
+      "speedMin": 0.45,
+      "speedMax": 0.45,
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
+        "startFrame": 46,
+        "endFrame": 66,
+        "frameCount": 21,
+        "distance": 28.6,
+        "groundX": [
+          -9.8,
+          -7.4,
+          -4.9,
+          -2.5,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          3.9,
+          8,
+          12.2,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          18.8
+        ],
+        "plantedRanges": [],
+        "scale": 0.8,
+        "pixelsPerUnit": 0.8,
+        "evidence": "Local EN Zombie_*/reanim _ground expanded per frame with missing x inherited; 21 frames, start..end values yield distance 28.6. Dancer/Backup mScaleZombie=0.8 (mScaleZombie also divides UpdateAnimSpeed and multiplies UpdateWalking, so PixelsPerUnit=scale=0.8). animation Zombie_Jackson 46..66."
+      },
+      "idle": {
+        "animation": "anim_armraise",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 12,
+        "variantRateMin": 12,
+        "variantRateMax": 12,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::ZombieInitialize DANCER/BACKUP branch when !IsOnBoard: PlayZombieReanim(anim_armraise, REANIM_LOOP, 0, 12f). Local EN Zombie_Jackson and Zombie_dancer both contain anim_armraise 10/11 frames."
+      },
+      "reanim": {
+        "body": "Zombie_Jackson",
+        "head": "",
+        "bodyIdle": "anim_armraise",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "eatFrameCount": 34,
+        "death": "anim_death",
+        "scaleX": 0.8,
+        "scaleY": 0.8,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -4574,33 +5186,126 @@
           "type": "health"
         },
         {
-          "type": "armor",
+          "type": "walker",
           "params": {
-            "helmetHealth": 0,
-            "shieldHealth": 0
+            "speedMin": 0.45,
+            "speedMax": 0.45,
+            "eatDamage": 4,
+            "eatIntervalTicks": 4,
+            "chilledEatIntervalFactor": 2,
+            "chilledEatAnimationRateFactor": 0.5
           }
         },
         {
-          "type": "walker",
-          "params": {
-            "speedMin": 0.23,
-            "speedMax": 0.37,
-            "eatDamage": 4,
-            "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
-            "chilledEatAnimationRateFactor": 0.5
-          }
+          "type": "dancer"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "r54: real runtime DancerComponent (300+Rand12 moonwalk, 42-tick anim_point snap, summons 4 Z_10 backups via ActorSceneBridge.SpawnSummonedZombie, 200-tick hold, 460-tick global arm-raise dance, retry) + Zombie_Jackson visual (moonwalk/point/walk/eat/armraise) + .45 speed; no actor-id or level-id branch in runtime.",
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 4,
+        "offsetY": 100,
+        "layer": "ground",
+        "scaleX": 0.8,
+        "scaleY": 0.8,
+        "evidence": "Zombie::DrawShadow generic branch with mScaleZombie=0.8: scale=mScaleZombie=.8, aShadowOffsetX += mScaleZombie*20-20 = -4 vs normal zombie. Source actor-local shadow top-left becomes (8-4,100)=(4,100) relative to visual root; world=(mPosX+15+4, mPosY-8+100). (Dancer/Backup do not take the FOOTBALL/NEWSPAPER/POLEVAULTER special branches.)"
+      },
+      "dancer": {
+        "delayMinTicks": 300,
+        "delayJitterTicks": 12,
+        "introVelocity": 0.5,
+        "introWalk": {
+          "animation": "anim_moonwalk",
+          "alternativeAnimation": "",
+          "variantChance": 0,
+          "startFrame": 0,
+          "endFrame": 26,
+          "frameCount": 27,
+          "distance": 80,
+          "groundX": [
+            9.8,
+            9.8,
+            9.8,
+            13.3,
+            16.7,
+            20.1,
+            22.2,
+            24.4,
+            26.5,
+            27.9,
+            29.3,
+            30.8,
+            37.5,
+            44.3,
+            51.1,
+            51.1,
+            51.1,
+            53.8,
+            56.9,
+            59.9,
+            62.9,
+            66.1,
+            69.3,
+            72.4,
+            78.2,
+            84,
+            89.8
+          ],
+          "plantedRanges": [],
+          "scale": 0.8,
+          "pixelsPerUnit": 0.8,
+          "fixedRateFps": 24,
+          "evidence": "Local EN Zombie_Jackson.reanim anim_moonwalk 0..26; _ground x decreases -9.8..-89.8 (missing x inherited). Source UpdateAnimSpeed skips negative distance, so PlayReanim rate 24fps stays; UpdateWalking adds GetTrackVelocity(_ground)*mScaleZombie -> average -0.59 px/tick leftward. groundX here is the same displacement with sign normalized positive so the generic leftward gait consumes identical per-frame deltas at fixedRateFps=24 and scale .8."
+        },
+        "summonActorId": "Z_10",
+        "followerSlots": [
+          {
+            "slot": 0,
+            "rowOffset": -1,
+            "xOffset": 0
+          },
+          {
+            "slot": 1,
+            "rowOffset": 1,
+            "xOffset": 0
+          },
+          {
+            "slot": 2,
+            "rowOffset": 0,
+            "xOffset": -100
+          },
+          {
+            "slot": 3,
+            "rowOffset": 0,
+            "xOffset": 100
+          }
+        ],
+        "snapAnimation": "anim_point",
+        "snapFrameCount": 10,
+        "snapRateFps": 24,
+        "snapBlendTicks": 20,
+        "holdTicks": 200,
+        "moveSpeed": 0.45,
+        "retryTicks": 100,
+        "retryMaxX": 700,
+        "retryFrame": 12,
+        "dancerCueMaxOnScreen": 15,
+        "summonCue": "dancer",
+        "danceFrameTicks": 20,
+        "danceFrameCount": 23,
+        "danceWalkLastFrame": 11,
+        "raiseAnimation": "anim_armraise",
+        "raiseRateFps": 18,
+        "evidence": "Local EN compiled/reanim: lead uses Zombie_Jackson.reanim (unique anim_moonwalk 0..26 and anim_point 27..36, walk 46..66, eat 78..111, death 112..146); EN Zombie_dancer lacks moonwalk/point. Source Zombie::ZombieInitialize DANCER: scale .8, renderOffset8, phase DANCING_IN, mVelX=.5, mPhaseCounter=300+Rand(12), anim_moonwalk 24fps; UpdateZombieDancer: phaseCounter0 -> SNAPPING, anim_point PLAY_ONCE_AND_HOLD blend20 24fps, PickRandomSpeed (.45 fixed for DANCER/BACKUP/POGO/FLAG); loopCount>0 -> optional FOLEY_DANCER when CountZombiesOnScreen<=15, SummonBackupDancers, SNAPPING_FINGERS_HOLD phaseCounter200 -> DANCING_LEFT; GetDancerFrame mAppCounter%(20*23)/20, frames 0..11 DANCING_LEFT, 12 WALK_TO_RAISE, 13..18 RAISE_LEFT_1, 19..22 RAISE_LEFT_2, armraise 18fps and no walking for >=12; missing followers retry mSummonCounter100 then only at GetDancerFrame()==12 && X<700 enter SNAPPING_FINGERS_WITH_LIGHT; SummonBackupDancers slots row-1/x,row+1/x,row/x-100,row/x+100; src Zombie.cpp 651-667,2815-3045,6167-6203."
+      }
     },
     {
       "actorId": "Z_10",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
+        "x": 15,
+        "y": -8,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "BACKUP_DANCER",
@@ -4608,15 +5313,76 @@
       "displayNameKey": "BACKUP_DANCER",
       "health": 270,
       "damage": 4,
-      "speed": 0.3,
-      "speedMin": 0.23,
-      "speedMax": 0.37,
+      "speed": 0.45,
+      "speedMin": 0.45,
+      "speedMax": 0.45,
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
-      "walk": null,
-      "idle": null,
-      "reanim": null,
+      "walk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.5,
+        "startFrame": 0,
+        "endFrame": 20,
+        "frameCount": 21,
+        "distance": 28.6,
+        "groundX": [
+          -9.8,
+          -7.4,
+          -4.9,
+          -2.5,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          -0.1,
+          3.9,
+          8,
+          12.2,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          16.3,
+          18.8
+        ],
+        "plantedRanges": [],
+        "scale": 0.8,
+        "pixelsPerUnit": 0.8,
+        "evidence": "Local EN Zombie_*/reanim _ground expanded per frame with missing x inherited; 21 frames, start..end values yield distance 28.6. Dancer/Backup mScaleZombie=0.8 (mScaleZombie also divides UpdateAnimSpeed and multiplies UpdateWalking, so PixelsPerUnit=scale=0.8). animation Zombie_dancer 0..20."
+      },
+      "idle": {
+        "animation": "anim_armraise",
+        "variantAnimation": "",
+        "variantChance": 0,
+        "animationRateMin": 12,
+        "animationRateMax": 12,
+        "variantRateMin": 12,
+        "variantRateMax": 12,
+        "startTimeMax": 0.99,
+        "evidence": "Zombie::ZombieInitialize DANCER/BACKUP branch when !IsOnBoard: PlayZombieReanim(anim_armraise, REANIM_LOOP, 0, 12f). Local EN Zombie_Jackson and Zombie_dancer both contain anim_armraise 10/11 frames."
+      },
+      "reanim": {
+        "body": "Zombie_dancer",
+        "head": "",
+        "bodyIdle": "anim_armraise",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "eatFrameCount": 33,
+        "death": "anim_death",
+        "scaleX": 0.8,
+        "scaleY": 0.8,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
       "appearance": {
         "variantChance": 0.2,
@@ -4633,26 +5399,42 @@
           "type": "health"
         },
         {
-          "type": "armor",
+          "type": "walker",
           "params": {
-            "helmetHealth": 0,
-            "shieldHealth": 0
+            "speedMin": 0.45,
+            "speedMax": 0.45,
+            "eatDamage": 4,
+            "eatIntervalTicks": 4,
+            "chilledEatIntervalFactor": 2,
+            "chilledEatAnimationRateFactor": 0.5
           }
         },
         {
-          "type": "walker",
-          "params": {
-            "speedMin": 0.23,
-            "speedMax": 0.37,
-            "eatDamage": 4,
-            "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
-            "chilledEatAnimationRateFactor": 0.5
-          }
+          "type": "backupDancer"
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "r54: real runtime BackupDancerComponent (summon-only, rise -200→0 in 150 ticks, .45, global arm-raise/walk rhythm) + Zombie_dancer visual. Wave allowedZombies/weight0 untouched (Z_10 not in 2-8/2-9/2-10 allowedZombies).",
+      "shadow": {
+        "texture": "plantshadow.png",
+        "offsetX": 4,
+        "offsetY": 100,
+        "layer": "ground",
+        "scaleX": 0.8,
+        "scaleY": 0.8,
+        "evidence": "Zombie::DrawShadow generic branch with mScaleZombie=0.8: scale=mScaleZombie=.8, aShadowOffsetX += mScaleZombie*20-20 = -4 vs normal zombie. Source actor-local shadow top-left becomes (8-4,100)=(4,100) relative to visual root; world=(mPosX+15+4, mPosY-8+100). (Dancer/Backup do not take the FOOTBALL/NEWSPAPER/POLEVAULTER special branches.)"
+      },
+      "backupDancer": {
+        "riseTicks": 150,
+        "riseStartAltitude": -200,
+        "moveSpeed": 0.45,
+        "danceFrameTicks": 20,
+        "danceFrameCount": 23,
+        "danceWalkLastFrame": 11,
+        "raiseAnimation": "anim_armraise",
+        "raiseRateFps": 18,
+        "evidence": "Local EN backup visual is Zombie_dancer.reanim (anim_walk 0..20, anim_armraise 21..31, eat 32..64, death 65..99; no moonwalk/point) — there is no separate Zombie_backup.reanim in 1.0.0.1051. Source Zombie::ZombieInitialize BACKUP: DANCING_LEFT, scale .8, renderOffset8, speed .45 fixed. SummonBackupDancer: mAltitude=ZOMBIE_BACKUP_DANCER_RISE_HEIGHT=-200, phase DANCER_RISING, mPhaseCounter=150, relatedLeaderID=leader, SetAnimRate(0), mindControlled=leader. UpdateZombieBackupDancer: altitude=AnimateCurve(150,0,phaseCounter,-200,0,LINEAR) returning until 0; then GetDancerPhase drives anim_walk / anim_armraise 18fps. ZombieNotWalking: group stands while any member is eating/immobilized. Wave pickWeight=0 / allowedZombies excludes BACKUP_DANCER: summon-only."
+      }
     },
     {
       "actorId": "Z_11",

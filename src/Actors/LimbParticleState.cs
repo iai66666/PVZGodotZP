@@ -129,7 +129,7 @@ public sealed class LimbParticleState
         VY += _definition.GravityPerTick;
 
         // FIELD_GROUND_CONSTRAINT (fieldType 8) is applied before position += velocity.
-        if (Y > _groundY)
+        if (_definition.GroundConstraint && Y > _groundY)
         {
             Y = _groundY;
             var reflect = CollisionReflectAt(t);

@@ -31,8 +31,52 @@ public interface IActorHost
 
     float GetRowY(int row);
 
+    /// <summary>GridItem query for plant components: is there a live gravestone in (column,row)?</summary>
+    bool HasGraveStoneAt(int column, int row) => false;
+
+    /// <summary>Consume the live gravestone at PixelToGridX(worldX),row. True only when one was cleared.</summary>
+    bool TryConsumeGraveStoneAt(float worldX, int row) => false;
+
+    /// <summary>Rows on the current board (5 for every night lawn). Used by row-bound actor relations.</summary>
+    int RowCount => 5;
+
+    /// <summary>Board::CountZombiesOnScreen (on-board, living, non-preview zombies in the visible band). Defaults to the board list size.</summary>
+    int ZombiesOnScreenCount => OnBoardZombieCount;
+
+    /// <summary>Generic relation lookup by handle (dancer followers / summoned backup validation); null when absent or dead/removed.</summary>
+    ActorInstance? FindActor(long handle) => null;
+
+    /// <summary>
+    /// Spawn an actor owned by another actor (original Zombie::SummonBackupDancer): explicit x/row,
+    /// relatedLeaderHandle + slot already set before component OnSpawn, and Initialize RNG draws
+    /// consumed like any zombie spawn. Returns 0 when the row cannot hold it or the spawn fails.
+    /// </summary>
+    long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot) => 0;
+
     /// <summary>Plant-side query: the zombie this shooter should target.</summary>
     bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target);
+
+    /// <summary>
+    /// Fume-shroom generic row-area attack (Plant::DoRowAreaDamage called from Fire).
+    /// Applies <paramref name="spec"/> to every living zombie of the source's row whose body
+    /// rect overlaps [AttackLeft, AttackRight] with strict positive overlap and returns the
+    /// hit count. The flags travel with each hit (HitsShieldAndBody = 0b10 for Fume).
+    /// Bare hosts inherit a no-op; the scene bridge applies the real damage pipeline.
+    /// </summary>
+    int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec) => 0;
+
+    /// <summary>
+    /// Scaredy-shroom threat query: original UpdateScaredyShroom scans every zombie for
+    /// |row - actor.Row| &lt;= rowSpan and GetCircleRectOverlap(centerX, centerY, radius,
+    /// GetZombieRect()). The scene bridge checks the generic zombie body rect
+    /// (ExplosionGeometry.OverlapsZombieBody); bare hosts inherit "no threat".
+    /// </summary>
+    bool TryGetZombieNearPoint(ActorInstance actor, float centerX, float centerY,
+        float radiusPixels, int rowSpan, out ActorTarget target)
+    {
+        target = default;
+        return false;
+    }
 
     /// <summary>
     /// Original Plant::FindTargetZombie horizontal overlap test for melee-trigger plants
@@ -74,6 +118,25 @@ public interface IActorHost
     /// <summary>Zombie-side query: the plant this walker should eat.</summary>
     bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target);
 
+    /// <summary>All on-board zombie instances in original board-list (spawn) order. Ice-shroom
+    /// IceZombies iterates every zombie; bare hosts have none.</summary>
+    IReadOnlyList<ActorInstance> ZombieInstances => Array.Empty<ActorInstance>();
+
+    /// <summary>Zombie::FindZombieTarget for the chewing zombie (r54 Hypno): living zombie in
+    /// the same row with the opposite mind-controlled state whose body rect overlaps this
+    /// zombie attack rect by >=20, or by >=0 while it is eating. First in board order wins.
+    /// The default implementation uses ZombieInstances so simple headless hosts work too.</summary>
+    bool TryGetZombieFoodTarget(ActorInstance actor, out ActorTarget target) =>
+        ZombieMeleeRules.TryFindFoodTarget(actor, ZombieInstances, out target);
+
+    /// <summary>Doom-shroom KillAllPlantsNearDoom: every living plant in the same cell Dies.
+    /// Bare hosts ignore the request.</summary>
+    void KillPlantsInCellRequest(ActorInstance source, float worldX, int row) { }
+
+    /// <summary>Doom-shroom AddACrater at PixelToGridX(worldX),row with a GridItem counter
+    /// of durationTicks (18000); the runtime owns blocking/drawing/expiry.</summary>
+    void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks) { }
+
     void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction);
     void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind);
     void ExplosionRequest(ActorInstance source, int damage, int radiusColumns, int radiusRows);
@@ -106,8 +169,13 @@ public sealed class NullActorHost : IActorHost
     public List<ExplosionRequest> Explosions { get; } = new();
     public List<ExplosionSpec> ExplosionSpecs { get; } = new();
     public List<ChompRequest> Chomps { get; } = new();
+    public List<RowAreaDamageSpec> RowAreaDamageRequests { get; } = new();
     public List<(ActorInstance Source, ActorTarget Target, int Damage)> DamageRequests { get; } = new();
     public List<string> Cues { get; } = new();
+    public List<ActorInstance> Zombies { get; } = new();
+    public IReadOnlyList<ActorInstance> ZombieInstances => Zombies;
+    public List<(ActorInstance Source, float WorldX, int Row, int DurationTicks)> CraterRequests { get; } = new();
+    public List<(ActorInstance Source, float WorldX, int Row)> KillPlantsInCellRequests { get; } = new();
 
     public void Advance() => Tick++;
 
@@ -148,6 +216,18 @@ public sealed class NullActorHost : IActorHost
 
     public void ChompRequest(ActorInstance source, ActorTarget target) =>
         Chomps.Add(new ChompRequest(source.Handle, target.Handle, source.X, source.Y, source.Row));
+
+    public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row) =>
+        KillPlantsInCellRequests.Add((source, worldX, row));
+
+    public void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks) =>
+        CraterRequests.Add((source, worldX, row, durationTicks));
+
+    public int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec)
+    {
+        RowAreaDamageRequests.Add(spec);
+        return 0;
+    }
 
     public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
 

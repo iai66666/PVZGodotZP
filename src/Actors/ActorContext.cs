@@ -22,4 +22,10 @@ public sealed class ActorContext
         Host.ReportActorEvent(new ActorEvent(type, Actor.Handle, Actor.ActorId, targetHandle, a, b, c, x, y));
 
     public void Cue(string cue) => Host.PlayCue(cue);
+
+    /// <summary>r54: request one original particle system from the presentation layer.
+    /// A = absolute ZIndex (same space as actor.ZIndex / renderOrder), X/Y world position.</summary>
+    public void ReportParticle(string particle, float worldX, float worldY, int zIndex) =>
+        Host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, Actor.Handle, Actor.ActorId, 0,
+            zIndex, 0, 0, worldX, worldY, 0, particle ?? string.Empty));
 }

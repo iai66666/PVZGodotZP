@@ -26,6 +26,7 @@ public abstract partial class Actor : Node2D
     public string? IdleAnimationOverride { get; private set; }
     private bool _wasShotActive;
     private bool _animationsFrozen;
+    private int _particleOrdinal;
     // Generic armor appearance state (r24-cone): last observed damage index for each
     // layer and whether the one-shot depleted transition has run.
     private int _helmetStage = -1;
@@ -386,7 +387,46 @@ public abstract partial class Actor : Node2D
                 State.RefreshEatenFlash(evt.A > 0 ? evt.A : 25, Host.Tick);
                 ApplyVisualState();
                 break;
+            case ActorEventType.Particle:
+                // r54 generic component-driven particle request: evt.Text = particles.json key,
+                // evt.A = ZIndex, evt.X/Y = world position already resolved by the component.
+                SpawnActorParticle(evt.Text, evt.X, evt.Y, evt.A);
+                break;
         }
+    }
+
+    /// <summary>
+    /// Spawn one original 100 Hz particle system (particles.json) as a sibling of the actor
+    /// under the same parent: it survives the owner being removed and samples Host.Tick
+    /// (the bridge also syncs ParticleEffectNodes at the end of every 100 Hz bridge tick).
+    /// Shared by every actor type; no per-actor or per-level switch.
+    /// </summary>
+    protected ParticleEffectNode? SpawnActorParticle(string particle, float worldX, float worldY, int zIndex)
+    {
+        if (string.IsNullOrWhiteSpace(particle))
+            return null;
+        if (!ParticleCatalog.TryGet(particle, out var definition))
+        {
+            GD.PushWarning($"ACTOR particle system '{particle}' not found for {State.ActorId.Value}");
+            return null;
+        }
+        var ordinal = _particleOrdinal++;
+        var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^ (uint)ordinal * 3266489917u);
+        var state = new ParticleEffectState(definition, worldX, worldY, seed);
+        var node = new ParticleEffectNode { Name = $"ParticleEffect_{particle}_{ordinal}", ZIndex = zIndex };
+        node.Configure(state, Assets, Host, Host.Tick);
+        var parent = GetParent();
+        if (parent is not null && IsInsideTree())
+        {
+            parent.AddChild(node);
+            node.Position = Vector2.Zero; // state coordinates are already in the actor/parent world space
+        }
+        else
+        {
+            AddChild(node);
+            node.Position = new Vector2(-State.X, -State.Y);
+        }
+        return node;
     }
 
     /// <summary>
@@ -410,7 +450,9 @@ public abstract partial class Actor : Node2D
         Node? parent = null,
         bool rollInitializeSpawnX = false,
         bool isFlagWave = false,
-        ActorPreviewPositionResolver? previewPosition = null)
+        ActorPreviewPositionResolver? previewPosition = null,
+        long relatedLeaderHandle = 0,
+        int summonSlot = -1)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(assets);
@@ -422,7 +464,8 @@ public abstract partial class Actor : Node2D
             handle = Interlocked.Increment(ref _nextHandle);
 
         var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column,
-            aiEnabled, host, isPreview, rollInitializeSpawnX, isFlagWave, previewPosition);
+            aiEnabled, host, isPreview, rollInitializeSpawnX, isFlagWave, previewPosition,
+            relatedLeaderHandle, summonSlot);
 
         Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
         actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);

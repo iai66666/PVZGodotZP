@@ -39,6 +39,15 @@ public sealed class ActorCatalog
         "walker",
         "armor",
         "vault",
+        "newspaper",
+        "dancer",
+        "backupDancer",
+        "graveConsume",
+        "charmOnBite",
+        "iceBlast",
+        "doomBlast",
+        "rowAreaAttack",
+        "threatHide",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -278,6 +287,7 @@ public sealed class ActorCatalog
 
             ValidateVisual(actor, errors);
             ValidateAnimation(actor, errors);
+            ValidateNightZombie(actor, errors);
             ValidateComponents(actor, errors);
             ValidateAppearance(actor, errors);
             ValidateSpawnBranch(actor, errors);
@@ -467,6 +477,35 @@ public sealed class ActorCatalog
                 case "sunProducer":
                     if (component.GetInt("intervalMinTicks", 0) <= 0 || component.GetInt("intervalMaxTicks", 0) < component.GetInt("intervalMinTicks", 0))
                         errors.Add($"{actor.Id} sunProducer needs valid intervalMinTicks/intervalMaxTicks.");
+                    if (component.GetInt("growthTicks", 0) < 0 || component.GetInt("growAnimationTicks", 100) <= 0)
+                        errors.Add($"{actor.Id} sunProducer growthTicks/growAnimationTicks is invalid.");
+                    if (component.GetInt("growthTicks", 0) > 0 &&
+                        (component.GetInt("sunValue", 25) <= 0 || component.GetInt("grownSunValue", 25) <= 0))
+                        errors.Add($"{actor.Id} growing sunProducer needs positive sunValue/grownSunValue.");
+                    break;
+                case "rowareaattack":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} rowAreaAttack is plant-only.");
+                    if (actor.Shoot is null)
+                        errors.Add($"{actor.Id} rowAreaAttack must declare shoot animation/counter.");
+                    if (actor.AttackInterval <= 0 || component.GetInt("launchRate", actor.AttackInterval) <= 0)
+                        errors.Add($"{actor.Id} rowAreaAttack needs positive attackInterval/launchRate.");
+                    if (component.GetFloat("attackWidth", 340f) <= 0f || component.GetInt("damage", actor.Damage) <= 0)
+                        errors.Add($"{actor.Id} rowAreaAttack needs positive attackWidth/damage.");
+                    if (component.GetInt("damageFlagsRaw", 2) < 0)
+                        errors.Add($"{actor.Id} rowAreaAttack damageFlagsRaw must be >= 0.");
+                    break;
+                case "threathide":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} threatHide is plant-only.");
+                    if (component.GetFloat("radiusPixels", 120f) <= 0f || component.GetInt("rowSpan", 1) < 0)
+                        errors.Add($"{actor.Id} threatHide needs radiusPixels > 0 and rowSpan >= 0.");
+                    if (component.GetInt("hideAnimationFrames", 13) <= 0 || component.GetFloat("hideAnimationFps", 10f) <= 0f ||
+                        component.GetInt("raiseAnimationFrames", 10) <= 0 ||
+                        component.GetFloat("raiseRateMinFps", 7f) <= 0f ||
+                        component.GetFloat("raiseRateMaxFps", 12f) < component.GetFloat("raiseRateMinFps", 7f) ||
+                        component.GetInt("launchRate", 150) <= 0)
+                        errors.Add($"{actor.Id} threatHide animation frames/rates/launchRate are invalid.");
                     break;
                 case "fuseExplosion":
                     if (component.GetInt("fuseTicks", 0) <= 0)
@@ -487,11 +526,146 @@ public sealed class ActorCatalog
                     if (component.GetInt("biteTicks", 0) <= 0 || component.GetInt("digestTicks", 0) <= 0)
                         errors.Add($"{actor.Id} meleeConsume needs biteTicks/digestTicks > 0.");
                     break;
+                case "newspaper":
+                    if (actor.Kind != ActorKind.Zombie || actor.Newspaper is null)
+                        errors.Add($"{actor.Id} newspaper component requires a zombie with top-level newspaper block.");
+                    break;
+                case "dancer":
+                    if (actor.Kind != ActorKind.Zombie || actor.Dancer is null)
+                        errors.Add($"{actor.Id} dancer component requires a zombie with top-level dancer block.");
+                    break;
+                case "backupdancer":
+                    if (actor.Kind != ActorKind.Zombie || actor.BackupDancer is null)
+                        errors.Add($"{actor.Id} backupDancer component requires a zombie with top-level backupDancer block.");
+                    break;
+                case "graveconsume":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} graveConsume component is plant-only.");
+                    if (component.GetInt("landingTicks", 60) <= 0 || component.GetInt("eatTicks", 400) <= 0)
+                        errors.Add($"{actor.Id} graveConsume needs landingTicks/eatTicks > 0.");
+                    foreach (var key in new[] { "startParticle", "clearedParticle" })
+                        if (component.GetString(key, string.Empty) is { Length: > 0 } particle &&
+                            !ParticleCatalog.TryGet(particle, out _))
+                            errors.Add($"{actor.Id} graveConsume references unknown particle '{particle}'.");
+                    break;
+                case "charmonbite":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} charmOnBite component is plant-only.");
+                    if (component.GetString("particle", "mind_control") is { Length: > 0 } charmParticle &&
+                        !ParticleCatalog.TryGet(charmParticle, out _))
+                        errors.Add($"{actor.Id} charmOnBite references unknown particle '{charmParticle}'.");
+                    if (component.GetFloat("charmSpeed", 0.17f) <= 0f)
+                        errors.Add($"{actor.Id} charmOnBite.charmSpeed must be > 0.");
+                    break;
+                case "iceblast":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} iceBlast component is plant-only.");
+                    if (component.GetInt("delayTicks", 100) <= 0)
+                        errors.Add($"{actor.Id} iceBlast.delayTicks must be > 0.");
+                    if (component.GetInt("chillTicks", 2000) <= 0)
+                        errors.Add($"{actor.Id} iceBlast.chillTicks must be > 0.");
+                    if (component.GetInt("freezeMinTicks", 400) < 0 ||
+                        component.GetInt("freezeMaxTicks", 600) <= component.GetInt("freezeMinTicks", 400) ||
+                        component.GetInt("coldFreezeMinTicks", 300) < 0 ||
+                        component.GetInt("coldFreezeMaxTicks", 400) <= component.GetInt("coldFreezeMinTicks", 300))
+                        errors.Add($"{actor.Id} iceBlast freeze tick ranges must have max > min >= 0.");
+                    if (component.GetString("blastParticle", "ice_trap") is { Length: > 0 } iceParticle &&
+                        !ParticleCatalog.TryGet(iceParticle, out _))
+                        errors.Add($"{actor.Id} iceBlast references unknown particle '{iceParticle}'.");
+                    break;
+                case "doomblast":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} doomBlast component is plant-only.");
+                    if (component.GetInt("delayTicks", 100) <= 0)
+                        errors.Add($"{actor.Id} doomBlast.delayTicks must be > 0.");
+                    if (component.GetFloat("radiusPixels", 250f) <= 0f || component.GetInt("rowSpan", 3) < 0)
+                        errors.Add($"{actor.Id} doomBlast needs radiusPixels > 0 and rowSpan >= 0.");
+                    if (component.GetInt("craterTicks", 18000) <= 0)
+                        errors.Add($"{actor.Id} doomBlast.craterTicks must be > 0.");
+                    if (component.GetString("detonationParticle", "doom") is { Length: > 0 } doomParticle &&
+                        !ParticleCatalog.TryGet(doomParticle, out _))
+                        errors.Add($"{actor.Id} doomBlast references unknown particle '{doomParticle}'.");
+                    break;
             }
         }
 
         if (actor.HasComponent("shooter") && !seen.Contains("health"))
             errors.Add($"{actor.Id} shooter must also declare health.");
+        if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
+            (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.AttackWidth <= 0f ||
+             melee.BodyLeft < 0f || melee.AttackLeft < 0f))
+            errors.Add($"{actor.Id} melee rect dimensions must be positive and lefts >= 0.");
+        if (actor.HasComponent("rowAreaAttack") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} rowAreaAttack must also declare health.");
+        if (actor.Newspaper is not null && !seen.Contains("newspaper"))
+            errors.Add($"{actor.Id} newspaper data requires the newspaper component.");
+        if (actor.Dancer is not null && !seen.Contains("dancer"))
+            errors.Add($"{actor.Id} dancer data requires the dancer component.");
+        if (actor.BackupDancer is not null && !seen.Contains("backupdancer"))
+            errors.Add($"{actor.Id} backupDancer data requires the backupDancer component.");
+    }
+
+    /// <summary>Data contract of the generic night-zombie phase components.</summary>
+    private static void ValidateNightZombie(ActorDefinition actor, List<string> errors)
+    {
+        if (actor.Newspaper is { } newspaper)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} newspaper data is zombie-only.");
+            if (!float.IsFinite(newspaper.MadSpeedMin) || !float.IsFinite(newspaper.MadSpeedMax) ||
+                newspaper.MadSpeedMin <= 0f || newspaper.MadSpeedMax < newspaper.MadSpeedMin)
+                errors.Add($"{actor.Id} newspaper madSpeedMin/Max is invalid.");
+            if (newspaper.GaspFrameCount <= 0 || !float.IsFinite(newspaper.GaspRateFps) || newspaper.GaspRateFps <= 0f)
+                errors.Add($"{actor.Id} newspaper gasp frameCount/rateFps must be > 0.");
+            if (newspaper.GaspBlendTicks < 0 || newspaper.RarrghMaxOnScreen < 0)
+                errors.Add($"{actor.Id} newspaper gaspBlendTicks/rarrghMaxOnScreen must be >= 0.");
+            if (string.IsNullOrWhiteSpace(newspaper.GaspAnimation))
+                errors.Add($"{actor.Id} newspaper gaspAnimation must not be empty.");
+            if (newspaper.MadHeadImageSymbol.Length > 0 && newspaper.MadHeadImageFile.Length == 0)
+                errors.Add($"{actor.Id} newspaper madHeadImageFile is required with madHeadImageSymbol.");
+        }
+
+        if (actor.Dancer is { } dancer)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} dancer data is zombie-only.");
+            if (dancer.DelayMinTicks < 0 || dancer.DelayJitterTicks < 0 || dancer.HoldTicks < 0 || dancer.RetryTicks <= 0)
+                errors.Add($"{actor.Id} dancer delays/hold/retry values are invalid.");
+            if (dancer.IntroWalk is not { } intro || intro.FrameCount < 2 || intro.GroundX.Count != intro.FrameCount ||
+                intro.Scale <= 0f || intro.PixelsPerUnit <= 0f || MathF.Abs(intro.PixelsPerUnit - intro.Scale) > 0.0001f ||
+                intro.Distance <= 0f || intro.FixedRateFps <= 0f)
+                errors.Add($"{actor.Id} dancer.introWalk must declare frameCount ground samples, positive distance/scale/fixedRateFps.");
+            if (dancer.SnapFrameCount <= 0 || dancer.SnapRateFps <= 0f || dancer.SnapBlendTicks < 0)
+                errors.Add($"{actor.Id} dancer snap frame/rate/blend is invalid.");
+            if (dancer.MoveSpeed <= 0f || dancer.DanceFrameTicks <= 0 || dancer.DanceFrameCount <= 1 ||
+                dancer.DanceWalkLastFrame < 0 || dancer.DanceWalkLastFrame >= dancer.DanceFrameCount)
+                errors.Add($"{actor.Id} dancer moveSpeed/dance rhythm is invalid.");
+            if (dancer.RaiseRateFps <= 0f || string.IsNullOrWhiteSpace(dancer.RaiseAnimation))
+                errors.Add($"{actor.Id} dancer raise animation/rate is invalid.");
+            if (string.IsNullOrWhiteSpace(dancer.SummonActorId))
+                errors.Add($"{actor.Id} dancer.summonActorId must not be empty.");
+            if (dancer.FollowerSlots.Count == 0)
+                errors.Add($"{actor.Id} dancer.followerSlots must declare at least one slot.");
+            var slots = new HashSet<int>();
+            foreach (var slot in dancer.FollowerSlots)
+            {
+                if (slot is null || slot.Slot < 0 || !slots.Add(slot.Slot))
+                    errors.Add($"{actor.Id} dancer.followerSlots slot ids must be non-negative and unique.");
+                else if (!float.IsFinite(slot.XOffset))
+                    errors.Add($"{actor.Id} dancer.followerSlots xOffset must be finite.");
+            }
+        }
+
+        if (actor.BackupDancer is { } backup)
+        {
+            if (actor.Kind != ActorKind.Zombie)
+                errors.Add($"{actor.Id} backupDancer data is zombie-only.");
+            if (backup.RiseTicks <= 0 || !float.IsFinite(backup.RiseStartAltitude) || backup.MoveSpeed <= 0f ||
+                backup.DanceFrameTicks <= 0 || backup.DanceFrameCount <= 1 || backup.DanceWalkLastFrame < 0 ||
+                backup.DanceWalkLastFrame >= backup.DanceFrameCount || backup.RaiseRateFps <= 0f ||
+                string.IsNullOrWhiteSpace(backup.RaiseAnimation))
+                errors.Add($"{actor.Id} backupDancer rise/dance parameters are invalid.");
+        }
     }
 
     private static void ValidateAnimation(ActorDefinition actor, List<string> errors)
@@ -509,9 +683,9 @@ public sealed class ActorCatalog
             if (shoot.FireFrame > shoot.FrameCount + 0.001f)
                 errors.Add($"{actor.Id} shoot FireFrame {shoot.FireFrame:F2} exceeds frameCount {shoot.FrameCount}.");
         }
-        else if (actor.HasComponent("shooter"))
+        else if (actor.HasComponent("shooter") || actor.HasComponent("rowAreaAttack"))
         {
-            errors.Add($"{actor.Id} shooter must declare shoot animation/counter (no fixed-tick fallback).");
+            errors.Add($"{actor.Id} shooter/rowAreaAttack must declare shoot animation/counter (no fixed-tick fallback).");
         }
 
         if (actor.Idle is { } idle)

@@ -38,6 +38,14 @@ public enum ActorEventType
     /// spawns the corpse node as a sibling so it survives the actor's queue_free.
     /// </summary>
     AshDeath,
+    /// <summary>Generic presentation particle request (r54). ActorHandle owns the event, A = absolute ZIndex,
+    /// X/Y = world position, Text = particle system key in particles.json. Actor base dispatches it so any
+    /// component can request original particles without per-actor code.</summary>
+    Particle,
+    /// <summary>A zombie received Hypno-shroom mind control. X/Y = zombie raw position at the trigger.</summary>
+    MindControlled,
+    /// <summary>Zombie ice trap expired (mIceTrapCounter reached 0): attached ICE_TRAP_RELEASE at mX+75,mY+106.</summary>
+    IceTrapReleased,
 }
 
 /// <summary>Presentation-facing event. The LevelScene bridge maps this to its own event queue.</summary>
@@ -52,7 +60,9 @@ public readonly record struct ActorEvent(
     float X,
     float Y,
     /// <summary>DamageFlags bits for Damaged events (0 for non-damage events and old callers).</summary>
-    int Flags = 0);
+    int Flags = 0,
+    /// <summary>Particle system key for Particle events; empty otherwise.</summary>
+    string Text = "");
 
 /// <summary>A target exposed by the scene bridge (world-space position + current health).</summary>
 public readonly record struct ActorTarget(
@@ -66,7 +76,10 @@ public readonly record struct ActorTarget(
     /// <summary>False while a target is in a state that cannot be damaged by chewing
     /// (Potato Mine after leaving STATE_NOTREADY). It remains targetable/playable in
     /// the eat pose, but no bite damage or chew feedback is emitted.</summary>
-    bool CanBeEaten = true);
+    bool CanBeEaten = true,
+    /// <summary>Plant is asleep (daytime nocturnal mushroom): awake-only chew triggers
+    /// such as Hypno-shroom do not fire; it is eaten as an ordinary plant instead.</summary>
+    bool Sleeping = false);
 
 public readonly record struct SunRequest(
     long ActorHandle,

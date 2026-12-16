@@ -9,7 +9,7 @@ public class LevelRoutingTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Baseline_OnlyTheTwoV3LevelsRoute_LegacyV2StaysPending()
+    public void Baseline_FirstTwentyV3LevelsRoute_LegacyV2StaysPending()
     {
         var data = Data;
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(1).Definition, data));
@@ -28,7 +28,15 @@ public class LevelRoutingTests
             Assert.False(LevelSceneRoute.IsPendingMigration(migrated, data));
         }
 
-        for (var index = 11; index <= 50; index++)
+        for (var index = 11; index <= 20; index++)
+        {
+            var level = data.GetLevel(index);
+            Assert.Equal(3, level.Definition.SchemaVersion);
+            Assert.True(LevelSceneRoute.IsImplemented(level.Definition, data), $"v3 level {level.Id} must route");
+            Assert.False(LevelSceneRoute.IsPendingMigration(level.Definition, data));
+        }
+
+        for (var index = 21; index <= 50; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);

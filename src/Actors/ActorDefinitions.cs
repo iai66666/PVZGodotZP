@@ -155,6 +155,17 @@ public sealed class ActorDefinition
     public WalkDefinition? Walk { get; set; }
     /// <summary>Pole-vault contract (Zombie::UpdateZombiePolevaulter); null = no vaulting.</summary>
     public VaultDefinition? Vault { get; set; }
+    /// <summary>Generic planting placement contract (original Board::CanPlantAt seed rules). Null = normal.</summary>
+    public ActorPlacementDefinition? Placement { get; set; }
+    /// <summary>Optional Zombie collision/attack rect override (GOTY ZombieInitialize per type).
+    /// Null = ordinary mWidth 120, mZombieRect (36,42), mZombieAttackRect (50,20).</summary>
+    public ZombieMeleeRectDefinition? Melee { get; set; }
+    /// <summary>Newspaper shield-break → gasp → mad contract (generic; no actor id branch).</summary>
+    public NewspaperDefinition? Newspaper { get; set; }
+    /// <summary>Dancing zombie moonwalk / finger-snap / backup-summon contract.</summary>
+    public DancerDefinition? Dancer { get; set; }
+    /// <summary>Backup dancer rising-from-ground / leader-synced dance contract.</summary>
+    public BackupDancerDefinition? BackupDancer { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -314,6 +325,11 @@ public sealed class StateAnimationDefinition
     public bool Loop { get; set; } = true;
     /// <summary>Playback rate in fps; 0 = use the reanim definition fps (speed 1.0).</summary>
     public float RateFps { get; set; }
+    /// <summary>Optional randomized entry rate (RandRangeFloat(rateMinFps, rateMaxFps)), rolled once per entry.</summary>
+    public float RateMinFps { get; set; }
+    public float RateMaxFps { get; set; }
+    /// <summary>Original PlayBodyReanim(..., 0.0f): hold the clip's start pose (anim_scaredidle).</summary>
+    public bool Freeze { get; set; }
 }
 
 /// <summary>
@@ -405,6 +421,10 @@ public sealed class ReanimVisualDefinition
     public string? PaperGasp { get; set; }
     public string? PaperWalkNoPaper { get; set; }
     public string? PaperEatNoPaper { get; set; }
+    /// <summary>Newspaper MAD: head track swapped to the madhead image once the gasp clip completes.</summary>
+    public string? PaperMadHeadTrack { get; set; }
+    public string? PaperMadHeadImageSymbol { get; set; }
+    public string? PaperMadHeadImageFile { get; set; }
 
     public CompanionVisualDefinition? Companion { get; set; }
 }
@@ -660,6 +680,8 @@ public sealed class LimbParticleDefinition
 
     /// <summary>FIELD_GROUND_CONSTRAINT y: ground = spawnY + this.</summary>
     public float GroundOffsetY { get; set; } = 90f;
+    /// <summary>False when the source emitter has no FIELD_GROUND_CONSTRAINT (e.g. ZombieNewspaper).</summary>
+    public bool GroundConstraint { get; set; } = true;
 
     /// <summary>launchSpeed * 0.01 (330 -&gt; 3.3 px/tick).</summary>
     public float LaunchSpeed { get; set; } = 3.3f;
@@ -994,6 +1016,14 @@ public sealed class WalkDefinition
     /// </summary>
     public float PixelsPerUnit { get; set; } = 1f;
 
+    /// <summary>
+    /// Optional fixed playback rate in source fps. Source anim_moonwalk has decreasing _ground x
+    /// (negative distance) so UpdateAnimSpeed leaves the PlayReanim rate 24 fps untouched instead
+    /// of deriving it from mVelX. Generic callers still multiply by the chilled factor.
+    /// 0 = derive from Speed as usual.
+    /// </summary>
+    public float FixedRateFps { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 
     public bool IsPlantedGlobal(int frame) => PlantedRanges.Exists(r => frame >= r.StartFrame && frame <= r.EndFrame);
@@ -1018,6 +1048,8 @@ public sealed class WalkDefinition
     /// <summary>UpdateAnimSpeed for the walk clip actually playing: mVelX*(frameCount/distance)*47/scale.</summary>
     public float AnimRateFps(float speed, string animation)
     {
+        if (FixedRateFps > 0f)
+            return FixedRateFps;
         var distance = DistanceFor(animation);
         return distance <= 1e-6f ? 0f : speed * (FrameCount / distance) * 47f / Math.Max(0.0001f, Scale);
     }
@@ -1130,6 +1162,111 @@ public sealed class IdleDefinition
     public float VariantRateMax { get; set; } = 24f;
     public float StartTimeMax { get; set; } = 0.99f;
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Newspaper zombie phase data: ordinary .23.. .37 reading walk comes from the walker; when the
+/// shield reaches zero DropShield sets phase NEWSPAPER_MADDENING, plays anim_gasp
+/// PLAY_ONCE_AND_HOLD at 8 fps and hides the paper. Once the gasp clip completes the zombie
+/// enters NEWSPAPER_MAD, re-rolls PickRandomSpeed from .89.. .91 and walks/eats paperless.
+/// </summary>
+public sealed class NewspaperDefinition
+{
+    public float MadSpeedMin { get; set; } = 0.89f;
+    public float MadSpeedMax { get; set; } = 0.91f;
+    public string GaspAnimation { get; set; } = "anim_gasp";
+    public int GaspFrameCount { get; set; } = 13;
+    public float GaspRateFps { get; set; } = 8f;
+    public int GaspBlendTicks { get; set; } = 10;
+    /// <summary>Played when the gasp completes while CountZombiesOnScreen &lt;= RarrghMaxOnScreen.</summary>
+    public string RarrghCue { get; set; } = "newspaper_rarrgh";
+    public int RarrghMaxOnScreen { get; set; } = 10;
+    public string MadHeadTrack { get; set; } = "anim_head1";
+    public string MadHeadImageSymbol { get; set; } = string.Empty;
+    public string MadHeadImageFile { get; set; } = string.Empty;
+    public string Evidence { get; set; } = string.Empty;
+
+    /// <summary>ceil(frames / fps * 100): 13 frames at 8 fps reach loopCount&gt;0 after 163 updates.</summary>
+    [JsonIgnore]
+    public int GaspTicks => Math.Max(1, (int)MathF.Ceiling(GaspFrameCount * 100f / MathF.Max(1f, GaspRateFps)));
+}
+
+public sealed class DancerFollowerSlotDefinition
+{
+    public int Slot { get; set; }
+    public int RowOffset { get; set; }
+    public float XOffset { get; set; }
+}
+
+/// <summary>
+/// Lead dancer data: enters playing anim_moonwalk at its own fixed 24 fps ground velocity
+/// with phase counter 300 + Rand(12), snaps with anim_point, summons up to four backups
+/// (row -1 / +1 at the dancer's X, same row at X-100 / X+100), holds 200 ticks and then
+/// alternates walking and the global 460-tick arm-raise dance cycle. All numbers are data.
+/// </summary>
+public sealed class DancerDefinition
+{
+    public int DelayMinTicks { get; set; } = 300;
+    public int DelayJitterTicks { get; set; } = 12;
+    /// <summary>Source mVelX during DANCING_IN; the intro gait itself is driven by IntroWalk.</summary>
+    public float IntroVelocity { get; set; } = 0.5f;
+    public WalkDefinition? IntroWalk { get; set; }
+    public string SummonActorId { get; set; } = string.Empty;
+    public List<DancerFollowerSlotDefinition> FollowerSlots { get; set; } = new();
+    public string SnapAnimation { get; set; } = "anim_point";
+    public int SnapFrameCount { get; set; } = 10;
+    public float SnapRateFps { get; set; } = 24f;
+    public int SnapBlendTicks { get; set; } = 20;
+    public int HoldTicks { get; set; } = 200;
+    public float MoveSpeed { get; set; } = 0.45f;
+    public int RetryTicks { get; set; } = 100;
+    public float RetryMaxX { get; set; } = 700f;
+    public int RetryFrame { get; set; } = 12;
+    public int DancerCueMaxOnScreen { get; set; } = 15;
+    public string SummonCue { get; set; } = "dancer";
+    public int DanceFrameTicks { get; set; } = 20;
+    public int DanceFrameCount { get; set; } = 23;
+    /// <summary>Global GetDancerFrame 0..11 keeps walking; 12..22 plays the arm-raise dance and stops walking.</summary>
+    public int DanceWalkLastFrame { get; set; } = 11;
+    public string RaiseAnimation { get; set; } = "anim_armraise";
+    public float RaiseRateFps { get; set; } = 18f;
+    public string Evidence { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public int SnapTicks => Math.Max(1, (int)MathF.Ceiling(SnapFrameCount * 100f / MathF.Max(1f, SnapRateFps)));
+}
+
+/// <summary>Backup dancer data: spawned only by the dancer summon (wave weight 0), rises 150 ticks from -200, then follows the global dance rhythm at .45.</summary>
+public sealed class BackupDancerDefinition
+{
+    public int RiseTicks { get; set; } = 150;
+    public float RiseStartAltitude { get; set; } = -200f;
+    public float MoveSpeed { get; set; } = 0.45f;
+    public int DanceFrameTicks { get; set; } = 20;
+    public int DanceFrameCount { get; set; } = 23;
+    public int DanceWalkLastFrame { get; set; } = 11;
+    public string RaiseAnimation { get; set; } = "anim_armraise";
+    public float RaiseRateFps { get; set; } = 18f;
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>Data-driven Board::CanPlantAt placement flags. Never inferred from an actor/seed id.</summary>
+public sealed class ActorPlacementDefinition
+{
+    /// <summary>true = plant only on a cell with a live gravestone (and no ordinary plant there).</summary>
+    public bool RequiresGrave { get; set; }
+}
+
+/// <summary>r54 generic zombie melee geometry: original Zombie mWidth + mZombieRect (body target) +
+/// mZombieAttackRect (own bite reach), x coordinates in the unmirrored sprite frame. Football
+/// overrides only its body rect (50,57); every other 2-x zombie keeps the defaults.</summary>
+public sealed class ZombieMeleeRectDefinition
+{
+    public float Width { get; set; } = 120f;
+    public float BodyLeft { get; set; } = 36f;
+    public float BodyWidth { get; set; } = 42f;
+    public float AttackLeft { get; set; } = 50f;
+    public float AttackWidth { get; set; } = 20f;
 }
 
 public sealed class ComponentDefinition

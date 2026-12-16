@@ -168,6 +168,19 @@ public class ZombieR6Tests
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
             }
+            if (plant.LegacyId is "SUN_SHROOM" or "FUME_SHROOM" or "SCAREDY_SHROOM")
+            {
+                // r54 source-specific Plant::DrawShadow offsets (see ShadowR41Tests).
+                var (expectedX, expectedY) = plant.LegacyId switch
+                {
+                    "SUN_SHROOM" => (-3f, 45f),
+                    "FUME_SHROOM" => (-3f, 50f),
+                    _ => (-9f, 58f),
+                };
+                Assert.Equal(expectedX, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(expectedY, plant.Shadow.OffsetY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(54f, plant.Shadow.OffsetY, 3);
         }

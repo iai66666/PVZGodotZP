@@ -79,7 +79,9 @@ public class ConeArmorR24Tests
         // The block is opt-in: untouched actors keep their legacy static armor art.
         // (Z_03 now opts in separately through its own bucket armorAppearance data.)
         Assert.Null(Catalog.Get("Z_01").ArmorAppearance);
-        Assert.Null(Catalog.Get("Z_06").ArmorAppearance);
+        // r54: Z_06 newspaper opts into the same generic shield armor appearance (paper2/3, drop).
+        Assert.NotNull(Catalog.Get("Z_06").ArmorAppearance);
+        Assert.Equal("Zombie_paper_paper", Catalog.Get("Z_06").ArmorAppearance!.Shield!.Track);
         Assert.NotNull(Catalog.Get("Z_03").ArmorAppearance);
 
         // r24-cone follow-up from source-13-14 §6.1: conehead shares the ordinary body

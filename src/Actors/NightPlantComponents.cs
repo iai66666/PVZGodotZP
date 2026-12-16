@@ -1,0 +1,484 @@
+using System;
+using System.Collections.Generic;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// Generic grave-clearing task plant (r54 Grave Buster; GOTY Plant::UpdateGraveBuster 1105-1130):
+///   State 0 LANDING: body plays anim_land PLAY_ONCE_AND_HOLD (data stateAnimations 0);
+///     when the clip finishes (mounting tick counts +1 check delay), enters EATING:
+///     StateTimer = eatTicks (400), emits PARTICLE_GRAVE_BUSTER at mX+40,mY+40 (renderOrder+4);
+///     body switches to anim_idle REANIM_LOOP @12fps (data stateAnimations 1) and sinks
+///     0..30 px by the linear StateTimer curve (presentation reads eatingSinkOffsetY).
+///   State 1 EATING: StateTimer counts down; at 0 the live gravestone at PixelToGridX(mX),row
+///     is consumed through IActorHost.TryConsumeGraveStoneAt (night-terrain GridItem API).
+///     Even without a surviving grave the plant plays PARTICLE_GRAVE_BUSTER_DIE at
+///     mX+40,mY+80 (renderOrder+4), then Plant::Die (RemoveRequest) in the same tick.
+///     If the plant is eaten/shoveled before the task ends it never clears the grave.
+/// Every number, particle, animation and optional nocturnal flag is component/state data.
+/// </summary>
+public sealed class GraveConsumeComponent : IActorComponent
+{
+    public const int StateLanding = 0;
+    public const int StateEating = 1;
+
+    private readonly int _landingTicks;
+    private readonly int _eatTicks;
+    private readonly bool _nocturnal;
+    private readonly string _landingCue;
+    private readonly float _eatingSinkOffsetY;
+    private readonly string _startParticle;
+    private readonly float _startParticleOffsetX;
+    private readonly float _startParticleOffsetY;
+    private readonly int _startParticleZOffset;
+    private readonly string _clearedParticle;
+    private readonly float _clearedParticleOffsetX;
+    private readonly float _clearedParticleOffsetY;
+    private readonly int _clearedParticleZOffset;
+    private bool _completed;
+
+    public GraveConsumeComponent(ComponentDefinition definition)
+    {
+        _landingTicks = Math.Max(1, definition.GetInt("landingTicks", 60));
+        _eatTicks = Math.Max(1, definition.GetInt("eatTicks", 400));
+        _nocturnal = definition.GetBool("nocturnal", false);
+        _landingCue = definition.GetString("landingCue", string.Empty);
+        _eatingSinkOffsetY = definition.GetFloat("eatingSinkOffsetY", 30f);
+        _startParticle = definition.GetString("startParticle", string.Empty);
+        _startParticleOffsetX = definition.GetFloat("startParticleOffsetX", 40f);
+        _startParticleOffsetY = definition.GetFloat("startParticleOffsetY", 40f);
+        _startParticleZOffset = definition.GetInt("startParticleZOffset", 4);
+        _clearedParticle = definition.GetString("clearedParticle", string.Empty);
+        _clearedParticleOffsetX = definition.GetFloat("clearedParticleOffsetX", 40f);
+        _clearedParticleOffsetY = definition.GetFloat("clearedParticleOffsetY", 80f);
+        _clearedParticleZOffset = definition.GetInt("clearedParticleZOffset", 4);
+    }
+
+    public string Type => "graveConsume";
+    public int LandingTicks => _landingTicks;
+    public int EatTicks => _eatTicks;
+    public float EatingSinkOffsetY => _eatingSinkOffsetY;
+    public bool Completed => _completed;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        _completed = false;
+        actor.TargetHandle = 0;
+        actor.CanBeEaten = true;
+        actor.State = actor.IsPreview ? -1 : StateLanding;
+        actor.StateTimer = _landingTicks;
+        actor.Sleeping = !actor.IsPreview && _nocturnal && !context.IsNight;
+        // GOTY PlantInitialize seed GRAVEBUSTER: in play -> PlayFoley(FOLEY_GRAVEBUSTERCHOMP).
+        if (!actor.IsPreview && actor.AiEnabled && _landingCue.Length > 0)
+            context.Cue(_landingCue);
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_nocturnal && !context.IsNight)
+        {
+            actor.Sleeping = true;
+            return;
+        }
+        actor.Sleeping = false;
+        switch (actor.State)
+        {
+            case StateLanding:
+                if (actor.StateTimer > 0)
+                    actor.StateTimer--;
+                if (actor.StateTimer > 0)
+                    return;
+                // GOTY UpdateGraveBuster: loopCount>0 -> PlayBodyReanim(anim_idle, LOOP, 10, 12),
+                // mStateCountdown=400, state=EATING, AddAttachedParticle(mX+40,mY+40,renderOrder+4,
+                // PARTICLE_GRAVE_BUSTER). PlantActor switches the body from stateAnimations.
+                actor.State = StateEating;
+                actor.StateTimer = _eatTicks;
+                if (_startParticle.Length > 0)
+                    context.ReportParticle(_startParticle, actor.X + _startParticleOffsetX,
+                        actor.Y + _startParticleOffsetY, actor.Row * 10 + _startParticleZOffset);
+                return;
+
+            case StateEating:
+                if (_completed)
+                    return;
+                if (actor.StateTimer > 0)
+                    actor.StateTimer--;
+                if (actor.StateTimer > 0)
+                    return;
+                _completed = true;
+                // GOTY: GridItem* aGraveStone = mBoard->GetGraveStoneAt(mPlantCol,mRow);
+                // if (aGraveStone) { aGraveStone->GridItemDie(); mBoard->mGravesCleared++; }
+                // then AddPvzpParticle(mX+40,mY+80,renderOrder+4,GRAVE_BUSTER_DIE); Die();
+                context.Host.TryConsumeGraveStoneAt(actor.X, actor.Row);
+                if (_clearedParticle.Length > 0)
+                    context.ReportParticle(_clearedParticle, actor.X + _clearedParticleOffsetX,
+                        actor.Y + _clearedParticleOffsetY, actor.Row * 10 + _clearedParticleZOffset);
+                actor.RequestRemove();
+                return;
+        }
+    }
+}
+
+/// <summary>
+/// Generic Hypno-shroom lure (r54; GOTY Zombie::AnimateChewSound 4838-4849): while awake, a zombie
+/// chewing this plant does NOT reduce its health (Zombie::EatPlant seed HYPNOSHROOM early return at
+/// 7057-7072); at the next eat-reanim timed event WalkerComponent calls ActorSimulation.Charm:
+/// FOLEY_FLOOP, plant Die immediately, zombie StartMindControlled (SOUND_MINDCONTROLLED,
+/// mVelX=0.17, mAnimTicksPerFrame=18), PARTICLE_MIND_CONTROL at zombie+(60,40), renderOrder+1.
+/// Tick only owns nocturnal sleeping (day: Sleeping = true, no charm; a sleeping Hypno is eaten
+/// normally by Walker). The charm parameters live in this component so Walker stays ID-agnostic.
+/// </summary>
+public sealed class CharmOnBiteComponent : IActorComponent
+{
+    private readonly bool _nocturnal;
+    public CharmOnBiteComponent(ComponentDefinition definition)
+    {
+        _nocturnal = definition.GetBool("nocturnal", true);
+        CharmCue = definition.GetString("charmCue", "floop");
+        ControlCue = definition.GetString("controlCue", "mindcontrolled");
+        CharmSpeed = definition.GetFloat("charmSpeed", 0.17f);
+        AnimTicksPerFrame = Math.Max(1, definition.GetInt("animTicksPerFrame", 18));
+        Particle = definition.GetString("particle", "mind_control");
+        ParticleOffsetX = definition.GetFloat("particleOffsetX", 60f);
+        ParticleOffsetY = definition.GetFloat("particleOffsetY", 40f);
+        ParticleZOffset = definition.GetInt("particleZOffset", 1);
+    }
+    public string Type => "charmOnBite";
+    public string CharmCue { get; }
+    public string ControlCue { get; }
+    public float CharmSpeed { get; }
+    public int AnimTicksPerFrame { get; }
+    public string Particle { get; }
+    public float ParticleOffsetX { get; }
+    public float ParticleOffsetY { get; }
+    public int ParticleZOffset { get; }
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        actor.Sleeping = !actor.IsPreview && _nocturnal && !context.IsNight;
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        actor.Sleeping = _nocturnal && !context.IsNight;
+    }
+}
+
+/// <summary>Generic Ice-shroom rules shared by the component, ActorSimulation and tests.</summary>
+public static class IceTrapRules
+{
+    /// <summary>GOTY Zombie::AddAttachedParticle(75, 106, PARTICLE_ICE_TRAP_RELEASE) at thaw.</summary>
+    public const string ReleaseParticle = "ice_trap_release";
+    public const float ReleaseParticleOffsetX = 75f;
+    public const float ReleaseParticleOffsetY = 106f;
+
+    /// <summary>GOTY Zombie::CanBeChilled 8039-8063 (2-x subset): alive zombie, not mind controlled.
+    /// (Zamboni/bobsled/digger/boss/flying do not exist in the 2-x boards.)</summary>
+    public static bool CanBeChilled(ActorInstance? zombie) =>
+        zombie is not null && zombie.IsZombie && zombie.IsAlive && !zombie.MindControlled && zombie.Altitude >= 0f;
+
+    /// <summary>GOTY Zombie::CanBeFrozen 8065-8086: CanBeChilled plus not vaulting/airborne.
+    /// Phase components mark other freeze-immune transitional phases with FreezeImmune.</summary>
+    public static bool CanBeFrozen(ActorInstance? zombie) =>
+        CanBeChilled(zombie) && !zombie!.FreezeImmune && zombie.Phase != ActorPhase.Vaulting && zombie.Altitude >= 0f;
+}
+
+/// <summary>
+/// Generic Ice-shroom delayed global freeze (r54; GOTY Plant::UpdateIceShroom 1604-1611,
+/// DoSpecial SEED_ICESHROOM 4363-4371, Plant::IceZombies 4204-4225, Zombie::HitIceTrap 8392-8429):
+///   awake in-play: State = DOINGSPECIAL, StateTimer = delayTicks (100); idle body stays as-is.
+///   countdown 0 -> PlayFoley(FOLEY_FROZEN); for every on-board zombie (board mZombies order):
+///     cold = ChilledTicks>0 || IceTrapTicks!=0 (sampled BEFORE this hit);
+///     ApplyChill(true): ChilledTicks = max(2000, old), speed factor 0.4, FOLEY_FROZEN only on 0->pos;
+///     if CanBeFrozen: IceTrapTicks = cold ? RandRangeInt(300,400) : RandRangeInt(400,600);
+///     then TakeDamage(20, flags 1 = bypass shield; helmet still absorbs).
+///   PARTICLE_ICE_TRAP at mX+40,mY+40 RENDER_LAYER_TOP (45); Die in the same tick.
+/// All timings/ranges/cues/particles are component params; no actor/level id is inspected.
+/// </summary>
+public sealed class IceBlastComponent : IActorComponent
+{
+    public const int StateDoingSpecial = 1;
+    private readonly int _delayTicks;
+    private readonly bool _nocturnal;
+    private readonly int _chillTicks;
+    private readonly float _chillSpeedFactor;
+    private readonly string _chillCue;
+    private readonly int _firstMinTicks;
+    private readonly int _firstMaxExclusive;
+    private readonly int _coldMinTicks;
+    private readonly int _coldMaxExclusive;
+    private readonly int _damage;
+    private readonly DamageFlags _damageFlags;
+    private readonly string _freezeCue;
+    private readonly string _blastParticle;
+    private readonly float _blastOffsetX;
+    private readonly float _blastOffsetY;
+    private readonly int _blastParticleZ;
+    private bool _done;
+
+    public IceBlastComponent(ComponentDefinition definition)
+    {
+        _delayTicks = Math.Max(1, definition.GetInt("delayTicks", 100));
+        _nocturnal = definition.GetBool("nocturnal", true);
+        _chillTicks = Math.Max(1, definition.GetInt("chillTicks", 2000));
+        _chillSpeedFactor = Math.Clamp(definition.GetFloat("chillSpeedFactor", 0.4f), 0.05f, 1f);
+        _chillCue = definition.GetString("chillCue", "frozen");
+        _firstMinTicks = definition.GetInt("freezeMinTicks", 400);
+        _firstMaxExclusive = Math.Max(_firstMinTicks + 1, definition.GetInt("freezeMaxTicks", 600));
+        _coldMinTicks = definition.GetInt("coldFreezeMinTicks", 300);
+        _coldMaxExclusive = Math.Max(_coldMinTicks + 1, definition.GetInt("coldFreezeMaxTicks", 400));
+        _damage = Math.Max(0, definition.GetInt("damage", 20));
+        _damageFlags = (DamageFlags)definition.GetInt("damageFlagsRaw", (int)DamageFlags.BypassShield);
+        _freezeCue = definition.GetString("freezeCue", "frozen");
+        _blastParticle = definition.GetString("blastParticle", "ice_trap");
+        _blastOffsetX = definition.GetFloat("blastParticleOffsetX", 40f);
+        _blastOffsetY = definition.GetFloat("blastParticleOffsetY", 40f);
+        _blastParticleZ = definition.GetInt("blastParticleZIndex", 45);
+    }
+
+    public string Type => "iceBlast";
+    public int DelayTicks => _delayTicks;
+    public int ChillTicks => _chillTicks;
+    public int FirstFreezeMin => _firstMinTicks;
+    public int FirstFreezeMaxExclusive => _firstMaxExclusive;
+    public int ColdFreezeMin => _coldMinTicks;
+    public int ColdFreezeMaxExclusive => _coldMaxExclusive;
+    public bool Detonated => _done;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        _done = false;
+        actor.State = 0;
+        actor.StateTimer = 0;
+        if (actor.IsPreview || !actor.AiEnabled)
+            return;
+        var asleep = _nocturnal && !context.IsNight;
+        actor.Sleeping = asleep;
+        if (!asleep)
+        {
+            actor.State = StateDoingSpecial;
+            actor.StateTimer = _delayTicks;
+        }
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_done)
+            return;
+        var asleep = _nocturnal && !context.IsNight;
+        actor.Sleeping = asleep;
+        if (asleep)
+            return;
+        if (actor.State != StateDoingSpecial)
+        {
+            // GOTY UpdateIceShroom: first awake tick sets state/countdown; Plant::Update then
+            // decrements mDoSpecialCountdown at the end of the same tick.
+            actor.State = StateDoingSpecial;
+            actor.StateTimer = _delayTicks;
+        }
+        if (actor.StateTimer > 0)
+            actor.StateTimer--;
+        if (actor.StateTimer > 0)
+            return;
+        Detonate(actor, context);
+    }
+
+    private void Detonate(ActorInstance actor, ActorContext context)
+    {
+        _done = true;
+        // Plant::DoSpecial SEED_ICESHROOM: FOLEY_FROZEN first, then IceZombies() over the live board list.
+        if (_freezeCue.Length > 0)
+            context.Cue(_freezeCue);
+        var zombies = context.Host.ZombieInstances;
+        for (var i = 0; i < zombies.Count; i++)
+            HitIceTrap(zombies[i], context.Host);
+        if (_blastParticle.Length > 0)
+            context.ReportParticle(_blastParticle, actor.X + _blastOffsetX, actor.Y + _blastOffsetY, _blastParticleZ);
+        actor.RequestRemove();
+    }
+
+    /// <summary>GOTY Zombie::HitIceTrap for one zombie (also used directly by probes/tests).</summary>
+    public void HitIceTrap(ActorInstance zombie, IActorHost host)
+    {
+        if (!IceTrapRules.CanBeChilled(zombie))
+            return;
+        var cold = zombie.ChilledTicks > 0 || zombie.IceTrapTicks != 0;
+        var newlyChilled = zombie.ApplyChill(_chillTicks, _chillSpeedFactor);
+        if (newlyChilled && _chillCue.Length > 0)
+            host.PlayCue(_chillCue);
+        if (!IceTrapRules.CanBeFrozen(zombie))
+            return;
+        zombie.IceTrapTicks = cold
+            ? host.Rng.NextRange(_coldMinTicks, _coldMaxExclusive)
+            : host.Rng.NextRange(_firstMinTicks, _firstMaxExclusive);
+        if (_damage > 0)
+            ActorSimulation.ApplyDamage(zombie, _damage, DamageKind.Normal, host, _damageFlags);
+    }
+}
+
+/// <summary>
+/// Generic Doom-shroom delayed area annihilation (r54; GOTY Plant::UpdateDoomShroom 1584-1602,
+/// DoSpecial SEED_DOOMSHROOM 4323-4336, KillAllPlantsNearDoom 4279-4290):
+///   awake in-play: State=DOINGSPECIAL, StateTimer=delayTicks (100), body anim_explode @23fps
+///     PLAY_ONCE_AND_HOLD (data stateAnimations state 1), FOLEY_REVERSE_EXPLOSION at entry.
+///   countdown 0: PlaySample(SOUND_DOOMSHROOM); KillAllZombiesInRadius(row, mX+40,mY+40,250,±3,
+///     burn=true,flags127) -> ExplosionSpec Burn; all plants in the same cell Die
+///     (KillPlantsInCellRequest); PARTICLE_DOOM at mX+40,mY+40 RENDER_LAYER_TOP (45);
+///     AddACrater(col,row) counter=18000 ticks; Die in the same tick.
+/// All geometry/timing/cue/particle params are data; no actor/level id is inspected.
+/// </summary>
+public sealed class DoomBlastComponent : IActorComponent
+{
+    public const int StateDoingSpecial = 1;
+    private readonly int _delayTicks;
+    private readonly bool _nocturnal;
+    private readonly float _radiusPixels;
+    private readonly int _rowSpan;
+    private readonly float _centerOffsetX;
+    private readonly float _centerOffsetY;
+    private readonly int _damage;
+    private readonly bool _burn;
+    private readonly string _fuseCue;
+    private readonly string _detonationCue;
+    private readonly string _particle;
+    private readonly int _particleZ;
+    private readonly int _craterTicks;
+    private readonly int _legacyRadiusColumns;
+    private bool _detonated;
+
+    public DoomBlastComponent(ComponentDefinition definition)
+    {
+        _delayTicks = Math.Max(1, definition.GetInt("delayTicks", 100));
+        _nocturnal = definition.GetBool("nocturnal", true);
+        _radiusPixels = Math.Max(1f, definition.GetFloat("radiusPixels", 250f));
+        _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 3));
+        _centerOffsetX = definition.GetFloat("centerOffsetX", 40f);
+        _centerOffsetY = definition.GetFloat("centerOffsetY", 40f);
+        _damage = definition.GetInt("damage", 1800);
+        _burn = definition.GetBool("burn", true);
+        _fuseCue = definition.GetString("fuseCue", "reverse_explosion");
+        _detonationCue = definition.GetString("detonationCue", "doomshroom");
+        _particle = definition.GetString("detonationParticle", "doom");
+        _particleZ = definition.GetInt("detonationParticleZIndex", 45);
+        _craterTicks = Math.Max(1, definition.GetInt("craterTicks", 18000));
+        _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
+    }
+
+    public string Type => "doomBlast";
+    public int DelayTicks => _delayTicks;
+    public float RadiusPixels => _radiusPixels;
+    public int RowSpan => _rowSpan;
+    public int CraterTicks => _craterTicks;
+    public bool Detonated => _detonated;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        _detonated = false;
+        actor.State = 0;
+        actor.StateTimer = 0;
+        if (actor.IsPreview || !actor.AiEnabled)
+            return;
+        // GOTY PlantInitialize handles Doom-shroom as a normal fungus; the State=DOINGSPECIAL,
+        // countdown=100, anim_explode and FOLEY_REVERSE_EXPLOSION all happen in the first
+        // awake Plant::Update (UpdateDoomShroom). Leaving state/cue to Tick keeps the original
+        // cue order (DoPlantingEffects plant_placed first) and the same 100-tick detonation.
+        actor.Sleeping = _nocturnal && !context.IsNight;
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (_detonated)
+            return;
+        var asleep = _nocturnal && !context.IsNight;
+        actor.Sleeping = asleep;
+        if (asleep)
+            return;
+        if (actor.State != StateDoingSpecial)
+        {
+            actor.State = StateDoingSpecial;
+            actor.StateTimer = _delayTicks;
+            if (_fuseCue.Length > 0)
+                context.Cue(_fuseCue);
+        }
+        if (actor.StateTimer > 0)
+            actor.StateTimer--;
+        if (actor.StateTimer > 0)
+            return;
+        Detonate(actor, context);
+    }
+
+    private void Detonate(ActorInstance actor, ActorContext context)
+    {
+        _detonated = true;
+        if (_detonationCue.Length > 0)
+            context.Cue(_detonationCue);
+        var centerX = actor.X + _centerOffsetX;
+        var centerY = actor.Y + _centerOffsetY;
+        // Board::KillAllZombiesInRadius(mRow,aPosX,aPosY,250,3,burn=true,127). The bridge burns
+        // through ApplyBurn; charmed zombies are excluded (EffectedByDamage flags 127 lack ONLY_MINDCONTROLLED).
+        var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
+            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None);
+        context.Host.ExplosionRequest(actor, in spec);
+        // KillAllPlantsNearDoom: every living plant in the same cell (including this shroom).
+        context.Host.KillPlantsInCellRequest(actor, actor.X, actor.Row);
+        if (_particle.Length > 0)
+            context.ReportParticle(_particle, centerX, centerY, _particleZ);
+        // AddACrater(mPlantCol,mRow)->mGridItemCounter = 18000; does not touch gravestones.
+        context.Host.CraterRequest(actor, actor.X, actor.Row, _craterTicks);
+        actor.RequestRemove();
+    }
+}
+
+/// <summary>
+/// r54 generic zombie-vs-zombie melee target rule (GOTY Zombie::FindZombieTarget 6450-6480,
+/// GetZombieRect 8305-8323, GetZombieAttackRect 8325-8347): a zombie only fights zombies with
+/// the OPPOSITE mind-controlled state, in the same row, not dead/dying; GetRectOverlap(own
+/// attack rect, target body rect) >= 20, or >= 0 while the target is eating (mIsEating).
+/// IsWalkingBackwards mirrors both rects around mWidth: x' = mWidth - x - w. For the ordinary
+/// 2-x zombie defaults (width 120, body 36..78, attack 50..70) the mirrored attack stays 50..70;
+/// a Football body is 50..107 unmirrored and 13..70 mirrored. Rects are compared on the raw
+/// mPos x axis only (same row), so no vertical term is needed for the horizontal overlap test.
+/// </summary>
+public static class ZombieMeleeRules
+{
+    public static float HorizontalOverlap(ActorInstance actor, ActorInstance other)
+    {
+        var self = actor.Definition.Melee ?? Default;
+        var target = other.Definition.Melee ?? Default;
+        var selfLeft = self.AttackLeft;
+        if (actor.MindControlled)
+            selfLeft = self.Width - selfLeft - self.AttackWidth;
+        var targetLeft = target.BodyLeft;
+        if (other.MindControlled)
+            targetLeft = target.Width - targetLeft - target.BodyWidth;
+        var selfRight = actor.X + selfLeft + self.AttackWidth;
+        var targetRight = other.X + targetLeft + target.BodyWidth;
+        return MathF.Min(selfRight, targetRight) - MathF.Max(actor.X + selfLeft, other.X + targetLeft);
+    }
+    private static readonly ZombieMeleeRectDefinition Default = new();
+
+    /// <summary>Returns the first qualifying zombie in board order (original mZombies iteration).</summary>
+    public static bool TryFindFoodTarget(ActorInstance? actor, IReadOnlyList<ActorInstance>? zombies,
+        out ActorTarget target)
+    {
+        target = default;
+        if (actor is null || !actor.IsZombie || zombies is null)
+            return false;
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var other = zombies[i];
+            if (other is null || ReferenceEquals(other, actor) || !other.IsZombie || !other.IsAlive || other.IsPreview)
+                continue;
+            if (other.Row != actor.Row || other.MindControlled == actor.MindControlled)
+                continue;
+            var overlap = HorizontalOverlap(actor, other);
+            if (overlap < 20f && !(overlap >= 0f && other.Phase == ActorPhase.Attacking))
+                continue;
+            target = new ActorTarget(other.Handle, other.ActorId, other.X, other.Y, other.Row, other.Health,
+                other.Definition, other.CanBeEaten, other.Sleeping);
+            return true;
+        }
+        return false;
+    }
+}

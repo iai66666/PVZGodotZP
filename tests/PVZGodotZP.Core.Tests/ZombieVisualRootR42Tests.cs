@@ -62,7 +62,8 @@ public class ZombieVisualRootR42Tests
     public void AllZombieGroundShadows_ResolveFromStatePlusVisualRootPlusActorLocalOffset()
     {
         var shadowed = Catalog.Zombies.Where(z => z.Shadow is not null).ToList();
-        Assert.Equal(5, shadowed.Count);
+        // r54 adds the two generic Dancer/Backup shadows (Z_09/Z_10 shadow=(8,100), ground layer).
+        Assert.Equal(7, shadowed.Count);
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;
@@ -72,9 +73,19 @@ public class ZombieVisualRootR42Tests
         }
 
         // Z_01..Z_04 normal branch: source world TL = mPos+(23,92).
-        foreach (var zombie in shadowed.Where(z => z.LegacyId != "POLE_VAULTING_ZOMBIE"))
+        foreach (var zombie in shadowed.Where(z => z.LegacyId is not ("POLE_VAULTING_ZOMBIE" or "DANCING_ZOMBIE" or "BACKUP_DANCER")))
         {
             Assert.Equal(23f, 15f + zombie.Shadow!.OffsetX);
+            Assert.Equal(92f, -8f + zombie.Shadow.OffsetY);
+        }
+        // Dancer/Backup mScaleZombie=.8: DrawShadow scales by .8 and shifts X by .8*20-20 = -4.
+        foreach (var zombie in shadowed.Where(z => z.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER"))
+        {
+            Assert.Equal(4f, zombie.Shadow!.OffsetX);
+            Assert.Equal(100f, zombie.Shadow.OffsetY);
+            Assert.Equal(0.8f, zombie.Shadow.ScaleX, 4);
+            Assert.Equal(0.8f, zombie.Shadow.ScaleY, 4);
+            Assert.Equal(19f, 15f + zombie.Shadow.OffsetX);
             Assert.Equal(92f, -8f + zombie.Shadow.OffsetY);
         }
         // Z_05 pole vaulter special branch: source world TL = mPos+(36,103).
@@ -92,8 +103,10 @@ public class ZombieVisualRootR42Tests
         {
             Assert.Equal(0f, zombie.Reanim!.OffsetX);
             Assert.Equal(0f, zombie.Reanim.OffsetY);
-            Assert.Equal(1f, zombie.Reanim.ScaleX);
-            Assert.Equal(1f, zombie.Reanim.ScaleY);
+            // Dancer/Backup carry the original mScaleZombie=0.8; all other zombies are 1:1.
+            var scaled = zombie.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER";
+            Assert.Equal(scaled ? 0.8f : 1f, zombie.Reanim.ScaleX, 4);
+            Assert.Equal(scaled ? 0.8f : 1f, zombie.Reanim.ScaleY, 4);
         }
 
         // P_05 Potato Mine carries its original reanim-local +12,+12 at scale 0.8; its shadow

@@ -77,17 +77,27 @@ public static class FoleyCueTable
     public const int SnowPeaSparkles = 27;
     public const int ZombieFalling = 28;
     public const int Puff = 29;
+    public const int Fume = 30;
     public const int Coin = 31;
     public const int Digger = 33;
     public const int ShieldHit = 46;
+    // r54 whack_a_zombie hammer: GOTY PvzpFoley.cpp rows SWING/BONK = pitchRange 2, one candidate.
+    public const int Swing = 47;
+    public const int Bonk = 48;
     public const int DolphinAppears = 51;
     public const int CherryBomb = 55;
     public const int ReverseExplosion = 57;
+    public const int GraveBusterChomp = 54;
+    public const int Floop = 68;
     public const int PlasticHit = 58;
     public const int WinMusic = 59;
     public const int BalloonInflate = 60;
     public const int BigChomp = 61;
+    public const int PlantGrow = 63;
     public const int Juicy = 65;
+    // r54 newspaper/newspaper rarrgh + dancer: local FoleyTable row 66/100 (GOTY PvzpFoley.cpp
+    // rows 99/133 cross-check, same enum order; FinalFanfare=101 already confirms the tail).
+    public const int NewspaperRarrgh = 66;
     public const int NewspaperRip = 67;
     public const int LowGroan = 70;
     public const int Grassstep = 74;
@@ -95,6 +105,7 @@ public static class FoleyCueTable
     public const int PoleVault = 78;
     public const int DirtRise = 80;
     public const int Scream = 85;
+    public const int Dancer = 100;
     public const int FinalFanfare = 101;
 
     private static readonly string[] GroanFiles =
@@ -105,6 +116,8 @@ public static class FoleyCueTable
     public static readonly FoleyCueSpec SplatSpec = new(Splat, SplatFiles, 10f);
     public static readonly FoleyCueSpec PlasticHitSpec = new(PlasticHit, new[] { "plastichit.ogg", "plastichit2.ogg" }, 5f);
     public static readonly FoleyCueSpec ShieldHitSpec = new(ShieldHit, new[] { "shieldhit.ogg", "shieldhit2.ogg" }, 10f);
+    public static readonly FoleyCueSpec SwingSpec = new(Swing, new[] { "swing.ogg" }, 2f);
+    public static readonly FoleyCueSpec BonkSpec = new(Bonk, new[] { "bonk.ogg" }, 2f);
     public static readonly FoleyCueSpec CherryBombSpec = new(CherryBomb, new[] { "cherrybomb.ogg" }, 0f);
     public static readonly FoleyCueSpec BowlingImpactSpec = new(BowlingImpact, new[] { "bowlingimpact.ogg" }, -3f);
 
@@ -118,6 +131,9 @@ public static class FoleyCueTable
         ["shield_hit"] = ShieldHitSpec,                   // 0x2E FOLEY_SHIELD_HIT: RandFloat(10) then Rand(2)
         ["bowlingimpact"] = BowlingImpactSpec,            // 0x14 FOLEY_BOWLINGIMPACT: RandFloat(-3) then Rand(1)
         ["cherrybomb"] = CherryBombSpec,                  // 0x37 FOLEY_CHERRYBOMB: no pitch draw, Rand(1)
+        // r54 whack_a_zombie hammer (Challenge::MouseDownWhackAZombie): PlayFoley(SWING/BONK).
+        ["swing"] = SwingSpec,                            // 0x2F FOLEY_SWING: RandFloat(2) then Rand(1)
+        ["bonk"] = BonkSpec,                              // 0x30 FOLEY_BONK: RandFloat(2) then Rand(1)
 
         // --- plant / shovel / cursor / drop Foley ---
         ["plant_placed"] = new(Plant, new[] { "plant.ogg", "plant2.ogg" }, 0f),          // 0x07 FOLEY_PLANT
@@ -149,14 +165,28 @@ public static class FoleyCueTable
         ["bigchomp"] = new(BigChomp, new[] { "bigchomp.ogg" }, -2f),                    // 0x3D FOLEY_BIGCHOMP
         ["scream"] = new(Scream, new[] { "scream.ogg" }, 0f),                           // 0x55 FOLEY_SCREAM
         ["reverse_explosion"] = new(ReverseExplosion, new[] { "reverse_explosion.ogg" }, 0f), // 0x39
+        // r54 Grave Buster PlantInitialize seed11: FOLEY_GRAVEBUSTERCHOMP 0x36 pitchRange 0,
+        // one candidate (local table row 54; GOTY PvzpFoley.cpp:87). Hypno bite: FOLEY_FLOOP
+        // 0x44 pitchRange 0, one candidate (row 68; GOTY PvzpFoley.cpp:101).
+        ["gravebusterchomp"] = new(GraveBusterChomp, new[] { "gravebusterchomp.ogg" }, 0f),
+        ["floop"] = new(Floop, new[] { "floop.ogg" }, 0f),
         ["juicy"] = new(Juicy, new[] { "juicy.ogg" }, 2f),                              // 0x41 FOLEY_JUICY
         ["dirt_rise"] = new(DirtRise, new[] { "dirt_rise.ogg" }, 5f),                   // 0x50 FOLEY_DIRT_RISE
         ["frozen"] = new(Frozen, new[] { "frozen.ogg" }, 0f),                           // 0x12 FOLEY_FROZEN
         ["puff"] = new(Puff, new[] { "puff.ogg" }, 10f),                                // 0x1D FOLEY_PUFF
+        // Local table 0x6a7814 row 30: pitchRange 10, one candidate (fume.ogg); row 63 0x6a74ac:
+        // pitchRange -2, one candidate (plantgrow.ogg). Plant::Fire seed10 -> FOLEY_FUME,
+        // UpdateSunShroom -> FOLEY_PLANTGROW (both 0 flags, normal 8-voice pool).
+        ["fume"] = new(Fume, new[] { "fume.ogg" }, 10f),                                // 0x1E FOLEY_FUME
+        ["plantgrow"] = new(PlantGrow, new[] { "plantgrow.ogg" }, -2f),                 // 0x3F FOLEY_PLANTGROW
         ["snow_pea_sparkles"] = new(SnowPeaSparkles, new[] { "snow_pea_sparkles.ogg" }, 10f), // 0x1B
         ["sun_collected"] = new(Sun, new[] { "points.ogg" }, 10f),                      // 0x00 FOLEY_SUN
         ["coin_collected"] = new(Coin, new[] { "coin.ogg" }, 10f),                      // 0x1F FOLEY_COIN
         ["newspaper_rip"] = new(NewspaperRip, new[] { "newspaper_rip.ogg" }, -2f),      // 0x43 FOLEY_NEWSPAPER_RIP
+        // r54 Dancer SummonBackupDancers: FOLEY_NEWSPAPER_RARRGH / FOLEY_DANCER; original
+        // candidates keep duplicate rarrgh2 rows (shared Rand(3) picks 1/3 rarrgh, 2/3 rarrgh2).
+        ["newspaper_rarrgh"] = new(NewspaperRarrgh, new[] { "newspaper_rarrgh.ogg", "newspaper_rarrgh2.ogg", "newspaper_rarrgh2.ogg" }, -2f),
+        ["dancer"] = new(Dancer, new[] { "dancer.ogg" }, 0f, oneAtATime: true), // flags 0x06 (ONE_AT_A_TIME + bit2)
         ["mower"] = new(LawnMower, new[] { "lawnmower.ogg" }, 10f),                     // 0x02 FOLEY_LAWNMOWER
         ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f, usesMusicVolume: true),  // 0x3B FOLEY_WINMUSIC flags 0x08 USES_MUSIC_VOLUME
         ["finalfanfare"] = new(FinalFanfare, new[] { "finalfanfare.ogg" }, 0f),         // 0x65 FOLEY_FINAL_FANFARE

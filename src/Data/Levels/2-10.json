@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 20,
   "id": "2-10",
   "area": 2,
@@ -7,33 +7,20 @@
   "type": "adventure",
   "terrain": {
     "kind": "night",
-    "rows": 5
+    "rows": 5,
+    "playableRows": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
   },
   "startingSun": 50,
+  "skySunEnabled": false,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM"
-      ]
-    }
+    "mode": "conveyor",
+    "capacity": 10
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -42,10 +29,125 @@
     "FOOTBALL_ZOMBIE",
     "DANCING_ZOMBIE"
   ],
+  "isMinigame": false,
+  "minigameMode": "",
+  "conveyorMode": "weighted_pool",
+  "firstCountdownReplay": 100,
+  "music": {
+    "track": "conveyer",
+    "loopOffsetSeconds": 15.998549
+  },
+  "ui": {
+    "label": "Level 2-10"
+  },
+  "presentation": {
+    "background": "background2.jpg",
+    "backgroundOffsetX": -220,
+    "gameOverArt": "gameover_1_2.png",
+    "showShovel": true,
+    "seedBankSlots": 10
+  },
+  "background": {
+    "texture": "background2.jpg",
+    "offsetX": -220,
+    "offsetY": 0,
+    "cameraX": 0
+  },
+  "intro": {
+    "durationTicks": 9380,
+    "camera": {
+      "easing": "easeInOut",
+      "keyframes": [
+        {
+          "tick": 0,
+          "x": -220
+        },
+        {
+          "tick": 1500,
+          "x": -220
+        },
+        {
+          "tick": 3500,
+          "x": 380
+        },
+        {
+          "tick": 4500,
+          "x": 380
+        },
+        {
+          "tick": 6000,
+          "x": 0
+        }
+      ]
+    },
+    "houseLabel": {
+      "textKey": "PLAYERS_HOUSE",
+      "x": 385,
+      "y": 500,
+      "fadeOutTick": 2900,
+      "fadeDurationTicks": 800,
+      "scale": 0.85
+    },
+    "music": {
+      "track": "chooseyourseeds",
+      "fromStart": true,
+      "loopOffsetSeconds": 3.598844,
+      "volumeDb": 0,
+      "fadeInTicks": 0,
+      "fadeOutStartTick": 7550,
+      "fadeOutTicks": 150
+    },
+    "hugeWaveSound": "hugewave.ogg",
+    "sirenSound": "siren.ogg"
+  },
+  "lawn": {
+    "unsoddedRows": [],
+    "sodRows": [],
+    "mowerEntryTicks": 550
+  },
+  "readySetPlant": {
+    "enabled": true,
+    "durationTicks": 1830,
+    "cue": "readysetplant.ogg",
+    "x": 400,
+    "y": 324,
+    "bannerReady": "StartReady.png",
+    "bannerSet": "StartSet.png",
+    "bannerPlant": "StartPlant.png"
+  },
+  "graves": {
+    "columns": [
+      {
+        "column": 3,
+        "count": 1
+      },
+      {
+        "column": 4,
+        "count": 2
+      },
+      {
+        "column": 5,
+        "count": 2
+      },
+      {
+        "column": 6,
+        "count": 2
+      },
+      {
+        "column": 7,
+        "count": 3
+      },
+      {
+        "column": 8,
+        "count": 3
+      }
+    ],
+    "revealTicks": 1000
+  },
   "waves": {
     "mode": "points",
     "count": 20,
-    "firstCountdown": 1800,
+    "firstCountdown": 100,
     "points": {
       "pointMultiplier": 3,
       "flagWaves": [
@@ -358,19 +460,77 @@
       ]
     }
   },
-  "music": {
-    "track": "nightmusic",
-    "loopOffsetSeconds": 0
-  },
-  "ui": {
-    "label": "Level 2-10"
-  },
-  "presentation": {
-    "gameOverArt": "gameover_1_2.png",
-    "showShovel": true
-  },
   "nextLevel": "3-1",
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 10,
+    "initialCards": [],
+    "startCountdownTicks": 200,
+    "speedMultiplier": 1,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        },
+        {
+          "max": 8,
+          "ticks": 500
+        },
+        {
+          "max": 10,
+          "ticks": 1000
+        }
+      ]
+    },
+    "pool": [
+      {
+        "cardId": "GRAVE_BUSTER",
+        "weight": 20,
+        "requiresUncoveredGraves": true
+      },
+      {
+        "cardId": "ICE_SHROOM",
+        "weight": 15
+      },
+      {
+        "cardId": "DOOM_SHROOM",
+        "weight": 15
+      },
+      {
+        "cardId": "HYPNO_SHROOM",
+        "weight": 10
+      },
+      {
+        "cardId": "SCAREDY_SHROOM",
+        "weight": 15
+      },
+      {
+        "cardId": "FUME_SHROOM",
+        "weight": 15
+      },
+      {
+        "cardId": "PUFF_SHROOM",
+        "weight": 10
+      }
+    ],
+    "crowdWeightRule": {
+      "minCountFor5": 3,
+      "minCountFor1": 4
+    },
+    "lastCardHalfWeight": true,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
+  },
   "reward": {
+    "kind": "seed",
+    "seedId": "LILY_PAD",
     "seeds": [
       "LILY_PAD"
     ],

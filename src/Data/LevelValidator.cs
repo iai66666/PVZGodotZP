@@ -237,6 +237,16 @@ public static class LevelValidator
             }
         }
 
+        if (definition.WhackAZombie is { } whack && whack.AllowedZombies is not null)
+        {
+            for (var i = 0; i < whack.AllowedZombies.Count; i++)
+            {
+                var id = whack.AllowedZombies[i];
+                if (string.IsNullOrWhiteSpace(id) || !zombies.ContainsKey(id))
+                    problems.Add(new LevelProblem(source, $"$.whackAZombie.allowedZombies[{i}]", $"unknown zombie id '{id}'"));
+            }
+        }
+
         if (definition.Ui is not null)
         {
             var index = 0;
@@ -299,6 +309,12 @@ public static class LevelValidator
         if (definition.Graves is null)
         {
             return;
+        }
+
+        if (definition.Graves.RevealTicks is < 0 or > 2000)
+        {
+            problems.Add(new LevelProblem(source, "$.graves.revealTicks",
+                $"revealTicks {definition.Graves.RevealTicks} outside 0..2000"));
         }
 
         if (definition.Graves.Columns.Count == 0)
@@ -1616,6 +1632,19 @@ public static class LevelValidator
                 problems.Add(new LevelProblem(source, "$.wallnutBowling.shadowTexture", "shadowTexture must not be empty"));
         }
 
+        var whack = definition.WhackAZombie;
+        if (minigameMode == "whack_a_zombie")
+        {
+            if (whack is null)
+                problems.Add(new LevelProblem(source, "$.whackAZombie", "required when minigameMode=whack_a_zombie"));
+            else
+                ValidateWhackAZombie(definition, whack, source, problems);
+        }
+        else if (whack is not null)
+        {
+            problems.Add(new LevelProblem(source, "$.whackAZombie", "only valid when minigameMode=whack_a_zombie"));
+        }
+
         var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
         if (conveyorMode.Length == 0)
         {
@@ -1677,6 +1706,9 @@ public static class LevelValidator
                     problems.Add(new LevelProblem(source, path + ".cardId", $"duplicate cardId '{identity.Id}'"));
                 if (entry.Weight <= 0)
                     problems.Add(new LevelProblem(source, path + ".weight", $"weight {entry.Weight} must be > 0"));
+                if (entry.RequiresUncoveredGraves && (definition.Graves is null || definition.Graves.Columns.Count == 0))
+                    problems.Add(new LevelProblem(source, path + ".requiresUncoveredGraves",
+                        "requiresUncoveredGraves needs a non-empty graves block"));
                 totalWeight += Math.Max(0, entry.Weight);
             }
             if (totalWeight <= 0)
@@ -1695,6 +1727,137 @@ public static class LevelValidator
             if (crowd.MinCountFor5 < 1 || crowd.MinCountFor1 < crowd.MinCountFor5)
                 problems.Add(new LevelProblem(source, "$.conveyor.crowdWeightRule",
                     "expected 1 <= minCountFor5 <= minCountFor1"));
+        }
+    }
+
+    private static void ValidateWhackAZombie(
+        LevelDefinition definition,
+        LevelWhackAZombieDefinition whack,
+        string source,
+        List<LevelProblem> problems)
+    {
+        if (!whack.Enabled)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.enabled", "must be true when minigameMode=whack_a_zombie"));
+
+        var rows = LevelInterpreter.EffectiveRows(definition.Terrain?.Kind, definition.Terrain?.Rows ?? 0);
+        var maxCells = BoardGeometry.Columns * rows;
+        if (whack.InitialGraves is < 0 || whack.InitialGraves > maxCells)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.initialGraves", $"initialGraves {whack.InitialGraves} outside 0..{maxCells}"));
+        if (whack.MinimumGraves is < 0 || whack.MinimumGraves > maxCells)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.minimumGraves", $"minimumGraves {whack.MinimumGraves} outside 0..{maxCells}"));
+        if (whack.MinimumGraves > whack.InitialGraves)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.minimumGraves", "minimumGraves must not exceed initialGraves"));
+        if (whack.GraveRefillCountdown is < 0 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.graveRefillCountdown", $"graveRefillCountdown {whack.GraveRefillCountdown} outside 0..{MaxTickValue}"));
+        if (whack.GraveColumnMin < 0 || whack.GraveColumnMin >= BoardGeometry.Columns ||
+            whack.GraveColumnMax < 0 || whack.GraveColumnMax >= BoardGeometry.Columns ||
+            whack.GraveColumnMin > whack.GraveColumnMax)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.graveColumnMin/graveColumnMax", $"expected 0 <= graveColumnMin <= graveColumnMax <= {BoardGeometry.Columns - 1}"));
+        if (whack.GraveRowMin < 0 || whack.GraveRowMin >= rows || whack.GraveRowMax < 0 || whack.GraveRowMax >= rows ||
+            whack.GraveRowMin > whack.GraveRowMax)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.graveRowMin/graveRowMax", $"expected 0 <= graveRowMin <= graveRowMax <= {rows - 1}"));
+        if (whack.OccupiedCellWeight <= 0 || whack.OccupiedCellWeight > 1_000_000)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.occupiedCellWeight", "occupiedCellWeight outside 1..1000000"));
+        if (whack.EmptyCellWeight <= 0 || whack.EmptyCellWeight > 1_000_000)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.emptyCellWeight", "emptyCellWeight outside 1..1000000"));
+        if (whack.WaveCount is < 1 or > SimConstants.MaxZombieWaves)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.waveCount", $"waveCount {whack.WaveCount} outside 1..{SimConstants.MaxZombieWaves}"));
+        if (whack.FirstWaveCountdown is < 0 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.firstWaveCountdown", $"firstWaveCountdown {whack.FirstWaveCountdown} outside 0..{MaxTickValue}"));
+        if (whack.WaveIntervalTicks is < 1 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.waveIntervalTicks", $"waveIntervalTicks {whack.WaveIntervalTicks} outside 1..{MaxTickValue}"));
+        if (whack.GraveRefillCountdown > whack.WaveIntervalTicks)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.graveRefillCountdown", "graveRefillCountdown must not exceed waveIntervalTicks"));
+
+        if (whack.AllowedZombies is null || whack.AllowedZombies.Count == 0)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.allowedZombies", "at least one zombie id is required"));
+        else
+            CheckUniqueStrings(whack.AllowedZombies, "$.whackAZombie.allowedZombies", source, problems);
+
+        if (whack.Hammer is null)
+        {
+            problems.Add(new LevelProblem(source, "$.whackAZombie.hammer", "must not be null"));
+        }
+        else
+        {
+            if (!float.IsFinite(whack.Hammer.Radius) || whack.Hammer.Radius <= 0f || whack.Hammer.Radius > 10_000f)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.hammer.radius", "radius must be finite and in 0..10000"));
+            if (!float.IsFinite(whack.Hammer.CenterYOffset) || whack.Hammer.CenterYOffset is < -10_000f or > 10_000f)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.hammer.centerYOffset", "centerYOffset must be finite and in -10000..10000"));
+            if (whack.Hammer.HelmetDamage is < 1 or > 1_000_000)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.hammer.helmetDamage", "helmetDamage must be in 1..1000000"));
+        }
+
+        if (whack.FinalWaveCount is < 1 or > SimConstants.MaxZombiesInWave)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.finalWaveCount", $"finalWaveCount {whack.FinalWaveCount} outside 1..{SimConstants.MaxZombiesInWave}"));
+        if (!double.IsFinite(whack.FinalWaveMaxSpeed) || whack.FinalWaveMaxSpeed <= 0 || whack.FinalWaveMaxSpeed > 100)
+            problems.Add(new LevelProblem(source, "$.whackAZombie.finalWaveMaxSpeed", "finalWaveMaxSpeed must be finite and in 0..100"));
+
+        ValidateWhackChance(whack.DoubleChance, "$.whackAZombie.doubleChance", source, problems);
+        ValidateWhackChance(whack.TripleChance, "$.whackAZombie.tripleChance", source, problems);
+        ValidateWhackChance(whack.PailChance, "$.whackAZombie.pailChance", source, problems);
+        ValidateWhackChance(whack.ConeChance, "$.whackAZombie.coneChance", source, problems);
+
+        if (whack.SpawnCounterStart is null || whack.SpawnCounterEnd is null ||
+            whack.SpawnCounterStart.Count != 2 || whack.SpawnCounterEnd.Count != 2)
+        {
+            problems.Add(new LevelProblem(source, "$.whackAZombie.spawnCounterStart/spawnCounterEnd", "must each contain exactly 2 curve endpoint values"));
+        }
+        else
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                if (whack.SpawnCounterStart[i] is < 0 or > MaxTickValue)
+                    problems.Add(new LevelProblem(source, $"$.whackAZombie.spawnCounterStart[{i}]", "value outside 0..MaxTickValue"));
+                if (whack.SpawnCounterEnd[i] is < 0 or > MaxTickValue)
+                    problems.Add(new LevelProblem(source, $"$.whackAZombie.spawnCounterEnd[{i}]", "value outside 0..MaxTickValue"));
+                if (whack.SpawnCounterStart[i] > whack.SpawnCounterEnd[i])
+                    problems.Add(new LevelProblem(source, $"$.whackAZombie.spawnCounterStart[{i}]", "start must not exceed end"));
+            }
+        }
+
+        if (whack.MaxSpeedCurve is null || whack.MaxSpeedCurve.Count != 2)
+        {
+            problems.Add(new LevelProblem(source, "$.whackAZombie.maxSpeedCurve", "must contain exactly 2 curve endpoint values"));
+        }
+        else
+        {
+            if (!double.IsFinite(whack.MaxSpeedCurve[0]) || !double.IsFinite(whack.MaxSpeedCurve[1]) ||
+                whack.MaxSpeedCurve[0] <= 0 || whack.MaxSpeedCurve[1] < whack.MaxSpeedCurve[0] || whack.MaxSpeedCurve[1] > 100)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.maxSpeedCurve", "expected finite speeds 0 < start <= end <= 100"));
+        }
+
+        if (definition.SeedBank is not null && !string.Equals(definition.SeedBank.Mode, "locked", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.seedBank.mode", "whack_a_zombie requires fixed seedBank.mode=locked"));
+
+        if (definition.Waves is { } waves)
+        {
+            if (waves.Count != whack.WaveCount)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.waveCount", $"waveCount {whack.WaveCount} must equal waves.count {waves.Count}"));
+            if (waves.FirstCountdown != whack.FirstWaveCountdown)
+                problems.Add(new LevelProblem(source, "$.whackAZombie.firstWaveCountdown", $"firstWaveCountdown {whack.FirstWaveCountdown} must equal waves.firstCountdown {waves.FirstCountdown}"));
+            if (waves.Script.Count > 0)
+                problems.Add(new LevelProblem(source, "$.waves.script", "whack_a_zombie must not declare normal script waves"));
+            if (waves.Mode != "points" || waves.Points is null || waves.Points.Budgets.Count > 0)
+                problems.Add(new LevelProblem(source, "$.waves.points.budgets", "whack_a_zombie requires waves.mode=points as a countdown carrier with empty points.budgets"));
+            else if (waves.Points.FlagWaves.Count > 0 || waves.Points.FlagWaveEvery != 0)
+                problems.Add(new LevelProblem(source, "$.waves.points", "whack_a_zombie carrier waves must not declare flag waves"));
+        }
+    }
+
+    private static void ValidateWhackChance(List<int>? values, string path, string source, List<LevelProblem> problems)
+    {
+        if (values is null)
+        {
+            problems.Add(new LevelProblem(source, path, "must not be null"));
+            return;
+        }
+        if (values.Count != 6)
+            problems.Add(new LevelProblem(source, path, $"must have 6 phase entries (found {values.Count})"));
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (values[i] is < 0 or > 100)
+                problems.Add(new LevelProblem(source, $"{path}[{i}]", $"chance {values[i]} outside 0..100"));
         }
     }
 

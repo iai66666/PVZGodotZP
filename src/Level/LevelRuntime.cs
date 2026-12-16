@@ -114,11 +114,19 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r45: silent until the ready cue / after a successful resume replay. Foley cues still
         // consume the shared board RNG while muted (LevelAudioBridge.PlayCue -> audible:false).
         Audio.SetOutputSilent(deferStartupAudio);
+        // Board::InitLevel → PickBackground creates gravestones before InitZombieWaves →
+        // PickZombieWaves. Only levels with graves consume these draws (day levels: zero draws).
+        InitializeGraves(chooserProfile);
         // r41/B17: compose the complete wave table on the fresh board RNG as the first consumer,
         // exactly where original InitLevel→InitZombieWaves→PickZombieWaves runs (before CutScene
         // preview placement, sky-sun countdown and all battle draws). Composition is never
         // interleaved with spawn row/x/threshold/countdown RNG again.
-        _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(Plan.Waves, Data, _rng);
+        // whack_a_zombie never consumes normal point budgets (2-5 ships waves as an empty
+        // count/first-countdown carrier only): its spawning lives in LevelRuntime.Whack.cs.
+        if (WhackAZombieActive)
+            _waveZombiePlan = Array.Empty<IReadOnlyList<int>>();
+        else
+            _waveZombiePlan = WaveBudgetComposer.ComposeSchedule(Plan.Waves, Data, _rng);
         GD.Print($"LEVEL wave plan pregenerated seed={_seed} mode={Plan.Waves.Mode} " +
                  $"waves={_waveZombiePlan.Count} counts=[{string.Join(",", _waveZombiePlan.Select(wave => wave.Count))}]");
         // 通用铲子能力：1-4 奖励写入 profile.Unlocks 的 SHOVEL token（无关卡 id 分支）。
@@ -140,8 +148,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         else
         {
             _chooserDecision = null;
-            _autoCardSeedIds = Array.Empty<string>();
-            GD.Print($"LEVEL mode skips seed chooser board={_boardMode.Id} conveyor={_conveyor != null}");
+            // Fixed/locked seed banks (e.g. whack_a_zombie's 3 cards) never show a chooser but
+            // still bring their planned cards; conveyor keeps building its belt at runtime.
+            _autoCardSeedIds = plan.CardSelection == CardSelectionMode.Locked
+                ? plan.Cards.Select(card => card.SeedId).ToArray()
+                : Array.Empty<string>();
+            GD.Print($"LEVEL mode skips seed chooser board={_boardMode.Id} conveyor={_conveyor != null} lockedCards=[{string.Join(",", _autoCardSeedIds)}]");
         }
         if (_chooserDecision != null)
         {
@@ -165,9 +177,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var hasSod = lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
         // Source CutScene total = intro (6000) + mower entry (mLawnMowerTime=550) + sodTime
         // (2000 on first-time 1-1/1-2/1-4, 0 on 1-3). Timed data sodRoll is 6000..8000,
-        // so ReadyStart = max(introEnd, sodEnd) + mowerEntryTicks -> 8550 or 6550.
+        // so ReadyStart = max(introEnd, sodEnd) + graveRevealTicks + mowerEntryTicks.
+        // Night cutscene: intro 6000 → graves 1000 (graves.revealTicks) → mower 550 → ready 1830.
         var mowerEntryTicks = lawn is null ? 0 : Math.Max(0, lawn.MowerEntryTicks);
-        _lawnEndTick = (hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick) + mowerEntryTicks;
+        var graveRevealTicks = _graves.Count > 0 ? Math.Max(0, Plan.GraveRevealTicks) : 0;
+        var graveRevealStart = hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick;
+        ConfigureGraveReveal(graveRevealStart, graveRevealTicks);
+        _lawnEndTick = (hasSod ? Math.Max(_introEndTick, _sodEndTick) : _introEndTick) +
+                        graveRevealTicks + mowerEntryTicks;
         _readyStartTick = _lawnEndTick;
         var ready = definition.ReadySetPlant;
         _battleStartTick = _readyStartTick + (ready is { Enabled: true } ? Math.Max(1, ready.DurationTicks) : 0);
@@ -532,6 +549,24 @@ public sealed partial class LevelRuntime : IActorSceneHost
             foreach (var snapshot in combat.SnapshotActors())
             {
                 if (snapshot.IsZombie && snapshot.IsAlive)
+                    count++;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>r54 Board::AreEnemyZombiesOnScreen equivalent: living zombies that are not
+    /// mind-controlled. Win checks use this; music/hints keep counting every living zombie.</summary>
+    public int AliveEnemyZombieCount
+    {
+        get
+        {
+            if (Bridge is not IActorCombatBridge combat)
+                return 0;
+            var count = 0;
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (snapshot.IsZombie && snapshot.IsAlive && !snapshot.MindControlled)
                     count++;
             }
             return count;
@@ -1013,6 +1048,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
                 break;
         }
+        if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+            AdvanceGraveTimelineTick();
     }
 
     private void AdvanceAudioTimeline()
@@ -1300,6 +1337,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _suns.Clear();
         _projectiles.Clear();
         _projectileParticles.Clear();
+        ClearCraters();
         _battleSun = Plan.StartingSun;
         var index = 0;
         if (_chooserSelected.Count > 0)
@@ -1320,7 +1358,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
 
         // Local Board::Initialize 0x40b1ac..0x40b1bb: 425 + Rand(276), then n=0.
-        _skySunCountdown = _rng.NextRange(425, 701);
+        // StageIsNight()/conveyor never roll this countdown: the sky-sun init draw must not
+        // advance the shared board RNG on night boards. Explicit skySunEnabled=true overrides.
+        _skySunCountdown = UsesSkySun ? _rng.NextRange(425, 701) : 0;
         _skySunsFallen = 0;
         GD.Print($"LEVEL sky sun init n={_skySunsFallen} countdown={_skySunCountdown} seed={_seed}");
         _plantingParticles.Clear();
@@ -1351,6 +1391,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _houseEntryTicks = 0;
         _houseEntryRow = -1;
         InitializeModeBattle();
+        PrepareGravesForBattle();
         GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
                  $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
     }
@@ -1566,6 +1607,18 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
             return false;
+        // Generic Board::CanPlantAt grave rule: only cards whose actor data declares
+        // placement.requiresGrave may go on a live gravestone; every other card is rejected
+        // there. A grave-dependent card is rejected on empty cells. The grave itself is not
+        // consumed here: the plant's own component clears it after its eat task completes.
+        var hasGrave = HasGraveAt(gridX, gridY);
+        var requiresGrave = Bridge.TryGetActorDefinition(card.ActorId, out var actorDefinition) &&
+                            actorDefinition.Placement?.RequiresGrave == true;
+        if (requiresGrave != hasGrave)
+            return false;
+        // GOTY Board::CanPlantAt: GetCraterAt(theGridX,theGridY) -> PLANTING_NOT_ON_CRATER.
+        if (HasCraterAt(gridX, gridY))
+            return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
         return FindPlantSnapshotAt(plantX, gridY) == null;
     }
@@ -1645,7 +1698,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // 原版教学状态 4：zombieCountdown = zombieCountdownStart = 100，血量提前按新起点算。
         _waveCountdownStart = _waveCountdown;
         // Keep the same countdown curve if the tutorial path is enabled later.
-        _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
+        if (UsesSkySun)
+            _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
         GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
 
@@ -1695,6 +1749,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         TrackLastAliveZombie();
         UpdateLevelAward();
+        IncrementGraveCounters();
+        AdvanceCraters();
 
         foreach (var card in _battleCards)
         {
@@ -2077,7 +2133,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             ActorSnapshot? hit = null;
             foreach (var snapshot in combat.SnapshotActors())
             {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
+                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row || snapshot.MindControlled)
                     continue;
                 // Original GetProjectileRect vs GetZombieRect. For a forward pea this is
                 // x + 40 >= zombieX + 36 (x >= zombieX - 4); the old |zombieX - x| <= 34
@@ -2137,6 +2193,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     private void UpdateWaves()
     {
+        // Generic whack_a_zombie mode: original Challenge::WhackAZombieSpawning replaces
+        // Board::UpdateZombieSpawning entirely; normal point budgets are never read.
+        if (WhackAZombieActive)
+        {
+            UpdateWhackWaves();
+            return;
+        }
         if (_levelAwardActive)
             return;
         // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
@@ -2153,7 +2216,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             }
         }
 
-        if (AliveZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
+        if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
         {
             WinLevel();
             return;
@@ -2238,7 +2301,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _waveIncomingCount++;
         var incoming = _waveIndex;
         var isFinal = incoming + 1 >= WaveCount;
-        var incomingFlag = Plan.Waves.IsFlagWave(incoming);
+        // Whack boards have no flag waves; NextWaveComing plays the siren for the wave
+        // entering the final wave (mCurrentWave == mNumWaves - 1).
+        var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : Plan.Waves.IsFlagWave(incoming);
         // Source-r12b: NextWaveComing plays awooga only for the very first wave and
         // siren only for the incoming flag wave; ordinary later waves are silent.
         if (!ResumeAudioSilent)
@@ -2387,6 +2452,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive)
                 continue;
+            if (snapshot.MindControlled)
+                continue; // Zombie::CheckForBoardEdge: backwards walkers never enter the house
             // source-r8 Zombie::CheckForBoardEdge (0x52b280):
             //   if (mX <= edge && mHasHead)        -> Board::ZombiesWon (0x413400)
             //   if (mX <= edge+70 && !mHasHead)    -> TakeDamage(1800, 9)

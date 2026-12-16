@@ -572,8 +572,25 @@ public partial class ChillEatAnimR52Probe : Node2D
         }
         Check("paperless scenario: real Z_06 reaches Attacking with anim_eat", entry > 0 && !z.HeadDropped && body.CurrentAnimation?.Name == "anim_eat", $"entry={entry} phase={z.Phase} anim={body.CurrentAnimation?.Name}");
         if (entry <= 0) return;
-        zombie.OnShieldBroken();
-        zombie._Process(0.5d); // finish the 0.4s gasp and run base SyncVisualFrame
+        // r54: the presentation-only OnShieldBroken hook is gone. Break the shield through
+        // the real damage pipeline, then run the 163-tick anim_gasp (13 frames @8fps) and
+        // wait for the real NewspaperComponent to enter MAD + re-acquire the plant.
+        zombie.ApplyDamage(z.ShieldMaxHealth, DamageKind.Normal);
+        var paperGuard = 0;
+        var phaseTick = host.Tick + 1;
+        while (z.State != NewspaperComponent.StateMad && paperGuard++ < 400)
+        {
+            host.Tick = phaseTick++;
+            plant.Tick(host);
+            zombie.Tick(host);
+        }
+        var reattackGuard = 0;
+        while (z.Phase != ActorPhase.Attacking && reattackGuard++ < 80)
+        {
+            host.Tick = phaseTick++;
+            plant.Tick(host);
+            zombie.Tick(host);
+        }
         zombie.SyncVisualFrame();
         var paperlessName = body.CurrentAnimation?.Name ?? "<none>";
         var frameCount = body.CurrentAnimation?.FrameCount ?? 0;
