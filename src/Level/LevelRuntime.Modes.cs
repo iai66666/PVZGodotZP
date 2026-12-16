@@ -289,10 +289,11 @@ public sealed partial class LevelRuntime
                 var dir = nut.Direction;
                 var newDir = dir;
                 // r52: collision is evaluated every tick against the real 2D body rectangle,
-                // including while Y interpolates between rows. The original early-return
+                // including while Y interpolates between rows; r53 scopes candidate rows
+                // inside FindTargetZombie (same Row, plus the leaving row only in real transit). The original early-return
                 // alignment gate only throttled the row-target state machine (and made the
                 // ball sample middle rows every ~220px horizontally, missing bodies in between).
-                var zombie = combat == null ? null : FindTargetZombie(combat, nut);
+                var zombie = combat == null ? null : FindTargetZombie(combat, nut, rowY);
                 if (zombie is { } target)
                 {
                     // One damage application per zombie per continuous contact (see FindTargetZombie).
@@ -413,13 +414,30 @@ public sealed partial class LevelRuntime
         /// Y is rowTop-40. GetRectOverlap accepts touching edges (FindTargetZombie rejects
         /// only overlap &lt; -extraRange, where extraRange is 0 for the bowling weapon); weight is
         /// -zombieRect.mX, i.e. leftmost zombie body left. Original FindTargetZombie also
-        /// required zombie.Row == plant.Row and was only called on aligned ticks; we keep
-        /// the same rect/weight but test every tick so a ball crossing rows cannot pass
-        /// through a body it is visibly overlapping.
+        /// required zombie.Row == plant.Row: without it a straight row-r nut's 60x80 rect
+        /// overlaps the above row's body by 15px (row-r-1 body bottom = rowY+15, ball top =
+        /// rowY) and wrongly kills it. r53 restores the same-row rule for straight/aligned
+        /// states and still evaluates the genuine 2D overlap every tick. A straight/non-transiting ball only targets
+        /// nut.Row. While a bounced ball is genuinely between rows (|rowY(nut.Row)-nut.Y|>2)
+        /// it may also hit the row it is leaving (nut.Row - nut.Direction). That is the
+        /// only neighbor ever admitted: rows merely overlapping the tall body by geometry
+        /// (r-1 above a straight row r, r-2 above an upward transit, etc.) are never targets,
+        /// so the old false hit on the row above cannot come back. This keeps r52's full
+        /// transit coverage and cone chain order without its AABB-only overreach.
         /// </summary>
-        private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut)
+        private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut, float ownRowY)
         {
             var snapshots = combat.SnapshotActors();
+            // r52's continuous 2D overlap was too permissive: a row-r body is 115px tall
+            // (rowY-100..rowY+15) while the aligned 60x80 attack rect is rowY..rowY+80, so a
+            // straight row-r ball overlaps row r-1 by 15px and wrongly killed it.
+            // r53 same-row rule + movement-scoped neighbor: only the row the nut is heading
+            // to (nut.Row) is always eligible; the row it is leaving in the same bounce
+            // (nut.Row - nut.Direction) is eligible only during real transit. Direction 0
+            // (fresh launch / never bounced) and the aligned arrival tick are strictly
+            // single-row, exactly the cases where the tall previous-row body is not a hit.
+            var inTransit = nut.Direction != 0 && MathF.Abs(ownRowY - nut.Y) > 2f;
+            var sourceRow = nut.Row - nut.Direction;
             if (nut.ContactHitHandles.Count > 0)
             {
                 List<int>? released = null;
@@ -447,6 +465,10 @@ public sealed partial class LevelRuntime
             foreach (var snapshot in snapshots)
             {
                 if (!snapshot.IsZombie || !snapshot.IsAlive)
+                    continue;
+                // The latch above stays purely geometric (released only when rects separate
+                // or the target dies), independent of this row-eligibility test.
+                if (snapshot.Row != nut.Row && !(inTransit && snapshot.Row == sourceRow))
                     continue;
                 if (!OverlapsAttackRect(nut, snapshot))
                     continue;

@@ -16,6 +16,9 @@ namespace PVZGodotZP.Dev;
 /// steps the actual 100 Hz runtime. Verifies:
 ///  - attack rect (mX,mY,60,80) vs zombie body rect (mX+36,rowTop,42,115), inclusive touching edges;
 ///  - continuous per-tick 2D collision during Y ±2 row transitions (former row-arrival gap sweep);
+///  - r53 row scope: a straight/aligned ball only targets its own Row (the 115px body above
+///    overlaps by 15px but is never hit); a bounced ball may use the row it is leaving only
+///    while genuinely in transit (|rowY(nut.Row)-nut.Y| > 2), never any other neighbor;
 ///  - leftmost zombie body first;
 ///  - bouncing nut keeps ±2 px/tick Y interpolation, row transitions and boundary flips;
 ///  - contact latch: one damage per zombie per continuous overlap, unlocked on separation;
@@ -207,30 +210,49 @@ public partial class BowlingReboundR52Probe : Node2D
             gs is null ? "no snapshot" : $"alive={gs.Value.IsAlive} health={gs.Value.Health}");
         rig.Dispose();
 
-        // Vertical: nut top y=300 (row2 Y 280 +20) -> bottom 380 == row3 body top. overlapY == 0.
-        // The zombie stays in row3 while the nut targets row2; only real 2D geometry is used.
+        // Vertical edge in a genuine transition state (r53): after a real row2→row3 bounce
+        // Row=3, Direction=+1 and Y is still rising toward GridY(3)=380; Tick adds +2 first.
+        // Start Y=298 -> after Step Y=300: attack rect [300,380], bottom 380 touches the row3
+        // body top 380 exactly (overlapY == 0, original inclusive >=0 counts as contact).
+        // r52's old static setup (Row=2, Direction=0, forced Y=300, zombie row3) was not a
+        // transition at all: it asked a row2 ball to hit a row3 body with mismatched rows,
+        // the same invalid geometry as the critic's row2-vs-row1 false hit.
         rig = NewRig();
         nut = Launch(rig, 0, 2);
         nut.RateFps = 0f;
         nut.X = 100f;
-        nut.Y = GridY(2) + 20f;
+        nut.Row = 3;
+        nut.Direction = 1;
+        nut.Y = GridY(3) - 82f; // 298 -> Tick's +2 interpolation gives 300
         var vtouch = SpawnZombie(rig, "Z_01", 3, 100f);
         rig.Runtime.Step();
         var vts = Snap(rig, vtouch);
-        Check("80-tall attack rect bottom touching row3 body top (overlapY=0) hits during Y transition",
-            vts is { IsAlive: false }, vts is null ? "no snapshot" : $"alive={vts.Value.IsAlive} health={vts.Value.Health}");
+        Check("80-tall attack rect bottom touching row3 body top (overlapY=0) hits during genuine Row3 Y transition",
+            vts is { IsAlive: false } && MathF.Abs(nut.Y - 300f) < 0.001f,
+            vts is null ? "no snapshot" : $"alive={vts.Value.IsAlive} health={vts.Value.Health} y={nut.Y:F1} overlapY={300f + 80f - (ZombieSpawnY(3) + ExplosionGeometry.ZombieBodyTop):F1} rowBeforeBounceWas3 dirBeforeBounceWas+1");
         rig.Dispose();
 
+        // Same genuine Row3 transit: start Y=297.5 -> after +2: 299.5, attack bottom 379.5,
+        // 0.5px short of the row3 body top 380 on this tick -> no hit (overlapY == -0.5).
+        // Only this exact tick is asserted: the next tick moves 2px into real contact, which
+        // must hit. (The old mismatched-Row stationary ball could be stepped 12 times because
+        // the row filter rejected it forever; that is no longer the scenario being probed.)
         rig = NewRig();
         nut = Launch(rig, 0, 2);
         nut.RateFps = 0f;
         nut.X = 100f;
-        nut.Y = GridY(2) + 19.5f;
+        nut.Row = 3;
+        nut.Direction = 1;
+        nut.Y = GridY(3) - 82.5f; // 297.5 -> after +2: 299.5
         var vgap = SpawnZombie(rig, "Z_01", 3, 100f);
-        for (var i = 0; i < 12; i++) rig.Runtime.Step();
+        rig.Runtime.Step();
         var vgs = Snap(rig, vgap);
-        Check("0.5px vertical gap beyond attack bottom stays unhit", vgs is { IsAlive: true },
-            vgs is null ? "no snapshot" : $"alive={vgs.Value.IsAlive} health={vgs.Value.Health}");
+        var vgsOverlapY = vgs is { } vg
+            ? MathF.Min(nut.Y + 80f, vg.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight) - MathF.Max(nut.Y, vg.Y + ExplosionGeometry.ZombieBodyTop)
+            : float.NaN;
+        Check("0.5px vertical gap beyond attack bottom in Row3 transit stays unhit (overlapY=-0.5)",
+            vgs is { IsAlive: true } && MathF.Abs(nut.Y - 299.5f) < 0.001f && MathF.Abs(vgsOverlapY + 0.5f) < 0.001f,
+            vgs is null ? "no snapshot" : $"alive={vgs.Value.IsAlive} health={vgs.Value.Health} y={nut.Y:F1} overlapY={vgsOverlapY:F1} row={nut.Row} dir={nut.Direction}");
         rig.Dispose();
     }
 
