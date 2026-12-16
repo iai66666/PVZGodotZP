@@ -243,4 +243,50 @@ public static class FoleyPausePolicy
         if (!(positionSeconds > 0d)) positionSeconds = 0d;
         return positionSeconds + (elapsedSeconds > 0d ? elapsedSeconds : 0d) * pitchScale < clipSeconds;
     }
+
+    /// <summary>r51 / R50A-01: a saved pause candidate (captured while the tree was paused and
+    /// already marked as a candidate at capture). The flag belongs to the logical pause that was
+    /// active at capture; it stays authoritative when that snapshot is reloaded after the pause
+    /// ended (fresh process, return to menu, reopened window).</summary>
+    public static bool IsSavedPauseCandidate(FoleyLiveVoice? voice) =>
+        voice != null && voice.PausedAtCapture && voice.PauseCandidateAtCapture;
+
+    /// <summary>r51 / R50A-01: a saved pause candidate whose stream is no longer really Playing at
+    /// restore (the non-loop tail crossed during the capture-to-restore gap, or the voice had
+    /// already ended while paused) is queued as PendingRelease immediately. The reloaded resume
+    /// prompt is the logical continuation of the captured pause, so unpausing would resolve the
+    /// candidate into exactly this release; queueing it up-front keeps the next same-type
+    /// request's pre-guard release / RNG / journal identical without depending on a later
+    /// pause-boundary observation and never revives an ended voice as audible playback.</summary>
+    public static bool ShouldQueuePendingReleaseForRestoredPauseCandidate(FoleyLiveVoice? voice, bool pendingRelease,
+        bool isPlayingNow) => IsSavedPauseCandidate(voice) && (pendingRelease || !isPlayingNow);
+
+    /// <summary>r51 / R50A-01: the pause-candidate value restored for a live voice when
+    /// FinishFoleyReplay runs while the tree is paused. The replay pause is the same logical pause
+    /// as the one captured: a fresh process only starts observing it after the capture UTC, so its
+    /// pause-start timestamp must not be used to recompute the candidate a second time.
+    ///   - pre-r50 snapshots (no capture timestamp): legacy best-effort real Playing observation;
+    ///   - captured while paused: the recorded PauseCandidateAtCapture is authoritative (r50 M1
+    ///     same-process continuing pause, r51 reloaded snapshot / resume prompt);
+    ///   - captured while running: rebuild from measured progress - would the real stream have been
+    ///     Playing when the pause that began after capture started (r50 M3).</summary>
+    public static bool WouldRestorePauseCandidate(FoleyLiveVoice? voice, double clipSeconds, float pitchScale,
+        double basePosition, long capturedUnixMsec, long pauseStartedUnixMsec, bool pausedNow,
+        bool isPlayingNow, bool looping)
+    {
+        if (!pausedNow || voice == null) return false;
+        if (capturedUnixMsec <= 0) return isPlayingNow;
+        if (voice.PausedAtCapture) return voice.PauseCandidateAtCapture;
+        if (!voice.PlayingAtCapture) return false;
+        var toPauseStart = pauseStartedUnixMsec > capturedUnixMsec
+            ? (pauseStartedUnixMsec - capturedUnixMsec) / 1000d : 0d;
+        return WouldBePlayingAt(clipSeconds, pitchScale, basePosition, toPauseStart, looping);
+    }
+
+    /// <summary>r51 / R50A-02: legacy r47/r48 migration synthesizes an audible body only for
+    /// tick-live silent-replay slots that are not already queued as PendingRelease. A slot whose
+    /// ended pause candidate is in FoleyPending must stay silent until the next same-type request
+    /// consumes that release; starting a stream would resurrect a ghost voice.</summary>
+    public static bool ShouldSynthesizeLegacyPlayback(bool alreadySounded, bool tickLive, bool pendingRelease) =>
+        !alreadySounded && tickLive && !pendingRelease;
 }

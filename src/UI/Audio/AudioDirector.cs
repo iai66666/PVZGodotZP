@@ -410,10 +410,17 @@ public partial class AudioDirector : Node
         var elapsedSeconds = FoleyPausePolicy.ElapsedSinceCaptureSeconds(capturedUnixMsec, nowUnixMsec);
         if (liveVoices != null)
         {
+            // r51: the pending pause-ended releases are restored FIRST so that neither the live
+            // restore nor legacy synthesis can start a stream for a slot the snapshot already
+            // knew was finished and waiting for its next same-type request's 0x514f70 release.
+            bank.RestorePendingReleases(pending);
             RestoreFoleyLiveVoices(bank, liveVoices, updateCount, elapsedSeconds, capturedUnixMsec, pausedNow);
             SynthesizeLegacyLiveVoices(bank, updateCount, elapsedSeconds, capturedUnixMsec, pausedNow);
         }
-        bank.RestorePendingReleases(pending);
+        else
+        {
+            bank.RestorePendingReleases(pending);
+        }
         bank.EndReplayJournal();
     }
 
@@ -424,9 +431,13 @@ public partial class AudioDirector : Node
     /// it was really Playing at capture and its tail has not ended in the wall time elapsed
     /// between capture and this restore: r50 uses the measured playback position/length/pitch
     /// (advanced by elapsed * pitch), legacy r49 rows fall back to the tick-implied position.
-    /// The pause-candidate flag is rebuilt from the real pause boundary: the recorded candidate
-    /// when the same pause is still active, or whether the voice would still have been playing
-    /// when a later pause began. It is never recomputed from an unrelated fresh pause.</summary>
+    /// The pause-candidate flag is rebuilt from the saved pause semantics: a voice captured
+    /// while paused keeps its recorded candidate (the reloaded resume prompt is the same logical
+    /// pause, even though this process only observes the pause after the capture UTC); a voice
+    /// captured while running rebuilds whether it would still be playing when the later pause
+    /// began. A reloaded paused candidate whose tail already ended stays Sounded but not Playing,
+    /// keeps its saved candidate flag and is queued as PendingRelease at restore (r51), so both
+    /// the resume-prompt unpause and the next same-type request resolve it like the normal run.</summary>
     private void RestoreFoleyLiveVoices(FoleyBank bank, IEnumerable<FoleyLiveVoice> liveVoices, int updateCount,
         double elapsedSeconds, long capturedUnixMsec, bool pausedNow)
     {
@@ -455,27 +466,27 @@ public partial class AudioDirector : Node
                 basePosition = FoleyPausePolicy.ResumePositionSeconds(clipSeconds, actualPitch, item.RemainingUpdates, looping);
             var advanced = FoleyPausePolicy.AdvancePlaybackPositionSeconds(clipSeconds, advancePitch, basePosition, elapsedSeconds, looping);
             var hasTail = looping || advanced < clipSeconds - 0.0001f;
-            if (FoleyPausePolicy.ShouldRestorePlayback(item) && clipSeconds > 0d && hasTail && !voice.Playing)
+            if (FoleyPausePolicy.ShouldRestorePlayback(item) && !pool.IsPendingRelease(slot) && clipSeconds > 0d && hasTail && !voice.Playing)
             {
                 voice.VolumeDb = pool.MusicVolume[slot] ? FoleyMusicVolumeDb() : 0f;
                 voice.Play(advanced);
             }
+            var playingNow = IsPlayerPlaying(voice);
             if (pausedNow)
-                pool.PauseCandidate[slot] = RestoredPauseCandidate(item, basePosition, clipSeconds, advancePitch, looping, capturedUnixMsec, voice);
+                pool.PauseCandidate[slot] = FoleyPausePolicy.WouldRestorePauseCandidate(item, clipSeconds, advancePitch,
+                    basePosition, capturedUnixMsec, _foleyPauseStartedUnixMsec, pausedNow: true, playingNow, looping);
+            else if (FoleyPausePolicy.IsSavedPauseCandidate(item))
+                // r51: production replays while the tree is still unpaused and only then sets the
+                // resume-prompt pause (LevelScene.TryRestorePendingResume). Carry the saved
+                // candidate into that logically-same pause; MarkPauseCandidates preserves it.
+                pool.PauseCandidate[slot] = true;
+            // r51: the saved candidate's tail already crossed during the capture-to-restore gap (or
+            // it ended at capture). This is what the next unpause would queue as PendingRelease;
+            // do it now so the pre-guard release/reward RNG/journal do not depend on observing the
+            // resume-prompt pause boundary. A still-Playing restored voice stays only a candidate.
+            if (FoleyPausePolicy.ShouldQueuePendingReleaseForRestoredPauseCandidate(item, pool.IsPendingRelease(slot), playingNow))
+                pool.PendingRelease[slot] = true;
         }
-    }
-
-    private bool RestoredPauseCandidate(FoleyLiveVoice item, double basePosition, double clipSeconds, float pitch,
-        bool looping, long capturedUnixMsec, AudioStreamPlayer? voice)
-    {
-        if (capturedUnixMsec <= 0)
-            return IsPlayerPlaying(voice); // pre-r50 snapshot: no wall clock recorded, best effort real state
-        if (item.PausedAtCapture && _foleyPauseStartedUnixMsec > 0 && _foleyPauseStartedUnixMsec <= capturedUnixMsec)
-            return item.PauseCandidateAtCapture; // the same pause that was active at capture continues
-        if (!item.PlayingAtCapture) return false;
-        var toPauseStart = _foleyPauseStartedUnixMsec > capturedUnixMsec
-            ? (_foleyPauseStartedUnixMsec - capturedUnixMsec) / 1000d : 0d;
-        return FoleyPausePolicy.WouldBePlayingAt(clipSeconds, pitch, basePosition, toPauseStart, looping);
     }
 
     /// <summary>r50 legacy migration (R49A-02): r47/r48 snapshots have no FoleyLiveVoices list at all
@@ -495,7 +506,21 @@ public partial class AudioDirector : Node
             var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
             for (var slot = 0; slot < count; slot++)
             {
-                if (pool.IsSounded(slot) || !pool.IsActive(slot, updateCount)) continue;
+                var wasSounded = pool.IsSounded(slot);
+                var tickLive = pool.IsActive(slot, updateCount);
+                if (!FoleyPausePolicy.ShouldSynthesizeLegacyPlayback(wasSounded, tickLive, pool.IsPendingRelease(slot)))
+                {
+                    // r51 / R50A-02: this legacy slot is already queued in FoleyPending (an ended
+                    // pause candidate waiting for the next same-type request's release). Give it
+                    // the audible-origin metadata the normal run has, but leave the stream silent.
+                    if (!wasSounded && tickLive)
+                    {
+                        pool.EnsureMetadata(slot);
+                        pool.Sounded[slot] = true;
+                        pool.PauseCandidate[slot] = false;
+                    }
+                    continue;
+                }
                 pool.EnsureMetadata(slot);
                 pool.Sounded[slot] = true;
                 pool.PauseCandidate[slot] = false;
@@ -1584,9 +1609,17 @@ public partial class AudioDirector : Node
         {
             var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
             if (count > 0) pool.EnsureMetadata(count - 1);
-            for (var i = 0; i < pool.PauseCandidate.Count; i++) pool.PauseCandidate[i] = false;
-            for (var i = 0; i < count; i++)
-                pool.PauseCandidate[i] = pool.IsSounded(i) && IsPlayerPlaying(pool.Voices[i]);
+            for (var i = 0; i < pool.PauseCandidate.Count; i++)
+            {
+                if (i >= count) { pool.PauseCandidate[i] = false; continue; }
+                // r51: a saved pause candidate restored by FinishFoleyReplay is already a candidate
+                // of the logical pause that is being continued here (resume prompt after a reload
+                // or a fresh-process replay); keep it. All other slots are recomputed from the
+                // real stream state exactly as before (ResolvePauseCandidates clears every candidate
+                // at unpause, so no stale candidate survives a normal pause cycle).
+                pool.PauseCandidate[i] = pool.IsSounded(i) &&
+                    (pool.PauseCandidate[i] || IsPlayerPlaying(pool.Voices[i]));
+            }
         }
     }
 

@@ -368,6 +368,15 @@ public sealed partial class LevelRuntime
                         $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
                 return false;
             }
+            // r51 / R50A-01: pass the saved pause-boundary semantics and capture timestamp through.
+            // AudioDirector.FinishFoleyReplay keeps the recorded PauseCandidateAtCapture when the
+            // snapshot was captured while paused (a reload, a return to the menu or a new process all
+            // start observing the resume-prompt pause after the capture UTC), restores real playback
+            // from the measured progress when the saved tail remains, and queues PendingRelease for a
+            // saved candidate whose voice already ended during the capture-to-restore gap. The
+            // resume-prompt pause that LevelScene.TryRestorePendingResume sets after this call is the
+            // logical continuation of that captured pause; its unpause and the next same-type request
+            // then follow the normal release / RNG / journal path.
             Audio.CompleteFoleyReplay(snapshot.FoleyPending, snapshot.FoleyLiveVoices, snapshot.FoleyCapturedUnixMsec);
             foleyReplayCompleted = true;
         }
