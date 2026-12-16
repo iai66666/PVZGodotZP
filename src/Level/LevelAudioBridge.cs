@@ -84,6 +84,12 @@ public sealed class LevelAudioBridge
         _foleyBank != null && _director is AudioDirector pendingAudio && GodotObject.IsInstanceValid(pendingAudio)
             ? pendingAudio.ExportFoleyPendingReleases(_foleyBank) : new List<FoleyPendingRelease>();
 
+    /// <summary>r49 / R48A-01: still tick-live originally audible voices at the saved tick
+    /// (Sounded + remaining 100 Hz life + real Playing observation).</summary>
+    public List<FoleyLiveVoice> ExportFoleyLiveVoices() =>
+        _foleyBank != null && _director is AudioDirector liveAudio && GodotObject.IsInstanceValid(liveAudio)
+            ? liveAudio.ExportFoleyLiveVoices(_foleyBank, _boardUpdateCount?.Invoke() ?? 0) : new List<FoleyLiveVoice>();
+
     /// <summary>r48: before ReplayMidlevelSnapshot replays actions, feed the fresh bank the
     /// normal run's recorded release journal so silent guards free the same slots.</summary>
     public void PrepareFoleyReplay(IEnumerable<FoleyReleaseEvent>? releases)
@@ -92,12 +98,13 @@ public sealed class LevelAudioBridge
             audio.ConfigureFoleyReplay(_foleyBank, releases);
     }
 
-    /// <summary>r48: after the replay reached the saved tick, restore pending pause-ended
-    /// releases and turn the bank back into a live journal-recording bank.</summary>
-    public void CompleteFoleyReplay(IEnumerable<FoleyPendingRelease>? pending)
+    /// <summary>r48/r49: after the replay reached the saved tick, restore surviving live
+    /// audible voices plus pending pause-ended releases and turn the bank back into a live
+    /// journal-recording bank.</summary>
+    public void CompleteFoleyReplay(IEnumerable<FoleyPendingRelease>? pending, IEnumerable<FoleyLiveVoice>? liveVoices = null)
     {
         if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio) && _foleyBank != null)
-            audio.FinishFoleyReplay(_foleyBank, pending);
+            audio.FinishFoleyReplay(_foleyBank, pending, liveVoices, _boardUpdateCount?.Invoke() ?? 0);
     }
 
     public List<string> CueLog { get; } = new();

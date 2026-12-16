@@ -406,10 +406,14 @@ public partial class AudioRngR45Probe : Node2D
         var resumedBank = resumed.A.FoleyBank;
         AudioDirector.FoleyPool? resumedPool11 = null;
         resumedBank?.TryGetPool(11, out resumedPool11);
-        Check("r46 replay used its own muted bank: no wall-clock stream started, same start/lifetime/expiry schedule as normal",
+        // r49 / R48A-01: replay itself is still muted, but FinishFoleyReplay now restores the
+        // surviving originally-audible voice (Sounded + real stream at its remaining clip
+        // position) so a later pause can resolve it like normal. The old assertion that the
+        // completed replay bank must stay silent was the r48 bug; only bank identity/schedule are unchanged.
+        Check("r49 replay used its own bank: surviving audible groan restored as Sounded+Playing at 0 dB with same start/lifetime/expiry schedule as normal (muted only during replay itself)",
             normalBank is not null && resumedBank is not null && !ReferenceEquals(normalBank, resumedBank) &&
             normalPool11 is not null && resumedPool11 is not null && resumedPool11.Starts.SequenceEqual(new[] { normalTick }) &&
-            resumedPool11.Voices.Count == 1 && !resumedPool11.Voices[0].Playing && MathF.Abs(resumedPool11.Voices[0].VolumeDb + 80f) < 0.01f &&
+            resumedPool11.Voices.Count == 1 && resumedPool11.Voices[0].Playing && resumedPool11.IsSounded(0) && MathF.Abs(resumedPool11.Voices[0].VolumeDb) < 1e-4f &&
             resumedPool11.ActiveCount(normalTick) == 1 && resumedPool11.Lifetimes.SequenceEqual(normalPool11.Lifetimes) &&
             resumedPool11.ExpiresAt.SequenceEqual(normalPool11.ExpiresAt) && resumedPool11.Looping.SequenceEqual(normalPool11.Looping) &&
             resumedPool11.MusicVolume.SequenceEqual(normalPool11.MusicVolume),

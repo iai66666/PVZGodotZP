@@ -21,6 +21,9 @@ namespace PVZGodotZP.Dev;
 /// after unpause but before the next same-type request (pending mask restored); (C) snapshot
 /// captured while the tree is still paused (real Leave Game save path); (D) snapshot captured
 /// again from the resumed runtime and replayed again.
+/// r49 / R48A-01: the snapshot also carries the surviving tick-live audible voices
+/// (FoleyLiveVoices). FinishFoleyReplay restores them as Sounded + really Playing bodies,
+/// so a completed replay no longer leaves silent zombies behind for the next pause.
 /// </summary>
 public partial class FoleyResumeParityR48Probe : Node2D
 {
@@ -85,6 +88,8 @@ public partial class FoleyResumeParityR48Probe : Node2D
         "[" + string.Join(";", j.Select(e => $"type{e.FoleyType}:idx{e.TypeRequestIndex}:mask0x{e.SlotMask:X2}")) + "]";
     private static string Pending(IEnumerable<FoleyPendingRelease> j) =>
         "[" + string.Join(";", j.Select(e => $"type{e.FoleyType}:mask0x{e.SlotMask:X2}")) + "]";
+    private static string Live(IEnumerable<FoleyLiveVoice> j) =>
+        "[" + string.Join(";", j.Select(e => $"type{e.FoleyType}:slot{e.SlotIndex}:rem{e.RemainingUpdates}:loop={(e.Looping ? 1 : 0)}:playing={(e.PlayingAtCapture ? 1 : 0)}")) + "]";
 
     public override async void _Ready()
     {
@@ -117,19 +122,25 @@ public partial class FoleyResumeParityR48Probe : Node2D
             if (!normal.R.TryCaptureMidlevelSnapshot(out var snap, out var capErr)) throw new InvalidOperationException("capture A: " + capErr);
             string payload = LevelRuntime.SerializeMidlevelSnapshot(snap);
             bool parsed = LevelRuntime.TryParseMidlevelSnapshot(payload, out var parsedSnap, out var parseErr);
-            GD.Print($"FOLEYRESUME48 A SNAPSHOT target={snap.TargetTick} actions={string.Join(";", snap.Actions.Select(a => a.Kind + "@" + a.AtTick))} bytes={payload.Length} parsed={parsed} err={parseErr} releases={Journal(parsedSnap?.FoleyReleases ?? new())} pending={Pending(parsedSnap?.FoleyPending ?? new())} hasFoleyField={payload.Contains("FoleyReleases")}");
+            GD.Print($"FOLEYRESUME48 A SNAPSHOT target={snap.TargetTick} actions={string.Join(";", snap.Actions.Select(a => a.Kind + "@" + a.AtTick))} bytes={payload.Length} parsed={parsed} err={parseErr} releases={Journal(parsedSnap?.FoleyReleases ?? new())} pending={Pending(parsedSnap?.FoleyPending ?? new())} live={Live(parsedSnap?.FoleyLiveVoices ?? new())} hasFoleyField={payload.Contains("FoleyReleases")}");
             Check("A snapshot JSON round-trips r48 Foley journal: one type7 release at ordinal1, slot0 mask0x01; no pending entries after consumption",
                 parsed && parsedSnap != null && parsedSnap.FoleyReleases.Count == 1 && parsedSnap.FoleyReleases[0].FoleyType == 7 &&
                 parsedSnap.FoleyReleases[0].SlotMask == 0x01 && parsedSnap.FoleyPending.Count == 0,
                 $"releases={Journal(parsedSnap?.FoleyReleases ?? new())} pending={Pending(parsedSnap?.FoleyPending ?? new())}");
+            Check("r49 A snapshot JSON round-trips the surviving audible type7 slot0 (remaining 75 updates, non-loop, PlayingAtCapture=true)",
+                parsed && parsedSnap != null && parsedSnap.FoleyLiveVoices.Count == 1 &&
+                parsedSnap.FoleyLiveVoices[0].FoleyType == 7 && parsedSnap.FoleyLiveVoices[0].SlotIndex == 0 &&
+                parsedSnap.FoleyLiveVoices[0].RemainingUpdates == 75 && !parsedSnap.FoleyLiveVoices[0].Looping &&
+                parsedSnap.FoleyLiveVoices[0].PlayingAtCapture,
+                $"live={Live(parsedSnap?.FoleyLiveVoices ?? new())}");
             var resumed = Make(assets, data, def, seed, true, false, "R48ResumedA");
             bool okA = resumed.R.ReplayMidlevelSnapshot(parsedSnap!, out var errA);
             ulong hashReplayA = resumed.R.Rng.StateHash(); string nextReplayA = Next3(resumed.R.Rng);
             GD.Print($"FOLEYRESUME48 A RESUMED replayOk={okA} err={errA} tick={resumed.R.Tick}/{normal.R.Tick} sun={resumed.R.Sun}/{normal.R.Sun} plants={resumed.R.PlantsPlaced}/{normal.R.PlantsPlaced} hash={hashReplayA}/{hashNormal} next={nextReplayA}/{nextNormal} shapeEqual={SamePlantShape(normal, resumed)} {PlantPool(resumed, T1)}");
-            Check("A normal == fresh silent ReplayMidlevelSnapshot: ok, tick/sun/plants equal, same RNG StateHash + next3 tokens, same starts/expires/lifetimes (slot0 reused at T+1)",
+            Check("A normal == fresh ReplayMidlevelSnapshot: ok, tick/sun/plants equal, same RNG StateHash + next3 tokens, same starts/expires/lifetimes (slot0 reused at T+1), surviving audible voice restored as Sounded+Playing",
                 okA && resumed.R.Tick == normal.R.Tick && resumed.R.Sun == normal.R.Sun && resumed.R.PlantsPlaced == normal.R.PlantsPlaced &&
                 hashReplayA == hashNormal && hashReplayA == expectedNormal && nextReplayA == nextNormal && SamePlantShape(normal, resumed) &&
-                resumed.A.FoleyBank!.TryGetPool(7, out var rpa) && rpa.Starts.SequenceEqual(new[] { T1 }) && !rpa.IsSounded(0),
+                resumed.A.FoleyBank!.TryGetPool(7, out var rpa) && rpa.Starts.SequenceEqual(new[] { T1 }) && rpa.IsSounded(0) && rpa.Voices[0].Playing,
                 $"ok={okA} err={errA} hash={hashReplayA}/{hashNormal} nextEqual={nextReplayA == nextNormal} shapeEqual={SamePlantShape(normal, resumed)} replay={PlantPool(resumed, T1)}");
 
             // ---------------- D. snapshot captured again from the resumed runtime, replayed again ----------------
@@ -137,10 +148,16 @@ public partial class FoleyResumeParityR48Probe : Node2D
             var third = Make(assets, data, def, seed, true, false, "R48ResumedAgain");
             bool okAgain = capAgain && third.R.ReplayMidlevelSnapshot(snapAgain, out errAgain);
             ulong hashThird = third.R.Rng.StateHash();
-            GD.Print($"FOLEYRESUME48 D REOBSERVED cap={capAgain} err={errAgain} ok={okAgain} hash={hashThird}/{hashNormal} journal={Journal(snapAgain?.FoleyReleases ?? new())} shapeEqual={SamePlantShape(normal, third)}");
+            GD.Print($"FOLEYRESUME48 D REOBSERVED cap={capAgain} err={errAgain} ok={okAgain} hash={hashThird}/{hashNormal} journal={Journal(snapAgain?.FoleyReleases ?? new())} live={Live(snapAgain?.FoleyLiveVoices ?? new())} shapeEqual={SamePlantShape(normal, third)}");
             Check("D chained snapshot from the resumed runtime replays again to the same RNG hash + pool shape (bank returns to live journal recording after replay)",
                 capAgain && okAgain && hashThird == hashNormal && SamePlantShape(normal, third),
                 $"cap={capAgain} ok={okAgain} err={errAgain} hash={hashThird}/{hashNormal} journal={Journal(snapAgain?.FoleyReleases ?? new())}");
+            Check("r49 D the re-captured snapshot records the restored audible type7 slot0 and the third replay restores Sounded+Playing again",
+                capAgain && snapAgain != null && snapAgain.FoleyLiveVoices.Count == 1 &&
+                snapAgain.FoleyLiveVoices[0].FoleyType == 7 && snapAgain.FoleyLiveVoices[0].SlotIndex == 0 &&
+                snapAgain.FoleyLiveVoices[0].RemainingUpdates == 75 && snapAgain.FoleyLiveVoices[0].PlayingAtCapture &&
+                third.A.FoleyBank != null && third.A.FoleyBank.TryGetPool(7, out var rpThird) && rpThird.IsSounded(0) && rpThird.Voices[0].Playing,
+                $"live={Live(snapAgain?.FoleyLiveVoices ?? new())} third={PlantPool(third, third.R.Tick)}");
 
             // ---------------- B. snapshot after unpause but BEFORE the next same-type request (pending restore) ----------------
             var normalB = Make(assets, data, def, seed, false, true, "R48NormalPending");
@@ -151,16 +168,21 @@ public partial class FoleyResumeParityR48Probe : Node2D
             bool capB = normalB.R.TryCaptureMidlevelSnapshot(out var snapPending, out var errCapB);
             bool pendingSnapshotOk = capB && snapPending.FoleyReleases.Count == 0 && snapPending.FoleyPending.Count == 1 &&
                 snapPending.FoleyPending[0].FoleyType == 7 && snapPending.FoleyPending[0].SlotMask == 0x01;
-            GD.Print($"FOLEYRESUME48 B SNAPSHOT-PENDING cap={capB} err={errCapB} releases={Journal(snapPending?.FoleyReleases ?? new())} pending={Pending(snapPending?.FoleyPending ?? new())} normalPoolPending=[{string.Join(",", npb!.PendingRelease.Select(v => v ? 1 : 0))}] {PlantPool(normalB, Tb)}");
+            GD.Print($"FOLEYRESUME48 B SNAPSHOT-PENDING cap={capB} err={errCapB} releases={Journal(snapPending?.FoleyReleases ?? new())} pending={Pending(snapPending?.FoleyPending ?? new())} live={Live(snapPending?.FoleyLiveVoices ?? new())} normalPoolPending=[{string.Join(",", npb!.PendingRelease.Select(v => v ? 1 : 0))}] {PlantPool(normalB, Tb)}");
             Check("B snapshot just after unpause before next request records one pending type7 slot0 release and no consumed journal entry yet",
                 pendingSnapshotOk && npb!.IsActive(0, Tb) && npb.IsPendingRelease(0), $"pending={Pending(snapPending?.FoleyPending ?? new())} pool={PlantPool(normalB, Tb)}");
+            Check("r49 B the pending pause-ended type7 slot0 stays in FoleyLiveVoices as Sounded with PlayingAtCapture=false (not resurrected as playing)",
+                snapPending != null && snapPending.FoleyLiveVoices.Count == 1 &&
+                snapPending.FoleyLiveVoices[0].FoleyType == 7 && snapPending.FoleyLiveVoices[0].SlotIndex == 0 &&
+                snapPending.FoleyLiveVoices[0].RemainingUpdates == 75 && !snapPending.FoleyLiveVoices[0].PlayingAtCapture,
+                $"live={Live(snapPending?.FoleyLiveVoices ?? new())}");
             normalB.R.Step(); int Tb1 = normalB.R.Tick; bool plant1B = normalB.R.TryPlant(1, 1, 0);
             int releasedNB = AudioDirector.Instance!.LastFoleyReleasedFinished;
             ulong hashNormalB = normalB.R.Rng.StateHash();
             var resumedB = Make(assets, data, def, seed, true, false, "R48ResumedPending");
             bool okB = resumedB.R.ReplayMidlevelSnapshot(snapPending!, out var errB);
             resumedB.A.FoleyBank!.TryGetPool(7, out var rpb);
-            bool restoredPending = okB && rpb != null && rpb.IsActive(0, Tb) && rpb.IsPendingRelease(0) && rpb.Starts[0] == Tb;
+            bool restoredPending = okB && rpb != null && rpb.IsActive(0, Tb) && rpb.IsPendingRelease(0) && rpb.Starts[0] == Tb && rpb.IsSounded(0) && !rpb.Voices[0].Playing;
             resumedB.R.Step(); int Tb1r = resumedB.R.Tick; bool plant1BR = resumedB.R.TryPlant(1, 1, 0);
             int releasedRB = AudioDirector.Instance!.LastFoleyReleasedFinished;
             ulong hashReplayB = resumedB.R.Rng.StateHash();
@@ -180,7 +202,7 @@ public partial class FoleyResumeParityR48Probe : Node2D
             bool capC = normalC.R.TryCaptureMidlevelSnapshot(out var snapPaused, out var errCapC);
             bool pausedPendingOk = capC && snapPaused.FoleyReleases.Count == 0 && snapPaused.FoleyPending.Count == 1 &&
                 snapPaused.FoleyPending[0].FoleyType == 7 && snapPaused.FoleyPending[0].SlotMask == 0x01;
-            GD.Print($"FOLEYRESUME48 C PAUSED-CAPTURE ended={endedWhilePaused} treePaused={GetTree().Paused} cap={capC} err={errCapC} releases={Journal(snapPaused?.FoleyReleases ?? new())} pending={Pending(snapPaused?.FoleyPending ?? new())} candidate=[{string.Join(",", npc.PauseCandidate.Select(v => v ? 1 : 0))}] {PlantPool(normalC, Tc)}");
+            GD.Print($"FOLEYRESUME48 C PAUSED-CAPTURE ended={endedWhilePaused} treePaused={GetTree().Paused} cap={capC} err={errCapC} releases={Journal(snapPaused?.FoleyReleases ?? new())} pending={Pending(snapPaused?.FoleyPending ?? new())} live={Live(snapPaused?.FoleyLiveVoices ?? new())} candidate=[{string.Join(",", npc.PauseCandidate.Select(v => v ? 1 : 0))}] {PlantPool(normalC, Tc)}");
             Check("C snapshot captured while tree is still paused includes already-ended pause candidate as pending type7 slot0 (even though unpause resolution has not run)",
                 endedWhilePaused && GetTree().Paused && pausedPendingOk && npc.IsPauseCandidate(0) && !npc.IsPendingRelease(0),
                 $"ended={endedWhilePaused} releases={Journal(snapPaused?.FoleyReleases ?? new())} pending={Pending(snapPaused?.FoleyPending ?? new())} pool={PlantPool(normalC, Tc)}");
@@ -191,7 +213,7 @@ public partial class FoleyResumeParityR48Probe : Node2D
             var resumedC = Make(assets, data, def, seed, true, false, "R48ResumedPausedCapture");
             bool okC = resumedC.R.ReplayMidlevelSnapshot(snapPaused!, out var errC);
             resumedC.A.FoleyBank!.TryGetPool(7, out var rpc);
-            bool restoredC = okC && rpc != null && rpc.IsActive(0, Tc) && rpc.IsPendingRelease(0) && rpc.Starts[0] == Tc;
+            bool restoredC = okC && rpc != null && rpc.IsActive(0, Tc) && rpc.IsPendingRelease(0) && rpc.Starts[0] == Tc && rpc.IsSounded(0) && !rpc.Voices[0].Playing;
             resumedC.R.Step(); int Tc1r = resumedC.R.Tick; bool plant1CR = resumedC.R.TryPlant(1, 1, 0);
             int releasedRC = AudioDirector.Instance!.LastFoleyReleasedFinished;
             ulong hashReplayC = resumedC.R.Rng.StateHash();

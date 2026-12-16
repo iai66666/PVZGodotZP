@@ -53,6 +53,11 @@ public sealed class LevelMidlevelSnapshot
     public List<FoleyReleaseEvent> FoleyReleases { get; set; } = new();
     /// <summary>r48: pause-ended voices not yet consumed by a same-type request at capture.</summary>
     public List<FoleyPendingRelease> FoleyPending { get; set; } = new();
+    /// <summary>r49 / R48A-01: still tick-live, originally audible voices at capture
+    /// (Sounded + remaining 100 Hz life + real Playing observation). Replay restores them
+    /// as audible playback bodies so a later real pause sees the same candidates/releases
+    /// as the uninterrupted run. Older snapshots without this field stay valid and empty.</summary>
+    public List<FoleyLiveVoice> FoleyLiveVoices { get; set; } = new();
 }
 
 public sealed partial class LevelRuntime
@@ -102,6 +107,7 @@ public sealed partial class LevelRuntime
             }
             parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
             parsed.FoleyPending ??= new List<FoleyPendingRelease>();
+            parsed.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
             if (!ValidateSnapshot(parsed, out error))
                 return false;
             snapshot = parsed;
@@ -142,6 +148,7 @@ public sealed partial class LevelRuntime
         }
         snapshot.FoleyReleases ??= new List<FoleyReleaseEvent>();
         snapshot.FoleyPending ??= new List<FoleyPendingRelease>();
+        snapshot.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
         var lastTick = -1;
         foreach (var action in snapshot.Actions)
         {
@@ -200,6 +207,19 @@ public sealed partial class LevelRuntime
                 return false;
             }
         }
+        foreach (var live in snapshot.FoleyLiveVoices)
+        {
+            if (live == null)
+            {
+                error = "resume has a null foley live voice record";
+                return false;
+            }
+            if (!FoleyPausePolicy.IsValidLiveVoice(live))
+            {
+                error = $"invalid foley live voice record type={live.FoleyType} slot={live.SlotIndex} remaining={live.RemainingUpdates} loop={live.Looping}";
+                return false;
+            }
+        }
         return true;
     }
 
@@ -230,6 +250,7 @@ public sealed partial class LevelRuntime
             Actions = _resumeActions.Select(action => action.Clone()).ToList(),
             FoleyReleases = Audio.ExportFoleyReleases(),
             FoleyPending = Audio.ExportFoleyPendingReleases(),
+            FoleyLiveVoices = Audio.ExportFoleyLiveVoices(),
         };
         return true;
     }
@@ -335,7 +356,7 @@ public sealed partial class LevelRuntime
                         $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
                 return false;
             }
-            Audio.CompleteFoleyReplay(snapshot.FoleyPending);
+            Audio.CompleteFoleyReplay(snapshot.FoleyPending, snapshot.FoleyLiveVoices);
             foleyReplayCompleted = true;
         }
         catch (Exception exception)

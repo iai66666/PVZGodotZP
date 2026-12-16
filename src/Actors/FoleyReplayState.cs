@@ -44,6 +44,37 @@ public sealed class FoleyPendingRelease
 }
 
 /// <summary>
+/// r49 / R48A-01: one still tick-live, originally audible ("Sounded") Foley voice at
+/// snapshot time. r48 only replayed pause-ended release directives, so a fresh replay
+/// bank left every surviving voice as a Sounded=false silent body; a later real pause
+/// could never nominate it as PauseCandidate and never produced PendingRelease.
+/// This record carries the audible origin plus the remaining 100 Hz life and the real
+/// Playing observation at capture so FinishFoleyReplay can turn the replayed survivor
+/// back into an audible playback body (Sounded=true, real stream restarted at the
+/// remaining clip position) and the next pause resolves it exactly like the normal run.
+/// </summary>
+public sealed class FoleyLiveVoice
+{
+    public int FoleyType { get; set; }
+    /// <summary>0..7 voice slot inside the per-type Foley pool.</summary>
+    public int SlotIndex { get; set; }
+    /// <summary>Remaining 100 Hz update life at the snapshot tick (ExpiresAt - tick); -1 for a loop.</summary>
+    public int RemainingUpdates { get; set; }
+    public bool Looping { get; set; }
+    /// <summary>Real AudioStreamPlayer.Playing when captured (false when the clip had already ended early, was pending release, or was saved mid-pause after ending).</summary>
+    public bool PlayingAtCapture { get; set; }
+
+    public FoleyLiveVoice Clone() => new()
+    {
+        FoleyType = FoleyType,
+        SlotIndex = SlotIndex,
+        RemainingUpdates = RemainingUpdates,
+        Looping = Looping,
+        PlayingAtCapture = PlayingAtCapture,
+    };
+}
+
+/// <summary>
 /// r48 deterministic Foley lifecycle policy shared by AudioDirector and pure tests.
 ///
 /// Normal unpaused play is tick-only: a voice is live while updateCount &lt; ExpiresAt
@@ -94,5 +125,45 @@ public static class FoleyPausePolicy
         for (var i = 0; i < count; i++)
             if (pending[i]) mask |= 1 << i;
         return mask;
+    }
+
+    /// <summary>r49: remaining tick-scheduled life of a still-live voice at the snapshot tick; -1 marks an open-ended loop.</summary>
+    public static int RemainingUpdatesAt(int updateCount, long expiresAtTick, bool looping)
+    {
+        if (looping) return -1;
+        var remaining = expiresAtTick - updateCount;
+        if (remaining <= 0) return 0;
+        if (remaining > int.MaxValue) return int.MaxValue;
+        return (int)remaining;
+    }
+
+    /// <summary>r49: strict 8-slot / remaining-life validation for snapshot live-voice records.</summary>
+    public static bool IsValidLiveVoice(FoleyLiveVoice? voice)
+    {
+        if (voice == null) return false;
+        if (voice.FoleyType < 0 || voice.SlotIndex < 0 || voice.SlotIndex >= FoleyRules.VoiceLimit) return false;
+        return voice.Looping ? voice.RemainingUpdates == -1 : voice.RemainingUpdates >= 0;
+    }
+
+    /// <summary>r49: only a voice whose real stream was still Playing at capture is restarted as audible playback.</summary>
+    public static bool ShouldRestorePlayback(FoleyLiveVoice? voice) =>
+        voice != null && voice.PlayingAtCapture && (voice.Looping || voice.RemainingUpdates > 0);
+
+    /// <summary>
+    /// r49: stream position (seconds) from which a replayed surviving voice must resume so
+    /// its remaining audible wall time follows the original clip length: a voice with
+    /// RemainingUpdates 75 at pitch 1 starts at the beginning of a 0.75 s clip; 40 left
+    /// starts 0.35 s into it; the pitch-scaled path uses clip - remaining * pitch.
+    /// </summary>
+    public static float ResumePositionSeconds(double clipSeconds, float pitchScale, int remainingUpdates, bool looping)
+    {
+        if (looping) return 0f;
+        if (!(clipSeconds > 0d)) return 0f;
+        if (!(pitchScale > 0f)) pitchScale = 1f;
+        var remainingSeconds = remainingUpdates / (double)FoleyRules.UpdatesPerSecond;
+        var position = clipSeconds - remainingSeconds * pitchScale;
+        if (!(position > 0d)) return 0f;
+        if (position >= clipSeconds) return (float)clipSeconds;
+        return (float)position;
     }
 }
