@@ -1358,9 +1358,12 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
 
         // Local Board::Initialize 0x40b1ac..0x40b1bb: 425 + Rand(276), then n=0.
-        // StageIsNight()/conveyor never roll this countdown: the sky-sun init draw must not
-        // advance the shared board RNG on night boards. Explicit skySunEnabled=true overrides.
-        _skySunCountdown = UsesSkySun ? _rng.NextRange(425, 701) : 0;
+        // This RNG draw is gated only by the generic stage-night data (night/fog skip it),
+        // NOT by UsesSkySun: daytime conveyor/wallnut-bowling still consume this draw even
+        // though UpdateSkySun (UsesSkySun) later suppresses actual sky suns.
+        // Explicit skySunEnabled=true on a night-like stage keeps its countdown valid via
+        // Plan.RollsInitialSkySun; explicit rollInitialSkySun can override independently.
+        _skySunCountdown = Plan.RollsInitialSkySun ? _rng.NextRange(425, 701) : 0;
         _skySunsFallen = 0;
         GD.Print($"LEVEL sky sun init n={_skySunsFallen} countdown={_skySunCountdown} seed={_seed}");
         _plantingParticles.Clear();

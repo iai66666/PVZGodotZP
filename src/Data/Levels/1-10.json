@@ -491,9 +491,6 @@
     "bannerPlant": "StartPlant.png"
   },
   "nextLevel": "2-1",
-  "completion": {
-    "finishesAdventure": true
-  },
   "conveyor": {
     "enabled": true,
     "free": true,

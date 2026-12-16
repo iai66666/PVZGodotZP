@@ -6,31 +6,65 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r41 B14: completion.finishesAdventure is generic level data (no level-id branch). Only the
-/// embedded 1-10 opts in; loading is strict and the field is v3-only. The default product
-/// seed-chooser policy (unlock-count) is deliberately NOT changed: AdventureFinished only
-/// feeds RetailSeedsAvailable and the opt-in first-time replay rule.
+/// r41 B14 + F-03: completion.finishesAdventure is generic level data (no level-id branch).
+/// Only the final adventure level (5-10, ordinal 50 = original FINAL_LEVEL) opts in; 1-10
+/// only advances to 2-1 and must not mark a completed adventure. Loading is strict and the
+/// field is v3-only. The default product seed-chooser policy (unlock-count) is deliberately
+/// NOT changed: AdventureFinished only feeds RetailSeedsAvailable and the opt-in first-time
+/// replay rule.
 /// </summary>
 public class AdventureCompletionR41Tests
 {
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void EmbeddedLevels_Only110OptsIntoFinishesAdventure()
+    public void EmbeddedLevels_OnlyFinal510OptsIntoFinishesAdventure()
     {
         var data = Data;
         var flagged = data.Levels
             .Where(level => level.Definition.Completion?.FinishesAdventure == true)
             .Select(level => level.Id)
             .ToArray();
-        Assert.Equal(new[] { "1-10" }, flagged);
-        for (var n = 1; n <= 9; n++)
+        Assert.Equal(new[] { "5-10" }, flagged);
+        for (var index = 1; index < 50; index++)
         {
-            var completion = data.GetLevel(n).Definition.Completion;
-            Assert.True(completion is null || !completion.FinishesAdventure, $"1-{n} must not finish the adventure");
+            var level = data.GetLevel(index).Definition;
+            var completion = level.Completion;
+            Assert.True(completion is null || !completion.FinishesAdventure, $"{level.Id} must not finish the adventure");
         }
-        Assert.True(data.GetLevel(10).Definition.Completion!.FinishesAdventure);
-        Assert.Equal("2-1", data.GetLevel(10).Definition.NextLevel);
+        var level110 = data.GetLevel(10).Definition;
+        Assert.Null(level110.Completion); // F-03: 1-10 is not the final level; the old flag was removed.
+        Assert.Equal("2-1", level110.NextLevel);
+
+        var final = data.GetLevel(50).Definition;
+        Assert.Equal("5-10", final.Id);
+        Assert.Equal(3, final.SchemaVersion); // completion is v3-only; schemaVersion is the only migration needed.
+        Assert.True(final.Completion?.FinishesAdventure == true);
+    }
+
+    [Fact]
+    public void Finishing110_KeepsFinishedFalse_So21GraveSeedAndRowsStayOriginal()
+    {
+        const uint boardSeed = 20261213u;
+        var data = Data;
+        Assert.False(data.GetLevel(10).Definition.Completion?.FinishesAdventure == true);
+        var plan21 = LevelInterpreter.Interpret(data.GetLevel(11), data);
+        Assert.Equal(11, plan21.Index);
+
+        // After the generic 1-10 completion, the profile is Level=11 and AdventureFinished=false.
+        // GravePlacementRules consumes finishedAdventure as 0 for that profile.
+        var finishesAfter110 = data.GetLevel(10).Definition.Completion?.FinishesAdventure == true;
+        Assert.False(finishesAfter110);
+        var seed = GravePlacementRules.LevelRandSeed(boardSeed, plan21.Index, 0, finishesAfter110 ? 1 : 0);
+        Assert.Equal(20261224u, seed);
+        var placed = GravePlacementRules.Place(plan21.Graves, plan21.Rows, new Mt19937(seed), new Mt19937(boardSeed));
+        Assert.Equal(new[] { (6, 3), (7, 4), (8, 1), (8, 4) }, placed.Select(grave => (grave.Column, grave.Row)).ToArray());
+
+        // Sensitivity: the stale 1-10 flag used to add 101 to the level seed and moved every row.
+        var staleSeed = GravePlacementRules.LevelRandSeed(boardSeed, plan21.Index, 0, 1);
+        Assert.Equal(20261325u, staleSeed);
+        var stalePlaced = GravePlacementRules.Place(plan21.Graves, plan21.Rows, new Mt19937(staleSeed), new Mt19937(boardSeed));
+        Assert.Equal(new[] { (6, 0), (7, 0), (8, 4), (8, 0) }, stalePlaced.Select(grave => (grave.Column, grave.Row)).ToArray());
     }
 
     [Fact]

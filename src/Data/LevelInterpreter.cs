@@ -153,8 +153,14 @@ public sealed class LevelPlan
 
     public int StartingSun { get; init; }
 
-    /// <summary>已解析的天空阳光开关：数据显式覆盖优先，否则仅 night 关闭。</summary>
+    /// <summary>已解析的天降生成开关：数据显式覆盖优先，否则由 StageIsNight 推导（night/fog 关闭）。</summary>
     public bool SkySunEnabled { get; init; } = true;
+
+    /// <summary>
+    /// 已解析的初始天空阳光倒计时抽取开关。与运行时是否实际生成天降（UsesSkySun）分离：
+    /// day/pool/roof 默认仍抽（含白天 conveyor/bowling）；night/fog 默认不抽。
+    /// </summary>
+    public bool RollsInitialSkySun { get; init; } = true;
 
     public CardSelectionMode CardSelection { get; init; }
     public IReadOnlyList<PlannedCard> Cards { get; init; } = Array.Empty<PlannedCard>();
@@ -324,6 +330,14 @@ public static class LevelInterpreter
                 "whackAZombie is only valid when minigameMode=whack_a_zombie");
         }
 
+        // Original Board::Initialize only skips the initial 425 + Rand(276) draw on
+        // StageIsNight backgrounds (local asm skips background ids {1,3,5,6,8} =
+        // night, fog, boss, mushroom garden, zombiquarium). Conveyor/bowling modes
+        // still draw on non-night stages; actual sky-sun spawning is a separate gate.
+        var stageIsNight = terrain is TerrainKind.Night or TerrainKind.Fog;
+        var skySunEnabled = definition.SkySunEnabled ?? !stageIsNight;
+        var rollsInitialSkySun = definition.RollInitialSkySun ?? (!stageIsNight || skySunEnabled);
+
         return new LevelPlan
         {
             Definition = definition,
@@ -339,7 +353,8 @@ public static class LevelInterpreter
             Graves = ResolveGraves(definition),
             GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
             StartingSun = definition.StartingSun,
-            SkySunEnabled = definition.SkySunEnabled ?? terrain != TerrainKind.Night,
+            SkySunEnabled = skySunEnabled,
+            RollsInitialSkySun = rollsInitialSkySun,
             CardSelection = selectionMode,
             Cards = cards,
             IsMinigame = definition.IsMinigame,

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "index": 50,
   "id": "5-10",
   "area": 5,
@@ -549,5 +549,8 @@
   "presentation": {
     "gameOverArt": "gameover_1_2.png",
     "showShovel": true
+  },
+  "completion": {
+    "finishesAdventure": true
   }
 }

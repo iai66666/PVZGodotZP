@@ -52,10 +52,20 @@ public sealed class LevelDefinition
     [JsonRequired] public int StartingSun { get; set; }
 
     /// <summary>
-    /// 通用天空阳光开关。null = 由地形推导（仅 night 关闭，其余开启）；
-    /// true/false = 数据显式覆盖。关闭时运行时不初始化/倒计时/抽取天空阳光 RNG。
+    /// 通用天降阳光开关：控制运行时是否实际倒计时并生成天空阳光。
+    /// null = 由地形推导（StageIsNight：仅 night/fog 关闭，其余 day/pool/roof 开启）；
+    /// true/false = 数据显式覆盖。传送带/保龄球/Whack 等模式即使此开关为 true 也可不生成天降。
+    /// 本字段不单独决定 Board::Initialize 是否抽取初始倒计时 RNG，那由 RollInitialSkySun 控制。
     /// </summary>
     public bool? SkySunEnabled { get; set; }
+
+    /// <summary>
+    /// 通用初始天空阳光倒计时 RNG 开关（Board::Initialize 的 425 + Rand(276)）。
+    /// null = 由地形与原版 StageIsNight 推导：day/pool/roof 抽；night/fog 不抽；
+    /// 另若显式 skySunEnabled=true 则默认也抽，使启用后的天降有合法首倒计时。
+    /// true/false = 数据显式覆盖。与实际是否生成天降（SkySunEnabled + 棋盘模式/传送带）独立。
+    /// </summary>
+    public bool? RollInitialSkySun { get; set; }
 
     [JsonRequired] public LevelSeedBankDefinition SeedBank { get; set; } = new();
 

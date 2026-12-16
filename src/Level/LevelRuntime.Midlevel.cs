@@ -184,6 +184,16 @@ public sealed partial class LevelRuntime
                 case "chooser":
                 case "skipintro":
                     break;
+                case "hammer":
+                    // r55: a whack_a_zombie hammer swing is a generic recorded input. X/Y are
+                    // the raw pointer position passed to HammerAt; AtTick + list order are the
+                    // execution time and order. Reject corrupt coordinates before replay.
+                    if (!float.IsFinite(action.X) || !float.IsFinite(action.Y))
+                    {
+                        error = $"resume hammer action has a non-finite position ({action.X},{action.Y})";
+                        return false;
+                    }
+                    break;
                 default:
                     error = $"unknown resume action '{action.Kind}'";
                     return false;
@@ -459,6 +469,19 @@ public sealed partial class LevelRuntime
                     ok = Phase == LevelPhase.Intro;
                     if (ok) SkipIntro();
                     break;
+                case "hammer":
+                {
+                    // r55: MouseDownWhackAZombie is an input like any other: re-run the exact
+                    // same HammerAt path (hit test, helmet/kill, DieWithLoot, DropLootPiece RNG,
+                    // loot suns, cues/events, cursor clear) at this tick in recorded order.
+                    // HammerAt returns false for a miss as well as for a refused click, so
+                    // require the accepted-swing counter to advance: misses are valid replays
+                    // (they consumed the swing clock/cue), refused clicks are not.
+                    var swingsBefore = _whackSwingCount;
+                    HammerAt(new Vector2(action.X, action.Y));
+                    ok = _whackSwingCount == swingsBefore + 1;
+                    break;
+                }
                 default:
                     ok = false;
                     break;

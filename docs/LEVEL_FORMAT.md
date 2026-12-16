@@ -61,6 +61,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `displayName` | string | 空 | 显示名；空 = 使用 `id` |
 | `terrain` | object | 必填 | 地形与行（§5） |
 | `startingSun` | int | 必填 | 初始阳光（0..9999） |
+| `skySunEnabled` | bool? | 由地形 | 是否实际倒计时并生成天降阳光；`null` = `StageIsNight`（night/fog）关闭，day/pool/roof 开启。传送带/保龄球/Whack 模式即使为 `true` 也不生成天降；不决定初始化是否抽 RNG |
+| `rollInitialSkySun` | bool? | 由地形 | `Board::Initialize` 是否抽一次初始天降倒计时 `425+Rand(276)`；`null` = day/pool/roof 抽、night/fog 不抽（显式 `skySunEnabled:true` 时也抽）。与实际是否生成天降独立，非夜 conveyor/bowling 仍抽 |
 | `seedBank` | object | 必填 | 开局卡槽（§6） |
 | `allowedZombies` | string[] | `[]` | 本关允许的僵尸 id；点数模式的抽怪池 |
 | `waves` | object | 必填 | 波次规则（§7） |
@@ -284,7 +286,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `finishesAdventure` | bool | `false` | 通关本关是否完成一轮冒险（原版 `LawnApp::UpdatePlayerProfileForFinishingLevel` 的 `mFinishedAdventure++`） |
 
 - 通用数据字段，代码不按关卡 id 分支；缺省 `completion: null` 的关卡结算行为不变（只写 `Level` / `Unlocks`）。
-- `PersistLevelCompletion` 在 `Won` 结算时若 `completion.finishesAdventure=true`，在 `UserProfileStore.Save(profile)` 前把 `profile.AdventureFinished` 置为 `true`（与 `Level` / `Unlocks` 同一次原子落盘）；1-10 是当前唯一启用该字段的关卡。
+- `PersistLevelCompletion` 在 `Won` 结算时若 `completion.finishesAdventure=true`，在 `UserProfileStore.Save(profile)` 前把 `profile.AdventureFinished` 置为 `true`（与 `Level` / `Unlocks` 同一次原子落盘）；当前唯一启用该字段的是终关 5-10（序号 50）；1-10 通关只把 Level 推进到 11，不置 AdventureFinished。5-10 为携带 completion 升为 v3（其余旧关不改）。
 - 读取方策略不变：`SeedChooserPolicy` 默认仍为产品规则 `unlock-count`（候选池仍是 `PEASHOOTER ∪ Unlocks` 中的有效植物），`RetailSeedsAvailable` 在 `AdventureFinished=true` 时按原版返回 49；仅显式选择 `first-time` 时，已通关档重玩低关也进入选卡。`SelectorMenuScreen` 的完成态/模式锁读取 `AdventureFinished`。
 - schema v2 文件携带 `completion` 会被 `LevelValidator` 以 `$.completion: completion requires schemaVersion >= 3` 拒绝；`completion` 内的未知子字段由严格 JSON（`JsonUnmappedMemberHandling.Disallow`）拒绝。
 

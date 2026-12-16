@@ -460,6 +460,13 @@ public sealed partial class LevelRuntime
     {
         if (!WhackAZombieActive || Phase != LevelPhase.Battle || _houseEntryActive || _levelAwardActive)
             return false;
+        // r55: resume records this accepted swing as a generic data action (kind "hammer",
+        // raw pointer X/Y, AtTick = this tick, list position = execution order among all other
+        // recorded actions of the same tick). It is logged before any swing state, cue, hit
+        // test, kill or loot RNG runs, and for misses/helmet hits too: those still advance the
+        // swing clock and consume the shared audio RNG. LogResumeAction is a no-op while
+        // replaying, so ReplayMidlevelSnapshot re-executes the swing without duplicating it.
+        LogResumeAction("hammer", x: screenPoint.X, y: screenPoint.Y);
         var cfg = Plan.WhackAZombie!;
         _whackSwingCount++;
         _whackSwingAge = 0;

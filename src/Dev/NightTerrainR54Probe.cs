@@ -191,6 +191,7 @@ public partial class NightTerrainR54Probe : Node
             var plan = LevelInterpreter.Interpret(definition, data);
             Check($"plan {id} terrain=night", plan.Terrain == TerrainKind.Night, plan.Terrain.ToString());
             Check($"plan {id} skySun=false", !plan.SkySunEnabled);
+            Check($"plan {id} initialSkySunRoll=false", !plan.RollsInitialSkySun, $"roll={plan.RollsInitialSkySun}");
             if (id == "2-5")
             {
                 Check("plan 2-5 whack no graves", plan.Graves.Count == 0 && plan.GraveRevealTicks == 0,
@@ -234,7 +235,7 @@ public partial class NightTerrainR54Probe : Node
     {
         var (level, rt) = await BootAsync("2-1", 12);
         Check("2-1 boot intro", rt.Phase == LevelPhase.Intro && rt.TimelineTick == 0, $"phase={rt.Phase} tick={rt.TimelineTick}");
-        Check("2-1 UsesSkySun=false", !rt.UsesSkySun, $"planSkySun={rt.Plan.SkySunEnabled} planTerrain={rt.Plan.Terrain}");
+        Check("2-1 UsesSkySun=false and no initial sky roll", !rt.UsesSkySun && !rt.Plan.RollsInitialSkySun, $"planSkySun={rt.Plan.SkySunEnabled} planRoll={rt.Plan.RollsInitialSkySun} planTerrain={rt.Plan.Terrain}");
         Check("2-1 grave count 4 at init", rt.GraveCount == 4, $"graves={rt.GraveCount}");
         var sites = rt.Graves.ToList();
         Check("2-1 grave columns 6x1 7x1 8x2",
@@ -357,7 +358,10 @@ public partial class NightTerrainR54Probe : Node
         Check("2-10 reaches battle", rt.Phase == LevelPhase.Battle, $"phase={rt.Phase} guard={guard}");
         Check("2-10 battle=9380 all 13 graves risen", rt.BattleStartTick == 9380 && rt.GraveCount == 13 && rt.Graves.All(g => g.IsFullyRisen),
             $"start={rt.BattleStartTick} count={rt.GraveCount}");
-        Check("2-10 no sky sun RNG draw", !rt.UsesSkySun && rt.SkySunCountdown == 0 && rt.SkySunsFallen == 0);
+        var rng210 = Field<Mt19937>(rt, "_rng")!;
+        Check("2-10 no sky sun RNG draw", !rt.UsesSkySun && !rt.Plan.RollsInitialSkySun && rt.SkySunCountdown == 0 && rt.SkySunsFallen == 0 &&
+            hashBeforeBattle != 0 && rng210.StateHash() == hashBeforeBattle,
+            $"usesSkySun={rt.UsesSkySun} roll={rt.Plan.RollsInitialSkySun} countdown={rt.SkySunCountdown} before={hashBeforeBattle:X} after={rng210.StateHash():X}");
         await NextFrames(2);
         await CaptureAsync(level, "2-10_battle_night.png");
 

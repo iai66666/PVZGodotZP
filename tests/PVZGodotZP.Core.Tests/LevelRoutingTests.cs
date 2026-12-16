@@ -9,7 +9,7 @@ public class LevelRoutingTests
     private static GameData Data => GameDataLoader.LoadEmbedded();
 
     [Fact]
-    public void Baseline_FirstTwentyV3LevelsRoute_LegacyV2StaysPending()
+    public void Baseline_FirstTwentyAndFinal510Route_LegacyV2StaysPending()
     {
         var data = Data;
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(1).Definition, data));
@@ -36,7 +36,7 @@ public class LevelRoutingTests
             Assert.False(LevelSceneRoute.IsPendingMigration(level.Definition, data));
         }
 
-        for (var index = 21; index <= 50; index++)
+        for (var index = 21; index <= 49; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -46,6 +46,14 @@ public class LevelRoutingTests
             Assert.NotNull(reason);
             Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
         }
+
+        // 5-10 (ordinal 50) is bumped to v3 only to carry completion.finishesAdventure;
+        // the other legacy levels above stay v2 and unrouted.
+        var final = data.GetLevel(50);
+        Assert.Equal("5-10", final.Id);
+        Assert.Equal(3, final.Definition.SchemaVersion);
+        Assert.True(LevelSceneRoute.IsImplemented(final.Definition, data), "v3 final level 5-10 must route");
+        Assert.False(LevelSceneRoute.IsPendingMigration(final.Definition, data));
 
         Assert.False(LevelSceneRoute.IsImplemented("no-such-level", data));
         Assert.False(LevelSceneRoute.IsImplemented((LevelDefinition?)null, data));

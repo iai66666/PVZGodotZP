@@ -175,6 +175,7 @@ public partial class LevelScene : Control
     // EntityRoot z=5; this layer is its child at local z=29 -> effective 34: above the
     // row-2 walk-in zombie (5+21=26) and below row-3 actors (5+30=35). The bottom
     // interior overlay is drawn by StageLayer after the background/sod (see DrawStage).
+    // Both overlays are selected by terrain through HouseGameOverArtFor (day / night).
     private LevelDrawLayer _houseDoorTopLayer = null!;
     // Source render layer 306000 = above zombie 303000 / projectile 305000 and below
     // HUD 700000. Godot top-level z=49: entity actors reach 5+row*10+1 (max 47),
@@ -1211,7 +1212,7 @@ public partial class LevelScene : Control
     private void UpdateHouseEntryZombie()
     {
         var doorScene = (_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
-                        _plan.Terrain == TerrainKind.Day;
+                        HouseGameOverArtFor(_plan.Terrain) != null;
         if (_houseDoorTopLayer != null)
         {
             _houseDoorTopLayer.Visible = doorScene;
@@ -1316,15 +1317,35 @@ public partial class LevelScene : Control
         return (x, frame, cursor);
     }
 
-    /// <summary>Board::DrawHouseDoorTop (day): IMAGE_BACKGROUND1_GAMEOVER_MASK at (-130,202).</summary>
+    // Board::DrawHouseDoorBottom / DrawHouseDoorTop (GOTY Board.cpp 6686-6707) choose a
+    // separate interior overlay and exit mask per background type. Positions are board-local;
+    // the stage shift is applied by StageLayer / EntityRoot like the original board widget.
+    private readonly record struct HouseGameOverArt(
+        string InteriorOverlay, Vector2 InteriorPosition, string Mask, Vector2 MaskPosition);
+
+    /// <summary>Background-type door art for WalkIntoHouse / ZombiesWon; null = no art for that terrain.</summary>
+    private static HouseGameOverArt? HouseGameOverArtFor(TerrainKind terrain) => terrain switch
+    {
+        // BACKGROUND_1_DAY: interior overlay (-126,225), mask (-130,202).
+        TerrainKind.Day => new HouseGameOverArt(
+            "background1_gameover_interior_overlay.png", new Vector2(-126f, 225f),
+            "background1_gameover_mask.png", new Vector2(-130f, 202f)),
+        // BACKGROUND_2_NIGHT: interior overlay (-125,196), mask (-128,207).
+        TerrainKind.Night => new HouseGameOverArt(
+            "background2_gameover_interior_overlay.png", new Vector2(-125f, 196f),
+            "background2_gameover_mask.png", new Vector2(-128f, 207f)),
+        _ => null,
+    };
+
+    /// <summary>Board::DrawHouseDoorTop: masks the zombie exiting into the house, by background type.</summary>
     private void DrawHouseDoorTop(CanvasItem canvas)
     {
         if (!(_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) ||
-            _plan.Terrain != TerrainKind.Day)
+            HouseGameOverArtFor(_plan.Terrain) is not { } art)
             return;
-        var mask = _assets.Texture("background1_gameover_mask.png");
+        var mask = _assets.Texture(art.Mask);
         if (mask != null)
-            canvas.DrawTexture(mask, new Vector2(-130f, 202f));
+            canvas.DrawTexture(mask, art.MaskPosition);
     }
 
     /// <summary>
@@ -2977,14 +2998,16 @@ public partial class LevelScene : Control
         }
 
         // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
-        // the background/sod. Day lawn uses the original mask overlay at (-126,225);
-        // zombies then draw over it and RENDER_ITEM_DOOR_MASK (z=34) covers their exit.
+        // the background/sod. The interior overlay is chosen by background type (day at
+        // (-126,225), night at (-125,196)); zombies then draw over it and the top mask
+        // (RENDER_ITEM_DOOR_MASK, z=34) covers their exit.
         if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
-            _plan.Terrain == TerrainKind.Day)
+            HouseGameOverArtFor(_plan.Terrain) is { } houseArt)
         {
-            var doorBottom = _assets.Texture("background1_gameover_interior_overlay.png");
+            var doorBottom = _assets.Texture(houseArt.InteriorOverlay);
             if (doorBottom != null)
-                canvas.DrawTexture(doorBottom, new Vector2(-126f - camera, 225f));
+                canvas.DrawTexture(doorBottom,
+                    new Vector2(houseArt.InteriorPosition.X - camera, houseArt.InteriorPosition.Y));
         }
     }
 
