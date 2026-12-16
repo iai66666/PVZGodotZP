@@ -12,9 +12,11 @@ public readonly record struct ProjectileVisual(Texture2D? Texture, Color Tint, s
 /// <summary>
 /// Generic ProjectileDefinition -> draw data resolver. No projectile or level id switches:
 /// every entry's Image/Tint fields are consumed (PEA → ProjectilePea.png,
-/// SNOW_PEA → ProjectileSnowPea.png, any future definition automatically).
-/// Definitions without an Image (e.g. PUFF, which is reanim-driven) keep the legacy
-/// fallback texture until their own animated draw path is implemented.
+/// SNOW_PEA → ProjectileSnowPea.png, PUFF → particles/PuffShroom_puff1.png, any future
+/// definition automatically). The level layer asks the live BattleProjectile subclass for
+/// its placement (ResolveDraw): Puff uses the static puff1 centered at (X+16,Y+13.5) with
+/// scale linear(age 0..30,.3→1), not a reanim and not the pea fallback.
+/// Definitions that declare no Image (unknown/custom) keep the legacy fallback texture.
 /// </summary>
 public sealed class ProjectileVisualCatalog
 {

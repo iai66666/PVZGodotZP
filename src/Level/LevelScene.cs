@@ -201,6 +201,7 @@ public partial class LevelScene : Control
     private LevelDrawLayer _awardScreenFadeLayer = null!;
     private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
+    private ParticleStateLayer? _projectileTrailLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
     private Node2D _pauseZombieLayer = null!;
@@ -556,6 +557,16 @@ public partial class LevelScene : Control
             Source = () => _runtime.PlantingParticles.RenderItems,
         };
         _entityRoot.AddChild(_plantingParticleLayer);
+        // r60 Puff projectile trail (PARTICLE_PUFFSHROOM_TRAIL): runtime-owned
+        // ParticleEffectState systems, drawn at the original RENDER_LAYER_TOP board order.
+        _projectileTrailLayer = new ParticleStateLayer
+        {
+            Name = "ProjectileTrailParticles",
+            ZIndex = 45,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.ProjectileTrails,
+        };
+        _entityRoot.AddChild(_projectileTrailLayer);
         // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
         // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
         // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
@@ -1789,34 +1800,25 @@ public partial class LevelScene : Control
     }
 
     /// <summary>
-    /// PlantDrawHeightOffset(board=null, plant=null, seed, -1, -1) for the cursor preview.
-    /// Only the special-cased seed types add an offset; P_01 Peashooter is 0.
+    /// PlantDrawHeightOffset(board=null, plant=null, seed, -1, -1): static data from
+    /// ActorDefinition.PlantDrawHeightOffset (actors.json plantDrawHeightOffsetY). r60 removes
+    /// the per-seed production switch: original mX/mY is GridToPixelX/Y and this offset only
+    /// shifts the drawn pose. Unknown/non-actor cards contribute 0.
     /// </summary>
-    private static float PlantCursorHeightOffset(string seedId)
+    private float PlantCursorHeightOffset(string actorId)
     {
-        var key = seedId.Replace("SEED_", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
-        return key switch
-        {
-            "FLOWERPOT" => 26f,
-            "LILYPAD" => 25f,
-            "STARFRUIT" => 10f,
-            "TANGLEKELP" => 24f,
-            "SEASHROOM" => 28f,
-            "INSTANT_COFFEE" => -20f,
-            "PUMPKINSHELL" => 15f,
-            "PUFFSHROOM" => 5f,
-            "SCAREDYSHROOM" => -14f,
-            "GRAVEBUSTER" => -40f,
-            _ => 0f,
-        };
+        _actorCatalog ??= ActorCatalog.LoadEmbedded();
+        return ActorId.TryParse(actorId, out var key) && _actorCatalog.TryGet(key, out var definition)
+            ? definition.PlantDrawHeightOffset
+            : 0f;
     }
 
     /// <summary>CursorObject::Draw CURSOR_TYPE_PLANT_FROM_BANK offsets for DrawSeedType.</summary>
-    private static Vector2 PlantCursorDrawOffset(string seedId)
+    private static Vector2 PlantCursorDrawOffset(string seedId, float plantHeightOffset)
     {
         var key = seedId.Replace("SEED_", string.Empty, StringComparison.OrdinalIgnoreCase).ToUpperInvariant();
         var offsetX = -10f;
-        var offsetY = PlantCursorHeightOffset(seedId) - 10f;
+        var offsetY = plantHeightOffset - 10f;
         if (key is "GRAVEBUSTER" or "KERNELPULT" or "COBCANNON" or "MELONPULT" or "WINTERMELON")
             offsetY += 30f;
         offsetY -= 15f;
@@ -1875,7 +1877,8 @@ public partial class LevelScene : Control
         // (-10, heightOffset - 25 [+30 flying]) in the original 800x600 board space.
         // Use the CardCatalog id directly: non-Actor cards (EXPLODE_O_NUT) are not in plants.json.
         var seedKey = identity.Id;
-        var drawOffset = PlantCursorDrawOffset(seedKey);
+        var plantHeightOffset = PlantCursorHeightOffset(card.ActorId);
+        var drawOffset = PlantCursorDrawOffset(seedKey, plantHeightOffset);
         _plantCursorGhost.SetPosePosition(mouse + new Vector2(-25f, -35f) + drawOffset);
         _plantCursorGhost.Visible = true;
 
@@ -1891,13 +1894,13 @@ public partial class LevelScene : Control
         }
         if (gridX >= 0 && gridY >= 0 && _runtime.CanPlantSelectedAt(gridX, gridY))
         {
-            // CursorPreview::Update uses GridToPixelX/Y; our runtime spawns the real plant
-            // at rowY-3 (ActorSceneBridge alignment), so the preview uses the same spawn
-            // origin to be pixel-identical with the plant that appears on click. Go through
-            // SetPosePosition so the cached-frame origin delta (P_05: cacheOrigin 32,32 minus
-            // the 20 px cache padding = +12,+12 at scale .8) matches ActorSprite.Position.
+            // CursorPreview::Update uses GridToPixelX/Y (original mY=rowY, r60) and Draw
+            // applies PlantDrawHeightOffset(board=null, plant=null, seed): both the live
+            // ActorSprite and this cached pose therefore sit at rowY+plantHeightOffset.
+            // Go through SetPosePosition so the cached-frame origin delta (P_05: cacheOrigin
+            // 32,32 minus the 20 px cache padding = +12,+12 at scale .8) matches ActorSprite.
             var cell = new Vector2(BoardGeometry.GridToPixelX(gridX),
-                BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) - 3f);
+                BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) + plantHeightOffset);
             _plantGridPreview.SetPosePosition(cell);
             _plantGridPreview.Visible = true;
         }
@@ -7183,7 +7186,7 @@ public partial class LevelScene : Control
             _plantCursorGhost.Head?.CurrentAnimation?.Name == "anim_head_idle");
         Check("planting preview shows the translucent plant on a free playable cell",
             _plantGridPreview != null && _plantGridPreview.Visible &&
-            _plantGridPreview.Position == new Vector2(360f, 280f - 3f) &&
+            _plantGridPreview.Position == new Vector2(360f, 280f) &&
             Math.Abs(_plantGridPreview.Tint.A - 100f / 255f) < 0.001f &&
             _runtime.CanPlantSelectedAt(4, 2) && !_runtime.CanPlantSelectedAt(1, 2));
         UpdatePlantCursorPreview(new Vector2(160f, 330f));
@@ -9035,8 +9038,14 @@ public partial class LevelProjectileLayer : Node2D
             var texture = visual?.Texture ?? Texture;
             var tint = visual?.Tint ?? Colors.White;
             if (texture != null)
-                DrawTextureRect(texture, new Rect2(projectile.X, projectile.Y, texture.GetWidth(),
-                    texture.GetHeight()), false, tint);
+            {
+                // r60: the projectile subclass owns its draw placement. Pea/Snow: top-left at
+                // (X,Y) native size. Puff: static puff1 centered at (X+16,Y+13.5), scaled
+                // linearly from .3 to 1 over ages 0..30 (Projectile::Draw PUFF branch).
+                var frame = projectile.ResolveDraw(texture.GetWidth(), texture.GetHeight());
+                DrawTextureRectRegion(texture, new Rect2(frame.X, frame.Y, frame.Width, frame.Height),
+                    new Rect2(0f, 0f, texture.GetWidth(), texture.GetHeight()), tint);
+            }
             else
                 DrawCircle(new Vector2(projectile.X, projectile.Y), 8f, new Color(0.55f, 0.9f, 0.2f));
             LastDrawnCount++;

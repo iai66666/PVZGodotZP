@@ -90,9 +90,12 @@ public partial class SnowPeaR40Probe : Node2D
             snow.Image == "images/ProjectileSnowPea.png" && snow.Tint == "#FFFFFFFF" && snow.Image != pea.Image);
         Check("SNOW_PEA data: 1000 ticks, speed x0.4, chillCue=frozen",
             snow.ChillTicks == 1000 && MathF.Abs(snow.ChillSpeedFactor - 0.4f) < 0.0001f && snow.ChillCue == "frozen");
-        Check("PEA/PUFF unchanged images + single fire cues; Snow Pea fires throw + sparkles",
+        // r60 source-b §2.2: Puff fire = FOLEY_THROW then FOLEY_PUFF; its image is the static
+        // 32x27 particles/PuffShroom_puff1.png (no longer a Pea fallback).
+        Check("PEA fire cue; Snow Pea throw + sparkles; Puff now throw + puff and own puff1 image",
             pea.Image == "images/ProjectilePea.png" && pea.FireCues.SequenceEqual(new[] { "shoot" }) &&
-            puff.FireCues.SequenceEqual(new[] { "puff" }) &&
+            puff.FireCues.SequenceEqual(new[] { "shoot", "puff" }) &&
+            puff.Image == "particles/PuffShroom_puff1.png" && puff.Motion == ProjectileMotionKind.Puff &&
             snow.FireCues.SequenceEqual(new[] { "shoot", "snow_pea_sparkles" }));
 
         var fallback = assets.Texture("ProjectilePea.png");
@@ -111,8 +114,10 @@ public partial class SnowPeaR40Probe : Node2D
         Check("resolver: Snow Pea and Pea are distinct texture pixels (not the same green pea)",
             snowVisual.Texture != null && peaVisual.Texture != null &&
             !snowVisual.Texture.GetImage().GetData().SequenceEqual(peaVisual.Texture.GetImage().GetData()));
-        Check("resolver: PUFF (no image) keeps legacy fallback texture",
-            puffVisual.UsesFallbackTexture && ReferenceEquals(puffVisual.Texture, fallback));
+        Check("resolver: PUFF -> particles/PuffShroom_puff1.png 32x27, not fallback / not the pea texture",
+            !puffVisual.UsesFallbackTexture && puffVisual.ImageFile == "particles/PuffShroom_puff1.png" &&
+            puffVisual.Texture != null && puffVisual.Texture.GetWidth() == 32 && puffVisual.Texture.GetHeight() == 27 &&
+            !ReferenceEquals(puffVisual.Texture, fallback) && !ReferenceEquals(puffVisual.Texture, peaVisual.Texture));
         Check("resolver caches each projectile id", ReferenceEquals(visuals.Resolve("SNOW_PEA").Texture, snowVisual.Texture));
 
         var snowPath = System.IO.Path.Combine(assets.AssetRoot, "images", "ProjectileSnowPea.png");
@@ -224,8 +229,9 @@ public partial class SnowPeaR40Probe : Node2D
         var visuals = new ProjectileVisualCatalog(catalog, assets.Texture, assets.Texture("ProjectilePea.png"));
         var projectiles = new List<BattleProjectile>
         {
-            new(1, "PEA", 0f, 0f, 0, 0f, 20),
-            new(2, "SNOW_PEA", 0f, 55f, 0, 0f, 20),
+            // r60: BattleProjectile is now the abstract class hierarchy in Actors.
+            BattleProjectile.Create(1, catalog.GetProjectile("PEA"), 0f, 0f, 0, 0f, 20, 0f, false, DamageRangeFlags.Ground),
+            BattleProjectile.Create(2, catalog.GetProjectile("SNOW_PEA"), 0f, 55f, 0, 0f, 20, 0f, false, DamageRangeFlags.Ground),
         };
         var projectileLayer = new LevelProjectileLayer
         {

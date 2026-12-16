@@ -79,7 +79,12 @@ public readonly record struct ActorProjectileRequest(
     int ChillTicks = 0,
     float ChillSpeedFactor = 1f,
     int MaxAgeTicks = 0,
-    string ChillCue = "");
+    string ChillCue = "",
+    // r60: ProjectileDefinition.RangeFlags (original Projectile::mDamageRangeFlags).
+    // UpdateProjectiles filters targets with CombatEligibility.EffectedByDamage.
+    DamageRangeFlags RangeFlags = DamageRangeFlags.Ground,
+    // r60: the full definition (Motion/TrailParticle/Image/...); null for legacy manual requests.
+    ProjectileDefinition? Definition = null);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 
@@ -94,7 +99,8 @@ public interface IActorSceneHost
     void PlayCue(string cue);
     int NextRandom(int maxExclusive);
     void SpawnSun(int value, float worldX, float worldY);
-    /// <summary>Coin::COIN_MOTION_FROM_PLANT sun: centre/velocity/ground target/initial scale after the host's Rand draws.</summary>
+    /// <summary>Coin::COIN_MOTION_FROM_PLANT sun: centre/velocity/ground target after the host's Rand draws.
+    /// startScale is the pre-value-ratio CoinInitialize mScale (0.4); LevelRuntime multiplies it by SunScaleForValue(value).</summary>
     void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY, float groundY, float startScale);
 }
 
@@ -131,11 +137,17 @@ public readonly record struct ActorSnapshot(
     /// <summary>r54 Hypno-shroom: player attacks/targeting ignore this zombie and it fights other zombies.</summary>
     bool MindControlled = false,
     /// <summary>r54 Ice-shroom frozen countdown (mIceTrapCounter) &gt; 0 while frozen.</summary>
-    int IceTrapTicks = 0)
+    int IceTrapTicks = 0,
+    /// <summary>r60: live ActorPhase for EffectedByDamage reach filtering (Vaulting =
+    /// PHASE_POLEVAULTER_IN_VAULT: only DamageRangeFlags.OffGround attacks may hit it).</summary>
+    ActorPhase Phase = ActorPhase.Idle)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
     public bool Frozen => IceTrapTicks > 0;
+    /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
+    public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
+        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags);
 }
 
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
@@ -156,6 +168,13 @@ public interface IActorCombatBridge
     /// ApplyDamageToActor(handle, 1800, DamageKind.Normal) for an unarmored target).
     /// </summary>
     int ApplyHelmetOnlyDamage(int handle, int damage);
+    /// <summary>
+    /// Shield-only hit (Zombie::TakeShieldDamage, e.g. Wall-nut Bowling 400 on a non-door
+    /// shield): subtract up to damage from ShieldHealth only and discard all overflow. Body
+    /// and helmet are never touched and the zombie is never killed by the overflow. Returns
+    /// the shield HP actually absorbed; 0 means no valid target or no living shield.
+    /// </summary>
+    int ApplyShieldOnlyDamage(int handle, int damage);
     /// <summary>
     /// Immediate Zombie::DieWithLoot removal (no corpse/death clip). Used by generic instant
     /// kills such as Chomper and the whack_a_zombie hammer. Returns true when the actor died.

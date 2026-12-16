@@ -296,7 +296,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
         foreach (var plant in _data.Plants)
         {
             var x = BoardGeometry.GridToPixelX(plant.GridX);
-            var y = BoardGeometry.GridToPixelY(0, plant.GridY, _terrainKind) - 3f;
+            // r60: PlantInitialize mPos uses original mY=rowY (no Godot rowY-3 origin shift).
+            var y = BoardGeometry.GridToPixelY(0, plant.GridY, _terrainKind);
             var handle = _bridge.Spawn(new ActorSpawnRequest(plant.ActorId, x, y, plant.GridY, true, false,
                 string.Empty, Array.Empty<string>()));
             if (handle.Id == 0)
@@ -400,20 +401,20 @@ public partial class Intro10Scene : Control, IActorSceneHost
         for (var i = _projectiles.Count - 1; i >= 0; i--)
         {
             var projectile = _projectiles[i];
-            var x = projectile.X + projectile.VelocityX;
-            if (x > 900f || x < -80f)
+            // r60: the diorama uses the same BattleProjectile class hierarchy as the battle.
+            projectile.AdvanceMotion();
+            if (projectile.ExpiredAfterMotion())
             {
                 _projectiles.RemoveAt(i);
                 continue;
             }
 
-            var peaFamily = ProjectileCollision.IsPeaFamily(projectile.ProjectileId);
             ActorSnapshot? hit = null;
             foreach (var snapshot in _bridge.SnapshotActors())
             {
                 if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
                     continue;
-                if (!ProjectileCollision.OverlapsZombieBody(x, snapshot.X, peaFamily))
+                if (!projectile.OverlapsZombieBody(snapshot.X))
                     continue;
                 if (hit is { } previous && snapshot.X >= previous.X)
                     continue;
@@ -426,8 +427,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
                 _projectiles.RemoveAt(i);
                 continue;
             }
-            var shadowY = ProjectileShadow.StepShadowY(projectile.ShadowY, projectile.X, x, projectile.Row, _terrainKind);
-            _projectiles[i] = projectile with { X = x, ShadowY = shadowY };
+            projectile.AfterSurvivingTick(_terrainKind);
         }
     }
 
@@ -441,12 +441,9 @@ public partial class Intro10Scene : Control, IActorSceneHost
         _projectileShadowItems.Clear();
         foreach (var projectile in _projectiles)
         {
-            if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY,
-                    projectile.Row, _terrainKind, projectile.ShadowOnHighGround, out var anchor))
+            if (!projectile.TryGroundShadowAnchor(_terrainKind, out var anchor))
                 continue;
-            var kind = string.Equals(projectile.ProjectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase)
-                ? GroundShadowKind.SnowPea
-                : GroundShadowKind.Pea;
+            var kind = projectile is SnowPeaProjectile ? GroundShadowKind.SnowPea : GroundShadowKind.Pea;
             _projectileShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX,
                 anchor.ScaleY, kind, anchor.CelCol));
         }
@@ -567,8 +564,13 @@ public partial class Intro10Scene : Control, IActorSceneHost
     {
         var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, _terrainKind);
         var highGround = ProjectileShadow.IsHighGround(_terrainKind, request.X, request.Row);
-        _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, highGround));
+        var definition = request.Definition;
+        if (definition is null && ActorCatalog.LoadEmbedded().TryGetProjectile(request.ProjectileId, out var known))
+            definition = known;
+        if (definition is null)
+            return;
+        _projectiles.Add(BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
+            request.Row, request.VelocityX, request.Damage, shadowY, highGround, request.RangeFlags));
         _shotsFired++;
     }
 
@@ -673,7 +675,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
             $"active={_bridge.ActiveCount} handles={_preludeHandles.Count} requests={_bridge.SpawnRequests.Count}");
         var plantRequestsOk = _data.Plants.All(p => _bridge.SpawnRequests.Any(r =>
             r.ActorId == "P_01" && r.Row == p.GridY && Mathf.IsEqualApprox(r.WorldX, BoardGeometry.GridToPixelX(p.GridX)) &&
-            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, p.GridY, _terrainKind) - 3f)));
+            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, p.GridY, _terrainKind))));
         var zombieRequestsOk = _data.Zombies.All(z => _bridge.SpawnRequests.Any(r =>
             r.ActorId == "Z_01" && r.Row == z.Row && Mathf.IsEqualApprox(r.WorldX, z.X) &&
             Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, z.Row, _terrainKind) - 40f)));

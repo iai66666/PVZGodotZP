@@ -43,6 +43,7 @@ public abstract partial class ActorSprite : Node2D
     private float _bodySpeed = 1f;
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
+    private float _drawHeightOffsetY;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
 
     public ReanimPlayer? Body { get; private set; }
@@ -80,7 +81,8 @@ public abstract partial class ActorSprite : Node2D
         ShadowDefinition? shadow = null,
         ArmorAppearanceDefinition? armorAppearance = null,
         Vector2 visualRootOffset = default,
-        bool stageIsNight = false)
+        bool stageIsNight = false,
+        float drawHeightOffsetY = 0f)
     {
         _visual = visual;
         _appearance = appearance;
@@ -89,11 +91,15 @@ public abstract partial class ActorSprite : Node2D
         _shadowSpec = shadow;
         _stageIsNight = stageIsNight;
         _attachmentTrack = attachment?.Track ?? string.Empty;
-        // Actor stays at the logical mPos (State.X/Y), so every visible layer is anchored
-        // at that state plus the data-driven visual-root offset (r42: zombies carry
-        // (15,-8) = Zombie::UpdateReanim's body-overlay origin; plants carry 0). The
-        // reanim OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
-        _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X, visual.OffsetY + visualRootOffset.Y);
+        // The actor root is the logical mPos (State.X/Y). Plants live at original mY=rowY
+        // (r60); their static PlantDrawHeightOffset shifts only this body draw and the
+        // data shadow parameter, never State.Y, collision or shot origins. Zombies add
+        // their data-driven visual-root offset (r42/r60: Z_05 (9,-19), Z_08 (15,-24),
+        // others (15,-8) = Zombie::UpdateReanim's body-overlay origin). The reanim
+        // OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
+        _drawHeightOffsetY = drawHeightOffsetY;
+        _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X,
+            visual.OffsetY + visualRootOffset.Y + drawHeightOffsetY);
         Position = _basePosition;
         Scale = new Vector2(visual.ScaleX, visual.ScaleY);
 
@@ -133,7 +139,11 @@ public abstract partial class ActorSprite : Node2D
                                        ?? companionDefinition.FirstAnimation?.Name
                                        ?? "anim_all";
             Companion = CreatePlayer(companionDefinition, companionAnimation, "Companion");
-            Companion.ZIndex = companion.Behind ? -1 : 1;
+            // r60-layers: an attached companion belongs to its owner's render order. The old
+            // ±1 escaped the actor's slot (zombies share row*10+1 with every same-row zombie,
+            // so +1 painted over them and -1 fell down to the plant layer). Keep relative Z 0
+            // and use sibling order: a behind companion draws before Body, others after Head.
+            Companion.ZIndex = 0;
             // Original ZombieInitialize: aFlagReanim->PlayReanim("Zombie_flag", LOOP, 0, 15.0f).
             // ReanimPlayer advances by definition.Fps * Speed; store the ratio for the
             // explicit PlayReanim rate. Cursor advancement is driven once per 100 Hz tick
@@ -143,6 +153,8 @@ public abstract partial class ActorSprite : Node2D
             if (companion.ArmDropImage is { } imageSwap)
                 library.RegisterImageAlias(companionDefinition, imageSwap.ImageSymbol, imageSwap.ImageFile);
             AddChild(Companion);
+            if (companion.Behind)
+                MoveChild(Companion, 0);
         }
 
         if (isZombie)
@@ -193,17 +205,16 @@ public abstract partial class ActorSprite : Node2D
             Texture = texture,
             ZIndex = spec.ZIndex,
         };
-        // ShadowDefinition offsets are already actor-local top-lefts: the source anchors
-        // (Plant::DrawShadow relative to mX/mY) include the +3 for Godot's rowY-3 plant
-        // origin. Plant::DrawShadow also runs on unscaled Graphics, independent of the
-        // body reanim pose. ActorSprite may itself carry a scaled/offset body (P_05
-        // PotatoMine: 0.8 at +12,+12), so invert that parent transform here to keep the
-        // shadow raw 86x36 at actor+spec.Offset instead of inheriting the body scale and
-        // shrinking to 68.8x28.8. Body animations never affect this sibling node.
-        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
-        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
-        _shadow.Position = new Vector2((spec.OffsetX - Position.X) / parentScaleX,
-            (spec.OffsetY - Position.Y) / parentScaleY);
+        // ShadowDefinition.Offset is the source DrawShadow parameter relative to the actor
+        // root. For plants that is (mX+offsetX, mY+PlantDrawHeightOffset+offsetY); the
+        // height offset is already included in the data because Plant::DrawShadow runs on
+        // the same Graphics translation as the body. PvzpDrawImageCelCenterScaledF keeps
+        // the unscaled cel centre at param+(43,18) for every scale, so the drawn top-left
+        // is param+c*(1-scale). Plant::DrawShadow runs on unscaled Graphics, independent
+        // of the body reanim pose. ActorSprite may carry a scaled/offset body (P_05
+        // PotatoMine: 0.8 at +12,+12), so UpdateShadowTransform inverts that parent
+        // transform to keep the raw 86x36 cel at the source geometry. Body animations
+        // never affect this sibling node.
         AddChild(_shadow);
         ApplyShadowScale(1f);
         QueueRedraw();
@@ -211,7 +222,8 @@ public abstract partial class ActorSprite : Node2D
 
     /// <summary>
     /// Recompute the inverse-parent-compensated node scale from ShadowDefinition's base
-    /// ScaleX/Y and the uniform stage multiplier from data (stage-scale rows and base scale).
+    /// ScaleX/Y and the uniform stage multiplier from data (stage-scale rows and base scale),
+    /// then re-anchor the node using PvzpDrawImageCelCenterScaledF geometry.
     /// </summary>
     private void ApplyShadowScale(float stageFactor)
     {
@@ -222,7 +234,26 @@ public abstract partial class ActorSprite : Node2D
         var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
         _shadow.ShadowScale = new Vector2(spec.ScaleX * stageFactor / parentScaleX,
             spec.ScaleY * stageFactor / parentScaleY);
+        UpdateShadowTransform(parentScaleX, parentScaleY);
         _shadow.QueueRedraw();
+    }
+
+    /// <summary>
+    /// Place the ActorShadow node so its drawn top-left in actor-root space equals
+    /// ActorShadow.CenterScaledTopLeft(spec.Offset, celSize, sourceScale): the unscaled
+    /// source cel centre stays at spec.Offset+(43,18) for small/growing/big stages and the
+    /// halo expands around it. spec.Offset is the original DrawShadow parameter relative
+    /// to the actor root (plants: relative to mY=rowY, height offset included in the data).
+    /// </summary>
+    private void UpdateShadowTransform(float parentScaleX, float parentScaleY)
+    {
+        if (_shadow is null || _shadowSpec is not { } spec || _shadow.Texture is null)
+            return;
+        var sourceScale = new Vector2(spec.ScaleX * _shadowStageFactor, spec.ScaleY * _shadowStageFactor);
+        var textureSize = new Vector2(_shadow.Texture.GetWidth(), _shadow.Texture.GetHeight());
+        var topLeft = ActorShadow.CenterScaledTopLeft(new Vector2(spec.OffsetX, spec.OffsetY), textureSize, sourceScale);
+        _shadow.Position = new Vector2((topLeft.X - Position.X) / parentScaleX,
+            (topLeft.Y - Position.Y) / parentScaleY);
     }
 
     /// <summary>True when this actor built its shadow with the data-declared NightTexture.</summary>
@@ -283,6 +314,20 @@ public abstract partial class ActorSprite : Node2D
         Head?.SetColorOverride(tint, extraAdditiveColor);
         Companion?.SetColorOverride(tint, extraAdditiveColor);
     }
+
+    /// <summary>
+    /// Declares the armor layer's original RENDER_GROUP_SHIELD / RENDER_GROUP_OVER_SHIELD
+    /// tracks on the body reanim (Zombie::AttachShield 8818-8844). Only the body carries armor.
+    /// </summary>
+    public void ConfigureShieldGroups(IEnumerable<string>? shieldTracks, IEnumerable<string>? overShieldTracks) =>
+        Body?.SetShieldGroupTracks(shieldTracks, overShieldTracks);
+
+    /// <summary>
+    /// Shield-only flash tint/additive plus the recoil offset in reanim-local X. The body and
+    /// over-shield tracks keep the normal status colours set through SetColorOverride.
+    /// </summary>
+    public void SetShieldAppearance(Color tint, Color additiveColor, float offsetX) =>
+        Body?.SetShieldAppearance(tint, additiveColor, offsetX);
 
     public override void _Process(double delta)
     {
@@ -997,18 +1042,26 @@ public abstract partial class ActorSprite : Node2D
     {
         public bool HasTrack(string track) => player.HasTrack(track);
 
+        // Plant::GetPeaHeadOffset reads the raw reanim track translation; Plant::Fire adds
+        // (24,-33) on the logical mY without PlantDrawHeightOffset. The sprite carries that
+        // height offset for drawing only, so remove it from the actor-root muzzle basis.
+        private Vector2 SourceRootPosition =>
+            new(owner.Position.X, owner.Position.Y - owner._drawHeightOffsetY);
+
         public ActorPoint GetTrackPointLocal(string track, float offsetX, float offsetY)
         {
             var local = player.GetTrackPointLocal(track, new Vector2(offsetX, offsetY));
             var scaled = new Vector2(local.X * owner.Scale.X, local.Y * owner.Scale.Y);
-            return new ActorPoint(owner.Position.X + scaled.X, owner.Position.Y + scaled.Y);
+            var root = SourceRootPosition;
+            return new ActorPoint(root.X + scaled.X, root.Y + scaled.Y);
         }
 
         public ActorPoint GetTrackOriginLocal(string track)
         {
             var local = player.GetTrackPointLocal(track, Vector2.Zero);
             var scaled = new Vector2(local.X * owner.Scale.X, local.Y * owner.Scale.Y);
-            return new ActorPoint(owner.Position.X + scaled.X, owner.Position.Y + scaled.Y);
+            var root = SourceRootPosition;
+            return new ActorPoint(root.X + scaled.X, root.Y + scaled.Y);
         }
     }
 }

@@ -329,7 +329,7 @@ public partial class NightPlantsAR54Probe : Node
                 spawnScaredTarget && !bridge.TryGetZombieNearPoint(scaredyState, scaredyState.X, scaredyState.Y + 20f, 120f, 1, out _),
                 $"z=({szSnap.X},{szSnap.Y}) hp={szSnap.Health}");
             var shotsBeforeScaredy = scaredyState.ShotsFired;
-            var firstPuff = default(BattleProjectile);
+            BattleProjectile? firstPuff = null;
             var firstPuffObserved = false;
             var firstPuffTick = -1;
             for (var i = 0; i < 400 && !firstPuffObserved; i++)
@@ -344,9 +344,9 @@ public partial class NightPlantsAR54Probe : Node
             }
             // Bridge actor step spawns at (plantX+29, plantY+21); UpdateProjectiles in the same Step advances X by 3.33.
             Check("P_14 fires real PUFF at original origin mX+29,mY+21 (observed after same-tick projectile move +3.33)",
-                firstPuffObserved && firstPuff.ProjectileId == "PUFF" && firstPuff.Row == 3 && firstPuff.Damage == 20 &&
+                firstPuffObserved && firstPuff is not null && firstPuff.ProjectileId == "PUFF" && firstPuff.Row == 3 && firstPuff.Damage == 20 &&
                 Near(firstPuff.X, 120f + 29f + 3.33f) && Near(firstPuff.Y, 377f + 21f) && firstPuff.VelocityX > 3.32f && firstPuff.VelocityX < 3.34f,
-                firstPuffObserved ? $"PUFF x={firstPuff.X} y={firstPuff.Y} vx={firstPuff.VelocityX} dmg={firstPuff.Damage} row={firstPuff.Row}" : "no projectile");
+                firstPuff is not null ? $"PUFF x={firstPuff.X} y={firstPuff.Y} vx={firstPuff.VelocityX} dmg={firstPuff.Damage} row={firstPuff.Row}" : "no projectile");
             Check("P_14 fire released a PUFF and shot clip is still active (ShotsFired=1, ShotTick=24)",
                 scaredyState.ShotsFired == shotsBeforeScaredy + 1 && scaredyState.ShotActive && scaredyState.ShotTick == 24 &&
                 scaredyActor?.Sprite?.Body?.CurrentAnimation?.Name == "anim_shooting",

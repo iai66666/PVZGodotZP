@@ -46,6 +46,49 @@ public enum DamageFlags
 }
 
 /// <summary>
+/// Original DamageRangeFlags bits (EN ConstEnums.h / GOTY ConstEnums.h 258-268) used by
+/// Plant::GetDamageRangeFlags / Zombie::EffectedByDamage. The local EN EffectedByDamage
+/// compares (flags >> 4) &amp; 1 for PHASE_POLEVAULTER_IN_VAULT; 127 is the Cherry/Doom/
+/// Jalapeno/Cob mask (bits 0..6), 1 the ordinary pea/snow-pea mask, 9 the mushroom/fume
+/// mask and 77 the Potato Mine mask (no bit4).
+/// </summary>
+[Flags]
+public enum DamageRangeFlags
+{
+    None = 0,
+    Ground = 1 << 0,
+    Flying = 1 << 1,
+    Submerged = 1 << 2,
+    Dog = 1 << 3,
+    OffGround = 1 << 4,
+    Dying = 1 << 5,
+    Underground = 1 << 6,
+    OnlyMindControlled = 1 << 7,
+    All = Ground | Flying | Submerged | Dog | OffGround | Dying | Underground,
+}
+
+/// <summary>
+/// Shared Zombie::EffectedByDamage reach predicate (local EN 0x531A80; GOTY Zombie.cpp:8088-
+/// 8165). The project has no flying/underground/only-mindcontrolled phases yet; the
+/// off-ground check is the Vaulting phase (PHASE_POLEVAULTER_IN_VAULT): only range flags
+/// carrying DAMAGES_OFF_GROUND (bit4, 16) may hit it. Mind-controlled zombies are excluded
+/// unless the source carries DAMAGES_ONLY_MINDCONTROLLED (bit7, 128), exactly as the original
+/// EffectedByDamage's ONLY_MINDCONTROLLED branch. Callers still do their own IsAlive/row/
+/// geometry checks; this helper is the single reach gate.
+/// </summary>
+public static class CombatEligibility
+{
+    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags)
+    {
+        var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
+        if (onlyMindControlled ? !mindControlled : mindControlled)
+            return false;
+        if (phase == ActorPhase.Vaulting)
+            return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
+        return true;
+    }
+}
+/// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive
 /// circle (CenterX, CenterY, RadiusPixels) tested against each living zombie's body rectangle,
 /// restricted to rows |zombie.Row - Row| &lt;= RowSpan. Flags are forwarded to every hit; the
@@ -59,7 +102,10 @@ public readonly record struct AreaDamageSpec(
     int RowSpan,
     int Damage,
     DamageKind Kind = DamageKind.Explosion,
-    DamageFlags Flags = DamageFlags.None);
+    DamageFlags Flags = DamageFlags.None,
+    /// <summary>Original Plant::GetDamageRangeFlags / Zombie::EffectedByDamage reach mask.
+    /// Default All (127) preserves the legacy generic API; data-driven callers pass their own.</summary>
+    DamageRangeFlags RangeFlags = DamageRangeFlags.All);
 
 public static class AreaDamageFilter
 {
@@ -83,7 +129,9 @@ public readonly record struct RowAreaDamageSpec(
     float AttackRight,
     int Damage,
     DamageFlags Flags = DamageFlags.HitsShieldAndBody,
-    DamageKind Kind = DamageKind.Normal);
+    DamageKind Kind = DamageKind.Normal,
+    /// <summary>Original source weapon damage-range flags (Fume-shroom = 9).</summary>
+    DamageRangeFlags RangeFlags = DamageRangeFlags.All);
 
 public static class RowAreaDamageFilter
 {

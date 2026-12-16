@@ -290,6 +290,13 @@ public sealed class ParticleEffectState
         public float LastTimeValue = -1f;
         public float AnimationTime;
         public int ImageFrame;
+        // r60: deterministic stand-in for the original pointer-derived shake seed.
+        public uint ShakeId;
+        // r60 minimal FadeOut cross-fade: the source particle is held at its current age and
+        // blended toward the named target emitter's alpha over CrossFadeTotal ticks.
+        public int CrossFadeAge;
+        public int CrossFadeTotal;
+        public float CrossFadeAlphaInterp;
         public readonly float[] Interp = new float[ParticleTrackCount];
         public readonly float[] FieldInterpX = new float[8];
         public readonly float[] FieldInterpY = new float[8];
@@ -308,11 +315,15 @@ public sealed class ParticleEffectState
         public float SpawnAccum;
         public int ParticlesSpawned;
         public bool Dead;
+        /// <summary>r60: set by TriggerCrossFade - no new particles, remaining ones fade/die.</summary>
+        public bool StopSpawning;
     }
 
     private readonly ParticleSystemDefinition _definition;
     private readonly List<EmitterState> _emitters = new();
     private readonly Mt19937 _rng;
+    private ParticleEmitterDefinition? _fadeEmitter;
+    private int _nextParticleUid;
 
     public ParticleEffectState(ParticleSystemDefinition definition, float x, float y, uint seed)
     {
@@ -321,14 +332,51 @@ public sealed class ParticleEffectState
         CenterX = x;
         CenterY = y;
         foreach (var emitterDef in definition.Emitters)
+        {
+            // Emitters whose only authored track is crossFadeDuration are cross-fade targets
+            // (PuffShroomTrail "FadeOut"); the original does not create/update them until a
+            // particle cross-fades into them. TriggerCrossFade consumes their alpha curve.
+            if (emitterDef.CrossFadeDuration.IsSet && !emitterDef.SystemDuration.IsSet)
+                continue;
             _emitters.Add(CreateEmitter(emitterDef, x, y));
+        }
         Finished = false;
     }
 
     public string Name => _definition.Name;
     public ParticleSystemDefinition Definition => _definition;
-    public float CenterX { get; }
-    public float CenterY { get; }
+    public float CenterX { get; private set; }
+    public float CenterY { get; private set; }
+
+    /// <summary>r60: move the whole system by (dx,dy) - original AttachmentUpdateAndMove sets
+    /// the attached system centre to the parent position each tick. Existing particles move
+    /// with the centre so the trail stays attached to the flying projectile.</summary>
+    public void Translate(float dx, float dy)
+    {
+        if (dx == 0f && dy == 0f)
+            return;
+        CenterX += dx;
+        CenterY += dy;
+        foreach (var emitter in _emitters)
+        {
+            emitter.CenterX += dx;
+            emitter.CenterY += dy;
+            foreach (var particle in emitter.Particles)
+            {
+                particle.X += dx;
+                particle.Y += dy;
+            }
+        }
+    }
+
+    /// <summary>Bytes-free deterministic hash of a particle serial for FIELD_SHAKE.
+    /// The original uses the particle pointer address; any stable per-particle seed gives
+    /// the same visual shake envelope of +-value pixels per axis per tick.</summary>
+    private static float ParticleShakeRand(ref uint seed)
+    {
+        seed = unchecked(seed * 214013u + 2531011u);
+        return ((seed >> 16) & 0x7FFFu) / 32767f * 2f - 1f;
+    }
 
     /// <summary>Number of 100 Hz system updates applied after construction.</summary>
     public int Updates { get; private set; }
@@ -475,21 +523,55 @@ public sealed class ParticleEffectState
                 e.Particles.RemoveAt(e.Particles.Count - 1);
             }
         }
-        UpdateSpawning(e);
+        if (!e.StopSpawning)
+            UpdateSpawning(e);
         if (die)
         {
-            e.Particles.Clear(); // no cross-fade emitters in these systems
+            // Keep only cross-fading particles (original DeleteNonCrossFading). Systems with
+            // no active cross-fade lose every particle here, exactly as before.
+            for (var i = e.Particles.Count - 1; i >= 0; i--)
+            {
+                if (e.Particles[i].CrossFadeTotal <= 0)
+                    e.Particles.RemoveAt(i);
+            }
             if (e.Particles.Count == 0)
             {
                 e.Dead = true;
                 return;
             }
         }
+        else if (e.StopSpawning && e.Particles.Count == 0)
+        {
+            e.Dead = true;
+            return;
+        }
         e.LastTimeValue = e.TimeValue;
     }
 
     private bool UpdateParticle(EmitterState e, ParticleRuntime p)
     {
+        if (p.CrossFadeTotal > 0)
+        {
+            // FadeOut (PvzpParticleEmitter::CrossFadeParticle): the source particle is held on
+            // its current frame; its alpha is blended toward the target emitter's particleAlpha
+            // (1 -> 0 over crossFadeDuration = 50 ticks for PuffShroomTrail). Motion continues
+            // from the current field values. No natural lifetime expiry while fading.
+            if (p.CrossFadeAge >= p.CrossFadeTotal)
+                return false;
+            p.CrossFadeAge++;
+            p.TimeValue = p.Duration > 1 ? p.Age / (float)(p.Duration - 1) : 0f;
+            var fadeDef = e.Def;
+            for (var i = 0; i < fadeDef.ParticleFields.Count && i < 8; i++)
+                UpdateParticleField(e, p, fadeDef.ParticleFields[i], i);
+            p.X += p.VX;
+            p.Y += p.VY;
+            var fadeSpinSpeed = ReadParticleTrack(e, p, ParticleSlot.SpinSpeed) * 0.01f;
+            var fadeSpinAngle = ReadParticleTrack(e, p, ParticleSlot.SpinAngle);
+            var fadeLastSpinAngle = fadeDef.ParticleSpinAngle.EvaluateFromLast(p.LastTimeValue, p.Interp[(int)ParticleSlot.SpinAngle]);
+            p.Spin += DegToRad(fadeSpinSpeed + fadeSpinAngle - fadeLastSpinAngle) + p.SpinVelocity;
+            p.LastTimeValue = p.TimeValue;
+            return true;
+        }
         if (p.Age >= p.Duration)
             return false; // no PARTICLE_PARTICLE_LOOPS / crossfade / onDuration in these systems
         p.TimeValue = p.Duration > 1 ? p.Age / (float)(p.Duration - 1) : 0f;
@@ -560,6 +642,21 @@ public sealed class ParticleEffectState
                     p.VY *= -reflect;
                 }
                 break;
+            case 9: // FIELD_SHAKE (r60): undo last tick's jitter, apply this tick's +-x/+-y jitter
+            {
+                var lastX = field.X.EvaluateFromLast(p.LastTimeValue, ix);
+                var lastY = field.Y.EvaluateFromLast(p.LastTimeValue, iy);
+                var lastRandSeed = p.Age - 1;
+                if (lastRandSeed == -1)
+                    lastRandSeed = p.Duration - 1;
+                var lastSeed = unchecked((uint)lastRandSeed * p.ShakeId);
+                p.X -= lastX * ParticleShakeRand(ref lastSeed);
+                p.Y -= lastY * ParticleShakeRand(ref lastSeed);
+                var currentSeed = unchecked((uint)p.Age * p.ShakeId);
+                p.X += x * ParticleShakeRand(ref currentSeed);
+                p.Y += y * ParticleShakeRand(ref currentSeed);
+                break;
+            }
             case 10: // FIELD_CIRCLE
             case 11: // FIELD_AWAY
             {
@@ -617,6 +714,7 @@ public sealed class ParticleEffectState
         var emitterOffsetXInterp = Unit();
         var emitterOffsetYInterp = Unit();
         p.Duration = Math.Max(1, (int)def.ParticleDuration.Evaluate(e.TimeValue, durationInterp));
+        p.ShakeId = unchecked((uint)(++_nextParticleUid) * 0x9E3779B1u + 1u);
         p.Age = 0;
         p.TimeValue = -1f;
         p.LastTimeValue = -1f;
@@ -694,6 +792,14 @@ public sealed class ParticleEffectState
             {
                 var brightness = ReadParticleTrack(e, p, ParticleSlot.Brightness) * sysBrightness;
                 var alpha = ReadParticleTrack(e, p, ParticleSlot.Alpha) * sysAlpha * brightness;
+                if (p.CrossFadeTotal > 0 && _fadeEmitter is { } fadeEmitter)
+                {
+                    // CrossFadeLerp(source params -> target params, fraction). FadeOut's
+                    // particleAlpha track is 1 -> 0 across the cross-fade duration.
+                    var fraction = Math.Clamp(p.CrossFadeAge / (float)Math.Max(1, p.CrossFadeTotal - 1), 0f, 1f);
+                    var targetAlpha = fadeEmitter.ParticleAlpha.Evaluate(fraction, p.CrossFadeAlphaInterp);
+                    alpha += (targetAlpha - alpha) * fraction;
+                }
                 if (alpha <= 0.001f)
                     continue;
                 int frame;
@@ -722,6 +828,53 @@ public sealed class ParticleEffectState
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// r60 minimal original AttachmentCrossFade(mAttachmentID, emitterName) support for the
+    /// Puff trail FadeOut emitter: stop all spawning emitters, hold their live particles at
+    /// the current age and blend alpha toward the named emitter's particleAlpha curve
+    /// (crossFadeDuration ticks, 50 for PuffShroomTrail FadeOut). Returns false when no such
+    /// crossFadeDuration emitter exists or the system is already finished.
+    /// </summary>
+    public bool TriggerCrossFade(string emitterName)
+    {
+        if (Finished)
+            return false;
+        ParticleEmitterDefinition? fadeDef = null;
+        foreach (var def in _definition.Emitters)
+        {
+            if (string.Equals(def.Name, emitterName, StringComparison.OrdinalIgnoreCase) &&
+                def.CrossFadeDuration.IsSet)
+            {
+                fadeDef = def;
+                break;
+            }
+        }
+        if (fadeDef is null)
+            return false;
+        var any = false;
+        foreach (var emitter in _emitters)
+        {
+            if (emitter.Dead)
+                continue;
+            emitter.StopSpawning = true;
+            foreach (var particle in emitter.Particles)
+            {
+                if (particle.CrossFadeTotal > 0)
+                    continue;
+                var duration = Math.Max(1, (int)fadeDef.CrossFadeDuration.Evaluate(emitter.TimeValue, Unit()));
+                particle.CrossFadeTotal = duration;
+                particle.CrossFadeAge = 0;
+                particle.CrossFadeAlphaInterp = Unit();
+                any = true;
+            }
+            if (emitter.Particles.Count == 0)
+                emitter.Dead = true;
+        }
+        if (any)
+            _fadeEmitter = fadeDef;
+        return true;
     }
 }
 

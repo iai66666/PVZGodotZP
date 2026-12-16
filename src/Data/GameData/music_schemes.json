@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "description": "Per-tune music playback/burst schemes. AudioDirector selects the scheme by track; track names are never mapped from level ids. Day keeps scheme1 (melody+drums+hihats). Night MOONGRAINS uses GOTY/PvZ-Portable Music::UpdateMusicBurst scheme2 over two mainmusic module instances (main order48, drums silent then JumpToOrder76/77, loop78).",
+  "tunes": [
+    {
+      "track": "mainmusic",
+      "tune": "day_grasswalk",
+      "scheme": 1,
+      "layerDirectory": "bgm_layers",
+      "mainFile": "melody.ogg",
+      "mainLayer": "melody",
+      "stems": [
+        {
+          "name": "drums",
+          "file": "drums.ogg"
+        },
+        {
+          "name": "hihats",
+          "file": "hihats.ogg"
+        }
+      ]
+    },
+    {
+      "track": "nightmusic",
+      "tune": "night_moongrains",
+      "scheme": 2,
+      "layerDirectory": "bgm_layers_night",
+      "mainFile": "melody.ogg",
+      "mainLayer": "melody",
+      "mainOrder": {
+        "orders": [
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72,
+          73,
+          74,
+          75
+        ],
+        "orderSeconds": 4,
+        "loopOrder": 48,
+        "note": "mainmusic.mo3 render orders 48..75, 112.000s; libopenmpt 48kHz order marks are exact 4.000s apart. Drums instance starts at order 92 with song volume 0 (4s silent self-loop) and is only heard after JumpToOrder."
+      },
+      "stems": [
+        {
+          "name": "drums",
+          "file": "drums_orders76_91.ogg",
+          "orderJump": {
+            "orders": [
+              76,
+              77,
+              78,
+              79,
+              80,
+              81,
+              82,
+              83,
+              84,
+              85,
+              86,
+              87,
+              88,
+              89,
+              90,
+              91
+            ],
+            "orderSeconds": 4,
+            "loopOrder": 78,
+            "note": "mainmusic.mo3 orders 76..91, 64.000s; after order91 the module loops to order78. File has LoopOffset=8.000s. Jump even->76(offset0s), odd->77(offset4s)."
+          }
+        }
+      ],
+      "burst": {
+        "startZombies": 10,
+        "stopZombies": 4,
+        "hugeTicks": 400,
+        "onMinTicks": 800,
+        "mainFadeOutTicks": 400,
+        "finishTicks": 1100,
+        "drumsFadeTicks": 800,
+        "mainFadeInTicks": 400,
+        "jumpEvenOrder": 76,
+        "jumpOddOrder": 77,
+        "note": "GOTY/C Music::UpdateMusicBurst scheme2: queue drums at main order; join at next main order change; jump even->76 odd->77, drumsVolume=1; main linear 1->0 over 400 ticks; ON main0/drums1 for >=800 ticks; FINISHING 1100 ticks, drums linear fade 800 ticks, main 0->1 during counter<400; OFF when counter0 and drums OFF."
+      }
+    }
+  ]
+}
+

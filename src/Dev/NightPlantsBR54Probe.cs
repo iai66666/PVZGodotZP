@@ -450,9 +450,12 @@ public partial class NightPlantsBR54Probe : Node
             var z1Actor = (ZombieActor?)ActorNodeFor(bridge, iceZ1);
             z1Actor?.SyncVisualFrame();
             var backNode = z1Actor?.GetNodeOrNull<Sprite2D>("IceTrapBack"); var frontNode = z1Actor?.GetNodeOrNull<Sprite2D>("IceTrapFront");
-            Check("ZombieActor frozen overlay: IceTrapBack/Front (icetrap.png/icetrap2.png) at (46,92), visible, z=-1/+1; cold tint 75,75,255+additive",
+            // r60-layers: both ice layers live inside the owning zombie's render order (relative Z 0):
+            // IceTrapBack before Sprite, IceTrapFront after Sprite; never -1 (plant layer) / +1 (row*10+2).
+            Check("ZombieActor frozen overlay: IceTrapBack/Front (icetrap.png/icetrap2.png) at (46,92), visible, relative Z 0 with Back before Sprite and Front after Sprite; cold tint 75,75,255+additive",
                 z1Actor is not null && z1Actor.IceOverlayVisible && backNode is { Visible: true, Texture: not null } && frontNode is { Visible: true, Texture: not null } &&
-                Near(backNode.Position.X, 46f) && Near(backNode.Position.Y, 92f) && backNode.ZIndex == -1 && frontNode.ZIndex == 1 &&
+                Near(backNode.Position.X, 46f) && Near(backNode.Position.Y, 92f) && backNode.ZIndex == 0 && frontNode.ZIndex == 0 &&
+                backNode.GetIndex() < z1Actor.Sprite!.GetIndex() && frontNode.GetIndex() > z1Actor.Sprite.GetIndex() &&
                 z1Actor.Sprite is { } z1Sprite && z1Sprite.Body is { } z1Body && Near(z1Body.Tint.R, 75f / 255f, 0.01f) && Near(z1Body.Tint.B, 1f, 0.01f) && z1Body.HasExtraAdditivePass,
                 $"overlay={z1Actor?.IceOverlayVisible} back={backNode is not null} front={frontNode is not null} pos=({backNode?.Position.X},{backNode?.Position.Y}) z=({backNode?.ZIndex},{frontNode?.ZIndex}) tint={z1Actor?.Sprite?.Body?.Tint}");
             var frozenX = iceZ1S.X; var trapAtFreeze = iceZ1S.IceTrapTicks;

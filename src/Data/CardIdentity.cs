@@ -45,13 +45,15 @@ public readonly record struct CardArtFitResult(float Scale, float TranslateX, fl
 }
 
 /// <summary>
-/// Generic card-face adaptation shared by every Actor/Reanim packet (no per-plant branches).
-/// The original illustration window is the inner field of seeds.png cel 2 (the 50x70 normal
-/// day packet); art whose opaque bounds exceed this window is contained (uniform shrink,
-/// bottom-centre anchored) so no plant can paint over the packet border, title or price.
-/// SeedPacket::DrawSeedPacket additionally lays out some seeds with a smaller aScale (for
-/// example Chomper aScale=0.4 vs default 0.5); those source values are data overrides on
-/// CardIdentity, the window below is only the hard upper bound for any card.
+/// Last-resort card-face guard for a packet that has NO original per-seed layout data
+/// (no cards.json actorCardArt override and no original pre-baked sheet). The original
+/// illustration window is the inner field of seeds.png cel 2 (the 50x70 normal day packet);
+/// opaque bounds exceeding it are contained (uniform shrink, bottom-centre anchored).
+/// r60: SeedPacket::DrawSeedPacket lays out each seed with its own aScale/aOffset (for example
+/// Fume/Doom aScale=0.4 offset(8,12)+1 or Grave aScale=0.4 offset(10,15)+1). Those source
+/// values are authoritative data on CardIdentity and are NEVER passed through this fit
+/// (RuntimeSeedPacketRenderer.ResolveActorArtLayout skips authored layouts), so the guard
+/// can no longer shrink or re-anchor a card whose original layout is known.
 /// </summary>
 public static class CardArtFit
 {

@@ -155,15 +155,17 @@ public class ZombieR6Tests
             Assert.Equal(0f, zombie.Reanim.OffsetY, 3);
         }
 
-        // Plant shadows stay on the source top-left. Original plant mY=rowY, while Godot
-        // spawns plants at rowY-3: generic source (mX-3,mY+51) becomes actor-local (-3,54);
-        // Chomper's special source (-21,57) becomes actor-local (-21,60).
+        // r60: plant shadows store the source Plant::DrawShadow parameter relative to the
+        // actor root at original mY=rowY (no rowY-3 origin any more), including
+        // PlantDrawHeightOffset: generic (-3,51); Chomper (-21,57); Puff (-3,42+5=47);
+        // Fume (-3,47); Sun (-3,42); Scaredy (-9,55-14=41). Non-unit scales are drawn
+        // centre-fixed by PvzpDrawImageCelCenterScaledF (ActorShadow.CenterScaledTopLeft).
         foreach (var plant in catalog.Plants.Where(p => p.Shadow is not null))
         {
             if (plant.LegacyId == "CHOMPER")
             {
                 Assert.Equal(-21f, plant.Shadow!.OffsetX, 3);
-                Assert.Equal(60f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(57f, plant.Shadow.OffsetY, 3);
                 Assert.Equal(1f, plant.Shadow.ScaleX, 3);
                 Assert.Equal(1f, plant.Shadow.ScaleY, 3);
                 continue;
@@ -173,17 +175,17 @@ public class ZombieR6Tests
                 // r54/r56 source-specific Plant::DrawShadow offsets (see ShadowR41Tests).
                 var (expectedX, expectedY) = plant.LegacyId switch
                 {
-                    "SUN_SHROOM" => (-3f, 45f),
-                    "PUFF_SHROOM" => (-3f, 45f),
-                    "FUME_SHROOM" => (-3f, 50f),
-                    _ => (-9f, 58f),
+                    "SUN_SHROOM" => (-3f, 42f),
+                    "PUFF_SHROOM" => (-3f, 47f),
+                    "FUME_SHROOM" => (-3f, 47f),
+                    _ => (-9f, 41f),
                 };
                 Assert.Equal(expectedX, plant.Shadow!.OffsetX, 3);
                 Assert.Equal(expectedY, plant.Shadow.OffsetY, 3);
                 continue;
             }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
-            Assert.Equal(54f, plant.Shadow.OffsetY, 3);
+            Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }
     }
 

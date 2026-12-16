@@ -5,31 +5,72 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r41 plant shadow anchor regression. Source FUN_005127c0 is top-left at scale 1, and
-/// original Plant::DrawShadow anchors are relative to (mX,mY). Godot plants spawn at
-/// rowY-3 (original mY=rowY), so every plant definition stores the actor-local top-left
-/// with +3 on Y (generic (-3,51) -> (-3,54); Chomper (-21,57) -> (-21,60)).
+/// r60 shadow anchor regression (supersedes r41's rowY-3 actor origin).
+/// Original Plant::DrawShadow parameter is relative to (mX,mY) with mY=rowY;
+/// PlantDrawHeightOffset is added to the drawn parameter: (mX-3, rowY+height+51) generic.
+/// Puff .5 / Fume 1.3 / Sun .5→1 use PvzpDrawImageCelCenterScaledF: the unscaled
+/// 86x36 cel centre stays fixed at param+(43,18); top-left=param+(43,18)*(1-scale).
 /// </summary>
 public class ShadowR41Tests
 {
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
+    // GOTY Plant.cpp:3810-3935 raw DrawShadow (x,y) before PlantDrawHeightOffset.
+    private static (float X, float Y) SourceRawDrawShadowOffset(string legacyId) => legacyId switch
+    {
+        "CHOMPER" => (-21f, 57f),
+        "SUN_SHROOM" => (-3f, 42f),
+        "PUFF_SHROOM" => (-3f, 42f),
+        "FUME_SHROOM" => (-3f, 47f),
+        "SCAREDY_SHROOM" => (-9f, 55f),
+        _ => (-3f, 51f),
+    };
+
+    // GOTY Plant.cpp:3538-3671 static PlantDrawHeightOffset(board=null,plant=null,seed,-1,-1).
+    // Puff +5, Scaredy -14, Grave Buster -40 are the implemented non-zero cases (r60 source
+    // verified; Spikeweed/Spikerock are row-dependent in source and are DataOnly/no reanim).
     [Fact]
-    public void EveryPlantShadow_UsesActorLocalTopLeft_WithRowYMinus3OriginCorrection()
+    public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
+    {
+        var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
+        Assert.Equal(16, implemented.Count);
+        foreach (var plant in implemented)
+        {
+            Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
+            var expected = plant.LegacyId switch
+            {
+                "PUFF_SHROOM" => 5f,
+                "SCAREDY_SHROOM" => -14f,
+                "GRAVE_BUSTER" => -40f,
+                _ => 0f,
+            };
+            Assert.Equal(expected, plant.PlantDrawHeightOffset, 3);
+        }
+        Assert.All(Catalog.Zombies, z => Assert.Null(z.PlantDrawHeightOffsetY));
+        // Other static source values declared for the future-activated definitions.
+        Assert.Equal(25f, Catalog.Get("P_17").PlantDrawHeightOffset); // LILYPAD
+        Assert.Equal(24f, Catalog.Get("P_20").PlantDrawHeightOffset); // TANGLE_KELP
+        Assert.Equal(28f, Catalog.Get("P_25").PlantDrawHeightOffset); // SEA_SHROOM
+        Assert.Equal(10f, Catalog.Get("P_30").PlantDrawHeightOffset); // STARFRUIT
+        Assert.Equal(15f, Catalog.Get("P_31").PlantDrawHeightOffset); // PUMPKIN
+        Assert.Equal(26f, Catalog.Get("P_34").PlantDrawHeightOffset); // FLOWER_POT
+        Assert.Equal(-20f, Catalog.Get("P_36").PlantDrawHeightOffset); // COFFEE_BEAN
+        // Row-dependent Spikeweed/Spikerock are deliberately not assigned a static value.
+        Assert.Null(Catalog.Get("P_22").PlantDrawHeightOffsetY);
+        Assert.Null(Catalog.Get("P_47").PlantDrawHeightOffsetY);
+    }
+
+    [Fact]
+    public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        // r54: the original r41 snapshot had 8 shadowed day plants; implemented night plants
-        // now add their source shadow definitions (Hypno/Ice/Doom generic -3,54; Grave Buster
-        // is explicitly shadowless). Keep checking every declared shadow uses actor-local top-left.
-        Assert.True(shadowed.Count >= 8, $"expected at least the 8 r41 shadows, got {shadowed.Count}");
+        Assert.Equal(15, shadowed.Count);
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
             Assert.Equal("actor", shadow.Layer);
             Assert.Equal("plantshadow.png", shadow.Texture);
             Assert.Equal("plantshadow2.png", shadow.NightTexture);
-            // r56: base DrawShadow aScale by source branch (Puff .5, Fume 1.3); Sun's
-            // small/growing stages are applied dynamically from StageScales below.
             var expectedBaseScale = plant.LegacyId switch
             {
                 "PUFF_SHROOM" => 0.5f,
@@ -39,17 +80,18 @@ public class ShadowR41Tests
             Assert.Equal(expectedBaseScale, shadow.ScaleX);
             Assert.Equal(expectedBaseScale, shadow.ScaleY);
             Assert.Equal(0, shadow.ZIndex);
+            var raw = SourceRawDrawShadowOffset(plant.LegacyId);
+            Assert.Equal(raw.X, shadow.OffsetX);
+            Assert.Equal(raw.Y + plant.PlantDrawHeightOffset, shadow.OffsetY);
             if (plant.LegacyId == "CHOMPER")
             {
-                // Source special branch (-21,57) + Godot rowY-3 plant origin.
                 Assert.Equal(-21f, shadow.OffsetX);
-                Assert.Equal(60f, shadow.OffsetY);
+                Assert.Equal(57f, shadow.OffsetY);
             }
             else if (plant.LegacyId == "SUN_SHROOM")
             {
-                // r54 GOTY Plant::DrawShadow SEED_SUNSHROOM: default x=-3, y=42 (+3) => (-3,45).
                 Assert.Equal(-3f, shadow.OffsetX);
-                Assert.Equal(45f, shadow.OffsetY);
+                Assert.Equal(42f, shadow.OffsetY);
                 Assert.Equal(0.5f, shadow.ScaleFactorFor(0, 0.4f));
                 Assert.Equal(0.5f, shadow.ScaleFactorFor(1, 0f));
                 Assert.Equal(0.7f, shadow.ScaleFactorFor(1, 0.4f), 5);
@@ -58,27 +100,27 @@ public class ShadowR41Tests
             }
             else if (plant.LegacyId == "PUFF_SHROOM")
             {
-                // r56 SEED_PUFFSHROOM: aScale=.5, y=42 (+3) => (-3,45).
+                // Raw DrawShadow (-3,42) + PlantDrawHeightOffset +5.
                 Assert.Equal(-3f, shadow.OffsetX);
-                Assert.Equal(45f, shadow.OffsetY);
+                Assert.Equal(47f, shadow.OffsetY);
+                Assert.Equal(5f, plant.PlantDrawHeightOffset);
             }
             else if (plant.LegacyId == "FUME_SHROOM")
             {
-                // r54 SEED_FUMESHROOM: default x=-3, y=47 (+3) => (-3,50).
                 Assert.Equal(-3f, shadow.OffsetX);
-                Assert.Equal(50f, shadow.OffsetY);
+                Assert.Equal(47f, shadow.OffsetY);
             }
             else if (plant.LegacyId == "SCAREDY_SHROOM")
             {
-                // r54 SEED_SCAREDYSHROOM: x=-9, y=55 (+3) => (-9,58).
+                // Raw DrawShadow (-9,55) + PlantDrawHeightOffset -14.
                 Assert.Equal(-9f, shadow.OffsetX);
-                Assert.Equal(58f, shadow.OffsetY);
+                Assert.Equal(41f, shadow.OffsetY);
+                Assert.Equal(-14f, plant.PlantDrawHeightOffset);
             }
             else
             {
-                // Source generic (-3,51) + Godot rowY-3 plant origin.
                 Assert.Equal(-3f, shadow.OffsetX);
-                Assert.Equal(54f, shadow.OffsetY);
+                Assert.Equal(51f, shadow.OffsetY);
             }
         }
     }
@@ -92,18 +134,61 @@ public class ShadowR41Tests
         Assert.Equal(12f, mine.Reanim.OffsetX, 3);
         Assert.Equal(12f, mine.Reanim.OffsetY, 3);
         Assert.Equal(-3f, mine.Shadow!.OffsetX, 3);
-        Assert.Equal(54f, mine.Shadow.OffsetY, 3);
+        Assert.Equal(51f, mine.Shadow.OffsetY, 3);
         Assert.Equal(1f, mine.Shadow.ScaleX, 3);
         Assert.Equal(1f, mine.Shadow.ScaleY, 3);
     }
 
     [Fact]
-    public void Chomper_KeepsSpecialSourceTopLeft_ShiftedByPlantOriginOnly()
+    public void Chomper_KeepsSpecialSourceParameter_RelativeToOriginalRowY()
     {
         var chomper = Catalog.Plants.Single(p => p.LegacyId == "CHOMPER");
         Assert.Equal(-21f, chomper.Shadow!.OffsetX, 3);
-        Assert.Equal(60f, chomper.Shadow.OffsetY, 3);
-        Assert.Equal(57f + 3f, chomper.Shadow.OffsetY, 3);
+        Assert.Equal(57f, chomper.Shadow.OffsetY, 3);
+        Assert.Equal(57f + chomper.PlantDrawHeightOffset, chomper.Shadow.OffsetY, 3);
         Assert.Equal(1f, chomper.Shadow.ScaleX, 3);
+    }
+
+    /// <summary>
+    /// Independent source-math oracle for PvzpDrawImageCelCenterScaledF: the unscaled 86x36
+    /// cel centre is param+(43,18) for every scale; drawn top-left = param+(43,18)*(1-scale).
+    /// </summary>
+    [Fact]
+    public void CenterScaledShadows_KeepSourceCentreFixed_ForEveryScale()
+    {
+        const float w = 86f, h = 36f, cx = 43f, cy = 18f;
+        (float PX, float PY)[] cases =
+        {
+            // (Puff/Fume/Sun param relative to actor mY=rowY) and the expected unscaled centre.
+            (-3f, 47f), // Puff .5 / Fume 1.3
+            (-3f, 42f), // Sun small .5 / growing .5+.5t / big 1
+            (-3f, 51f), // generic scale 1
+            (-21f, 57f), // Chomper scale 1
+            (-9f, 41f), // Scaredy scale 1
+        };
+        float[] scales = { 0.5f, 0.5275f, 0.75f, 1f, 1.3f };
+        foreach (var (px, py) in cases)
+        {
+            foreach (var s in scales)
+            {
+                var (left, top) = ShadowGeometry.CenterScaledTopLeft(px, py, w, h, s);
+                // Drawn rectangle [left,left+w*s] x [top,top+h*s].
+                Assert.Equal(px + cx, left + w * s * 0.5f, 3);
+                Assert.Equal(py + cy, top + h * s * 0.5f, 3);
+                Assert.Equal(px + cx * (1f - s), left, 3);
+                Assert.Equal(py + cy * (1f - s), top, 3);
+            }
+        }
+        // Scale 1 goes through the DrawImageF early path: parameter is the top-left.
+        Assert.Equal((-3f, 47f), ShadowGeometry.CenterScaledTopLeft(-3f, 47f, w, h, 1f));
+        // Puff .5 -> +21.5,+9 ; Fume 1.3 -> -12.9,-5.4 (source-b / audit-b F11).
+        Assert.Equal((18.5f, 56f), ShadowGeometry.CenterScaledTopLeft(-3f, 47f, w, h, 0.5f));
+        var fume = ShadowGeometry.CenterScaledTopLeft(-3f, 47f, w, h, 1.3f);
+        Assert.Equal(-15.9f, fume.X, 3);
+        Assert.Equal(41.6f, fume.Y, 3);
+        // Sun growing midpoint .75 around its own fixed centre (40,60 relative to mY=rowY).
+        var growing = ShadowGeometry.CenterScaledTopLeft(-3f, 42f, w, h, 0.75f);
+        Assert.Equal(7.75f, growing.X, 3);
+        Assert.Equal(46.5f, growing.Y, 3);
     }
 }

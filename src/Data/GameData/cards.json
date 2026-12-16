@@ -169,6 +169,116 @@
       "sheetRow": 0,
       "sheetMaxScale": 1.0,
       "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel12 for SEED_SPIKEROCK at g.scale<=1. >1x DrawSeedPacket 0x4876F0 shared group ...SPIKEROCK...: aScale=.4, aOffset(8,12+1) -> relative scale .8, anchor delta (3,4)."
+    },
+    {
+      "id": "FUME_SHROOM",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:366-380 shared cached-plant case (FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP): aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=8, aOffsetY=12 then DrawSeedPacket:546-547 applies +1 y -> anchor (8,13) vs default (5,9) -> delta (3,4). Not one of the 13 pre-baked packet_plants cels (SeedPacket.cpp:228-279), so all packet scales use the cached frame: 60x60 cache * 0.5 * 0.8 = 48x48 at card-local (0,5)."
+    },
+    {
+      "id": "GRAVE_BUSTER",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 5.0,
+      "offsetY": 7.0,
+      "evidence": "GOTY SeedPacket.cpp:420-424 case SEED_GRAVEBUSTER: aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=10, aOffsetY=15 then DrawSeedPacket:546-547 applies +1 y -> anchor (10,16) vs default (5,9) -> delta (5,7). Not a pre-baked packet_plants cel, so the cached frame draws at 0.4: 120x120 * 0.4 = 48x48 at card-local (10-8, 16-8) = (2,8)."
+    },
+    {
+      "id": "DOOM_SHROOM",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:366-380 shared cached-plant case (FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP): aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=8, aOffsetY=12 then DrawSeedPacket:546-547 applies +1 y -> anchor (8,13) vs default (5,9) -> delta (3,4). Not one of the 13 pre-baked packet_plants cels (SeedPacket.cpp:228-279), so all packet scales use the cached frame: 60x60 cache * 0.5 * 0.8 = 48x48 at card-local (0,5)."
+    },
+    {
+      "id": "SQUASH",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:366-380 shared cached-plant case (FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP): aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=8, aOffsetY=12 then DrawSeedPacket:546-547 applies +1 y -> anchor (8,13) vs default (5,9) -> delta (3,4). Not one of the 13 pre-baked packet_plants cels (SeedPacket.cpp:228-279), so all packet scales use the cached frame: 60x60 cache * 0.5 * 0.8 = 48x48 at card-local (0,5)."
+    },
+    {
+      "id": "TANGLE_KELP",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:366-380 shared cached-plant case (FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP): aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=8, aOffsetY=12 then DrawSeedPacket:546-547 applies +1 y -> anchor (8,13) vs default (5,9) -> delta (3,4). Not one of the 13 pre-baked packet_plants cels (SeedPacket.cpp:228-279), so all packet scales use the cached frame: 60x60 cache * 0.5 * 0.8 = 48x48 at card-local (0,5)."
+    },
+    {
+      "id": "PLANTERN",
+      "scaleX": 0.8,
+      "scaleY": 0.8,
+      "offsetX": 3.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:366-380 shared cached-plant case (FUMESHROOM/PUMPKINSHELL/CHOMPER/DOOMSHROOM/SQUASH/HYPNOSHROOM/SPIKEWEED/SPIKEROCK/PLANTERN/TORCHWOOD/TANGLEKELP): aScale=0.4 (default 0.5 -> relative 0.8), aOffsetX=8, aOffsetY=12 then DrawSeedPacket:546-547 applies +1 y -> anchor (8,13) vs default (5,9) -> delta (3,4). Not one of the 13 pre-baked packet_plants cels (SeedPacket.cpp:228-279), so all packet scales use the cached frame: 60x60 cache * 0.5 * 0.8 = 48x48 at card-local (0,5)."
+    },
+    {
+      "id": "GLOOM_SHROOM",
+      "scaleX": 0.9,
+      "scaleY": 0.9,
+      "offsetX": 2.0,
+      "offsetY": 6.0,
+      "evidence": "GOTY SeedPacket.cpp:382-387 SEED_TWINSUNFLOWER/SEED_GLOOMSHROOM: aScale=0.45 (default 0.5 -> relative 0.9), aOffsetX=7, aOffsetY=14 then +1 y -> anchor (7,15) vs default (5,9) -> delta (2,6)."
+    },
+    {
+      "id": "MAGNET_SHROOM",
+      "offsetX": 0.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:362-364 SEED_MAGNETSHROOM: only aOffsetY=12; aScale stays 0.5 and aOffsetX stays 5. DrawSeedPacket:546-547 +1 y -> anchor (5,13) vs default (5,9) -> delta (0,4)."
+    },
+    {
+      "id": "CACTUS",
+      "offsetX": 4.0,
+      "offsetY": 5.0,
+      "evidence": "GOTY SeedPacket.cpp:351-354 SEED_CACTUS: aScale stays 0.5, aOffsetX=9, aOffsetY=13 then +1 y -> anchor (9,14) vs default (5,9) -> delta (4,5)."
+    },
+    {
+      "id": "COFFEE_BEAN",
+      "scaleX": 1.1,
+      "scaleY": 1.1,
+      "offsetX": -5.0,
+      "offsetY": 1.0,
+      "evidence": "GOTY SeedPacket.cpp:339-343 SEED_INSTANT_COFFEE (project COFFEE_BEAN): aScale=0.55 (default 0.5 -> relative 1.1), aOffsetX=0, aOffsetY=9 then +1 y -> anchor (0,10) vs default (5,9) -> delta (-5,1)."
+    },
+    {
+      "id": "CATTAIL",
+      "scaleX": 0.9,
+      "scaleY": 0.9,
+      "offsetX": 3.0,
+      "offsetY": 5.0,
+      "evidence": "GOTY SeedPacket.cpp:389-393 SEED_CATTAIL: aScale=0.45 (default 0.5 -> relative 0.9), aOffsetX=8, aOffsetY=13 then +1 y -> anchor (8,14) vs default (5,9) -> delta (3,5)."
+    },
+    {
+      "id": "UMBRELLA_LEAF",
+      "offsetX": 0.0,
+      "offsetY": 2.0,
+      "evidence": "GOTY SeedPacket.cpp:395-399 SEED_UMBRELLA (project UMBRELLA_LEAF): aScale stays 0.5, aOffsetX=5, aOffsetY=10 then +1 y -> anchor (5,11) vs default (5,9) -> delta (0,2)."
+    },
+    {
+      "id": "SPLIT_PEA",
+      "scaleX": 0.9,
+      "scaleY": 0.9,
+      "offsetX": 7.0,
+      "offsetY": 4.0,
+      "evidence": "GOTY SeedPacket.cpp:426-430 SEED_SPLITPEA: aScale=0.45 (default 0.5 -> relative 0.9), aOffsetX=12, aOffsetY=12 then +1 y -> anchor (12,13) vs default (5,9) -> delta (7,4)."
+    },
+    {
+      "id": "STARFRUIT",
+      "offsetX": 1.0,
+      "offsetY": 0.0,
+      "evidence": "GOTY SeedPacket.cpp:438-442 SEED_STARFRUIT: aScale stays 0.5, aOffsetX=6, aOffsetY=8 then +1 y -> anchor (6,9) vs default (5,9) -> delta (1,0)."
+    },
+    {
+      "id": "GATLING_PEA",
+      "offsetX": -3.0,
+      "offsetY": 0.0,
+      "evidence": "GOTY SeedPacket.cpp:450-454 SEED_GATLINGPEA: aScale stays 0.5, aOffsetX=2, aOffsetY=8 then +1 y -> anchor (2,9) vs default (5,9) -> delta (-3,0)."
     }
   ],
   "cards": [

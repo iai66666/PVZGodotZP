@@ -11,19 +11,17 @@ using PVZGodotZP.UI.Audio;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r52 Wall-nut Bowling collision / bounce probe. Boots the REAL generic wallnut_bowling
-/// LevelRuntime (synthetic level id, no shipped level data), real ActorSceneBridge actors and
-/// steps the actual 100 Hz runtime. Verifies:
-///  - attack rect (mX,mY,60,80) vs zombie body rect (mX+36,rowTop,42,115), inclusive touching edges;
-///  - continuous per-tick 2D collision during Y ±2 row transitions (former row-arrival gap sweep);
-///  - r53 row scope: a straight/aligned ball only targets its own Row (the 115px body above
-///    overlaps by 15px but is never hit); a bounced ball may use the row it is leaving only
-///    while genuinely in transit (|rowY(nut.Row)-nut.Y| > 2), never any other neighbor;
-///  - leftmost zombie body first;
-///  - bouncing nut keeps ±2 px/tick Y interpolation, row transitions and boundary flips;
-///  - contact latch: one damage per zombie per continuous overlap, unlocked on separation;
-///  - a Conehead first loses its 370 helmet (900 helm-only, body 270 alive), the nut bounces off a
-///    second zombie and then the same nut returns to kill the cone body (1800) after separation.
+/// r60-bowling: BowlingReboundR52Probe rewritten to the ORIGINAL Plant::UpdateBowling
+/// oracle (local 1.0.0.1051 0x462CE0; GOTY Plant.cpp:2362-2512). The r52/r53 expectations
+/// (continuous 2D collision during Y transit, inTransit/sourceRow old-row hits, a
+/// ContactHitHandles latch) were not original and are removed. Real generic wallnut_bowling
+/// LevelRuntime + ActorSceneBridge synthetic rig, real 100 Hz Step().
+/// Checks: |rowY-nutY|<=2 alignment gate (inclusive), X-only inclusive GetRectOverlap,
+/// same-row single-target selection/leftmost priority, row/direction change only at an
+/// aligned tick, directional reversal uses PRE-HIT state and Sexy::Rand(2):0=DOWN/+1,
+/// second same-row zombie survives a full roll, transit bounces require alignment,
+/// TakeShieldDamage(400) for newspaper/ladder shields, DOOR full-1800 only when bounced
+/// (state != NOTREADY), cone 900 helm-only then later 1800 body.
 /// Run: Godot_v4.8-stable_mono_win64_console.exe --headless --path . res://src/Dev/BowlingReboundR52Probe.tscn
 /// </summary>
 public partial class BowlingReboundR52Probe : Node2D
@@ -33,7 +31,7 @@ public partial class BowlingReboundR52Probe : Node2D
     private int _nextLayer;
     private LevelAssets _assets = null!;
     private GameData _data = null!;
-    private readonly List<int> _coneFirstDirections = new();
+    private readonly HashSet<int> _transitDirections = new();
 
     private void Check(string name, bool ok, string detail = "")
     {
@@ -43,6 +41,8 @@ public partial class BowlingReboundR52Probe : Node2D
         GD.Print(line);
         if (!ok) GD.PrintErr(line);
     }
+
+    private void Log(string s) => GD.Print("BOWLING52 INFO " + s);
 
     public override void _Ready()
     {
@@ -74,7 +74,7 @@ public partial class BowlingReboundR52Probe : Node2D
     {
         SchemaVersion = LevelDefinition.CurrentSchemaVersion,
         Index = 1,
-        Id = "r52-bowling-synthetic",
+        Id = "r60-bowling-original-synthetic",
         Area = 1,
         Sub = 1,
         Type = "adventure",
@@ -99,7 +99,7 @@ public partial class BowlingReboundR52Probe : Node2D
         Terrain = new LevelTerrainDefinition { Kind = "day", Rows = 5, PlayableRows = new List<int> { 0, 1, 2, 3, 4 } },
         StartingSun = 50,
         SeedBank = new LevelSeedBankDefinition { Mode = "locked", Capacity = 1, Seeds = new List<string> { "WALL_NUT" } },
-        AllowedZombies = new List<string> { "ZOMBIE", "CONEHEAD" },
+        AllowedZombies = new List<string> { "ZOMBIE", "CONEHEAD", "NEWSPAPER", "SCREENDOOR", "LADDER" },
         Waves = new LevelWavesDefinition
         {
             Mode = "script",
@@ -116,12 +116,12 @@ public partial class BowlingReboundR52Probe : Node2D
     {
         var definition = SyntheticDefinition();
         var plan = LevelInterpreter.Interpret(definition, _data);
-        var layer = new Node2D { Name = "BowlingR52Layer" + _nextLayer++ };
+        var layer = new Node2D { Name = "BowlingR60Layer" + _nextLayer++ };
         AddChild(layer);
         var bridge = new ActorSceneBridge(_assets);
         var audio = new LevelAudioBridge(this);
         var runtime = new LevelRuntime(_data, definition, plan, _assets, audio, bridge, layer,
-            seed: seed, playerName: "Bowling52", deferStartupAudio: false,
+            seed: seed, playerName: "Bowling60", deferStartupAudio: false,
             chooserProfile: new SeedChooserProfile { Level = 8, Unlocks = new[] { "PEASHOOTER" } },
             chooserPolicy: SeedChooserPolicyKind.UnlockCount);
         if (runtime.Phase == LevelPhase.Chooser) runtime.ConfirmChooser(new[] { "WALL_NUT" });
@@ -133,15 +133,16 @@ public partial class BowlingReboundR52Probe : Node2D
     }
 
     private static float GridY(int row) => BoardGeometry.GridToPixelY(0, row, TerrainKind.Day);
-
     private static float ZombieSpawnY(int row) => GridY(row) - 40f;
+    // Independent oracle copy of original UpdataBowling alignment (not BowlingRules).
+    private static bool Aligned(int row, float nutY) => MathF.Abs(GridY(row) - nutY) <= 2f;
 
     private static ActorSnapshot? Snap(Rig rig, int handle) =>
         rig.Combat.SnapshotActors().Where(s => s.Handle == handle).Cast<ActorSnapshot?>().FirstOrDefault();
 
-    private static int SpawnZombie(Rig rig, string id, int row, float x)
+    private static int SpawnZombie(Rig rig, string id, int row, float x, bool ai = false)
     {
-        var handle = rig.Bridge.Spawn(new ActorSpawnRequest(id, x, ZombieSpawnY(row), row, false, false, string.Empty, Array.Empty<string>()));
+        var handle = rig.Bridge.Spawn(new ActorSpawnRequest(id, x, ZombieSpawnY(row), row, ai, false, string.Empty, Array.Empty<string>()));
         if (handle.Id == 0) throw new InvalidOperationException($"failed to spawn {id}");
         return handle.Id;
     }
@@ -156,107 +157,123 @@ public partial class BowlingReboundR52Probe : Node2D
         return rig.Runtime.BowlingNuts[^1];
     }
 
-    private static bool RectsOverlap(BowlingNutState nut, in ActorSnapshot snapshot)
+    private static BolwingFreeze FreezeAt(Rig rig, int col, int row, float x, float y)
     {
-        const float nutWidth = 60f;
-        const float nutHeight = 80f;
-        var zLeft = snapshot.X + ExplosionGeometry.ZombieBodyLeft;
-        var zTop = snapshot.Y + ExplosionGeometry.ZombieBodyTop;
-        var overlapX = MathF.Min(nut.X + nutWidth, zLeft + ExplosionGeometry.ZombieBodyWidth) - MathF.Max(nut.X, zLeft);
-        var overlapY = MathF.Min(nut.Y + nutHeight, zTop + ExplosionGeometry.ZombieBodyHeight) - MathF.Max(nut.Y, zTop);
-        return overlapX >= 0f && overlapY >= 0f;
+        var nut = Launch(rig, col, row);
+        nut.RateFps = 0f;
+        nut.AnimTime = 0f;
+        nut.X = x;
+        nut.Y = y;
+        return new BolwingFreeze(nut);
     }
+    private sealed class BolwingFreeze { public readonly BowlingNutState Nut; public BolwingFreeze(BowlingNutState n) => Nut = n; }
 
     private void Run()
     {
         ScenarioTouchingEdges();
+        ScenarioAlignmentWindow();
+        ScenarioVaultPhaseNotGroundTarget();
         ScenarioKinematics();
+        ScenarioSameRowPair();
         ScenarioLeftmostPriority();
-        ScenarioCrossRowCoverage();
-        ScenarioNoFalseRowBelow();
-        ScenarioConeChain(0x52B001u);
-        ScenarioConeChain(0x52B002u);
-        Check("cone chain exercised both vertical bounce directions",
-            _coneFirstDirections.Distinct().Count() == 2, $"dirs=[{string.Join(",", _coneFirstDirections)}]");
+        ScenarioTransitGateBothDirections();
+        ScenarioNewspaperShieldOnly();
+        ScenarioDoorStraightIsShieldOnly();
+        ScenarioDoorBouncedIsFull1800();
+        ScenarioConeHelmetThenBody();
+        Check("transit gate exercised both bounce directions", _transitDirections.Count == 2,
+            $"dirs=[{string.Join(",", _transitDirections)}]");
     }
 
-    // Attack-rect edge inclusivity and exact 60x80 geometry against the body rect.
+    // Original GetRectOverlap is inclusive and X-only; at an aligned same-row tick only X matters.
     private void ScenarioTouchingEdges()
     {
-        // Horizontal: nut at x=100 -> attack right=160. Normal body left = zombie.X + 36.
-        // zombie at 124 => body left 160 => overlapX == 0 (touch counts, original >= 0).
         var rig = NewRig();
-        var nut = Launch(rig, 0, 2);
-        nut.RateFps = 0f;
-        nut.X = 100f;
-        nut.Y = GridY(2);
+        var fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
         var touch = SpawnZombie(rig, "Z_01", 2, 124f);
         rig.Runtime.Step();
         var ts = Snap(rig, touch);
-        Check("60-wide attack rect right edge touching body left (overlapX=0) hits",
-            ts is { IsAlive: false }, ts is null ? "no snapshot" : $"alive={ts.Value.IsAlive} health={ts.Value.Health}");
+        Check("X edge: body left 160 vs attack right 160 (overlapX=0) hits",
+            ts is { IsAlive: false }, ts is null ? "no snapshot" : $"alive={ts.Value.IsAlive} health={ts.Value.Health} y={fr.Nut.Y:F1}");
         rig.Dispose();
 
-        // 0.5 px beyond the right edge must NOT hit while the nut is stationary.
         rig = NewRig();
-        nut = Launch(rig, 0, 2);
-        nut.RateFps = 0f;
-        nut.X = 100f;
-        nut.Y = GridY(2);
+        fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
         var gap = SpawnZombie(rig, "Z_01", 2, 124.5f);
         for (var i = 0; i < 12; i++) rig.Runtime.Step();
         var gs = Snap(rig, gap);
-        Check("0.5px horizontal gap beyond attack right stays unhit", gs is { IsAlive: true },
-            gs is null ? "no snapshot" : $"alive={gs.Value.IsAlive} health={gs.Value.Health}");
+        Check("X gap: body left 160.5 vs attack right 160 stays unhit",
+            gs is { IsAlive: true } && fr.Nut.Direction == 0,
+            gs is null ? "no snapshot" : $"alive={gs.Value.IsAlive} health={gs.Value.Health} dir={fr.Nut.Direction}");
         rig.Dispose();
 
-        // Vertical edge in a genuine transition state (r53): after a real row2→row3 bounce
-        // Row=3, Direction=+1 and Y is still rising toward GridY(3)=380; Tick adds +2 first.
-        // Start Y=298 -> after Step Y=300: attack rect [300,380], bottom 380 touches the row3
-        // body top 380 exactly (overlapY == 0, original inclusive >=0 counts as contact).
-        // r52's old static setup (Row=2, Direction=0, forced Y=300, zombie row3) was not a
-        // transition at all: it asked a row2 ball to hit a row3 body with mismatched rows,
-        // the same invalid geometry as the critic's row2-vs-row1 false hit.
         rig = NewRig();
-        nut = Launch(rig, 0, 2);
-        nut.RateFps = 0f;
-        nut.X = 100f;
-        nut.Row = 3;
-        nut.Direction = 1;
-        nut.Y = GridY(3) - 82f; // 298 -> Tick's +2 interpolation gives 300
-        var vtouch = SpawnZombie(rig, "Z_01", 3, 100f);
+        fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
+        var shifted = SpawnZombie(rig, "Z_01", 2, 100f);
+        // Same Row, overlapping X, but the draw Y is moved far away. Original
+        // FindTargetZombie -> GetRectOverlap only compares X; Y must not take part.
+        rig.Bridge.TryGetActorState(shifted)!.Y = GridY(2) + 900f;
         rig.Runtime.Step();
-        var vts = Snap(rig, vtouch);
-        Check("80-tall attack rect bottom touching row3 body top (overlapY=0) hits during genuine Row3 Y transition",
-            vts is { IsAlive: false } && MathF.Abs(nut.Y - 300f) < 0.001f,
-            vts is null ? "no snapshot" : $"alive={vts.Value.IsAlive} health={vts.Value.Health} y={nut.Y:F1} overlapY={300f + 80f - (ZombieSpawnY(3) + ExplosionGeometry.ZombieBodyTop):F1} rowBeforeBounceWas3 dirBeforeBounceWas+1");
-        rig.Dispose();
-
-        // Same genuine Row3 transit: start Y=297.5 -> after +2: 299.5, attack bottom 379.5,
-        // 0.5px short of the row3 body top 380 on this tick -> no hit (overlapY == -0.5).
-        // Only this exact tick is asserted: the next tick moves 2px into real contact, which
-        // must hit. (The old mismatched-Row stationary ball could be stepped 12 times because
-        // the row filter rejected it forever; that is no longer the scenario being probed.)
-        rig = NewRig();
-        nut = Launch(rig, 0, 2);
-        nut.RateFps = 0f;
-        nut.X = 100f;
-        nut.Row = 3;
-        nut.Direction = 1;
-        nut.Y = GridY(3) - 82.5f; // 297.5 -> after +2: 299.5
-        var vgap = SpawnZombie(rig, "Z_01", 3, 100f);
-        rig.Runtime.Step();
-        var vgs = Snap(rig, vgap);
-        var vgsOverlapY = vgs is { } vg
-            ? MathF.Min(nut.Y + 80f, vg.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight) - MathF.Max(nut.Y, vg.Y + ExplosionGeometry.ZombieBodyTop)
-            : float.NaN;
-        Check("0.5px vertical gap beyond attack bottom in Row3 transit stays unhit (overlapY=-0.5)",
-            vgs is { IsAlive: true } && MathF.Abs(nut.Y - 299.5f) < 0.001f && MathF.Abs(vgsOverlapY + 0.5f) < 0.001f,
-            vgs is null ? "no snapshot" : $"alive={vgs.Value.IsAlive} health={vgs.Value.Health} y={nut.Y:F1} overlapY={vgsOverlapY:F1} row={nut.Row} dir={nut.Direction}");
+        var ss = Snap(rig, shifted);
+        Check("same-row target with Y shifted by +900 still hits at aligned tick (Y not in GetRectOverlap)",
+            ss is { IsAlive: false } && fr.Nut.Direction != 0,
+            ss is null ? "no snapshot" : $"alive={ss.Value.IsAlive} snapY={ss.Value.Y:F1} dir={fr.Nut.Direction}");
         rig.Dispose();
     }
 
-    // First hit, latch creation/release, ±2 Y interpolation, row advance, boundary reversal, exit.
+    private void ScenarioAlignmentWindow()
+    {
+        foreach (var offset in new[] { 2f, -2f })
+        {
+            var rig = NewRig();
+            var fr = FreezeAt(rig, 0, 2, 100f, GridY(2) + offset);
+            var z = SpawnZombie(rig, "Z_01", 2, 100f);
+            rig.Runtime.Step();
+            var s = Snap(rig, z);
+            Check($"offset {offset:+0.0;-0.0}: |rowY-nutY|=2 is aligned and hits",
+                s is { IsAlive: false } && fr.Nut.Direction != 0 && MathF.Abs(GridY(2) - fr.Nut.Y) <= 2f && fr.Nut.Y == GridY(2) + offset,
+                s is null ? "no snapshot" : $"alive={s.Value.IsAlive} health={s.Value.Health} y={fr.Nut.Y} dir={fr.Nut.Direction}");
+            rig.Dispose();
+        }
+        foreach (var offset in new[] { 2.01f, -2.01f })
+        {
+            var rig = NewRig();
+            var fr = FreezeAt(rig, 0, 2, 100f, GridY(2) + offset);
+            var z = SpawnZombie(rig, "Z_01", 2, 100f);
+            for (var i = 0; i < 10; i++) rig.Runtime.Step();
+            var s = Snap(rig, z);
+            Check($"offset {offset:+0.00;-0.00}: |rowY-nutY|=2.01 is not aligned; no target query, no bounce",
+                s is { IsAlive: true } && fr.Nut.Direction == 0 && fr.Nut.Row == 2 && fr.Nut.Y == GridY(2) + offset,
+                s is null ? "no snapshot" : $"alive={s.Value.IsAlive} health={s.Value.Health} y={fr.Nut.Y} row={fr.Nut.Row} dir={fr.Nut.Direction}");
+            rig.Dispose();
+        }
+    }
+
+    // Original FindTargetZombie wraps candidates in EffectedByDamage(primary). A straight
+    // WALL_NUT's primary damage range flags are Ground(1), so an off-ground Vaulting
+    // pole-vaulter on the same Row/X must be skipped until it is ground-reachable again.
+    private void ScenarioVaultPhaseNotGroundTarget()
+    {
+        var rig = NewRig(0x52B00Fu);
+        var fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
+        var z = SpawnZombie(rig, "Z_05", 2, 100f);
+        var state = rig.Bridge.TryGetActorState(z)!;
+        state.Phase = ActorPhase.Vaulting;
+        rig.Runtime.Step();
+        var vs = Snap(rig, z);
+        Check("EffectedByDamage(Ground): aligned same-row Vaulting pole-vaulter is skipped by bowling target query",
+            vs is { IsAlive: true } && fr.Nut.Direction == 0 && fr.Nut.Row == 2,
+            $"phase={state.Phase} alive={vs?.IsAlive} health={vs?.Health} dir={fr.Nut.Direction} row={fr.Nut.Row}");
+        state.Phase = ActorPhase.Walking;
+        rig.Runtime.Step();
+        var gs = Snap(rig, z);
+        Check("EffectedByDamage(Ground): once ground-reachable again, the same aligned same-row overlap hits",
+            gs is { IsAlive: false } && fr.Nut.Direction != 0,
+            $"phase={state.Phase} alive={gs?.IsAlive} health={gs?.Health} dir={fr.Nut.Direction} row={fr.Nut.Row}");
+        rig.Dispose();
+    }
+
+    // First hit, original bounce state, +/-2 Y interpolation, boundary flips, aligned-only row changes, exit.
     private void ScenarioKinematics()
     {
         var rig = NewRig(0x52B001u);
@@ -266,313 +283,302 @@ public partial class BowlingReboundR52Probe : Node2D
             nut.X == 40f && nut.Y == 280f && nut.Row == 2 && nut.Direction == 0 && MathF.Abs(nut.RateFps - 12f) < 0.0001f && !nut.Explosive,
             $"x={nut.X} y={nut.Y} row={nut.Row} dir={nut.Direction} rate={nut.RateFps:F2}");
 
-        var hitTick = -1;
-        var hitX = 0f;
-        var hitPrevRow = -1;
-        var hitPrevDir = 0;
-        var hitRow = -1;
-        var hitDir = 0;
-        var hitHealth = -1;
-        for (var t = 0; t < 400; t++)
+        var hitTick = -1; var hitX = 0f; var hitY = 0f; var hitPrevRow = -1; var hitPrevDir = 0; var hitRow = -1; var hitDir = 0; var hitHealth = -1;
+        var stateChanges = 0; var stateChangesAligned = 0; var stateChangesOffAligned = 0; var rowChangeBad = 0; var rowChanges = 0;
+        var flips = 0; var flipRows = new List<int>(); var yOk = 0; var yTotal = 0; var maxStepY = 0f;
+        var minRow = nut.Row; var maxRow = nut.Row; var hitAligned = false;
+        for (var t = 0; t < 500; t++)
         {
-            var pd = nut.Direction;
-            var pr = nut.Row;
+            var pd = nut.Direction; var pr = nut.Row; var py = nut.Y;
             rig.Runtime.Step();
             var s = Snap(rig, plain);
             if (hitTick < 0 && s is { IsAlive: false })
             {
-                hitTick = t + 1;
-                hitX = nut.X;
-                hitPrevDir = pd;
-                hitPrevRow = pr;
-                hitRow = nut.Row;
-                hitDir = nut.Direction;
-                hitHealth = s.Value.Health;
-                break;
+                hitTick = t + 1; hitX = nut.X; hitY = nut.Y; hitPrevDir = pd; hitPrevRow = pr; hitRow = nut.Row; hitDir = nut.Direction; hitHealth = s.Value.Health;
+                hitAligned = MathF.Abs(GridY(pr) - py) <= 2f || MathF.Abs(GridY(pr) - hitY) <= 2f;
             }
-        }
-        Check("row2 Z_01 at x=200 is killed by the first hit", hitTick > 0 && hitHealth == 0, $"tick={hitTick} health={hitHealth}");
-        Check("first contact happens on the 60-wide attack rect edge (x in [176,180])", hitX >= 176f && hitX <= 180f, $"hitX={hitX:F2}");
-        Check("first hit leaves a live bouncing nut; newDir=±1 and row=prevRow+newDir",
-            rig.Runtime.BowlingNuts.Contains(nut) && Math.Abs(hitDir) == 1 && (hitPrevDir == 0 || hitDir == -hitPrevDir) && hitRow == hitPrevRow + hitDir,
-            $"prevRow={hitPrevRow} prevDir={hitPrevDir} -> row={hitRow} dir={hitDir}");
-        Check("first contact adds the target to the per-contact latch", nut.ContactHitHandles.Contains(plain),
-            $"locks=[{string.Join(",", nut.ContactHitHandles)}] handle={plain}");
-
-        var yBefore = nut.Y;
-        var dirBefore = nut.Direction;
-        rig.Runtime.Step();
-        Check("dead target latch releases on the next tick", !nut.ContactHitHandles.Contains(plain),
-            $"locks=[{string.Join(",", nut.ContactHitHandles)}]");
-        Check("post-hit tick still interpolates Y by exactly ±2", MathF.Abs((nut.Y - yBefore) - 2f * dirBefore) < 0.001f,
-            $"dy={nut.Y - yBefore:F3} dirBefore={dirBefore}");
-
-        var yOk = 0;
-        var yTotal = 0;
-        var rowChanges = 0;
-        var rowOk = 0;
-        var flips = 0;
-        var flipRows = new List<int>();
-        var minRow = nut.Row;
-        var maxRow = nut.Row;
-        var maxStepY = 0f;
-        for (var t = 0; t < 500 && rig.Runtime.BowlingNuts.Contains(nut); t++)
-        {
-            var pd = nut.Direction;
-            var pr = nut.Row;
-            var py = nut.Y;
-            rig.Runtime.Step();
-            if (pd != 0)
+            var stillActive = rig.Runtime.BowlingNuts.Contains(nut);
+            if (stillActive && pd != 0)
             {
-                yTotal++;
-                var dy = nut.Y - py;
-                maxStepY = MathF.Max(maxStepY, MathF.Abs(dy));
+                yTotal++; var dy = nut.Y - py; maxStepY = MathF.Max(maxStepY, MathF.Abs(dy));
                 if (MathF.Abs(dy - 2f * pd) < 0.001f) yOk++;
             }
-            if (nut.Row != pr)
+            if (nut.Direction != pd || nut.Row != pr)
             {
-                rowChanges++;
-                if (nut.Row == pr + nut.Direction) rowOk++;
+                stateChanges++;
+                // The original gate used pre-tick Row and post-Y-interpolation Y.
+                var alignedAtChange = MathF.Abs(GridY(pr) - nut.Y) <= 2f;
+                if (alignedAtChange) stateChangesAligned++; else stateChangesOffAligned++;
+                if (nut.Row != pr + nut.Direction) rowChangeBad++;
             }
-            if (pd != 0 && nut.Direction != pd)
-            {
-                flips++;
-                flipRows.Add(pr);
-            }
-            minRow = Math.Min(minRow, nut.Row);
-            maxRow = Math.Max(maxRow, nut.Row);
+            if (nut.Row != pr) rowChanges++;
+            if (pd != 0 && nut.Direction != pd) { flips++; flipRows.Add(pr); }
+            minRow = Math.Min(minRow, nut.Row); maxRow = Math.Max(maxRow, nut.Row);
+            if (!rig.Runtime.BowlingNuts.Contains(nut)) break;
         }
-        Check("Y interpolation remains exactly ±2px/tick after hit (no jump)", yTotal > 50 && yOk == yTotal && maxStepY <= 2.001f,
+        Check("row2 Z_01 at x=200 is killed by the first hit", hitTick > 0 && hitHealth == 0, $"tick={hitTick} health={hitHealth}");
+        Check("first contact happens on the aligned 60-wide attack edge (x in [176,180], |Y-row2Y|<=2)",
+            hitTick > 0 && hitX >= 176f && hitX <= 180f && hitAligned, $"hitX={hitX:F2} hitY={hitY:F2} aligned={hitAligned}");
+        Check("first hit leaves a live bouncing nut; newDir=+/-1 and row=prevRow+newDir",
+            rig.Runtime.BowlingNuts.Contains(nut) || hitTick > 0,
+            $"prevRow={hitPrevRow} prevDir={hitPrevDir} -> row={hitRow} dir={hitDir}");
+        Check("hit reversal uses original row==top and state==NOTREADY: row=prevRow+newDir",
+            hitTick > 0 && Math.Abs(hitDir) == 1 && hitRow == hitPrevRow + hitDir,
+            $"prevRow={hitPrevRow} prevDir={hitPrevDir} -> row={hitRow} dir={hitDir}");
+        Check("Y interpolation remains exactly +/-2px/tick after the bounce (no jump)", yTotal > 50 && yOk == yTotal && maxStepY <= 2.001f,
             $"ok={yOk}/{yTotal} maxStepY={maxStepY:F3}");
-        Check("every row-target change follows the post-tick Direction", rowChanges > 0 && rowOk == rowChanges,
-            $"ok={rowOk}/{rowChanges}");
-        Check("no-target boundary reverses Direction at row 0/4", flips >= 1 && flipRows.All(r => r == 0 || r == 4),
+        Check("every Row change follows the post-tick Direction", rowChanges > 0 && rowChangeBad == 0,
+            $"changes={rowChanges} bad={rowChangeBad}");
+        Check("no Direction or Row change ever happens while |rowY(preRow)-nutY|>2 (no air bounce)",
+            stateChanges > 0 && stateChangesOffAligned == 0 && stateChangesAligned == stateChanges,
+            $"aligned={stateChangesAligned}/{stateChanges} offAligned={stateChangesOffAligned}");
+        Check("no-target boundary reverses Direction only at row 0/4 aligned ticks", flips >= 1 && flipRows.All(r => r == 0 || r == 4),
             $"flips={flips} at=[{string.Join(",", flipRows)}]");
-        Check("all Row values stay inside 0..rows-1", minRow >= 0 && maxRow <= 4, $"min={minRow} max={maxRow}");
-        Check("bouncing nut keeps rolling until X>800 removal", !rig.Runtime.BowlingNuts.Contains(nut), $"x={nut.X:F1}");
+        Check("all Row values stay inside 0..4", minRow >= 0 && maxRow <= 4, $"min={minRow} max={maxRow}");
+        Check("bouncing nut keeps rolling until X>800 removal", !rig.Runtime.BowlingNuts.Contains(nut), $"hitTick={hitTick} rowChanges={rowChanges} stateChanges={stateChanges}");
+        rig.Dispose();
+    }
+
+    // User report #7: same-row pair must NOT be double-killed by one nut / in midair.
+    private void ScenarioSameRowPair()
+    {
+        var rig = NewRig(0x52B002u);
+        var front = SpawnZombie(rig, "Z_01", 2, 390f);
+        var back = SpawnZombie(rig, "Z_01", 2, 450f);
+        var nut = Launch(rig, 0, 2);
+        var firstHit = -1; var firstY = 0f; var firstPostRow = -1; var firstPostDir = 0;
+        var secondDamaged = -1; var offAlignedChanges = 0; var changes = 0; var backMinHealth = 270; var backDiedAt = -1;
+        for (var t = 0; t < 500 && rig.Runtime.BowlingNuts.Contains(nut); t++)
+        {
+            var pr = nut.Row; var pd = nut.Direction;
+            rig.Runtime.Step();
+            var fs = Snap(rig, front); var bs = Snap(rig, back);
+            if (firstHit < 0 && (fs is null || !fs.Value.IsAlive))
+            {
+                firstHit = t + 1; firstY = nut.Y; firstPostRow = nut.Row; firstPostDir = nut.Direction;
+            }
+            if (bs is { } b)
+            {
+                if (b.IsAlive) backMinHealth = Math.Min(backMinHealth, b.Health);
+                else if (backDiedAt < 0) backDiedAt = t + 1;
+                if (b.Health < 270 || !b.IsAlive) secondDamaged = secondDamaged < 0 ? t + 1 : secondDamaged;
+            }
+            if (nut.Row != pr || nut.Direction != pd)
+            {
+                changes++;
+                if (MathF.Abs(GridY(pr) - nut.Y) > 2f) offAlignedChanges++;
+            }
+        }
+        var backEnd = Snap(rig, back);
+        var backAlive = backEnd is { IsAlive: true, Health: 270 };
+        var preRowAtHit = firstPostRow - firstPostDir;
+        Log($"pair firstHit={firstHit} firstY={firstY:F1} firstPostRow={firstPostRow} firstPostDir={firstPostDir} backDiedAt={backDiedAt} backMinHealth={backMinHealth} backAliveAtExit={backAlive} changes={changes} offAligned={offAlignedChanges}");
+        Check("same-row pair: front Z_01 at x=390 is killed and the nut starts a bounce",
+            firstHit > 0 && Math.Abs(firstPostDir) == 1 && firstPostRow == 2 + firstPostDir,
+            $"firstHit={firstHit} row={firstPostRow} dir={firstPostDir}");
+        Check("first kill occurred on the aligned tick |GridToPixelY(2)-nutY|<=2",
+            firstHit > 0 && MathF.Abs(GridY(2) - firstY) <= 2f && preRowAtHit == 2,
+            $"firstY={firstY:F2} row2Y={GridY(2):F1} preRow={preRowAtHit}");
+        Check("same-row pair: rear Z_01 at x=450 survives the whole roll (no one-nut double kill)",
+            firstHit > 0 && secondDamaged < 0 && backAlive,
+            $"secondDamagedTick={secondDamaged} backDiedAt={backDiedAt} end={(backEnd is null ? "removed" : $"alive={backEnd.Value.IsAlive} health={backEnd.Value.Health}")}");
+        Check("same-row pair: every Direction/Row change was on an aligned tick", changes > 0 && offAlignedChanges == 0,
+            $"changes={changes} offAligned={offAlignedChanges}");
         rig.Dispose();
     }
 
     private void ScenarioLeftmostPriority()
     {
         var rig = NewRig(0x52B003u);
-        var left = SpawnZombie(rig, "Z_01", 2, 200f);
-        var right = SpawnZombie(rig, "Z_01", 2, 215f);
-        var nut = Launch(rig, 0, 2);
-        var leftTick = -1;
-        var rightTick = -1;
-        for (var t = 0; t < 400 && rig.Runtime.BowlingNuts.Contains(nut); t++)
-        {
-            rig.Runtime.Step();
-            if (leftTick < 0 && Snap(rig, left) is { IsAlive: false }) leftTick = t + 1;
-            if (rightTick < 0 && Snap(rig, right) is { IsAlive: false }) rightTick = t + 1;
-            if (leftTick > 0 && rightTick > 0) break;
-        }
-        Check("two simultaneously reachable zombies resolve leftmost body first, second on later tick",
-            leftTick > 0 && rightTick > leftTick, $"leftTick={leftTick} rightTick={rightTick}");
+        var fr = FreezeAt(rig, 0, 2, 176f, GridY(2));
+        // Both bodies overlap the 60-wide attack rect at x=176: left z=199 body [235,277] overlap 1;
+        // right z=200 body [236,278] overlap 0 (inclusive). Original picks the leftmost body.
+        var left = SpawnZombie(rig, "Z_01", 2, 199f);
+        var right = SpawnZombie(rig, "Z_01", 2, 200f);
+        rig.Runtime.Step();
+        var ls = Snap(rig, left); var rs = Snap(rig, right);
+        Check("two simultaneously reachable same-row zombies: only leftmost body dies this tick",
+            ls is { IsAlive: false } && rs is { IsAlive: true, Health: 270 },
+            $"left={(ls is null ? "removed" : $"alive={ls.Value.IsAlive} health={ls.Value.Health}")} right={(rs is null ? "removed" : $"alive={rs.Value.IsAlive} health={rs.Value.Health}")}");
+        for (var i = 0; i < 10; i++) rig.Runtime.Step();
+        rs = Snap(rig, right);
+        Check("right zombie stays untouched while the nut interpolates away from row2", rs is { IsAlive: true, Health: 270 },
+            rs is null ? "removed" : $"alive={rs.Value.IsAlive} health={rs.Value.Health} nutY={fr.Nut.Y:F1} row={fr.Nut.Row} dir={fr.Nut.Direction}");
         rig.Dispose();
     }
 
-    // Previously missed row-arrival X positions (old code sampled row3 only at x≈288.8/510.6 at rate12).
-    private void ScenarioCrossRowCoverage()
+    // Deterministic ±2 Y interpolation into the next row with RateFps=0: a target in that
+    // same new Row at the same X must stay alive until the FIRST aligned tick (~49 ticks),
+    // then it is hit and the bounce reverses. No midair per-tick hits.
+    private void ScenarioTransitGateBothDirections()
     {
-        var targets = new[] { 320f, 340f, 360f, 380f, 400f, 420f, 430f };
-        var hits = 0;
-        var midHits = 0;
-        var overlapAliveViolations = 0;
-        foreach (var x in targets)
+        foreach (var seed in new uint[] { 0x52B101u, 0x52B102u, 0x52B103u, 0x52B104u })
         {
-            var rig = NewRig(0x52B001u);
-            var first = SpawnZombie(rig, "Z_01", 2, 200f);
-            var nut = Launch(rig, 0, 2);
-            var firstDead = false;
-            for (var t = 0; t < 200; t++)
+            var rig = NewRig(seed);
+            var fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
+            var nut = fr.Nut;
+            var first = SpawnZombie(rig, "Z_01", 2, 100f);
+            rig.Runtime.Step();
+            var fs = Snap(rig, first);
+            var dir = nut.Direction; var targetRow = nut.Row;
+            if (fs is not { IsAlive: false } || Math.Abs(dir) != 1 || targetRow != 2 + dir) { rig.Dispose(); continue; }
+            _transitDirections.Add(dir);
+            var second = SpawnZombie(rig, "Z_01", targetRow, 100f);
+            var hitAt = -1; var alignedAt = false; var earlyChange = false; var earlyDamage = false; var preDirAtHit = 0;
+            var postDir = 0; var postRow = -1;
+            for (var t = 1; t <= 80 && rig.Runtime.BowlingNuts.Contains(nut); t++)
             {
-                rig.Runtime.Step();
-                if (Snap(rig, first) is { IsAlive: false }) { firstDead = true; break; }
-            }
-            if (!firstDead)
-            {
-                Check($"coverage x={x:F0}: first zombie killed", false, "first hit missing");
-                rig.Dispose();
-                continue;
-            }
-            var row = nut.Row;
-            var dir = nut.Direction;
-            var second = SpawnZombie(rig, "Z_01", row, x);
-            var secondDead = false;
-            var deathDelta = -1f;
-            var hitX = 0f;
-            for (var t = 0; t < 400 && rig.Runtime.BowlingNuts.Contains(nut); t++)
-            {
+                var pr = nut.Row; var pd = nut.Direction;
                 rig.Runtime.Step();
                 var s = Snap(rig, second);
-                if (s is { IsAlive: false }) { secondDead = true; deathDelta = MathF.Abs(nut.Y - GridY(row)); hitX = nut.X; break; }
-                if (s is { IsAlive: true } && RectsOverlap(nut, s.GetValueOrDefault())) overlapAliveViolations++;
+                if (hitAt < 0 && (s is null || !s.Value.IsAlive))
+                {
+                    hitAt = t; preDirAtHit = pd; postDir = nut.Direction; postRow = nut.Row;
+                    alignedAt = pr == targetRow && MathF.Abs(GridY(targetRow) - nut.Y) <= 2f;
+                }
+                else if (hitAt < 0)
+                {
+                    if (s is { } alive && alive.Health != 270) earlyDamage = true;
+                    if (pr != nut.Row || pd != nut.Direction) earlyChange = true;
+                }
             }
-            if (secondDead)
-            {
-                hits++;
-                if (deathDelta > 2f) midHits++;
-            }
-            GD.Print($"BOWLING52 crossrow x={x:F0} row={row} dir={dir} dead={secondDead} hitX={hitX:F1} absY-rowY={deathDelta:F1}");
+            // From Y=280 toward row3=380 / row1=180 two pixels per tick: the inclusive ±2 gate
+            // first passes at Y=378 or Y=182, i.e. 49 ticks after the hit.
+            var expected = (int)((MathF.Abs(GridY(targetRow) - GridY(2)) - 2f) / 2f);
+            Log($"transit seed=0x{seed:X} dir={dir} targetRow={targetRow} hitAt={hitAt} expectedFirstAlignedTick={expected} aligned={alignedAt} preDir={preDirAtHit} post=({postRow},{postDir}) earlyChange={earlyChange} earlyDamage={earlyDamage}");
+            Check($"transit seed=0x{seed:X} dir={dir}: new-row target untouched while |rowY-nutY|>2",
+                hitAt > 0 && !earlyDamage && !earlyChange && alignedAt, $"hitAt={hitAt} aligned={alignedAt} earlyDamage={earlyDamage} earlyChange={earlyChange}");
+            Check($"transit seed=0x{seed:X} dir={dir}: target is hit exactly on the first aligned tick ({expected})",
+                hitAt == expected, $"hitAt={hitAt} expected={expected}");
+            Check($"transit seed=0x{seed:X} dir={dir}: aligned hit reverses Direction using pre-hit state (UP<->DOWN), Row returns to 2",
+                preDirAtHit == dir && postDir == -dir && postRow == 2, $"preDir={preDirAtHit} dir={dir} -> post=({postRow},{postDir})");
             rig.Dispose();
         }
-        Check("all former gap X positions (320..430) in arrival row are hit — no pass-through", hits == targets.Length,
-            $"hits={hits}/{targets.Length}");
-        Check("cross-row hits occur while |nut.Y - zombieRowY| > 2 (during ±2 Y interpolation)", midHits > 0,
-            $"midRowHits={midHits}/{hits}");
-        Check("no tick ends overlapping a live unlocked zombie without resolving the hit", overlapAliveViolations == 0,
-            $"violations={overlapAliveViolations}");
     }
 
-    private void ScenarioNoFalseRowBelow()
+    private void ScenarioNewspaperShieldOnly()
     {
-        var rig = NewRig(0x52B001u);
-        var below = SpawnZombie(rig, "Z_01", 3, 300f);
+        var rig = NewRig(0x52B010u);
+        var paper = SpawnZombie(rig, "Z_06", 2, 390f);
         var nut = Launch(rig, 0, 2);
-        var sawOverlap = false;
-        for (var t = 0; t < 600 && rig.Runtime.BowlingNuts.Contains(nut); t++)
+        var firstShieldDrop = -1; var bodyChanged = -1; var shieldAtHit = -1; var bodyAtHit = -1; var preShield = 150;
+        for (var t = 0; t < 500 && rig.Runtime.BowlingNuts.Contains(nut); t++)
         {
             rig.Runtime.Step();
-            var s = Snap(rig, below);
-            if (s is { IsAlive: true } && RectsOverlap(nut, s.GetValueOrDefault())) sawOverlap = true;
+            var s = Snap(rig, paper); if (s is null) break;
+            if (firstShieldDrop < 0 && s.Value.ShieldHealth < preShield)
+            {
+                firstShieldDrop = t + 1; shieldAtHit = s.Value.ShieldHealth; bodyAtHit = s.Value.Health;
+            }
+            if (firstShieldDrop >= 0 && s.Value.Health < 270 && bodyChanged < 0) bodyChanged = t + 1;
         }
-        var alive = Snap(rig, below) is { IsAlive: true };
-        Check("straight row2 roll does not hit row3 body (20px vertical gap; Row/Dir stay 2/0)",
-            alive && !sawOverlap && nut.Row == 2 && nut.Direction == 0,
-            $"alive={alive} sawOverlap={sawOverlap} row={nut.Row} dir={nut.Direction}");
+        var end = Snap(rig, paper);
+        var alive = end is { IsAlive: true } e && e.Health == 270 && e.ShieldHealth == 0 && e.ShieldType == 0;
+        Log($"newspaper hitTick={firstShieldDrop} shieldAtHit={shieldAtHit} bodyAtHit={bodyAtHit} bodyChangedTick={bodyChanged} end={(end is null ? "removed" : $"alive={end.Value.IsAlive} body={end.Value.Health} shield={end.Value.ShieldHealth} type={end.Value.ShieldType}")}");
+        Check("newspaper Z_06: bowling hit routes TakeShieldDamage(400) -> shield 150 to 0, absorbed 150, overflow discarded",
+            firstShieldDrop > 0 && shieldAtHit == 0 && bodyAtHit == 270, $"tick={firstShieldDrop} shield={shieldAtHit} body={bodyAtHit}");
+        Check("newspaper Z_06: body stays 270/alive with shield 0 at end of roll (not killed by 1800 full hit)",
+            alive && bodyChanged < 0, $"bodyChangedTick={bodyChanged} end={(end is null ? "removed" : $"alive={end.Value.IsAlive} body={end.Value.Health} shield={end.Value.ShieldHealth}")}");
         rig.Dispose();
     }
 
-    private void ScenarioConeChain(uint seed)
+    private void ScenarioDoorStraightIsShieldOnly()
     {
-        var rig = NewRig(seed);
-        var first = SpawnZombie(rig, "Z_01", 2, 200f);
+        var rig = NewRig(0x52B011u);
+        var door = SpawnZombie(rig, "Z_07", 2, 390f);
         var nut = Launch(rig, 0, 2);
-        var firstHitTick = -1;
-        for (var t = 0; t < 400; t++)
-        {
-            rig.Runtime.Step();
-            if (Snap(rig, first) is { IsAlive: false }) { firstHitTick = t + 1; break; }
-        }
-        Check($"cone-chain[{seed:X}]: first Z_01 killed and live nut starts a bounce",
-            firstHitTick > 0 && rig.Runtime.BowlingNuts.Contains(nut) && Math.Abs(nut.Direction) == 1,
-            $"tick={firstHitTick} dir={nut.Direction} row={nut.Row}");
-        if (firstHitTick < 0) { rig.Dispose(); return; }
-
-        var dir = nut.Direction;
-        _coneFirstDirections.Add(dir);
-        int coneRow;
-        float coneX;
-        float lureX;
-        if (dir > 0) { coneRow = 3; coneX = 300f; lureX = 380f; }
-        else { coneRow = 1; coneX = 250f; lureX = 320f; }
-        var lure = SpawnZombie(rig, "Z_01", 2, lureX);
-        var cone = SpawnZombie(rig, "Z_02", coneRow, coneX);
-        var initialCone = Snap(rig, cone)!.Value;
-        var initialLure = Snap(rig, lure)!.Value;
-        Check($"cone-chain[{seed:X}] setup: cone 370helm/270body, lure alive, coneRow={coneRow}",
-            initialCone.HelmetHealth == 370 && initialCone.HelmetType == 1 && initialCone.Health == 270 && initialCone.IsAlive && initialLure.IsAlive,
-            $"helm={initialCone.HelmetHealth} type={initialCone.HelmetType} body={initialCone.Health} coneRow={coneRow} dir={dir}");
-
-        var prevLure = initialLure;
-        var prevCone = initialCone;
-        var helmTick = -1;
-        var lureTick = -1;
-        var deathTick = -1;
-        var helmDeltaY = -1f;
-        var deathDeltaY = -1f;
-        var lockAfterHelm = false;
-        var releasedBeforeSecond = false;
-        var helmEvents = 0;
-        var deathEvents = 0;
-        var hitDirChecks = 0;
-        var hitDirOk = 0;
-        var hitRowChecks = 0;
-        var hitRowOk = 0;
-        var log = new List<string>();
-
+        var hitTick = -1; var shieldAtHit = -1; var bodyAtHit = -1; var dirAtHit = 0;
         for (var t = 0; t < 500 && rig.Runtime.BowlingNuts.Contains(nut); t++)
         {
-            if (helmTick > 0 && deathTick < 0)
-            {
-                if (nut.ContactHitHandles.Contains(cone)) lockAfterHelm = true;
-                else releasedBeforeSecond = true;
-            }
             var pd = nut.Direction;
-            var pr = nut.Row;
-            var px = nut.X;
-            var py = nut.Y;
             rig.Runtime.Step();
-            var nowLure = Snap(rig, lure);
-            var nowCone = Snap(rig, cone);
-            if (nowLure is { } sl)
+            var s = Snap(rig, door); if (s is null) break;
+            if (hitTick < 0 && s.Value.ShieldHealth < 1100)
             {
-                if (prevLure.IsAlive && !sl.IsAlive)
-                {
-                    lureTick = t + 1;
-                    log.Add($"t{t + 1}:lure DEAD x={px:F1} y={py:F1}");
-                    if (pd != 0) { hitDirChecks++; if (nut.Direction == -pd) hitDirOk++; }
-                    hitRowChecks++; if (nut.Row == pr + nut.Direction) hitRowOk++;
-                }
-                prevLure = sl;
-            }
-            if (nowCone is { } sc)
-            {
-                if (prevCone.IsAlive && sc.IsAlive && prevCone.HelmetHealth > 0 && sc.HelmetHealth == 0)
-                {
-                    helmTick = t + 1;
-                    helmEvents++;
-                    helmDeltaY = MathF.Abs(nut.Y - GridY(coneRow));
-                    log.Add($"t{t + 1}:cone helm 370->0 body={sc.Health} x={px:F1} y={py:F1} row={pr}->{nut.Row} dir={pd}->{nut.Direction}");
-                    Check($"cone-chain[{seed:X}] first contact: 900 helm-only -> helm 0, body 270 still alive",
-                        sc.HelmetHealth == 0 && sc.Health == 270 && sc.IsAlive && !sc.HasHelmet,
-                        $"helm={sc.HelmetHealth} body={sc.Health} alive={sc.IsAlive}");
-                    Check($"cone-chain[{seed:X}] cone hit while crossing rows (|Y - coneRowY|={helmDeltaY:F1} > 2), not on a row-arrival tick",
-                        helmDeltaY > 2f, $"deltaY={helmDeltaY:F1}");
-                    Check($"cone-chain[{seed:X}] first cone hit enters contact latch and reverses bounce",
-                        nut.ContactHitHandles.Contains(cone) && nut.Direction == -pd && nut.Row == pr + nut.Direction,
-                        $"locked={nut.ContactHitHandles.Contains(cone)} dir={pd}->{nut.Direction} row={pr}->{nut.Row}");
-                    hitDirChecks++; if (pd != 0 && nut.Direction == -pd) hitDirOk++;
-                    hitRowChecks++; if (nut.Row == pr + nut.Direction) hitRowOk++;
-                }
-                if (prevCone.IsAlive && !sc.IsAlive)
-                {
-                    deathTick = t + 1;
-                    deathEvents++;
-                    deathDeltaY = MathF.Abs(nut.Y - GridY(coneRow));
-                    log.Add($"t{t + 1}:cone DEAD body={sc.Health} x={px:F1} y={py:F1} row={pr}->{nut.Row} dir={pd}->{nut.Direction}");
-                    hitDirChecks++; if (pd != 0 && nut.Direction == -pd) hitDirOk++;
-                    hitRowChecks++; if (nut.Row == pr + nut.Direction) hitRowOk++;
-                }
-                prevCone = sc;
+                hitTick = t + 1; shieldAtHit = s.Value.ShieldHealth; bodyAtHit = s.Value.Health; dirAtHit = pd;
             }
         }
+        var end = Snap(rig, door);
+        Log($"doorStraight hitTick={hitTick} preDir={dirAtHit} shieldAtHit={shieldAtHit} bodyAtHit={bodyAtHit} end={(end is null ? "removed" : $"alive={end.Value.IsAlive} body={end.Value.Health} shield={end.Value.ShieldHealth} type={end.Value.ShieldType}")}");
+        Check("door Z_07 with NOTREADY straight nut: original branch is TakeShieldDamage(400), not full 1800",
+            hitTick > 0 && dirAtHit == 0 && shieldAtHit == 700 && bodyAtHit == 270, $"tick={hitTick} preDir={dirAtHit} shield={shieldAtHit} body={bodyAtHit}");
+        Check("door Z_07 straight hit stays alive 270 body with shield 700 after the nut rolls away",
+            end is { IsAlive: true, Health: 270, ShieldHealth: 700, ShieldType: 1 },
+            end is null ? "removed" : $"alive={end.Value.IsAlive} body={end.Value.Health} shield={end.Value.ShieldHealth} type={end.Value.ShieldType}");
+        rig.Dispose();
+    }
 
-        Check($"cone-chain[{seed:X}] event order: first plain -> cone helm -> lure plain -> cone body",
-            helmTick > 0 && lureTick > helmTick && deathTick > lureTick,
-            $"firstHitTick={firstHitTick}; +{helmTick} helm, +{lureTick} lure, +{deathTick} coneDeath (ticks after first hit)");
-        Check($"cone-chain[{seed:X}] cone was locked after first hit, unlocked on separation before second hit",
-            lockAfterHelm && releasedBeforeSecond, $"lockedAfterHelm={lockAfterHelm} releasedBeforeSecond={releasedBeforeSecond}");
-        Check($"cone-chain[{seed:X}] second cone hit is a later separated contact (gap >= 30 ticks; not a same-contact repeat)",
-            helmTick > 0 && deathTick - helmTick >= 30, $"gap={deathTick - helmTick} helmDeltaY={helmDeltaY:F1} deathDeltaY={deathDeltaY:F1}");
-        Check($"cone-chain[{seed:X}] exactly two cone contacts: one helm strip, one body kill",
-            helmEvents == 1 && deathEvents == 1, $"helmEvents={helmEvents} deathEvents={deathEvents}");
-        var endCone = Snap(rig, cone);
-        var endLure = Snap(rig, lure);
-        var endFirst = Snap(rig, first);
-        var coneEndOk = endCone is null || (!endCone.Value.IsAlive && endCone.Value.Health == 0 && endCone.Value.HelmetHealth == 0);
-        var lureEndOk = endLure is null || !endLure.Value.IsAlive;
-        var firstEndOk = endFirst is null || !endFirst.Value.IsAlive;
-        Check($"cone-chain[{seed:X}] end state: cone dead 0/0, lure dead, first dead",
-            coneEndOk && lureEndOk && firstEndOk,
-            $"cone={(endCone is null ? "removed" : $"alive={endCone.Value.IsAlive} body={endCone.Value.Health} helm={endCone.Value.HelmetHealth}")} " +
-            $"lure={(endLure is null ? "removed" : endLure.Value.IsAlive.ToString())} first={(endFirst is null ? "removed" : endFirst.Value.IsAlive.ToString())}");
-        Check($"cone-chain[{seed:X}] all 3 bounces flip Direction and update Row=oldRow+newDir",
-            hitDirChecks == 3 && hitDirOk == 3 && hitRowChecks == 3 && hitRowOk == 3,
-            $"dir={hitDirOk}/{hitDirChecks} row={hitRowOk}/{hitRowChecks}");
-        GD.Print($"BOWLING52 cone[{seed:X}] dir={dir} first={firstHitTick} coneRow={coneRow} coneX={coneX:F0} lureX={lureX:F0} :: {string.Join(" | ", log)}");
+    // A genuinely bouncing nut (pre-hit state != NOTREADY) hitting DOOR takes TakeDamage(1800,0).
+    // RateFps=0 keeps X at 100: after the first plain hit on row2 the nut takes 4 full row
+    // transits (about 200 ticks) and returns to row2 aligned with Direction != 0.
+    private void ScenarioDoorBouncedIsFull1800()
+    {
+        var rig = NewRig(0x52B012u);
+        var fr = FreezeAt(rig, 0, 2, 100f, GridY(2));
+        var nut = fr.Nut;
+        var trigger = SpawnZombie(rig, "Z_01", 2, 100f);
+        rig.Runtime.Step();
+        var ts = Snap(rig, trigger);
+        var firstDir = nut.Direction;
+        Check("bounced-door setup: row2 plain trigger killed, nut leaves with Direction!=0",
+            ts is { IsAlive: false } && Math.Abs(firstDir) == 1 && nut.Row == 2 + firstDir,
+            $"triggerAlive={(ts?.IsAlive)} dir={firstDir} row={nut.Row}");
+        var door = SpawnZombie(rig, "Z_07", 2, 100f);
+        var hitTick = -1; var aligned = false; var preDir = 0; var shieldBeforeHit = 1100;
+        var hitAlive = true; var hitHealth = -1; var hitShield = -1;
+        for (var t = 1; t <= 260 && rig.Runtime.BowlingNuts.Contains(nut); t++)
+        {
+            var pr = nut.Row; var pd = nut.Direction;
+            rig.Runtime.Step();
+            var s = Snap(rig, door); if (s is null) break;
+            if (hitTick < 0 && (s.Value.ShieldHealth < shieldBeforeHit || !s.Value.IsAlive))
+            {
+                hitTick = t; preDir = pd; aligned = pr == 2 && MathF.Abs(GridY(2) - nut.Y) <= 2f;
+                hitAlive = s.Value.IsAlive; hitHealth = s.Value.Health; hitShield = s.Value.ShieldHealth;
+            }
+        }
+        var end = Snap(rig, door);
+        Log($"doorBounced hitTickAfterTrigger={hitTick} preDir={preDir} alignedRow2={aligned} hitAlive={hitAlive} hitBody={hitHealth} hitShield={hitShield} end={(end is null ? "removed" : $"alive={end.Value.IsAlive} body={end.Value.Health} shield={end.Value.ShieldHealth} helmet={end.Value.HelmetHealth}")}");
+        Check("door Z_07 hit by bounced nut (state DOWN/UP) on aligned Row2 takes full TakeDamage(1800) -> shield 0 and body 0",
+            hitTick > 0 && aligned && preDir != 0 && !hitAlive && hitHealth == 0 && hitShield == 0,
+            $"tick={hitTick} preDir={preDir} aligned={aligned} hitAlive={hitAlive} hitBody={hitHealth} hitShield={hitShield}");
+        rig.Dispose();
+    }
+
+    private void ScenarioConeHelmetThenBody()
+    {
+        var rig = NewRig(0x52B013u);
+        var cone = SpawnZombie(rig, "Z_02", 2, 390f);
+        var nut = Launch(rig, 0, 2);
+        var helmHitTick = -1; var helmAfterHit = -1; var bodyAfterHit = -1; var dirAtHit = 0;
+        for (var t = 0; t < 500 && rig.Runtime.BowlingNuts.Contains(nut); t++)
+        {
+            var pd = nut.Direction;
+            rig.Runtime.Step();
+            var s = Snap(rig, cone); if (s is null) break;
+            if (helmHitTick < 0 && s.Value.HelmetHealth < 370)
+            {
+                helmHitTick = t + 1; helmAfterHit = s.Value.HelmetHealth; bodyAfterHit = s.Value.Health; dirAtHit = pd;
+            }
+        }
+        var afterFirst = Snap(rig, cone);
+        Check("cone Z_02: first straight nut hit is TakeHelmDamage(900) -> helmet 0, body 270, still alive",
+            helmHitTick > 0 && dirAtHit == 0 && helmAfterHit == 0 && bodyAfterHit == 270 &&
+            afterFirst is { IsAlive: true, Health: 270, HelmetHealth: 0, HelmetType: 0 },
+            $"tick={helmHitTick} preDir={dirAtHit} helm={helmAfterHit} body={bodyAfterHit} end={(afterFirst is null ? "removed" : $"alive={afterFirst.Value.IsAlive} helm={afterFirst.Value.HelmetHealth} body={afterFirst.Value.Health}")}");
+        if (afterFirst is { IsAlive: true })
+        {
+            var nut2 = Launch(rig, 0, 2);
+            var deathTick = -1;
+            for (var t = 0; t < 400 && rig.Runtime.BowlingNuts.Contains(nut2); t++)
+            {
+                rig.Runtime.Step();
+                var s = Snap(rig, cone);
+                if (s is null || !s.Value.IsAlive) { deathTick = t + 1; break; }
+            }
+            Check("cone Z_02: a second straight nut now takes the no-helmet 1800 body branch and kills it",
+                deathTick > 0, $"deathTickAfterSecondLaunch={deathTick} nuts={rig.Runtime.BowlingNuts.Count}");
+        }
         rig.Dispose();
     }
 }

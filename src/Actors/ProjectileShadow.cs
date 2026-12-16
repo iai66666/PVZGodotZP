@@ -109,6 +109,14 @@ public static class ProjectileShadow
             return false;
         }
 
+        return TryAnchor(style, x, shadowY, row, terrain, spawnedOnHighGround, out anchor);
+    }
+
+    /// <summary>r60 class-based entry: the BattleProjectile subclass supplies its own style (pea / snow).</summary>
+    public static bool TryAnchor(Style style, float x, float shadowY, int row, TerrainKind terrain,
+        bool spawnedOnHighGround, out ProjectileShadowAnchor anchor)
+    {
+
         var nowOnHighGround = IsHighGround(terrain, x, row);
         var y = shadowY;
         if (spawnedOnHighGround && !nowOnHighGround)

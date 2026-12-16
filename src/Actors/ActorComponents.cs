@@ -103,6 +103,12 @@ public sealed class ShooterComponent : IActorComponent
     private readonly bool _holdShotAfterRelease;
     private readonly int _shotClipTicks;
     private int _releasedShotGeneration;
+    // r60 Plant::GetPlantAttackRect: default Rect(mX+60, mY, BOARD_WIDTH, mHeight); Puff-shroom
+    // is data-driven 230 wide (attackWidth=230 in its shooter params). Targeting uses the SAME
+    // attack rectangle as the original FindTargetZombie; firing is impossible outside it.
+    private readonly float _attackOffsetX;
+    private readonly float _attackWidth;
+    private readonly DamageRangeFlags _rangeFlags;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -118,11 +124,22 @@ public sealed class ShooterComponent : IActorComponent
         _shotClipTicks = _shoot is null
             ? 0
             : (int)MathF.Ceiling(_shoot.FrameCount * 100f / MathF.Max(0.01f, _shoot.Rate));
+        _attackOffsetX = definition.GetFloat("attackOffsetX", 60f);
+        _attackWidth = Math.Max(1f, definition.GetFloat("attackWidth", 800f));
+        _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", (int)DamageRangeFlags.Ground);
     }
 
     public string Type => "shooter";
     /// <summary>True when this shooter's shot clip continues past ReleaseShot (Scaredy).</summary>
     internal bool HoldsShotUntilClipEnd => _holdShotAfterRelease;
+    public float AttackOffsetX => _attackOffsetX;
+    public float AttackWidth => _attackWidth;
+    public DamageRangeFlags RangeFlags => _rangeFlags;
+
+    /// <summary>Original FindTargetZombie against GetPlantAttackRect [actor.X+offset, +width], range flags gate included.</summary>
+    internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
+        context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
+            actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -180,7 +197,7 @@ public sealed class ShooterComponent : IActorComponent
             // restarts it here for the next launch. Gating on ShotActive/ShotReleasePending
             // silently swallowed the primary launch for visual-bound actors because their
             // release happens after Step in Actor.SyncVisualFrame.
-            if (context.Host.TryGetZombieTarget(actor, out _))
+            if (HasTargetInAttackRect(actor, context))
                 StartShot(actor, context);
         }
 
@@ -192,7 +209,7 @@ public sealed class ShooterComponent : IActorComponent
         // animation then fires on its own mShootingCounter==1, 25 ticks later.
         if (_burstCount > 1 && _secondaryLaunchCounter > 0 &&
             actor.AttackCooldown == _secondaryLaunchCounter &&
-            context.Host.TryGetZombieTarget(actor, out _))
+            HasTargetInAttackRect(actor, context))
         {
             if (actor.BurstRemaining > 0)
                 actor.BurstRemaining--;
@@ -207,7 +224,7 @@ public sealed class ShooterComponent : IActorComponent
             actor.AttackCooldown--;
         if (actor.AttackCooldown > 0)
             return;
-        if (!context.Host.TryGetZombieTarget(actor, out _))
+        if (!HasTargetInAttackRect(actor, context))
             return;
         FireImmediate(actor, context);
         actor.AttackCooldown = Math.Max(1, actor.Definition.AttackInterval);
@@ -465,6 +482,7 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
     private readonly bool _burn;
+    private readonly DamageRangeFlags _rangeFlags;
     private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
@@ -483,6 +501,8 @@ public sealed class FuseExplosionComponent : IActorComponent
         _burn = definition.GetBool("burn", false);
         // Only used by legacy IActorHost implementations that do not override the pixel overload.
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
+        // Original Plant::GetDamageRangeFlags for the fuse plant (Cherry/Jalapeno = 127).
+        _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", (int)DamageRangeFlags.All);
     }
 
     public string Type => "fuseExplosion";
@@ -523,7 +543,8 @@ public sealed class FuseExplosionComponent : IActorComponent
                 context.Cue(cue);
         }
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
-            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None);
+            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None,
+            _rangeFlags);
         context.Host.ExplosionRequest(actor, in spec);
         // Report drives the presentation Powie particle (State.Definition's detonationParticle)
         // before RequestRemove; the particle node is parented beside the actor and outlives it.
@@ -571,6 +592,7 @@ public sealed class ProximityMineComponent : IActorComponent
     // DoSpecial seed4 -> KillAllZombiesInRadius(burn=false) -> TakeDamage(1800, flags 0x12):
     // bit1 DAMAGE_HITS_SHIELD_AND_BODY + bit4 DAMAGE_DOESNT_LEAVE_BODY.
     private readonly DamageFlags _damageFlags;
+    private readonly DamageRangeFlags _rangeFlags;
     private readonly float _radiusPixels;
     private readonly int _rowSpan;
     private readonly float _centerOffsetX;
@@ -593,6 +615,8 @@ public sealed class ProximityMineComponent : IActorComponent
         _eatingExtraRange = Math.Max(0f, definition.GetFloat("eatingExtraRange", 30f));
         _damage = definition.GetInt("damage", 1800);
         _damageFlags = (DamageFlags)definition.GetInt("damageFlagsRaw", 0);
+        // Original Plant::GetDamageRangeFlags(POTATOMINE) = 77 (no OffGround bit).
+        _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", 77);
         _radiusPixels = Math.Max(1f, definition.GetFloat("radiusPixels", 60f));
         _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 0));
         _centerOffsetX = definition.GetFloat("centerOffsetX", 20f);
@@ -625,6 +649,7 @@ public sealed class ProximityMineComponent : IActorComponent
         actor.StateTimer = _armTicks;
         actor.TargetHandle = 0;
         actor.CanBeEaten = true;
+        actor.MineGlowFrameCount = PotatoMineLightRules.InitialFrameCount;
         _exploded = false;
     }
 
@@ -661,6 +686,9 @@ public sealed class ProximityMineComponent : IActorComponent
                             (float)context.Rng.NextFloatRange(_armedRateMaxFps - _armedRateMinFps);
                     actor.State = StateArmed;
                     actor.StateTimer = 0;
+                    // Original UpdatePotato creates the light reanim with mFrameCount=10; the
+                    // distance curve below only starts on the following ARMED ticks.
+                    actor.MineGlowFrameCount = PotatoMineLightRules.InitialFrameCount;
                     // UpdatePotato 0x45fc70 lines 2251-2253 / GOTY Plant.cpp:1178: after the
                     // rate draw and entering STATE_POTATO_ARMED, mBlinkCountdown = 400 + Rand(4000).
                     // Data: blink.armedDelayMinTicks/armedDelayJitterTicks. r57 / R56-A02.
@@ -672,12 +700,22 @@ public sealed class ProximityMineComponent : IActorComponent
                 if (_exploded)
                     return;
                 var attackLeft = actor.X + _attackOffsetX;
-                if (!context.Host.TryGetZombieTargetInRange(actor, attackLeft, attackLeft + _attackWidth,
+                if (context.Host.TryGetZombieTargetInRange(actor, attackLeft, attackLeft + _attackWidth,
                         _eatingExtraRange, out var target))
+                {
+                    if (target.Row != actor.Row)
+                        return;
+                    Explode(actor, context);
                     return;
-                if (target.Row != actor.Row)
-                    return;
-                Explode(actor, context);
+                }
+                // Plant::UpdatePotato STATE_POTATO_ARMED, FindTargetZombie false branch
+                // (GOTY Plant.cpp:1187-1193): aLightReanim->mFrameCount =
+                // PvzpAnimateCurve(200,50,DistanceToClosestZombie(),10,3,CURVE_LINEAR).
+                // The same-row body overlap distance is recomputed every ARMED tick and
+                // stored on the state; PlantActor only mirrors it onto the attached light.
+                var distance = PotatoMineLightRules.DistanceToClosestZombie(actor, _attackOffsetX, _attackWidth,
+                    context.Host.ZombieInstances);
+                actor.MineGlowFrameCount = PotatoMineLightRules.FrameCountForDistance(distance);
                 return;
         }
     }
@@ -696,7 +734,7 @@ public sealed class ProximityMineComponent : IActorComponent
                 context.Cue(cue);
         }
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
-            actor.Row, _legacyRadiusColumns, _rowSpan, _damageFlags);
+            actor.Row, _legacyRadiusColumns, _rowSpan, _damageFlags, _rangeFlags);
         context.Host.ExplosionRequest(actor, in spec);
         // ActorHandle = mine's handle; presentation OnActorEvent(Explosion) spawns the
         // detonationParticle at (center + detonationParticleOffset) from this component's params.
@@ -1137,7 +1175,12 @@ public sealed class WalkerComponent : IActorComponent
             // Zombie::EatPlant 7057-7072 early-returns for HYPNOSHROOM). The plant dies and the
             // zombie is charmed at the chew timed event below instead.
             var charmFood = !food.Sleeping && food.Definition?.FindComponent("charmOnBite") is not null;
-            if (eatAge > 0 && eatAge % eatPeriod == 0 && !charmFood)
+            // r60: original Zombie::EatPlant 7057-7072 also early-returns for awake Cherry,
+            // Jalapeno, Doom, Ice, Hypno and the other active-protected plants. The plant
+            // stays selectable in CanBeEaten/FindPlantTarget and still reaches CheckEatTimedEvents
+            // below (chomp, chew flash, Hypno charm); only the bite HP damage/report is skipped.
+            var awakeChewImmune = food.Definition?.AwakeChewImmune == true && !food.Sleeping;
+            if (eatAge > 0 && eatAge % eatPeriod == 0 && !charmFood && !awakeChewImmune)
             {
                 // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
                 // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
@@ -1203,8 +1246,11 @@ public sealed class WalkerComponent : IActorComponent
         if (hasPlantTarget && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
         {
             // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
-            if (!frameEvent)
-                return;
+            // r60: local EN UpdateZombiePolevaulter 0x525dc0 is reached from UpdateActions
+            // every 100 Hz tick (not only on a walk frame event): 0x525dd1 phase==0xb,
+            // 0x525df5 FindPlantTarget(ATTACKTYPE_VAULT) -> 0x52e780 -> GetZombieAttackRect
+            // 0x532140 with the PRE_VAULT rect (-29,0,70,115) at 0x522d30..0x522d4c.
+            // TryGetPlantTarget supplies that rect for !Vaulted vault actors.
             if (vault.Spec is { } vaultSpec)
             {
                 // Zombie::UpdateZombiePolevaulter 0x52E...: enter IN_VAULT, anim_jump at 24fps
@@ -1610,6 +1656,14 @@ public sealed class RowAreaAttackComponent : IActorComponent
     private readonly DamageKind _kind;
     private readonly string _hitCue;
     private readonly string _attackCue;
+    private readonly DamageRangeFlags _rangeFlags;
+    // r60 Fume-cloud contract: UpdateShooting checks mShootingCounter==15 (elapsed ShotTick 35)
+    // and calls AddAttachedParticle(mX+85, mY+31, RENDER_LAYER_PARTICLE row0, FUME_CLOUD).
+    private readonly string _cloudParticle;
+    private readonly int _cloudTick;
+    private readonly float _cloudOffsetX;
+    private readonly float _cloudOffsetY;
+    private readonly int _cloudZIndex;
     private int _firedShotGeneration;
 
     public RowAreaAttackComponent(ComponentDefinition definition, ActorDefinition actor)
@@ -1632,12 +1686,31 @@ public sealed class RowAreaAttackComponent : IActorComponent
         _kind = definition.GetBool("explosiveDamage", false) ? DamageKind.Explosion : DamageKind.Normal;
         _hitCue = definition.GetString("hitCue", "splat");
         _attackCue = definition.GetString("attackCue", "fume");
+        // Original Plant::GetDamageRangeFlags(FUME_SHROOM) = 9 (damage_grounds | damage_dogs).
+        _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags",
+            (int)(DamageRangeFlags.Ground | DamageRangeFlags.Dog));
+        _cloudParticle = definition.GetString("cloudParticle", string.Empty);
+        _cloudTick = definition.GetInt("cloudTick", 0);
+        _cloudOffsetX = definition.GetFloat("cloudOffsetX", 85f);
+        _cloudOffsetY = definition.GetFloat("cloudOffsetY", 31f);
+        _cloudZIndex = definition.GetInt("cloudParticleZIndex", 45);
     }
 
     public string Type => "rowAreaAttack";
     public float AttackOffsetX => _attackOffsetX;
     public float AttackWidth => _attackWidth;
     public DamageFlags Flags => _flags;
+    public DamageRangeFlags RangeFlags => _rangeFlags;
+    public string CloudParticle => _cloudParticle;
+    public int CloudTick => _cloudTick;
+    public float CloudOffsetX => _cloudOffsetX;
+    public float CloudOffsetY => _cloudOffsetY;
+    public int CloudParticleZIndex => _cloudZIndex;
+
+    /// <summary>Original FindTargetZombie against the same row-area attack rect that Fire() damages.</summary>
+    internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
+        context.Host.TryGetZombieTargetInAttackSpan(actor, actor.X + _attackOffsetX,
+            actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _);
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -1671,12 +1744,12 @@ public sealed class RowAreaAttackComponent : IActorComponent
         {
             actor.AttackCooldown = _launchRate - context.Rng.NextBelow(_launchResetJitter);
             actor.BurstRemaining = 0;
-            if (context.Host.TryGetZombieTarget(actor, out _))
+            if (HasTargetInAttackRect(actor, context))
                 StartShot(actor, context);
         }
         if (_burstCount > 1 && _secondaryLaunchCounter > 0 &&
             actor.AttackCooldown == _secondaryLaunchCounter &&
-            context.Host.TryGetZombieTarget(actor, out _))
+            HasTargetInAttackRect(actor, context))
         {
             if (actor.BurstRemaining > 0)
                 actor.BurstRemaining--;
@@ -1700,6 +1773,11 @@ public sealed class RowAreaAttackComponent : IActorComponent
         var shoot = _shoot!;
         actor.ShotTick++;
         actor.ShotFrame = actor.ShotTick * shoot.Rate / 100f;
+        // Plant::UpdateShooting: mShootingCounter-- then (FUME) when it equals 15 add the
+        // attached FumeCloud at (mX+85, mY+31) on the PARTICLE row0 render order. The
+        // counter starts at 50 (shoot.Counter), so it hits 15 on the 35th update.
+        if (_cloudParticle.Length > 0 && _cloudTick > 0 && actor.ShotTick == _cloudTick)
+            context.ReportParticle(_cloudParticle, actor.X + _cloudOffsetX, actor.Y + _cloudOffsetY, _cloudZIndex);
         // mShootingCounter decrements to 1 on elapsed tick Counter-1 -> Fire().
         if (_firedShotGeneration != actor.ShotGeneration && actor.ShotTick >= shoot.FireTick)
         {
@@ -1721,15 +1799,17 @@ public sealed class RowAreaAttackComponent : IActorComponent
     {
         var left = actor.X + _attackOffsetX;
         var right = left + _attackWidth;
-        var spec = new RowAreaDamageSpec(actor.Handle, actor.Row, left, right, _damage, _flags, _kind);
-        var hits = context.Host.RowAreaDamageRequest(actor, in spec);
-        // Plant::DoRowAreaDamage plays FOLEY_SPLAT inside the hit loop (only for hit zombies),
-        // then Plant::Fire plays FOLEY_FUME after the loop, whether or not anything was hit.
-        for (var i = 0; i < hits; i++)
+        var spec = new RowAreaDamageSpec(actor.Handle, actor.Row, left, right, _damage, _flags, _kind, _rangeFlags);
+        // Plant::DoRowAreaDamage: for each same-row eligible zombie in board order it calls
+        // TakeDamage(20, flags 2) and IMMEDIATELY PlayFoley(FOLEY_SPLAT) inside the loop. The
+        // callback lets the real bridge interleave each hit's damage and its splat cue; mocked
+        // hosts inherit the legacy (apply all, then N callbacks) fallback. Plant::Fire then
+        // plays FOLEY_FUME after the loop whether or not anything was hit.
+        var hits = context.Host.RowAreaDamageRequest(actor, in spec, () =>
         {
             if (_hitCue.Length > 0)
                 context.Cue(_hitCue);
-        }
+        });
         if (_attackCue.Length > 0)
             context.Cue(_attackCue);
         actor.ShotsFired++;

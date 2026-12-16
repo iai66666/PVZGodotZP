@@ -14,11 +14,112 @@ public sealed partial class LevelRuntime
 {
     private readonly ProjectileParticleSystem _projectileParticles = new();
     private readonly PlantingParticleSystem _plantingParticles = new();
+    // r60: runtime-owned projectile trail systems (PuffShroomTrail JSON). The pure state is
+    // stepped on the 100 Hz battle clock; LevelScene's ParticleStateLayer only draws RenderItems.
+    private readonly List<ProjectileTrailState> _projectileTrails = new();
+    private readonly List<ParticleEffectState> _trailStatesView = new();
 
     /// <summary>Original 100 Hz impact particle pool (pure simulation; LevelScene draws RenderItems).</summary>
     public ProjectileParticleSystem ProjectileParticles => _projectileParticles;
     /// <summary>Original PARTICLE_PLANTING pool (Board::DoPlantingEffects at grid+(41,74)).</summary>
     public PlantingParticleSystem PlantingParticles => _plantingParticles;
+    /// <summary>Live PuffShroomTrail systems (attached, then FadeOut after the projectile dies).</summary>
+    public IReadOnlyList<ParticleEffectState> ProjectileTrails => _trailStatesView;
+    public int ProjectileTrailsSpawned { get; private set; }
+    public int ProjectileTrailCrossFades { get; private set; }
+    public int ActiveProjectileTrailCount => _projectileTrails.Count;
+
+    /// <summary>ProjectileInitialize PUFF branch: AddPvzpParticle(mPosX+13,mPosY+13,..., TRAIL)
+    /// then AttachParticle. The JSON system key/offset come from the projectile definition.
+    /// </summary>
+    private void SpawnProjectileTrail(BattleProjectile projectile)
+    {
+        if (projectile.Definition.TrailParticle is not { Length: > 0 } name)
+            return;
+        if (!ParticleCatalog.TryGet(name, out var definition))
+        {
+            GD.PushWarning($"projectile '{projectile.ProjectileId}' trail particle '{name}' not found");
+            return;
+        }
+        var state = new ParticleEffectState(definition,
+            projectile.X + projectile.Definition.TrailOffsetX, projectile.Y + projectile.Definition.TrailOffsetY,
+            unchecked((uint)projectile.Id * 2654435761u ^ (uint)(BattleTick + 1) * 2246822519u ^ 0x9417A55u));
+        _projectileTrails.Add(new ProjectileTrailState { ProjectileId = projectile.Id, State = state });
+        _trailStatesView.Add(state);
+        ProjectileTrailsSpawned++;
+    }
+
+    /// <summary>Projectile::Die PUFF branch: AttachmentCrossFade(mAttachmentID, "FadeOut") then
+    /// detach. The trail stops spawning and its live particles fade over the JSON crossFadeDuration.
+    /// </summary>
+    private void DetachProjectileTrail(int projectileId)
+    {
+        foreach (var trail in _projectileTrails)
+        {
+            if (trail.ProjectileId != projectileId || trail.Detached)
+                continue;
+            trail.Detached = true;
+            if (trail.State.TriggerCrossFade("FadeOut"))
+                ProjectileTrailCrossFades++;
+            break;
+        }
+    }
+
+    private void ClearProjectileTrails()
+    {
+        _projectileTrails.Clear();
+        _trailStatesView.Clear();
+    }
+
+    /// <summary>One 100 Hz update of every trail: attached systems follow the projectile centre
+    /// (original AttachmentUpdateAndMove(mPos)); detached ones keep stepping their FadeOut.
+    /// </summary>
+    private void AdvanceProjectileTrails()
+    {
+        if (_projectileTrails.Count == 0)
+            return;
+        var removed = false;
+        for (var i = _projectileTrails.Count - 1; i >= 0; i--)
+        {
+            var trail = _projectileTrails[i];
+            if (!trail.Detached)
+            {
+                BattleProjectile? owner = null;
+                foreach (var projectile in _projectiles)
+                {
+                    if (projectile.Id == trail.ProjectileId)
+                    {
+                        owner = projectile;
+                        break;
+                    }
+                }
+                if (owner is null)
+                {
+                    trail.Detached = true;
+                    if (trail.State.TriggerCrossFade("FadeOut"))
+                        ProjectileTrailCrossFades++;
+                }
+                else
+                {
+                    var targetX = owner.X + owner.Definition.TrailOffsetX;
+                    var targetY = owner.Y + owner.Definition.TrailOffsetY;
+                    trail.State.Translate(targetX - trail.State.CenterX, targetY - trail.State.CenterY);
+                }
+            }
+            trail.State.Step();
+            if (trail.State.Finished)
+            {
+                _projectileTrails.RemoveAt(i);
+                removed = true;
+            }
+        }
+        if (removed)
+        {
+            _trailStatesView.Clear();
+            foreach (var trail in _projectileTrails)
+                _trailStatesView.Add(trail.State);
+        }
+    }
 
     public int ProjectileHitCount { get; private set; }
     public ProjectileHitRecord? LastProjectileHit { get; private set; }
@@ -51,7 +152,7 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX, ActorSnapshot zombie)
     {
-        var kind = ProjectileHitParticles.KindFor(projectile.ProjectileId);
+        var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;
 
@@ -72,7 +173,7 @@ public sealed partial class LevelRuntime
     /// <summary>Projectile::DoImpact else-branch (no zombie): world-space splat at mPos+12.</summary>
     private void SpawnProjectileHitParticles(BattleProjectile projectile, float projectileX)
     {
-        var kind = ProjectileHitParticles.KindFor(projectile.ProjectileId);
+        var kind = projectile.SplatKind;
         if (kind == ProjectileSplatKind.None)
             return;
         var (splatX, splatY) = ProjectileHitParticles.WorldPosition(kind, projectileX, projectile.Y);
@@ -302,3 +403,11 @@ public readonly record struct ProjectileHitRecord(
     float SplatX,
     float SplatY,
     int Row);
+
+/// <summary>r60 internal bookkeeping for one runtime-owned projectile trail particle system.</summary>
+internal sealed class ProjectileTrailState
+{
+    public int ProjectileId;
+    public ParticleEffectState State = null!;
+    public bool Detached;
+}

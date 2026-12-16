@@ -163,7 +163,9 @@ public class Zombie15110Tests
         var catalog = Catalog;
         var z05Def = catalog.Get("Z_05");
         var host = new TargetHost(77u, new ActorTarget(42, ActorId.Plant(4), 500f, 280f, 2, 300));
-        var z = ActorSimulation.Spawn(catalog, z05Def, 501, 600f, 280f, 2, 0, true, host);
+        // r60: every-tick UpdateZombiePolevaulter; TargetHost returns the plant unconditionally,
+        // so begin just inside the original PRE_VAULT rect trigger (mX<=p+79) for the ~1px arc.
+        var z = ActorSimulation.Spawn(catalog, z05Def, 501, 580.8f, 280f, 2, 0, true, host);
         Assert.InRange(z.Speed, 0.66f, 0.68f);
         Assert.Equal("anim_run", z.WalkAnimation);
         Assert.Same(z05Def.Walk, z.ActiveWalk);
@@ -196,7 +198,7 @@ public class Zombie15110Tests
         Assert.Equal(180, z.VaultElapsedTicks);
         Assert.Equal(0, z.VaultTicks);
         Assert.Equal(triggerX - 180f * z.VaultSpeed - 150f, z.X, 1);
-        Assert.InRange(z.X, 429.5f, 430.2f); // original final mPosX ~= plant.mX -70
+        Assert.InRange(z.X, 429.5f, 431.0f); // original final mPosX = plant.mX -70 + trigger fractional X
         Assert.InRange(z.Speed, 0.23f, 0.37f);
         Assert.Equal("anim_walk", z.WalkAnimation);
         var post = z05Def.Vault!.PostVaultWalk!;

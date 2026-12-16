@@ -297,9 +297,11 @@ public partial class PlantSleepR59Probe : Node2D
                 MathF.Abs(BodyFps(plant) - expected.FinalRate) < 0.001f,
                 $"sleepingBody={plant.IsSleepingBody} anim={plant.Sprite?.Body?.CurrentAnimation?.Name} bodyFps={F(BodyFps(plant))} expected={F(expected.FinalRate)}");
 
-            Check($"runtime day {id}: real Zzz REANIM_SLEEPING Z player exists, anim_all@rolled 6..8 fps, starts at rolled mAnimTime, ZIndex+2 at SetSleeping origin",
+            // r60-layers: original AddReanimation(..., mRenderOrder+2) stays inside the plant layer;
+            // the Godot player is relative ZIndex 0 (not the raw data offset 2, which crossed zombies).
+            Check($"runtime day {id}: real Zzz REANIM_SLEEPING Z player exists, anim_all@rolled 6..8 fps, starts at rolled mAnimTime, relative Z 0 (plant layer) at SetSleeping origin",
                 zzz is not null && zzz.IsInsideTree() && zzz.Definition?.Name == "Z" && zzz.CurrentAnimation?.Name == "anim_all" &&
-                zzz.ZIndex == sleep.ReanimZOffset && MathF.Abs(zzz.Position.X - (expectedZzzX - st.X)) < 0.001f &&
+                zzz.ZIndex == 0 && zzz.ZAsRelative && MathF.Abs(zzz.Position.X - (expectedZzzX - st.X)) < 0.001f &&
                 MathF.Abs(zzz.Position.Y - (expectedZzzY - st.Y)) < 0.001f &&
                 MathF.Abs(ZzzFps(zzz) - expected.SleepRate) < 0.001f && !zzz.AutoAdvance &&
                 MathF.Abs(zzz.Cursor - Mathf.Clamp(expected.SleepStart, 0f, 0.999999f) * 16f) < 0.002f,

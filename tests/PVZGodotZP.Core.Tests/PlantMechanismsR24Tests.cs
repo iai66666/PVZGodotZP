@@ -359,14 +359,14 @@ public class PlantMechanismsR24Tests
         var template = Plant(catalog, "P_02").Shadow;
         Assert.NotNull(template);
         // P_01/P_02 already had the generic Plant::DrawShadow template; P_03/P_04 must match it
-        // field-for-field (same texture, actor-local top-left, scale and z).
+        // field-for-field (same texture, source draw parameter relative to original mY=rowY, scale and z).
         foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04" })
         {
             var shadow = Plant(catalog, id).Shadow;
             Assert.NotNull(shadow);
             Assert.Equal("plantshadow.png", shadow!.Texture);
             Assert.Equal(-3f, shadow.OffsetX);
-            Assert.Equal(54f, shadow.OffsetY); // source (-3,51) + plant origin rowY-3
+            Assert.Equal(51f, shadow.OffsetY); // r60: raw source parameter (-3,51) relative to original mY=rowY
             Assert.Equal(1f, shadow.ScaleX);
             Assert.Equal(1f, shadow.ScaleY);
             Assert.Equal(0, shadow.ZIndex);

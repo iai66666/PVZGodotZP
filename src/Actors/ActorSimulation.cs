@@ -172,6 +172,9 @@ public static class ActorSimulation
         // Plant::Animate runs every 100 Hz update and decrements the eaten countdowns,
         // including the flash timer that fades the additive grey after a chew stops.
         actor.TickEatenCountdowns(host.Tick);
+        // Zombie::Update tail: the 25-tick hit flash / shield flash and the 12-tick shield
+        // recoil are all 100 Hz countdowns independent of render FPS.
+        actor.TickHitFlashCountdowns();
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
@@ -319,11 +322,11 @@ public static class ActorSimulation
     {
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn(actor, host, kind);
-        if (kind == DamageKind.Eaten && !actor.CanBeEaten)
+        if (kind == DamageKind.Eaten && (!actor.CanBeEaten || actor.IsAwakeChewImmune))
             return false;
         if (flags.HasFlag(DamageFlags.HelmetOnly))
         {
-            ApplyHelmetOnlyDamage(actor, amount, host);
+            ApplyHelmetOnlyDamage(actor, amount, host, flags);
             return false;
         }
         // Zombie::TakeShieldDamage 0x530bc0 plays FOLEY_SHIELD_HIT (0x2E) before subtracting
@@ -466,16 +469,69 @@ public static class ActorSimulation
     /// limbs or report Died. Returns the armor HP actually absorbed and emits one Damaged
     /// event (A = absorbed, Flags = HelmetOnly) only when helmet health was reduced.
     /// </summary>
-    public static int ApplyHelmetOnlyDamage(ActorInstance actor, int amount, IActorHost host)
+    public static int ApplyHelmetOnlyDamage(ActorInstance actor, int amount, IActorHost host,
+        DamageFlags flags = DamageFlags.None)
     {
         ArgumentNullException.ThrowIfNull(actor);
         ArgumentNullException.ThrowIfNull(host);
-        var absorbed = actor.ApplyHelmetOnlyDamage(amount);
+        var absorbed = actor.ApplyHelmetOnlyDamage(amount, flags);
         if (absorbed <= 0)
             return 0;
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, absorbed, actor.Health,
             (int)DamageKind.Normal, actor.X, actor.Y, (int)DamageFlags.HelmetOnly));
+        return absorbed;
+    }
+
+    /// <summary>
+    /// Dedicated Zombie::TakeShieldDamage path (GOTY Zombie.cpp:7607-7631 + DropShield
+    /// 7546-7604): used by Wall-nut Bowling's non-door shields, TakeShieldDamage(400, 0).
+    /// Subtracts only the shield pool; the overflow is discarded and never reaches helmet
+    /// or body. Mirrors TakeShieldDamage's own foley gate (DOOR/LADDER only, suppressed by
+    /// DoesntCauseFlash / HitsShieldAndBody), the newspaper DropShield side effects
+    /// (StopEating roll + FOLEY_NEWSPAPER_RIP when the shield reaches zero; the newspaper
+    /// component enters MADDENING on its next PreTick from ShieldHealth == 0) and reports
+    /// one Damaged event with the absorbed shield HP. Returns absorbed shield HP (0 = no
+    /// living shield-bearing zombie / invalid amount), so the caller can discard overflow.
+    /// </summary>
+    public static int ApplyShieldOnlyDamage(ActorInstance actor, int amount, IActorHost host,
+        DamageFlags flags = DamageFlags.None)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(host);
+        if (amount <= 0 || !actor.IsAlive || !actor.IsZombie || actor.ShieldHealth <= 0)
+            return 0;
+        var shieldTypeBefore = actor.ShieldType;
+        // TakeShieldDamage 0x530c50 plays FOLEY_SHIELD_HIT for DOOR/LADDER inside the
+        // damage routine itself; NEWSPAPER is silent here (rip belongs to DropShield).
+        if (ArmorFoley.PlaysShieldHit(shieldTypeBefore, flags))
+            host.PlayCue(ArmorFoley.ShieldHitCue);
+        var newspaperRip = shieldTypeBefore == ArmorFoley.ShieldNewspaper &&
+                           !flags.HasFlag(DamageFlags.BypassShield) &&
+                           !flags.HasFlag(DamageFlags.DoesntLeaveBody);
+        var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
+        var absorbed = actor.ApplyShieldOnlyDamage(amount, flags);
+        if (absorbed <= 0)
+            return 0;
+        if (newspaperRip && actor.ShieldHealth <= 0)
+        {
+            // DropShield NEWSPAPER calls StopEating BEFORE switching phase to MADDENING
+            // and playing the rip cue. StopEating -> StartWalkAnim(20) rolls speed + Rand(2)
+            // on the shared RNG while the phase is still READING; keep that draw order.
+            if (wasEatingBeforeShieldDrop && actor.IsAlive)
+            {
+                actor.GetComponent<WalkerComponent>()?.RollStopEatingForDeath(actor, host);
+                actor.Phase = ActorPhase.Walking;
+                actor.AttackCooldown = 0;
+                actor.EatAnimTime = 0f;
+                actor.EatAnimLastTime = -1f;
+                actor.WalkDeltaX = 0f;
+            }
+            host.PlayCue(ArmorFoley.NewspaperRipCue);
+        }
+        host.ReportActorEvent(new ActorEvent(
+            ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, absorbed, actor.Health,
+            (int)DamageKind.Normal, actor.X, actor.Y, (int)flags));
         return absorbed;
     }
 
@@ -617,6 +673,17 @@ public static class ActorSimulation
             0, x, y));
         foreach (var cue in ShooterComponent.CuesFor(projectile))
             host.PlayCue(cue);
+        // r60 Plant::Fire seed 8 (Puff-shroom): AddPvzpParticle(originX+18, originY+13,
+        // RENDER_LAYER_LAWN_MOWER row1, PARTICLE_PUFFSHROOM_MUZZLE); Scaredy-shroom uses
+        // originX+27,originY+13 with the same particle. The offsets/z are data on ShootDefinition.
+        if (shoot is { FireParticle.Length: > 0 })
+        {
+            var particleOriginX = shoot.OriginX ?? muzzleX;
+            var particleOriginY = shoot.OriginY ?? muzzleY;
+            host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
+                shoot.FireParticleZIndex, 0, 0, actor.X + particleOriginX + shoot.FireParticleOffsetX,
+                actor.Y + particleOriginY + shoot.FireParticleOffsetY, 0, shoot.FireParticle));
+        }
         actor.ShotReleasePending = false;
         // Only the animation that owed this release becomes idle. A new shot started
         // earlier in this same tick keeps ShotActive=true and its ShotTick=0.

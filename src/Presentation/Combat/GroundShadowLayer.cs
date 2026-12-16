@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Presentation.Combat;
 
-/// <summary>One ground shadow's source top-left point in world space.</summary>
+/// <summary>One ground shadow's source draw-parameter point in world space (X,Y).</summary>
 public readonly record struct GroundShadowItem(
     float X,
     float Y,
@@ -16,11 +17,14 @@ public readonly record struct GroundShadowItem(
 public enum GroundShadowKind
 {
     /// <summary>
-    /// Zombie::DrawShadow normal branch: world top-left (mPosX+23, mPosY+92) for scale 1. The
-    /// bridge supplies world anchors: state.X/Y stays logical raw mPos and the actor data's
-    /// visualRootOffset (r42: +15,-8 = Zombie::UpdateReanim FUN_0052C310 body overlay origin)
-    /// plus actor-local shadow offset (+8,+100 for Z_01..Z_04) gives mPos+(23,92). The ground
-    /// layer draws below every actor and is never parented to the moving Sprite.
+    /// Zombie::DrawShadow: PvzpDrawImageCenterScaledF(cel, aShadowOffsetX, aShadowOffsetY+92,
+    /// aScale) with aScale=mScaleZombie. X/Y are the world draw parameter: state.X/Y stays
+    /// logical raw mPos; + visualRootOffset (r42 base +15,-8; r60 Z_05 (9,-19), Z_08 (15,-24))
+    /// + actor-local spec offset (Z_01..04 (8,100), Z_06 (14,104), Z_07 (8,100), Z_08 (26,116),
+    /// Z_05 (21,111), dancers (4,100) at scale .8). Scale 1: parameter is the drawn top-left.
+    /// Other scales: the unscaled 86x36 cel centre stays at parameter+(43,18) and the drawn
+    /// top-left is parameter + (43,18)*(1-scale). The ground layer draws below every actor
+    /// and is never parented to the moving Sprite.
     /// </summary>
     Zombie,
     /// <summary>
@@ -69,7 +73,7 @@ public partial class GroundShadowLayer : Node2D
                 case GroundShadowKind.Zombie:
                     if (zombieShadow is null)
                         continue;
-                    DrawTopLeft(zombieShadow, item);
+                    DrawZombieShadow(zombieShadow, item);
                     break;
                 case GroundShadowKind.Pea:
                 case GroundShadowKind.SnowPea:
@@ -82,16 +86,25 @@ public partial class GroundShadowLayer : Node2D
     }
 
     /// <summary>
-    /// FUN_005127C0 builds a scale matrix with m02/m12 = the passed point, so the image is
-    /// anchored by its top-left, not its center. plantshadow.png already bakes the ellipse
-    /// inside an 86x36 canvas (alpha bbox x=12..75,y=4..31); centering would shift every
-    /// shadow 43 px left and 18 px up.
+    /// Zombie::DrawShadow FUN_005340C0 calls PvzpDrawImageCenterScaledF (PvzpCommon.cpp:799-824):
+    /// for scale 1 the early DrawImageF path makes (X,Y) the top-left; for any other scale the
+    /// matrix translation is the unscaled cel centre (pos+43,18) and the vertices are scaled
+    /// ±cel/2, so the drawn top-left is pos + (43,18)*(1-scale). Same root as ActorShadow's
+    /// PvzpDrawImageCelCenterScaledF (r60 F11): keeps Z_09/Z_10 (scale .8) centres fixed.
+    /// Projectile shadows are drawn by the separate PvzpDrawImageCelScaledF top-left helper.
     /// </summary>
-    private void DrawTopLeft(Texture2D texture, in GroundShadowItem item)
+    private void DrawZombieShadow(Texture2D texture, in GroundShadowItem item)
     {
-        var size = new Vector2(texture.GetWidth(), texture.GetHeight())
-                   * new Vector2(item.ScaleX, item.ScaleY);
-        DrawTextureRect(texture, new Rect2(new Vector2(item.X, item.Y), size), false);
+        var cel = new Vector2(texture.GetWidth(), texture.GetHeight());
+        var scale = new Vector2(item.ScaleX, item.ScaleY);
+        DrawTextureRect(texture, new Rect2(ZombieShadowTopLeft(new Vector2(item.X, item.Y), cel, scale), cel * scale), false);
+    }
+
+    /// <summary>PvzpDrawImageCenterScaledF drawn top-left for a source parameter point and cel scale.</summary>
+    public static Vector2 ZombieShadowTopLeft(Vector2 param, Vector2 celSize, Vector2 scale)
+    {
+        var topLeft = ShadowGeometry.CenterScaledTopLeft(param.X, param.Y, celSize.X, celSize.Y, scale.X, scale.Y);
+        return new Vector2(topLeft.X, topLeft.Y);
     }
 
     private void DrawPeaCel(in GroundShadowItem item)

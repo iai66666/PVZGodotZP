@@ -36,7 +36,8 @@ public class SnowPeaR40Tests
         // Plant::Fire 0x466e00: FOLEY_THROW then FOLEY_SNOW_PEA_SPARKLES for seed 5.
         Assert.Equal(new[] { "shoot" }, pea.FireCues);
         Assert.Equal(new[] { "shoot", "snow_pea_sparkles" }, snow.FireCues);
-        Assert.Equal(new[] { "puff" }, puff.FireCues);
+        // r60: Plant::Fire plays FOLEY_THROW ("shoot") then FOLEY_PUFF ("puff").
+        Assert.Equal(new[] { "shoot", "puff" }, puff.FireCues);
         Assert.Equal("frozen", snow.ChillCue);
         Assert.Equal(string.Empty, pea.ChillCue);
 

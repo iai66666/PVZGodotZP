@@ -457,7 +457,23 @@ public sealed class ActorCatalog
         }
         else if (actor.Kind == ActorKind.Zombie)
         {
-            errors.Add($"{actor.Id} zombie must declare visualRootOffset (Zombie::UpdateReanim overlay origin = mPos+(15,-8)).");
+            errors.Add($"{actor.Id} zombie must declare visualRootOffset (Zombie::UpdateReanim overlay origin = mPos+(15,-8), with r60 type branches Z_05/Z_08).");
+        }
+
+        // r60: PlantDrawHeightOffset is a plant-only presentation offset. Every implemented
+        // body-reanim plant declares it explicitly (including 0) so no visual depends on a
+        // hard-coded seed switch: Puff +5, Scaredy -14, Grave Buster -40, others 0.
+        if (actor.PlantDrawHeightOffsetY is { } heightOffset)
+        {
+            if (!float.IsFinite(heightOffset))
+                errors.Add($"{actor.Id} plantDrawHeightOffsetY must be finite.");
+            if (actor.Kind != ActorKind.Plant)
+                errors.Add($"{actor.Id} plantDrawHeightOffsetY is only valid for plants.");
+        }
+        else if (actor.Kind == ActorKind.Plant && actor.Status == ActorImplementationStatus.Implemented &&
+                 actor.Reanim is not null)
+        {
+            errors.Add($"{actor.Id} implemented plant with a reanim must declare plantDrawHeightOffsetY (PlantDrawHeightOffset).");
         }
 
         var visual = actor.Reanim;

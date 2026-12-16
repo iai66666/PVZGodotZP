@@ -168,7 +168,11 @@ public class NightPlantsBR54Tests
         Assert.Equal(60f, charm.GetFloat("particleOffsetX", 0));
         Assert.Equal(40f, charm.GetFloat("particleOffsetY", 0));
         Assert.NotNull(p13.Shadow);
-        Assert.Equal(-3f, p13.Shadow!.OffsetX); Assert.Equal(54f, p13.Shadow!.OffsetY);
+        Assert.Equal(-3f, p13.Shadow!.OffsetX); Assert.Equal(51f, p13.Shadow!.OffsetY); // r60: raw source parameter relative to mY=rowY (height 0)
+        Assert.Equal(-40f, p12.PlantDrawHeightOffset); // r60 data: Grave Buster PlantDrawHeightOffset
+        Assert.Equal(0f, p13.PlantDrawHeightOffset);
+        Assert.Equal(0f, p15.PlantDrawHeightOffset);
+        Assert.Equal(0f, p16.PlantDrawHeightOffset);
 
         Assert.Equal("Iceshroom", p15.Reanim!.Body);
         var ice = p15.FindComponent("iceBlast")!;
@@ -197,7 +201,10 @@ public class NightPlantsBR54Tests
         // Generic zombie melee override for Football (GOTY mZombieRect Rect(50,0,57,115)).
         var football = Cat.Get("Z_08");
         Assert.Equal(50f, football.Melee!.BodyLeft); Assert.Equal(57f, football.Melee!.BodyWidth);
-        Assert.Null(Cat.Get("Z_01").Melee);
+        // r60: plain/armored/newspaper/screen-door zombies declare the original wide attack rect
+        // (20,0,50,115); default-rect actors such as Z_09 keep no melee override.
+        Assert.Equal((20f, 50f), (Cat.Get("Z_01").Melee!.AttackLeft, Cat.Get("Z_01").Melee!.AttackWidth));
+        Assert.Null(Cat.Get("Z_09").Melee);
     }
 
     [Fact]

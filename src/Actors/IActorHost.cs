@@ -57,6 +57,24 @@ public interface IActorHost
     bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target);
 
     /// <summary>
+    /// r60 original Plant::FindTargetZombie for ranged plant weapons (GetPlantAttackRect):
+    /// every same-row living zombie that passes EffectedByDamage(rangeFlags) and whose ordinary
+    /// body rect [zX+36,zX+78] has signed horizontal overlap &gt;= 0 with [attackLeft, attackRight];
+    /// leftmost qualifying zombie wins. Headless zombies stay valid targets for shooters.
+    /// Bare hosts inherit the legacy-nearest-target fallback so existing mocked hosts keep working.
+    /// </summary>
+    bool TryGetZombieTargetInAttackSpan(ActorInstance actor, float attackLeft, float attackRight,
+        DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        if (!TryGetZombieTarget(actor, out target))
+            return false;
+        if (target.Row != actor.Row)
+            return false;
+        return RangedAttackTargetRules.Qualifies(attackLeft, attackRight, target.X);
+    }
+
+    /// <summary>
     /// Fume-shroom generic row-area attack (Plant::DoRowAreaDamage called from Fire).
     /// Applies <paramref name="spec"/> to every living zombie of the source's row whose body
     /// rect overlaps [AttackLeft, AttackRight] with strict positive overlap and returns the
@@ -64,6 +82,20 @@ public interface IActorHost
     /// Bare hosts inherit a no-op; the scene bridge applies the real damage pipeline.
     /// </summary>
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec) => 0;
+
+    /// <summary>
+    /// r60 per-victim ordering: Plant::DoRowAreaDamage calls TakeDamage then PlayFoley(FOLEY_SPLAT)
+    /// for EACH hit inside the loop, before Plant::Fire plays FOLEY_FUME. Hosts that implement the
+    /// real pipeline override this overload and invoke <paramref name="onHit"/> immediately after
+    /// each ApplyDamageToActor. Bare/mocked hosts inherit the legacy count then N callback order.
+    /// </summary>
+    int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
+    {
+        var hits = RowAreaDamageRequest(source, in spec);
+        for (var i = 0; i < hits; i++)
+            onHit?.Invoke();
+        return hits;
+    }
 
     /// <summary>
     /// Scaredy-shroom threat query: original UpdateScaredyShroom scans every zombie for

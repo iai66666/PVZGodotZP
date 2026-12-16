@@ -52,7 +52,12 @@ public static class ProjectileCollision
     }
 }
 
-/// <summary>Generic straight-line projectile component (pea/snow pea/puff share it).</summary>
+/// <summary>
+/// Legacy pure straight/pea collision helpers kept for the existing ProjectileParticles tests.
+/// r60: the live battle pool no longer uses these id-string branches - LevelRuntime owns
+/// BattleProjectile subclasses (PeaProjectile / SnowPeaProjectile / PuffProjectile) with their
+/// own motion, collision rect, shadow and draw policy.
+/// </summary>
 public static class ProjectileMotion
 {
     public const float MinX = -120f;

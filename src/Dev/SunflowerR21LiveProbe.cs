@@ -221,10 +221,11 @@ public partial class SunflowerR21LiveProbe : Node
             payoutOk && runtime.Sun == sunBeforeCollect + 25 && !FindProduced(runtime, out _, id));
         GD.Print($"R21 LIVE collect ticks={collectTicks} target=({target.X:F1},{target.Y:F1}) payout={runtime.Sun - sunBeforeCollect}");
 
-        // Shadow check in real battle: ActorShadow node still visible after planting, at (-3,54).
+        // Shadow check in real battle: ActorShadow node visible after planting; r60 source
+        // parameter (-3,51) relative to original mY=rowY (actor root is rowY; height offset 0).
         var shadowNode = actor.Sprite?.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("r21 live: P_02 shadow node visible/positioned by generic actor data",
-            shadowNode is { Visible: true, Texture: not null } && shadowNode.Position == new Vector2(-3f, 54f) && shadowNode.ZIndex == 0);
+        Check("r21 live: P_02 shadow node visible/positioned by generic actor data at source parameter (-3,51)",
+            shadowNode is { Visible: true, Texture: not null } && shadowNode.Position == new Vector2(-3f, 51f) && shadowNode.ZIndex == 0);
 
         // Second production: verify 2350..2500 repeat interval and the 750+15 tick lifetime fade.
         var sawFirstAt = runtime.BattleTick;

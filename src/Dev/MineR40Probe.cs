@@ -79,9 +79,9 @@ public partial class MineR40Probe : Node2D
             $"pos={sprite.Position} scale={sprite.Scale} anim={sprite.Body?.CurrentAnimation?.Name}");
         var effectiveScale = sprite.Scale * (shadow?.ShadowScale ?? Vector2.Zero);
         var effectivePos = sprite.Position + sprite.Scale * (shadow?.Position ?? Vector2.Zero);
-        Check("P05 shadow remains actor-local raw 86x36 top-left at (-3,+54): effective scale 1.0, not shrunk by body .8",
+        Check("P05 shadow remains actor-local raw 86x36 at source parameter (-3,+51) (scale 1): effective scale 1.0, not shrunk by body .8",
             shadow is not null && shadow.Texture is { } shadowTex && shadowTex.GetWidth() == 86 && shadowTex.GetHeight() == 36 &&
-            effectivePos.DistanceTo(new Vector2(-3f, 54f)) < 0.001f && effectiveScale.DistanceTo(Vector2.One) < 0.001f &&
+            effectivePos.DistanceTo(new Vector2(-3f, 51f)) < 0.001f && effectiveScale.DistanceTo(Vector2.One) < 0.001f &&
             shadow.LocalDrawRect.Position == Vector2.Zero && shadow.LocalDrawRect.Size == new Vector2(107.5f, 45f) &&
             shadow.Visible && shadow.ZIndex == 0,
             $"effectivePos={effectivePos} effectiveScale={effectiveScale} nodePos={shadow?.Position} nodeScale={shadow?.ShadowScale}");

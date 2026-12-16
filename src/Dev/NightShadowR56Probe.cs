@@ -19,13 +19,16 @@ using PVZGodotZP.Presentation.Reanim;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r56 F-06 verification (real LevelAssets/ActorCatalog/Actor.Spawn + real LevelScene 2-7):
+/// r56 F-06 verification, r60 geometry expectations (real LevelAssets/ActorCatalog/Actor.Spawn + real LevelScene 2-7):
 ///  * authentic deployed plantshadow.png (919 B) / plantshadow2.png (710 B) are distinct 86x36
 ///    cells; every one of the 15 Plant::DrawShadow actors binds day vs night by host.IsNight,
-///    keeping the same actor-local top-left and effective scale;
+///    keeping the same center-scaled top-left and effective scale;
 ///  * Puff .5, Fume 1.3, Sun small .5 -> growing .5+.5*body.SourceAnimTime -> big 1, driven by
 ///    the real PlantActor ticks in a real night battle; generic first-eight day shadows stay
-///    at their original top-left/scale and still use plantshadow.png;
+///    at their original source-parameter/scale and still use plantshadow.png. r60: the
+///    parameter is relative to original mY=rowY and PvzpDrawImageCelCenterScaledF fixes
+///    the cel centre at parameter+(43,18) (top-left=param+(43,18)*(1-scale)); r41/r56
+///    expectations that treated the parameter as top-left were wrong;
 ///  * night GroundShadowLayer selects plantshadow2 for zombies; a real Z_01 is spawned for
 ///    the final screenshot;
 ///  * real-window 800x600 captures: controlled all-15 day/night stages, real night battle
@@ -227,15 +230,22 @@ public partial class NightShadowR56Probe : Node
         GD.Print($"NIGHTSHADOWR56 ASSET daySize=86x36 dayAlphaSum={dayStats.AlphaSum} nightSize=86x36 nightAlphaSum={nightStats.AlphaSum} stageSet=Night,Fog");
     }
 
-    private static Vector2 SourceExpected(string legacyId) => legacyId switch
+    // r60: source Plant::DrawShadow parameter relative to original mY=rowY, including
+    // PlantDrawHeightOffset (Puff +5; Scaredy -14; others 0 in these six entries).
+    private static Vector2 SourceParameter(string legacyId) => legacyId switch
     {
-        "CHOMPER" => new Vector2(-21, 60),
-        "SUN_SHROOM" => new Vector2(-3, 45),
-        "PUFF_SHROOM" => new Vector2(-3, 45),
-        "FUME_SHROOM" => new Vector2(-3, 50),
-        "SCAREDY_SHROOM" => new Vector2(-9, 58),
-        _ => new Vector2(-3, 54),
+        "CHOMPER" => new Vector2(-21, 57),
+        "SUN_SHROOM" => new Vector2(-3, 42),
+        "PUFF_SHROOM" => new Vector2(-3, 47),
+        "FUME_SHROOM" => new Vector2(-3, 47),
+        "SCAREDY_SHROOM" => new Vector2(-9, 41),
+        _ => new Vector2(-3, 51),
     };
+
+    // Independent source oracle PvzpDrawImageCelCenterScaledF: 86x36 cel centre c=(43,18)
+    // stays fixed at parameter+c for every scale; drawn top-left = parameter+c*(1-scale).
+    private static Vector2 ExpectedTopLeft(Vector2 parameter, Vector2 scale) =>
+        new(parameter.X + 43f * (1f - scale.X), parameter.Y + 18f * (1f - scale.Y));
 
     private Actor SpawnCheckActor(ActorDefinition definition, ActorCatalog catalog, bool stageIsNight, Node parent)
     {
@@ -284,18 +294,21 @@ public partial class NightShadowR56Probe : Node
             var expectedDayFactor = spec.ScaleFactorFor(dayActor.State.State, dayBody.SourceAnimTime);
             var expectedNightFactor = spec.ScaleFactorFor(nightActor.State.State, nightBody.SourceAnimTime);
             var expectedDayScale = new Vector2(spec.ScaleX, spec.ScaleY) * expectedDayFactor;
+            var expectedNightScale = new Vector2(spec.ScaleX, spec.ScaleY) * expectedNightFactor;
+            var sourceParameter = SourceParameter(id);
+            var expectedDayTopLeft = ExpectedTopLeft(sourceParameter, expectedDayScale);
+            var expectedNightTopLeft = ExpectedTopLeft(sourceParameter, expectedNightScale);
             var dayOrigin = EffectiveTopLeft(daySprite, dayShadow);
             var nightOrigin = EffectiveTopLeft(nightSprite, nightShadow);
             var dayScale = EffectiveScale(daySprite, dayShadow);
             var nightScale = EffectiveScale(nightSprite, nightShadow);
-            var origin = SourceExpected(id);
             var dayOk = dayShadow.Visible && !daySprite.UsesNightShadow && SamePixels(dayShadow.Texture, _dayTexture) &&
-                        Near(dayOrigin, origin) && Near(dayScale, expectedDayScale);
+                        Near(dayOrigin, expectedDayTopLeft) && Near(dayScale, expectedDayScale);
             var nightOk = nightShadow.Visible && nightSprite.UsesNightShadow && SamePixels(nightShadow.Texture, _nightTexture) &&
-                          !SamePixels(nightShadow.Texture, _dayTexture) && Near(nightOrigin, origin) &&
-                          Near(nightScale, expectedDayScale) && Near(nightScale, expectedDayScale);
+                          !SamePixels(nightShadow.Texture, _dayTexture) && Near(nightOrigin, expectedNightTopLeft) &&
+                          Near(nightScale, expectedNightScale);
             var orderOk = nightShadow.GetIndex() < nightBody.GetIndex() && nightShadow.ZIndex == spec.ZIndex && spec.ZIndex == 0;
-            Check($"{id} day=plantshadow.png night=plantshadow2.png, anchor {V(origin)} and scale {V(expectedDayScale)} unchanged by StageIsNight",
+            Check($"{id} day=plantshadow.png night=plantshadow2.png, centre-scaled top-left {V(expectedDayTopLeft)} (param {V(sourceParameter)}) and scale {V(expectedDayScale)} unchanged by StageIsNight",
                 dayOk && nightOk && orderOk && Near(dayOrigin, nightOrigin) && Near(dayScale, nightScale),
                 $"day(texDay={SamePixels(dayShadow.Texture, _dayTexture)} origin={V(dayOrigin)} scale={V(dayScale)} stage x{daySprite.ShadowStageFactor:0.###}) " +
                 $"night(uses={nightSprite.UsesNightShadow} texNight={SamePixels(nightShadow.Texture, _nightTexture)} origin={V(nightOrigin)} scale={V(nightScale)} stage x{nightSprite.ShadowStageFactor:0.###}) " +
@@ -303,13 +316,13 @@ public partial class NightShadowR56Probe : Node
             if (dayOk && nightOk) boundPairs++;
             if (preservedDayIds.Contains(definition.Id))
             {
-                var preserved = dayOk && Near(dayScale, Vector2.One) && Near(dayOrigin, origin);
+                var preserved = dayOk && Near(dayScale, Vector2.One) && Near(dayOrigin, expectedDayTopLeft);
                 if (preserved) dayPreserved++;
             }
-            GD.Print($"NIGHTSHADOWR56 PAIR id={definition.Id} {id} dayOrigin={V(dayOrigin)} dayScale={V(dayScale)} nightOrigin={V(nightOrigin)} nightScale={V(nightScale)} png=plantshadow2.png");
+            GD.Print($"NIGHTSHADOWR56 PAIR id={definition.Id} {id} param={V(sourceParameter)} dayOrigin={V(dayOrigin)} expectedDayTopLeft={V(expectedDayTopLeft)} dayScale={V(dayScale)} nightOrigin={V(nightOrigin)} nightScale={V(nightScale)} png=plantshadow2.png");
         }
         Check("all 15 plant actors bound in both stages with identical geometry", boundPairs == 15, $"boundPairs={boundPairs}");
-        Check("Day 1-10 existing eight plant shadows keep prior plantshadow.png top-left and effective scale 1",
+        Check("Day 1-10 existing eight plants keep plantshadow.png with their source DrawShadow parameters and effective scale 1",
             dayPreserved == 8, $"preservedDay={dayPreserved}/8 ids=[PEASHOOTER,SUNFLOWER,CHERRY_BOMB,WALL_NUT,POTATO_MINE,SNOW_PEA,CHOMPER,REPEATER]");
         var puffDef = shadowed.Single(p => p.LegacyId == "PUFF_SHROOM");
         var fumeDef = shadowed.Single(p => p.LegacyId == "FUME_SHROOM");
@@ -317,17 +330,17 @@ public partial class NightShadowR56Probe : Node
         var fumeNight = SpawnCheckActor(fumeDef, catalog, true, layer);
         var puffShadow = puffNight.Sprite!.GetNode<ActorShadow>("Shadow");
         var fumeShadow = fumeNight.Sprite!.GetNode<ActorShadow>("Shadow");
-        Check("Puff-shroom real ActorShadow now exists: plantshadow2, (-3,45), effective scale .5",
+        Check("Puff-shroom real ActorShadow: plantshadow2, param (-3,47) scale .5 -> centre-scaled top-left (18.5,56), centre (40,65)",
             puffShadow.Visible && SamePixels(puffShadow.Texture, _nightTexture) &&
-            Near(EffectiveTopLeft(puffNight.Sprite, puffShadow), new Vector2(-3, 45)) &&
+            Near(EffectiveTopLeft(puffNight.Sprite, puffShadow), new Vector2(18.5f, 56f)) &&
             Near(EffectiveScale(puffNight.Sprite, puffShadow), new Vector2(0.5f, 0.5f)),
             $"origin={V(EffectiveTopLeft(puffNight.Sprite, puffShadow))} scale={V(EffectiveScale(puffNight.Sprite, puffShadow))} shadowNull=False");
-        Check("Fume-shroom real ActorShadow: plantshadow2, (-3,50), effective scale 1.3",
+        Check("Fume-shroom real ActorShadow: plantshadow2, param (-3,47) scale 1.3 -> centre-scaled top-left (-15.9,41.6), centre (40,65)",
             fumeShadow.Visible && SamePixels(fumeShadow.Texture, _nightTexture) &&
-            Near(EffectiveTopLeft(fumeNight.Sprite, fumeShadow), new Vector2(-3, 50)) &&
+            Near(EffectiveTopLeft(fumeNight.Sprite, fumeShadow), new Vector2(-15.9f, 41.6f)) &&
             Near(EffectiveScale(fumeNight.Sprite, fumeShadow), new Vector2(1.3f, 1.3f)),
             $"origin={V(EffectiveTopLeft(fumeNight.Sprite, fumeShadow))} scale={V(EffectiveScale(fumeNight.Sprite, fumeShadow))}");
-        GD.Print("NIGHTSHADOWR56 DAY8 preserved=true dayTexture=plantshadow.png originTable=(-3,54)|Chomper(-21,60)|MineBodyInverseComp=true scale=1");
+        GD.Print("NIGHTSHADOWR56 DAY8 preserved=true dayTexture=plantshadow.png paramTable=(-3,51)|Chomper(-21,57)|MineBodyInverseComp=true scale=1");
         layer.QueueFree();
     }
 
@@ -349,7 +362,7 @@ public partial class NightShadowR56Probe : Node
                 ? "r56 controlled NIGHT stage  (StageIsNight=true)  ->  IMAGE_PLANTSHADOW2 / plantshadow2.png"
                 : "r56 controlled DAY stage  (StageIsNight=false)  ->  IMAGE_PLANTSHADOW / plantshadow.png",
             new Vector2(18f, 14f), 16);
-        AddLabel(stage, "Puff x0.5 (-3,45)  |  Fume x1.3 (-3,50)  |  Sun small x0.5 (-3,45)   [real Actor.Spawn, frozen idle pose]",
+        AddLabel(stage, "r60 centre-fixed: Puff .5 param(-3,47) TL(18.5,56) | Fume 1.3 param(-3,47) TL(-15.9,41.6) | Sun .5 param(-3,42) TL(18.5,51)",
             new Vector2(18f, 40f), 13);
         foreach (var (id, x, y) in StageSlots)
         {
@@ -472,10 +485,25 @@ public partial class NightShadowR56Probe : Node
         foreach (var p in placements)
         {
             var slot = SlotOf(runtime, p.Seed);
+            var expectedRowY = BoardGeometry.GridToPixelY(0, p.Row, runtime.Layout.Terrain);
             var planted = slot >= 0 && runtime.TryPlant(slot, p.Col, p.Row);
+            var request = planted ? bridge.SpawnRequests[^1] : default;
             var snap = combat.SnapshotActors().FirstOrDefault(s => s.IsPlant && s.ActorId == p.ActorId);
-            Check($"real TryPlant {p.Seed} {p.ActorId} at col={p.Col} row={p.Row}", planted && snap.Handle > 0,
-                $"slot={slot} planted={planted} handle={snap.Handle} pos=({snap.X},{snap.Y})");
+            bridge.TryGetActorDefinition(p.ActorId, out var placedDefinition);
+            var jitter = placedDefinition.PlantInitializeJitter;
+            // r60: original PlantInitialize mPos=(GridToPixelX,GridToPixelY=rowY), then the
+            // Puff/Sun switch-tail jitter rolls are added to State. Plants without jitter must
+            // land exactly on rowY; jittered ones must sit inside their source jitter window
+            // around rowY (never an extra global -3). SpawnRequests stores the final state.
+            var dx = request.WorldX - BoardGeometry.GridToPixelX(p.Col);
+            var dy = request.WorldY - expectedRowY;
+            var rowOk = jitter is null
+                ? Near(dx, 0f) && Near(dy, 0f)
+                : dx >= jitter.XOffset - 0.001f && dx <= jitter.XOffset + jitter.XRandomRange - 1 + 0.001f &&
+                  dy >= jitter.YOffset - 0.001f && dy <= jitter.YOffset + jitter.YRandomRange - 1 + 0.001f;
+            Check($"real TryPlant {p.Seed} {p.ActorId} at col={p.Col} row={p.Row}: root mY=original rowY {expectedRowY} (+source Puff/Sun jitter only)",
+                planted && snap.Handle > 0 && rowOk && Near(snap.X, request.WorldX) && Near(snap.Y, request.WorldY),
+                $"slot={slot} planted={planted} handle={snap.Handle} finalPos=({request.WorldX},{request.WorldY}) expectedRowY={expectedRowY} delta=({dx},{dy}) jitter={(jitter is null ? "none" : $"x[{jitter.XOffset}..{jitter.XOffset + jitter.XRandomRange - 1}] y[{jitter.YOffset}..{jitter.YOffset + jitter.YRandomRange - 1}]")}");
             if (planted && snap.Handle > 0) handles[p.ActorId] = snap.Handle;
         }
         runtime.Step();
@@ -501,24 +529,24 @@ public partial class NightShadowR56Probe : Node
         var sunSpec = sunActor!.State.Definition.Shadow!;
         var body = sunSprite.Body ?? throw new InvalidOperationException("Sun-shroom body missing");
         var sunState = bridge.TryGetActorState(handles["P_10"]) ?? throw new InvalidOperationException("Sun-shroom state missing");
-        Check("live Sun small: anim_idle, plantshadow2, anchor (-3,45), shadow factor .5",
+        Check("live Sun small: anim_idle, plantshadow2, param (-3,42), factor .5 -> centre-scaled top-left (18.5,51), centre (40,60)",
             sunState.State == SunProducerComponent.StateSmall && body.CurrentAnimation?.Name == "anim_idle" &&
             Near(sunSprite.ShadowStageFactor, 0.5f) && Near(EffectiveScale(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")), new Vector2(0.5f, 0.5f)) &&
-            Near(EffectiveTopLeft(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")), new Vector2(-3, 45)),
+            Near(EffectiveTopLeft(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")), new Vector2(18.5f, 51f)),
             $"state={sunState.State} anim={body.CurrentAnimation?.Name} factor={sunSprite.ShadowStageFactor} scale={V(EffectiveScale(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")))} origin={V(EffectiveTopLeft(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")))}");
         await CaptureAsync("04_real_2-7_plants_small_puff_fume_sun.png", "real plants: Puff x.5, Fume x1.3, Sun small x.5, night shadows");
 
         var puffShadow = ActorNodeFor(bridge, handles["P_09"])!.Sprite!.GetNode<ActorShadow>("Shadow");
         var puffSprite = ActorNodeFor(bridge, handles["P_09"])!.Sprite!;
-        Check("live Puff-shroom: ActorShadow present at (-3,45), night texture, effective scale .5",
+        Check("live Puff-shroom: ActorShadow param (-3,47), night texture, scale .5 -> top-left (18.5,56), centre (40,65)",
             puffShadow.Visible && Near(EffectiveScale(puffSprite, puffShadow), new Vector2(0.5f, 0.5f)) &&
-            Near(EffectiveTopLeft(puffSprite, puffShadow), new Vector2(-3, 45)) && SamePixels(puffShadow.Texture, _nightTexture),
+            Near(EffectiveTopLeft(puffSprite, puffShadow), new Vector2(18.5f, 56f)) && SamePixels(puffShadow.Texture, _nightTexture),
             $"scale={V(EffectiveScale(puffSprite, puffShadow))} origin={V(EffectiveTopLeft(puffSprite, puffShadow))}");
         var fumeShadow = ActorNodeFor(bridge, handles["P_11"])!.Sprite!.GetNode<ActorShadow>("Shadow");
         var fumeSprite = ActorNodeFor(bridge, handles["P_11"])!.Sprite!;
-        Check("live Fume-shroom: ActorShadow at (-3,50), night texture, effective scale 1.3",
+        Check("live Fume-shroom: ActorShadow param (-3,47), night texture, scale 1.3 -> top-left (-15.9,41.6), centre (40,65)",
             fumeShadow.Visible && Near(EffectiveScale(fumeSprite, fumeShadow), new Vector2(1.3f, 1.3f)) &&
-            Near(EffectiveTopLeft(fumeSprite, fumeShadow), new Vector2(-3, 50)) && SamePixels(fumeShadow.Texture, _nightTexture),
+            Near(EffectiveTopLeft(fumeSprite, fumeShadow), new Vector2(-15.9f, 41.6f)) && SamePixels(fumeShadow.Texture, _nightTexture),
             $"scale={V(EffectiveScale(fumeSprite, fumeShadow))} origin={V(EffectiveTopLeft(fumeSprite, fumeShadow))}");
 
         var growTick = -1;
@@ -540,7 +568,10 @@ public partial class NightShadowR56Probe : Node
             if (!Near(factor, expected, 0.0002f)) mismatch++;
             var eff = EffectiveScale(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow"));
             if (!Near(eff, new Vector2(expected, expected), 0.0002f)) mismatch++;
-            if (!Near(EffectiveTopLeft(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")), new Vector2(-3, 45))) mismatch++;
+            // Growing shadow stays centred at source parameter+(43,18): top-left moves as
+            // param + (43,18)*(1-factor), never pinned at (-3,45).
+            var expectedGrowingTopLeft = new Vector2(-3f + 43f * (1f - expected), 42f + 18f * (1f - expected));
+            if (!Near(EffectiveTopLeft(sunSprite, sunSprite.GetNode<ActorShadow>("Shadow")), expectedGrowingTopLeft)) mismatch++;
             if (st.State == SunProducerComponent.StateGrowing)
             {
                 if (growTick < 0) growTick = runtime.BattleTick;
@@ -564,14 +595,14 @@ public partial class NightShadowR56Probe : Node
             }
         }
         Check("live Sun reaches GROWING then BIG on tick-driven body", growTick > 0 && bigTick > growTick, $"growTick={growTick} bigTick={bigTick} delta={bigTick - growTick}");
-        Check("live Sun shadow factor/effective scale/anchor matched .5 + .5*body.AnimTime at every observed growing tick", mismatch == 0 && midCaptured,
+        Check("live Sun shadow factor/effective scale/centre-scaled top-left matched .5 + .5*body.AnimTime at every observed growing tick", mismatch == 0 && midCaptured,
             $"mismatches={mismatch} midCaptured={midCaptured} observedGrowingFactor={minGrowingFactor:0.####}..{maxGrowingFactor:0.####} midpoint={midFactor:0.####}@{midAnimTime:0.####}");
         var bigState = bridge.TryGetActorState(handles["P_10"])!;
         var bigShadow = sunSprite.GetNode<ActorShadow>("Shadow");
-        Check("live Sun BIG: anim_bigidle, plantshadow2, shadow factor 1.0, effective scale 1, anchor unchanged",
+        Check("live Sun BIG: anim_bigidle, plantshadow2, shadow factor 1.0, effective scale 1, top-left=source param (-3,42), centre (40,60)",
             bigState.State == SunProducerComponent.StateBig && body.CurrentAnimation?.Name == "anim_bigidle" &&
             Near(sunSprite.ShadowStageFactor, 1f) && Near(EffectiveScale(sunSprite, bigShadow), Vector2.One) &&
-            Near(EffectiveTopLeft(sunSprite, bigShadow), new Vector2(-3, 45)) && SamePixels(bigShadow.Texture, _nightTexture),
+            Near(EffectiveTopLeft(sunSprite, bigShadow), new Vector2(-3f, 42f)) && SamePixels(bigShadow.Texture, _nightTexture),
             $"state={bigState.State} anim={body.CurrentAnimation?.Name} factor={sunSprite.ShadowStageFactor} scale={V(EffectiveScale(sunSprite, bigShadow))} origin={V(EffectiveTopLeft(sunSprite, bigShadow))}");
         await CaptureAsync("06_real_2-7_sun_big.png", "real BIG Sun x1.0, Puff x.5, Fume x1.3, all plantshadow2");
 

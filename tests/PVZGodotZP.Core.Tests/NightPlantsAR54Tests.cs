@@ -223,7 +223,8 @@ public class NightPlantsAR54Tests
         Assert.True(plant.ShotActive, "holdShotAfterRelease keeps ShotActive after the fire release");
         Assert.Equal(24, plant.ShotTick);
         Assert.Equal(1, plant.ShotsFired);
-        Assert.Equal(new[] { "puff" }, host.Cues);
+        // r60: FOLEY_THROW then FOLEY_PUFF at release (Plant::Fire 4543-4551).
+        Assert.Equal(new[] { "shoot", "puff" }, host.Cues);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.ShotStarted && e.A == 25);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.ShotFrameReached && e.A == 24);
 
@@ -301,7 +302,7 @@ public class NightPlantsAR54Tests
             Step(host, plant);
         Assert.Equal(2, host.Projectiles.Count);
         Assert.Equal(172, host.Tick - readyTick); // 148 ticks cooldown to StartShot + 24 ticks to fire
-        Assert.Equal(new[] { "puff", "puff" }, host.Cues);
+        Assert.Equal(new[] { "shoot", "puff", "shoot", "puff" }, host.Cues);
     }
 
     [Fact]

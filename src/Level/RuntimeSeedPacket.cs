@@ -299,6 +299,69 @@ public sealed class RuntimeSeedPacketRenderer
         DrawCore(canvas, identity, origin, scale, style, priceFont, clipRect);
     }
 
+    /// <summary>r60 effective cached-illustration rectangle in card-local 1x pixels.
+    /// Fitted is true only when the last-resort synthetic guard had to shrink a card that carries
+    /// no original per-seed layout data (no actorCardArt override, no original pre-baked sheet).</summary>
+    public readonly record struct SeedPacketArtLayout(
+        float Left, float Top, float Width, float Height, bool Fitted, float FitScale, bool UseNativeFrame);
+
+    /// <summary>
+    /// Effective card-local frame for an Actor/Reanim cached illustration.
+    /// Original SeedPacket::DrawSeedPacket layout: 120x120 cache with 20 px padding drawn at
+    /// aScale (default .5 → 60x60 at (-5,-1)); an actorCardArt override carries the original
+    /// relative scale and anchor delta (e.g. Fume/Doom .8 delta(3,4) → 48x48 at (0,5); Grave
+    /// .8 delta(5,7) → 48x48 at (2,8)). Those source values are authoritative and are never
+    /// passed through the synthetic CardArtFit guard (r60: Grave was shrunk again to .8485 at
+    /// a wrong anchor when its original layout data was missing). Only a card with no original
+    /// layout data at all still gets the last-resort safe-window guard, and DrawCore logs it.
+    /// </summary>
+    public static SeedPacketArtLayout ResolveActorArtLayout(CardIdentity identity, SeedPacketPlantArt art)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(art);
+        var baseScaleX = identity.ArtScaleX * identity.ActorArtScaleX;
+        var baseScaleY = identity.ArtScaleY * identity.ActorArtScaleY;
+        var baseOffsetX = identity.ArtOffsetX + identity.ActorArtOffsetX;
+        var baseOffsetY = identity.ArtOffsetY + identity.ActorArtOffsetY;
+        var frameLeft = SeedPacketLayout.PlantOffsetX + baseOffsetX -
+                        SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
+        var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
+                       SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY;
+        var frameWidth = SeedPacketLayout.PlantFrameScreenWidth * baseScaleX;
+        var frameHeight = SeedPacketLayout.PlantFrameScreenHeight * baseScaleY;
+        var fitted = false;
+        var fitScale = 1f;
+        var hasAuthoredLayout = identity.HasActorArtOverride || identity.HasSheetArt;
+        var nativeW = Math.Max(1, art.NativeWidth);
+        var nativeH = Math.Max(1, art.NativeHeight);
+        if (!hasAuthoredLayout && art.HasContentBounds && baseScaleX > 0f && baseScaleY > 0f)
+        {
+            // Last-resort only, for a card with no original art layout data: opaque bounds at
+            // 1x are contained in the illustration window (uniform, bottom-centre anchored).
+            // Cards with authored original layout data never enter this branch.
+            var content = new CardArtBounds(
+                frameLeft + art.ContentLeft * frameWidth / nativeW,
+                frameTop + art.ContentTop * frameHeight / nativeH,
+                frameLeft + art.ContentRight * frameWidth / nativeW,
+                frameTop + art.ContentBottom * frameHeight / nativeH);
+            var fit = CardArtFit.Fit(content, CardArtFit.SafeIllustrationWindow);
+            if (!fit.IsIdentity)
+            {
+                frameLeft = frameLeft * fit.Scale + fit.TranslateX;
+                frameTop = frameTop * fit.Scale + fit.TranslateY;
+                frameWidth *= fit.Scale;
+                frameHeight *= fit.Scale;
+                fitted = true;
+                fitScale = fit.Scale;
+            }
+        }
+        var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
+        // The 60x60 half mip is only the r21 fast path for the unchanged 1x/unit layout.
+        // Any fitted or source-rescaled frame samples the full 120x120 cache like the original.
+        return new SeedPacketArtLayout(frameLeft, frameTop, frameWidth, frameHeight, fitted, fitScale,
+            UseNativeFrame: fitted || !unitScale);
+    }
+
     private void DrawCore(CanvasItem canvas, CardIdentity identity, Vector2 origin, float scale,
         SeedPacketStyle style, MenuFont? priceFont, Rect2? clipRect)
     {
@@ -382,45 +445,17 @@ public sealed class RuntimeSeedPacketRenderer
             // Chomper aScale=0.4 / default 0.5 => ActorArtScale=0.8; aOffset(8,12+1) =>
             // anchor (8,13) = default (5,9) + delta(3,4). Non-Actor Reanim cards keep
             // using ArtScale/ArtOffset only (EXPLODE_O_NUT defaults unchanged).
-            var baseScaleX = identity.ArtScaleX * identity.ActorArtScaleX;
-            var baseScaleY = identity.ArtScaleY * identity.ActorArtScaleY;
-            var baseOffsetX = identity.ArtOffsetX + identity.ActorArtOffsetX;
-            var baseOffsetY = identity.ArtOffsetY + identity.ActorArtOffsetY;
-            var frameLeft = SeedPacketLayout.PlantOffsetX + baseOffsetX -
-                            SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleX;
-            var frameTop = SeedPacketLayout.PlantOffsetY + baseOffsetY -
-                           SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * baseScaleY;
-            var frameWidth = SeedPacketLayout.PlantFrameScreenWidth * baseScaleX;
-            var frameHeight = SeedPacketLayout.PlantFrameScreenHeight * baseScaleY;
-            var fitted = false;
-            var nativeW = Math.Max(1, art.NativeWidth);
-            var nativeH = Math.Max(1, art.NativeHeight);
-            if (art.HasContentBounds && baseScaleX > 0f && baseScaleY > 0f)
-            {
-                // Generic card-face adaptation for EVERY Actor/Reanim card: opaque bounds at
-                // 1x are contained in the original illustration window; only cards that are
-                // actually too wide/tall shrink (uniform, bottom-centre anchored). No per-plant
-                // branch and no change to cards already inside the window.
-                var content = new CardArtBounds(
-                    frameLeft + art.ContentLeft * frameWidth / nativeW,
-                    frameTop + art.ContentTop * frameHeight / nativeH,
-                    frameLeft + art.ContentRight * frameWidth / nativeW,
-                    frameTop + art.ContentBottom * frameHeight / nativeH);
-                var fit = CardArtFit.Fit(content, CardArtFit.SafeIllustrationWindow);
-                if (!fit.IsIdentity)
-                {
-                    frameLeft = frameLeft * fit.Scale + fit.TranslateX;
-                    frameTop = frameTop * fit.Scale + fit.TranslateY;
-                    frameWidth *= fit.Scale;
-                    frameHeight *= fit.Scale;
-                    fitted = true;
-                }
-            }
-            var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
-            // The 60x60 half mip is only the r21 fast path for the unchanged 1x/unit layout.
-            // Any fitted or source-rescaled frame samples the full 120x120 cache like the original.
-            artTexture = scale <= 1f && unitScale && !fitted ? art.HalfFrame! : art.NativeFrame!;
-            artRect = new Rect2(x + frameLeft * scale, y + frameTop * scale, frameWidth * scale, frameHeight * scale);
+            // DrawCachedPlant: 120x120 cache with -20,-20 padding → at 1x default 60x60 at
+            // card-local (-5,-1), reanim origin (5,9). Effective layout comes from the original
+            // seed data (cards.json actorCardArt) via ResolveActorArtLayout; see that method
+            // for why original-layout cards never go through the synthetic CardArtFit guard.
+            var layout = ResolveActorArtLayout(identity, art);
+            if (layout.Fitted)
+                WarnOnce($"fit:{identity.Id}:{layout.FitScale:0.####}",
+                    $"SEEDPACKET r60 last-resort card fit card={identity.Id} scale={layout.FitScale:0.####} " +
+                    $"frame=({layout.Left:0.##},{layout.Top:0.##},{layout.Width:0.##},{layout.Height:0.##})");
+            artTexture = scale <= 1f && !layout.UseNativeFrame ? art.HalfFrame! : art.NativeFrame!;
+            artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
             DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
         }
 

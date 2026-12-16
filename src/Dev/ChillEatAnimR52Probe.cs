@@ -535,9 +535,9 @@ public partial class ChillEatAnimR52Probe : Node2D
     }
 
     /// <summary>
-    /// Scenario D: newspaper zombie after its shield breaks uses anim_eat_nopaper through
-    /// Sprite.PlayEatNoPaper. That clip is auto-advanced at its existing base speed; the
-    /// chilled walker factor must still halve it and restore warm speed on clearing chill.
+    /// Scenario D (r60 corrected): MAD newspaper plays anim_eat_nopaper through the SAME
+    /// seek-driven walker 100Hz cursor as anim_eat at 36fps (18fps chilled). Auto-advance
+    /// at the clip definition fps 12 was the r52 bug; Body.Speed is the absolute 36/12 -> 3.
     /// </summary>
     private void RunPaperlessEatAnimation()
     {
@@ -592,31 +592,53 @@ public partial class ChillEatAnimR52Probe : Node2D
             zombie.Tick(host);
         }
         zombie.SyncVisualFrame();
+        // r60-screencdoor: both reading anim_eat and MAD anim_eat_nopaper are seek-driven from
+        // the walker 100Hz cursor. UpdateAnimSpeed (GOTY Zombie.cpp:6670-6681) gives the
+        // newspaper type the ordinary 36fps eating rate for BOTH clips; StartEating (6736-6739)
+        // only swaps the clip name. So the old "PlayEatNoPaper auto-advance at 1x clip fps=12"
+        // expectation was wrong: Body.Speed must be 36/12=3 warm and 18/12=1.5 chilled, with
+        // AutoAdvance=false and the cursor advanced by WalkerComponent (24 frames => .015/tick).
         var paperlessName = body.CurrentAnimation?.Name ?? "<none>";
         var frameCount = body.CurrentAnimation?.FrameCount ?? 0;
         var span = frameCount - 1f;
         var warmSpeed = body.Speed;
+        var warmAuto = body.AutoAdvance;
+        var warmT = z.EatAnimTime;
         var warmCursor = body.Cursor;
-        body.Advance(0.01f);
+        host.Tick++; plant.Tick(host); zombie.Tick(host);
+        var warmNorm = WrapDelta(warmT, z.EatAnimTime, 1f);
         var warmStep = span > 0f ? WrapDelta(warmCursor, body.Cursor, span) : 0f;
         var newly = zombie.ApplyChill(1000, 0.4f);
+        var chillT = z.EatAnimTime;
+        var chilledCursor = body.Cursor;
+        host.Tick++; plant.Tick(host); zombie.Tick(host);
         zombie.SyncVisualFrame();
         var chilledSpeed = body.Speed;
-        var chilledCursor = body.Cursor;
-        body.Advance(0.01f);
+        var chilledAuto = body.AutoAdvance;
+        var chilledNorm = WrapDelta(chillT, z.EatAnimTime, 1f);
         var chilledStep = span > 0f ? WrapDelta(chilledCursor, body.Cursor, span) : 0f;
         z.ChilledTicks = 0;
         zombie.SyncVisualFrame();
         var recoveredSpeed = body.Speed;
+        var recoveredAuto = body.AutoAdvance;
+        var recoveredT = z.EatAnimTime;
         var recoveredCursor = body.Cursor;
-        body.Advance(0.01f);
+        host.Tick++; plant.Tick(host); zombie.Tick(host);
+        var recoveredNorm = WrapDelta(recoveredT, z.EatAnimTime, 1f);
         var recoveredStep = span > 0f ? WrapDelta(recoveredCursor, body.Cursor, span) : 0f;
-        Note($"paperless: anim={paperlessName} frames={frameCount} speed warm={F(warmSpeed)} chilled={F(chilledSpeed)} recovered={F(recoveredSpeed)}; frameStep warm={F(warmStep)} chilled={F(chilledStep)} recovered={F(recoveredStep)}");
-        Check("paperless scenario: broken newspaper plays anim_eat_nopaper with auto-advance; chill halves Body.Speed and the 100Hz Advance step, clearing restores both",
-            paperlessName == "anim_eat_nopaper" && body.AutoAdvance && newly &&
-            MathF.Abs(warmSpeed - 1f) < TolSpeed && MathF.Abs(chilledSpeed - 0.5f) < TolSpeed && MathF.Abs(recoveredSpeed - 1f) < TolSpeed &&
-            warmStep > 0f && MathF.Abs(chilledStep / warmStep - 0.5f) < 0.001f && MathF.Abs(recoveredStep - warmStep) < 0.001f,
-            $"auto={body.AutoAdvance} newly={newly} warmSpeed={F(warmSpeed)} chilledSpeed={F(chilledSpeed)} recoveredSpeed={F(recoveredSpeed)} steps={F(warmStep)}/{F(chilledStep)}/{F(recoveredStep)}");
+        Note($"paperless: anim={paperlessName} frames={frameCount} auto warm={warmAuto} chilled={chilledAuto} recovered={recoveredAuto}; speed warm={F(warmSpeed)} chilled={F(chilledSpeed)} recovered={F(recoveredSpeed)}; normStep warm={F(warmNorm)} chilled={F(chilledNorm)} recovered={F(recoveredNorm)}; frameStep warm={F(warmStep)} chilled={F(chilledStep)} recovered={F(recoveredStep)}");
+        Check("paperless r60: MAD plays anim_eat_nopaper 24f SEEK-driven (AutoAdvance=false) at 36fps warm = Speed 3, .015 normalized/.345 frame per 100Hz walker tick",
+            paperlessName == "anim_eat_nopaper" && frameCount == 24 && !warmAuto &&
+            MathF.Abs(warmSpeed - 3f) < TolSpeed && MathF.Abs(warmNorm - 0.015f) < TolNorm && MathF.Abs(warmStep - 0.345f) < TolCursor,
+            $"anim={paperlessName} frames={frameCount} auto={warmAuto} speed={F(warmSpeed)} norm={F(warmNorm)} frameStep={F(warmStep)}");
+        Check("paperless r60: chill halves MAD to 18fps = Speed 1.5, .0075 normalized/.1725 frame; AutoAdvance stays false",
+            newly && !chilledAuto && MathF.Abs(chilledSpeed - 1.5f) < TolSpeed &&
+            MathF.Abs(chilledNorm - 0.0075f) < TolNorm && MathF.Abs(chilledStep - 0.1725f) < TolCursor,
+            $"auto={chilledAuto} speed={F(chilledSpeed)} norm={F(chilledNorm)} frameStep={F(chilledStep)}");
+        Check("paperless r60: clearing chill restores MAD warm Speed 3 and .015/.345 per walker tick; AutoAdvance=false",
+            !recoveredAuto && MathF.Abs(recoveredSpeed - 3f) < TolSpeed && MathF.Abs(recoveredNorm - 0.015f) < TolNorm &&
+            MathF.Abs(recoveredStep - 0.345f) < TolCursor,
+            $"auto={recoveredAuto} speed={F(recoveredSpeed)} norm={F(recoveredNorm)} frameStep={F(recoveredStep)}");
         plant.QueueFree();
         zombie.QueueFree();
     }

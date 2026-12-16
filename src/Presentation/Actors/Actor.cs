@@ -102,7 +102,8 @@ public abstract partial class Actor : Node2D
                 state.Definition.Attachment, state.Definition.Muzzle, state.Definition.Shadow,
                 state.Definition.ArmorAppearance,
                 new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY),
-                host.IsNight);
+                host.IsNight,
+                state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffset);
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();

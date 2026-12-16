@@ -23,8 +23,6 @@ public sealed class BowlingNutState
     public int Direction;
     public float RateFps;
     public float AnimTime;
-    /// <summary>r52: zombies already hit during the current continuous attack-rect overlap; released on separation.</summary>
-    public HashSet<int> ContactHitHandles { get; } = new();
 }
 
 /// <summary>
@@ -291,18 +289,8 @@ public sealed partial class LevelRuntime
             for (var i = Nuts.Count - 1; i >= 0; i--)
             {
                 var nut = Nuts[i];
-                var rowY = BoardGeometry.GridToPixelY(0, nut.Row, _host.Plan.Terrain);
-                // Original UpdateBowling order: Y interpolation first, then X motion, then row state machine.
-                if (nut.Direction < 0)
-                    nut.Y -= 2f;
-                else if (nut.Direction > 0)
-                    nut.Y += 2f;
-                // Plant::Update -> UpdateBowling runs before Reanimation::Update. It reads
-                // GetTrackVelocity("_ground") = (X[next] - X[cur]) * 0.01 * mAnimRate at the
-                // current mAnimTime and then does mX -= aSpeed. The Wallnut _ground deltas
-                // are negative, so the nut rolls to the RIGHT (X+); do not invert this sign.
-                // The visual clock advances by mAnimRate * 0.01 / mFrameCount (already advanced
-                // after measuring this tick's displacement, like UpdateAbilities -> UpdateReanim).
+                // Plant::Update -> UpdateBowling: X root motion from _ground, then the
+                // UP/DOWN Y interpolation. Reanimation::Update advances the clock afterwards.
                 nut.X -= SampleGroundVelocity(nut);
                 AdvanceRollClock(nut);
                 if (nut.X > 800f)
@@ -310,19 +298,23 @@ public sealed partial class LevelRuntime
                     Nuts.RemoveAt(i);
                     continue;
                 }
+                if (nut.Direction < 0)
+                    nut.Y -= 2f;
+                else if (nut.Direction > 0)
+                    nut.Y += 2f;
+
+                // Original UpdateBowling early return: while GridToPixelY(0,mRow)-mY is
+                // outside [-2,2] there is no target query, no boundary flip and no row
+                // advance. The nut only interpolates Y toward its already chosen Row.
+                var rowY = BoardGeometry.GridToPixelY(0, nut.Row, _host.Plan.Terrain);
+                if (!BowlingRules.IsRowAligned(rowY, nut.Y))
+                    continue;
 
                 var dir = nut.Direction;
-                var newDir = dir;
-                // r52: collision is evaluated every tick against the real 2D body rectangle,
-                // including while Y interpolates between rows; r53 scopes candidate rows
-                // inside FindTargetZombie (same Row, plus the leaving row only in real transit). The original early-return
-                // alignment gate only throttled the row-target state machine (and made the
-                // ball sample middle rows every ~220px horizontally, missing bodies in between).
-                var zombie = combat == null ? null : FindTargetZombie(combat, nut, rowY);
+                var newDir = BowlingRules.DirectionAfterBoundary(dir, nut.Row, rows);
+                var zombie = combat == null ? null : FindTargetZombie(combat, nut);
                 if (zombie is { } target)
                 {
-                    // One damage application per zombie per continuous contact (see FindTargetZombie).
-                    nut.ContactHitHandles.Add(target.Handle);
                     if (nut.Explosive)
                     {
                         var cx = nut.X + 40f;
@@ -349,7 +341,20 @@ public sealed partial class LevelRuntime
                     // FOLEY_BOWLINGIMPACT (0x14, pitchRange -3, Rand(1)) -> shared board RNG, muted on replay.
                     _host.Audio.PlayCue("bowlingimpact");
                     var snapshot = target;
-                    if (snapshot.HasHelmet)
+                    // Original Plant::UpdateBowling 2424-2452 branch order, from the PRE-HIT
+                    // active armor classes: giant; DOOR shield once the nut is no longer
+                    // NOTREADY -> full 1800; any other shield -> TakeShieldDamage(400), overflow
+                    // discarded; helmet -> TakeHelmDamage(900) after its impact cue; else 1800.
+                    var route = BowlingRules.SelectImpact(false, dir,
+                        snapshot.HasShield ? snapshot.ShieldType : ArmorFoley.ShieldNone,
+                        snapshot.HasHelmet ? snapshot.HelmetType : ArmorFoley.HelmetNone);
+                    if (route == BowlingImpactRoute.ShieldOnly)
+                    {
+                        var absorbed = combat!.ApplyShieldOnlyDamage(snapshot.Handle, BowlingRules.ShieldDamage);
+                        GD.Print($"LEVEL bowling shield-only handle={snapshot.Handle} absorbed={absorbed} " +
+                                 $"shieldLeft={Math.Max(0, snapshot.ShieldHealth - absorbed)} body={snapshot.Health}");
+                    }
+                    else if (route == BowlingImpactRoute.HelmetOnly)
                     {
                         // Local Plant::DoSpecial bowling helmet branch: after FOLEY_BOWLINGIMPACT,
                         // cone/football/digger play FOLEY_PLASTIC_HIT and pail plays FOLEY_SHIELD_HIT
@@ -359,48 +364,36 @@ public sealed partial class LevelRuntime
                         // FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT after the impact cue, also on replay.
                         if (helmetCue is not null)
                             _host.Audio.PlayCue(helmetCue);
-                        var absorbed = combat!.ApplyHelmetOnlyDamage(snapshot.Handle, 900);
+                        var absorbed = combat!.ApplyHelmetOnlyDamage(snapshot.Handle, BowlingRules.HelmetDamage);
                         GD.Print($"LEVEL bowling helmet-hit handle={snapshot.Handle} absorbed={absorbed} " +
                                  $"helmetLeft={Math.Max(0, snapshot.HelmetHealth - absorbed)}");
                     }
                     else
                     {
-                        combat!.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
-                        GD.Print($"LEVEL bowling hit handle={snapshot.Handle} damage=1800 kind=Normal");
+                        combat!.ApplyDamageToActor(snapshot.Handle, BowlingRules.FullDamage, DamageKind.Normal);
+                        GD.Print($"LEVEL bowling hit handle={snapshot.Handle} damage={BowlingRules.FullDamage} kind=Normal");
                     }
 
-                    if (nut.Row >= rows - 1 || dir > 0)
-                        newDir = -1;
-                    else if (nut.Row <= 0 || dir < 0)
-                        newDir = 1;
-                    else
-                        newDir = _host.NextRandom(2) == 0 ? -1 : 1;
-                }
-                else if ((rowY - nut.Y) >= -2f && (rowY - nut.Y) <= 2f)
-                {
-                    // Original Plant::UpdateBowling 0x462ce0: only after Y reaches its row
-                    // target (|GridToPixelY(mRow)-mY| <= 2) does the no-hit state machine
-                    // reverse at rows 0 / rows-1 or step mRow one more row in the same state.
-                    if (dir < 0 && nut.Row <= 0)
-                        newDir = 1;
-                    else if (dir > 0 && nut.Row >= rows - 1)
-                        newDir = -1;
-                }
-                else
-                {
-                    // Mid-row with no contact: keep interpolating Y±2 toward nut.Row.
-                    newDir = 0;
+                    // Hit reversal reads the PRE-HIT state and row. Rand(2) is consumed only
+                    // on the interior NOTREADY branch, exactly like original UpdateBowling;
+                    // Sexy::Rand(2)==0 chooses DOWN(+1), ==1 chooses UP(-1).
+                    newDir = dir == 0 && nut.Row > 0 && nut.Row < rows - 1
+                        ? BowlingRules.DirectionAfterHit(dir, nut.Row, rows, _host.NextRandom(2))
+                        : BowlingRules.DirectionAfterHit(dir, nut.Row, rows, 0);
                 }
 
+                // Post-update: UP decrements Row, DOWN increments Row and records Direction;
+                // NOTREADY (0) leaves both untouched. Boundary reversal for an aligned no-hit
+                // tick was already folded into newDir above.
                 if (newDir < 0)
                 {
                     nut.Direction = -1;
-                    nut.Row = Math.Max(0, nut.Row - 1);
+                    nut.Row--;
                 }
                 else if (newDir > 0)
                 {
                     nut.Direction = 1;
-                    nut.Row = Math.Min(rows - 1, nut.Row + 1);
+                    nut.Row++;
                 }
             }
         }
@@ -432,95 +425,33 @@ public sealed partial class LevelRuntime
         }
 
         /// <summary>
-        /// r52: continuous 60x80 attack rect vs zombie body rect. Original 1.0.0.1051
-        /// Plant::GetPlantAttackRect (0x467f90) in a Wallnut Bowling level returns
-        /// Rect(mX, mY, mWidth-20, mHeight) = (mX, mY, 60, 80); Zombie::GetZombieRect
-        /// (0x5320b0) for the normal body is (mX+36, rowTop, 42, 115) and our actor snapshot
-        /// Y is rowTop-40. GetRectOverlap accepts touching edges (FindTargetZombie rejects
-        /// only overlap &lt; -extraRange, where extraRange is 0 for the bowling weapon); weight is
-        /// -zombieRect.mX, i.e. leftmost zombie body left. Original FindTargetZombie also
-        /// required zombie.Row == plant.Row: without it a straight row-r nut's 60x80 rect
-        /// overlaps the above row's body by 15px (row-r-1 body bottom = rowY+15, ball top =
-        /// rowY) and wrongly kills it. r53 restores the same-row rule for straight/aligned
-        /// states and still evaluates the genuine 2D overlap every tick. A straight/non-transiting ball only targets
-        /// nut.Row. While a bounced ball is genuinely between rows (|rowY(nut.Row)-nut.Y|>2)
-        /// it may also hit the row it is leaving (nut.Row - nut.Direction). That is the
-        /// only neighbor ever admitted: rows merely overlapping the tall body by geometry
-        /// (r-1 above a straight row r, r-2 above an upward transit, etc.) are never targets,
-        /// so the old false hit on the row above cannot come back. This keeps r52's full
-        /// transit coverage and cone chain order without its AABB-only overreach.
+        /// Original Plant::FindTargetZombie(mRow, WEAPON_PRIMARY) for Wall-nut Bowling.
+        /// Only called by Tick after |GridToPixelY(mRow)-mY| &lt;= 2; it never rescues a
+        /// mid-transit nut. Same-row living, non-mind-controlled, ground-reachable zombies
+        /// only (EffectedByDamage(primary=Ground): a pole-vaulter in vault is not hittable);
+        /// GetRectOverlap is X-only ([mX,mX+60] vs [zX+36,zX+78], touching counts) and the
+        /// winner is the leftmost body rect, as in the original -zombieRect.mX weight. One
+        /// tick yields at most one target; no contact latch or previous-row permission.
         /// </summary>
-        private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut, float ownRowY)
+        private static ActorSnapshot? FindTargetZombie(IActorCombatBridge combat, BowlingNutState nut)
         {
-            var snapshots = combat.SnapshotActors();
-            // r52's continuous 2D overlap was too permissive: a row-r body is 115px tall
-            // (rowY-100..rowY+15) while the aligned 60x80 attack rect is rowY..rowY+80, so a
-            // straight row-r ball overlaps row r-1 by 15px and wrongly killed it.
-            // r53 same-row rule + movement-scoped neighbor: only the row the nut is heading
-            // to (nut.Row) is always eligible; the row it is leaving in the same bounce
-            // (nut.Row - nut.Direction) is eligible only during real transit. Direction 0
-            // (fresh launch / never bounced) and the aligned arrival tick are strictly
-            // single-row, exactly the cases where the tall previous-row body is not a hit.
-            var inTransit = nut.Direction != 0 && MathF.Abs(ownRowY - nut.Y) > 2f;
-            var sourceRow = nut.Row - nut.Direction;
-            if (nut.ContactHitHandles.Count > 0)
-            {
-                List<int>? released = null;
-                foreach (var locked in nut.ContactHitHandles)
-                {
-                    var stillTouching = false;
-                    foreach (var snapshot in snapshots)
-                    {
-                        if (snapshot.Handle != locked || !snapshot.IsZombie || !snapshot.IsAlive)
-                            continue;
-                        stillTouching = OverlapsAttackRect(nut, snapshot);
-                        break;
-                    }
-                    if (!stillTouching)
-                        (released ??= new List<int>()).Add(locked);
-                }
-                if (released != null)
-                {
-                    foreach (var locked in released)
-                        nut.ContactHitHandles.Remove(locked);
-                }
-            }
-
             ActorSnapshot? best = null;
-            foreach (var snapshot in snapshots)
+            foreach (var snapshot in combat.SnapshotActors())
             {
-                if (!snapshot.IsZombie || !snapshot.IsAlive)
+                if (!BowlingRules.IsTargetEligible(snapshot.IsZombie, snapshot.IsAlive, snapshot.MindControlled,
+                        snapshot.Row, nut.Row))
                     continue;
-                // The latch above stays purely geometric (released only when rects separate
-                // or the target dies), independent of this row-eligibility test.
-                if (snapshot.Row != nut.Row && !(inTransit && snapshot.Row == sourceRow))
+                // Original FindTargetZombie wraps candidates in aZombie->EffectedByDamage(primary).
+                // Normal/Explode-o-nut primary range flags = Ground(1): vaulting pole-vaulters
+                // and other off-ground phases are skipped; mind control is also checked there.
+                if (!snapshot.EffectedByDamage(DamageRangeFlags.Ground))
                     continue;
-                if (!OverlapsAttackRect(nut, snapshot))
-                    continue;
-                // Repeat-hit guard: one damage application per zombie per continuous contact.
-                // Original only avoided repeats because the bounce made it leave row alignment;
-                // with continuous 2D collision this explicit contact latch reproduces that
-                // without an arbitrary cooldown: the zombie unlocks the moment the rects separate.
-                if (nut.ContactHitHandles.Contains(snapshot.Handle))
+                if (!BowlingRules.OverlapsAttackX(nut.X, snapshot.X))
                     continue;
                 if (best == null || snapshot.X < best.Value.X)
                     best = snapshot;
             }
             return best;
-        }
-
-        private static bool OverlapsAttackRect(BowlingNutState nut, ActorSnapshot snapshot)
-        {
-            // Original Plant::GetPlantAttackRect Wallnut-Bowling branch: (mX,mY,mWidth-20,mHeight).
-            const float nutWidth = 60f;
-            const float nutHeight = 80f;
-            var zLeft = snapshot.X + ExplosionGeometry.ZombieBodyLeft;
-            var zTop = snapshot.Y + ExplosionGeometry.ZombieBodyTop;
-            var overlapX = MathF.Min(nut.X + nutWidth, zLeft + ExplosionGeometry.ZombieBodyWidth) -
-                           MathF.Max(nut.X, zLeft);
-            var overlapY = MathF.Min(nut.Y + nutHeight, zTop + ExplosionGeometry.ZombieBodyHeight) -
-                           MathF.Max(nut.Y, zTop);
-            return overlapX >= 0f && overlapY >= 0f;
         }
     }
 

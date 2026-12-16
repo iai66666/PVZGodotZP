@@ -2,18 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
 /// Source plant ground shadow cel: IMAGE_PLANTSHADOW (plantshadow.png) on day boards or
 /// IMAGE_PLANTSHADOW2 (plantshadow2.png) when Board::StageIsNight() is true, 86x36.
-/// ActorSprite selects the data-declared texture and stage multiplier; this node just draws it.
-/// Plant::DrawShadow passes the
-/// source offset relative to (mX,mY) to Graphics::DrawImageCel (FUN_005127C0). Its
-/// half-cel translation cancels the ±cel/2 raster vertices at scale 1, so the actual
-/// image TOP-LEFT is that point, not its centre. This node draws at local (0,0); the
-/// actor-local top-left (including the Godot plant origin rowY-3) and relative z live
+/// ActorSprite selects the data-declared texture and stage multiplier; this node draws it.
+/// Plant::DrawShadow passes its source parameter (mX+offsetX, mY+heightOffset+offsetY) to
+/// PvzpDrawImageCenterScaledF/FUN_00512880. At scale 1 that helper is the old top-left
+/// DrawImageCel path. For every other scale PvzpDrawImageCelCenterScaledF keeps the
+/// unscaled cel centre fixed at parameter+(43,18), so the drawn top-left is
+/// parameter+(43,18)*(1-scale) and the rect is 86*scale x 36*scale. ActorSprite applies
+/// that formula in actor-root space via CenterScaledTopLeft before mapping the top-left
+/// into this sprite's possibly scaled local space; this node only draws LocalDrawRect.
+/// Actor-local parameters (relative to original mY=rowY for plants) and relative z live
 /// in actors.json (ShadowDefinition).
 /// </summary>
 public partial class ActorShadow : Node2D
@@ -28,15 +32,31 @@ public partial class ActorShadow : Node2D
         ? Vector2.Zero
         : new Vector2(Texture.GetWidth(), Texture.GetHeight()) * ShadowScale;
 
-    /// <summary>Top-left anchored rect drawn by _Draw; never centre the baked shadow image.</summary>
+    /// <summary>
+    /// Draw rect in this node's local space. The node origin is the source draw parameter
+    /// arranged by ActorSprite; the centre-scaled top-left translation has already been
+    /// applied there in actor-root pixels, so this rect starts at (0,0).
+    /// </summary>
     public Rect2 LocalDrawRect => new Rect2(Vector2.Zero, LocalDrawSize);
+
+    /// <summary>
+    /// PvzpDrawImageCelCenterScaledF (PvzpCommon.cpp:710-739): the unscaled cel centre stays
+    /// at param + cel/2 for every scale (scale 1 early path: top-left = param). Returns the
+    /// drawn top-left in actor-root pixels: param + c*(1-scale).
+    /// </summary>
+    public static Vector2 CenterScaledTopLeft(Vector2 param, Vector2 celSize, Vector2 scale)
+    {
+        var topLeft = ShadowGeometry.CenterScaledTopLeft(param.X, param.Y, celSize.X, celSize.Y, scale.X, scale.Y);
+        return new Vector2(topLeft.X, topLeft.Y);
+    }
 
     public override void _Draw()
     {
         if (Texture is null)
             return;
-        // The source image is top-left anchored; its baked ellipse already sits inside
-        // the 86x36 cell (alpha bbox x=12..75, y=4..31). Do not centre this rect.
+        // plantshadow.png already bakes the ellipse inside the 86x36 cell
+        // (alpha bbox x=12..75, y=4..31). ActorSprite has already applied the source
+        // centre-scaled top-left translation; draw the scaled cel from local (0,0).
         DrawTextureRect(Texture, LocalDrawRect, false);
     }
 

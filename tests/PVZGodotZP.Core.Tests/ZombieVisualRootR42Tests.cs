@@ -6,10 +6,15 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r42 zombie visual-root contract. Source Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos
-/// FUN_0052D9E0) draws the body reanim overlay at world (mPosX+15, mPosY-8) at scale 1 while
-/// logical state and every hit rectangle stay relative to raw mPos. All 33 zombie actor data
-/// entries carry visualRootOffset=(15,-8); plants carry none.
+/// r42/r60 zombie visual-root contract. Source Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos
+/// FUN_0052D9E0) draws the body reanim overlay at base world (mPosX+15, mPosY-8) at scale 1;
+/// r60 local type branches: Z_05 pole vaulter (-6,-11) => (9,-19); Z_08 football (0,-16) =>
+/// (15,-24). Logical state and every hit rectangle stay relative to raw mPos. All 33 zombie
+/// actor data entries carry visualRootOffset; plants carry none (their r60 presentation
+/// PlantDrawHeightOffset is a separate draw-only field).
+/// Ground shadow offsets are the actor-local source DrawShadow parameter; world parameter =
+/// state + visualRootOffset + shadow.Offset. Scale-1 parameter == drawn top-left; for the
+/// dancer scale .8 the centre is parameter+(43,18) and top-left=parameter+(8.6,3.6).
 /// </summary>
 public class ZombieVisualRootR42Tests
 {
@@ -25,11 +30,17 @@ public class ZombieVisualRootR42Tests
             var zombie = zombies[i];
             Assert.Equal($"Z_{i + 1:00}", zombie.Id);
             Assert.NotNull(zombie.VisualRootOffset);
-            Assert.Equal(15f, zombie.VisualRootOffset!.X);
-            Assert.Equal(-8f, zombie.VisualRootOffset.Y);
+            var (expectedX, expectedY) = zombie.LegacyId switch
+            {
+                "POLE_VAULTING_ZOMBIE" => (9f, -19f),
+                "FOOTBALL_ZOMBIE" => (15f, -24f),
+                _ => (15f, -8f),
+            };
+            Assert.Equal(expectedX, zombie.VisualRootOffset!.X);
+            Assert.Equal(expectedY, zombie.VisualRootOffset.Y);
             Assert.False(string.IsNullOrWhiteSpace(zombie.VisualRootOffset.Evidence));
-            Assert.Equal(15f, zombie.VisualRootOffsetX);
-            Assert.Equal(-8f, zombie.VisualRootOffsetY);
+            Assert.Equal(expectedX, zombie.VisualRootOffsetX);
+            Assert.Equal(expectedY, zombie.VisualRootOffsetY);
         }
 
         foreach (var plant in Catalog.Plants)
@@ -37,20 +48,26 @@ public class ZombieVisualRootR42Tests
             Assert.Null(plant.VisualRootOffset);
             Assert.Equal(0f, plant.VisualRootOffsetX);
             Assert.Equal(0f, plant.VisualRootOffsetY);
+            // r60: plant height offset is draw-only and never leaks into zombie root data.
+            if (plant.PlantDrawHeightOffsetY is { } height)
+                Assert.True(float.IsFinite(height));
         }
     }
 
     [Fact]
-    public void Z01_GroundShadowState520_40_ResolvesToOriginalWorldTopLeft543_132()
+    public void Z01_GroundShadowState520_40_ResolvesToOriginalWorldParameter543_132()
     {
         var z01 = Catalog.Zombies[0];
         Assert.Equal(8f, z01.Shadow!.OffsetX);
         Assert.Equal(100f, z01.Shadow.OffsetY);
-        // Raw logical state (520,40): body root = (535,32), shadow TL = (543,132).
+        // Raw logical state (520,40): body root = (535,32), shadow draw parameter = (543,132).
+        // scale 1 => PvzpDrawImageCenterScaledF early path draws from the parameter as top-left.
         Assert.Equal(535f, 520f + z01.VisualRootOffsetX);
         Assert.Equal(32f, 40f + z01.VisualRootOffsetY);
         Assert.Equal(543f, z01.GroundShadowWorldX(520f));
         Assert.Equal(132f, z01.GroundShadowWorldY(40f));
+        Assert.Equal((543f, 132f), ShadowGeometry.CenterScaledTopLeft(
+            z01.GroundShadowWorldX(520f), z01.GroundShadowWorldY(40f), 86f, 36f, z01.Shadow.ScaleX, z01.Shadow.ScaleY));
         // Hit rectangles stay on raw mPos: source ZombieRect = mPos + (36,0,42x115).
         Assert.Equal(36f, SeedChooserLayout.PreviewZombieHitOffsetX);
         Assert.Equal(0f, SeedChooserLayout.PreviewZombieHitOffsetY);
@@ -59,41 +76,75 @@ public class ZombieVisualRootR42Tests
     }
 
     [Fact]
-    public void AllZombieGroundShadows_ResolveFromStatePlusVisualRootPlusActorLocalOffset()
+    public void AllZombieGroundShadows_ResolveFromStatePlusVisualRootPlusActorLocalParameter()
     {
         var shadowed = Catalog.Zombies.Where(z => z.Shadow is not null).ToList();
-        // r54 adds the two generic Dancer/Backup shadows (Z_09/Z_10 shadow=(8,100), ground layer).
-        Assert.Equal(7, shadowed.Count);
+        // r60 F11 data completion: Z_06 newspaper, Z_07 screen door, Z_08 football now declare shadows.
+        Assert.Equal(10, shadowed.Count);
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;
             Assert.Equal("ground", shadow.Layer);
-            Assert.Equal(520f + 15f + shadow.OffsetX, zombie.GroundShadowWorldX(520f));
-            Assert.Equal(40f - 8f + shadow.OffsetY, zombie.GroundShadowWorldY(40f));
+            Assert.Equal("plantshadow.png", shadow.Texture);
+            Assert.Equal("plantshadow2.png", shadow.NightTexture);
+            Assert.Equal(520f + zombie.VisualRootOffsetX + shadow.OffsetX, zombie.GroundShadowWorldX(520f));
+            Assert.Equal(40f + zombie.VisualRootOffsetY + shadow.OffsetY, zombie.GroundShadowWorldY(40f));
         }
 
-        // Z_01..Z_04 normal branch: source world TL = mPos+(23,92).
-        foreach (var zombie in shadowed.Where(z => z.LegacyId is not ("POLE_VAULTING_ZOMBIE" or "DANCING_ZOMBIE" or "BACKUP_DANCER")))
+        // Generic reanimation branch Z_01..Z_04 + screen-door Z_07 (GOTY Zombie.cpp:9506-9516):
+        // world parameter = mPos+(23,92); actor-local (8,100) with visualRootOffset (15,-8).
+        foreach (var zombie in shadowed.Where(z => z.Id is "Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_07"))
         {
-            Assert.Equal(23f, 15f + zombie.Shadow!.OffsetX);
+            Assert.Equal(new[] { 8f, 100f }, new[] { zombie.Shadow!.OffsetX, zombie.Shadow.OffsetY });
+            Assert.Equal(23f, 15f + zombie.Shadow.OffsetX);
             Assert.Equal(92f, -8f + zombie.Shadow.OffsetY);
+            Assert.Equal(1f, zombie.Shadow.ScaleX);
         }
-        // Dancer/Backup mScaleZombie=.8: DrawShadow scales by .8 and shifts X by .8*20-20 = -4.
+
+        // Z_05 pole vaulter: local GetDrawPos (-6,-11) => visualRootOffset (9,-19); the existing
+        // shadow actor-local (21,111) is kept and now resolves to source world parameter (30,92).
+        var pole = Catalog.Zombies.Single(z => z.LegacyId == "POLE_VAULTING_ZOMBIE");
+        Assert.Equal(new[] { 9f, -19f }, new[] { pole.VisualRootOffsetX, pole.VisualRootOffsetY });
+        Assert.Equal(21f, pole.Shadow!.OffsetX);
+        Assert.Equal(111f, pole.Shadow.OffsetY);
+        Assert.Equal(30f, pole.GroundShadowWorldX(0f));
+        Assert.Equal(92f, pole.GroundShadowWorldY(0f));
+
+        // Z_06 newspaper: forward source parameter world mPos+(29,96); visualRootOffset (15,-8).
+        var paper = Catalog.Zombies.Single(z => z.LegacyId == "NEWSPAPER_ZOMBIE");
+        Assert.Equal(14f, paper.Shadow!.OffsetX);
+        Assert.Equal(104f, paper.Shadow.OffsetY);
+        Assert.Equal(29f, paper.GroundShadowWorldX(0f));
+        Assert.Equal(96f, paper.GroundShadowWorldY(0f));
+        Assert.Equal(1f, paper.Shadow.ScaleX);
+
+        // Z_08 football: GetDrawPos -16Y => visualRootOffset (15,-24); type shadow +20+21*scale X,
+        // +16 Y => source world parameter mPos+(41,92); actor-local (26,116).
+        var football = Catalog.Zombies.Single(z => z.LegacyId == "FOOTBALL_ZOMBIE");
+        Assert.Equal(new[] { 15f, -24f }, new[] { football.VisualRootOffsetX, football.VisualRootOffsetY });
+        Assert.Equal(26f, football.Shadow!.OffsetX);
+        Assert.Equal(116f, football.Shadow.OffsetY);
+        Assert.Equal(41f, football.GroundShadowWorldX(0f));
+        Assert.Equal(92f, football.GroundShadowWorldY(0f));
+        Assert.Equal(1f, football.Shadow.ScaleX);
+
+        // Z_09/Z_10 dancers: mScaleZombie=.8, source parameter world = mPos+(19,92), actor-local
+        // (4,100). PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18): top-left adds
+        // (43,18)*(1-.8)=(8.6,3.6); drawn size 86*.8 x 36*.8.
         foreach (var zombie in shadowed.Where(z => z.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER"))
         {
             Assert.Equal(4f, zombie.Shadow!.OffsetX);
             Assert.Equal(100f, zombie.Shadow.OffsetY);
             Assert.Equal(0.8f, zombie.Shadow.ScaleX, 4);
             Assert.Equal(0.8f, zombie.Shadow.ScaleY, 4);
-            Assert.Equal(19f, 15f + zombie.Shadow.OffsetX);
-            Assert.Equal(92f, -8f + zombie.Shadow.OffsetY);
+            Assert.Equal(19f, zombie.GroundShadowWorldX(0f));
+            Assert.Equal(92f, zombie.GroundShadowWorldY(0f));
+            var (left, top) = ShadowGeometry.CenterScaledTopLeft(19f, 92f, 86f, 36f, 0.8f, 0.8f);
+            Assert.Equal(27.6f, left, 3);
+            Assert.Equal(95.6f, top, 3);
+            Assert.Equal(19f + 43f, left + 43f * 0.8f, 3);
+            Assert.Equal(92f + 18f, top + 18f * 0.8f, 3);
         }
-        // Z_05 pole vaulter special branch: source world TL = mPos+(36,103).
-        var pole = Catalog.Zombies.Single(z => z.LegacyId == "POLE_VAULTING_ZOMBIE");
-        Assert.Equal(21f, pole.Shadow!.OffsetX);
-        Assert.Equal(111f, pole.Shadow.OffsetY);
-        Assert.Equal(36f, 15f + pole.Shadow.OffsetX);
-        Assert.Equal(103f, -8f + pole.Shadow.OffsetY);
     }
 
     [Fact]
@@ -110,13 +161,15 @@ public class ZombieVisualRootR42Tests
         }
 
         // P_05 Potato Mine carries its original reanim-local +12,+12 at scale 0.8; its shadow
-        // remains the r41 actor-local (-3,54). The zombie root offset must not leak into plants.
+        // remains the r60 actor-local source parameter (-3,51) relative to mY=rowY. The zombie
+        // root offset must not leak into plants, and the plant height offset is 0 for P_05.
         var mine = Catalog.Plants.Single(p => p.LegacyId == "POTATO_MINE");
         Assert.Equal(12f, mine.Reanim!.OffsetX);
         Assert.Equal(12f, mine.Reanim.OffsetY);
         Assert.Equal(0.8f, mine.Reanim.ScaleX, 3);
+        Assert.Equal(0f, mine.PlantDrawHeightOffset);
         Assert.Equal(-3f, mine.Shadow!.OffsetX);
-        Assert.Equal(54f, mine.Shadow.OffsetY);
+        Assert.Equal(51f, mine.Shadow.OffsetY);
     }
 
     [Fact]

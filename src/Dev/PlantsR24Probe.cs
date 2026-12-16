@@ -182,12 +182,12 @@ public partial class PlantsR24Probe : Node2D
         foreach (var id in new[] { "P_01", "P_02", "P_03", "P_04" })
         {
             var shadow = catalog.Get(id).Shadow;
-            Check($"{id} shadow matches the P_02 template: plantshadow.png, offset (-3,54), scale 1, actor-local z 0",
+            Check($"{id} shadow matches the P_02 template: plantshadow.png, source param (-3,51), scale 1, actor-local z 0",
                 shadow is not null && template is not null && shadow.Texture == template.Texture &&
                 shadow.OffsetX == template.OffsetX && shadow.OffsetY == template.OffsetY &&
                 shadow.ScaleX == template.ScaleX && shadow.ScaleY == template.ScaleY &&
                 shadow.ZIndex == template.ZIndex && shadow.Layer == template.Layer &&
-                shadow.Texture == "plantshadow.png" && shadow.OffsetX == -3f && shadow.OffsetY == 54f &&
+                shadow.Texture == "plantshadow.png" && shadow.OffsetX == -3f && shadow.OffsetY == 51f &&
                 shadow.ScaleX == 1f && shadow.ScaleY == 1f && shadow.ZIndex == 0 && shadow.Layer == "actor");
         }
         var templateTexture = ActorShadow.LoadTexture(library.RootPath, template?.Texture ?? "plantshadow.png");
@@ -216,9 +216,9 @@ public partial class PlantsR24Probe : Node2D
         var sprite = cherry.Sprite!;
         var body = sprite.Body!;
         var cherryShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("CherryBomb Sprite owns a visible ActorShadow child built from actors.json shadow data (86x36, (-3,54), scale 1, z 0)",
+        Check("CherryBomb Sprite owns a visible ActorShadow child built from actors.json shadow data (86x36, source param (-3,51), scale 1, z 0)",
             cherryShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
-            cherryShadow.Position == new Vector2(-3, 54) && cherryShadow.ShadowScale == Vector2.One &&
+            cherryShadow.Position == new Vector2(-3, 51) && cherryShadow.ShadowScale == Vector2.One &&
             cherryShadow.Texture.GetWidth() == 86 && cherryShadow.Texture.GetHeight() == 36);
         Check("CherryBomb shadow child is added before the Body (drawn underneath, same actor-local z=0)",
             cherryShadow is not null && body.GetIndex() > cherryShadow.GetIndex());
@@ -371,9 +371,9 @@ public partial class PlantsR24Probe : Node2D
         var sprite = walnut.Sprite!;
         var body = sprite.Body!;
         var walnutShadow = sprite.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("Wall-nut Sprite owns a visible ActorShadow child (plantshadow.png 86x36 at (-3,54), scale 1, z 0, before Body)",
+        Check("Wall-nut Sprite owns a visible ActorShadow child (plantshadow.png 86x36 at source param (-3,51), scale 1, z 0, before Body)",
             walnutShadow is { Visible: true, Texture: not null, ZIndex: 0 } &&
-            walnutShadow.Position == new Vector2(-3, 54) && walnutShadow.ShadowScale == Vector2.One &&
+            walnutShadow.Position == new Vector2(-3, 51) && walnutShadow.ShadowScale == Vector2.One &&
             walnutShadow.Texture.GetWidth() == 86 && walnutShadow.Texture.GetHeight() == 36 &&
             body.GetIndex() > walnutShadow.GetIndex());
         const string face = "anim_face";
@@ -579,8 +579,9 @@ public partial class PlantsR24Probe : Node2D
         Check($"first blink uses a Wallnut blink clip from data ({animName}: {range.Start}..{range.End})",
             animDef is not null && range.Start >= 0 && animDef.StartFrame == range.Start &&
             animDef.EndFrame == range.End && animDef.FrameCount == range.End - range.Start + 1);
-        Check("Blink layer: child of Sprite added after Body, ZIndex 1, manual 15 fps one-shot on the body reanim definition",
-            layer.Name == "Blink" && layer.GetParent() == sprite && layer.GetIndex() > body.GetIndex() && layer.ZIndex == 1 &&
+        // r60-layers: the blink attachment belongs to the plant slot (relative Z 0), never plant+1 = zombie layer.
+        Check("Blink layer: child of Sprite added after Body, relative ZIndex 0 (plant layer), manual 15 fps one-shot on the body reanim definition",
+            layer.Name == "Blink" && layer.GetParent() == sprite && layer.GetIndex() > body.GetIndex() && layer.ZIndex == 0 && layer.ZAsRelative &&
             layer.AutoAdvance == false && layer.CurrentAnimation?.Name == animName &&
             Mathf.Abs(layer.Speed * sprite.BodyDefinition!.Fps - 15f) < 0.01f && !layer.IsFinished && layer.IsPlaying);
         Check("at blink start cursor=0 → CurrentGlobalFrame = clip StartFrame; blink track visible on the layer",

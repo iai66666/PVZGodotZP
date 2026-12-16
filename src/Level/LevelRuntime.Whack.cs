@@ -569,7 +569,7 @@ public sealed partial class LevelRuntime
             var velocityY = -3.0f - (float)_rng.NextFloatRange(2.0);
             var groundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
             _suns.Add(new SunToken(_nextSunId++, x, y, groundY, velocityY, 25, 0, false, false,
-                velocityX, SunCoinRules.PlantInitialScale, FromPlant: true, Grounded: false, FadeTicks: 0));
+                velocityX, SunCoinRules.PlantInitialScaleForValue(25), FromPlant: true, Grounded: false, FadeTicks: 0));
         }
         _whackLootDropCount++;
         GD.Print($"LEVEL whack loot sun x3 hit={dropHit} range={2500 * dropFactor}..{chanceMax * dropFactor} ");

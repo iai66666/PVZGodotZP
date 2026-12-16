@@ -308,9 +308,10 @@ public partial class MinePosR41Probe : Node
         var cacheOffset = new Vector2(identity.ActorArtCacheOriginX - 20f, identity.ActorArtCacheOriginY - 20f);
         var cacheScale = new Vector2(identity.ActorArtCacheScaleX, identity.ActorArtCacheScaleY);
         var expectedGhostPos = cell + new Vector2(-35f, -60f) + cacheOffset;
-        // Hovered cell is column 3 row 2: its top-left is GridToPixel(3,2) = (280,280); the
-        // runtime spawns actors at rowY-3 = 277. Preview origin = cellTopLeft + cacheOffset.
-        var expectedGridPos = new Vector2(280f, 280f - 3f) + cacheOffset;
+        // Hovered cell is column 3 row 2: GridToPixel(3,2) = (280,280) = original mY=rowY;
+        // r60 runtime root is rowY (no -3) and PlantDrawHeightOffset for PotatoMine is 0.
+        // Preview origin = cellTopLeft + cacheOffset (cacheOrigin 32,32 - padding 20).
+        var expectedGridPos = new Vector2(280f, 280f) + cacheOffset;
         Check("cursor ghost pose uses ActorArt cached frame: anim_armed, cache scale .8, cache offset +12,+12 at mouse+(-35,-60)",
             ghostAnim == "anim_armed" && ghost.Scale.DistanceTo(cacheScale) < 0.001f &&
             ghost.Position.DistanceTo(expectedGhostPos) < 0.01f && ghost.Visible,

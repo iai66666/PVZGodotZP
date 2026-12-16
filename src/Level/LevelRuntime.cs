@@ -1336,6 +1336,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _battleCards.Clear();
         _suns.Clear();
         _projectiles.Clear();
+        ClearProjectileTrails();
         _projectileParticles.Clear();
         ClearCraters();
         _battleSun = Plan.StartingSun;
@@ -1633,8 +1634,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var card = _battleCards[slot];
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
+        // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
+        // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
         var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
-        var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY - 3f, gridY,
+        var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY, gridY,
             true, false, string.Empty, Array.Empty<string>()));
         if (handle.Id == 0)
             return false;
@@ -1730,19 +1733,24 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>Static grounded sun for tests/demo hooks; X/Y are the Sun reanim centre.</summary>
     public void SpawnSun(int value, float worldX, float worldY)
     {
+        // A full (non-produced) sun is drawn at its value's GetSunScale equivalent (25 -> 1).
         _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
-            0f, 1f, FromPlant: false, Grounded: true, FadeTicks: 0));
+            0f, SunCoinRules.SunScaleForValue(value), FromPlant: false, Grounded: true, FadeTicks: 0));
     }
 
-    /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.</summary>
+    /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
+    /// <paramref name="startScale"/> is the pre-value-ratio CoinInitialize mScale (0.4): the
+    /// token's stored mScale is startScale * SunScaleForValue(value), mirroring the original
+    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50 -> .8, 123 -> 1.968).</summary>
     public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
         float groundY, float startScale)
     {
+        var initialScale = startScale * SunCoinRules.SunScaleForValue(value);
         _suns.Add(new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
-            Falling: false, Collected: false, VelocityX: velocityX, Scale: startScale,
+            Falling: false, Collected: false, VelocityX: velocityX, Scale: initialScale,
             FromPlant: true, Grounded: false, FadeTicks: 0));
         GD.Print($"LEVEL plant sun spawn value={value} x={centerX:F1} y={centerY:F1} " +
-                 $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={startScale:F2}");
+                 $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={initialScale:F3}");
     }
 
     private void UpdateBattle()
@@ -1908,7 +1916,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 //   if (posY+velY < groundY) { posY+=velY; velY+=0.09; posX+=velX;
                 //     clamp at BOARD_WIDTH-60 / 0 and reflect velX = ±(0.4+RandFloat(0.4)); }
                 //   else { posY=groundY; posX=round(posX); }
-                //   if (scale < 1) scale += 0.02 else scale=1;  (start 0.4 from CoinInitialize)
+                //   if (scale < GetSunScale()) scale += 0.02 else scale=GetSunScale();
+                // r60: GetSunScale is the value curve (15->.5, 25->1, 50->2, 123->4.92);
+                // CoinInitialize's 0.4 is multiplied by it in SpawnProducedSun.
                 // SunToken uses reanim centre = coin top-left + (30,30), so X clamp is 30..770.
                 if (sun.Y + sun.VelocityY < sun.TargetY)
                 {
@@ -1935,11 +1945,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
                     var landingX = MathF.Round(sun.X);
                     sun = sun with { X = landingX, Y = MathF.Round(sun.TargetY), Grounded = true, Age = 0 };
                 }
-                if (sun.Scale < SunCoinRules.PlantFinalScale)
-                    sun = sun with
-                    {
-                        Scale = MathF.Min(SunCoinRules.PlantFinalScale, sun.Scale + SunCoinRules.PlantScaleStep),
-                    };
+                // GOTY Coin.cpp:594-605: grow toward this value's full scale (not a global 1.0).
+                sun = sun with { Scale = SunCoinRules.GrowProducedScale(sun.Scale, sun.Value) };
                 _suns[i] = sun;
                 continue;
             }
@@ -1948,11 +1955,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // growth for FROM_PLANT keeps running after it lands. At 750 ticks StartFade()
             // sets mFadeCount=15; the fade runs on the following ticks (above).
             sun = sun with { Age = sun.Age + 1 };
-            if (sun.FromPlant && sun.Scale < SunCoinRules.PlantFinalScale)
-                sun = sun with
-                {
-                    Scale = MathF.Min(SunCoinRules.PlantFinalScale, sun.Scale + SunCoinRules.PlantScaleStep),
-                };
+            if (sun.FromPlant)
+                sun = sun with { Scale = SunCoinRules.GrowProducedScale(sun.Scale, sun.Value) };
             if (sun.Age >= SunCoinRules.SunDisappearTicks)
                 sun = sun with { FadeTicks = SunCoinRules.SunFadeTicks };
             _suns[i] = sun;
@@ -1980,7 +1984,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _skySunsFallen++;
         _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
         var targetY = 300 + _rng.NextBelow(250);
-        _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false));
+        _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false,
+            0f, SunCoinRules.SunScaleForValue(25)));
         GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} nextCountdown={_skySunCountdown}");
     }
 
@@ -2120,28 +2125,32 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         for (var i = _projectiles.Count - 1; i >= 0; i--)
         {
+            // r60: one live object per original motion family (PeaProjectile / SnowPeaProjectile
+            // / PuffProjectile). AdvanceMotion = Projectile::Update's mProjectileAge++ then
+            // mPosX += mVelX. ExpiredAfterMotion = the CheckForCollision pre-checks that run
+            // BEFORE FindCollisionTarget: MOTION_PUFF age>=75 -> Die(), then board bounds.
             var projectile = _projectiles[i];
-            var x = projectile.X + projectile.VelocityX;
-            var age = projectile.AgeTicks + 1;
-            // r39: generic projectile expiration. PUFF declares maxAgeTicks=75 (original
-            // Projectile::CheckForCollision: MOTION_PUFF && mProjectileAge>=75 → Die() before
-            // collision) → ~250 px short range instead of the old maxX=900 full-board reach.
-            if (x > 900f || x < -80f || (projectile.MaxAgeTicks > 0 && age >= projectile.MaxAgeTicks))
+            projectile.AdvanceMotion();
+            if (projectile.ExpiredAfterMotion())
             {
+                DetachProjectileTrail(projectile.Id);
                 _projectiles.RemoveAt(i);
                 continue;
             }
 
-            var peaFamily = ProjectileCollision.IsPeaFamily(projectile.ProjectileId);
             ActorSnapshot? hit = null;
             foreach (var snapshot in combat.SnapshotActors())
             {
-                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row || snapshot.MindControlled)
+                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
                     continue;
-                // Original GetProjectileRect vs GetZombieRect. For a forward pea this is
-                // x + 40 >= zombieX + 36 (x >= zombieX - 4); the old |zombieX - x| <= 34
-                // culled the pea ~30 px before contact (the "air wall").
-                if (!ProjectileCollision.OverlapsZombieBody(x, snapshot.X, peaFamily))
+                // r60 Zombie::EffectedByDamage(mDamageRangeFlags): Ground flags cannot reach a
+                // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
+                if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, projectile.RangeFlags))
+                    continue;
+                // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
+                // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).
+                // Touch (overlap == 0) counts, as in the original >= 0 test.
+                if (!projectile.OverlapsZombieBody(snapshot.X))
                     continue;
                 if (hit is { } previous && snapshot.X >= previous.X)
                     continue;
@@ -2175,16 +2184,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
                         Audio.PlayCue(projectile.ChillCue);
                 }
                 combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
-                SpawnProjectileHitParticles(projectile, x, zombie);
+                SpawnProjectileHitParticles(projectile, projectile.X, zombie);
+                DetachProjectileTrail(projectile.Id);
                 _projectiles.RemoveAt(i);
                 continue;
             }
             // Projectile::UpdateMotion: mShadowY follows the row slope change, never mPosY.
-            // On day/night/pool/fog this is a no-op; on the roof it follows the 0.25 px/px slope.
-            var shadowY = ProjectileShadow.StepShadowY(projectile.ShadowY, projectile.X, x, projectile.Row,
-                Plan.Terrain);
-            _projectiles[i] = projectile with { X = x, ShadowY = shadowY, AgeTicks = age };
+            // Pea/snow update their ground shadow; PuffProjectile has no shadow (no-op).
+            projectile.AfterSurvivingTick(Plan.Terrain);
         }
+        AdvanceProjectileTrails();
     }
 
     /// <summary>
@@ -2843,13 +2852,40 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public void SpawnProjectile(ActorProjectileRequest request)
     {
         _projectileRequests.Add(request);
+        var definition = ResolveProjectileDefinition(request);
         // ProjectileInitialize FUN_0046c730: mShadowY (+0x4C) is anchored to the ground row
         // at spawn (GridToPixelY + 67), never to the muzzle/flight height mPosY.
         var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, Plan.Terrain);
         var onHighGround = ProjectileShadow.IsHighGround(Plan.Terrain, request.X, request.Row);
-        _projectiles.Add(new BattleProjectile(_nextProjectileId++, request.ProjectileId, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround,
-            request.ChillTicks, request.ChillSpeedFactor, request.MaxAgeTicks, request.ChillCue));
+        var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
+            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags);
+        _projectiles.Add(projectile);
+        SpawnProjectileTrail(projectile);
+    }
+
+    private static ActorCatalog? _fallbackProjectileCatalog;
+
+    /// <summary>r60: the bridge supplies the live ProjectileDefinition (Motion/Trail/Image/...);
+    /// manual test requests without a definition fall back to the embedded catalog by id, and
+    /// finally to a synthetic straight definition built from the request fields.</summary>
+    private static ProjectileDefinition ResolveProjectileDefinition(ActorProjectileRequest request)
+    {
+        if (request.Definition is { } supplied)
+            return supplied;
+        _fallbackProjectileCatalog ??= ActorCatalog.LoadEmbedded();
+        if (_fallbackProjectileCatalog.TryGetProjectile(request.ProjectileId, out var known))
+            return known;
+        return new ProjectileDefinition
+        {
+            Id = request.ProjectileId,
+            Damage = request.Damage,
+            Speed = MathF.Abs(request.VelocityX) > 0f ? MathF.Abs(request.VelocityX) : 3.33f,
+            MaxAgeTicks = request.MaxAgeTicks,
+            ChillTicks = request.ChillTicks,
+            ChillSpeedFactor = request.ChillSpeedFactor,
+            ChillCue = request.ChillCue,
+            RangeFlags = request.RangeFlags,
+        };
     }
 
     public void Report(ActorSceneEvent sceneEvent)
@@ -2896,22 +2932,8 @@ public sealed class BattleCardState
     public bool Ready => Active && CooldownTicks <= 0;
 }
 
-/// <summary>LevelScene 投射物池的一项（Actor 只发请求，命中/移动在本类）。</summary>
-public readonly record struct BattleProjectile(
-    int Id,
-    string ProjectileId,
-    float X,
-    float Y,
-    int Row,
-    float VelocityX,
-    int Damage,
-    float ShadowY = 0f,
-    bool ShadowOnHighGround = false,
-    int ChillTicks = 0,
-    float ChillSpeedFactor = 1f,
-    int MaxAgeTicks = 0,
-    string ChillCue = "",
-    int AgeTicks = 0);
+// r60: BattleProjectile is now the abstract class hierarchy in Actors/BattleProjectiles.cs
+// (PeaProjectile / SnowPeaProjectile / PuffProjectile). The old flat record struct is gone.
 
 /// <summary>
 /// 原版 LawnMower 的运行时状态（FUN_00458000 / FUN_004586E0）：

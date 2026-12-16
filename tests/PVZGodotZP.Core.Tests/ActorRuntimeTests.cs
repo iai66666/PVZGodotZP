@@ -503,9 +503,11 @@ public class ActorRuntimeTests
         {
             Plant = new ActorTarget(42, ActorId.Plant(4), 500f, 280f, 2, 300),
         };
-        var zombie = ActorSimulation.Spawn(catalog, zombieDef, 1, 600f, 280f, 2, 0, true, host);
+        // r60: UpdateZombiePolevaulter runs every 100Hz tick (not only on a _ground frame
+        // event). This scripted host returns its Plant unconditionally; start just inside
+        // the PRE_VAULT attack trigger (original mX<=p+79) so the jump is the usual ~1px arc.
+        var zombie = ActorSimulation.Spawn(catalog, zombieDef, 1, 580.8f, 280f, 2, 0, true, host);
 
-        // Vault starts on the next _ground frame event.
         for (var i = 0; i < 30 && zombie.Phase == ActorPhase.Walking; i++)
         {
             host.Tick++;
@@ -547,7 +549,8 @@ public class ActorRuntimeTests
         var expectedLand = triggerX - 180f * expectedVelocity - 150f; // mPosX -= mVelX; loop-end -150
         // 180 repeated float subtractions leave a few thousandths of drift from the closed form.
         Assert.Equal(expectedLand, zombie.X, 1);
-        Assert.InRange(zombie.X, 429.5f, 430.2f); // plant.X -70 (+ tiny ceil-duration overshoot)
+        Assert.InRange(zombie.X, 429.5f, 431.0f); // plant.X -70 + trigger fractional X (mX=580 jumpDistance 0)
+        Assert.InRange(triggerX, 580f, 581f); // every-tick trigger just inside p+79; mX=580 => jumpDistance 0
         Assert.InRange(zombie.Speed, 0.23f, 0.37f);
         Assert.Equal("anim_walk", zombie.WalkAnimation);
         var postWalk = zombieDef.Vault!.PostVaultWalk!;

@@ -9,6 +9,7 @@
       "speed": 3.33,
       "hitRadius": 30,
       "maxX": 900,
+      "damageRangeFlags": 1,
       "image": "images/ProjectilePea.png",
       "tint": "#FFFFFFFF",
       "fireCues": ["shoot"],
@@ -20,6 +21,7 @@
       "speed": 3.33,
       "hitRadius": 30,
       "maxX": 900,
+      "damageRangeFlags": 1,
       "image": "images/ProjectileSnowPea.png",
       "tint": "#FFFFFFFF",
       "chillTicks": 1000,
@@ -34,16 +36,21 @@
       "speed": 3.33,
       "hitRadius": 30,
       "maxX": 900,
+      "damageRangeFlags": 9,
       "maxAgeTicks": 75,
-      "reanim": "Puff",
-      "animation": "anim_puff",
-      "fireCues": ["puff"],
-      "evidence": "Puff.reanim anim_puff 6..14 (2-1 slice); damage/velocity from baseline"
+      "motion": "puff",
+      "image": "particles/PuffShroom_puff1.png",
+      "trailParticle": "puff_shroom_trail",
+      "trailOffsetX": 13.0,
+      "trailOffsetY": 13.0,
+      "fireCues": ["shoot", "puff"],
+      "evidence": "EN 1.0.0.1051 Projectile.cpp:44 def damage20; :132-136 ProjectileInitialize adds PARTICLE_PUFFSHROOM_TRAIL at (mPosX+13,mPosY+13), AttachParticle(13,13); :266-272 MOTION_PUFF age>=75 dies BEFORE collision; :718-721 speed 3.33; :888-890 DoImpact PUFF splat mPos-8,+12 PARTICLE_PUFF_SPLAT; :1005-1008 Draw = static IMAGE_PUFFSHROOM_PUFF1 32x27 centred (mPosX+16,mPosY+13.5), scale linear(age 0..30, .3..1); :1129-1130 DrawShadow PUFF returns (no shadow); :1154-1161 Die crossfades trail FadeOut; Plant.cpp:4543-4551 FOLEY_THROW then FOLEY_PUFF; :4740-4743 MOTION_PUFF. Puff.reanim/anim_puff is the zombie head-drop smoke, NOT this projectile. r60 independent PuffProjectile (no Pea reuse)."
     }
   ],
   "plants": [
     {
       "actorId": "P_01",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "PEASHOOTER",
       "legacyIndex": 0,
@@ -69,11 +76,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: source IMAGE_PLANTSHADOW top-left = (mX-3, mY+51), day type 0, drawn before the body (FUN_005127C0 is top-left at scale 1). Original plant mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "shoot": {
         "layer": "head",
@@ -149,6 +156,7 @@
     },
     {
       "actorId": "P_02",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "SUNFLOWER",
       "legacyIndex": 1,
@@ -166,11 +174,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow generic branch (GOTY Plant.cpp:3821-3824,3928-3935): source top-left = (mX-3, mY+51), scale 1.0, drawn before the body. Original mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54). P_02 is not in the no-shadow list; no SUNFLOWER-specific draw code."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "reanim": {
         "body": "SunFlower",
@@ -230,6 +238,8 @@
     },
     {
       "actorId": "P_03",
+      "plantDrawHeightOffsetY": 0.0,
+      "awakeChewImmune": true,
       "plantAnimateShake": {
         "minX": -1.0,
         "maxX": 1.0,
@@ -254,11 +264,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow generic branch (EN 1.0.0.1051 FUN_00465680): CHERRY_BOMB is not in the no-shadow list and has no special-offset branch, so daytime IMAGE_PLANTSHADOW source top-left = (mX-3, mY+51), scale 1.0, before the body. Original mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
 
       "reanim": {
@@ -288,6 +298,7 @@
           "params": {
             "fuseTicks": 100,
             "damage": 1800,
+            "damageRangeFlags": 127,
             "centerOffsetX": 40,
             "centerOffsetY": 40,
             "radiusPixels": 115,
@@ -327,6 +338,7 @@
     },
     {
       "actorId": "P_04",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "WALL_NUT",
       "legacyIndex": 3,
@@ -344,11 +356,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow generic branch (EN 1.0.0.1051 FUN_00465680): WALL_NUT is not in the no-shadow list and has no special-offset branch, so daytime IMAGE_PLANTSHADOW source top-left = (mX-3, mY+51), scale 1.0, before the body. Original mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
 
       "reanim": {
@@ -459,6 +471,7 @@
     },
     {
       "actorId": "P_05",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "POTATO_MINE",
       "legacyIndex": 4,
@@ -476,11 +489,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow generic branch (EN FUN_00465680): POTATO_MINE is not in the no-shadow list and has no special-offset branch; source top-left = (mX-3, mY+51), scale 1.0, actor-local z 0. Original mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54); ActorSprite scale 0.8 at (+12,+12) is inverse-compensated."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "reanim": {
         "body": "PotatoMine",
@@ -510,6 +523,7 @@
             "armTicks": 1500,
             "riseTicks": 106,
             "damage": 1800,
+            "damageRangeFlags": 77,
             "radiusPixels": 60,
             "rowSpan": 0,
             "centerOffsetX": 20,
@@ -574,6 +588,7 @@
     },
     {
       "actorId": "P_06",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "SNOW_PEA",
       "legacyIndex": 5,
@@ -599,11 +614,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: source IMAGE_PLANTSHADOW top-left at (mX-3, mY+51) for day (FUN_005127C0 top-left at scale 1). Original plant mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "shoot": {
         "layer": "head",
@@ -679,6 +694,7 @@
     },
     {
       "actorId": "P_07",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "CHOMPER",
       "legacyIndex": 6,
@@ -696,11 +712,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -21.0,
-        "offsetY": 60.0,
+        "offsetY": 57.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow special CHOMPER branch (GOTY Plant.cpp:3881-3885): aShadowOffsetX=-21.0, aShadowOffsetY=57.0, aScale=1.0, daytime IMAGE_PLANTSHADOW, before the body. Source top-left = (mX-21, mY+57); original mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-21, 60)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-21,57) + height 0 => actor-local draw parameter (-21.0,57.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "stateAnimations": [
         {
@@ -788,6 +804,7 @@
     },
     {
       "actorId": "P_08",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "REPEATER",
       "legacyIndex": 7,
@@ -813,11 +830,11 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": -3.0,
-        "offsetY": 54.0,
+        "offsetY": 51.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Plant::DrawShadow: source IMAGE_PLANTSHADOW top-left at (mX-3, mY+51) for day (FUN_005127C0 top-left at scale 1). Original plant mY = rowY, Godot plant actor origin = rowY-3, so actor-local top-left = (-3, 54)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "shoot": {
         "layer": "head",
@@ -894,6 +911,7 @@
     },
     {
       "actorId": "P_09",
+      "plantDrawHeightOffsetY": 5.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -951,18 +969,22 @@
         "counter": 29,
         "evidence": "hud-anim-source.md §5.1: Plant::FindTargetAndFire mAnimRate/mShootingCounter; UpdateShooting fires at counter==1; muzzle sampled on that frame",
         "originX": 40.0,
-        "originY": 40.0
+        "originY": 40.0,
+        "fireParticle": "puff_shroom_muzzle",
+        "fireParticleOffsetX": 18.0,
+        "fireParticleOffsetY": 13.0,
+        "fireParticleZIndex": 45
       },
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "layer": "actor",
         "offsetX": -3.0,
-        "offsetY": 45.0,
+        "offsetY": 47.0,
         "scaleX": 0.5,
         "scaleY": 0.5,
         "zIndex": 0,
-        "evidence": "GOTY Plant.cpp Plant::DrawShadow 3838-3842: SEED_PUFFSHROOM aScale=0.5, aShadowOffsetY=42; default aShadowOffsetX=-3. Original mY=rowY vs Godot actor origin rowY-3 => actor-local top-left (-3,45), uniform scale 0.5. StageIsNight uses IMAGE_PLANTSHADOW2."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,42) + height 5 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=0.5; StageIsNight selects plantshadow2.png."
       },
       "reanim": {
         "body": "Puffshroom",
@@ -992,7 +1014,10 @@
             "burstCount": 1,
             "nocturnal": true,
             "launchRate": 150,
-            "launchResetJitter": 15
+            "launchResetJitter": 15,
+            "attackOffsetX": 60.0,
+            "attackWidth": 230.0,
+            "damageRangeFlags": 9
           }
         }
       ],
@@ -1021,6 +1046,7 @@
     },
     {
       "actorId": "P_10",
+      "plantDrawHeightOffsetY": 0.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1066,7 +1092,7 @@
         "nightTexture": "plantshadow2.png",
         "layer": "actor",
         "offsetX": -3.0,
-        "offsetY": 45.0,
+        "offsetY": 42.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "stageScales": [
@@ -1075,7 +1101,7 @@
           { "state": 2, "scale": 1.0 }
         ],
         "zIndex": 0,
-        "evidence": "GOTY Plant.cpp Plant::DrawShadow 3843-3855: default aShadowOffsetX=-3.0f; SEED_SUNSHROOM aShadowOffsetY=42.0f and state-driven aScale: SMALL .5, GROWING .5+.5*bodyReanim.mAnimTime, BIG 1.0. Actor-local top-left (mX-3,mY+42)+Godot origin +3 = (-3,45). StageIsNight uses IMAGE_PLANTSHADOW2."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,42) + height 0 => actor-local draw parameter (-3.0,42.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "stateAnimations": [
         {
@@ -1164,6 +1190,7 @@
     },
     {
       "actorId": "P_11",
+      "plantDrawHeightOffsetY": 0.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1211,11 +1238,11 @@
         "nightTexture": "plantshadow2.png",
         "layer": "actor",
         "offsetX": -3.0,
-        "offsetY": 50.0,
+        "offsetY": 47.0,
         "scaleX": 1.3,
         "scaleY": 1.3,
         "zIndex": 0,
-        "evidence": "GOTY Plant.cpp Plant::DrawShadow 3862-3866: SEED_FUMESHROOM aScale=1.3, aShadowOffsetY=47; default aShadowOffsetX=-3. +3 actor origin correction => actor-local top-left (-3,50), uniform scale 1.3. StageIsNight uses IMAGE_PLANTSHADOW2."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,47) + height 0 => actor-local draw parameter (-3.0,47.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1.3; StageIsNight selects plantshadow2.png."
       },
       "reanim": {
         "body": "Fumeshroom",
@@ -1250,8 +1277,14 @@
             "attackWidth": 340.0,
             "damage": 20,
             "damageFlagsRaw": 2,
+            "damageRangeFlags": 9,
             "hitCue": "splat",
-            "attackCue": "fume"
+            "attackCue": "fume",
+            "cloudParticle": "fume_cloud",
+            "cloudTick": 35,
+            "cloudOffsetX": 85.0,
+            "cloudOffsetY": 31.0,
+            "cloudParticleZIndex": 45
           }
         }
       ],
@@ -1280,6 +1313,7 @@
     },
     {
       "actorId": "P_12",
+      "plantDrawHeightOffsetY": -40.0,
       "kind": "plant",
       "legacyId": "GRAVE_BUSTER",
       "legacyIndex": 11,
@@ -1359,6 +1393,8 @@
     },
     {
       "actorId": "P_13",
+      "plantDrawHeightOffsetY": 0.0,
+      "awakeChewImmune": true,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1410,7 +1446,7 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
+      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
       "components": [
         {
           "type": "health"
@@ -1450,6 +1486,7 @@
     },
     {
       "actorId": "P_14",
+      "plantDrawHeightOffsetY": -14.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1501,6 +1538,10 @@
         "counter": 25,
         "originX": 29.0,
         "originY": 21.0,
+        "fireParticle": "puff_shroom_muzzle",
+        "fireParticleOffsetX": 27.0,
+        "fireParticleOffsetY": 13.0,
+        "fireParticleZIndex": 45,
         "evidence": "GOTY Plant.cpp FindTargetAndFire 794: SCAREDY_SHROOM mShootingCounter=25, anim_shooting PLAY_ONCE_AND_HOLD@35fps; Fire origin 4630-4634 mX+29,mY+21, PROJECTILE_PUFF + FOLEY_PUFF. holdShotAfterRelease keeps mShootingCounter>0 until the 15-frame clip completes."
       },
       "shadow": {
@@ -1508,11 +1549,11 @@
         "nightTexture": "plantshadow2.png",
         "layer": "actor",
         "offsetX": -9.0,
-        "offsetY": 58.0,
+        "offsetY": 41.0,
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "GOTY Plant.cpp Plant::DrawShadow: SEED_SCAREDYSHROOM branch aShadowOffsetX=-9.0f, aShadowOffsetY=55.0f; +3 actor origin correction => actor-local top-left (-9,58)."
+        "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-9,55) + height -14 => actor-local draw parameter (-9.0,41.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png."
       },
       "stateAnimations": [
         {
@@ -1616,6 +1657,8 @@
     },
     {
       "actorId": "P_15",
+      "plantDrawHeightOffsetY": 0.0,
+      "awakeChewImmune": true,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1667,7 +1710,7 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
+      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
       "components": [
         {
           "type": "health"
@@ -1719,6 +1762,8 @@
     },
     {
       "actorId": "P_16",
+      "plantDrawHeightOffsetY": 0.0,
+      "awakeChewImmune": true,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -1770,7 +1815,7 @@
       },
       "attachment": null,
       "appearance": null,
-      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 54.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "GOTY Plant::DrawShadow 3810-3960 generic branch: seed HYPNOSHROOM/ICESHROOM/DOOMSHROOM use aShadowOffset (-3,+51), scale 1, night shadow cel IMAGE_PLANTSHADOW2; source top-left (mX-3,mY+51); Godot plant actor origin rowY-3 => actor-local (-3,54)." },
+      "shadow": { "nightTexture": "plantshadow2.png", "texture": "plantshadow.png", "offsetX": -3.0, "offsetY": 51.0, "scaleX": 1.0, "scaleY": 1.0, "zIndex": 0, "evidence": "r60: Plant::DrawShadow (GOTY Plant.cpp:3810-3935; local FUN_00465680) receives PlantDrawHeightOffset: raw offset (-3,51) + height 0 => actor-local draw parameter (-3.0,51.0) relative to original mY=rowY (State.Y=rowY). PvzpDrawImageCelCenterScaledF keeps the unscaled 86x36 centre at parameter+(43,18); top-left=parameter+(43,18)*(1-scale). base scale=1; StageIsNight selects plantshadow2.png." },
       "stateAnimations": [
         { "state": 1, "animation": "anim_explode", "loop": false, "rateFps": 23.0 }
       ],
@@ -1788,6 +1833,7 @@
             "centerOffsetX": 40.0,
             "centerOffsetY": 40.0,
             "damage": 1800,
+            "damageRangeFlags": 127,
             "burn": true,
             "fuseCue": "reverse_explosion",
             "detonationCue": "doomshroom",
@@ -1817,6 +1863,7 @@
     },
     {
       "actorId": "P_17",
+      "plantDrawHeightOffsetY": 25.0,
       "kind": "plant",
       "legacyId": "LILY_PAD",
       "legacyIndex": 16,
@@ -1879,6 +1926,7 @@
     },
     {
       "actorId": "P_18",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "SQUASH",
       "legacyIndex": 17,
@@ -1905,6 +1953,7 @@
     },
     {
       "actorId": "P_19",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "THREEPEATER",
       "legacyIndex": 18,
@@ -1963,6 +2012,7 @@
     },
     {
       "actorId": "P_20",
+      "plantDrawHeightOffsetY": 24.0,
       "kind": "plant",
       "legacyId": "TANGLE_KELP",
       "legacyIndex": 19,
@@ -1989,6 +2039,7 @@
     },
     {
       "actorId": "P_21",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "JALAPENO",
       "legacyIndex": 20,
@@ -2076,6 +2127,7 @@
     },
     {
       "actorId": "P_23",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "TORCHWOOD",
       "legacyIndex": 22,
@@ -2137,6 +2189,7 @@
     },
     {
       "actorId": "P_24",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "TALL_NUT",
       "legacyIndex": 23,
@@ -2163,6 +2216,7 @@
     },
     {
       "actorId": "P_25",
+      "plantDrawHeightOffsetY": 28.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -2209,6 +2263,7 @@
     },
     {
       "actorId": "P_26",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "PLANTERN",
       "legacyIndex": 25,
@@ -2235,6 +2290,7 @@
     },
     {
       "actorId": "P_27",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "CACTUS",
       "legacyIndex": 26,
@@ -2261,6 +2317,7 @@
     },
     {
       "actorId": "P_28",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "BLOVER",
       "legacyIndex": 27,
@@ -2287,6 +2344,7 @@
     },
     {
       "actorId": "P_29",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "SPLIT_PEA",
       "legacyIndex": 28,
@@ -2313,6 +2371,7 @@
     },
     {
       "actorId": "P_30",
+      "plantDrawHeightOffsetY": 10.0,
       "kind": "plant",
       "legacyId": "STARFRUIT",
       "legacyIndex": 29,
@@ -2339,6 +2398,7 @@
     },
     {
       "actorId": "P_31",
+      "plantDrawHeightOffsetY": 15.0,
       "kind": "plant",
       "legacyId": "PUMPKIN",
       "legacyIndex": 30,
@@ -2365,6 +2425,7 @@
     },
     {
       "actorId": "P_32",
+      "plantDrawHeightOffsetY": 0.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -2411,6 +2472,7 @@
     },
     {
       "actorId": "P_33",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "CABBAGE_PULT",
       "legacyIndex": 32,
@@ -2437,6 +2499,7 @@
     },
     {
       "actorId": "P_34",
+      "plantDrawHeightOffsetY": 26.0,
       "kind": "plant",
       "legacyId": "FLOWER_POT",
       "legacyIndex": 33,
@@ -2463,6 +2526,7 @@
     },
     {
       "actorId": "P_35",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "KERNEL_PULT",
       "legacyIndex": 34,
@@ -2489,6 +2553,7 @@
     },
     {
       "actorId": "P_36",
+      "plantDrawHeightOffsetY": -20.0,
       "kind": "plant",
       "legacyId": "COFFEE_BEAN",
       "legacyIndex": 35,
@@ -2515,6 +2580,7 @@
     },
     {
       "actorId": "P_37",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "GARLIC",
       "legacyIndex": 36,
@@ -2541,6 +2607,7 @@
     },
     {
       "actorId": "P_38",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "UMBRELLA_LEAF",
       "legacyIndex": 37,
@@ -2567,6 +2634,7 @@
     },
     {
       "actorId": "P_39",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "MARIGOLD",
       "legacyIndex": 38,
@@ -2593,6 +2661,7 @@
     },
     {
       "actorId": "P_40",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "MELON_PULT",
       "legacyIndex": 39,
@@ -2619,6 +2688,7 @@
     },
     {
       "actorId": "P_41",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "GATLING_PEA",
       "legacyIndex": 40,
@@ -2645,6 +2715,7 @@
     },
     {
       "actorId": "P_42",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "TWIN_SUNFLOWER",
       "legacyIndex": 41,
@@ -2671,6 +2742,7 @@
     },
     {
       "actorId": "P_43",
+      "plantDrawHeightOffsetY": 0.0,
       "nocturnal": true,
       "plantSleep": {
         "sleepAnimation": "anim_sleep",
@@ -2717,6 +2789,7 @@
     },
     {
       "actorId": "P_44",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "CATTAIL",
       "legacyIndex": 43,
@@ -2743,6 +2816,7 @@
     },
     {
       "actorId": "P_45",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "WINTER_MELON",
       "legacyIndex": 44,
@@ -2769,6 +2843,7 @@
     },
     {
       "actorId": "P_46",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "GOLD_MAGNET",
       "legacyIndex": 45,
@@ -2821,6 +2896,7 @@
     },
     {
       "actorId": "P_48",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "COB_CANNON",
       "legacyIndex": 47,
@@ -2847,6 +2923,7 @@
     },
     {
       "actorId": "P_49",
+      "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "IMITATER",
       "legacyIndex": 48,
@@ -2882,6 +2959,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 0,
       "displayNameKey": "ZOMBIE",
       "health": 270,
@@ -3250,6 +3328,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "CONEHEAD_ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 2,
       "displayNameKey": "CONEHEAD_ZOMBIE",
       "health": 270,
@@ -3678,6 +3757,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "BUCKETHEAD_ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 4,
       "displayNameKey": "BUCKETHEAD_ZOMBIE",
       "health": 270,
@@ -4162,6 +4242,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "FLAG_ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 1,
       "displayNameKey": "FLAG_ZOMBIE",
       "health": 270,
@@ -4580,9 +4661,9 @@
       "actorId": "Z_05",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": 9.0,
+        "y": -19.0,
+        "evidence": "r60: local EN GetDrawPos FUN_0052D9E0 type-3 POLEVAULTER branch subtracts mImageOffsetX 6.0 and mImageOffsetY 11.0 (doubles 0x6793B8, 0x6795B0; GOTY Zombie.cpp:5987-5989) from the base overlay (mPosX+15,mPosY-8) => body overlay world origin=(mPosX+9,mPosY-19) at scale 1/altitude 0. Actor state stays raw mPos; sprite + ground shadow + corpse/limb particles use this visual root. r42/r60."
       },
       "legacyId": "POLE_VAULTING_ZOMBIE",
       "legacyIndex": 3,
@@ -4607,7 +4688,7 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "zIndex": 0,
-        "evidence": "Zombie::DrawShadow (ref/Zombie.cpp:9372-9560) ZOMBIE_POLEVAULTER branch: aShadowOffsetX +=36 (normal +23), aShadowOffsetY +=11 (normal +0); base GetDrawPos offsetX=0, y+92 for day plantshadow.png at scale mScaleZombie=1. Actor-local shadow top-left is relative to the zombie visual root (state + data visualRootOffset (15,-8), same as Zombie::UpdateReanim overlay origin (mPosX+15, mPosY-8)): (36-15, 92+11+8) = (+21,+111) actor-local; GroundShadowLayer world = state + (15,-8) + (21,111) = (mPosX+36, mPosY+103)."
+        "evidence": "r60: Zombie::DrawShadow ZOMBIE_POLEVAULTER branch (GOTY Zombie.cpp:9415-9426): forward aShadowOffsetX +=36, aShadowOffsetY +=11; with GetDrawPos type offset (-6,-11) the source draw parameter is world (mPosX+30, mPosY+92), scale 1. With visualRootOffset (9,-19): actor-local=(21,111). PvzpDrawImageCenterScaledF at scale 1 draws from the parameter as top-left; night cel plantshadow2.png."
       },
       "walk": {
         "animation": "anim_run",
@@ -4715,6 +4796,10 @@
           { "time": 0.4, "cue": "polevault" }
         ],
         "jumpDistanceOffsetX": 80.0,
+        "preVaultAttackLeft": -29.0,
+        "preVaultAttackWidth": 70.0,
+        "preVaultAttackHeight": 115.0,
+        "pointBlankAttackInsetLeft": 40.0,
         "landShiftX": 150.0,
         "postVaultSpeedMin": 0.23,
         "postVaultSpeedMax": 0.37,
@@ -5018,9 +5103,10 @@
       "visualRootOffset": {
         "x": 15,
         "y": -8,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "evidence": "r60: base body reanim overlay origin=(mPosX+15,mPosY-8) (Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0); no local GetDrawPos type offset for NEWSPAPER. Actor state stays raw mPos; sprite/ground shadow/corpse follow state+visualRootOffset. Ground shadow actor-local (14,104) => world draw parameter (mPosX+29,mPosY+96)."
       },
       "legacyId": "NEWSPAPER_ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 5,
       "displayNameKey": "NEWSPAPER_ZOMBIE",
       "health": 270,
@@ -5031,6 +5117,16 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 14.0,
+        "offsetY": 104.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "r60: Zombie::DrawShadow ZOMBIE_NEWSPAPER branch (GOTY Zombie.cpp:9404-9414, 9529-9532): forward aShadowOffsetX +=29 and later aShadowOffsetY +=4; base reanim branch +23/+92 gives source draw parameter world (mPosX+29, mPosY+96), scale 1 (mScaleZombie=1), IMAGE_PLANTSHADOW2 at night. Actor-local = world - visualRootOffset(15,-8) = (14,104). PvzpDrawImageCenterScaledF at scale 1: parameter is top-left. Backwards walking uses +5 X instead of +29 in source (not modelled separately here)."
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "",
@@ -5175,6 +5271,12 @@
       "armorAppearance": {
         "shield": {
           "track": "Zombie_paper_paper",
+          "shieldGroupTracks": [
+            "Zombie_paper_paper"
+          ],
+          "overShieldGroupTracks": [
+            "Zombie_paper_hands"
+          ],
           "stages": [
             {
               "damageIndex": 1,
@@ -5247,9 +5349,10 @@
       "visualRootOffset": {
         "x": 15,
         "y": -8,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "evidence": "r60: base body reanim overlay origin=(mPosX+15,mPosY-8) (Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0); no local GetDrawPos type offset for SCREEN_DOOR. Actor state stays raw mPos; sprite/ground shadow/corpse follow state+visualRootOffset. Ground shadow actor-local (8,100) => world draw parameter (mPosX+23,mPosY+92)."
       },
       "legacyId": "SCREEN_DOOR_ZOMBIE",
+      "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 6,
       "displayNameKey": "SCREEN_DOOR_ZOMBIE",
       "health": 270,
@@ -5260,6 +5363,16 @@
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 8.0,
+        "offsetY": 100.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "r60: Zombie::DrawShadow takes the generic reanimation body branch (GOTY Zombie.cpp:9506-9516, 9559): forward aShadowOffsetX +=23, aShadowOffsetY +92, scale=mScaleZombie=1, night IMAGE_PLANTSHADOW2; no screen-door special shadow branch. World draw parameter (mPosX+23,mPosY+92); actor-local = world - visualRootOffset(15,-8) = (8,100), same as Z_01..Z_04."
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",
@@ -5469,6 +5582,29 @@
       "armorAppearance": {
         "shield": {
           "track": "anim_screendoor",
+          "shieldGroupTracks": [
+            "anim_screendoor"
+          ],
+          "overShieldGroupTracks": [
+            "Zombie_outerarm_screendoor"
+          ],
+          "armPose": {
+            "normalArmPrefixes": [
+              "anim_innerarm",
+              "Zombie_outerarm_hand",
+              "Zombie_outerarm_lower",
+              "Zombie_outerarm_upper"
+            ],
+            "doorArmPrefixes": [
+              "Zombie_outerarm_screendoor",
+              "Zombie_innerarm_screendoor"
+            ],
+            "missingArmHidePrefixes": [
+              "Zombie_outerarm_lower",
+              "Zombie_outerarm_hand"
+            ],
+            "evidence": "GOTY Zombie.cpp:913-985 SetupDoorArms/ShowDoorArms: ShowDoorArms(false) (StartEating 6747-6750, DetachShield 8851-8854) makes Zombie_outerarm_hand/lower/upper + anim_innerarm NORMAL and outerarm_screendoor/innerarm_screendoor(+hand) HIDDEN; ShowDoorArms(true) restores the door arms (StopEating 6816-6819, AttachShield 8825); !mHasArm then hides outerarm_lower/hand. anim_screendoor stays RENDER_GROUP_SHIELD (8843)."
+          },
           "stages": [
             {
               "damageIndex": 1,
@@ -5532,9 +5668,9 @@
       "actorId": "Z_08",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15,
-        "y": -8,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": 15.0,
+        "y": -24.0,
+        "evidence": "r60: local EN GetDrawPos FUN_0052D9E0 type-7 FOOTBALL branch subtracts mImageOffsetY 16.0 (double 0x679390; GOTY Zombie.cpp:5971-5973) from the base overlay (mPosX+15,mPosY-8) => body overlay world origin=(mPosX+15,mPosY-24) at scale 1/altitude 0. Actor state stays raw mPos; sprite + ground shadow + corpse/limb particles use this visual root. r42/r60."
       },
       "legacyId": "FOOTBALL_ZOMBIE",
       "legacyIndex": 7,
@@ -5548,6 +5684,16 @@
       "projectile": "NONE",
       "melee": { "bodyLeft": 50.0, "bodyWidth": 57.0, "attackLeft": 50.0, "attackWidth": 20.0, "width": 120.0 },
       "muzzle": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 26.0,
+        "offsetY": 116.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "r60: Zombie::DrawShadow ZOMBIE_FOOTBALL branch (GOTY Zombie.cpp:9392-9403, 9559): forward aShadowOffsetX +=20+21*mScaleZombie=41, aShadowOffsetY +=16; with GetDrawPos type offset -16Y the source draw parameter is world (mPosX+41, mPosY+92), scale=mScaleZombie=1, night plantshadow2.png. Actor-local = world - visualRootOffset(15,-24) = (26,116). PvzpDrawImageCenterScaledF at scale 1 draws from the parameter as top-left."
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "",
@@ -5842,7 +5988,7 @@
         "layer": "ground",
         "scaleX": 0.8,
         "scaleY": 0.8,
-        "evidence": "Zombie::DrawShadow generic branch with mScaleZombie=0.8: scale=mScaleZombie=.8, aShadowOffsetX += mScaleZombie*20-20 = -4 vs normal zombie. Source actor-local shadow top-left becomes (8-4,100)=(4,100) relative to visual root; world=(mPosX+15+4, mPosY-8+100). (Dancer/Backup do not take the FOOTBALL/NEWSPAPER/POLEVAULTER special branches.)"
+        "evidence": "r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
       },
       "dancer": {
         "delayMinTicks": 300,
@@ -6056,7 +6202,7 @@
         "layer": "ground",
         "scaleX": 0.8,
         "scaleY": 0.8,
-        "evidence": "Zombie::DrawShadow generic branch with mScaleZombie=0.8: scale=mScaleZombie=.8, aShadowOffsetX += mScaleZombie*20-20 = -4 vs normal zombie. Source actor-local shadow top-left becomes (8-4,100)=(4,100) relative to visual root; world=(mPosX+15+4, mPosY-8+100). (Dancer/Backup do not take the FOOTBALL/NEWSPAPER/POLEVAULTER special branches.)"
+        "evidence": "r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
       },
       "backupDancer": {
         "riseTicks": 150,

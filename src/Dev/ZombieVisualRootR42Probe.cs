@@ -14,11 +14,14 @@ using PVZGodotZP.Presentation.Combat;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r42 zombie visual-root acceptance probe (real Actor/LevelRuntime/bridge, no level-id branches).
-/// Source: Zombie::UpdateReanim (FUN_0052C310) draws the body reanim overlay at
-/// (mPosX+15, mPosY-8); logical State.X/Y and all hit rectangles stay at raw mPos.
-/// Asserts: all 33 zombie definitions; Sprite=(15,-8) for every zombie reanim; ground shadow
-/// world top-left = state+(23,92) = (543,132) for state (520,40); real street preview Actors
+/// r42/r60 zombie visual-root acceptance probe (real Actor/LevelRuntime/bridge, no level-id branches).
+/// Source: Zombie::UpdateReanim (FUN_0052C310) draws the body reanim overlay at base
+/// (mPosX+15, mPosY-8); r60 local GetDrawPos type branches: Z_05 pole vaulter (9,-19),
+/// Z_08 football (15,-24). Logical State.X/Y and all hit rectangles stay at raw mPos.
+/// Asserts: all 33 zombie definitions; per-definition Sprite offsets; ground shadow
+/// parameter = state+(23,92) = (543,132) for normal Z_01 at state (520,40) (scale 1);
+/// Z_06 (14,104)/(29,96), Z_07 (8,100)/(23,92), Z_08 (26,116)/(41,92), Z_05 (21,111)/(30,92);
+/// real street preview Actors
 /// from LevelRuntime; real 1-1 preview spawn path; plants unchanged; moving shadow follows;
 /// projectile hit uses raw mPos+36 not Sprite global; limb/armor/ash presentation follows root.
 /// Run (windowed 800x600 for screenshots):
@@ -95,19 +98,45 @@ public partial class ZombieVisualRootR42Probe : Node2D
     {
         var zombies = catalog.Zombies;
         Check("catalog has 33 zombies", zombies.Count == 33, $"count={zombies.Count}");
-        Check("all 33 zombie definitions carry visualRootOffset (15,-8) with source evidence",
-            zombies.All(z => z.VisualRootOffset is { } r && r.X == 15f && r.Y == -8f && !string.IsNullOrWhiteSpace(r.Evidence)),
+        Check("all 33 zombie definitions carry source visualRootOffset (base 15,-8; r60 Z_05 9,-19; Z_08 15,-24) with evidence",
+            zombies.All(z => z.VisualRootOffset is { } r && !string.IsNullOrWhiteSpace(r.Evidence) &&
+                r.X == (z.Id == "Z_05" ? 9f : 15f) && r.Y == (z.Id == "Z_05" ? -19f : z.Id == "Z_08" ? -24f : -8f)),
             string.Join(",", zombies.Where(z => z.VisualRootOffset is null).Select(z => z.Id)));
         Check("all 49 plants carry no visualRootOffset and their reanim-local offsets remain untouched",
             catalog.Plants.All(p => p.VisualRootOffset is null && p.VisualRootOffsetX == 0f && p.VisualRootOffsetY == 0f));
+        Check("r60 plant height offsets are draw-only data: Puff +5, Scaredy -14, Grave Buster -40, Peashooter 0; plants keep visualRootOffset null",
+            catalog.Get("P_09").PlantDrawHeightOffset == 5f && catalog.Get("P_14").PlantDrawHeightOffset == -14f &&
+            catalog.Get("P_12").PlantDrawHeightOffset == -40f && catalog.Get("P_01").PlantDrawHeightOffset == 0f);
         var z01 = zombies.Single(z => z.Id == "Z_01");
         Check("Z_01 actor-local shadow data stays (8,100); world resolves to state+(23,92)",
             z01.Shadow is { OffsetX: 8f, OffsetY: 100f } && z01.GroundShadowWorldX(520f) == 543f && z01.GroundShadowWorldY(40f) == 132f,
             $"shadow=({z01.Shadow?.OffsetX},{z01.Shadow?.OffsetY}) world=({z01.GroundShadowWorldX(520f)},{z01.GroundShadowWorldY(40f)})");
         var z05 = zombies.Single(z => z.Id == "Z_05");
-        Check("Z_05 special shadow data stays (21,111); world resolves to state+(36,103)",
-            z05.Shadow is { OffsetX: 21f, OffsetY: 111f } && z05.GroundShadowWorldX(520f) == 556f && z05.GroundShadowWorldY(40f) == 143f,
-            $"shadow=({z05.Shadow?.OffsetX},{z05.Shadow?.OffsetY}) world=({z05.GroundShadowWorldX(520f)},{z05.GroundShadowWorldY(40f)})");
+        Check("r60 Z_05 visualRootOffset (9,-19) (GetDrawPos pole -6,-11); shadow data stays (21,111) -> world state+(30,92)=(550,132)",
+            z05.VisualRootOffset is { X: 9f, Y: -19f } && z05.Shadow is { OffsetX: 21f, OffsetY: 111f } &&
+            z05.GroundShadowWorldX(520f) == 550f && z05.GroundShadowWorldY(40f) == 132f,
+            $"vroot=({z05.VisualRootOffset?.X},{z05.VisualRootOffset?.Y}) shadow=({z05.Shadow?.OffsetX},{z05.Shadow?.OffsetY}) world=({z05.GroundShadowWorldX(520f)},{z05.GroundShadowWorldY(40f)})");
+        var z06 = zombies.Single(z => z.Id == "Z_06");
+        Check("r60 Z_06 newspaper shadow added: actor-local (14,104) ground layer -> world state+(29,96)=(549,136)",
+            z06.Shadow is { OffsetX: 14f, OffsetY: 104f, Layer: "ground", ScaleX: 1f, ScaleY: 1f } &&
+            z06.GroundShadowWorldX(520f) == 549f && z06.GroundShadowWorldY(40f) == 136f,
+            $"shadow=({z06.Shadow?.OffsetX},{z06.Shadow?.OffsetY}) world=({z06.GroundShadowWorldX(520f)},{z06.GroundShadowWorldY(40f)})");
+        var z07 = zombies.Single(z => z.Id == "Z_07");
+        Check("r60 Z_07 screen-door shadow added: actor-local (8,100) ground layer -> world state+(23,92)=(543,132)",
+            z07.Shadow is { OffsetX: 8f, OffsetY: 100f, Layer: "ground", ScaleX: 1f, ScaleY: 1f } &&
+            z07.GroundShadowWorldX(520f) == 543f && z07.GroundShadowWorldY(40f) == 132f,
+            $"shadow=({z07.Shadow?.OffsetX},{z07.Shadow?.OffsetY}) world=({z07.GroundShadowWorldX(520f)},{z07.GroundShadowWorldY(40f)})");
+        var z08 = zombies.Single(z => z.Id == "Z_08");
+        Check("r60 Z_08 football: visualRootOffset (15,-24) (GetDrawPos -16Y); shadow added actor-local (26,116) -> world state+(41,92)=(561,132)",
+            z08.VisualRootOffset is { X: 15f, Y: -24f } && z08.Shadow is { OffsetX: 26f, OffsetY: 116f, Layer: "ground", ScaleX: 1f, ScaleY: 1f } &&
+            z08.GroundShadowWorldX(520f) == 561f && z08.GroundShadowWorldY(40f) == 132f,
+            $"vroot=({z08.VisualRootOffset?.X},{z08.VisualRootOffset?.Y}) shadow=({z08.Shadow?.OffsetX},{z08.Shadow?.OffsetY}) world=({z08.GroundShadowWorldX(520f)},{z08.GroundShadowWorldY(40f)})");
+        var z09 = zombies.Single(z => z.Id == "Z_09");
+        var (z09Left, z09Top) = ShadowGeometry.CenterScaledTopLeft(z09.GroundShadowWorldX(520f), z09.GroundShadowWorldY(40f), 86f, 36f, z09.Shadow!.ScaleX, z09.Shadow.ScaleY);
+        Check("r60 Z_09 dancer shadow: param world state+(19,92)=(539,132), scale .8 -> centre-scaled top-left (547.6,135.6), centre (582,150)",
+            z09.Shadow is { OffsetX: 4f, OffsetY: 100f } && z09.GroundShadowWorldX(520f) == 539f && z09.GroundShadowWorldY(40f) == 132f &&
+            MathF.Abs(z09Left - 547.6f) < 0.001f && MathF.Abs(z09Top - 135.6f) < 0.001f,
+            $"param=({z09.GroundShadowWorldX(520f)},{z09.GroundShadowWorldY(40f)}) scale={z09.Shadow?.ScaleX} topLeft=({z09Left},{z09Top})");
     }
 
     private async Task CheckDirectActorRoots(LevelAssets assets, ActorCatalog catalog)
@@ -115,7 +144,8 @@ public partial class ZombieVisualRootR42Probe : Node2D
         var container = new Node2D { Name = "R42DirectRoots" };
         AddChild(container);
         var visualZombies = catalog.Zombies.Where(z => z.Reanim is not null).ToList();
-        Check("10 zombie definitions carry a body reanim (all spawn through Actor.Spawn)", visualZombies.Count == 10,
+        // r60: other agents added source body reanims to Z_12/Z_23; this probe only requires all declared reanim zombies to spawn through Actor.Spawn.
+        Check("all zombie definitions carrying a body reanim spawn through Actor.Spawn (>=10, r60 includes Z_12/Z_23)", visualZombies.Count >= 10,
             string.Join(",", visualZombies.Select(z => z.Id)));
         foreach (var def in visualZombies)
         {
@@ -123,12 +153,14 @@ public partial class ZombieVisualRootR42Probe : Node2D
                 aiEnabled: false, isPreview: true, host: null, parent: container);
             await NextFrame();
             var sprite = actor.Sprite;
+            var expectedRoot = new Vector2(def.VisualRootOffsetX, def.VisualRootOffsetY);
+            var expectedGlobal = new Vector2(520f, 40f) + expectedRoot;
             var ok = actor.State.X == 520f && actor.State.Y == 40f &&
                      actor.Position == new Vector2(520f, 40f) &&
-                     sprite is not null && sprite.Position == new Vector2(15f, -8f) &&
-                     sprite.GlobalPosition == new Vector2(535f, 32f) &&
-                     sprite.Scale == Vector2.One && sprite.Visible;
-            Check($"{def.Id} Actor.Spawn preview: logical root state(520,40), Sprite(15,-8) -> global(535,32) scale1", ok,
+                     sprite is not null && sprite.Position == expectedRoot &&
+                     sprite.GlobalPosition == expectedGlobal &&
+                     sprite.Scale == new Vector2(def.Reanim!.ScaleX, def.Reanim.ScaleY) && sprite.Visible;
+            Check($"{def.Id} Actor.Spawn preview: logical root state(520,40), Sprite{expectedRoot} -> global{expectedGlobal} scale={sprite?.Scale}", ok,
                 $"state=({actor.State.X},{actor.State.Y}) actorPos={actor.Position} spritePos={sprite?.Position} spriteGlobal={sprite?.GlobalPosition}");
             if (def.Id == "Z_04")
             {
@@ -156,10 +188,10 @@ public partial class ZombieVisualRootR42Probe : Node2D
             aiEnabled: false, isPreview: true, host: null, parent: container);
         await NextFrame();
         var mineShadow = mine.Sprite?.GetNodeOrNull<ActorShadow>("Shadow");
-        Check("P_05 plant is untouched: Sprite=(12,12) scale(.8,.8), ActorShadow global=State+(-3,54)",
+        Check("r60 P_05 plant: Sprite=(12,12) scale(.8,.8), height offset 0; ActorShadow source parameter (-3,51) -> global=State+(-3,51)=(517,91)",
             mine.Sprite is not null && mine.Sprite.Position == new Vector2(12f, 12f) &&
-            mine.Sprite.Scale == new Vector2(0.8f, 0.8f) &&
-            mineShadow is not null && mineShadow.GlobalPosition.DistanceTo(new Vector2(517f, 94f)) < 0.05f,
+            mine.Sprite.Scale == new Vector2(0.8f, 0.8f) && mine.State.Definition.PlantDrawHeightOffset == 0f &&
+            mineShadow is not null && mineShadow.GlobalPosition.DistanceTo(new Vector2(517f, 91f)) < 0.05f,
             $"spritePos={mine.Sprite?.Position} scale={mine.Sprite?.Scale} shadowGlobal={mineShadow?.GlobalPosition}");
         mine.QueueFree();
         await NextFrame();

@@ -78,6 +78,15 @@ public sealed class ActorDefinition
     public int Damage { get; set; }
 
     /// <summary>
+    /// Original Zombie::EatPlant (GOTY 7033-7071, local EN 0x52FB40): awake Jalapeno/Cherry/
+    /// Doom/Ice/Hypno (and the other active/invulnerable states) are selected and chewed in
+    /// pose, but take no bite damage; asleep mushrooms are ordinary edible plants. This is
+    /// NOT CanBeEaten: the plant stays a valid Zombie::FindPlantTarget target, keeps its
+    /// Anim_eat timed events/foley/flash, and the Potato Mine state gate is separate.
+    /// </summary>
+    public bool AwakeChewImmune { get; set; }
+
+    /// <summary>
     /// Board::TotalZombiesHealthInWave 0x412E30 skips ZOMBIE_BUNGEE (type 0x14). The actor
     /// data declares that exclusion (only Z_21 Bungee); the wave-health sum reads this flag
     /// generically instead of branching on a zombie/actor id or level id.
@@ -183,12 +192,27 @@ public sealed class ActorDefinition
 
     /// <summary>
     /// Zombie body reanim visual-root offset from the logical mPos state. Source
-    /// Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0): the body reanim
-    /// overlay world origin is (mPosX+15, mPosY-8) at scale 1, altitude 0. Data declares
-    /// it for all 33 zombie actors (r42); plants keep it null. State.X/Y, collision and
-    /// hit rectangles always remain the logical raw mPos - only presentation adds it.
+    /// Zombie::UpdateReanim (FUN_0052C310 / GetDrawPos FUN_0052D9E0): the base body overlay
+    /// world origin is (mPosX+15, mPosY-8) at scale 1, altitude 0. r60 local GetDrawPos type
+    /// branches make Z_05 pole vaulter (9,-19) and Z_08 football (15,-24); other zombie
+    /// actors stay (15,-8). Data declares it for all 33 zombies; plants keep it null.
+    /// State.X/Y, collision and hit rectangles always remain the logical raw mPos - only
+    /// presentation adds it.
     /// </summary>
     public VisualRootOffsetDefinition? VisualRootOffset { get; set; }
+
+    /// <summary>
+    /// Original PlantDrawHeightOffset(board=null, plant, seed, -1, -1) static vertical draw
+    /// offset in board pixels (GOTY Plant.cpp:3538-3671; local FUN_00465040). It shifts the
+    /// drawn plant body and its DrawShadow parameter only: original mX/mY stay
+    /// (GridToPixelX, GridToPixelY=rowY), so State.Y, hit rectangles, Plant::Fire origins
+    /// and plant-centred particles remain on raw mY. Null on zombies and non-reanim data-only
+    /// definitions. r60: -40 GRAVE_BUSTER, -14 SCAREDY_SHROOM, +5 PUFF_SHROOM, etc.
+    /// </summary>
+    public float? PlantDrawHeightOffsetY { get; set; }
+
+    [JsonIgnore]
+    public float PlantDrawHeightOffset => PlantDrawHeightOffsetY ?? 0f;
 
     /// <summary>
     /// Original zombie armor damage-stage appearance (helmet then shield). Null keeps the
@@ -324,10 +348,14 @@ public sealed class ActorDefinition
     [JsonIgnore]
     public float VisualRootOffsetY => VisualRootOffset?.Y ?? 0f;
 
-    /// <summary>World top-left x of the ground-layer shadow for an actor whose logical state is at actorX.</summary>
+    /// <summary>
+    /// World x of the source DrawShadow parameter (PvzpDrawImageCenterScaledF position) for an
+    /// actor whose logical state is at actorX: state + visual root + actor-local spec offset.
+    /// The drawn top-left is GroundShadowWorldX + (textureWidth/2)*(1-scale) (GroundShadowLayer).
+    /// </summary>
     public float GroundShadowWorldX(float actorX) => actorX + VisualRootOffsetX + (Shadow?.OffsetX ?? 0f);
 
-    /// <summary>World top-left y of the ground-layer shadow for an actor whose logical state is at actorY.</summary>
+    /// <summary>World y of the source DrawShadow parameter for an actor whose logical state is at actorY.</summary>
     public float GroundShadowWorldY(float actorY) => actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f);
 }
 
@@ -391,14 +419,16 @@ public sealed class VisualRootOffsetDefinition
 }
 
 /// <summary>
-/// Source shadow contract. IMAGE_PLANTSHADOW is drawn with Graphics::DrawImageCel
-/// (0x5127C0): its translation adds half a cel, but the SexyApp BltMatrix raster
-/// vertices are ±cel/2, so at scale 1 the passed point is the image TOP-LEFT (not
-/// its centre). Plant::DrawShadow passes the source offset relative to (mX,mY)
-/// (generic -3,+51; Chomper -21,+57) before the body. Godot plants spawn at rowY-3
-/// while original mY=rowY, so plant actor-local definitions carry +3 on Y (generic
-/// -3,+54; Chomper -21,+60). Zombie::DrawShadow is the ground-layer top-left anchor;
-/// zombie actor-local offsets are relative to the reanim overlay origin.
+/// Source shadow contract. OffsetX/Y is the parameter passed to the source DrawShadow
+/// draw helper relative to the actor root (plants: original mY=rowY; zombies: logical mPos).
+/// Plant::DrawShadow passes (mX+offsetX, mY+PlantDrawHeightOffset+offsetY) before the body
+/// (generic -3,+51; Chomper -21,+57; Puff -3,+47 incl. +5 height offset; Fume -3,+47;
+/// Sun-shroom -3,+42; Scaredy -9,+41 incl. -14; Grave Buster has no shadow). At scale 1
+/// the source helper draws with the parameter as TOP-LEFT. For any other scale it is
+/// PvzpDrawImageCelCenterScaledF/PvzpDrawImageCenterScaledF: centre stays at parameter+cel/2
+/// (43,18 for the 86x36 plant shadow), top-left = parameter + cel/2*(1-scale). Actor shadow
+/// (ActorSprite/ActorShadow) and zombie ground shadows (GroundShadowLayer) both implement it.
+/// Zombie actor-local offsets are relative to the reanim overlay origin (visualRootOffset).
 /// </summary>
 public sealed class ShadowDefinition
 {
@@ -421,9 +451,11 @@ public sealed class ShadowDefinition
     public string NightTexture { get; set; } = "plantshadow2.png";
 
     /// <summary>
-    /// Source image TOP-LEFT in actor-local pixels (never a centre). For plants this
-    /// already includes the +3 difference between original mY=rowY and Godot's rowY-3
-    /// plant actor origin; e.g. source (mX-3,mY+51) becomes actor-local (-3,+54).
+    /// Source DrawShadow draw-helper parameter in actor-root pixels: plants (mX+offsetX,
+    /// rowY+PlantDrawHeightOffset+offsetY) (e.g. Puff (-3,47) = source (-3,42)+height +5;
+    /// generic (-3,51); Chomper (-21,57)); zombies (aShadowOffsetX,aShadowOffsetY+92)
+    /// relative to the body overlay origin. At scale 1 this is also the drawn top-left;
+    /// for other scales the cel centre is fixed at this point + (43,18).
     /// </summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
@@ -645,6 +677,30 @@ public sealed class ArmorLayerAppearanceDefinition
     /// <summary>Applied once when the layer reaches zero health (original DropHelm/DropShield).</summary>
     public ArmorDepletedDefinition? Depleted { get; set; }
 
+    /// <summary>
+    /// Original RENDER_GROUP_SHIELD track names (Zombie::AttachShield: anim_screendoor for DOOR,
+    /// Zombie_paper_paper for NEWSPAPER, Zombie_ladder_1 for LADDER). These tracks are drawn
+    /// after the base group; a shield hit temporarily overrides their tint/additive and offsets
+    /// them by the 12-tick recoil. Empty = ordinary base-group drawing.
+    /// </summary>
+    public List<string> ShieldGroupTracks { get; set; } = new();
+
+    /// <summary>
+    /// Original RENDER_GROUP_OVER_SHIELD tracks (Zombie_outerarm_screendoor, Zombie_paper_hands).
+    /// Drawn after the shield group using the BODY tint/additive so a shield flash never greys
+    /// them and the recoil never moves them.
+    /// </summary>
+    public List<string> OverShieldGroupTracks { get; set; } = new();
+
+    /// <summary>
+    /// Door-arm pose switching (Zombie::ShowDoorArms / SetupDoorArms): while the shield is
+    /// attached and the zombie is not eating, the door arm tracks are shown and the normal
+    /// arms hidden; StartEating calls ShowDoorArms(false) for DOOR shields, which restores
+    /// anim_innerarm*/Zombie_outerarm_* and hides the screendoor arm tracks. The shield board
+    /// track itself stays in ShieldGroupTracks.
+    /// </summary>
+    public ShieldArmPoseDefinition? ArmPose { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 
     /// <summary>
@@ -698,6 +754,19 @@ public sealed class ArmorStageAppearanceDefinition
     public bool Matches(int health, int maxHealth) =>
         maxHealth > 0 && health > 0 && HealthBelowDenominator > 0 &&
         health < ((long)maxHealth * HealthBelowNumerator) / HealthBelowDenominator;
+}
+
+/// <summary>
+/// Generic door-arm track sets for ArmorLayerAppearanceDefinition.ArmPose. Hold/eat are the
+/// two ShowDoorArms(bool) states; MissingArmHidePrefixes mirrors the !mHasArm tail that
+/// hides Zombie_outerarm_lower/hand after either pose is applied.
+/// </summary>
+public sealed class ShieldArmPoseDefinition
+{
+    public List<string> NormalArmPrefixes { get; set; } = new();
+    public List<string> DoorArmPrefixes { get; set; } = new();
+    public List<string> MissingArmHidePrefixes { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -1065,6 +1134,14 @@ public sealed class ShootDefinition
     public float? OriginX { get; set; }
     public float? OriginY { get; set; }
 
+    /// <summary>r60 Plant::Fire muzzle particle (e.g. PARTICLE_PUFFSHROOM_MUZZLE at origin+(18,13) for
+    /// Puff-shroom; Scaredy uses origin+(27,13)). Empty = no fire particle. Key in particles.json.</summary>
+    public string FireParticle { get; set; } = string.Empty;
+    public float FireParticleOffsetX { get; set; }
+    public float FireParticleOffsetY { get; set; }
+    /// <summary>Absolute event ZIndex for the fire particle (original RENDER_LAYER_LAWN_MOWER row1, above projectiles).</summary>
+    public int FireParticleZIndex { get; set; } = 45;
+
     public string Evidence { get; set; } = string.Empty;
 }
 
@@ -1181,6 +1258,25 @@ public sealed class VaultDefinition
 
     /// <summary>aJumpDistance = actor.X - plant.X - this (original 80).</summary>
     public float JumpDistanceOffsetX { get; set; } = 80f;
+
+    /// <summary>
+    /// PRE_VAULT mZombieAttackRect (local EN Zombie::Initialize 0x522d30..0x522d4c: x=-29,
+    /// y=0, w=70, h=115; GOTY Zombie.cpp:398). Used by Zombie::FindPlantTarget(ATTACKTYPE_VAULT)
+    /// while the actor is still carrying its pole (!Vaulted): (-29..41) vs plant [pX+10,pX+70]
+    /// with overlap>=20 gives zX in [pX-11, pX+79]. After landing Zombie sets (50,0,20,115)
+    /// (Normal Zombie::Melee) and Vaulted selects that ordinary rect.
+    /// </summary>
+    public float PreVaultAttackLeft { get; set; } = -29f;
+    public float PreVaultAttackWidth { get; set; } = 70f;
+    public float PreVaultAttackHeight { get; set; } = 115f;
+
+    /// <summary>
+    /// Original Plant::FindTargetZombie POLEVAULTER quirk (local Plant::FindTargetZombie /
+    /// GOTY Plant.cpp:4858-4862): for a post-vault pole vaulter the mine's attack rect gets
+    /// mX += 40 and mWidth -= 40 (i.e. only [attackLeft+40, attackRight]). Landing at pX-70
+    /// then overlaps by only -32 (less than eating aExtraRange 30) and does not trigger.
+    /// </summary>
+    public float PointBlankAttackInsetLeft { get; set; } = 40f;
 
     /// <summary>Original loop-end mPosX -= this (150). With the jump velocity above, landing
     /// is approximately plant.X - (LandShiftX - JumpDistanceOffsetX) = plant.X - 70.</summary>
@@ -1426,6 +1522,24 @@ public sealed class ProjectileDefinition
     public float Speed { get; set; } = 3.33f;
     public float HitRadius { get; set; } = 30f;
     public float MaxX { get; set; } = 900f;
+
+    /// <summary>r60 original ProjectileMotion family selector. Straight (default) = MOTION_STRAIGHT;
+    /// Puff = MOTION_PUFF (age-75 death before collision, 40x40 rect, no shadow, puff1 draw).</summary>
+    public ProjectileMotionKind Motion { get; set; } = ProjectileMotionKind.Straight;
+
+    /// <summary>r60 particles.json system attached as the flying trail (Puff: puff_shroom_trail).
+    /// The runtime creates one system at (spawnX+13, spawnY+13), follows the projectile and
+    /// triggers its FadeOut cross-fade in Projectile::Die. Empty = no trail.</summary>
+    public string TrailParticle { get; set; } = string.Empty;
+    /// <summary>Trail attachment offset from the projectile mPos (original AttachParticle(13,13)).</summary>
+    public float TrailOffsetX { get; set; } = 13f;
+    public float TrailOffsetY { get; set; } = 13f;
+
+    /// <summary>Original Plant::GetDamageRangeFlags carried on Projectile::mDamageRangeFlags.
+    /// PEA/SNOW_PEA = 1 (ground), PUFF = 9 (ground|dog); only bit4 OffGround hits a Vaulting
+    /// zombie. JSON key: damageRangeFlags.</summary>
+    [JsonPropertyName("damageRangeFlags")]
+    public DamageRangeFlags RangeFlags { get; set; } = DamageRangeFlags.Ground;
 
     /// <summary>Snow pea: original ChilledTicks=1000, speed x0.4.</summary>
     public int ChillTicks { get; set; }

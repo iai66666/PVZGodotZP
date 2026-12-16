@@ -32,7 +32,8 @@ public class NightShadowR56Tests
     {
         var catalog = Catalog;
         var shadows = catalog.Plants.Concat(catalog.Zombies).Where(a => a.Shadow is not null).ToList();
-        Assert.Equal(22, shadows.Count);
+        // r60: 15 plant shadows + 10 zombie shadows (new Z_06 newspaper, Z_07 screen door, Z_08 football).
+        Assert.Equal(25, shadows.Count);
         foreach (var actor in shadows)
         {
             var shadow = actor.Shadow!;
@@ -58,7 +59,8 @@ public class NightShadowR56Tests
         var shadow = Assert.IsType<ShadowDefinition>(puff.Shadow);
         Assert.Equal("actor", shadow.Layer);
         Assert.Equal(-3f, shadow.OffsetX);
-        Assert.Equal(45f, shadow.OffsetY);
+        // r60: raw DrawShadow (-3,42) + PlantDrawHeightOffset(+5) relative to original mY=rowY.
+        Assert.Equal(47f, shadow.OffsetY);
         Assert.Equal(0.5f, shadow.ScaleX);
         Assert.Equal(0.5f, shadow.ScaleY);
         Assert.Equal(0, shadow.ZIndex);
@@ -74,7 +76,8 @@ public class NightShadowR56Tests
         var fume = Catalog.Plants.Single(p => p.LegacyId == "FUME_SHROOM");
         var shadow = fume.Shadow!;
         Assert.Equal(-3f, shadow.OffsetX);
-        Assert.Equal(50f, shadow.OffsetY);
+        // r60: raw DrawShadow (-3,47) relative to original mY=rowY (height offset 0).
+        Assert.Equal(47f, shadow.OffsetY);
         Assert.Equal(1.3f, shadow.ScaleX, 4);
         Assert.Equal(1.3f, shadow.ScaleY, 4);
         Assert.Equal(1f, shadow.ScaleFactorFor(0, 0f), 4); // base 1.3 already in ScaleX/Y
@@ -88,7 +91,8 @@ public class NightShadowR56Tests
         var sun = Catalog.Plants.Single(p => p.LegacyId == "SUN_SHROOM");
         var shadow = sun.Shadow!;
         Assert.Equal(-3f, shadow.OffsetX);
-        Assert.Equal(45f, shadow.OffsetY);
+        // r60: raw DrawShadow (-3,42) relative to original mY=rowY (height offset 0).
+        Assert.Equal(42f, shadow.OffsetY);
         Assert.Equal(1f, shadow.ScaleX, 4);
         Assert.Equal(1f, shadow.ScaleY, 4);
         Assert.Equal(3, shadow.StageScales.Count);

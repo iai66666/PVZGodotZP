@@ -200,8 +200,8 @@ public partial class ChomperR52Probe : Node
             var chompSpriteGlobal = chompActor.Sprite.GlobalPosition;
             var shadowLocal = shadow?.Position ?? new Vector2(9999, 9999);
             var shadowGlobal = shadow?.GetGlobalTransform().Origin ?? new Vector2(9999, 9999);
-            Check("P_07 real actor root=(120,277)=rowY(280)-3; Sprite local=(0,0) so body/shadow share the root",
-                chompGlobal.DistanceTo(new Vector2(120f, 277f)) < 0.01f &&
+            Check("P_07 real actor root=(120,280)=original mY=rowY (r60); Sprite local=(0,0) (height offset 0) so body/shadow share the root",
+                chompGlobal.DistanceTo(new Vector2(120f, 280f)) < 0.01f &&
                 chompActor.Sprite.Position.DistanceTo(Vector2.Zero) < 0.01f &&
                 chompSpriteGlobal.DistanceTo(chompGlobal) < 0.01f,
                 $"root={chompGlobal} spriteGlobal={chompSpriteGlobal} spriteLocal={chompActor.Sprite.Position}");
@@ -211,13 +211,13 @@ public partial class ChomperR52Probe : Node
                 shadow.GetIndex() < body.GetIndex() && shadow.ZIndex == 0 &&
                 chompActor.ZIndex == chompState.Row * 10,
                 $"idx={(shadow is null ? -1 : shadow.GetIndex())} bodyIdx={body.GetIndex()} shadowZ={(shadow?.ZIndex ?? -99)} actorZ={chompActor.ZIndex}");
-            Check("P_07 shadow actor-local Position=(-21,60), effective global scale=(1,1), world TL=(mX-21,rowY+57)=(99,337)",
-                shadow is not null && Near(shadowLocal.X, -21f) && Near(shadowLocal.Y, 60f) &&
+            Check("P_07 shadow actor-local source parameter=(-21,57), effective global scale=(1,1), world top-left=(mX-21,rowY+57)=(99,337)",
+                shadow is not null && Near(shadowLocal.X, -21f) && Near(shadowLocal.Y, 57f) &&
                 Near(shadowGlobal.X, 99f) && Near(shadowGlobal.Y, 337f) &&
                 Near(shadow!.GlobalScale.X, 1f) && Near(shadow.GlobalScale.Y, 1f),
                 $"local={shadowLocal} global={shadowGlobal} globalScale={shadow?.GlobalScale}");
-            Check("P_07 static source contract: Plant::DrawShadow seed6 offset(-21,+57) + rowY-actorY=+3 => (-21,60); no P07 data changed",
-                Near(shadowLocal.X, -21f) && Near(shadowLocal.Y, 60f) && chompState.Definition.Reanim is { } vis &&
+            Check("P_07 static source contract: r60 Plant::DrawShadow seed6 parameter(-21,+57) relative to original mY=rowY; no +3 origin correction",
+                Near(shadowLocal.X, -21f) && Near(shadowLocal.Y, 57f) && chompState.Definition.Reanim is { } vis &&
                 Near(vis.OffsetX, 0f) && Near(vis.OffsetY, 0f) && Near(vis.ScaleX, 1f) && Near(vis.ScaleY, 1f));
             if (shadow is not null)
             {

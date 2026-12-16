@@ -55,7 +55,7 @@ public class PlantMechanismsR39Tests
         Assert.Equal(12f, mine.Reanim.OffsetY, 3);
         Assert.NotNull(mine.Shadow);
         Assert.Equal(-3f, mine.Shadow!.OffsetX, 3);
-        Assert.Equal(54f, mine.Shadow.OffsetY, 3); // source (-3,51) + Godot plant origin rowY-3
+        Assert.Equal(51f, mine.Shadow.OffsetY, 3); // r60: raw source parameter (-3,51) relative to original mY=rowY
         Assert.Equal(1f, mine.Shadow.ScaleX, 3);
         Assert.Equal(1f, mine.Shadow.ScaleY, 3);
         var c = mine.FindComponent("proximityMine");
@@ -224,7 +224,7 @@ public class PlantMechanismsR39Tests
         Assert.Equal(40, c.GetInt("biteResistantDamage", -1));
         Assert.Equal("splat", c.GetString("biteResistantCue", ""));
         Assert.Equal(-21f, chomper.Shadow!.OffsetX, 3);
-        Assert.Equal(60f, chomper.Shadow.OffsetY, 3); // special source (-21,57) + rowY-3 origin
+        Assert.Equal(57f, chomper.Shadow.OffsetY, 3); // r60: raw source parameter (-21,57) relative to original mY=rowY
     }
 
     [Fact]

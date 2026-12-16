@@ -371,6 +371,10 @@ public sealed partial class PlantActor : Actor
         var sprite = Sprite!;
         var bodyDef = sprite.BodyDefinition;
         var baseFps = MathF.Max(0.001f, bodyDef?.Fps ?? 12f);
+        // Original PlantInitialize (POTATOMINE): aBodyReanim->AssignRenderGroupToTrack("anim_glow",
+        // RENDER_GROUP_HIDDEN). The body's own one-frame LIGHT2 at track 17 must never flash on
+        // its own; the attached light reanim (StartMineGlow) is the only anim_glow source.
+        sprite.HideTrack(mine.GetString("glowAnimation", "anim_glow"));
         if (State.IsPreview)
         {
             if (_mineVisualState != 2)
@@ -425,7 +429,17 @@ public sealed partial class PlantActor : Actor
                 }
                 if (_glowPlayer is not null && sprite.Body is not null &&
                     mine.GetString("glowAttachTrack", "anim_light") is { Length: > 0 } glowTrack)
+                {
                     _glowPlayer.OverlayTransform = sprite.Body.GetAttachOverlayTransform(glowTrack, _glowBaseFrame);
+                    // r60-layers: Plant::UpdatePotato STATE_POTATO_ARMED without a target sets
+                    // aLightReanim->mFrameCount = AnimateCurve(200,50,DistanceToClosestZombie(),10,3,LIN).
+                    // The value is rolled by the simulation (State.MineGlowFrameCount); here
+                    // it only retargets the attached light's frame window.
+                    var frameCount = State.MineGlowFrameCount > 0
+                        ? State.MineGlowFrameCount
+                        : mine.GetInt("glowInitialFrameCount", 10);
+                    _glowPlayer.FrameCountOverride = frameCount;
+                }
                 return;
 
             default:
@@ -446,8 +460,11 @@ public sealed partial class PlantActor : Actor
             return;
         var baseFps = MathF.Max(0.001f, bodyDef.Fps);
         var rate = MathF.Max(0.1f, _mineArmedRate + mine.GetFloat("glowRateOffsetFps", -2f));
-        var player = new ReanimPlayer { Name = "MineGlow", AutoAdvance = true, ZIndex = 1 };
-        sprite.AddChild(player);
+        // r60-layers: original AddReanimation + AttachToAnotherReanimation(body,"anim_light").
+        // The light is drawn inline at body track 16 (anim_light), before the front rock
+        // tracks 18..21; it must not be a positive-ZIndex sibling painted over the whole body.
+        // AutoAdvance is off: PlantActor.OnSimulationTick advances it once per 100 Hz tick.
+        var player = new ReanimPlayer { Name = "MineGlow", AutoAdvance = false, ZIndex = 0 };
         player.Configure(bodyDef, animation, loop: true, speed: rate / baseFps);
         foreach (var track in bodyDef.Tracks)
         {
@@ -455,7 +472,11 @@ public sealed partial class PlantActor : Actor
                 player.HiddenTracks.Add(track.Name);
         }
         _glowBaseFrame = bodyDef.FindAnimation(mine.GetString("armedAnimation", "anim_armed"))?.StartFrame ?? 0;
-        player.OverlayTransform = body.GetAttachOverlayTransform(mine.GetString("glowAttachTrack", "anim_light"), _glowBaseFrame);
+        var attachTrack = mine.GetString("glowAttachTrack", "anim_light");
+        player.OverlayTransform = body.GetAttachOverlayTransform(attachTrack, _glowBaseFrame);
+        player.FrameCountOverride = mine.GetInt("glowInitialFrameCount", 10);
+        body.AttachInline(player, attachTrack);
+        sprite.AddChild(player);
         _glowPlayer = player;
     }
 
@@ -463,9 +484,14 @@ public sealed partial class PlantActor : Actor
     {
         if (_glowPlayer is null)
             return;
-        _glowPlayer.GetParent()?.RemoveChild(_glowPlayer);
-        _glowPlayer.QueueFree();
+        var glow = _glowPlayer;
         _glowPlayer = null;
+        Sprite?.Body?.DetachInline(glow);
+        if (GodotObject.IsInstanceValid(glow))
+        {
+            glow.GetParent()?.RemoveChild(glow);
+            glow.QueueFree();
+        }
     }
 
     /// <summary>
@@ -685,6 +711,14 @@ public sealed partial class PlantActor : Actor
         if (_sleepPlayer is not null && GodotObject.IsInstanceValid(_sleepPlayer) &&
             State.Sleeping && State.IsAlive && !State.IsPreview)
             _sleepPlayer.Advance(0.01f);
+        // r60-layers: the armed mine's attached red light is a Reanimation in the app pool:
+        // Reanimation::Update advances it once per 100 Hz tick with the current mFrameCount
+        // window (FrameCountOverride). It never auto-advances on render delta.
+        if (_glowPlayer is not null && GodotObject.IsInstanceValid(_glowPlayer) &&
+            State.IsAlive && !State.IsPreview && State.AiEnabled &&
+            State.Definition.FindComponent("proximityMine") is not null &&
+            State.State == ProximityMineComponent.StateArmed)
+            _glowPlayer.Advance(0.01f);
         // Plant::UpdateReanim 0x463920 calls Reanimation::Update 0x471BC0 exactly once at the
         // end of every plant tick. State clips (Chomper anim_bite/anim_chew/anim_swallow) are
         // seek/advance-driven on this 100Hz clock, not on render delta, so 30/60/144 FPS and
@@ -739,7 +773,10 @@ public sealed partial class PlantActor : Actor
         {
             Name = "Blink",
             AutoAdvance = false,
-            ZIndex = 1,
+            // r60-layers: the blink overlay is an attachment inside the plant's own draw;
+            // relative ZIndex 0 keeps it in the row*10 plant slot, below every same-row
+            // zombie (row*10+1). Its sibling order after Body/Head paints it as the eye.
+            ZIndex = 0,
         };
         player.Configure(bodyDefinition, animation, loop: false, speed: definition.RateFps / fps);
         player.AutoAdvance = false;
@@ -959,7 +996,11 @@ public sealed partial class PlantActor : Actor
             var player = new ReanimPlayer
             {
                 Name = "SleepReanimation",
-                ZIndex = sleep.ReanimZOffset,
+                // r60-layers: original AddReanimation(..., mRenderOrder+2) is still inside
+                // the plant's render order. In the row*10 plant / row*10+1 zombie slot model
+                // the Zzz overlay stays at relative 0 (plant layer), drawn after Sprite by
+                // sibling order; the raw data offset 2 must never become row*10+2.
+                ZIndex = 0,
                 AutoAdvance = false,
             };
             player.Configure(definition, animation, loop: true,
@@ -1041,6 +1082,10 @@ public sealed partial class ZombieActor : Actor
     // overrides chill for both the normal and additive draw passes (DrawReanim 5706-5718).
     private static readonly Color MindControlledTint = new(128f / 255f, 64f / 255f, 192f / 255f, 1f);
     private int _statusColorMode = -1;
+    // Door-arm pose applied through armorAppearance.shield.armPose: 0 = holding (ShowDoorArms(true)),
+    // 1 = eating with ordinary arms (ShowDoorArms(false)), -1 = no shield / not managed yet.
+    private int _shieldArmPose = -1;
+    private bool _shieldArmMissingApplied;
     // r54 charm mirror (DrawReanim 5333-5368): mirrored around the zombie sprite and shifted
     // +90*scale on X when mind-controlled. Base scale is captured from the configured Sprite.
     private bool _charmBaseScaleCaptured;
@@ -1112,6 +1157,10 @@ public sealed partial class ZombieActor : Actor
     protected override void OnBound()
     {
         _statusColorMode = -1;
+        _shieldArmPose = -1;
+        _shieldArmMissingApplied = false;
+        if (Sprite?.Body is not null && State.Definition.ArmorAppearance?.Shield is { } shieldData)
+            Sprite.ConfigureShieldGroups(shieldData.ShieldGroupTracks, shieldData.OverShieldGroupTracks);
         _charmBaseScaleCaptured = false;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
@@ -1140,8 +1189,9 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
         Sprite.SetAltitude(State.Altitude);
-        ApplyChillColor();
         ApplyMindControlPose();
+        ApplyChillColor();
+        ApplyShieldArmPose();
         ApplyIceTrapOverlay();
         // Zombie::ApplyBurn charred branch: the zombie itself is gone on the kill tick
         // (DieWithLoot). Never fall into PlayDeath()/anim_death; hide the body and start the
@@ -1284,23 +1334,30 @@ public sealed partial class ZombieActor : Actor
                 Sprite.EndWalkSeek();
                 // Zombie::UpdateAnimSpeed 0x52F050 -> 0x52EFF0 multiplies the eating
                 // mAnimRate (36f or 20f) by the walker's data-driven chilled factor 0.5.
-                // Seek-driven anim_eat uses the WalkerComponent cursor; the auto-advance
-                // fallback and paperless newspaper clip consume the same scaled speed.
+                // BOTH newspaper clips use the same 100Hz cursor: StartEating plays anim_eat
+                // for a reading newspaper but anim_eat_nopaper for PHASE_NEWSPAPER_MAD
+                // (GOTY Zombie.cpp:6736-6739), and UpdateAnimSpeed still gives type 5 the
+                // ordinary 36fps eating rate (6670-6681). Both clips have 24 frames, so the
+                // normalized step is 36*0.01/24 warm and 18*0.01/24 chilled; timed chew
+                // events stay at .14/.68 => ticks 10 and 46. Only the clip name differs.
                 var eatScale = State.GetComponent<WalkerComponent>()?.EatAnimationRateScale(State.ChilledTicks > 0) ?? 1f;
-                if (_paperMad)
-                    Sprite.PlayEatNoPaper(eatScale);
-                else
+                // Zombie::UpdateAnimSpeed 0x52F050: eating uses 36fps (3x the clip's stored
+                // 12fps) warm and 18fps chilled. The walker advances normalized mAnimTime on
+                // the fixed 100Hz tick; render FPS only samples that cursor. Walkers without
+                // an eatFrameCount (or a missing paperless clip) use auto-advance at the same
+                // absolute scaled speed.
+                var eatRate = State.Definition.EatAnimationRateFps * eatScale;
+                var fps = Sprite.BodyDefinition?.Fps ?? 12f;
+                var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
+                var paperlessClip = State.Definition.Reanim?.PaperEatNoPaper;
+                var hasCursor = State.Definition.Reanim is { EatFrameCount: > 0 };
+                var canSeek = hasCursor && (!_paperMad || !string.IsNullOrWhiteSpace(paperlessClip));
+                if (!canSeek || !Sprite.SeekEatFrame(State.EatAnimTime, eatSpeed,
+                        _paperMad ? paperlessClip : null))
                 {
-                    // Zombie::UpdateAnimSpeed 0x52F050: eating Z_01 uses 36fps (3x the
-                    // clip's stored 12fps) warm and 18fps chilled. The walker advances
-                    // normalized mAnimTime on the fixed 100Hz tick; render FPS only
-                    // samples that cursor. Walkers without an eatFrameCount are advanced
-                    // by the ReanimPlayer at this same scaled speed.
-                    var eatRate = State.Definition.EatAnimationRateFps * eatScale;
-                    var fps = Sprite.BodyDefinition?.Fps ?? 12f;
-                    var eatSpeed = eatRate / Mathf.Max(0.001f, fps);
-                    if (State.Definition.Reanim is not { EatFrameCount: > 0 } ||
-                        !Sprite.SeekEatFrame(State.EatAnimTime, eatSpeed))
+                    if (_paperMad)
+                        Sprite.PlayEatNoPaper(eatScale);
+                    else
                         Sprite.PlayEat(eatSpeed);
                 }
                 break;
@@ -1426,11 +1483,78 @@ public sealed partial class ZombieActor : Actor
     private void ApplyChillColor()
     {
         var mode = State.MindControlled ? 2 : (State.ChilledTicks > 0 || State.IceTrapTicks > 0 ? 1 : 0);
-        if (_statusColorMode == mode)
-            return;
         _statusColorMode = mode;
         var tint = mode == 2 ? MindControlledTint : mode == 1 ? ChilledTint : Colors.White;
-        Sprite!.SetColorOverride(tint, mode == 0 ? Colors.Black : tint);
+        var additive = mode == 0 ? Colors.Black : tint;
+        // Zombie::DrawReanim 5725-5731: the 25-tick hit flash is ColorAdd(gray,gray,gray)
+        // layered on top of the status additive - never a replacement for charm/chill.
+        // (GOTY priority: BURNED > boss pulse > mind-control > chill > plain white.)
+        if (State.JustGotShotCounter > 0)
+        {
+            var gray = Mathf.Clamp(State.JustGotShotCounter * 10, 0, 250) / 255f;
+            additive = new Color(Mathf.Min(1f, additive.R + gray), Mathf.Min(1f, additive.G + gray),
+                Mathf.Min(1f, additive.B + gray), 1f);
+        }
+        Sprite!.SetColorOverride(tint, additive);
+        // Zombie::DrawReanim 5755-5794: only while a shield exists, the SHIELD render group
+        // alone gets the grey override + white additive and the linear 12-tick +3px recoil.
+        var shieldFlash = State.ShieldJustGotShotCounter > 0 && State.ActiveShieldType != 0;
+        var shieldTint = Colors.White;
+        var shieldAdditive = Colors.Black;
+        if (shieldFlash)
+        {
+            var shieldGray = Mathf.Clamp(State.ShieldJustGotShotCounter * 10, 0, 250) / 255f;
+            shieldTint = new Color(shieldGray, shieldGray, shieldGray, 1f);
+            shieldAdditive = Colors.White;
+        }
+        var recoil = State.ShieldRecoilCounter > 0
+            ? 3f * Mathf.Clamp(State.ShieldRecoilCounter, 0, 12) / 12f
+            : 0f;
+        // The original adds g->mTransX in screen space; the mind-control pose mirrors the
+        // sprite scale, so convert the +3..0 screen offset into reanim-local X.
+        if (Sprite.Scale.X < 0f)
+            recoil = -recoil;
+        Sprite.SetShieldAppearance(shieldTint, shieldAdditive, recoil);
+    }
+
+    /// <summary>
+    /// Door-arm pose through armorAppearance.shield.armPose (original SetupDoorArms /
+    /// ShowDoorArms, GOTY Zombie.cpp:913-985): StartEating calls ShowDoorArms(false) for a
+    /// DOOR shield, so the zombie eats with its ordinary anim_innerarm*/Zombie_outerarm_*
+    /// arms while the three screendoor arm tracks hide and anim_screendoor stays in the
+    /// SHIELD render group. Leaving Attacking calls ShowDoorArms(true) again. When the shield
+    /// is gone DropShield's own depleted data owns the arm tracks (normals restored).
+    /// </summary>
+    private void ApplyShieldArmPose()
+    {
+        if (Sprite is null || State.Definition.ArmorAppearance?.Shield is not { ArmPose: { } pose })
+            return;
+        if (State.ActiveShieldType == 0)
+        {
+            _shieldArmPose = -1;
+            _shieldArmMissingApplied = false;
+            return;
+        }
+        var eating = State.Phase == ActorPhase.Attacking && State.IsAlive;
+        var wantPose = eating ? 1 : 0;
+        var missingArm = State.ArmDropped;
+        if (_shieldArmPose == wantPose && _shieldArmMissingApplied == missingArm)
+            return;
+        _shieldArmPose = wantPose;
+        _shieldArmMissingApplied = missingArm;
+        if (eating)
+        {
+            Sprite.ShowTracksWithPrefix(pose.NormalArmPrefixes);
+            Sprite.HideTracksWithPrefix(pose.DoorArmPrefixes);
+        }
+        else
+        {
+            Sprite.HideTracksWithPrefix(pose.NormalArmPrefixes);
+            Sprite.ShowTracksWithPrefix(pose.DoorArmPrefixes);
+        }
+        // ShowDoorArms tail: if (!mHasArm) hide Zombie_outerarm_lower and Zombie_outerarm_hand.
+        if (missingArm)
+            Sprite.HideTracksWithPrefix(pose.MissingArmHidePrefixes);
     }
 
     /// <summary>r54 DrawReanim mirror override: mMindControlled flips the zombie reanim around
@@ -1476,9 +1600,14 @@ public sealed partial class ZombieActor : Actor
             var frontTexture = LimbParticleTextures.Load("images/icetrap2.png");
             if (backTexture is null || frontTexture is null)
                 return;
-            _iceBack = new Sprite2D { Name = "IceTrapBack", Texture = backTexture, Centered = false, ZIndex = -1 };
-            _iceFront = new Sprite2D { Name = "IceTrapFront", Texture = frontTexture, Centered = false, ZIndex = 1 };
+            // r60-layers: original Zombie::Draw paints both ice layers inside this zombie's own
+            // render order: DrawIceTrap(false) → body → DrawIceTrap(true). Keep both children at
+            // relative Z 0 (row*10+1, this zombie's slot; never row*10+2 above same-row zombies)
+            // and use tree order: IceTrapBack before Sprite, IceTrapFront added after Sprite.
+            _iceBack = new Sprite2D { Name = "IceTrapBack", Texture = backTexture, Centered = false, ZIndex = 0 };
+            _iceFront = new Sprite2D { Name = "IceTrapFront", Texture = frontTexture, Centered = false, ZIndex = 0 };
             AddChild(_iceBack);
+            MoveChild(_iceBack, 0);
             AddChild(_iceFront);
         }
         var local = new Vector2(46f, 92f - State.Altitude);

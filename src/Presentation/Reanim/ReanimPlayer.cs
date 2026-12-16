@@ -31,9 +31,33 @@ public partial class ReanimPlayer : Node2D
     // drawn by an ordered pair of leaf CanvasItems: normal, additive, normal, additive...
     private readonly List<ReanimTrackLayer> _trackLayers = new();
     private bool _layersActive;
+    // r60-layers: Reanimation::AttachToAnotherReanimation draws the attached reanim inline
+    // at its host attachment track (Reanimation::DrawRenderGroup flushes the pending quads,
+    // then draws the attachment before continuing with later tracks). Plant::UpdatePotato
+    // attaches the armed red light to the potato-mine body's anim_light track (index 16), so
+    // the light must paint after anim_light and before the front rock tracks 18..21.
+    private readonly List<InlineReanimAttachment> _inlineAttachments = new();
+    private sealed class InlineReanimAttachment
+    {
+        public int HostTrackIndex;
+        public ReanimPlayer Player = null!;
+    }
     // RGB of the extra additive copy (black = disabled). Plant eaten flash uses grey;
     // Zombie::DrawReanim 0x52c23b uses blue Color(75,75,255) for normal + additive.
     private Color _extraAdditiveColor = Colors.Black;
+    // Zombie::DrawReanim (GOTY 5755-5794) paints the ordinary body in its base render group,
+    // then RENDER_GROUP_SHIELD under its own tint/additive and recoil offset, then
+    // RENDER_GROUP_OVER_SHIELD restored to the body colours. Track names come from the
+    // zombie armorAppearance data (shieldGroupTracks / overShieldGroupTracks); plants and
+    // unarmored actors keep every track in the base group and draw exactly as before.
+    public const int RenderGroupBase = 0;
+    public const int RenderGroupShield = 1;
+    public const int RenderGroupOverShield = 2;
+    private readonly HashSet<string> _shieldTracks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _overShieldTracks = new(StringComparer.OrdinalIgnoreCase);
+    private Color _shieldTint = Colors.White;
+    private Color _shieldAdditiveColor = Colors.Black;
+    private float _shieldOffsetX;
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
     private bool _frozen;
@@ -55,6 +79,37 @@ public partial class ReanimPlayer : Node2D
     /// while frozen neither Advance() nor _Process changes the cursor, blend counters or
     /// shoot pose. Explicit Seek calls remain available to cutscene-owned players.</summary>
     public bool IsFrozen => _frozen;
+
+    /// <summary>
+    /// Original Reanimation::mFrameCount override. 0 keeps the animation's authored frame
+    /// count. Plant::UpdatePotato forces the armed light's anim_glow (authored as the single
+    /// visible frame 20) to mFrameCount=10..3, so GetFrameTime walks frames Start..Start+count-1
+    /// while only frame 20 has a cel: a short flash whose duty shrinks as the window grows.
+    /// mAnimTime is normalised (GetFrameTime uses mFrameCount-1 intervals), so changing the
+    /// override rescales the frame cursor exactly like the source keeps mAnimTime fixed.
+    /// </summary>
+    public int FrameCountOverride
+    {
+        get => _frameCountOverride;
+        set
+        {
+            var count = Math.Max(0, value);
+            if (_frameCountOverride == count)
+                return;
+            var oldCount = EffectiveFrameCount;
+            _frameCountOverride = count;
+            var newCount = EffectiveFrameCount;
+            if (oldCount > 1 && newCount > 0 && _animation != null)
+                _cursor = _cursor / (oldCount - 1f) * (newCount - 1f);
+            QueueRedraw();
+            _inlineHost?.QueueRedraw();
+        }
+    }
+    private int _frameCountOverride;
+    private int EffectiveFrameCount => _frameCountOverride > 0 ? _frameCountOverride : _animation?.FrameCount ?? 0;
+    /// <summary>True while this player is drawn inline inside its host's ordered tracks; its own _Draw is suppressed.</summary>
+    public bool InlineAttached { get; private set; }
+    private ReanimPlayer? _inlineHost;
 
     public void SetFrozen(bool frozen)
     {
@@ -226,7 +281,7 @@ public partial class ReanimPlayer : Node2D
     {
         if (_animation == null)
             return;
-        _cursor = Mathf.Clamp(normalized, 0f, 0.999999f) * Mathf.Max(1f, _animation.FrameCount - 0.0001f);
+        _cursor = Mathf.Clamp(normalized, 0f, 0.999999f) * Mathf.Max(1f, EffectiveFrameCount - 0.0001f);
         QueueRedraw();
         SyncAdditivePass();
     }
@@ -241,7 +296,7 @@ public partial class ReanimPlayer : Node2D
     {
         if (_animation == null)
             return;
-        var limit = _loop ? Mathf.Max(0f, _animation.FrameCount - 1f) : _animation.FrameCount;
+        var limit = _loop ? Mathf.Max(0f, EffectiveFrameCount - 1f) : EffectiveFrameCount;
         _cursor = Mathf.Clamp(framePosition, 0f, Mathf.Max(0f, limit - 0.0001f));
         QueueRedraw();
         SyncAdditivePass();
@@ -263,7 +318,7 @@ public partial class ReanimPlayer : Node2D
             SyncAdditivePass();
             return;
         }
-        var count = _animation.FrameCount;
+        var count = EffectiveFrameCount;
         if (count <= 0)
             return;
         var rate = delta * (_definition?.Fps ?? 12f) * _speed;
@@ -323,7 +378,7 @@ public partial class ReanimPlayer : Node2D
             if (_animation == null)
                 return 0;
             return _animation.StartFrame +
-                   Mathf.Min((int)Mathf.Floor(_cursor), _animation.FrameCount - 1);
+                   Mathf.Min((int)Mathf.Floor(_cursor), Mathf.Max(0, EffectiveFrameCount - 1));
         }
     }
 
@@ -493,6 +548,101 @@ public partial class ReanimPlayer : Node2D
     public bool HasExtraAdditivePass => _layersActive && HasExtraAdditiveColor;
     private bool HasExtraAdditiveColor =>
         _extraAdditiveColor.R > 0f || _extraAdditiveColor.G > 0f || _extraAdditiveColor.B > 0f;
+    private bool HasShieldAdditiveColor =>
+        _shieldAdditiveColor.R > 0f || _shieldAdditiveColor.G > 0f || _shieldAdditiveColor.B > 0f;
+    private bool HasAnyAdditiveColor => HasExtraAdditiveColor || HasShieldAdditiveColor;
+
+    /// <summary>True while the shield flash contributes an extra white pass of its own.</summary>
+    public bool HasShieldExtraAdditivePass => _layersActive && HasShieldAdditiveColor;
+    public Color ShieldTint => _shieldTint;
+    public Color ShieldAdditiveColor => _shieldAdditiveColor;
+    public float ShieldOffsetX => _shieldOffsetX;
+    public bool HasShieldRenderGroups => _shieldTracks.Count > 0 || _overShieldTracks.Count > 0;
+
+    /// <summary>Original render group of a track (base / shield / over-shield).</summary>
+    public int TrackRenderGroup(string trackName)
+    {
+        if (string.IsNullOrWhiteSpace(trackName))
+            return RenderGroupBase;
+        if (_shieldTracks.Contains(trackName))
+            return RenderGroupShield;
+        if (_overShieldTracks.Contains(trackName))
+            return RenderGroupOverShield;
+        return RenderGroupBase;
+    }
+
+    private int RenderGroupOf(ReanimTrack track) => TrackRenderGroup(track.Name);
+
+    /// <summary>Effective normal-pass tint for a track (shield group override or body tint).</summary>
+    public Color EffectiveTintForTrack(string trackName) =>
+        TrackRenderGroup(trackName) == RenderGroupShield ? _shieldTint : Tint;
+
+    /// <summary>Effective additive RGB for a track (shield white flash or body status additive).</summary>
+    public Color EffectiveAdditiveForTrack(string trackName) =>
+        TrackRenderGroup(trackName) == RenderGroupShield ? _shieldAdditiveColor : _extraAdditiveColor;
+
+    /// <summary>Effective X offset applied only to RENDER_GROUP_SHIELD tracks by the recoil.</summary>
+    public float EffectiveOffsetXForTrack(string trackName) =>
+        TrackRenderGroup(trackName) == RenderGroupShield ? _shieldOffsetX : 0f;
+
+    /// <summary>
+    /// Declares the original shield render groups from armor data. Must be called before the
+    /// additive layer children are built; if they already exist they are rebuilt in the new
+    /// group order (base tracks, then shield tracks, then over-shield tracks).
+    /// </summary>
+    public void SetShieldGroupTracks(IEnumerable<string>? shieldTracks, IEnumerable<string>? overShieldTracks)
+    {
+        _shieldTracks.Clear();
+        _overShieldTracks.Clear();
+        if (shieldTracks is not null)
+            foreach (var track in shieldTracks)
+                if (!string.IsNullOrWhiteSpace(track))
+                    _shieldTracks.Add(track);
+        if (overShieldTracks is not null)
+            foreach (var track in overShieldTracks)
+                if (!string.IsNullOrWhiteSpace(track))
+                    _overShieldTracks.Add(track);
+        if (_trackLayers.Count > 0)
+        {
+            var wasActive = _layersActive;
+            foreach (var layer in _trackLayers)
+            {
+                if (!GodotObject.IsInstanceValid(layer))
+                    continue;
+                layer.Visible = false;
+                layer.SetProcess(false);
+                layer.QueueFree();
+            }
+            _trackLayers.Clear();
+            _layerTrackOrder.Clear();
+            _layersActive = false;
+            if (wasActive)
+                SyncAdditivePass();
+        }
+        QueueRedraw();
+    }
+
+    /// <summary>
+    /// Colours and recoil used while drawing the shield render group only
+    /// (Zombie::DrawReanim 5763-5785): shield flash = grey tint + white additive, offsetX =
+    /// +3 * counter/12 linear. Passing white + black + 0 restores the ordinary shield look.
+    /// </summary>
+    public void SetShieldAppearance(Color tint, Color additiveColor, float offsetX)
+    {
+        var newTint = new Color(Mathf.Clamp(tint.R, 0f, 1f), Mathf.Clamp(tint.G, 0f, 1f),
+            Mathf.Clamp(tint.B, 0f, 1f), Mathf.Clamp(tint.A, 0f, 1f));
+        var newAdditive = new Color(Mathf.Clamp(additiveColor.R, 0f, 1f), Mathf.Clamp(additiveColor.G, 0f, 1f),
+            Mathf.Clamp(additiveColor.B, 0f, 1f), Mathf.Clamp(additiveColor.A, 0f, 1f));
+        var newOffset = float.IsFinite(offsetX) ? offsetX : 0f;
+        if (newTint == _shieldTint && newAdditive == _shieldAdditiveColor &&
+            MathF.Abs(newOffset - _shieldOffsetX) < 0.00001f)
+            return;
+        _shieldTint = newTint;
+        _shieldAdditiveColor = newAdditive;
+        _shieldOffsetX = newOffset;
+        SyncAdditivePass();
+        QueueRedraw();
+    }
 
     /// <summary>Number of ordered track-layer CanvasItems used while additive flash is active (0 = normal single-pass draw).</summary>
     public int InlineAdditiveLayerCount => _trackLayers.Count;
@@ -537,27 +687,156 @@ public partial class ReanimPlayer : Node2D
         QueueRedraw();
     }
 
+    /// <summary>
+    /// Original Reanimation::AttachToAnotherReanimation: draw <paramref name="child"/> inline at
+    /// the host attachment track (Reanimation::DrawRenderGroup flushes the tracks drawn so far,
+    /// draws the attachment, then continues with the later tracks). The child keeps its own
+    /// reanim definition/animation/cursor and OverlayTransform (host-local attach delta); it
+    /// must not submit its own _Draw while attached. Source: Plant::UpdatePotato attaches the
+    /// armed red light to body track anim_light (index 16), below PotatoMine_rock* (18..21).
+    /// </summary>
+    public bool AttachInline(ReanimPlayer child, string hostTrackName)
+    {
+        if (_definition == null || child == null)
+            return false;
+        var hostTrack = _definition.FindTrack(hostTrackName);
+        if (hostTrack == null)
+            return false;
+        var hostTrackIndex = IndexOfTrack(hostTrack);
+        if (hostTrackIndex < 0)
+            return false;
+        if (!ReferenceEquals(child._inlineHost, this))
+            child._inlineHost?.DetachInline(child);
+        _inlineAttachments.RemoveAll(a => ReferenceEquals(a.Player, child));
+        _inlineAttachments.Add(new InlineReanimAttachment { HostTrackIndex = hostTrackIndex, Player = child });
+        child.InlineAttached = true;
+        child._inlineHost = this;
+        child.SetTrackLayersActive(false);
+        if (_trackLayers.Count > 0)
+            RebuildTrackLayers();
+        SyncAdditivePass();
+        QueueRedraw();
+        return true;
+    }
+
+    /// <summary>Remove an inline attachment (original RemoveReanimation of the attached reanim).</summary>
+    public bool DetachInline(ReanimPlayer child)
+    {
+        if (child == null || _inlineAttachments.RemoveAll(a => ReferenceEquals(a.Player, child)) == 0)
+            return false;
+        if (ReferenceEquals(child._inlineHost, this))
+        {
+            child._inlineHost = null;
+            child.InlineAttached = false;
+            child.SyncAdditivePass();
+            child.QueueRedraw();
+        }
+        if (_trackLayers.Count > 0)
+            RebuildTrackLayers();
+        SyncAdditivePass();
+        QueueRedraw();
+        return true;
+    }
+
+    /// <summary>Rebuild ordered leaf layers after an inline attachment joins or leaves.</summary>
+    private void RebuildTrackLayers()
+    {
+        var wasActive = _layersActive;
+        _layersActive = false;
+        foreach (var layer in _trackLayers)
+        {
+            if (!GodotObject.IsInstanceValid(layer))
+                continue;
+            layer.Visible = false;
+            layer.SetProcess(false);
+            layer.GetParent()?.RemoveChild(layer);
+            layer.QueueFree();
+        }
+        _trackLayers.Clear();
+        _layerTrackOrder.Clear();
+        EnsureTrackLayers();
+        if (wasActive)
+        {
+            _layersActive = true;
+            foreach (var layer in _trackLayers)
+            {
+                layer.Visible = true;
+                layer.SetProcess(true);
+            }
+        }
+        QueueRedraw();
+    }
+
     /// <summary>One ordered normal/additive CanvasItem pair per non-marker reanim track.</summary>
     private void EnsureTrackLayers()
     {
         if (_trackLayers.Count > 0 || _definition == null)
             return;
-        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+        // Draw order is the original render-group order: all base-group tracks by index, then
+        // the shield group, then the over-shield group. For plants every track is base-group,
+        // so the historical ascending-index order is unchanged.
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
         {
-            var track = _definition.Tracks[trackIndex];
-            // Note: in shipped reanims an anim_* track can also be a render track (SunFlower's
-            // head lives on track anim_idle). Filter by actual image cels, not by name.
-            if (!HasDrawableCel(track))
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                var track = _definition.Tracks[trackIndex];
+                if (RenderGroupOf(track) != group)
+                    continue;
+                // Note: in shipped reanims an anim_* track can also be a render track (SunFlower's
+                // head lives on track anim_idle). Filter by actual image cels, not by name.
+                if (HasDrawableCel(track))
+                {
+                    _layerTrackOrder.Add(trackIndex);
+                    for (var pass = 0; pass < 2; pass++)
+                    {
+                        var additive = pass == 1;
+                        var layer = new ReanimTrackLayer
+                        {
+                            Name = $"Track_{trackIndex:00}_{(additive ? "Add" : "Norm")}",
+                            OwnerPlayer = this,
+                            TrackIndex = trackIndex,
+                            AdditivePass = additive,
+                            Visible = false,
+                        };
+                        if (additive)
+                            layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                        AddChild(layer);
+                        layer.SetProcess(false);
+                        _trackLayers.Add(layer);
+                    }
+                }
+                // r60-layers: an inline attachment is drawn immediately after its host
+                // track, even when the host track itself has no drawable cel.
+                for (var a = 0; a < _inlineAttachments.Count; a++)
+                {
+                    var attachment = _inlineAttachments[a];
+                    if (attachment.HostTrackIndex == trackIndex)
+                        AppendInlineAttachmentLayers(attachment);
+                }
+            }
+        }
+    }
+
+    /// <summary>Ordered normal/additive leaf layers for one attached reanim, after its host track.</summary>
+    private void AppendInlineAttachmentLayers(InlineReanimAttachment attachment)
+    {
+        var child = attachment.Player;
+        if (child._definition == null)
+            return;
+        for (var childTrackIndex = 0; childTrackIndex < child._definition.Tracks.Count; childTrackIndex++)
+        {
+            var childTrack = child._definition.Tracks[childTrackIndex];
+            if (child.HiddenTracks.Contains(childTrack.Name) || !child.HasDrawableCel(childTrack))
                 continue;
-            _layerTrackOrder.Add(trackIndex);
             for (var pass = 0; pass < 2; pass++)
             {
                 var additive = pass == 1;
                 var layer = new ReanimTrackLayer
                 {
-                    Name = $"Track_{trackIndex:00}_{(additive ? "Add" : "Norm")}",
+                    Name = $"Attach{attachment.HostTrackIndex:00}_Track_{childTrackIndex:00}_{(additive ? "Add" : "Norm")}",
                     OwnerPlayer = this,
-                    TrackIndex = trackIndex,
+                    AttachmentPlayer = child,
+                    TrackIndex = childTrackIndex,
                     AdditivePass = additive,
                     Visible = false,
                 };
@@ -597,7 +876,15 @@ public partial class ReanimPlayer : Node2D
     /// <summary>Keep the inline per-track passes on the owner's current pose.</summary>
     private void SyncAdditivePass()
     {
-        if (!HasExtraAdditiveColor || _definition == null || _animation == null)
+        if (InlineAttached)
+        {
+            // Painted by the host's ordered layers at the attachment track; never draw here.
+            _inlineHost?.QueueRedraw();
+            return;
+        }
+        // r60-layers: inline attachments need ordered leaf layers even without any additive
+        // flash, so the attached tracks can sit between host track 16 and host tracks 18..21.
+        if ((!HasAnyAdditiveColor && _inlineAttachments.Count == 0) || _definition == null || _animation == null)
         {
             SetTrackLayersActive(false);
             return;
@@ -796,6 +1083,10 @@ public partial class ReanimPlayer : Node2D
         LastDrawnPartCount = 0;
         if (_definition == null || _animation == null)
             return;
+        // r60-layers: an inline-attached reanim never draws itself; the host paints its tracks
+        // at the attachment track point through the ordered layer children (or DrawInlineInto).
+        if (InlineAttached)
+            return;
         // While flash is active the ordered child track layers draw both the normal and
         // the additive copy of each track. The owner itself must not draw an extra normal
         // pass underneath them.
@@ -807,29 +1098,79 @@ public partial class ReanimPlayer : Node2D
 
         TextureFilter = TextureFilterEnum.Linear;
         var drawn = 0;
-        for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
         {
-            if (DrawTrackOn(this, trackIndex, additive: false))
-                drawn++;
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(this, trackIndex, additive: false))
+                    drawn++;
+                drawn += DrawInlineAttachmentsOn(this, trackIndex);
+            }
         }
         DrawSetTransformMatrix(Transform2D.Identity);
         LastDrawnPartCount = drawn;
     }
 
+    /// <summary>Single-pass host draw: paint inline attachments attached at this track index.</summary>
+    private int DrawInlineAttachmentsOn(CanvasItem canvas, int hostTrackIndex)
+    {
+        var drawn = 0;
+        for (var i = 0; i < _inlineAttachments.Count; i++)
+        {
+            var attachment = _inlineAttachments[i];
+            if (attachment.HostTrackIndex != hostTrackIndex)
+                continue;
+            drawn += attachment.Player.DrawInlineInto(canvas, _overlayTransform);
+        }
+        return drawn;
+    }
+
+    /// <summary>Draw all visible tracks of this attached reanim directly onto the host canvas.</summary>
+    private int DrawInlineInto(CanvasItem canvas, Transform2D hostOverlay)
+    {
+        if (_definition == null || _animation == null)
+            return 0;
+        var drawn = 0;
+        for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
+        {
+            for (var trackIndex = 0; trackIndex < _definition.Tracks.Count; trackIndex++)
+            {
+                if (RenderGroupOf(_definition.Tracks[trackIndex]) != group)
+                    continue;
+                if (DrawTrackOn(canvas, trackIndex, additive: false, hostOverlay))
+                    drawn++;
+            }
+        }
+        return drawn;
+    }
+
     internal int RenderTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
         DrawTrackOn(layer, trackIndex, additive) ? 1 : 0;
+
+    /// <summary>Draw one track of an inline attachment into the host's ordered leaf layer.</summary>
+    internal int RenderAttachmentTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
+        DrawTrackOn(layer, trackIndex, additive, _inlineHost?.OverlayTransform ?? Transform2D.Identity) ? 1 : 0;
 
     /// <summary>
     /// Draws one track on the given CanvasItem. Normal: original tint/alpha. Additive:
     /// the same transform/alpha but the flat grey Reanimation::mExtraAdditiveColor on a
     /// CanvasItemMaterial(Add), mirroring DrawTrack's immediate second quad.
     /// </summary>
-    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive)
+    private bool DrawTrackOn(CanvasItem canvas, int trackIndex, bool additive, Transform2D? parentOverlay = null)
     {
         if (_definition == null || _animation == null)
             return false;
         var track = _definition.Tracks[trackIndex];
         if (HiddenTracks.Contains(track.Name))
+            return false;
+        var group = RenderGroupOf(track);
+        // Original DrawReanim restores body colours for the base and over-shield groups;
+        // only the shield group uses its own tint / additive / recoil.
+        var tint = EffectiveTintForTrack(track.Name);
+        var extraAdditive = EffectiveAdditiveForTrack(track.Name);
+        if (additive && extraAdditive.R <= 0f && extraAdditive.G <= 0f && extraAdditive.B <= 0f)
             return false;
 
         var (before, after, fraction) = CurrentPair();
@@ -849,9 +1190,10 @@ public partial class ReanimPlayer : Node2D
         if (info == null)
             return false;
 
-        var tint = Tint;
         var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction) * tint.A * Mathf.Clamp(Opacity, 0f, 1f);
         var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
+        // Zombie::DrawReanim: g->mTransX += recoil only around RENDER_GROUP_SHIELD.
+        x += EffectiveOffsetXForTrack(track.Name);
         var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
         var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
         var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
@@ -877,10 +1219,10 @@ public partial class ReanimPlayer : Node2D
         var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
-        canvas.DrawSetTransformMatrix(OverlayTransform * quad);
+        canvas.DrawSetTransformMatrix((parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad);
         var color = additive
-            ? new Color(_extraAdditiveColor.R, _extraAdditiveColor.G, _extraAdditiveColor.B,
-                alpha * _extraAdditiveColor.A)
+            ? new Color(extraAdditive.R, extraAdditive.G, extraAdditive.B,
+                alpha * extraAdditive.A)
             : new Color(tint.R, tint.G, tint.B, alpha);
         canvas.DrawTextureRectRegion(info.Texture, destination, source, color);
         canvas.DrawSetTransformMatrix(Transform2D.Identity);
@@ -891,12 +1233,18 @@ public partial class ReanimPlayer : Node2D
     {
         if (_animation == null)
             return (0, 0, 0f);
-        var count = _animation.FrameCount;
+        var count = EffectiveFrameCount;
+        if (count <= 0)
+            return (_animation.StartFrame, _animation.StartFrame, 0f);
         var local = Mathf.Clamp(_cursor, 0f, count - 0.0001f);
         var offset = Mathf.Min((int)Mathf.Floor(local), count - 1);
         var fraction = Mathf.Clamp(local - offset, 0f, 1f);
-        var before = _animation.StartFrame + offset;
-        var after = Mathf.Min(before + 1, _animation.EndFrame);
+        // Original GetFrameTime: mFrameStart..mFrameStart+mFrameCount-1 (mFrameCount may be
+        // overridden), with the last frame clamped to itself. Never walk past the timeline.
+        var last = Mathf.Min(_animation.StartFrame + count - 1,
+            _definition == null ? _animation.EndFrame : _definition.TimelineFrames - 1);
+        var before = Mathf.Min(_animation.StartFrame + offset, last);
+        var after = Mathf.Min(before + 1, last);
         return (before, after, fraction);
     }
 
@@ -919,6 +1267,7 @@ public partial class ReanimPlayer : Node2D
 internal partial class ReanimTrackLayer : Node2D
 {
     public ReanimPlayer OwnerPlayer = null!;
+    public ReanimPlayer? AttachmentPlayer;
     public int TrackIndex;
     public bool AdditivePass;
 
@@ -930,6 +1279,9 @@ internal partial class ReanimTrackLayer : Node2D
 
     public override void _Draw()
     {
-        OwnerPlayer?.RenderTrackLayer(this, TrackIndex, AdditivePass);
+        if (AttachmentPlayer != null)
+            AttachmentPlayer.RenderAttachmentTrackLayer(this, TrackIndex, AdditivePass);
+        else
+            OwnerPlayer?.RenderTrackLayer(this, TrackIndex, AdditivePass);
     }
 }

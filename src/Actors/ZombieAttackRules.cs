@@ -1,0 +1,109 @@
+using System;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// r60 combat geometry shared by the actor bridge and pure tests. Original EN evidence:
+///   Zombie::Initialize 0x522580 pole-vaulter branch 0x522d1d..0x522d4c stores
+///     mZombieAttackRect = (-29, 0, 70, 115) (0x522d30 -29, 0x522d35 70, 0x522d1d 115);
+///     the wall-nut-bowling-only branch 0x522d24 stores (-229, 0, 270, 115) and is not used.
+///   Zombie::GetZombieAttackRect 0x532140 reads mZombieAttackRect at +0x9c..+0xa8, then for
+///     phase 0xc/0x36 substitutes (-40, 0, 100, 115); offsets by integer mX.
+///   Zombie::FindPlantTarget 0x52e780 calls 0x532140, iterates same-row plants, calls
+///     Plant::GetPlantRect 0x467ef0, computes GetRectOverlap and at 0x52e80f compares eax
+///     with 0x14 (20): cmp eax,0x14; jl skip. So overlap >= 20 is inclusive.
+///   Plant::GetPlantRect normal = [pX+10, pX+70] (local 0x467ef0 / GOTY Plant.cpp:5138-5158).
+/// No actor / legacy / plant / level id is read: only data fields on the definitions.
+/// </summary>
+public static class ZombieAttackRules
+{
+    /// <summary>Ordinary Plant::GetPlantRect horizontal span relative to plant mX.</summary>
+    public const float PlantRectLeft = 10f;
+    public const float PlantRectRight = 70f;
+    /// <summary>Zombie::FindPlantTarget local 0x52e80f `cmp eax,0x14; jl` inclusive bound.</summary>
+    public const float MinPlantOverlap = 20f;
+    public const float DefaultAttackHeight = 115f;
+
+    private static readonly ZombieMeleeRectDefinition DefaultMelee = new();
+
+    /// <summary>Ordinary zombie mZombieRect/mZombieAttackRect data (Football overrides).</summary>
+    public static ZombieMeleeRectDefinition MeleeOf(ActorInstance zombie) =>
+        zombie.Definition.Melee ?? DefaultMelee;
+
+    /// <summary>
+    /// Attack rect (left, width, height) relative to integer mX. A pole-vaulter before its
+    /// jump (still carrying the pole, Vaulted == false) uses the data VaultDefinition
+    /// PRE_VAULT rect (-29,70,115) for ATTACKTYPE_VAULT; after landing Vaulted == true
+    /// selects the ordinary Melee/default rect (50,20,115).
+    /// </summary>
+    public static (float Left, float Width, float Height) GetAttackRect(ActorInstance zombie)
+    {
+        if (zombie.Definition.Vault is { } vault && !zombie.Vaulted)
+            return (vault.PreVaultAttackLeft, vault.PreVaultAttackWidth, vault.PreVaultAttackHeight);
+        var melee = MeleeOf(zombie);
+        return (melee.AttackLeft, melee.AttackWidth, DefaultAttackHeight);
+    }
+
+    /// <summary>Original GetZombieAttackRect horizontal span using mX = truncate(mPosX).</summary>
+    public static (float Left, float Right) GetWorldAttackSpan(ActorInstance zombie)
+    {
+        var (left, width, _) = GetAttackRect(zombie);
+        var mX = MathF.Truncate(zombie.X);
+        return (mX + left, mX + left + width);
+    }
+
+    /// <summary>Signed horizontal GetRectOverlap(attackRect, plantRect) for a plant origin.</summary>
+    public static float PlantOverlap(ActorInstance zombie, float plantX)
+    {
+        var (zLeft, zRight) = GetWorldAttackSpan(zombie);
+        var pX = MathF.Truncate(plantX);
+        var pLeft = pX + PlantRectLeft;
+        var pRight = pX + PlantRectRight;
+        return MathF.Min(zRight, pRight) - MathF.Max(zLeft, pLeft);
+    }
+
+    /// <summary>Original FindPlantTarget's qualifying condition: signed overlap >= 20.</summary>
+    public static bool OverlapsPlantForTarget(ActorInstance zombie, float plantX) =>
+        PlantOverlap(zombie, plantX) >= MinPlantOverlap;
+
+    /// <summary>Original GetZombieRect horizontal span: data bodyLeft/bodyWidth from integer mX.</summary>
+    public static (float Left, float Right) GetWorldBodySpan(ActorInstance zombie)
+    {
+        var melee = MeleeOf(zombie);
+        var mX = MathF.Truncate(zombie.X);
+        return (mX + melee.BodyLeft, mX + melee.BodyLeft + melee.BodyWidth);
+    }
+
+    /// <summary>Pure overlap for a candidate zombie origin/rect against the normal plant rect.</summary>
+    public static float PlantOverlapAt(float zombieX, float plantX, float attackLeft, float attackWidth)
+    {
+        var zLeft = zombieX + attackLeft;
+        return MathF.Min(zLeft + attackWidth, plantX + PlantRectRight) -
+               MathF.Max(zLeft, plantX + PlantRectLeft);
+    }
+
+    /// <summary>
+    /// Plant::FindTargetZombie POLEVAULTER quirk (GOTY 4850-4862): a point-blank plant
+    /// (Potato Mine) skips vault actors in PRE_VAULT or IN_VAULT, and for a post-vault
+    /// pole-vaulter shrinks the plant's attack rect to [attackLeft+inset, attackRight]
+    /// (original mX += 40; mWidth -= 40). Data lives on VaultDefinition.PointBlankAttackInsetLeft.
+    /// </summary>
+    public static bool IsPointBlankExcluded(ActorInstance zombie) =>
+        zombie.Definition.Vault is not null &&
+        (zombie.Phase == ActorPhase.Vaulting || !zombie.Vaulted);
+
+    public static (float Left, float Right) GetPointBlankAttackSpan(ActorInstance zombie,
+        float attackLeft, float attackRight)
+    {
+        if (zombie.Definition.Vault is { PointBlankAttackInsetLeft: > 0f } vault && zombie.Vaulted)
+            attackLeft = MathF.Min(attackRight, attackLeft + vault.PointBlankAttackInsetLeft);
+        return (attackLeft, attackRight);
+    }
+
+    /// <summary>Signed overlap of [attackLeft,attackRight] with GetZombieRect horizontal span.</summary>
+    public static float PointBlankOverlap(ActorInstance zombie, float attackLeft, float attackRight)
+    {
+        var (zLeft, zRight) = GetWorldBodySpan(zombie);
+        return MathF.Min(attackRight, zRight) - MathF.Max(attackLeft, zLeft);
+    }
+}

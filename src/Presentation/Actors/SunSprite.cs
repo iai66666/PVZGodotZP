@@ -34,9 +34,11 @@ public partial class SunSprite : Node2D
     }
 
     /// <summary>
-    /// Coin::Update + Coin::GetColor: normal sun uses mScale directly; collected sun uses
-    /// clamp(collectionDistance*0.05,0.5,1)*GetSunScale (1) and alpha clamp(dist*0.035,0.35,1).
-    /// FadeTicks uses the final 15-tick linear alpha fade (mFadeCount 15..0).
+    /// Coin::Update + Coin::GetColor: a standing sun uses mScale directly (SunToken.Scale already
+    /// carries its value curve: produced coins grow .4*S(value) → S(value), sky/static suns hold
+    /// S(value)); a collected sun uses clamp(collectionDistance*0.05,0.5,1)*GetSunScale, where
+    /// GetSunScale is now SunCoinRules.SunScaleForValue(sun.Value) (15→.5, 25→1, 50→2, 123→4.92).
+    /// Alpha is clamp(dist*0.035,0.35,1); FadeTicks uses the final 15-tick linear alpha fade.
     /// </summary>
     public void Apply(in SunToken sun, Vector2 collectTarget)
     {
@@ -45,7 +47,7 @@ public partial class SunSprite : Node2D
         Position = new Vector2(sun.X, sun.Y);
         var distance = Position.DistanceTo(collectTarget);
         var scale = sun.Collected
-            ? Mathf.Clamp(distance * SunCoinRules.CollectScaleFactor, SunCoinRules.CollectScaleMin, 1f)
+            ? SunCoinRules.CollectedScaleForValue(sun.Value, distance)
             : Mathf.Max(0.01f, sun.Scale);
         var alpha = sun.Collected
             ? Mathf.Clamp(distance * SunCoinRules.CollectAlphaFactor, SunCoinRules.CollectAlphaMin, 1f)

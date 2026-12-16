@@ -155,8 +155,8 @@ public partial class ChomperR41Probe : Node2D
             c.GetString("biteCue", string.Empty) == "bigchomp" &&
             c.GetIntList("biteResistantLegacyIndices").SequenceEqual(new[] { 23, 32, 25 }) &&
             c.GetInt("biteResistantDamage", -1) == 40 && c.GetString("biteResistantCue", string.Empty) == "splat");
-        Check("P_07 source shadow is actor-local (-21,60): source (-21,57) + (rowY-actorY)=+3",
-            Near(chomper.Shadow!.OffsetX, -21f) && Near(chomper.Shadow.OffsetY, 60f) &&
+        Check("P_07 source shadow parameter is actor-local (-21,57) relative to original mY=rowY (r60: no +3 origin correction, height offset 0)",
+            Near(chomper.Shadow!.OffsetX, -21f) && Near(chomper.Shadow.OffsetY, 57f) &&
             Near(chomper.Shadow.ScaleX, 1f) && Near(chomper.Shadow.ScaleY, 1f));
         var clip = _library.LoadDefinition("Chomper");
         var map = clip.Animations.ToDictionary(a => a.Name, a => (a.StartFrame, a.FrameCount), StringComparer.OrdinalIgnoreCase);
@@ -194,7 +194,8 @@ public partial class ChomperR41Probe : Node2D
     private void RunSwallowTimeline()
     {
         var world = NewWorld("SwallowWorld");
-        var plantHandle = Spawn(world, "P_07", 200f, 277f, 2, true);
+        // r60: live plants use original mY=rowY=280 for row 2 (no rowY-3 origin).
+        var plantHandle = Spawn(world, "P_07", 200f, 280f, 2, true);
         var zombieHandle = Spawn(world, "Z_01", 240f, 240f, 2, false);
         var plant = ActorOf<PlantActor>(world, plantHandle);
         var zombie = ActorOf<ZombieActor>(world, zombieHandle);
@@ -205,16 +206,16 @@ public partial class ChomperR41Probe : Node2D
             sprite.BodyDefinition?.Name == "Chomper" && body.CurrentAnimation?.Name == "anim_idle" &&
             plant.State.State == MeleeConsumeComponent.StateReady && plant.State.StateTimer == 0);
 
-        // Shadow: actor origin is rowY-3 (277), original mY=rowY (280). Source top-left is
-        // (mX-21, mY+57); actor-local must be (-21, +60); world top-left = (179, 337).
+        // r60: actor root is original mY=rowY (280). Source DrawShadow parameter is
+        // (mX-21, mY+57); scale 1 => top-left = parameter; actor-local (-21,+57); world (179,337).
         Check("P_07 real Sprite: shadow child exists, 86x36 texture, before Body in draw order, visible",
             shadow is not null && shadow.Texture is not null && shadow.Texture.GetWidth() == 86 &&
             shadow.Texture.GetHeight() == 36 && shadow.GetIndex() < body.GetIndex() && shadow.Visible);
-        Check("P_07 shadow actor-local Position=(-21,60), Sprite offset=(0,0) scale=(1,1)",
-            shadow is not null && Near(shadow.Position, new Vector2(-21f, 60f)) &&
+        Check("P_07 shadow actor-local source parameter=(-21,57), Sprite offset=(0,0) scale=(1,1)",
+            shadow is not null && Near(shadow.Position, new Vector2(-21f, 57f)) &&
             Near(sprite.Position, Vector2.Zero) && Near(sprite.Scale, Vector2.One));
-        Check("P_07 shadow world top-left = (179,337) = (mX-21, mY+57) with actor (200,277)=mY 280-3",
-            shadow is not null && Near(plant.GlobalPosition, new Vector2(200f, 277f)) &&
+        Check("P_07 shadow world top-left = (179,337) = (mX-21, rowY+57) with actor root (200,280)=original mY=rowY",
+            shadow is not null && Near(plant.GlobalPosition, new Vector2(200f, 280f)) &&
             Near(shadow.GlobalPosition, new Vector2(179f, 337f)));
         Check("P_07 has no reanim offset that could shift shadow relative to body",
             chomperReanimOffsetIsZero());

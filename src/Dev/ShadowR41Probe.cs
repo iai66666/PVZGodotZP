@@ -13,16 +13,16 @@ using PVZGodotZP.Presentation.Reanim;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r41 plant shadow anchor probe (real LevelAssets + ActorCatalog + Actor.Spawn).
-/// Pixel ruling from the original EN 1.0.0.1051 running capture: FUN_005127C0 is
-/// TOP-LEFT anchored at scale 1. Original Plant::DrawShadow passes offsets relative
-/// to (mX,mY); Godot plants spawn at rowY-3 while original mY=rowY, so actor-local
-/// top-left = source offset + (0,+3): generic (-3,54), Chomper (-21,60). Body
-/// scale/offset (P_05 0.8 at +12,+12) is inverse-compensated and animations never
-/// move the sibling ActorShadow. No production plant/level ids are consulted.
-/// r56: expectations now use the full data-driven Plant::DrawShadow table (night cel,
-/// Puff .5, Fume 1.3, Sun small/growing/big stage multiplier) instead of the old
-/// r41 eight-plant snapshot. NightShadowR56Probe covers the StageIsNight + render path.
+/// r60 plant shadow anchor probe (real LevelAssets + ActorCatalog + Actor.Spawn).
+/// Original Plant::DrawShadow passes (mX+dx, mY+PlantDrawHeightOffset+dy) with original
+/// mY=rowY to PvzpDrawImageCelCenterScaledF. At scale 1 the drawn top-left is the
+/// parameter; for every other scale the unscaled 86x36 cel centre stays fixed at
+/// param+(43,18), so top-left=param+(43,18)*(1-scale). Actor-local parameters:
+/// generic (-3,51), Chomper (-21,57), Puff (-3,42+5=47), Fume (-3,47), Sun (-3,42),
+/// Scaredy (-9,55-14=41). r41/r56 expectations with rowY-3 (+3Y) or top-left scaling
+/// were wrong and are replaced here by the source formula. Body scale/offset
+/// (P_05 0.8 at +12,+12) is inverse-compensated and animations never move the sibling
+/// ActorShadow. No production plant/level ids are consulted by game code.
 ///
 /// Run checks:
 ///   Godot_v4.8-stable_mono_win64_console.exe --headless --path . res://src/Dev/ShadowR41Probe.tscn
@@ -171,25 +171,30 @@ public partial class ShadowR41Probe : Node2D
 
             var effectiveOrigin = EffectiveTopLeft(sprite, shadow);
             var effectiveScale = EffectiveScale(sprite, shadow);
-            var expectedOrigin = new Vector2(spec.OffsetX, spec.OffsetY);
             var stageFactor = spec.ScaleFactorFor(actor.State.State, body.SourceAnimTime);
             var expectedScale = new Vector2(spec.ScaleX, spec.ScaleY) * stageFactor;
-            Check($"{id} sprite.Position+Scale*shadow.Position == spec.Offset {V(expectedOrigin)} and effective scale {V(expectedScale)} (stage x{stageFactor:0.###})",
+            // Independent source oracle PvzpDrawImageCelCenterScaledF (86x36 cel, c=43,18):
+            // the unscaled cel centre stays at param+c and top-left = param + c*(1-scale).
+            var expectedOrigin = new Vector2(spec.OffsetX + 43f * (1f - expectedScale.X),
+                spec.OffsetY + 18f * (1f - expectedScale.Y));
+            Check($"{id} sprite.Position+Scale*shadow.Position == source centre-scaled top-left {V(expectedOrigin)} (param=({spec.OffsetX},{spec.OffsetY}), scale {V(expectedScale)}, stage x{stageFactor:0.###})",
                 Near(effectiveOrigin, expectedOrigin) && Near(effectiveScale, expectedScale),
                 $"spritePos={V(sprite.Position)} spriteScale={V(sprite.Scale)} shadowPos={V(shadow.Position)} shadowScale={V(shadow.ShadowScale)} effectivePos={V(effectiveOrigin)} effectiveScale={V(effectiveScale)}");
 
-            // Data contract: source Plant::DrawShadow special offsets + the rowY-3 plant origin correction.
+            // Data contract: source DrawShadow parameter relative to original mY=rowY, with
+            // PlantDrawHeightOffset included: Puff -3,42+5=47; Fume -3,47; Sun -3,42;
+            // Scaredy -9,55-14=41; Chomper -21,57; generic -3,51.
             var sourceExpected = id switch
             {
-                "CHOMPER" => new Vector2(-21f, 60f),
-                "SUN_SHROOM" => new Vector2(-3f, 45f),
-                "PUFF_SHROOM" => new Vector2(-3f, 45f),
-                "FUME_SHROOM" => new Vector2(-3f, 50f),
-                "SCAREDY_SHROOM" => new Vector2(-9f, 58f),
-                _ => new Vector2(-3f, 54f),
+                "CHOMPER" => new Vector2(-21f, 57f),
+                "SUN_SHROOM" => new Vector2(-3f, 42f),
+                "PUFF_SHROOM" => new Vector2(-3f, 47f),
+                "FUME_SHROOM" => new Vector2(-3f, 47f),
+                "SCAREDY_SHROOM" => new Vector2(-9f, 41f),
+                _ => new Vector2(-3f, 51f),
             };
-            Check($"{id} actor-local top-left is source+origin(+3Y): expected {V(sourceExpected)}",
-                Near(expectedOrigin, sourceExpected),
+            Check($"{id} actor-local source DrawShadow parameter (relative to mY=rowY, height offset included): expected {V(sourceExpected)}",
+                Near(new Vector2(spec.OffsetX, spec.OffsetY), sourceExpected),
                 $"spec=({spec.OffsetX},{spec.OffsetY}) expected={V(sourceExpected)}");
 
             // The baked ellipse's actor-space rect from the real texture pixels must follow the anchor.
@@ -249,22 +254,22 @@ public partial class ShadowR41Probe : Node2D
             if (id == "PEASHOOTER")
             {
                 sawPea = true;
-                Check("P_01 Peashooter generic source (-3,51) -> actor-local top-left (-3,54); alpha (9,58)-(72,85)",
-                    Near(baselinePos, new Vector2(-3f, 54f)) && Near(alphaOrigin, new Vector2(9f, 58f)) && Near(alphaEnd, new Vector2(73f, 86f)),
+                Check("P_01 Peashooter generic source param (-3,51) scale1 -> alpha (9,55)-(73,83)",
+                    Near(baselinePos, new Vector2(-3f, 51f)) && Near(alphaOrigin, new Vector2(9f, 55f)) && Near(alphaEnd, new Vector2(73f, 83f)),
                     $"topLeft={V(baselinePos)} alpha={V(alphaOrigin)}..{V(alphaEnd)}");
             }
             else if (id == "SUNFLOWER")
             {
                 sawSunflower = true;
-                Check("P_02 Sunflower generic source (-3,51) -> actor-local top-left (-3,54); original row1 actor Y=rowY-3 => world Y=231 at rowY=180",
-                    Near(baselinePos, new Vector2(-3f, 54f)) && Near(alphaOrigin, new Vector2(9f, 58f)) && Near(alphaEnd, new Vector2(73f, 86f)),
+                Check("P_02 Sunflower generic source param (-3,51) scale1 at original actor Y=rowY=180 => world shadow top-left (37,231)",
+                    Near(baselinePos, new Vector2(-3f, 51f)) && Near(alphaOrigin, new Vector2(9f, 55f)) && Near(alphaEnd, new Vector2(73f, 83f)),
                     $"topLeft={V(baselinePos)} alpha={V(alphaOrigin)}..{V(alphaEnd)} worldTopLeftAt(40,177)={V(new Vector2(40f, 177f) + baselinePos)} alphaBottom={177f + alphaEnd.Y - 1f}");
             }
             else if (id == "CHOMPER")
             {
                 sawChomper = true;
-                Check("P_07 Chomper special source (-21,57) -> actor-local top-left (-21,60), 1:1 scale; not centred",
-                    Near(baselinePos, new Vector2(-21f, 60f)) && Near(baselineScale, Vector2.One) && Near(alphaOrigin, new Vector2(-9f, 64f)),
+                Check("P_07 Chomper special source parameter (-21,57), 1:1 scale -> alpha (-9,61)-(55,89)",
+                    Near(baselinePos, new Vector2(-21f, 57f)) && Near(baselineScale, Vector2.One) && Near(alphaOrigin, new Vector2(-9f, 61f)),
                     $"topLeft={V(baselinePos)} alpha={V(alphaOrigin)}..{V(alphaEnd)}");
             }
             else if (id == "POTATO_MINE")
@@ -272,10 +277,10 @@ public partial class ShadowR41Probe : Node2D
                 sawMine = true;
                 var expectedNodePos = new Vector2((spec.OffsetX - sprite.Position.X) / sprite.Scale.X,
                     (spec.OffsetY - sprite.Position.Y) / sprite.Scale.Y);
-                Check("P_05 PotatoMine body .8 at (+12,+12) inverse-compensated: actor-local top-left (-3,54), effective scale 1.0",
+                Check("P_05 PotatoMine body .8 at (+12,+12) inverse-compensated: actor-local source param (-3,51) == drawn top-left, effective scale 1.0",
                     Near(sprite.Position, new Vector2(12f, 12f)) && Near(sprite.Scale, new Vector2(0.8f, 0.8f)) &&
                     Near(shadow.Position, expectedNodePos) && Near(shadow.ShadowScale, new Vector2(1.25f, 1.25f)) &&
-                    Near(baselinePos, new Vector2(-3f, 54f)) && Near(baselineScale, Vector2.One),
+                    Near(baselinePos, new Vector2(-3f, 51f)) && Near(baselineScale, Vector2.One),
                     $"spritePos={V(sprite.Position)} spriteScale={V(sprite.Scale)} shadowPos={V(shadow.Position)} ShadowScale={V(shadow.ShadowScale)} effectivePos={V(baselinePos)} effectiveScale={V(baselineScale)}");
             }
         }
@@ -297,8 +302,8 @@ public partial class ShadowR41Probe : Node2D
             Size = new Vector2(800f, 600f),
             ZIndex = -100,
         });
-        AddLabel("r41 plant shadows — TOP-LEFT anchor = source (mX+dx, mY+dy) + Godot plant origin (+0,+3)", new Vector2(18f, 18f), 17);
-        AddLabel("Chomper (-21,57) -> actor-local (-21,60)   |   PotatoMine (-3,51) -> (-3,54) with body 0.8/+12 inverse compensation", new Vector2(18f, 44f), 14);
+        AddLabel("r60 plant shadows — parameter = source (mX+dx, mY+PlantDrawHeightOffset+dy), original mY=rowY = actor root", new Vector2(18f, 18f), 17);
+        AddLabel("Scale 1: top-left=param.  Scale!=1: centre=param+(43,18), top-left=param+(43,18)*(1-scale).", new Vector2(18f, 44f), 14);
 
         // Each named stage entry uses the real Actor.Spawn path with the real catalog order.
         var stage = new (string LegacyId, float X, float Y)[]

@@ -27,7 +27,7 @@ public class ChomperR52Tests
         Assert.Equal(60f, c.GetFloat("bitingExtraRange", -1f), 3);
         Assert.Equal(60f, c.GetFloat("eatingExtraRange", -1f), 3);
         Assert.Equal(-21f, chomper.Shadow!.OffsetX, 3);
-        Assert.Equal(60f, chomper.Shadow.OffsetY, 3); // static original source (-21,57) + rowY-3 actor origin
+        Assert.Equal(57f, chomper.Shadow.OffsetY, 3); // r60: raw source parameter (-21,57) relative to original mY=rowY (height 0)
     }
 
     [Fact]

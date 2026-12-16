@@ -114,7 +114,11 @@ public readonly record struct ExplosionSpec(
     int LegacyRadiusColumns = 0,
     int LegacyRadiusRows = 0,
     /// <summary>DamageFlags forwarded to ApplyAreaDamage. Burn = original burn=true (ApplyBurn).</summary>
-    DamageFlags Flags = DamageFlags.None);
+    DamageFlags Flags = DamageFlags.None,
+    /// <summary>Original Plant::GetDamageRangeFlags passed to KillAllZombiesInRadius
+    /// (Cherry/Doom 127, Potato Mine 77, Explode-o-nut 33). Default 127 = legacy all.
+    /// Data-driven through the component's damageRangeFlags param.</summary>
+    DamageRangeFlags RangeFlags = DamageRangeFlags.All);
 
 public readonly record struct ChompRequest(
     long ActorHandle,

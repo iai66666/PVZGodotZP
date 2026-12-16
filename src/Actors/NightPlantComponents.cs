@@ -325,6 +325,7 @@ public sealed class DoomBlastComponent : IActorComponent
     private readonly float _centerOffsetY;
     private readonly int _damage;
     private readonly bool _burn;
+    private readonly DamageRangeFlags _rangeFlags;
     private readonly string _fuseCue;
     private readonly string _detonationCue;
     private readonly string _particle;
@@ -342,6 +343,8 @@ public sealed class DoomBlastComponent : IActorComponent
         _centerOffsetY = definition.GetFloat("centerOffsetY", 40f);
         _damage = definition.GetInt("damage", 1800);
         _burn = definition.GetBool("burn", true);
+        // Original Plant::GetDamageRangeFlags(DOOMSHROOM) = 127 (includes OffGround bit4).
+        _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", (int)DamageRangeFlags.All);
         _fuseCue = definition.GetString("fuseCue", "reverse_explosion");
         _detonationCue = definition.GetString("detonationCue", "doomshroom");
         _particle = definition.GetString("detonationParticle", "doom");
@@ -398,7 +401,8 @@ public sealed class DoomBlastComponent : IActorComponent
         // Board::KillAllZombiesInRadius(mRow,aPosX,aPosY,250,3,burn=true,127). The bridge burns
         // through ApplyBurn; charmed zombies are excluded (EffectedByDamage flags 127 lack ONLY_MINDCONTROLLED).
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
-            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None);
+            actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None,
+            _rangeFlags);
         context.Host.ExplosionRequest(actor, in spec);
         // KillAllPlantsNearDoom: every living plant in the same cell (including this shroom).
         context.Host.KillPlantsInCellRequest(actor, actor.X, actor.Row);

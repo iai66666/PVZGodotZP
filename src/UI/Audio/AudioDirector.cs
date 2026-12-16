@@ -4,6 +4,7 @@ using System.IO;
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
+using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.UI.Audio;
@@ -829,6 +830,30 @@ public partial class AudioDirector : Node
     public double MusicPositionSeconds => _music?.GetPlaybackPosition() ?? 0d;
     public int LoadedCueCount => Cues.Count;
 
+    // r60 observability for the data-selected layered burst (AudioDirector log + independent probes).
+    /// <summary>0 = single-stream track, 1 = day scheme1 (melody+drums+hihats), 2 = night MOONGRAINS scheme2.</summary>
+    public int ActiveMusicScheme => _activeTune?.Scheme ?? 0;
+    public int BurstStateCode => _activeTune?.Scheme == 2 && _nightBurst != null ? _nightBurst.State : _burst.State;
+    public int BurstCounter => _activeTune?.Scheme == 2 && _nightBurst != null ? _nightBurst.Counter : _burst.Counter;
+    public int DrumsStateCode => _nightBurst?.DrumsState ?? -1;
+    public int DrumsCounter => _nightBurst?.DrumsCounter ?? 0;
+    public int DrumsJumpOrder => _nightBurst?.DrumsJumpOrder ?? -1;
+    public int BurstMainOrder => _lastNightMainOrder;
+    public int BurstQueuedOrder => _nightBurst?.QueuedMainOrder ?? -1;
+    /// <summary>Last JumpToOrder issued by scheme2 (persists across ticks so frame-sampled probes can observe it).</summary>
+    public int LastDrumsJumpOrder => _lastDrumsJumpOrder;
+    public int LastDrumsJumpMainOrder => _lastDrumsJumpMainOrder;
+    public int BurstHugeTicks => _nightBurst?.HugeTicks ?? 0;
+    /// <summary>Scheme2 melody multiplier (1 -> 0). Scheme1 melody stays at 1.</summary>
+    public float BurstMainGain => _activeTune?.Scheme == 2 ? _lastMainGain : 1f;
+    /// <summary>Scheme2 drums multiplier (0 -> 1 -> 0); scheme1 keeps the existing day drums volume.</summary>
+    public float BurstDrumsGain => _activeTune?.Scheme == 2 ? _lastDrumsGain : _burst.DrumsVolume;
+    public float MusicPlayerVolumeDb => _music?.VolumeDb ?? SilentDb;
+    public float MusicLayerVolumeDb(string layer) =>
+        _layers.TryGetValue(layer, out var player) && GodotObject.IsInstanceValid(player) ? player.VolumeDb : SilentDb;
+    public double MusicLayerPositionSeconds(string layer) =>
+        _layers.TryGetValue(layer, out var player) && GodotObject.IsInstanceValid(player) ? player.GetPlaybackPosition() : 0d;
+
     // r44 observability: the outcome of the most recent Foley request (diagnostics/probe).
     public string LastFoleyCue { get; private set; } = string.Empty;
     public string LastFoleyFile { get; private set; } = string.Empty;
@@ -866,8 +891,6 @@ public partial class AudioDirector : Node
     private readonly HashSet<string> _missingSfxWarned = new(StringComparer.OrdinalIgnoreCase);
     private static readonly bool AudioVerbose = OS.GetEnvironment("PVZ_AUDIO_DEBUG") == "1";
     private static readonly bool AllowFullMixFallback = OS.GetEnvironment("PVZ_ALLOW_FULLMIX_FALLBACK") == "1";
-    private static readonly string[] DayLayerNames = { "melody", "drums", "hihats" };
-    private static readonly string[] NightLayerNames = { "melody", "drums" };
     // 32-row marks of the original mainmusic day tune, measured from the MO3
     // (work/pvz_research/audio-music-layers/bgm_layers.json). The original
     // Music::UpdateMusicBurst switches the drums on a tracker order change; these
@@ -890,6 +913,16 @@ public partial class AudioDirector : Node
         179.345125, 181.429116, 183.518912, 185.602902, 187.686893,
     };
     private readonly Burst _burst = new();
+    // r60: selected per-tune scheme + scheme2 (night MOONGRAINS) state. Scheme selection comes
+    // only from embedded music_schemes.json (MusicSchemeCatalog); no level-id special cases.
+    private PVZGodotZP.Data.MusicTuneScheme? _activeTune;
+    private MusicBurstScheme2? _nightBurst;
+    private bool _nightVolumesEngaged;
+    private int _lastNightMainOrder = -1;
+    private int _lastDrumsJumpOrder = -1;
+    private int _lastDrumsJumpMainOrder = -1;
+    private float _lastMainGain = 1f;
+    private float _lastDrumsGain;
     // Non-Foley cue approximations keep the historical private Godot RNG (other cues stay
     // untouched by r44). Foley rows NEVER use this generator: they consume the shared
     // board Mt19937 through PlayCueWithBoardRandom.
@@ -969,11 +1002,14 @@ public partial class AudioDirector : Node
     {
         // Level tracks carry burst layers; route the generic entry (used by the
         // LevelAudioBridge) through the layered setup unless the caller supplied a stream.
-        if (state.Stream == null && state.Path == null && state.Layers.Count == 0 &&
-            (state.Track.Equals("mainmusic", StringComparison.OrdinalIgnoreCase) ||
-             state.Track.Equals("nightmusic", StringComparison.OrdinalIgnoreCase)))
+        // r60: routing comes from the music_schemes.json catalog (no hard-coded track list).
+        var routeTune = state.Stream == null && state.Path == null && state.Layers.Count == 0 &&
+                        !state.Track.EndsWith("_layers", StringComparison.OrdinalIgnoreCase)
+            ? MusicSchemeCatalog.FindByTrack(state.Track)
+            : null;
+        if (routeTune != null)
         {
-            PlayLevelMusicTrack(state.Track, state.LoopOffsetSeconds, state.VolumeDb, state.FadeSeconds);
+            PlayLevelMusicTrack(routeTune.Track, state.LoopOffsetSeconds, state.VolumeDb, state.FadeSeconds);
             return;
         }
 
@@ -1015,6 +1051,18 @@ public partial class AudioDirector : Node
         _music.StreamPaused = _musicPaused;
         FadeTo(_music, Mathf.DbToLinear(state.VolumeDb), state.FadeSeconds);
         _state = state;
+        // Only AudioDirector's own layered state id (<tune>_layers) owns a burst machine; a
+        // single-stream/full-mix fallback (no layers) must keep its historical no-burst behavior.
+        _activeTune = state.Track.EndsWith("_layers", StringComparison.OrdinalIgnoreCase)
+            ? MusicSchemeCatalog.FindByTrack(state.Track) : null;
+        _nightBurst = _activeTune is { Scheme: 2, Burst: not null } nightTune
+            ? new MusicBurstScheme2(nightTune.Burst) : null;
+        _nightVolumesEngaged = false;
+        _lastNightMainOrder = -1;
+        _lastDrumsJumpOrder = -1;
+        _lastDrumsJumpMainOrder = -1;
+        _lastMainGain = 1f;
+        _lastDrumsGain = 0f;
         StartLayers(state);
         _burst.Reset();
     }
@@ -1062,6 +1110,9 @@ public partial class AudioDirector : Node
         _layers.Clear();
         _state = null;
         _burst.Reset();
+        _activeTune = null;
+        _nightBurst = null;
+        _nightVolumesEngaged = false;
     }
 
     /// <summary>
@@ -1116,11 +1167,15 @@ public partial class AudioDirector : Node
     public void TickMusicBurst(int zombiesOnScreen, int ticks, bool paused, bool hugeWave = false)
     {
         if (paused || ticks <= 0) return;
-        // Music::UpdateMusicBurst only applies to the layered day/night tunes. Loonboon,
-        // Conveyer, Crazy Dave and other single-stream tracks have no drums/hihat stems,
-        // so never run the daytime burst state machine for them.
-        if (_state == null || !_state.Track.EndsWith("_layers", StringComparison.OrdinalIgnoreCase))
+        // Only tunes listed in music_schemes.json own a burst state machine. Single-stream
+        // tracks (loonboon, conveyer, crazy_dave, menu, ...) resolve to no tune and never tick here.
+        if (_state == null || _activeTune == null) return;
+        if (_activeTune.Scheme == 2)
+        {
+            TickNightMusicBurst(_activeTune, zombiesOnScreen, ticks, hugeWave);
             return;
+        }
+        if (_activeTune.Scheme != 1) return;
         if (hugeWave) _burst.TriggerHuge();
         var position = _music is { Playing: true } ? _music.GetPlaybackPosition() : 0d;
         var markIndex = BurstMarkIndex(_state?.Track, position);
@@ -1132,6 +1187,92 @@ public partial class AudioDirector : Node
                      $"pos={position:F2} mark={markIndex} drums={_burst.DrumsVolume:F2} hihats={_burst.HihatVolume:F2}");
         SetLayerVolume("drums", _burst.DrumsVolume, 0f);
         SetLayerVolume("hihats", _burst.HihatVolume, 0f);
+    }
+
+    /// <summary>
+    /// r60 scheme2 (night MOONGRAINS): drives the pure MusicBurstScheme2 state machine from
+    /// the catalogued timings, derives the main instance's tracker order from the real
+    /// playback clock, applies the two linear song-volume multipliers and issues the
+    /// JumpToOrder seek on the drums instance. Day scheme1 never enters this method.
+    /// </summary>
+    private void TickNightMusicBurst(MusicTuneScheme tune, int zombiesOnScreen, int ticks, bool hugeWave)
+    {
+        if (_nightBurst == null || tune.MainOrder == null) return;
+        if (hugeWave) _nightBurst.TriggerHuge();
+        var position = _music is { Playing: true } ? _music.GetPlaybackPosition() : 0d;
+        var mainOrder = tune.MainOrder.ResolveOrder(position);
+        _lastNightMainOrder = mainOrder;
+        var prevState = _nightBurst.State;
+        var prevDrumsState = _nightBurst.DrumsState;
+        var prevQueued = _nightBurst.QueuedMainOrder;
+        var jumpOrder = -1;
+        for (var i = 0; i < ticks; i++)
+        {
+            _nightBurst.Tick(zombiesOnScreen, mainOrder);
+            if (_nightBurst.DrumsJumpOrder >= 0) jumpOrder = _nightBurst.DrumsJumpOrder;
+        }
+        if (jumpOrder >= 0)
+        {
+            _lastDrumsJumpOrder = jumpOrder;
+            _lastDrumsJumpMainOrder = mainOrder;
+        }
+        var idle = prevState == MusicBurstScheme2.BurstOff && _nightBurst.State == MusicBurstScheme2.BurstOff && !_nightVolumesEngaged;
+        if (!idle)
+        {
+            ApplyNightBurstVolumes(tune, jumpOrder);
+            // After FINISHING both multipliers are already at their idle values (main 1, drums 0).
+            // Drop control so ordinary fades/ducking work again until the next burst trigger.
+            if (_nightBurst.State == MusicBurstScheme2.BurstOff) _nightVolumesEngaged = false;
+        }
+        else
+        {
+            _lastMainGain = 1f;
+            _lastDrumsGain = 0f;
+        }
+        if (AudioVerbose && (prevState != _nightBurst.State || prevDrumsState != _nightBurst.DrumsState ||
+            prevQueued != _nightBurst.QueuedMainOrder || jumpOrder >= 0))
+        {
+            GD.Print($"[AUDIO] burst scheme=2 {prevState}->{_nightBurst.State} drums:{prevDrumsState}->{_nightBurst.DrumsState} " +
+                     $"z={zombiesOnScreen} mainOrder={mainOrder} pos={position:F3} counter={_nightBurst.Counter} drumsCounter={_nightBurst.DrumsCounter} " +
+                     $"queued={_nightBurst.QueuedMainOrder} jumpOrder={(jumpOrder >= 0 ? jumpOrder : _nightBurst.DrumsJumpOrder)} " +
+                     $"mainGain={_lastMainGain:F4} drumsGain={_lastDrumsGain:F4} " +
+                     $"mainDb={MusicPlayerVolumeDb:F2} drumsDb={MusicLayerVolumeDb("drums"):F2}");
+        }
+    }
+
+    private void ApplyNightBurstVolumes(MusicTuneScheme tune, int jumpOrder)
+    {
+        if (_state == null || _nightBurst == null) return;
+        var baseLinear = Mathf.DbToLinear(_state.VolumeDb);
+        if (!_nightVolumesEngaged)
+        {
+            // The burst owns both song volumes; cancel the incoming 0.5s start fade for melody only here.
+            if (_music != null) _fades.Remove(_music);
+            _nightVolumesEngaged = true;
+        }
+        var mainGain = Math.Clamp(_nightBurst.MainVolume, 0f, 1f);
+        var drumsGain = Math.Clamp(_nightBurst.DrumsVolume, 0f, 1f);
+        _lastMainGain = mainGain;
+        _lastDrumsGain = drumsGain;
+        if (_music != null && GodotObject.IsInstanceValid(_music))
+            _music.VolumeDb = LinearToDb(baseLinear * mainGain);
+        var drumsStem = tune.Stems.FirstOrDefault(s => s.OrderJump != null);
+        if (drumsStem == null || !_layers.TryGetValue(drumsStem.Name, out var drums) || !GodotObject.IsInstanceValid(drums))
+            return;
+        _fades.Remove(drums);
+        if (jumpOrder >= 0 && drumsStem.OrderJump != null)
+        {
+            var offset = drumsStem.OrderJump.OffsetOfOrderSeconds(jumpOrder);
+            if (offset >= 0d)
+            {
+                var before = drums.GetPlaybackPosition();
+                drums.Seek((float)offset);
+                if (AudioVerbose)
+                    GD.Print($"[AUDIO] night drums JumpToOrder {jumpOrder} seek={offset:F3}s " +
+                             $"posAfter={drums.GetPlaybackPosition():F3}s was={before:F3}s loopOffset={drumsStem.OrderJump.LoopOffsetSeconds:F3}s");
+            }
+        }
+        drums.VolumeDb = LinearToDb(baseLinear * drumsGain);
     }
 
     /// <summary>GodotObject.Call-friendly bridge for one-shot music requests (LevelAudioBridge).</summary>
@@ -1158,53 +1299,58 @@ public partial class AudioDirector : Node
     public void PlayLevelMusicTrack(string track, double loopOffsetSeconds, float volumeDb,
                                     float fadeSeconds, string? assetRoot = null, bool layered = true)
     {
-        if (layered && IsLayeredLevelTrack(track))
+        var tune = MusicSchemeCatalog.FindByTrack(track);
+        if (layered && tune != null)
         {
-            var night = track.Contains("night", StringComparison.OrdinalIgnoreCase);
-            var layerDir = FindLayerDirectory(night, assetRoot);
-            var names = night ? NightLayerNames : DayLayerNames;
+            var layerDir = FindLayerDirectory(tune.LayerDirectory, tune.MainFile, assetRoot);
             var missing = new List<string>();
             AudioStream? baseStream = null;
             if (layerDir == null)
             {
-                missing.Add("sounds/" + (night ? "bgm_layers_night" : "bgm_layers"));
+                missing.Add("sounds/" + tune.LayerDirectory);
             }
             else
             {
-                var basePath = Path.Combine(layerDir, "melody.ogg");
+                var basePath = Path.Combine(layerDir, tune.MainFile);
                 baseStream = File.Exists(basePath) ? LoadStream(basePath) : null;
-                if (baseStream == null) missing.Add("melody.ogg");
-                foreach (var name in names)
-                    if (!File.Exists(Path.Combine(layerDir, name + ".ogg"))) missing.Add(name + ".ogg");
+                if (baseStream == null) missing.Add(tune.MainFile);
+                foreach (var stem in tune.Stems)
+                    if (!File.Exists(Path.Combine(layerDir, stem.File))) missing.Add(stem.File);
             }
             if (missing.Count > 0 || baseStream == null)
             {
                 var roots = string.Join(" | ", LayerRoots(assetRoot));
-                GD.PushError($"[AUDIO] layered level music missing: track={track} missing=[{string.Join(",", missing)}] " +
-                             $"roots=[{roots}]; refusing full-mix fallback (full mix starts drums at 0:00)");
+                GD.PushError($"[AUDIO] layered level music missing: track={tune.Track} scheme={tune.Scheme} " +
+                             $"missing=[{string.Join(",", missing)}] roots=[{roots}]; refusing full-mix fallback");
                 if (AllowFullMixFallback)
                 {
-                    GD.PushWarning($"[AUDIO] PVZ_ALLOW_FULLMIX_FALLBACK=1: explicit full-mix fallback for {track}");
-                    PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
+                    GD.PushWarning($"[AUDIO] PVZ_ALLOW_FULLMIX_FALLBACK=1: explicit full-mix fallback for {tune.Track}");
+                    PlayLevelMusic(tune.Track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
                 }
                 return;
             }
 
-            var layers = new List<MusicLayerState>();
-            foreach (var name in names)
+            if (tune.Scheme == 2 && tune.MainOrder != null &&
+                Math.Abs(loopOffsetSeconds - tune.MainOrder.LoopOffsetSeconds) > 0.001d)
             {
-                if (name == "melody") continue;
+                GD.PushWarning($"[AUDIO] scheme2 main loopOffset={loopOffsetSeconds:F6} differs from catalog main loop start " +
+                               $"{tune.MainOrder.LoopOffsetSeconds:F6} (order {tune.MainOrder.LoopOrder})");
+            }
+            var layers = new List<MusicLayerState>();
+            foreach (var stem in tune.Stems)
+            {
                 layers.Add(new MusicLayerState
                 {
-                    Track = name,
-                    Path = Path.Combine(layerDir!, name + ".ogg"),
-                    LoopOffsetSeconds = loopOffsetSeconds,
+                    Track = stem.Name,
+                    Path = Path.Combine(layerDir!, stem.File),
+                    // Order-region stems loop inside themselves (night drums: order78 at 8s of the 64s order76..91 stem).
+                    LoopOffsetSeconds = stem.OrderJump?.LoopOffsetSeconds ?? loopOffsetSeconds,
                     VolumeDb = SilentDb,
                 });
             }
             PlayMusic(new MusicState
             {
-                Track = track + "_layers",
+                Track = tune.Track + "_layers",
                 Stream = baseStream,
                 LoopOffsetSeconds = loopOffsetSeconds,
                 VolumeDb = volumeDb,
@@ -1213,8 +1359,9 @@ public partial class AudioDirector : Node
                 Layers = layers,
             });
             foreach (var layer in layers) SetLayerVolume(layer.Track, 0f, 0f);
-            GD.Print($"[AUDIO] level layers track={track} dir={layerDir} " +
-                     $"stems={names.Length} drums=0 hihats={(night ? "none" : "0")}");
+            GD.Print($"[AUDIO] level layers track={tune.Track} tune={tune.Tune} scheme={tune.Scheme} dir={layerDir} " +
+                     $"stems={layers.Count + 1} drums=0 hihats={(tune.FindStem("hihats") != null ? "0" : "none")} " +
+                     $"layerLoopOffsets=[{string.Join(",", layers.Select(l => l.Track + ":" + l.LoopOffsetSeconds.ToString("F3")))}]");
             return;
         }
         PlayLevelMusic(track, loopOffsetSeconds, volumeDb, fadeSeconds, assetRoot);
@@ -1971,23 +2118,18 @@ public partial class AudioDirector : Node
         return true;
     }
 
-    private static bool IsLayeredLevelTrack(string track) =>
-        track.Equals("mainmusic", StringComparison.OrdinalIgnoreCase) ||
-        track.Equals("nightmusic", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
-    /// Finds sounds/bgm_layers (day) or sounds/bgm_layers_night (night) under any
-    /// registered root, not just a root literally named battle_all. Release builds
+    /// Finds the tune's catalogued stem directory (day: bgm_layers, night: bgm_layers_night)
+    /// under any registered root, not just a root literally named battle_all. Release builds
     /// keep everything in startup_slice, so the old suffix check silently fell back
     /// to the full mainmusic mix (which has drums from 0:00).
     /// </summary>
-    private string? FindLayerDirectory(bool night, string? preferredRoot)
+    private string? FindLayerDirectory(string subdirectory, string mainFile, string? preferredRoot)
     {
-        var sub = night ? "bgm_layers_night" : "bgm_layers";
         foreach (var root in LayerRoots(preferredRoot))
         {
-            var dir = Path.Combine(root, "sounds", sub);
-            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "melody.ogg"))) return dir;
+            var dir = Path.Combine(root, "sounds", subdirectory);
+            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, mainFile))) return dir;
         }
         return null;
     }
@@ -2011,6 +2153,7 @@ public partial class AudioDirector : Node
 
     private static int BurstMarkIndex(string? track, double position)
     {
+        // Scheme1 (day mainmusic) only; scheme2 uses MusicOrderMap.ResolveOrder for the tracker order.
         if (track != null && track.StartsWith("mainmusic", StringComparison.OrdinalIgnoreCase))
         {
             // Some Godot builds keep counting past the stream end instead of

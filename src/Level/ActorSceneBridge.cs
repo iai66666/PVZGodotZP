@@ -91,6 +91,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             var state = actor.State;
             if (!state.IsZombie || !state.IsAlive)
                 continue;
+            // r60: Zombie::HasShadow (GOTY Zombie.cpp:9304-9317) is false for
+            // PHASE_POLEVAULTER_IN_VAULT. The shadow is rebuilt from live state.X every
+            // redraw, so on every other phase it keeps following X; only the in-air
+            // Vaulting ticks omit the ground shadow item.
+            if (state.Phase == ActorPhase.Vaulting)
+                continue;
             if (state.Definition.Shadow is not { } shadow ||
                 !string.Equals(shadow.Layer, "ground", System.StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -115,12 +121,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 // where mShadowY = the ground-row anchor tracked at spawn (GridToPixelY+67 on
                 // day rows), NOT the 28x28 pea image's flight Y. PEA dx=+3 scale 1;
                 // SNOW_PEA dx=-1 scale 1.3; night/fog use IMAGE_PEA_SHADOWS cel column 1.
-                if (!ProjectileShadow.TryAnchor(projectile.ProjectileId, projectile.X, projectile.ShadowY,
-                        projectile.Row, layout.Terrain, projectile.ShadowOnHighGround, out var anchor))
+                // r60: the projectile class owns its shadow policy (PuffProjectile: none).
+                if (!projectile.TryGroundShadowAnchor(layout.Terrain, out var anchor))
                     continue;
-                var kind = string.Equals(projectile.ProjectileId, "SNOW_PEA", StringComparison.OrdinalIgnoreCase)
-                    ? GroundShadowKind.SnowPea
-                    : GroundShadowKind.Pea;
+                var kind = projectile is SnowPeaProjectile ? GroundShadowKind.SnowPea : GroundShadowKind.Pea;
                 _groundShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX, anchor.ScaleY,
                     kind, anchor.CelCol));
             }
@@ -455,14 +459,50 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.Row != actor.Row || other.State.X < actor.X - 20f)
                 continue;
-            if (other.State.MindControlled)
-                continue; // EffectedByDamage: plant shots do not target a Hypno-charmed zombie
+            // r60: legacy nearest-target query uses default ground reach; production shooters/
+            // fume now call TryGetZombieTargetInAttackSpan with their own data flags.
+            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, DamageRangeFlags.Ground))
+                continue; // EffectedByDamage: no Vaulting, no Hypno-charmed zombie
             if (best == null || other.State.X < best.X)
                 best = other.State;
         }
         if (best == null)
             return false;
         target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health, best.Definition);
+        return true;
+    }
+
+    /// <summary>
+    /// r60 original Plant::FindTargetZombie for ranged plant weapons (GetPlantAttackRect):
+    /// scans EVERY live same-row zombie, requires EffectedByDamage(rangeFlags), then tests
+    /// GetRectOverlap(attackRect, zombie body rect) &gt;= 0. Ordinary body = [zX+36,zX+78]
+    /// (42 wide). Highest weight is -aZombieRect.mX so the leftmost qualifying zombie wins.
+    /// Headless zombies remain valid (the original only skips them for mine/chomper/tanglekelp).
+    /// Geometry is horizontal only: every same-row zombie shares the flat row top (mY), so the
+    /// 80px tall attack rect and the 115px body rect always overlap vertically on this terrain.
+    /// </summary>
+    public bool TryGetZombieTargetInAttackSpan(ActorInstance actor, float attackLeft, float attackRight,
+        DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        foreach (var other in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
+                continue;
+            if (other.State.Row != actor.Row)
+                continue;
+            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, rangeFlags))
+                continue;
+            if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.State.X))
+                continue;
+            if (best == null || other.State.X < best.X)
+                best = other.State;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
+            best.Definition, best.CanBeEaten, best.Sleeping);
         return true;
     }
 
@@ -474,6 +514,18 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// </summary>
     public int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec)
     {
+        return RowAreaDamageRequest(source, in spec, null);
+    }
+
+    /// <summary>
+    /// r60 per-victim ordering overload. Plant::DoRowAreaDamage loops the board zombie list
+    /// (spawn order here: SnapshotActors walks _actors insertion order), calls TakeDamage for
+    /// each eligible same-row strict-overlap zombie, then plays FOLEY_SPLAT immediately. The
+    /// onHit callback fires right after each ApplyDamageToActor so the splat cue interleaves
+    /// with the damage exactly like the original loop; FOLEY_FUME is played later by Fire().
+    /// </summary>
+    public int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec, Action? onHit)
+    {
         if (source is null)
             return 0;
         var row = spec.Row;
@@ -482,12 +534,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row)
                 continue;
-            if (snapshot.MindControlled)
+            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
                 continue;
             if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
+            onHit?.Invoke();
         }
         return hits;
     }
@@ -509,7 +562,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (Math.Abs(other.State.Row - actor.Row) > Math.Max(0, rowSpan))
                 continue;
-            if (other.State.MindControlled)
+            // r60: Scaredy threat scan = default ground weapon reach; CombatEligibility
+            // excludes Vaulting (IN_VAULT) and mind-controlled zombies exactly like
+            // Zombie::EffectedByDamage(1).
+            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
+                    DamageRangeFlags.Ground))
                 continue;
             if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X, other.State.Y))
                 continue;
@@ -526,10 +583,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// <summary>
     /// Original Plant::FindTargetZombie for point-blank attack rects (r40 P_05). Scans every
     /// same-row living headed zombie, not only the shooter-nearest query above. Horizontal
-    /// GetRectOverlap is [attackLeft,attackRight] vs [zX+36,zX+78]; a zombie in ActorPhase.Attacking
+    /// GetRectOverlap is [attackLeft,attackRight] vs the zombie's data body rect
+    /// ([zX+36,zX+78] default, Football [zX+50,zX+107]); a zombie in ActorPhase.Attacking
     /// (mIsEating) widens the allowance by eatingExtraRange (aExtraRange=30 for Potato Mine).
     /// Highest weight = leftmost zombie body. Pole-vaulters are skipped while carrying/walking
-    /// pre-vault and during the vault, matching the original PRE_VAULT/IN_VAULT exclusion.
+    /// pre-vault and during the vault, matching the original PRE_VAULT/IN_VAULT exclusion;
+    /// a post-vault PoleVaulter uses the data PointBlankAttackInsetLeft=40 quirk
+    /// (GOTY Plant.cpp:4858-4862: mX += 40; mWidth -= 40), leaving only [x+40,x+55].
     /// </summary>
     public bool TryGetZombieTargetInRange(ActorInstance actor, float attackLeft, float attackRight,
         float eatingExtraRange, out ActorTarget target)
@@ -544,12 +604,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.MindControlled)
                 continue;
-            if (other.State.HasComponent("vault") &&
-                (other.State.Phase == ActorPhase.Vaulting || !other.State.Vaulted))
+            if (ZombieAttackRules.IsPointBlankExcluded(other.State))
                 continue;
-            var zombieLeft = other.State.X + ExplosionGeometry.ZombieBodyLeft;
-            var overlap = MathF.Min(attackRight, zombieLeft + ExplosionGeometry.ZombieBodyWidth) -
-                          MathF.Max(attackLeft, zombieLeft);
+            var (left, right) = ZombieAttackRules.GetPointBlankAttackSpan(other.State, attackLeft, attackRight);
+            var overlap = ZombieAttackRules.PointBlankOverlap(other.State, left, right);
             var extraRange = other.State.Phase == ActorPhase.Attacking ? MathF.Max(0f, eatingExtraRange) : 0f;
             if (overlap < -extraRange)
                 continue;
@@ -587,6 +645,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.MindControlled)
                 continue;
+            // r60: Chomper's original FindTargetZombie checks EffectedByDamage(9): a mid-jump
+            // Vaulting zombie is not a chomp/melee subject.
+            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
+                    DamageRangeFlags.Ground | DamageRangeFlags.Dog))
+                continue;
             var allowed = other.State.Phase == ActorPhase.Attacking
                 ? MathF.Max(extraRange, eatingExtraRange)
                 : extraRange;
@@ -612,27 +675,15 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.State.Row != actor.Row)
                 continue;
-            if (!other.State.CanBeEaten)
-            {
-                // Original Zombie::FindPlantTarget overlap>=20 against the ordinary zombie
-                // attack rect [zX+20,zX+70] and plant rect [pX+10,pX+70]. It is used only
-                // for a protected-but-still-selectable plant (armed/rising Potato Mine) so
-                // the walker cannot stop at the legacy +60 boundary outside the mine's
-                // FindTargetZombie aExtraRange=30 trigger (+49 max). The mine remains a
-                // valid target: the walker enters Attacking and plays its eat pose, while
-                // WalkerComponent and ActorSimulation reject every bite because CanBeEaten
-                // is false. Edible plants keep the legacy target window unchanged.
-                var zombieAttackLeft = actor.X + 20f;
-                var zombieAttackRight = actor.X + 70f;
-                var plantLeft = other.State.X + 10f;
-                var plantRight = other.State.X + 70f;
-                if (MathF.Min(zombieAttackRight, plantRight) - MathF.Max(zombieAttackLeft, plantLeft) < 20f)
-                    continue;
-            }
-            else if (other.State.X > actor.X + 20f || actor.X - other.State.X > 60f)
-            {
+            // r60: original Zombie::FindPlantTarget (local EN 0x52e780..0x52e838):
+            // GetZombieAttackRect 0x532140 vs Plant::GetPlantRect 0x467ef0 with
+            // GetRectOverlap >= 20 (0x52e80f cmp eax,0x14; jl). One geometry for every
+            // plant, edible or CanBeEaten=false (mine armed/rising): no legacy X window and
+            // no zombie-side extraRange. Data attack rects: ordinary 20..70 (d in [-30,+40]),
+            // Football default 50..70 (d in [0,+40]), PRE_VAULT pole-vaulter -29..41
+            // (d in [-79,+11] / zX <= pX+79 while approaching from the right).
+            if (!ZombieAttackRules.OverlapsPlantForTarget(actor, other.State.X))
                 continue;
-            }
             if (best == null || other.State.X > best.X)
                 best = other.State;
         }
@@ -648,7 +699,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     {
         _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
             direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
-            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue));
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            projectile.RangeFlags, projectile));
     }
 
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)
@@ -696,7 +748,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         // Keep the legacy host request/event shape, but share the exact damage path with
         // the public generic area-damage API (same geometry, alive-zombie filter, hit count).
         var hits = ApplyAreaDamage(new AreaDamageSpec(spec.CenterX, spec.CenterY, spec.RadiusPixels,
-            spec.Row, rowSpan, spec.Damage, DamageKind.Explosion, spec.Flags));
+            spec.Row, rowSpan, spec.Damage, DamageKind.Explosion, spec.Flags, spec.RangeFlags));
         _host?.Report(new ActorSceneEvent("explosion", (int)spec.ActorHandle, spec.Damage,
             $"c=({spec.CenterX:F1},{spec.CenterY:F1}) r={spec.RadiusPixels:F0} rows=±{rowSpan} hits={hits}"));
     }
@@ -833,7 +885,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
                 state.ShieldHealth, state.ShieldMaxHealth,
                 state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
-                state.MindControlled, state.IceTrapTicks));
+                state.MindControlled, state.IceTrapTicks, state.Phase));
         }
         return list;
     }
@@ -865,6 +917,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         return ActorSimulation.ApplyHelmetOnlyDamage(actor.State, damage, this);
     }
 
+    public int ApplyShieldOnlyDamage(int handle, int damage)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return 0;
+        return ActorSimulation.ApplyShieldOnlyDamage(actor.State, damage, this);
+    }
+
     /// <summary>Generic immediate DieWithLoot removal for non-actor kill sources (whack hammer).</summary>
     public bool KillActorWithLoot(int handle)
     {
@@ -893,8 +952,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive)
                 continue;
-            if (snapshot.MindControlled)
-                continue; // EffectedByDamage(flags 127/other): player area attacks skip mind-controlled zombies
+            // r60: Zombie::EffectedByDamage(theDamageRangeFlags) reach gate (Vaulting only
+            // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
+            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
+                continue;
             if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);

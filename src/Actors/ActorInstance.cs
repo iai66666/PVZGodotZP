@@ -66,6 +66,10 @@ public sealed partial class ActorInstance
     /// reach for it, Walker enters Attacking/anim_eat but gates bite and chew feedback on
     /// this flag, and ActorInstance/ActorSimulation reject Eaten damage.</summary>
     public bool CanBeEaten { get; set; } = true;
+    /// <summary>Original Zombie::EatPlant awake-only guard: selected in the eat pose and
+    /// animated, but no bite damage while awake. Sleeping nocturnal mushrooms return false
+    /// and are eaten normally. Kept separate from CanBeEaten (mine target/chew gate).</summary>
+    public bool IsAwakeChewImmune => Definition.AwakeChewImmune && !Sleeping;
     public ActorPhase Phase { get; set; } = ActorPhase.Idle;
     public bool RemoveRequested { get; private set; }
 
@@ -87,6 +91,16 @@ public sealed partial class ActorInstance
     /// be decremented again later in that same tick by a bridge whose actor order differs.</summary>
     public int RecentlyEatenSetTick { get; set; } = -1;
     public int EatenFlashSetTick { get; set; } = -1;
+
+    // Zombie::mJustGotShotCounter / mShieldJustGotShotCounter / mShieldRecoilCounter
+    // (GOTY Zombie.cpp:175-177 reset, :4378-4386 100Hz decrement, :7607-7617 TakeShieldDamage,
+    // :7724-7729 TakeHelmDamage, :7828-7833 TakeBodyDamage). Body flash is an additive
+    // grey of min(counter*10,250)/255 layered over the existing status additive; the shield
+    // uses a grey tint + white additive on its own render group and a linear 12-tick +3px
+    // recoil. DoesntCauseFlash (bit3) suppresses both. Negative counters have no visual role.
+    public int JustGotShotCounter { get; set; }
+    public int ShieldJustGotShotCounter { get; set; }
+    public int ShieldRecoilCounter { get; set; }
 
     /// <summary>Zombie::AnimateChewEffect refresh point (0x52BB40): max(old, 25).
     /// Triggered by the ChewEffect event at the eat reanim timed events, never by the
@@ -332,6 +346,10 @@ public sealed partial class ActorInstance
     public int StateAnimationRateState { get; set; } = -1;
     public float FuseAnimationRateFps { get; set; }
     public float MineArmedRateFps { get; set; }
+    /// <summary>r60-layers: armed potato-mine light Reanimation::mFrameCount (10 at creation,
+    /// then PvzpAnimateCurve(200,50,DistanceToClosestZombie(),10,3,LIN) every ARMED tick without
+    /// a target). Read by PlantActor's inline anim_glow player; presentation-only.</summary>
+    public int MineGlowFrameCount { get; set; } = PotatoMineLightRules.InitialFrameCount;
     /// <summary>Wall-nut-family AnimateNuts idle rate: -1 = not rolled yet, 0.1 while eaten, 10..15 after resume.</summary>
     public float PlantIdleRateFps { get; set; } = -1f;
     // r57 / R56-A01-A02: PlantInitialize's generic body-reanim rate draw RandRangeFloat(10,15)
@@ -384,6 +402,9 @@ public sealed partial class ActorInstance
         EatenFlashCountdown = 0;
         RecentlyEatenSetTick = -1;
         EatenFlashSetTick = -1;
+        JustGotShotCounter = 0;
+        ShieldJustGotShotCounter = 0;
+        ShieldRecoilCounter = 0;
         EatAnimTime = 0f;
         EatAnimLastTime = -1f;
         State = 0;
@@ -445,6 +466,7 @@ public sealed partial class ActorInstance
         StateAnimationRateState = -1;
         FuseAnimationRateFps = 0f;
         MineArmedRateFps = 0f;
+        MineGlowFrameCount = PotatoMineLightRules.InitialFrameCount;
         PlantIdleRateFps = -1f;
         PlantInitializeRateFps = 0f;
         BodyAnimationRateFps = 0f;
@@ -539,6 +561,19 @@ public sealed partial class ActorInstance
             EatenFlashCountdown--;
     }
 
+    /// <summary>Zombie::Update tail: the hit-flash / shield-flash / shield-recoil clocks each
+    /// advance once per 100 Hz source tick (mJustGotShotCounter 25..1, shield 25..1, recoil 12..1).
+    /// </summary>
+    public void TickHitFlashCountdowns()
+    {
+        if (JustGotShotCounter > 0)
+            JustGotShotCounter--;
+        if (ShieldJustGotShotCounter > 0)
+            ShieldJustGotShotCounter--;
+        if (ShieldRecoilCounter > 0)
+            ShieldRecoilCounter--;
+    }
+
     /// <summary>
     /// Applies shield, then helmet, then body damage. Returns true when the body died.
     /// The threshold checks are the original UpdateDamageStates order: arm first, then
@@ -552,7 +587,7 @@ public sealed partial class ActorInstance
     {
         if (amount <= 0 || !IsAlive)
             return false;
-        if (kind == DamageKind.Eaten && !CanBeEaten)
+        if (kind == DamageKind.Eaten && (!CanBeEaten || IsAwakeChewImmune))
             return false;
         if (flags.HasFlag(DamageFlags.Burn))
             return ApplyBurn();
@@ -561,10 +596,11 @@ public sealed partial class ActorInstance
             // Original Wall-nut Bowling helmet branch calls Zombie::TakeHelmDamage(900, 0)
             // directly. Its remaining damage is discarded: even a lethal-looking overkill
             // never enters body health or starts the death timeline.
-            ApplyHelmetOnlyDamage(amount);
+            ApplyHelmetOnlyDamage(amount, flags);
             return false;
         }
 
+        var suppressFlash = flags.HasFlag(DamageFlags.DoesntCauseFlash);
         var remaining = amount;
         var shieldDepleted = false;
         if (ShieldHealth > 0 && !flags.HasFlag(DamageFlags.BypassShield))
@@ -573,6 +609,16 @@ public sealed partial class ActorInstance
             ShieldHealth -= absorbed;
             remaining -= absorbed;
             shieldDepleted = ShieldHealth == 0;
+            // Zombie::TakeShieldDamage (7607-7622): 25-tick shield flash, body counter clamped
+            // to >=0 (a shield-only hit never starts a body flash), and the 12-tick recoil starts
+            // only when the hit is not DoesntCauseFlash and does not also hit body/helmet.
+            if (!suppressFlash)
+            {
+                ShieldJustGotShotCounter = 25;
+                JustGotShotCounter = Math.Max(JustGotShotCounter, 0);
+                if (!flags.HasFlag(DamageFlags.HitsShieldAndBody))
+                    ShieldRecoilCounter = 12;
+            }
             // Zombie::TakeDamage: DAMAGE_HITS_SHIELD_AND_BODY resets aDamageRemaining = theDamage
             // after TakeShieldDamage, so the full hit also reaches helmet/body.
             if (flags.HasFlag(DamageFlags.HitsShieldAndBody))
@@ -586,6 +632,9 @@ public sealed partial class ActorInstance
             HelmetHealth -= absorbed;
             remaining -= absorbed;
             helmetDepleted = HelmetHealth == 0;
+            // Zombie::TakeHelmDamage (7724-7729): a real helmet hit sets the 25-tick body flash.
+            if (!suppressFlash)
+                JustGotShotCounter = 25;
         }
         // DropShield / DropHelm set mShieldType / mHelmType to NONE when the layer reaches 0.
         // The projectile impact sound was already chosen from the pre-hit type (DoImpact
@@ -608,6 +657,10 @@ public sealed partial class ActorInstance
         if (remaining > 0)
         {
             Health -= remaining;
+            // Zombie::TakeBodyDamage (7828-7833): the body (and all base-group tracks such as
+            // helmet/hair) flashes; helmet-only hits above already set the same counter.
+            if (!suppressFlash)
+                JustGotShotCounter = 25;
         }
 
         // Eating feedback is applied even on the lethal chew (Zombie::EatPlant sets
@@ -754,14 +807,50 @@ public sealed partial class ActorInstance
     /// Returns the armor health actually absorbed (0 = no helmet target or invalid amount).
     /// Visual armor stages/drop react to HelmetHealth reaching zero on the next visual sync.
     /// </summary>
-    public int ApplyHelmetOnlyDamage(int amount)
+    public int ApplyHelmetOnlyDamage(int amount, DamageFlags flags = DamageFlags.None)
     {
         if (amount <= 0 || !IsAlive || HelmetHealth <= 0)
             return 0;
+        // TakeHelmDamage(theDamage, flags) sets mJustGotShotCounter=25 unless DoesntCauseFlash.
+        if (!flags.HasFlag(DamageFlags.DoesntCauseFlash))
+            JustGotShotCounter = 25;
         var absorbed = Math.Min(HelmetHealth, amount);
         HelmetHealth -= absorbed;
         if (HelmetHealth == 0)
             HelmetType = 0; // DropHelm ends with mHelmType = HELMTYPE_NONE
+        return absorbed;
+    }
+
+    /// <summary>
+    /// Zombie::TakeShieldDamage arithmetic (local 0x530bc0 / GOTY 7607-7631): subtract
+    /// min(ShieldHealth, amount) from the shield pool and discard the overflow. Helmet,
+    /// body health, limb thresholds, phase and death are never touched, and a live zombie
+    /// stays alive when its shield reaches zero (newspaper MAD is driven by the shield
+    /// component on the next PreTick once ShieldHealth is zero). Also mirrors
+    /// TakeShieldDamage's flash/recoil counters: 25-tick shield flash and 12-tick recoil
+    /// unless DAMAGE_DOESNT_CAUSE_FLASH; HitsShieldAndBody skips recoil. Returns the actual
+    /// shield HP absorbed (0 = no shield / invalid amount). Foley and newspaper drop
+    /// side effects belong to ActorSimulation.ApplyShieldOnlyDamage.
+    /// </summary>
+    public int ApplyShieldOnlyDamage(int amount, DamageFlags flags = DamageFlags.None)
+    {
+        if (amount <= 0 || !IsAlive || !IsZombie || ShieldHealth <= 0)
+            return 0;
+        if (!flags.HasFlag(DamageFlags.DoesntCauseFlash))
+        {
+            ShieldJustGotShotCounter = 25;
+            JustGotShotCounter = Math.Max(JustGotShotCounter, 0);
+            if (!flags.HasFlag(DamageFlags.HitsShieldAndBody))
+                ShieldRecoilCounter = 12;
+        }
+        var absorbed = Math.Min(ShieldHealth, amount);
+        ShieldHealth -= absorbed;
+        if (ShieldHealth == 0)
+        {
+            ShieldType = 0; // DropShield ends with mShieldType = SHIELDTYPE_NONE
+            if (flags.HasFlag(DamageFlags.DoesntLeaveBody))
+                ShieldDropParticleSuppressed = true;
+        }
         return absorbed;
     }
 
