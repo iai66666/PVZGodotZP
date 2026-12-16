@@ -82,7 +82,7 @@ PROJECTILES = [
         "damage": 20,
         "speed": 3.33,
         "hitRadius": 30,
-        "maxX": 900,
+        "maxX": 800, # Projectile.cpp:274 / 0x46ce9d WIDE_BOARD_WIDTH
         "image": "images/ProjectilePea.png",
         "tint": "#FFFFFFFF",
         "evidence": "docs/TECH_BASELINE_1.0.0.1051.md §10: 3.33 px/tick, 20 damage",
@@ -92,7 +92,7 @@ PROJECTILES = [
         "damage": 20,
         "speed": 3.33,
         "hitRadius": 30,
-        "maxX": 900,
+        "maxX": 800, # Projectile.cpp:274 / 0x46ce9d WIDE_BOARD_WIDTH
         "image": "images/ProjectilePea.png",
         "tint": "#FF9FE8FF",
         "chillTicks": 1000,
@@ -104,7 +104,7 @@ PROJECTILES = [
         "damage": 20,
         "speed": 3.33,
         "hitRadius": 30,
-        "maxX": 900,
+        "maxX": 800, # Projectile.cpp:274 / 0x46ce9d WIDE_BOARD_WIDTH
         "reanim": "Puff",
         "animation": "anim_puff",
         "evidence": "Puff.reanim anim_puff 6..14 (2-1 slice); damage/velocity from baseline",

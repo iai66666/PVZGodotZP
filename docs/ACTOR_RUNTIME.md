@@ -39,7 +39,7 @@
   "schemaVersion": 1,
   "versionProfile": "1.0.0.1051",
   "projectiles": [
-    { "id": "PEA", "damage": 20, "speed": 3.33, "hitRadius": 30, "maxX": 900,
+    { "id": "PEA", "damage": 20, "speed": 3.33, "hitRadius": 30, "maxX": 800,
       "image": "images/ProjectilePea.png", "tint": "#FFFFFFFF",
       "evidence": "TECH_BASELINE §10: 3.33 px/tick, 20 damage" }
   ],

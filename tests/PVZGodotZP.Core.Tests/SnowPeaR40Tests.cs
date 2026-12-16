@@ -44,6 +44,9 @@ public class SnowPeaR40Tests
         // Existing simulation contract stays intact; this is the tint from 0x52c23b.
         Assert.Equal(1000, snow.ChillTicks);
         Assert.Equal(0.4f, snow.ChillSpeedFactor, 3);
+        Assert.Equal(800f, snow.MaxX, 3); // r64: original CheckForCollision 0x46ce9d hard board cap
+        Assert.Equal(800f, pea.MaxX, 3);
+        Assert.Equal(800f, puff.MaxX, 3);
         Assert.Equal(75, SimCombat.ChilledTintR);
         Assert.Equal(75, SimCombat.ChilledTintG);
         Assert.Equal(255, SimCombat.ChilledTintB);

@@ -1521,8 +1521,10 @@ public sealed class ProjectileDefinition
     public int Damage { get; set; }
     public float Speed { get; set; } = 3.33f;
     public float HitRadius { get; set; } = 30f;
-    /// <summary>Right-hand CheckForCollision bound (Projectile.cpp:274 mPosX &gt; WIDE_BOARD_WIDTH).</summary>
-    public float MaxX { get; set; } = 900f;
+    /// <summary>Data mirror of the right-hand CheckForCollision bound (Projectile.cpp:274 / 0x46ce9d:
+    /// mPosX &gt; WIDE_BOARD_WIDTH=800). Every projectile expires at the hard-coded original bound in
+    /// ProjectileCollision.IsOutsideBoard; this catalog value stays 800 for data/debug consumers.</summary>
+    public float MaxX { get; set; } = 800f;
 
     /// <summary>r60 original ProjectileMotion family selector. Straight (default) = MOTION_STRAIGHT;
     /// Puff = MOTION_PUFF (age-75 death before collision). r61: physical motion only — the sprite /

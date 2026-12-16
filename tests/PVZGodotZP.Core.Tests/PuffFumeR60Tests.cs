@@ -64,6 +64,10 @@ public class PuffFumeR60Tests
         Assert.Equal(75, puff.MaxAgeTicks);
         Assert.Equal(20, puff.Damage);
         Assert.Equal(3.33f, puff.Speed, 3);
+        // r64 D-PROJ-BOUND: every projectile uses the original WIDE_BOARD_WIDTH=800 cap.
+        Assert.Equal(800f, puff.MaxX, 3);
+        Assert.Equal(800f, catalog.GetProjectile("PEA").MaxX, 3);
+        Assert.Equal(800f, catalog.GetProjectile("SNOW_PEA").MaxX, 3);
         // The zombie head-drop reanim is NOT the projectile visual (source-b §2.2).
         Assert.True(string.IsNullOrEmpty(puff.Reanim));
         Assert.True(string.IsNullOrEmpty(puff.Animation));

@@ -178,7 +178,7 @@ public class PeaProjectile : BattleProjectile
     public override bool CanConvertAtTorchwood => true;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Pea;
 
-    public override bool ExpiredAfterMotion() => X > Definition.MaxX || X < -80f;
+    public override bool ExpiredAfterMotion() => ProjectileCollision.IsOutsideBoard(X);
 
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(PeaShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
@@ -269,7 +269,7 @@ public sealed class PuffProjectile : SporeProjectile
     {
         if (AgeTicks >= MaxAgeTicks)
             return true;
-        return X > Definition.MaxX || X < -80f;
+        return ProjectileCollision.IsOutsideBoard(X);
     }
 }
 
@@ -291,8 +291,7 @@ public sealed class StraightSporeProjectile : SporeProjectile
 
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Straight;
 
-    public override bool ExpiredAfterMotion() =>
-        X > Definition.MaxX || X + ProjectileCollision.BodySize < 0f;
+    public override bool ExpiredAfterMotion() => ProjectileCollision.IsOutsideBoard(X);
 }
 
 /// <summary>

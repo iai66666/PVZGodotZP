@@ -38,6 +38,12 @@ public static class ProjectileCollision
     public const float ZombieBodyLeft = 36f;
     public const float ZombieBodyWidth = 42f;
     public const float ZombieBodyHeight = 115f;
+    /// <summary>Original WIDE_BOARD_WIDTH (GameConstants.h:32), hard-compared in Projectile::CheckForCollision Fun_0046ce9d.</summary>
+    public const float WideBoardWidth = 800f;
+
+    /// <summary>Original CheckForCollision pre-check: mPosX &gt; 800 || mPosX + mWidth(40) &lt; 0.</summary>
+    public static bool IsOutsideBoard(float projectileX) =>
+        projectileX > WideBoardWidth || projectileX + BodySize < 0f;
 
     public static bool IsPeaFamily(string? projectileId) =>
         string.Equals(projectileId, "PEA", StringComparison.OrdinalIgnoreCase) ||
@@ -64,14 +70,15 @@ public static class ProjectileCollision
 /// </summary>
 public static class ProjectileMotion
 {
-    public const float MinX = -120f;
+    /// <summary>Strict left bound mPosX + mWidth(40) &lt; 0, mirrored for legacy callers.</summary>
+    public const float MinX = -ProjectileCollision.BodySize;
 
     public static void Step(ProjectileInstance projectile)
     {
         if (projectile.Dead)
             return;
         projectile.X += projectile.Definition.Speed * projectile.Direction;
-        if (projectile.X > projectile.Definition.MaxX || projectile.X < MinX)
+        if (ProjectileCollision.IsOutsideBoard(projectile.X))
             projectile.Dead = true;
     }
 
@@ -81,6 +88,9 @@ public static class ProjectileMotion
         out ProjectileTarget hit)
     {
         hit = default;
+        // Original CheckForCollision dies on the shared board bounds before FindCollisionTarget.
+        if (projectile.Dead || ProjectileCollision.IsOutsideBoard(projectile.X))
+            return false;
         var bestX = float.MaxValue;
         var peaFamily = ProjectileCollision.IsPeaFamily(projectile.Definition.Id);
         foreach (var target in targets)
