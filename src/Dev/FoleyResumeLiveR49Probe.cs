@@ -23,8 +23,9 @@ namespace PVZGodotZP.Dev;
 /// (B) pause/consume -> snapshot with journal -> replay -> second 1.5s pause -> plant;
 /// (C) replay -> 200ms short pause still Playing -> guard blocked, no pending/Rand draw;
 /// (D) snapshot mid-voice (remaining 50 updates) -> 650ms pause ends the tail by original
-/// duration (not a full-clip restart) -> release; (E) older snapshot without the new live
-/// field stays valid and keeps the old silent-survivor behaviour.
+/// duration (not a full-clip restart) -> release; (D now also records measured r50 progress
+/// and advances it by the real elapsed wall time); (E) legacy r48 snapshot (no live field, no
+/// r50 timestamp) stays valid and r50 migrates it to a tick-implied audible survivor.
 /// </summary>
 public partial class FoleyResumeLiveR49Probe : Node2D
 {
@@ -214,16 +215,17 @@ public partial class FoleyResumeLiveR49Probe : Node2D
                 Journal(jNb) == "[type7:idx1:mask0x01;type7:idx2:mask0x01]" && Journal(jRb) == Journal(jNb),
                 $"released={releasedSecondN}/{releasedSecondR} hash={hNb2}/{hRb2} variant={varNb2}/{varRb2} jN={Journal(jNb)} jR={Journal(jRb)}");
 
-            // ---------------- E. legacy snapshot (no FoleyLiveVoices records) stays valid, behaves like r48 ----------------
+            // ---------------- E. legacy r48 snapshot (no FoleyLiveVoices records + no r50 timestamp) migrates to tick-implied audible survivors ----------------
             readB!.FoleyLiveVoices = new List<FoleyLiveVoice>();
+            readB.FoleyCapturedUnixMsec = 0; // genuine r48 payload has neither live records nor the r50 capture timestamp
             var oldRig = Make(assets, data, def, seed, true, false, "R49LegacySnap");
             bool okOld = oldRig.R.ReplayMidlevelSnapshot(readB, out var errOld);
             oldRig.A.FoleyBank!.TryGetPool(7, out var oldPool);
             GD.Print($"FOLEYRESUMELIVE49 E LEGACY ok={okOld} err={errOld} hash={oldRig.R.Rng.StateHash()}/{hNb} replay={PlantPool(oldRig, Tb1)}");
-            Check("E legacy snapshot without live-voice records still replays to same hash/next3 and slot schedule, and keeps old silent-survivor behaviour (Sounded=false !Playing)",
+            Check("E legacy r48 snapshot without live-voice records still replays to same hash/next3 and slot schedule; r50 migration restores a tick-implied audible survivor (Sounded=true Playing=true) instead of the old silent body",
                 okOld && oldRig.R.Rng.StateHash() == hNb && Next3(oldRig.R.Rng) == nxNb0 &&
                 oldPool != null && oldPool.Starts.SequenceEqual(new[] { Tb1 }) && oldPool.ExpiresAt[0] == Tb1 + 75L && oldPool.Lifetimes[0] == 75 &&
-                !oldPool.IsSounded(0) && !oldPool.Voices[0].Playing,
+                oldPool.IsSounded(0) && oldPool.Voices[0].Playing,
                 $"err={errOld} replay={PlantPool(oldRig, Tb1)}");
             oldRig.Layer.QueueFree();
 
@@ -259,11 +261,11 @@ public partial class FoleyResumeLiveR49Probe : Node2D
 
             normalC.Layer.QueueFree(); resumedC.Layer.QueueFree();
 
-            // ---------------- D. remaining life: snapshot mid-voice (tick T+25 of 75, real 250 ms played) -> replay -> 650 ms pause ends tail ----------------
+            // ---------------- D. remaining life: snapshot mid-voice (tick T+25 of 75 after ~100 ms real play; r50 records measured progress) -> replay -> 650 ms pause ends tail ----------------
             var normalD = Make(assets, data, def, seed, false, true, "R49NormalD");
             ToBattle(normalD); int Td = normalD.R.Tick; bool plant0D = normalD.R.TryPlant(0, 0, 0);
             normalD.A.FoleyBank!.TryGetPool(7, out var npd);
-            long tdWall0 = (long)Time.GetTicksMsec(); await WaitUntil(tdWall0, 250);
+            long tdWall0 = (long)Time.GetTicksMsec(); await WaitUntil(tdWall0, 100);
             for (var k = 0; k < 25; k++) normalD.R.Step();
             int TdMid = normalD.R.Tick; long tdElapsed = (long)Time.GetTicksMsec() - tdWall0;
             bool capD = normalD.R.TryCaptureMidlevelSnapshot(out var snapD, out var errD);
@@ -271,11 +273,15 @@ public partial class FoleyResumeLiveR49Probe : Node2D
             bool parsedD = LevelRuntime.TryParseMidlevelSnapshot(jsonD, out var readD, out var parseErrD);
             var liveD = LiveOf(readD, 7, 0);
             GD.Print($"FOLEYRESUMELIVE49 D SNAP T={Td} Tmid={TdMid} wallElapsed={tdElapsed}ms plant0={plant0D} cap={capD} err={errD} parsed={parsedD} err={parseErrD} live={Live(readD?.FoleyLiveVoices ?? new())} normal={PlantPool(normalD, TdMid)}");
-            Check("D mid-voice snapshot records remaining life 50 updates (ExpiresAt - tick) with PlayingAtCapture=true, not the full 75-update clip",
-                plant0D && TdMid == Td + 25 && capD && parsedD && readD != null && tdElapsed >= 200 &&
+            Check("D mid-voice snapshot keeps remaining tick life 50 updates (ExpiresAt - tick) and also records measured r50 progress (0<pos<clip, len~0.743, pitch=1, playedWall~pos) with PlayingAtCapture=true",
+                plant0D && TdMid == Td + 25 && capD && parsedD && readD != null && tdElapsed >= 50 &&
                 liveD != null && liveD.RemainingUpdates == 50 && !liveD.Looping && liveD.PlayingAtCapture && readD.FoleyLiveVoices.Count == 1 &&
+                FoleyPausePolicy.HasRecordedProgress(liveD) && liveD.PlaybackPositionSeconds > 0.02f && liveD.PlaybackPositionSeconds < 0.22f &&
+                Math.Abs(liveD.StreamLengthSeconds - 0.743f) < 0.02f && Math.Abs(liveD.PitchScale - 1f) < 0.001f &&
+                Math.Abs(liveD.PlayedWallSeconds - liveD.PlaybackPositionSeconds) < 0.02f && !liveD.PausedAtCapture && !liveD.PauseCandidateAtCapture &&
+                readD.FoleyCapturedUnixMsec > 0 &&
                 npd != null && npd.ExpiresAt[0] - TdMid == 50 && npd.Voices[0].Playing,
-                $"live={Live(readD?.FoleyLiveVoices ?? new())} elapsed={tdElapsed} normal={PlantPool(normalD, TdMid)}");
+                $"live={Live(readD?.FoleyLiveVoices ?? new())} pos={liveD?.PlaybackPositionSeconds:F3} len={liveD?.StreamLengthSeconds:F3} pitch={liveD?.PitchScale:F3} elapsed={tdElapsed} normal={PlantPool(normalD, TdMid)}");
 
             var resumedD = Make(assets, data, def, seed, true, false, "R49ResumedD");
             bool okD = resumedD.R.ReplayMidlevelSnapshot(readD!, out var errReplayD);

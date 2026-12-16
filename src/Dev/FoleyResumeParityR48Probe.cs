@@ -152,12 +152,18 @@ public partial class FoleyResumeParityR48Probe : Node2D
             Check("D chained snapshot from the resumed runtime replays again to the same RNG hash + pool shape (bank returns to live journal recording after replay)",
                 capAgain && okAgain && hashThird == hashNormal && SamePlantShape(normal, third),
                 $"cap={capAgain} ok={okAgain} err={errAgain} hash={hashThird}/{hashNormal} journal={Journal(snapAgain?.FoleyReleases ?? new())}");
-            Check("r49 D the re-captured snapshot records the restored audible type7 slot0 and the third replay restores Sounded+Playing again",
+            var liveAgain = snapAgain != null && snapAgain.FoleyLiveVoices.Count == 1 ? snapAgain.FoleyLiveVoices[0] : null;
+            bool thirdSounded = third.A.FoleyBank != null && third.A.FoleyBank.TryGetPool(7, out var rpThird) && rpThird.IsSounded(0);
+            bool thirdPlaying = third.A.FoleyBank != null && third.A.FoleyBank.TryGetPool(7, out var rpThirdP) && rpThirdP.Voices.Count > 0 && rpThirdP.Voices[0].Playing;
+            GD.Print($"FOLEYRESUME48 D PROGRESS recorded={FoleyPausePolicy.HasRecordedProgress(liveAgain)} pos={liveAgain?.PlaybackPositionSeconds:F3} len={liveAgain?.StreamLengthSeconds:F3} pitch={liveAgain?.PitchScale:F3} playedWall={liveAgain?.PlayedWallSeconds:F3} elapsedMs={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (snapAgain?.FoleyCapturedUnixMsec ?? 0)} thirdSounded={thirdSounded} thirdPlaying={thirdPlaying} third={PlantPool(third, third.R.Tick)}");
+            Check("r50 D the re-captured snapshot records the restored audible type7 slot0 with measured progress (pos>0, length/pitch/played wall) and the third replay restores its Sounded audible origin (Playing follows the real elapsed tail)",
                 capAgain && snapAgain != null && snapAgain.FoleyLiveVoices.Count == 1 &&
-                snapAgain.FoleyLiveVoices[0].FoleyType == 7 && snapAgain.FoleyLiveVoices[0].SlotIndex == 0 &&
-                snapAgain.FoleyLiveVoices[0].RemainingUpdates == 75 && snapAgain.FoleyLiveVoices[0].PlayingAtCapture &&
-                third.A.FoleyBank != null && third.A.FoleyBank.TryGetPool(7, out var rpThird) && rpThird.IsSounded(0) && rpThird.Voices[0].Playing,
-                $"live={Live(snapAgain?.FoleyLiveVoices ?? new())} third={PlantPool(third, third.R.Tick)}");
+                liveAgain != null && liveAgain.FoleyType == 7 && liveAgain.SlotIndex == 0 &&
+                liveAgain.RemainingUpdates == 75 && liveAgain.PlayingAtCapture &&
+                FoleyPausePolicy.HasRecordedProgress(liveAgain) && liveAgain.PlaybackPositionSeconds > 0.05f &&
+                liveAgain.StreamLengthSeconds > 0.7f && liveAgain.PitchScale > 0.5f && liveAgain.PlayedWallSeconds >= 0f &&
+                snapAgain.FoleyCapturedUnixMsec > 0 && thirdSounded,
+                $"live={Live(snapAgain?.FoleyLiveVoices ?? new())} thirdSounded={thirdSounded} thirdPlaying={thirdPlaying} third={PlantPool(third, third.R.Tick)}");
 
             // ---------------- B. snapshot after unpause but BEFORE the next same-type request (pending restore) ----------------
             var normalB = Make(assets, data, def, seed, false, true, "R48NormalPending");

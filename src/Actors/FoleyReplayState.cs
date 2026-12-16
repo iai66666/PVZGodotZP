@@ -64,6 +64,25 @@ public sealed class FoleyLiveVoice
     /// <summary>Real AudioStreamPlayer.Playing when captured (false when the clip had already ended early, was pending release, or was saved mid-pause after ending).</summary>
     public bool PlayingAtCapture { get; set; }
 
+    // r50 / R49A-01: the 100 Hz tick freezes while the tree is paused, but AudioStreamPlayer
+    // (ProcessMode.Always) keeps playing. RemainingUpdates alone therefore cannot tell where
+    // the real stream is. New-format records also persist the measured progress at capture;
+    // legacy r49 JSON without these fields keeps the default -1 / 0 values and falls back to
+    // the tick-implied estimate only on that migration path.
+
+    /// <summary>r50: real AudioStreamPlayer.GetPlaybackPosition() in stream seconds at capture; -1 = legacy/unknown or not playing.</summary>
+    public float PlaybackPositionSeconds { get; set; } = -1f;
+    /// <summary>r50: real Stream.GetLength() in seconds at capture; -1 = unknown.</summary>
+    public float StreamLengthSeconds { get; set; } = -1f;
+    /// <summary>r50: real AudioStreamPlayer.PitchScale at capture; 0 = legacy/unknown.</summary>
+    public float PitchScale { get; set; } = 0f;
+    /// <summary>r50: wall-clock seconds the voice had really played at capture (PlaybackPositionSeconds / PitchScale); -1 = unknown/not playing.</summary>
+    public float PlayedWallSeconds { get; set; } = -1f;
+    /// <summary>r50: GetTree().Paused when this voice was captured.</summary>
+    public bool PausedAtCapture { get; set; }
+    /// <summary>r50: the slot was a PauseCandidate (really Playing when the current pause began) at capture; meaningful only while PausedAtCapture.</summary>
+    public bool PauseCandidateAtCapture { get; set; }
+
     public FoleyLiveVoice Clone() => new()
     {
         FoleyType = FoleyType,
@@ -71,6 +90,12 @@ public sealed class FoleyLiveVoice
         RemainingUpdates = RemainingUpdates,
         Looping = Looping,
         PlayingAtCapture = PlayingAtCapture,
+        PlaybackPositionSeconds = PlaybackPositionSeconds,
+        StreamLengthSeconds = StreamLengthSeconds,
+        PitchScale = PitchScale,
+        PlayedWallSeconds = PlayedWallSeconds,
+        PausedAtCapture = PausedAtCapture,
+        PauseCandidateAtCapture = PauseCandidateAtCapture,
     };
 }
 
@@ -142,7 +167,13 @@ public static class FoleyPausePolicy
     {
         if (voice == null) return false;
         if (voice.FoleyType < 0 || voice.SlotIndex < 0 || voice.SlotIndex >= FoleyRules.VoiceLimit) return false;
-        return voice.Looping ? voice.RemainingUpdates == -1 : voice.RemainingUpdates >= 0;
+        if (voice.Looping ? voice.RemainingUpdates != -1 : voice.RemainingUpdates < 0) return false;
+        if (!float.IsFinite(voice.PlaybackPositionSeconds) || !float.IsFinite(voice.StreamLengthSeconds) ||
+            !float.IsFinite(voice.PitchScale) || !float.IsFinite(voice.PlayedWallSeconds)) return false;
+        if (voice.PlaybackPositionSeconds < 0f) return voice.PlaybackPositionSeconds == -1f; // r49 tick-only sentinel: measured progress unknown
+        // r50 measured progress: position/length/pitch/played time must all be present and physical.
+        if (!(voice.StreamLengthSeconds > 0f) || !(voice.PitchScale > 0f) || !(voice.PlayedWallSeconds >= 0f)) return false;
+        return voice.PlaybackPositionSeconds <= voice.StreamLengthSeconds + 0.01f;
     }
 
     /// <summary>r49: only a voice whose real stream was still Playing at capture is restarted as audible playback.</summary>
@@ -165,5 +196,51 @@ public static class FoleyPausePolicy
         if (!(position > 0d)) return 0f;
         if (position >= clipSeconds) return (float)clipSeconds;
         return (float)position;
+    }
+
+    /// <summary>r50: true when this record carries measured player progress (r50 format), not the r49 tick-implied estimate.</summary>
+    public static bool HasRecordedProgress(FoleyLiveVoice? voice) =>
+        voice != null && voice.PlaybackPositionSeconds >= 0f && voice.StreamLengthSeconds > 0f && voice.PitchScale > 0f;
+
+    /// <summary>r50: wall-clock seconds between the snapshot capture timestamp and a later observation.
+    /// Missing timestamps (legacy snapshots / direct-bank probes) and backwards clocks give 0.</summary>
+    public static double ElapsedSinceCaptureSeconds(long capturedUnixMsec, long nowUnixMsec)
+    {
+        if (capturedUnixMsec <= 0 || nowUnixMsec <= capturedUnixMsec) return 0d;
+        var seconds = (nowUnixMsec - capturedUnixMsec) / 1000d;
+        // Clips are a few seconds at most; clamp absurd clock jumps for numeric sanity only.
+        return seconds > 86400d ? 86400d : seconds;
+    }
+
+    /// <summary>r50: stream position after the real wall time elapsed since capture (advance = seconds * pitch).
+    /// AudioStreamPlayer keeps playing while the tree is paused (ProcessMode.Always), so this is where the
+    /// uninterrupted voice really is now. A non-loop result &gt;= clipSeconds means the tail already ended; a loop
+    /// wraps inside [0, clipSeconds).</summary>
+    public static float AdvancePlaybackPositionSeconds(double clipSeconds, float pitchScale, double positionSeconds,
+        double elapsedSeconds, bool looping)
+    {
+        if (!(clipSeconds > 0d)) return 0f;
+        if (!(pitchScale > 0f)) pitchScale = 1f;
+        if (!(positionSeconds > 0d)) positionSeconds = 0d;
+        var advanced = positionSeconds + (elapsedSeconds > 0d ? elapsedSeconds : 0d) * pitchScale;
+        if (looping)
+        {
+            var wrapped = advanced % clipSeconds;
+            if (wrapped < 0d) wrapped += clipSeconds;
+            return wrapped >= clipSeconds ? 0f : (float)wrapped;
+        }
+        if (advanced >= clipSeconds) return (float)clipSeconds;
+        return (float)advanced;
+    }
+
+    /// <summary>r50: would a voice at this captured position still be really playing at a pause that began
+    /// elapsedSeconds after capture? A loop never ends by itself, so it stays playing while not stopped.</summary>
+    public static bool WouldBePlayingAt(double clipSeconds, float pitchScale, double positionSeconds, double elapsedSeconds, bool looping)
+    {
+        if (looping) return true;
+        if (!(clipSeconds > 0d)) return false;
+        if (!(pitchScale > 0f)) pitchScale = 1f;
+        if (!(positionSeconds > 0d)) positionSeconds = 0d;
+        return positionSeconds + (elapsedSeconds > 0d ? elapsedSeconds : 0d) * pitchScale < clipSeconds;
     }
 }

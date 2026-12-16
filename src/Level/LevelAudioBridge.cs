@@ -84,8 +84,8 @@ public sealed class LevelAudioBridge
         _foleyBank != null && _director is AudioDirector pendingAudio && GodotObject.IsInstanceValid(pendingAudio)
             ? pendingAudio.ExportFoleyPendingReleases(_foleyBank) : new List<FoleyPendingRelease>();
 
-    /// <summary>r49 / R48A-01: still tick-live originally audible voices at the saved tick
-    /// (Sounded + remaining 100 Hz life + real Playing observation).</summary>
+    /// <summary>r49/r50: still tick-live originally audible voices at the saved tick
+    /// (Sounded + remaining 100 Hz life + real Playing observation + measured r50 progress).</summary>
     public List<FoleyLiveVoice> ExportFoleyLiveVoices() =>
         _foleyBank != null && _director is AudioDirector liveAudio && GodotObject.IsInstanceValid(liveAudio)
             ? liveAudio.ExportFoleyLiveVoices(_foleyBank, _boardUpdateCount?.Invoke() ?? 0) : new List<FoleyLiveVoice>();
@@ -98,13 +98,13 @@ public sealed class LevelAudioBridge
             audio.ConfigureFoleyReplay(_foleyBank, releases);
     }
 
-    /// <summary>r48/r49: after the replay reached the saved tick, restore surviving live
-    /// audible voices plus pending pause-ended releases and turn the bank back into a live
-    /// journal-recording bank.</summary>
-    public void CompleteFoleyReplay(IEnumerable<FoleyPendingRelease>? pending, IEnumerable<FoleyLiveVoice>? liveVoices = null)
+    /// <summary>r48/r49/r50: after the replay reached the saved tick, restore surviving live
+    /// audible voices (r50: measured progress advanced by elapsed wall time; legacy: tick-implied)
+    /// plus pending pause-ended releases and turn the bank back into a live journal-recording bank.</summary>
+    public void CompleteFoleyReplay(IEnumerable<FoleyPendingRelease>? pending, IEnumerable<FoleyLiveVoice>? liveVoices = null, long capturedUnixMsec = 0)
     {
         if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio) && _foleyBank != null)
-            audio.FinishFoleyReplay(_foleyBank, pending, liveVoices, _boardUpdateCount?.Invoke() ?? 0);
+            audio.FinishFoleyReplay(_foleyBank, pending, liveVoices, _boardUpdateCount?.Invoke() ?? 0, capturedUnixMsec);
     }
 
     public List<string> CueLog { get; } = new();

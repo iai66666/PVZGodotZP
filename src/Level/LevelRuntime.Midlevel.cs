@@ -58,6 +58,10 @@ public sealed class LevelMidlevelSnapshot
     /// as audible playback bodies so a later real pause sees the same candidates/releases
     /// as the uninterrupted run. Older snapshots without this field stay valid and empty.</summary>
     public List<FoleyLiveVoice> FoleyLiveVoices { get; set; } = new();
+    /// <summary>r50 / R49A-01: UTC Unix ms when FoleyLiveVoices measured real player progress.
+    /// 0 for legacy snapshots (r47/r48/r49); FinishFoleyReplay then uses the tick-implied
+    /// migration estimate with no elapsed wall-time advance.</summary>
+    public long FoleyCapturedUnixMsec { get; set; }
 }
 
 public sealed partial class LevelRuntime
@@ -150,6 +154,11 @@ public sealed partial class LevelRuntime
         snapshot.FoleyPending ??= new List<FoleyPendingRelease>();
         snapshot.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
         var lastTick = -1;
+        if (snapshot.FoleyCapturedUnixMsec < 0)
+        {
+            error = $"invalid foley capture timestamp {snapshot.FoleyCapturedUnixMsec}";
+            return false;
+        }
         foreach (var action in snapshot.Actions)
         {
             if (action.AtTick < 0 || action.AtTick > snapshot.TargetTick)
@@ -216,7 +225,7 @@ public sealed partial class LevelRuntime
             }
             if (!FoleyPausePolicy.IsValidLiveVoice(live))
             {
-                error = $"invalid foley live voice record type={live.FoleyType} slot={live.SlotIndex} remaining={live.RemainingUpdates} loop={live.Looping}";
+                error = $"invalid foley live voice record type={live.FoleyType} slot={live.SlotIndex} remaining={live.RemainingUpdates} loop={live.Looping} pos={live.PlaybackPositionSeconds} len={live.StreamLengthSeconds} pitch={live.PitchScale}";
                 return false;
             }
         }
@@ -233,7 +242,7 @@ public sealed partial class LevelRuntime
             error = $"cannot save mid-level resume in phase {Phase}";
             return false;
         }
-        snapshot = new LevelMidlevelSnapshot
+        var captured = new LevelMidlevelSnapshot
         {
             Version = LevelMidlevelSnapshot.CurrentVersion,
             LevelId = Plan.Id,
@@ -250,8 +259,11 @@ public sealed partial class LevelRuntime
             Actions = _resumeActions.Select(action => action.Clone()).ToList(),
             FoleyReleases = Audio.ExportFoleyReleases(),
             FoleyPending = Audio.ExportFoleyPendingReleases(),
-            FoleyLiveVoices = Audio.ExportFoleyLiveVoices(),
         };
+        // r50: stamp the capture moment immediately before measuring real player progress.
+        captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        captured.FoleyLiveVoices = Audio.ExportFoleyLiveVoices();
+        snapshot = captured;
         return true;
     }
 
@@ -356,7 +368,7 @@ public sealed partial class LevelRuntime
                         $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
                 return false;
             }
-            Audio.CompleteFoleyReplay(snapshot.FoleyPending, snapshot.FoleyLiveVoices);
+            Audio.CompleteFoleyReplay(snapshot.FoleyPending, snapshot.FoleyLiveVoices, snapshot.FoleyCapturedUnixMsec);
             foleyReplayCompleted = true;
         }
         catch (Exception exception)

@@ -282,8 +282,10 @@ public partial class AudioDirector : Node
         /// audibly (Sounded). r48 only exported past releases, so replay left these as silent
         /// Sounded=false bodies that a later pause could never nominate. Ordered by type and
         /// slot for a stable snapshot payload; loop rows carry RemainingUpdates=-1 and every
-        /// non-loop voice carries ExpiresAt-tick (its remaining 100 Hz life).</summary>
-        public List<FoleyLiveVoice> ExportLiveAudibleVoices(int updateCount)
+        /// non-loop voice carries ExpiresAt-tick (its remaining 100 Hz life).
+        /// r50: also records the measured real progress (playback position / clip length / pitch /
+        /// already-played wall time), the tree pause state and the pause-candidate flag at capture.</summary>
+        public List<FoleyLiveVoice> ExportLiveAudibleVoices(int updateCount, bool pausedAtCapture = false)
         {
             var copy = new List<FoleyLiveVoice>();
             var types = new List<int>(_pools.Keys);
@@ -298,13 +300,38 @@ public partial class AudioDirector : Node
                     if (!pool.IsSounded(i) || !pool.IsActive(i, updateCount)) continue;
                     var looping = i < pool.Looping.Count && pool.Looping[i];
                     var expiresAt = i < pool.ExpiresAt.Count ? pool.ExpiresAt[i] : 0L;
+                    var player = i < pool.Voices.Count ? pool.Voices[i] : null;
+                    var playing = IsPlayerPlaying(player);
+                    var length = -1f;
+                    var pitch = 1f;
+                    var position = -1f;
+                    var playedWall = -1f;
+                    if (player is not null && GodotObject.IsInstanceValid(player))
+                    {
+                        if (player.PitchScale > 0f) pitch = player.PitchScale;
+                        if (player.Stream is not null) length = (float)player.Stream.GetLength();
+                        if (playing)
+                        {
+                            var raw = (double)player.GetPlaybackPosition();
+                            if (raw < 0d) raw = 0d;
+                            if (length > 0f && raw > length) raw = length;
+                            position = (float)raw;
+                            playedWall = (float)(raw / pitch);
+                        }
+                    }
                     copy.Add(new FoleyLiveVoice
                     {
                         FoleyType = foleyType,
                         SlotIndex = i,
                         RemainingUpdates = FoleyPausePolicy.RemainingUpdatesAt(updateCount, expiresAt, looping),
                         Looping = looping,
-                        PlayingAtCapture = IsPlayerPlaying(pool.Voices[i]),
+                        PlayingAtCapture = playing,
+                        PlaybackPositionSeconds = position,
+                        StreamLengthSeconds = length,
+                        PitchScale = pitch,
+                        PlayedWallSeconds = playedWall,
+                        PausedAtCapture = pausedAtCapture,
+                        PauseCandidateAtCapture = pausedAtCapture && pool.IsPauseCandidate(i),
                     });
                 }
             }
@@ -367,35 +394,42 @@ public partial class AudioDirector : Node
         FinishFoleyReplay(bank, pending, null, 0);
     }
 
-    /// <summary>r49 / R48A-01: after replay reaches the snapshot tick, restore the surviving
-    /// originally-audible voices too (Sounded + real playback at the remaining clip position),
-    /// then the pending pause-ended slots, and turn the bank back into a live recording bank.</summary>
+    /// <summary>r49 / r50: after replay reaches the snapshot tick, restore the surviving
+    /// originally-audible voices (Sounded + real playback at the measured progress advanced
+    /// by the wall time since capture), then the pending pause-ended slots, and turn the
+    /// bank back into a live recording bank. Snapshots without r50 progress records take the
+    /// explicit legacy migration path (tick-implied position, see SynthesizeLegacyLiveVoices).</summary>
     public void FinishFoleyReplay(FoleyBank bank, IEnumerable<FoleyPendingRelease>? pending,
-        IEnumerable<FoleyLiveVoice>? liveVoices, int updateCount)
+        IEnumerable<FoleyLiveVoice>? liveVoices, int updateCount, long capturedUnixMsec = 0)
     {
         ArgumentNullException.ThrowIfNull(bank);
-        RestoreFoleyLiveVoices(bank, liveVoices, updateCount);
+        var inside = IsInsideTree();
+        if (inside) SyncFoleyPauseState(GetTree().Paused);
+        var pausedNow = inside && GetTree().Paused;
+        var nowUnixMsec = NowUnixMsec();
+        var elapsedSeconds = FoleyPausePolicy.ElapsedSinceCaptureSeconds(capturedUnixMsec, nowUnixMsec);
+        if (liveVoices != null)
+        {
+            RestoreFoleyLiveVoices(bank, liveVoices, updateCount, elapsedSeconds, capturedUnixMsec, pausedNow);
+            SynthesizeLegacyLiveVoices(bank, updateCount, elapsedSeconds, capturedUnixMsec, pausedNow);
+        }
         bank.RestorePendingReleases(pending);
         bank.EndReplayJournal();
-        if (liveVoices != null && IsInsideTree() && GetTree().Paused)
-        {
-            // r49: a replay may complete while the scene tree is still paused. The
-            // restored real streams are ProcessMode.Always like their normal counterparts,
-            // so nominate this fresh bank's playing voices now; Resolve at unpause then
-            // produces the same PendingRelease as the uninterrupted paused run.
-            MarkPauseCandidates(bank);
-        }
     }
 
-    /// <summary>r49: turn each replayed surviving voice back into an audible playback body.
-    /// Sounded is restored for every recorded tick-live voice; the real stream is restarted
-    /// only when it was actually Playing at capture, beginning at the clip position that
-    /// leaves the recorded remaining tick life (ResumePositionSeconds). A voice already
-    /// !Playing at capture stays silent-but-Sounded, matching the normal run whose pause
-    /// candidate predicate requires real Playing. Loops resume from position 0 with Loop.</summary>
-    private void RestoreFoleyLiveVoices(FoleyBank bank, IEnumerable<FoleyLiveVoice>? liveVoices, int updateCount)
+    private static long NowUnixMsec() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>r50: turn each replayed surviving voice back into an audible playback body.
+    /// Sounded is restored for every recorded tick-live voice. A stream is restarted only when
+    /// it was really Playing at capture and its tail has not ended in the wall time elapsed
+    /// between capture and this restore: r50 uses the measured playback position/length/pitch
+    /// (advanced by elapsed * pitch), legacy r49 rows fall back to the tick-implied position.
+    /// The pause-candidate flag is rebuilt from the real pause boundary: the recorded candidate
+    /// when the same pause is still active, or whether the voice would still have been playing
+    /// when a later pause began. It is never recomputed from an unrelated fresh pause.</summary>
+    private void RestoreFoleyLiveVoices(FoleyBank bank, IEnumerable<FoleyLiveVoice> liveVoices, int updateCount,
+        double elapsedSeconds, long capturedUnixMsec, bool pausedNow)
     {
-        if (liveVoices == null) return;
         foreach (var item in liveVoices)
         {
             if (item == null || item.FoleyType < 0) continue;
@@ -407,22 +441,90 @@ public partial class AudioDirector : Node
             if (!pool.IsActive(slot, updateCount)) continue; // the replay did not leave this survivor tick-live
             pool.Sounded[slot] = true;
             pool.PauseCandidate[slot] = false;
-            if (!FoleyPausePolicy.ShouldRestorePlayback(item)) continue;
-            if (slot >= pool.Voices.Count) continue;
-            var voice = pool.Voices[slot];
-            if (voice is null || !GodotObject.IsInstanceValid(voice) || voice.Stream is null) continue;
-            if (voice.Playing) continue; // defensive: replay banks are muted here
             var looping = slot < pool.Looping.Count && pool.Looping[slot];
-            voice.VolumeDb = pool.MusicVolume[slot] ? FoleyMusicVolumeDb() : 0f;
-            if (looping)
-            {
-                voice.Play();
-            }
+            var voice = slot < pool.Voices.Count ? pool.Voices[slot] : null;
+            if (voice is null || !GodotObject.IsInstanceValid(voice) || voice.Stream is null) continue;
+            var clipSeconds = voice.Stream.GetLength();
+            var actualPitch = voice.PitchScale > 0f ? voice.PitchScale : 1f;
+            var recorded = FoleyPausePolicy.HasRecordedProgress(item);
+            var advancePitch = recorded && item.PitchScale > 0f ? item.PitchScale : actualPitch;
+            double basePosition;
+            if (recorded)
+                basePosition = clipSeconds > 0d ? Math.Min(item.PlaybackPositionSeconds, clipSeconds) : item.PlaybackPositionSeconds;
             else
+                basePosition = FoleyPausePolicy.ResumePositionSeconds(clipSeconds, actualPitch, item.RemainingUpdates, looping);
+            var advanced = FoleyPausePolicy.AdvancePlaybackPositionSeconds(clipSeconds, advancePitch, basePosition, elapsedSeconds, looping);
+            var hasTail = looping || advanced < clipSeconds - 0.0001f;
+            if (FoleyPausePolicy.ShouldRestorePlayback(item) && clipSeconds > 0d && hasTail && !voice.Playing)
             {
-                var from = FoleyPausePolicy.ResumePositionSeconds(voice.Stream.GetLength(), voice.PitchScale,
-                    item.RemainingUpdates, false);
-                voice.Play(from);
+                voice.VolumeDb = pool.MusicVolume[slot] ? FoleyMusicVolumeDb() : 0f;
+                voice.Play(advanced);
+            }
+            if (pausedNow)
+                pool.PauseCandidate[slot] = RestoredPauseCandidate(item, basePosition, clipSeconds, advancePitch, looping, capturedUnixMsec, voice);
+        }
+    }
+
+    private bool RestoredPauseCandidate(FoleyLiveVoice item, double basePosition, double clipSeconds, float pitch,
+        bool looping, long capturedUnixMsec, AudioStreamPlayer? voice)
+    {
+        if (capturedUnixMsec <= 0)
+            return IsPlayerPlaying(voice); // pre-r50 snapshot: no wall clock recorded, best effort real state
+        if (item.PausedAtCapture && _foleyPauseStartedUnixMsec > 0 && _foleyPauseStartedUnixMsec <= capturedUnixMsec)
+            return item.PauseCandidateAtCapture; // the same pause that was active at capture continues
+        if (!item.PlayingAtCapture) return false;
+        var toPauseStart = _foleyPauseStartedUnixMsec > capturedUnixMsec
+            ? (_foleyPauseStartedUnixMsec - capturedUnixMsec) / 1000d : 0d;
+        return FoleyPausePolicy.WouldBePlayingAt(clipSeconds, pitch, basePosition, toPauseStart, looping);
+    }
+
+    /// <summary>r50 legacy migration (R49A-02): r47/r48 snapshots have no FoleyLiveVoices list at all
+    /// and r49 rows may lack measured progress. Once the explicit records are restored, any still
+    /// tick-live slot that the silent replay left Sounded=false is deterministically upgraded to an
+    /// audible playback body at the tick-implied position (clip - remaining * 0.01 * pitch), advanced
+    /// by elapsed wall time when the snapshot carries a capture timestamp. This repairs the silent-
+    /// survivor PendingRelease/RNG divergence for old saves; the next capture stores measured r50
+    /// progress, so the approximation is used once and the snapshot self-heals. Old snapshots have no
+    /// record of pause wall time consumed before capture, so that one-time tick-implied estimate cannot
+    /// be exact; all new captures do carry the real measurement.</summary>
+    private void SynthesizeLegacyLiveVoices(FoleyBank bank, int updateCount, double elapsedSeconds,
+        long capturedUnixMsec, bool pausedNow)
+    {
+        foreach (var pool in bank.Pools)
+        {
+            var count = Math.Min(pool.SlotCount, FoleyRules.VoiceLimit);
+            for (var slot = 0; slot < count; slot++)
+            {
+                if (pool.IsSounded(slot) || !pool.IsActive(slot, updateCount)) continue;
+                pool.EnsureMetadata(slot);
+                pool.Sounded[slot] = true;
+                pool.PauseCandidate[slot] = false;
+                var looping = slot < pool.Looping.Count && pool.Looping[slot];
+                var voice = slot < pool.Voices.Count ? pool.Voices[slot] : null;
+                if (voice is null || !GodotObject.IsInstanceValid(voice) || voice.Stream is null) continue;
+                var clipSeconds = voice.Stream.GetLength();
+                var pitch = voice.PitchScale > 0f ? voice.PitchScale : 1f;
+                var expiresAt = slot < pool.ExpiresAt.Count ? pool.ExpiresAt[slot] : 0L;
+                var remaining = FoleyPausePolicy.RemainingUpdatesAt(updateCount, expiresAt, looping);
+                var basePosition = (double)FoleyPausePolicy.ResumePositionSeconds(clipSeconds, pitch, remaining, looping);
+                var advanced = FoleyPausePolicy.AdvancePlaybackPositionSeconds(clipSeconds, pitch, basePosition, elapsedSeconds, looping);
+                var hasTail = looping || advanced < clipSeconds - 0.0001f;
+                if (clipSeconds > 0d && hasTail && !voice.Playing)
+                {
+                    voice.VolumeDb = pool.MusicVolume[slot] ? FoleyMusicVolumeDb() : 0f;
+                    voice.Play(advanced);
+                }
+                if (!pausedNow) continue;
+                if (capturedUnixMsec <= 0)
+                {
+                    pool.PauseCandidate[slot] = IsPlayerPlaying(voice);
+                }
+                else
+                {
+                    var toPauseStart = _foleyPauseStartedUnixMsec > capturedUnixMsec
+                        ? (_foleyPauseStartedUnixMsec - capturedUnixMsec) / 1000d : 0d;
+                    pool.PauseCandidate[slot] = FoleyPausePolicy.WouldBePlayingAt(clipSeconds, pitch, basePosition, toPauseStart, looping);
+                }
             }
         }
     }
@@ -438,14 +540,17 @@ public partial class AudioDirector : Node
         return bank.ExportPendingReleases(inside && GetTree().Paused && _foleyPauseObserved);
     }
 
-    /// <summary>r49: snapshot-time export of still tick-live, originally audible voices.
+    /// <summary>r49/r50: snapshot-time export of still tick-live, originally audible voices.
     /// Syncs the pause boundary first so a mid-pause save exports the same candidate truth
-    /// as ExportFoleyPendingReleases (ended candidates carry PlayingAtCapture=false).</summary>
+    /// as ExportFoleyPendingReleases (ended candidates carry PlayingAtCapture=false) and records
+    /// the real playback progress / pause state of every audible slot at capture.</summary>
     public List<FoleyLiveVoice> ExportFoleyLiveVoices(FoleyBank bank, int updateCount)
     {
         ArgumentNullException.ThrowIfNull(bank);
-        if (IsInsideTree()) SyncFoleyPauseState(GetTree().Paused);
-        return bank.ExportLiveAudibleVoices(updateCount);
+        var inside = IsInsideTree();
+        var paused = inside && GetTree().Paused;
+        if (inside) SyncFoleyPauseState(paused);
+        return bank.ExportLiveAudibleVoices(updateCount, paused);
     }
 
     private sealed class CueDef
@@ -766,6 +871,9 @@ public partial class AudioDirector : Node
     private bool _musicPaused;
     // r48: tree-pause state already folded into the Foley pause-boundary lifecycle.
     private bool _foleyPauseObserved;
+    // r50: UTC ms at which the current tree pause was first observed (0 = not paused).
+    // Used to reconstruct PauseCandidate for a pause that began after a snapshot was captured.
+    private long _foleyPauseStartedUnixMsec;
 
     public override void _Ready()
     {
@@ -1457,11 +1565,13 @@ public partial class AudioDirector : Node
         _foleyPauseObserved = paused;
         if (paused)
         {
+            _foleyPauseStartedUnixMsec = NowUnixMsec();
             MarkPauseCandidates(DefaultBank);
             for (var b = 0; b < _banks.Count; b++) MarkPauseCandidates(_banks[b]);
         }
         else
         {
+            _foleyPauseStartedUnixMsec = 0;
             ResolvePauseCandidates(DefaultBank);
             for (var b = 0; b < _banks.Count; b++) ResolvePauseCandidates(_banks[b]);
         }
