@@ -92,7 +92,9 @@ public partial class CoinSprite : Node2D
         _player.Position = reanimPosition;
         _player.Scale = new Vector2(scale, scale);
         _player.Opacity = alpha;
-        _player.ZIndex = coin.Collected ? 1 : 0;
+        // r74: never promote the reanim child while collected. Coin::Collect /
+        // UpdateCollected leave mRenderOrder untouched; Silver/Gold dollar faces are drawn by
+        // this parent and Diamond's visible reanim must stay in the same shared-DrawOrder slot.
         QueueRedraw();
     }
 

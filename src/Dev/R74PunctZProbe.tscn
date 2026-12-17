@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/R74PunctZProbe.cs" id="1_r74z"]
+
+[node name="R74PunctZProbe" type="Node"]
+script = ExtResource("1_r74z")

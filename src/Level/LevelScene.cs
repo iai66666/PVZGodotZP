@@ -2471,8 +2471,10 @@ public partial class LevelScene : Control
     /// Sun coins are drawn by the shared SunSprite (original Sun.reanim / anim_all at 6 fps).
     /// Position/scale/alpha come from the SunToken (produced-sun pop, collection flight, fade).
     /// r72: suns live on the shared PunctuationLayer (effective z=57, above the seed bank) and
-    /// are sorted with money/diamonds by shared DrawOrder; collected suns keep their existing
-    /// one-step-above player z inside their own sprite. No +25 text/particles (user rule).
+    /// are sorted with money/diamonds by shared DrawOrder. r74: collected flight keeps the
+    /// reanim child at relative Z=0; it never gets its own raised layer and stays in that same
+    /// shared DrawOrder slot, exactly as Coin::Collect/UpdateCollected leave mRenderOrder alone.
+    /// No +25 text/particles (user rule).
     /// </summary>
     private void SyncSunViews()
     {

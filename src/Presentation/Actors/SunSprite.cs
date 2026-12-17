@@ -58,7 +58,9 @@ public partial class SunSprite : Node2D
             : sun.FadeTicks > 0 ? Mathf.Clamp(sun.FadeTicks / (float)SunCoinRules.SunFadeTicks, 0f, 1f) : 1f;
         _player.Scale = new Vector2(scale, scale);
         _player.Opacity = alpha;
-        _player.ZIndex = sun.Collected ? 1 : 0;
+        // r74: never promote the reanim child while collected. The original Coin::Collect and
+        // Coin::UpdateCollected leave mRenderOrder untouched, so flight stays at the shared
+        // PunctuationLayer's DrawOrder (earlier sun below every later-created standing item).
     }
 
     public void SetFrozen(bool frozen) => _player?.SetFrozen(frozen);
