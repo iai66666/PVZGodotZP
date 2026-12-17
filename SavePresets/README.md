@@ -1,4 +1,4 @@
-# SavePresets · PVZGodotZP 1-1..1-10 独立存档预设（r80）
+# SavePresets · PVZGodotZP 1-1..1-10 独立存档预设（r81）
 
 本文件夹是一套**独立**的存档预设工具：为 1-1 到 1-10 各准备一份真实的 `UserProfileStore` 花名册 JSON，并可按关卡选择启动游戏。
 它不修改任何根目录/发行目录的原有 `.bat`、游戏文件或脚本；不读取、不写入真实 `user://profile.json`；十份快照互不覆盖。
