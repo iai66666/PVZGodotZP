@@ -178,10 +178,10 @@ public partial class LevelScene : Control
     // interior overlay is drawn by StageLayer after the background/sod (see DrawStage).
     // Both overlays are selected by terrain through HouseGameOverArtFor (day / night).
     private LevelDrawLayer _houseDoorTopLayer = null!;
-    // Source render layer 306000 = above zombie 303000 / projectile 305000 and below
-    // HUD 700000. Godot top-level z=49: entity actors reach 5+row*10+1 (max 47),
-    // projectiles 5+44=49 (the mower layer is added after EntityRoot, so it wins the tie),
-    // HUD/seed bank is 50.
+    // r83: mower layering is interleaved per row instead of one top layer. With
+    // EntityRoot z=5 and actor local z=row*10(+1 zombie), the mower layer base z=5
+    // and each mower child z=row*10+2 => mower[row] > zombie[row] but < next row actors.
+    // HUD/seed bank remains 50.
     private Node2D _mowerLayer = null!;
     private Node2D _entityRoot = null!;
     private Node2D _entityLayer = null!;
@@ -552,7 +552,7 @@ public partial class LevelScene : Control
             DrawAction = DrawHouseDoorTop, Visible = false,
         };
         _entityRoot.AddChild(_houseDoorTopLayer);
-        _mowerLayer = new Node2D { Name = "MowerLayer", ZIndex = 49 };
+        _mowerLayer = new Node2D { Name = "MowerLayer", ZIndex = 5 };
         _mowerLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_mowerLayer);
         // Original render order: projectile 305000 > zombie 303000 > plant 302000.
@@ -1060,6 +1060,9 @@ public partial class LevelScene : Control
                 AutoAdvance = false,
                 Scale = new Vector2(LevelSceneMath.MowerIdleScale, LevelSceneMath.MowerIdleScale),
                 Visible = false,
+                // r83: same-row mower is above that row's zombie (row*10+1) and
+                // below the next row's actors (row*10+10), matching original row bands.
+                ZIndex = row * 10 + 2,
             };
             _mowerLayer.AddChild(player);
             try
@@ -7305,11 +7308,13 @@ public partial class LevelScene : Control
 
         Check("mower shadow is source top-left cel rect",
             MowerShadowRect(10f, 300f, 0f) == new Rect2(3f, 347f, MowerShadowWidth, MowerShadowHeight));
-        Check("mower renders above zombies/projectiles and below the HUD",
-            _mowerLayer.ZIndex == 49 && _mowerLayer.ZIndex > 5 + 4 * 10 + 1 &&
-            _hudLayer.ZIndex > _mowerLayer.ZIndex &&
-            _mowerNodes.Count > 0 && _mowerNodes.Values.All(player =>
-                player.GetParent() == _mowerLayer && player.ZIndex == 0));
+        Check("mower z interleaves by row: above same-row zombie, below next-row actors and HUD",
+            _mowerLayer.ZIndex == 5 && _hudLayer.ZIndex > 5 + 4 * 10 + 2 &&
+            _mowerNodes.Count > 0 && _mowerNodes.All(pair =>
+                pair.Value.GetParent() == _mowerLayer &&
+                pair.Value.ZIndex == pair.Key * 10 + 2 &&
+                5 + pair.Value.ZIndex > 5 + pair.Key * 10 + 1 &&
+                5 + pair.Value.ZIndex < 5 + (pair.Key + 1) * 10));
         Check("selected packet uses full cooldown dark, no outline",
             CardDarkHeight(selected: true, cooldownTicks: 0, rechargeTicks: 0) == SeedPacketHeight &&
             CardDarkHeight(selected: false, cooldownTicks: 750, rechargeTicks: 750) == SeedPacketHeight &&
