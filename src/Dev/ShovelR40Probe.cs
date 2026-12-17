@@ -27,18 +27,37 @@ namespace PVZGodotZP.Dev;
 ///                       ESC drop, card↔shovel single-click exclusivity, sun click keeps shovel;
 ///   reward chain      : PersistLevelCompletion on 1-4 writes SHOVEL to the temp profile and
 ///                       the very next 1-6/1-1 boot sees ShovelAvailable=true.
-/// Run:
-///   godot --path . --resolution 800x600 --fixed-fps 60 -- --scene=res://src/Dev/ShovelR40Probe.tscn
-///       --auto-chooser --r40-out=work/r40-shovel/shots
+///
+/// r75 (r67 Dave tutorial migration): first-adventure 1-5 now freezes its Intro at Dave line
+/// 2400 until the player advances 2400..2406 through the real _GuiInput path, completes the
+/// original interactive shovel tutorial (state 15 pickup -> 16 dig -> 17 keep digging -> 18,
+/// digging the three preseeded Peashooter targets), rewinds to 1500, advances the resume lines
+/// 2410..2415 and only then starts Battle at 9050. BootAsync drives exactly those real clicks
+/// (dialogue / real shovel button / pointed-at preseeded plants) and records the new flow in
+/// checks; it never toggles Dave off or calls a skip/completion shortcut. All original shovel
+/// checks below still run afterwards on the real Battle HUD.
+/// Both real-window and --headless invocations work: headless has no viewport readback, so only
+/// screenshot captures and the SHOVEL_TOOLTIP pixel check are explicitly skipped and counted.
+/// Run (real window):
+///   Godot_v4.8-stable_mono_win64_console.exe --path . --resolution 800x600 --fixed-fps 60 --mute
+///       -- --scene=res://src/Dev/ShovelR40Probe.tscn --auto-chooser
+///       --r40-out=work/r40-shovel/shots --r40-profiles=work/r40-shovel/profiles
+/// Run (headless): same arguments plus --headless before "--".
 /// </summary>
 public partial class ShovelR40Probe : Node
 {
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private const string TargetSeedId = "PEASHOOTER";
     private string _outDir = "work/r40-shovel/shots";
     private string _profileDir = "work/r40-shovel/profiles";
     private int _checks;
     private int _failures;
+    private int _skipped;
     private int _captures;
+    private int _capturesSkipped;
+
+    private static bool IsHeadlessDisplay =>
+        string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
 
     private static T? Field<T>(object target, string name) where T : class =>
         target.GetType().GetField(name, Flags)?.GetValue(target) as T;
@@ -127,19 +146,240 @@ public partial class ShovelR40Probe : Node
                       ?? throw new InvalidOperationException("LevelScene._runtime missing");
         var audio = Field<LevelAudioBridge>(level, "_audio")
                     ?? throw new InvalidOperationException("LevelScene._audio missing");
+        var trace = new IntroTrace { ShovelFirst = runtime.DaveVariantId == "shovel-first" };
         var guard = 0;
         // --auto-chooser confirms the chooser in _Process when the generic unlock-count
         // policy needs one (e.g. replaying 1-1 with SUNFLOWER unlocked); fixed-fps skips real time.
-        while (runtime.Phase != LevelPhase.Battle && guard++ < 2400)
+        // r75: frames also advance the new Dave intro. While the cutscene clock is frozen on
+        // dialogue or the shovel tutorial, the real _GuiInput path is driven once per frame until
+        // the runtime itself reaches Battle (1-5 first adventure: 9050).
+        while (runtime.Phase != LevelPhase.Battle && guard++ < 30000)
+        {
+            DriveDaveIntro(level, runtime, audio, trace);
             await NextFrames(1);
+        }
         if (runtime.Phase != LevelPhase.Battle)
-            throw new InvalidOperationException($"level {levelId} never reached Battle (phase={runtime.Phase})");
+            throw new InvalidOperationException(
+                $"level {levelId} never reached Battle (phase={runtime.Phase} timeline={runtime.TimelineTick} " +
+                $"davePhase={runtime.DavePhase} daveMsg={runtime.DaveMessageIndex} tutorial={runtime.DaveTutorialState} " +
+                $"frozen={runtime.DaveTimelineFrozen})");
+        if (trace.ShovelFirst)
+        {
+            var expected = new[] { 2400, 2401, 2402, 2403, 2404, 2405, 2406, 2410, 2411, 2412, 2413, 2414, 2415 };
+            Check(trace.Messages.SequenceEqual(expected) && trace.SawLeaving,
+                $"tutorial {levelId}: real clicks walked every original line 2400..2406 -> 2410..2415 then Dave left " +
+                $"(visited=[{string.Join(",", trace.Messages)}] leaving={trace.SawLeaving})");
+            Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick == 9050 &&
+                  runtime.IntroEndTick == 8500 && runtime.BattleStartTick == 9050 &&
+                  runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "shovel-resume" &&
+                  runtime.DaveTutorialState == 18 && runtime.DaveEvent == "tutorialCompleted:shovel_clear" &&
+                  !runtime.ReadySetPlantEnabled && runtime.WallnutBowlingActive &&
+                  runtime.BattleCards.Any(c => c.CardId == "WALL_NUT"),
+                $"tutorial {levelId}: after the real tutorial/resume dialogue Battle starts at 9050 with WALL_NUT bowling " +
+                $"(phase={runtime.Phase} timeline={runtime.TimelineTick} battleTick={runtime.BattleTick} " +
+                $"variant={runtime.DaveVariantId} state={runtime.DaveTutorialState} event={runtime.DaveEvent} " +
+                $"cards=[{string.Join(",", runtime.BattleCards.Select(c => c.CardId))}])");
+        }
         Engine.TimeScale = 0.0;
         await NextFrames(2);
         GD.Print($"R40 SHOVEL BOOT level={levelId} phase={runtime.Phase} tick={runtime.BattleTick} " +
                  $"enabled={runtime.ShovelEnabled} unlocked={runtime.ShovelUnlocked} available={runtime.ShovelAvailable} " +
+                 $"daveVariant={runtime.DaveVariantId} tutorial={runtime.DaveTutorialState} " +
+                 $"timeline={runtime.TimelineTick} " +
                  $"cards=[{string.Join(",", runtime.BattleCards.Select(c => c.SeedId))}]");
         return (level, runtime, audio);
+    }
+
+    /// <summary>r75: per-boot evidence that the real 1-5 Dave intro was walked, never skipped.</summary>
+    private sealed class IntroTrace
+    {
+        public bool ShovelFirst;
+        public bool InitialChecked;
+        public bool State15Checked;
+        public bool State16Checked;
+        public bool State17Checked;
+        public bool State18Checked;
+        public bool Resume2410Checked;
+        public bool SawLeaving;
+        public readonly List<int> Messages = new();
+    }
+
+    /// <summary>
+    /// r75: drive a live Intro one real player-input step through LevelScene._GuiInput. Only the
+    /// original interactive entries are used: a left click on the screen advances the speech
+    /// bubble (HandleDaveIntroClick -> AdvanceDaveDialogue), then the visible intro shovel button
+    /// and the preseeded plants the advice points at are clicked. No runtime.DevSkipDaveToIdle /
+    /// SeekTo / DevCompleteDaveShovelTutorial shortcut or feature toggle is used.
+    /// Intended for the first-adventure 1-5 script (shovel-first); a future upsell modal on these
+    /// levels would be declined locally with the documented dev helper (never persisted).
+    /// </summary>
+    private void DriveDaveIntro(LevelScene level, LevelRuntime runtime, LevelAudioBridge audio, IntroTrace trace)
+    {
+        if (runtime.Phase != LevelPhase.Intro)
+            return;
+        if (runtime.DaveOfferPending)
+        {
+            // No 1-1..1-10 boot in this probe has an upsell script; a modal would freeze the
+            // intro forever. Use the documented local decline (no profile persistence).
+            runtime.DevSkipDaveToIdle();
+            return;
+        }
+        if (runtime.DaveDialogueActive)
+        {
+            ObserveDialogue(runtime, trace);
+            var was = runtime.DaveMessageIndex;
+            Click(level, new Vector2(400f, 300f));
+            if (was == 2415 && runtime.DavePhase == DavePhase.Leaving && runtime.DaveMessageIndex < 0)
+                trace.SawLeaving = true;
+            return;
+        }
+        if (runtime.DaveShovelTutorialActive)
+            DriveShovelTutorial(level, runtime, audio, trace);
+    }
+
+    private void ObserveDialogue(LevelRuntime runtime, IntroTrace trace)
+    {
+        var msg = runtime.DaveMessageIndex;
+        if (!runtime.DaveDialogueActive || msg < 0)
+            return;
+        if (trace.Messages.Count == 0 || trace.Messages[^1] != msg)
+            trace.Messages.Add(msg);
+        if (!trace.ShovelFirst)
+            return;
+        if (!trace.InitialChecked && msg == 2400)
+        {
+            trace.InitialChecked = true;
+            Check(runtime.DaveScriptActive && runtime.DaveVariantId == "shovel-first" &&
+                  runtime.DaveShiftTicks == 2500 && runtime.DaveTutorialState == 0 &&
+                  runtime.TimelineTick == 2750 && runtime.DaveTimelineFrozen &&
+                  runtime.DaveMusicOverrideActive && runtime.DaveMusicTrack == "crazy_dave" &&
+                  runtime.IntroEndTick == 8500 && runtime.BattleStartTick == 9050 &&
+                  !runtime.ReadySetPlantEnabled,
+                $"tutorial {runtime.Definition.Id}: new first-adventure intro variant=shovel-first shift=2500 " +
+                $"IntroEnd=8500 BattleStart=9050 no ReadySetPlant crazy_dave " +
+                $"(variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} tick={runtime.TimelineTick})");
+            var seeded = LivingPlants(runtime);
+            Check(msg == 2400 && runtime.DaveMessageRaw.Length > 0 && runtime.TimelineTick == 2750 &&
+                  LivingPlants(runtime).Count == 3 &&
+                  seeded.All(p => string.Equals(p.ActorId, "P_01", StringComparison.OrdinalIgnoreCase)),
+                $"tutorial {runtime.Definition.Id}: line 2400 freezes the clock at 2750 with 3 preseeded P_01 targets " +
+                $"(msg={msg} tick={runtime.TimelineTick} frozen={runtime.DaveTimelineFrozen} " +
+                $"plants=[{string.Join(",", seeded.Select(p => $"{p.ActorId}@c{p.X:F0},r{p.Row}"))}])");
+        }
+        if (!trace.Resume2410Checked && msg == 2410)
+        {
+            trace.Resume2410Checked = true;
+            Check(runtime.DaveVariantId == "shovel-resume" && runtime.DaveEvent == "tutorialCompleted:shovel_clear" &&
+                  runtime.DaveTutorialState == 18 && runtime.TimelineTick == 2750 &&
+                  runtime.PlantsShoveled == 3 && LivingPlants(runtime).Count == 0 &&
+                  runtime.DaveShiftTicks == 2500 && runtime.IntroEndTick == 8500,
+                $"tutorial {runtime.Definition.Id}: after the 1500 rewind the resume variant starts at 2410/2750 " +
+                $"with an empty lawn (variant={runtime.DaveVariantId} state={runtime.DaveTutorialState} " +
+                $"tick={runtime.TimelineTick} digs={runtime.PlantsShoveled} plants={LivingPlants(runtime).Count})");
+        }
+    }
+
+    private static Vector2 PlantClickPoint(LevelRuntime runtime, ActorSnapshot plant) =>
+        new(plant.X + 40f, BoardGeometry.GridToPixelY(0, plant.Row, runtime.Plan.Terrain) + 50f);
+
+    private void DriveShovelTutorial(LevelScene level, LevelRuntime runtime, LevelAudioBridge audio, IntroTrace trace)
+    {
+        var guard = 0;
+        while (runtime.Phase == LevelPhase.Intro && runtime.DaveShovelTutorialActive && guard++ < 32)
+        {
+            if (runtime.DaveShovelPickupState)
+            {
+                if (!trace.State15Checked)
+                {
+                    trace.State15Checked = true;
+                    var rect = ShovelRect(level);
+                    if (trace.ShovelFirst)
+                        Check(runtime.DaveTutorialState == 15 && runtime.DaveMessageIndex == -1 && !runtime.ShovelSelected &&
+                              runtime.DaveAdviceKey == "ADVICE_CLICK_SHOVEL" && ShovelHudVisible(level) &&
+                              rect == new Rect2(609f, 0f, 70f, 72f) && runtime.TimelineTick == 2750 &&
+                              LivingPlants(runtime).Count == 3,
+                            $"tutorial {runtime.Definition.Id}: 2406 advance -> state15 ADVICE_CLICK_SHOVEL, real intro shovel " +
+                            $"visible at (609,0,70,72), clock stays frozen at 2750 " +
+                            $"(state={runtime.DaveTutorialState} advice={runtime.DaveAdviceKey} rect={rect} tick={runtime.TimelineTick})");
+                }
+                var cueBefore = audio.CueLog.Count;
+                Click(level, ShovelRect(level).GetCenter());
+                if (runtime.DaveTutorialState != 16 || !runtime.ShovelSelected)
+                    throw new InvalidOperationException(
+                        $"tutorial state15: real click on the shovel rect {ShovelRect(level)} did not pick it up " +
+                        $"(state={runtime.DaveTutorialState} selected={runtime.ShovelSelected})");
+                if (!trace.State16Checked)
+                {
+                    trace.State16Checked = true;
+                    if (trace.ShovelFirst)
+                        Check(runtime.DaveAdviceKey == "ADVICE_CLICK_PLANT" &&
+                              CuesSince(audio, cueBefore).SequenceEqual(new[] { "shovel" }),
+                            $"tutorial {runtime.Definition.Id}: click real intro shovel button -> state16 + ShovelSelected + " +
+                            $"ADVICE_CLICK_PLANT, cue exactly [shovel] (cues=[{string.Join(",", CuesSince(audio, cueBefore))}])");
+                }
+                continue;
+            }
+            if (runtime.ShovelSelected && (runtime.DaveShovelDigState || runtime.DaveShovelKeepDigState))
+            {
+                var plants = LivingPlants(runtime).OrderBy(p => p.Row).ThenBy(p => p.X).ToList();
+                if (plants.Count == 0)
+                    throw new InvalidOperationException(
+                        $"tutorial state {runtime.DaveTutorialState}: shovel selected with no preseeded plant left");
+                var target = plants[0];
+                var point = PlantClickPoint(runtime, target);
+                var beforeCount = plants.Count;
+                var beforeShoveled = runtime.PlantsShoveled;
+                var beforeState = runtime.DaveTutorialState;
+                var cueBefore = audio.CueLog.Count;
+                Click(level, point);
+                if (runtime.PlantsShoveled != beforeShoveled + 1 || LivingPlants(runtime).Count != beforeCount - 1)
+                    throw new InvalidOperationException(
+                        $"tutorial state {beforeState}: real click at {point} did not dig preseeded plant " +
+                        $"handle={target.Handle} at=({target.X:F1},{target.Row}) shoveled={runtime.PlantsShoveled - beforeShoveled}");
+                if (beforeState == 16 && !trace.State17Checked)
+                {
+                    trace.State17Checked = true;
+                    if (trace.ShovelFirst)
+                        Check(runtime.DaveTutorialState == 17 && runtime.PlantsShoveled == 1 &&
+                              LivingPlants(runtime).Count == 2 && !runtime.ShovelSelected &&
+                              runtime.DaveAdviceKey == "ADVICE_KEEP_DIGGING" &&
+                              CuesSince(audio, cueBefore).SequenceEqual(new[] { "use_shovel" }) &&
+                              !CuesSince(audio, cueBefore).Contains("gulp"),
+                            $"tutorial {runtime.Definition.Id}: click first preseeded Peashooter -> state17, 2 plants remain, " +
+                            $"ADVICE_KEEP_DIGGING, cue exactly [use_shovel] and no gulp " +
+                            $"(state={runtime.DaveTutorialState} plants={LivingPlants(runtime).Count} cues=[{string.Join(",", CuesSince(audio, cueBefore))}])");
+                }
+                continue;
+            }
+            if (runtime.DaveShovelKeepDigState && !runtime.ShovelSelected)
+            {
+                Click(level, ShovelRect(level).GetCenter());
+                if (!runtime.ShovelSelected || runtime.DaveTutorialState != 17)
+                    throw new InvalidOperationException(
+                        $"tutorial state17: real shovel click did not re-pick the shovel " +
+                        $"(state={runtime.DaveTutorialState} selected={runtime.ShovelSelected})");
+                continue;
+            }
+            throw new InvalidOperationException(
+                $"unexpected tutorial state={runtime.DaveTutorialState} selected={runtime.ShovelSelected} " +
+                $"plants={LivingPlants(runtime).Count}");
+        }
+        if (runtime.DaveShovelTutorialActive)
+            throw new InvalidOperationException(
+                $"tutorial did not complete within 32 real input steps (state={runtime.DaveTutorialState} " +
+                $"selected={runtime.ShovelSelected} plants={LivingPlants(runtime).Count})");
+        if (runtime.DaveTutorialState == 18 && !trace.State18Checked)
+        {
+            trace.State18Checked = true;
+            if (trace.ShovelFirst)
+                Check(runtime.DaveTutorialState == 18 && runtime.TimelineTick == 1500 && runtime.PlantsShoveled == 3 &&
+                      LivingPlants(runtime).Count == 0 && runtime.DaveVariantId == "shovel-resume" &&
+                      runtime.DaveEvent == "tutorialCompleted:shovel_clear" && !runtime.DaveTimelineFrozen &&
+                      runtime.DaveAdviceKey.Length == 0 && !runtime.ShovelSelected,
+                    $"tutorial {runtime.Definition.Id}: last preseeded dig -> state18, clock rewind 1500, empty lawn " +
+                    $"(digs={runtime.PlantsShoveled}), variant shovel-resume, event tutorialCompleted:shovel_clear " +
+                    $"(state={runtime.DaveTutorialState} tick={runtime.TimelineTick} variant={runtime.DaveVariantId} advice={runtime.DaveAdviceKey})");
+        }
     }
 
     private async Task CloseAsync(LevelScene level)
@@ -150,9 +390,17 @@ public partial class ShovelR40Probe : Node
         await NextFrames(2);
     }
 
-    private async Task<Image> CaptureAsync(LevelScene level, string fileName)
+    private async Task<Image?> CaptureAsync(LevelScene level, string fileName)
     {
         await NextFrames(2);
+        if (IsHeadlessDisplay)
+        {
+            // --headless uses the dummy display/rendering server: GetTexture().GetImage() is null.
+            // Screenshot evidence is viewport-only; skip it explicitly (never fail the probe here).
+            _capturesSkipped++;
+            GD.Print($"R40 SHOVEL SHOT SKIP {fileName} headless=True (no viewport readback)");
+            return null;
+        }
         var image = GetViewport().GetTexture().GetImage()
                     ?? throw new InvalidOperationException("viewport image null");
         if (image.GetWidth() != 800 || image.GetHeight() != 600)
@@ -201,8 +449,10 @@ public partial class ShovelR40Probe : Node
             await ScenarioMidlevelResumeAsync();
             await ScenarioCompletionPersistsUnlockAsync();
             await ScenarioChineseTooltipAsync();
-            GD.Print($"R40 SHOVEL PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures} captures={_captures}");
-            GetTree().Quit(_failures == 0 ? 0 : 1);
+            GD.Print($"R40 SHOVEL PROBE DONE checks={_checks} pass={_checks - _failures} fail={_failures} " +
+                     $"skipped={_skipped} captures={_captures} capturesSkipped={_capturesSkipped} " +
+                     $"headless={IsHeadlessDisplay}");
+            GetTree().Quit(_failures == 0 && _checks > 0 ? 0 : 1);
         }
         catch (Exception exception)
         {
@@ -258,7 +508,8 @@ public partial class ShovelR40Probe : Node
                 if (n is 1 or 6)
                 {
                     var image = await CaptureAsync(level, $"01_fresh_{id}_no_shovel.png");
-                    GD.Print($"R40 SHOVEL PIXEL fresh{id} shovel-bank-corner={image.GetPixel(458, 4)}");
+                    if (image != null)
+                        GD.Print($"R40 SHOVEL PIXEL fresh{id} shovel-bank-corner={image.GetPixel(458, 4)}");
                 }
             }
             await CloseAsync(level);
@@ -349,9 +600,19 @@ public partial class ShovelR40Probe : Node
         SetDemoPointer(level, shovelCenter);
         await NextFrames(2);
         var hoverShot = await CaptureAsync(level, "10_1-6_hover_tooltip_en.png");
-        var tipPixel = hoverShot.GetPixel((int)shovelCenter.X, (int)(rect.End.Y + 4f));
-        GD.Print($"R40 SHOVEL PIXEL tooltip-1-6 center-under={tipPixel} (expect cream box ~255,255,200)");
-        Check(tipPixel.R > 0.9f && tipPixel.B < 0.9f, $"interaction: SHOVEL_TOOLTIP box drawn under shovel ({tipPixel})");
+        if (hoverShot != null)
+        {
+            var tipPixel = hoverShot.GetPixel((int)shovelCenter.X, (int)(rect.End.Y + 4f));
+            GD.Print($"R40 SHOVEL PIXEL tooltip-1-6 center-under={tipPixel} (expect cream box ~255,255,200)");
+            Check(tipPixel.R > 0.9f && tipPixel.B < 0.9f, $"interaction: SHOVEL_TOOLTIP box drawn under shovel ({tipPixel})");
+        }
+        else
+        {
+            // Only this rendered-pixel assertion needs a viewport; the shovel state/cue/cursor
+            // assertions above and below are unchanged and still run under --headless.
+            _skipped++;
+            GD.Print("R40 SHOVEL CHECK SKIP interaction: SHOVEL_TOOLTIP pixel box (headless has no viewport readback; real-window run covers it)");
+        }
 
         // Click shovel button → CURSOR_TYPE_SHOVEL, FOLEY_SHOVEL (shovel.ogg).
         var before = audio.CueLog.Count;

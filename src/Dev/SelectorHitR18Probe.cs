@@ -82,6 +82,10 @@ public partial class SelectorHitR18Probe : Node
         ["OptionsBag"] = new Vector2(81f, 54f),
         ["HelpBag"] = new Vector2(48f, 55f),
         ["QuitBag"] = new Vector2(57f, 37f),
+        // r75: r67-shop's original store entry (GameSelector: store button 130x89 at (405,484),
+        // plain rectangle, no polygon, no draw offset). It joins _buttons only once unlocked
+        // (AdventureFinished || Level >= 25), so profiles seeded by the non-"new" cases expose it.
+        ["StoreButton"] = new Vector2(130f, 89f),
     };
 
     private static readonly Dictionary<string, Vector2> LabelOffsets = new(StringComparer.Ordinal)
@@ -89,6 +93,7 @@ public partial class SelectorHitR18Probe : Node
         ["OptionsBag"] = new Vector2(0f, 15f),
         ["HelpBag"] = new Vector2(0f, 30f),
         ["QuitBag"] = new Vector2(5f, 5f),
+        ["StoreButton"] = Vector2.Zero,
     };
 
     private string _case = "unlocked";
@@ -594,10 +599,12 @@ public partial class SelectorHitR18Probe : Node
             await NextFrame();
 
             var buttons = Buttons(_menu);
+            // r75: the non-"new" profiles are already past the StoreRules unlock gate, so the menu
+            // exposes the r67-shop StoreButton alongside the original seven buttons (8 total).
             var expectedNames = _case == "new"
                 ? new[] { "StartAdventure", "MiniGames", "Puzzle", "Survival", "OptionsBag", "HelpBag", "QuitBag" }
-                : new[] { "Adventure", "MiniGames", "Puzzle", "Survival", "OptionsBag", "HelpBag", "QuitBag" };
-            Check("Idle exposes the exact 7 expected buttons", expectedNames.All(buttons.ContainsKey) && buttons.Count == expectedNames.Length,
+                : new[] { "Adventure", "MiniGames", "Puzzle", "Survival", "OptionsBag", "HelpBag", "QuitBag", "StoreButton" };
+            Check($"Idle exposes the exact {expectedNames.Length} expected buttons", expectedNames.All(buttons.ContainsKey) && buttons.Count == expectedNames.Length,
                 string.Join(",", buttons.Keys.OrderBy(k => k)));
             foreach (var kv in buttons)
             {
