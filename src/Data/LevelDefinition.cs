@@ -62,8 +62,8 @@ public sealed class LevelDefinition
     /// <summary>
     /// r66 generic coin-loot switch (Board::CanDropLoot proxy). Default true so every migrated
     /// or future level enables random zombie coin drops; set false in data to opt a level out.
-    /// No level id or ordinal is consulted. The user rule deliberately enables 1-1..2-10 too
-    /// (the reference's first-time mLevel&lt;11 gate is NOT hard-coded).
+    /// No level id or ordinal is consulted here: r77 represents the original first-run 1-x
+    /// no-coin gate purely as data (1-1..1-10 are false; 2-1..2-10 and later levels stay true).
     /// </summary>
     public bool CoinDropEnabled { get; set; } = true;
 
@@ -529,8 +529,8 @@ public sealed class LevelSpecialEventDefinition
 ///     the already-consumed Rand(30000) result is replaced by FirstCoinForcedHit (original
 ///     first-time mLevel==11 forced 1000 = silver; data 2-1 uses 5/1000).
 ///   * FirstCoinUpgradeCostCap: original first-time 2-1 checks candidate value + 5*unusedMowers
-///     + wallet + coins-in-flight &lt; next slot upgrade price. DISABLED by default so the
-///     user's "every level has a chance" rule keeps 2-1 dropping even with a saved wallet;
+///     + wallet + coins-in-flight &lt; next slot upgrade price. DISABLED by default so
+///     2-1 still drops even with a saved wallet (r77 keeps this first-area rule);
 ///     a level can opt in by setting true in JSON and the generic rule is unit-tested.
 ///   * FirstCoinBouncyArrow: original first silver/gold of that first-time tutorial gets the
 ///     bouncy arrow and the extended 1500-tick disappear time; only first coin when guarantee fires.

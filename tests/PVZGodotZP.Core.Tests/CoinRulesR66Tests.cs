@@ -187,13 +187,18 @@ public class CoinRulesR66Tests
     }
 
     [Fact]
-    public void All50Levels_ExplicitlyEnableCoinDrops_AndOnly21HasGuaranteeData()
+    public void ShippedCoinDropSwitch_DisablesOnlyFirstArea_AndOnly21HasGuaranteeData()
     {
         var data = GameDataLoader.LoadEmbedded();
         Assert.Equal(50, data.Levels.Count);
+        var firstArea = Enumerable.Range(1, 10).Select(i => "1-" + i).ToArray();
+        var secondArea = Enumerable.Range(1, 10).Select(i => "2-" + i).ToArray();
+        var laterAreas = Enumerable.Range(3, 3).SelectMany(a => Enumerable.Range(1, 10).Select(i => a + "-" + i)).ToArray();
         foreach (var level in data.Levels)
         {
-            Assert.True(level.Definition.CoinDropEnabled, $"level {level.Id} coinDropEnabled");
+            var expected = !firstArea.Contains(level.Definition.Id);
+            Assert.True(expected == level.Definition.CoinDropEnabled,
+                $"level {level.Id} coinDropEnabled expected {expected} (data-driven switch, no level-id code)");
             if (level.Definition.Id == "2-1")
             {
                 Assert.NotNull(level.Definition.CoinDropRule);
@@ -207,11 +212,18 @@ public class CoinRulesR66Tests
                 Assert.Null(level.Definition.CoinDropRule);
             }
         }
-        // Every migrated playable level is enabled, including 1-1 and 2-7.
-        foreach (var id in new[] { "1-1", "1-5", "2-1", "2-5", "2-7", "2-10" })
-        {
-            var def = data.Levels.Single(l => l.Definition.Id == id).Definition;
-            Assert.True(def.CoinDropEnabled);
-        }
+        // r77 original first-run threshold, expressed only in JSON: area 1 is disabled, the
+        // second area stays enabled, and the 30 not-yet-implemented levels keep the default true.
+        Assert.Equal(new[] { "1-1", "1-2", "1-3", "1-4", "1-5", "1-6", "1-7", "1-8", "1-9", "1-10" }, firstArea);
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10" }, secondArea);
+        Assert.Equal(30, laterAreas.Length);
+        foreach (var id in firstArea)
+            Assert.False(data.Levels.Single(l => l.Definition.Id == id).Definition.CoinDropEnabled, $"level {id} must be disabled");
+        foreach (var id in secondArea.Concat(laterAreas))
+            Assert.True(data.Levels.Single(l => l.Definition.Id == id).Definition.CoinDropEnabled, $"level {id} must stay enabled");
+        // The type default is still true, so a future JSON that omits the field opts in; disabling
+        // is never inferred from the level id or ordinal (2-7 has no special rule at all).
+        Assert.True(new LevelDefinition().CoinDropEnabled);
+        Assert.Null(data.Levels.Single(l => l.Definition.Id == "2-7").Definition.CoinDropRule);
     }
 }

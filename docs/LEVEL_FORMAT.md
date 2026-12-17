@@ -62,6 +62,8 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `displayName` | string | 空 | 显示名；空 = 使用 `id` |
 | `terrain` | object | 必填 | 地形与行（§5） |
 | `startingSun` | int | 必填 | 初始阳光（0..9999） |
+| `coinDropEnabled` | bool | `true` | 通用掉币数据开关（`LevelDefinition.CoinDropEnabled`，`LevelRuntime.RequestZombieLoot` 入口读取）。`false` 时本关所有 `Zombie::DropLoot` 请求在抽共享随机数之前直接返回：不抽 `Rand(30000)`、不掉银/金币/钻石、不触发 Whack 太阳窗，钱包不变；奖励包掉落不受影响。现数据：`1-1`..`1-10` 为 `false`（原版首轮 1-x 不掉币门槛以数据表达，不按关卡 id 分支），`2-1`..`2-10` 为 `true`，未实装 `3-1`..`5-10` 保持原值 `true` |
+| `coinDropRule` | object? | `null` | 可选掉币变体（仅 `2-1` 配置）：`firstCoinGuaranteeAfterWave`（int?，当前波次大于该值且尚未出首个币时强制命中）、`firstCoinForcedHit`（int，默认 1000）、`firstCoinUpgradeCostCap`（bool，默认 `false`）、`firstCoinBouncyArrow`（bool，默认 `true`） |
 | `skySunEnabled` | bool? | 由地形 | 是否实际倒计时并生成天降阳光；`null` = `StageIsNight`（night/fog）关闭，day/pool/roof 开启。传送带/保龄球/Whack 模式即使为 `true` 也不生成天降；不决定初始化是否抽 RNG |
 | `rollInitialSkySun` | bool? | 由地形 | `Board::Initialize` 是否抽一次初始天降倒计时 `425+Rand(276)`；`null` = day/pool/roof 抽、night/fog 不抽（显式 `skySunEnabled:true` 时也抽）。与实际是否生成天降独立，非夜 conveyor/bowling 仍抽 |
 | `seedBank` | object | 必填 | 开局卡槽（§6） |

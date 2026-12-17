@@ -20,9 +20,11 @@ namespace PVZGodotZP.Dev;
 /// r66 real-window probe. Uses real LevelScene(1-1 / 2-7 / 2-1 / 2-5) + ActorSceneBridge +
 /// LevelRuntime + shared Mt19937 + real ProfileStore files + rendered 800x600 window frames.
 /// Verifies wallet persistence/isolation, profile defaults and bool→int compat, actual zombie
-/// kill -> DropLootPiece -> visible coin -> click -> flight -> credit -> saved wallet/reload,
-/// statistical original rates for 1-1 (v=1) and 2-7 (v=1,2,4,7), generic whack sun window,
-/// data-driven 2-1 first-coin guarantee, and deterministic mid-level replay coin validation.
+/// kill -> DropLootPiece -> visible coin -> click -> flight -> credit -> saved wallet/reload on
+/// 2-7 (real drop + reload) and the statistical original rates for 2-7 (v=1,2,4,7). r77 adds the
+/// data gate checks: 1-1..1-10 coinDropEnabled=false (real 1-1 zombie kills roll/drop nothing
+/// and leave the shared RNG untouched), 2-1..2-10 true and 3-1..5-10 untouched. Also covers
+/// generic whack sun window, data-driven 2-1 first-coin guarantee and snapshot coin fields.
 /// Run windowed (Godot 4.8 mono console):
 ///   --path project --resolution 800x600 --fixed-fps 60 --mute res://src/Dev/R66CoinsProbe.tscn -- --out=.../out
 /// </summary>
@@ -163,7 +165,7 @@ public partial class R66CoinsProbe : Node
         {
             RunStoreTests();
             await RunStoreBoolCompatTest();
-            await RunOneOneActualAndStats();
+            await RunOneOneGate();
             await RunTwoSevenActualAndStats();
             await RunWhackAndGuarantee();
         }
@@ -260,162 +262,65 @@ public partial class R66CoinsProbe : Node
         await Frames(1);
     }
 
-    // ------------------------------------------------------------------ 1-1 real drop + stats
-    private async Task RunOneOneActualAndStats()
+    // ------------------------------------------------------------------ 1-1 original first-run coin gate
+    private async Task RunOneOneGate()
     {
+        var first = Enumerable.Range(1, 10).Select(i => "1-" + i).ToArray();
+        var second = Enumerable.Range(1, 10).Select(i => "2-" + i).ToArray();
+        var later = Enumerable.Range(3, 3).SelectMany(area => Enumerable.Range(1, 10).Select(sub => area + "-" + sub)).ToArray();
+        var embedded = GameDataLoader.LoadEmbedded();
+        var firstStates = first.Select(id => embedded.Levels.Single(l => l.Definition.Id == id).Definition.CoinDropEnabled).ToArray();
+        var secondStates = second.Select(id => embedded.Levels.Single(l => l.Definition.Id == id).Definition.CoinDropEnabled).ToArray();
+        var laterStates = later.Select(id => embedded.Levels.Single(l => l.Definition.Id == id).Definition.CoinDropEnabled).ToArray();
+        Check("data: 1-1..1-10 coinDropEnabled=false; 2-1..2-10 true; 3-1..5-10 untouched true",
+            embedded.Levels.Count == 50 && firstStates.Length == 10 && firstStates.All(v => !v) &&
+            secondStates.Length == 10 && secondStates.All(v => v) && laterStates.Length == 30 && laterStates.All(v => v),
+            $"1-x disabled={firstStates.Count(v => !v)}/10; 2-x enabled={secondStates.Count(v => v)}/10; 3-1..5-10 enabled={laterStates.Count(v => v)}/30");
+
         var profilePath = WriteProfile("one_one", 1);
         var (lv, rt, bridge) = await NewBattle(profilePath, "1-1");
         try
         {
+            var definition = (LevelDefinition)lv.GetType().GetField("_definition", Flags)!.GetValue(lv)!;
+            Check("1-1 level data disables coin drops (coinDropEnabled=false on the live LevelScene definition)",
+                rt.Definition.Id == "1-1" && definition.Id == "1-1" && !rt.Definition.CoinDropEnabled && !definition.CoinDropEnabled,
+                $"runtimeId={rt.Definition.Id} runtimeEnabled={rt.Definition.CoinDropEnabled} sceneEnabled={definition.CoinDropEnabled}");
             var catalog = ActorCatalog.LoadEmbedded();
-            var dropsBefore = rt.CoinDropMoneyCount;
             var spawns = 0;
             var guard = 0;
-            while (rt.CoinDropMoneyCount == dropsBefore && guard++ < 300)
+            while (spawns < 40 && guard++ < 2000)
             {
                 var y = bridge.GetRowY(2);
                 var spawn = bridge.Spawn(new ActorSpawnRequest("Z_01", 520f, y, 2, true, false, string.Empty, Array.Empty<string>()));
                 spawns++;
                 bridge.ApplyDamageToActor(spawn.Id, 1000, DamageKind.Normal);
-                if (rt.CoinDropMoneyCount == dropsBefore)
-                    rt.Step();
+                rt.Step();
             }
-            Check("1-1 actual zombie kill drops a coin through the real actor/bridge/runtime path",
-                rt.CoinDropMoneyCount == dropsBefore + 1 && rt.Coins.Count > 0 && rt.LastCoinDropOutcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold,
-                $"spawns={spawns} drops={rt.CoinDropMoneyCount - dropsBefore} outcome={rt.LastCoinDropOutcome} hit={rt.LastCoinDropHit} coins={rt.Coins.Count}");
-            if (rt.Coins.Count == 0) return;
-            var coin0 = rt.Coins[^1];
-            var walletBefore = rt.WalletCoins;
-            Check("1-1 drop is silver/gold only before any slot upgrade (diamond window off)",
-                coin0.Kind is CoinKind.Silver or CoinKind.Gold && coin0.Value == CoinRules.GetCoinValue(coin0.Kind) &&
-                rt.PacketUpgrades == 0, $"kind={coin0.Kind} value={coin0.Value} pos=({coin0.X:F1},{coin0.Y:F1}) groundY={coin0.GroundY:F1}");
-            Check("1-1 level data enabled coin drops (coinDropEnabled=true)", lv.GetType().GetField("_definition", Flags)!.GetValue(lv) is LevelDefinition def && def.CoinDropEnabled);
             await Frames(2);
+            var disk = UserProfileStore.LoadOrCreate();
             var views = (IDictionary)RawField(lv, "_coinViews")!;
-            var view = views.Contains(coin0.Id) ? views[coin0.Id] as CoinSprite : null;
-            Check("1-1 coin view exists and uses CoinGlow + static dollar face while airborne",
-                view is not null && view!.ReanimVisible == false && view.UsesDollarFace && view.Kind == coin0.Kind,
-                $"view={(view != null)} reanimVisible={view?.ReanimVisible} dollar={view?.UsesDollarFace}");
-            await Capture("r66_1-1_coin_air.png", "airborne coin: CoinGlow + dollar face");
+            Check("1-1 40 real zombie kills through actor/bridge/runtime never roll or drop a coin; wallet and disk stay 0",
+                spawns == 40 && rt.Phase == LevelPhase.Battle &&
+                rt.CoinDropRollCount == 0 && rt.CoinDropMoneyCount == 0 && rt.CoinDropSunBurstCount == 0 &&
+                rt.LastCoinDropOutcome == CoinDropOutcome.None && rt.LastCoinDropHit == -1 &&
+                rt.Coins.Count == 0 && views.Count == 0 && rt.WalletCoins == 0 && rt.CoinsCollected == 0 && disk.Coins == 0,
+                $"spawns={spawns} phase={rt.Phase} rolls={rt.CoinDropRollCount} moneyDrops={rt.CoinDropMoneyCount} outcome={rt.LastCoinDropOutcome} hit={rt.LastCoinDropHit} coins={rt.Coins.Count} views={views.Count} wallet={rt.WalletCoins} disk={disk.Coins}");
+            await Capture("r66_1-1_coin_gate_no_drop.png", "1-1 coinDropEnabled=false: 40 real zombie kills leave no coin or roll");
 
-            var steps = 0;
-            while (rt.Coins.Count > 0 && rt.Coins.Any(c => c.Id == coin0.Id && !c.HitGround) && steps++ < 300)
-            {
-                rt.Step();
-                await Frames(1);
-            }
-            var landed = rt.Coins.FirstOrDefault(c => c.Id == coin0.Id);
-            Check("1-1 coin lands naturally and stays clickable on the lawn (no auto-collect)",
-                landed.Id == coin0.Id && landed.HitGround && !landed.Collected && landed.FadeTicks == 0 &&
-                MathF.Abs(landed.X - MathF.Round(landed.X)) < 0.01f && MathF.Abs(landed.Y - landed.GroundY) < 0.01f &&
-                landed.GroundY >= 80f && landed.GroundY <= 521f,
-                $"flightTicks={steps} pos=({landed.X:F1},{landed.Y:F1}) groundY={landed.GroundY:F1}");
-            await Frames(2);
-            var landedView = views.Contains(coin0.Id) ? views[coin0.Id] as CoinSprite : null;
-            Check("1-1 landed silver/gold shows its spin reanim (dollar face hidden)",
-                landedView is not null && landedView!.ReanimVisible && !landedView.UsesDollarFace && landedView.Player is not null,
-                $"reanimVisible={landedView?.ReanimVisible} dollar={landedView?.UsesDollarFace} player={(landedView?.Player != null)}");
-            await Capture("r66_1-1_coin_landed.png", "landed coin: standing reanim");
-
-            // Real LevelScene click dispatch -> Coin::MouseDown equivalent: Collected starts,
-            // wallet is still untouched until the flight reaches <12 px of (39,558).
-            lv.GetType().GetMethod("HandleBattleClick", Flags)!.Invoke(lv, new object[] { new Vector2(landed.X + 30f, landed.Y + 30f) });
-            await Frames(1);
-            var collecting = rt.Coins.FirstOrDefault(c => c.Id == coin0.Id);
-            Check("1-1 click sets coin collecting and shows coin bank; wallet not yet credited",
-                collecting.Collected && rt.WalletCoins == walletBefore && rt.CoinBankFadeTicks > 0 &&
-                CoinRules.GetMoneyString(walletBefore) == "$0",
-                $"collected={collecting.Collected} wallet={rt.WalletCoins} bankFade={rt.CoinBankFadeTicks}");
-            var flightTicks = 0;
-            var capturedFlight = false;
-            while (rt.WalletCoins == walletBefore && flightTicks++ < 300)
-            {
-                rt.Step();
-                if (!capturedFlight && flightTicks >= 4)
-                {
-                    await Frames(1);
-                    await Capture("r66_1-1_coin_collecting.png", "collected flight toward bank");
-                    capturedFlight = true;
-                }
-            }
-            await Frames(2);
-            Check("1-1 coin flight credits exactly its value to wallet after arrival",
-                rt.WalletCoins == walletBefore + coin0.Value && rt.CoinsCollected == coin0.Value &&
-                rt.CoinBankFadeTicks > 0,
-                $"wallet {walletBefore}->{rt.WalletCoins} value={coin0.Value} flightTicks={flightTicks} bankFade={rt.CoinBankFadeTicks} " +
-                $"display={CoinRules.GetMoneyString(rt.WalletCoins)}");
-            var img = await Capture("r66_1-1_coinbank_after.png", "coinbank HUD visible after pickup");
-
-            // Persistence: fresh store read from disk (new object) and raw JSON.
-            var persisted = UserProfileStore.LoadOrCreate();
-            using (var doc = JsonDocument.Parse(File.ReadAllText(profilePath)))
-            {
-                var current = doc.RootElement.GetProperty("Profiles").EnumerateArray()
-                    .First(e => e.GetProperty("Name").GetString() == "R66CoinProbe");
-                var diskCoins = current.GetProperty("Coins").GetInt32();
-                Check("1-1 pickup persisted to profile JSON and reload returns same wallet",
-                    persisted.Coins == rt.WalletCoins && diskCoins == rt.WalletCoins &&
-                    persisted.CoinsEarnedTotal >= coin0.Value && persisted.Purchases == 0,
-                    $"memory={rt.WalletCoins} reload={persisted.Coins} disk={diskCoins} earned={persisted.CoinsEarnedTotal}");
-            }
-            if (img is not null)
-            {
-                // Coin bank is drawn at (57,568). Measure green-ish text pixels in its text band;
-                // this proves the HUD frame actually rendered the balance.
-                var green = 0;
-                for (var y = 572; y < 595; y++)
-                for (var x = 90; x < 175; x++)
-                {
-                    var px = img.GetPixel(x, y);
-                    if (px.G > 0.65f && px.R < 0.85f && px.B < 0.55f && px.A > 0.5f) green++;
-                }
-                Check("1-1 HUD coinbank frame contains rendered green balance pixels", green > 30, $"greenPixels={green}");
-            }
-
-            // Statistics using the actual production RequestZombieLoot + shared board RNG on
-            // this real 1-1 runtime (synthetic ActorInstance avoids needing 30k Godot actor nodes).
-            ClearCoins(rt);
-            ResetCounts();
+            // The gate is before the shared board RNG draw: repeated direct requests cannot
+            // alter the RNG, counters, coins, outcome or wallet.
             var normal = SyntheticZombie(catalog, SimCombat.ZombieNormal);
-            var rolls = 30000;
-            ResetCounts();
-            for (var i = 0; i < rolls; i++)
-            {
+            var rngBefore = rt.Rng.StateHash();
+            for (var i = 0; i < 1000; i++)
                 rt.RequestZombieLoot(normal, ZombieLootReason.NormalDeath);
-                Bump(rt.LastCoinDropOutcome);
-            }
-            var expectedP = 2500.0 / 30000.0;
-            var sigma = Math.Sqrt(rolls * expectedP * (1 - expectedP));
-            var total = rolls - _coins[CoinDropOutcome.None];
-            Check("1-1 stats v=1: total drop ~8.33% (original 2500/30000) and only silver/gold",
-                Math.Abs(total - rolls * expectedP) <= 5 * sigma && _coins[CoinDropOutcome.Diamond] == 0 &&
-                _coins[CoinDropOutcome.Silver] > _coins[CoinDropOutcome.Gold] && _coins[CoinDropOutcome.Gold] > 0 &&
-                _coins[CoinDropOutcome.Silver] + _coins[CoinDropOutcome.Gold] == total,
-                $"rolls={rolls} none={_coins[CoinDropOutcome.None]} silver={_coins[CoinDropOutcome.Silver]} gold={_coins[CoinDropOutcome.Gold]} " +
-                $"diamond={_coins[CoinDropOutcome.Diamond]} total={total} ({100.0 * total / rolls:F3}%) expected={rolls * expectedP:F1}±{5 * sigma:F1} " +
-                $"silverRate={100.0 * _coins[CoinDropOutcome.Silver] / rolls:F3}% goldRate={100.0 * _coins[CoinDropOutcome.Gold] / rolls:F3}%");
-            Check("1-1 stats v=1: silver ≈7.5%, gold ≈0.8333% within 5 sigma",
-                Math.Abs(_coins[CoinDropOutcome.Silver] - rolls * 0.075) <= 5 * Math.Sqrt(rolls * 0.075 * 0.925) &&
-                Math.Abs(_coins[CoinDropOutcome.Gold] - rolls * (250.0 / 30000.0)) <= 5 * Math.Sqrt(rolls * (250.0 / 30000.0) * (1 - 250.0 / 30000.0)),
-                $"silver={_coins[CoinDropOutcome.Silver]} expected={rolls * 0.075:F1}; gold={_coins[CoinDropOutcome.Gold]} expected={rolls * 250.0 / 30000.0:F1}");
-            ClearCoins(rt);
+            var rngAfter = rt.Rng.StateHash();
+            await Frames(1);
+            Check("1-1 disabled gate returns before Rand(30000): 1000 direct requests leave roll/money/outcome, coins, wallet and RNG unchanged",
+                rt.CoinDropRollCount == 0 && rt.CoinDropMoneyCount == 0 && rt.LastCoinDropOutcome == CoinDropOutcome.None &&
+                rt.LastCoinDropHit == -1 && rt.Coins.Count == 0 && rt.WalletCoins == 0 && rngAfter == rngBefore,
+                $"requests=1000 rolls={rt.CoinDropRollCount} moneyDrops={rt.CoinDropMoneyCount} outcome={rt.LastCoinDropOutcome} hit={rt.LastCoinDropHit} coins={rt.Coins.Count} wallet={rt.WalletCoins} rng={rngBefore:X16}->{rngAfter:X16}");
         }
         finally { await FreeScene(lv); }
-
-        // Re-enter the same level with the same profile on a new LevelScene: wallet loads.
-        var savedCoins = UserProfileStore.LoadOrCreate().Coins;
-        OS.SetEnvironment("PVZ_PROFILE_PATH", profilePath);
-        Engine.TimeScale = 0;
-        var ps = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")!;
-        var lv2 = ps.Instantiate<LevelScene>();
-        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(lv2, "1-1");
-        AddChild(lv2);
-        await Frames(3);
-        var rt2 = Field<LevelRuntime>(lv2, "_runtime")!;
-        Check("1-1 re-enter loads saved wallet into the new runtime (not reset to 0)",
-            savedCoins > 0 && rt2.WalletCoins == savedCoins && rt2.CoinsCollected == 0 && rt2.Coins.Count == 0,
-            $"saved={savedCoins} loaded={rt2.WalletCoins} levelCollected={rt2.CoinsCollected}");
-        await FreeScene(lv2);
     }
 
     private readonly Dictionary<CoinDropOutcome, int> _coins = new();
@@ -433,6 +338,9 @@ public partial class R66CoinsProbe : Node
         var (lv, rt, bridge) = await NewBattle(profilePath, "2-7");
         try
         {
+            Check("2-7 level data enables coin drops (coinDropEnabled=true)",
+                rt.Definition.Id == "2-7" && rt.Definition.CoinDropEnabled && rt.Definition.CoinDropRule == null,
+                $"id={rt.Definition.Id} coinDropEnabled={rt.Definition.CoinDropEnabled}");
             var catalog = ActorCatalog.LoadEmbedded();
             var dropsBefore = rt.CoinDropMoneyCount;
             var spawns = 0;
@@ -446,23 +354,96 @@ public partial class R66CoinsProbe : Node
                 if (rt.CoinDropMoneyCount == dropsBefore)
                     rt.Step();
             }
-            Check("2-7 actual zombie kill drops money through the same generic path",
-                rt.CoinDropMoneyCount == dropsBefore + 1 && rt.Coins.Count > 0,
-                $"spawns={spawns} outcome={rt.LastCoinDropOutcome} hit={rt.LastCoinDropHit} kind={(rt.Coins.Count > 0 ? rt.Coins[^1].Kind.ToString() : "none")}");
+            Check("2-7 actual zombie kill drops money through the real actor/bridge/runtime path",
+                rt.CoinDropMoneyCount == dropsBefore + 1 && rt.Coins.Count > 0 && rt.LastCoinDropOutcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold,
+                $"spawns={spawns} drops={rt.CoinDropMoneyCount - dropsBefore} outcome={rt.LastCoinDropOutcome} hit={rt.LastCoinDropHit} coins={rt.Coins.Count}");
             if (rt.Coins.Count == 0) return;
-            var coin = rt.Coins[^1];
+            var coin0 = rt.Coins[^1];
             var walletBefore = rt.WalletCoins;
-            var flightSteps = 0;
-            while (rt.Coins.Any(c => c.Id == coin.Id && !c.HitGround) && flightSteps++ < 300) rt.Step();
-            var landed = rt.Coins.First(c => c.Id == coin.Id);
-            lv.GetType().GetMethod("HandleBattleClick", Flags)!.Invoke(lv, new object[] { new Vector2(landed.X + 30, landed.Y + 30) });
-            var collectTicks = 0;
-            while (rt.WalletCoins == walletBefore && collectTicks++ < 300) rt.Step();
+            Check("2-7 drop is silver/gold only before any slot upgrade (diamond window off)",
+                coin0.Kind is CoinKind.Silver or CoinKind.Gold && coin0.Value == CoinRules.GetCoinValue(coin0.Kind) &&
+                rt.PacketUpgrades == 0, $"kind={coin0.Kind} value={coin0.Value} pos=({coin0.X:F1},{coin0.Y:F1}) groundY={coin0.GroundY:F1}");
             await Frames(2);
-            await Capture("r66_2-7_coinbank_after.png", "2-7 coinbank HUD after pickup");
-            Check("2-7 pickups credit and persist wallet via the same Coin::ScoreCoin path",
-                rt.WalletCoins == walletBefore + coin.Value && UserProfileStore.LoadOrCreate().Coins == rt.WalletCoins,
-                $"wallet {walletBefore}->{rt.WalletCoins} value={coin.Value} display={CoinRules.GetMoneyString(rt.WalletCoins)}");
+            var views = (IDictionary)RawField(lv, "_coinViews")!;
+            var view = views.Contains(coin0.Id) ? views[coin0.Id] as CoinSprite : null;
+            Check("2-7 coin view exists and uses CoinGlow + static dollar face while airborne",
+                view is not null && view!.ReanimVisible == false && view.UsesDollarFace && view.Kind == coin0.Kind,
+                $"view={(view != null)} reanimVisible={view?.ReanimVisible} dollar={view?.UsesDollarFace}");
+            await Capture("r66_2-7_coin_air.png", "airborne coin: CoinGlow + dollar face");
+
+            var steps = 0;
+            while (rt.Coins.Count > 0 && rt.Coins.Any(c => c.Id == coin0.Id && !c.HitGround) && steps++ < 300)
+            {
+                rt.Step();
+                await Frames(1);
+            }
+            var landed = rt.Coins.FirstOrDefault(c => c.Id == coin0.Id);
+            Check("2-7 coin lands naturally and stays clickable on the lawn (no auto-collect)",
+                landed.Id == coin0.Id && landed.HitGround && !landed.Collected && landed.FadeTicks == 0 &&
+                MathF.Abs(landed.X - MathF.Round(landed.X)) < 0.01f && MathF.Abs(landed.Y - landed.GroundY) < 0.01f &&
+                landed.GroundY >= 80f && landed.GroundY <= 521f,
+                $"flightTicks={steps} pos=({landed.X:F1},{landed.Y:F1}) groundY={landed.GroundY:F1}");
+            await Frames(2);
+            var landedView = views.Contains(coin0.Id) ? views[coin0.Id] as CoinSprite : null;
+            Check("2-7 landed silver/gold shows its spin reanim (dollar face hidden)",
+                landedView is not null && landedView!.ReanimVisible && !landedView.UsesDollarFace && landedView.Player is not null,
+                $"reanimVisible={landedView?.ReanimVisible} dollar={landedView?.UsesDollarFace} player={(landedView?.Player != null)}");
+            await Capture("r66_2-7_coin_landed.png", "landed coin: standing reanim");
+
+            // Real LevelScene click dispatch -> Coin::MouseDown equivalent: Collected starts,
+            // wallet is still untouched until the flight reaches <12 px of (39,558).
+            lv.GetType().GetMethod("HandleBattleClick", Flags)!.Invoke(lv, new object[] { new Vector2(landed.X + 30f, landed.Y + 30f) });
+            await Frames(1);
+            var collecting = rt.Coins.FirstOrDefault(c => c.Id == coin0.Id);
+            Check("2-7 click sets coin collecting and shows coin bank; wallet not yet credited",
+                collecting.Collected && rt.WalletCoins == walletBefore && rt.CoinBankFadeTicks > 0 &&
+                CoinRules.GetMoneyString(walletBefore) == "$0",
+                $"collected={collecting.Collected} wallet={rt.WalletCoins} bankFade={rt.CoinBankFadeTicks}");
+            var flightTicks = 0;
+            var capturedFlight = false;
+            while (rt.WalletCoins == walletBefore && flightTicks++ < 300)
+            {
+                rt.Step();
+                if (!capturedFlight && flightTicks >= 4)
+                {
+                    await Frames(1);
+                    await Capture("r66_2-7_coin_collecting.png", "collected flight toward bank");
+                    capturedFlight = true;
+                }
+            }
+            await Frames(2);
+            Check("2-7 coin flight credits exactly its value to wallet after arrival",
+                rt.WalletCoins == walletBefore + coin0.Value && rt.CoinsCollected == coin0.Value &&
+                rt.CoinBankFadeTicks > 0,
+                $"wallet {walletBefore}->{rt.WalletCoins} value={coin0.Value} flightTicks={flightTicks} bankFade={rt.CoinBankFadeTicks} " +
+                $"display={CoinRules.GetMoneyString(rt.WalletCoins)}");
+            var img = await Capture("r66_2-7_coinbank_after.png", "2-7 coinbank HUD visible after pickup");
+
+            // Persistence: fresh store read from disk (new object) and raw JSON.
+            var persisted = UserProfileStore.LoadOrCreate();
+            using (var doc = JsonDocument.Parse(File.ReadAllText(profilePath)))
+            {
+                var current = doc.RootElement.GetProperty("Profiles").EnumerateArray()
+                    .First(e => e.GetProperty("Name").GetString() == "R66CoinProbe");
+                var diskCoins = current.GetProperty("Coins").GetInt32();
+                Check("2-7 pickup persisted to profile JSON and reload returns same wallet",
+                    persisted.Coins == rt.WalletCoins && diskCoins == rt.WalletCoins &&
+                    persisted.CoinsEarnedTotal >= coin0.Value && persisted.Purchases == 0,
+                    $"memory={rt.WalletCoins} reload={persisted.Coins} disk={diskCoins} earned={persisted.CoinsEarnedTotal}");
+            }
+            if (img is not null)
+            {
+                // Coin bank is drawn at (57,568). Measure green-ish text pixels in its text band;
+                // this proves the HUD frame actually rendered the balance.
+                var green = 0;
+                for (var y = 572; y < 595; y++)
+                for (var x = 90; x < 175; x++)
+                {
+                    var px = img.GetPixel(x, y);
+                    if (px.G > 0.65f && px.R < 0.85f && px.B < 0.55f && px.A > 0.5f) green++;
+                }
+                Check("2-7 HUD coinbank frame contains rendered green balance pixels", green > 30, $"greenPixels={green}");
+            }
 
             ClearCoins(rt);
             // Allowed 2-7 pool values: ZOMBIE=1, CONEHEAD=2, SCREEN_DOOR=4, FOOTBALL=7.
@@ -493,6 +474,23 @@ public partial class R66CoinsProbe : Node
             }
         }
         finally { await FreeScene(lv); }
+
+        // Re-enter 2-7 with the same profile on a new LevelScene: the wallet credited by the
+        // real pickup above must be loaded, not reset to 0 (r77: 1-1 no longer drops coins).
+        var savedCoins = UserProfileStore.LoadOrCreate().Coins;
+        OS.SetEnvironment("PVZ_PROFILE_PATH", profilePath);
+        Engine.TimeScale = 0;
+        var ps = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")!;
+        var lv2 = ps.Instantiate<LevelScene>();
+        typeof(LevelScene).GetField("_levelId", Flags)!.SetValue(lv2, "2-7");
+        AddChild(lv2);
+        await Frames(3);
+        var rt2 = Field<LevelRuntime>(lv2, "_runtime")!;
+        Check("2-7 re-enter loads saved wallet into the new runtime (not reset to 0)",
+            savedCoins > 0 && rt2.WalletCoins == savedCoins && rt2.CoinsCollected == 0 && rt2.Coins.Count == 0 &&
+            rt2.Definition.Id == "2-7",
+            $"saved={savedCoins} loaded={rt2.WalletCoins} levelCollected={rt2.CoinsCollected} coins={rt2.Coins.Count}");
+        await FreeScene(lv2);
     }
 
     // ------------------------------------------------------------------ whack + 2-1 guarantee
@@ -546,6 +544,10 @@ public partial class R66CoinsProbe : Node
                 rt21.DaveShiftTicks == 2500 && rt21.DaveVariantId == "first-201" && rt21.BattleStartTick == 11880 &&
                 rt21.Phase == LevelPhase.Battle && rt21.TimelineTick == 11880 && rt21.GraveCount == 4,
                 $"variant={rt21.DaveVariantId} shift={rt21.DaveShiftTicks} battleStart={rt21.BattleStartTick} timeline={rt21.TimelineTick} phase={rt21.Phase} graves={rt21.GraveCount}");
+            Check("2-1 level data enables coin drops (coinDropEnabled=true) with its first-coin guarantee data",
+                rt21.Definition.CoinDropEnabled && rt21.Definition.CoinDropRule is { } rule21 &&
+                rule21.FirstCoinGuaranteeAfterWave == 5 && rule21.FirstCoinForcedHit == 1000,
+                $"coinDropEnabled={rt21.Definition.CoinDropEnabled} rule={rt21.Definition.CoinDropRule?.FirstCoinGuaranteeAfterWave}/{rt21.Definition.CoinDropRule?.FirstCoinForcedHit}");
             var catalog = ActorCatalog.LoadEmbedded();
             var normal = SyntheticZombie(catalog, SimCombat.ZombieNormal, 930001);
             SetField(rt21, "_waveIndex", 6); // original mCurrentWave > 5 without any level-id branch
@@ -563,21 +565,20 @@ public partial class R66CoinsProbe : Node
         finally { await FreeScene(lv21); }
 
         // Deterministic mid-level resume snapshot: coin counters and wallet survive replay check.
-        // A pure snapshot of the 2-1 battle is captured after the forced drop; a fresh runtime replay
-        // is covered by existing WhackResumeR55Probe for determinism; here we assert snapshot fields
-        // serialize/parse and carry the coin summary.
-        var pResume = WriteProfile("resume", 1);
-        var (rlv, rrt, rbridge) = await NewBattle(pResume, "1-1");
+        // r77: 1-1 no longer drops, so the snapshot is captured from a real 2-7 battle after a
+        // natural coin drop; here we assert snapshot fields serialize/parse and carry the coin summary.
+        var pResume = WriteProfile("resume", 17);
+        var (rlv, rrt, rbridge) = await NewBattle(pResume, "2-7");
         try
         {
             var catalog = ActorCatalog.LoadEmbedded();
             var normal = SyntheticZombie(catalog, SimCombat.ZombieNormal, 940001);
             var dropsBefore = rrt.CoinDropMoneyCount;
-            for (var i = 0; i < 100 && rrt.CoinDropMoneyCount == dropsBefore; i++)
+            for (var i = 0; i < 400 && rrt.CoinDropMoneyCount == dropsBefore; i++)
                 rrt.RequestZombieLoot(normal, ZombieLootReason.NormalDeath);
             Check("resume capture: real coin drop recorded in runtime counters before snapshot",
                 rrt.CoinDropMoneyCount > 0 && rrt.Coins.Count > 0 && rrt.LastCoinDropOutcome is CoinDropOutcome.Silver or CoinDropOutcome.Gold,
-                $"drops={rrt.CoinDropMoneyCount} coins={rrt.Coins.Count}");
+                $"level={rrt.Definition.Id} drops={rrt.CoinDropMoneyCount} coins={rrt.Coins.Count}");
             var captured = rrt.TryCaptureMidlevelSnapshot(out var snap, out var capErr);
             Check("resume capture: TryCaptureMidlevelSnapshot succeeds and carries coin counters",
                 captured && capErr.Length == 0 && snap.CoinDropMoneyCount == rrt.CoinDropMoneyCount &&
