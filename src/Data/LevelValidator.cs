@@ -1103,6 +1103,19 @@ public static class LevelValidator
                 "dropTexture is required for reward.kind='note'"));
         }
 
+        if (kind == "almanac" && string.IsNullOrWhiteSpace(reward.EffectiveDropTexture))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.dropTexture",
+                "dropTexture is required for reward.kind='almanac'"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(reward.AwardAction) &&
+            !LevelVocab.Contains(LevelVocab.RewardActions, reward.AwardAction.Trim()))
+        {
+            problems.Add(new LevelProblem(source, "$.reward.awardAction",
+                $"unknown reward awardAction '{reward.AwardAction}'; known: {LevelVocab.Allowed(LevelVocab.RewardActions)}"));
+        }
+
         if (reward.DropScale is { } dropScale && (!float.IsFinite(dropScale) || dropScale <= 0f || dropScale > 4f))
         {
             problems.Add(new LevelProblem(source, "$.reward.dropScale",

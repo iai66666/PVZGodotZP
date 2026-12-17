@@ -13,6 +13,8 @@ public enum ZombieLootReason
     MowerSquash = 2,
     DieWithLoot = 3,
     AshDeath = 4,
+    /// <summary>r87 Plant::UpdateGraveBuster completion: unconditional DropLootPiece at its data point.</summary>
+    GraveConsume = 5,
 }
 
 /// <summary>
@@ -201,6 +203,13 @@ public interface IActorHost
     /// scene host consumes the shared board RNG (Rand(30000) and CoinInitialize draws).
     /// </summary>
     void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason) { }
+    /// <summary>
+    /// r87 generic Board::DropLootPiece entry for non-zombie sources. posX/posY are the
+    /// source's (thePosX,thePosY) point before DropLootPiece's money -40 shift; dropFactor is
+    /// the source argument (graveConsume: mX+offsetX,mY+offsetY,12). The host owns the shared
+    /// Rand(30000), CoinRules classification and AddCoin; hosts without a coin board no-op.
+    /// </summary>
+    void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason) { }
     void ReportActorEvent(in ActorEvent evt);
     void PlayCue(string cue);
 }
@@ -231,6 +240,8 @@ public sealed class NullActorHost : IActorHost
     public List<(ActorInstance Source, float WorldX, int Row)> KillPlantsInCellRequests { get; } = new();
     /// <summary>r66 drop-loot requests for pure actor-simulation tests (no coin board here).</summary>
     public List<(long Handle, ZombieLootReason Reason)> LootRequests { get; } = new();
+    /// <summary>r87 generic world-point DropLootPiece requests (graveConsume component tests).</summary>
+    public List<(float PosX, float PosY, int DropFactor, ZombieLootReason Reason)> LootPieceRequests { get; } = new();
 
     public void Advance() => Tick++;
 
@@ -274,6 +285,8 @@ public sealed class NullActorHost : IActorHost
 
     public void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason) =>
         LootRequests.Add((actor.Handle, reason));
+    public void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason) =>
+        LootPieceRequests.Add((posX, posY, dropFactor, reason));
 
     public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row) =>
         KillPlantsInCellRequests.Add((source, worldX, row));

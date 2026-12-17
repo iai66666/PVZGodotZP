@@ -43,6 +43,12 @@ public partial class LevelScene
     private static readonly Rect2 DaveUpsellDialogRect = new(313, 276, 413, 310);
     private static readonly Rect2 DaveUpsellYesRect = new(344, 504, 163, 46);
     private static readonly Rect2 DaveUpsellNoRect = new(520, 504, 163, 46);
+    // r87-dialogs: Dave's seed-slot upsell is a native LawnDialog-style modal with its own
+    // drag state; it is reset whenever the runtime presents/clears an offer.
+    private readonly DialogDrag _daveUpsellDrag = new();
+    private string _daveUpsellDragOfferId = string.Empty;
+    internal Vector2 DaveUpsellDragOffset => _daveUpsellDrag.Offset;
+    internal bool DaveUpsellDragging => _daveUpsellDrag.IsDragging;
     // MessageWidget.cpp:409-417 HINT_STAY: y527 h55; :396-407 TUTORIAL_LATER*: y476 h100.
     // :467-471 colour/alpha pulse; :480-486 bar RGBA(0,0,0,128), text rect shifted by textOffsetY -4.
     internal const int DaveAdviceTextOffsetY = -4;
@@ -100,6 +106,13 @@ public partial class LevelScene
         if (_daveLayer == null || _runtime == null)
             return;
         _daveLayer.QueueRedraw();
+        // r87-dialogs: a fresh offer starts centered; closing/answering forgets the offset.
+        var pendingOfferId = _runtime.DavePendingOffer?.Id ?? string.Empty;
+        if (!string.Equals(pendingOfferId, _daveUpsellDragOfferId, StringComparison.Ordinal))
+        {
+            _daveUpsellDragOfferId = pendingOfferId;
+            _daveUpsellDrag.Reset();
+        }
 
         // Voice channel: one dedicated SFX player; serial bump = new line or silence (leave).
         if (_runtime.DaveVoiceSerial != _lastDaveVoiceSerial)
@@ -547,6 +560,8 @@ public partial class LevelScene
         if (offer == null)
             return;
         var dialog = DaveUpsellDialogRect;
+        // r87-dialogs: frame, header, body and YES/NO buttons all move together.
+        canvas.DrawSetTransform(_daveUpsellDrag.Offset);
         DrawNativeDialogFrame(canvas, dialog);
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
@@ -571,16 +586,58 @@ public partial class LevelScene
             for (var i = 0; i < lines.Count; i++)
                 DrawFontBaselineCentered(canvas, bodyFont, lines[i], centerX, dialog.Position.Y + 141f + i * 24f, 1f, ink);
         }
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _daveUpsellDrag.Offset;
         var yesLabel = _loc.Text("DIALOG_BUTTON_YES", "YES").Trim();
         var noLabel = _loc.Text("DIALOG_BUTTON_NO", "NO").Trim();
         var yesHover = DaveUpsellYesRect.HasPoint(mouse);
         var noHover = DaveUpsellNoRect.HasPoint(mouse);
         DrawStoneButton(canvas, DaveUpsellYesRect, yesLabel, _daveLeftHeld && yesHover, yesHover);
         DrawStoneButton(canvas, DaveUpsellNoRect, noLabel, _daveLeftHeld && noHover, noHover);
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 
     private bool _daveLeftHeld;
+
+    // ---- r87-dialogs: upsell modal drag ------------------------------------------------
+
+    private bool TryBeginDaveUpsellDrag(Vector2 pointer, bool doubleClick)
+    {
+        if (doubleClick || _runtime == null || _runtime.Phase != LevelPhase.Intro || _runtime.DavePendingOffer == null)
+            return false;
+        var local = pointer - _daveUpsellDrag.Offset;
+        // YES / NO are stone child widgets; the rest of the LawnDialog panel drags.
+        if (DaveUpsellYesRect.HasPoint(local) || DaveUpsellNoRect.HasPoint(local))
+            return false;
+        return _daveUpsellDrag.Begin(pointer, DaveUpsellDialogRect);
+    }
+
+    private void MoveDaveUpsellDrag(Vector2 pointer)
+    {
+        if (!_daveUpsellDrag.IsDragging)
+            return;
+        if (_daveUpsellDrag.Move(pointer, DaveUpsellDialogRect, new Vector2(ReferenceWidth, ReferenceHeight)))
+            _overlayLayer?.QueueRedraw();
+    }
+
+    private void HandleDaveUpsellPress(Vector2 pointer, bool doubleClick)
+    {
+        if (TryBeginDaveUpsellDrag(pointer, doubleClick))
+        {
+            _daveLeftHeld = false;
+            _overlayLayer?.QueueRedraw();
+            return;
+        }
+        HandleDaveIntroClick(pointer, MouseButton.Left);
+    }
+
+    private void HandleDaveUpsellRelease(Vector2 pointer)
+    {
+        if (!_daveUpsellDrag.IsDragging)
+            return;
+        _daveUpsellDrag.End();
+        _daveLeftHeld = false;
+        _overlayLayer?.QueueRedraw();
+    }
 
     // ---- input hooks (called from LevelScene._GuiInput / _UnhandledKeyInput) ------------
     private bool HandleDaveIntroClick(Vector2 position, MouseButton button)
@@ -591,9 +648,11 @@ public partial class LevelScene
         {
             if (button != MouseButton.Left)
                 return true;
-            if (DaveUpsellYesRect.HasPoint(position))
+            // r87-dialogs: YES/NO are hit in dialog-local space because the modal can be dragged.
+            var local = position - _daveUpsellDrag.Offset;
+            if (DaveUpsellYesRect.HasPoint(local))
                 _runtime.AnswerDaveUpgrade(true);
-            else if (DaveUpsellNoRect.HasPoint(position))
+            else if (DaveUpsellNoRect.HasPoint(local))
                 _runtime.AnswerDaveUpgrade(false);
             return true;
         }

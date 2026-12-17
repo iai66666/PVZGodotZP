@@ -107,8 +107,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // data-driven visual root offset (source overlay origin = mPos+(15,-8)), so the
             // world top-left is state + visualRootOffset + shadow.OffsetX/Y. For the normal
             // zombie that is state+(23,92) = original (mPosX+23,mPosY+92).
+            // r87: charm makes source IsWalkingBackwards() true, selecting the shadow X branch
+            // from data. The body sprite mirror/+90 stays on ActorSprite and never touches this item.
             _groundShadowItems.Add(new GroundShadowItem(
-                state.Definition.GroundShadowWorldX(state.X),
+                state.Definition.GroundShadowWorldX(state.X, state.MindControlled),
                 state.Definition.GroundShadowWorldY(state.Y),
                 shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie));
         }
@@ -795,6 +797,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             runtime.NoteZombieDefeatedForAlmanac(actor);
             runtime.RequestZombieLoot(actor, reason);
         }
+    }
+
+    /// <summary>r87 IActorHost: generic world-point DropLootPiece (graveConsume equipment).</summary>
+    public void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.RequestLootPiece(posX, posY, dropFactor, reason);
     }
 
     public void ReportActorEvent(in ActorEvent evt)

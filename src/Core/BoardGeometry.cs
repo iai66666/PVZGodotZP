@@ -124,6 +124,32 @@ public static class BoardGeometry
 
         return GridToPixelY(0, row, terrain);
     }
+
+    /// <summary>
+    /// r87 Zombie::GetPosYBasedOnRow (PvZ-Portable Zombie.cpp:8006-8030): the board row Y is
+    /// sampled at the zombie body centre (mPosX + 40, so the roof slope matches the sprite) and
+    /// then offset by -30. <paramref name="zombiePosX"/> is the zombie mPosX / ActorInstance.X.
+    /// Kept separate from GetPosYBasedOnRow: mower/projectile-shadow callers need the raw board Y.
+    /// </summary>
+    public static float GetZombiePosYBasedOnRow(float zombiePosX, int row, TerrainKind terrain) =>
+        GetPosYBasedOnRow(zombiePosX + 40f, row, terrain) - 30f;
+
+    /// <summary>Zombie::IsOnHighGround grid predicate: roof square at (int(mX)+75, row).</summary>
+    public static bool IsZombieOnHighGround(float zombiePosX, int row, TerrainKind terrain) =>
+        terrain == TerrainKind.Roof && IsHighGround(PixelToGridX((int)zombiePosX + 75), row);
+
+    /// <summary>
+    /// Zombie::RiseFromGrave non-pool particle Y (Zombie.cpp:8252-8257): mPosY + 110 with
+    /// mPosY = GetZombiePosYBasedOnRow, and an extra -HIGH_GROUND_HEIGHT when IsOnHighGround().
+    /// For ordinary day/night rows this is GridY + 80 (e.g. row 2: 360), not GridY + 110.
+    /// </summary>
+    public static float GetZombieRiseParticleY(float zombiePosX, int row, TerrainKind terrain)
+    {
+        var y = GetZombiePosYBasedOnRow(zombiePosX, row, terrain) + 110f;
+        if (IsZombieOnHighGround(zombiePosX, row, terrain))
+            y -= HighGroundHeight;
+        return y;
+    }
 }
 
 /// <summary>A concrete board layout (terrain + valid row count).</summary>

@@ -64,10 +64,11 @@ public sealed partial class LevelRuntime
     /// <summary>
     /// Original Zombie::RiseFromGrave non-pool branch: AddPvzpParticle(mPosX+60, mPosY+110,
     /// MakeRenderOrder(RENDER_LAYER_PARTICLE,row,0), PARTICLE_ZOMBIE_RISE or
-    /// PARTICLE_WHACK_A_ZOMBIE_RISE). mPosX/mPosY are the original zombie board coordinates
-    /// (mPosY = GetPosYBasedOnRow), not the actor scene root's -40 snapshot offset.
+    /// PARTICLE_WHACK_A_ZOMBIE_RISE). mPosY = Zombie::GetPosYBasedOnRow = board row Y - 30;
+    /// r87 callers pass the final centre from BoardGeometry.GetZombieRiseParticleY (includes
+    /// the original high-ground -30). state.Y's -40 actor snapshot is not used.
     /// </summary>
-    private void SpawnGraveRiseParticles(string particleName, float originalPosX, float originalPosY, int row, int handle)
+    private void SpawnGraveRiseParticles(string particleName, float particleX, float particleY, int row, int handle)
     {
         if (!ParticleCatalog.TryGet(particleName, out var definition))
         {
@@ -78,11 +79,11 @@ public sealed partial class LevelRuntime
             return;
         var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^ (uint)handle * 2246822519u ^
             (uint)_graveRiseParticleSpawnCount * 3266489917u ^ 0x47524156u);
-        var state = new ParticleEffectState(definition, originalPosX + 60f, originalPosY + 110f, seed);
+        var state = new ParticleEffectState(definition, particleX, particleY, seed);
         _graveRiseFxByRow[row].Add(state);
         _graveRiseParticleSpawnCount++;
         GD.Print($"LEVEL grave rise particle system={particleName} row={row} handle={handle} " +
-                 $"x={originalPosX + 60f:F1} y={originalPosY + 110f:F1} emitters={definition.Emitters.Count} live={state.LiveParticleCount}");
+                 $"x={particleX:F1} y={particleY:F1} emitters={definition.Emitters.Count} live={state.LiveParticleCount}");
     }
 
     /// <summary>Original Board::Update 100 Hz particle updates; new systems already ran their constructor Update.</summary>
@@ -188,8 +189,9 @@ public sealed partial class LevelRuntime
             if (handle.Id == 0)
                 break;
             Audio.PlayCue("gravestone_rumble");
-            var originalPosY = BoardGeometry.GetPosYBasedOnRow(graveX, grave.Row, Plan.Terrain);
-            SpawnGraveRiseParticles("zombie_rise", graveX, originalPosY, grave.Row, handle.Id);
+            // r87: mPosY is Zombie::GetPosYBasedOnRow (board Y - 30), not Board::GetPosYBasedOnRow.
+            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain);
+            SpawnGraveRiseParticles("zombie_rise", graveX + 60f, particleY, grave.Row, handle.Id);
             BeginFinalWaveGraveRise(handle.Id, graveX, graveY, grave.Row);
             _finalWaveGraveSpawnedHandles.Add(handle.Id);
             spawnedThisCall++;

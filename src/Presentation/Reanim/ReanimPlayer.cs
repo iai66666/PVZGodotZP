@@ -61,9 +61,13 @@ public partial class ReanimPlayer : Node2D
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
     private bool _frozen;
-    // r65 grave-rise clipping: Zombie::DrawReanim sets a screen-space clip rect at the grave
-    // line. In Body-local coordinates that is simply a horizontal line (bottom = 121 - clipHeight).
-    // Shader discard preserves the original draw order/alpha without reparenting the body.
+    // r65/r87 grave-rise clipping: Zombie::DrawReanim sets a screen-space clip rect at the grave
+    // line, i.e. one horizontal line in canvas/world Y shared by every body track. The public
+    // ClipBottomLocal value stays the original Body-local bottom (121 - clipHeight); the shader
+    // receives that line converted to world Y. r87 fix: VERTEX is only the raw cel quad
+    // (0..celW/celH) because each track is drawn with draw_set_transform_matrix; the overlay
+    // (translation/rotation/scale) lives in MODEL_MATRIX, so the old local_y=VERTEX.y clipped
+    // every cel from its own top edge and never cut at world Y.
     private float? _clipBottomLocal;
     private ShaderMaterial? _clipMixMaterial;
     private ShaderMaterial? _clipAddMaterial;
@@ -71,19 +75,19 @@ public partial class ReanimPlayer : Node2D
     private static Shader? _clipAddShader;
     private static readonly string ClipMixShaderCode = string.Join("\n",
         "shader_type canvas_item;",
-        "varying float local_y;",
+        "varying float world_y;",
         "uniform float clip_bottom = 100000.0;",
-        "void vertex() { local_y = VERTEX.y; }",
+        "void vertex() { world_y = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).y; }",
         // Godot 4 fragment COLOR already contains texture(TEXTURE, UV) * vertex color; assigning
         // texture * COLOR again would square the texture (r79-colour regression). Keep the default.
-        "void fragment() { if (local_y > clip_bottom) { discard; } }");
+        "void fragment() { if (world_y > clip_bottom) { discard; } }");
     private static readonly string ClipAddShaderCode = string.Join("\n",
         "shader_type canvas_item;",
         "render_mode blend_add;",
-        "varying float local_y;",
+        "varying float world_y;",
         "uniform float clip_bottom = 100000.0;",
-        "void vertex() { local_y = VERTEX.y; }",
-        "void fragment() { if (local_y > clip_bottom) { discard; } }");
+        "void vertex() { world_y = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).y; }",
+        "void fragment() { if (world_y > clip_bottom) { discard; } }");
 
     /// <summary>Per-track StartBlend snapshot: ReanimatorTrackInstance::mBlendTransform/Counter/Time.</summary>
     private sealed class TrackBlendState
@@ -162,8 +166,9 @@ public partial class ReanimPlayer : Node2D
     public float Opacity { get; set; } = 1f;
 
     /// <summary>
-    /// r65 Zombie::DrawReanim rising clip: discard body fragments below this y in Body-local
-    /// (reanim overlay) coordinates. Null = no clip. Only grave-rising zombies set this.
+    /// r65/r87 Zombie::DrawReanim rising clip: Body-local (reanim overlay) bottom of the visible
+    /// region; the shader receives GlobalPosition.Y + this value as the world line, and every
+    /// track/cel is discarded below that one line. Null = no clip. Only grave-rising zombies set this.
     /// </summary>
     public float? ClipBottomLocal
     {
@@ -187,14 +192,30 @@ public partial class ReanimPlayer : Node2D
         _clipAddMaterial ??= new ShaderMaterial { Shader = _clipAddShader };
     }
 
+    /// <summary>
+    /// r87: the shader works in canvas/world Y, so the uniform is the world line of the grave clip.
+    /// Only the two shared clip materials hold it; the single-pass draw and every ordered track
+    /// layer (normal + additive) reference one of them.
+    /// </summary>
+    private void SetClipWorldUniform()
+    {
+        if (!_clipBottomLocal.HasValue || _clipMixMaterial is null || _clipAddMaterial is null)
+            return;
+        var worldClipY = GlobalPosition.Y + _clipBottomLocal.Value;
+        _clipMixMaterial.SetShaderParameter("clip_bottom", worldClipY);
+        _clipAddMaterial.SetShaderParameter("clip_bottom", worldClipY);
+    }
+
+    /// <summary>Re-upload the world-space clip line after this player's canvas position/altitude moved.</summary>
+    public void RefreshClipWorldAnchor() => SetClipWorldUniform();
+
     /// <summary>Apply/remove the rising clip shader on the single-pass draw and every ordered track layer.</summary>
     private void RefreshClipMaterials()
     {
         if (_clipBottomLocal.HasValue)
         {
             EnsureClipMaterials();
-            _clipMixMaterial!.SetShaderParameter("clip_bottom", _clipBottomLocal.Value);
-            _clipAddMaterial!.SetShaderParameter("clip_bottom", _clipBottomLocal.Value);
+            SetClipWorldUniform();
             Material = _clipMixMaterial;
         }
         else if (ReferenceEquals(Material, _clipMixMaterial))

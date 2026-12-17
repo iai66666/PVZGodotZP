@@ -340,12 +340,14 @@ public sealed partial class LevelRuntime
         return true;
     }
 
-    /// <summary>Captures the current battle state (only mid-level, SCENE_PLAYING equivalent).</summary>
+    /// <summary>Captures the current mid-level state: Battle, or the seed-chooser freeze before the
+    /// first battle tick (the chooser is a mid-level UI pause of the Intro cutscene; leaving from it
+    /// must save just like leaving from the board).</summary>
     public bool TryCaptureMidlevelSnapshot(out LevelMidlevelSnapshot snapshot, out string error)
     {
         snapshot = null!;
         error = string.Empty;
-        if (Phase != LevelPhase.Battle)
+        if (Phase is not (LevelPhase.Battle or LevelPhase.Chooser))
         {
             error = $"cannot save mid-level resume in phase {Phase}";
             return false;
@@ -530,16 +532,18 @@ public sealed partial class LevelRuntime
                             // action AtTick values and all later hammer/replay timing stay aligned.
                             if (snapshot.Phase == nameof(LevelPhase.Battle) && snapshot.BattleTick >= 0)
                             {
-                                var expectedBattleStartTick = snapshot.TargetTick - snapshot.BattleTick;
-                                var remainingSteps = ReplayStepsToBattleAfterDaveSkip();
-                                var waitTicks = expectedBattleStartTick - (Tick + remainingSteps);
-                                if (waitTicks > 0)
-                                {
-                                    for (var w = 0; w < waitTicks; w++)
-                                        ReplayFrozenDaveIntroWaitTick();
-                                    GD.Print($"LEVEL resume replay Dave skip tick={beforeSkipTick}->{Tick} wait={waitTicks} remaining={remainingSteps} " +
-                                             $"expectedBattleStart={expectedBattleStartTick}");
-                                }
+                                AlignReplayFrozenIntroWait(snapshot.TargetTick - snapshot.BattleTick,
+                                    ReplayStepsToBattleAfterDaveSkip(), beforeSkipTick, "expectedBattleStart");
+                            }
+                            else if (snapshot.Phase == nameof(LevelPhase.Chooser) && snapshot.BattleTick == 0 && ChooserEnabled)
+                            {
+                                // A seed-chooser snapshot freezes Tick the same way a Battle snapshot freezes
+                                // BattleTick: live ticks spent in Dave's modal before the chooser are part of
+                                // TargetTick. Pad that wait budget before Intro stepping resumes, otherwise the
+                                // replay reaches Chooser (Step is a no-op there) a few ticks early and stalls
+                                // until the step guard fails ("did not reach tick ...; clearing slot and starting fresh").
+                                AlignReplayFrozenIntroWait(snapshot.TargetTick, ReplayStepsToChooserAfterDaveSkip(),
+                                    beforeSkipTick, "expectedChooserTick");
                             }
                         }
                     }
@@ -638,6 +642,32 @@ public sealed partial class LevelRuntime
                  $"sun={_battleSun} plants={_plantsPlaced} wave={_waveIndex} selected={_selectedCard} " +
                  $"actions={snapshot.Actions.Count} phase={Phase}");
         return true;
+    }
+
+    /// <summary>Consume the captured frozen-Intro wait budget as silent wait ticks before the target phase.</summary>
+    private void AlignReplayFrozenIntroWait(int expectedPhaseStartTick, int remainingSteps, int beforeSkipTick, string label)
+    {
+        var waitTicks = expectedPhaseStartTick - (Tick + remainingSteps);
+        if (waitTicks <= 0)
+            return;
+        for (var w = 0; w < waitTicks; w++)
+            ReplayFrozenDaveIntroWaitTick();
+        GD.Print($"LEVEL resume replay Dave skip tick={beforeSkipTick}->{Tick} wait={waitTicks} remaining={remainingSteps} " +
+                 $"{label}={expectedPhaseStartTick}");
+    }
+
+    /// <summary>Intro Steps still needed after the replay-only Dave skip to reach the seed-chooser freeze.</summary>
+    private int ReplayStepsToChooserAfterDaveSkip()
+    {
+        if (Phase != LevelPhase.Intro || !ChooserEnabled)
+            return 0;
+        if (_daveScriptActiveAtStart && Definition.Dave is { NonScrollingCutscene: true } && TimelineTick <= 4000)
+        {
+            var toEarlyLeave = Math.Max(0, (4000 - TimelineTick) / 10);
+            var afterJump = Math.Max(0, (ChooserEntryTick - (6000 + _daveShiftTicks) + 9) / 10);
+            return toEarlyLeave + afterJump;
+        }
+        return Math.Max(0, (ChooserEntryTick - TimelineTick + 9) / 10);
     }
 
     /// <summary>r68: Steps still needed from the post-Dave-skip Intro to Battle, with no further waits.</summary>

@@ -21,6 +21,11 @@ public sealed partial class LevelRuntime
     private const int WhackRiseTicks = 50;
     private readonly Dictionary<int, int> _whackRising = new();
     private readonly Dictionary<int, int> _whackSpawnedByWave = new();
+    // r86: original PARTICLE_POW systems from Challenge::MouseDownWhackAZombie
+    // AddPvzpParticle(theX-3, theY+9, RENDER_LAYER_ABOVE_UI, PARTICLE_POW). Pure 100 Hz
+    // ParticleEffectState list owned here; LevelScene only draws RenderItems.
+    private readonly List<ParticleEffectState> _whackPows = new();
+    private int _whackPowSpawnCount;
     private int _whackStateCounter;
     private int _whackSwingAge = -1;
     private int _whackSwingCount;
@@ -65,6 +70,10 @@ public sealed partial class LevelRuntime
     public int WhackLastHammerHitHandle => _whackLastHammerHitHandle;
     public string WhackLastHammerOutcome => _whackLastHammerOutcome;
     public int WhackStateCounter => _whackStateCounter;
+    /// <summary>Live PARTICLE_POW systems spawned by unhelmeted hammer kills (100 Hz state).</summary>
+    public IReadOnlyList<ParticleEffectState> WhackPows => _whackPows;
+    /// <summary>PARTICLE_POW systems spawned since the last battle reset.</summary>
+    public int WhackPowSpawnCount => _whackPowSpawnCount;
 
     /// <summary>
     /// Challenge::WhackAZombiePlaceGraves(theGraveCount) + Board::PickSpecialGraveStone on init.
@@ -149,16 +158,18 @@ public sealed partial class LevelRuntime
         for (var i = 0; i < pending.Count; i++)
         {
             var stone = pending[i];
-            var visual = GraveVisualHash(_seed, stone.Column, stone.Row);
+            // AddAGraveStone uses the cell's Board-ctor visual look/offset (table is seeded
+            // independently of _rng, so initial stones and later refills share original data
+            // without changing the gameplay draw count).
             _graves.Add(new GraveRuntime
             {
                 Column = stone.Column,
                 Row = stone.Row,
                 Counter = stone.Counter,
                 IsSpecial = i == specialIndex,
-                CelLook = (int)(visual % 20u),
-                CelOffsetX = (int)((visual >> 8) % 10u) - 5,
-                CelOffsetY = (int)((visual >> 16) % 10u) - 5,
+                CelLook = _gridCelLook[stone.Column, stone.Row],
+                CelOffsetX = _gridCelOffsetX[stone.Column, stone.Row],
+                CelOffsetY = _gridCelOffsetY[stone.Column, stone.Row],
             });
         }
         if (pending.Count > 0)
@@ -330,9 +341,10 @@ public sealed partial class LevelRuntime
             // caller's RandRangeFloat(0.5, aMaxSpeed) speed roll, then phaseCounter=50.
             Audio.PlayCue("dirt_rise");
             // AddPvzpParticle(mPosX+60, mPosY+110, RENDER_LAYER_PARTICLE row, WHACK_A_ZOMBIE_RISE).
-            // mPosY is original GetPosYBasedOnRow (state.Y is the battle snapshot's rowTop-40).
-            SpawnGraveRiseParticles("whack_a_zombie_rise", graveX,
-                BoardGeometry.GetPosYBasedOnRow(graveX, grave.Row, Plan.Terrain), grave.Row, handle.Id);
+            // r87: mPosY is Zombie::GetPosYBasedOnRow = board row Y - 30 (state.Y is the battle
+            // snapshot's rowTop-40 and is not the particle origin).
+            var particleY = BoardGeometry.GetZombieRiseParticleY(graveX, grave.Row, Plan.Terrain);
+            SpawnGraveRiseParticles("whack_a_zombie_rise", graveX + 60f, particleY, grave.Row, handle.Id);
             var speed = maxSpeed <= 0.5f ? 0.5f : 0.5f + (float)_rng.NextFloatRange(maxSpeed - 0.5f);
             WhackBeginRise(handle.Id, graveX, graveY, grave.Row, speed);
             spawned++;
@@ -390,6 +402,8 @@ public sealed partial class LevelRuntime
             return;
         _whackRising.Clear();
         _whackSpawnedByWave.Clear();
+        _whackPows.Clear();
+        _whackPowSpawnCount = 0;
         _whackStateCounter = 0;
         _whackSwingAge = -1;
         _whackSwingCount = 0;
@@ -419,6 +433,40 @@ public sealed partial class LevelRuntime
         if (_whackSwingAge >= 0)
             _whackSwingAge++;
         TickWhackRises();
+        AdvanceWhackPows();
+    }
+
+    /// <summary>
+    /// Challenge.cpp:985: FOLEY_BONK then AddPvzpParticle(theX-3, theY+9, RENDER_LAYER_ABOVE_UI,
+    /// PARTICLE_POW) before DieWithLoot. Only the unhelmeted hit branch calls this; a miss or
+    /// helmet hit never spawns it. The constructor performs the original first Update() (age 0).
+    /// </summary>
+    private void SpawnWhackPow(float pointerX, float pointerY, int handle)
+    {
+        if (!ParticleCatalog.TryGet("pow", out var definition))
+        {
+            GD.PushWarning("LEVEL whack pow particle 'pow' is missing from ParticleCatalog");
+            return;
+        }
+        var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^ (uint)handle * 2246822519u ^
+                              (uint)_whackPowSpawnCount * 3266489917u ^ 0x504F5700u);
+        var state = new ParticleEffectState(definition, pointerX - 3f, pointerY + 9f, seed);
+        _whackPows.Add(state);
+        _whackPowSpawnCount++;
+        GD.Print($"LEVEL whack pow particle x={pointerX - 3f:F1} y={pointerY + 9f:F1} handle={handle} " +
+                 $"emitters={definition.Emitters.Count} live={state.LiveParticleCount}");
+    }
+
+    /// <summary>Board::Update 100 Hz particle update: one Step per battle tick; retire at Finished (50 updates).</summary>
+    private void AdvanceWhackPows()
+    {
+        for (var i = _whackPows.Count - 1; i >= 0; i--)
+        {
+            var state = _whackPows[i];
+            state.Step();
+            if (state.Finished)
+                _whackPows.RemoveAt(i);
+        }
     }
 
     /// <summary>
@@ -488,8 +536,9 @@ public sealed partial class LevelRuntime
             return true;
         }
         Audio.PlayCue("bonk");
-        // PARTICLE_POW: (theX - 3, theY + 9) RENDER_LAYER_ABOVE_UI. Runtime records the request;
-        // LevelScene owns any visual particle presentation for the event.
+        // PARTICLE_POW: (theX - 3, theY + 9) RENDER_LAYER_ABOVE_UI. The runtime owns the 100 Hz
+        // state (drawn by LevelScene's WhackPowParticles layer); the event stays for observers.
+        SpawnWhackPow(screenPoint.X, screenPoint.Y, target.Handle);
         Report(new ActorSceneEvent("whack_pow", target.Handle, 0, $"{screenPoint.X - 3f:F1},{screenPoint.Y + 9f:F1}"));
         var killed = combat.KillActorWithLoot(target.Handle);
         if (killed)

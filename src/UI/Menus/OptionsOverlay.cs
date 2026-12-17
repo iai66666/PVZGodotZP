@@ -39,6 +39,11 @@ public partial class OptionsOverlay : Control
     private int _activeSlider = -1;
     private bool _dragging;
     private float _dragRelX;
+    private readonly DialogDrag _dialogDrag = new();
+
+    /// <summary>r87-dialogs: current translation from the default panel origin.</summary>
+    public Vector2 DialogDragOffset => _dialogDrag.Offset;
+    public bool DialogDragging => _dialogDrag.IsDragging;
 
     // NewOptionsDialog: panel at (188,51); widget rects local (199,116)/(199,143)/(283,175)/
     // (284,206)/(30,381) plus mFromGameSelector offsets +5,+10,+15,+20 (source r9-assets §2).
@@ -205,6 +210,9 @@ public partial class OptionsOverlay : Control
 
     public override void _Draw()
     {
+        // r87-dialogs: move the whole NewOptionsDialog panel and every child widget by
+        // the shared drag offset; hit tests below use the same logical coordinates.
+        DrawSetTransform(_dialogDrag.Offset);
         if (_panel != null)
         {
             // The native composite panels are already 423x498; draw them 1:1 at the
@@ -278,7 +286,7 @@ public partial class OptionsOverlay : Control
 
     private void DrawOkButton()
     {
-        var hover = OkButtonRect.HasPoint(GetLocalMousePosition());
+        var hover = OkButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
         var down = _okDown && hover;
         var texture = down && _okDownTexture != null ? _okDownTexture : _okNormal;
         if (texture != null)
@@ -324,10 +332,17 @@ public partial class OptionsOverlay : Control
     {
         if (@event is InputEventMouseMotion motion)
         {
+            if (_dialogDrag.IsDragging)
+            {
+                if (_dialogDrag.Move(motion.Position, new Rect2(PanelPosition, PanelSize), new Vector2(800f, 600f)))
+                    QueueRedraw();
+                AcceptEvent();
+                return;
+            }
             if (_activeSlider >= 0 && _dragging)
             {
                 var rect = _activeSlider == 0 ? MusicSliderRect : SfxSliderRect;
-                var xLocal = motion.Position.X - rect.Position.X;
+                var xLocal = motion.Position.X - _dialogDrag.Offset.X - rect.Position.X;
                 ApplySlider(_activeSlider, (xLocal - _dragRelX) / SliderKnobTravel);
             }
             QueueRedraw();
@@ -336,9 +351,20 @@ public partial class OptionsOverlay : Control
         }
         if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
             return;
+        if (_dialogDrag.IsDragging)
+        {
+            // r87-dialogs: pointer-up ends the dialog drag and never clicks a widget it lands on.
+            if (!mouse.Pressed)
+            {
+                _dialogDrag.End();
+                QueueRedraw();
+            }
+            AcceptEvent();
+            return;
+        }
         if (mouse.Pressed)
         {
-            var position = mouse.Position;
+            var position = mouse.Position - _dialogDrag.Offset;
             var slider = MusicSliderRect.HasPoint(position) ? 0 : SfxSliderRect.HasPoint(position) ? 1 : -1;
             if (slider >= 0)
             {
@@ -389,6 +415,16 @@ public partial class OptionsOverlay : Control
                 AcceptEvent();
                 return;
             }
+            // r87-dialogs: empty/title/background of the dialog (everything that is not a
+            // slider, checkbox or the OK button) starts the source Dialog drag.
+            if (!mouse.DoubleClick && _dialogDrag.Begin(mouse.Position, new Rect2(PanelPosition, PanelSize)))
+            {
+                _activeSlider = -1;
+                _dragging = false;
+                _okDown = false;
+                QueueRedraw();
+                AcceptEvent();
+            }
             return;
         }
 
@@ -410,7 +446,7 @@ public partial class OptionsOverlay : Control
         if (_okDown)
         {
             _okDown = false;
-            var inside = OkButtonRect.HasPoint(mouse.Position);
+            var inside = OkButtonRect.HasPoint(mouse.Position - _dialogDrag.Offset);
             QueueRedraw();
             if (inside)
                 CloseDialog();
@@ -434,6 +470,7 @@ public partial class OptionsOverlay : Control
         if (_closed)
             return;
         _closed = true;
+        _dialogDrag.Reset();
         MenuAudio.PlayClick();
         MenuSettings.Save();
         if (Standalone)

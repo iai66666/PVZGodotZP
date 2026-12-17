@@ -1387,7 +1387,13 @@
             "clearedParticle": "grave_buster_die",
             "clearedParticleOffsetX": 40.0,
             "clearedParticleOffsetY": 80.0,
-            "clearedParticleZOffset": 4
+            "clearedParticleZOffset": 4,
+            "lootDrop": {
+              "offsetX": 40.0,
+              "offsetY": 0.0,
+              "dropFactor": 12,
+              "evidence": "PvZ-Portable Plant::UpdateGraveBuster cpp:1128: DropLootPiece(mX+40,mY,12)"
+            }
           }
         }
       ],
@@ -1407,7 +1413,7 @@
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58: Gravebuster.json has no anim_blink track; AttachBlinkAnim TrackExists gate (EN 0x463f30:4140) fails, so there is no visible blink overlay and no clip-selection draw. Clips stay empty; countdown/pre-roll parity remains."
       },
       "status": "implemented",
-      "evidence": "GOTY Plant.cpp:357-371 PlantInitialize seed11 (in play: anim_land PLAY_ONCE_AND_HOLD, state GRAVEBUSTER_LANDING, FOLEY_GRAVEBUSTERCHOMP); 1105-1129 UpdateGraveBuster (loopCount>0 -> anim_idle LOOP blend10 rate12fps, countdown=400, state EATING, PARTICLE_GRAVE_BUSTER mX+40,mY+40 renderOrder+4; countdown==0 -> GetGraveStoneAt(mPlantCol,row) GridItemDie + mGravesCleared++, PARTICLE_GRAVE_BUSTER_DIE mX+40,mY+80 renderOrder+4, Die, DropLootPiece(mX+40,mY,12)); 2780-2783 Animate: EATING offsetY += curve(400..0 -> 0..30, linear). Gravebuster.reanim anim_land = 7f@12fps -> 59 reanim updates + 1 pre-update check tick = landingTicks 60; anim_idle 28f loop. Plant::DrawShadow seed11 returns early: no shadow. DropLootPiece coin RNG not modelled by this runtime (same policy as zombie loot). Place only on live grave + no normal plant: PlantPlacement.RequiresGrave."
+      "evidence": "GOTY Plant.cpp:357-371 PlantInitialize seed11 (in play: anim_land PLAY_ONCE_AND_HOLD, state GRAVEBUSTER_LANDING, FOLEY_GRAVEBUSTERCHOMP); 1105-1129 UpdateGraveBuster (loopCount>0 -> anim_idle LOOP blend10 rate12fps, countdown=400, state EATING, PARTICLE_GRAVE_BUSTER mX+40,mY+40 renderOrder+4; countdown==0 -> GetGraveStoneAt(mPlantCol,row) GridItemDie + mGravesCleared++, PARTICLE_GRAVE_BUSTER_DIE mX+40,mY+80 renderOrder+4, Die, DropLootPiece(mX+40,mY,12)); 2780-2783 Animate: EATING offsetY += curve(400..0 -> 0..30, linear). Gravebuster.reanim anim_land = 7f@12fps -> 59 reanim updates + 1 pre-update check tick = landingTicks 60; anim_idle 28f loop. Plant::DrawShadow seed11 returns early: no shadow. r87: completion DropLootPiece(mX+40,mY,12) is data-driven by graveConsume.lootDrop and uses the generic RequestLootPiece/CoinRules/AddCoin path. Place only on live grave + no normal plant: PlantPlacement.RequiresGrave."
     },
     {
       "actorId": "P_13",
@@ -2992,6 +2998,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8.0,
+        "backwardsOffsetX": -4,
         "offsetY": 100.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -3361,6 +3368,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8.0,
+        "backwardsOffsetX": -4,
         "offsetY": 100.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -3790,6 +3798,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8.0,
+        "backwardsOffsetX": -4,
         "offsetY": 100.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -4275,6 +4284,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8.0,
+        "backwardsOffsetX": -4,
         "offsetY": 100.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -4701,6 +4711,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 21.0,
+        "backwardsOffsetX": -20,
         "offsetY": 111.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -5139,11 +5150,12 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 14.0,
+        "backwardsOffsetX": -10,
         "offsetY": 104.0,
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
-        "evidence": "r60: Zombie::DrawShadow ZOMBIE_NEWSPAPER branch (GOTY Zombie.cpp:9404-9414, 9529-9532): forward aShadowOffsetX +=29 and later aShadowOffsetY +=4; base reanim branch +23/+92 gives source draw parameter world (mPosX+29, mPosY+96), scale 1 (mScaleZombie=1), IMAGE_PLANTSHADOW2 at night. Actor-local = world - visualRootOffset(15,-8) = (14,104). PvzpDrawImageCenterScaledF at scale 1: parameter is top-left. Backwards walking uses +5 X instead of +29 in source (not modelled separately here)."
+        "evidence": "r60: Zombie::DrawShadow ZOMBIE_NEWSPAPER branch (GOTY Zombie.cpp:9404-9414, 9529-9532): forward aShadowOffsetX +=29 and later aShadowOffsetY +=4; base reanim branch +23/+92 gives source draw parameter world (mPosX+29, mPosY+96), scale 1 (mScaleZombie=1), IMAGE_PLANTSHADOW2 at night. Actor-local = world - visualRootOffset(15,-8) = (14,104). PvzpDrawImageCenterScaledF at scale 1: parameter is top-left. r87: backwards walking uses +5 X instead of +29 in source; shadow.backwardsOffsetX=-10 models the charmed branch in actor-local coordinates."
       },
       "walk": {
         "animation": "anim_walk",
@@ -5490,6 +5502,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 8.0,
+        "backwardsOffsetX": -4,
         "offsetY": 100.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -5675,6 +5688,86 @@
         ],
         "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
       },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "armUpperTrack": "Zombie_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_OUTERARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
+        },
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "particles/ZombieHead.xml.compiled: systemDuration/particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4, systemAlpha 1->0 at t=0.95..1"
+        },
+        "evidence": "Zombie::UpdateDamageStates @0x52A470: mHasArm(+0xBB) && mBodyHealth < 2*mBodyMaxHealth/3 && mBodyHealth > 0 -> DropArm; mHasHead(+0xBA) && mBodyHealth < mBodyMaxHealth/3 -> DropHead+DropLoot+StopZombieSound. DropHead @0x529A30 hides anim_head/anim_hair/anim_tongue, spawns PARTICLE_ZOMBIE_HEAD at anim_head1 with order mRenderOrder+1, then FOLEY_LIMBS_POP. DropArm @0x529EF0 hides Zombie_outerarm_lower/hand, image-overrides Zombie_outerarm_upper with _UPPER2, PARTICLE_ZOMBIE_ARM at Zombie_outerarm_lower, order+1, FOLEY_LIMBS_POP."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 39,
+        "alternativeAnimation": "anim_death2",
+        "alternativeAnimationFrames": 33,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.77,
+        "alternativeFallingSoundTime": 0.71,
+        "superLongFallingSoundTime": 0.788,
+        "evidence": "A evidence (EN 1.0.0.1051, lead-confirmed): Zombie::PlayDeathAnim @0x533240 sets the default death rate from RandRangeFloat(24.0@0x679638, 30.0@0x66541C), overriding the reanim clip's 12 fps (anim_death 178..216=39 frames is 3.25 s only at 12 fps; at 24..30 fps it is 1.3..1.625 s). Rand(100)>50 and anim_death2 present -> anim_death2. PlayReanim(..., PLAY_ONCE_AND_HOLD). UpdateDeath sets mZombieFade(+0x74)=100 (pool 10) after the clip holds; Update @0x52AFB0 decrements it every tick and calls DieNoLoot @0x530510 at 0; Draw @0x52BF60/0x52D020 alpha=clamp(255*fade/10)."
+      },
       "components": [
         {
           "type": "health"
@@ -5811,6 +5904,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 26.0,
+        "backwardsOffsetX": -26,
         "offsetY": 116.0,
         "layer": "ground",
         "scaleX": 1.0,
@@ -6107,6 +6201,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 4,
+        "backwardsOffsetX": -8,
         "offsetY": 100,
         "layer": "ground",
         "scaleX": 0.8,
@@ -6321,6 +6416,7 @@
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
         "offsetX": 4,
+        "backwardsOffsetX": -8,
         "offsetY": 100,
         "layer": "ground",
         "scaleX": 0.8,

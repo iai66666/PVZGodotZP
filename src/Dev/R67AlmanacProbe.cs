@@ -59,6 +59,16 @@ public partial class R67AlmanacProbe : Node
     private static T? Field<T>(object o, string name) where T : class => RawField(o, name) as T;
     private static void SetField(object o, string name, object? v) =>
         (o.GetType().GetField(name, Flags) ?? throw new Exception("missing field " + name)).SetValue(o, v);
+    private const BindingFlags StaticFlags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+    private static string AwardTitleTextOf(LevelScene lv, LevelRewardDefinition reward) =>
+        typeof(LevelScene).GetMethod("AwardTitleFor", StaticFlags)!.Invoke(null,
+            new object?[] { Field<LevelLocalization>(lv, "_loc")!, reward }) as string ?? string.Empty;
+    private static string AwardItemNameOf(LevelScene lv, LevelRewardDefinition reward) =>
+        typeof(LevelScene).GetMethod("AwardItemNameFor", StaticFlags)!.Invoke(null,
+            new object?[] { Field<LevelLocalization>(lv, "_loc")!, reward }) as string ?? string.Empty;
+    private static string AwardItemDescOf(LevelScene lv, LevelRewardDefinition reward) =>
+        typeof(LevelScene).GetMethod("AwardItemDescriptionFor", StaticFlags)!.Invoke(null,
+            new object?[] { Field<LevelLocalization>(lv, "_loc")!, reward }) as string ?? string.Empty;
 
     private async Task Frames(int n = 1)
     {
@@ -347,11 +357,13 @@ public partial class R67AlmanacProbe : Node
             en.Get("PEASHOOTER") == "Peashooter" && en.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
             en.Get("ZOMBIE") == "Zombie" && en.Get("NOT_ENCOUNTERED_YET") == "(not encountered yet)" &&
             en.Get("WAIT_TIME_SHORT") == "fast" && en.Get("WAIT_TIME") == "Recharge" && en.Get("COST") == "Cost");
-        Check("CN LawnStrings: localized titles/names/descriptions present", cn.IsChinese &&
+        // r86: CN keeps localized titles/names/chrome; every description is the official EN copy.
+        var r86DescriptionKeys = catalog.Plants.Select(p => p.DescriptionKey).Concat(catalog.Zombies.Select(z => z.DescriptionKey)).ToList();
+        Check("CN LawnStrings: localized titles/names kept; all 75 descriptions are official EN copy", cn.IsChinese &&
             cn.Get("SUBURBAN_ALMANAC_INDEX") == "图鉴——索引" && cn.Get("VIEW_PLANTS") == "查看植物" &&
-            cn.Get("PEASHOOTER") == "豌豆射手" && cn.Get("PEASHOOTER_DESCRIPTION").Contains("豌豆射手，你的第一道防线") &&
+            cn.Get("PEASHOOTER") == "豌豆射手" && cn.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
             cn.Get("ZOMBIE") == "僵尸" && cn.Get("CLOSE_BUTTON") == "关闭" && cn.Get("ALMANAC_INDEX") == "图鉴索引" &&
-            cn.Has("COB_CANNON_DESCRIPTION") && cn.Has("BOSS_DESCRIPTION"));
+            r86DescriptionKeys.All(k => cn.Get(k) == en.Get(k)) && cn.LocalizedDescriptionKeysSkipped > 0);
         Check("CN cost/recharge markup", cn.CostMarkup(100) == "{KEYWORD}花费:{STAT} 100" &&
             cn.RechargeMarkup(750) == "{KEYWORD}冷却时间: {STAT}7.5s", cn.CostMarkup(100) + " | " + cn.RechargeMarkup(750));
         var assets = new StartupAssets();
@@ -423,19 +435,108 @@ public partial class R67AlmanacProbe : Node
         }
         finally { await FreeScene(lv); }
 
-        // 2-4 with the natural Level 14 profile produced above.
+        // 2-4 with the natural Level 14 profile produced above. r86: 2-4 now carries the
+        // generic LevelReward kind=almanac loot drop (COIN_ALMANAC -> AwardScreen Level 15 ->
+        // FOUND_SUBURBAN_ALMANAC / SUBURBAN_ALMANAC / SUBURBAN_ALMANAC_DESCRIPTION +
+        // Almanac.png@y160 -> VIEW_ALMANAC_BUTTON opens the in-level Almanac -> next level 2-5).
         var (lv24, rt24, _) = await NewBattle(path, "2-4");
         try
         {
+            var reward24 = rt24.Definition.Reward!;
+            Check("2-4 reward data: kind=almanac, drop Almanac.png, offset 0/0, art y160, awardAction openAlmanac",
+                reward24 != null && reward24.EffectiveKind == "almanac" && reward24.HasDrop &&
+                reward24.EffectiveDropTexture == "Almanac.png" && reward24.EffectiveDropScale == 1f &&
+                reward24.EffectiveDropOffsetX == 0f && reward24.EffectiveDropOffsetY == 0f &&
+                reward24.EffectiveDropPickupEffect == "award_pickup_arrow" &&
+                reward24.EffectiveDropPickupOffsetX == 40f && reward24.EffectiveDropPickupOffsetY == -20f &&
+                reward24.EffectiveDropCollectCenterX == 40f && reward24.EffectiveDropCollectCenterY == 40f &&
+                reward24.EffectiveAwardTitleKey == "FOUND_SUBURBAN_ALMANAC" &&
+                reward24.EffectiveAwardNameKey == "SUBURBAN_ALMANAC" &&
+                reward24.EffectiveAwardDescriptionKey == "SUBURBAN_ALMANAC_DESCRIPTION" &&
+                reward24.EffectiveAwardArt == "Almanac.png" && reward24.EffectiveAwardArtY == 160f &&
+                reward24.EffectiveAwardButtonLabelKey == "VIEW_ALMANAC_BUTTON" && reward24.EffectiveAwardAction == "openAlmanac",
+                $"kind={reward24?.EffectiveKind} drop={reward24?.EffectiveDropTexture} off={reward24?.EffectiveDropOffsetX}/{reward24?.EffectiveDropOffsetY} " +
+                $"pickup={reward24?.EffectiveDropPickupOffsetX}/{reward24?.EffectiveDropPickupOffsetY} artY={reward24?.EffectiveAwardArtY} btn={reward24?.EffectiveAwardButtonLabelKey} action={reward24?.EffectiveAwardAction}");
             await WinThroughAward(lv24, rt24, "2-4");
             var after24 = UserProfileStore.LoadOrCreate();
-            Check("natural 2-4 win: Level 14→15, no new reward seed, AlmanacPopupPending=true, SeenZombies kept",
+            Check("natural 2-4 win: reward drop collected -> Phase.Won Level 14→15, no new seed unlock, pending fallback queued",
                 after24.Level == 15 && after24.Unlocks.Contains("GRAVE_BUSTER") && after24.Unlocks.Count == after23.Unlocks.Count &&
-                after24.AlmanacPopupPending && after24.SeenZombies.Contains("SCREEN_DOOR_ZOMBIE") && !after24.AdventureFinished,
-                $"level={after24.Level} pending={after24.AlmanacPopupPending} seen=[{string.Join(",", after24.SeenZombies)}]");
+                after24.AlmanacPopupPending && after24.SeenZombies.Contains("SCREEN_DOOR_ZOMBIE") && !after24.AdventureFinished &&
+                !rt24.LevelAwardActive,
+                $"level={after24.Level} pending={after24.AlmanacPopupPending} seen=[{string.Join(",", after24.SeenZombies)}] awardActive={rt24.LevelAwardActive}");
             Check("unlock rule: level14 false -> level15 true",
                 !AlmanacRules.CanShowAlmanac(AlmanacCatalog.Embedded, 14, false) &&
                 AlmanacRules.CanShowAlmanac(AlmanacCatalog.Embedded, after24.Level, after24.AdventureFinished));
+            var label24 = typeof(LevelScene).GetMethod("AwardNextLevelLabelFor", StaticFlags)!
+                .Invoke(null, new object?[] { Field<LevelLocalization>(lv24, "_loc")!, reward24 }) as string;
+            Check("AwardScreen primary label for 2-4 = VIEW_ALMANAC_BUTTON ('View Almanac'), not NEXT_LEVEL_BUTTON",
+                label24 == "View Almanac", "label=" + label24);
+            Check("AwardScreen name/desc/title resolve from EN almanac table",
+                AwardTitleTextOf(lv24, reward24) == "You found a suburban almanac!" &&
+                AwardItemNameOf(lv24, reward24) == "Suburban Almanac" &&
+                AwardItemDescOf(lv24, reward24) == "Keeps track of all plants and zombies you encounter",
+                $"title='{AwardTitleTextOf(lv24, reward24)}' name='{AwardItemNameOf(lv24, reward24)}' desc='{AwardItemDescOf(lv24, reward24)}'");
+            var goldTexture = lv24.GetType().GetField("_assets", Flags)!.GetValue(lv24)!;
+            var tex = goldTexture.GetType().GetMethod("Texture")!.Invoke(goldTexture, new object[] { "Almanac.png" }) as Texture2D;
+            Check("EN Almanac.png installed in startup_slice/images and loads as 80x80",
+                tex != null && tex.GetWidth() == 80 && tex.GetHeight() == 80,
+                $"texture={tex?.GetWidth()}x{tex?.GetHeight()}");
+            // Engine.TimeScale=0 in this probe: step the frozen manual clock past the 180-tick white fade
+            // so the AwardScreen page itself is visible in the real window capture.
+            for (var i = 0; i < 220; i++) rt24.Step();
+            await Frames(3);
+            await Capture("r86_award_almanac.png", "2-4 AwardScreen: FOUND_SUBURBAN_ALMANAC / Suburban Almanac / VIEW ALMANAC button");
+            var tickBeforeOpen = rt24.AwardScreenTicks;
+            PushClick(new Vector2(402f, 521f)); // AwardScreen primary GameButton centre (324,500,156x42)
+            for (var i = 0; i < 120 && !lv24.IsInLevelAlmanacOpen; i++) await Frames(1);
+            var overlay24 = lv24.ActiveInLevelAlmanac;
+            Check("real click VIEW ALMANAC opens the shared in-level AlmanacOverlay on Index (still Phase.Won, not next yet)",
+                lv24.IsInLevelAlmanacOpen && overlay24 != null && overlay24.Page == AlmanacPage.Index &&
+                rt24.Phase == LevelPhase.Won && !((bool?)RawField(lv24, "_awardNextLevelRequested") ?? false),
+                $"open={lv24.IsInLevelAlmanacOpen} page={overlay24?.Page} phase={rt24.Phase} next={(bool?)RawField(lv24, "_awardNextLevelRequested")}");
+            Check("opening the in-level Almanac consumed the fallback AlmanacPopupPending flag (no double popup)",
+                !UserProfileStore.LoadOrCreate().AlmanacPopupPending,
+                $"pending={UserProfileStore.LoadOrCreate().AlmanacPopupPending}");
+            Check("in-level Almanac pauses the board tree and freezes AwardScreen ticks",
+                GetTree().Paused && overlay24 != null && overlay24.ZIndex == 3200 && overlay24.Size == new Vector2(800f, 600f));
+            if (overlay24 != null)
+            {
+                await Frames(3);
+                var tickFrozen = rt24.AwardScreenTicks;
+                await Frames(6);
+                Check("AwardScreenTicks stays frozen while the Almanac is open",
+                    rt24.AwardScreenTicks == tickFrozen && tickBeforeOpen >= 0,
+                    $"before={tickBeforeOpen} frozen={tickFrozen} after={rt24.AwardScreenTicks}");
+                await Capture("r86_award_inlevel_almanac_index.png", "In-level Almanac on top of AwardScreen (Index, EN)");
+                PushClick(new Vector2(208f, 366f)); // View Plants
+                await Frames(3);
+                Check("in-level Almanac: real click View Plants -> Plants page",
+                    overlay24.Page == AlmanacPage.Plants && overlay24.VisibleSeeds.Count > 0,
+                    $"page={overlay24.Page} visible={overlay24.VisibleSeeds.Count} name={overlay24.CurrentNameText}");
+                await Frames(2);
+                await Capture("r86_award_inlevel_almanac_plants.png", "In-level Almanac Plants page during AwardScreen");
+                PushKey(Key.Escape); // Plants -> Index (belongs to overlay while open)
+                await Frames(3);
+                Check("in-level Almanac owns Esc: first Esc returns Plants -> Index, still open",
+                    overlay24.Page == AlmanacPage.Index && lv24.IsInLevelAlmanacOpen);
+                // Probe-only: record the next-level route instead of letting the autoload change scene.
+                SetField(lv24, "_selfTest", true);
+                PushKey(Key.Escape); // Index -> Close
+                for (var i = 0; i < 60 && lv24.IsInLevelAlmanacOpen; i++) await Frames(1);
+                await Frames(3);
+                Check("after closing: overlay released, tree unpaused, next-level requested -> 2-5, saved level=15",
+                    !lv24.IsInLevelAlmanacOpen && !GetTree().Paused && lv24.ActiveInLevelAlmanac == null &&
+                    ((bool?)RawField(lv24, "_awardNextLevelRequested") ?? false) &&
+                    ((string?)RawField(lv24, "_awardNextLevelId") ?? "") == "2-5" &&
+                    ((int?)RawField(lv24, "_awardSavedLevel") ?? 0) == 15,
+                    $"open={lv24.IsInLevelAlmanacOpen} treePaused={GetTree().Paused} next={(bool?)RawField(lv24, "_awardNextLevelRequested")} id={RawField(lv24, "_awardNextLevelId")} saved={RawField(lv24, "_awardSavedLevel")}");
+                await Frames(2);
+                await Capture("r86_award_after_almanac_closed.png", "AwardScreen after closing Almanac (still Phase.Won; routing recorded)");
+            }
+            Check("fallback flag was consumed by the real in-level dialog, Level 15 + SeenZombies kept",
+                after24.Level == 15 && !UserProfileStore.LoadOrCreate().AlmanacPopupPending &&
+                UserProfileStore.LoadOrCreate().SeenZombies.Contains("SCREEN_DOOR_ZOMBIE"),
+                $"pending={UserProfileStore.LoadOrCreate().AlmanacPopupPending}");
         }
         finally { await FreeScene(lv24); }
     }
@@ -470,14 +571,37 @@ public partial class R67AlmanacProbe : Node
         }
         finally { await FreeScene(sel); }
 
-        // Level 15 profile with pending first-run flag from the natural 2-4 completion above.
+        // r86: the natural 2-4 flow already opened the Almanac from AwardScreen and consumed the
+        // fallback flag. A fresh main menu on that profile must NOT auto-popup a second time.
         var naturalPath = Path.Combine(_profiles, "natural_progress.json");
-        var beforePending = UserProfileStore.LoadOrCreate();
         OS.SetEnvironment("PVZ_PROFILE_PATH", naturalPath);
-        beforePending = UserProfileStore.LoadOrCreate();
-        Check("before menu: natural 2-4 profile has Level=15 + AlmanacPopupPending=true",
-            beforePending.Level == 15 && beforePending.AlmanacPopupPending, $"level={beforePending.Level} pending={beforePending.AlmanacPopupPending}");
+        var naturalAfterAward = UserProfileStore.LoadOrCreate();
+        Check("after in-level VIEW ALMANAC: natural 2-4 profile has Level=15 + pending flag consumed",
+            naturalAfterAward.Level == 15 && !naturalAfterAward.AlmanacPopupPending,
+            $"level={naturalAfterAward.Level} pending={naturalAfterAward.AlmanacPopupPending}");
         sel = await NewMenu(naturalPath);
+        try
+        {
+            Check("Level 15 main menu after in-level Almanac: unlocked button visible, no second auto popup",
+                sel.IsAlmanacUnlocked && sel.IsAlmanacButtonVisible && !sel.IsAlmanacOverlayOpen(),
+                $"unlocked={sel.IsAlmanacUnlocked} visible={sel.IsAlmanacButtonVisible} open={sel.IsAlmanacOverlayOpen()}");
+            await Frames(3);
+            await Capture("r86_level15_menu_no_double_popup.png", "Level 15 menu after viewing Almanac in AwardScreen: no double popup");
+        }
+        finally { await FreeScene(sel); }
+
+        // Fallback retained: a legacy pending flag (or an AwardScreen left via another route)
+        // still auto-opens the Almanac once on the main menu.
+        var fallbackPath = Path.Combine(_profiles, "fallback_pending15.json");
+        File.Copy(naturalPath, fallbackPath, true);
+        OS.SetEnvironment("PVZ_PROFILE_PATH", fallbackPath);
+        var seededPending = UserProfileStore.LoadOrCreate();
+        seededPending.AlmanacPopupPending = true;
+        UserProfileStore.Save(seededPending);
+        var beforePending = UserProfileStore.LoadOrCreate();
+        Check("fallback: pending profile has Level=15 + AlmanacPopupPending=true",
+            beforePending.Level == 15 && beforePending.AlmanacPopupPending, $"level={beforePending.Level} pending={beforePending.AlmanacPopupPending}");
+        sel = await NewMenu(fallbackPath);
         try
         {
             Check("Level 15 main menu: IsAlmanacUnlocked=true", sel.IsAlmanacUnlocked);
@@ -517,10 +641,18 @@ public partial class R67AlmanacProbe : Node
                     overlay.CurrentRechargeText == "{KEYWORD}Recharge: {STAT}fast" &&
                     overlay.CurrentDescriptionLineCount > 8,
                     $"lines={overlay.CurrentDescriptionLineCount} cost={overlay.CurrentCostText} recharge={overlay.CurrentRechargeText}");
-                // r80 almanacfix: live plant details now include the r80 live shadow Sprite2D,
-                // so LiveReanimCount (all live-clip children) is shadow + body + head = 3.
-                Check("plants: live Peashooter detail children = live shadow + body + head (3), 12 packet identities",
-                    overlay.LiveReanimCount == 3 && overlay.VisibleSeeds.All(i => overlay.TryGetPacketIdentity(i, out _)));
+                // r86: LiveReanimCount counts direct live-clip children = live shadow + body (2);
+                // the head is now an attached child layer of the body (shared 18fps), not a flat sibling.
+                var r86Live = RawField(overlay, "_liveClip") as Control;
+                var r86PeaBody = r86Live?.GetChildren().OfType<PVZGodotZP.Presentation.Reanim.ReanimPlayer>()
+                    .FirstOrDefault(pl => pl.CurrentAnimation?.Name == "anim_idle");
+                var r86PeaHeads = r86PeaBody?.GetChildren().OfType<PVZGodotZP.Presentation.Reanim.ReanimPlayer>()
+                    .Where(pl => pl.CurrentAnimation?.Name == "anim_head_idle").ToList() ?? new List<PVZGodotZP.Presentation.Reanim.ReanimPlayer>();
+                Check("plants: Peashooter live = shadow + body (2 direct), head attached under body with shared 18fps, 12 packet identities",
+                    overlay.LiveReanimCount == 2 && r86PeaHeads.Count == 1 && MathF.Abs(r86PeaBody!.Speed - 1.5f) < 0.001f &&
+                    MathF.Abs(r86PeaHeads[0].Speed - r86PeaBody.Speed) < 0.0001f &&
+                    overlay.VisibleSeeds.All(i => overlay.TryGetPacketIdentity(i, out _)),
+                    $"live={overlay.LiveReanimCount} heads={r86PeaHeads.Count} bodySpeed={(r86PeaBody != null ? r86PeaBody.Speed : -1)}");
                 await Frames(3);
                 await Capture("r67_en_plants_peashooter.png", "Plants page default Peashooter");
 
@@ -712,11 +844,16 @@ public partial class R67AlmanacProbe : Node
             // Threepeater multi-head live detail (index 18; col2,row2 -> x=130,y=248; centre 155,283)
             PushClick(new Vector2(155f, 282f));
             await Frames(4);
-            // r80 almanacfix: all plants use the live detail, with a live shadow sibling;
-            // Threepeater's live stage = shadow + body + 3 extra head ReanimPlayers = 5 children.
-            Check("live detail Threepeater selected (live shadow + body + 3 extra head layers = 5 children)",
-                o.SelectedSeedIndex == 18 && o.CurrentNameText == "Threepeater" && o.LiveReanimCount == 5,
-                $"seed={o.SelectedSeedIndex} name={o.CurrentNameText} live={o.LiveReanimCount}");
+            // r86: Threepeater live clips at the top level = live shadow + body (2 children);
+            // its 3 extra heads are attached child layers of the body on anim_head1/2/3.
+            var r86ThreeClip = RawField(o, "_liveClip") as Control;
+            var r86ThreeBody = r86ThreeClip?.GetChildren().OfType<PVZGodotZP.Presentation.Reanim.ReanimPlayer>()
+                .FirstOrDefault(pl => pl.CurrentAnimation?.Name == "anim_idle" && pl.Definition?.Name == "ThreePeater");
+            var r86ThreeHeads = r86ThreeBody?.GetChildren().OfType<PVZGodotZP.Presentation.Reanim.ReanimPlayer>()
+                .Where(pl => pl.CurrentAnimation?.Name?.StartsWith("anim_head_idle") == true).ToList() ?? new List<PVZGodotZP.Presentation.Reanim.ReanimPlayer>();
+            Check("live detail Threepeater selected: shadow + body (2 direct) and 3 heads attached under body",
+                o.SelectedSeedIndex == 18 && o.CurrentNameText == "Threepeater" && o.LiveReanimCount == 2 && r86ThreeHeads.Count == 3,
+                $"seed={o.SelectedSeedIndex} name={o.CurrentNameText} live={o.LiveReanimCount} heads={r86ThreeHeads.Count}");
             await Capture("r67_en_plant_threepeater_dataonly.png", "Threepeater live detail with extra heads + shadow");
             // PotatoMine cached anim_armed / 0.85 cache transform packet (index 4; col4,row0 -> 234,92; centre 259,127)
             PushClick(new Vector2(259f, 127f));
@@ -786,9 +923,10 @@ public partial class R67AlmanacProbe : Node
             await Capture("r67_cn_index.png", "CN Almanac Index");
             PushClick(new Vector2(208f, 366f));
             await Frames(4);
-            Check("CN Plants page: title 图鉴——植物, Peashooter name 豌豆射手 + CN description",
+            Check("CN Plants page: CN title/name/cost chrome + official EN Peashooter description",
                 o.Page == AlmanacPage.Plants && o.CurrentTitle == "图鉴——植物" && o.CurrentNameText == "豌豆射手" &&
-                o.CurrentDescriptionRaw.Contains("第一道防线") && o.CurrentCostText.Contains("花费") &&
+                o.CurrentDescriptionRaw.Contains("first line of defense") && !o.CurrentDescriptionRaw.Contains("第一道防线") &&
+                !o.CurrentDescriptionOverflow && o.CurrentCostText.Contains("花费") &&
                 o.CurrentRechargeText.Contains("冷却时间") && o.VisibleSeeds.Count == 49,
                 $"title={o.CurrentTitle} name={o.CurrentNameText} cost={o.CurrentCostText} lines={o.CurrentDescriptionLineCount}");
             await Frames(3);
@@ -797,9 +935,10 @@ public partial class R67AlmanacProbe : Node
             await Frames(3);
             PushClick(new Vector2(592f, 369f)); // zombies
             await Frames(4);
-            Check("CN Zombies page: title 图鉴——僵尸, Zombie name 僵尸 + CN description",
+            Check("CN Zombies page: CN title/name chrome + official EN Zombie description",
                 o.Page == AlmanacPage.Zombies && o.CurrentTitle == "图鉴——僵尸" && o.CurrentNameText == "僵尸" &&
-                o.CurrentDescriptionRaw.Contains("普通僵尸") && o.VisibleZombies.Count == 26,
+                o.CurrentDescriptionRaw.Contains("Regular Garden-variety Zombie") && !o.CurrentDescriptionRaw.Contains("普通僵尸") &&
+                !o.CurrentDescriptionOverflow && o.VisibleZombies.Count == 26,
                 $"title={o.CurrentTitle} name={o.CurrentNameText} lines={o.CurrentDescriptionLineCount}");
             await Frames(3);
             await Capture("r67_cn_zombies.png", "CN Zombies page");

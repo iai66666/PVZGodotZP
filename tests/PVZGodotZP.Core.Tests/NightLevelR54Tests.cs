@@ -347,6 +347,33 @@ public class NightLevelR54Tests
                 Assert.Equal(127f, l.Reward.NoteTextY);
                 continue;
             }
+            if (i == 3)
+            {
+                // r86: 2-4 is the original COIN_ALMANAC level award (Zombie.cpp:7211-7213):
+                // AwardScreen FOUND_SUBURBAN_ALMANAC / SUBURBAN_ALMANAC / ..DESCRIPTION with
+                // Almanac.png@y160 and VIEW_ALMANAC_BUTTON -> openAlmanac.
+                Assert.NotNull(l.Reward);
+                Assert.Equal("almanac", l.Reward!.EffectiveKind);
+                Assert.Equal("Almanac.png", l.Reward.EffectiveDropTexture);
+                Assert.True(l.Reward.HasDrop);
+                Assert.Equal(0f, l.Reward.EffectiveDropOffsetX);
+                Assert.Equal(0f, l.Reward.EffectiveDropOffsetY);
+                Assert.Equal(1f, l.Reward.EffectiveDropScale);
+                Assert.Equal(40f, l.Reward.EffectiveDropPickupOffsetX);
+                Assert.Equal(-20f, l.Reward.EffectiveDropPickupOffsetY);
+                Assert.Equal(40f, l.Reward.EffectiveDropCollectCenterX);
+                Assert.Equal(40f, l.Reward.EffectiveDropCollectCenterY);
+                Assert.Equal("FOUND_SUBURBAN_ALMANAC", l.Reward.EffectiveAwardTitleKey);
+                Assert.Equal("SUBURBAN_ALMANAC", l.Reward.EffectiveAwardNameKey);
+                Assert.Equal("SUBURBAN_ALMANAC_DESCRIPTION", l.Reward.EffectiveAwardDescriptionKey);
+                Assert.Equal("Almanac.png", l.Reward.EffectiveAwardArt);
+                Assert.Equal(160f, l.Reward.EffectiveAwardArtY);
+                Assert.Equal("VIEW_ALMANAC_BUTTON", l.Reward.EffectiveAwardButtonLabelKey);
+                Assert.Equal("openAlmanac", l.Reward.EffectiveAwardAction);
+                Assert.Empty(l.Reward.GetUnlockIds());
+                Assert.Empty(l.Reward.Seeds);
+                continue;
+            }
             if (SeedRewards[i] is not { } seed)
             {
                 Assert.Null(l.Reward);

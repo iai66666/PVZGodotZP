@@ -92,6 +92,13 @@ public partial class AlmanacOverlay : Control
     public string CurrentRechargeText { get; private set; } = string.Empty;
     public bool CurrentDescriptionIsNotEncountered { get; private set; }
     public int CurrentDescriptionLineCount { get; private set; }
+    /// <summary>r86: auto-fit factor applied to the official EN description (1.0 = authored size).</summary>
+    public float CurrentDescriptionScale { get; private set; } = 1f;
+    /// <summary>r86: bottom edge (rect.Y + wrapped height) of the description at its fitted scale.</summary>
+    public float CurrentDescriptionBottom { get; private set; }
+    /// <summary>r86: lowest allowed bottom edge (plant: above Cost/Recharge; zombie: description box).</summary>
+    public float CurrentDescriptionBoxBottom { get; private set; }
+    public bool CurrentDescriptionOverflow { get; private set; }
     public int LastDrawCount { get; private set; }
     public bool IsChinese => Localization?.IsChinese == true;
     public IReadOnlyList<string> Warnings => _warnings;
@@ -116,8 +123,17 @@ public partial class AlmanacOverlay : Control
     private readonly List<string> _warnings = new();
     private readonly HashSet<string> _warnedTextures = new(StringComparer.Ordinal);
     private Vector2 _pointer = new(-1000f, -1000f);
+    // r87-dialogs: RebuildLive computes the live stage's page-local base position (0,0 for
+    // Index/Plants, the zombie window rect for Zombies); the dialog drag offset is added.
+    private Vector2 _liveClipBasePosition;
     private bool _closed;
     private bool _ready;
+    private static readonly Rect2 ScreenRect = new(0f, 0f, 800f, 600f);
+    private readonly DialogDrag _dialogDrag = new();
+
+    /// <summary>r87-dialogs: current translation of every Almanac layer (dialog surface is 800x600).</summary>
+    public Vector2 DialogDragOffset => _dialogDrag.Offset;
+    public bool DialogDragging => _dialogDrag.IsDragging;
 
     // ---- textures ----
     private Texture2D? _texIndexBack, _texPlantBack, _texZombieBack, _texPlantCard, _texZombieCard;
@@ -130,9 +146,13 @@ public partial class AlmanacOverlay : Control
 
     // ---- fonts ----
     private MenuFont? _fontIndexTitle, _fontPlantTitle, _fontZombieTitle, _fontPlantName, _fontZombieName;
-    private MenuFont? _fontDescription, _fontButtonSmall, _fontPlantButton, _fontZombieButton, _fontZombieButtonHot;
+    private MenuFont? _fontDescription, _fontChrome, _fontButtonSmall, _fontPlantButton, _fontZombieButton, _fontZombieButtonHot;
     private MenuFont? _fontPrice;
     private float _plantTitleScale = 1f;
+    // r86: official EN descriptions that exceed the original card height are uniformly shrunk
+    // (full text kept, no placeholders/truncation) by at most 5%; all 75 entries fit at >= 0.95.
+    private const float MinDescriptionScale = 0.95f;
+    private const float DescriptionScaleStep = 0.01f;
 
     public override void _Ready()
     {
@@ -169,6 +189,17 @@ public partial class AlmanacOverlay : Control
 
     // ------------------------------------------------------------------ assets
 
+    /// <summary>r86: base (non-localized) art for pages that must use the official English asset.
+    /// The CN Almanac_IndexBack.jpg is a community annotation sheet (extra stat notes and a
+    /// tieba link), so the Index page always loads the clean base startup_slice image instead.</summary>
+    private Texture2D? BaseImage(string name)
+    {
+        var texture = _menuAssets?.Texture("images/" + name);
+        if (texture == null && _warnedTextures.Add(name))
+            _warnings.Add("missing almanac image: images/" + name);
+        return texture;
+    }
+
     private Texture2D? Image(string name)
     {
         var localized = IsChinese ? Localization?.Texture("images/" + name) : null;
@@ -180,7 +211,8 @@ public partial class AlmanacOverlay : Control
 
     private void LoadArt()
     {
-        _texIndexBack = Image("Almanac_IndexBack.jpg");
+        // r86: force base/EN art for the Index page, bypassing locale/cn_shared community notes.
+        _texIndexBack = BaseImage("Almanac_IndexBack.jpg");
         _texPlantBack = Image("Almanac_PlantBack.jpg");
         _texZombieBack = Image("Almanac_ZombieBack.jpg");
         _texPlantCard = Image("Almanac_PlantCard.png");
@@ -235,7 +267,11 @@ public partial class AlmanacOverlay : Control
         _fontZombieTitle = Font("DwarvenTodcraft24", "cn24b") ?? Localization?.Font;
         _fontPlantName = Font("DwarvenTodcraft18Yellow", "cn19") ?? Localization?.Font;
         _fontZombieName = Font("DwarvenTodcraft18GreenInset", "cn19") ?? Localization?.Font;
-        _fontDescription = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
+        // r86: descriptions are the official EN LawnStrings in both locales, so they use the official
+        // EN BrianneTod12 face; the CN cn12 face lacks ASCII '#', ';' and '*' used by that official copy.
+        _fontDescription = Assets.Font("BrianneTod12") ?? Localization?.SmallFont;
+        // Localized small chrome (cost/recharge, not-encountered-yet) keeps the CN face when Chinese.
+        _fontChrome = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
         _fontButtonSmall = Font("BrianneTod12", "cn12b") ?? Localization?.SmallFont;
         _fontPlantButton = Font("DwarvenTodcraft18Yellow", "cn15") ?? Localization?.OptionsFont;
         _fontZombieButton = Font("DwarvenTodcraft18GreenInset", "cn15") ?? Localization?.OptionsFont;
@@ -425,6 +461,8 @@ public partial class AlmanacOverlay : Control
     {
         if (_closed) return;
         _closed = true;
+        _dialogDrag.Reset();
+        ApplyDialogDragOffset();
         Closed?.Invoke();
         QueueFree();
     }
@@ -507,22 +545,77 @@ public partial class AlmanacOverlay : Control
         _layerFront?.QueueRedraw();
     }
 
+    /// <summary>
+    /// r87-dialogs: move the whole almanac surface (back layer, live plants/zombies, front
+    /// layer and the zombie thumbnail clips parented to the back layer) by the shared
+    /// offset. The root Control stays a fixed 800x600 MouseFilter.Stop hit surface.
+    /// </summary>
+    private void ApplyDialogDragOffset()
+    {
+        var offset = _dialogDrag.Offset;
+        if (_layerBack != null) _layerBack.Position = offset;
+        if (_liveClip != null) _liveClip.Position = _liveClipBasePosition + offset;
+        if (_layerFront != null) _layerFront.Position = offset;
+    }
+
+    /// <summary>Buttons and selectable plant/zombie entries are child widgets and never start a drag.</summary>
+    private bool IsAlmanacControlPoint(Vector2 point)
+    {
+        if (Page == AlmanacPage.Index)
+            return PlantsButtonRect.HasPoint(point) || ZombiesButtonRect.HasPoint(point) || CloseButtonRect.HasPoint(point);
+        if (CloseButtonRect.HasPoint(point) || IndexButtonRect.HasPoint(point))
+            return true;
+        if (Page == AlmanacPage.Plants)
+            return SeedHitTest(point) >= 0;
+        if (Page == AlmanacPage.Zombies)
+            return ZombieHitTest(point) >= 0;
+        return false;
+    }
+
     public override void _GuiInput(InputEvent @event)
     {
         if (_closed) return;
         if (@event is InputEventMouseMotion motion)
         {
-            UpdatePointer(motion.Position);
+            if (_dialogDrag.IsDragging)
+            {
+                _dialogDrag.Move(motion.Position, ScreenRect, ScreenRect.Size);
+                ApplyDialogDragOffset();
+            }
+            UpdatePointer(motion.Position - _dialogDrag.Offset);
             AcceptEvent();
             return;
         }
         if (@event is not InputEventMouseButton button || button.ButtonIndex != MouseButton.Left)
             return;
-        UpdatePointer(button.Position);
+        if (_dialogDrag.IsDragging)
+        {
+            // r87-dialogs: a drag owns the full press/move/release cycle. In particular
+            // AlmanacDialog switches pages/closes on MouseUp, so that release must be ignored
+            // even if the moving dialog puts a button under the cursor.
+            if (!button.Pressed)
+            {
+                _dialogDrag.End();
+                UpdatePointer(button.Position - _dialogDrag.Offset);
+                AcceptEvent();
+            }
+            return;
+        }
+        var point = button.Position - _dialogDrag.Offset;
+        UpdatePointer(point);
         if (button.Pressed)
-            HandleMouseDown(button.Position);
+        {
+            // r87-dialogs: any non-control point of this full-screen dialog starts the source
+            // Dialog drag (the original AlmanacDialog doesn't drag; product request: all popups).
+            if (!button.DoubleClick && !IsAlmanacControlPoint(point) && _dialogDrag.Begin(button.Position, ScreenRect))
+            {
+                AcceptEvent();
+                return;
+            }
+            HandleMouseDown(point);
+        }
         else
-            HandleMouseUp(button.Position);
+            HandleMouseUp(point);
         AcceptEvent();
     }
 
@@ -683,14 +776,28 @@ public partial class AlmanacOverlay : Control
             : definition.FindAnimation("anim_idle") != null ? "anim_idle" : plant.CacheAnim;
         // Live plants do not hide anim_waterline (that is a ReanimatorCache-only rule).
         var hidden = ExpandTrackPrefixes(definition, plant.LiveHiddenTrackPrefixes);
-        var body = AddLivePlayer(definition, bodyAnimation, hidden, origin, loop, speed);
+        // r86: Plant.cpp:220-288 sets the shooter body and every attached head to the same
+        // RandRangeFloat(15,20) fps. liveFps is the deterministic data value (18 fps); layers
+        // with followHostSpeed reuse host.Speed so body and heads can never drift apart.
+        var liveSpeed = plant.LiveFps > 0f && definition.Fps > 0f ? plant.LiveFps / definition.Fps : speed;
+        var body = AddLivePlayer(definition, bodyAnimation, hidden, origin, loop, liveSpeed);
         if (body != null && plant.Flying) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: true));
         if (body != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: false));
+        // A head animation claimed by an attached live layer is no longer a flat sibling player:
+        // it hangs under the body and follows its attach track (ExtraAnims stays intact for cache art).
+        var attachedAnims = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var layer in plant.LiveLayers)
+            if (!string.IsNullOrWhiteSpace(layer.Anim))
+                attachedAnims.Add(layer.Anim);
         for (var i = 0; i < plant.ExtraAnims.Count; i++)
         {
-            var extra = AddLivePlayer(definition, plant.ExtraAnims[i], hidden, origin, loop, speed);
+            if (attachedAnims.Contains(plant.ExtraAnims[i])) continue;
+            var extra = AddLivePlayer(definition, plant.ExtraAnims[i], hidden, origin, loop, liveSpeed);
             if (extra != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(extra, origin, flying: false));
         }
+        if (body != null)
+            foreach (var layer in plant.LiveLayers)
+                AddLiveAttachedLayer(body, layer);
         if (!string.IsNullOrWhiteSpace(plant.LiveParticle) && _texLanternShine != null)
         {
             // Plant.cpp:413-420 AddAttachedParticle(mX+40, mY+40, ..., PARTICLE_LANTERN_SHINE).
@@ -723,7 +830,9 @@ public partial class AlmanacOverlay : Control
             _warnings.Add($"reanim {definition.Name} has no animation '{animName}' for live layer");
             return null;
         }
-        var speed = layer.Speed <= 0f ? 1f : layer.Speed;
+        // r86: followHostSpeed shares the exact playback rate multiplier with the host body
+        // (shooter heads); otherwise use the layer's authored rate multiplier (Flag 15/12 = 1.25).
+        var speed = layer.FollowHostSpeed && host.Speed > 0f ? host.Speed : layer.Speed <= 0f ? 1f : layer.Speed;
         var player = new ReanimPlayer
         {
             Name = definition.Name + ":" + (string.IsNullOrWhiteSpace(layer.Track) ? anim.Name : layer.Track),
@@ -752,6 +861,20 @@ public partial class AlmanacOverlay : Control
         return player;
     }
 
+    /// <summary>r86: a behind secondary is drawn as a frozen sibling only when no attached live layer
+    /// claims it. FLAG_ZOMBIE's Zombie_FlagPole is now a live layer on Zombie_flaghand (15 fps).
+    /// Cache thumbnails still use Secondary unchanged.</summary>
+    private static bool SecondaryClaimedByLiveLayer(AlmanacZombieDef zombie, AlmanacSecondaryZombieDef secondary)
+    {
+        foreach (var layer in zombie.LiveLayers)
+        {
+            if (string.IsNullOrWhiteSpace(layer.AttachTrack)) continue;
+            var reanim = string.IsNullOrWhiteSpace(layer.Reanim) ? zombie.Reanim : layer.Reanim;
+            if (string.Equals(reanim, secondary.Reanim, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     private void AddLiveZombie(AlmanacZombieDef zombie, Vector2 origin, bool includeSecondary = true, bool withShadow = false)
     {
         var definition = Definition(zombie.Reanim);
@@ -759,7 +882,7 @@ public partial class AlmanacOverlay : Control
         var offset = new Vector2(zombie.LiveDx, zombie.LiveDy);
         if (withShadow)
             AddLiveShadow(origin + offset, zombie.LiveShadowGeometry);
-        if (includeSecondary && zombie.Secondary is { DrawBehind: true } behind)
+        if (includeSecondary && zombie.Secondary is { DrawBehind: true } behind && !SecondaryClaimedByLiveLayer(zombie, behind))
         {
             var secondary = Definition(behind.Reanim);
             if (secondary != null)
@@ -803,7 +926,8 @@ public partial class AlmanacOverlay : Control
             case AlmanacPage.Index:
             {
                 _liveClip.ClipContents = false;
-                _liveClip.Position = Vector2.Zero;
+                _liveClipBasePosition = Vector2.Zero;
+                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
                 _liveClip.Size = new Vector2(800f, 600f);
                 var indexPlant = _catalog.FindPlant(_catalog.IndexPlantId);
                 if (indexPlant != null)
@@ -816,7 +940,8 @@ public partial class AlmanacOverlay : Control
             case AlmanacPage.Plants:
             {
                 _liveClip.ClipContents = false;
-                _liveClip.Position = Vector2.Zero;
+                _liveClipBasePosition = Vector2.Zero;
+                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
                 _liveClip.Size = new Vector2(800f, 600f);
                 var plant = _catalog.GetPlant(SelectedSeedIndex);
                 if (plant != null)
@@ -843,7 +968,8 @@ public partial class AlmanacOverlay : Control
                 var windowClip = new Rect2(layout.ZombiePositionX - 42f, layout.ZombiePositionY - 51f,
                     197f, 187f);
                 _liveClip.ClipContents = true;
-                _liveClip.Position = windowClip.Position;
+                _liveClipBasePosition = windowClip.Position;
+                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
                 _liveClip.Size = windowClip.Size;
                 var zombie = _catalog.GetZombie(SelectedZombieType);
                 if (zombie != null && !AlmanacRules.ZombieHasSilhouette(zombie, Profile.Level, Profile.AdventureFinished))
@@ -987,6 +1113,7 @@ public partial class AlmanacOverlay : Control
         CurrentCostText = string.Empty;
         CurrentRechargeText = string.Empty;
         CurrentDescriptionRaw = string.Empty;
+        CurrentDescriptionText = string.Empty;
         CurrentDescriptionLineCount = 0;
         var layout = _catalog.Layout;
         switch (Page)
@@ -1027,18 +1154,64 @@ public partial class AlmanacOverlay : Control
                 break;
             }
         }
-        CurrentDescriptionLineCount = CountDescriptionLines();
+        UpdateDescriptionMetrics();
     }
 
-    private int CountDescriptionLines()
+    /// <summary>r86: largest uniform scale in [0.95, 1.0] at which the full official description
+    /// fits above the plant Cost/Recharge row / inside the zombie description box. Uses the same
+    /// wrap and line-height arithmetic as DrawLawnWrapped (including {SHORTLINE}).</summary>
+    private (List<LawnTextLine> Lines, float TotalHeight, float Scale) LayoutFittedDescription(
+        string markup, Rect2 rect, MenuFont font, float maxBottom)
     {
-        if (string.IsNullOrEmpty(CurrentDescriptionText) || _fontDescription == null)
-            return 0;
-        var tokens = LawnTextMarkup.Tokenize(CurrentDescriptionText);
-        var width = Page == AlmanacPage.Plants ? PlantDescriptionRect.Size.X :
-            Page == AlmanacPage.Zombies ? ZombieDescriptionRect.Size.X : 258f;
-        var lines = LawnTextLayout.Wrap(tokens, width, text => _fontDescription.Measure(text, 1f));
-        return lines.Count;
+        var steps = Mathf.RoundToInt((1f - MinDescriptionScale) / DescriptionScaleStep);
+        for (var step = 0; step <= steps; step++)
+        {
+            var scale = 1f - step * DescriptionScaleStep;
+            var lines = LawnTextLayout.Wrap(LawnTextMarkup.Tokenize(markup), rect.Size.X,
+                text => font.Measure(text, scale));
+            var total = lines.Sum(line => MathF.Max(1f, (font.LineHeight + line.LineSpacingOffset) * scale));
+            if (rect.Position.Y + total <= maxBottom + 0.01f || step == steps)
+                return (lines, total, scale);
+        }
+        throw new InvalidOperationException("description auto-fit loop did not execute");
+    }
+
+    private void UpdateDescriptionMetrics()
+    {
+        CurrentDescriptionScale = 1f;
+        CurrentDescriptionBottom = 0f;
+        CurrentDescriptionOverflow = false;
+        CurrentDescriptionLineCount = 0;
+        CurrentDescriptionBoxBottom = 0f;
+        if (Page == AlmanacPage.Index) return;
+        var isPlant = Page == AlmanacPage.Plants;
+        var zombie = isPlant ? null : _catalog.GetZombie(SelectedZombieType);
+        var rect = isPlant ? PlantDescriptionRect
+            : new Rect2(ZombieDescriptionRect.Position.X, zombie?.DescriptionY ?? ZombieDescriptionRect.Position.Y,
+                ZombieDescriptionRect.Size.X, ZombieDescriptionRect.Size.Y);
+        // r86: fit limits come from almanac.json.layout. Plant ink must clear the Cost/Recharge row
+        // at y=520 (fit bottom 519). The zombie purple panel's solid interior ends at y=538; the
+        // drawn card bevel starts at y=539, so the original 258x170 box bottom (547, or 542 for
+        // Zomboni) is NOT a safe ink limit (long official EN copy was visibly cut there).
+        CurrentDescriptionBoxBottom = isPlant ? _catalog.Layout.PlantDescriptionFitBottom
+            : _catalog.Layout.ZombieDescriptionFitBottom;
+        var chrome = !isPlant && CurrentDescriptionIsNotEncountered;
+        var text = chrome ? CurrentDescriptionText : CurrentDescriptionRaw;
+        var font = chrome ? _fontChrome : _fontDescription;
+        if (string.IsNullOrEmpty(text) || font == null) return;
+        if (chrome)
+        {
+            var chromeLines = LawnTextLayout.Wrap(LawnTextMarkup.Tokenize(text), rect.Size.X, value => font.Measure(value, 1f));
+            CurrentDescriptionLineCount = chromeLines.Count;
+            CurrentDescriptionBottom = rect.Position.Y + chromeLines.Sum(line => MathF.Max(1f, font.LineHeight + line.LineSpacingOffset));
+            CurrentDescriptionOverflow = CurrentDescriptionBottom > CurrentDescriptionBoxBottom + 0.01f;
+            return;
+        }
+        var (lines, total, scale) = LayoutFittedDescription(text, rect, font, CurrentDescriptionBoxBottom);
+        CurrentDescriptionScale = scale;
+        CurrentDescriptionLineCount = lines.Count;
+        CurrentDescriptionBottom = rect.Position.Y + total;
+        CurrentDescriptionOverflow = CurrentDescriptionBottom > CurrentDescriptionBoxBottom + 0.01f;
     }
 
     // Probe helpers for the two "shown / has description" sets.

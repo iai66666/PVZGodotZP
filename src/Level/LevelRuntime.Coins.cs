@@ -239,7 +239,24 @@ public sealed partial class LevelRuntime
         var body = ZombieBodySpan.From(actor.Definition);
         var centerX = actor.X + body.Left + body.Width / 2f;
         var centerY = actor.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
+        RequestLootPiece(centerX, centerY, dropFactor, reason);
+    }
 
+    /// <summary>
+    /// r87 IActorHost.RequestLootPiece -> Board::DropLootPiece(thePosX,thePosY,theDropFactor).
+    /// posX/posY are the source point BEFORE DropLootPiece's money -40 shift (zombies pass
+    /// their body center; graveConsume passes mX+offsetX,mY+offsetY). This is the single shared
+    /// board-RNG/CoinRules/AddCoin path for every non-zombie and zombie loot call site. Mode,
+    /// level coin gate, guarantee and whack windows come from existing runtime data/state, never
+    /// from an actor or level id. Potted/chocolate outcomes stay disabled until those coin kinds
+    /// have a physical board representation (existing zombie requests use the same 0,0 chances).
+    /// </summary>
+    public void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason)
+    {
+        if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
+            return;
+        if (!Definition.CoinDropEnabled || dropFactor <= 0)
+            return;
         var rule = Definition.CoinDropRule;
         var guaranteeActive = rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&
                               !_droppedFirstCoin && _waveIndex > guaranteeWave;
@@ -279,11 +296,11 @@ public sealed partial class LevelRuntime
             // Suns use the existing sun bank/flight; each CoinInitialize consumes three draws.
             Audio.PlayCue("spawn_sun");
             for (var i = 1; i <= CoinRules.SunBurstCount; i++)
-                SpawnWhackSunCoinMotion(centerX - 20f * i, centerY);
+                SpawnWhackSunCoinMotion(posX - 20f * i, posY);
             _coinDropSunBurstCount++;
             _whackLootDropCount++;
             GD.Print($"LEVEL coin loot SUNBURST hit={dropHit} v={dropFactor} sun={_battleSun} " +
-                     $"center=({centerX:F1},{centerY:F1}) x3 value=25 roll=#{_coinDropRollCount}");
+                     $"pos=({posX:F1},{posY:F1}) x3 value=25 roll=#{_coinDropRollCount}");
             return;
         }
 
@@ -296,12 +313,12 @@ public sealed partial class LevelRuntime
 
         var bouncyArrow = guaranteeActive && rule?.FirstCoinBouncyArrow == true;
         Audio.PlayCue("spawn_sun");
-        var id = AddCoin(kind, (int)MathF.Round(centerX - 40f), (int)MathF.Round(centerY),
+        var id = AddCoin(kind, (int)MathF.Round(posX - 40f), (int)MathF.Round(posY),
             CoinSpawnMotion.Coin, bouncyArrow);
         _droppedFirstCoin = true;
         _coinDropMoneyCount++;
         GD.Print($"LEVEL coin loot MONEY kind={kind} value={CoinRules.GetCoinValue(kind)} hit={dropHit} " +
-                 $"v={dropFactor} upgrades={_packetUpgrades} id={id} center=({centerX:F1},{centerY:F1}) " +
+                 $"v={dropFactor} upgrades={_packetUpgrades} id={id} pos=({posX:F1},{posY:F1}) " +
                  $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount}");
     }
 

@@ -113,13 +113,15 @@ public partial class AlmanacOverlay
         if (_texPlantCard != null)
             c.DrawTextureRect(_texPlantCard, new Rect2(layout.PlantCardX, layout.PlantCardY, 324f, 484f), false, Colors.White);
         DrawBaselineCentered(c, _fontPlantName, CurrentNameText, 617f, 288f, Colors.White);
+        // r86: official EN description (auto-fitted so long entries never overlap the cost row);
+        // localized Cost/Recharge chrome keeps the CN small face when Chinese.
         DrawLawnWrapped(c, CurrentDescriptionRaw, PlantDescriptionRect, _fontDescription, TextBlue,
-            HorizontalAlignment.Left, verticalMiddle: false);
+            HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale);
         if (!string.IsNullOrEmpty(CurrentCostText))
-            DrawLawnWrapped(c, CurrentCostText, PlantCostRect, _fontDescription, Colors.White,
+            DrawLawnWrapped(c, CurrentCostText, PlantCostRect, _fontChrome, Colors.White,
                 HorizontalAlignment.Left, verticalMiddle: false);
         if (!string.IsNullOrEmpty(CurrentRechargeText))
-            DrawLawnWrapped(c, CurrentRechargeText, PlantRechargeRect, _fontDescription, TextBlue,
+            DrawLawnWrapped(c, CurrentRechargeText, PlantRechargeRect, _fontChrome, TextBlue,
                 HorizontalAlignment.Right, verticalMiddle: false);
     }
 
@@ -202,11 +204,11 @@ public partial class AlmanacOverlay
         var rect2 = new Rect2(ZombieDescriptionRect.Position.X, selected.DescriptionY,
             ZombieDescriptionRect.Size.X, ZombieDescriptionRect.Size.Y);
         if (CurrentDescriptionIsNotEncountered)
-            DrawLawnWrapped(c, CurrentDescriptionText, rect2, _fontDescription, TextBlue,
+            DrawLawnWrapped(c, CurrentDescriptionText, rect2, _fontChrome, TextBlue,
                 HorizontalAlignment.Center, verticalMiddle: true);
         else
             DrawLawnWrapped(c, CurrentDescriptionRaw, rect2, _fontDescription, TextBlue,
-                HorizontalAlignment.Left, verticalMiddle: false);
+                HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale);
     }
 
     // ------------------------------------------------------------------ buttons
@@ -349,13 +351,13 @@ public partial class AlmanacOverlay
     /// baseline y = top + font.Base advancing by font.LineHeight + the per-line offset
     /// ({SHORTLINE} gives a shorter blank separator line).</summary>
     private static float DrawLawnWrapped(CanvasItem c, string markup, Rect2 rect, MenuFont? font, Color baseColor,
-        HorizontalAlignment alignment, bool verticalMiddle)
+        HorizontalAlignment alignment, bool verticalMiddle, float scale = 1f)
     {
         if (font == null || string.IsNullOrEmpty(markup)) return 0f;
         var tokens = LawnTextMarkup.Tokenize(markup);
-        var lines = LawnTextLayout.Wrap(tokens, rect.Size.X, text => font.Measure(text, 1f));
+        var lines = LawnTextLayout.Wrap(tokens, rect.Size.X, text => font.Measure(text, scale));
         if (lines.Count == 0) return 0f;
-        var heights = lines.Select(line => MathF.Max(1f, font.LineHeight + line.LineSpacingOffset)).ToList();
+        var heights = lines.Select(line => MathF.Max(1f, (font.LineHeight + line.LineSpacingOffset) * scale)).ToList();
         var total = heights.Sum();
         var y = verticalMiddle ? rect.Position.Y + (rect.Size.Y - total) / 2f : rect.Position.Y;
         for (var i = 0; i < lines.Count; i++)
@@ -368,16 +370,16 @@ public partial class AlmanacOverlay
                 _ => rect.Position.X,
             };
             x = MathF.Round(x);
-            var baseline = y + font.Base;
+            var baseline = y + font.Base * scale;
             var pen = x;
             foreach (var run in line.Runs)
             {
                 if (run.Text.Length == 0) continue;
                 var color = ToneColor(run.Tone, baseColor);
-                var bounds = font.InkBounds(run.Text, 1f);
+                var bounds = font.InkBounds(run.Text, scale);
                 // Glyph yoffset is baseline-relative: ink top-left = (pen + bounds.Left, baseline + bounds.Top).
-                font.Draw(c, run.Text, new Vector2(pen + bounds.Left, baseline + bounds.Top), 1f, color);
-                pen += font.Measure(run.Text, 1f);
+                font.Draw(c, run.Text, new Vector2(pen + bounds.Left, baseline + bounds.Top), scale, color);
+                pen += font.Measure(run.Text, scale);
             }
             y += heights[i];
         }

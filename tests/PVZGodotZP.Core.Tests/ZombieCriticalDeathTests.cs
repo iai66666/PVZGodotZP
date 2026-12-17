@@ -17,7 +17,7 @@ public class ZombieCriticalDeathTests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void Z01_ToZ06_CarrySourceDamageAndDeathContracts_OnlyThoseOptIn()
+    public void Z01_ToZ07_CarrySourceDamageAndDeathContracts_OnlyThoseOptIn()
     {
         var catalog = Catalog;
         var zombie = catalog.GetZombie(0);
@@ -64,6 +64,8 @@ public class ZombieCriticalDeathTests
         // body contract (their own particles/tracks are data in DamageStates). Remaining 28 unchanged.
         // r80 newspaper: Z_06 also opts into the shared body contract with its own
         // Zombie_paper arm tracks/particle images and the 36-frame anim_death timeline.
+        // r87 screen door: Z_07 uses the ordinary Zombie body reanim (39/33-frame anim_death),
+        // so it carries the same body damage/death contract as Z_01; only its armor rows differ.
         Assert.NotNull(catalog.GetZombie(1).DamageStates);
         Assert.NotNull(catalog.GetZombie(1).Death);
         Assert.NotNull(catalog.Get("Z_02").DamageStates);
@@ -78,7 +80,12 @@ public class ZombieCriticalDeathTests
         Assert.NotNull(catalog.Get("Z_06").DamageStates);
         Assert.NotNull(catalog.Get("Z_06").Death);
         Assert.Null(catalog.Get("Z_06").MowerSquash);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06")), other =>
+        Assert.NotNull(catalog.Get("Z_07").DamageStates);
+        Assert.NotNull(catalog.Get("Z_07").Death);
+        Assert.Equal("Zombie", catalog.Get("Z_07").Reanim!.Body);
+        Assert.Equal(39, catalog.Get("Z_07").Death!.AnimationFrames);
+        Assert.Equal(33, catalog.Get("Z_07").Death!.AlternativeAnimationFrames);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

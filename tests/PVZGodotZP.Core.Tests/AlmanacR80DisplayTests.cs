@@ -109,7 +109,8 @@ public class AlmanacR80DisplayTests
             Assert.Equal(x, g.OffsetX); Assert.Equal(y, g.OffsetY); Assert.Equal(s, g.ScaleX); Assert.Equal(s, g.ScaleY);
         }
         Shape("PEASHOOTER", -3, 51, 1); Shape("CHOMPER", -21, 57, 1); Shape("PUFF_SHROOM", -3, 42, 0.5f);
-        Shape("SUN_SHROOM", -3, 42, 0.5f); Shape("UMBRELLA_LEAF", -7, 52, 0.5f); Shape("FUME_SHROOM", -3, 47, 1.3f);
+        // r86 product decision: Sun-shroom almanac live body is anim_bigidle, so its data uses the source BIG-branch scale 1.0 (visible); gameplay shadows untouched.
+        Shape("SUN_SHROOM", -3, 42, 1f); Shape("UMBRELLA_LEAF", -7, 52, 0.5f); Shape("FUME_SHROOM", -3, 47, 1.3f);
         Shape("GLOOM_SHROOM", -3, 47, 1.3f); Shape("CABBAGE_PULT", -3, 47, 1); Shape("MELON_PULT", -3, 47, 1);
         Shape("WINTER_MELON", -3, 47, 1); Shape("KERNEL_PULT", 0, 47, 1); Shape("SCAREDY_SHROOM", -9, 55, 1);
         Shape("FLOWER_POT", -4, 46, 1); Shape("TALL_NUT", -3, 54, 1.3f); Shape("PUMPKIN", -3, 46, 1.4f);
@@ -208,5 +209,29 @@ public class AlmanacR80DisplayTests
         Assert.Equal(-3f, x1, 4); Assert.Equal(51f, y1, 4);
         var (x2, y2) = ShadowGeometry.CenterScaledTopLeft(0f, 42f, 86f, 36f, 0.5f, 0.5f);
         Assert.Equal(21.5f, x2, 4); Assert.Equal(51f, y2, 4);
+    }
+
+    [Fact]
+    public void R86_ShooterHeadsFlagLayerAndFitLimits_AreDataDriven()
+    {
+        var shooters = C.Plants.Where(p => p.ExtraAnims.Count > 0).OrderBy(p => p.SeedIndex).ToList();
+        Assert.Equal(6, shooters.Count);
+        Assert.Equal(9, shooters.Sum(p => p.ExtraAnims.Count));
+        Assert.All(shooters, p =>
+        {
+            Assert.Equal(18f, p.LiveFps);
+            Assert.Equal(p.ExtraAnims.OrderBy(x => x), p.LiveLayers.Select(l => l.Anim).OrderBy(x => x));
+            Assert.All(p.LiveLayers, l => { Assert.True(l.Loop); Assert.True(l.FollowHostSpeed); Assert.NotEmpty(l.AttachTrack); });
+        });
+        Assert.Equal(new[] { 4, 4, 4, 124, 7, 4 }, shooters.Select(p => p.LiveLayers[0].BaseFrame));
+        Assert.All(C.Plants.Where(p => p.ExtraAnims.Count == 0), p => { Assert.Equal(0f, p.LiveFps); Assert.Empty(p.LiveLayers); });
+        var flag = C.FindZombie("FLAG_ZOMBIE")!;
+        var fl = Assert.Single(flag.LiveLayers);
+        Assert.Equal("Zombie_FlagPole", fl.Reanim); Assert.Equal("Zombie_flag", fl.Track);
+        Assert.Equal("Zombie_flaghand", fl.AttachTrack); Assert.Equal(0, fl.BaseFrame);
+        Assert.True(fl.Loop); Assert.Equal(1.25f, fl.Speed); Assert.False(fl.FollowHostSpeed);
+        Assert.Equal(1f, C.FindPlant("SUN_SHROOM")!.LiveShadowGeometry!.ScaleX);
+        Assert.Equal(519f, C.Layout.PlantDescriptionFitBottom);
+        Assert.Equal(539f, C.Layout.ZombieDescriptionFitBottom);
     }
 }

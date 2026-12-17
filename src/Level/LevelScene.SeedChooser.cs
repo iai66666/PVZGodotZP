@@ -25,7 +25,7 @@ public partial class LevelScene
 {
     private enum ChooserSeedState { InChooser, FlyingToBank, InBank, FlyingToChooser }
     private enum ChooserUiPhase { None, SlidingIn, Interactive, SlidingOut }
-    private enum ChooserButton { None, Start, Menu }
+    private enum ChooserButton { None, Start, Menu, Almanac }
 
     private sealed class ChooserSeed
     {
@@ -42,6 +42,9 @@ public partial class LevelScene
     private readonly List<string> _chooserSelection = new();
     private ChooserUiPhase _chooserUiPhase = ChooserUiPhase.None;
     private ChooserButton _chooserPressedButton = ChooserButton.None;
+    // r86 SeedChooserScreen_Almanac: visible only while CanShowAlmanac(profile.Level,
+    // profile.AdventureFinished). Refreshed when the chooser begins and after the dialog closes.
+    private bool _chooserAlmanacUnlocked;
     private bool _chooserSevenRows;
     private bool _chooserHasImitater;
     private int _chooserAgeTicks;
@@ -69,6 +72,7 @@ public partial class LevelScene
         _chooserUiPhase = ChooserUiPhase.None;
         _chooserSeeds.Clear();
         _chooserPressedButton = ChooserButton.None;
+        _chooserAlmanacUnlocked = false;
         _chooserSevenRows = false;
         _chooserHasImitater = false;
         _chooserAgeTicks = 0;
@@ -105,6 +109,7 @@ public partial class LevelScene
     private void BeginChooser()
     {
         ResetChooserUi();
+        RefreshChooserAlmanacUnlock();
         _chooserSelection.Clear();
         var pool = _runtime.ChooserPoolSeedIds;
         var indices = new List<int>();
@@ -133,7 +138,7 @@ public partial class LevelScene
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
-                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick}");
+                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked}");
     }
 
     /// <summary>Advance the scene-local 100 Hz chooser clock (SeedChooserScreen::Update).</summary>
@@ -152,7 +157,7 @@ public partial class LevelScene
             _chooserCloseStartTick = _chooserAgeTicks;
             _chooserPressedButton = ChooserButton.None;
         }
-        if (_paused || _resumePrompt)
+        if (_paused || _resumePrompt || _inLevelAlmanacOpen)
             return;
         _chooserTickAccumulator += delta;
         var ticks = (int)(_chooserTickAccumulator / 0.01);
@@ -296,6 +301,16 @@ public partial class LevelScene
         new(rect.X, rect.Y + offsetY, rect.Width, rect.Height);
 
     private Rect2 ChooserStartRect() => ChooserRectToScene(SeedChooserLayout.StartButton, ChooserPanelOffsetY());
+
+    /// <summary>r86 SeedChooserScreen_Almanac: original GameButton rect (560,572,111x26), riding
+    /// the chooser panel slide exactly like Start/Menu widgets.</summary>
+    private Rect2 ChooserAlmanacRect() => ChooserRectToScene(SeedChooserLayout.AlmanacButton, ChooserPanelOffsetY());
+
+    /// <summary>CanShowAlmanac(finished || Level &gt;= 15) via AlmanacRules + live profile.</summary>
+    private void RefreshChooserAlmanacUnlock() => _chooserAlmanacUnlocked = IsChooserAlmanacUnlockedNow();
+
+    public bool IsChooserAlmanacUnlocked => _chooserAlmanacUnlocked;
+    public Rect2 ChooserAlmanacRectForTest() => ChooserAlmanacRect();
 
     private Rect2 ChooserMenuRect()
     {
@@ -441,6 +456,13 @@ public partial class LevelScene
             }
             return true;
         }
+        if (_chooserAlmanacUnlocked && ChooserAlmanacRect().HasPoint(position))
+        {
+            // GameButton: MouseDown plays SOUND_TAP, ButtonDepress fires on MouseUp.
+            _chooserPressedButton = ChooserButton.Almanac;
+            _audio.PlaySfx("tap.ogg", -8f);
+            return true;
+        }
         var hit = ChooserSeedHitTest(position);
         if (hit == null)
             return false;
@@ -472,6 +494,12 @@ public partial class LevelScene
                 ConfirmChooser(_chooserSelection.ToList());
             return true;
         }
+        if (pressed == ChooserButton.Almanac)
+        {
+            if (ChooserAlmanacRect().HasPoint(position))
+                OpenChooserAlmanac();
+            return true;
+        }
         return true;
     }
 
@@ -490,6 +518,21 @@ public partial class LevelScene
             return false;
         OpenChooserMenu();
         return true;
+    }
+
+    /// <summary>SeedChooserScreen_Almanac ButtonDepress: DoAlmanacDialog()-&gt;WaitForResult(true)
+    /// on top of the chooser, then resume the chooser and its music. Board/scene clock is
+    /// frozen by the shared in-level Almanac host; Esc belongs to the overlay until closed.</summary>
+    private void OpenChooserAlmanac()
+    {
+        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive ||
+            _paused || _inLevelAlmanacOpen || !_chooserAlmanacUnlocked)
+            return;
+        GD.Print($"LEVEL chooser ALMANAC open age={_chooserAgeTicks} bank={_chooserSeedsInBank} " +
+                 $"level={_chooserSeeds.Count} pool={ChooserPool().Count}");
+        _chooserPressedButton = ChooserButton.None;
+        if (!OpenInLevelAlmanac("chooser", null))
+            GD.PushWarning("LEVEL chooser almanac could not open; chooser stays interactive");
     }
 
     private void ConfirmChooser(IReadOnlyList<string> selection)
@@ -654,6 +697,7 @@ public partial class LevelScene
 
         DrawChooserStartButton(canvas, offsetY);
         DrawChooserMenuButton(canvas);
+        DrawChooserAlmanacButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
     }
 
@@ -762,6 +806,40 @@ public partial class LevelScene
         var hover = enabled && pointerInside;
         var down = hover && _chooserPressedButton == ChooserButton.Menu;
         DrawStoneButton(canvas, rect, label.Trim(), down, hover);
+    }
+
+    /// <summary>SeedChooserScreen_Almanac GameButton: IMAGE_SEEDCHOOSER_BUTTON2 / _GLOW
+    /// (both 111x26) at (560,572), FONT_BRIANNETOD12 label color (42,42,90), textOffsetY=1.
+    /// Unlocked profiles only (finished adventure or Level&gt;=15); locked draws nothing.</summary>
+    private void DrawChooserAlmanacButton(CanvasItem canvas, float offsetY)
+    {
+        if (!_chooserAlmanacUnlocked)
+            return;
+        var rect = ChooserRectToScene(SeedChooserLayout.AlmanacButton, offsetY);
+        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen;
+        var pointerInside = rect.HasPoint(_chooserPointer);
+        var hover = enabled && pointerInside;
+        var down = enabled && pointerInside && _chooserPressedButton == ChooserButton.Almanac;
+        var normal = _assets.Texture("SeedChooser_Button2.png");
+        var glow = _assets.Texture("SeedChooser_Button2_Glow.png");
+        var image = hover && glow != null ? glow : normal ?? glow;
+        if (image != null)
+            canvas.DrawTextureRect(image, rect, false, Colors.White);
+        else
+            canvas.DrawRect(rect, new Color(0.62f, 0.48f, 0.28f));
+        var label = _loc.Text("ALMANAC_BUTTON", _loc.IsChinese ? "图鉴" : "ALMANAC") ?? string.Empty;
+        label = label.Trim();
+        var font = _loc.IsChinese
+            ? _assets.Font("cn12") ?? _loc.SmallFont ?? _assets.Font("DwarvenTodcraft15")
+            : _assets.Font("BrianneTod12") ?? _assets.Font("DwarvenTodcraft15");
+        if (font != null)
+        {
+            // GameButton::Draw: aFontY = mTextOffsetY + (mHeight - ascent/6 + ascent - 1)/2.
+            var ascent = font.Base > 0 ? font.Base : font.LineHeight;
+            var baseline = rect.Position.Y + 1f + (rect.Size.Y - ascent / 6f + ascent - 1f) / 2f + (down ? 1f : 0f);
+            DrawFontBaselineCentered(canvas, font, label, rect.Position.X + rect.Size.X * 0.5f + (down ? 1f : 0f),
+                baseline, 1f, new Color(42f / 255f, 42f / 255f, 90f / 255f));
+        }
     }
 
     private string ChooserTooltipBody(ChooserSeed seed)

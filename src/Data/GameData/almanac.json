@@ -26,7 +26,9 @@
   "plantCardX": 459.0,
   "plantCardY": 86.0,
   "zombieCardX": 455.0,
-  "zombieCardY": 78.0
+  "zombieCardY": 78.0,
+  "plantDescriptionFitBottom": 519.0,
+  "zombieDescriptionFitBottom": 539.0
  },
  "plants": [
   {
@@ -66,7 +68,17 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle",
+     "attachTrack": "anim_stem",
+     "baseFrame": 4,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 1,
@@ -253,7 +265,17 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle",
+     "attachTrack": "anim_stem",
+     "baseFrame": 4,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 6,
@@ -329,7 +351,17 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle",
+     "attachTrack": "anim_stem",
+     "baseFrame": 4,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 8,
@@ -401,8 +433,8 @@
    "liveShadowGeometry": {
     "offsetX": -3.0,
     "offsetY": 42.0,
-    "scaleX": 0.5,
-    "scaleY": 0.5
+    "scaleX": 1.0,
+    "scaleY": 1.0
    },
    "liveAnim": "anim_bigidle"
   },
@@ -732,7 +764,31 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle1",
+     "attachTrack": "anim_head1",
+     "baseFrame": 124,
+     "loop": true,
+     "followHostSpeed": true
+    },
+    {
+     "anim": "anim_head_idle2",
+     "attachTrack": "anim_head2",
+     "baseFrame": 124,
+     "loop": true,
+     "followHostSpeed": true
+    },
+    {
+     "anim": "anim_head_idle3",
+     "attachTrack": "anim_head3",
+     "baseFrame": 124,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 19,
@@ -1095,7 +1151,24 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle",
+     "attachTrack": "anim_idle",
+     "baseFrame": 7,
+     "loop": true,
+     "followHostSpeed": true
+    },
+    {
+     "anim": "anim_splitpea_idle",
+     "attachTrack": "anim_idle",
+     "baseFrame": 7,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 29,
@@ -1541,7 +1614,17 @@
     "offsetY": 51.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveFps": 18.0,
+   "liveLayers": [
+    {
+     "anim": "anim_head_idle",
+     "attachTrack": "anim_idle",
+     "baseFrame": 4,
+     "loop": true,
+     "followHostSpeed": true
+    }
+   ]
   },
   {
    "seedIndex": 41,
@@ -1942,7 +2025,17 @@
     "offsetY": 92.0,
     "scaleX": 1.0,
     "scaleY": 1.0
-   }
+   },
+   "liveLayers": [
+    {
+     "reanim": "Zombie_FlagPole",
+     "track": "Zombie_flag",
+     "attachTrack": "Zombie_flaghand",
+     "baseFrame": 0,
+     "loop": true,
+     "speed": 1.25
+    }
+   ]
   },
   {
    "typeIndex": 2,

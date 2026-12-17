@@ -21,7 +21,8 @@ namespace PVZGodotZP.Dev;
 ///     SelectorScreen_BG_Right transform every frame (non-interactive while Opening).
 ///  2. All three flower reanims draw their authored bloom (anim_flower1 -> flower3,
 ///     anim_flower2 -> flower2, anim_flower3 -> flower1), sit above the label/stone buttons
-///     (Z 42 > 40; leaves 41) and each real pointer click at the original flower center
+///     (r86: hand 60/rocks 61 above buttons 40 and text 50, leaves 62, flowers 63) and each
+///     real pointer click at the original flower center
 ///     pops its own bloom once.
 ///  3. Help opens HelpNoteOverlay (original AWARD_HELP_ZOMBIENOTE page/fade/button/keys)
 ///     instead of the placeholder toast; Main Menu button, Escape, Enter and Space close
@@ -436,8 +437,8 @@ public partial class R65MenuVasesProbe : Node
                                     labels[n].MouseFilter == Control.MouseFilterEnum.Stop),
                 string.Join(" | ", LabelOrder.Select(n => $"{n}={labels[n].Position}")));
             Check("Idle: 3 flower players and leaf player exist", flowers.Count == 3 && grass != null && GodotObject.IsInstanceValid(grass));
-            Check("draw order above selector buttons: labels/buttons Z=40, leaves Z=41, flowers Z=42",
-                labels.Values.All(b => b.ZIndex == 40) && grass!.ZIndex == 41 && flowers.All(f => f.ZIndex == 42),
+            Check("draw order above selector buttons: labels/buttons Z=40, leaves Z=62, flowers Z=63",
+                labels.Values.All(b => b.ZIndex == 40) && grass!.ZIndex == 62 && flowers.All(f => f.ZIndex == 63),
                 $"labels={string.Join(",", labels.Values.Select(b => b.ZIndex))} leaves={grass!.ZIndex} flowers={string.Join(",", flowers.Select(f => f.ZIndex))}");
             for (var i = 0; i < flowers.Count && i < 3; i++)
             {

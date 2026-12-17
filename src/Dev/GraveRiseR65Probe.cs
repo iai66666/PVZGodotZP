@@ -345,7 +345,8 @@ public partial class GraveRiseR65Probe : Node
                     clipOk = false;
                 var particleRow = runtime.GraveRiseParticlesForRow(st.Row);
                 var expectedCenterX = st.X + 60f;
-                var expectedCenterY = BoardGeometry.GetPosYBasedOnRow(st.X, st.Row, runtime.Layout.Terrain) + 110f;
+                // r87 Zombie::GetPosYBasedOnRow: board rowY - 30, +110 particle offset (RiseFromGrave).
+                var expectedCenterY = BoardGeometry.GetZombieRiseParticleY(st.X, st.Row, runtime.Layout.Terrain);
                 var matching = particleRow.Where(p => p.Name == "zombie_rise" && Near(p.CenterX, expectedCenterX) && Near(p.CenterY, expectedCenterY)).ToList();
                 if (matching.Count != 1) particleOk = false;
                 particleDetail.Add($"h{handle}:({gridCol},{st.Row})x={st.X:F1} y={st.Y:F1} p={particleRow.Count} c=({expectedCenterX:F1},{expectedCenterY:F1})");

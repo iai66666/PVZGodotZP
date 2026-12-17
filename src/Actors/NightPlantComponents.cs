@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
@@ -35,6 +36,10 @@ public sealed class GraveConsumeComponent : IActorComponent
     private readonly float _clearedParticleOffsetX;
     private readonly float _clearedParticleOffsetY;
     private readonly int _clearedParticleZOffset;
+    private readonly bool _hasLootDrop;
+    private readonly float _lootDropOffsetX;
+    private readonly float _lootDropOffsetY;
+    private readonly int _lootDropFactor;
     private bool _completed;
 
     public GraveConsumeComponent(ComponentDefinition definition)
@@ -51,6 +56,21 @@ public sealed class GraveConsumeComponent : IActorComponent
         _clearedParticleOffsetX = definition.GetFloat("clearedParticleOffsetX", 40f);
         _clearedParticleOffsetY = definition.GetFloat("clearedParticleOffsetY", 80f);
         _clearedParticleZOffset = definition.GetInt("clearedParticleZOffset", 4);
+        // r87 optional data-driven DropLootPiece at task completion. The component never
+        // names a plant/level: P_12 supplies mX+40,mY,dropFactor12 from Plant.cpp:1128.
+        if (definition.TryGet("lootDrop", out var lootDrop) && lootDrop.ValueKind == JsonValueKind.Object)
+        {
+            if (lootDrop.TryGetProperty("offsetX", out var offsetX) &&
+                offsetX.ValueKind == JsonValueKind.Number && offsetX.TryGetSingle(out var parsedOffsetX))
+                _lootDropOffsetX = parsedOffsetX;
+            if (lootDrop.TryGetProperty("offsetY", out var offsetY) &&
+                offsetY.ValueKind == JsonValueKind.Number && offsetY.TryGetSingle(out var parsedOffsetY))
+                _lootDropOffsetY = parsedOffsetY;
+            if (lootDrop.TryGetProperty("dropFactor", out var factor) &&
+                factor.ValueKind == JsonValueKind.Number && factor.TryGetInt32(out var parsedFactor))
+                _lootDropFactor = parsedFactor;
+            _hasLootDrop = _lootDropFactor > 0;
+        }
     }
 
     public string Type => "graveConsume";
@@ -58,6 +78,10 @@ public sealed class GraveConsumeComponent : IActorComponent
     public int EatTicks => _eatTicks;
     public float EatingSinkOffsetY => _eatingSinkOffsetY;
     public bool Completed => _completed;
+    public bool HasLootDrop => _hasLootDrop;
+    public float LootDropOffsetX => _lootDropOffsetX;
+    public float LootDropOffsetY => _lootDropOffsetY;
+    public int LootDropFactor => _lootDropFactor;
 
     public void OnSpawn(ActorInstance actor, ActorContext context)
     {
@@ -109,6 +133,12 @@ public sealed class GraveConsumeComponent : IActorComponent
                     context.ReportParticle(_clearedParticle, actor.X + _clearedParticleOffsetX,
                         actor.Y + _clearedParticleOffsetY, actor.Row * 10 + _clearedParticleZOffset);
                 actor.RequestRemove();
+                // GOTY Plant.cpp:1128: Die() then unconditional DropLootPiece(mX+40,mY,12),
+                // even when the cell no longer held a grave. The request point is the source
+                // (thePosX,thePosY), not the eventual coin top-left.
+                if (_hasLootDrop)
+                    context.Host.RequestLootPiece(actor.X + _lootDropOffsetX, actor.Y + _lootDropOffsetY,
+                        _lootDropFactor, ZombieLootReason.GraveConsume);
                 return;
         }
     }

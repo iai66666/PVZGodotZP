@@ -34,6 +34,11 @@ public sealed class AlmanacLayoutDef
     public float PlantCardY { get; set; } = 86f;
     public float ZombieCardX { get; set; } = 455f;
     public float ZombieCardY { get; set; } = 78f;
+    /// <summary>r86: ink-bottom limit for auto-fitted descriptions. Plant text must clear the
+    /// Cost/Recharge row at y=520; the zombie purple panel's solid interior ends at y=538
+    /// (the frame bevel starts at y=539), so long official EN zombie copy shrinks by <=5%.</summary>
+    public float PlantDescriptionFitBottom { get; set; } = 519f;
+    public float ZombieDescriptionFitBottom { get; set; } = 539f;
 }
 
 /// <summary>Second reanim composited into a cached zombie thumbnail (flag pole / Zomboss driver).</summary>
@@ -49,10 +54,12 @@ public sealed class AlmanacSecondaryZombieDef
 }
 
 /// <summary>One of the 49 Suburban Almanac plants (original SeedType 0..48 order).</summary>
-/// <summary>Almanac live-detail shadow parameter (Plant::DrawShadow/Zombie::DrawShadow).
-/// Offsets are the original PvzpDrawImageCelCenterScaledF draw-parameter deltas from the
-/// live body origin; for non-unit scales the unscaled cel centre is kept at
-/// parameter + cel/2 (ShadowGeometry.CenterScaledTopLeft).</summary>
+    /// <summary>Almanac live-detail shadow parameter (Plant::DrawShadow/Zombie::DrawShadow).
+    /// Offsets are the original PvzpDrawImageCelCenterScaledF draw-parameter deltas from the
+    /// live body origin; for non-unit scales the unscaled cel centre is kept at
+    /// parameter + cel/2 (ShadowGeometry.CenterScaledTopLeft). r86 product decision: SUN_SHROOM
+    /// live uses anim_bigidle and data scale 1.0 (source DrawShadow's BIG branch) instead of the
+    /// SMALL 0.5 that sits hidden under that body; gameplay shadow code/data is untouched.</summary>
 public sealed class AlmanacShadowGeometryDef
 {
     public float OffsetX { get; set; }
@@ -77,6 +84,9 @@ public sealed class AlmanacLiveLayerDef
     public float ScaleY { get; set; } = 1f;
     public bool Loop { get; set; } = true;
     public float Speed { get; set; } = 1f;
+    /// <summary>r86: inherit the host body playback rate. Shooter heads share the body rate
+    /// (Plant.cpp:227-237/244-285 sets both mAnimRate to the same value) instead of running at 12 fps.</summary>
+    public bool FollowHostSpeed { get; set; }
 }
 
 public sealed class AlmanacPlantDef
@@ -118,6 +128,13 @@ public sealed class AlmanacPlantDef
     public AlmanacShadowGeometryDef? LiveShadowGeometry { get; set; }
     /// <summary>PlantInitialize live body clip override (Sun-shroom anim_bigidle); empty = anim_idle fallback.</summary>
     public string LiveAnim { get; set; } = string.Empty;
+    /// <summary>r86: explicit live body rate in frames/s. Source Plant.cpp:227/244/265 uses
+    /// RandRangeFloat(15,20) for the shooter group; the deterministic almanac value is 18 fps.
+    /// 0 = definition default (12 fps) unchanged.</summary>
+    public float LiveFps { get; set; }
+    /// <summary>r86: live layers attached to body tracks (shooter heads on anim_stem / anim_idle /
+    /// anim_head*). ExtraAnims covered by a layer's Anim are not added as independent flat players.</summary>
+    public List<AlmanacLiveLayerDef> LiveLayers { get; set; } = new();
     /// <summary>Live-only hidden track prefixes (Kernel-pult Cornpult_butter; not cache-only anim_waterline).</summary>
     public List<string> LiveHiddenTrackPrefixes { get; set; } = new();
     /// <summary>Live attached particle effect name (Plantern LANTERN_SHINE); empty = none.</summary>

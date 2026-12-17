@@ -499,6 +499,32 @@
     }
   },
   "nextLevel": "2-5",
+  "reward": {
+    "kind": "almanac",
+    "seeds": [],
+    "money": 0,
+    "text": "",
+    "dropTexture": "Almanac.png",
+    "dropScale": 1,
+    "dropOffsetX": 0,
+    "dropOffsetY": 0,
+    "dropPickupEffect": "award_pickup_arrow",
+    "dropPickupOffsetX": 40,
+    "dropPickupOffsetY": -20,
+    "dropCollectCenterX": 40,
+    "dropCollectCenterY": 40,
+    "fade": "white",
+    "awardMusic": "zen_garden",
+    "awardTitleKey": "FOUND_SUBURBAN_ALMANAC",
+    "awardNameKey": "SUBURBAN_ALMANAC",
+    "awardDescriptionKey": "SUBURBAN_ALMANAC_DESCRIPTION",
+    "awardArt": "Almanac.png",
+    "awardArtY": 160,
+    "awardArtScale": 1,
+    "awardButtonLabelKey": "VIEW_ALMANAC_BUTTON",
+    "awardAction": "openAlmanac",
+    "unlockIds": []
+  },
   "dave": {
     "variants": [
       {

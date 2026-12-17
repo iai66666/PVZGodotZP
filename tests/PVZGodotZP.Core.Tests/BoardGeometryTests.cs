@@ -92,4 +92,41 @@ public class BoardGeometryTests
         Assert.Equal(680, layout.GridToPixelX(8));
         Assert.Equal(505, layout.GridToPixelY(0, 5));
     }
+
+    [Theory]
+    [InlineData(TerrainKind.Day, 0, 160f)]
+    [InlineData(TerrainKind.Day, 1, 260f)]
+    [InlineData(TerrainKind.Day, 2, 360f)]
+    [InlineData(TerrainKind.Day, 3, 460f)]
+    [InlineData(TerrainKind.Day, 4, 560f)]
+    [InlineData(TerrainKind.Night, 2, 360f)]
+    public void ZombieRowY_IsBoardRowYMinus30_AndRiseParticleIsPlus110(TerrainKind terrain, int row, float expectedParticleY)
+    {
+        // r87 Zombie::GetPosYBasedOnRow (Zombie.cpp:8006-8030) and RiseFromGrave (8252-8257).
+        // The raw Board helper stays untouched for mower/projectile-shadow callers.
+        Assert.Equal(expectedParticleY - 110f, BoardGeometry.GetZombiePosYBasedOnRow(495f, row, terrain));
+        Assert.Equal(expectedParticleY, BoardGeometry.GetZombieRiseParticleY(495f, row, terrain));
+        // Old buggy particle origin was the raw board row Y +110 (30 px too low).
+        Assert.Equal(expectedParticleY + 30f, BoardGeometry.GetPosYBasedOnRow(495f, row, terrain) + 110f);
+    }
+
+    [Fact]
+    public void ZombieRowY_OnRoof_SamplesBoardAtBodyCentre_AndKeepsRiseHighGroundExtra30()
+    {
+        // Zombie::GetPosYBasedOnRow -> Board::GetPosYBasedOnRow(mPosX + 40, row) - 30.
+        const float leftLowX = 100f;
+        Assert.Equal(BoardGeometry.GetPosYBasedOnRow(leftLowX + 40f, 1, TerrainKind.Roof) - 30f,
+            BoardGeometry.GetZombiePosYBasedOnRow(leftLowX, 1, TerrainKind.Roof));
+        Assert.False(BoardGeometry.IsZombieOnHighGround(leftLowX, 1, TerrainKind.Roof));
+        Assert.Equal(BoardGeometry.GetZombiePosYBasedOnRow(leftLowX, 1, TerrainKind.Roof) + 110f,
+            BoardGeometry.GetZombieRiseParticleY(leftLowX, 1, TerrainKind.Roof));
+
+        // Roof columns 4..8 are high ground: RiseFromGrave subtracts HIGH_GROUND_HEIGHT once more.
+        const float highX = 400f;
+        Assert.True(BoardGeometry.IsZombieOnHighGround(highX, 1, TerrainKind.Roof));
+        Assert.Equal(BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof) + 110f - BoardGeometry.HighGroundHeight,
+            BoardGeometry.GetZombieRiseParticleY(highX, 1, TerrainKind.Roof));
+        Assert.Equal(95f, BoardGeometry.GetZombiePosYBasedOnRow(highX, 1, TerrainKind.Roof));
+        Assert.Equal(175f, BoardGeometry.GetZombieRiseParticleY(highX, 1, TerrainKind.Roof));
+    }
 }

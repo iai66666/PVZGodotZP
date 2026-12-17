@@ -90,6 +90,11 @@ public partial class ProfileDialogOverlay : Control
     private List<DialogButtonInfo> _bgButtons = new();
     private bool _caretVisible = true;
     private ulong _caretForceUntil;
+    private readonly DialogDrag _dialogDrag = new();
+
+    /// <summary>r87-dialogs: translation of the topmost LawnDialog/UserDialog from its default origin.</summary>
+    public Vector2 DialogDragOffset => _dialogDrag.Offset;
+    public bool DialogDragging => _dialogDrag.IsDragging;
 
     // fonts
     private MenuFont? _headerFont;
@@ -299,6 +304,9 @@ public partial class ProfileDialogOverlay : Control
 
     private void FinishModeChange()
     {
+        // Each UserDialog / NewUserDialog / LawnDialog in the source is a fresh centered
+        // widget; r87-dialogs therefore forgets the previous dialog's drag on every mode change.
+        _dialogDrag.Reset();
         _hoverRow = -1;
         _hoverAction = DialogAction.None;
         _pressedAction = DialogAction.None;
@@ -320,6 +328,7 @@ public partial class ProfileDialogOverlay : Control
         if (_closed)
             return;
         _closed = true;
+        _dialogDrag.Reset();
         GD.Print("PROFILE ui closed");
         Closed?.Invoke();
         QueueFree();
@@ -750,23 +759,64 @@ public partial class ProfileDialogOverlay : Control
             return;
         if (@event is InputEventMouseMotion motion)
         {
-            _mousePosition = motion.Position;
+            if (_dialogDrag.IsDragging)
+            {
+                // r87-dialogs: only the top dialog moves; DrawBackgroundUserDialog stays put.
+                _dialogDrag.Move(motion.Position, new Rect2(_origin, new Vector2(_dialogW, _dialogH)),
+                    new Vector2(ScreenWidth, ScreenHeight));
+                _mousePosition = motion.Position - _dialogDrag.Offset;
+                UpdateHoverFromMouse();
+                AcceptEvent();
+                return;
+            }
+            _mousePosition = motion.Position - _dialogDrag.Offset;
             UpdateHoverFromMouse();
             AcceptEvent();
             return;
         }
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
         {
-            _mousePosition = mouse.Position;
+            if (_dialogDrag.IsDragging)
+            {
+                if (!mouse.Pressed)
+                {
+                    // Pointer-up ends the original Dialog::MouseDrag; the button under the
+                    // release point is never activated because no child press was recorded.
+                    _dialogDrag.End();
+                    _pressedAction = DialogAction.None;
+                    _mousePosition = mouse.Position - _dialogDrag.Offset;
+                    UpdateHoverFromMouse();
+                    QueueRedraw();
+                }
+                AcceptEvent();
+                return;
+            }
+            var position = mouse.Position - _dialogDrag.Offset;
+            _mousePosition = position;
             if (mouse.Pressed)
             {
-                OnMouseDown(mouse.Position, mouse.DoubleClick);
+                // r87-dialogs: buttons, roster rows (the list child widget) and the name edit
+                // child keep their own mouse paths. Anywhere else on the top dialog (title,
+                // text, frame/background) starts the generic drag on the first click.
+                var onChildWidget = HitButton(position) != DialogAction.None || HitRow(position) >= 0 ||
+                                   (_editRect.Size.X > 0f && _editRect.HasPoint(position));
+                if (!onChildWidget && !mouse.DoubleClick &&
+                    _dialogDrag.Begin(mouse.Position, new Rect2(_origin, new Vector2(_dialogW, _dialogH))))
+                {
+                    _hoverAction = DialogAction.None;
+                    _hoverRow = -1;
+                    _pressedAction = DialogAction.None;
+                    QueueRedraw();
+                    AcceptEvent();
+                    return;
+                }
+                OnMouseDown(position, mouse.DoubleClick);
                 AcceptEvent();
                 return;
             }
             var pressed = _pressedAction;
             _pressedAction = DialogAction.None;
-            var releasedOver = HitButton(mouse.Position);
+            var releasedOver = HitButton(position);
             QueueRedraw();
             if (pressed != DialogAction.None && pressed == releasedOver)
                 Activate(pressed);
@@ -950,6 +1000,9 @@ public partial class ProfileDialogOverlay : Control
             return;
         if (_mode != Mode.UserList)
             DrawBackgroundUserDialog();
+        // r87-dialogs: the inactive UserDialog behind a child dialog stays at its own origin;
+        // the active top dialog and every child widget move together.
+        DrawSetTransform(_dialogDrag.Offset);
         DrawFrame(_dialogW, _dialogH, _origin, _tallBottom);
         DrawHeaderAndLines();
         switch (_mode)
@@ -963,6 +1016,7 @@ public partial class ProfileDialogOverlay : Control
                 break;
         }
         DrawButtonList(_buttons, true);
+        DrawSetTransform(Vector2.Zero);
     }
 
     private void DrawBackgroundUserDialog()
@@ -1193,6 +1247,8 @@ public partial class ProfileDialogOverlay : Control
     public int ProbeSelectedIndex => _selectedIndex;
     public IReadOnlyList<string> ProbeRows => _rows;
     public Rect2 ProbeDialogRect => new(_origin, new Vector2(_dialogW, _dialogH));
+    /// <summary>Screen-space rect of the active dialog including its current drag offset.</summary>
+    public Rect2 ScreenDialogRect => new(_origin + _dialogDrag.Offset, new Vector2(_dialogW, _dialogH));
     public Rect2 ProbeListRect => _listRect;
     public Rect2 ProbeEditRect => _editRect;
     public IReadOnlyList<string> ProbeButtons

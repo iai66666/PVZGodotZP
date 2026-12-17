@@ -36,6 +36,11 @@ public sealed partial class LevelRuntime
     private int _graveRevealStartTick = -1;
     private int _graveRevealEndTick = -1;
     private int _gravesCleared;
+    // r87 Board ctor visual-only mGridCelLook/mGridCelOffset (9x6). An independent generator
+    // seeded with _seed replays those 162 draws without ever consuming gameplay _rng.
+    private readonly int[,] _gridCelLook = new int[BoardGeometry.Columns, BoardGeometry.MaxRows];
+    private readonly int[,] _gridCelOffsetX = new int[BoardGeometry.Columns, BoardGeometry.MaxRows];
+    private readonly int[,] _gridCelOffsetY = new int[BoardGeometry.Columns, BoardGeometry.MaxRows];
 
     /// <summary>Every grave created for this board, in creation order (dead/cleared entries stay for probes).</summary>
     public IReadOnlyList<GraveRuntime> Graves => _graves;
@@ -88,6 +93,7 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void InitializeGraves(SeedChooserProfile? chooserProfile)
     {
+        InitializeGraveVisualTable();
         // Whack-a-Zombie: initial gravestones are placed by its own weighted 3..8 x 0..4
         // picker (source Challenge::WhackAZombiePlaceGraves(9)); Plan.Graves is empty.
         if (WhackAZombieActive)
@@ -103,35 +109,40 @@ public sealed partial class LevelRuntime
         var placed = GravePlacementRules.Place(Plan.Graves, Plan.Rows, levelRng, _rng);
         foreach (var stone in placed)
         {
-            // Board constructor's mGridCelLook/mGridCelOffset are visual-only. They are derived
-            // deterministically here instead of spending 360 shared-RNG draws before the wave plan
-            // (the existing day levels' RNG stream is already calibrated without those draws).
-            var visual = GraveVisualHash(_seed, stone.Column, stone.Row);
+            // Board ctor rolls every grid cell's look/offset before any board action. Take this
+            // cell's values from the independent visual table, never from the gameplay generator.
             _graves.Add(new GraveRuntime
             {
                 Column = stone.Column,
                 Row = stone.Row,
                 Counter = stone.Counter,
                 IsSpecial = stone.IsSpecial,
-                CelLook = (int)(visual % 20u),
-                CelOffsetX = (int)((visual >> 8) % 10u) - 5,
-                CelOffsetY = (int)((visual >> 16) % 10u) - 5,
+                CelLook = _gridCelLook[stone.Column, stone.Row],
+                CelOffsetX = _gridCelOffsetX[stone.Column, stone.Row],
+                CelOffsetY = _gridCelOffsetY[stone.Column, stone.Row],
             });
         }
         GD.Print($"LEVEL graves init count={_graves.Count} levelRngSeed={levelSeed} " +
                  $"positions=[{string.Join(";", _graves.Select(g => $"({g.Column},{g.Row}){g.Counter}{(g.IsSpecial ? "*" : string.Empty)}"))}]");
     }
 
-    private static uint GraveVisualHash(uint seed, int column, int row)
+    /// <summary>
+    /// r87 Board::Board cpp:117-125 visual-only table: for i=0..8, j=0..5 draw
+    /// mGridCelLook=Rand(20), mGridCelOffset[i][j][0]=Rand(10)-5, then [1] likewise.
+    /// Independent Mt19937 seeded with the same board seed reproduces the original look
+    /// and shifts without touching _rng, so every wave/speed/loot stream stays identical.
+    /// </summary>
+    private void InitializeGraveVisualTable()
     {
-        unchecked
+        var visualRng = new Mt19937(_seed);
+        for (var column = 0; column < BoardGeometry.Columns; column++)
         {
-            var x = seed ^ ((uint)column * 0x9E3779B1u) ^ ((uint)row * 0x85EBCA77u);
-            x ^= x >> 16;
-            x *= 0x7FEB352Du;
-            x ^= x >> 15;
-            x *= 0x846CA68Bu;
-            return x ^ (x >> 16);
+            for (var row = 0; row < BoardGeometry.MaxRows; row++)
+            {
+                _gridCelLook[column, row] = visualRng.NextBelow(20);
+                _gridCelOffsetX[column, row] = visualRng.NextBelow(10) - 5;
+                _gridCelOffsetY[column, row] = visualRng.NextBelow(10) - 5;
+            }
         }
     }
 

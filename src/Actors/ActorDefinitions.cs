@@ -352,8 +352,13 @@ public sealed class ActorDefinition
     /// World x of the source DrawShadow parameter (PvzpDrawImageCenterScaledF position) for an
     /// actor whose logical state is at actorX: state + visual root + actor-local spec offset.
     /// The drawn top-left is GroundShadowWorldX + (textureWidth/2)*(1-scale) (GroundShadowLayer).
+    /// r87: Zombie::DrawShadow keys its X branch on IsWalkingBackwards(), whose first line
+    /// returns true for mMindControlled. Only that shadow anchor moves; sprite mirror/+90 and Y
+    /// stay outside this helper.
     /// </summary>
-    public float GroundShadowWorldX(float actorX) => actorX + VisualRootOffsetX + (Shadow?.OffsetX ?? 0f);
+    public float GroundShadowWorldX(float actorX, bool mindControlled = false) =>
+        actorX + VisualRootOffsetX +
+        (mindControlled && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
 
     /// <summary>World y of the source DrawShadow parameter for an actor whose logical state is at actorY.</summary>
     public float GroundShadowWorldY(float actorY) => actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f);
@@ -459,6 +464,10 @@ public sealed class ShadowDefinition
     /// </summary>
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
+    /// <summary>r87 optional actor-local X offset from Zombie::DrawShadow's backwards branch
+    /// (Zombie.cpp IsWalkingBackwards/DrawShadow): world X = actor.X + VisualRootOffsetX +
+    /// BackwardsOffsetX when MindControlled. Null keeps the normal OffsetX for every actor.</summary>
+    public float? BackwardsOffsetX { get; set; }
 
     public float ScaleX { get; set; } = 1f;
     public float ScaleY { get; set; } = 1f;

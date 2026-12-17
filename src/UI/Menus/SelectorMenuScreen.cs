@@ -85,10 +85,14 @@ public partial class SelectorMenuScreen : Control
     private static readonly Vector2 OptionsBagOffset = new(494f, 434f);
     private static readonly Vector2 HelpBagOffset = new(576f, 458f);
     private static readonly Vector2 QuitBagOffset = new(644f, 469f);
-    // Original DrawOverlay runs after all selector widgets (buttons = 40 here):
-    // leaf reanim first, then the three flower reanims.
-    private const int LeavesZIndex = 41;
-    private const int FlowersZIndex = 42;
+    // Original GameSelector::DrawOverlay runs after all selector widgets (buttons = 40 here):
+    // raised zombie hand (GameSelector.cpp:669-675), rock* tracks, then leaf + three flowers
+    // (GameSelector.cpp:676-678). Text/level numbers (50) stay below the hand; modal overlays
+    // (2500+) stay above everything.
+    private const int HandBodyZIndex = 60;
+    private const int HandRocksZIndex = 61;
+    private const int LeavesZIndex = 62;
+    private const int FlowersZIndex = 63;
 
     private enum Phase
     {
@@ -1158,7 +1162,7 @@ public partial class SelectorMenuScreen : Control
                 Size = new Vector2(800f, 560f),
                 Stretch = true,
                 MouseFilter = MouseFilterEnum.Ignore,
-                ZIndex = 35,
+                ZIndex = HandBodyZIndex,
             };
             AddChild(_handContainer);
             _handViewport = new SubViewport
@@ -1188,7 +1192,7 @@ public partial class SelectorMenuScreen : Control
             {
                 Name = "ZombieHandRocks",
                 Position = new Vector2(-70f, 10f),
-                ZIndex = 36,
+                ZIndex = HandRocksZIndex,
             };
             AddChild(_handRocks);
             foreach (var track in definition.Tracks)

@@ -866,6 +866,9 @@ public abstract partial class ActorSprite : Node2D
             Position = _basePosition;
         else
             Position = _basePosition + new Vector2(0f, -altitude);
+        // r87: the grave clip is a world-Y line, so moving the sprite (altitude) also moves the
+        // uniform even when ClipBottomLocal itself stays unchanged.
+        Body?.RefreshClipWorldAnchor();
     }
 
     /// <summary>

@@ -205,6 +205,9 @@ public partial class LevelScene : Control
     private ParticleStateLayer? _projectileTrailLayer;
     // r65 runtime-owned grave-rise particle systems, one row-aware layer per board row.
     private ParticleStateLayer[] _graveRiseParticleLayers = Array.Empty<ParticleStateLayer>();
+    // r86 runtime-owned PARTICLE_POW systems for whack_a_zombie hammer kills: screen-space
+    // RENDER_LAYER_ABOVE_UI, direct LevelScene child at z66 (above overlay 60 / cursor 65).
+    private ParticleStateLayer? _whackPowLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
     private Node2D _pauseZombieLayer = null!;
@@ -518,6 +521,9 @@ public partial class LevelScene : Control
                 Name = $"GraveLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
                 ZIndex = row * 10 - 1,
+                // r87: pixel-art graves sample with nearest at the canvas' integer/fractional stretch;
+                // no atlas/matte/scale/placement change (r84 audit: white fringe not reproducible).
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawGraveStones(canvas, graveRow),
             };
             _entityLayer.AddChild(graveLayer);
@@ -686,6 +692,17 @@ public partial class LevelScene : Control
         };
         _plantCursorLayer.AddChild(_shovelCursorSprite);
         BuildHammerCursor();
+        // r86 PARTICLE_POW (Challenge::MouseDownWhackAZombie AddPvzpParticle(theX-3, theY+9,
+        // RENDER_LAYER_ABOVE_UI)): screen-space, above HUD/overlay and the hammer cursor,
+        // below the pause dialogs. Draws only the runtime's whack-triggered ParticleEffectState list.
+        _whackPowLayer = new ParticleStateLayer
+        {
+            Name = "WhackPowParticles",
+            ZIndex = 66,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.WhackPows,
+        };
+        AddChild(_whackPowLayer);
 
         // Coin::Draw for COIN_FINAL_SEED_PACKET renders on RENDER_LAYER_ABOVE_UI, so
         // the falling/growing award packet is above the bank and suns.
@@ -1525,6 +1542,13 @@ public partial class LevelScene : Control
         var ticks = _runtime.HouseEntryTicks;
         var inReanim = active && ticks >= 6000;
         var show = lost || inReanim;
+        // r87-dialogs: a new GameOverDialog is a fresh centered LawnDialog; offsets never
+        // accumulate across losses / restarts.
+        if (lost && !_gameOverLayer.Visible)
+        {
+            _gameOverDrag.Reset();
+            _pauseLeftHeld = false;
+        }
         _gameOverLayer.Visible = lost;
         // The REANIM_ZOMBIES_WON object created at 6000ms stays alive through GameOver:
         // its fullscreen black quad (alpha 0.5 at frame 24) is still the dim backdrop.
@@ -1615,6 +1639,8 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Lost)
             return;
+        // r87-dialogs: dialog frame, title and TRY AGAIN move together by the drag offset.
+        canvas.DrawSetTransform(_gameOverDrag.Offset);
         DrawNativeDialogFrame(canvas, GameOverDialogRect);
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
@@ -1632,9 +1658,12 @@ public partial class LevelScene : Control
         var mouse = GetLocalMousePosition();
         var tryAgain = (_loc.Text("TRY_AGAIN", _loc.IsChinese ? "再次尝试" : "Try Again") ?? "").Trim();
         var mainMenu = (_loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "Main Menu") ?? "").Trim();
-        var tryHover = GameOverTryAgainRect.HasPoint(mouse);
+        var tryHover = GameOverTryAgainRect.HasPoint(mouse - _gameOverDrag.Offset);
         var menuHover = GameOverMenuRect.HasPoint(mouse);
         DrawStoneButton(canvas, GameOverTryAgainRect, tryAgain, _pauseLeftHeld && tryHover, tryHover);
+        // LawnDialog.cpp:533-538: mMenuButton is resized to 635-mX,-10-mY in dialog-local
+        // coordinates, i.e. screen (635,-10); it stays at the screen top-right while dragging.
+        canvas.DrawSetTransform(Vector2.Zero);
         DrawStoneButton(canvas, GameOverMenuRect, mainMenu, _pauseLeftHeld && menuHover, menuHover);
     }
 
@@ -1660,7 +1689,8 @@ public partial class LevelScene : Control
         }
         if (!visible)
             return;
-        _pauseDialogZombie.Position = PauseDialogZombieOrigin;
+        // r87-dialogs: the Zombie_paper reanimation widget rides with the GAME PAUSED dialog.
+        _pauseDialogZombie.Position = PauseDialogZombieOrigin + _pauseGamePausedDrag.Offset;
         _pauseDialogZombie.Scale = new Vector2(PauseDialogZombieScale, PauseDialogZombieScale);
         // AutoAdvance=false: the level scene owns the dialog clock (it runs Always while
         // the tree is paused). Accumulating delta reproduces mAnimTime += rate*delta/
@@ -2425,8 +2455,9 @@ public partial class LevelScene : Control
     /// <summary>Gameplay tick advancement, gated by the pause MENU.</summary>
     private void AdvanceRuntime(double delta)
     {
-        // The restored board stays frozen behind the modal CONTINUE GAME? dialog.
-        if (!_paused && !_resumePrompt)
+        // The restored board stays frozen behind the modal CONTINUE GAME? dialog; the in-level
+        // Almanac dialog (r86) freezes the board the same way while it owns input.
+        if (!_paused && !_resumePrompt && !_inLevelAlmanacOpen)
             _runtime.Advance(delta);
     }
 
@@ -2693,16 +2724,22 @@ public partial class LevelScene : Control
             return;
         if (_resumePrompt)
         {
-            if (@event is InputEventMouseMotion)
+            if (@event is InputEventMouseMotion resumeMotion)
             {
+                MoveResumePromptDrag(resumeMotion.Position);
                 _pauseLayer.QueueRedraw();
                 _pauseTextLayer.QueueRedraw();
                 return;
             }
             if (@event is InputEventMouseButton resumeButton)
             {
-                if (resumeButton.ButtonIndex == MouseButton.Left && resumeButton.Pressed)
-                    HandleResumePromptPress(resumeButton.Position);
+                if (resumeButton.ButtonIndex == MouseButton.Left)
+                {
+                    if (resumeButton.Pressed)
+                        HandleResumePromptPress(resumeButton.Position, resumeButton.DoubleClick);
+                    else
+                        HandleResumePromptRelease(resumeButton.Position);
+                }
                 AcceptEvent();
             }
             return;
@@ -2719,7 +2756,7 @@ public partial class LevelScene : Control
                 if (pauseButton.ButtonIndex == MouseButton.Left)
                 {
                     if (pauseButton.Pressed)
-                        HandlePausePress(pauseButton.Position);
+                        HandlePausePress(pauseButton.Position, pauseButton.DoubleClick);
                     else
                         HandlePauseRelease(pauseButton.Position);
                 }
@@ -2733,6 +2770,21 @@ public partial class LevelScene : Control
         }
         if (@event is InputEventMouseMotion motion)
         {
+            // r87-dialogs: dragged popups own pointer motion until their MouseUp.
+            if (_runtime.Phase == LevelPhase.Intro && _daveUpsellDrag.IsDragging)
+            {
+                MoveDaveUpsellDrag(motion.Position);
+                return;
+            }
+            if (_runtime.Phase == LevelPhase.Lost && _gameOverDrag.IsDragging)
+            {
+                MoveGameOverDrag(motion.Position);
+                return;
+            }
+            // r87-dialogs: GameOverLayer is not repainted by _Process; hover must follow
+            // the pointer at the dialog's dragged location (and stay fixed on MAIN MENU).
+            if (_runtime.Phase == LevelPhase.Lost)
+                _gameOverLayer.QueueRedraw();
             _chooserPointer = motion.Position;
             _hudLayer.QueueRedraw();
             _tooltipLayer.QueueRedraw();
@@ -2741,6 +2793,26 @@ public partial class LevelScene : Control
         }
         if (@event is not InputEventMouseButton button)
             return;
+        // r87-dialogs: modal popups need their own release (drag end) and stay ahead of
+        // gameplay input. HandleLostClick/HandleDaveIntroClick alone act on press as before.
+        if (_runtime.Phase == LevelPhase.Intro && _runtime.DaveOfferPending && button.ButtonIndex == MouseButton.Left)
+        {
+            if (button.Pressed)
+                HandleDaveUpsellPress(button.Position, button.DoubleClick);
+            else
+                HandleDaveUpsellRelease(button.Position);
+            AcceptEvent();
+            return;
+        }
+        if (_runtime.Phase == LevelPhase.Lost && button.ButtonIndex == MouseButton.Left)
+        {
+            if (button.Pressed)
+                HandleLostPress(button.Position, button.DoubleClick);
+            else
+                HandleLostRelease(button.Position);
+            AcceptEvent();
+            return;
+        }
         if (_runtime.Phase == LevelPhase.Chooser)
         {
             if (button.ButtonIndex != MouseButton.Left)
@@ -2777,15 +2849,6 @@ public partial class LevelScene : Control
             }
             return;
         }
-        if (_runtime.Phase == LevelPhase.Lost)
-        {
-            if (button.ButtonIndex == MouseButton.Left)
-            {
-                HandleLostClick(button.Position);
-                AcceptEvent();
-            }
-            return;
-        }
         if (_runtime.Phase == LevelPhase.Won)
         {
             if (button.ButtonIndex == MouseButton.Left)
@@ -2805,7 +2868,9 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Lost)
             return;
-        if (GameOverTryAgainRect.HasPoint(position))
+        // r87-dialogs: TRY AGAIN moves with the GameOverDialog; MAIN MENU stays pinned to
+        // screen (635,-10) because LawnDialog::MouseDrag resizes it relative to the new X/Y.
+        if (GameOverTryAgainRect.HasPoint(position - _gameOverDrag.Offset))
         {
             GD.Print($"LEVEL game over TRY_AGAIN click=({position.X:F0},{position.Y:F0})");
             _pauseLeftHeld = false;
@@ -2829,13 +2894,22 @@ public partial class LevelScene : Control
     /// for an unfinished adventure with level<=3, so there is no extra click target).</summary>
     private void HandleAwardScreenClick(Vector2 position)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
             return;
         if (!AwardPrimaryRectFor(_definition.Reward).HasPoint(position))
             return;
-        GD.Print($"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
+        var opensAlmanac = string.Equals(_definition.Reward?.EffectiveAwardAction, "openAlmanac",
+            StringComparison.OrdinalIgnoreCase);
+        GD.Print(opensAlmanac
+            ? $"LEVEL award VIEW ALMANAC click=({position.X:F0},{position.Y:F0})"
+            : $"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
         // AwardScreen::MouseDown plays SOUND_TAP for the primary/menu buttons.
         _audio.PlaySfx("tap.ogg", -8f);
+        if (opensAlmanac)
+        {
+            TriggerAwardAlmanac("click");
+            return;
+        }
         ActivateAwardScreenNext("click");
     }
 
@@ -2844,11 +2918,38 @@ public partial class LevelScene : Control
     /// AwardScreen.cpp L450-470).</summary>
     private void HandleAwardScreenKey(Key keycode)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
             return;
         if (keycode is not (Key.Space or Key.Enter or Key.KpEnter or Key.Escape))
             return;
+        if (string.Equals(_definition.Reward?.EffectiveAwardAction, "openAlmanac",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            TriggerAwardAlmanac("key:" + keycode);
+            return;
+        }
         ActivateAwardScreenNext("key:" + keycode);
+    }
+
+    /// <summary>r86 AwardScreen::StartButtonPressed almanac branch: open the in-level Almanac
+    /// dialog first and continue to the next level only after the dialog closes (original
+    /// DoAlmanacDialog()-&gt;WaitForResult() then KillAwardScreen/PreNewGame). Reward.AwardAction
+    /// is the only switch; no level id/ordinal is consulted.</summary>
+    private void TriggerAwardAlmanac(string source)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
+            return;
+        // AwardScreen appears only after UpdatePlayerProfileForFinishingLevel in the original;
+        // make sure the completion save (Level 15) exists even if the click beat _Process.
+        if (!_awardCompletionPersisted)
+            PersistLevelCompletion("award:" + source);
+        if (!OpenInLevelAlmanac("award:" + source, () => ActivateAwardScreenNext("almanac-closed")))
+        {
+            // Overlay assets unavailable: keep the primary button functional (fallback popup
+            // AlmanacPopupPending stays set for the main menu) and continue to the next level.
+            GD.PushWarning($"LEVEL award almanac unavailable source={source}; continuing to next level");
+            ActivateAwardScreenNext("almanac-unavailable");
+        }
     }
 
     private string ResolveNextLevelId() =>
@@ -2938,7 +3039,7 @@ public partial class LevelScene : Control
     /// own explicit LevelScene 'rebuild in progress' screen; the button is never dead.</summary>
     private bool ActivateAwardScreenNext(string source)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
             return false;
         if (!PersistLevelCompletion(source))
             return false;
@@ -3094,6 +3195,8 @@ public partial class LevelScene : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_inLevelAlmanacOpen)
+            return; // AlmanacDialog::KeyDown owns Esc/Return; no Award/pause shortcut may leak through.
         if (_resumePrompt)
         {
             if (HandleResumePromptKey(key.Keycode))
@@ -3237,6 +3340,8 @@ public partial class LevelScene : Control
     /// Pausable nodes; this Always node still gets _Input and can close the MENU.</summary>
     public override void _Input(InputEvent @event)
     {
+        if (_inLevelAlmanacOpen)
+            return;
         if (_resumePrompt)
         {
             if (@event is InputEventKey resumeKey && resumeKey.Pressed && !resumeKey.Echo &&
@@ -3625,30 +3730,45 @@ public partial class LevelScene : Control
 
     private void DrawPauseBack(CanvasItem canvas)
     {
+        canvas.DrawSetTransform(Vector2.Zero);
         if (_resumePrompt)
         {
+            canvas.DrawSetTransform(_confirmResumeRestart ? _resumeRestartDrag.Offset : _resumePromptDrag.Offset);
             if (_confirmResumeRestart)
                 DrawNativeDialogFrame(canvas, ResumeRestartConfirmRect);
             else
                 DrawNativeDialogFrame(canvas, ResumePromptDialogRect, tallBottom: true);
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
         if (!_paused)
             return;
         if (_confirmRestart)
         {
+            canvas.DrawSetTransform(_pauseRestartDrag.Offset);
             DrawNativeDialogFrame(canvas, RestartConfirmDialogRect);
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
         if (_pauseDialog)
         {
+            canvas.DrawSetTransform(_pauseGamePausedDrag.Offset);
             DrawNativeDialogFrame(canvas, PauseDialogRect);
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
+        // r87-dialogs: Options moves by its own offset. Leave Game? on top is an
+        // independent LawnDialog: only its frame/front follow _leaveGameDrag; the
+        // Options tombstone underneath stays where the player left it.
+        canvas.DrawSetTransform(_pauseOptionsDrag.Offset);
         DrawOptionsMenu(canvas);
         // Leave Game? is a modal LawnDialog on top of the in-game Options menu.
         if (_confirmLeaveGame)
+        {
+            canvas.DrawSetTransform(_leaveGameDrag.Offset);
             DrawNativeDialogFrame(canvas, LeaveGameDialogRect);
+        }
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 
     /// <summary>
@@ -3797,7 +3917,7 @@ public partial class LevelScene : Control
             canvas.DrawRect(panelRect, new Color(0.38f, 0.39f, 0.52f), false, 3f);
         }
 
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _pauseOptionsDrag.Offset;
         var labelFontEn = _assets.Font("DwarvenTodcraft18");
         // CN 1.0 labels are font6 (exported cn19), not cn15/OptionsFont.
         var labelFont = _loc.IsChinese ? _assets.Font("cn19") ?? labelFontEn : labelFontEn;
@@ -3924,29 +4044,42 @@ public partial class LevelScene : Control
     /// <summary>Title, body and the footer stone button — drawn above the dialog zombie.</summary>
     private void DrawPauseFront(CanvasItem canvas)
     {
+        canvas.DrawSetTransform(Vector2.Zero);
         if (_resumePrompt)
         {
             if (_confirmResumeRestart)
+            {
+                canvas.DrawSetTransform(_resumeRestartDrag.Offset);
                 DrawResumeRestartConfirmFront(canvas);
+            }
             else
+            {
+                canvas.DrawSetTransform(_resumePromptDrag.Offset);
                 DrawResumePromptFront(canvas);
+            }
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
         if (!_paused)
             return;
         if (_confirmLeaveGame)
         {
+            canvas.DrawSetTransform(_leaveGameDrag.Offset);
             DrawLeaveGameConfirmFront(canvas);
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
         if (_confirmRestart)
         {
+            canvas.DrawSetTransform(_pauseRestartDrag.Offset);
             DrawRestartConfirmFront(canvas);
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
         if (!_pauseDialog)
             return; // Options widget painting lives in DrawOptionsMenu (back layer).
 
+        canvas.DrawSetTransform(_pauseGamePausedDrag.Offset);
         var titleFont = _loc.IsChinese
             ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontSmall
             : _assets.Font("DwarvenTodcraft24") ?? _fontSmall;
@@ -3973,8 +4106,9 @@ public partial class LevelScene : Control
         }
 
         var resume = (_loc.Text("RESUME_GAME", _loc.IsChinese ? "返回游戏" : "Resume Game") ?? "").Trim();
-        var hover = PauseDialogButtonRect.HasPoint(GetLocalMousePosition());
+        var hover = PauseDialogButtonRect.HasPoint(GetLocalMousePosition() - _pauseGamePausedDrag.Offset);
         DrawStoneButton(canvas, PauseDialogButtonRect, resume, _pauseLeftHeld && hover, hover);
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 
     /// <summary>
@@ -4014,7 +4148,7 @@ public partial class LevelScene : Control
                     dialog.Position.Y + 135f + i * 24f, 1f, ink);
         }
 
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _pauseRestartDrag.Offset;
         var yesLabel = _loc.IsChinese ? "重来" : "RESTART";
         var noLabel = _loc.IsChinese ? "取消" : "CANCEL";
         var yesHover = ConfirmRestartYesRect.HasPoint(mouse);
@@ -4056,7 +4190,7 @@ public partial class LevelScene : Control
             DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 162f, ink, false);
         }
 
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _resumePromptDrag.Offset;
         var continueLabel = _loc.IsChinese ? "继续" : "Continue";
         var restartLabel = _loc.IsChinese ? "重玩关卡" : "Restart Level";
         var cancelLabel = _loc.IsChinese ? "取消" : "CANCEL";
@@ -4096,7 +4230,7 @@ public partial class LevelScene : Control
             DrawDialogLinesCentered(canvas, bodyFont, bodyLines, centerX, dialog.Position.Y + 147f, ink, false);
         }
 
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _resumeRestartDrag.Offset;
         var yesLabel = _loc.Text("RESTART_BUTTON", _loc.IsChinese ? "重新开始" : "RESTART").Trim();
         var noLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL").Trim();
         var yesHover = ResumeRestartConfirmYesRect.HasPoint(mouse);
@@ -4135,7 +4269,7 @@ public partial class LevelScene : Control
         var centerBaseline = dialog.Position.Y + 147f + (dialog.Size.Y - 310f) * 0.5f;
         DrawDialogLinesCentered(canvas, bodyFont, lines, centerX, centerBaseline, ink, _loc.IsChinese);
 
-        var mouse = GetLocalMousePosition();
+        var mouse = GetLocalMousePosition() - _leaveGameDrag.Offset;
         var yesLabel = _loc.Text("LEAVE_BUTTON", _loc.IsChinese ? "离开" : "LEAVE").Trim();
         var noLabel = _loc.Text("DIALOG_BUTTON_CANCEL", _loc.IsChinese ? "取消" : "CANCEL").Trim();
         var yesHover = LeaveGameYesRect.HasPoint(mouse);
@@ -4201,8 +4335,16 @@ public partial class LevelScene : Control
     /// Mouse press inside the paused UI. Sliders need the original press/drag/release
     /// lifecycle; buttons/checkboxes activate on press like LawnStoneButton / Checkbox.
     /// </summary>
-    private void HandlePausePress(Vector2 position)
+    private void HandlePausePress(Vector2 position, bool doubleClick = false)
     {
+        // r87-dialogs: a press on the topmost dialog's non-control area starts the drag and
+        // must not also count as a stone-button/checkbox/GAME PAUSED resume activation.
+        if (TryBeginPausedDialogDrag(position, doubleClick))
+        {
+            _pauseLeftHeld = false;
+            return;
+        }
+        position -= ActivePausedDialogOffset;
         _pauseLeftHeld = true;
         if (!_confirmRestart && !_pauseDialog && !_confirmLeaveGame)
         {
@@ -4235,6 +4377,13 @@ public partial class LevelScene : Control
 
     private void HandlePausePointerMove(Vector2 position)
     {
+        if (MovePausedDialogDrag(position))
+        {
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+            return;
+        }
+        position -= ActivePausedDialogOffset;
         if (_pauseSliderActive >= 0 && _pauseSliderDragging)
         {
             var rect = _pauseSliderActive == 0 ? OptionsMusicSliderRect : OptionsSfxSliderRect;
@@ -4248,8 +4397,14 @@ public partial class LevelScene : Control
 
     private void HandlePauseRelease(Vector2 position)
     {
-        _ = position;
         _pauseLeftHeld = false;
+        if (EndPausedDialogDrag(position))
+        {
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+            return;
+        }
+        position -= ActivePausedDialogOffset;
         if (_pauseSliderActive >= 0)
         {
             var slider = _pauseSliderActive;
@@ -4382,6 +4537,7 @@ public partial class LevelScene : Control
         {
             GD.Print($"LEVEL pause menu RESTART_LEVEL click=({position.X:F0},{position.Y:F0}) -> confirm");
             _confirmRestart = true;
+            _pauseRestartDrag.Reset();
             _pauseLeftHeld = false;
             _audio.PlaySfx("buttonclick.ogg", -6f);
             _pauseLayer.QueueRedraw();
@@ -4397,6 +4553,7 @@ public partial class LevelScene : Control
             _pauseLeftHeld = false;
             _audio.PlaySfx("buttonclick.ogg", -6f);
             _confirmLeaveGame = true;
+            _leaveGameDrag.Reset();
             _pauseLayer.QueueRedraw();
             _pauseTextLayer.QueueRedraw();
             return;
@@ -4483,6 +4640,7 @@ public partial class LevelScene : Control
     private void CancelLeaveGame()
     {
         _confirmLeaveGame = false;
+        _leaveGameDrag.Reset();
         _pauseLeftHeld = false;
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
@@ -4498,6 +4656,9 @@ public partial class LevelScene : Control
             return;
         _paused = paused;
         _pauseDialog = paused && dialog;
+        // r87-dialogs: every new pause menu / GAME PAUSED dialog starts at its default
+        // centered position and previous offsets never accumulate into the next open.
+        ResetPauseMenuDrags();
         _confirmRestart = false;
         _confirmLeaveGame = false;
         _pauseLeftHeld = false;
@@ -4576,6 +4737,7 @@ public partial class LevelScene : Control
         if (replayed)
         {
             _resumePrompt = true;
+            ResetResumePromptDrags();
             _confirmResumeRestart = false;
             _confirmLeaveGame = false;
             _paused = false;
@@ -4596,10 +4758,13 @@ public partial class LevelScene : Control
         return false;
     }
 
-    /// <summary>Called on the confirmed Leave Game? YES path, before returning to main menu.</summary>
+    /// <summary>Called on the confirmed Leave Game? YES path, before returning to main menu.
+    /// Saves in Battle and in the seed-chooser freeze (Chooser is still a mid-level state: the
+    /// Intro cutscene is paused there before the first battle tick, and the Leave Game? dialog
+    /// promises the progress will be saved).</summary>
     private bool SaveCurrentLevelResume(string reason)
     {
-        if (_runtime.Phase != LevelPhase.Battle)
+        if (_runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser))
         {
             GD.Print($"LEVEL resume NOT saved reason={reason}: phase={_runtime.Phase}");
             return false;
@@ -4673,8 +4838,13 @@ public partial class LevelScene : Control
     // ---------------------------------------------------------------------
     // r14 Continue Game? / Leave Game? dialog interaction
     // ---------------------------------------------------------------------
-    private void HandleResumePromptPress(Vector2 position)
+    private void HandleResumePromptPress(Vector2 position, bool doubleClick = false)
     {
+        // r87-dialogs: non-control points of the Continue Game? prompt / its restart
+        // confirmation start a Dialog drag; stone buttons keep their original press path.
+        if (TryBeginResumePromptDrag(position, doubleClick))
+            return;
+        position -= ActiveResumePromptOffset;
         if (_confirmResumeRestart)
         {
             if (ResumeRestartConfirmYesRect.HasPoint(position))
@@ -4704,6 +4874,7 @@ public partial class LevelScene : Control
             _audio.PlaySfx("buttonclick.ogg", -6f);
             GD.Print($"LEVEL resume RESTART_LEVEL click=({position.X:F0},{position.Y:F0}) -> confirm");
             _confirmResumeRestart = true;
+            _resumeRestartDrag.Reset();
             _pauseLayer.QueueRedraw();
             _pauseTextLayer.QueueRedraw();
             return;
@@ -4753,6 +4924,7 @@ public partial class LevelScene : Control
     {
         _resumePrompt = false;
         _confirmResumeRestart = false;
+        ResetResumePromptDrags();
         _pauseLeftHeld = false;
         _treePaused = false;
         GetTree().Paused = false;
@@ -4771,6 +4943,7 @@ public partial class LevelScene : Control
     {
         _resumePrompt = false;
         _confirmResumeRestart = false;
+        ResetResumePromptDrags();
         _pauseLeftHeld = false;
         _treePaused = false;
         GetTree().Paused = false;
@@ -5887,13 +6060,28 @@ public partial class LevelScene : Control
             "GOT_TROPHY" => loc.IsChinese ? "你得到了一座奖杯！" : "YOU GOT A TROPHY!",
             "FOUND_NOTE" => loc.IsChinese ? "你发现了张便签：" : "YOU FOUND A NOTE!",
             "GOT_SHOVEL" => loc.IsChinese ? "你得到一把铁铲！" : "You got the shovel!",
+            "FOUND_SUBURBAN_ALMANAC" => loc.IsChinese ? "你发现了张郊区图鉴！" : "You found a suburban almanac!",
             _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
         };
         return loc.Text(key, fallback);
     }
 
-    private static string AwardNextLevelLabelFor(LevelLocalization loc) =>
-        loc.Text("NEXT_LEVEL_BUTTON", loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
+    /// <summary>AwardScreen primary label: Reward.AwardButtonLabelKey (e.g. VIEW_ALMANAC_BUTTON),
+    /// empty = NEXT_LEVEL_BUTTON. Data-driven; no level-id/ordinal rule.</summary>
+    private static string AwardNextLevelLabelFor(LevelLocalization loc, LevelRewardDefinition? reward = null)
+    {
+        var key = reward?.EffectiveAwardButtonLabelKey ?? string.Empty;
+        if (key.Length > 0)
+        {
+            var fallback = key switch
+            {
+                "VIEW_ALMANAC_BUTTON" => loc.IsChinese ? "查看图鉴" : "View Almanac",
+                _ => key,
+            };
+            return loc.Text(key, fallback);
+        }
+        return loc.Text("NEXT_LEVEL_BUTTON", loc.IsChinese ? "下一关！" : "NEXT LEVEL!");
+    }
 
     /// <summary>Last-resort label only; every shipped seed has a LawnStrings name/tooltip loaded by LevelLocalization.</summary>
     private static string AwardPlantNameFallback(string seedId) =>
@@ -6042,7 +6230,7 @@ public partial class LevelScene : Control
         var labelFont = _loc.IsChinese
             ? _assets.Font("cn15") ?? _assets.Font("cn19") ?? _fontSmall
             : _assets.Font("DwarvenTodcraft15") ?? _fontSmall;
-        DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc),
+        DrawFontBaselineCentered(canvas, labelFont, AwardNextLevelLabelFor(_loc, reward),
             rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 27f, 1f, AwardGold);
     }
 
@@ -6173,7 +6361,7 @@ public partial class LevelScene : Control
     private void DrawAwardScreenGlow(CanvasItem canvas)
     {
         var rect = AwardPrimaryRectFor(_definition.Reward);
-        if (_runtime.Phase != LevelPhase.Won || !rect.HasPoint(GetLocalMousePosition()))
+        if (_runtime.Phase != LevelPhase.Won || _inLevelAlmanacOpen || !rect.HasPoint(GetLocalMousePosition()))
             return;
         var glow = _assets.Texture("SeedChooser_Button_Glow.png");
         if (glow != null)

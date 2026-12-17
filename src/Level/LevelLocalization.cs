@@ -64,6 +64,9 @@ public sealed class LevelLocalization
         "SHOVEL", "SHOVEL_DESCRIPTION",
         "SHOVEL_TOOLTIP",
         "NEXT_LEVEL_BUTTON", "AWARD_MAIN_MENU_BUTTON", "ADVICE_HUGE_WAVE",
+        // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
+        "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
+        "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",
     };
     private readonly StartupLocalization? _startup;
     private readonly string _assetsRoot;
@@ -225,6 +228,25 @@ public sealed class LevelLocalization
         catch (Exception exception)
         {
             GD.PushWarning($"LEVEL locale: English LawnStrings {path} failed: {exception.Message}");
+        }
+        // r86: the official almanac/reward keys live in the full English almanac table, not in
+        // the small LawnStrings_en.json excerpt. Load only the reward keys listed above.
+        var almanacPath = Path.Combine(_assetsRoot, "text", "LawnStrings_almanac_en.json");
+        if (!File.Exists(almanacPath))
+            return;
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(almanacPath));
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Value.ValueKind != JsonValueKind.String || !EnglishRewardKeys.Contains(property.Name))
+                    continue;
+                _lawnStrings[property.Name] = property.Value.GetString() ?? string.Empty;
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL locale: English almanac strings {almanacPath} failed: {exception.Message}");
         }
     }
 
