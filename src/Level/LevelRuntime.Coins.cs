@@ -37,7 +37,11 @@ public readonly record struct CoinToken(
     int DisappearTicks,
     bool HasBouncyArrow,
     float AnimPhase,
-    float AnimRateFps);
+    float AnimRateFps,
+    // r72: shared creation-order key across money coins and suns. Original Board keeps both in
+    // the single mCoins list and normal silver/gold/diamond/sun all initialize the same render
+    // order, so a higher order (and, on the original >= tie, the later entry) is on top.
+    long DrawOrder = 0);
 
 /// <summary>
 /// r66 generic coin economy: Board::DropLootPiece at every original loot call site, money
@@ -52,6 +56,11 @@ public sealed partial class LevelRuntime
 {
     private readonly List<CoinToken> _coins = new();
     private int _nextCoinId = 1;
+    // r72: one strictly increasing sequence for CoinToken.DrawOrder and SunToken.DrawOrder.
+    // Money and suns live in two lists here, but original CoinInitialize gives every normal
+    // coin/sun MakeRenderOrder(RENDER_LAYER_COIN_BANK, 0, 1) inside the one mCoins list.
+    private long _nextCoinDrawOrder = 1;
+    private long NextCoinDrawOrder() => _nextCoinDrawOrder++;
     private int _coinBankFadeTicks;
     private int _walletCoins;
     private long _coinsEarnedTotal;
@@ -144,6 +153,7 @@ public sealed partial class LevelRuntime
     {
         _coins.Clear();
         _nextCoinId = 1;
+        _nextCoinDrawOrder = 1;
         _coinBankFadeTicks = 0;
         _coinsCollected = 0;
         _levelCoinsCollected = 0;
@@ -382,7 +392,7 @@ public sealed partial class LevelRuntime
             Age: 0, DisappearCounter: 0, HitGround: false, Collected: false,
             FromPresent: motion == CoinSpawnMotion.FromPresent, Scale: 1f, FadeTicks: 0,
             DisappearTicks: disappear, HasBouncyArrow: arrow, AnimPhase: animPhase,
-            AnimRateFps: animRateFps));
+            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder()));
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
         if (kind == CoinKind.Diamond && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
@@ -406,7 +416,7 @@ public sealed partial class LevelRuntime
             _nextSunId++, topLeftX + SunCoinRules.SunCenterOffset, topLeftY + SunCoinRules.SunCenterOffset,
             groundTop + SunCoinRules.SunCenterOffset, velocityY, CoinRules.SunBurstValue, Age: 0,
             Falling: false, Collected: false, VelocityX: velocityX, Scale: 1f, FromPlant: false,
-            Grounded: false, FadeTicks: 0, FromCoinMotion: true));
+            Grounded: false, FadeTicks: 0, FromCoinMotion: true, DrawOrder: NextCoinDrawOrder()));
     }
 
     /// <summary>Coin::MouseHitTest (money): [mPosX, mPosX+60) x [mPosY, mPosY+60), plus the
@@ -444,12 +454,16 @@ public sealed partial class LevelRuntime
     /// Board::MouseDown OBJECT_TYPE_COIN -> Coin::MouseDown -> Collect for money. Returns true
     /// when a coin was clicked (the caller stops processing the board click). The wallet is
     /// changed only when the flight reaches &lt; 12px in UpdateCoins -> ScoreCoin.
+    /// r72: original Board::MouseHitTest walks mCoins in order and replaces the winner on
+    /// aCoin-&gt;mRenderOrder &gt;= aTopCoin-&gt;mRenderOrder. Normal coins share one render order and
+    /// _coins is creation-ordered, so the visible topmost hit is the latest created one: scan
+    /// newest-first instead of returning the first (bottom) hit.
     /// </summary>
     public bool CollectCoinAt(Vector2 position)
     {
         if (Phase != LevelPhase.Battle)
             return false;
-        for (var i = 0; i < _coins.Count; i++)
+        for (var i = _coins.Count - 1; i >= 0; i--)
         {
             var coin = _coins[i];
             if (!CoinHitTest(in coin, position))
@@ -461,6 +475,51 @@ public sealed partial class LevelRuntime
             return true;
         }
         return false;
+    }
+
+    private int LatestHitCoinIndex(Vector2 position)
+    {
+        for (var i = _coins.Count - 1; i >= 0; i--)
+        {
+            var coin = _coins[i];
+            if (CoinHitTest(in coin, position))
+                return i;
+        }
+        return -1;
+    }
+
+    private int LatestHitSunIndex(Vector2 position)
+    {
+        for (var i = _suns.Count - 1; i >= 0; i--)
+        {
+            var sun = _suns[i];
+            if (SunHitTest(in sun, position))
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// r72: real board click resolution for Board::MouseHitTest. Original mCoins is ONE list
+    /// containing silver/gold/diamond money AND sun coins; CoinInitialize gives all of them
+    /// MakeRenderOrder(RENDER_LAYER_COIN_BANK, 0, 1), and MouseHitTest keeps the last hit whose
+    /// mRenderOrder &gt;= the current top. So the latest-created hit wins regardless of kind.
+    /// This runtime splits money (_coins) from suns (_suns), therefore both tokens carry the
+    /// shared creation key DrawOrder and the two newest-first candidates are compared explicitly.
+    /// </summary>
+    public bool CollectTopCoinAt(Vector2 position)
+    {
+        if (Phase != LevelPhase.Battle)
+            return CollectSunAt(position);
+        var coinIndex = LatestHitCoinIndex(position);
+        var sunIndex = LatestHitSunIndex(position);
+        if (coinIndex < 0 && sunIndex < 0)
+            return false;
+        // Unique production DrawOrder values make this the original later-in-mCoins tie break.
+        // Equal keys only occur for ad-hoc/default tokens; keep the previous money-first fallback.
+        if (sunIndex < 0 || (coinIndex >= 0 && _coins[coinIndex].DrawOrder >= _suns[sunIndex].DrawOrder))
+            return CollectCoinAt(position);
+        return CollectSunAt(position);
     }
 
     /// <summary>Coin::TryAutoCollectAfterLevelAward for money: on FadeOutLevel every standing

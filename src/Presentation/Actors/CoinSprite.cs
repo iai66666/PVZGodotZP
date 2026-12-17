@@ -25,6 +25,8 @@ public partial class CoinSprite : Node2D
 
     public int CoinId => _coin.Id;
     public CoinKind Kind => _coin.Kind;
+    /// <summary>r72: shared creation/draw order with SunSprite used to sort the unified layer.</summary>
+    public long DrawOrder => _coin.DrawOrder;
     public ReanimPlayer? Player => _player;
     public bool ReanimVisible => _player?.Visible ?? false;
     public bool UsesDollarFace { get; private set; }

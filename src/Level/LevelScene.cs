@@ -256,6 +256,8 @@ public partial class LevelScene : Control
     private bool _awardCompletionPersisted;
     private bool _awardSaveFailed;
     private int _awardSavedLevel;
+    // r72: _sunLayer and _coinLayer are compatibility aliases for the one shared
+    // PunctuationLayer that draws standing suns, money and diamonds in original mCoins order.
     private Node2D _sunLayer = null!;
     private LevelProjectileLayer _projectileLayer = null!;
     private Node2D _bowlingNutLayer = null!;
@@ -264,7 +266,7 @@ public partial class LevelScene : Control
     private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
     // r66 money coins: original reanim spin (silver/gold/diamonds) + moving silver/gold dollar
-    // sprites. Kept above suns on EntityRoot so both sit above HUD and below overlays.
+    // sprites. r72: alias of _sunLayer (same PunctuationLayer above HUD and below overlays).
     private Node2D _coinLayer = null!;
     private readonly Dictionary<int, CoinSprite> _coinViews = new();
     private Texture2D? _coinGlowTexture;
@@ -607,14 +609,18 @@ public partial class LevelScene : Control
             _entityRoot.AddChild(layer);
             _graveRiseParticleLayers[row] = layer;
         }
-        // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
-        // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
-        // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
-        // This also covers falling suns, not just the collected flight.
-        _sunLayer = new Node2D { Name = "SunLayer", ZIndex = 51 };
-        _entityRoot.AddChild(_sunLayer);
-        _coinLayer = new Node2D { Name = "CoinLayer", ZIndex = 52 };
-        _entityRoot.AddChild(_coinLayer);
+        // User rule: the seed bank stays behind suns. r72: original Board::Draw paints the one
+        // mCoins list (normal suns AND silver/gold/diamond money) in list creation order; all
+        // of them initialize the same render order. Draw both sprite families as direct
+        // children of ONE layer so child index (sorted by shared DrawOrder below) is the
+        // visible top order, exactly what CollectTopCoinAt selects on a real click.
+        // EntityRoot z=5 + 52 = effective 57: above HudLayer (50, seed bank/packets/counter),
+        // below TooltipLayer (58) and OverlayLayer (60, Ready/pause/chooser). Covers falling
+        // suns and collected flight too. _sunLayer/_coinLayer remain aliases of this layer.
+        var punctuationLayer = new Node2D { Name = "PunctuationLayer", ZIndex = 52 };
+        _entityRoot.AddChild(punctuationLayer);
+        _sunLayer = punctuationLayer;
+        _coinLayer = punctuationLayer;
 
         // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
         // Godot only needs the relative order; particles are +1 and draw on top.
@@ -2464,8 +2470,9 @@ public partial class LevelScene : Control
     /// <summary>
     /// Sun coins are drawn by the shared SunSprite (original Sun.reanim / anim_all at 6 fps).
     /// Position/scale/alpha come from the SunToken (produced-sun pop, collection flight, fade).
-    /// All suns stay on SunLayer (effective z=56, above the seed bank); collected suns are
-    /// one step above the rest inside their own sprite. No +25 text/particles (user rule).
+    /// r72: suns live on the shared PunctuationLayer (effective z=57, above the seed bank) and
+    /// are sorted with money/diamonds by shared DrawOrder; collected suns keep their existing
+    /// one-step-above player z inside their own sprite. No +25 text/particles (user rule).
     /// </summary>
     private void SyncSunViews()
     {
@@ -2486,21 +2493,24 @@ public partial class LevelScene : Control
             view.Apply(sun, _runtime.SunCollectTarget);
         }
 
-        if (_sunViews.Count <= alive.Count)
-            return;
-        List<int>? stale = null;
-        foreach (var id in _sunViews.Keys)
+        if (_sunViews.Count > alive.Count)
         {
-            if (!alive.Contains(id))
-                (stale ??= new List<int>()).Add(id);
+            List<int>? stale = null;
+            foreach (var id in _sunViews.Keys)
+            {
+                if (!alive.Contains(id))
+                    (stale ??= new List<int>()).Add(id);
+            }
+            if (stale != null)
+            {
+                foreach (var id in stale)
+                {
+                    _sunViews[id].QueueFree();
+                    _sunViews.Remove(id);
+                }
+            }
         }
-        if (stale == null)
-            return;
-        foreach (var id in stale)
-        {
-            _sunViews[id].QueueFree();
-            _sunViews.Remove(id);
-        }
+        SortPunctuationViews();
     }
 
     /// <summary>
@@ -2538,18 +2548,54 @@ public partial class LevelScene : Control
             }
             view.Apply(coin, _runtime.CoinCollectTarget);
         }
-        if (_coinViews.Count <= alive.Count)
-            return;
-        List<int>? stale = null;
-        foreach (var id in _coinViews.Keys)
-            if (!alive.Contains(id))
-                (stale ??= new List<int>()).Add(id);
-        if (stale == null)
-            return;
-        foreach (var id in stale)
+        if (_coinViews.Count > alive.Count)
         {
-            _coinViews[id].QueueFree();
-            _coinViews.Remove(id);
+            List<int>? stale = null;
+            foreach (var id in _coinViews.Keys)
+                if (!alive.Contains(id))
+                    (stale ??= new List<int>()).Add(id);
+            if (stale != null)
+            {
+                foreach (var id in stale)
+                {
+                    _coinViews[id].QueueFree();
+                    _coinViews.Remove(id);
+                }
+            }
+        }
+        SortPunctuationViews();
+    }
+
+    /// <summary>
+    /// r72: original Board::Draw walks the one mCoins list in creation order because normal
+    /// suns, silver/gold and diamond all share CoinInitialize's render order. SunSprite and
+    /// CoinSprite are now equal-z siblings in PunctuationLayer; Godot draws equal-z siblings in
+    /// child order. Keep that order ascending by the runtime shared DrawOrder, so the highest
+    /// DrawOrder is the last child (painted on top) — the same token CollectTopCoinAt picks.
+    /// The sort is stable on current index for legacy/default-0 ad-hoc tokens.
+    /// </summary>
+    private void SortPunctuationViews()
+    {
+        var layer = _coinLayer;
+        if (layer == null)
+            return;
+        var ordered = new List<(long Order, Node2D View)>(_coinViews.Count + _sunViews.Count);
+        foreach (var view in _coinViews.Values)
+            ordered.Add((view.DrawOrder, view));
+        foreach (var view in _sunViews.Values)
+            ordered.Add((view.DrawOrder, view));
+        ordered.Sort((a, b) =>
+        {
+            var byOrder = a.Order.CompareTo(b.Order);
+            return byOrder != 0 ? byOrder : a.View.GetIndex().CompareTo(b.View.GetIndex());
+        });
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var view = ordered[i].View;
+            if (!GodotObject.IsInstanceValid(view) || view.IsQueuedForDeletion() || view.GetParent() != layer)
+                continue;
+            if (view.GetIndex() != i)
+                layer.MoveChild(view, i);
         }
     }
 
@@ -2926,9 +2972,8 @@ public partial class LevelScene : Control
                 _runtime.CollectLevelAward();
                 return;
             }
-            if (_runtime.CollectCoinAt(position))
-                return;
-            if (_runtime.CollectSunAt(position))
+            // r72: one original-mCoins-order hit resolution across money/diamond coins and suns.
+            if (_runtime.CollectTopCoinAt(position))
                 return;
             _runtime.TryUseShovelAt(position);
             return;
@@ -2946,9 +2991,8 @@ public partial class LevelScene : Control
             _runtime.CollectLevelAward();
             return;
         }
-        if (_runtime.CollectCoinAt(position))
-            return;
-        if (_runtime.CollectSunAt(position))
+        // r72: one original-mCoins-order hit resolution across money/diamond coins and suns.
+        if (_runtime.CollectTopCoinAt(position))
             return;
 
         if (_runtime.SelectedCard >= 0)

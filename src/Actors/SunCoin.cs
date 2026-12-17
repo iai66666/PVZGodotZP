@@ -124,4 +124,9 @@ public readonly record struct SunToken(
     int FadeTicks = 0,
     // r66: original whack-a-zombie sun window creates COIN_SUN with COIN_MOTION_COIN (pop from
     // rest, 0.15 gravity, bounce, 750-tick disappear) instead of FROM_PLANT's 0.09 pop/grow.
-    bool FromCoinMotion = false);
+    bool FromCoinMotion = false,
+    // r72: shared creation-order key with CoinToken.DrawOrder. Original Board keeps suns and
+    // money in the one mCoins list; normal sun/silver/gold/diamond all initialize the same
+    // render order (COIN_BANK, 0, 1), so the later-created entry is the topmost click winner.
+    // 0 = ad-hoc/default token not created by LevelRuntime.
+    long DrawOrder = 0);

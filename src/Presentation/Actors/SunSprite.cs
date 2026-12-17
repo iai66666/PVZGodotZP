@@ -12,9 +12,12 @@ namespace PVZGodotZP.Presentation.Actors;
 public partial class SunSprite : Node2D
 {
     private ReanimPlayer? _player;
+    private long _drawOrder;
 
     public ReanimPlayer? Player => _player;
     public bool IsFrozen => _player?.IsFrozen ?? false;
+    /// <summary>r72: shared creation/draw order with CoinSprite used to sort the unified layer.</summary>
+    public long DrawOrder => _drawOrder;
 
     public void Configure(ReanimDefinition definition)
     {
@@ -42,6 +45,7 @@ public partial class SunSprite : Node2D
     /// </summary>
     public void Apply(in SunToken sun, Vector2 collectTarget)
     {
+        _drawOrder = sun.DrawOrder;
         if (_player is null)
             return;
         Position = new Vector2(sun.X, sun.Y);

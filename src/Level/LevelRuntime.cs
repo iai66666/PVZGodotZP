@@ -1777,15 +1777,24 @@ public sealed partial class LevelRuntime : IActorSceneHost
         GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
     }
 
+    /// <summary>Coin::MouseHitTest sun eligibility (unchanged radius). Shared with the r72
+    /// click resolver so suns follow the same original topmost-coin selection as money.</summary>
+    private bool SunHitTest(in SunToken sun, Vector2 position)
+    {
+        if (sun.Collected || sun.FadeTicks > 0)
+            return false;
+        return new Vector2(sun.X, sun.Y).DistanceTo(position) <= 34f;
+    }
+
     /// <summary>点击阳光：只加阳光，不生成 +25 文本/粒子（用户 bug 约束）。</summary>
+    /// r72: Board::MouseHitTest uses &gt;= over mCoins, so an equal render-order tie goes to the
+    /// later-created (topmost) coin. Scan suns newest-first as well.
     public bool CollectSunAt(Vector2 position)
     {
-        for (var i = 0; i < _suns.Count; i++)
+        for (var i = _suns.Count - 1; i >= 0; i--)
         {
             var sun = _suns[i];
-            if (sun.Collected || sun.FadeTicks > 0)
-                continue;
-            if (new Vector2(sun.X, sun.Y).DistanceTo(position) > 34f)
+            if (!SunHitTest(in sun, position))
                 continue;
             // Coin::UpdateCollected: fly to (15,0); AddSunMoney only after distance < 8.
             _suns[i] = sun with { Collected = true };
@@ -1803,7 +1812,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         // A full (non-produced) sun is drawn at its value's GetSunScale equivalent (25 -> 1).
         _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
-            0f, SunCoinRules.SunScaleForValue(value), FromPlant: false, Grounded: true, FadeTicks: 0));
+            0f, SunCoinRules.SunScaleForValue(value), FromPlant: false, Grounded: true, FadeTicks: 0,
+            DrawOrder: NextCoinDrawOrder()));
     }
 
     /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
@@ -1816,7 +1826,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var initialScale = startScale * SunCoinRules.SunScaleForValue(value);
         _suns.Add(new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
             Falling: false, Collected: false, VelocityX: velocityX, Scale: initialScale,
-            FromPlant: true, Grounded: false, FadeTicks: 0));
+            FromPlant: true, Grounded: false, FadeTicks: 0, DrawOrder: NextCoinDrawOrder()));
         GD.Print($"LEVEL plant sun spawn value={value} x={centerX:F1} y={centerY:F1} " +
                  $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={initialScale:F3}");
     }
@@ -2099,7 +2109,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
         var targetY = 300 + _rng.NextBelow(250);
         _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false,
-            0f, SunCoinRules.SunScaleForValue(25)));
+            0f, SunCoinRules.SunScaleForValue(25), DrawOrder: NextCoinDrawOrder()));
         GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} nextCountdown={_skySunCountdown}");
     }
 
