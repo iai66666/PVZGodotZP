@@ -9,7 +9,11 @@ namespace PVZGodotZP.Actors;
 /// </summary>
 public sealed partial class ActorInstance
 {
-    /// <summary>True while PHASE_RISING_FROM_GRAVE: no walking, but the walk clip still advances.</summary>
+    /// <summary>
+    /// True while PHASE_RISING_FROM_GRAVE: no walking, but the walk clip still advances.
+    /// r90: also true for the summoned backup dancer while BackupDancerComponent.StateRising
+    /// (original PHASE_DANCER_RISING), which needs the same screen-space rising clip.
+    /// </summary>
     public bool GraveRising { get; private set; }
 
     /// <summary>Zombie::RiseFromGrave: altitude -200, then the caller's phase counter (150 normal, 50 Whack).</summary>
@@ -45,8 +49,23 @@ public sealed partial class ActorInstance
         return true;
     }
 
-    /// <summary>Clip bottom in Body/ReanimPlayer local coordinates while GraveRising is true.</summary>
-    public float GraveRiseClipBottomLocal => GraveRiseRules.ClipBottomLocal(Altitude, StateTimer);
+    /// <summary>
+    /// Clip bottom in Body/ReanimPlayer local coordinates while GraveRising is true.
+    /// Ordinary/Whack grave risers use the PHASE_RISING_FROM_GRAVE formula (with the 40-tick cap).
+    /// r90: a backup dancer StateRising uses PHASE_DANCER_RISING clipHeight=-altitude (no cap);
+    /// its local bottom is divided by the reanim Scale.Y so the GlobalTransform-mapped world line
+    /// matches the original unscaled screen clip (Z_10 .8).
+    /// </summary>
+    public float GraveRiseClipBottomLocal =>
+        Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising
+            ? GraveRiseRules.DancerClipBottomLocal(Altitude, Definition.Reanim?.ScaleY ?? 1f)
+            : GraveRiseRules.ClipBottomLocal(Altitude, StateTimer);
+
+    /// <summary>
+    /// r90: leave a clip-carrying rising state owned by another component (backup dancer does not
+    /// use the generic grave timer/advance path). Does not touch WalkBlocked; the component owns it.
+    /// </summary>
+    public void EndGraveRise() => GraveRising = false;
 
     internal void ResetGraveRiseState()
     {

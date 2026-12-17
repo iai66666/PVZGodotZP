@@ -933,6 +933,144 @@ public partial class R87ClipZ07Probe : Node
         finally { await Free(b); }
     }
 
+    // ---------------------------------------------------------------- E: real 2-9 Dancer summons Z_10 (PHASE_DANCER_RISING clip, scale .8)
+    private async Task ScenarioZ10Real29()
+    {
+        Log("=== E: real 2-9 DANCING_ZOMBIE summons four Z_10 backup dancers: PHASE_DANCER_RISING clip through scaled GlobalTransform ===");
+        var b = await NewBattle("r87-z10", "2-9", 19, new[] { "FUME_SHROOM", "PUFF_SHROOM", "GRAVE_BUSTER", "HYPNO_SHROOM", "WALL_NUT", "SUNFLOWER" });
+        try
+        {
+            var rt = b.Rt;
+            const float dancerX = 600f;
+            const int dancerRow = 2;
+            var dh = SpawnZombie(b, "Z_09", dancerX, dancerRow);
+            var dancer = b.Bridge.TryGetActorState(dh) ?? throw new Exception("Z_09 state missing");
+            var dview = ActorNodeFor(b.Bridge, dh) as ZombieActor;
+            await Frames(2);
+            var summonStep = -1;
+            var backups = new List<int>();
+            for (var step = 1; step <= 1200; step++)
+            {
+                // Keep the real dancer on screen; its component still owns moonwalk -> snap -> Hold -> summon.
+                dancer.X = dancerX;
+                if (dview is not null && GodotObject.IsInstanceValid(dview)) dview.SyncVisualFrame();
+                rt.Step();
+                var z10 = Snapshots(rt).Where(s => s.IsZombie && s.ActorId == "Z_10").Select(s => s.Handle).ToList();
+                if (z10.Count > 0) { summonStep = step; break; }
+            }
+            await Frames(3);
+            backups = Snapshots(rt).Where(s => s.IsZombie && s.ActorId == "Z_10").Select(s => s.Handle).ToList();
+            Log($"Z10 summonStep=+{summonStep} backups=[{string.Join(",", backups)}] dancerState={dancer.State} related=[{string.Join(",", dancer.FollowerHandles)}]");
+            Check("real 2-9 Z_09 snap drives the real ActorSceneBridge summon: four real Z_10 actors spawned (no direct Z_10 spawn)",
+                summonStep > 0 && backups.Count == 4 && dancer.FollowerHandles.Length == 4 && dancer.FollowerHandles.All(f => f != 0),
+                $"summonStep=+{summonStep} count={backups.Count} followers=[{string.Join(",", dancer.FollowerHandles)}]");
+            if (backups.Count != 4) return;
+
+            var rising = new List<(int Handle, ActorInstance State, ZombieActor View, ReanimPlayer Body)>();
+            foreach (var handle in backups)
+            {
+                var st = b.Bridge.TryGetActorState(handle);
+                var view = ActorNodeFor(b.Bridge, handle) as ZombieActor;
+                if (st is null || view?.Sprite?.Body is null) throw new Exception("Z_10 view/state missing " + handle);
+                view.SyncVisualFrame();
+                rising.Add((handle, st, view, view.Sprite.Body));
+            }
+            var expectedCells = new HashSet<(int Row, float X)> { (dancerRow - 1, dancerX), (dancerRow + 1, dancerX), (dancerRow, dancerX - 100f), (dancerRow, dancerX + 100f) };
+            var actualCells = rising.Select(r => (r.State.Row, MathF.Round(r.State.X))).ToHashSet();
+            Check("real summon slots: rows [1,3,2,2] at X [600,600,500,700] (dancer row2 X600), all rows on-screen",
+                actualCells.SetEquals(expectedCells), string.Join(";", rising.Select(r => $"h{r.Handle}:row{r.State.Row}/x{r.State.X:F1}")));
+            var spawnStateOk = true;
+            var spawnLines = new List<string>();
+            foreach (var (handle, st, view, body) in rising)
+            {
+                var local = st.GraveRiseClipBottomLocal;
+                var expectedLocal = GraveRiseRules.DancerClipBottomLocal(st.Altitude, 0.8f);
+                var expectedLine = (body.GlobalTransform * new Vector2(0f, local)).Y;
+                var oldUnscaled = body.GlobalPosition.Y + local;
+                var spawnUniformsOk = ClipUniformsMatch(body, expectedLine, out _, out var ud);
+                var ok = st.State == BackupDancerComponent.StateRising && st.StateTimer == 150 && Near(st.Altitude, -200f) && st.GraveRising &&
+                         Near(view.Sprite!.Scale.Y, 0.8f, 0.001f) && Near(body.GlobalScale.Y, 0.8f, 0.001f) &&
+                         body.ClipBottomLocal is float bl && Near(bl, local, 0.01f) && Near(local, expectedLocal, 0.01f) && Near(local, -98.75f, 0.01f) &&
+                         body.ClipMaterialActive && spawnUniformsOk && Near(expectedLine, st.Y + 113f, 0.05f);
+                if (!ok) spawnStateOk = false;
+                spawnLines.Add($"h{handle}:row{st.Row} x={st.X:F1} state={st.State} timer={st.StateTimer} alt={st.Altitude:F1} GraveRising={st.GraveRising} spriteScaleY={view.Sprite!.Scale.Y:F2} bodyGlobalScaleY={body.GlobalScale.Y:F2} bodyGlobalY={body.GlobalPosition.Y:F1} local={local:F2} (121+alt)/.8={expectedLocal:F2} worldLine={expectedLine:F2} fixedSourceLine=stateY+113={st.Y + 113f:F1} oldUnscaled={oldUnscaled:F2} {ud}");
+            }
+            Check("all four Z_10 at spawn timer150/alt-200: StateRising => GraveRising=true, exact Dancer clip local (121+alt)/.8=-98.75, Body.GlobalScale.Y=.8, uniform=GlobalTransform*(0,local)=row stateY+113 (old unscaled formula is 19.75px off)",
+                spawnStateOk, string.Join(" | ", spawnLines));
+            Log("Z10 spawn: " + string.Join(" | ", spawnLines));
+
+            // Pick the same-row backup at x=500 so every sampled frame is fully on-screen.
+            var chosen = rising.FirstOrDefault(r => r.State.Row == dancerRow && r.State.X < dancerX);
+            if (chosen.View is null) chosen = rising[0];
+            var cst = chosen.State; var cview = chosen.View; var cbody = chosen.Body;
+            Log($"Z10 chosen handle={chosen.Handle} row={cst.Row} x={cst.X:F1} stateY={cst.Y:F1}");
+            var sampleTimers = new HashSet<int> { 149, 140, 130, 120, 110, 100, 90, 80, 75, 70, 60, 50, 40, 30, 20, 10, 5, 2, 1 };
+            var saveTimers = new HashSet<int> { 130, 100, 75, 50, 10, 1 };
+            var firstFail = string.Empty;
+            var ticksChecked = 0;
+            var masksSampled = 0;
+            var failsBefore = _fails;
+            var initialLine = (cbody.GlobalTransform * new Vector2(0f, cbody.ClipBottomLocal ?? 0f)).Y;
+            var mInit = await CaptureMasksAsync(cview, cbody, cbody.ClipBottomLocal ?? float.NaN, "r87_z10_t150_spawn_hidden");
+            AssertClipMask("Z_10 spawn timer150 alt-200: fully hidden below world line 353 (real noclip body is below, clip mask empty)", mInit, initialLine);
+            masksSampled++;
+            Log($"Z10 initial mask: line={initialLine:F2} clip={mInit.ClipMask.Count} noclip={mInit.NoClipMask.Count} noclipMaxY={mInit.NoClipMask.MaxY}");
+
+            for (var step = 1; step <= 150; step++)
+            {
+                dancer.X = dancerX;
+                rt.Step();
+                foreach (var (_, _, rview, _) in rising) rview.SyncVisualFrame();
+                var tickOk = true;
+                foreach (var (handle, st, view, body) in rising)
+                {
+                    if (st.State == BackupDancerComponent.StateRising)
+                    {
+                        var local = st.GraveRiseClipBottomLocal;
+                        var expectedGlobal = st.Y + st.Definition.VisualRootOffsetY - st.Altitude;
+                        var expectedLine = (body.GlobalTransform * new Vector2(0f, local)).Y;
+                        var unscaledLine = body.GlobalPosition.Y + local;
+                        var ok = st.GraveRising && Near(local, (121f + st.Altitude) / 0.8f, 0.01f) &&
+                                 body.ClipBottomLocal is float bl && Near(bl, local, 0.01f) && body.ClipMaterialActive &&
+                                 Near(body.GlobalPosition.Y, expectedGlobal, 0.05f) && Near(body.GlobalScale.Y, 0.8f, 0.001f) &&
+                                 ClipUniformsMatch(body, expectedLine, out _, out _) &&
+                                 Near(expectedLine, body.GlobalPosition.Y + body.GlobalScale.Y * local, 0.02f) &&
+                                 Near(expectedLine, st.Y + 113f, 0.05f);
+                        if (!ok) { tickOk = false; if (firstFail.Length == 0) firstFail = $"step={step} h{handle} timer={st.StateTimer} alt={st.Altitude:F2} local={local:F2} bodyLocal={(body.ClipBottomLocal.HasValue ? body.ClipBottomLocal.Value.ToString("F2") : "null")} bodyGlobalY={body.GlobalPosition.Y:F2} expectedGlobal={expectedGlobal:F2} scaleY={body.GlobalScale.Y:F2} line={expectedLine:F2} unscaled={unscaledLine:F2} sourceLine={st.Y + 113f:F2}"; }
+                    }
+                    else
+                    {
+                        var cleared = !st.GraveRising && Near(st.Altitude, 0f, 0.001f) && st.State == BackupDancerComponent.StateDancingLeft &&
+                                      body.ClipBottomLocal is null && !body.ClipMaterialActive && ClipMaterials(body).Count == 0;
+                        if (!cleared) { tickOk = false; if (firstFail.Length == 0) firstFail = $"step={step} h{handle} not-rising state={st.State} GraveRising={st.GraveRising} alt={st.Altitude:F2} clip={(body.ClipBottomLocal.HasValue ? body.ClipBottomLocal.Value.ToString("F2") : "null")} active={body.ClipMaterialActive} mats={ClipMaterials(body).Count}"; }
+                    }
+                }
+                if (!tickOk) { /* firstFail has details; final check asserts empty */ }
+                ticksChecked++;
+                if (cst.State == BackupDancerComponent.StateRising && sampleTimers.Contains(cst.StateTimer))
+                {
+                    cview.SyncVisualFrame();
+                    var localNow = cst.GraveRiseClipBottomLocal;
+                    var worldNow = (cbody.GlobalTransform * new Vector2(0f, localNow)).Y;
+                    var m = await CaptureMasksAsync(cview, cbody, localNow, saveTimers.Contains(cst.StateTimer) ? $"r87_z10_t{step:D3}_c{cst.StateTimer:D3}" : null);
+                    AssertClipMask($"real Z_10 tick+{step} timer={cst.StateTimer} alt={cst.Altitude:F1} local={localNow:F2} scaleY=.8 worldLine={worldNow:F2}: clip mask == noclip above that line", m, worldNow);
+                    masksSampled++;
+                    if (cst.StateTimer == 75 || cst.StateTimer == 1)
+                        Log($"Z10 sample timer={cst.StateTimer}: stateY={cst.Y:F1} alt={cst.Altitude:F2} local={localNow:F2} bodyGlobalY={cbody.GlobalPosition.Y:F2} worldLine={worldNow:F2} oldUnscaled={cbody.GlobalPosition.Y + localNow:F2} clip={m.ClipMask.Count}px maxY={(m.ClipMask.Count == 0 ? -1 : m.ClipMask.MaxY)} noclip={m.NoClipMask.Count}px maxY={m.NoClipMask.MaxY}");
+                }
+            }
+            Check("real Z_10 rise all ticks 1..150 x four backups: StateRising => GraveRising, local=(121+alt)/.8, uniform == GlobalTransform*(0,local) == stateY+113, all four cleared to dancing at timer0",
+                firstFail.Length == 0 && ticksChecked == 150 && rising.Count == 4, firstFail.Length > 0 ? firstFail : $"ticksChecked={ticksChecked} backups={rising.Count}");
+            Check("real Z_10 pixel masks at spawn + representative rising timers: every clip frame equals the live noclip mask above the world line (none below); kept pixels identical (scale .8 GlobalTransform line)",
+                _fails == failsBefore && masksSampled > 1, $"masksSampled={masksSampled} timers=[150,{string.Join(",", sampleTimers.OrderByDescending(x => x))}] firstFail={(firstFail.Length > 0 ? firstFail : "none")}");
+            Check("real Z_10 rise end: all four State=DancingLeft, GraveRising false, altitude 0, clip shader/material cleared; clip local/line regression on scaled parent covered",
+                rising.All(r => r.State.State == BackupDancerComponent.StateDancingLeft && !r.State.GraveRising && Near(r.State.Altitude, 0f, 0.001f) && r.Body.ClipBottomLocal is null && !r.Body.ClipMaterialActive && ClipMaterials(r.Body).Count == 0),
+                string.Join(",", rising.Select(r => $"h{r.Handle}:state={r.State.State},rise={r.State.GraveRising},alt={r.State.Altitude:F2},clip={(r.Body.ClipBottomLocal.HasValue ? r.Body.ClipBottomLocal.Value.ToString("F2") : "null")}")));
+            Log($"Z10 summary: summonStep=+{summonStep} ticksChecked={ticksChecked} masksSampled={masksSampled} firstFail={(firstFail.Length > 0 ? firstFail : "none")}");
+        }
+        finally { await Free(b); }
+    }
+
     private static ZombieActor? GetViewFor(ActorSceneBridge bridge, int handle) => ActorNodeFor(bridge, handle) as ZombieActor;
 
     // ---------------------------------------------------------------- D: real 1-5 smoke
@@ -966,6 +1104,7 @@ public partial class R87ClipZ07Probe : Node
             if (_only == "all" || _only.Contains("clip")) await ScenarioClipControlled();
             if (_only == "all" || _only.Contains("particles")) await ScenarioParticles29();
             if (_only == "all" || _only.Contains("door")) await ScenarioFumeDoor29();
+            if (_only == "all" || _only.Contains("z10")) await ScenarioZ10Real29();
             if (_only == "all" || _only.Contains("smoke")) await ScenarioSmoke15();
             Log("DONE");
         }

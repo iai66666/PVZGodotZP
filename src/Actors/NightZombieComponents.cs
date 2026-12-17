@@ -488,7 +488,10 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
         if (actor.RelatedLeaderHandle != 0)
         {
             actor.State = StateRising;
-            actor.StateTimer = _spec.RiseTicks;
+            // r90: PHASE_DANCER_RISING is a rising state with its own clip (Zombie.cpp:6125-6128).
+            // Reuse the generic rising flag/clip plumbing, then apply the dancer data curve below
+            // (linear -200..0 over 150 ticks; BackupDancerComponent.PreTick owns the timer).
+            actor.BeginGraveRise(_spec.RiseTicks);
             actor.Altitude = _spec.RiseStartAltitude;
             actor.WalkBlocked = true;
         }
@@ -497,6 +500,7 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
             actor.State = StateDancingLeft;
             actor.StateTimer = 0;
             actor.Altitude = 0f;
+            actor.EndGraveRise();
         }
     }
 
@@ -517,6 +521,7 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
                 actor.State = StateDancingLeft;
                 actor.StateTimer = 0;
                 actor.Altitude = 0f;
+                actor.EndGraveRise();
             }
             actor.WalkBlocked = false;
             actor.WalkOverride = null;
@@ -540,6 +545,7 @@ public sealed class BackupDancerComponent : IPreTickActorComponent
             actor.Altitude = 0f;
             actor.State = StateDancingLeft;
             actor.StateTimer = 0;
+            actor.EndGraveRise();
             actor.Speed = _spec.MoveSpeed;
         }
 

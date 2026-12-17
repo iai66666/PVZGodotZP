@@ -1203,7 +1203,11 @@ public sealed class WalkerComponent : IActorComponent
         {
             actor.WalkDeltaX = 0f;
             actor.Y = context.Host.GetRowY(actor.Row);
-            if (actor.GraveRising)
+            // r90: a summoned Z_10 backup dancer also carries GraveRising while
+            // BackupDancerComponent.StateRising so the presentation can clip it, but original
+            // SummonBackupDancer sets SetAnimRate(0): its anim_walk stays frozen and must NOT run
+            // the generic grave-riser gait advance below.
+            if (actor.GraveRising && actor.Definition.BackupDancer is null)
             {
                 // Zombie::Update decrements mPhaseCounter and calls UpdateZombieRiseFromGrave,
                 // whose early return skips UpdateActions/UpdateWalking, but the same Update

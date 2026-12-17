@@ -129,6 +129,11 @@ public sealed class LevelMidlevelSnapshot
     /// <summary>r69: immutable Dave script/decision binding captured with the snapshot. Older
     /// payloads have no such property (null) and keep their legacy replay path.</summary>
     public LevelDaveResumeBinding? Dave { get; set; }
+    /// <summary>r90: seed-chooser picks already made before Let's Rock, in bank-slot order.
+    /// Captured only while Phase == Chooser and restored directly into the bank without replaying
+    /// the fly-to-bank flight. Older payloads omit this optional property and default to an empty
+    /// list (normal chooser with no picks, Start disabled).</summary>
+    public List<string> ChooserSelection { get; set; } = new();
 }
 
 public sealed partial class LevelRuntime
@@ -143,12 +148,17 @@ public sealed partial class LevelRuntime
     private bool _resumeRecording = true;
     private bool _replayingResume;
     private bool _deferResumeAudio;
+    private readonly List<string> _restoredChooserSelection = new();
 
     /// <summary>Audio requests stay silent from resume construction through the replay.</summary>
     private bool ResumeAudioSilent => _replayingResume || _deferResumeAudio;
 
     /// <summary>Number of recorded user actions (diagnostics/self-test).</summary>
     public int ResumeActionCount => _resumeActions.Count;
+    /// <summary>r90: chooser picks restored by a successful Chooser-phase snapshot replay.
+    /// LevelScene consumes this when it opens the chooser; cards are already banked and the
+    /// runtime's confirmed ChooserSelected stays empty until Let's Rock.</summary>
+    public IReadOnlyList<string> RestoredChooserSelection => _restoredChooserSelection;
 
     /// <summary>True only while a saved game is fast-forwarding through the deterministic stream.</summary>
     public bool IsReplayingResume => _replayingResume;
@@ -179,6 +189,7 @@ public sealed partial class LevelRuntime
             parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
             parsed.FoleyPending ??= new List<FoleyPendingRelease>();
             parsed.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
+            parsed.ChooserSelection ??= new List<string>();
             if (parsed.Dave != null)
             {
                 parsed.Dave.InitialVariantId ??= string.Empty;
@@ -226,6 +237,27 @@ public sealed partial class LevelRuntime
         snapshot.FoleyReleases ??= new List<FoleyReleaseEvent>();
         snapshot.FoleyPending ??= new List<FoleyPendingRelease>();
         snapshot.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
+        snapshot.ChooserSelection ??= new List<string>();
+        var chooserSelectionSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var seedId in snapshot.ChooserSelection)
+        {
+            if (string.IsNullOrWhiteSpace(seedId))
+            {
+                error = "resume chooser selection has an empty seed id";
+                return false;
+            }
+            if (!chooserSelectionSeen.Add(seedId))
+            {
+                error = $"resume chooser selection has duplicate seed '{seedId}'";
+                return false;
+            }
+        }
+        if (snapshot.ChooserSelection.Count > 0 &&
+            !string.Equals(snapshot.Phase, nameof(LevelPhase.Chooser), StringComparison.Ordinal))
+        {
+            error = $"resume chooser selection is only valid in Phase=Chooser (payload phase '{snapshot.Phase}')";
+            return false;
+        }
         if (snapshot.Dave is { } dave)
         {
             dave.InitialVariantId ??= string.Empty;
@@ -342,8 +374,11 @@ public sealed partial class LevelRuntime
 
     /// <summary>Captures the current mid-level state: Battle, or the seed-chooser freeze before the
     /// first battle tick (the chooser is a mid-level UI pause of the Intro cutscene; leaving from it
-    /// must save just like leaving from the board).</summary>
-    public bool TryCaptureMidlevelSnapshot(out LevelMidlevelSnapshot snapshot, out string error)
+    /// must save just like leaving from the board). The optional <paramref name="chooserSelection"/>
+    /// is the scene's ordered pending pick list while Phase == Chooser (r90); other phases store
+    /// an empty list.</summary>
+    public bool TryCaptureMidlevelSnapshot(out LevelMidlevelSnapshot snapshot, out string error,
+        IReadOnlyList<string>? chooserSelection = null)
     {
         snapshot = null!;
         error = string.Empty;
@@ -377,6 +412,9 @@ public sealed partial class LevelRuntime
             FoleyReleases = Audio.ExportFoleyReleases(),
             FoleyPending = Audio.ExportFoleyPendingReleases(),
             Dave = ExportDaveResumeBinding(),
+            ChooserSelection = Phase == LevelPhase.Chooser && chooserSelection != null
+                ? chooserSelection.ToList()
+                : new List<string>(),
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -393,6 +431,7 @@ public sealed partial class LevelRuntime
     public bool ReplayMidlevelSnapshot(LevelMidlevelSnapshot snapshot, out string error)
     {
         error = string.Empty;
+        _restoredChooserSelection.Clear();
         if (_replayingResume)
         {
             error = "already replaying a resume";
@@ -409,6 +448,23 @@ public sealed partial class LevelRuntime
         {
             error = $"resume seed mismatch: payload={snapshot.Seed} runtime={_seed}";
             return false;
+        }
+        if (snapshot.ChooserSelection.Count > 0)
+        {
+            if (snapshot.ChooserSelection.Count > ChooserRequiredCount)
+            {
+                error = $"resume chooser selection count {snapshot.ChooserSelection.Count} exceeds chooser required {ChooserRequiredCount}";
+                return false;
+            }
+            var chooserPool = new HashSet<string>(ChooserPoolSeedIds, StringComparer.OrdinalIgnoreCase);
+            foreach (var seedId in snapshot.ChooserSelection)
+            {
+                if (!chooserPool.Contains(seedId))
+                {
+                    error = $"resume chooser selection seed '{seedId}' is not in the chooser pool";
+                    return false;
+                }
+            }
         }
         if (snapshot.Dave is { } snapshotDave)
         {
@@ -633,6 +689,11 @@ public sealed partial class LevelRuntime
         }
         _deferResumeAudio = false;
         Audio.SetOutputSilent(false);
+        if (snapshot.Phase == nameof(LevelPhase.Chooser))
+        {
+            _restoredChooserSelection.Clear();
+            _restoredChooserSelection.AddRange(snapshot.ChooserSelection);
+        }
         if (_battleMusicStarted)
         {
             var music = Definition.Music;
@@ -640,7 +701,10 @@ public sealed partial class LevelRuntime
         }
         GD.Print($"LEVEL resume replay ok tick={Tick} timeline={TimelineTick} battle={BattleTick} " +
                  $"sun={_battleSun} plants={_plantsPlaced} wave={_waveIndex} selected={_selectedCard} " +
-                 $"actions={snapshot.Actions.Count} phase={Phase}");
+                 $"actions={snapshot.Actions.Count} phase={Phase}" +
+                 (_restoredChooserSelection.Count > 0
+                     ? $" chooserSelection=[{string.Join(",", _restoredChooserSelection)}]"
+                     : string.Empty));
         return true;
     }
 

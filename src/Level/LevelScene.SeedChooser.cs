@@ -135,10 +135,52 @@ public partial class LevelScene
         _chooserUiPhase = ChooserUiPhase.SlidingIn;
         _chooserAgeTicks = 0;
         _chooserTickAccumulator = 0;
+        if (_runtime.Phase == LevelPhase.Chooser && _runtime.RestoredChooserSelection.Count > 0)
+            RestoreChooserSelection(_runtime.RestoredChooserSelection);
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
                  $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked}");
+    }
+
+    /// <summary>r90: re-apply the picks saved with a Chooser-phase midlevel snapshot.
+    /// Selection order is already bank-slot order (pick appends, cancel removes and shifts in
+    /// lockstep); every saved card is placed straight into InBank at its final slot with zero
+    /// flight timers, so a resumed chooser never repeats the fly-to-bank animation and normal
+    /// pick / cancel / Let's Rock handling continues from the restored bank.</summary>
+    private void RestoreChooserSelection(IReadOnlyList<string> selection)
+    {
+        var required = RequiredChooserCount();
+        var slot = 0;
+        foreach (var seedId in selection)
+        {
+            if (slot >= required)
+                break;
+            ChooserSeed? match = null;
+            foreach (var seed in _chooserSeeds)
+            {
+                if (string.Equals(seed.SeedId, seedId, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = seed;
+                    break;
+                }
+            }
+            if (match == null || match.State != ChooserSeedState.InChooser)
+                continue;
+            var (bankX, bankY) = SeedChooserLayout.BankPosition(slot, required);
+            match.State = ChooserSeedState.InBank;
+            match.SeedIndexInBank = slot;
+            match.StartX = match.EndX = match.X = bankX;
+            match.StartY = match.EndY = match.Y = bankY;
+            match.TimeStartMotion = 0;
+            match.TimeEndMotion = 0;
+            _chooserSelection.Add(match.SeedId);
+            slot++;
+        }
+        _chooserSeedsInBank = _chooserSelection.Count;
+        _chooserSeedsInFlight = 0;
+        GD.Print($"LEVEL chooser RESTORE selection=[{string.Join(",", _chooserSelection)}] " +
+                 $"bank={_chooserSeedsInBank}/{required} start={ChooserStartEnabled}");
     }
 
     /// <summary>Advance the scene-local 100 Hz chooser clock (SeedChooserScreen::Update).</summary>

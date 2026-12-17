@@ -1189,7 +1189,9 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
         Sprite.SetAltitude(State.Altitude);
-        Sprite.SetGraveRiseClip(State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null);
+        // r90: original DrawReanim only clips during the rising phase itself (not Dying); an actor
+        // killed while rising also drops the clip so the death reanim is shown whole.
+        Sprite.SetGraveRiseClip(State.IsAlive && State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null);
         ApplyMindControlPose();
         ApplyChillColor();
         ApplyShieldArmPose();

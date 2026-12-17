@@ -766,6 +766,9 @@ public partial class ProfileDialogOverlay : Control
                     new Vector2(ScreenWidth, ScreenHeight));
                 _mousePosition = motion.Position - _dialogDrag.Offset;
                 UpdateHoverFromMouse();
+                // r89: the title hover state usually stays unchanged while dragging; the
+                // overlay draws itself in _Draw, so the drag offset must explicitly repaint.
+                QueueRedraw();
                 AcceptEvent();
                 return;
             }

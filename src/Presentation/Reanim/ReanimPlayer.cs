@@ -193,7 +193,10 @@ public partial class ReanimPlayer : Node2D
     }
 
     /// <summary>
-    /// r87: the shader works in canvas/world Y, so the uniform is the world line of the grave clip.
+    /// r87/r90: the shader works in canvas/world Y, so the uniform is the world line of the clip.
+    /// The line is the player-local point (0, ClipBottomLocal) mapped through this item's full
+    /// GlobalTransform: parent/ancestor Scale.Y (e.g. Z_10 ActorSprite Scale=.8), translation and
+    /// any rotation/skew are all included, so it matches the same MODEL_MATRIX used by the shader.
     /// Only the two shared clip materials hold it; the single-pass draw and every ordered track
     /// layer (normal + additive) reference one of them.
     /// </summary>
@@ -201,12 +204,14 @@ public partial class ReanimPlayer : Node2D
     {
         if (!_clipBottomLocal.HasValue || _clipMixMaterial is null || _clipAddMaterial is null)
             return;
-        var worldClipY = GlobalPosition.Y + _clipBottomLocal.Value;
+        // r90: GlobalPosition.Y alone ignored the parent scale: the rendered vertex Y is
+        // (MODEL_MATRIX * VERTEX).y, which is the local point transformed by GlobalTransform.
+        var worldClipY = (GlobalTransform * new Vector2(0f, _clipBottomLocal.Value)).Y;
         _clipMixMaterial.SetShaderParameter("clip_bottom", worldClipY);
         _clipAddMaterial.SetShaderParameter("clip_bottom", worldClipY);
     }
 
-    /// <summary>Re-upload the world-space clip line after this player's canvas position/altitude moved.</summary>
+    /// <summary>Re-upload the world-space clip line after this player's canvas/ancestor transform moved.</summary>
     public void RefreshClipWorldAnchor() => SetClipWorldUniform();
 
     /// <summary>Apply/remove the rising clip shader on the single-pass draw and every ordered track layer.</summary>

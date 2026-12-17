@@ -4771,7 +4771,7 @@ public partial class LevelScene : Control
         }
         try
         {
-            if (!_runtime.TryCaptureMidlevelSnapshot(out var snapshot, out var error))
+            if (!_runtime.TryCaptureMidlevelSnapshot(out var snapshot, out var error, _chooserSelection))
             {
                 GD.PushWarning($"LEVEL resume capture failed reason={reason}: {error}");
                 return false;
@@ -4781,7 +4781,8 @@ public partial class LevelScene : Control
             UserProfileStore.SaveMidlevelResume(profile, _definition.Id, payload);
             GD.Print($"LEVEL resume SAVED reason={reason} level={_definition.Id} tick={snapshot.TargetTick} " +
                      $"battle={snapshot.BattleTick} sun={snapshot.Sun} plants={snapshot.PlantsPlaced} " +
-                     $"actions={snapshot.Actions.Count} bytes={payload.Length}");
+                     $"actions={snapshot.Actions.Count} chooser=[{string.Join(",", snapshot.ChooserSelection)}] " +
+                     $"bytes={payload.Length}");
             return true;
         }
         catch (Exception exception)
@@ -4961,8 +4962,11 @@ public partial class LevelScene : Control
     public override void _Notification(int what)
     {
         if (what == (int)NotificationWMCloseRequest && !_selfTest && !_notMigrated &&
-            _runtime != null && _runtime.Phase == LevelPhase.Battle && !_resumePrompt)
+            _runtime != null && (_runtime.Phase == LevelPhase.Battle || _runtime.Phase == LevelPhase.Chooser) &&
+            !_resumePrompt)
         {
+            // r89: chooser-phase snapshots are saveable (r85); WM_CLOSE must use the
+            // same phase set as pause -> Leave Game, otherwise closing at chooser loses it.
             SaveCurrentLevelResume("app-close");
         }
     }

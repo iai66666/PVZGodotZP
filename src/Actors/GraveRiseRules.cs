@@ -41,4 +41,22 @@ public static class GraveRiseRules
 
     public static float ClipBottomLocal(float altitude, int phaseCounter) =>
         ClipBottomLocalBase - ClipHeight(altitude, phaseCounter);
+
+    /// <summary>
+    /// r90 original PHASE_DANCER_RISING (PvZ-Portable Zombie.cpp:6125-6128): mBodyY = -mAltitude
+    /// and mClipHeight = -mAltitude; unlike PHASE_RISING_FROM_GRAVE there is no +min(phaseCounter,40)
+    /// cap. The original DrawReanim clip rect is in screen coordinates while the dancer reanim is
+    /// drawn with OverrideScale(mScaleZombie). This project's shader maps the local clip line with
+    /// the same GlobalTransform as the vertices, so the local bottom that reproduces the original
+    /// unscaled screen line is (121 - clipHeight) / parentScaleY.
+    /// scaleY=1: simply 121+altitude. Z_10 scale .8: (121+altitude)/.8 -> the world clip line stays
+    /// fixed at (body root + visualRootOffsetY) + 113 for every rising altitude.
+    /// </summary>
+    public static float DancerClipHeight(float altitude) => -altitude;
+
+    public static float DancerClipBottomLocal(float altitude, float scaleY = 1f)
+    {
+        var scale = MathF.Abs(scaleY) > 0.0001f ? MathF.Abs(scaleY) : 1f;
+        return (ClipBottomLocalBase - DancerClipHeight(altitude)) / scale;
+    }
 }
