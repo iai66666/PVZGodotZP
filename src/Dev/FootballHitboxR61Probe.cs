@@ -106,10 +106,21 @@ public partial class FootballHitboxR61Probe : Node
             {
                 rt.ConfirmChooser(picks);
                 chosen = true;
+                continue;
+            }
+            // r67: first-run 1-5 begins with the original Dave shovel tutorial (dialogue/
+            // tutorial freeze). This combat hitbox probe consumes it through the documented
+            // probe helper, then continues the real post-tutorial battle (timeline 9050).
+            if (rt.Phase == LevelPhase.Intro && rt.DaveTimelineFrozen)
+            {
+                rt.DevSkipDaveToIdle();
+                continue;
             }
             rt.Step();
         }
         if (rt.Phase != LevelPhase.Battle) throw new Exception("did not reach battle: " + rt.Phase);
+        if (levelId == "1-5" && (rt.DaveShiftTicks != 2500 || rt.DaveTutorialState != 18 || rt.BattleStartTick != 9050))
+            throw new Exception($"1-5 did not complete Dave tutorial timeline: shift={rt.DaveShiftTicks} tutorial={rt.DaveTutorialState} battleStart={rt.BattleStartTick}");
         SetField(rt, "_waveCountdown", 10_000_000);
         SetField(rt, "_zombieHealthToNextWave", -1);
         SetField(rt, "_hugeWaveCountdown", 0);

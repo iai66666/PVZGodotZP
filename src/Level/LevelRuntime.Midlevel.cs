@@ -27,6 +27,60 @@ public sealed class LevelResumeAction
 }
 
 /// <summary>
+/// r69: immutable Dave binding stored in a mid-level snapshot. The initial half is the exact
+/// decision state InitializeDave saw when the captured run started (profile conditions, the
+/// selected variant id and the resulting timeline shift). The captured half records the
+/// script/tutorial state when the snapshot was taken. Replay constructs its fresh runtime with
+/// this binding so the original script is restored by identity instead of being re-selected
+/// from a profile that the live run's YES charge / NO decline (or later progress) has changed.
+/// Null for snapshots predating r69 and for levels without an active Dave script.
+/// </summary>
+public sealed class LevelDaveResumeBinding
+{
+    public bool ProfileAvailable { get; set; }
+    public bool AdventureFinished { get; set; }
+    public int InitialCoins { get; set; }
+    public int InitialPurchases { get; set; }
+    public int InitialDeclines { get; set; }
+    public string InitialVariantId { get; set; } = string.Empty;
+    public int InitialShiftTicks { get; set; }
+
+    public string CapturedVariantId { get; set; } = string.Empty;
+    public string CapturedEvent { get; set; } = string.Empty;
+    public int CapturedTutorialState { get; set; }
+    public int CapturedCoins { get; set; }
+    public int CapturedPurchases { get; set; }
+    public int CapturedDeclines { get; set; }
+
+    public LevelDaveResumeBinding Clone() => new()
+    {
+        ProfileAvailable = ProfileAvailable,
+        AdventureFinished = AdventureFinished,
+        InitialCoins = InitialCoins,
+        InitialPurchases = InitialPurchases,
+        InitialDeclines = InitialDeclines,
+        InitialVariantId = InitialVariantId,
+        InitialShiftTicks = InitialShiftTicks,
+        CapturedVariantId = CapturedVariantId,
+        CapturedEvent = CapturedEvent,
+        CapturedTutorialState = CapturedTutorialState,
+        CapturedCoins = CapturedCoins,
+        CapturedPurchases = CapturedPurchases,
+        CapturedDeclines = CapturedDeclines,
+    };
+
+    /// <summary>True when this runtime's starting decision is the one stored in the snapshot.</summary>
+    public bool InitialMatches(LevelDaveResumeBinding other) =>
+        ProfileAvailable == other.ProfileAvailable &&
+        AdventureFinished == other.AdventureFinished &&
+        InitialCoins == other.InitialCoins &&
+        InitialPurchases == other.InitialPurchases &&
+        InitialDeclines == other.InitialDeclines &&
+        string.Equals(InitialVariantId, other.InitialVariantId, StringComparison.Ordinal) &&
+        InitialShiftTicks == other.InitialShiftTicks;
+}
+
+/// <summary>
 /// The information kept in the profile's single mid-level resume slot. The original
 /// 1.0.0.1051 saved the whole Board; this runtime is deterministic for a seed plus the
 /// player's click stream, so the snapshot stores that click stream and the matching
@@ -72,6 +126,9 @@ public sealed class LevelMidlevelSnapshot
     /// 0 for legacy snapshots (r47/r48/r49); FinishFoleyReplay then uses the tick-implied
     /// migration estimate with no elapsed wall-time advance.</summary>
     public long FoleyCapturedUnixMsec { get; set; }
+    /// <summary>r69: immutable Dave script/decision binding captured with the snapshot. Older
+    /// payloads have no such property (null) and keep their legacy replay path.</summary>
+    public LevelDaveResumeBinding? Dave { get; set; }
 }
 
 public sealed partial class LevelRuntime
@@ -122,6 +179,12 @@ public sealed partial class LevelRuntime
             parsed.FoleyReleases ??= new List<FoleyReleaseEvent>();
             parsed.FoleyPending ??= new List<FoleyPendingRelease>();
             parsed.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
+            if (parsed.Dave != null)
+            {
+                parsed.Dave.InitialVariantId ??= string.Empty;
+                parsed.Dave.CapturedVariantId ??= string.Empty;
+                parsed.Dave.CapturedEvent ??= string.Empty;
+            }
             if (!ValidateSnapshot(parsed, out error))
                 return false;
             snapshot = parsed;
@@ -163,6 +226,30 @@ public sealed partial class LevelRuntime
         snapshot.FoleyReleases ??= new List<FoleyReleaseEvent>();
         snapshot.FoleyPending ??= new List<FoleyPendingRelease>();
         snapshot.FoleyLiveVoices ??= new List<FoleyLiveVoice>();
+        if (snapshot.Dave is { } dave)
+        {
+            dave.InitialVariantId ??= string.Empty;
+            dave.CapturedVariantId ??= string.Empty;
+            dave.CapturedEvent ??= string.Empty;
+            if (!dave.ProfileAvailable || string.IsNullOrWhiteSpace(dave.InitialVariantId) ||
+                string.IsNullOrWhiteSpace(dave.CapturedVariantId))
+            {
+                error = "resume Dave binding is missing its initial/captured script";
+                return false;
+            }
+            if (dave.InitialShiftTicks != DaveTimeShiftTicks)
+            {
+                error = $"resume Dave binding has invalid shift {dave.InitialShiftTicks}";
+                return false;
+            }
+            if (dave.InitialCoins < 0 || dave.InitialPurchases < 0 || dave.InitialDeclines < 0 ||
+                dave.CapturedCoins < 0 || dave.CapturedPurchases < 0 || dave.CapturedDeclines < 0 ||
+                dave.CapturedTutorialState < 0)
+            {
+                error = "resume Dave binding has a negative counter/state";
+                return false;
+            }
+        }
         var lastTick = -1;
         if (snapshot.FoleyCapturedUnixMsec < 0)
         {
@@ -287,6 +374,7 @@ public sealed partial class LevelRuntime
             Actions = _resumeActions.Select(action => action.Clone()).ToList(),
             FoleyReleases = Audio.ExportFoleyReleases(),
             FoleyPending = Audio.ExportFoleyPendingReleases(),
+            Dave = ExportDaveResumeBinding(),
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -319,6 +407,24 @@ public sealed partial class LevelRuntime
         {
             error = $"resume seed mismatch: payload={snapshot.Seed} runtime={_seed}";
             return false;
+        }
+        if (snapshot.Dave is { } snapshotDave)
+        {
+            if (_daveResumeBindingError.Length > 0)
+            {
+                error = "resume Dave binding is invalid for this runtime: " + _daveResumeBindingError;
+                return false;
+            }
+            if (_daveInitialBinding == null || !_daveInitialBinding.InitialMatches(snapshotDave))
+            {
+                error = "resume Dave binding mismatch: snapshot initialVariant='" + snapshotDave.InitialVariantId +
+                        "' shift=" + snapshotDave.InitialShiftTicks + " profileFirst=" + (!snapshotDave.AdventureFinished ? 1 : 0) +
+                        " purchases=" + snapshotDave.InitialPurchases + " coins=" + snapshotDave.InitialCoins +
+                        " declines=" + snapshotDave.InitialDeclines + ", runtime initialVariant='" +
+                        (_daveInitialBinding?.InitialVariantId ?? "<none>") + "' shift=" + (_daveInitialBinding?.InitialShiftTicks ?? 0) +
+                        "; construct the replay runtime with snapshot.Dave";
+                return false;
+            }
         }
         if (Tick != 0 || _battleMusicStarted || _previewRemoved)
         {
@@ -363,9 +469,81 @@ public sealed partial class LevelRuntime
             }
             var guard = 0;
             var maxSteps = snapshot.TargetTick + 8;
+            // r69: a captured first-adventure shovel tutorial contains the live pick/dig/cancel
+            // actions. Replay them at their recorded ticks (with Step supplying the frozen wait
+            // ticks) instead of letting DevSkip auto-clear the tutorial before those actions run.
+            // Applies to old payloads too (they also carry the recorded tutorial actions): this
+            // makes legacy 1-5 snapshots resume instead of rejecting 'shovel' at its action tick.
+            var replayShovelTutorial =
+                snapshot.Actions.Any(action => (action.Kind == "shovel" || action.Kind == "dig") &&
+                    action.AtTick < snapshot.TargetTick - snapshot.BattleTick);
             while (Tick < snapshot.TargetTick)
             {
                 Step();
+                // r68: a fresh snapshot replay has the profile snapshot again, so r67 Dave
+                // scripts re-enter at tick 2750 and freeze Intro even though the captured
+                // run had already finished the tutorial/modal. Resume is silent and must not
+                // write the profile or fire upgrade/persistence callbacks: consume the pending
+                // original Dave script with the replay-only local helper (tutorial completion,
+                // local upsell decline, no repeat charge/reward), exactly like probes do after
+                // reaching the freeze. Shared board RNG/timeline are advanced only by Step.
+                if (Phase == LevelPhase.Intro && DaveTimelineFrozen)
+                {
+                    if (replayShovelTutorial && DaveShovelTutorialActive)
+                    {
+                        // r69: tutorial is active and recorded shovel/dig/cancel actions have not
+                        // all run yet (or the live run waited between them): Step supplied one
+                        // frozen tick; ApplyResumeActions below executes any action due at Tick.
+                        // Do not auto-complete and do not move the wait budget yet.
+                    }
+                    else
+                    {
+                        var beforeSkipTick = Tick;
+                        // r69: when recorded tutorial actions exist, stop DevSkip at the active
+                        // tutorial and hand it to those actions; without them keep r68's
+                        // auto-complete behaviour (probe-generated snapshots have no actions).
+                        DevSkipDaveToIdle(completeShovelTutorial: !replayShovelTutorial);
+                        if (replayShovelTutorial && DaveShovelTutorialActive)
+                        {
+                            // The tutorial just began (state 15..17). Its recorded actions will
+                            // drive it; wait alignment happens after the final dialogue skip.
+                        }
+                        else
+                        {
+                            replayShovelTutorial = false;
+                            // r69: DevSkip consumes an upsell locally without firing DaveUpgradeAnswered,
+                            // so the live YES charge / NO decline was not re-executed (and must not be:
+                            // the scene already persisted it). A live answer did change Dave's local
+                            // counters and therefore BankSlotCount/DaveOffer*/token conditions; adopt
+                            // only the captured local result so the resumed runtime behaves like the
+                            // captured run. No wallet, profile, event or RNG is touched here.
+                            if (snapshot.Dave is { } replayDave)
+                            {
+                                _daveCoins = replayDave.CapturedCoins;
+                                _davePurchases = replayDave.CapturedPurchases;
+                                _daveDeclines = replayDave.CapturedDeclines;
+                            }
+                            // A real player may have spent extra frozen Intro ticks reading dialogue or
+                            // shovelling. Tick still advances during those waits (100 Hz wall-clock),
+                            // and the snapshot knows the Battle start global tick as TargetTick-BattleTick.
+                            // Align that wait budget in place before resuming normal Step progression so
+                            // action AtTick values and all later hammer/replay timing stay aligned.
+                            if (snapshot.Phase == nameof(LevelPhase.Battle) && snapshot.BattleTick >= 0)
+                            {
+                                var expectedBattleStartTick = snapshot.TargetTick - snapshot.BattleTick;
+                                var remainingSteps = ReplayStepsToBattleAfterDaveSkip();
+                                var waitTicks = expectedBattleStartTick - (Tick + remainingSteps);
+                                if (waitTicks > 0)
+                                {
+                                    for (var w = 0; w < waitTicks; w++)
+                                        ReplayFrozenDaveIntroWaitTick();
+                                    GD.Print($"LEVEL resume replay Dave skip tick={beforeSkipTick}->{Tick} wait={waitTicks} remaining={remainingSteps} " +
+                                             $"expectedBattleStart={expectedBattleStartTick}");
+                                }
+                            }
+                        }
+                    }
+                }
                 if (!ApplyResumeActions(buckets, Tick, out failure))
                 {
                     error = $"resume action failed at tick {Tick}: {failure}";
@@ -404,6 +582,15 @@ public sealed partial class LevelRuntime
                         $"diamonds={_diamondsCollected}/{snapshot.DiamondsCollected} drops={_coinDropMoneyCount}/{snapshot.CoinDropMoneyCount} " +
                         $"sunBursts={_coinDropSunBurstCount}/{snapshot.CoinDropSunBurstCount} firstCoin={_droppedFirstCoin}/{snapshot.DroppedFirstCoin}";
                 return false;
+            }
+            if (snapshot.Dave is { } daveCheck)
+            {
+                var daveMismatch = DescribeDaveReplayMismatch(daveCheck);
+                if (daveMismatch.Length > 0)
+                {
+                    error = "resume replay Dave state mismatch: " + daveMismatch;
+                    return false;
+                }
             }
             // r51 / R50A-01: pass the saved pause-boundary semantics and capture timestamp through.
             // AudioDirector.FinishFoleyReplay keeps the recorded PauseCandidateAtCapture when the
@@ -451,6 +638,36 @@ public sealed partial class LevelRuntime
                  $"sun={_battleSun} plants={_plantsPlaced} wave={_waveIndex} selected={_selectedCard} " +
                  $"actions={snapshot.Actions.Count} phase={Phase}");
         return true;
+    }
+
+    /// <summary>r68: Steps still needed from the post-Dave-skip Intro to Battle, with no further waits.</summary>
+    private int ReplayStepsToBattleAfterDaveSkip()
+    {
+        if (Phase != LevelPhase.Intro)
+            return 0;
+        if (_daveScriptActiveAtStart && Definition.Dave is { NonScrollingCutscene: true } && TimelineTick <= 4000)
+        {
+            var toEarlyLeave = Math.Max(0, (4000 - TimelineTick) / 10);
+            var afterJump = Math.Max(0, (BattleStartTick - IntroEndTick) / 10);
+            return toEarlyLeave + afterJump;
+        }
+        return Math.Max(0, (BattleStartTick - TimelineTick) / 10);
+    }
+
+    /// <summary>
+    /// r68: one silent Intro Step without cutscene-time advance, used only by resume replay to
+    /// reproduce extra frozen ticks a player spent in Dave dialogue/tutorial. Dave was locally
+    /// consumed already (pending start cleared, phase Off), so dialogue cannot re-open.
+    /// </summary>
+    private void ReplayFrozenDaveIntroWaitTick()
+    {
+        Tick++;
+        Bridge.Tick(Tick);
+        AdvanceMowers();
+        DaveOnIntroStep();
+        AdvanceAudioTimeline();
+        if (Phase == LevelPhase.Intro)
+            AdvanceGraveTimelineTick();
     }
 
     private bool ApplyResumeActions(Dictionary<int, Queue<LevelResumeAction>> buckets, int tick, out string error)

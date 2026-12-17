@@ -98,7 +98,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         SeedChooserPolicyKind? chooserPolicy = null,
         int walletCoins = 0,
         int purchases = 0,
-        long coinsEarnedTotal = 0)
+        long coinsEarnedTotal = 0,
+        LevelDaveResumeBinding? daveResume = null)
     {
         _deferResumeAudio = deferStartupAudio;
         Data = data;
@@ -142,8 +143,22 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // 不再读取静态 chooser.enabled。未提供存档快照时保留原静态 seedBank 回退（Core 测试用）。
         if (UsesSeedChooser)
         {
-            _chooserDecision = chooserProfile != null
-                ? SeedChooserPolicy.Evaluate(data, definition, chooserProfile, chooserPolicy)
+            // r70: keep an owned copy of the profile inputs so a live Dave YES that is
+            // persisted mid-intro can re-evaluate the same chooser gate immediately.
+            _chooserPolicyOverride = chooserPolicy;
+            _chooserProfileSnapshot = chooserProfile == null
+                ? null
+                : new SeedChooserProfile
+                {
+                    Unlocks = chooserProfile.Unlocks.ToArray(),
+                    AdventureFinished = chooserProfile.AdventureFinished,
+                    Purchases = chooserProfile.Purchases,
+                    Level = chooserProfile.Level,
+                    Coins = chooserProfile.Coins,
+                    DidntPurchasePacketUpgrade = chooserProfile.DidntPurchasePacketUpgrade,
+                };
+            _chooserDecision = _chooserProfileSnapshot != null
+                ? SeedChooserPolicy.Evaluate(data, definition, _chooserProfileSnapshot, chooserPolicy)
                 : SeedChooserPolicy.LegacyDecision(data, definition, plan);
             _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
                 ? _chooserDecision.AutoSeeds
@@ -174,7 +189,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r67: select the Dave variant from the live profile snapshot BEFORE timeline-derived
         // fields are computed; an active script shifts every cutscene boundary by mCrazyDaveTime
         // (2500) exactly like CutScene::AnimateBoard (base + aShift).
-        InitializeDave(chooserProfile, playerName);
+        InitializeDave(chooserProfile, playerName, daveResume);
 
         var intro = definition.Intro;
         _cameraTrack = intro?.Camera.Keyframes is { Count: > 0 } keyframes
@@ -289,8 +304,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public IReadOnlyList<string> ChooserSelected => _chooserSelected;
 
     private readonly List<string> _chooserSelected = new();
-    private readonly SeedChooserDecision? _chooserDecision;
-    private readonly IReadOnlyList<string> _autoCardSeedIds;
+    // r70: refreshed in place by SyncPersistedProfileAfterDaveAnswer (same-run tier purchase).
+    private SeedChooserDecision? _chooserDecision;
+    private IReadOnlyList<string> _autoCardSeedIds;
+    private SeedChooserProfile? _chooserProfileSnapshot;
+    private SeedChooserPolicyKind? _chooserPolicyOverride;
     private readonly List<BattleCardState> _battleCards = new();
     private readonly List<SunToken> _suns = new();
     private readonly List<BattleProjectile> _projectiles = new();

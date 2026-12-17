@@ -101,6 +101,14 @@ public partial class R66CoinsProbe : Node
                 rt.ConfirmChooser(picks);
                 confirmed = true;
             }
+            // r67: 2-5 (whack tutorial 401..406) and first-run 2-1 (201..207) freeze the
+            // cutscene on Dave dialogue. Consume the pending tutorial through the documented
+            // dev fast-forward, then keep driving the real runtime/chooser to Battle.
+            if (rt.Phase == LevelPhase.Intro && rt.DaveTimelineFrozen)
+            {
+                rt.DevSkipDaveToIdle();
+                continue;
+            }
             rt.Step();
         }
         if (guard >= 60000) throw new Exception("never reached Battle for " + levelId + " phase=" + rt.Phase);
@@ -495,6 +503,10 @@ public partial class R66CoinsProbe : Node
         var (wlv, wrt, _) = await NewBattle(whackProfile, "2-5");
         try
         {
+            Check("2-5 Dave whack tutorial finished through documented probe skip; battle is on the shifted 9050 timeline",
+                wrt.WhackAZombieActive && wrt.DaveShiftTicks == 2500 && wrt.DaveVariantId == "whack-any-round" &&
+                wrt.DaveTutorialState == 0 && !wrt.ReadySetPlantEnabled && wrt.BattleStartTick == 9050 && wrt.TimelineTick == 9050,
+                $"active={wrt.WhackAZombieActive} variant={wrt.DaveVariantId} shift={wrt.DaveShiftTicks} tutorial={wrt.DaveTutorialState} battleStart={wrt.BattleStartTick} timeline={wrt.TimelineTick}");
             var catalog = ActorCatalog.LoadEmbedded();
             var actor = SyntheticZombie(catalog, SimCombat.ZombieNormal, 920001);
             var sunsBefore = wrt.Suns.Count;
@@ -530,6 +542,10 @@ public partial class R66CoinsProbe : Node
         var (lv21, rt21, _) = await NewBattle(p21, "2-1");
         try
         {
+            Check("2-1 Dave first-201 tutorial finished through documented probe skip; battle is at shifted 11880",
+                rt21.DaveShiftTicks == 2500 && rt21.DaveVariantId == "first-201" && rt21.BattleStartTick == 11880 &&
+                rt21.Phase == LevelPhase.Battle && rt21.TimelineTick == 11880 && rt21.GraveCount == 4,
+                $"variant={rt21.DaveVariantId} shift={rt21.DaveShiftTicks} battleStart={rt21.BattleStartTick} timeline={rt21.TimelineTick} phase={rt21.Phase} graves={rt21.GraveCount}");
             var catalog = ActorCatalog.LoadEmbedded();
             var normal = SyntheticZombie(catalog, SimCombat.ZombieNormal, 930001);
             SetField(rt21, "_waveIndex", 6); // original mCurrentWave > 5 without any level-id branch

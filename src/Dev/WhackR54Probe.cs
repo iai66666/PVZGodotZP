@@ -198,6 +198,9 @@ public partial class WhackR54Probe : Node
         {
             var cfg = runtime.WhackAZombieActive ? runtime.Plan.WhackAZombie! : throw new InvalidOperationException("2-5 not whack-active");
             Check("2-5 boot LevelScene creates runtime", runtime.Phase == LevelPhase.Intro && runtime.TimelineTick == 0, $"phase={runtime.Phase} timeline={runtime.TimelineTick}");
+            Check("2-5 Dave whack tutorial active at intro start", runtime.DaveAvailable && runtime.DaveVariantId == "whack-any-round" &&
+                runtime.DaveShiftTicks == 2500 && runtime.IntroEndTick == 8500 && runtime.BattleStartTick == 9050 && !runtime.ReadySetPlantEnabled,
+                $"available={runtime.DaveAvailable} variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} introEnd={runtime.IntroEndTick} battle={runtime.BattleStartTick} ready={runtime.ReadySetPlantEnabled}");
             Check("2-5 runtime mode flags", runtime.WhackAZombieActive && !runtime.UsesSkySun && !runtime.UsesSeedChooser && runtime.AutoCardSeedIds.Count == 3,
                 $"active={runtime.WhackAZombieActive} sky={runtime.UsesSkySun} chooser={runtime.UsesSeedChooser} auto=[{string.Join(",", runtime.AutoCardSeedIds)}]");
             Check("2-5 no normal wave plan consumed", runtime.WaveZombiePlan.Count == 0, $"wavePlan={runtime.WaveZombiePlan.Count}");
@@ -209,12 +212,18 @@ public partial class WhackR54Probe : Node
             Check("2-5 exactly one special grave picked", graves.Count(g => g.IsSpecial) == 1, $"special={graves.Count(g => g.IsSpecial)}");
             Check("2-5 graves not yet enabled during intro", !runtime.GravesEnabled, $"enabled={runtime.GravesEnabled}");
 
-            // Real timeline: Intro (camera to 6000 + mower 550) -> Battle directly, no chooser/ready.
+            // r67 original 2-5 timeline: Dave 401..406 (405 shows hammer prop / bowling stripe,
+            // 406 enables graves) -> leave -> non-scrolling jump -> mower -> Battle at 9050.
+            // SeekTo is the documented probe fast-forward and walks those dialogue steps.
             var guard = 0;
+            if (runtime.Phase == LevelPhase.Intro) runtime.SeekTo(runtime.BattleStartTick);
             while (runtime.Phase != LevelPhase.Battle && guard++ < 30000)
                 runtime.Step();
-            Check("2-5 intro routes straight to Battle without chooser", runtime.Phase == LevelPhase.Battle && runtime.BattleStartTick == 6550 && guard == 655,
-                $"phase={runtime.Phase} battleStart={runtime.BattleStartTick} steps={guard}");
+            Check("2-5 Dave intro routes straight to Battle without chooser on the shifted timeline",
+                runtime.Phase == LevelPhase.Battle && runtime.BattleStartTick == 9050 && runtime.IntroEndTick == 8500 &&
+                runtime.TimelineTick == 9050 && runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "whack-any-round" &&
+                !runtime.ReadySetPlantEnabled && runtime.DaveTutorialState == 0,
+                $"phase={runtime.Phase} battleStart={runtime.BattleStartTick} introEnd={runtime.IntroEndTick} timeline={runtime.TimelineTick} extraSteps={guard} variant={runtime.DaveVariantId} ready={runtime.ReadySetPlantEnabled} tutorial={runtime.DaveTutorialState}");
             Check("2-5 battle starts with 3 fixed cards and 0 sun", runtime.BattleCards.Count == 3 && runtime.Sun == 0 &&
                 string.Join(",", runtime.BattleCards.Select(card => card.SeedId)) == "POTATO_MINE,GRAVE_BUSTER,CHERRY_BOMB" &&
                 string.Join(",", runtime.BattleCards.Select(card => card.Cost)) == "25,75,150",
@@ -547,7 +556,9 @@ public partial class WhackR54Probe : Node
         var (level, runtime, audio) = await BootAsync("2-5", 15);
         try
         {
-            runtime.SkipToBattle();
+            if (runtime.Phase == LevelPhase.Intro) runtime.SeekTo(runtime.BattleStartTick);
+            var visualGuard = 0;
+            while (runtime.Phase != LevelPhase.Battle && visualGuard++ < 30000) runtime.Step();
             SetField(level, "_demoPointer", (Vector2?)new Vector2(690, 500));
             await NextFrames(4);
             await CaptureAsync(level, "whack25_00_battle_start.png");

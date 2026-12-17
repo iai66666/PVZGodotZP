@@ -141,9 +141,18 @@ public partial class GraveRiseR65Probe : Node
             {
                 var need = Math.Max(1, runtime.ChooserRequiredCount);
                 runtime.ConfirmChooser(runtime.ChooserPoolSeedIds.Take(need).ToList());
+                continue;
             }
             if (runtime.Phase is LevelPhase.Won or LevelPhase.Lost)
                 break;
+            // r67: 2-1/2-2 Dave first-run dialogue and 2-5 whack 401..406 freeze the intro.
+            // Consume the pending Dave script via the documented dev helper, then drive the
+            // real shifted timeline (2500ms added before the mower/graves/Ready/Battle).
+            if (runtime.Phase == LevelPhase.Intro && runtime.DaveTimelineFrozen)
+            {
+                runtime.DevSkipDaveToIdle();
+                continue;
+            }
             runtime.Step();
         }
         return guard;
@@ -257,8 +266,9 @@ public partial class GraveRiseR65Probe : Node
             var steps = AdvanceToBattle(runtime);
             Check("2-1 real LevelScene reaches Battle (Night, non-whack, 10 waves)",
                 runtime.Phase == LevelPhase.Battle && runtime.Layout.Terrain == TerrainKind.Night &&
-                !runtime.WhackAZombieActive && runtime.WaveCount == 10 && steps > 0,
-                $"phase={runtime.Phase} terrain={runtime.Layout.Terrain} waves={runtime.WaveCount} steps={steps} battleTick={runtime.BattleTick}");
+                !runtime.WhackAZombieActive && runtime.WaveCount == 10 && steps > 0 &&
+                runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "first-201" && runtime.BattleStartTick == 11880,
+                $"phase={runtime.Phase} terrain={runtime.Layout.Terrain} waves={runtime.WaveCount} steps={steps} battleTick={runtime.BattleTick} variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} battleStart={runtime.BattleStartTick}");
             Check("2-1 has 4 live fully-risen gravestones at Battle (counter>=100)",
                 runtime.GraveCount == 4 && runtime.Graves.Where(g => g.IsAlive).All(g => g.Counter >= 100),
                 string.Join(";", runtime.Graves.Select(g => $"({g.Column},{g.Row})c={g.Counter}")));
@@ -446,9 +456,10 @@ public partial class GraveRiseR65Probe : Node
         try
         {
             AdvanceToBattle(runtime);
-            Check("2-2 real battle: 20 waves, flags at 9 and 19", runtime.Phase == LevelPhase.Battle && runtime.WaveCount == 20 &&
-                runtime.Plan.Waves.IsFlagWave(9) && runtime.Plan.Waves.IsFlagWave(19) && Enumerable.Range(0, 20).Where(i => runtime.Plan.Waves.IsFlagWave(i)).SequenceEqual(new[] { 9, 19 }),
-                $"phase={runtime.Phase} waves={runtime.WaveCount} flags=[{string.Join(",", Enumerable.Range(0, runtime.WaveCount).Where(i => runtime.Plan.Waves.IsFlagWave(i)))}]");
+            Check("2-2 real battle: 20 waves, flags at 9 and 19, Dave first-1401 shifted timeline", runtime.Phase == LevelPhase.Battle && runtime.WaveCount == 20 &&
+                runtime.Plan.Waves.IsFlagWave(9) && runtime.Plan.Waves.IsFlagWave(19) && Enumerable.Range(0, 20).Where(i => runtime.Plan.Waves.IsFlagWave(i)).SequenceEqual(new[] { 9, 19 }) &&
+                runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "first-1401" && runtime.BattleStartTick == 11880,
+                $"phase={runtime.Phase} waves={runtime.WaveCount} flags=[{string.Join(",", Enumerable.Range(0, runtime.WaveCount).Where(i => runtime.Plan.Waves.IsFlagWave(i)))}] variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} battleStart={runtime.BattleStartTick}");
             Check("2-2 4 fully risen graves before phase checks", runtime.GraveCount == 4 && runtime.Graves.Where(g => g.IsAlive).All(g => g.Counter >= 100),
                 string.Join(";", runtime.Graves.Select(g => $"({g.Column},{g.Row})c={g.Counter}")));
             SetField(runtime, "_hugeWaveCountdown", 0);
@@ -501,8 +512,9 @@ public partial class GraveRiseR65Probe : Node
             var steps = AdvanceToBattle(runtime);
             Check("2-5 real LevelScene reaches Whack Battle (8 waves, 9 graves, fixed cards, 0 sun)",
                 runtime.Phase == LevelPhase.Battle && runtime.WhackAZombieActive && runtime.Plan.MinigameMode == "whack_a_zombie" &&
-                runtime.WaveCount == 8 && runtime.GraveCount == 9 && runtime.AutoCardSeedIds.Count == 3 && runtime.Sun == 0 && steps > 0,
-                $"phase={runtime.Phase} active={runtime.WhackAZombieActive} waves={runtime.WaveCount} graves={runtime.GraveCount} cards={runtime.AutoCardSeedIds.Count} sun={runtime.Sun} steps={steps}");
+                runtime.WaveCount == 8 && runtime.GraveCount == 9 && runtime.AutoCardSeedIds.Count == 3 && runtime.Sun == 0 && steps > 0 &&
+                runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "whack-any-round" && runtime.BattleStartTick == 9050 && runtime.DaveTutorialState == 0,
+                $"phase={runtime.Phase} active={runtime.WhackAZombieActive} waves={runtime.WaveCount} graves={runtime.GraveCount} cards={runtime.AutoCardSeedIds.Count} sun={runtime.Sun} steps={steps} variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} battleStart={runtime.BattleStartTick} tutorial={runtime.DaveTutorialState}");
             var scene = (ActorSceneBridge)runtime.Bridge;
             var combat = (IActorCombatBridge)runtime.Bridge;
             await CaptureAsync(level, "whack25_00_battle_start.png");

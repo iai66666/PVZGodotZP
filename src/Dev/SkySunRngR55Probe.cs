@@ -178,6 +178,14 @@ public partial class SkySunRngR55Probe : Node
             {
                 if (rt.Phase == LevelPhase.Chooser)
                     throw new InvalidOperationException($"unexpected chooser for {levelId}");
+                // r67: first-run 1-5 freezes Intro on Dave dialogue/shovel tutorial. The
+                // documented dev helper only advances the private Dave script; it must not
+                // draw shared board RNG, so the countdown oracle below still sees the next draw.
+                if (rt.Phase == LevelPhase.Intro && rt.DaveTimelineFrozen)
+                {
+                    rt.DevSkipDaveToIdle();
+                    continue;
+                }
                 // Advance a private clone by exactly the one Initialize draw so the live
                 // stream must match both its next countdown and its post-draw state hash.
                 hashBefore = rng.StateHash();
@@ -188,8 +196,13 @@ public partial class SkySunRngR55Probe : Node
             }
             Check($"{levelId} reaches battle", rt.Phase == LevelPhase.Battle, $"phase={rt.Phase} guard={guard} battleTick={rt.BattleTick}");
             if (rt.Phase != LevelPhase.Battle) return;
+            if (levelId == "1-5")
+                Check("1-5 Dave shovel tutorial completed; battle is on original shifted timeline 9050",
+                    rt.DaveShiftTicks == 2500 && rt.DaveVariantId == "shovel-resume" && rt.DaveTutorialState == 18 &&
+                    rt.IntroEndTick == 8500 && rt.BattleStartTick == 9050 && rt.TimelineTick == 9050 && !rt.ReadySetPlantEnabled,
+                    $"variant={rt.DaveVariantId} shift={rt.DaveShiftTicks} tutorial={rt.DaveTutorialState} introEnd={rt.IntroEndTick} battleStart={rt.BattleStartTick} timeline={rt.TimelineTick} ready={rt.ReadySetPlantEnabled}");
             GD.Print($"R55 SKY {levelId} init countdown={rt.SkySunCountdown} expected={expectedCountdown} r53={r53Countdown} seed={Seed} hashBefore={hashBefore:X} after={rng.StateHash():X} expectedAfter={expectedAfterHash:X} usesSkySun={rt.UsesSkySun} roll={rt.Plan.RollsInitialSkySun}");
-            Check($"{levelId} initial countdown matches r53 ({r53Countdown}) for seed {Seed}",
+            Check($"{levelId} initial countdown matches post-tutorial baseline ({r53Countdown}) for seed {Seed}",
                 rt.SkySunCountdown == r53Countdown && expectedCountdown == r53Countdown,
                 $"actual={rt.SkySunCountdown} oracle={expectedCountdown} expected={r53Countdown}");
             Check($"{levelId} battle init consumed exactly one Rand(276) draw",
@@ -235,7 +248,11 @@ public partial class SkySunRngR55Probe : Node
         {
             VerifyStaticPlans();
             await VerifyDayLevelAsync("1-10", 10, 523, checkFirstConveyorCard: true);
-            await VerifyDayLevelAsync("1-5", 5, 438, checkFirstConveyorCard: false);
+            // r67: first-adventure 1-5 runs the original Dave/shovel tutorial first; its real
+            // shared-RNG consumption moves the post-tutorial sky-sun countdown from the r53
+            // no-tutorial baseline 438 to 648 (the live state and independent pre-battle oracle
+            // below still have to agree exactly, as for every other level).
+            await VerifyDayLevelAsync("1-5", 5, 648, checkFirstConveyorCard: false);
         }
         catch (Exception exception)
         {

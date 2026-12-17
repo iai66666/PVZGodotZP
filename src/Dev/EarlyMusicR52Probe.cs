@@ -156,6 +156,14 @@ public partial class EarlyMusicR52Probe : Node
         var countdownAtBattle = -1;
         while (runtime.WaveIndex == 0 && steps < 30000 && runtime.Phase != LevelPhase.Won && runtime.Phase != LevelPhase.Lost)
         {
+            // r67: first-run 1-5 starts the original Dave/shovel tutorial and freezes the
+            // cutscene clock on dialogue. This probe measures opening music/timeline, not
+            // tutorial input; consume the pending tutorial through the documented dev helper.
+            if (runtime.Phase == LevelPhase.Intro && runtime.DaveTimelineFrozen)
+            {
+                runtime.DevSkipDaveToIdle();
+                continue;
+            }
             if (!sawReady && runtime.ReadySetPlantEnabled && runtime.Phase == LevelPhase.ReadySetPlant && steps > 0)
             {
                 sawReady = true;
@@ -224,13 +232,15 @@ public partial class EarlyMusicR52Probe : Node
                 $"wave countdown is not running during Ready (got {r11.CountdownAtReadyProbe}/{r12.CountdownAtReadyProbe}/{r16.CountdownAtReadyProbe})");
             Check(r11.PreviewTrack == "chooseyourseeds" && r12.PreviewTrack == "chooseyourseeds" && r16.PreviewTrack == "chooseyourseeds",
                 $"normal preview stays chooseyourseeds (got {r11.PreviewTrack}/{r12.PreviewTrack}/{r16.PreviewTrack})");
-            Check(r15.PreviewTrack == "chooseyourseeds" && r15.DirectorPreviewTrack == "chooseyourseeds",
-                $"1-5 real preview request and AudioDirector current tune = chooseyourseeds (got {r15.PreviewTrack}/{r15.DirectorPreviewTrack})");
-            Check(r15.DirectorPreviewTrack != "crazy_dave" && r15.PreviewLoopOffset == r16.PreviewLoopOffset && r15.PreviewStartAt == r16.PreviewStartAt && r15.PreviewLoopOffset > 3.5,
-                $"1-5 preview matches ordinary fromStart/loopOffset (got track={r15.PreviewTrack} loop={r15.PreviewLoopOffset} start={r15.PreviewStartAt}, 1-6 loop={r16.PreviewLoopOffset} start={r16.PreviewStartAt})");
+            Check(r15.PreviewTrack == "crazy_dave" && r15.DirectorPreviewTrack == "crazy_dave",
+                $"1-5 Dave intro real preview request and AudioDirector current tune = crazy_dave (got {r15.PreviewTrack}/{r15.DirectorPreviewTrack})");
+            Check(r15.PreviewLoopOffset == 0 && r15.PreviewStartAt == 0 &&
+                  r15.PreviewTrack != r16.PreviewTrack && r15.PreviewLoopOffset != r16.PreviewLoopOffset,
+                $"1-5 Dave theme overrides normal chooseyourseeds preview from start at loop 0 (got track={r15.PreviewTrack} loop={r15.PreviewLoopOffset} start={r15.PreviewStartAt}, 1-6 loop={r16.PreviewLoopOffset} start={r16.PreviewStartAt})");
             Check(r15.BattleTrack == "loonboon" && r15.DirectorBattleTrack == "loonboon" && r15.BattleLoopOffset == 0,
                 $"1-5 Battle music is still real loonboon loopOffset 0 (got {r15.BattleTrack}/{r15.DirectorBattleTrack}/{r15.BattleLoopOffset})");
-            Check(r15.BattleStart == 8380, $"1-5 opening other timing stays untouched (battleStart={r15.BattleStart})");
+            Check(r15.IntroEnd == 8500 && r15.BattleStart == 9050,
+                $"1-5 Dave tutorial timeline: IntroEnd=8500 (6000+2500) and BattleStart=9050 (no Ready) (got introEnd={r15.IntroEnd} battleStart={r15.BattleStart})");
         }
         catch (Exception ex)
         {

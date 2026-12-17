@@ -103,6 +103,42 @@ public sealed partial class LevelRuntime
         _packetUpgrades = Math.Max(0, purchases);
     }
 
+    /// <summary>
+    /// r70: LevelScene.HandleDaveUpgradeAnswered has just persisted Dave's YES/NO to the real
+    /// profile (the single write). Mirror that saved snapshot into this live runtime without
+    /// writing again: WalletCoins (coin-HUD source), PacketUpgrades (drop tier) and the same-run
+    /// SeedChooserDecision (Purchases/EffectiveCapacity/Required or auto cards when the upgraded
+    /// capacity now covers every candidate). Dave local counters were already advanced by
+    /// AnswerDaveUpgrade; timeline/freeze, resume actions and the shared board RNG are untouched.
+    /// </summary>
+    public void SyncPersistedProfileAfterDaveAnswer(int walletCoins, int packetUpgrades, long coinsEarnedTotal, int declines)
+    {
+        _walletCoins = CoinRules.ClampWallet(walletCoins);
+        _packetUpgrades = Math.Clamp(packetUpgrades, 0, SeedChooserPolicy.MaxPurchasedSlots);
+        _coinsEarnedTotal = Math.Max(Math.Max(0L, coinsEarnedTotal), _walletCoins);
+        if (!UsesSeedChooser || _chooserProfileSnapshot == null || Phase != LevelPhase.Intro || _chooserConfirmed)
+            return;
+        // A real Dave answer happens before the cutscene reaches the chooser checkpoint; refresh
+        // with the same policy/gate a fresh boot from the updated profile would evaluate.
+        _chooserProfileSnapshot = new SeedChooserProfile
+        {
+            Unlocks = _chooserProfileSnapshot.Unlocks,
+            AdventureFinished = _chooserProfileSnapshot.AdventureFinished,
+            Purchases = _packetUpgrades,
+            Level = _chooserProfileSnapshot.Level,
+            Coins = _walletCoins,
+            DidntPurchasePacketUpgrade = Math.Max(0, declines),
+        };
+        _chooserDecision = SeedChooserPolicy.Evaluate(Data, Definition, _chooserProfileSnapshot, _chooserPolicyOverride);
+        _autoCardSeedIds = _chooserDecision is { ShowChooser: false }
+            ? _chooserDecision.AutoSeeds
+            : Array.Empty<string>();
+        GD.Print($"LEVEL chooser decision refreshed purchases={_chooserDecision.Purchases} " +
+                 $"cap={_chooserDecision.EffectiveCapacity} show={_chooserDecision.ShowChooser} " +
+                 $"required={_chooserDecision.Required} auto=[{string.Join(",", _autoCardSeedIds)}] " +
+                 $"wallet={_walletCoins} packetUpgrades={_packetUpgrades}");
+    }
+
     /// <summary>Board battle-init reset: per-battle coins/counters, never the persistent wallet.</summary>
     private void ResetCoinsForBattle()
     {

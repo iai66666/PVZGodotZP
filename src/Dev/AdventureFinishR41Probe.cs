@@ -166,6 +166,15 @@ public partial class AdventureFinishR41Probe : Node
                 var pool = runtime.ChooserPoolSeedIds.ToList();
                 runtime.ConfirmChooser(pool.Take(Math.Min(6, pool.Count)).ToList());
                 chooserConfirms++;
+                continue;
+            }
+            // r67: the natural unfinished 2-1 profile activates Dave first-201 (201..207),
+            // which freezes Intro on dialogue. Use the documented dev fast-forward to consume
+            // the tutorial and continue the real +2500-shifted timeline to Battle.
+            if (runtime.Phase == LevelPhase.Intro && runtime.DaveTimelineFrozen)
+            {
+                runtime.DevSkipDaveToIdle();
+                continue;
             }
             runtime.Step();
         }
@@ -414,8 +423,9 @@ public partial class AdventureFinishR41Probe : Node
         var (level, runtime) = await BootToBattleAsync("2-1", profilePath);
         var actualRows = string.Join(";", runtime.Graves.Select(grave => $"{grave.Column}:{grave.Row}"));
         GD.Print($"R41 B14 2-1 runtime graves after 1-10: seed={seedFromPersisted} rows=[{actualRows}] expected=[{expectedRows}] finished={UserProfileStore.LoadOrCreate().AdventureFinished}");
-        Check(runtime.Phase == LevelPhase.Battle && runtime.Plan.Id == "2-1" && runtime.GraveCount == 4,
-            $"2-1 boots to Battle after saved 1-10 win: phase={runtime.Phase} id={runtime.Plan.Id} graves={runtime.GraveCount}");
+        Check(runtime.Phase == LevelPhase.Battle && runtime.Plan.Id == "2-1" && runtime.GraveCount == 4 &&
+            runtime.DaveVariantId == "first-201" && runtime.DaveShiftTicks == 2500 && runtime.BattleStartTick == 11880,
+            $"2-1 boots to Dave first-201 shifted Battle (11880) after saved 1-10 win: phase={runtime.Phase} id={runtime.Plan.Id} graves={runtime.GraveCount} variant={runtime.DaveVariantId} shift={runtime.DaveShiftTicks} battleStart={runtime.BattleStartTick}");
         Check(actualRows == expectedRows && actualRows == "6:3;7:4;8:1;8:4",
             $"2-1 runtime grave rows after natural 1-10 win: actual=[{actualRows}] expected=[{expectedRows}]");
 

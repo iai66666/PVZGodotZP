@@ -57,6 +57,11 @@ public sealed partial class LevelRuntime
     private string _davePlayerName = "Player";
     private string _daveEvent = string.Empty;
     private Func<int, string?>? _daveTextOverride;
+    // r69: immutable initial decision of this runtime (profile inputs + selected variant id +
+    // shift), exported into mid-level snapshots and reused instead of re-selecting from a
+    // profile the live run has since changed. Captured/tutorial fields are filled on export.
+    private LevelDaveResumeBinding? _daveInitialBinding;
+    private string _daveResumeBindingError = string.Empty;
 
     // ---- script / line state -----------------------------------------------------------
     private int _davePendingStartKey = -1;
@@ -213,7 +218,8 @@ public sealed partial class LevelRuntime
         return true;
     }
 
-    private void InitializeDave(SeedChooserProfile? chooserProfile, string playerName)
+    private void InitializeDave(SeedChooserProfile? chooserProfile, string playerName,
+        LevelDaveResumeBinding? resumeBinding = null)
     {
         _daveConfig = Definition.Dave;
         _daveProfileAvailable = chooserProfile != null;
@@ -251,12 +257,137 @@ public sealed partial class LevelRuntime
         _daveMoreSunAdvice5Shown = false;
         _daveVoiceFile = string.Empty;
         _daveVoiceFamily = null;
+        _daveInitialBinding = null;
+        _daveResumeBindingError = string.Empty;
+        if (resumeBinding != null)
+        {
+            // r69 replay: bind the script that the captured run selected when it started.
+            // Do not consult the current live profile's Dave predicates here: the live run's
+            // own YES/NO already changed them and the fresh profile no longer describes the
+            // captured script. A malformed binding is remembered and ReplayMidlevelSnapshot
+            // rejects it before touching the board.
+            if (!TryBindDaveResumeState(resumeBinding, out var bindingError))
+                _daveResumeBindingError = bindingError;
+            return;
+        }
         if (!_daveFeatureEnabled)
             return;
         var selected = SelectDaveVariant();
         _daveScriptActiveAtStart = selected != null;
         if (selected != null)
+        {
             ActivateDaveVariant(selected);
+            _daveInitialBinding = BuildInitialDaveResumeBinding(selected.Id);
+        }
+    }
+
+    /// <summary>r69: initialize Dave from the snapshot's captured decision instead of the live profile.</summary>
+    private bool TryBindDaveResumeState(LevelDaveResumeBinding binding, out string error)
+    {
+        error = string.Empty;
+        if (_daveConfig == null || _daveConfig.IsEmpty)
+        {
+            error = "level has no Dave configuration";
+            return false;
+        }
+        if (!binding.ProfileAvailable)
+        {
+            error = "snapshot Dave binding has no profile decision";
+            return false;
+        }
+        var initial = _daveConfig.Variants.FirstOrDefault(variant =>
+            string.Equals(variant.Id, binding.InitialVariantId, StringComparison.Ordinal));
+        if (initial == null)
+        {
+            error = "initial Dave variant '" + binding.InitialVariantId + "' not found in level data";
+            return false;
+        }
+        if (!_daveConfig.Variants.Any(variant =>
+                string.Equals(variant.Id, binding.CapturedVariantId, StringComparison.Ordinal)))
+        {
+            error = "captured Dave variant '" + binding.CapturedVariantId + "' not found in level data";
+            return false;
+        }
+        if (binding.InitialShiftTicks != DaveTimeShiftTicks)
+        {
+            error = "initial Dave shift " + binding.InitialShiftTicks + " != " + DaveTimeShiftTicks;
+            return false;
+        }
+        if (binding.InitialCoins < 0 || binding.InitialPurchases < 0 || binding.InitialDeclines < 0 ||
+            binding.CapturedCoins < 0 || binding.CapturedPurchases < 0 || binding.CapturedDeclines < 0 ||
+            binding.CapturedTutorialState < 0)
+        {
+            error = "negative Dave binding counter/state";
+            return false;
+        }
+        // Restore the starting condition inputs (used by token substitution and by any later
+        // AfterEvent reselection, e.g. 1-5 shovel completion -> shovel-resume).
+        _daveProfileAvailable = true;
+        _daveAdventureFinished = binding.AdventureFinished;
+        _daveCoins = binding.InitialCoins;
+        _davePurchases = binding.InitialPurchases;
+        _daveDeclines = binding.InitialDeclines;
+        DaveStartingPurchases = _davePurchases;
+        DaveStartingCoins = _daveCoins;
+        _daveFeatureEnabled = true;
+        // Select by immutable variant id, never by re-evaluating When against the current profile.
+        ActivateDaveVariant(initial);
+        _daveScriptActiveAtStart = true;
+        if (_daveShiftTicks != binding.InitialShiftTicks)
+        {
+            error = "bound Dave variant shift " + _daveShiftTicks + " != captured " + binding.InitialShiftTicks;
+            return false;
+        }
+        _daveInitialBinding = BuildInitialDaveResumeBinding(initial.Id);
+        return true;
+    }
+
+    /// <summary>r69: initial half of the snapshot binding, taken before any in-run answer changes the counters.</summary>
+    private LevelDaveResumeBinding BuildInitialDaveResumeBinding(string initialVariantId) => new()
+    {
+        ProfileAvailable = _daveProfileAvailable,
+        AdventureFinished = _daveAdventureFinished,
+        InitialCoins = DaveStartingCoins,
+        InitialPurchases = DaveStartingPurchases,
+        InitialDeclines = _daveDeclines,
+        InitialVariantId = initialVariantId,
+        InitialShiftTicks = _daveShiftTicks,
+    };
+
+    /// <summary>r69: full snapshot binding (initial decision + capture-time script/tutorial state).</summary>
+    private LevelDaveResumeBinding? ExportDaveResumeBinding()
+    {
+        if (_daveInitialBinding == null)
+            return null;
+        var binding = _daveInitialBinding.Clone();
+        binding.CapturedVariantId = _daveVariant?.Id ?? string.Empty;
+        binding.CapturedEvent = _daveEvent;
+        binding.CapturedTutorialState = _daveTutorialState;
+        binding.CapturedCoins = _daveCoins;
+        binding.CapturedPurchases = _davePurchases;
+        binding.CapturedDeclines = _daveDeclines;
+        return binding;
+    }
+
+    /// <summary>r69: empty when the replayed Dave state equals the captured script/tutorial decision state.</summary>
+    private string DescribeDaveReplayMismatch(LevelDaveResumeBinding binding)
+    {
+        var now = "variant=" + (_daveVariant?.Id ?? string.Empty) + " event='" + _daveEvent + "' tutorial=" +
+                  _daveTutorialState + " coins=" + _daveCoins + " purchases=" + _davePurchases + " declines=" +
+                  _daveDeclines + " shift=" + _daveShiftTicks + " scriptActiveAtStart=" + _daveScriptActiveAtStart +
+                  " offerPending=" + _daveOfferPending + " message=" + _daveMessageIndex;
+        var expected = "variant=" + binding.CapturedVariantId + " event='" + binding.CapturedEvent + "' tutorial=" +
+                       binding.CapturedTutorialState + " coins=" + binding.CapturedCoins + " purchases=" +
+                       binding.CapturedPurchases + " declines=" + binding.CapturedDeclines + " shift=" +
+                       binding.InitialShiftTicks + " scriptActiveAtStart=True offerPending=False message=-1";
+        var equal = string.Equals(_daveVariant?.Id ?? string.Empty, binding.CapturedVariantId, StringComparison.Ordinal) &&
+                    string.Equals(_daveEvent, binding.CapturedEvent, StringComparison.Ordinal) &&
+                    _daveTutorialState == binding.CapturedTutorialState &&
+                    _daveCoins == binding.CapturedCoins && _davePurchases == binding.CapturedPurchases &&
+                    _daveDeclines == binding.CapturedDeclines && _daveShiftTicks == binding.InitialShiftTicks &&
+                    _daveScriptActiveAtStart && !_daveOfferPending && _daveMessageIndex < 0 &&
+                    _daveProfileAvailable;
+        return equal ? string.Empty : "got " + now + " expected " + expected;
     }
 
     private bool DaveConditionsMatch(DaveConditionsDefinition? when)
@@ -944,7 +1075,7 @@ public sealed partial class LevelRuntime
     /// removed; the timeline jumps to the moment the cutscene becomes playable). Real input
     /// never calls this.
     /// </summary>
-    public void DevSkipDaveToIdle()
+    public void DevSkipDaveToIdle(bool completeShovelTutorial = true)
     {
         if (!_daveFeatureEnabled)
             return;
@@ -969,8 +1100,12 @@ public sealed partial class LevelRuntime
             {
                 var before = _daveMessageIndex;
                 AdvanceDaveDialogue();
-                if (_daveTutorialState is 15 or 16 or 17 && _daveMessageIndex < 0)
+                if (DaveShovelTutorialActive && _daveMessageIndex < 0)
                 {
+                    // r69 replay: stop at the active tutorial when recorded shovel/dig actions
+                    // will replay it; do not clear its state/advice. Default stays existing probe behavior.
+                    if (!completeShovelTutorial)
+                        return;
                     // 2406 hooked into the shovel tutorial: finish it (clear every target plant).
                     DevCompleteDaveShovelTutorial();
                     continue;
@@ -981,6 +1116,8 @@ public sealed partial class LevelRuntime
             }
             if (DaveShovelTutorialActive)
             {
+                if (!completeShovelTutorial)
+                    return;
                 DevCompleteDaveShovelTutorial();
                 continue;
             }

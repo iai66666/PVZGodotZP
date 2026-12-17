@@ -89,6 +89,10 @@ public partial class BowlingOriginalR60Probe : Node2D
         typeof(LevelScene).GetField("_levelId", F)!.SetValue(level, "1-5");
         AddChild(level); await Frames(3);
         var rt = Field<LevelRuntime>(level, "_runtime") ?? throw new Exception("LevelRuntime missing");
+        // r67: first-adventure 1-5 is the Dave shovel tutorial. SeekTo is the documented
+        // probe fast-forward; it consumes the tutorial dialogue/tutorial through Dave helpers
+        // and leaves the real runtime at the original post-tutorial battle start (9050).
+        if (rt.Phase == LevelPhase.Intro) rt.SeekTo(rt.BattleStartTick);
         var confirmed = false; var guard = 0;
         while (rt.Phase != LevelPhase.Battle && guard++ < 50000)
         {
@@ -101,6 +105,8 @@ public partial class BowlingOriginalR60Probe : Node2D
             rt.Step();
         }
         if (rt.Phase != LevelPhase.Battle) throw new Exception($"1-5 {name} did not reach Battle phase={rt.Phase}");
+        if (rt.BattleStartTick != 9050 || rt.DaveShiftTicks != 2500 || rt.DaveTutorialState != 18)
+            throw new Exception($"1-5 {name} did not complete the Dave tutorial timeline: battleStart={rt.BattleStartTick} shift={rt.DaveShiftTicks} tutorial={rt.DaveTutorialState}");
         if (!rt.WallnutBowlingActive || rt.BattleCards.All(c => c.CardId != "WALL_NUT")) throw new Exception("not real 1-5 wallnut bowling battle");
         SetField(rt, "_waveCountdown", 10_000_000); SetField(rt, "_zombieHealthToNextWave", -1); SetField(rt, "_hugeWaveCountdown", 0); SetField(rt, "_battleSun", 5000);
         Log($"real15 name={name} level={rt.Definition.Id} terrain={rt.Layout.Terrain} rows={rt.Plan.Rows} active={rt.WallnutBowlingActive} cards=[{string.Join(",", rt.BattleCards.Select(c => c.CardId))}]");

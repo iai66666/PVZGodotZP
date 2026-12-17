@@ -549,6 +549,11 @@ public partial class LevelScene
             }
             UserProfileStore.Save(profile);
             var reloaded = UserProfileStore.LoadOrCreate();
+            // r70: the Save above is the one persistence point. Mirror the already-saved values
+            // into the live runtime (wallet/HUD, packet tier, same-run chooser decision) without
+            // writing again or firing another answer event; replay never runs this handler.
+            _runtime?.SyncPersistedProfileAfterDaveAnswer(reloaded.Coins, reloaded.Purchases,
+                reloaded.CoinsEarnedTotal, reloaded.DidntPurchasePacketUpgrade);
             GD.Print($"LEVEL dave persist id={result.OfferId} accepted={result.Accepted} cost={result.Cost} " +
                      $"diskCoins={reloaded.Coins} diskPurchases={reloaded.Purchases} " +
                      $"diskDeclines={reloaded.DidntPurchasePacketUpgrade}");

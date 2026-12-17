@@ -18,11 +18,11 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r40 Wall-nut Bowling acceptance probe (source-r40-ui §3/§4). Boots the real LevelScene
 /// for 1-5 with a temporary profile and drives real input / runtime ticks:
-///   * data & music: 1-5 battle tune is Loonboon (mainmusic order 0xA6); r52 product no-tutorial
-///     rule uses ordinary chooseyourseeds preview (from start, loop 3.598844), ReadySetPlant
-///     stays enabled and stripe is shown from the intro;
-///   * stripe: runtime mShowBowlingLine visible in Intro (data showStripeFromIntro) and Battle,
-///     drawn at (268,77) 22x502 in the backdrop; pixel-diff proves it is painted during Intro;
+///   * data & music: 1-5 battle tune is Loonboon (mainmusic order 0xA6); r67 Dave first-run uses
+///     the crazy_dave preview theme (from start, loop 0), no ReadySetPlant, and the stripe is
+///     revealed by the resume hook (2411), not at Intro start;
+///   * stripe: runtime mShowBowlingLine is hidden during the Dave tutorial intro and visible in
+///     Battle, drawn at (268,77) 22x502 in the backdrop; pixel-diff proves it is painted in Battle;
 ///   * cursor: real mouse click on the conveyor WALL_NUT packet -> held plant ghost at
 ///     mouse+(-35,-60) and translucent planting-cell ghost only on allowed columns 0..2;
 ///     after forcing an EXPLODE_O_NUT belt card the same real path shows the red-tinted
@@ -288,24 +288,24 @@ public partial class BowlingR40Probe : Node
         Check(runtime.WallnutBowlingActive && runtime.Plan.MinigameMode == "wallnut_bowling", "1-5 runs the generic wallnut_bowling mode");
         Check(definition.Music!.Track == "loonboon" && definition.Music.LoopOffsetSeconds == 0,
             $"1-5 battle music data = loonboon/0 (got {definition.Music.Track}/{definition.Music.LoopOffsetSeconds})");
-        Check(definition.Intro?.Music is { Track: "chooseyourseeds", FromStart: true, LoopOffsetSeconds: 3.598844 },
-            $"1-5 intro preview data = ordinary chooseyourseeds from start, loop 3.598844 (got {definition.Intro?.Music?.Track}/{definition.Intro?.Music?.LoopOffsetSeconds})");
-        // Lead override: keep r39/product ReadySetPlant=true on 1-5 (teaching omitted globally); ready is out of r40-bowling scope.
-        Check(definition.ReadySetPlant is { Enabled: true, DurationTicks: 1830 },
-            "1-5 keeps r39/product ReadySetPlant=true (lead override; untouched)");
-        Check(definition.WallnutBowling is { ShowStripe: true, ShowStripeFromIntro: true },
-            "1-5 wallnutBowling data: showStripe + showStripeFromIntro (stripe visible in intro)");
+        Check(definition.Intro?.Music is { Track: "crazy_dave", FromStart: true, LoopOffsetSeconds: 0 },
+            $"1-5 Dave intro preview data = crazy_dave from start, loop 0 (got {definition.Intro?.Music?.Track}/{definition.Intro?.Music?.LoopOffsetSeconds})");
+        // r67: first-adventure 1-5 is the original shovel tutorial, so ReadySetPlant is disabled.
+        Check(definition.ReadySetPlant is not { Enabled: true },
+            $"1-5 Dave tutorial disables ReadySetPlant (enabled={definition.ReadySetPlant?.Enabled})");
+        Check(definition.WallnutBowling is { ShowStripe: true, ShowStripeFromIntro: false },
+            "1-5 wallnutBowling data: showStripe, intro stripe hidden until Dave hook 2411");
         Check(new LevelWallnutBowlingDefinition().ShowStripeFromIntro == false,
             "generic bowling default: showStripeFromIntro=false (challenge-style intro hidden until Battle)");
 
         Check(runtime.Phase == LevelPhase.Intro && runtime.TimelineTick == 0,
             $"1-5 boots frozen at Intro tick 0 (phase={runtime.Phase} timeline={runtime.TimelineTick})");
-        Check(runtime.BowlingStripeVisible, "mShowBowlingLine=true at Intro start (data showStripeFromIntro)");
-        Check(audio.LastMusicTrack == "chooseyourseeds" && audio.MusicPlayCount == 1 &&
-              Math.Abs(audio.LastMusicLoopOffset - 3.598844) < 1e-6 && Math.Abs(audio.LastMusicStartAt) < 1e-9,
-            $"Intro preview music request = chooseyourseeds from start, loop 3.598844 once (got {audio.LastMusicTrack} loop={audio.LastMusicLoopOffset} start={audio.LastMusicStartAt} count={audio.MusicPlayCount})");
-        Check(director != null && director.CurrentMusic?.Track == "chooseyourseeds",
-            $"AudioDirector current tune = chooseyourseeds (got {director?.CurrentMusic?.Track})");
+        Check(!runtime.BowlingStripeVisible, "mShowBowlingLine=false at Intro start (Dave 2411 hook enables it later)");
+        Check(audio.LastMusicTrack == "crazy_dave" && audio.MusicPlayCount == 1 &&
+              Math.Abs(audio.LastMusicLoopOffset) < 1e-9 && Math.Abs(audio.LastMusicStartAt) < 1e-9,
+            $"Intro preview music request = crazy_dave from start, loop 0 once (got {audio.LastMusicTrack} loop={audio.LastMusicLoopOffset} start={audio.LastMusicStartAt} count={audio.MusicPlayCount})");
+        Check(director != null && director.CurrentMusic?.Track == "crazy_dave",
+            $"AudioDirector current tune = crazy_dave (got {director?.CurrentMusic?.Track})");
         Check(director?.ResolveMusicPath("loonboon")?.EndsWith("loonboon.ogg", StringComparison.OrdinalIgnoreCase) == true &&
               director.ResolveMusicPath("conveyer")?.EndsWith("conveyer.ogg", StringComparison.OrdinalIgnoreCase) == true &&
               director.ResolveMusicPath("crazy_dave")?.EndsWith("crazy_dave.ogg", StringComparison.OrdinalIgnoreCase) == true,
@@ -327,52 +327,43 @@ public partial class BowlingR40Probe : Node
                 "crazy_dave.ogg decodes (~87.37s one loop)");
         }
 
-        // ---- Intro stripe pixels (tick 500: camera -220 => stripe at screen x 488).
+        // ---- Dave intro at tick 500: EffectiveCutsceneTick = 500 - 2500 clamps to the base
+        // camera start, and the stripe stays hidden until the resume dialogue hook (2411).
         runtime.SeekTo(500);
         await NextFrames(2);
-        Check(runtime.Phase == LevelPhase.Intro && Near(runtime.CameraX, -220f, 0.5f),
-            $"intro tick 500 camera={runtime.CameraX:F1} phase={runtime.Phase}");
-        Check(runtime.BowlingStripeVisible, "stripe still visible during ordinary chooseyourseeds preview intro");
-        await CaptureAsync(level, "01_intro_tick500_chooseyourseeds_stripe.png");
-        var introDiff = await StripePixelDiffAsync(level, runtime);
-        if (introDiff is { } introPixels)
-        {
-            var (introChanged, introRed) = introPixels;
-            Check(introChanged > 200 && introRed * 2 >= introChanged,
-                $"stripe is painted in the Intro backdrop at (268,77) [changed={introChanged} red={introRed}]");
-        }
-        else
-        {
-            Skip("Intro stripe pixel-diff assertion (needs rendered viewport; runtime BowlingStripeVisible checks still ran)");
-        }
+        Check(runtime.Phase == LevelPhase.Intro && Near(runtime.CameraX, 0f, 0.5f),
+            $"Dave intro tick 500 camera={runtime.CameraX:F1} phase={runtime.Phase}");
+        Check(!runtime.BowlingStripeVisible, "stripe hidden during Dave crazy_dave tutorial intro");
+        await CaptureAsync(level, "01_intro_tick500_dave_theme_no_stripe.png");
 
-        // ---- Intro end -> lawn lay (mower tail) -> product ReadySetPlant (lead override) -> Battle at 8380.
+        // ---- Intro end -> lawn lay (mower tail) -> Battle at 9050 (Dave shift 2500; no Ready).
         runtime.SeekTo(runtime.IntroEndTick);
         await NextFrames(2);
-        Check(runtime.Phase == LevelPhase.LawnLay, $"intro ends into lawn lay (phase={runtime.Phase} tick={runtime.TimelineTick})");
+        Check(runtime.Phase == LevelPhase.LawnLay && runtime.TimelineTick == 8500 && runtime.IntroEndTick == 8500,
+            $"Dave tutorial skipped by documented SeekTo -> lawn lay (phase={runtime.Phase} tick={runtime.TimelineTick} introEnd={runtime.IntroEndTick})");
+        Check(runtime.DaveShiftTicks == 2500 && runtime.DaveVariantId == "shovel-resume" &&
+              runtime.DaveTutorialState == 18 && runtime.DaveAdviceRemainingTicks == 0,
+            $"SeekTo completed original shovel tutorial (shift={runtime.DaveShiftTicks} variant={runtime.DaveVariantId} state={runtime.DaveTutorialState} advice={runtime.DaveAdviceRemainingTicks})");
         var lawnEnd = runtime.LawnEndTick;
-        Check(runtime.ReadySetPlantEnabled && runtime.BattleStartTick == lawnEnd + 1830 && lawnEnd == runtime.IntroEndTick + 550,
-            $"product Ready kept on 1-5: BattleStartTick={runtime.BattleStartTick} = LawnEndTick {lawnEnd} + 1830");
+        Check(!runtime.ReadySetPlantEnabled && runtime.BattleStartTick == lawnEnd &&
+              lawnEnd == runtime.IntroEndTick + 550 && runtime.BattleStartTick == 9050,
+            $"Dave timeline has no Ready on 1-5: BattleStartTick={runtime.BattleStartTick} = LawnEndTick {lawnEnd} = IntroEnd {runtime.IntroEndTick} + 550");
         var guard = 0;
-        while (runtime.Phase == LevelPhase.LawnLay && guard++ < 300) runtime.Step();
+        var sawReady = false;
+        while (runtime.Phase == LevelPhase.LawnLay && guard++ < 300)
+        {
+            runtime.Step();
+            if (runtime.Phase == LevelPhase.ReadySetPlant) sawReady = true;
+        }
         await NextFrames(2);
-        Check(runtime.Phase == LevelPhase.ReadySetPlant,
-            $"1-5 enters product ReadySetPlant after lawn lay (phase={runtime.Phase} tick={runtime.TimelineTick})");
-        Check(runtime.PreviewMusicFaded, $"intro music fade starts at tick={runtime.TimelineTick}");
-        Check(audio.PreviewMusicHeld && audio.DeferredPreviewStops == 1 && audio.PreviewStopPending,
-            "READY enabled: the intro preview fade is held for the configured ready cue");
-        Check(runtime.BowlingStripeVisible, "stripe stays visible during product ReadySetPlant as well");
-        await CaptureAsync(level, "02a_ready_set_plant_stripe_still_visible.png");
-        runtime.Step();
-        await NextFrames(2);
-        Check(audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)),
-            "ReadySetPlant plays the configured readysetplant cue (product rule kept on 1-5)");
-        Check(!audio.PreviewMusicHeld && !audio.PreviewStopPending,
-            "ready cue releases the held preview fade (no pending stop)");
-        while (runtime.Phase != LevelPhase.Battle && guard++ < 1000) runtime.Step();
-        await NextFrames(2);
-        Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick >= 8380,
-            $"1-5 reaches Battle after the product Ready ticks (phase={runtime.Phase} timeline={runtime.TimelineTick})");
+        Check(runtime.Phase == LevelPhase.Battle && !sawReady,
+            $"1-5 lawn lay goes directly to Battle (phase={runtime.Phase} tick={runtime.TimelineTick} sawReady={sawReady})");
+        Check(!audio.PreviewMusicHeld && audio.DeferredPreviewStops == 0 && !audio.PreviewStopPending,
+            $"Ready disabled: no held/deferred preview stop (held={audio.PreviewMusicHeld} deferred={audio.DeferredPreviewStops} pending={audio.PreviewStopPending})");
+        Check(!audio.CueLog.Any(cue => cue.Contains("readysetplant", StringComparison.OrdinalIgnoreCase)),
+            "Ready disabled: no readysetplant cue emitted during the 1-5 Dave tutorial timeline");
+        Check(runtime.Phase == LevelPhase.Battle && runtime.TimelineTick == 9050 && runtime.BattleTick == 0,
+            $"1-5 reaches Battle at Dave-shifted timeline 9050 (phase={runtime.Phase} timeline={runtime.TimelineTick} battleTick={runtime.BattleTick})");
         Check(runtime.BattleMusicStarted && audio.LastMusicTrack == "loonboon" && Near((float)audio.LastMusicLoopOffset, 0f),
             $"Battle music request = loonboon loopOffset 0 (got {audio.LastMusicTrack}/{audio.LastMusicLoopOffset})");
         Check(director?.CurrentMusic?.Track == "loonboon" && director.CurrentMusic.Layers.Count == 0 &&

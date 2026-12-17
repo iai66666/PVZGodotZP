@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/R70WalletSyncProbe.cs" id="1_r70wallet"]
+
+[node name="R70WalletSyncProbe" type="Node"]
+script = ExtResource("1_r70wallet")

@@ -127,6 +127,14 @@ public partial class WhackResumeR55Probe : Node
         while (runtime.Phase != LevelPhase.Battle && guard++ < 30000)
         {
             if (runtime.Phase == LevelPhase.Chooser) throw new InvalidOperationException("unexpected chooser for " + runtime.Plan.Id);
+            // r67: 2-5 first runs Dave lines 401..406 (405 hammer show; 406 enableGraves).
+            // Consume the frozen dialogue through the documented probe helper, then keep
+            // stepping the real shifted timeline (4000 -> 8500 jump, mower -> Battle 9050).
+            if (runtime.Phase == LevelPhase.Intro && runtime.DaveTimelineFrozen)
+            {
+                runtime.DevSkipDaveToIdle();
+                continue;
+            }
             runtime.Step();
         }
         return guard;
@@ -358,9 +366,11 @@ public partial class WhackResumeR55Probe : Node
                 !earlyHammer && rt.Phase == LevelPhase.Intro && rt.HammerSwingCount == introSwing && rt.ResumeActionCount == introActions,
                 $"accepted={earlyHammer} phase={rt.Phase} swings={rt.HammerSwingCount} recorded={rt.ResumeActionCount}");
             var bootGuard = AdvanceToBattle(rt);
-            Check("2-5 real LevelScene boots through the intro into Battle with whack mode active",
-                rt.Phase == LevelPhase.Battle && rt.WhackAZombieActive && rt.Tick == 655 && rt.TimelineTick == 6550 && rt.BattleTick == 0,
-                $"phase={rt.Phase} active={rt.WhackAZombieActive} guard={bootGuard} tick={rt.Tick} timeline={rt.TimelineTick} battle={rt.BattleTick} sun={rt.Sun}");
+            Check("2-5 real LevelScene boots through Dave whack tutorial into Battle at shifted 9050 timeline",
+                rt.Phase == LevelPhase.Battle && rt.WhackAZombieActive && rt.Tick == 455 && rt.TimelineTick == 9050 && rt.BattleTick == 0 &&
+                rt.IntroEndTick == 8500 && rt.DaveShiftTicks == 2500 && rt.DaveVariantId == "whack-any-round" &&
+                rt.DaveTutorialState == 0 && !rt.ReadySetPlantEnabled,
+                $"phase={rt.Phase} active={rt.WhackAZombieActive} guard={bootGuard} tick={rt.Tick}/455 timeline={rt.TimelineTick}/9050 introEnd={rt.IntroEndTick} shift={rt.DaveShiftTicks} battle={rt.BattleTick} variant={rt.DaveVariantId} tutorial={rt.DaveTutorialState} sun={rt.Sun}");
             var combat = rt.Bridge as IActorCombatBridge ?? throw new InvalidOperationException("no combat bridge on 2-5");
             var sceneBridge = rt.Bridge as ActorSceneBridge ?? throw new InvalidOperationException("2-5 is not using ActorSceneBridge");
             var cfg = rt.Plan.WhackAZombie ?? throw new InvalidOperationException("no whack config");
@@ -918,7 +928,7 @@ public partial class WhackResumeR55Probe : Node
         var synthetic = new LevelMidlevelSnapshot
         {
             Version = LevelMidlevelSnapshot.CurrentVersion,
-            LevelId = "2-5", Seed = 20261213, TargetTick = 12, TimelineTick = 6550, BattleTick = 2, Phase = "Battle",
+            LevelId = "2-5", Seed = 20261213, TargetTick = 12, TimelineTick = 9050, BattleTick = 2, Phase = "Battle",
             Actions = new List<LevelResumeAction>
             {
                 new() { AtTick = 3, Kind = "hammer", X = 123.5f, Y = -45.25f },

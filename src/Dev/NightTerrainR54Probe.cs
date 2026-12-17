@@ -235,6 +235,9 @@ public partial class NightTerrainR54Probe : Node
     {
         var (level, rt) = await BootAsync("2-1", 12);
         Check("2-1 boot intro", rt.Phase == LevelPhase.Intro && rt.TimelineTick == 0, $"phase={rt.Phase} tick={rt.TimelineTick}");
+        Check("2-1 Dave first-201 tutorial active with +2500 cutscene shift",
+            rt.DaveAvailable && rt.DaveVariantId == "first-201" && rt.DaveShiftTicks == 2500 && rt.IntroEndTick == 8500,
+            $"available={rt.DaveAvailable} variant={rt.DaveVariantId} shift={rt.DaveShiftTicks} introEnd={rt.IntroEndTick}");
         Check("2-1 UsesSkySun=false and no initial sky roll", !rt.UsesSkySun && !rt.Plan.RollsInitialSkySun, $"planSkySun={rt.Plan.SkySunEnabled} planRoll={rt.Plan.RollsInitialSkySun} planTerrain={rt.Plan.Terrain}");
         Check("2-1 grave count 4 at init", rt.GraveCount == 4, $"graves={rt.GraveCount}");
         var sites = rt.Graves.ToList();
@@ -245,23 +248,30 @@ public partial class NightTerrainR54Probe : Node
         Check("2-1 grave counters initial negative", sites.All(g => g.Counter is <= 0 and >= -49),
             string.Join(",", sites.Select(g => g.Counter)));
         Check("2-1 graveless disabled before reveal", !rt.GravesEnabled && !sites.Any(g => g.IsVisible));
-        Check("2-1 timeline reveal window", rt.GraveRevealStartTick == 6000 && rt.GraveRevealEndTick == 7000,
+        Check("2-1 timeline reveal window shifted by Dave +2500", rt.GraveRevealStartTick == 8500 && rt.GraveRevealEndTick == 9500,
             $"start={rt.GraveRevealStartTick} end={rt.GraveRevealEndTick}");
 
+        // Drive the real first-adventure 2-1 flow: Dave 201..207 advances through the public
+        // dialogue API (the GUI click path is covered by R67DaveProbe), then normal chooser.
         var guard = 0;
-        while (rt.TimelineTick < 6000 && rt.Phase != LevelPhase.Battle && guard++ < 2000)
+        while (rt.TimelineTick < rt.IntroEndTick && rt.Phase != LevelPhase.Battle && guard++ < 6000)
         {
             if (rt.Phase == LevelPhase.Chooser && !rt.ChooserConfirmed)
             {
                 SelectSix(rt);
-                if (rt.TimelineTick < 4250) { rt.SkipIntro(); }
+                continue;
+            }
+            if (rt.Phase == LevelPhase.Intro && rt.DaveDialogueActive)
+            {
+                rt.AdvanceDaveDialogue();
+                continue;
             }
             rt.Step();
         }
         GD.Print($"R54 NIGHT CHECKPOINT after intro: phase={rt.Phase} timeline={rt.TimelineTick} enabled={rt.GravesEnabled} counters=[{string.Join(",", rt.Graves.Select(g => g.Counter))}]");
-        Check("2-1 graves enabled at intro end 6000", rt.GravesEnabled, $"timeline={rt.TimelineTick} phase={rt.Phase}");
-        // Capture the grave rise mid-animation (~6400 timeline, counters partially risen).
-        while (rt.TimelineTick < 6430 && rt.Phase is LevelPhase.Intro or LevelPhase.LawnLay && guard++ < 3000)
+        Check("2-1 graves enabled at Dave-shifted intro end 8500", rt.GravesEnabled && rt.TimelineTick == 8500, $"timeline={rt.TimelineTick} phase={rt.Phase}");
+        // Capture the grave rise mid-animation (~8930 timeline, counters partially risen).
+        while (rt.TimelineTick < 8930 && rt.Phase is LevelPhase.Intro or LevelPhase.LawnLay && guard++ < 3000)
             rt.Step();
         Check("2-1 graves visibly rising mid-reveal", rt.Graves.Any(g => g.IsVisible && !g.IsFullyRisen),
             $"tick={rt.TimelineTick} counters=[{string.Join(",", rt.Graves.Select(g => g.Counter))}]");
@@ -275,7 +285,9 @@ public partial class NightTerrainR54Probe : Node
             rt.Step();
         }
         Check("2-1 reaches battle", rt.Phase == LevelPhase.Battle, $"phase={rt.Phase} tick={rt.TimelineTick}");
-        Check("2-1 battle start=9380", rt.BattleStartTick == 9380, rt.BattleStartTick.ToString());
+        Check("2-1 battle start=11880 (Dave +2500, then mower 550 / reveal 1000 / Ready 1830)",
+            rt.BattleStartTick == 11880 && rt.IntroEndTick == 8500 && rt.LawnEndTick == 10050 && rt.ReadySetPlantStartTick == 10050,
+            $"battleStart={rt.BattleStartTick} introEnd={rt.IntroEndTick} lawnEnd={rt.LawnEndTick} readyStart={rt.ReadySetPlantStartTick}");
         Check("2-1 no sky sun RNG draw on battle init", hashBeforeBattle != 0 && rng.StateHash() == hashBeforeBattle,
             $"before={hashBeforeBattle:X} after={rng.StateHash():X}");
         Check("2-1 sky sun state disabled", rt.SkySunCountdown == 0 && rt.SkySunsFallen == 0 && rt.Suns.Count == 0,

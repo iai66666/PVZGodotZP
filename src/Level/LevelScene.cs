@@ -905,7 +905,10 @@ public partial class LevelScene : Control
             _seed, _playerName, deferStartupAudio: _pendingResume != null,
             chooserProfile: chooserSnapshot, chooserPolicy: chooserPolicy,
             walletCoins: chooserProfile.Coins, purchases: chooserProfile.Purchases,
-            coinsEarnedTotal: chooserProfile.CoinsEarnedTotal);
+            coinsEarnedTotal: chooserProfile.CoinsEarnedTotal,
+            // r69: a production resume is constructed with the snapshot's immutable Dave
+            // decision so a profile changed by the live upsell answer cannot reselect the script.
+            daveResume: _pendingResume?.Dave);
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -5140,10 +5143,17 @@ public partial class LevelScene : Control
     private int BankSlotCount()
     {
         var requested = _definition.Presentation?.SeedBankSlots ?? 0;
-        // r67: a YES seed-slot purchase inside the intro widens the bank immediately
-        // (Board::mSeedBank->UpdateWidth after Purchases++).
-        if (_runtime != null && _runtime.DaveAvailable)
-            requested += Math.Max(0, _runtime.DavePurchases - _runtime.DaveStartingPurchases);
+        // r70: chooser boards mirror the owned packet-upgrade tier already present in the
+        // runtime (persisted from a store/Dave purchase, or synced right after a live YES),
+        // so a normal re-entry / resume keeps 6+Purchases slots instead of only the old r67
+        // same-run delta. Non-chooser boards keep that delta so fixed layouts stay unchanged.
+        if (_runtime != null)
+        {
+            if (_runtime.UsesSeedChooser)
+                requested += Math.Max(0, _runtime.PacketUpgrades);
+            else if (_runtime.DaveAvailable)
+                requested += Math.Max(0, _runtime.DavePurchases - _runtime.DaveStartingPurchases);
+        }
         var active = ActiveCardCount;
         return Math.Clamp(Math.Max(active, Math.Max(1, requested)), 1, 10);
     }
@@ -7365,6 +7375,13 @@ public partial class LevelScene : Control
         var savedSfx = MenuSettings.SfxVolume;
         var saved3D = MenuSettings.Acceleration3D;
         var savedFull = MenuSettings.FullScreen;
+        // The click/drag fixtures below assume a known knob position (default 0.55 / 0.70).
+        // A real user://menu_settings.cfg may restore any SFX value (e.g. 0.584 puts the knob
+        // under the fixed x+67.5 bar click, turning it into a drag). Start from deterministic
+        // test values without changing any assertion or the persisted user settings, which
+        // are restored at the end of this block.
+        ApplySliderSetting(0, 0.55f);
+        ApplySliderSetting(1, 0.70f);
         var musicBus = AudioServer.GetBusIndex(new StringName("Music"));
         var sfxBus = AudioServer.GetBusIndex(new StringName("Sfx"));
         var musicTrackClick = new Vector2(OptionsMusicSliderRect.Position.X + 20f, OptionsMusicSliderRect.Position.Y + 20f);
