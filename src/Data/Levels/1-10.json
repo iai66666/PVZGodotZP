@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "seedBank": {
     "mode": "conveyor",
     "capacity": 10

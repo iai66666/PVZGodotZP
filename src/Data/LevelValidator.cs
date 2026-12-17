@@ -85,6 +85,7 @@ public static class LevelValidator
         ValidateUi(definition, source, problems);
         ValidatePresentation(definition, source, rows, problems);
         ValidateV3(definition, source, rows, problems);
+        ValidateDave(definition, source, problems);
     }
 
     public static void ValidateCatalog(LevelCatalog catalog, List<LevelProblem> problems)
@@ -1473,6 +1474,12 @@ public static class LevelValidator
 
         if (intro.StreetZombies is { } street)
         {
+            if (street.Capacity is < 1 or > StreetPreviewInterpreter.MaxPreviewCapacity)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.capacity",
+                    $"capacity {street.Capacity} outside 1..{StreetPreviewInterpreter.MaxPreviewCapacity}"));
+            }
+
             if (street.Types is { Count: > 0 })
             {
                 CheckUniqueStrings(street.Types, "$.intro.streetZombies.types", source, problems);
@@ -1593,6 +1600,134 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.intro.sirenSound",
                 "sirenSound must be an .ogg file name"));
         }
+    }
+
+    private static readonly HashSet<string> DaveHookTriggers = new(StringComparer.OrdinalIgnoreCase) { "enter", "advance" };
+
+    /// <summary>r67: structural validation of the optional Dave script / tutorial / upsell data.
+    /// Default null stays valid for every existing level (1-1/1-2/2-10 exemption).</summary>
+    private static void ValidateDave(LevelDefinition definition, string source, List<LevelProblem> problems)
+    {
+        var dave = definition.Dave;
+        if (dave is null)
+            return;
+        if (definition.SchemaVersion < FirstV3SchemaVersion)
+            problems.Add(new LevelProblem(source, "$.dave", "dave requires schemaVersion >= 3"));
+        var tutorialIds = new HashSet<string>(StringComparer.Ordinal);
+        if (dave.ShovelTutorial is { } shovel)
+        {
+            if (string.IsNullOrWhiteSpace(shovel.Id))
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial.id", "id must not be empty"));
+            else
+                tutorialIds.Add(shovel.Id);
+            if (shovel.PickupState <= 0 || shovel.DigState <= 0 || shovel.KeepDiggingState <= 0 || shovel.CompletedState <= 0)
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial.states", "tutorial state numbers must be positive"));
+            if (shovel.RewindTimelineTick is < 0 or > MaxTickValue)
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial.rewindTimelineTick", "rewind tick outside 0..MaxTickValue"));
+            if (string.IsNullOrWhiteSpace(shovel.TargetSeedId))
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial.targetSeedId", "targetSeedId must not be empty"));
+            foreach (var (key, value) in new[] { ("pickupAdviceKey", shovel.PickupAdviceKey), ("digAdviceKey", shovel.DigAdviceKey), ("keepDiggingAdviceKey", shovel.KeepDiggingAdviceKey) })
+                if (string.IsNullOrWhiteSpace(value))
+                    problems.Add(new LevelProblem(source, "$.dave.shovelTutorial." + key, "advice key must not be empty"));
+        }
+        var offerIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < dave.UpgradeOffers.Count; i++)
+        {
+            var offer = dave.UpgradeOffers[i];
+            var path = "$.dave.upgradeOffers[" + i + "]";
+            if (string.IsNullOrWhiteSpace(offer.Id))
+                problems.Add(new LevelProblem(source, path + ".id", "id must not be empty"));
+            else if (!offerIds.Add(offer.Id))
+                problems.Add(new LevelProblem(source, path + ".id", "duplicate offer id '" + offer.Id + "'"));
+            if (offer.CostTier is < 0 or > 3)
+                problems.Add(new LevelProblem(source, path + ".costTier", "costTier outside 0..3"));
+            if (offer.YesKey is <= 0 or > 9999 || offer.NoKey is <= 0 or > 9999)
+                problems.Add(new LevelProblem(source, path + ".yesKey/noKey", "dialogue keys outside 1..9999"));
+        }
+        for (var i = 0; i < dave.Variants.Count; i++)
+        {
+            var variant = dave.Variants[i];
+            var path = "$.dave.variants[" + i + "]";
+            if (variant.StartKey is <= 0 or > 9999)
+                problems.Add(new LevelProblem(source, path + ".startKey", "startKey outside 1..9999"));
+            if (variant.When is { } when)
+            {
+                if (when.PurchasesEquals is < 0 or > 4)
+                    problems.Add(new LevelProblem(source, path + ".when.purchasesEquals", "purchasesEquals outside 0..4"));
+                if (when.MinCoins is < 0 or > 99999)
+                    problems.Add(new LevelProblem(source, path + ".when.minCoins", "minCoins outside 0..99999"));
+                if (when.MaxDeclines is < 0)
+                    problems.Add(new LevelProblem(source, path + ".when.maxDeclines", "maxDeclines must be >= 0"));
+            }
+            foreach (var action in variant.OnStart)
+                ValidateDaveAction(action, path + ".onStart", source, problems, tutorialIds, offerIds);
+            for (var h = 0; h < variant.Hooks.Count; h++)
+            {
+                var hook = variant.Hooks[h];
+                var hpath = path + ".hooks[" + h + "]";
+                if (hook.Key is <= 0 or > 9999)
+                    problems.Add(new LevelProblem(source, hpath + ".key", "dialogue key outside 1..9999"));
+                if (!DaveHookTriggers.Contains(hook.Trigger ?? string.Empty))
+                    problems.Add(new LevelProblem(source, hpath + ".trigger", "trigger must be enter or advance"));
+                foreach (var action in hook.Actions)
+                    ValidateDaveAction(action, hpath + ".actions", source, problems, tutorialIds, offerIds);
+            }
+            for (var p = 0; p < variant.Preseed.Count; p++)
+            {
+                var plant = variant.Preseed[p];
+                var ppath = path + ".preseed[" + p + "]";
+                if (string.IsNullOrWhiteSpace(plant.SeedId))
+                    problems.Add(new LevelProblem(source, ppath + ".seedId", "seedId must not be empty"));
+                if (plant.Column is < 0 or >= 9 || plant.Row is < 0 or >= 6)
+                    problems.Add(new LevelProblem(source, ppath, "preseed cell outside 9x6 board"));
+            }
+        }
+        if (dave.MoreSun is { } more)
+        {
+            if (more.SlotIndex is < 0 or >= 10)
+                problems.Add(new LevelProblem(source, "$.dave.moreSun.slotIndex", "slotIndex outside 0..9"));
+            if (more.MinWaveExclusive is < 0 or > 100)
+                problems.Add(new LevelProblem(source, "$.dave.moreSun.minWaveExclusive", "minWaveExclusive outside 0..100"));
+            if (more.TargetCount is < 1 or > 10 || more.TriggerBelowCount is < 0 or > 10)
+                problems.Add(new LevelProblem(source, "$.dave.moreSun.counts", "sunflower trigger/target counts outside range"));
+            if (more.TimerTicks is < 0 or > MaxTickValue)
+                problems.Add(new LevelProblem(source, "$.dave.moreSun.timerTicks", "timerTicks outside 0..MaxTickValue"));
+            foreach (var (key, value) in new[] { ("startAdviceKey", more.StartAdviceKey), ("finishedAdviceKey", more.FinishedAdviceKey), ("arrowTexture", more.ArrowTexture) })
+                if (string.IsNullOrWhiteSpace(value))
+                    problems.Add(new LevelProblem(source, "$.dave.moreSun." + key, "value must not be empty"));
+            if (string.IsNullOrWhiteSpace(more.SeedId))
+                problems.Add(new LevelProblem(source, "$.dave.moreSun.seedId", "seedId must not be empty"));
+        }
+        if (dave.ShovelTutorial is { } st && dave.Variants.Count > 0)
+        {
+            var hasBegin = dave.Variants.Any(v => v.OnStart.Any(a => a == "beginTutorial:" + st.Id) ||
+                v.Hooks.Any(h => h.Actions.Any(a => a == "beginTutorial:" + st.Id)));
+            var hasResume = dave.Variants.Any(v => v.When?.AfterEvent == "tutorialCompleted:" + st.Id);
+            if (!hasBegin)
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial", "no hook begins this tutorial"));
+            if (!hasResume)
+                problems.Add(new LevelProblem(source, "$.dave.shovelTutorial", "no variant resumes after tutorialCompleted:" + st.Id));
+        }
+    }
+
+    private static void ValidateDaveAction(string action, string path, string source, List<LevelProblem> problems,
+        HashSet<string> tutorialIds, HashSet<string> offerIds)
+    {
+        if (action is "showBowlingLine" or "enableGraves" or "leave")
+            return;
+        if (action.StartsWith("beginTutorial:", StringComparison.Ordinal))
+        {
+            if (!tutorialIds.Contains(action["beginTutorial:".Length..]))
+                problems.Add(new LevelProblem(source, path, "unknown tutorial id in '" + action + "'"));
+            return;
+        }
+        if (action.StartsWith("offerUpgrade:", StringComparison.Ordinal))
+        {
+            if (!offerIds.Contains(action["offerUpgrade:".Length..]))
+                problems.Add(new LevelProblem(source, path, "unknown offer id in '" + action + "'"));
+            return;
+        }
+        problems.Add(new LevelProblem(source, path, "unknown Dave action '" + action + "'"));
     }
 
     private static void ValidateModes(LevelDefinition definition, string source, List<LevelProblem> problems)

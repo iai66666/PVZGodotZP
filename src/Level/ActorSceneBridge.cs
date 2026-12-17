@@ -785,6 +785,18 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         _host?.Report(new ActorSceneEvent("chomp", (int)source.Handle, (int)target.Handle, source.ActorId.ToString()));
     }
 
+    /// <summary>r66 IActorHost: the actor's one DropLoot request reaches the board RNG owner.</summary>
+    public void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason)
+    {
+        if (_host is LevelRuntime runtime)
+        {
+            // r67-almanac: record the defeated zombie at the same (unfiltered) point where the
+            // original Zombie::DropLoot calls AlmanacPlayerDefeatedZombie, before loot filters.
+            runtime.NoteZombieDefeatedForAlmanac(actor);
+            runtime.RequestZombieLoot(actor, reason);
+        }
+    }
+
     public void ReportActorEvent(in ActorEvent evt)
     {
         if (_actors.TryGetValue(evt.ActorHandle, out var actor) && GodotObject.IsInstanceValid(actor))

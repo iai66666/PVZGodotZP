@@ -1203,6 +1203,24 @@ public sealed class WalkerComponent : IActorComponent
         {
             actor.WalkDeltaX = 0f;
             actor.Y = context.Host.GetRowY(actor.Row);
+            if (actor.GraveRising)
+            {
+                // Zombie::Update decrements mPhaseCounter and calls UpdateZombieRiseFromGrave,
+                // whose early return skips UpdateActions/UpdateWalking, but the same Update
+                // still calls UpdateReanim at tick end. The walk clip is therefore advanced
+                // at the existing _ground rate while the actor stays at grave X-25.
+                var risingWalk = ActiveWalk(actor);
+                if (risingWalk is not null)
+                {
+                    var risingRate = risingWalk.AnimRateFps(actor.Speed, actor.WalkAnimation) *
+                                     (actor.ChilledTicks > 0 ? 0.5f : 1f);
+                    actor.WalkRateFps = risingRate;
+                    var graveX = actor.X;
+                    AdvanceGait(actor, risingWalk, risingRate);
+                    actor.X = graveX;
+                    actor.WalkDeltaX = 0f;
+                }
+            }
             return;
         }
         var factor = chilled ? actor.ChillSpeedFactor : 1f;

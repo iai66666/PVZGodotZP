@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace PVZGodotZP.Data;
 
@@ -135,6 +136,16 @@ public sealed class CardIdentity
     /// <summary>Normalized animation time (Reanimation::mAnimTime, 0..0.99999) for ArtKind.Reanim.
     /// 0 = first frame; the original ReanimatorCache uses 0.15 for SunFlower (actor data).</summary>
     public float AnimTime { get; init; }
+
+    /// <summary>r67 almanac: extra cached layers drawn after the body clip at its first frame.
+    /// ReanimatorCache::MakeCachedPlantFrame draws anim_head_idle for Peashooter/SnowPea/Repeater/
+    /// GatlingPea, anim_head_idle + anim_splitpea_idle for SplitPea and anim_head_idle1/3/2 for
+    /// ThreePeater. Empty keeps every existing card unchanged.</summary>
+    public IReadOnlyList<string> ExtraAnimations { get; init; } = Array.Empty<string>();
+
+    /// <summary>r67 almanac: tracks hidden while caching an explicit Reanim card (original
+    /// DrawReanimatorFrame hides anim_waterline; Kernel-pult also hides Cornpult_butter).</summary>
+    public IReadOnlyList<string> HiddenAnimTracks { get; init; } = Array.Empty<string>();
 
     /// <summary>Multiplier applied to the cached illustration (original ColorizeImages tint).
     /// EXPLODE_O_NUT uses (255,64,64,255) over the Wallnut anim_idle frame.</summary>

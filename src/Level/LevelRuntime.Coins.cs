@@ -1,0 +1,618 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.UI.Menus;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>
+/// r66 money coin entity in board coordinates. X/Y are the original Coin mPos top-left AFTER
+/// CoinInitialize's type offset (-10,-8 for silver/gold, -15,-15 for diamond). GroundY,
+/// velocities and the bank destination use that same coordinate space. Value is the internal
+/// wallet value (silver 1, gold 5, diamond 100); the HUD multiplies by 10.
+/// Age is mCoinAge (FROM_PRESENT auto-collects at 80). DisappearCounter is the separate grounded
+/// mDisappearCounter used by GetDisappearTime. Collected == original mIsBeingCollected.
+/// FadeTicks is mFadeCount (15..0 linear alpha fade; 0 = not fading). AnimPhase is the
+/// CoinInitialize mAnimTime roll and AnimRateFps the rolled mAnimRate (fps units).
+/// </summary>
+public readonly record struct CoinToken(
+    int Id,
+    CoinKind Kind,
+    int Value,
+    float X,
+    float Y,
+    float VelocityX,
+    float VelocityY,
+    float GroundY,
+    int Age,
+    int DisappearCounter,
+    bool HitGround,
+    bool Collected,
+    bool FromPresent,
+    float Scale,
+    int FadeTicks,
+    int DisappearTicks,
+    bool HasBouncyArrow,
+    float AnimPhase,
+    float AnimRateFps);
+
+/// <summary>
+/// r66 generic coin economy: Board::DropLootPiece at every original loot call site, money
+/// coins (silver/gold/diamond) with original motion/pickup/flight/fade, wallet persistence,
+/// HUD coin-bank fade counter and the whack-a-zombie sun burst. All RNG uses the one shared
+/// board Mt19937 (_rng) so deterministic resume replay reproduces the exact stream.
+/// No level id or actor id appears in production branches: zombieValue comes from zombies.json,
+/// level switches from LevelDefinition.CoinDropEnabled/CoinDropRule, board modes from runtime
+/// state (WhackAZombieActive / WallnutBowlingActive).
+/// </summary>
+public sealed partial class LevelRuntime
+{
+    private readonly List<CoinToken> _coins = new();
+    private int _nextCoinId = 1;
+    private int _coinBankFadeTicks;
+    private int _walletCoins;
+    private long _coinsEarnedTotal;
+    private int _packetUpgrades;
+    // Board::mCoinsCollected / mLevelCoinsCollected / mDiamondsCollected (per battle).
+    private int _coinsCollected;
+    private int _levelCoinsCollected;
+    private int _diamondsCollected;
+    // Diagnostics / probe counters (not part of wallet).
+    private int _coinDropRollCount;
+    private int _coinDropMoneyCount;
+    private int _coinDropSunBurstCount;
+    private bool _droppedFirstCoin;
+    private int _lastCoinDropHit = -1;
+    private CoinDropOutcome _lastCoinDropOutcome = CoinDropOutcome.None;
+
+    /// <summary>Persisted wallet mirrored in memory for HUD and deterministic flow.</summary>
+    public int WalletCoins => _walletCoins;
+    public long CoinsEarnedTotal => _coinsEarnedTotal;
+    public int PacketUpgrades => _packetUpgrades;
+    /// <summary>All live money coins in creation order (includes collected flight and fading).</summary>
+    public IReadOnlyList<CoinToken> Coins => _coins;
+    /// <summary>Board::mCoinBankFadeCount (1000 on each Collect of a money coin, decremented per tick).</summary>
+    public int CoinBankFadeTicks => _coinBankFadeTicks;
+    /// <summary>Board::mCoinsCollected: internal value of money coins already scored this battle.</summary>
+    public int CoinsCollected => _coinsCollected;
+    /// <summary>Board::mLevelCoinsCollected: count of silver+gold coins scored this battle.</summary>
+    public int LevelCoinsCollected => _levelCoinsCollected;
+    public int DiamondsCollected => _diamondsCollected;
+    /// <summary>Number of performed DropLootPiece Rand(30000) rolls (incl. no-drop outcomes).</summary>
+    public int CoinDropRollCount => _coinDropRollCount;
+    /// <summary>Number of successful money drops from DropLootPiece (does not count whack sun bursts).</summary>
+    public int CoinDropMoneyCount => _coinDropMoneyCount;
+    /// <summary>Number of whack-a-zombie DropLootPiece sun bursts (3 x COIN_SUN each).</summary>
+    public int CoinDropSunBurstCount => _coinDropSunBurstCount;
+    /// <summary>Board::mDroppedFirstCoin: the first coin was successfully generated on this board.</summary>
+    public bool DroppedFirstCoin => _droppedFirstCoin;
+    public int LastCoinDropHit => _lastCoinDropHit;
+    public CoinDropOutcome LastCoinDropOutcome => _lastCoinDropOutcome;
+    /// <summary>Original money flight destination in board coordinates (39,558).</summary>
+    public Vector2 CoinCollectTarget => new(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
+
+    private void InitializeCoinRuntime(int walletCoins, int purchases, long coinsEarnedTotal)
+    {
+        _walletCoins = CoinRules.ClampWallet(walletCoins);
+        _coinsEarnedTotal = Math.Max(0L, coinsEarnedTotal);
+        if (_coinsEarnedTotal < _walletCoins)
+            _coinsEarnedTotal = _walletCoins;
+        _packetUpgrades = Math.Max(0, purchases);
+    }
+
+    /// <summary>Board battle-init reset: per-battle coins/counters, never the persistent wallet.</summary>
+    private void ResetCoinsForBattle()
+    {
+        _coins.Clear();
+        _nextCoinId = 1;
+        _coinBankFadeTicks = 0;
+        _coinsCollected = 0;
+        _levelCoinsCollected = 0;
+        _diamondsCollected = 0;
+        _coinDropRollCount = 0;
+        _coinDropMoneyCount = 0;
+        _coinDropSunBurstCount = 0;
+        _droppedFirstCoin = false;
+        _lastCoinDropHit = -1;
+        _lastCoinDropOutcome = CoinDropOutcome.None;
+        // _walletCoins / _coinsEarnedTotal / _packetUpgrades intentionally survive restart.
+    }
+
+    /// <summary>Count of unused mowers (original aMoney = 5 * mLawnMowers.mSize in DropLootPiece).</summary>
+    private int CountUnusedMowersForCoinRule()
+    {
+        var count = 0;
+        foreach (var mower in _mowers.Values)
+            if (mower.Phase is not (MowerPhase.Running or MowerPhase.Finished))
+                count++;
+        return count;
+    }
+
+    /// <summary>Board::CountCoinsBeingCollected: internal value of money already flying to the bank.</summary>
+    private int CountCoinsBeingCollected()
+    {
+        var sum = 0;
+        foreach (var coin in _coins)
+            if (coin.Collected)
+                sum += coin.Value;
+        return sum;
+    }
+
+    // r67-almanac: original Zombie::DropLoot calls AlmanacPlayerDefeatedZombie(type) first
+    // (before its mDroppedLoot/CanDropLoot filters). ActorSceneBridge calls this at the same
+    // death sites that issue ZombieLootRequested, so the scene can persist SeenZombies.
+    private readonly Queue<string> _almanacDefeatedZombies = new();
+
+    public void NoteZombieDefeatedForAlmanac(ActorInstance actor)
+    {
+        if (actor is null || !actor.IsZombie || actor.IsPreview)
+            return;
+        var legacyId = actor.Definition.LegacyId;
+        if (!string.IsNullOrWhiteSpace(legacyId))
+            _almanacDefeatedZombies.Enqueue(legacyId);
+    }
+
+    public bool TryDequeueAlmanacDefeatedZombie(out string zombieId)
+    {
+        if (_almanacDefeatedZombies.Count > 0)
+        {
+            zombieId = _almanacDefeatedZombies.Dequeue();
+            return true;
+        }
+        zombieId = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// IActorHost.ZombieLootRequested entry (through ActorSceneBridge): the single Zombie::DropLoot
+    /// request for this actor life. Consumes the shared board RNG in original order and spawns
+    /// the physical outcome. The caller has already marked actor.DroppedLoot sticky.
+    /// </summary>
+    public void RequestZombieLoot(ActorInstance actor, ZombieLootReason reason)
+    {
+        if (actor is null || !actor.IsZombie || actor.IsPreview)
+            return;
+        if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
+            return;
+        if (!Definition.CoinDropEnabled)
+            return;
+        // Original DropLoot calls TrySpawnLevelAward BEFORE the regular roll. This runtime
+        // spawns the award in UpdateWaves after the final enemy dies; suppress the final
+        // zombie's regular loot when that reward is pending so its RNG stays with the award.
+        if (IsLastZombieAwardPending())
+            return;
+        var zombieDef = FindZombieDef(actor.Definition.LegacyIndex);
+        if (zombieDef is null)
+            return;
+        var dropFactor = zombieDef.Value;
+        if (dropFactor <= 0)
+            return;
+        var body = ZombieBodySpan.From(actor.Definition);
+        var centerX = actor.X + body.Left + body.Width / 2f;
+        var centerY = actor.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
+
+        var rule = Definition.CoinDropRule;
+        var guaranteeActive = rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&
+                              !_droppedFirstCoin && _waveIndex > guaranteeWave;
+        var guaranteedHit = rule?.FirstCoinForcedHit ?? CoinRules.FirstCoinForcedHitDefault;
+        var upgradeCost = CoinRules.GetPacketUpgradeCost(_packetUpgrades);
+
+        // Original Board::DropLootPiece step 4: one shared Rand(30000). Guarantee and column
+        // substitutions happen AFTER this draw (still consumed). The guarantee forced hit is
+        // still data driven; no level id check exists here.
+        var dropHit = _rng.NextBelow(CoinRules.DropRollRange);
+        _coinDropRollCount++;
+        if (guaranteeActive)
+            dropHit = Math.Clamp(guaranteedHit, 0, CoinRules.DropRollRange - 1);
+        _lastCoinDropHit = dropHit;
+
+        var request = new CoinDropRequest(
+            DropFactor: dropFactor,
+            DropHit: dropHit,
+            PacketUpgrades: _packetUpgrades,
+            SunMoney: _battleSun,
+            WhackAZombie: WhackAZombieActive,
+            TotalSpawnedWaves: WhackAZombieActive ? _whackSpawnRounds : _waveIndex,
+            PottedPlantChance: 0,
+            ChocolateChance: 0,
+            WallnutBowling: WallnutBowlingActive,
+            ApplyUpgradeCostCap: rule?.FirstCoinUpgradeCostCap == true,
+            WalletCoins: _walletCoins,
+            CoinsBeingCollected: CountCoinsBeingCollected(),
+            UnusedMowers: CountUnusedMowersForCoinRule(),
+            NextUpgradeCost: upgradeCost);
+        var outcome = CoinRules.ResolveDropLootPiece(in request);
+        _lastCoinDropOutcome = outcome;
+
+        if (outcome == CoinDropOutcome.SunBurst)
+        {
+            // Whack-a-zombie window: AddCoin(posX-20/40/60, posY, COIN_SUN, COIN_MOTION_COIN).
+            // Suns use the existing sun bank/flight; each CoinInitialize consumes three draws.
+            Audio.PlayCue("spawn_sun");
+            for (var i = 1; i <= CoinRules.SunBurstCount; i++)
+                SpawnWhackSunCoinMotion(centerX - 20f * i, centerY);
+            _coinDropSunBurstCount++;
+            _whackLootDropCount++;
+            GD.Print($"LEVEL coin loot SUNBURST hit={dropHit} v={dropFactor} sun={_battleSun} " +
+                     $"center=({centerX:F1},{centerY:F1}) x3 value=25 roll=#{_coinDropRollCount}");
+            return;
+        }
+
+        if (CoinRules.KindForOutcome(outcome) is not { } kind)
+        {
+            GD.Print($"LEVEL coin loot none hit={dropHit} outcome={outcome} v={dropFactor} " +
+                     $"upgrades={_packetUpgrades} roll=#{_coinDropRollCount} reason={reason}");
+            return;
+        }
+
+        var bouncyArrow = guaranteeActive && rule?.FirstCoinBouncyArrow == true;
+        Audio.PlayCue("spawn_sun");
+        var id = AddCoin(kind, (int)MathF.Round(centerX - 40f), (int)MathF.Round(centerY),
+            CoinSpawnMotion.Coin, bouncyArrow);
+        _droppedFirstCoin = true;
+        _coinDropMoneyCount++;
+        GD.Print($"LEVEL coin loot MONEY kind={kind} value={CoinRules.GetCoinValue(kind)} hit={dropHit} " +
+                 $"v={dropFactor} upgrades={_packetUpgrades} id={id} center=({centerX:F1},{centerY:F1}) " +
+                 $"bouncy={bouncyArrow} reason={reason} roll=#{_coinDropRollCount}");
+    }
+
+    private bool IsLastZombieAwardPending()
+    {
+        if (WhackAZombieActive)
+            return false;
+        if (Definition.Reward is not { HasDrop: true })
+            return false;
+        if (WaveCount <= 0 || _waveIndex < WaveCount)
+            return false;
+        return AliveEnemyZombieCount == 0;
+    }
+
+    /// <summary>Zombie table lookup by original type index (== ActorDefinition.LegacyIndex).
+    /// The drop factor is zombies.json value (the original mZombieValue table), never an id branch.</summary>
+    private ZombieDef? FindZombieDef(int legacyTypeIndex)
+    {
+        var zombies = Data.Zombies;
+        for (var i = 0; i < zombies.Count; i++)
+            if (zombies[i].TypeIndex == legacyTypeIndex)
+                return zombies[i];
+        return null;
+    }
+
+    /// <summary>
+    /// Original Board::AddCoin -> Coin::CoinInitialize for a money coin. The ints are coin
+    /// top-left coordinates BEFORE the type offset. RNG order (shared board generator):
+    /// silver/gold: RandRangeFloat(0..0.99) phase, RandRangeFloat(0.6..1.0) rate factor;
+    /// diamond: RandRangeFloat(0..0.99), RandRangeFloat(50..80) rate; then for COIN_MOTION_COIN:
+    /// velY=-3-RandFloat(2), velX=-0.5+RandFloat(1), ground=clamp(posY+45+Rand(20),80,521).
+    /// COIN_MOTION_FROM_PRESENT draws no motion RNG.
+    /// </summary>
+    private int AddCoin(CoinKind kind, int x, int y, CoinSpawnMotion motion, bool bouncyArrow = false)
+    {
+        float posX = x;
+        float posY = y;
+        float animPhase;
+        float animRateFps;
+        var fpsName = kind switch
+        {
+            CoinKind.Silver => "Coin_silver",
+            CoinKind.Gold => "Coin_gold",
+            _ => "Diamond",
+        };
+        var definitionFps = Assets.Reanim(fpsName)?.Fps ?? 30f;
+        if (definitionFps <= 0f)
+            definitionFps = 30f;
+        if (kind == CoinKind.Diamond)
+        {
+            posX -= 15f;
+            posY -= 15f;
+            animPhase = (float)_rng.NextFloatRange(0.99);
+            animRateFps = 50f + (float)_rng.NextFloatRange(30f);
+        }
+        else
+        {
+            posX -= 10f;
+            posY -= 8f;
+            animPhase = (float)_rng.NextFloatRange(0.99);
+            animRateFps = definitionFps * (0.6f + (float)_rng.NextFloatRange(0.4));
+        }
+
+        float velocityX;
+        float velocityY;
+        float groundY;
+        if (motion == CoinSpawnMotion.FromPresent)
+        {
+            velocityX = 0f;
+            velocityY = 0f;
+            groundY = 600f;
+        }
+        else
+        {
+            velocityY = -3.0f - (float)_rng.NextFloatRange(2.0);
+            velocityX = -0.5f + (float)_rng.NextFloatRange(1.0);
+            groundY = Math.Clamp(posY + CoinRules.GroundOffset + _rng.NextBelow(CoinRules.GroundRandomRange),
+                (float)CoinRules.GroundClampMin, (float)CoinRules.GroundClampMax);
+        }
+
+        var arrow = bouncyArrow && kind is CoinKind.Silver or CoinKind.Gold;
+        var disappear = kind == CoinKind.Diamond || arrow
+            ? CoinRules.ExtendedDisappearTicks
+            : CoinRules.DefaultDisappearTicks;
+        var id = _nextCoinId++;
+        _coins.Add(new CoinToken(
+            id, kind, CoinRules.GetCoinValue(kind), posX, posY, velocityX, velocityY, groundY,
+            Age: 0, DisappearCounter: 0, HitGround: false, Collected: false,
+            FromPresent: motion == CoinSpawnMotion.FromPresent, Scale: 1f, FadeTicks: 0,
+            DisappearTicks: disappear, HasBouncyArrow: arrow, AnimPhase: animPhase,
+            AnimRateFps: animRateFps));
+        // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
+        // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
+        if (kind == CoinKind.Diamond && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
+            Audio.PlaySfx("chime.ogg", -4f);
+        return id;
+    }
+
+    /// <summary>
+    /// Original DropLootPiece whack window AddCoin(posX-20*i, posY, COIN_SUN, COIN_MOTION_COIN).
+    /// SunToken is centre-space (top-left + 30,30). COIN_MOTION_COIN draws are the same three as
+    /// a money coin but type COIN_SUN has no coin animation phase draws: 3 RNG draws per sun.
+    /// </summary>
+    private void SpawnWhackSunCoinMotion(float topLeftX, float topLeftY)
+    {
+        var velocityY = -3.0f - (float)_rng.NextFloatRange(2.0);
+        var velocityX = -0.5f + (float)_rng.NextFloatRange(1.0);
+        var groundTop = Math.Clamp(topLeftY + CoinRules.GroundOffset +
+                                    _rng.NextBelow(CoinRules.GroundRandomRange),
+            (float)CoinRules.GroundClampMin, (float)CoinRules.GroundClampMax);
+        _suns.Add(new SunToken(
+            _nextSunId++, topLeftX + SunCoinRules.SunCenterOffset, topLeftY + SunCoinRules.SunCenterOffset,
+            groundTop + SunCoinRules.SunCenterOffset, velocityY, CoinRules.SunBurstValue, Age: 0,
+            Falling: false, Collected: false, VelocityX: velocityX, Scale: 1f, FromPlant: false,
+            Grounded: false, FadeTicks: 0, FromCoinMotion: true));
+    }
+
+    /// <summary>Coin::MouseHitTest (money): [mPosX, mPosX+60) x [mPosY, mPosY+60), plus the
+    /// whack-a-zombie 15px horizontal and 30px bottom extension. Fading coins are clickable
+    /// (original only rejects dead or already-collecting coins).</summary>
+    private bool CoinHitTest(in CoinToken coin, Vector2 point)
+    {
+        if (coin.Collected)
+            return false;
+        var whack = WhackAZombieActive;
+        var extraX = whack ? CoinRules.WhackExtraClickX : 0f;
+        var extraBottom = whack ? CoinRules.WhackExtraClickHeight : 0f;
+        return point.X >= coin.X - extraX && point.X < coin.X + CoinRules.CoinSize + extraX &&
+               point.Y >= coin.Y - extraX && point.Y < coin.Y + CoinRules.CoinSize + extraX + extraBottom;
+    }
+
+    private CoinToken BeginCoinCollection(CoinToken coin, bool playCollectSound, bool setBankFade = true)
+    {
+        if (coin.Collected)
+            return coin;
+        coin = coin with { Collected = true, FadeTicks = 0 };
+        if (setBankFade)
+            _coinBankFadeTicks = CoinRules.CoinBankFadeTicks;
+        if (playCollectSound)
+        {
+            if (coin.Kind is CoinKind.Silver or CoinKind.Gold)
+                Audio.PlayCue("coin_collected"); // FOLEY_COIN (shared RNG plan, muted during replay)
+            else if (!ResumeAudioSilent)
+                Audio.PlaySfx("chime.ogg", -3f); // SOUND_DIAMOND sample stand-in (see report)
+        }
+        return coin;
+    }
+
+    /// <summary>
+    /// Board::MouseDown OBJECT_TYPE_COIN -> Coin::MouseDown -> Collect for money. Returns true
+    /// when a coin was clicked (the caller stops processing the board click). The wallet is
+    /// changed only when the flight reaches &lt; 12px in UpdateCoins -> ScoreCoin.
+    /// </summary>
+    public bool CollectCoinAt(Vector2 position)
+    {
+        if (Phase != LevelPhase.Battle)
+            return false;
+        for (var i = 0; i < _coins.Count; i++)
+        {
+            var coin = _coins[i];
+            if (!CoinHitTest(in coin, position))
+                continue;
+            _coins[i] = BeginCoinCollection(coin, playCollectSound: true);
+            LogResumeAction("coin", x: position.X, y: position.Y);
+            GD.Print($"LEVEL coin click id={coin.Id} kind={coin.Kind} hit=({position.X:F0},{position.Y:F0}) " +
+                     $"coinPos=({coin.X:F1},{coin.Y:F1})");
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Coin::TryAutoCollectAfterLevelAward for money: on FadeOutLevel every standing
+    /// money coin except FROM_PRESENT sub-coins (which self-collect at age 80) is auto-collected.</summary>
+    private int AutoCollectMoneyAfterLevelAward()
+    {
+        var count = 0;
+        for (var i = 0; i < _coins.Count; i++)
+        {
+            var coin = _coins[i];
+            if (coin.Collected || coin.FromPresent)
+                continue;
+            _coins[i] = BeginCoinCollection(coin, playCollectSound: true);
+            count++;
+        }
+        if (count > 0)
+            GD.Print($"LEVEL coin auto-collect after level award count={count}");
+        return count;
+    }
+
+    /// <summary>
+    /// Test/demo helper: add a money coin with the original CoinInitialize RNG draws. This is
+    /// the same path as a real drop (not a second production spawn rule). Returns its id.
+    /// </summary>
+    public int SpawnCoinForTest(CoinKind kind, int topLeftX, int topLeftY,
+        CoinSpawnMotion motion = CoinSpawnMotion.Coin) =>
+        AddCoin(kind, topLeftX, topLeftY, motion);
+
+    /// <summary>Coin::FanOutCoins helper (used by money-bag reward support and probes).</summary>
+    public int FanOutCoinsForTest(CoinKind kind, int count, float originX, float originY)
+    {
+        var lastId = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var angle = MathF.PI / 2f + MathF.PI * (i + 1) / (count + 1);
+            var id = AddCoin(kind, (int)(originX + 20f), (int)originY, CoinSpawnMotion.FromPresent);
+            for (var k = 0; k < _coins.Count; k++)
+            {
+                if (_coins[k].Id != id)
+                    continue;
+                _coins[k] = _coins[k] with
+                {
+                    VelocityX = 5f * MathF.Sin(angle), VelocityY = 5f * MathF.Cos(angle),
+                };
+                break;
+            }
+            lastId = id;
+        }
+        return lastId;
+    }
+
+    /// <summary>Board::Update money list: Coin::Update (age++), fade -> collected flight -> fall.
+    /// Called once per 100Hz battle tick right after UpdateSuns. RNG: boundary bounce floats,
+    /// plus PlayGroundSound gold landing if a Foley cue were mapped (sample stand-in is non-RNG).</summary>
+    private void UpdateCoins()
+    {
+        for (var i = _coins.Count - 1; i >= 0; i--)
+        {
+            var coin = _coins[i];
+            coin = coin with { Age = coin.Age + 1 };
+            if (coin.FadeTicks > 0)
+            {
+                coin = coin with { FadeTicks = coin.FadeTicks - 1 };
+                if (coin.FadeTicks <= 0)
+                {
+                    _coins.RemoveAt(i);
+                    continue;
+                }
+                _coins[i] = coin;
+                continue;
+            }
+            if (coin.Collected)
+            {
+                // Coin::UpdateCollected: both axes move abs(delta)/21 toward (39,558); the
+                // distance is the pre-move distance and money scores only when it is < 12.
+                const float targetX = CoinRules.CoinBankTargetX;
+                const float targetY = CoinRules.CoinBankTargetY;
+                var deltaX = MathF.Abs(coin.X - targetX);
+                var deltaY = MathF.Abs(coin.Y - targetY);
+                var nextX = coin.X;
+                var nextY = coin.Y;
+                if (coin.X > targetX) nextX -= deltaX / CoinRules.CollectStepDivisor;
+                else if (coin.X < targetX) nextX += deltaX / CoinRules.CollectStepDivisor;
+                if (coin.Y > targetY) nextY -= deltaY / CoinRules.CollectStepDivisor;
+                else if (coin.Y < targetY) nextY += deltaY / CoinRules.CollectStepDivisor;
+                var distance = MathF.Sqrt(deltaX * deltaX + deltaY * deltaY);
+                coin = coin with { X = nextX, Y = nextY };
+                if (distance < CoinRules.MoneyCollectArriveDistance)
+                {
+                    _coins.RemoveAt(i);
+                    ScoreCoin(in coin);
+                    continue;
+                }
+                _coins[i] = coin;
+                continue;
+            }
+            if (coin.FromPresent)
+            {
+                // Coin::UpdateFall FROM_PRESENT: pos+=vel; vel*=0.95; at mCoinAge>=80 Collect().
+                var nextX = coin.X + coin.VelocityX;
+                var nextY = coin.Y + coin.VelocityY;
+                coin = coin with
+                {
+                    X = nextX, Y = nextY, VelocityX = coin.VelocityX * CoinRules.PresentFriction,
+                    VelocityY = coin.VelocityY * CoinRules.PresentFriction,
+                };
+                if (coin.Age >= CoinRules.PresentAutoCollectAge)
+                    coin = BeginCoinCollection(coin, playCollectSound: false);
+                _coins[i] = coin;
+                continue;
+            }
+            if (coin.Y + coin.VelocityY < coin.GroundY)
+            {
+                // Coin::UpdateFall COIN/FROM_BOSS: posY += velY; velY += 0.15; posX += velX;
+                // bounce at 0 / (800-60) reflecting with |velX| = 0.4 + RandRangeFloat(0.4).
+                var nextY = coin.Y + coin.VelocityY;
+                var nextVy = coin.VelocityY + CoinRules.CoinGravity;
+                var nextX = coin.X + coin.VelocityX;
+                var nextVx = coin.VelocityX;
+                const float maxX = CoinRules.BoardWidth - CoinRules.CoinSize;
+                if (nextX > maxX)
+                {
+                    nextX = maxX;
+                    nextVx = -CoinRules.CoinBounceMin - (float)_rng.NextFloatRange(CoinRules.CoinBounceRange);
+                }
+                else if (nextX < 0f)
+                {
+                    nextX = 0f;
+                    nextVx = CoinRules.CoinBounceMin + (float)_rng.NextFloatRange(CoinRules.CoinBounceRange);
+                }
+                coin = coin with { X = nextX, Y = nextY, VelocityX = nextVx, VelocityY = nextVy };
+            }
+            else
+            {
+                if (!coin.HitGround)
+                {
+                    coin = coin with { HitGround = true };
+                    if (coin.Kind == CoinKind.Gold && !ResumeAudioSilent)
+                        Audio.PlaySfx("moneyfalls.ogg", -3f); // FOLEY_MONEYFALLS sample stand-in
+                }
+                coin = coin with
+                {
+                    Y = coin.GroundY, X = MathF.Round(coin.X),
+                    DisappearCounter = coin.DisappearCounter + 1,
+                };
+                if (coin.DisappearCounter >= coin.DisappearTicks)
+                    coin = coin with { FadeTicks = CoinRules.FadeTicks };
+            }
+            _coins[i] = coin;
+        }
+    }
+
+    /// <summary>Coin::ScoreCoin for money: Die(); AddCoins(GetCoinValue); mCoinsCollected += value;
+    /// mLevelCoinsCollected++ for silver/gold; mDiamondsCollected++ for diamond. The wallet is
+    /// persisted immediately on a live run. During deterministic resume replay, counters are
+    /// reproduced but the already-persisted wallet is NOT credited again.</summary>
+    private void ScoreCoin(in CoinToken coin)
+    {
+        var value = coin.Value;
+        _coinsCollected += value;
+        if (coin.Kind is CoinKind.Silver or CoinKind.Gold)
+            _levelCoinsCollected++;
+        if (coin.Kind == CoinKind.Diamond)
+            _diamondsCollected++;
+        if (_replayingResume)
+        {
+            _walletCoins = CoinRules.AddClamped(_walletCoins, 0);
+            return;
+        }
+        try
+        {
+            // Fresh read-modify-write: never overwrite fields changed by menus/shop with the
+            // older snapshot this runtime started from.
+            var profile = UserProfileStore.LoadOrCreate();
+            UserProfileStore.AddCoins(profile, value);
+            UserProfileStore.Save(profile);
+            _walletCoins = profile.Coins;
+            _coinsEarnedTotal = profile.CoinsEarnedTotal;
+            GD.Print($"LEVEL coin SCORE kind={coin.Kind} value={value} wallet={_walletCoins} " +
+                     $"display={CoinRules.GetMoneyString(_walletCoins)} collected={_coinsCollected} " +
+                     $"levelCoins={_levelCoinsCollected} diamonds={_diamondsCollected}");
+        }
+        catch (Exception exception)
+        {
+            // Headless/isolated storage failure: keep the in-memory wallet correct for this run.
+            _walletCoins = CoinRules.AddClamped(_walletCoins, value);
+            _coinsEarnedTotal += value;
+            GD.PrintErr($"LEVEL coin wallet save failed: {exception.Message}");
+        }
+    }
+}

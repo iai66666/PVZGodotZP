@@ -18,6 +18,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "seedBank": {
     "mode": "locked",
     "capacity": 10,

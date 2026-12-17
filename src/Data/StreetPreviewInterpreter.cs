@@ -12,7 +12,7 @@ public sealed class StreetPreviewPlan
     /// <summary>最终预览 Actor 对应的僵尸类型索引。</summary>
     public int TypeIndex { get; init; } = -1;
 
-    /// <summary>原版 PlaceStreetZombies 的预览容量（10）。</summary>
+    /// <summary>原版 PlaceStreetZombies 的预览容量（默认 10；数据 capacity 可给 18 等）。</summary>
     public int Capacity { get; init; }
 
     /// <summary>实际生成的预览数量；显式 Count 优先，否则等于 DerivedCount。</summary>
@@ -64,16 +64,26 @@ public sealed class StreetPreviewEntry
 public static class StreetPreviewInterpreter
 {
     public const int PreviewCapacity = 10;
+    /// <summary>5x5 原版街景网格最多 24 个可用落点，因而预览容量上限为 24。</summary>
+    public const int MaxPreviewCapacity = 24;
 
     public static StreetPreviewPlan Interpret(
         LevelStreetZombiesDefinition street,
         LevelWaveSchedule waves,
         GameData data,
-        uint seed = 0)
+        uint seed = 0,
+        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null)
     {
         ArgumentNullException.ThrowIfNull(street);
         ArgumentNullException.ThrowIfNull(waves);
         ArgumentNullException.ThrowIfNull(data);
+
+        var capacity = street.Capacity;
+        if (capacity is < 1 or > MaxPreviewCapacity)
+        {
+            throw new InvalidOperationException(
+                $"streetZombies.capacity {capacity} outside 1..{MaxPreviewCapacity}");
+        }
 
         if (street.Types is { Count: > 0 })
         {
@@ -96,7 +106,7 @@ public static class StreetPreviewInterpreter
             }
             resolvedTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
 
-            var composedCandidates = CollectPreviewableCandidates(waves, data, seed);
+            var composedCandidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan);
             var countsByType = new Dictionary<int, int>();
             foreach (var candidateType in composedCandidates)
                 countsByType[candidateType] = countsByType.GetValueOrDefault(candidateType) + 1;
@@ -107,7 +117,7 @@ public static class StreetPreviewInterpreter
                 var entryCandidateCount = countsByType.GetValueOrDefault(entryZombie.TypeIndex);
                 var entryDerivedCount = entryCandidateCount == 0
                     ? 0
-                    : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * PreviewCapacity / totalCandidates));
+                    : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * capacity / totalCandidates));
                 entries.Add(new StreetPreviewEntry
                 {
                     ActorId = EffectiveActorId(entryZombie),
@@ -122,7 +132,7 @@ public static class StreetPreviewInterpreter
             {
                 ActorId = entries.Count > 0 ? entries[0].ActorId : string.Empty,
                 TypeIndex = entries.Count > 0 ? entries[0].TypeIndex : -1,
-                Capacity = PreviewCapacity,
+                Capacity = capacity,
                 Count = previewActorIds.Length,
                 DerivedCount = previewActorIds.Length,
                 IsDataOverride = false,
@@ -148,7 +158,7 @@ public static class StreetPreviewInterpreter
             {
                 ActorId = EffectiveActorId(zombie),
                 TypeIndex = zombie.TypeIndex,
-                Capacity = PreviewCapacity,
+                Capacity = capacity,
                 Count = overrideCount,
                 DerivedCount = 0,
                 IsDataOverride = true,
@@ -164,7 +174,7 @@ public static class StreetPreviewInterpreter
             };
         }
 
-        var candidates = CollectPreviewableCandidates(waves, data, seed);
+        var candidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan);
         var counts = new Dictionary<int, int>();
         foreach (var typeIndex in candidates)
             counts[typeIndex] = counts.GetValueOrDefault(typeIndex) + 1;
@@ -172,13 +182,13 @@ public static class StreetPreviewInterpreter
         var total = candidates.Count;
         var derivedCount = candidateCount == 0
             ? 0
-            : Math.Min(candidateCount, Math.Max(1, candidateCount * PreviewCapacity / total));
+            : Math.Min(candidateCount, Math.Max(1, candidateCount * capacity / total));
 
         return new StreetPreviewPlan
         {
             ActorId = EffectiveActorId(zombie),
             TypeIndex = zombie.TypeIndex,
-            Capacity = PreviewCapacity,
+            Capacity = capacity,
             Count = derivedCount,
             DerivedCount = derivedCount,
             IsDataOverride = false,
@@ -198,11 +208,20 @@ public static class StreetPreviewInterpreter
         };
     }
 
-    private static List<int> CollectPreviewableCandidates(LevelWaveSchedule waves, GameData data, uint seed)
+    private static List<int> CollectPreviewableCandidates(LevelWaveSchedule waves, GameData data, uint seed,
+        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan)
     {
         var candidates = new List<int>();
         if (waves.Mode == WaveMode.Script)
         {
+            if (composedWavePlan != null)
+            {
+                foreach (var wave in composedWavePlan)
+                    foreach (var typeIndex in wave)
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: false);
+                return candidates;
+            }
+
             foreach (var wave in waves.ScriptWaves)
             {
                 foreach (var typeIndex in wave.ZombieTypeIndices)
@@ -213,6 +232,18 @@ public static class StreetPreviewInterpreter
 
         if (waves.Mode == WaveMode.Points)
         {
+            // Runtime passes the real PickZombieWaves schedule (already composed on the shared
+            // board RNG after grave draws). PlaceStreetZombies counts candidates from that
+            // actual wave table; only callers without a schedule fall back to replaying the
+            // composer from `seed` on a private stream.
+            if (composedWavePlan != null)
+            {
+                foreach (var wave in composedWavePlan)
+                    foreach (var typeIndex in wave)
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: true);
+                return candidates;
+            }
+
             // Use a private deterministic stream for candidate composition. The runtime's
             // gameplay RNG is untouched, and 1-1/1-2 (only ZOMBIE is affordable) derive
             // exactly the 5 and 11 normal candidates seen in their composed battle waves.

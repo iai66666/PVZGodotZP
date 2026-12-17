@@ -169,6 +169,25 @@ public sealed class LevelLocalization
         return englishFallback;
     }
 
+    /// <summary>r67: raw [CRAZY_DAVE_n] text (with tokens/control words) from the active locale.
+    /// English comes from the original EN LawnStrings (added to text/LawnStrings_en.json);
+    /// Chinese from the repaired cn_shared LawnStrings.json. Missing key = end of dialogue.</summary>
+    public bool TryCrazyDaveText(int index, out string text)
+    {
+        text = string.Empty;
+        var key = "CRAZY_DAVE_" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (_lawnStrings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+        {
+            text = value;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Hard-coded click prompt (not the CLICK_TO_CONTINUE key): EN lower-case,
+    /// CN 4-character "点击继续"; original draws both with FONT_PICO129 at (424,160).</summary>
+    public string DaveClickToContinue => IsChinese ? "点击继续" : "click to continue";
+
     public string ChooserHelp(int required, string levelId) =>
         Text("CHOOSER_HELP", "Select {COUNT} more plant(s) for Level {LEVEL}")
             .Replace("{COUNT}", required.ToString(), StringComparison.Ordinal)
@@ -191,7 +210,13 @@ public sealed class LevelLocalization
                 var key = property.Name;
                 var isSeedName = root.TryGetProperty(key + "_TOOLTIP", out _);
                 var isSeedTooltip = key.EndsWith("_TOOLTIP", StringComparison.OrdinalIgnoreCase);
-                if (!isSeedName && !isSeedTooltip && !EnglishRewardKeys.Contains(key))
+                // r67: Dave dialogue + tutorial advice + upsell dialog strings for English.
+                var isDave = key.StartsWith("CRAZY_DAVE_", StringComparison.OrdinalIgnoreCase) ||
+                             key.StartsWith("ADVICE_", StringComparison.OrdinalIgnoreCase) ||
+                             key.StartsWith("UPGRADE_", StringComparison.OrdinalIgnoreCase) ||
+                             key.StartsWith("DIALOG_BUTTON_", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(key, "CLICK_TO_CONTINUE", StringComparison.OrdinalIgnoreCase);
+                if (!isSeedName && !isSeedTooltip && !EnglishRewardKeys.Contains(key) && !isDave)
                     continue;
                 _lawnStrings[key] = property.Value.GetString() ?? string.Empty;
             }

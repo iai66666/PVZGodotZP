@@ -41,6 +41,9 @@ public partial class WhackResumeR55Probe : Node
     private static T? Field<T>(object target, string name) where T : class =>
         target.GetType().GetField(name, Flags)?.GetValue(target) as T;
 
+    private static object? RawField(object target, string name) =>
+        target.GetType().GetField(name, Flags)?.GetValue(target);
+
     private static string AbsolutePath(string path) => Path.IsPathRooted(path)
         ? Path.GetFullPath(path)
         : Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), path));
@@ -676,6 +679,12 @@ public partial class WhackResumeR55Probe : Node
                         var current = combat.SnapshotActors().FirstOrDefault(s => s.Handle == target.Handle);
                         if (!current.IsAlive) break;
                         var point = BodyPoint(current, cfg);
+                        // r66: generic loot may leave real money coins / whack suns on the lawn.
+                        // Clicking those is a pickup (recorded as coin/sun actions), not a hammer
+                        // swing. Isolate the legacy hammer-action replay from those loot pickups;
+                        // the first sun burst still breaks the loop with its 3 suns left in place.
+                        if (RawField(rt, "_coins") is System.Collections.IList coinLoot) coinLoot.Clear();
+                        if (RawField(rt, "_suns") is System.Collections.IList sunLoot) sunLoot.Clear();
                         clickLog.Add((rt.Tick, point.X, point.Y));
                         Click(level, point);
                         if (rt.WhackLootDropCount > 0) break;
@@ -683,7 +692,7 @@ public partial class WhackResumeR55Probe : Node
                 }
             }
             Check("real 2-5 multi-kill play triggers the DropLootPiece 3-coin sun burst from real GUI hammer clicks",
-                rt.WhackLootDropCount > 0 && rt.Suns.Count >= 3 && rt.Suns.Count(s => s.Value == 25 && s.FromPlant) >= 3 && rt.Sun == 0,
+                rt.WhackLootDropCount > 0 && rt.Suns.Count >= 3 && rt.Suns.Count(s => s.Value == 25 && s.FromCoinMotion) >= 3 && rt.Sun == 0,
                 $"guard={guard} tick={rt.Tick} battle={rt.BattleTick} wave={rt.WaveIndex} swings={rt.HammerSwingCount} killed={rt.WhackKilledCount} helmetHits={rt.WhackHelmetHitCount} lootDrops={rt.WhackLootDropCount} suns={rt.Suns.Count} bankSun={rt.Sun} clicks={clickLog.Count}");
             Check("every live GUI click in the loot run was an accepted hammer swing (clicks == swings == recorded actions)",
                 clickLog.Count == rt.HammerSwingCount && rt.ResumeActionCount == clickLog.Count && clickLog.Count >= 2,
@@ -747,7 +756,7 @@ public partial class WhackResumeR55Probe : Node
                 replayed && rt2.Tick == captureTick && rt2.Phase == LevelPhase.Battle && parsedOk && parsed.Actions.Count == clickLog.Count,
                 $"replayed={replayed} err={replayErr} parseOk={parsedOk} parseErr={parseErr} tick={rt2.Tick}/{captureTick} actions={parsed?.Actions.Count}/{clickLog.Count}");
             Check("replayed loot board restores alive/whackKilled/helmetHits/swings/lootDrops and all 3-coin-25 loot suns with identical fields",
-                replayed && rt2.AliveEnemyZombieCount == liveAlive && rt2.WhackKilledCount == liveKilled && rt2.WhackHelmetHitCount == liveHelmet && rt2.HammerSwingCount == liveSwing && rt2.WhackLootDropCount == liveLoot && rt2.WhackSpawnedTotal == liveSpawned && rt2.Suns.Count == liveSuns && rt2.Suns.Count(s => s.Value == 25 && s.FromPlant) >= 3 && rt2.ResumeActionCount == clickLog.Count,
+                replayed && rt2.AliveEnemyZombieCount == liveAlive && rt2.WhackKilledCount == liveKilled && rt2.WhackHelmetHitCount == liveHelmet && rt2.HammerSwingCount == liveSwing && rt2.WhackLootDropCount == liveLoot && rt2.WhackSpawnedTotal == liveSpawned && rt2.Suns.Count == liveSuns && rt2.Suns.Count(s => s.Value == 25 && s.FromCoinMotion) >= 3 && rt2.ResumeActionCount == clickLog.Count,
                 $"replay(alive={rt2.AliveEnemyZombieCount} killed={rt2.WhackKilledCount} helmetHits={rt2.WhackHelmetHitCount} swings={rt2.HammerSwingCount} lootDrops={rt2.WhackLootDropCount} suns={rt2.Suns.Count} recorded={rt2.ResumeActionCount}) live(alive={liveAlive} killed={liveKilled} helmetHits={liveHelmet} swings={liveSwing} lootDrops={liveLoot} suns={liveSuns} recorded={clickLog.Count})");
             Check("replayed multi-hammer loot run restores the identical RNGState and full board digest at capture (sun velocities/targets, actor state, events)",
                 replayed && rt2.Rng.StateHash() == liveRngAtCapture && dump2 == liveDump,

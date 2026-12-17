@@ -1,0 +1,127 @@
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Reanim;
+
+namespace PVZGodotZP.Presentation.Actors;
+
+/// <summary>
+/// r66 money-coin presentation. Parent _Draw paints what Coin::Draw paints directly:
+///   * Diamond: IMAGE_AWARDPICKUPGLOW at mPos+(-56,-66), then the Diamond reanim (child player).
+///   * Silver/Gold airborne or collected: COINGLOW centred at mPos+(-14,-12) and the static
+///     coin_silver_dollar/coin_gold_dollar face centred at mPos+(8,10), both scaled by mScale;
+///     the reanim child is hidden exactly like Coin::Update's AttachmentOverrideColor(alpha 0).
+///   * Silver/Gold grounded and not collected: only the spin reanim child (mPos+(9,9)).
+/// The child ReanimPlayer is driven on real time and frozen with the Pausable EntityRoot.
+/// </summary>
+public partial class CoinSprite : Node2D
+{
+    private CoinToken _coin;
+    private ReanimPlayer? _player;
+    private Texture2D? _coinGlow;
+    private Texture2D? _dollar;
+    private Texture2D? _awardGlow;
+    private bool _configured;
+
+    public int CoinId => _coin.Id;
+    public CoinKind Kind => _coin.Kind;
+    public ReanimPlayer? Player => _player;
+    public bool ReanimVisible => _player?.Visible ?? false;
+    public bool UsesDollarFace { get; private set; }
+    public float AppliedAlpha { get; private set; } = 1f;
+    public float AppliedScale { get; private set; } = 1f;
+    public bool IsFrozen => _player?.IsFrozen ?? false;
+
+    public void Configure(in CoinToken coin, ReanimDefinition definition, Texture2D? coinGlow,
+        Texture2D? dollar, Texture2D? awardGlow)
+    {
+        if (_configured)
+            return;
+        _configured = true;
+        _coin = coin;
+        _coinGlow = coinGlow;
+        _dollar = dollar;
+        _awardGlow = awardGlow;
+        Position = Vector2.Zero;
+        var fps = definition.Fps > 0f ? definition.Fps : 30f;
+        // CoinInitialize mAnimRate is already in fps units (silver/gold base fps*0.6..1.0,
+        // diamond 50..80). ReanimPlayer speed is a multiplier of definition.Fps.
+        var speed = MathF.Max(0.01f, coin.AnimRateFps / fps);
+        _player = new ReanimPlayer
+        {
+            Name = "CoinReanim",
+            AutoAdvance = true,
+            ZIndex = 0,
+        };
+        AddChild(_player);
+        _player.Configure(definition, "anim_all", loop: true, speed: speed);
+        // mAnimTime = RandRangeFloat(0,0.99) initial phase. ReanimPlayer.SeekFramePosition maps a
+        // loop cursor over FrameCount-1 intervals, so phase * (timelineFrames-1) is the cursor.
+        var span = Math.Max(0, definition.TimelineFrames - 1);
+        _player.SeekFramePosition(coin.AnimPhase * span);
+        Apply(coin, new Vector2(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY));
+    }
+
+    public void Apply(in CoinToken coin, Vector2 collectTarget)
+    {
+        _coin = coin;
+        if (_player is null)
+            return;
+        var current = new Vector2(coin.X, coin.Y);
+        var distance = coin.Collected ? current.DistanceTo(collectTarget) : 0f;
+        var alpha = coin.Collected
+            ? Mathf.Clamp(distance * CoinRules.CollectAlphaFactor, CoinRules.CollectAlphaMin, 1f)
+            : coin.FadeTicks > 0 ? Mathf.Clamp(coin.FadeTicks / (float)CoinRules.FadeTicks, 0f, 1f) : 1f;
+        var scale = coin.Collected
+            ? Mathf.Clamp(distance * CoinRules.CollectScaleFactor, CoinRules.CollectScaleMin, 1f)
+            : MathF.Max(0.01f, coin.Scale);
+        AppliedAlpha = alpha;
+        AppliedScale = scale;
+
+        // Coin::Update attachment position: silver/gold mPos+(9,9); diamond
+        // mPos+(15-18*scale, 17-13*scale) (the +(-3,4) initial attach offset plus the
+        // per-update (18-18*scale,13-13*scale) move).
+        var reanimPosition = coin.Kind == CoinKind.Diamond
+            ? new Vector2(coin.X + 15f - 18f * scale, coin.Y + 17f - 13f * scale)
+            : new Vector2(coin.X + 9f, coin.Y + 9f);
+        var reanimVisible = coin.Kind == CoinKind.Diamond || (coin.HitGround && !coin.Collected);
+        UsesDollarFace = coin.Kind != CoinKind.Diamond && !reanimVisible;
+        _player.Visible = reanimVisible;
+        _player.Position = reanimPosition;
+        _player.Scale = new Vector2(scale, scale);
+        _player.Opacity = alpha;
+        _player.ZIndex = coin.Collected ? 1 : 0;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        if (!_configured)
+            return;
+        var coin = _coin;
+        var alpha = AppliedAlpha;
+        var scale = AppliedScale;
+        if (coin.Kind == CoinKind.Diamond)
+        {
+            // Coin::Draw: colorized IMAGE_AWARDPICKUPGLOW at mPos+(-56,-66) under the reanim.
+            if (_awardGlow != null)
+                DrawTexture(_awardGlow, new Vector2(coin.X - 56f, coin.Y - 66f),
+                    new Color(1f, 1f, 1f, alpha));
+            return;
+        }
+        if (!UsesDollarFace)
+            return;
+        // Coin::Draw silver/gold moving or collected: dollar face + COINGLOW behind it.
+        var tint = new Color(1f, 1f, 1f, alpha);
+        if (_coinGlow != null)
+            DrawCentered(_coinGlow, new Vector2(coin.X - 14f, coin.Y - 12f), scale, tint);
+        if (_dollar != null)
+            DrawCentered(_dollar, new Vector2(coin.X + 8f, coin.Y + 10f), scale, tint);
+    }
+
+    private void DrawCentered(Texture2D texture, Vector2 center, float scale, Color tint)
+    {
+        var size = texture.GetSize() * scale;
+        DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, tint);
+    }
+}

@@ -508,7 +508,7 @@ public partial class LevelScene
             // The runtime is already at the 4250 freeze; hold the panel fully on for the
             // 4500-4250 = 250 ms = 25 tick delay, then play its 25-tick slide-off.
             var delayTicks = _runtime.ChooserEntryTick > 0
-                ? Math.Max(0, (SeedChooserLayout.ChooserSlideOffCutsceneStartTick - _runtime.TimelineTick) / 10)
+                ? Math.Max(0, (SeedChooserLayout.ChooserSlideOffCutsceneStartTick + _runtime.DaveShiftTicks - _runtime.TimelineTick) / 10)
                 : 0;
             _chooserCloseStartTick = _chooserAgeTicks + delayTicks;
             GD.Print($"LEVEL chooser confirmed [{string.Join(",", selection)}] -> phase={_runtime.Phase} " +

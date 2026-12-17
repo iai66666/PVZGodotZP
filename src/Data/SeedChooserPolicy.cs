@@ -28,6 +28,12 @@ public sealed class SeedChooserProfile
 
     /// <summary>UserProfile.Level：原版 PlayerInfo.mLevel（下一关序号/取得奖励的进度），用于 first-time 模式的 GetSeedsAvailable。</summary>
     public int Level { get; init; } = 1;
+
+    /// <summary>r66/r67 UserProfile.Coins：钱包（内部金币单位，0..99999；$750 =&gt; 75）。Dave 推销条件读取。</summary>
+    public int Coins { get; init; }
+
+    /// <summary>r66/r67 UserProfile.DidntPurchasePacketUpgrade：累计拒绝推销次数（&lt; 2 才继续推销）。</summary>
+    public int DidntPurchasePacketUpgrade { get; init; }
 }
 
 /// <summary>一次策略判定的完整结果，供 LevelRuntime 与 UI 共用。</summary>

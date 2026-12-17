@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "skySunEnabled": false,
   "seedBank": {
     "mode": "chooser",
@@ -92,6 +93,39 @@
           "tick": 6000,
           "x": 0
         }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_03",
+        "Z_06"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2",
+        "anim_screendoor",
+        "Zombie_innerarm_screendoor",
+        "Zombie_innerarm_screendoor_hand",
+        "Zombie_outerarm_screendoor"
       ]
     },
     "houseLabel": {
@@ -470,5 +504,17 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "first-1401",
+        "when": {
+          "firstAdventure": true
+        },
+        "startKey": 1401,
+        "hooks": []
+      }
+    ]
   }
 }

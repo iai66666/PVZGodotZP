@@ -47,6 +47,7 @@ public sealed class StartupLocalization
         ["OPTIONS_3D"] = "3D Acceleration",
         ["OPTIONS_FULLSCREEN"] = "Full Screen",
         ["OPTIONS_OK"] = "OK",
+        ["MAIN_MENU_BUTTON"] = "Main Menu",
         ["INTRO_PRESENTS"] = "PopCap Games Presents",
         ["PLAYERS_HOUSE"] = "{PLAYER}'s House",
         ["MENU_WELCOME_BACK"] = "Welcome back, neighbor!",
@@ -72,6 +73,7 @@ public sealed class StartupLocalization
         ["OPTIONS_3D"] = "3D加速",
         ["OPTIONS_FULLSCREEN"] = "全屏",
         ["OPTIONS_OK"] = "确定",
+        ["MAIN_MENU_BUTTON"] = "主菜单",
         ["INTRO_PRESENTS"] = "PopCap Games 出品",
         ["PLAYERS_HOUSE"] = "{PLAYER}的房子",
     };
@@ -440,6 +442,7 @@ public sealed class StartupLocalization
                     case "INTRO_PRESENTS":
                     case "PLAYERS_HOUSE":
                     case "CLICK_TO_START":
+                    case "MAIN_MENU_BUTTON":
                         result[key] = value;
                         if (key == "CLICK_TO_START")
                             result["TITLE_CLICK_START"] = value;

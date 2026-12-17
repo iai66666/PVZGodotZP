@@ -148,6 +148,15 @@ public sealed class LevelPlan
     /// <summary>Gravestone sites to spawn at board init (empty = none).</summary>
     public IReadOnlyList<GraveSitePlan> Graves { get; init; } = Array.Empty<GraveSitePlan>();
 
+    /// <summary>
+    /// r65 Zombie::SpawnZombiesFromGraves -> PickGraveRisingZombieType weighted pool. The
+    /// original considers NORMAL then CONE (PAIL is appended only when the stage has no
+    /// gravestones, which can never reach SpawnZombiesFromGraves); entries are resolved from
+    /// the generic zombie definitions' pickWeight and startingLevel, never from a level id.
+    /// </summary>
+    public IReadOnlyList<GraveRisingZombieCandidate> GraveRisingZombies { get; init; } =
+        Array.Empty<GraveRisingZombieCandidate>();
+
     /// <summary>入场墓碑升起阶段时长（tick）；无 graves 时为 0。</summary>
     public int GraveRevealTicks { get; init; }
 
@@ -185,6 +194,9 @@ public sealed class LevelPlan
     /// <summary>推荐的高亮行（单行教学关用于提示/草皮定位）。</summary>
     public int PrimaryRow => PlayableRows.Count > 0 ? PlayableRows[0] : 0;
 }
+
+/// <summary>One weighted grave-rising zombie option (generic type index + source pickWeight).</summary>
+public readonly record struct GraveRisingZombieCandidate(int TypeIndex, int Weight);
 
 /// <summary>Whack-a-Zombie 已解析参数（AllowedZombies 解析成稳定 type index）。</summary>
 public sealed class WhackAZombiePlan
@@ -351,6 +363,7 @@ public static class LevelInterpreter
             Rows = rows,
             PlayableRows = playableRows,
             Graves = ResolveGraves(definition),
+            GraveRisingZombies = ResolveGraveRisingZombies(definition, data),
             GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
             StartingSun = definition.StartingSun,
             SkySunEnabled = skySunEnabled,
@@ -925,6 +938,26 @@ public static class LevelInterpreter
             }
         }
 
+        return result;
+    }
+
+    /// <summary>
+    /// Zombie::PickGraveRisingZombieType's candidate order NORMAL, CONE with pickWeight from
+    /// zombie data (PAIL is only appended without gravestones and is unreachable here). Local
+    /// 2-1..2-10 allowed matrices include NORMAL and CONE; startingLevel still gates the
+    /// first-time-adventure weight rule. No level/actor id branch occurs in the runtime.
+    /// </summary>
+    private static IReadOnlyList<GraveRisingZombieCandidate> ResolveGraveRisingZombies(
+        LevelDefinition definition, GameData data)
+    {
+        var result = new List<GraveRisingZombieCandidate>(2);
+        foreach (var typeIndex in new[] { SimCombat.ZombieNormal, SimCombat.ZombieCone })
+        {
+            var zombie = data.Zombies.FirstOrDefault(item => item.TypeIndex == typeIndex);
+            if (zombie is null || zombie.PickWeight <= 0 || zombie.StartingLevel > definition.Index)
+                continue;
+            result.Add(new GraveRisingZombieCandidate(zombie.TypeIndex, zombie.PickWeight));
+        }
         return result;
     }
 

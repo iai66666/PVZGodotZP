@@ -80,6 +80,15 @@ public partial class SelectorMenuScreen : Control
         new(663f, 455f),
         new(701f, 439f),
     };
+    // GameSelector.cpp:923-925 TrackButton offsets. The bag labels ride the live
+    // SelectorScreen_BG_Right transform from the first Opening frame (Draw lines 555-577).
+    private static readonly Vector2 OptionsBagOffset = new(494f, 434f);
+    private static readonly Vector2 HelpBagOffset = new(576f, 458f);
+    private static readonly Vector2 QuitBagOffset = new(644f, 469f);
+    // Original DrawOverlay runs after all selector widgets (buttons = 40 here):
+    // leaf reanim first, then the three flower reanims.
+    private const int LeavesZIndex = 41;
+    private const int FlowersZIndex = 42;
 
     private enum Phase
     {
@@ -113,6 +122,8 @@ public partial class SelectorMenuScreen : Control
     private readonly List<MenuButton> _buttons = new();
     private MenuButton? _adventureButton;
     private readonly List<MenuButton> _labelButtons = new();
+    private readonly List<Vector2> _labelOffsets = new();
+    private readonly List<Vector2> _labelSizes = new();
     private readonly RandomNumberGenerator _rng = new();
     private ReanimPlayer? _grass;
     private ReanimPlayer? _hand;
@@ -125,6 +136,7 @@ public partial class SelectorMenuScreen : Control
     private MenuLevelNumbers? _levelDigits;
     private MenuToast? _toast;
     private OptionsOverlay? _options;
+    private HelpNoteOverlay? _helpOverlay;
     private ProfileDialogOverlay? _profileDialog;
     private WoodSignHotspot? _changeUserHotspot;
     private bool _pressSymbolRegistered;
@@ -160,6 +172,7 @@ public partial class SelectorMenuScreen : Control
     private AudioStream? _dirtRise;
     private AudioStream? _loseMusic;
     private AudioStream? _limbsPop;
+    private AudioStream? _paper;
     private AudioStream? _buttonClick;
     private AudioStream? _rollIn;
     private bool _transitioning;
@@ -216,6 +229,10 @@ public partial class SelectorMenuScreen : Control
         _dirtRise = _assets.Sound("dirt_rise.ogg");
         _loseMusic = _assets.Sound("losemusic.ogg");
         _limbsPop = _assets.Sound("limbs_pop.ogg");
+        // AWARD_HELP_ZOMBIENOTE is a paper note: AwardScreen ctor plays FOLEY_PAPER.
+        // Optional so bundles without the foley still validate and open the note.
+        if (_assets.HasFile("sounds/paper.ogg"))
+            _paper = _assets.Sound("paper.ogg");
         _buttonClick = _assets.Sound("buttonclick.ogg");
         _rollIn = _assets.Sound("roll_in.ogg");
 
@@ -238,6 +255,9 @@ public partial class SelectorMenuScreen : Control
         EnsureLevelPlate();
         BuildGrass();
         BuildFlowers();
+        // The bag labels are widgets from the start; during Opening the original keeps
+        // them non-interactive while painting them at BG_Right's live offset.
+        EnsureLabelButtons();
         BuildToast();
 
         GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
@@ -287,6 +307,7 @@ public partial class SelectorMenuScreen : Control
                     break;
             }
         }
+        ParseStorePreviewArgs();
     }
 
     private bool IsAdvancedProfile => _profileMode.Equals("advanced", StringComparison.OrdinalIgnoreCase);
@@ -472,8 +493,9 @@ public partial class SelectorMenuScreen : Control
     {
         // GameSelector::DrawOverlay draws the hand first and the leaf reanim after it
         // (hand -> leaves -> flowers), so the grass/leaf foreground must cover the
-        // hand's rock/dirt particles (ZIndex 35 body, 36 rocks).
-        var player = new ReanimPlayer { Name = "Leaves", ZIndex = 37 };
+        // hand's rock/dirt particles (ZIndex 35 body, 36 rocks) and the selector
+        // widgets (buttons/labels ZIndex 40).
+        var player = new ReanimPlayer { Name = "Leaves", ZIndex = LeavesZIndex };
         foreach (var track in _selector.Tracks)
         {
             if (!track.Name.StartsWith("leaf", StringComparison.OrdinalIgnoreCase))
@@ -488,11 +510,16 @@ public partial class SelectorMenuScreen : Control
     {
         for (var i = 0; i < 3; i++)
         {
-            var player = new ReanimPlayer { Name = "Flower" + (i + 1), ZIndex = 32 };
-            var keep = "flower" + (i + 1);
+            // Each anim_flowerN is authored on a different flower track: anim_flower1
+            // shows flower3 (right bag), anim_flower2 shows flower2 (middle-low) and
+            // anim_flower3 shows flower1 (middle-high). Keeping only flowerN by name
+            // erased the first and third blooms and left only Help's flower visible.
+            // Keep the flower* family and let each animation's own hidden/visible
+            // frames pick its single bloom, exactly like the source reanim drawing.
+            var player = new ReanimPlayer { Name = "Flower" + (i + 1), ZIndex = FlowersZIndex };
             foreach (var track in _selector.Tracks)
             {
-                if (!track.Name.Equals(keep, StringComparison.OrdinalIgnoreCase))
+                if (!track.Name.StartsWith("flower", StringComparison.OrdinalIgnoreCase))
                     player.HiddenTracks.Add(track.Name);
             }
             AddChild(player);
@@ -543,7 +570,9 @@ public partial class SelectorMenuScreen : Control
         UpdateFlowers();
         UpdateProfileNamePosition();
         UpdateLevelPlatePosition();
+        UpdateLabelButtonPositions();
         UpdateChangeUserHotspot();
+        UpdateAlmanacMenu(delta);
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -657,7 +686,6 @@ public partial class SelectorMenuScreen : Control
 
     private void CreateMenuButtons()
     {
-        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
         var startTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON1");
         var adventureTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_BUTTON");
         var miniTexture = ReanimTexture("IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON");
@@ -718,28 +746,12 @@ public partial class SelectorMenuScreen : Control
             _buttons.Add(survival);
         }
 
-        var options = MakeLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
-            bgRight + new Vector2(494f, 434f), new Vector2(81f, 54f), new Vector2(0f, 15f));
-        options.Pressed += OpenOptions;
-        _labelButtons.Add(options);
-
-        var help = MakeLabelButton("HelpBag", "menu_label_help.png", "menu_label_help_hl.png",
-            bgRight + new Vector2(576f, 458f), new Vector2(48f, 55f), new Vector2(0f, 30f));
-        help.Pressed += () =>
-        {
-            _toast?.ShowMessage(_localization?.Get("MENU_HELP_PLACEHOLDER") ?? "Help is a placeholder in this build.");
-            GD.Print("STARTUP selector help placeholder");
-        };
-        _labelButtons.Add(help);
-
-        var quit = MakeLabelButton("QuitBag", "menu_label_quit.png", "menu_label_quit_hl.png",
-            bgRight + new Vector2(644f, 469f), new Vector2(57f, 37f), new Vector2(5f, 5f));
-        quit.Pressed += () =>
-        {
-            GD.Print("STARTUP selector quit");
-            GetTree().Quit();
-        };
-        _labelButtons.Add(quit);
+        // Labels were created in _Ready so they could ride the rising tombstone; after
+        // anim_open they become interactive in the same frame the stone buttons appear.
+        EnsureLabelButtons();
+        SetLabelButtonsInteractive(true);
+        CreateAlmanacButton();
+        CreateStoreButton();
 
         if (_localization?.IsChinese == true && _localization.UsesCleanWelcomeSign && _font16 != null)
         {
@@ -784,6 +796,79 @@ public partial class SelectorMenuScreen : Control
 
         EnsureLevelPlate();
         CreateChangeUserHotspot();
+    }
+
+    /// <summary>
+    /// Options/Help/Quit bag labels. Original GameSelector::Update calls
+    /// TrackButton(..., "SelectorScreen_BG_Right", 494/434, 576/458, 644/469) every frame;
+    /// the label art and hit rectangles therefore follow the live tombstone transform.
+    /// GameSelector::Draw also paints the three label images during SELECTOR_OPEN before
+    /// the buttons become mouse-visible, so they exist from _Ready and only become
+    /// interactive when the opening animation hands over to the real menu buttons.
+    /// </summary>
+    private void EnsureLabelButtons()
+    {
+        if (_labelButtons.Count > 0)
+            return;
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        var options = MakeLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
+            bgRight + OptionsBagOffset, new Vector2(81f, 54f), new Vector2(0f, 15f));
+        options.Pressed += OpenOptions;
+        _labelButtons.Add(options);
+        _labelOffsets.Add(OptionsBagOffset);
+        _labelSizes.Add(new Vector2(81f, 54f));
+
+        var help = MakeLabelButton("HelpBag", "menu_label_help.png", "menu_label_help_hl.png",
+            bgRight + HelpBagOffset, new Vector2(48f, 55f), new Vector2(0f, 30f));
+        help.Pressed += OpenHelp;
+        _labelButtons.Add(help);
+        _labelOffsets.Add(HelpBagOffset);
+        _labelSizes.Add(new Vector2(48f, 55f));
+
+        var quit = MakeLabelButton("QuitBag", "menu_label_quit.png", "menu_label_quit_hl.png",
+            bgRight + QuitBagOffset, new Vector2(57f, 37f), new Vector2(5f, 5f));
+        quit.Pressed += () =>
+        {
+            GD.Print("STARTUP selector quit");
+            GetTree().Quit();
+        };
+        _labelButtons.Add(quit);
+        _labelOffsets.Add(QuitBagOffset);
+        _labelSizes.Add(new Vector2(57f, 37f));
+        if (_phase == Phase.Opening)
+            SetLabelButtonsInteractive(false);
+        UpdateLabelButtonPositions();
+    }
+
+    private void UpdateLabelButtonPositions()
+    {
+        if (_menu == null || !GodotObject.IsInstanceValid(_menu))
+            return;
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        for (var i = 0; i < _labelButtons.Count && i < _labelOffsets.Count && i < _labelSizes.Count; i++)
+        {
+            var button = _labelButtons[i];
+            if (!GodotObject.IsInstanceValid(button))
+                continue;
+            var target = bgRight + _labelOffsets[i];
+            if (button.Position != target)
+                button.Position = target;
+            // Control stores position/size as float offsets relative to its parent; during
+            // the off-screen part of the rise (y>1000) the Position setter alone leaves a
+            // sub-ULP drift in Size (53.999878). Re-assert the source Resize size only when
+            // it drifted, so at rest this update is a true no-op (no needless layout churn).
+            if (button.Size != _labelSizes[i])
+                button.Size = _labelSizes[i];
+        }
+    }
+
+    private void SetLabelButtonsInteractive(bool interactive)
+    {
+        foreach (var button in _labelButtons)
+        {
+            if (GodotObject.IsInstanceValid(button))
+                button.MouseFilter = interactive ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        }
     }
 
     /// <summary>
@@ -999,16 +1084,19 @@ public partial class SelectorMenuScreen : Control
         for (var i = 0; i < _flowers.Count; i++)
         {
             _flowers[i].Position = bg - new Vector2(71f, 41f);
-            if (_flowers[i].IsFinished && _flowerPlaying[i])
-                _flowerPlaying[i] = false;
         }
+        // Original MouseDown only starts a flower while mAnimRate <= 0; once popped the
+        // held animation keeps its rate, so each of the three blooms is a one-shot click.
     }
 
     public override void _GuiInput(InputEvent @event)
     {
         if (HasOpenDialog())
             return;
-        if (_phase != Phase.Idle || @event is not InputEventMouseButton mouse ||
+        // GameSelector::MouseDown is not state-gated: the blooms can also be plucked
+        // while the tombstone/sign is settling, before Phase.Idle.
+        if (_phase is not (Phase.Opening or Phase.Sign or Phase.Idle) ||
+            @event is not InputEventMouseButton mouse ||
             mouse.ButtonIndex != MouseButton.Left || !mouse.Pressed)
             return;
         for (var i = 0; i < FlowerCenters.Length; i++)
@@ -1183,6 +1271,8 @@ public partial class SelectorMenuScreen : Control
 
     private void OpenOptions()
     {
+        if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
+            return;
         if (_options != null && GodotObject.IsInstanceValid(_options))
             return;
         var menuAssets = _assets.MenuLayer;
@@ -1200,6 +1290,51 @@ public partial class SelectorMenuScreen : Control
         overlay.Closed = () => _options = null;
         AddChild(overlay);
         _options = overlay;
+    }
+
+    /// <summary>
+    /// GameSelector Help button: KillGameSelector + ShowAwardScreen(AWARD_HELP_ZOMBIENOTE).
+    /// The selector stays underneath while the generic note overlay supplies the full
+    /// original page (background1, ZombieNote paper, localized help ink, Main Menu button,
+    /// 180-tick black fade). Closing returns to the same selector state.
+    /// </summary>
+    private void OpenHelp()
+    {
+        if (_phase is not (Phase.Sign or Phase.Idle) || _transitioning || HasOpenDialog())
+            return;
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
+        var menuAssets = _assets.MenuLayer;
+        if (menuAssets == null)
+        {
+            GD.PrintErr("STARTUP selector: menu asset layer missing");
+            return;
+        }
+        var overlay = new HelpNoteOverlay
+        {
+            Name = "HelpNoteOverlay",
+            Assets = menuAssets,
+            Localization = _localization,
+            PlayCue = cue =>
+            {
+                if (cue == "tap") PlaySound(_tap);
+            },
+        };
+        overlay.Closed = () =>
+        {
+            _helpOverlay = null;
+            // The paper-note ctor stops all music; returning to the selector restores the
+            // title theme (GameSelector ctor MakeSureMusicIsPlaying).
+            StartupTransition.Instance?.EnsureMenuMusic(_assets.Sound("menu_bgm.ogg"));
+            UpdateChangeUserHotspot();
+            LogEvent("help_closed");
+        };
+        AddChild(overlay);
+        _helpOverlay = overlay;
+        StartupTransition.Instance?.StopMenuMusic();
+        PlaySound(_paper);
+        UpdateChangeUserHotspot();
+        LogEvent("help_open");
     }
 
     // ------------------------------------------------------------------ change user / save management (source-r14)
@@ -1287,7 +1422,10 @@ public partial class SelectorMenuScreen : Control
     }
 
     private bool HasOpenDialog() =>
-        _profileDialog != null && GodotObject.IsInstanceValid(_profileDialog);
+        (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog)) ||
+        (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay)) ||
+        IsAlmanacOverlayOpen() ||
+        IsStoreOverlayOpen();
 
     private void OnChangeUserPressed()
     {
@@ -1384,8 +1522,10 @@ public partial class SelectorMenuScreen : Control
         if (_levelLabel != null)
             _levelLabel.Visible = true;
         UpdateProfileNamePosition();
-        if (HasOpenDialog())
-            MoveChild(_profileDialog!, GetChildCount() - 1);
+        if (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog))
+            MoveChild(_profileDialog, GetChildCount() - 1);
+        if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
+            MoveChild(_helpOverlay, GetChildCount() - 1);
         UpdateChangeUserHotspot();
         UpdateChangeUserVisual();
         QueueRedraw();
@@ -1408,8 +1548,13 @@ public partial class SelectorMenuScreen : Control
         foreach (var button in _buttons) Discard(button);
         _buttons.Clear();
         _adventureButton = null;
+        // r67-almanac: the Almanac book button is intentionally not in _buttons (r18 probe
+        // counts the 7 original buttons); free it here and CreateMenuButtons recreates it.
+        Discard(_almanacButton); _almanacButton = null;
         foreach (var button in _labelButtons) Discard(button);
         _labelButtons.Clear();
+        _labelOffsets.Clear();
+        _labelSizes.Clear();
         Discard(_profileName); _profileName = null;
         Discard(_welcome); _welcome = null;
         Discard(_levelDigits); _levelDigits = null;
@@ -1470,6 +1615,14 @@ public partial class SelectorMenuScreen : Control
     {
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
+        {
+            // AwardScreen::KeyDown: Space / Return / Escape all dismiss the help note.
+            if (key.Keycode is Key.Escape or Key.Enter or Key.KpEnter or Key.Space)
+                _helpOverlay.CloseFromKeyboard();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (key.Keycode != Key.Escape)
             return;
         if (_phase == Phase.Error)

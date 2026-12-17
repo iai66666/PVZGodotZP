@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "skySunEnabled": false,
   "seedBank": {
     "mode": "chooser",
@@ -92,6 +93,35 @@
           "tick": 6000,
           "x": 0
         }
+      ]
+    },
+    "streetZombies": {
+      "type": "Z_01",
+      "types": [
+        "Z_01",
+        "Z_02",
+        "Z_07"
+      ],
+      "gridColumns": 5,
+      "gridRows": 5,
+      "originX": 830,
+      "originY": 70,
+      "stepX": 56,
+      "stepY": 90,
+      "oddColumnYOffset": 30,
+      "jitterX": 15,
+      "jitterY": 15,
+      "idleAnimation": "anim_idle",
+      "removeWhenIntroEnds": true,
+      "aiEnabled": false,
+      "hideTracks": [
+        "Zombie_mustache",
+        "anim_tongue",
+        "anim_bucket",
+        "Zombie_flaghand",
+        "Zombie_duckytube",
+        "Zombie_whitewater",
+        "Zombie_whitewater2"
       ]
     },
     "houseLabel": {
@@ -321,5 +351,36 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "upsell-tier7",
+        "when": {
+          "firstAdventure": true,
+          "purchasesEquals": 0,
+          "minCoins": 75,
+          "maxDeclines": 1
+        },
+        "startKey": 1501,
+        "hooks": [
+          {
+            "key": 1503,
+            "trigger": "enter",
+            "actions": [
+              "offerUpgrade:tier7"
+            ]
+          }
+        ]
+      }
+    ],
+    "upgradeOffers": [
+      {
+        "id": "tier7",
+        "costTier": 0,
+        "yesKey": 1510,
+        "noKey": 1520
+      }
+    ]
   }
 }

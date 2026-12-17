@@ -121,11 +121,19 @@ public sealed partial class ParticleEffectNode : Node2D
                 continue;
             // PvzpScaleRotateTransformMatrix rotates by +spin in y-down coordinates; Godot's
             // Node2D/CanvasItem rotation is the opposite sign (same convention as LimbParticleNode).
-            DrawSetTransform(new Vector2(item.X, item.Y), -item.SpinRadians,
+            var clipL = Mathf.Clamp(item.ClipLeft, 0f, 1f);
+            var clipT = Mathf.Clamp(item.ClipTop, 0f, 1f);
+            var trimL = Mathf.RoundToInt(celW * clipL);
+            var trimT = Mathf.RoundToInt(celH * clipT);
+            var drawW = celW - Mathf.RoundToInt(celW * Mathf.Clamp(clipL + Mathf.Clamp(item.ClipRight, 0f, 1f), 0f, 1f));
+            var drawH = celH - Mathf.RoundToInt(celH * Mathf.Clamp(clipT + Mathf.Clamp(item.ClipBottom, 0f, 1f), 0f, 1f));
+            if (drawW <= 0f || drawH <= 0f)
+                continue;
+            DrawSetTransform(new Vector2(item.X + trimL, item.Y + trimT), -item.SpinRadians,
                 new Vector2(Mathf.Max(0.0001f, item.ScaleX), Mathf.Max(0.0001f, item.ScaleY)));
             DrawTextureRectRegion(texture,
-                new Rect2(-celW * 0.5f, -celH * 0.5f, celW, celH),
-                new Rect2(frame * celW, row * celH, celW, celH),
+                new Rect2(-drawW * 0.5f, -drawH * 0.5f, drawW, drawH),
+                new Rect2(frame * celW + trimL, row * celH + trimT, drawW, drawH),
                 color);
             DrawnItemCount++;
         }

@@ -653,7 +653,8 @@ public partial class SelectorHitR18Probe : Node
                 await NextFrame();
             }
 
-            // Help: real click activates the existing placeholder toast path.
+            // Help: real click opens the original AWARD_HELP_ZOMBIENOTE generic-note overlay
+            // (no placeholder toast). Escape closes the note without opening Options.
             {
                 var help = buttons["HelpBag"];
                 var helpSize = LabelSizes["HelpBag"];
@@ -670,6 +671,22 @@ public partial class SelectorHitR18Probe : Node
                 Check("HelpBag: real left click on the original rect fires Pressed once",
                     hovered && down && !Flag(help, "_pressed") && _presses["HelpBag"] == before + 1,
                     $"hovered={hovered} down={down} pressCount={_presses["HelpBag"]} before={before}");
+                var helpOverlay = Field(_menu, "_helpOverlay") as HelpNoteOverlay;
+                var toast = Field<MenuToast>(_menu, "_toast");
+                var openedNote = helpOverlay != null && GodotObject.IsInstanceValid(helpOverlay) &&
+                                helpOverlay.FadeAlpha > 0.8f &&
+                                (toast == null || !toast.Message.Contains("placeholder", StringComparison.OrdinalIgnoreCase));
+                Check("HelpBag opens HelpNoteOverlay with the original paper note fade (not placeholder toast)",
+                    openedNote, $"overlay={helpOverlay != null} fade={helpOverlay?.FadeAlpha:F2} toast={toast?.Message ?? "<null>"}");
+                if (openedNote)
+                {
+                    PushEscape();
+                    await NextFrame();
+                    await NextFrame();
+                    Check("Escape closes the Help note and returns to Idle without opening Options",
+                        Field(_menu, "_helpOverlay") == null && Field(_menu, "_options") == null && PhaseOf(_menu) == "Idle",
+                        $"help={Field(_menu, "_helpOverlay")?.GetType().Name ?? "null"} options={Field(_menu, "_options")?.GetType().Name ?? "null"} phase={PhaseOf(_menu)}");
+                }
                 MoveMouse(Neutral);
                 await NextFrame();
             }

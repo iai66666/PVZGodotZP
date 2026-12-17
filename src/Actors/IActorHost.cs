@@ -4,6 +4,17 @@ using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
 
+/// <summary>r66: which original Zombie::DropLoot call site raised the request. The scene decides
+/// what a drop resolves to; actor code only reports the semantic moment exactly once per life.</summary>
+public enum ZombieLootReason
+{
+    HeadThreshold = 0,
+    NormalDeath = 1,
+    MowerSquash = 2,
+    DieWithLoot = 3,
+    AshDeath = 4,
+}
+
 /// <summary>
 /// The only contract between the actor runtime and a scene. LevelScene implements
 /// this bridge; the actor code never references LevelScene, World or BattleScene.
@@ -183,6 +194,13 @@ public interface IActorHost
         ExplosionRequest(source, spec.Damage, spec.LegacyRadiusColumns, spec.LegacyRadiusRows);
     void SunRequest(ActorInstance source, int value, float x, float y);
     void ChompRequest(ActorInstance source, ActorTarget target);
+    /// <summary>
+    /// r66 Zombie::DropLoot entry: called once per zombie life at the original semantic point
+    /// (head threshold, normal death after PlayDeathAnim, MowDown squash start, DieWithLoot, or
+    /// the charred burn branch). Hosts without a coin board accept the default no-op; the
+    /// scene host consumes the shared board RNG (Rand(30000) and CoinInitialize draws).
+    /// </summary>
+    void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason) { }
     void ReportActorEvent(in ActorEvent evt);
     void PlayCue(string cue);
 }
@@ -211,6 +229,8 @@ public sealed class NullActorHost : IActorHost
     public IReadOnlyList<ActorInstance> ZombieInstances => Zombies;
     public List<(ActorInstance Source, float WorldX, int Row, int DurationTicks)> CraterRequests { get; } = new();
     public List<(ActorInstance Source, float WorldX, int Row)> KillPlantsInCellRequests { get; } = new();
+    /// <summary>r66 drop-loot requests for pure actor-simulation tests (no coin board here).</summary>
+    public List<(long Handle, ZombieLootReason Reason)> LootRequests { get; } = new();
 
     public void Advance() => Tick++;
 
@@ -251,6 +271,9 @@ public sealed class NullActorHost : IActorHost
 
     public void ChompRequest(ActorInstance source, ActorTarget target) =>
         Chomps.Add(new ChompRequest(source.Handle, target.Handle, source.X, source.Y, source.Row));
+
+    public void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason) =>
+        LootRequests.Add((actor.Handle, reason));
 
     public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row) =>
         KillPlantsInCellRequests.Add((source, worldX, row));

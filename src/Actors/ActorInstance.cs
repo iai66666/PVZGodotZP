@@ -167,6 +167,14 @@ public sealed partial class ActorInstance
     public float MuzzleLocalX { get; private set; }
     public float MuzzleLocalY { get; private set; }
 
+    // r66: original Zombie::mDroppedLoot. Sticky once the single Zombie::DropLoot request for
+    // this life has been raised (a head-threshold hit and the later lethal hit in the same
+    // damage pipeline must share the same one Rand(30000) roll). Reset only by Initialize.
+    public bool DroppedLoot { get; private set; }
+    /// <summary>Marks the single DropLoot request for this life. Called by ActorSimulation right
+    /// before it hands the request to IActorHost.ZombieLootRequested.</summary>
+    public void MarkLootDropped() => DroppedLoot = true;
+
     // Original critical damage state (Zombie::UpdateDamageStates @0x52A470). These
     // fields are only used when Definition.DamageStates is present (currently Z_01).
     public bool ArmDropped { get; private set; }
@@ -477,6 +485,7 @@ public sealed partial class ActorInstance
         SleepAnimationStartTime = 0f;
         SleepReanimX = 0f;
         SleepReanimY = 0f;
+        DroppedLoot = false;
         ArmDropped = false;
         HeadDropped = false;
         ArmDropPending = false;
@@ -503,6 +512,7 @@ public sealed partial class ActorInstance
         MowerSquashTicks = 0;
         MowerSquashUpdates = 0;
         ResetNightZombieState();
+        ResetGraveRiseState();
         _components.Clear();
     }
 

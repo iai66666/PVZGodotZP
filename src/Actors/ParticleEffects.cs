@@ -257,6 +257,11 @@ public struct ParticleRenderItem
     /// <summary>Emitter imageCol/imageRow added to the cel index (source RenderParticle).</summary>
     public int ImageCol;
     public int ImageRow;
+    /// <summary>r65 original RenderParticle clip ratios (0..1 of the cel) for each side.</summary>
+    public float ClipTop;
+    public float ClipBottom;
+    public float ClipLeft;
+    public float ClipRight;
 }
 
 /// <summary>
@@ -825,6 +830,10 @@ public sealed class ParticleEffectState
                     Frame = frame,
                     ImageCol = def.ImageCol,
                     ImageRow = def.ImageRow,
+                    ClipTop = ReadParticleTrack(e, p, ParticleSlot.ClipTop),
+                    ClipBottom = ReadParticleTrack(e, p, ParticleSlot.ClipBottom),
+                    ClipLeft = ReadParticleTrack(e, p, ParticleSlot.ClipLeft),
+                    ClipRight = ReadParticleTrack(e, p, ParticleSlot.ClipRight),
                 });
             }
         }

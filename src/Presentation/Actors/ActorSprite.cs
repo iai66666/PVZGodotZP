@@ -869,6 +869,18 @@ public abstract partial class ActorSprite : Node2D
     }
 
     /// <summary>
+    /// r65 Zombie::DrawReanim rising clip. bottomLocal is the visible lower edge in Body
+    /// (reanim overlay) coordinates; null clears the clip. Head/companion use other local
+    /// spaces and are intentionally untouched (ordinary/cone/pail grave risers have no Head).
+    /// </summary>
+    public void SetGraveRiseClip(float? bottomLocal)
+    {
+        var value = bottomLocal.HasValue && float.IsFinite(bottomLocal.Value) ? bottomLocal : (float?)null;
+        if (Body is not null)
+            Body.ClipBottomLocal = value;
+    }
+
+    /// <summary>
     /// Seek a non-looping timed reanim clip from the fixed 100 Hz state cursor (newspaper anim_gasp
     /// 13 frames @8fps, dancer anim_point 10 frames @24fps). The clip holds its last frame
     /// (PLAY_ONCE_AND_HOLD); the switch tick snapshots the previous pose with StartBlend.

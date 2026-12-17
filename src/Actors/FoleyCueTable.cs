@@ -103,6 +103,9 @@ public static class FoleyCueTable
     public const int Grassstep = 74;
     public const int Shovel = 75;
     public const int PoleVault = 78;
+    // r65 Zombie::RiseFromGrave normal path: FOLEY_GRAVESTONE_RUMBLE (GOTY enum 79, the row
+    // immediately before FOLEY_DIRT_RISE 80; local PvzpFoley row pitchRange 10, one file).
+    public const int GravestoneRumble = 79;
     public const int DirtRise = 80;
     public const int Scream = 85;
     public const int Dancer = 100;
@@ -172,6 +175,7 @@ public static class FoleyCueTable
         ["floop"] = new(Floop, new[] { "floop.ogg" }, 0f),
         ["juicy"] = new(Juicy, new[] { "juicy.ogg" }, 2f),                              // 0x41 FOLEY_JUICY
         ["dirt_rise"] = new(DirtRise, new[] { "dirt_rise.ogg" }, 5f),                   // 0x50 FOLEY_DIRT_RISE
+        ["gravestone_rumble"] = new(GravestoneRumble, new[] { "gravestone_rumble.ogg" }, 10f), // 0x4F FOLEY_GRAVESTONE_RUMBLE
         ["frozen"] = new(Frozen, new[] { "frozen.ogg" }, 0f),                           // 0x12 FOLEY_FROZEN
         ["puff"] = new(Puff, new[] { "puff.ogg" }, 10f),                                // 0x1D FOLEY_PUFF
         // Local table 0x6a7814 row 30: pitchRange 10, one candidate (fume.ogg); row 63 0x6a74ac:

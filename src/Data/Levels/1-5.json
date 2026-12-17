@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "seedBank": {
     "mode": "conveyor",
     "capacity": 10
@@ -208,7 +209,8 @@
     "backgroundOffsetX": -220,
     "showShovel": true,
     "shovelAccess": "always",
-    "seedBankSlots": 10
+    "seedBankSlots": 10,
+    "showShovelInIntro": true
   },
   "background": {
     "texture": "background1.jpg",
@@ -217,25 +219,13 @@
     "cameraX": 0
   },
   "intro": {
-    "durationTicks": 8380,
+    "durationTicks": 9050,
     "camera": {
       "easing": "easeInOut",
       "keyframes": [
         {
           "tick": 0,
-          "x": -220
-        },
-        {
-          "tick": 1500,
-          "x": -220
-        },
-        {
-          "tick": 3500,
-          "x": 380
-        },
-        {
-          "tick": 4500,
-          "x": 380
+          "x": 0
         },
         {
           "tick": 6000,
@@ -274,22 +264,14 @@
         "Zombie_outerarm_screendoor"
       ]
     },
-    "houseLabel": {
-      "textKey": "PLAYERS_HOUSE",
-      "x": 385,
-      "y": 500,
-      "fadeOutTick": 2900,
-      "fadeDurationTicks": 800,
-      "scale": 0.85
-    },
     "music": {
-      "track": "chooseyourseeds",
+      "track": "crazy_dave",
       "fromStart": true,
-      "loopOffsetSeconds": 3.598844,
+      "loopOffsetSeconds": 0,
       "volumeDb": 0,
       "fadeInTicks": 0,
-      "fadeOutStartTick": 6550,
-      "fadeOutTicks": 150
+      "fadeOutStartTick": -1,
+      "fadeOutTicks": 0
     },
     "hugeWaveSound": "hugewave.ogg",
     "sirenSound": "siren.ogg"
@@ -300,14 +282,7 @@
     "mowerEntryTicks": 550
   },
   "readySetPlant": {
-    "enabled": true,
-    "durationTicks": 1830,
-    "cue": "readysetplant.ogg",
-    "x": 400,
-    "y": 324,
-    "bannerReady": "StartReady.png",
-    "bannerSet": "StartSet.png",
-    "bannerPlant": "StartPlant.png"
+    "enabled": false
   },
   "nextLevel": "1-6",
   "conveyor": {
@@ -362,7 +337,7 @@
       2
     ],
     "showStripe": true,
-    "showStripeFromIntro": true,
+    "showStripeFromIntro": false,
     "stripeTexture": "Wallnut_bowlingstripe.png",
     "stripeX": 268,
     "stripeY": 77
@@ -374,5 +349,93 @@
       "POTATO_MINE"
     ],
     "money": 0
+  },
+  "dave": {
+    "musicTrack": "crazy_dave",
+    "nonScrollingCutscene": true,
+    "variants": [
+      {
+        "id": "shovel-resume",
+        "when": {
+          "afterEvent": "tutorialCompleted:shovel_clear"
+        },
+        "startKey": 2410,
+        "hooks": [
+          {
+            "key": 2411,
+            "trigger": "enter",
+            "actions": [
+              "showBowlingLine"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "shovel-first",
+        "when": {
+          "firstAdventure": true
+        },
+        "startKey": 2400,
+        "hooks": [
+          {
+            "key": 2406,
+            "trigger": "advance",
+            "actions": [
+              "beginTutorial:shovel_clear",
+              "leave"
+            ]
+          }
+        ],
+        "preseed": [
+          {
+            "seedId": "PEASHOOTER",
+            "column": 5,
+            "row": 1
+          },
+          {
+            "seedId": "PEASHOOTER",
+            "column": 7,
+            "row": 2
+          },
+          {
+            "seedId": "PEASHOOTER",
+            "column": 6,
+            "row": 3
+          }
+        ]
+      },
+      {
+        "id": "replay",
+        "when": {
+          "firstAdventure": false
+        },
+        "startKey": 2411,
+        "onStart": [
+          "showBowlingLine"
+        ],
+        "hooks": [
+          {
+            "key": 2411,
+            "trigger": "enter",
+            "actions": [
+              "showBowlingLine"
+            ]
+          }
+        ]
+      }
+    ],
+    "shovelTutorial": {
+      "id": "shovel_clear",
+      "pickupState": 15,
+      "digState": 16,
+      "keepDiggingState": 17,
+      "completedState": 18,
+      "rewindTimelineTick": 1500,
+      "targetSeedId": "PEASHOOTER",
+      "pickupAdviceKey": "ADVICE_CLICK_SHOVEL",
+      "digAdviceKey": "ADVICE_CLICK_PLANT",
+      "keepDiggingAdviceKey": "ADVICE_KEEP_DIGGING"
+    },
+    "upgradeOffers": []
   }
 }

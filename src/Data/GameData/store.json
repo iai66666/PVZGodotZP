@@ -1,0 +1,347 @@
+{
+  "schemaVersion": 1,
+  "source": "PvZ-Portable StoreScreen.cpp / LawnApp.cpp (GOTY 1.2.0.1073 community reference); values cross-checked with r65-src-shop REPORT; 1.0.0.1051 assets",
+  "unlock": {
+    "minLevel": 25,
+    "orAdventureFinished": true,
+    "forceOpenWhenAwardedLevel": 25
+  },
+  "purchaseCountOffset": 1000,
+  "pages": [
+    {
+      "id": "SLOT_UPGRADES",
+      "show": {}
+    },
+    {
+      "id": "PLANT_UPGRADES",
+      "show": {
+        "minLevel": 42,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "ZEN1",
+      "show": {
+        "minLevel": 45,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "ZEN2",
+      "show": {
+        "requiresFinished": true
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "PACKET_UPGRADE",
+      "page": 0,
+      "slot": 0,
+      "kind": "packetUpgrade",
+      "maxTiers": 4,
+      "icon": "packetUpgrade"
+    },
+    {
+      "id": "POOL_CLEANER",
+      "page": 0,
+      "slot": 1,
+      "kind": "permanent",
+      "cost": 100,
+      "icon": "poolCleaner"
+    },
+    {
+      "id": "RAKE",
+      "page": 0,
+      "slot": 2,
+      "kind": "rake",
+      "cost": 20,
+      "rakeCharges": 3,
+      "icon": "rake"
+    },
+    {
+      "id": "ROOF_CLEANER",
+      "page": 0,
+      "slot": 3,
+      "kind": "permanent",
+      "cost": 300,
+      "icon": "roofCleaner",
+      "availability": {
+        "minLevel": 42,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "PLANT_GATLINGPEA",
+      "page": 0,
+      "slot": 4,
+      "kind": "plant",
+      "cost": 500,
+      "plantId": "GATLING_PEA",
+      "icon": "seed:GATLING_PEA"
+    },
+    {
+      "id": "PLANT_TWINSUNFLOWER",
+      "page": 0,
+      "slot": 5,
+      "kind": "plant",
+      "cost": 500,
+      "plantId": "TWIN_SUNFLOWER",
+      "icon": "seed:TWIN_SUNFLOWER"
+    },
+    {
+      "id": "PLANT_GLOOMSHROOM",
+      "page": 0,
+      "slot": 6,
+      "kind": "plant",
+      "cost": 750,
+      "plantId": "GLOOM_SHROOM",
+      "icon": "seed:GLOOM_SHROOM",
+      "availability": {
+        "minLevel": 35,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "PLANT_CATTAIL",
+      "page": 0,
+      "slot": 7,
+      "kind": "plant",
+      "cost": 1000,
+      "plantId": "CATTAIL",
+      "icon": "seed:CATTAIL",
+      "availability": {
+        "minLevel": 35,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "PLANT_SPIKEROCK",
+      "page": 1,
+      "slot": 0,
+      "kind": "plant",
+      "cost": 750,
+      "plantId": "SPIKEROCK",
+      "icon": "seed:SPIKEROCK",
+      "availability": {
+        "minLevel": 41,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "PLANT_GOLD_MAGNET",
+      "page": 1,
+      "slot": 1,
+      "kind": "plant",
+      "cost": 300,
+      "plantId": "GOLD_MAGNET",
+      "icon": "seed:GOLD_MAGNET",
+      "availability": {
+        "minLevel": 41,
+        "orAdventureFinished": true
+      }
+    },
+    {
+      "id": "PLANT_WINTERMELON",
+      "page": 1,
+      "slot": 2,
+      "kind": "plant",
+      "cost": 1000,
+      "plantId": "WINTER_MELON",
+      "icon": "seed:WINTER_MELON",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "PLANT_COBCANNON",
+      "page": 1,
+      "slot": 3,
+      "kind": "plant",
+      "cost": 2000,
+      "plantId": "COB_CANNON",
+      "icon": "seed:COB_CANNON",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "PLANT_IMITATER",
+      "page": 1,
+      "slot": 4,
+      "kind": "plant",
+      "cost": 3000,
+      "plantId": "IMITATER",
+      "icon": "imitaterSeed",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "FIRSTAID",
+      "page": 1,
+      "slot": 5,
+      "kind": "permanent",
+      "cost": 200,
+      "icon": "firstAid",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "POTTED_MARIGOLD_1",
+      "page": 2,
+      "slot": 0,
+      "kind": "daySlot",
+      "cost": 250,
+      "icon": "seed:MARIGOLD",
+      "comingSoon": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "POTTED_MARIGOLD_2",
+      "page": 2,
+      "slot": 1,
+      "kind": "daySlot",
+      "cost": 250,
+      "icon": "seed:MARIGOLD",
+      "comingSoon": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "POTTED_MARIGOLD_3",
+      "page": 2,
+      "slot": 2,
+      "kind": "daySlot",
+      "cost": 250,
+      "icon": "seed:MARIGOLD",
+      "comingSoon": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "GOLD_WATERINGCAN",
+      "page": 2,
+      "slot": 3,
+      "kind": "permanent",
+      "cost": 1000,
+      "icon": "goldWateringCan"
+    },
+    {
+      "id": "FERTILIZER",
+      "page": 2,
+      "slot": 4,
+      "kind": "inventory",
+      "cost": 75,
+      "unitsPerPurchase": 5,
+      "soldOutAtOrAbove": 1016,
+      "showX5": true,
+      "icon": "fertilizer"
+    },
+    {
+      "id": "BUG_SPRAY",
+      "page": 2,
+      "slot": 5,
+      "kind": "inventory",
+      "cost": 100,
+      "unitsPerPurchase": 5,
+      "soldOutAtOrAbove": 1016,
+      "showX5": true,
+      "icon": "bugSpray"
+    },
+    {
+      "id": "PHONOGRAPH",
+      "page": 2,
+      "slot": 6,
+      "kind": "permanent",
+      "cost": 1500,
+      "icon": "phonograph"
+    },
+    {
+      "id": "GARDENING_GLOVE",
+      "page": 2,
+      "slot": 7,
+      "kind": "permanent",
+      "cost": 100,
+      "icon": "gardenGlove"
+    },
+    {
+      "id": "MUSHROOM_GARDEN",
+      "page": 3,
+      "slot": 0,
+      "kind": "permanent",
+      "cost": 3000,
+      "icon": "mushroomGarden"
+    },
+    {
+      "id": "AQUARIUM_GARDEN",
+      "page": 3,
+      "slot": 1,
+      "kind": "permanent",
+      "cost": 3000,
+      "icon": "aquariumGarden"
+    },
+    {
+      "id": "WHEEL_BARROW",
+      "page": 3,
+      "slot": 2,
+      "kind": "permanent",
+      "cost": 20,
+      "icon": "wheelBarrow",
+      "availability": {
+        "requiresFinished": true
+      },
+      "comingSoon": {
+        "requiresAnyOwned": [
+          "MUSHROOM_GARDEN",
+          "AQUARIUM_GARDEN"
+        ]
+      }
+    },
+    {
+      "id": "STINKY_THE_SNAIL",
+      "page": 3,
+      "slot": 3,
+      "kind": "timestamp",
+      "cost": 300,
+      "icon": "stinky",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "TREE_OF_WISDOM",
+      "page": 3,
+      "slot": 4,
+      "kind": "treeOfWisdom",
+      "cost": 1000,
+      "icon": "treeOfWisdom",
+      "availability": {
+        "requiresFinished": true
+      }
+    },
+    {
+      "id": "TREE_FOOD",
+      "page": 3,
+      "slot": 5,
+      "kind": "inventory",
+      "cost": 250,
+      "unitsPerPurchase": 1,
+      "soldOutAtOrAbove": 1010,
+      "icon": "treeFood",
+      "availability": {
+        "requiresFinished": true
+      },
+      "comingSoon": {
+        "requiresOwned": [
+          "TREE_OF_WISDOM"
+        ],
+        "minOwned": {
+          "TREE_FOOD": 1000
+        }
+      }
+    }
+  ]
+}

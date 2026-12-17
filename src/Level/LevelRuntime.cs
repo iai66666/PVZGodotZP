@@ -95,7 +95,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         string playerName = "Player",
         bool deferStartupAudio = false,
         SeedChooserProfile? chooserProfile = null,
-        SeedChooserPolicyKind? chooserPolicy = null)
+        SeedChooserPolicyKind? chooserPolicy = null,
+        int walletCoins = 0,
+        int purchases = 0,
+        long coinsEarnedTotal = 0)
     {
         _deferResumeAudio = deferStartupAudio;
         Data = data;
@@ -107,6 +110,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _entityLayerForFx = entityLayer;
         _seed = seed;
         _rng = new Mt19937(seed);
+        // r66: persisted wallet snapshot + slot-upgrade tier loaded with the profile. These
+        // survive InitializeBattle; only per-battle coin lists/counters reset there.
+        InitializeCoinRuntime(walletCoins, purchases, coinsEarnedTotal);
         // r44 / R43A-02b,c: AudioDirector Foley variant/pitch draws and its <10 update
         // replay guard consume THIS shared board generator and the monotonic 100 Hz Tick
         // (local 0x515188 call 0x5af400, 0x515262/PlayZombieAppearSound 0x5af410, 0x514fe0).
@@ -165,15 +171,19 @@ public sealed partial class LevelRuntime : IActorSceneHost
                      $"reason={_chooserDecision.Reason}");
         }
         Bridge.Initialize(entityLayer, this);
+        // r67: select the Dave variant from the live profile snapshot BEFORE timeline-derived
+        // fields are computed; an active script shifts every cutscene boundary by mCrazyDaveTime
+        // (2500) exactly like CutScene::AnimateBoard (base + aShift).
+        InitializeDave(chooserProfile, playerName);
 
         var intro = definition.Intro;
         _cameraTrack = intro?.Camera.Keyframes is { Count: > 0 } keyframes
             ? new LevelSceneMath.CameraTrack(keyframes, intro.Camera.Easing)
             : null;
-        _introEndTick = _cameraTrack?.LastTick ?? 0;
+        _introEndTick = (_cameraTrack?.LastTick ?? 0) + _daveShiftTicks;
         var lawn = definition.Lawn;
-        _sodStartTick = lawn?.SodRoll?.StartTick ?? _introEndTick;
-        _sodEndTick = lawn?.SodRoll?.EndTick ?? _sodStartTick;
+        _sodStartTick = lawn?.SodRoll != null ? lawn.SodRoll.StartTick + _daveShiftTicks : _introEndTick;
+        _sodEndTick = lawn?.SodRoll != null ? lawn.SodRoll.EndTick + _daveShiftTicks : _sodStartTick;
         var hasSod = lawn?.SodRoll != null && _sodEndTick > _sodStartTick;
         // Source CutScene total = intro (6000) + mower entry (mLawnMowerTime=550) + sodTime
         // (2000 on first-time 1-1/1-2/1-4, 0 on 1-3). Timed data sodRoll is 6000..8000,
@@ -194,7 +204,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
         if (intro?.StreetZombies is { } street)
         {
-            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed);
+            // CutScene::PlaceStreetZombies counts the already composed mZombiesInWave table.
+            // Reuse the runtime's real PickZombieWaves schedule (after grave RNG draws) instead
+            // of recomposing from the raw seed, which would differ on night levels with graves.
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed, _waveZombiePlan);
             if (StreetPreview.Count > 0)
             {
                 // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls
@@ -581,10 +594,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // preview). After Let's Rock the SAME track resumes: 4250..4500 holds 380, then
             // the keyframes pan-left 4500..6000 to the lawn x=0; Battle stays at 0.
             if (_cameraTrack != null && ChooserEnabled)
-                return _cameraTrack.Evaluate(TimelineTick);
+                return _cameraTrack.Evaluate(EffectiveCutsceneTick);
             if (Phase == LevelPhase.Intro && _cameraTrack != null)
-                return _cameraTrack.Evaluate(TimelineTick);
-            return _cameraTrack?.Evaluate(_introEndTick) ?? 0f;
+                return _cameraTrack.Evaluate(EffectiveCutsceneTick);
+            return _cameraTrack?.Evaluate(Math.Max(0, _introEndTick - _daveShiftTicks)) ?? 0f;
         }
     }
 
@@ -599,13 +612,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// <summary>CutScene freezes at TimeSeedChoserSlideOnEnd (4250 ms) while choosing seeds.</summary>
     public int ChooserEntryTick =>
         _cameraTrack != null && ChooserEnabled
-            ? Math.Min(SeedChooserLayout.ChooserSlideOnCutsceneEndTick, _introEndTick)
+            ? Math.Min(SeedChooserLayout.ChooserSlideOnCutsceneEndTick + _daveShiftTicks, _introEndTick)
             : 0;
 
     /// <summary>Sliding panel/bank is due during Intro's 4000..4250 window so it is fully in at the freeze.</summary>
     public bool ChooserSlideOnDue =>
         ChooserEnabled && Phase == LevelPhase.Intro && _cameraTrack != null && !_chooserConfirmed &&
-        TimelineTick >= SeedChooserLayout.ChooserSlideOnCutsceneStartTick;
+        EffectiveCutsceneTick >= SeedChooserLayout.ChooserSlideOnCutsceneStartTick &&
+        TimelineTick < ChooserEntryTick;
 
     public bool ChooserConfirmed => _chooserConfirmed;
 
@@ -683,7 +697,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (!_chooserConfirmed)
                 return SeedChooserLayout.SeedBankOffsetX;
             if (_cameraTrack != null)
-                return SeedChooserLayout.BankOffsetXAtCutsceneTick(TimelineTick);
+                return SeedChooserLayout.BankOffsetXAtCutsceneTick(EffectiveCutsceneTick);
             // Levels without an intro camera track (non-migrated chooser fixtures): elapsed fallback.
             return SeedChooserLayout.BankOffsetXForExit(Math.Max(0, Tick - Math.Max(0, _chooserConfirmTick)));
         }
@@ -701,7 +715,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             if (!ChooserEnabled || Phase == LevelPhase.Battle || !_chooserConfirmed)
                 return SeedChooserLayout.BankCutSceneDarkenStart;
             if (_cameraTrack != null)
-                return SeedChooserLayout.BankDarkenAtCutsceneTick(TimelineTick);
+                return SeedChooserLayout.BankDarkenAtCutsceneTick(EffectiveCutsceneTick);
             return SeedChooserLayout.BankDarkenForExit(Math.Max(0, Tick - Math.Max(0, _chooserConfirmTick)));
         }
     }
@@ -958,6 +972,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             var label = Definition.Intro?.HouseLabel;
             if (label == null || Phase is not (LevelPhase.Intro or LevelPhase.Chooser))
                 return 0f;
+            // CutScene::StartLevelIntro: no PLAYERS_HOUSE message while mCrazyDaveTime > 0.
+            if (_daveShiftTicks > 0)
+                return 0f;
             if (TimelineTick <= label.FadeOutTick)
                 return 1f;
             var duration = Math.Max(1, label.FadeDurationTicks);
@@ -1003,7 +1020,13 @@ public sealed partial class LevelRuntime : IActorSceneHost
         switch (Phase)
         {
             case LevelPhase.Intro:
-                TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
+                // CutScene::Update: mCutsceneTime stops while a Dave message is current, a
+                // shovel tutorial state is active, or a modal (upsell) waits for its answer.
+                if (!DaveTimelineFrozen)
+                    TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
+                DaveOnIntroStep();
+                if (!DaveTimelineFrozen)
+                    ApplyDaveTimelineJump();
                 AdvanceAudioTimeline();
                 if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed &&
                     TimelineTick >= ChooserEntryTick)
@@ -1056,7 +1079,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private void AdvanceAudioTimeline()
     {
         var music = Definition.Intro?.Music;
-        if (!_previewFadeTriggered && music is { FadeOutStartTick: >= 0 } && TimelineTick >= music.FadeOutStartTick)
+        var fadeStartTick = music?.FadeOutStartTick ?? -1;
+        if (DaveMusicOverrideActive && fadeStartTick >= 0)
+            fadeStartTick += _daveShiftTicks;
+        if (!_previewFadeTriggered && music != null && fadeStartTick >= 0 && TimelineTick >= fadeStartTick)
         {
             _previewFadeTriggered = true;
             if (!ResumeAudioSilent) Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
@@ -1258,15 +1284,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
             var ready = Definition.ReadySetPlant is { Enabled: true } enabledReady ? enabledReady : null;
             var holdStopUntilReady = ready != null;
             var readyCue = ready?.Cue ?? string.Empty;
-            if (music.FromStart)
-                Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, 0.0, holdStopUntilReady, readyCue);
-            else
-                Audio.PlayPreviewMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb,
-                    music.FadeInTicks / 1000f, music.LoopOffsetSeconds, holdStopUntilReady, readyCue);
+            // r67: mCrazyDaveTime > 0 switches the intro tune to Crazy Dave main theme
+            // (MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME, tune7) from the top, loop point 0.
+            var track = DaveMusicOverrideActive ? DaveMusicTrack : music.Track;
+            var loopOffset = DaveMusicOverrideActive ? 0.0 : music.LoopOffsetSeconds;
+            var startAt = music.FromStart || DaveMusicOverrideActive ? 0.0 : loopOffset;
+            Audio.PlayPreviewMusic(track, loopOffset, (float)music.VolumeDb,
+                music.FadeInTicks / 1000f, startAt, holdStopUntilReady, readyCue);
         }
-        GD.Print($"LEVEL preview music track={music.Track} fromStart={music.FromStart} " +
-                 $"loopOffset={music.LoopOffsetSeconds:F6}");
+        GD.Print($"LEVEL preview music track={(DaveMusicOverrideActive ? DaveMusicTrack : music.Track)} fromStart={music.FromStart || DaveMusicOverrideActive} " +
+                 $"loopOffset={(DaveMusicOverrideActive ? 0.0 : music.LoopOffsetSeconds):F6} daveTheme={DaveMusicOverrideActive}");
     }
 
     /// <summary>把时间线快进到指定 tick（截图/自测）；保持阶段切换与音频事件顺序。</summary>
@@ -1276,7 +1303,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return;
         var guard = 0;
         while (TimelineTick < timelineTick && Phase is not (LevelPhase.Battle or LevelPhase.Chooser) && guard++ < 1_000_000)
+        {
+            var beforeTick = TimelineTick;
+            var beforePhase = Phase;
             Step();
+            // r67 dev/seek fast-forward: a fresh runtime stops the cutscene clock on Dave's
+            // message / shovel tutorial. SeekTo is a probe/screenshot fast-forward (never live
+            // input), so consume the pending dialogue/tutorial without waiting for clicks.
+            if (TimelineTick == beforeTick && Phase == beforePhase && (DaveTimelineFrozen || DaveDialogueActive))
+                DevSkipDaveToIdle();
+        }
         // A target beyond the battle start seeks inside the battle timeline (100 Hz ticks).
         if (Phase is LevelPhase.Battle or LevelPhase.Won or LevelPhase.Lost && timelineTick > _battleStartTick)
         {
@@ -1336,9 +1372,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     {
         _battleCards.Clear();
         _suns.Clear();
+        ResetCoinsForBattle();
         _projectiles.Clear();
         ClearProjectileTrails();
         _projectileParticles.Clear();
+        ResetGraveRiseRuntime();
         ClearCraters();
         _battleSun = Plan.StartingSun;
         var index = 0;
@@ -1455,6 +1493,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             _tutorialStage = LevelTutorialStage.Plant;
         Audio.PlayCue("card");
         LogResumeAction("select", a: slot);
+        if (Phase == LevelPhase.Battle) DaveOnBattleCardSelected(slot, card.SeedId);
         return true;
     }
 
@@ -1471,6 +1510,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r45: FOLEY_DROP (type 0x09, pitch 0, Rand(1)) -> shared board RNG; muted on replay.
         if (playDropSound) Audio.PlayCue("drop");
         LogResumeAction("cancel");
+        if (Phase == LevelPhase.Battle) DaveOnBattleCursorCleared();
+        else if (Phase == LevelPhase.Intro) DaveOnShovelCursorCleared();
     }
 
     /// <summary>
@@ -1480,7 +1521,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     public bool SelectShovel()
     {
-        if (Phase != LevelPhase.Battle || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected)
+        // r67: PickUpTool allows the intro when the 1-5 shovel tutorial is active
+        // (CutScene::IsInShovelTutorial gate in the original).
+        var introTutorial = Phase == LevelPhase.Intro && DaveShovelTutorialActive;
+        if ((Phase != LevelPhase.Battle && !introTutorial) || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected)
             return false;
         if (_houseEntryActive || _levelAwardCollecting)
             return false;
@@ -1488,6 +1532,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         Audio.PlayCue("shovel");
         LogResumeAction("shovel");
         GD.Print($"LEVEL shovel picked up tick={Tick}");
+        DaveOnShovelPickedUp();
         return true;
     }
 
@@ -1499,7 +1544,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     /// </summary>
     public bool TryUseShovelAt(Vector2 position)
     {
-        if (!_shovelSelected || Phase != LevelPhase.Battle || _houseEntryActive || _levelAwardCollecting)
+        var introTutorial = Phase == LevelPhase.Intro && DaveShovelTutorialActive;
+        if (!_shovelSelected || (Phase != LevelPhase.Battle && !introTutorial) || _houseEntryActive || _levelAwardCollecting)
             return false;
         var plant = FindShovelTarget(position);
         if (plant.HasValue && Bridge is IActorCombatBridge combat &&
@@ -1511,12 +1557,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
             LogResumeAction("dig", x: position.X, y: position.Y);
             GD.Print($"LEVEL shovel dug plant handle={plant.Value.Handle} id={plant.Value.ActorId} " +
                      $"at=({position.X:F0},{position.Y:F0}) total={_plantsShoveled}");
+            if (Phase == LevelPhase.Intro) DaveOnShovelDug();
             return true;
         }
         // ToolHitTest == null → FOLEY_DROP then ClearCursor（没有植物时空点取消）。
         _shovelSelected = false;
         Audio.PlayCue("drop"); // FOLEY_DROP (r45 shared board RNG)
         LogResumeAction("cancel");
+        if (Phase == LevelPhase.Intro) DaveOnShovelCursorCleared();
         return false;
     }
 
@@ -1680,6 +1728,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
 
     private void OnPlantPlaced()
     {
+        DaveOnBattlePlantPlaced();
         if (!_tutorialBlocks || _tutorialStage == LevelTutorialStage.None ||
             Plan.Tutorial is not { Enabled: true } tutorial)
             return;
@@ -1759,6 +1808,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         if (Phase != LevelPhase.Battle)
             return;
 
+        DaveOnBattleStep();
         TrackLastAliveZombie();
         UpdateLevelAward();
         IncrementGraveCounters();
@@ -1777,6 +1827,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
 
         UpdateSuns();
+        // r66: Board::Update money coins after suns, then the HUD coin-bank fade counter.
+        UpdateCoins();
+        if (_coinBankFadeTicks > 0)
+            _coinBankFadeTicks--;
         // Original Board::Update ticks the particle systems before projectiles;
         // planting particles are spawned in the click handler and already had one
         // constructor Update, so this advances existing effects once per 100 Hz tick.
@@ -1785,8 +1839,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // advances existing impact particles first; a projectile hit then spawns a new
         // system already advanced once by its constructor (first draw = t=0).
         AdvanceProjectileParticles();
+        // r65 grave rise particle systems (ZombieRise / WhackAZombieRise): 100 Hz, one Step
+        // per battle tick after the constructor's initial update.
+        AdvanceGraveRiseParticles();
         UpdateProjectiles();
         TickModeBattle();
+        // Normal-night final-wave grave risers tick before UpdateWaves spawns new zombies; a
+        // freshly spawned riser therefore receives its first decrement on the next 100 Hz tick.
+        TickFinalWaveGraveRisers();
         if (AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
@@ -1909,6 +1969,41 @@ public sealed partial class LevelRuntime : IActorSceneHost
                 else
                     sun = sun with { Y = y };
                 _suns[i] = sun;
+                continue;
+            }
+            if (sun.FromCoinMotion && !sun.Grounded)
+            {
+                // r66: COIN_MOTION_COIN sun (whack-a-zombie sun window). Coin.cpp UpdateFall:
+                // posY+=velY; velY+=0.15; posX+=velX; bounce at 0/740 (centre 30..770), landing
+                // snaps and the disappear counter starts at 1 on the landing tick. No scale growth.
+                if (sun.Y + sun.VelocityY < sun.TargetY)
+                {
+                    var nextY = sun.Y + sun.VelocityY;
+                    var nextVy = sun.VelocityY + 0.15f;
+                    var nextX = sun.X + sun.VelocityX;
+                    var nextVx = sun.VelocityX;
+                    const float minCenterX = SunCoinRules.SunCenterOffset;
+                    const float maxCenterX = 800f - SunCoinRules.CoinSize + SunCoinRules.SunCenterOffset;
+                    if (nextX > maxCenterX)
+                    {
+                        nextX = maxCenterX;
+                        nextVx = -0.4f - (float)_rng.NextFloatRange(0.4);
+                    }
+                    else if (nextX < minCenterX)
+                    {
+                        nextX = minCenterX;
+                        nextVx = 0.4f + (float)_rng.NextFloatRange(0.4);
+                    }
+                    _suns[i] = sun with { X = nextX, Y = nextY, VelocityX = nextVx, VelocityY = nextVy };
+                }
+                else
+                {
+                    _suns[i] = sun with
+                    {
+                        X = MathF.Round(sun.X), Y = MathF.Round(sun.TargetY),
+                        Grounded = true, Age = 1,
+                    };
+                }
                 continue;
             }
             if (sun.FromPlant && !sun.Grounded)
@@ -2228,6 +2323,15 @@ public sealed partial class LevelRuntime : IActorSceneHost
                          "sfx=finalwave.ogg");
             }
         }
+        // Board::UpdateZombieSpawning 5286-5293: decremented at the top of the tick, before
+        // the mCurrentWave==mNumWaves early return. At zero the grave pass spawns one rising
+        // zombie for each valid stone, independent of the normal wave table.
+        if (_riseFromGraveCounter > 0)
+        {
+            _riseFromGraveCounter--;
+            if (_riseFromGraveCounter == 0)
+                SpawnZombiesFromGraves();
+        }
 
         if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
         {
@@ -2371,6 +2475,14 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
         _waveZombieHandles[waveIndex] = spawned;
         _waveIndex++;
+        // Board::SpawnZombieWave 4969-4972: only the real final wave (currentWave ==
+        // mNumWaves-1 at spawn time; not every flag wave) schedules the extra grave pass.
+        if (waveIndex == WaveCount - 1)
+        {
+            _riseFromGraveCounter = GraveRiseRules.FinalWaveDelayTicks;
+            GD.Print($"LEVEL grave rise scheduled wave={waveIndex + 1}/{WaveCount} tick={BattleTick} " +
+                     $"delay={_riseFromGraveCounter} candidates={Plan.GraveRisingZombies.Count}");
+        }
 
         var waves = Plan.Waves;
         var points = waves.Points;
@@ -2701,6 +2813,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         _levelAwardCollecting = true;
         _levelAwardCollectTicks = 0;
+        // r66 Coin::TryAutoCollectAfterLevelAward: FadeOutLevel auto-collects every standing
+        // money coin (FROM_PRESENT sub-coins keep their own age-80 auto-collect).
+        AutoCollectMoneyAfterLevelAward();
         // FadeOutLevel -> RefreshSeedPacketFromCursor: a plant held in the cursor is
         // dropped when the victory packet is collected.
         _selectedCard = -1;

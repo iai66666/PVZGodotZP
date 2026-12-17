@@ -21,20 +21,21 @@ public class BowlingR40Tests
         // as a loop-only OGG "loonboon" (loop offset 0).
         Assert.Equal("loonboon", level.Music.Track);
         Assert.Equal(0d, level.Music.LoopOffsetSeconds);
-        // Product r52: teaching is omitted globally, so 1-5 no longer selects the retaught
-        // Dave theme (tune 7) for its preview. It uses the ordinary chooseyourseeds preview
-        // (from start, loop 3.598844) while the Loonboon battle tune above stays unchanged.
-        // ReadySetPlant=true and the 6550/150 preview fade data are also retained.
-        Assert.Equal("chooseyourseeds", level.Intro!.Music!.Track);
+        // r67 source truth: 1-5 is the Wallnut-Bowling shovel tutorial intro. It has no
+        // READY SET PLANT and uses the Crazy Dave main theme (tune 7) from the start, loop 0.
+        // The stripe is not shown from intro on the first adventure: mShowBowlingLine is set
+        // when Dave reaches line 2411 (after the shovel tutorial) or at intro start on replay.
+        Assert.Equal("crazy_dave", level.Intro!.Music!.Track);
         Assert.True(level.Intro.Music.FromStart);
-        Assert.Equal(3.598844, level.Intro.Music.LoopOffsetSeconds, 6);
-        Assert.Equal(6550, level.Intro.Music.FadeOutStartTick);
-        Assert.Equal(150, level.Intro.Music.FadeOutTicks);
-        Assert.True(level.ReadySetPlant is { Enabled: true, DurationTicks: 1830 });
+        Assert.Equal(0, level.Intro.Music.LoopOffsetSeconds, 6);
+        Assert.Equal(-1, level.Intro.Music.FadeOutStartTick);
+        Assert.Equal(0, level.Intro.Music.FadeOutTicks);
+        Assert.True(level.ReadySetPlant is { Enabled: false });
+        Assert.Equal(9050, level.Intro.DurationTicks);
         var bowling = Assert.IsType<LevelWallnutBowlingDefinition>(level.WallnutBowling);
         Assert.True(bowling.ShowStripe);
-        // mShowBowlingLine is set by CutScene::StartLevelIntro for this adventure entry.
-        Assert.True(bowling.ShowStripeFromIntro);
+        // data now leaves the lane line to the Dave hooks (2411 / replay onStart).
+        Assert.False(bowling.ShowStripeFromIntro);
         Assert.Equal(("Wallnut", "_ground"), (bowling.RollReanim, bowling.RollLayer));
         Assert.Equal((12f, 18f), (bowling.MinAnimRate, bowling.MaxAnimRate));
         Assert.Equal(("plantshadow.png", -3f, 51f),

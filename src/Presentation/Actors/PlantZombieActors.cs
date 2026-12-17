@@ -1189,6 +1189,7 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
         Sprite.SetAltitude(State.Altitude);
+        Sprite.SetGraveRiseClip(State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null);
         ApplyMindControlPose();
         ApplyChillColor();
         ApplyShieldArmPose();

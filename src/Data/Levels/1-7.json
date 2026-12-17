@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "seedBank": {
     "mode": "locked",
     "capacity": 10,
@@ -506,5 +507,21 @@
       "CHOMPER"
     ],
     "money": 0
+  },
+  "dave": {
+    "variants": [],
+    "moreSun": {
+      "enabled": true,
+      "firstAdventureOnly": true,
+      "minWaveExclusive": 4,
+      "slotIndex": 1,
+      "seedId": "SUNFLOWER",
+      "triggerBelowCount": 3,
+      "targetCount": 3,
+      "timerTicks": 500,
+      "startAdviceKey": "ADVICE_PLANT_SUNFLOWER4",
+      "finishedAdviceKey": "ADVICE_PLANT_SUNFLOWER5",
+      "arrowTexture": "DownArrow.png"
+    }
   }
 }

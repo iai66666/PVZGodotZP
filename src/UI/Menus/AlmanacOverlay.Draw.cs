@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+
+namespace PVZGodotZP.UI.Menus;
+
+public partial class AlmanacOverlay
+{
+    // ------------------------------------------------------------------ layer dispatch
+
+    private void DrawBack(CanvasItem c)
+    {
+        if (!_ready) return;
+        switch (Page)
+        {
+            case AlmanacPage.Index: DrawIndexBack(c); break;
+            case AlmanacPage.Plants: DrawPlantsBack(c); break;
+            case AlmanacPage.Zombies: DrawZombiesBack(c); break;
+        }
+    }
+
+    private void DrawFront(CanvasItem c)
+    {
+        if (!_ready) return;
+        switch (Page)
+        {
+            case AlmanacPage.Plants: DrawPlantsFront(c); break;
+            case AlmanacPage.Zombies: DrawZombiesFront(c); break;
+        }
+        DrawButtons(c);
+    }
+
+    // ------------------------------------------------------------------ index page
+
+    private void DrawIndexBack(CanvasItem c)
+    {
+        // AlmanacDialog::DrawIndex: Almanac_IndexBack.jpg at (0,0); title centered at x=400,
+        // baseline y=60, HouseofTerror28, RGB(220,220,220).
+        if (_texIndexBack != null)
+            c.DrawTextureRect(_texIndexBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.96f, 0.83f, 0.56f));
+        DrawBaselineCentered(c, _fontIndexTitle, CurrentTitle, 400f, 60f, TitleGrey);
+    }
+
+    // ------------------------------------------------------------------ plants page
+
+    private void DrawPlantsBack(CanvasItem c)
+    {
+        // AlmanacDialog::DrawPlants: PlantBack.jpg; title centered x=400 baseline y=48,
+        // HouseofTerror20, RGB(213,159,43).
+        if (_texPlantBack != null)
+            c.DrawTextureRect(_texPlantBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
+        DrawBaselineCentered(c, _fontPlantTitle, CurrentTitle, 400f, 48f, TitleGold, _plantTitleScale);
+
+        // for seed 0..48: only HasSeedType entries are drawn; at (seed%8*52+26, seed/8*78+92)
+        // (Imitater special cell (20,23) = Almanac_Imitater.png). DrawSeedPacket(g,x,y,seed,
+        // NONE,0,255,true,false) == original packet base + cached frame + Pico129 cost.
+        foreach (var seedIndex in _visibleSeeds)
+        {
+            var plant = _catalog.GetPlant(seedIndex);
+            if (plant == null) continue;
+            var pos = SeedPosition(plant);
+            if (plant.UseImitaterCell)
+            {
+                if (_texImitater != null)
+                    c.DrawTextureRect(_texImitater, new Rect2(pos.X, pos.Y, 34f, 43f), false,
+                        new Color(1f, 1f, 1f, 0.78f));
+                continue;
+            }
+            if (_plantIdentities.TryGetValue(seedIndex, out var identity))
+                _packet.Draw(c, identity, pos, 1f, SeedPacketStyle.Normal, _fontPrice);
+        }
+
+        // Ground under the selected plant: original pool/night/roof/day rules come from the
+        // catalog's ground field; drawn at (521,107) 200x200 before the live plant.
+        if (_catalog.GetPlant(SelectedSeedIndex) is { } selected)
+        {
+            var ground = GroundTexture(selected.Ground);
+            if (ground != null)
+                c.DrawTextureRect(ground, new Rect2(_catalog.Layout.GroundPlantX, _catalog.Layout.GroundPlantY, 200f, 200f),
+                    false, Colors.White);
+        }
+    }
+
+    private void DrawPlantsFront(CanvasItem c)
+    {
+        // Hover: SeedPacketFlash.png at the hovered packet, or the Imitater overlay again.
+        if (HoverSeedIndex >= 0 && _catalog.GetPlant(HoverSeedIndex) is { } hovered)
+        {
+            var pos = SeedPosition(hovered);
+            if (hovered.UseImitaterCell)
+            {
+                if (_texImitater != null)
+                    c.DrawTextureRect(_texImitater, new Rect2(pos.X, pos.Y, 34f, 43f), false, Colors.White);
+            }
+            else if (_texSeedPacketFlash != null)
+            {
+                c.DrawTextureRect(_texSeedPacketFlash, new Rect2(pos.X, pos.Y, 50f, 70f), false, Colors.White);
+            }
+        }
+
+        // Almanac_PlantCard.png at (459,86) 324x484; name centered x=617 baseline y=288,
+        // DwarvenTodcraft18Yellow white; description Rect(485,309,258,230) BrianneTod12
+        // RGB(40,50,90); Cost Rect(485,520,134,50) white; Recharge Rect(600,520,139,50) right,
+        // RGB(40,50,90). Imitater omits the cost/recharge lines.
+        var layout = _catalog.Layout;
+        if (_texPlantCard != null)
+            c.DrawTextureRect(_texPlantCard, new Rect2(layout.PlantCardX, layout.PlantCardY, 324f, 484f), false, Colors.White);
+        DrawBaselineCentered(c, _fontPlantName, CurrentNameText, 617f, 288f, Colors.White);
+        DrawLawnWrapped(c, CurrentDescriptionRaw, PlantDescriptionRect, _fontDescription, TextBlue,
+            HorizontalAlignment.Left, verticalMiddle: false);
+        if (!string.IsNullOrEmpty(CurrentCostText))
+            DrawLawnWrapped(c, CurrentCostText, PlantCostRect, _fontDescription, Colors.White,
+                HorizontalAlignment.Left, verticalMiddle: false);
+        if (!string.IsNullOrEmpty(CurrentRechargeText))
+            DrawLawnWrapped(c, CurrentRechargeText, PlantRechargeRect, _fontDescription, TextBlue,
+                HorizontalAlignment.Right, verticalMiddle: false);
+    }
+
+    private Texture2D? GroundTexture(string ground) => ground switch
+    {
+        "pool" => _texGroundPool,
+        "nightPool" => _texGroundNightPool,
+        "roof" => _texGroundRoof,
+        "night" => _texGroundNight,
+        "ice" => _texGroundIce,
+        _ => _texGroundDay,
+    };
+
+    // ------------------------------------------------------------------ zombies page
+
+    private void DrawZombiesBack(CanvasItem c)
+    {
+        // AlmanacDialog::DrawZombies: ZombieBack.jpg; title centered x=400 baseline y=54,
+        // DwarvenTodcraft24 RGB(0,196,0). 26 windows: x=type%5*85+22, y=type/5*80+86 (Boss 2,5).
+        // Not shown -> Almanac_ZombieBlank.png; shown -> Almanac_ZombieWindow.png (+ live
+        // cached-frame ReanimPlayer children of this layer, then Window2 on the front layer).
+        if (_texZombieBack != null)
+            c.DrawTextureRect(_texZombieBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
+        DrawBaselineCentered(c, _fontZombieTitle, CurrentTitle, 400f, 54f, TitleGreen);
+
+        foreach (var zombie in _catalog.Zombies)
+        {
+            var pos = ZombiePosition(zombie);
+            var rect = new Rect2(pos.X, pos.Y, 76f, 76f);
+            if (!IsZombieShown(zombie.TypeIndex))
+            {
+                if (_texZombieBlank != null) c.DrawTextureRect(_texZombieBlank, rect, false, Colors.White);
+            }
+            else if (_texZombieWindow != null)
+            {
+                c.DrawTextureRect(_texZombieWindow, rect, false, Colors.White);
+            }
+        }
+
+        // Ground: Ice for Zomboni/Bobsled Team, otherwise Day; drawn at (518,110) 200x200.
+        if (_catalog.GetZombie(SelectedZombieType) is { } selected)
+        {
+            var ground = GroundTexture(selected.Ground);
+            if (ground != null)
+                c.DrawTextureRect(ground, new Rect2(_catalog.Layout.GroundZombieX, _catalog.Layout.GroundZombieY, 200f, 200f),
+                    false, Colors.White);
+        }
+    }
+
+    private void DrawZombiesFront(CanvasItem c)
+    {
+        // Window 2 frame over the clipped thumbnail; hover draws both window layers again with
+        // additive white alpha 48 in the original (approximated with a low-alpha redraw here).
+        var hoverAlpha = 48f / 255f;
+        foreach (var zombie in _catalog.Zombies)
+        {
+            if (!IsZombieShown(zombie.TypeIndex)) continue;
+            var pos = ZombiePosition(zombie);
+            var rect = new Rect2(pos.X, pos.Y, 76f, 76f);
+            var hovered = zombie.TypeIndex == HoverZombieType;
+            if (hovered && _texZombieWindow != null)
+                c.DrawTextureRect(_texZombieWindow, rect, false, new Color(1f, 1f, 1f, hoverAlpha));
+            if (_texZombieWindow2 != null)
+                c.DrawTextureRect(_texZombieWindow2, rect, false, Colors.White);
+            if (hovered && _texZombieWindow2 != null)
+                c.DrawTextureRect(_texZombieWindow2, rect, false, new Color(1f, 1f, 1f, hoverAlpha));
+        }
+
+        var layout = _catalog.Layout;
+        if (_texZombieCard != null)
+            c.DrawTextureRect(_texZombieCard, new Rect2(layout.ZombieCardX, layout.ZombieCardY, 324f, 497f), false, Colors.White);
+
+        var selected = _catalog.GetZombie(SelectedZombieType);
+        if (selected == null) return;
+        // Name centered x=613 baseline y=362, DwarvenTodcraft18GreenInset, RGB(190,255,235).
+        // Silhouette (Yeti before it can spawn) shows the literal "???".
+        DrawBaselineCentered(c, _fontZombieName, CurrentNameText, 613f, 362f, ZombieNameGreen);
+        var rect2 = new Rect2(ZombieDescriptionRect.Position.X, selected.DescriptionY,
+            ZombieDescriptionRect.Size.X, ZombieDescriptionRect.Size.Y);
+        if (CurrentDescriptionIsNotEncountered)
+            DrawLawnWrapped(c, CurrentDescriptionText, rect2, _fontDescription, TextBlue,
+                HorizontalAlignment.Center, verticalMiddle: true);
+        else
+            DrawLawnWrapped(c, CurrentDescriptionRaw, rect2, _fontDescription, TextBlue,
+                HorizontalAlignment.Left, verticalMiddle: false);
+    }
+
+    // ------------------------------------------------------------------ buttons
+
+    private void DrawButtons(CanvasItem c)
+    {
+        if (Page == AlmanacPage.Index)
+        {
+            DrawPlantButton(c);
+            DrawZombieButton(c);
+        }
+        else
+        {
+            DrawIndexButton(c);
+        }
+        DrawCloseButton(c);
+    }
+
+    private void DrawCloseButton(CanvasItem c)
+    {
+        var hovered = HoverButton == "close";
+        var tex = hovered && _texCloseHl != null ? _texCloseHl : _texClose;
+        var rect = CloseButtonRect;
+        if (tex != null)
+            c.DrawTextureRect(tex, new Rect2(rect.Position, new Vector2(tex.GetWidth(), tex.GetHeight())), false, Colors.White);
+        else
+            c.DrawRect(rect, new Color(0.86f, 0.82f, 0.7f));
+        DrawGameButtonLabel(c, _fontButtonSmall, _strings.Get("CLOSE_BUTTON", "CLOSE"), rect, -8f, 1f, ButtonLabelBlue);
+    }
+
+    private void DrawIndexButton(CanvasItem c)
+    {
+        var hovered = HoverButton == "index";
+        var tex = hovered && _texIndexButtonHl != null ? _texIndexButtonHl : _texIndexButton;
+        var rect = IndexButtonRect;
+        if (tex != null)
+            c.DrawTextureRect(tex, new Rect2(rect.Position, new Vector2(tex.GetWidth(), tex.GetHeight())), false, Colors.White);
+        else
+            c.DrawRect(rect, new Color(0.86f, 0.82f, 0.7f));
+        DrawGameButtonLabel(c, _fontButtonSmall, _strings.Get("ALMANAC_INDEX", "ALMANAC INDEX"), rect, 8f, 1f, ButtonLabelBlue);
+    }
+
+    private void DrawPlantButton(CanvasItem c)
+    {
+        var rect = PlantsButtonRect;
+        var hovered = HoverButton == "plant";
+        if (_texPlantButton != null)
+            c.DrawTextureRect(_texPlantButton, rect, false, Colors.White);
+        else
+            c.DrawRect(rect, new Color(0.80f, 0.60f, 0.25f));
+        if (hovered && _texPlantButtonGlow != null)
+            c.DrawTextureRect(_texPlantButtonGlow, rect, false, Colors.White);
+        DrawGameButtonLabel(c, _fontPlantButton, _strings.Get("VIEW_PLANTS", "View Plants"), rect, 0f, -1f, Colors.White);
+    }
+
+    private void DrawZombieButton(CanvasItem c)
+    {
+        var rect = ZombiesButtonRect;
+        var hovered = HoverButton == "zombie";
+        // GameButton::DrawStoneButton: button_left/middle/right repeated to width, height 46;
+        // label DwarvenTodcraft18GreenInset (BrightGreenInset when hovered), white.
+        var left = _texStoneLeft; var middle = _texStoneMiddle; var right = _texStoneRight;
+        if (left != null && middle != null && right != null)
+        {
+            var leftW = left.GetWidth();
+            var middleW = middle.GetWidth();
+            var rightW = right.GetWidth();
+            var x = rect.Position.X;
+            c.DrawTextureRect(left, new Rect2(x, rect.Position.Y, leftW, 46f), false, Colors.White);
+            x += leftW;
+            var repeat = (int)((rect.Size.X - leftW - rightW) / middleW);
+            while (repeat-- > 0)
+            {
+                c.DrawTextureRect(middle, new Rect2(x, rect.Position.Y, middleW, 46f), false, Colors.White);
+                x += middleW;
+            }
+            c.DrawTextureRect(right, new Rect2(x, rect.Position.Y, rightW, 46f), false, Colors.White);
+        }
+        else
+        {
+            c.DrawRect(rect, new Color(0.55f, 0.56f, 0.62f));
+        }
+        var font = hovered ? _fontZombieButtonHot ?? _fontZombieButton : _fontZombieButton;
+        if (font == null) return;
+        var label = _strings.Get("VIEW_ZOMBIES", "View Zombies");
+        var width = font.Measure(label, 1f);
+        var ascent = font.Base;
+        var xLabel = rect.Position.X + Mathf.Floor((rect.Size.X - width) / 2f) + 1f;
+        var yBaseline = rect.Position.Y + Mathf.Floor((rect.Size.Y - ascent / 6f - 1f + ascent) / 2f) - 4f;
+        DrawBaseline(c, font, label, xLabel, yBaseline, Colors.White);
+    }
+
+    /// <summary>GameButton::Draw label formula: centered X, baseline from ascent.</summary>
+    private static void DrawGameButtonLabel(CanvasItem c, MenuFont? font, string label, Rect2 rect,
+        float textOffsetX, float textOffsetY, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(label)) return;
+        var width = font.Measure(label, 1f);
+        var ascent = font.Base;
+        var x = rect.Position.X + textOffsetX + Mathf.Floor((rect.Size.X - width) / 2f);
+        var baseline = rect.Position.Y + textOffsetY + Mathf.Floor((rect.Size.Y - ascent / 6f + ascent - 1f) / 2f);
+        DrawBaseline(c, font, label, x, baseline, color);
+    }
+
+    // ------------------------------------------------------------------ text drawing
+
+    /// <summary>Draws a single line the way PvzpDrawString -> ImageFont::DrawString does: the
+    /// y argument is the BASELINE. AssetForge BMFont glyph yoffset is baseline-relative
+    /// (negative = above the baseline), so the ink-box top-left for MenuFont.Draw is simply
+    /// (x + bounds.Left, baseline + bounds.Top): Draw then subtracts bounds.Top again and
+    /// lands every glyph at baseline + glyph.YOffset.</summary>
+    private static void DrawBaseline(CanvasItem c, MenuFont? font, string text, float x, float baseline, Color color,
+        float scale = 1f)
+    {
+        if (font == null || string.IsNullOrEmpty(text)) return;
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(c, text, new Vector2(x + bounds.Left, baseline + bounds.Top), scale, color);
+    }
+
+    private static void DrawBaselineCentered(CanvasItem c, MenuFont? font, string text, float centerX,
+        float baseline, Color color, float scale = 1f)
+    {
+        if (font == null || string.IsNullOrEmpty(text)) return;
+        var width = font.Measure(text, scale);
+        DrawBaseline(c, font, text, centerX - Mathf.Floor(width / 2f), baseline, color, scale);
+    }
+
+    private static Color ToneColor(LawnTextTone tone, Color baseColor) => tone switch
+    {
+        LawnTextTone.Flavor => FlavorBrown,
+        LawnTextTone.Keyword => FlavorBrown,
+        LawnTextTone.Nocturnal => NocturnalPurple,
+        LawnTextTone.Aquatic => AquaticBlue,
+        LawnTextTone.Stat => StatRed,
+        _ => baseColor,
+    };
+
+    /// <summary>PvzpDrawStringWrapped equivalent for one text box: tokenize LawnStrings format
+    /// codes, greedy wrap at the box width with the real BMFont advances, then draw each run at
+    /// baseline y = top + font.Base advancing by font.LineHeight + the per-line offset
+    /// ({SHORTLINE} gives a shorter blank separator line).</summary>
+    private static float DrawLawnWrapped(CanvasItem c, string markup, Rect2 rect, MenuFont? font, Color baseColor,
+        HorizontalAlignment alignment, bool verticalMiddle)
+    {
+        if (font == null || string.IsNullOrEmpty(markup)) return 0f;
+        var tokens = LawnTextMarkup.Tokenize(markup);
+        var lines = LawnTextLayout.Wrap(tokens, rect.Size.X, text => font.Measure(text, 1f));
+        if (lines.Count == 0) return 0f;
+        var heights = lines.Select(line => MathF.Max(1f, font.LineHeight + line.LineSpacingOffset)).ToList();
+        var total = heights.Sum();
+        var y = verticalMiddle ? rect.Position.Y + (rect.Size.Y - total) / 2f : rect.Position.Y;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            var x = alignment switch
+            {
+                HorizontalAlignment.Center => rect.Position.X + (rect.Size.X - line.Width) / 2f,
+                HorizontalAlignment.Right => rect.Position.X + rect.Size.X - line.Width,
+                _ => rect.Position.X,
+            };
+            x = MathF.Round(x);
+            var baseline = y + font.Base;
+            var pen = x;
+            foreach (var run in line.Runs)
+            {
+                if (run.Text.Length == 0) continue;
+                var color = ToneColor(run.Tone, baseColor);
+                var bounds = font.InkBounds(run.Text, 1f);
+                // Glyph yoffset is baseline-relative: ink top-left = (pen + bounds.Left, baseline + bounds.Top).
+                font.Draw(c, run.Text, new Vector2(pen + bounds.Left, baseline + bounds.Top), 1f, color);
+                pen += font.Measure(run.Text, 1f);
+            }
+            y += heights[i];
+        }
+        return total;
+    }
+}

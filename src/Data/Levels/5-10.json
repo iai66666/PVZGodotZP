@@ -13,6 +13,7 @@
     "rows": 5
   },
   "startingSun": 50,
+  "coinDropEnabled": true,
   "seedBank": {
     "mode": "chooser",
     "capacity": 10,

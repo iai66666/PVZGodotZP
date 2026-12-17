@@ -47,6 +47,16 @@ public sealed class LevelMidlevelSnapshot
     public int WaveIndex { get; set; }
     public int SelectedCard { get; set; } = -1;
     public int SunCollectedCount { get; set; }
+    // r66: per-battle coin counters re-derived by deterministic replay. WalletCoinsAtCapture is
+    // informational only (the persisted wallet is never credited by replay). Older snapshots
+    // without these fields default to zero and still validate when no coin events happened.
+    public int CoinsCollected { get; set; }
+    public int LevelCoinsCollected { get; set; }
+    public int DiamondsCollected { get; set; }
+    public int CoinDropMoneyCount { get; set; }
+    public int CoinDropSunBurstCount { get; set; }
+    public bool DroppedFirstCoin { get; set; }
+    public int WalletCoinsAtCapture { get; set; }
     public List<LevelResumeAction> Actions { get; set; } = new();
     /// <summary>r48: sparse replayable pre-guard (0x514f70) release directives from paused
     /// audible Foley play. Older snapshots without these fields stay valid and empty.</summary>
@@ -178,6 +188,7 @@ public sealed partial class LevelRuntime
                 case "cancel":
                 case "plant":
                 case "sun":
+                case "coin":
                 case "award":
                 case "shovel":
                 case "dig":
@@ -266,6 +277,13 @@ public sealed partial class LevelRuntime
             WaveIndex = _waveIndex,
             SelectedCard = _selectedCard,
             SunCollectedCount = SunCollectedCount,
+            CoinsCollected = _coinsCollected,
+            LevelCoinsCollected = _levelCoinsCollected,
+            DiamondsCollected = _diamondsCollected,
+            CoinDropMoneyCount = _coinDropMoneyCount,
+            CoinDropSunBurstCount = _coinDropSunBurstCount,
+            DroppedFirstCoin = _droppedFirstCoin,
+            WalletCoinsAtCapture = _walletCoins,
             Actions = _resumeActions.Select(action => action.Clone()).ToList(),
             FoleyReleases = Audio.ExportFoleyReleases(),
             FoleyPending = Audio.ExportFoleyPendingReleases(),
@@ -369,13 +387,22 @@ public sealed partial class LevelRuntime
                 TimelineTick != snapshot.TimelineTick || BattleTick != snapshot.BattleTick ||
                 _battleSun != snapshot.Sun || _plantsPlaced != snapshot.PlantsPlaced ||
                 _waveIndex != snapshot.WaveIndex || _selectedCard != snapshot.SelectedCard ||
-                SunCollectedCount != snapshot.SunCollectedCount)
+                SunCollectedCount != snapshot.SunCollectedCount ||
+                _coinsCollected != snapshot.CoinsCollected ||
+                _levelCoinsCollected != snapshot.LevelCoinsCollected ||
+                _diamondsCollected != snapshot.DiamondsCollected ||
+                _coinDropMoneyCount != snapshot.CoinDropMoneyCount ||
+                _coinDropSunBurstCount != snapshot.CoinDropSunBurstCount ||
+                _droppedFirstCoin != snapshot.DroppedFirstCoin)
             {
                 error = "resume replay state mismatch: " +
                         $"phase={Phase}/{snapshot.Phase} timeline={TimelineTick}/{snapshot.TimelineTick} " +
                         $"battle={BattleTick}/{snapshot.BattleTick} sun={_battleSun}/{snapshot.Sun} " +
                         $"plants={_plantsPlaced}/{snapshot.PlantsPlaced} wave={_waveIndex}/{snapshot.WaveIndex} " +
-                        $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount}";
+                        $"selected={_selectedCard}/{snapshot.SelectedCard} suns={SunCollectedCount}/{snapshot.SunCollectedCount} " +
+                        $"coins={_coinsCollected}/{snapshot.CoinsCollected} levelCoins={_levelCoinsCollected}/{snapshot.LevelCoinsCollected} " +
+                        $"diamonds={_diamondsCollected}/{snapshot.DiamondsCollected} drops={_coinDropMoneyCount}/{snapshot.CoinDropMoneyCount} " +
+                        $"sunBursts={_coinDropSunBurstCount}/{snapshot.CoinDropSunBurstCount} firstCoin={_droppedFirstCoin}/{snapshot.DroppedFirstCoin}";
                 return false;
             }
             // r51 / R50A-01: pass the saved pause-boundary semantics and capture timestamp through.
@@ -456,6 +483,9 @@ public sealed partial class LevelRuntime
                     break;
                 case "sun":
                     ok = CollectSunAt(new Vector2(action.X, action.Y));
+                    break;
+                case "coin":
+                    ok = CollectCoinAt(new Vector2(action.X, action.Y));
                     break;
                 case "award":
                     ok = CollectLevelAward();

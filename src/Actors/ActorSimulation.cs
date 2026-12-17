@@ -255,6 +255,10 @@ public static class ActorSimulation
         {
             actor.MarkDying();
             actor.BeginDeath(host);
+            // r66: PlayDeathAnim -> DropLoot for the direct-health-zero path (original TakeDamage
+            // reaches this after the same death-animation draws). Sticky mDroppedLoot keeps it once.
+            if (actor.IsZombie)
+                RequestZombieLoot(actor, host, ZombieLootReason.NormalDeath);
             // Plants have no death clip/timeline: Plant::Die sets mDead immediately.
             if (actor.IsPlant)
                 actor.RequestRemove();
@@ -284,6 +288,9 @@ public static class ActorSimulation
         {
             if (!actor.AdvanceMowerSquash())
                 return;
+            // UpdateMowered: DropHead/DropArm then DieWithLoot -> DropLoot. The regular MowDown
+            // entry already consumed the one sticky loot request; this is a no-op in that case.
+            RequestZombieLoot(actor, host, ZombieLootReason.MowerSquash);
             // UpdateMowered: DropHead(0), DropArm(0), DieWithLoot. Both drops play
             // FOLEY_LIMBS_POP in the original (same cue as the normal damage thresholds).
             var cue = actor.Definition.DamageStates?.SoundCue;
@@ -348,6 +355,7 @@ public static class ActorSimulation
                            !flags.HasFlag(DamageFlags.BypassShield) &&
                            !flags.HasFlag(DamageFlags.DoesntLeaveBody);
         var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
+        var headBeforeDamage = actor.HeadDropped;
         var died = actor.ApplyDamage(amount, kind, flags);
         if (newspaperRip && actor.ShieldHealth <= 0)
         {
@@ -376,6 +384,8 @@ public static class ActorSimulation
         // and UpdateMowered removes it when the overlay finishes.
         if (died && kind == DamageKind.Mower && actor.BeginMowerSquash())
         {
+            // r66 Zombie::MowDown ends with DropLoot() (after MOWERED is set, before UpdateMowered).
+            RequestZombieLoot(actor, host, ZombieLootReason.MowerSquash);
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
             return true;
@@ -413,9 +423,20 @@ public static class ActorSimulation
                 host.PlayCue(headCue);
         }
 
+        // r66 Zombie::UpdateDamageStates: DropArm -> DropHead -> DropLoot happens as soon as the
+        // head threshold is first crossed, BEFORE PlayDeathAnim's StopEating/death-rate rolls.
+        // A lethal hit that crosses the threshold in the same TakeDamage reuses this one roll
+        // (mDroppedLoot); a later DropLoot after PlayDeathAnim is then a no-op.
+        if (actor.IsZombie && actor.HeadDropped && !headBeforeDamage)
+            RequestZombieLoot(actor, host, ZombieLootReason.HeadThreshold);
+
         if (died)
         {
             actor.BeginDeath(host);
+            // r66: TakeDamage tail: PlayDeathAnim(theDamageFlags); DropLoot(); (after the death
+            // clip/StopEating rolls). Sticky prevents a second Rand(30000) when HeadThreshold won.
+            if (actor.IsZombie)
+                RequestZombieLoot(actor, host, ZombieLootReason.NormalDeath);
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
@@ -451,6 +472,10 @@ public static class ActorSimulation
             return false;
         var rate = profile.RateMin + (float)host.Rng.NextFloatRange(profile.RateMax - profile.RateMin);
         actor.SetAshRateFactor(rate);
+        // r66 Zombie::ApplyBurn charred branch: after the RandRangeFloat(0.9,1.1) rate roll,
+        // DieWithLoot() at the end of the branch raises DropLoot. Heavy/boss branch went through
+        // ApplyDamage above and was already covered by the ordinary death call sites.
+        RequestZombieLoot(actor, host, ZombieLootReason.AshDeath);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, profile.Damage, 0, (int)kind, actor.X, actor.Y,
             (int)DamageFlags.Burn));
@@ -621,9 +646,25 @@ public static class ActorSimulation
         ArgumentNullException.ThrowIfNull(host);
         if (actor is null || !actor.DieWithLoot())
             return false;
+        // r66 Zombie::DieWithLoot = DieNoLoot(); DropLoot(); Chomper, hammer and board-edge
+        // mind-control exits all land here and now get the one real drop roll.
+        RequestZombieLoot(actor, host, ZombieLootReason.DieWithLoot);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
+    }
+
+    /// <summary>
+    /// r66: raises the original Zombie::DropLoot request at most once per actor life. Previews
+    /// and plants never request. The host/scene owns the roll and coin creation; bare hosts
+    /// inherit the no-op IActorHost method so legacy pure actor tests keep their RNG sequence.
+    /// </summary>
+    private static void RequestZombieLoot(ActorInstance actor, IActorHost host, ZombieLootReason reason)
+    {
+        if (actor is null || host is null || !actor.IsZombie || actor.IsPreview || actor.DroppedLoot)
+            return;
+        actor.MarkLootDropped();
+        host.ZombieLootRequested(actor, reason);
     }
 
     /// <summary>
@@ -642,7 +683,13 @@ public static class ActorSimulation
         // The old Yeti-only legacyIndex==0x13 ? 10 branch was always overwritten by the
         // MaxHealth >= 500 rule for the catalog's Yeti (body 1350), so it was dead.
         var damage = actor.MaxHealth >= 500 ? 3 : 1;
-        ApplyDamage(actor, damage, DamageKind.Normal, host);
+        // Local EN Zombie::UpdatePlaying 0x52b4d0..0x52b551 calls TakeDamage(aDamage, 9U),
+        // not a plain body hit: bit0 BYPASSES_SHIELD + bit3 DOESNT_CAUSE_FLASH. Without bit3
+        // this random bleed reset JustGotShotCounter=25 roughly every five ticks, leaving a
+        // headless zombie permanently grey/white after its decapitation hit instead of fading
+        // to normal over the original 25 ticks.
+        ApplyDamage(actor, damage, DamageKind.Normal, host,
+            DamageFlags.BypassShield | DamageFlags.DoesntCauseFlash);
     }
 
     /// <summary>

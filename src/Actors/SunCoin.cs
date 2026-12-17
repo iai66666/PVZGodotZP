@@ -121,4 +121,7 @@ public readonly record struct SunToken(
     float Scale = 1f,
     bool FromPlant = false,
     bool Grounded = false,
-    int FadeTicks = 0);
+    int FadeTicks = 0,
+    // r66: original whack-a-zombie sun window creates COIN_SUN with COIN_MOTION_COIN (pop from
+    // rest, 0.15 gravity, bounce, 750-tick disappear) instead of FROM_PLANT's 0.09 pop/grow.
+    bool FromCoinMotion = false);

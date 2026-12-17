@@ -71,9 +71,19 @@ public class NightLevelR54Tests
             Assert.NotNull(l.Intro);
             Assert.Equal(6000, l.Intro!.Camera.Keyframes[^1].Tick);
             Assert.Equal("easeInOut", l.Intro.Camera.Easing);
-            Assert.Equal(new[] { -220f, -220f, 380f, 380f, 0f },
-                l.Intro.Camera.Keyframes.Select(frame => frame.X).ToArray());
-            Assert.Equal("PLAYERS_HOUSE", l.Intro.HouseLabel!.TextKey);
+            if (index == 15)
+            {
+                // r67 2-5: IsNonScrollingCutscene() — the camera stays on the lawn for the
+                // whole Dave intro (flat 0 keyframes) and there is no PLAYERS_HOUSE label.
+                Assert.Equal(new[] { 0f, 0f }, l.Intro.Camera.Keyframes.Select(frame => frame.X).ToArray());
+                Assert.Null(l.Intro.HouseLabel);
+            }
+            else
+            {
+                Assert.Equal(new[] { -220f, -220f, 380f, 380f, 0f },
+                    l.Intro.Camera.Keyframes.Select(frame => frame.X).ToArray());
+                Assert.Equal("PLAYERS_HOUSE", l.Intro.HouseLabel!.TextKey);
+            }
 
             Assert.NotNull(l.Lawn);
             Assert.Empty(l.Lawn!.UnsoddedRows);
@@ -107,12 +117,25 @@ public class NightLevelR54Tests
             Assert.Equal(i == 9 ? 15.998549 : 0, l.Music.LoopOffsetSeconds, 6);
 
             var isWhack = i == 4;
-            Assert.Equal(isWhack ? 6550 : 9380, l.Intro!.DurationTicks);
-            // r52 no-tutorial product rule: every intro uses the ordinary chooser preview theme.
-            Assert.Equal("chooseyourseeds", l.Intro.Music!.Track);
-            Assert.Equal(3.598844, l.Intro.Music.LoopOffsetSeconds, 6);
-            Assert.Equal(isWhack ? 6550 : 7550, l.Intro.Music.FadeOutStartTick);
-            Assert.Equal(150, l.Intro.Music.FadeOutTicks);
+            // r67: 2-5 (Whack) always has the Crazy Dave 401..406 intro: no Ready, non-scrolling
+            // flat camera, Crazy Dave main theme, 9050 ms effective fight start. Other night
+            // levels keep their base (no-Dave) data; an active Dave variant adds +2500 at runtime.
+            if (isWhack)
+            {
+                Assert.Equal(9050, l.Intro!.DurationTicks);
+                Assert.Equal("crazy_dave", l.Intro.Music!.Track);
+                Assert.Equal(0, l.Intro.Music.LoopOffsetSeconds, 6);
+                Assert.Equal(-1, l.Intro.Music.FadeOutStartTick);
+                Assert.Equal(0, l.Intro.Music.FadeOutTicks);
+            }
+            else
+            {
+                Assert.Equal(9380, l.Intro!.DurationTicks);
+                Assert.Equal("chooseyourseeds", l.Intro.Music!.Track);
+                Assert.Equal(3.598844, l.Intro.Music.LoopOffsetSeconds, 6);
+                Assert.Equal(7550, l.Intro.Music.FadeOutStartTick);
+                Assert.Equal(150, l.Intro.Music.FadeOutTicks);
+            }
 
             Assert.NotNull(l.ReadySetPlant);
             Assert.Equal(!isWhack, l.ReadySetPlant!.Enabled);

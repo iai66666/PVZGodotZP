@@ -60,6 +60,18 @@ public sealed class LevelDefinition
     [JsonRequired] public int StartingSun { get; set; }
 
     /// <summary>
+    /// r66 generic coin-loot switch (Board::CanDropLoot proxy). Default true so every migrated
+    /// or future level enables random zombie coin drops; set false in data to opt a level out.
+    /// No level id or ordinal is consulted. The user rule deliberately enables 1-1..2-10 too
+    /// (the reference's first-time mLevel&lt;11 gate is NOT hard-coded).
+    /// </summary>
+    public bool CoinDropEnabled { get; set; } = true;
+
+    /// <summary>r66 optional data-driven coin-drop variants (generic first-coin guarantee/
+    /// first-time upgrade-cost cap). Null = plain original Rand(30000) table only.</summary>
+    public LevelCoinDropRuleDefinition? CoinDropRule { get; set; }
+
+    /// <summary>
     /// 通用天降阳光开关：控制运行时是否实际倒计时并生成天空阳光。
     /// null = 由地形推导（StageIsNight：仅 night/fog 关闭，其余 day/pool/roof 开启）；
     /// true/false = 数据显式覆盖。传送带/保龄球/Whack 等模式即使此开关为 true 也可不生成天降。
@@ -138,6 +150,10 @@ public sealed class LevelDefinition
 
     /// <summary>v3：关卡开局 intro（相机、街道预览、音乐、hugewave）。null 表示直接铺草。</summary>
     public LevelIntroDefinition? Intro { get; set; }
+
+    /// <summary>v3/r67：可选 Crazy Dave 开场脚本、铲子互动教程、More-Sun Advice 与卡槽升级推销。
+    /// null = 没有任何 Dave / 教学（1-1、1-2、2-10 的豁免默认值）。</summary>
+    public LevelDaveDefinition? Dave { get; set; }
 
     /// <summary>v3：草坪铺设（未铺草行、草皮行、SodRoll、粒子）。null 表示背景已铺好。</summary>
     public LevelLawnDefinition? Lawn { get; set; }
@@ -506,6 +522,31 @@ public sealed class LevelSpecialEventDefinition
     public string Sound { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// r66 optional coin-drop variant data (no level id in code). All limits are wave/currency
+/// numbers from the reference's original first-time tutorial paths:
+///   * FirstCoinGuaranteeAfterWave: when &gt;= 0 and !mDroppedFirstCoin and current wave &gt; value,
+///     the already-consumed Rand(30000) result is replaced by FirstCoinForcedHit (original
+///     first-time mLevel==11 forced 1000 = silver; data 2-1 uses 5/1000).
+///   * FirstCoinUpgradeCostCap: original first-time 2-1 checks candidate value + 5*unusedMowers
+///     + wallet + coins-in-flight &lt; next slot upgrade price. DISABLED by default so the
+///     user's "every level has a chance" rule keeps 2-1 dropping even with a saved wallet;
+///     a level can opt in by setting true in JSON and the generic rule is unit-tested.
+///   * FirstCoinBouncyArrow: original first silver/gold of that first-time tutorial gets the
+///     bouncy arrow and the extended 1500-tick disappear time; only first coin when guarantee fires.
+/// </summary>
+public sealed class LevelCoinDropRuleDefinition
+{
+    /// <summary>-1/null = no forced first coin. Otherwise current wave index must be &gt; this value.</summary>
+    public int? FirstCoinGuaranteeAfterWave { get; set; }
+    /// <summary>Replacement hit consumed AFTER Rand(30000) (original 1000).</summary>
+    public int FirstCoinForcedHit { get; set; } = 1000;
+    /// <summary>Opt-in original first-time 2-1 upgrade-cost cap (off by user rule).</summary>
+    public bool FirstCoinUpgradeCostCap { get; set; }
+    /// <summary>Original CoinGetsBouncyArrow + extended disappear time for the guaranteed coin.</summary>
+    public bool FirstCoinBouncyArrow { get; set; } = true;
+}
+
 /// <summary>通关奖励。</summary>
 public sealed class LevelRewardDefinition
 {
@@ -793,6 +834,11 @@ public sealed class LevelPresentationDefinition
     /// and whether the seed bank is hidden until the shovel is picked up.</summary>
     public LevelShovelTutorialDefinition? ShovelTutorial { get; set; }
 
+    /// <summary>r67: CutScene::StartLevelIntro sets mShowShovel=true for the adventure
+    /// Wall-nut Bowling entry — the shovel bank is drawn at the top during the whole intro
+    /// (even while the seed bank is still off-screen). Generic data flag for that path.</summary>
+    public bool ShowShovelInIntro { get; set; }
+
     /// <summary>波次开始音效（1-1 教学关为 false）。</summary>
     public bool WaveStartedSound { get; set; } = false;
 
@@ -923,6 +969,12 @@ public sealed class LevelStreetZombiesDefinition
     /// 各类型候选数应用原版 floor(c*10/total) 比例（每类至少 1，至多候选数）；为空时保持单 Type 兼容路径。
     /// </summary>
     public List<string> Types { get; set; } = new();
+
+    /// <summary>
+    /// 可选预览容量（原版 CutScene::PlaceStreetZombies 的 aPreviewCapacity）；缺省 10。
+    /// 小 Boss 等特殊流程由数据显式给出（原版 18），多类型派生按该容量计算每类数量。
+    /// </summary>
+    public int Capacity { get; set; } = 10;
 
     /// <summary>
     /// 可选的数据 override（0..10）。缺省/null 时由 StreetPreviewInterpreter 从波表候选数推导：

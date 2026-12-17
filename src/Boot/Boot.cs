@@ -1,5 +1,6 @@
 using Godot;
 using PVZGodotZP.Data;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Boot;
 
@@ -46,6 +47,17 @@ public partial class Boot : Control
         {
             GD.Print($"BOOT scene override: {requestedScene}");
             GetTree().CallDeferred("change_scene_to_file", requestedScene);
+            return;
+        }
+
+        // Normal windowed launch (double-click / no arguments): enter the real title and
+        // loading flow through Boot so --scene and --validate-levels keep working. Explicit
+        // headless smoke runs can still use the lightweight Boot status screen.
+        if (DisplayServer.GetName() != "headless")
+        {
+            const string defaultScene = "res://src/Scenes/TitleScene.tscn";
+            GD.Print($"BOOT default scene: {defaultScene} assetRoot={MenuAssets.ResolveRoot(null)}");
+            GetTree().CallDeferred("change_scene_to_file", defaultScene);
             return;
         }
 

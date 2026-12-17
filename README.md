@@ -34,7 +34,7 @@ $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 ## 技术基线
 
 - Godot **4.8 stable mono**，C# / .NET 10（Godot 4.8 的 C# 程序集目标为 net10.0）
-- 逻辑画布 **800×600**（4:3），窗口默认 1600×1200，可全屏
+- 逻辑画布 **800×600**（4:3），窗口默认 800×600，可全屏
 - 模拟固定 **100 Hz**，渲染插值；逻辑与表现分离
 - 数据驱动植物/僵尸/关卡/掉落，预留资源覆盖与 Mod API
 - 首发 Windows x64，代码保持跨平台
@@ -72,6 +72,7 @@ dotnet build
 
 > 也可以使用 `scripts/build.ps1` 与 `scripts/run.ps1`（先设置 `GODOT_BIN`）。
 > Windows x64 导出见 [docs/EXPORT.md](docs/EXPORT.md)（`scripts/export.ps1`，需要 Godot 4.8 mono 导出模板）。
+> 发布目录不需要 `.bat`：直接双击 `PVZGodotZP.exe` 会从 exe 同目录 `assets/startup_slice` 读取素材并进入标题/加载流程。
 > 具体的资源提取、转换与首次启动向导会在 M1 完成。
 
 ## 目录

@@ -18,6 +18,7 @@ public sealed class MenuAssets
 {
     public const string DefaultRoot = "res://assets_local/generated/startup_slice";
     public const string AssetRootEnvironmentVariable = "PVZ_STARTUP_ASSET_ROOT";
+    public const string ExecutableAssetRelativePath = "assets/startup_slice";
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);
@@ -139,7 +140,32 @@ public sealed class MenuAssets
         var environmentRoot = OS.GetEnvironment(AssetRootEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(environmentRoot))
             return ToAbsolutePath(environmentRoot);
-        return ToAbsolutePath(DefaultRoot);
+        return ResolveDefaultRoot();
+    }
+
+    /// <summary>
+    /// Default bundle lookup: an exported package keeps its assets beside the executable,
+    /// while editor/source runs use the generated assets_local bundle. An explicit root or
+    /// PVZ_STARTUP_ASSET_ROOT still takes precedence in <see cref="ResolveRoot"/>.
+    /// </summary>
+    public static string ResolveDefaultRoot()
+    {
+        var sourceRoot = ToAbsolutePath(DefaultRoot);
+        if (OS.HasFeature("editor"))
+            return sourceRoot;
+        var executableRoot = GetExecutableBundleRoot();
+        return Directory.Exists(executableRoot) || !Directory.Exists(sourceRoot)
+            ? executableRoot
+            : sourceRoot;
+    }
+
+    public static string GetExecutableBundleRoot()
+    {
+        var executableDirectory = Path.GetDirectoryName(OS.GetExecutablePath());
+        if (string.IsNullOrWhiteSpace(executableDirectory))
+            return ToAbsolutePath(DefaultRoot);
+        return Path.GetFullPath(Path.Combine(executableDirectory,
+            ExecutableAssetRelativePath.Replace('/', Path.DirectorySeparatorChar)));
     }
 
     public static string ToAbsolutePath(string path)

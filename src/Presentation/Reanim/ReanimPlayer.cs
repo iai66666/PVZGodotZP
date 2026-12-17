@@ -61,6 +61,27 @@ public partial class ReanimPlayer : Node2D
     private TrackBlendState[]? _trackBlends;
     private float _blendTickAccumulator;
     private bool _frozen;
+    // r65 grave-rise clipping: Zombie::DrawReanim sets a screen-space clip rect at the grave
+    // line. In Body-local coordinates that is simply a horizontal line (bottom = 121 - clipHeight).
+    // Shader discard preserves the original draw order/alpha without reparenting the body.
+    private float? _clipBottomLocal;
+    private ShaderMaterial? _clipMixMaterial;
+    private ShaderMaterial? _clipAddMaterial;
+    private static Shader? _clipMixShader;
+    private static Shader? _clipAddShader;
+    private static readonly string ClipMixShaderCode = string.Join("\n",
+        "shader_type canvas_item;",
+        "varying float local_y;",
+        "uniform float clip_bottom = 100000.0;",
+        "void vertex() { local_y = VERTEX.y; }",
+        "void fragment() { if (local_y > clip_bottom) { discard; } COLOR = texture(TEXTURE, UV) * COLOR; }");
+    private static readonly string ClipAddShaderCode = string.Join("\n",
+        "shader_type canvas_item;",
+        "render_mode blend_add;",
+        "varying float local_y;",
+        "uniform float clip_bottom = 100000.0;",
+        "void vertex() { local_y = VERTEX.y; }",
+        "void fragment() { if (local_y > clip_bottom) { discard; } COLOR = texture(TEXTURE, UV) * COLOR; }");
 
     /// <summary>Per-track StartBlend snapshot: ReanimatorTrackInstance::mBlendTransform/Counter/Time.</summary>
     private sealed class TrackBlendState
@@ -137,6 +158,60 @@ public partial class ReanimPlayer : Node2D
 
     /// <summary>Extra global opacity in [0,1].</summary>
     public float Opacity { get; set; } = 1f;
+
+    /// <summary>
+    /// r65 Zombie::DrawReanim rising clip: discard body fragments below this y in Body-local
+    /// (reanim overlay) coordinates. Null = no clip. Only grave-rising zombies set this.
+    /// </summary>
+    public float? ClipBottomLocal
+    {
+        get => _clipBottomLocal;
+        set
+        {
+            if (_clipBottomLocal == value)
+                return;
+            _clipBottomLocal = value;
+            RefreshClipMaterials();
+        }
+    }
+
+    public bool ClipMaterialActive => _clipBottomLocal.HasValue;
+
+    private void EnsureClipMaterials()
+    {
+        _clipMixShader ??= new Shader { Code = ClipMixShaderCode };
+        _clipAddShader ??= new Shader { Code = ClipAddShaderCode };
+        _clipMixMaterial ??= new ShaderMaterial { Shader = _clipMixShader };
+        _clipAddMaterial ??= new ShaderMaterial { Shader = _clipAddShader };
+    }
+
+    /// <summary>Apply/remove the rising clip shader on the single-pass draw and every ordered track layer.</summary>
+    private void RefreshClipMaterials()
+    {
+        if (_clipBottomLocal.HasValue)
+        {
+            EnsureClipMaterials();
+            _clipMixMaterial!.SetShaderParameter("clip_bottom", _clipBottomLocal.Value);
+            _clipAddMaterial!.SetShaderParameter("clip_bottom", _clipBottomLocal.Value);
+            Material = _clipMixMaterial;
+        }
+        else if (ReferenceEquals(Material, _clipMixMaterial))
+        {
+            Material = null;
+        }
+        foreach (var layer in _trackLayers)
+        {
+            if (!GodotObject.IsInstanceValid(layer))
+                continue;
+            if (_clipBottomLocal.HasValue)
+                layer.Material = layer.AdditivePass ? _clipAddMaterial : _clipMixMaterial;
+            else if (layer.AdditivePass)
+                layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+            else if (ReferenceEquals(layer.Material, _clipMixMaterial) || ReferenceEquals(layer.Material, _clipAddMaterial))
+                layer.Material = null;
+        }
+        QueueRedraw();
+    }
 
     /// <summary>Track names that are never drawn (e.g. zombie cone/bucket/screendoor parts).</summary>
     public HashSet<string> HiddenTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -815,6 +890,7 @@ public partial class ReanimPlayer : Node2D
                 }
             }
         }
+        RefreshClipMaterials();
     }
 
     /// <summary>Ordered normal/additive leaf layers for one attached reanim, after its host track.</summary>

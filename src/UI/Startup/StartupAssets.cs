@@ -14,8 +14,8 @@ namespace PVZGodotZP.UI.Startup;
 ///
 /// Unlike the old menu prototype there is no fallback root and no procedural art:
 /// a missing file/definition is recorded in <see cref="Errors"/> and the startup
-/// audit exits non-zero. The root is selected by PVZ_STARTUP_ASSET_ROOT, then
-/// res://assets_local/generated/startup_slice.
+/// audit exits non-zero. The root is selected by an explicit root, PVZ_STARTUP_ASSET_ROOT,
+/// assets/startup_slice beside the executable, then the generated source bundle.
 /// </summary>
 public sealed class StartupAssets
 {
@@ -404,12 +404,7 @@ public sealed class StartupAssets
 
     public static string ResolveRoot(string? explicitRoot = null)
     {
-        if (!string.IsNullOrWhiteSpace(explicitRoot))
-            return ToAbsolutePath(explicitRoot);
-        var environmentRoot = OS.GetEnvironment(AssetRootEnvironmentVariable);
-        if (!string.IsNullOrWhiteSpace(environmentRoot))
-            return ToAbsolutePath(environmentRoot);
-        return ToAbsolutePath(DefaultRoot);
+        return MenuAssets.ResolveRoot(explicitRoot);
     }
 
     public static string ToAbsolutePath(string path)

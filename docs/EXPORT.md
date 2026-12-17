@@ -67,7 +67,11 @@ build/
     coreclr.dll / hostfxr.dll / ...
 ```
 
-分发时必须同时带上 `PVZGodotZP.exe`、`PVZGodotZP.pck` 和整个 `data_*` 目录；**只拷 exe 无法运行**。
+分发时必须同时带上 `PVZGodotZP.exe`、`PVZGodotZP.pck`、整个 `data_*` 目录，以及 exe 同目录的
+`assets/startup_slice/`（唯一一份；`scripts/export.ps1` 只生成上面的运行时产物，发布打包时再把素材放到 exe 旁）；**只拷 exe 无法运行**。
+Windows 下直接双击（或命令行无参）`PVZGodotZP.exe` 会从 exe 目录定位 `assets/startup_slice`，
+自动进入 `TitleScene` 标题/加载流程，默认窗口 800×600；已保存的 `fullscreen` 设置仍由 `MenuSettings` 应用，
+存档默认保持 `user://profile.json`。`Play-PVZ*.bat` 的环境变量与 `--scene` 调用继续兼容，且优先于无参默认值。
 目标机不需要另装 .NET 10（运行时已随 `data_*` 自带），但需要 64 位 Windows。
 
 Release 导出**没有** `PVZGodotZP.console.exe`：Godot 的 `debug/export_console_wrapper` 只在 debug 导出生成包装器，
@@ -100,15 +104,17 @@ pwsh ./scripts/pck-list.ps1 build\PVZGodotZP.pck -Summary
 
 `assets_local/` 已在 `.gitignore` 中，仓库与发布包都不应包含原版图片、音频、reanim、字体或文本。
 
-## 5. 外部素材根（LevelScene）
+## 5. 外部素材根（标题 / 菜单 / LevelScene）
 
-LevelScene 复用已验收的 `startup_slice` 素材根（`MenuAssets`/`ReanimAssetLibrary`），默认
-`res://assets_local/generated/startup_slice`。公开构建不包含该目录，需要用户在本机提供：
+标题、菜单与 LevelScene 共用已验收的 `startup_slice` 素材根（`MenuAssets`/`ReanimAssetLibrary`）。
+公开构建不把该目录打进 PCK；运行时按以下优先级解析：
 
-1. 环境变量 `PVZ_STARTUP_ASSET_ROOT`
-2. `res://assets_local/generated/startup_slice`
+1. 显式传入的 root（`LevelAssets` / `StartupAssets` 的测试入口）
+2. 环境变量 `PVZ_STARTUP_ASSET_ROOT`（`Play-PVZ*.bat`、`SavePresets` 沿用）
+3. exe 同目录 `assets/startup_slice`（发布包直接运行；只保留这一份，不要复制到多处）
+4. `res://assets_local/generated/startup_slice`（编辑器 / 源码运行）
 
-路径接受 `res://`、`user://`、绝对路径和相对路径（相对仓库根）。
+路径接受 `res://`、`user://`、绝对路径和相对路径（源码运行相对仓库根，发布包相对 exe 目录）。
 运行时通过 `Image.LoadFromFile` 直接读磁盘，所以**导出后的游戏可以用绝对路径加载外部素材**，
 不要求素材被导入进 PCK。
 
@@ -137,6 +143,7 @@ Reanim 调试场景另有 `PVZ_REANIM_ASSET_ROOT`（见 `src/Presentation/Reanim
 # 1) Boot 场景 C# _Ready（默认主场景）
 .\build\PVZGodotZP.console.exe --headless --quit-after 40
 # 期望退出码 0，日志含 “PVZGodotZP — 工程骨架已启动”
+# （无头无参 smoke 保留 Boot 状态页；窗口无参启动才自动进入 TitleScene）
 
 # 2) 1-1 外部素材自测（见上一节）
 # 期望退出码 0 且 SELFTEST SUMMARY ... failed=0
@@ -158,7 +165,7 @@ pwsh ./scripts/pck-list.ps1 build\PVZGodotZP.pck -Filter "assets_local*"
 - **PCK 独立**：`binary_format/embed_pck=false`，`.pck` 必须与 exe 同目录；改名/移动时要一起移动。
 - **C# 源码**：`dotnet/include_scripts_content=false` 不把 `.cs` 源码打进 PCK；但 `data_*\PVZGodotZP.dll`
   是托管程序集，仍可被反编译，不能当作源码保护。
-- **公开构建无素材**：Boot 场景可启动；LevelScene 需要 startup_slice 素材根（`PVZ_STARTUP_ASSET_ROOT` 或本地生成目录），否则显示缺素材告警，不是发布缺陷。
+- **公开构建无素材**：窗口无参启动会进入 TitleScene，缺少 startup_slice 时显示 `startup_slice validation failed` 错误屏；无头无参 smoke 仍停在 Boot 状态页。发布包按第 3/5 节在 exe 旁带唯一一份 `assets/startup_slice/`。
 - **测试工程不参与导出**：`.sln` 的 `ExportDebug`/`ExportRelease` 只映射主工程与 Core，
   `dotnet build PVZGodotZP.sln -c ExportRelease` 会出现 MSB4121（测试工程未映射）警告，属预期。
 - **构建产物不提交**：`build/`、`exports/`、`*.pck`、`*.zip`、`docs/evidence/` 均已在 `.gitignore`。

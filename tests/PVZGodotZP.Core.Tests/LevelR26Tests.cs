@@ -26,14 +26,30 @@ public class LevelR26Tests
             Assert.Equal(counts[i], level.Waves.Count);
             Assert.Equal(firstCountdowns[i], level.Waves.FirstCountdown);
             Assert.Equal(1800, level.FirstCountdownReplay);
-            Assert.True(level.ReadySetPlant is { Enabled: true, DurationTicks: 1830 });
+            if (index == 5)
+            {
+                // r67: 1-5 is the shovel-tutorial intro: no READY SET PLANT, Crazy Dave theme,
+                // non-scrolling flat camera, effective playable tick 6000+550+2500 = 9050.
+                Assert.True(level.ReadySetPlant is { Enabled: false });
+                Assert.NotNull(level.Dave?.ShovelTutorial);
+                Assert.Equal("crazy_dave", level.Intro!.Music!.Track);
+                Assert.Equal(0, level.Intro.Music.FadeOutTicks);
+                Assert.Equal(-1, level.Intro.Music.FadeOutStartTick);
+                Assert.Equal(new[] { 0f, 0f }, level.Intro.Camera.Keyframes.Select(k => k.X).ToArray());
+                Assert.Equal(9050, level.Intro.DurationTicks);
+                Assert.True(level.Presentation.ShowShovelInIntro);
+            }
+            else
+            {
+                Assert.True(level.ReadySetPlant is { Enabled: true, DurationTicks: 1830 });
+                Assert.Equal(150, level.Intro!.Music!.FadeOutTicks);
+                Assert.Equal(6550, level.Intro.Music.FadeOutStartTick);
+                Assert.Equal(8380, level.Intro.DurationTicks);
+            }
             Assert.Equal("background1.jpg", level.Background!.Texture);
             Assert.Equal(-220, level.Background.OffsetX);
             Assert.False(level.Intro is null);
             Assert.Equal(6000, level.Intro!.Camera.Keyframes[^1].Tick);
-            Assert.Equal(8380, level.Intro.DurationTicks);
-            Assert.Equal(150, level.Intro.Music!.FadeOutTicks);
-            Assert.Equal(6550, level.Intro.Music.FadeOutStartTick);
             Assert.Empty(level.Lawn!.SodRows);
             Assert.Null(level.Lawn.SodRoll);
             Assert.Equal(550, level.Lawn.MowerEntryTicks);

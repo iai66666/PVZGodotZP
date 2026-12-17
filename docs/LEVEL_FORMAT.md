@@ -358,7 +358,7 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 | `intro.camera.easing` | string | `linear` / `easeInOut`（原版 AnimateCurve EASE_IN_OUT） |
 | `intro.camera.keyframes[]` | object[] | `tick` + `x`；tick 严格递增、首帧为 0；单位为原版 CutScene 时间（100 Hz 每步 +10，等价 ms） |
 | `intro.durationTicks` | int | 0 = 由相机/铺草/READY 推导；1-1 = 8550（source 时间轴；Intro camera 6000，SOD 6000-8000） |
-| `intro.streetZombies` | object? | `type`（ActorId，如 Z_01）/`count`/`gridColumns`/`gridRows`/`originX`/`originY`/`stepX`/`stepY`/`oddColumnYOffset`/`jitterX`/`jitterY`/`idleAnimation`/`aiEnabled`/`removeWhenIntroEnds`/`hideTracks` |
+| `intro.streetZombies` | object? | `type`（ActorId，如 Z_01）/`types`（多类型派生；按实际波表各类型候选数的 `capacity` 比例，缺省 capacity=10，小 Boss 类流程可为 18）/`count`/`gridColumns`/`gridRows`/`originX`/`originY`/`stepX`/`stepY`/`oddColumnYOffset`/`jitterX`/`jitterY`/`idleAnimation`/`aiEnabled`/`removeWhenIntroEnds`/`hideTracks` |
 | `intro.houseLabel` | object? | `textKey`（PLAYERS_HOUSE）/`x`/`y`/`fadeOutTick`/`fadeDurationTicks`/`scale` |
 | `intro.music` | object? | `track`（AudioDirector 曲 id）/`fromStart`/`loopOffsetSeconds`/`volumeDb`/`fadeInTicks`/`fadeOutStartTick`/`fadeOutTicks` |
 | `intro.hugeWaveSound` / `intro.sirenSound` | string | 跨阶段 cutscene 音效（持久槽） |

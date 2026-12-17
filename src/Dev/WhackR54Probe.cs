@@ -280,8 +280,17 @@ public partial class WhackR54Probe : Node
             Check("pail hit 2: helmet drops, body survives", runtime.WhackLastHammerOutcome == "helmet" && cues.LastOrDefault() == "shield_hit" && pail2.IsAlive && !pail2.HasHelmet && pail2.Health == 270,
                 $"alive={pail2.IsAlive} helm={pail2.HelmetHealth} hp={pail2.Health} cue={cues.LastOrDefault()}");
             Click(level, pailPoint);
-            Check("pail hit 3 kills with bonk", runtime.WhackLastHammerOutcome == "killed" && cues.LastOrDefault() == "bonk" && Snapshot(combat, pail.Handle) is not { IsAlive: true },
-                $"outcome={runtime.WhackLastHammerOutcome} cue={cues.LastOrDefault()}");
+            var pailKillCues = cues.Skip(Math.Max(0, cues.Count - 2)).ToList();
+            Check("pail hit 3 kills with bonk (r66: followed by original DropLoot FOLEY_SPAWN_SUN / FOLEY_COIN when loot drops)",
+                runtime.WhackLastHammerOutcome == "killed" && (cues.LastOrDefault() == "bonk" || (pailKillCues.Count == 2 && pailKillCues[0] == "bonk" && pailKillCues[1] == "spawn_sun")) &&
+                Snapshot(combat, pail.Handle) is not { IsAlive: true },
+                $"outcome={runtime.WhackLastHammerOutcome} lastCues=[{string.Join(",", pailKillCues)}]");
+
+            // r66: killing can now leave real money coins / whack-window suns on the lawn.
+            // They are clickable pickups with priority over the hammer, so isolate this next
+            // render-order assertion from loot that happened to fall on its click point.
+            if (RawField(runtime, "_coins") is System.Collections.IList coinList) coinList.Clear();
+            if (RawField(runtime, "_suns") is System.Collections.IList sunList) sunList.Clear();
 
             // Render-order target: two overlapping rows, the higher row (larger render order) wins.
             Check("spawn topmost pair", runtime.SpawnZombieAtForTest("Z_01", 300f, 0) && runtime.SpawnZombieAtForTest("Z_01", 300f, 1));

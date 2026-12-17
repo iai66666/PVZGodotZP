@@ -202,6 +202,8 @@ public partial class LevelScene : Control
     private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
     private ParticleStateLayer? _projectileTrailLayer;
+    // r65 runtime-owned grave-rise particle systems, one row-aware layer per board row.
+    private ParticleStateLayer[] _graveRiseParticleLayers = Array.Empty<ParticleStateLayer>();
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
     private Node2D _pauseZombieLayer = null!;
@@ -261,6 +263,15 @@ public partial class LevelScene : Control
     private readonly Dictionary<int, ReanimPlayer> _bowlingNutNodes = new();
     private ReanimDefinition? _bowlingNutDefinition;
     private readonly Dictionary<int, SunSprite> _sunViews = new();
+    // r66 money coins: original reanim spin (silver/gold/diamonds) + moving silver/gold dollar
+    // sprites. Kept above suns on EntityRoot so both sit above HUD and below overlays.
+    private Node2D _coinLayer = null!;
+    private readonly Dictionary<int, CoinSprite> _coinViews = new();
+    private Texture2D? _coinGlowTexture;
+    private Texture2D? _coinSilverDollarTexture;
+    private Texture2D? _coinGoldDollarTexture;
+    private Texture2D? _coinAwardGlowTexture;
+    private Texture2D? _coinBankTexture;
 
     // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
     private readonly List<ReanimPlayer> _sodRollNodes = new();
@@ -274,6 +285,7 @@ public partial class LevelScene : Control
     private static string? _fallbackPendingLevelId;
     private bool _levelFromArgs;
     private string _playerName = "Player";
+    private bool _playerNameExplicit;
     private uint _seed = 20261213;
     private int _startTick = -1;
     private string _startPhase = string.Empty;
@@ -334,6 +346,16 @@ public partial class LevelScene : Control
             _selftestGuardProfilePath = Path.Combine(Path.GetTempPath(), $"pvz-selftest-guard-{System.Environment.ProcessId}.json");
             System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", _selftestGuardProfilePath);
         }
+        // Enter-level house label comes from the active save profile, not the old hard-coded
+        // "Player". An explicit --player stays an override; selftests keep their isolated
+        // default name instead of consulting the real player's save.
+        if (!_playerNameExplicit && !_selfTest)
+        {
+            var profileName = UserProfileStore.LoadOrCreate().Name;
+            if (!string.IsNullOrWhiteSpace(profileName))
+                _playerName = profileName;
+        }
+        GD.Print($"LEVEL player name={_playerName} source={(_playerNameExplicit ? "cli" : _selfTest ? "selftest" : "profile")}");
         // A pending navigation request (e.g. AwardScreen NEXT LEVEL -> 1-2) always wins,
         // even when this scene was launched with an explicit --level for automation.
         var pendingLevelId = StartupTransition.ConsumePendingLevelId() ?? _fallbackPendingLevelId;
@@ -567,12 +589,32 @@ public partial class LevelScene : Control
             Source = () => _runtime.ProjectileTrails,
         };
         _entityRoot.AddChild(_projectileTrailLayer);
+        // r65 PARTICLE_ZOMBIE_RISE / PARTICLE_WHACK_A_ZOMBIE_RISE draw at the original
+        // MakeRenderOrder(RENDER_LAYER_PARTICLE,row,0): above that same row's actors but
+        // below the next row's plants/zombies. EntityRoot is z=5; actor SyncVisualFrame
+        // uses plant row*10 / zombie row*10+1, so row*10+3 here = effective row*10+8.
+        _graveRiseParticleLayers = new ParticleStateLayer[BoardGeometry.MaxRows];
+        for (var riseRow = 0; riseRow < _graveRiseParticleLayers.Length; riseRow++)
+        {
+            var row = riseRow;
+            var layer = new ParticleStateLayer
+            {
+                Name = $"GraveRiseParticles_{row}",
+                ZIndex = row * 10 + 3,
+                TextureResolver = _assets.Texture,
+                Source = () => _runtime.GraveRiseParticlesForRow(row),
+            };
+            _entityRoot.AddChild(layer);
+            _graveRiseParticleLayers[row] = layer;
+        }
         // User rule: the seed bank stays behind suns. SunLayer is a child of EntityRoot
         // (z=5), so 51 puts every sun at effective z=56: above HudLayer (50, seed bank,
         // packets, sun counter) and below OverlayLayer (60, Ready/pause/chooser).
         // This also covers falling suns, not just the collected flight.
         _sunLayer = new Node2D { Name = "SunLayer", ZIndex = 51 };
         _entityRoot.AddChild(_sunLayer);
+        _coinLayer = new Node2D { Name = "CoinLayer", ZIndex = 52 };
+        _entityRoot.AddChild(_coinLayer);
 
         // Source render order: REANIM_SODROLL 400000, PARTICLE_SOD_ROLL 400001.
         // Godot only needs the relative order; particles are +1 and draw on top.
@@ -758,6 +800,7 @@ public partial class LevelScene : Control
         };
         AddChild(_finalWaveBanner);
         BuildFinalWaveBanner();
+        EnsureDaveLayer();
     }
 
     /// <summary>
@@ -820,6 +863,9 @@ public partial class LevelScene : Control
         foreach (var view in _sunViews.Values)
             view.QueueFree();
         _sunViews.Clear();
+        foreach (var view in _coinViews.Values)
+            view.QueueFree();
+        _coinViews.Clear();
         foreach (var player in _mowerNodes.Values)
             player.QueueFree();
         _mowerNodes.Clear();
@@ -852,16 +898,21 @@ public partial class LevelScene : Control
             AdventureFinished = chooserProfile.AdventureFinished,
             Purchases = chooserProfile.Purchases,
             Level = chooserProfile.Level,
+            Coins = chooserProfile.Coins,
+            DidntPurchasePacketUpgrade = chooserProfile.DidntPurchasePacketUpgrade,
         };
         _runtime = new LevelRuntime(_data, _definition, _plan, _assets, _audio, _bridge, _entityLayer,
             _seed, _playerName, deferStartupAudio: _pendingResume != null,
-            chooserProfile: chooserSnapshot, chooserPolicy: chooserPolicy);
+            chooserProfile: chooserSnapshot, chooserPolicy: chooserPolicy,
+            walletCoins: chooserProfile.Coins, purchases: chooserProfile.Purchases,
+            coinsEarnedTotal: chooserProfile.CoinsEarnedTotal);
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
         // avoids putting the sun 4 px right / 3 px low on the counter.
         _runtime.SunCollectTarget = new Vector2(45f, 30f);
         _runtime.AutoDemo = _autoDemo;
+        _runtime.DaveUpgradeAnswered += HandleDaveUpgradeAnswered;
         EnsurePreviewIdleDiversity();
         _projectileLayer.Source = () => _runtime.Projectiles;
         _actorCatalog ??= ActorCatalog.LoadEmbedded();
@@ -1925,17 +1976,29 @@ public partial class LevelScene : Control
     private Rect2 ShovelButtonRect()
     {
         var x = ShovelBankX + SeedBankExtraWidth(BankSlotCount());
-        return new Rect2(x, _runtime.SeedBankSlideOffsetY, ShovelBankWidth, ShovelBankHeight);
+        // GetShovelButtonRect has y=0; the battle HUD bank slides down from -87 during the
+        // cutscene, but the intro shovel tutorial draws the bank at its fixed (x,0) slot.
+        var y = _runtime.Phase == LevelPhase.Intro ? 0f : _runtime.SeedBankSlideOffsetY;
+        return new Rect2(x, y, ShovelBankWidth, ShovelBankHeight);
     }
 
     /// <summary>CutScene::ShowShovel 的通用结果显示条件：战斗阶段 + profile 有 SHOVEL + 关卡 showShovel 开关 + HUD 已滑入。</summary>
-    private bool IsShovelButtonVisible() =>
-        _runtime.Phase == LevelPhase.Battle && _runtime.ShovelAvailable &&
-        !_runtime.HouseEntryActive && _runtime.SeedBankSlideOffsetY > -70f;
+    private bool IsShovelButtonVisible()
+    {
+        if (!_runtime.ShovelAvailable || _runtime.HouseEntryActive)
+            return false;
+        if (_runtime.Phase == LevelPhase.Battle)
+            return _runtime.SeedBankSlideOffsetY > -70f;
+        if (_runtime.Phase == LevelPhase.Intro)
+            return _definition.Presentation?.ShowShovelInIntro == true;
+        return false;
+    }
 
     private void UpdateShovelCursorPreview(Vector2? forcedMouse = null)
     {
-        var active = _runtime.ShovelSelected && !_paused && _runtime.Phase == LevelPhase.Battle &&
+        var active = _runtime.ShovelSelected && !_paused &&
+                     (_runtime.Phase == LevelPhase.Battle ||
+                      (_runtime.Phase == LevelPhase.Intro && _runtime.DaveShovelTutorialActive)) &&
                      !_runtime.HouseEntryActive && _runtime.LevelAwardFadeAlpha <= 0.001f;
         if (!active)
         {
@@ -2251,6 +2314,7 @@ public partial class LevelScene : Control
         }
         _frames++;
         AdvanceRuntime(delta);
+        DrainAlmanacDefeats();
         UpdateChooserClock(delta);
         if (!_selfTest && !_outcomeResumeCleared &&
             _runtime.Phase is LevelPhase.Won or LevelPhase.Lost)
@@ -2272,6 +2336,7 @@ public partial class LevelScene : Control
         ApplyBoardShift(_runtime.BoardShiftX);
         UpdateDecorNodes();
         SyncSunViews();
+        SyncCoinViews();
         SyncBowlingNutNodes();
         _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
@@ -2300,6 +2365,7 @@ public partial class LevelScene : Control
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
         UpdateAwardScreenVisuals();
+        SyncDaveViews();
         _sodParticles.QueueRedraw();
 
         StartupFrameCapture.Mark(_runtime.Phase.ToString());
@@ -2434,6 +2500,112 @@ public partial class LevelScene : Control
         }
     }
 
+    /// <summary>
+    /// r66 money coin views: original Coin_silver/Coin_gold/Diamond reanims (30 fps timeline
+    /// with the CoinInitialize mAnimTime/mAnimRate roll). Silver/gold hide their reanim while
+    /// airborne or flying to the bank and draw CoinGlow + the static dollar face instead, exactly
+    /// like Coin::Update's AttachmentOverrideColor(0) + Coin::Draw. Position/alpha/scale are
+    /// driven by the pure CoinToken state in LevelRuntime; pause freezes the Pausable EntityRoot.
+    /// </summary>
+    private void SyncCoinViews()
+    {
+        if (_coinLayer == null)
+            return;
+        var alive = new HashSet<int>();
+        foreach (var coin in _runtime.Coins)
+        {
+            alive.Add(coin.Id);
+            if (!_coinViews.TryGetValue(coin.Id, out var view))
+            {
+                var definition = _assets.Reanim(coin.Kind switch
+                {
+                    CoinKind.Silver => "Coin_silver",
+                    CoinKind.Gold => "Coin_gold",
+                    _ => "Diamond",
+                });
+                if (definition == null)
+                    continue;
+                EnsureCoinTextures();
+                view = new CoinSprite { Name = $"Coin{coin.Id}" };
+                _coinLayer.AddChild(view);
+                view.Configure(coin, definition, _coinGlowTexture,
+                    coin.Kind == CoinKind.Silver ? _coinSilverDollarTexture : _coinGoldDollarTexture,
+                    _coinAwardGlowTexture);
+                _coinViews[coin.Id] = view;
+            }
+            view.Apply(coin, _runtime.CoinCollectTarget);
+        }
+        if (_coinViews.Count <= alive.Count)
+            return;
+        List<int>? stale = null;
+        foreach (var id in _coinViews.Keys)
+            if (!alive.Contains(id))
+                (stale ??= new List<int>()).Add(id);
+        if (stale == null)
+            return;
+        foreach (var id in stale)
+        {
+            _coinViews[id].QueueFree();
+            _coinViews.Remove(id);
+        }
+    }
+
+    private void EnsureCoinTextures()
+    {
+        if (_coinGlowTexture != null && _coinSilverDollarTexture != null && _coinGoldDollarTexture != null &&
+            _coinAwardGlowTexture != null && _coinBankTexture != null)
+            return;
+        var library = _assets.ReanimLibrary;
+        _coinGlowTexture ??= LoadReanimFileTexture(library, "reanim/CoinGlow.png");
+        _coinSilverDollarTexture ??= LoadReanimFileTexture(library, "reanim/coin_silver_dollar.png");
+        _coinGoldDollarTexture ??= LoadReanimFileTexture(library, "reanim/coin_gold_dollar.png");
+        _coinAwardGlowTexture ??= LoadReanimFileTexture(library, "AwardPickupGlow.png");
+        // Loaded straight from disk like the reanim textures: local-only coinbank.png has no
+        // committed .import sidecar (assets_local is git-ignored).
+        _coinBankTexture ??= LoadAbsoluteTexture(Path.Combine(_assets.AssetRoot, "images", "coinbank.png"));
+    }
+
+    private static Texture2D? LoadAbsoluteTexture(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        var image = Image.LoadFromFile(path);
+        if (image == null || image.IsEmpty())
+            return null;
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static Texture2D? LoadReanimFileTexture(ReanimAssetLibrary? library, string relative)
+    {
+        var path = library?.ResolveImagePath(relative);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            return null;
+        var image = Image.LoadFromFile(path);
+        if (image == null || image.IsEmpty())
+            return null;
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    /// <summary>Board::DrawUICoinBank: coinbank.png at (57,599-height=568), green (180,255,90)
+    /// ContinuumBold14 balance right aligned to x=57+116=173, alpha=clamp(255*fade/15). The
+    /// displayed string is LawnApp::GetMoneyString(wallet) (internal * 10, commas above 9999).</summary>
+    private void DrawCoinBankHud(CanvasItem canvas)
+    {
+        EnsureCoinTextures();
+        var texture = _coinBankTexture;
+        if (texture == null)
+            return;
+        var alpha = Math.Clamp(_runtime.CoinBankFadeTicks / 15f, 0f, 1f);
+        var position = new Vector2(CoinRules.CoinBankBaseX, CoinRules.CoinBankTopY);
+        canvas.DrawTexture(texture, position, new Color(1f, 1f, 1f, alpha));
+        if (_fontSun == null)
+            return;
+        var label = CoinRules.GetMoneyString(_runtime.WalletCoins);
+        _fontSun.DrawRightTop(canvas, label,
+            new Vector2(CoinRules.CoinBankTextRightX, position.Y + 8f), 1.0f,
+            new Color(180f / 255f, 255f / 255f, 90f / 255f, alpha));
+    }
+
     private void TryCaptureScreenshot()
     {
         if (_screenshotPath == null || _screenshotSaved || _frames < _screenshotDelayFrames)
@@ -2523,6 +2695,15 @@ public partial class LevelScene : Control
         }
         if (!button.Pressed)
             return;
+        if (_runtime.Phase == LevelPhase.Intro)
+        {
+            if (button.ButtonIndex is MouseButton.Left or MouseButton.Right)
+            {
+                if (HandleDaveIntroClick(button.Position, button.ButtonIndex))
+                    AcceptEvent();
+            }
+            return;
+        }
         if (_runtime.Phase == LevelPhase.Battle)
         {
             if (button.ButtonIndex == MouseButton.Right)
@@ -2666,6 +2847,13 @@ public partial class LevelScene : Control
             // Save so the bool round-trips through the profile roster like Level/Unlocks.
             if (finishesAdventure)
                 profile.AdventureFinished = true;
+            // r67-almanac: every newly awarded seed joins the persistent SeenPlants log; crossing
+            // the Almanac unlock (2-4 -> Level 15) queues the one-time main-menu first-run dialog.
+            foreach (var seedId in added)
+                UserProfileStore.MarkPlantSeen(profile, seedId);
+            if (AlmanacRules.ShouldQueuePopup(AlmanacCatalog.Embedded, previousLevel, previousFinished,
+                    profile.Level, profile.AdventureFinished))
+                profile.AlmanacPopupPending = true;
             UserProfileStore.Save(profile);
             UserProfileStore.ClearMidlevelResume(profile);
             _awardSavedLevel = profile.Level;
@@ -2735,6 +2923,8 @@ public partial class LevelScene : Control
                 _runtime.CollectLevelAward();
                 return;
             }
+            if (_runtime.CollectCoinAt(position))
+                return;
             if (_runtime.CollectSunAt(position))
                 return;
             _runtime.TryUseShovelAt(position);
@@ -2753,6 +2943,8 @@ public partial class LevelScene : Control
             _runtime.CollectLevelAward();
             return;
         }
+        if (_runtime.CollectCoinAt(position))
+            return;
         if (_runtime.CollectSunAt(position))
             return;
 
@@ -2894,6 +3086,14 @@ public partial class LevelScene : Control
         switch (key.Keycode)
         {
             case Key.Escape:
+                if (_runtime.Phase == LevelPhase.Intro && _runtime.DaveCanPause && !_runtime.DaveOfferPending)
+                {
+                    // r65: Esc in the ordinary intro opens the pause menu; the cutscene clock,
+                    // Dave animation and tutorial all freeze while the menu is open.
+                    SetPaused(true, dialog: false);
+                    AcceptEvent();
+                    return;
+                }
                 if (_runtime.Phase == LevelPhase.Battle)
                 {
                     // Board::KeyDown: with any cursor object ESC only refreshes the seed
@@ -2942,7 +3142,25 @@ public partial class LevelScene : Control
                     return;
                 }
                 if (_runtime.Phase == LevelPhase.Intro)
+                {
+                    if (_runtime.DaveOfferPending)
+                    {
+                        AcceptEvent();
+                        return;
+                    }
+                    if (_runtime.DaveDialogueActive)
+                    {
+                        _runtime.AdvanceDaveDialogue();
+                        AcceptEvent();
+                        return;
+                    }
+                    if (_runtime.DaveShovelTutorialActive)
+                    {
+                        AcceptEvent();
+                        return;
+                    }
                     _runtime.SkipIntro();
+                }
                 else if (_runtime.Phase == LevelPhase.LawnLay)
                     _runtime.SeekTo(_runtime.BattleStartTick);
                 else if (_runtime.Phase == LevelPhase.ReadySetPlant)
@@ -4214,7 +4432,8 @@ public partial class LevelScene : Control
     {
         if (_paused == paused)
             return;
-        if (paused && _runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser))
+        if (paused && _runtime.Phase is not (LevelPhase.Battle or LevelPhase.Chooser) &&
+            !(_runtime.Phase == LevelPhase.Intro && _runtime.DaveCanPause))
             return;
         _paused = paused;
         _pauseDialog = paused && dialog;
@@ -4921,6 +5140,10 @@ public partial class LevelScene : Control
     private int BankSlotCount()
     {
         var requested = _definition.Presentation?.SeedBankSlots ?? 0;
+        // r67: a YES seed-slot purchase inside the intro widens the bank immediately
+        // (Board::mSeedBank->UpdateWidth after Purchases++).
+        if (_runtime != null && _runtime.DaveAvailable)
+            requested += Math.Max(0, _runtime.DavePurchases - _runtime.DaveStartingPurchases);
         var active = ActiveCardCount;
         return Math.Clamp(Math.Max(active, Math.Max(1, requested)), 1, 10);
     }
@@ -4995,7 +5218,15 @@ public partial class LevelScene : Control
 
     private void DrawHud(CanvasItem canvas)
     {
-        if (_runtime.Phase is LevelPhase.Intro or LevelPhase.Chooser)
+        if (_runtime.Phase == LevelPhase.Intro)
+        {
+            // r67: CutScene::StartLevelIntro sets mShowShovel=true for the adventure
+            // Wall-nut Bowling entry, so the shovel bank is drawn at y=0 during the intro.
+            if (IsShovelButtonVisible())
+                DrawShovelHud(canvas);
+            return;
+        }
+        if (_runtime.Phase == LevelPhase.Chooser)
             return;
         // CutScene::StartZombiesWon hides the in-level board UI (seed bank, shovel, wave
         // meter, level label) and keeps the Main Menu button. The original lose reference
@@ -5065,6 +5296,10 @@ public partial class LevelScene : Control
 
         if (bankVisible && IsShovelButtonVisible())
             DrawShovelHud(canvas);
+
+        // r66 Board::DrawUICoinBank: shown by Coin::Collect for 1000 ticks, fading at the end.
+        if (!cutscene && _runtime.CoinBankFadeTicks > 0)
+            DrawCoinBankHud(canvas);
 
         DrawMenuButton(canvas);
 
@@ -5184,7 +5419,17 @@ public partial class LevelScene : Control
         {
             var shovel = _assets.Texture("Shovel.png");
             if (shovel != null)
-                canvas.DrawTexture(shovel, rect.Position + new Vector2(-7f, -3f));
+            {
+                var tint = Colors.White;
+                if (_runtime.Phase == LevelPhase.Intro && _runtime.DaveShovelTutorialActive && _runtime.DaveShovelPickupState)
+                {
+                    // Board::DrawShovel: state 15 flashes via GetFlashingColor(mMainCounter, 75).
+                    var age = _runtime.Tick % 75;
+                    var gray = Math.Clamp(200 * Math.Abs(37 - age) / 37 + 55, 0, 255) / 255f;
+                    tint = new Color(gray, gray, gray, 1f);
+                }
+                canvas.DrawTexture(shovel, rect.Position + new Vector2(-7f, -3f), tint);
+            }
         }
     }
 
@@ -5517,6 +5762,7 @@ public partial class LevelScene : Control
 
     private void DrawOverlay(CanvasItem canvas)
     {
+        DrawDaveAdvice(canvas);
         if (_runtime.HouseLabelAlpha > 0f && _fontHouse != null && !string.IsNullOrEmpty(_runtime.HouseLabel))
         {
             // Fade the outline together with the fill; an opaque outline turns the label into
@@ -5542,6 +5788,7 @@ public partial class LevelScene : Control
         // no victory bitmap/screenshot fallback in this scene any more (r8 A / D-023).
         // LevelPhase.Lost is drawn by the native GameOverDialog layer (z68) on top of the
         // ZombiesWon screen-fade reanim (z67) — never by a screenshot GameOverArt texture.
+        DrawDaveUpsellModal(canvas);
     }
 
     // ---------------------------------------------------------------------
@@ -8484,7 +8731,10 @@ public partial class LevelScene : Control
                     break;
                 case "player":
                     if (!string.IsNullOrWhiteSpace(value))
+                    {
                         _playerName = value;
+                        _playerNameExplicit = true;
+                    }
                     break;
                 case "start-tick":
                     if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tick))

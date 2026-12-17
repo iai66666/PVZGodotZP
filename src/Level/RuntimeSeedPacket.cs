@@ -15,7 +15,8 @@ namespace PVZGodotZP.Level;
 /// <summary>
 /// Immutable result of rasterizing one plant's first idle frame into the original
 /// ReanimatorCache geometry: a 120x120 RGBA buffer with the reanim origin at (20,20),
-/// plus its 60x60 half-size copy used by the 1x seed bank packet.
+/// its 60x60 half-size legacy copy, and the r65 240x240 supersampled frame that DrawCore
+/// uses for every packet scale.
 /// </summary>
 public sealed class SeedPacketPlantArt
 {
@@ -34,6 +35,10 @@ public sealed class SeedPacketPlantArt
     public IReadOnlyList<string> ImageSymbols { get; init; } = Array.Empty<string>();
     public Texture2D? NativeFrame { get; init; }
     public Texture2D? HalfFrame { get; init; }
+    /// <summary>r65: 2x supersampled reanim cache (240x240 for the normal 120x120 cache).
+    /// Same cache geometry/content as NativeFrame at twice the density, drawn into the
+    /// same original card rectangle so 1600x1200 windows and award growth sample real detail.</summary>
+    public Texture2D? HighResolutionFrame { get; init; }
     /// <summary>Raster cache size (normally 120x120); opaque bounds below are in these texels.</summary>
     public int NativeWidth { get; init; }
     public int NativeHeight { get; init; }
@@ -47,8 +52,7 @@ public sealed class SeedPacketPlantArt
 }
 
 /// <summary>
-/// r21 runtime SeedPacket compositor. No baked per-plant card texture is read: every
-/// packet is assembled exactly like the original <c>DrawSeedPacket</c>
+/// r21/r65 runtime SeedPacket compositor. Every packet is assembled like the original <c>DrawSeedPacket</c>
 /// (SeedPacket.cpp L214-607, 1.0.0.1051):
 ///   1. original packet cel (seeds.png cel 2, 50x70 — it already carries the sun badge)
 ///   2. the plant's own reanim idle first frame from ReanimatorCache-equivalent cache:
@@ -72,6 +76,8 @@ public sealed class RuntimeSeedPacketRenderer
     public const string LargerTextureName = "SeedPacket_Larger.png";
     public const int NativeFrameSize = SeedPacketLayout.CachedFrameSize;
     public const int HalfFrameSize = SeedPacketLayout.CachedFrameSize / 2;
+    public const int HighResolutionFrameScale = 2;
+    public const int HighResolutionFrameSize = NativeFrameSize * HighResolutionFrameScale;
 
     private readonly LevelAssets _assets;
     private readonly GameData _data;
@@ -213,6 +219,15 @@ public sealed class RuntimeSeedPacketRenderer
             var native = CreateTexture(pixels, width, height);
             var halfPixels = DownsampleHalf(pixels, width, height);
             var half = CreateTexture(halfPixels, width / 2, height / 2);
+            // r65: never ship the <=1x pre-baked sheet or software-downsampled half frame to
+            // the screen when the original reanim cache exists. Rasterize the exact same
+            // parts/placement/tint at 2x cache density; DrawCore maps it to the unchanged
+            // layout rectangle, so positions/offsets/fits keep their original 1x data.
+            var hdPixels = Rasterize(resolved.Parts, HighResolutionFrameSize, resolved.Tint,
+                resolved.CacheOriginX * HighResolutionFrameScale, resolved.CacheOriginY * HighResolutionFrameScale,
+                resolved.CacheScaleX * HighResolutionFrameScale, resolved.CacheScaleY * HighResolutionFrameScale,
+                out var hdWidth, out var hdHeight);
+            var highResolution = CreateTexture(hdPixels, hdWidth, hdHeight);
             var built = new SeedPacketPlantArt
             {
                 SeedId = cardId,
@@ -230,6 +245,7 @@ public sealed class RuntimeSeedPacketRenderer
                 ImageSymbols = resolved.Parts.Select(p => p.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 NativeFrame = native,
                 HalfFrame = half,
+                HighResolutionFrame = highResolution,
                 NativeWidth = width,
                 NativeHeight = height,
                 ContentLeft = contentLeft,
@@ -246,7 +262,7 @@ public sealed class RuntimeSeedPacketRenderer
                      $"(animTime={F(built.BodyAnimTime)}) " +
                      $"head={built.HeadDefinition}/{built.HeadAnimation}@{built.HeadStartFrame} " +
                      $"tint={resolved.Tint.R},{resolved.Tint.G},{resolved.Tint.B},{resolved.Tint.A} " +
-                     $"parts={built.PartCount} symbols={built.ImageSymbols.Count} key={built.SourceDigest} " +
+                     $"parts={built.PartCount} symbols={built.ImageSymbols.Count} hd={hdWidth}x{hdHeight} key={built.SourceDigest} " +
                      $"rebuild={(hadPrevious ? "changed" : "first")} rasterized={RasterizedCount}");
             art = built;
             return true;
@@ -356,8 +372,9 @@ public sealed class RuntimeSeedPacketRenderer
             }
         }
         var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
-        // The 60x60 half mip is only the r21 fast path for the unchanged 1x/unit layout.
-        // Any fitted or source-rescaled frame samples the full 120x120 cache like the original.
+        // Legacy r21/r60 diagnostic: true when this original layout would have bypassed the
+        // 60x60 half mip. r65 DrawCore always samples HighResolutionFrame (or NativeFrame for
+        // hand-built probe art), so this flag no longer selects a low-resolution path.
         return new SeedPacketArtLayout(frameLeft, frameTop, frameWidth, frameHeight, fitted, fitScale,
             UseNativeFrame: fitted || !unitScale);
     }
@@ -423,40 +440,45 @@ public sealed class RuntimeSeedPacketRenderer
                     $"SEEDPACKET r26 image missing card={identity.Id} file={identity.ImageFile}");
             }
         }
-        else if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
-                 scale <= identity.SheetMaxScale + 1e-6f &&
-                 TryResolveSheetArt(identity, out var sheet, out var sheetRect))
+        else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
-            // SeedPacketDrawSeed IMAGE_PACKET_PLANTS path (original g->mScaleX <= 1.0): the
-            // 50x70 original sheet cel already is the complete packet illustration. The base
-            // packet was drawn above; the dark pass below redraws this same cel tinted RGB64.
-            artTexture = sheet;
-            sheetSource = sheetRect;
-            artIsSheet = true;
-            artRect = new Rect2(x, y, w, h);
-            DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
-        }
-        else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim &&
-                 TryGetCardArt(identity, out var art) && art.HasPlant)
-        {
-            // DrawCachedPlant: 120x120 cache with -20,-20 padding → at 1x default 60x60 at
-            // card-local (-5,-1), reanim origin (5,9). Actor card data (cards.json
-            // actorCardArt, original SeedPacket::DrawSeedPacket) may change scale/anchor:
-            // Chomper aScale=0.4 / default 0.5 => ActorArtScale=0.8; aOffset(8,12+1) =>
-            // anchor (8,13) = default (5,9) + delta(3,4). Non-Actor Reanim cards keep
-            // using ArtScale/ArtOffset only (EXPLODE_O_NUT defaults unchanged).
-            // DrawCachedPlant: 120x120 cache with -20,-20 padding → at 1x default 60x60 at
-            // card-local (-5,-1), reanim origin (5,9). Effective layout comes from the original
-            // seed data (cards.json actorCardArt) via ResolveActorArtLayout; see that method
-            // for why original-layout cards never go through the synthetic CardArtFit guard.
-            var layout = ResolveActorArtLayout(identity, art);
-            if (layout.Fitted)
-                WarnOnce($"fit:{identity.Id}:{layout.FitScale:0.####}",
-                    $"SEEDPACKET r60 last-resort card fit card={identity.Id} scale={layout.FitScale:0.####} " +
-                    $"frame=({layout.Left:0.##},{layout.Top:0.##},{layout.Width:0.##},{layout.Height:0.##})");
-            artTexture = scale <= 1f && !layout.UseNativeFrame ? art.HalfFrame! : art.NativeFrame!;
-            artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
-            DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
+            // r65: reanim cache is the single high-quality source for every Actor/Reanim
+            // card at every packet scale. The former <=1x pre-baked 50x70 sheet and the
+            // half-size mip were the low-resolution paths (blurred when the window renders
+            // the 800x600 canvas at 1600x1200); both are no longer used when this succeeds.
+            if (TryGetCardArt(identity, out var art) && art.HasPlant)
+            {
+                // DrawCachedPlant: the 120x120 original cache has -20,-20 padding → at 1x
+                // default 60x60 at card-local (-5,-1), reanim origin (5,9). Actor card data
+                // (cards.json actorCardArt, original SeedPacket::DrawSeedPacket) supplies the
+                // scale/anchor for Chomper/Fume/Doom/Grave etc. ResolveActorArtLayout keeps
+                // every original layout and the last-resort CardArtFit rules unchanged.
+                var layout = ResolveActorArtLayout(identity, art);
+                if (layout.Fitted)
+                    WarnOnce($"fit:{identity.Id}:{layout.FitScale:0.####}",
+                        $"SEEDPACKET r60 last-resort card fit card={identity.Id} scale={layout.FitScale:0.####} " +
+                        $"frame=({layout.Left:0.##},{layout.Top:0.##},{layout.Width:0.##},{layout.Height:0.##})");
+                // HD frame has identical normalized cache coordinates to NativeFrame (2x texels),
+                // so the unchanged layout rectangle is the only destination. NativeFrame is the
+                // safe fallback for synthetic/hand-built SeedPacketPlantArt instances in probes.
+                artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
+                artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
+                DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
+            }
+            else if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
+                     scale <= identity.SheetMaxScale + 1e-6f &&
+                     TryResolveSheetArt(identity, out var sheet, out var sheetRect))
+            {
+                // Compatibility fallback only when no reanim cache exists at all for the id
+                // (the current asset slice has not extracted some late-game plant reanims).
+                // Those cards keep their original visible sheet rather than becoming blank;
+                // every card with a reanim is uniformly drawable from the HD cache above.
+                artTexture = sheet;
+                sheetSource = sheetRect;
+                artIsSheet = true;
+                artRect = new Rect2(x, y, w, h);
+                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
+            }
         }
 
         // 3. darkening pass for cooldown/selected: only background + illustration, clipped to
@@ -901,11 +923,30 @@ public sealed class RuntimeSeedPacketRenderer
         var bodyTime = Math.Clamp(identity.AnimTime, 0f, 0.99999f);
         var bodyFramePosition = bodyTime * Math.Max(0, bodyAnim.FrameCount - 1);
         var parts = new List<Part>();
-        AppendParts(parts, bodyDef, bodyAnim, bodyFramePosition, Transform2D.Identity,
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        var hidden = new HashSet<string>(identity.HiddenAnimTracks ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+        AppendParts(parts, bodyDef, bodyAnim, bodyFramePosition, Transform2D.Identity, hidden);
+        // r67 almanac: ReanimatorCache::MakeCachedPlantFrame composites extra head/idle layers
+        // (anim_head_idle*, anim_splitpea_idle) at their first frame after the body clip.
+        if (identity.ExtraAnimations is { Count: > 0 })
+        {
+            foreach (var extraName in identity.ExtraAnimations)
+            {
+                if (string.IsNullOrWhiteSpace(extraName))
+                    continue;
+                var extraAnim = bodyDef.FindAnimation(extraName);
+                if (extraAnim == null)
+                {
+                    WarnOnce($"extraanim:{identity.Id}:{extraName}",
+                        $"SEEDPACKET r67: extra cached layer '{extraName}' missing for card={identity.Id} reanim={identity.Reanim}");
+                    continue;
+                }
+                AppendParts(parts, bodyDef, extraAnim, 0f, Transform2D.Identity, hidden);
+            }
+        }
         return CompleteResolved("reanim", identity.Id, identity.Id, null, bodyDef, bodyAnim,
             bodyTime, bodyFramePosition, null, null, parts, identity.ArtTint,
-            SeedPacketLayout.CachedFramePadding, SeedPacketLayout.CachedFramePadding, 1f, 1f, out resolved);
+            identity.ActorArtCacheOriginX, identity.ActorArtCacheOriginY,
+            MathF.Max(1e-4f, identity.ActorArtCacheScaleX), MathF.Max(1e-4f, identity.ActorArtCacheScaleY), out resolved);
     }
 
     /// <summary>

@@ -1,0 +1,1193 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
+using PVZGodotZP.UI.Startup;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// r67 Crazy Dave's Twiddydinkies store screen overlay, opened from the real main menu.
+/// Layout and rules follow PvZ-Portable StoreScreen.cpp (GOTY reference; values cross-checked
+/// against the 1.0.0.1051 asset/string pack):
+///   background (day/night) -> car/hatchback (closed during 50-tick page flip) -> sign slide
+///   -> page items (8 spots: row1 422+74*i @206, row2 372+74*i @310; hit 50x87)
+///   -> coinbank (650,559) + coin balance -> prev/next + Page x of y -> MAIN MENU button -> modal dialogs.
+/// Purchases are pure StoreRules mutations, then written to UserProfile and saved immediately
+/// (UserProfileStore.Save); the menu's profile object stays the source of truth on reload.
+/// </summary>
+public partial class StoreScreenOverlay : Control
+{
+    // ---------------------------------------------------------------- public contract
+    public StartupAssets Assets = null!;
+    public StartupLocalization? Localization;
+    public UserProfile? Profile;
+    public Action? Closed;
+    /// <summary>Original Opens on Store_BackgroundNight when a night board opened it; main-menu entry is day.</summary>
+    public bool Night;
+    /// <summary>Probe/test clock overrides; production leaves them null (local time).</summary>
+    public Func<int>? UnixSecondsOverride;
+    public Func<int>? DayNumberOverride;
+
+    public const int StoreScreenWidth = 800;
+    public const int StoreScreenHeight = 600;
+    public const int ItemSize = 74;
+    public const int StoreOpenTicks = 120;
+    public const int HatchFlipTicks = 50;
+    public static readonly Vector2 ItemRow1Origin = new(422f, 206f);
+    public static readonly Vector2 ItemRow2Origin = new(372f, 310f);
+    public static readonly Vector2 CoinBankPosition = new(650f, 559f);
+    public static readonly Vector2 PageStringPosition = new(470f, 500f);
+    public static readonly Rect2 BackButtonRect = new(366f, 512f, 138f, 80f);
+    public static readonly Rect2 PrevButtonRect = new(252f, 402f, 96f, 75f);
+    public static readonly Rect2 NextButtonRect = new(596f, 402f, 136f, 83f);
+    private static readonly Rect2 DialogPanelRect = new(147f, 114f, 506f, 373f);
+
+    public int Page => _page;
+    public int StoreTimeTicks => _storeTimeTicks;
+    public bool IsInteractive => _dialog == null && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0;
+    public StoreCatalog Catalog => _catalog;
+    public StoreState State => _state;
+    public UserProfile OwnedProfile => _profile;
+    public bool HasDialog => _dialog != null;
+    public string DialogTitle => _dialog?.Title ?? string.Empty;
+    public string DialogBody => _dialog?.Body ?? string.Empty;
+    public IReadOnlyList<string> DialogButtons => _dialog?.Buttons ?? Array.Empty<string>();
+    public int DialogHoverButton => _dialogHover;
+    public int HoverItemSlot => _hoverItemSlot;
+    public int HoverChromeButton => _hoverChrome;
+    public IReadOnlyList<int> VisiblePages => StoreRules.GetVisiblePages(_catalog, _state);
+    public int HatchTicks => _hatchTicks;
+
+    public static Vector2 GetStorePosition(int spotIndex) => spotIndex <= 3
+        ? ItemRow1Origin + new Vector2(ItemSize * spotIndex, 0f)
+        : ItemRow2Origin + new Vector2(ItemSize * (spotIndex - 4), 0f);
+
+    public static Rect2 GetItemClickRect(int spotIndex) => new(GetStorePosition(spotIndex), new Vector2(50f, 87f));
+
+    public StoreItemDefinition? GetItemAtSlot(int slot) => _catalog.ItemAt(_page, slot);
+    public StoreItemStatus GetStatus(StoreItemDefinition? item) =>
+        StoreRules.GetStatus(_catalog, _state, item, TodayDayNumber());
+    public int GetCost(StoreItemDefinition item) => StoreRules.GetCost(_catalog, _state, item);
+
+    public Rect2 GetDialogButtonRect(int index)
+    {
+        var buttons = _dialog?.Buttons ?? Array.Empty<string>();
+        var count = Math.Max(1, buttons.Length);
+        const float width = 112f, height = 46f, gap = 24f;
+        var total = count * width + (count - 1) * gap;
+        var startX = DialogPanelRect.Position.X + (DialogPanelRect.Size.X - total) * 0.5f;
+        var top = DialogPanelRect.Position.Y + 290f;
+        return new Rect2(startX + index * (width + gap), top, width, height);
+    }
+
+    // ---------------------------------------------------------------- state
+    private sealed class StoreDialog
+    {
+        public string Title = string.Empty;
+        public string Body = string.Empty;
+        public string[] Buttons = Array.Empty<string>();
+        public Action<int>? OnChoice;
+        public int CancelIndex;
+        public int DefaultIndex;
+    }
+
+    private StoreCatalog _catalog = null!;
+    private StoreState _state = null!;
+    private UserProfile _profile = null!;
+    private bool _chinese;
+    private int _page;
+    private int _storeTimeTicks;
+    private double _tickAccumulator;
+    private int _hatchTicks;
+    private bool _hatchOpen = true;
+    private int _hoverItemSlot = -1;
+    private int _hoverChrome = -1; // 0 back, 1 prev, 2 next
+    private int _pressedChrome = -1;
+    private StoreDialog? _dialog;
+    private int _dialogHover = -1;
+    private int _dialogPressed = -1;
+    private bool _closed;
+    private bool _loggedClose;
+
+    private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _strings = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Texture2D?> _itemIconTextures = new(StringComparer.OrdinalIgnoreCase);
+    private Texture2D? _texBackground, _texBackgroundNight, _texCar, _texCarClosed, _texCarNight, _texCarClosedNight;
+    private Texture2D? _texHatchbackOpen, _texSign, _texCoinBank, _texPriceTag, _texFlash;
+    private MenuFont? _fontPrice, _fontBalance, _fontOverlay, _fontX5, _fontButton, _fontPage;
+    private MenuFont? _fontDialogTitle, _fontDialogBody, _fontDialogButton;
+    private float _labelScale = 1f;
+    private AudioStream? _sndClick, _sndHatchOpen, _sndHatchClose;
+    private RuntimeSeedPacketRenderer? _packets;
+    private AudioStream? _sndBleep;
+    private StoreBackdropLayer? _backdrop;
+    private ReanimPlayer? _dave;
+
+    // ---------------------------------------------------------------- lifecycle
+    public override void _Ready()
+    {
+        Position = Vector2.Zero;
+        Size = new Vector2(StoreScreenWidth, StoreScreenHeight);
+        MouseFilter = MouseFilterEnum.Stop;
+        MouseDefaultCursorShape = CursorShape.PointingHand;
+        TextureFilter = TextureFilterEnum.Linear;
+        ZIndex = 3000;
+        _catalog = StoreCatalog.LoadEmbedded();
+        _profile = Profile ?? UserProfileStore.LoadOrCreate();
+        Profile = _profile;
+        _state = BuildState(_profile);
+        _chinese = Localization?.IsChinese == true;
+        LoadFonts();
+        LoadStrings();
+        LoadTextures();
+        LoadSounds();
+        LoadPacketRenderer();
+        _backdrop = new StoreBackdropLayer { Name = "Backdrop", DrawAction = DrawBackdrop };
+        AddChild(_backdrop);
+        TryCreateDave();
+        var pages = StoreRules.GetVisiblePages(_catalog, _state);
+        _page = pages.Count > 0 ? pages[0] : 0;
+        GD.Print($"SHOP overlay ready profile={_profile.Name} level={_profile.Level} finished={_profile.AdventureFinished} " +
+                 $"coins={_profile.Coins} pages=[{string.Join(",", pages)}] chinese={_chinese} packets={_packets != null}");
+    }
+
+    public override void _ExitTree()
+    {
+        if (!_closed)
+        {
+            _closed = true;
+            Closed?.Invoke();
+        }
+    }
+
+    private static StoreState BuildState(UserProfile profile)
+    {
+        var state = new StoreState
+        {
+            Coins = profile.Coins,
+            Level = profile.Level,
+            AdventureFinished = profile.AdventureFinished,
+            PacketUpgrades = profile.Purchases,
+            Purchases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            Unlocks = new HashSet<string>(profile.Unlocks ?? new List<string>(), StringComparer.OrdinalIgnoreCase),
+        };
+        if (profile.StorePurchases != null)
+            foreach (var pair in profile.StorePurchases)
+                state.Purchases[pair.Key] = pair.Value;
+        return state;
+    }
+
+    private int NowUnixSeconds() => UnixSecondsOverride != null
+        ? UnixSecondsOverride()
+        : (int)Math.Min(int.MaxValue, DateTimeOffset.Now.ToUnixTimeSeconds());
+
+    private int TodayDayNumber() => DayNumberOverride != null
+        ? DayNumberOverride()
+        : StoreRules.DaysSince2000(DateTime.Now);
+
+    // ---------------------------------------------------------------- asset loading
+    private MenuFont? Font(string name) => _assetsMenu?.Font(name) ?? Assets.Font(name);
+
+    private MenuAssets? _assetsMenu => Assets.MenuLayer;
+
+    private void LoadFonts()
+    {
+        _fontPrice = Font("BrianneTod12");
+        _fontBalance = Font("ContinuumBold14");
+        // HouseofTerror20/16/28 render as solid black boxes with the current .fnt pages
+        // (see LevelAssets comment); use the validated Dwarven/Brianne faces instead.
+        _fontOverlay = Font(_chinese ? "cn15" : "DwarvenTodcraft15");
+        _fontX5 = Font(_chinese ? "cn15" : "DwarvenTodcraft15");
+        _fontButton = _chinese ? Font("cn19") : Font("BrianneTod32");
+        _fontPage = Font(_chinese ? "cn12" : "BrianneTod12");
+        _fontDialogTitle = _chinese ? Font("cn19") : Font("BrianneTod32");
+        _fontDialogBody = Font(_chinese ? "cn15" : "BrianneTod16");
+        _fontDialogButton = _chinese ? Font("cn19") : Font("BrianneTod32");
+        _labelScale = _chinese ? 1f : 0.62f;
+    }
+
+    private void LoadStrings()
+    {
+        try
+        {
+            var path = Path.Combine(Assets.RootPath, "text", "store_strings.json");
+            if (!File.Exists(path))
+            {
+                GD.PushWarning("SHOP store_strings.json missing: using built-in English defaults");
+                return;
+            }
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var language = _chinese ? "zh" : "en";
+            if (doc.RootElement.TryGetProperty(language, out var table) && table.ValueKind == JsonValueKind.Object)
+                foreach (var property in table.EnumerateObject())
+                    if (property.Value.ValueKind == JsonValueKind.String)
+                        _strings[property.Name] = property.Value.GetString() ?? string.Empty;
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("SHOP store_strings load failed: " + exception.Message);
+        }
+    }
+
+    private string T(string key, string fallback) =>
+        _strings.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value) ? value : fallback;
+
+    private void LoadTextures()
+    {
+        _texBackground = BaseTexture("images/Store_Background.jpg");
+        _texBackgroundNight = BaseTexture("images/Store_BackgroundNight.jpg") ?? _texBackground;
+        _texCar = MaskedBaseTexture("images/Store_Car.jpg", "images/Store_Car_.png");
+        _texCarClosed = MaskedBaseTexture("images/Store_CarClosed.jpg", "images/Store_CarClosed_.png");
+        _texCarNight = BaseTexture("images/Store_Car_night.png");
+        _texCarClosedNight = BaseTexture("images/Store_CarClosed_night.png");
+        _texHatchbackOpen = BaseTexture("images/Store_HatchbackOpen.png");
+        _texSign = LocalizedTexture("images/Store_Sign.png");
+        _texCoinBank = BaseTexture("images/coinbank.png");
+        _texPriceTag = BaseTexture("images/Store_PriceTag.png");
+        _texFlash = BaseTexture("images/SeedPacketFlash.png");
+        _texBackground ??= BaseTexture("images/background1.jpg");
+        _sndBleep = LoadOgg("bleep.ogg");
+    }
+
+    private void LoadSounds()
+    {
+        _sndClick = LoadOgg("buttonclick.ogg");
+        _sndHatchOpen = LoadOgg("hatchback_open.ogg");
+        _sndHatchClose = LoadOgg("hatchback_close.ogg");
+    }
+
+    private AudioStream? LoadOgg(string fileName)
+    {
+        var path = Path.Combine(Assets.RootPath, "sounds", fileName);
+        if (!File.Exists(path))
+            return null;
+        try { return AudioStreamOggVorbis.LoadFromFile(path); }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"SHOP sound load failed {fileName}: {exception.Message}");
+            return null;
+        }
+    }
+
+    private Texture2D? BaseTexture(string relative)
+    {
+        if (_textures.TryGetValue(relative, out var cached))
+            return cached;
+        var texture = _assetsMenu?.Texture(relative);
+        _textures[relative] = texture;
+        return texture;
+    }
+
+    private Texture2D? LocalizedTexture(string relative)
+    {
+        var texture = Localization?.Texture(relative) ?? BaseTexture(relative);
+        return texture;
+    }
+
+    private Texture2D? ItemTexture(string relative)
+    {
+        if (_itemIconTextures.TryGetValue(relative, out var cached))
+            return cached;
+        Texture2D? texture;
+        if (relative.StartsWith("reanim:", StringComparison.OrdinalIgnoreCase))
+        {
+            var path = Path.Combine(Assets.RootPath, "reanim", "textures", "reanim",
+                relative["reanim:".Length..]);
+            texture = _assetsMenu?.TextureAbsolute(path);
+        }
+        else
+        {
+            texture = _assetsMenu?.Texture("images/" + relative);
+        }
+        _itemIconTextures[relative] = texture;
+        return texture;
+    }
+
+    /// <summary>Original Store_Car.jpg/Store_CarClosed.jpg are color RGB and the matching _.png is the alpha mask.</summary>
+    private Texture2D? MaskedBaseTexture(string colorRelative, string maskRelative)
+    {
+        var color = _assetsMenu?.Texture(colorRelative);
+        var mask = _assetsMenu?.Texture(maskRelative);
+        if (color == null || mask == null)
+            return null;
+        var colorImage = color.GetImage();
+        var maskImage = mask.GetImage();
+        if (colorImage == null || maskImage == null)
+            return null;
+        colorImage.Convert(Image.Format.Rgba8);
+        maskImage.Convert(Image.Format.Rgba8);
+        if (colorImage.GetWidth() != maskImage.GetWidth() || colorImage.GetHeight() != maskImage.GetHeight())
+            return null;
+        var width = colorImage.GetWidth();
+        var height = colorImage.GetHeight();
+        var colorBytes = colorImage.GetData();
+        var maskBytes = maskImage.GetData();
+        for (var i = 0; i + 3 < colorBytes.Length && i + 3 < maskBytes.Length; i += 4)
+        {
+            var alpha = Math.Max(maskBytes[i], Math.Max(maskBytes[i + 1], maskBytes[i + 2]));
+            colorBytes[i + 3] = (byte)alpha;
+        }
+        var composited = Image.CreateFromData(width, height, false, Image.Format.Rgba8, colorBytes);
+        return ImageTexture.CreateFromImage(composited);
+    }
+
+    private void LoadPacketRenderer()
+    {
+        try
+        {
+            var levelAssets = new LevelAssets(Assets.RootPath);
+            var data = GameDataLoader.LoadEmbedded();
+            _packets = new RuntimeSeedPacketRenderer(levelAssets, data);
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("SHOP seed packet renderer unavailable: " + exception.Message);
+            _packets = null;
+        }
+    }
+
+    // ---------------------------------------------------------------- ticking / lifecycle
+    public override void _Process(double delta)
+    {
+        if (_dialog == null)
+        {
+            _tickAccumulator += delta * 100.0;
+            var guard = 0;
+            while (_tickAccumulator >= 1.0 && guard++ < 20)
+            {
+                _tickAccumulator -= 1.0;
+                Tick();
+            }
+        }
+        _backdrop?.QueueRedraw();
+        QueueRedraw();
+    }
+
+    private void TryCreateDave()
+    {
+        try
+        {
+            var library = Assets.ReanimLibrary;
+            if (library == null || _backdrop == null)
+                return;
+            var definition = library.LoadDefinition("CrazyDave");
+            if (definition == null || definition.FindAnimation("anim_idle_handing") == null)
+                return;
+            var dave = new ReanimPlayer
+            {
+                Name = "StoreDave",
+                Position = new Vector2(-42f, 68f),
+                ZIndex = 0,
+            };
+            _backdrop.AddChild(dave);
+            dave.Configure(definition, "anim_idle_handing", loop: true, speed: 1f);
+            dave.Play("anim_idle_handing", loop: true, speed: 1f);
+            _dave = dave;
+            GD.Print("SHOP Dave idle reanim at (-42,68) over hatchback");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("SHOP optional CrazyDave reanim unavailable: " + exception.Message);
+        }
+    }
+
+    private void Tick()
+    {
+        _storeTimeTicks++;
+        if (_hatchTicks > 0)
+        {
+            _hatchTicks--;
+            if (_hatchTicks == 0)
+            {
+                _hatchOpen = true;
+                PlaySfx(_sndHatchOpen);
+            }
+        }
+    }
+
+    private void PlaySfx(AudioStream? stream)
+    {
+        if (stream == null)
+            return;
+        AudioDirector.Instance?.PlaySfx(stream);
+    }
+
+    // ---------------------------------------------------------------- input
+    public override bool _HasPoint(Vector2 point) => true;
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            UpdateHover(motion.Position);
+            QueueRedraw();
+            return;
+        }
+        if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
+        {
+            if (mouse.Pressed)
+                OnPointerDown(mouse.Position);
+            else
+                OnPointerUp(mouse.Position);
+            UpdateHover(mouse.Position);
+            QueueRedraw();
+            AcceptEvent();
+        }
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventKey key || !key.Pressed || key.Echo)
+            return;
+        if (key.Keycode == Key.Escape)
+        {
+            if (_dialog != null)
+                ResolveDialog(_dialog.CancelIndex);
+            else if (_hatchTicks <= 0)
+                CloseStore();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (_dialog != null && key.Keycode is Key.Enter or Key.KpEnter or Key.Space)
+        {
+            ResolveDialog(_dialog.DefaultIndex);
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    private int HitChromeButton(Vector2 point)
+    {
+        if (BackButtonRect.HasPoint(point) && _hatchTicks <= 0)
+            return 0;
+        if (_hatchTicks <= 0 && StoreRules.GetVisiblePages(_catalog, _state).Count > 1)
+        {
+            if (PrevButtonRect.HasPoint(point))
+                return 1;
+            if (NextButtonRect.HasPoint(point))
+                return 2;
+        }
+        return -1;
+    }
+
+    private int HitItemSlot(Vector2 point)
+    {
+        if (_storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+            return -1;
+        for (var slot = 0; slot < 8; slot++)
+        {
+            var item = _catalog.ItemAt(_page, slot);
+            if (item == null)
+                continue;
+            if (GetStatus(item) == StoreItemStatus.Unavailable)
+                continue;
+            if (GetItemClickRect(slot).HasPoint(point))
+                return slot;
+        }
+        return -1;
+    }
+
+    private int HitDialogButton(Vector2 point)
+    {
+        var buttons = _dialog?.Buttons ?? Array.Empty<string>();
+        for (var i = 0; i < buttons.Length; i++)
+            if (GetDialogButtonRect(i).HasPoint(point))
+                return i;
+        return -1;
+    }
+
+    private void UpdateHover(Vector2 point)
+    {
+        if (_dialog != null)
+        {
+            _hoverItemSlot = -1;
+            _hoverChrome = -1;
+            _dialogHover = HitDialogButton(point);
+            return;
+        }
+        _dialogHover = -1;
+        _hoverChrome = _storeTimeTicks >= StoreOpenTicks ? HitChromeButton(point) : -1;
+        _hoverItemSlot = _hoverChrome >= 0 ? -1 : HitItemSlot(point);
+    }
+
+    private void OnPointerDown(Vector2 point)
+    {
+        if (_dialog != null)
+        {
+            _dialogPressed = HitDialogButton(point);
+            return;
+        }
+        if (_storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+            return;
+        _pressedChrome = HitChromeButton(point);
+        if (_pressedChrome >= 0)
+            return;
+        var slot = HitItemSlot(point);
+        if (slot >= 0)
+            OnItemClicked(slot);
+    }
+
+    private void OnPointerUp(Vector2 point)
+    {
+        if (_dialog != null)
+        {
+            var pressed = _dialogPressed;
+            _dialogPressed = -1;
+            if (pressed >= 0 && pressed == HitDialogButton(point))
+                ResolveDialog(pressed);
+            return;
+        }
+        var chrome = _pressedChrome;
+        _pressedChrome = -1;
+        if (chrome >= 0 && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0 && chrome == HitChromeButton(point))
+            OnChromePressed(chrome);
+    }
+
+    private void OnChromePressed(int chrome)
+    {
+        if (chrome == 0)
+        {
+            PlaySfx(_sndClick);
+            CloseStore();
+        }
+        else if (chrome == 1)
+            ChangePage(false);
+        else if (chrome == 2)
+            ChangePage(true);
+    }
+
+    private void ChangePage(bool forward)
+    {
+        if (_dialog != null || _hatchTicks > 0)
+            return;
+        var next = StoreRules.StepVisiblePage(_catalog, _state, _page, forward);
+        _page = next;
+        _hoverItemSlot = -1;
+        _hatchTicks = HatchFlipTicks;
+        _hatchOpen = true;
+        PlaySfx(_sndHatchClose);
+        GD.Print($"SHOP page flip -> {_page + 1} hatchTicks={_hatchTicks}");
+    }
+
+    private void OnItemClicked(int slot)
+    {
+        if (_dialog != null || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+            return;
+        var item = _catalog.ItemAt(_page, slot);
+        if (item == null)
+            return;
+        var status = GetStatus(item);
+        if (status != StoreItemStatus.Available)
+            return;
+        var cost = GetCost(item);
+        GD.Print($"SHOP item click {item.Id} cost={cost} coins={_state.Coins}");
+        if (_state.Coins < cost)
+        {
+            PlaySfx(_sndClick);
+            ShowDialog(T("NOT_ENOUGH_MONEY", "Not enough money"),
+                T("CANNOT_AFFORD_ITEM", "You can't afford this item yet. Earn more coins by killing zombies!"),
+                new[] { T("DIALOG_BUTTON_OK", "OK") },
+                _ => { }, cancelIndex: 0, defaultIndex: 0);
+            return;
+        }
+        PlaySfx(_sndClick);
+        var captured = item;
+        ShowDialog(T("BUY_ITEM_HEADER", "Buy this item?"),
+            T("BUY_ITEM", "Are you sure you want to buy this item?"),
+            new[] { T("DIALOG_BUTTON_NO", "NO"), T("DIALOG_BUTTON_YES", "YES") },
+            choice =>
+            {
+                if (choice == 1)
+                    ConfirmPurchase(captured);
+            }, cancelIndex: 0, defaultIndex: 1);
+    }
+
+    private void ShowDialog(string title, string body, string[] buttons, Action<int> onChoice, int cancelIndex, int defaultIndex)
+    {
+        _dialog = new StoreDialog
+        {
+            Title = title, Body = body, Buttons = buttons, OnChoice = onChoice,
+            CancelIndex = cancelIndex, DefaultIndex = defaultIndex,
+        };
+        _dialogHover = -1;
+        _dialogPressed = -1;
+    }
+
+    private void ResolveDialog(int index)
+    {
+        var dialog = _dialog;
+        if (dialog == null)
+            return;
+        if (index < 0 || index >= dialog.Buttons.Length)
+            return;
+        _dialog = null;
+        _dialogHover = -1;
+        _dialogPressed = -1;
+        PlaySfx(_sndClick);
+        dialog.OnChoice?.Invoke(index);
+    }
+
+    private void ConfirmPurchase(StoreItemDefinition item)
+    {
+        var result = StoreRules.ApplyPurchase(_catalog, _state, item.Id, NowUnixSeconds(), TodayDayNumber());
+        if (!result.Success)
+        {
+            GD.PushWarning($"SHOP purchase rejected item={item.Id} outcome={result.Outcome}");
+            return;
+        }
+        if (!PersistResult(result))
+            return;
+        PlaySfx(_sndClick);
+        GD.Print($"SHOP purchased {item.Id} cost={result.Cost} coins={_state.Coins} stored={result.StoredValue}");
+        if (result.NewPacketUpgradeTier >= 0)
+        {
+            var template = T("NOW_YOU_CAN_CHOOSE_X_SEEDS", "Now you can choose to take %d seeds with you per level!");
+            var slots = 6 + result.NewPacketUpgradeTier;
+            var body = template.Replace("%d", slots.ToString(CultureInfo.InvariantCulture))
+                .Replace("{SLOTS}", slots.ToString(CultureInfo.InvariantCulture));
+            ShowDialog(T("MORE_SLOTS", "More slots!"), body, new[] { T("DIALOG_BUTTON_OK", "OK") },
+                _ => { }, cancelIndex: 0, defaultIndex: 0);
+        }
+        else if (result.AsksVisitTree)
+        {
+            ShowDialog(T("VISIT_TREE_HEADER", "Visit Tree?"),
+                T("VISIT_TREE_BODY", "Do you want to visit the Tree of Wisdom now?"),
+                new[] { T("DIALOG_BUTTON_NO", "NO"), T("DIALOG_BUTTON_YES", "YES") },
+                choice =>
+                {
+                    if (choice == 1)
+                    {
+                        // Tree of Wisdom is a separate challenge mode that is not part of this build.
+                        GD.Print("SHOP visit tree confirmed; Tree mode is not migrated in this build, returning to menu");
+                        CloseStore();
+                    }
+                }, cancelIndex: 0, defaultIndex: 1);
+        }
+    }
+
+    private bool PersistResult(StorePurchaseResult result)
+    {
+        // The wallet debit uses the r66 UserProfileStore.TrySpendCoins API; StoreRules already
+        // applied the same cost + inventory mutation to _state (both views started equal).
+        if (!UserProfileStore.TrySpendCoins(_profile, result.Cost))
+        {
+            GD.PushError($"SHOP wallet rejected debit cost={result.Cost} profileCoins={_profile.Coins}; rolling back in-memory state");
+            _state = BuildState(_profile);
+            return false;
+        }
+        if (_profile.Coins != _state.Coins)
+        {
+            GD.PushError($"SHOP wallet/state divergence after debit: wallet={_profile.Coins} state={_state.Coins}");
+            _state = BuildState(_profile);
+            return false;
+        }
+        _profile.Purchases = _state.PacketUpgrades;
+        _profile.StorePurchases = new Dictionary<string, int>(_state.Purchases, StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(result.UnlockedPlantId) &&
+            !_profile.Unlocks.Any(existing => string.Equals(existing, result.UnlockedPlantId, StringComparison.OrdinalIgnoreCase)))
+            _profile.Unlocks.Add(result.UnlockedPlantId!);
+        UserProfileStore.Save(_profile);
+        // Save() normalizes the record in place; mirror any normalized values back into the live state.
+        _state.Coins = _profile.Coins;
+        _state.PacketUpgrades = _profile.Purchases;
+        _state.Purchases = new Dictionary<string, int>(_profile.StorePurchases, StringComparer.OrdinalIgnoreCase);
+        _state.Unlocks = new HashSet<string>(_profile.Unlocks, StringComparer.OrdinalIgnoreCase);
+        return true;
+    }
+
+    public void CloseStore()
+    {
+        if (_closed)
+            return;
+        if (_dialog != null)
+        {
+            _dialog = null;
+            return;
+        }
+        _closed = true;
+        Closed?.Invoke();
+        QueueFree();
+    }
+
+    /// <summary>Test/probe helper: close regardless of an open dialog (never used by pointer flow).</summary>
+    public void ForceCloseStore()
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        _dialog = null;
+        Closed?.Invoke();
+        QueueFree();
+    }
+
+    // ---------------------------------------------------------------- drawing
+    /// <summary>Backdrop layer draw: background, car/hatchback, sign slide (Dave reanim rides this layer).</summary>
+    private void DrawBackdrop(CanvasItem canvas)
+    {
+        if (_catalog == null)
+            return;
+        var screen = new Rect2(0f, 0f, StoreScreenWidth, StoreScreenHeight);
+        var background = Night ? _texBackgroundNight : _texBackground;
+        if (background != null)
+            canvas.DrawTextureRect(background, screen, false, Colors.White);
+        else
+            canvas.DrawRect(screen, new Color(0.24f, 0.45f, 0.55f));
+
+        DrawCar(canvas);
+
+        // StoreScreen Draw: sign drops in from y=-150 to 0 over ticks 50..110 (ease in/out).
+        var signT = Mathf.Clamp((_storeTimeTicks - 50f) / 60f, 0f, 1f);
+        var signEase = signT * signT * (3f - 2f * signT);
+        var signY = Mathf.Lerp(-150f, 0f, signEase);
+        if (_texSign != null)
+            canvas.DrawTexture(_texSign, new Vector2(285f, signY), Colors.White);
+    }
+
+    public override void _Draw()
+    {
+        if (_catalog == null)
+            return;
+        if (_hatchTicks == 0 && _hatchOpen)
+            for (var slot = 0; slot < 8; slot++)
+            {
+                var item = _catalog.ItemAt(_page, slot);
+                if (item != null)
+                    DrawItem(slot, item);
+            }
+
+        DrawCoinBank();
+        DrawChrome();
+        if (_dialog != null)
+            DrawDialog(_dialog);
+    }
+
+    private void DrawCar(CanvasItem canvas)
+    {
+        var open = _hatchTicks == 0 && _hatchOpen;
+        if (open)
+        {
+            if (_texCar != null)
+                canvas.DrawTexture(_texCar, new Vector2(196f, 138f), Colors.White);
+            if (_texHatchbackOpen != null)
+                canvas.DrawTexture(_texHatchbackOpen, new Vector2(299f, 0f), Colors.White);
+            if (Night && _texCarNight != null)
+                canvas.DrawTexture(_texCarNight, new Vector2(688f, 193f), Colors.White);
+        }
+        else
+        {
+            if (_texCarClosed != null)
+                canvas.DrawTexture(_texCarClosed, new Vector2(196f, 138f), Colors.White);
+            if (Night && _texCarNight != null)
+                canvas.DrawTexture(_texCarNight, new Vector2(688f, 193f), Colors.White);
+            if (Night && _texCarClosedNight != null)
+                canvas.DrawTexture(_texCarClosedNight, new Vector2(337f, 187f), Colors.White);
+        }
+    }
+
+    private void DrawCoinBank()
+    {
+        if (_texCoinBank != null)
+            DrawTexture(_texCoinBank, CoinBankPosition, Colors.White);
+        var label = CoinRules.GetMoneyString(_state.Coins);
+        _fontBalance?.DrawRightTop(this, label,
+            new Vector2(CoinBankPosition.X + 116f, CoinBankPosition.Y + 8f), 1f,
+            new Color(180f / 255f, 255f / 255f, 90f / 255f));
+    }
+
+    private void DrawChrome()
+    {
+        var pages = StoreRules.GetVisiblePages(_catalog, _state);
+        var multi = pages.Count > 1;
+        var enabled = _hatchTicks <= 0 && _dialog == null && _storeTimeTicks >= StoreOpenTicks;
+        // Prev / Next (NewLawnButton: disabled texture while one page or during hatch flip).
+        if (!multi || !enabled || _hatchTicks > 0)
+        {
+            var disabledPrev = BaseTexture("images/Store_PrevButtonDisabled.png");
+            var disabledNext = BaseTexture("images/Store_NextButtonDisabled.png");
+            if (disabledPrev != null)
+                DrawTexture(disabledPrev, PrevButtonRect.Position, _hatchTicks > 0 || _storeTimeTicks < StoreOpenTicks ? Colors.White : Colors.White);
+            if (disabledNext != null)
+                DrawTexture(disabledNext, NextButtonRect.Position, Colors.White);
+        }
+        else
+        {
+            DrawChromeButton(1, PrevButtonRect, "images/Store_PrevButton", "images/Store_PrevButtonHighlight");
+            DrawChromeButton(2, NextButtonRect, "images/Store_NextButton", "images/Store_NextButtonHighlight");
+        }
+
+        if (multi && _hatchTicks <= 0)
+        {
+            var label = T("STORE_PAGE", "Page {PAGE} of {NUM_PAGES}")
+                .Replace("{PAGE}", (_page + 1).ToString(CultureInfo.InvariantCulture))
+                .Replace("{NUM_PAGES}", pages.Count.ToString(CultureInfo.InvariantCulture));
+            _fontPage?.DrawCentered(this, label, PageStringPosition, 1f, new Color(80f / 255f, 80f / 255f, 80f / 255f));
+        }
+
+        // Back button is drawn in every state except while a modal dialog is up (dialog covers it).
+        var hovered = _hoverChrome == 0 && enabled;
+        var pressed = _pressedChrome == 0 && hovered;
+        Texture2D? back = null;
+        if (pressed)
+            back = BaseTexture("images/Store_MainMenuButtonDown.png");
+        back ??= hovered ? BaseTexture("images/Store_MainMenuButtonHighlight.png") : BaseTexture("images/Store_MainMenuButton.png");
+        var tint = enabled || _dialog != null ? Colors.White : new Color(1f, 1f, 1f, 0.75f);
+        if (back != null)
+            DrawTexture(back, BackButtonRect.Position, tint);
+        else
+            DrawRect(BackButtonRect, new Color(0.24f, 0.3f, 0.46f));
+        var labelColor = hovered
+            ? new Color(167f / 255f, 192f / 255f, 235f / 255f)
+            : new Color(98f / 255f, 153f / 255f, 235f / 255f);
+        var center = BackButtonRect.Position + BackButtonRect.Size * 0.5f + new Vector2(-7f + (pressed ? 2f : 0f), 1f);
+        _fontButton?.DrawCentered(this, T("STORE_MAIN_MENU_BUTTON", "MAIN MENU"), center, _labelScale, labelColor);
+    }
+
+    private void DrawChromeButton(int id, Rect2 rect, string normalBase, string highlightBase)
+    {
+        var hovered = _hoverChrome == id;
+        var pressed = _pressedChrome == id && hovered;
+        var suffix = (hovered || pressed) ? highlightBase : normalBase;
+        var texture = LocalizedTexture(suffix + ".png") ?? BaseTexture(suffix + ".png");
+        if (texture != null)
+            DrawTexture(texture, rect.Position, Colors.White);
+    }
+
+    private void DrawItem(int slot, StoreItemDefinition item)
+    {
+        var status = GetStatus(item);
+        if (status == StoreItemStatus.Unavailable)
+            return;
+        var pos = GetStorePosition(slot);
+        DrawItemIcon(item, pos);
+        if (_texPriceTag != null)
+            DrawTexture(_texPriceTag, new Vector2(pos.X - 3f, pos.Y + 70f), Colors.White);
+        var costLabel = CoinRules.GetMoneyString(GetCost(item));
+        _fontPrice?.DrawCentered(this, costLabel, new Vector2(pos.X + 23f, pos.Y + 80f), 1f, Colors.Black);
+
+        if (status == StoreItemStatus.ComingSoon)
+        {
+            var rect = new Rect2(pos.X, pos.Y, 60f, 70f);
+            DrawWrapped(_fontOverlay, T("COMING_SOON", "Coming Soon"), rect, new Color(1f, 0f, 0f));
+        }
+        else if (status == StoreItemStatus.SoldOut)
+        {
+            var rect = new Rect2(pos.X, pos.Y, 50f, 70f);
+            DrawWrapped(_fontOverlay, T("SOLD_OUT", "Sold Out"), rect, new Color(1f, 0f, 0f));
+        }
+        else if (_hoverItemSlot == slot && _dialog == null)
+        {
+            // Seed packets use the original SeedPacketFlash overlay; other item icons are brightened.
+            if (item.Icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase) && _texFlash != null)
+                DrawTexture(_texFlash, pos, new Color(1f, 1f, 1f, 0.85f));
+            else
+                DrawItemIcon(item, pos, highlight: true);
+        }
+    }
+
+    private void DrawItemIcon(StoreItemDefinition item, Vector2 pos, bool highlight = false)
+    {
+        var x = pos.X;
+        var y = pos.Y;
+        var icon = item.Icon;
+        if (icon == "packetUpgrade")
+        {
+            var tex = ItemTexture("Store_PacketUpgrade.png");
+            if (tex != null)
+                DrawTexture(tex, new Vector2(x - 7f, y + 7f), new Color(1f, 1f, 1f, highlight ? 0.5f : 32f / 255f));
+            else
+                DrawRect(new Rect2(x - 7f, y + 7f, 65f, 65f), new Color(0.5f, 0.5f, 0.55f, 0.25f));
+            var label = T("STORE_UPGRADE_SLOTS", "{SLOTS}\nslots")
+                .Replace("{SLOTS}", StoreRules.GetPacketUpgradeSlotLabel(_state).ToString(CultureInfo.InvariantCulture));
+            DrawWrapped(_fontOverlay, label, new Rect2(x, y + 6f, 55f, 70f), Colors.White);
+            return;
+        }
+        if (icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase))
+        {
+            var plantId = icon["seed:".Length..];
+            if (_packets != null)
+            {
+                var card = StoreSeedCard(plantId);
+                if (card != null)
+                {
+                    _packets.Draw(this, card, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
+                    if (highlight)
+                        DrawRect(new Rect2(x, y, 50f, 70f), new Color(1f, 1f, 1f, 0.12f));
+                    return;
+                }
+                _packets.Draw(this, plantId, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
+                if (highlight)
+                    DrawRect(new Rect2(x, y, 50f, 70f), new Color(1f, 1f, 1f, 0.12f));
+                return;
+            }
+        }
+        switch (icon)
+        {
+            case "poolCleaner": DrawIcon("icon_poolcleaner.png", x + 1f, y + 7f, highlight); break;
+            case "rake": DrawIcon("icon_rake.png", x - 5f, y + 10f, highlight); break;
+            case "roofCleaner": DrawIcon("icon_roofcleaner.png", x, y + 28f, highlight); break;
+            case "imitaterSeed": DrawIcon("ImitaterSeed.png", x, y, highlight); break;
+            case "firstAid": DrawIcon("Store_FirstAidWallnutIcon.png", x - 1f, y + 13f, highlight); break;
+            case "mushroomGarden": DrawIcon("Store_MushroomGardenIcon.png", x - 8f, y + 2f, highlight); break;
+            case "aquariumGarden": DrawIcon("Store_AquariumGardenIcon.png", x - 8f, y + 2f, highlight); break;
+            case "treeOfWisdom": DrawIcon("Store_TreeOfWisdomIcon.png", x - 8f, y + 2f, highlight); break;
+            case "treeFood": DrawIcon("TreeFood.png", x - 8f, y - 2f, highlight); break;
+            case "stinky": DrawIconAt("reanim:Stinky_turn3.png", x - 24f, y + 14f, highlight); break;
+            case "goldWateringCan": DrawIcon("WateringCanGold.png", x - 14f, y - 4f, highlight); break;
+            case "fertilizer":
+                DrawIcon("Fertilizer.png", x - 11f, y - 2f, highlight);
+                _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
+                break;
+            case "phonograph": DrawIcon("Phonograph.png", x - 12f, y + 3f, highlight); break;
+            case "bugSpray":
+                DrawIcon("bug_spray.png", x - 12f, y + 3f, highlight);
+                _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
+                break;
+            case "gardenGlove": DrawIcon("Zen_GardenGlove.png", x - 12f, y + 3f, highlight); break;
+            case "wheelBarrow": DrawIcon("Zen_WheelBarrow.png", x - 12f, y + 3f, highlight); break;
+            default:
+                GD.PushWarning("SHOP unknown item icon token: " + icon);
+                DrawRect(new Rect2(x, y, 50f, 70f), new Color(0.3f, 0.3f, 0.35f, 0.5f));
+                break;
+        }
+    }
+
+    // Store plants are dataOnly in actors.json (no board reanim), so the generic packet renderer
+    // cannot resolve them as Actor cards. Their original idle reanimations + original actorCardArt
+    // layout values are supplied here as explicit Reanim card faces for the store shelf only.
+    private static readonly Dictionary<string, (string Reanim, float ScaleX, float ScaleY, float OffsetX, float OffsetY)> StoreSeedFaces =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["GATLING_PEA"] = ("GatlingPea", 1f, 1f, -3f, 0f),
+            ["TWIN_SUNFLOWER"] = ("TwinSunFlower", 0.9f, 0.9f, 2f, 6f),
+            ["GLOOM_SHROOM"] = ("GloomShroom", 0.9f, 0.9f, 2f, 6f),
+            ["CATTAIL"] = ("Cattail", 0.9f, 0.9f, 3f, 5f),
+            ["SPIKEROCK"] = ("SpikeRock", 0.8f, 0.8f, 3f, 4f),
+            ["WINTER_MELON"] = ("WinterMelon", 1f, 1f, 0f, 0f),
+            ["GOLD_MAGNET"] = ("GoldMagnet", 1f, 1f, 0f, 0f),
+            ["COB_CANNON"] = ("CobCannon", 1f, 1f, 0f, 0f),
+            ["IMITATER"] = ("Imitater", 1f, 1f, 0f, 0f),
+            ["MARIGOLD"] = ("Marigold", 1f, 1f, 0f, 0f),
+        };
+    private readonly Dictionary<string, CardIdentity> _storeSeedCards = new(StringComparer.OrdinalIgnoreCase);
+
+    private CardIdentity? StoreSeedCard(string plantId)
+    {
+        if (_storeSeedCards.TryGetValue(plantId, out var existing))
+            return existing;
+        if (!StoreSeedFaces.TryGetValue(plantId, out var face))
+            return null;
+        var card = new CardIdentity
+        {
+            Id = plantId,
+            ArtKind = CardArtKind.Reanim,
+            Reanim = face.Reanim,
+            Animation = "anim_idle",
+            AnimTime = 0f,
+            ArtScaleX = face.ScaleX,
+            ArtScaleY = face.ScaleY,
+            ArtOffsetX = face.OffsetX,
+            ArtOffsetY = face.OffsetY,
+            ShowPrice = false,
+            Cost = null,
+            IsPlant = false,
+        };
+        _storeSeedCards[plantId] = card;
+        return card;
+    }
+
+    private void DrawIcon(string file, float x, float y, bool highlight)
+    {
+        var tex = ItemTexture(file);
+        if (tex == null)
+            return;
+        DrawTexture(tex, new Vector2(x, y), highlight ? new Color(1.35f, 1.35f, 1.35f, 1f) : Colors.White);
+    }
+
+    private void DrawIconAt(string token, float x, float y, bool highlight)
+    {
+        var tex = ItemTexture(token);
+        if (tex == null)
+            return;
+        DrawTexture(tex, new Vector2(x, y), highlight ? new Color(1.35f, 1.35f, 1.35f, 1f) : Colors.White);
+    }
+
+    private void DrawDialog(StoreDialog dialog)
+    {
+        DrawRect(new Rect2(0f, 0f, StoreScreenWidth, StoreScreenHeight), new Color(0f, 0f, 0f, 0.35f));
+        DrawStoneDialogFrame(DialogPanelRect);
+
+        var titleCenter = new Vector2(DialogPanelRect.Position.X + DialogPanelRect.Size.X * 0.5f,
+            DialogPanelRect.Position.Y + 62f);
+        _fontDialogTitle?.DrawCentered(this, dialog.Title, titleCenter, _labelScale,
+            new Color(1f, 0.93f, 0.55f));
+        var bodyRect = new Rect2(DialogPanelRect.Position.X + 55f, DialogPanelRect.Position.Y + 104f,
+            DialogPanelRect.Size.X - 110f, 150f);
+        DrawWrapped(_fontDialogBody, dialog.Body, bodyRect, new Color(0.93f, 0.95f, 1f));
+        for (var i = 0; i < dialog.Buttons.Length; i++)
+        {
+            var rect = GetDialogButtonRect(i);
+            var hovered = _dialogHover == i;
+            var pressed = _dialogPressed == i && hovered;
+            DrawDialogButton(rect, dialog.Buttons[i], hovered, pressed);
+        }
+    }
+
+    private void DrawDialogButton(Rect2 rect, string label, bool hovered, bool pressed)
+    {
+        var prefix = pressed ? "button_down_" : "button_";
+        var left = BaseTexture("images/" + prefix + "left.png");
+        var middle = BaseTexture("images/" + prefix + "middle.png");
+        var right = BaseTexture("images/" + prefix + "right.png");
+        if (left != null && middle != null && right != null)
+        {
+            var leftW = left.GetWidth();
+            var rightW = right.GetWidth();
+            var midW = Math.Max(0f, rect.Size.X - leftW - rightW);
+            DrawTexture(left, rect.Position, Colors.White);
+            DrawTextureRectRegion(middle, new Rect2(rect.Position.X + leftW, rect.Position.Y, midW, rect.Size.Y),
+                new Rect2(0f, 0f, Math.Min(midW, middle.GetWidth()), rect.Size.Y));
+            DrawTexture(right, new Vector2(rect.Position.X + rect.Size.X - rightW, rect.Position.Y), Colors.White);
+        }
+        else
+        {
+            DrawRect(rect, new Color(0.35f, 0.38f, 0.5f));
+        }
+        _fontDialogButton?.DrawCentered(this, label, rect.Position + rect.Size * 0.5f + new Vector2(1f, 1f), _labelScale,
+            new Color(0f, 0f, 0f, 0.45f));
+        _fontDialogButton?.DrawCentered(this, label, rect.Position + rect.Size * 0.5f + new Vector2(0f, -1f), _labelScale,
+            hovered ? new Color(1f, 0.96f, 0.62f) : new Color(0.93f, 0.9f, 0.63f));
+    }
+
+    private void DrawStoneDialogFrame(Rect2 panel)
+    {
+        var x = panel.Position.X;
+        var y = panel.Position.Y;
+        // 3x3 native tile grid: 107 + 3*93 + 120 = 506 wide; 97 + 3*54 + 114 = 373 tall.
+        var tl = BaseTexture("images/dialog_topleft.png"); var tm = BaseTexture("images/dialog_topmiddle.png"); var tr = BaseTexture("images/dialog_topright.png");
+        var cl = BaseTexture("images/dialog_centerleft.png"); var cm = BaseTexture("images/dialog_centermiddle.png"); var cr = BaseTexture("images/dialog_centerright.png");
+        var bl = BaseTexture("images/dialog_bottomleft.png"); var bm = BaseTexture("images/dialog_bottommiddle.png"); var br = BaseTexture("images/dialog_bottomright.png");
+        if (tl == null || tm == null || tr == null || cl == null || cm == null || cr == null || bl == null || bm == null || br == null)
+        {
+            DrawRect(panel, new Color(0.2f, 0.22f, 0.3f, 0.98f));
+            DrawRect(panel, new Color(0.55f, 0.58f, 0.75f), false, 3f);
+            return;
+        }
+        DrawTexture(tl, new Vector2(x, y), Colors.White);
+        for (var i = 0; i < 3; i++) DrawTexture(tm, new Vector2(x + 107f + 93f * i, y), Colors.White);
+        DrawTexture(tr, new Vector2(x + 107f + 3 * 93f, y), Colors.White);
+        for (var row = 0; row < 3; row++)
+        {
+            var rowY = y + 97f + 54f * row;
+            DrawTexture(cl, new Vector2(x, rowY), Colors.White);
+            for (var i = 0; i < 3; i++) DrawTexture(cm, new Vector2(x + 107f + 93f * i, rowY), Colors.White);
+            DrawTexture(cr, new Vector2(x + 107f + 3 * 93f, rowY), Colors.White);
+        }
+        var bottomY = y + 97f + 3 * 54f;
+        DrawTexture(bl, new Vector2(x, bottomY), Colors.White);
+        for (var i = 0; i < 3; i++) DrawTexture(bm, new Vector2(x + 107f + 93f * i, bottomY), Colors.White);
+        DrawTexture(br, new Vector2(x + 107f + 3 * 93f, bottomY), Colors.White);
+        var header = BaseTexture("images/dialog_header.png");
+        if (header != null)
+            DrawTexture(header, new Vector2(x + (panel.Size.X - header.GetWidth()) * 0.5f, y - 30f), Colors.White);
+    }
+
+    // ---------------------------------------------------------------- wrapped text
+    private List<string> WrapLines(MenuFont? font, string text, float maxWidth)
+    {
+        var lines = new List<string>();
+        if (font == null)
+        {
+            lines.Add(text);
+            return lines;
+        }
+        foreach (var rawParagraph in text.Replace("\r", string.Empty).Split('\n'))
+        {
+            var paragraph = rawParagraph.TrimEnd();
+            if (paragraph.Length == 0)
+            {
+                lines.Add(string.Empty);
+                continue;
+            }
+            if (paragraph.Contains(' '))
+            {
+                var current = string.Empty;
+                foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var candidate = current.Length == 0 ? word : current + " " + word;
+                    if (font.Measure(candidate, 1f) <= maxWidth)
+                    {
+                        current = candidate;
+                        continue;
+                    }
+                    if (current.Length > 0)
+                    {
+                        lines.Add(current);
+                        current = string.Empty;
+                    }
+                    // Keep a word intact when it only slightly exceeds the narrow shelf slot
+                    // (e.g. "Coming" in a 60px "Coming Soon" label); only very long tokens break.
+                    if (font.Measure(word, 1f) <= maxWidth * 1.35f)
+                    {
+                        current = word;
+                        continue;
+                    }
+                    lines.AddRange(WrapCharacters(font, word, maxWidth));
+                }
+                if (current.Length > 0)
+                    lines.Add(current);
+            }
+            else
+            {
+                lines.AddRange(WrapCharacters(font, paragraph, maxWidth));
+            }
+        }
+        return lines;
+    }
+
+    private static List<string> WrapCharacters(MenuFont font, string paragraph, float maxWidth)
+    {
+        var lines = new List<string>();
+        var current = string.Empty;
+        for (var i = 0; i < paragraph.Length; i++)
+        {
+            var candidate = current + paragraph[i];
+            if (current.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+            {
+                lines.Add(current);
+                current = paragraph[i].ToString();
+            }
+            else
+            {
+                current = candidate;
+            }
+        }
+        if (current.Length > 0)
+            lines.Add(current);
+        return lines;
+    }
+
+    private void DrawWrapped(MenuFont? font, string text, Rect2 rect, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        var lines = WrapLines(font, text, rect.Size.X);
+        var lineHeight = Math.Max(1, font.LineHeight);
+        var total = lines.Count * lineHeight;
+        var startY = rect.Position.Y + Math.Max(0f, (rect.Size.Y - total) * 0.5f);
+        var centerX = rect.Position.X + rect.Size.X * 0.5f;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Length == 0)
+                continue;
+            font.DrawCentered(this, lines[i], new Vector2(centerX, startY + lineHeight * (i + 0.5f)), 1f, color);
+        }
+    }
+}

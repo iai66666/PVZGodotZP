@@ -19,7 +19,6 @@ namespace PVZGodotZP.Level;
 public sealed partial class LevelRuntime
 {
     private const int WhackRiseTicks = 50;
-    private const float WhackRiseStartAltitude = -200f;
     private readonly Dictionary<int, int> _whackRising = new();
     private readonly Dictionary<int, int> _whackSpawnedByWave = new();
     private int _whackStateCounter;
@@ -49,7 +48,7 @@ public sealed partial class LevelRuntime
     public int HammerSwingCount => _whackSwingCount;
     public int WhackKilledCount => _whackKilledCount;
     public int WhackHelmetHitCount => _whackHelmetHitCount;
-    /// <summary>Number of hammer kills whose DropLootPiece roll produced the 3-coin sun burst.</summary>
+    /// <summary>Number of hammer kills whose generic Board::DropLootPiece roll produced the 3-coin sun burst.</summary>
     public int WhackLootDropCount => _whackLootDropCount;
     public int WhackSpawnedTotal => _whackSpawnedTotal;
     public int WhackSpawnRounds => _whackSpawnRounds;
@@ -330,6 +329,10 @@ public sealed partial class LevelRuntime
             // Zombie::RiseFromGrave: FOLEY_DIRT_RISE + particle on the shared RNG, then the
             // caller's RandRangeFloat(0.5, aMaxSpeed) speed roll, then phaseCounter=50.
             Audio.PlayCue("dirt_rise");
+            // AddPvzpParticle(mPosX+60, mPosY+110, RENDER_LAYER_PARTICLE row, WHACK_A_ZOMBIE_RISE).
+            // mPosY is original GetPosYBasedOnRow (state.Y is the battle snapshot's rowTop-40).
+            SpawnGraveRiseParticles("whack_a_zombie_rise", graveX,
+                BoardGeometry.GetPosYBasedOnRow(graveX, grave.Row, Plan.Terrain), grave.Row, handle.Id);
             var speed = maxSpeed <= 0.5f ? 0.5f : 0.5f + (float)_rng.NextFloatRange(maxSpeed - 0.5f);
             WhackBeginRise(handle.Id, graveX, graveY, grave.Row, speed);
             spawned++;
@@ -369,9 +372,7 @@ public sealed partial class LevelRuntime
             state.Y = y;
             state.Row = row;
             state.Speed = speed;
-            state.Altitude = WhackRiseStartAltitude;
-            state.WalkBlocked = true;
-            state.StateTimer = WhackRiseTicks;
+            state.BeginGraveRise(WhackRiseTicks);
         }
         _whackRising[handle] = WhackRiseTicks;
     }
@@ -379,36 +380,7 @@ public sealed partial class LevelRuntime
     /// <summary>Original UpdateZombieRiseFromGrave with mPhaseCounter=50: linear altitude -200→0, no walking until it ends.</summary>
     private void TickWhackRises()
     {
-        if (_whackRising.Count == 0)
-            return;
-        var scene = Bridge as ActorSceneBridge;
-        List<int>? finished = null;
-        foreach (var handle in _whackRising.Keys.ToList())
-        {
-            var remaining = _whackRising[handle] - 1;
-            var state = scene?.TryGetActorState(handle);
-            if (state is null || !state.IsAlive)
-            {
-                (finished ??= new List<int>()).Add(handle);
-                continue;
-            }
-            if (remaining <= 0)
-            {
-                state.Altitude = 0f;
-                state.WalkBlocked = false;
-                state.StateTimer = 0;
-                (finished ??= new List<int>()).Add(handle);
-                continue;
-            }
-            state.Altitude = WhackRiseStartAltitude * (remaining / (float)WhackRiseTicks);
-            state.WalkBlocked = true;
-            state.StateTimer = remaining;
-            _whackRising[handle] = remaining;
-        }
-        if (finished is null)
-            return;
-        foreach (var handle in finished)
-            _whackRising.Remove(handle);
+        TickGraveRisers(_whackRising);
     }
 
     /// <summary>Battle entry for the mode (after the shared InitializeBattle reset).</summary>
@@ -524,10 +496,10 @@ public sealed partial class LevelRuntime
         {
             _whackKilledCount++;
             _whackLastHammerOutcome = "killed";
-            // DieWithLoot -> DropLootPiece whack branch: a single Rand(30000) roll can drop
-            // three COIN_SUN worth 25 each; these are the only sun source on a whack board
-            // (initial 0, no sky sun, no sun-producing cards).
-            WhackTryDropLootSunCoins(target);
+            // r66: DieWithLoot already raised the single Zombie::DropLoot request through
+            // ActorSimulation -> ActorSceneBridge -> LevelRuntime.RequestZombieLoot. That
+            // generic DropLootPiece path now owns the whack sun window AND normal coin money
+            // on the shared board RNG (replaces the old post-kill approximation).
             // Board::ClearCursor.
             _selectedCard = -1;
             _shovelSelected = false;
@@ -541,38 +513,4 @@ public sealed partial class LevelRuntime
         return true;
     }
 
-    /// <summary>
-    /// Board::DropLootPiece whack branch (source-night.md §5/§7.2): Rand(30000) against the
-    /// sun-money tier window scaled by the zombie value. A hit plays FOLEY_SPAWN_SUN and
-    /// spawns three 25-value sun coins near the body centre; misses drop nothing here (the
-    /// generic non-sun loot table is outside whack scope). Coin presentation uses the shared
-    /// COIN_MOTION_FROM_PLANT gravity/bounce token path, so collection uses the existing
-    /// UpdateSuns/CollectSunAt/economy pipeline. The exact COIN_MOTION_COIN RNG sequence is
-    /// not bit-matched; this is a playable approximation of the loot drop only.
-    /// </summary>
-    private void WhackTryDropLootSunCoins(in ActorSnapshot zombie)
-    {
-        var dropHit = _rng.NextBelow(30000);
-        var chanceMax = _battleSun > 500 ? 2800 : _battleSun > 350 ? 3100 : _battleSun > 200 ? 3700 : 5000;
-        var actorId = zombie.ActorId;
-        var zombieDef = Data.Zombies.FirstOrDefault(z => string.Equals(z.ActorId, actorId, StringComparison.OrdinalIgnoreCase));
-        var dropFactor = Math.Max(1, zombieDef?.Value ?? 1);
-        if (dropHit < 2500 * dropFactor || dropHit > chanceMax * dropFactor)
-            return;
-        Audio.PlayCue("spawn_sun");
-        var centerX = zombie.X + zombie.BodyLeft + zombie.BodyWidth / 2f;
-        var centerY = zombie.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
-        for (var i = 1; i <= 3; i++)
-        {
-            var x = centerX - 20f * i;
-            var y = centerY;
-            var velocityX = -0.5f + (float)_rng.NextFloatRange(1.0);
-            var velocityY = -3.0f - (float)_rng.NextFloatRange(2.0);
-            var groundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
-            _suns.Add(new SunToken(_nextSunId++, x, y, groundY, velocityY, 25, 0, false, false,
-                velocityX, SunCoinRules.PlantInitialScaleForValue(25), FromPlant: true, Grounded: false, FadeTicks: 0));
-        }
-        _whackLootDropCount++;
-        GD.Print($"LEVEL whack loot sun x3 hit={dropHit} range={2500 * dropFactor}..{chanceMax * dropFactor} ");
-    }
 }

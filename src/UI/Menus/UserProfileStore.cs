@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Startup;
 
@@ -35,6 +36,30 @@ public sealed class MidlevelResume
     };
 }
 
+/// <summary>Reads an int that an early r66/dev profile may have stored as a JSON bool
+/// (false→0, true→1). Always writes a JSON number.</summary>
+public sealed class BoolOrIntJsonConverter : JsonConverter<int>
+{
+    public override int Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Number:
+                return reader.TryGetInt32(out var number) ? number : throw new JsonException("expected int32");
+            case JsonTokenType.True:
+                return 1;
+            case JsonTokenType.False:
+            case JsonTokenType.Null:
+                return 0;
+            default:
+                throw new JsonException($"expected int or bool, got {reader.TokenType}");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, int value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
+}
+
 /// <summary>
 /// One player profile (original PlayerInfo summary + details): display name,
 /// language, adventure progress and unlocks. Id/UseSeq mirror the original
@@ -53,6 +78,46 @@ public sealed class UserProfile
     /// SeedChooserPolicy 的有效槽上限 = min(seedBank.capacity, 6 + Purchases)。旧档缺省为 0。
     /// </summary>
     public int Purchases { get; set; }
+
+    /// <summary>
+    /// r66 persistent wallet (original PlayerInfo::mCoins): internal coin units, clamped to
+    /// 0..99999. Display through CoinRules.GetMoneyString: internal 1/5/100 = $10/$50/$1000.
+    /// This is NOT sun money and is independent of Unlocks/Purchases. Old profiles default 0.
+    /// </summary>
+    public int Coins { get; set; }
+
+    /// <summary>r66 lifetime currency statistic: internal coins credited by pickups/rewards
+    /// (never reduced by spending). Must be &gt;= Coins; older saves default to their Coins.</summary>
+    public long CoinsEarnedTotal { get; set; }
+
+    /// <summary>r66/r67: original PlayerInfo::mDidntPurchasePacketUpgrade is a cumulative count,
+    /// not a bool: Dave's slot upsell dialog does ++ on each NO, keeps selling while &lt; 2 and
+    /// stops after the second decline (YES does not reset it). Persisted per profile starting 0.
+    /// The converter also accepts an early bool JSON value (false→0, true→1) and writes int.</summary>
+    [JsonConverter(typeof(BoolOrIntJsonConverter))]
+    public int DidntPurchasePacketUpgrade { get; set; }
+
+    /// <summary>r67-shop: original PlayerInfo::mPurchases[] values for every store item except
+    /// the extra-slot tier (kept in <see cref="Purchases"/>). Keys are stable store.json item
+    /// ids (POOL_CLEANER, RAKE, FERTILIZER, STINKY_THE_SNAIL, ...). Mixed per-item meaning:
+    /// 1 = permanent, RAKE 3 charges, FERTILIZER/BUG_SPRAY 1000+N stock, TREE_FOOD 1000+N,
+    /// STINKY Unix seconds, POTTED_MARIGOLD_* local days-since-2000. Old profiles default to
+    /// an empty map; unknown keys are preserved for forward compatibility.</summary>
+    public Dictionary<string, int> StorePurchases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>r67-almanac: seed ids the profile has acquired/seen (a persisted acquisition log,
+    /// written alongside Unlocks on level rewards and when the Almanac opens a plant entry).
+    /// HasSeedType also reads it as an additive source; starter seed is implicit.</summary>
+    public List<string> SeenPlants { get; set; } = new();
+
+    /// <summary>r67-almanac: zombie ids defeated at least once (persistent form of the original
+    /// session-only gZombieDefeated[]). AlmanacDialog::ZombieIsShown/ZombieHasDescription use it
+    /// for the spawn-only trio on its debut level and for the "not encountered yet" description.</summary>
+    public List<string> SeenZombies { get; set; } = new();
+
+    /// <summary>r67-almanac: set once when level completion crosses the Almanac unlock
+    /// (2-4 -> Level 15). The main menu opens the Almanac automatically the first time and clears it.</summary>
+    public bool AlmanacPopupPending { get; set; }
 
     /// <summary>Roster id (original PlayerInfo::mId / user{id}.dat). 0 for unmanaged objects.</summary>
     public int Id { get; set; }
@@ -75,6 +140,13 @@ public sealed class UserProfile
         Unlocks = new List<string>(Unlocks ?? new List<string>()),
         AdventureFinished = AdventureFinished,
         Purchases = Purchases,
+        Coins = Coins,
+        CoinsEarnedTotal = CoinsEarnedTotal,
+        DidntPurchasePacketUpgrade = DidntPurchasePacketUpgrade,
+        StorePurchases = new Dictionary<string, int>(StorePurchases ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase),
+        SeenPlants = new List<string>(SeenPlants ?? new List<string>()),
+        SeenZombies = new List<string>(SeenZombies ?? new List<string>()),
+        AlmanacPopupPending = AlmanacPopupPending,
         Id = Id,
         UseSeq = UseSeq,
         MidlevelResume = MidlevelResume?.Clone(),
@@ -235,6 +307,100 @@ public static class UserProfileStore
         Save(profile);
     }
 
+    /// <summary>
+    /// r66 original PlayerInfo::AddCoins arithmetic: add delta and clamp to 0..99999. Positive
+    /// credits increase CoinsEarnedTotal by the amount actually kept in the wallet; spending
+    /// (negative delta) only lowers Coins. Callers that spend must check affordability first.
+    /// The change is in memory only; call Save(profile) to persist it.
+    /// </summary>
+    public static int AddCoins(UserProfile profile, int amount)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var before = CoinRules.ClampWallet(profile.Coins);
+        var after = CoinRules.AddClamped(before, amount);
+        profile.Coins = after;
+        if (after > before)
+            profile.CoinsEarnedTotal = Math.Max(0L, profile.CoinsEarnedTotal) + (after - before);
+        return after;
+    }
+
+    /// <summary>r66 shop/Dave payment entry: returns false without changing the wallet when
+    /// coins &lt; cost (or cost is negative). On success subtracts cost with original clamp and
+    /// returns true. Does not save; call Save(profile) after the caller's purchase mutations
+    /// are complete so wallet and Purchases/state update in one write.</summary>
+    public static bool TrySpendCoins(UserProfile profile, int cost)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        if (cost < 0)
+            return false;
+        if (CoinRules.ClampWallet(profile.Coins) < cost)
+            return false;
+        AddCoins(profile, -cost);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ r67-almanac helpers
+
+    /// <summary>Trim/de-dupe a token list in place (case-insensitive, order preserved).
+    /// Returns true when anything changed so NormalizeProfile can flag the roster dirty.</summary>
+    private static bool NormalizeTokenList(List<string> list)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cleaned = new List<string>(list.Count);
+        foreach (var raw in list)
+        {
+            var token = raw?.Trim() ?? string.Empty;
+            if (token.Length > 0 && seen.Add(token))
+                cleaned.Add(token);
+        }
+        if (cleaned.Count == list.Count)
+        {
+            var same = true;
+            for (var i = 0; i < cleaned.Count; i++)
+                if (!string.Equals(cleaned[i], list[i], StringComparison.Ordinal)) { same = false; break; }
+            if (same) return false;
+        }
+        list.Clear();
+        list.AddRange(cleaned);
+        return true;
+    }
+
+    /// <summary>In-memory acquisition log: add an unlocked/seen seed id to SeenPlants.</summary>
+    public static bool MarkPlantSeen(UserProfile profile, string? seedId)
+    {
+        if (profile == null) throw new ArgumentNullException(nameof(profile));
+        var token = seedId?.Trim() ?? string.Empty;
+        if (token.Length == 0 || AlmanacRules.ContainsToken(profile.SeenPlants, token)) return false;
+        profile.SeenPlants.Add(token);
+        return true;
+    }
+
+    /// <summary>In-memory defeated zombie log: add zombie id to SeenZombies.</summary>
+    public static bool MarkZombieSeen(UserProfile profile, string? zombieId)
+    {
+        if (profile == null) throw new ArgumentNullException(nameof(profile));
+        var token = zombieId?.Trim() ?? string.Empty;
+        if (token.Length == 0 || AlmanacRules.ContainsToken(profile.SeenZombies, token)) return false;
+        profile.SeenZombies.Add(token);
+        return true;
+    }
+
+    /// <summary>Battle-time hook: a zombie was defeated. Fresh-load + add + Save so the seen set
+    /// persists immediately (and cannot resurrect stale wallet/coins from a snapshot). Returns
+    /// true when the id was newly added. Any failure is logged and swallowed by the caller.</summary>
+    public static bool RecordZombieSeen(string? zombieId)
+    {
+        var token = zombieId?.Trim() ?? string.Empty;
+        if (token.Length == 0) return false;
+        var profile = LoadOrCreate();
+        if (!MarkZombieSeen(profile, token)) return false;
+        Save(profile);
+        GD.Print($"ALMANAC seen zombie={token} seen=[{string.Join(",", profile.SeenZombies)}]");
+        return true;
+    }
+
     // ------------------------------------------------------------------ profile detail save
 
     public static void Save(UserProfile profile)
@@ -294,6 +460,13 @@ public static class UserProfileStore
         profile.Unlocks = new List<string>(record.Unlocks);
         profile.AdventureFinished = record.AdventureFinished;
         profile.Purchases = record.Purchases;
+        profile.Coins = record.Coins;
+        profile.CoinsEarnedTotal = record.CoinsEarnedTotal;
+        profile.DidntPurchasePacketUpgrade = record.DidntPurchasePacketUpgrade;
+        profile.StorePurchases = new Dictionary<string, int>(record.StorePurchases, StringComparer.OrdinalIgnoreCase);
+        profile.SeenPlants = new List<string>(record.SeenPlants);
+        profile.SeenZombies = new List<string>(record.SeenZombies);
+        profile.AlmanacPopupPending = record.AlmanacPopupPending;
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
         profile.MidlevelResume = record.MidlevelResume?.Clone();
@@ -819,6 +992,70 @@ public static class UserProfileStore
             profile.Purchases = purchases;
             changed = true;
         }
+        var coins = CoinRules.ClampWallet(profile.Coins);
+        if (coins != profile.Coins)
+        {
+            profile.Coins = coins;
+            changed = true;
+        }
+        var earnedTotal = Math.Max(0L, profile.CoinsEarnedTotal);
+        if (earnedTotal < coins)
+            earnedTotal = coins;
+        if (earnedTotal != profile.CoinsEarnedTotal)
+        {
+            profile.CoinsEarnedTotal = earnedTotal;
+            changed = true;
+        }
+        var declinedUpgrades = Math.Max(0, profile.DidntPurchasePacketUpgrade);
+        if (declinedUpgrades != profile.DidntPurchasePacketUpgrade)
+        {
+            profile.DidntPurchasePacketUpgrade = declinedUpgrades;
+            changed = true;
+        }
+        if (profile.StorePurchases == null)
+        {
+            profile.StorePurchases = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            changed = true;
+        }
+        else
+        {
+            var normalizedStore = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in profile.StorePurchases)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key))
+                {
+                    changed = true;
+                    continue;
+                }
+                var key = pair.Key.Trim().ToUpperInvariant();
+                if (!string.Equals(key, pair.Key, StringComparison.Ordinal))
+                    changed = true;
+                if (pair.Value <= 0)
+                {
+                    changed = true;
+                    continue;
+                }
+                if (normalizedStore.TryGetValue(key, out var existing) && existing != pair.Value)
+                {
+                    normalizedStore[key] = Math.Max(existing, pair.Value);
+                    changed = true;
+                }
+                else
+                {
+                    normalizedStore[key] = pair.Value;
+                }
+            }
+            if (normalizedStore.Count != profile.StorePurchases.Count ||
+                normalizedStore.Any(pair => !profile.StorePurchases.TryGetValue(pair.Key, out var raw) || raw != pair.Value))
+                changed = true;
+            profile.StorePurchases = normalizedStore;
+        }
+        // r67-almanac persistent seen sets. Null from legacy JSON -> empty list; trim + de-dupe
+        // case-insensitively. Nothing else in the profile (Coins/Unlocks/Purchases) is touched.
+        if (profile.SeenPlants == null) { profile.SeenPlants = new List<string>(); changed = true; }
+        if (profile.SeenZombies == null) { profile.SeenZombies = new List<string>(); changed = true; }
+        if (NormalizeTokenList(profile.SeenPlants)) changed = true;
+        if (NormalizeTokenList(profile.SeenZombies)) changed = true;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cleaned = new List<string>();
         foreach (var unlock in profile.Unlocks)

@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace PVZGodotZP.Data;
+
+/// <summary>r67-almanac: [SUBURBAN ALMANAC] unlock rule data (LawnApp.cpp:2390-2399:
+/// CanShowAlmanac = HasFinishedAdventure() || mLevel &gt;= 15; completing 2-4 sets mLevel=15).</summary>
+public sealed class AlmanacUnlockDef
+{
+    public int Level { get; set; } = 15;
+    public bool FinishedAdventureAlso { get; set; } = true;
+    public string Note { get; set; } = string.Empty;
+}
+
+/// <summary>Original AlmanacDialog.cpp coordinates for the 800x600 pages.</summary>
+public sealed class AlmanacLayoutDef
+{
+    public float PlantPositionX { get; set; } = 578f;
+    public float PlantPositionY { get; set; } = 140f;
+    public float ZombiePositionX { get; set; } = 559f;
+    public float ZombiePositionY { get; set; } = 175f;
+    public float IndexPlantPositionX { get; set; } = 167f;
+    public float IndexPlantPositionY { get; set; } = 255f;
+    public float IndexZombiePositionX { get; set; } = 535f;
+    public float IndexZombiePositionY { get; set; } = 215f;
+    public float GroundPlantX { get; set; } = 521f;
+    public float GroundPlantY { get; set; } = 107f;
+    public float GroundZombieX { get; set; } = 518f;
+    public float GroundZombieY { get; set; } = 110f;
+    public float PlantCardX { get; set; } = 459f;
+    public float PlantCardY { get; set; } = 86f;
+    public float ZombieCardX { get; set; } = 455f;
+    public float ZombieCardY { get; set; } = 78f;
+}
+
+/// <summary>Second reanim composited into a cached zombie thumbnail (flag pole / Zomboss driver).</summary>
+public sealed class AlmanacSecondaryZombieDef
+{
+    public string Reanim { get; set; } = string.Empty;
+    public string Anim { get; set; } = "anim_all";
+    public string LiveAnim { get; set; } = "anim_all";
+    /// <summary>Position passed to ReanimationInitializeType inside the 200x210 cached frame.</summary>
+    public float PosX { get; set; } = 40f;
+    public float PosY { get; set; } = 40f;
+    public bool DrawBehind { get; set; }
+}
+
+/// <summary>One of the 49 Suburban Almanac plants (original SeedType 0..48 order).</summary>
+public sealed class AlmanacPlantDef
+{
+    public int SeedIndex { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public string NameKey { get; set; } = string.Empty;
+    public string DescriptionKey { get; set; } = string.Empty;
+    public int Cost { get; set; }
+    public int RechargeTicks { get; set; }
+
+    /// <summary>Reanim definition stem (all 49, including dataOnly plants, are static display data).</summary>
+    public string Reanim { get; set; } = string.Empty;
+    /// <summary>ReanimatorCache::MakeCachedPlantFrame body clip (anim_idle; PotatoMine anim_armed).</summary>
+    public string CacheAnim { get; set; } = "anim_idle";
+    /// <summary>Extra cached layers (anim_head_idle*, anim_splitpea_idle) drawn after the body.</summary>
+    public List<string> ExtraAnims { get; set; } = new();
+    public float CacheAnimTime { get; set; }
+    public float CacheOriginX { get; set; } = 20f;
+    public float CacheOriginY { get; set; } = 20f;
+    public float CacheScaleX { get; set; } = 1f;
+    public float CacheScaleY { get; set; } = 1f;
+    public List<string> CacheHiddenTracks { get; set; } = new();
+
+    /// <summary>SeedPacket::DrawSeedPacket per-seed card layout (cards.json actorCardArt).</summary>
+    public float CardScaleX { get; set; } = 1f;
+    public float CardScaleY { get; set; } = 1f;
+    public float CardOffsetX { get; set; }
+    public float CardOffsetY { get; set; }
+
+    /// <summary>AlmanacDialog::SetupPlant tweaks added to the plant origin (TallNut/CobCannon/...).</summary>
+    public float LiveOffsetX { get; set; }
+    public float LiveOffsetY { get; set; }
+
+    /// <summary>AlmanacDialog::DrawPlants ground thumbnail: day|night|pool|nightPool|roof.</summary>
+    public string Ground { get; set; } = "day";
+    public bool Nocturnal { get; set; }
+    public bool HasHeadIdle { get; set; }
+    /// <summary>Original DrawPlants skips the cost/recharge lines for SEED_IMITATER.</summary>
+    public bool HideStats { get; set; }
+    /// <summary>Original GetSeedPosition/SEED_IMITATER special cell (20,23) drawn with Almanac_Imitater.png.</summary>
+    public bool UseImitaterCell { get; set; }
+}
+
+/// <summary>One of the 26 Suburban Almanac zombie windows (original ZombieType 0..25 order).</summary>
+public sealed class AlmanacZombieDef
+{
+    public int TypeIndex { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public string NameKey { get; set; } = string.Empty;
+    public string DescriptionKey { get; set; } = string.Empty;
+    public int StartingLevel { get; set; } = 1;
+    /// <summary>Board::IsZombieTypeSpawnedOnly: Backup Dancer, Bobsled Team, Imp.</summary>
+    public bool SpawnOnly { get; set; }
+
+    public string Reanim { get; set; } = string.Empty;
+    public string CacheAnim { get; set; } = "anim_idle";
+    /// <summary>ReanimationInitializeType position inside the 200x210 cached thumbnail frame.</summary>
+    public float CachePosX { get; set; } = 40f;
+    public float CachePosY { get; set; } = 40f;
+    public List<string> HiddenTracks { get; set; } = new();
+    public List<string> CacheHiddenTracks { get; set; } = new();
+    /// <summary>AlmanacDialog::DrawZombies window TranslateF delta (screen pixels).</summary>
+    public float ThumbDx { get; set; }
+    public float ThumbDy { get; set; }
+    /// <summary>AlmanacDialog::DrawZombies detail TranslateF delta.</summary>
+    public float LiveDx { get; set; }
+    public float LiveDy { get; set; }
+    public string Ground { get; set; } = "day";
+    public bool LiveShadow { get; set; } = true;
+    /// <summary>Yeti-family silhouette rules (ZombieHasSilhouette / CanSpawnYetis).</summary>
+    public bool SilhouetteOnly { get; set; }
+    public AlmanacSecondaryZombieDef? Secondary { get; set; }
+    /// <summary>AlmanacDialog::GetZombiePosition grid (x = col*85+22, y = row*80+86; Boss 2,5).</summary>
+    public int GridCol { get; set; }
+    public int GridRow { get; set; }
+    /// <summary>Original DrawZombies description rect top (372 for Zomboni, otherwise 377).</summary>
+    public float DescriptionY { get; set; } = 377f;
+}
+
+/// <summary>Embedded r67-almanac.json: layout/order/name keys/costs/recharges/reanim mapping for
+/// every Almanac entry. Loaded by the UI and by Core tests; no level or actor-id branches live
+/// in production code (all per-entry exceptions are explicit data fields).</summary>
+public sealed class AlmanacCatalog
+{
+    public const string ResourceName = "PVZGodotZP.Data.almanac.json";
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+    private static AlmanacCatalog? _embedded;
+    private Dictionary<int, AlmanacPlantDef>? _plantsBySeed;
+    private Dictionary<string, AlmanacPlantDef>? _plantsById;
+    private Dictionary<int, AlmanacZombieDef>? _zombiesByType;
+    private Dictionary<string, AlmanacZombieDef>? _zombiesById;
+
+    public int SchemaVersion { get; set; } = 1;
+    public string VersionProfile { get; set; } = string.Empty;
+    public string Source { get; set; } = string.Empty;
+    public AlmanacUnlockDef Unlock { get; set; } = new();
+    public string StarterSeedId { get; set; } = "PEASHOOTER";
+    public string IndexPlantId { get; set; } = "SUNFLOWER";
+    public int IndexZombieType { get; set; }
+    public AlmanacLayoutDef Layout { get; set; } = new();
+    public List<AlmanacPlantDef> Plants { get; set; } = new();
+    public List<AlmanacZombieDef> Zombies { get; set; } = new();
+
+    public static AlmanacCatalog Embedded => _embedded ??= LoadEmbedded();
+
+    public static AlmanacCatalog LoadEmbedded()
+    {
+        var assembly = typeof(AlmanacCatalog).Assembly;
+        using var stream = assembly.GetManifestResourceStream(ResourceName)
+                           ?? throw new InvalidDataException("embedded almanac catalog missing: " + ResourceName);
+        using var reader = new StreamReader(stream);
+        return Parse(reader.ReadToEnd());
+    }
+
+    public static AlmanacCatalog LoadFromFile(string path) => Parse(File.ReadAllText(path));
+
+    public static AlmanacCatalog Parse(string json)
+    {
+        var catalog = JsonSerializer.Deserialize<AlmanacCatalog>(json, Options)
+                      ?? throw new InvalidDataException("empty almanac catalog");
+        catalog.Validate();
+        return catalog;
+    }
+
+    public void Validate()
+    {
+        if (Plants.Count != 49)
+            throw new InvalidDataException($"almanac catalog must contain 49 plants, got {Plants.Count}");
+        if (Zombies.Count != 26)
+            throw new InvalidDataException($"almanac catalog must contain 26 zombies, got {Zombies.Count}");
+        for (var i = 0; i < Plants.Count; i++)
+        {
+            var p = Plants[i];
+            if (p.SeedIndex != i)
+                throw new InvalidDataException($"almanac plant order mismatch at {i}: seedIndex={p.SeedIndex}");
+            if (string.IsNullOrWhiteSpace(p.Reanim) || string.IsNullOrWhiteSpace(p.NameKey))
+                throw new InvalidDataException($"almanac plant {p.Id} is missing reanim/nameKey");
+        }
+        for (var i = 0; i < Zombies.Count; i++)
+        {
+            var z = Zombies[i];
+            if (z.TypeIndex != i)
+                throw new InvalidDataException($"almanac zombie order mismatch at {i}: typeIndex={z.TypeIndex}");
+            if (string.IsNullOrWhiteSpace(z.Reanim) || string.IsNullOrWhiteSpace(z.NameKey))
+                throw new InvalidDataException($"almanac zombie {z.Id} is missing reanim/nameKey");
+        }
+        _plantsBySeed = Plants.ToDictionary(p => p.SeedIndex);
+        _plantsById = Plants.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        _zombiesByType = Zombies.ToDictionary(z => z.TypeIndex);
+        _zombiesById = Zombies.GroupBy(z => z.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public AlmanacPlantDef? GetPlant(int seedIndex) =>
+        (_plantsBySeed ?? Plants.ToDictionary(p => p.SeedIndex)).TryGetValue(seedIndex, out var plant) ? plant : null;
+
+    public AlmanacPlantDef? FindPlant(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (_plantsById == null) Validate();
+        return _plantsById!.TryGetValue(id.Trim(), out var plant) ? plant : null;
+    }
+
+    public AlmanacZombieDef? GetZombie(int typeIndex) =>
+        (_zombiesByType ?? Zombies.ToDictionary(z => z.TypeIndex)).TryGetValue(typeIndex, out var zombie) ? zombie : null;
+
+    public AlmanacZombieDef? FindZombie(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (_zombiesById == null) Validate();
+        return _zombiesById!.TryGetValue(id.Trim(), out var zombie) ? zombie : null;
+    }
+}

@@ -781,6 +781,7 @@ public partial class AudioDirector : Node
         ["swing"] = Foley("swing"),
         ["bonk"] = Foley("bonk"),
         ["dirt_rise"] = Foley("dirt_rise"),
+        ["gravestone_rumble"] = Foley("gravestone_rumble"),
         ["bowlingimpact"] = Foley("bowlingimpact"),
         ["cherrybomb"] = Foley("cherrybomb"),
         ["drop"] = Foley("drop"),

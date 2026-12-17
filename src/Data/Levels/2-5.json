@@ -20,6 +20,7 @@
     ]
   },
   "startingSun": 0,
+  "coinDropEnabled": true,
   "skySunEnabled": false,
   "isMinigame": true,
   "minigameMode": "whack_a_zombie",
@@ -130,25 +131,13 @@
     "cameraX": 0
   },
   "intro": {
-    "durationTicks": 6550,
+    "durationTicks": 9050,
     "camera": {
       "easing": "easeInOut",
       "keyframes": [
         {
           "tick": 0,
-          "x": -220
-        },
-        {
-          "tick": 1500,
-          "x": -220
-        },
-        {
-          "tick": 3500,
-          "x": 380
-        },
-        {
-          "tick": 4500,
-          "x": 380
+          "x": 0
         },
         {
           "tick": 6000,
@@ -156,22 +145,14 @@
         }
       ]
     },
-    "houseLabel": {
-      "textKey": "PLAYERS_HOUSE",
-      "x": 385,
-      "y": 500,
-      "fadeOutTick": 2900,
-      "fadeDurationTicks": 800,
-      "scale": 0.85
-    },
     "music": {
-      "track": "chooseyourseeds",
+      "track": "crazy_dave",
       "fromStart": true,
-      "loopOffsetSeconds": 3.598844,
+      "loopOffsetSeconds": 0,
       "volumeDb": 0,
       "fadeInTicks": 0,
-      "fadeOutStartTick": 6550,
-      "fadeOutTicks": 150
+      "fadeOutStartTick": -1,
+      "fadeOutTicks": 0
     },
     "hugeWaveSound": "hugewave.ogg",
     "sirenSound": "siren.ogg"
@@ -205,5 +186,32 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "dave": {
+    "musicTrack": "crazy_dave",
+    "nonScrollingCutscene": true,
+    "variants": [
+      {
+        "id": "whack-any-round",
+        "startKey": 401,
+        "hooks": [
+          {
+            "key": 405,
+            "trigger": "enter",
+            "actions": [
+              "showBowlingLine"
+            ]
+          },
+          {
+            "key": 406,
+            "trigger": "enter",
+            "actions": [
+              "enableGraves"
+            ]
+          }
+        ]
+      }
+    ],
+    "upgradeOffers": []
   }
 }
