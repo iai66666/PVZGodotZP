@@ -8,8 +8,10 @@ namespace PVZGodotZP.Presentation.Actors;
 /// <summary>
 /// r66 money-coin presentation. Parent _Draw paints what Coin::Draw paints directly:
 ///   * Diamond: IMAGE_AWARDPICKUPGLOW at mPos+(-56,-66), then the Diamond reanim (child player).
-///   * Silver/Gold airborne or collected: COINGLOW centred at mPos+(-14,-12) and the static
-///     coin_silver_dollar/coin_gold_dollar face centred at mPos+(8,10), both scaled by mScale;
+///   * Silver/Gold airborne or collected: COINGLOW at mPos+(-14,-12) and the static
+///     coin_silver_dollar/coin_gold_dollar face at mPos+(8,10); r80: those two positions are
+///     the original PvzpDrawImageCenterScaledF/CelCenterScaledF top-left corners (scale==1
+///     draws at pos directly) and scaling is anchored at pos+size/2, both using mScale;
 ///     the reanim child is hidden exactly like Coin::Update's AttachmentOverrideColor(alpha 0).
 ///   * Silver/Gold grounded and not collected: only the spin reanim child (mPos+(9,9)).
 /// The child ReanimPlayer is driven on real time and frozen with the Pausable EntityRoot.
@@ -116,16 +118,24 @@ public partial class CoinSprite : Node2D
         if (!UsesDollarFace)
             return;
         // Coin::Draw silver/gold moving or collected: dollar face + COINGLOW behind it.
+        // PvzpDrawImageCenterScaledF(pos) uses pos as the unscaled top-left corner and scales
+        // around pos+size/2 (scale==1 is a direct DrawImageF at pos).
         var tint = new Color(1f, 1f, 1f, alpha);
         if (_coinGlow != null)
-            DrawCentered(_coinGlow, new Vector2(coin.X - 14f, coin.Y - 12f), scale, tint);
+            DrawPvzpCenterScaled(_coinGlow, new Vector2(coin.X - 14f, coin.Y - 12f), scale, tint);
         if (_dollar != null)
-            DrawCentered(_dollar, new Vector2(coin.X + 8f, coin.Y + 10f), scale, tint);
+            DrawPvzpCenterScaled(_dollar, new Vector2(coin.X + 8f, coin.Y + 10f), scale, tint);
     }
 
-    private void DrawCentered(Texture2D texture, Vector2 center, float scale, Color tint)
+    /// <summary>
+    /// Original PvzpDrawImageCenterScaledF / PvzpDrawImageCelCenterScaledF geometry: the
+    /// position is the top-left corner of the unscaled image, and scaling is anchored at
+    /// pos + size/2, so the destination rect is pos + size*(1-scale)/2 with size*scale.
+    /// </summary>
+    private void DrawPvzpCenterScaled(Texture2D texture, Vector2 pos, float scale, Color tint)
     {
-        var size = texture.GetSize() * scale;
-        DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false, tint);
+        var unscaled = texture.GetSize();
+        var dest = new Rect2(pos + unscaled * (1f - scale) * 0.5f, unscaled * scale);
+        DrawTextureRect(texture, dest, false, tint);
     }
 }

@@ -74,14 +74,16 @@ public partial class ReanimPlayer : Node2D
         "varying float local_y;",
         "uniform float clip_bottom = 100000.0;",
         "void vertex() { local_y = VERTEX.y; }",
-        "void fragment() { if (local_y > clip_bottom) { discard; } COLOR = texture(TEXTURE, UV) * COLOR; }");
+        // Godot 4 fragment COLOR already contains texture(TEXTURE, UV) * vertex color; assigning
+        // texture * COLOR again would square the texture (r79-colour regression). Keep the default.
+        "void fragment() { if (local_y > clip_bottom) { discard; } }");
     private static readonly string ClipAddShaderCode = string.Join("\n",
         "shader_type canvas_item;",
         "render_mode blend_add;",
         "varying float local_y;",
         "uniform float clip_bottom = 100000.0;",
         "void vertex() { local_y = VERTEX.y; }",
-        "void fragment() { if (local_y > clip_bottom) { discard; } COLOR = texture(TEXTURE, UV) * COLOR; }");
+        "void fragment() { if (local_y > clip_bottom) { discard; } }");
 
     /// <summary>Per-track StartBlend snapshot: ReanimatorTrackInstance::mBlendTransform/Counter/Time.</summary>
     private sealed class TrackBlendState

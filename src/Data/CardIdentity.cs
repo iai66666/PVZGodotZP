@@ -112,6 +112,10 @@ public sealed class CardIdentity
     /// <summary>Whether the runtime packet draws the Pico129 price. False for price-less cards.</summary>
     public bool ShowPrice { get; init; } = true;
 
+    /// <summary>Original IMAGE_SEEDS packet background cel: 0 Imitater, 1 upgrade, 2 normal day.
+    /// SeedPacket.cpp:308-316 / Plant::IsUpgrade 5125-5135; supplied per plant by plants.json.</summary>
+    public int PacketBackgroundCel { get; init; } = 2;
+
     /// <summary>Recharge time in 100 Hz ticks; 0 means no cooldown (conveyor / free cards).</summary>
     public int RechargeTicks { get; init; }
 

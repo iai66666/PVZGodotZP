@@ -433,6 +433,19 @@ public static class ActorSimulation
         if (died)
         {
             actor.BeginDeath(host);
+            // Zombie::PlayDeathAnim 8959-8962: DropShield(1U) for every still-attached shield
+            // after StopEating and before the death reanim. The data-driven Death contract is
+            // the project's PlayDeathAnim timeline; actors without it keep their legacy path.
+            // Immediate DieNoLoot (DoesntLeaveBody) returns before DropShield in the original.
+            if (actor.IsZombie && actor.HasOriginalDeathTimeline && !actor.ImmediateBodyRemoval &&
+                !actor.MowerSquashStarted)
+            {
+                var droppedShieldType = actor.DropShieldAtDeath();
+                // DropShield type NEWSPAPER always plays FOLEY_NEWSPAPER_RIP (GOTY 7586-7589)
+                // for flags=1, including a BypassShield lethal hit whose newspaper was intact.
+                if (droppedShieldType == ArmorFoley.ShieldNewspaper)
+                    host.PlayCue(ArmorFoley.NewspaperRipCue);
+            }
             // r66: TakeDamage tail: PlayDeathAnim(theDamageFlags); DropLoot(); (after the death
             // clip/StopEating rolls). Sticky prevents a second Rand(30000) when HeadThreshold won.
             if (actor.IsZombie)

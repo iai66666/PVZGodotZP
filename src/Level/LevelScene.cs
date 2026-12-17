@@ -157,6 +157,7 @@ public partial class LevelScene : Control
     private IActorSceneBridge _bridge = null!;
     private MenuFont? _fontSun;
     private MenuFont? _fontHint;
+    private MenuFont? _fontAdvice;
     private MenuFont? _fontSmall;
     private MenuFont? _fontHouse;
     private MenuFont? _fontPrice;
@@ -375,6 +376,9 @@ public partial class LevelScene : Control
         _fontSun = _assets.SunFont;
         _loc = _assets.Localization;
         _fontHint = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.HintFont;
+        // Dave tutorial Advice follows original MessageWidget::GetFont: EN HouseofTerror28,
+        // CN keeps the localized hint face (cn24b) already mapped by StartupLocalization.
+        _fontAdvice = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.AdviceFont ?? _assets.HintFont;
         _fontSmall = _loc.IsChinese ? _loc.SmallFont ?? _assets.SmallFont : _assets.SmallFont;
         _fontHouse = _loc.IsChinese ? _loc.HintFont ?? _assets.HouseFont : _assets.HouseFont;
         _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;
@@ -3072,9 +3076,14 @@ public partial class LevelScene : Control
         if (_runtime.SelectBattleCard(slot))
             return;
 
-        var card = _runtime.BattleCards[slot];
         _audio.PlaySfx("buzzer.ogg", -8f);
-        if (_runtime.Sun < card.Cost)
+        // r80 product rule: every failed packet pickup flashes the seed-bank sun number,
+        // including a cooldown-only failure (original only buzzed there) and 0-cost packets
+        // such as Puff-shroom. GetCardPickupResult keeps the original reason order
+        // (inactive -> cooldown -> not enough SpendableSun, which includes pending sun);
+        // all three reasons share the same 70-tick red/black counter flash.
+        var pickup = _runtime.GetCardPickupResult(slot);
+        if (pickup != CardPickupResult.Ok && pickup != CardPickupResult.Unavailable)
             _sunMoneyFlashUntilTick = _runtime.Tick + 70;
     }
 
@@ -4845,10 +4854,11 @@ public partial class LevelScene : Control
         if (_awardParticles == null || !_runtime.LevelAwardCollecting || !_awardParticles.RaysEnabled)
             return;
         // PARTICLE_SEED_PACKET_PICKUP is attached to the coin/packet. Coin::Draw offsets
-        // the texture by 0.5*(mWidth - mScale*mWidth), so a scaled packet grows around a
-        // fixed centre (x + 25, y + 35). The old 25*scale/35*scale centre drifted 25/35 px
-        // to the right/bottom at scale 2.
-        var center = LevelAwardPacketCenter(_runtime.LevelAwardX, _runtime.LevelAwardY);
+        // the texture around the coin's logical centre: Coin::Collect attaches the system at
+        // mPos + (mWidth/2, mHeight/2). Seed packets are 50x70 → coin+(25,35); COIN_SHOVEL is
+        // 80x80 → coin+(40,40). The radius is scale-independent and the value comes from data.
+        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+        var center = LevelAwardCollectCenter(_runtime.LevelAwardX, _runtime.LevelAwardY, reward);
         // Award.xml emitters 8/12 (flags=256 ADDITIVE): AwardGlow + AwardFlash1 are drawn
         // before the rays on this additive layer; non-additive AwardFlash2..4 (flags=0)
         // are drawn by DrawAward on the normal-blend packet layer.
@@ -4858,9 +4868,10 @@ public partial class LevelScene : Control
             _assets.Texture("AwardRays1.png"), _assets.Texture("AwardRays2.png"));
     }
 
-    /// <summary>Coin::Draw packet centre in board space (scale-independent).</summary>
-    private static Vector2 LevelAwardPacketCenter(float x, float y) =>
-        new(x + SeedPacketWidth * 0.5f, y + SeedPacketHeight * 0.5f);
+    /// <summary>Coin::Collect collect-flight Award.xml centre in board space (scale-independent):
+    /// coin + (mWidth/2, mHeight/2) from the reward data (seed 25,35; shovel 40,40; others unchanged).</summary>
+    internal static Vector2 LevelAwardCollectCenter(float x, float y, LevelRewardDefinition? reward) =>
+        new(x + (reward?.EffectiveDropCollectCenterX ?? 25f), y + (reward?.EffectiveDropCollectCenterY ?? 35f));
 
     /// <summary>PARTICLE_STARBURST: 50 star particles above the packet (order+1).</summary>
     private void DrawAwardStars(CanvasItem canvas)
@@ -5014,12 +5025,12 @@ public partial class LevelScene : Control
         var x = _runtime.LevelAwardX;
         var y = _runtime.LevelAwardY;
         var scale = _runtime.LevelAwardScale;
+        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
         // AwardFlash2..4 have particleFlags=0 (normal alpha blend, not additive) and
         // must stay below the packet / above the rays. AwardGlow.png is their image.
         if (_awardParticles != null && _runtime.LevelAwardCollecting)
             _awardParticles.DrawNormalFlashes(canvas, _runtime.Tick,
-                LevelAwardPacketCenter(x, y), _assets.Texture("AwardGlow.png"));
-        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+                LevelAwardCollectCenter(x, y, reward), _assets.Texture("AwardGlow.png"));
         // Coin::Draw: attachment particle systems are painted before the coin/drop image (same render layer).
         DrawLevelAwardPickupEffect(canvas, x, y, reward);
         if (reward is { EffectiveKind: not "seed" })
@@ -5330,7 +5341,7 @@ public partial class LevelScene : Control
                 // mSeedBank->mCutSceneDarken (255 -> 128 across the bank right-shift); battle
                 // switches to normal selected/cooldown/affordability styling.
                 var style = _runtime.Phase == LevelPhase.Battle
-                    ? SeedPacketLayout.ResolveStyle(true, _runtime.Sun, liveCost, selected,
+                    ? SeedPacketLayout.ResolveStyle(true, _runtime.SpendableSun, liveCost, selected,
                         card.Cooldown, card.Recharge, drawCost: true)
                     : new SeedPacketStyle(0f, _runtime.SeedBankCutsceneDarken, true);
                 _packetRenderer.Draw(canvas, card.SeedId, art.Position, 1f, style, _fontPrice);
@@ -5339,11 +5350,14 @@ public partial class LevelScene : Control
             if (_fontSun != null)
             {
                 var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
+                // Board::SeedBank::Draw shows std::max(mSunMoney,0); spending pending sun can
+                // briefly drive the bank negative while that collected sun is still in flight.
+                var sunText = Math.Max(sun, 0).ToString(CultureInfo.InvariantCulture);
                 // Source SeedBank::Draw: advance-center x=34 (bank-local), baseline y=78,
                 // centered alignment. ContinuumBold14's ink box is offset +5/-4.5 from
                 // that advance/baseline pair, so centering the measured ink box at
                 // (39,73.5) is the same glyph placement (pixel-verified vs EN/CN 1-1).
-                _fontSun.DrawCentered(canvas, sun.ToString(CultureInfo.InvariantCulture),
+                _fontSun.DrawCentered(canvas, sunText,
                     new Vector2(bankX + 39, 73.5f + bankOffset), 1.0f,
                     SunMoneyIsRed() ? new Color(1f, 0f, 0f) : Colors.Black);
             }
@@ -5554,7 +5568,7 @@ public partial class LevelScene : Control
         string warning;
         if (!card.FromConveyor && card.CooldownTicks > 0)
             warning = _loc.Text("WAITING_FOR_SEED", "Recharging...");
-        else if (!card.FromConveyor && _runtime.Sun < card.Cost)
+        else if (!card.FromConveyor && _runtime.SpendableSun < card.Cost)
             warning = _loc.Text("NOT_ENOUGH_SUN", "Not enough sun!");
         else
             warning = string.Empty;
@@ -7589,9 +7603,17 @@ public partial class LevelScene : Control
             _awardParticles != null && _awardEffectStarted &&
             _assets.Texture("Star40.png") != null && _assets.Texture("AwardRays_star.png") != null &&
             _assets.Texture("AwardRays1.png") != null && _assets.Texture("AwardRays2.png") != null);
-        Check("AwardRay system centre is the packet centre at every scale",
-            LevelAwardPacketCenter(100f, 200f) == new Vector2(125f, 235f) &&
-            LevelAwardPacketCenter(350f, 100f) == new Vector2(375f, 135f));
+        var r80NoteReward = new LevelRewardDefinition { Kind = "note" };
+        var r80TrophyReward = new LevelRewardDefinition { Kind = "trophy" };
+        Check("Award/Glow/Flash system centre is the collect logical centre: seed/note/trophy coin+(25,35), shovel coin+(40,40)",
+            LevelAwardCollectCenter(100f, 200f, r24SeedReward) == new Vector2(125f, 235f) &&
+            LevelAwardCollectCenter(350f, 100f, r24SeedReward) == new Vector2(375f, 135f) &&
+            LevelAwardCollectCenter(100f, 200f, r24ShovelReward) == new Vector2(140f, 240f) &&
+            LevelAwardCollectCenter(100f, 200f, r80NoteReward) == new Vector2(125f, 235f) &&
+            LevelAwardCollectCenter(100f, 200f, r80TrophyReward) == new Vector2(125f, 235f) &&
+            LevelAwardCollectCenter(100f, 200f, null) == new Vector2(125f, 235f) &&
+            r24ShovelReward.EffectiveDropCollectCenterX == 40f && r24ShovelReward.EffectiveDropCollectCenterY == 40f &&
+            r24SeedReward.EffectiveDropCollectCenterX == 25f && r24SeedReward.EffectiveDropCollectCenterY == 35f);
         // ---- r7 mower: CURVE_BOUNCE_SLOW_MIDDLE -> squash -> recovered speed ----
         RebuildActorsAndRuntime();
         _runtime.SeekTo(_runtime.BattleStartTick + 10);

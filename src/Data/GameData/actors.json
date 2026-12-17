@@ -5242,8 +5242,8 @@
         "paperWalkNoPaper": "anim_walk_nopaper",
         "paperEatNoPaper": "anim_eat_nopaper",
         "paperMadHeadTrack": "anim_head1",
-        "paperMadHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
-        "paperMadHeadImageFile": "reanim/Zombie_paper_madhead.png"
+      "paperMadHeadImageSymbol": "IMAGE_REANIM_ZOMBIE_PAPER_MADHEAD",
+      "paperMadHeadImageFile": "reanim/Zombie_paper_madhead.png"
       },
       "attachment": null,
       "appearance": {
@@ -5255,6 +5255,111 @@
           "Zombie_mustache"
         ],
         "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_paper_leftarm_lower",
+        "armHideTracks": [
+          "Zombie_paper_hands",
+          "Zombie_paper_leftarm_lower"
+        ],
+        "armUpperTrack": "Zombie_paper_leftarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_PAPER_LEFTARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "reanim/Zombie_paper_leftarm_lower.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "PARTICLE_ZOMBIE_ARM (particles/ZombieArm.xml.compiled) after OverrideImage(IMAGE_REANIM_ZOMBIE_PAPER_LEFTARM_LOWER) at SetupReanimForLostArm 3847-3848. Emitter track values are the same ZombieArm definition as ordinary: systemDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6. Image override reanim/Zombie_paper_leftarm_lower.png."
+        },
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "particleDurationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "PARTICLE_ZOMBIE_NEWSPAPER_HEAD (particles/ZombieNewspaperHead.xml.compiled, selected at DropHead 3562-3564): emitter 0 Head = IMAGE_ZOMBIEHEAD particles/ZombieHead.png, particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, systemAlpha 1->0 at t=0.95..1, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4."
+        },
+        "headParticleExtras": [
+          {
+            "image": "reanim/Zombie_paper_glasses.png",
+            "durationTicks": 180,
+            "particleDurationTicks": 180,
+            "gravityPerTick": 0.17,
+            "groundOffsetY": 90,
+            "launchSpeed": 5.0,
+            "launchAngleMin": 150,
+            "launchAngleMax": 170,
+            "spinSpeedMin": -1720,
+            "spinSpeedMax": 1720,
+            "spinSpeedStopAt": 0.4,
+            "scale": 0.8,
+            "alphaHoldUntil": 0.95,
+            "collisionReflect": 0.3,
+            "collisionReflectFadeStart": 0.4,
+            "collisionReflectStopAt": 0.5,
+            "collisionSpinMin": -300,
+            "collisionSpinMax": -350,
+            "collisionSpinStopAt": 0.4,
+            "evidence": "Second emitter of PARTICLE_ZOMBIE_NEWSPAPER_HEAD (ZombieNewspaperHead.json.compiled emitter 1 Glasses): IMAGE_REANIM_ZOMBIE_PAPER_GLASSES reanim/Zombie_paper_glasses.png, particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 500*0.01, angle 150..170, spinSpeed -1720..1720 ->0 at t=0.4, scale 0.8, systemAlpha 1->0 at t=0.95..1, collisionReflect 0.3->0 by t=0.5, collisionSpin -300..-350 ->0 at t=0.4."
+          }
+        ],
+        "evidence": "Zombie::UpdateDamageStates 3911-3937 + DropArm 3885-3909 + DropHead 3514-3699: body health < 180 (2*270/3) and > 0 drops the arm unless mShieldType is DOOR/NEWSPAPER or mZombiePhase is NEWSPAPER_READING; < 90 (270/3) drops the head. SetupReanimForLostArm 3709-3712 hides Zombie_paper_hands + Zombie_paper_leftarm_lower; 3750-3752 overrides Zombie_paper_leftarm_upper = IMAGE_REANIM_ZOMBIE_PAPER_LEFTARM_UPPER2 and uses Zombie_paper_leftarm_lower for the particle origin; 3847-3848 overrides the arm particle image. SetupReanimForLostHead hides anim_head/anim_hair/anim_tongue (covers anim_head_glasses/anim_hairpiece in Zombie_paper.json); DropHead 3562-3564 selects PARTICLE_ZOMBIE_NEWSPAPER_HEAD."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 36,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.63,
+        "alternativeFallingSoundTime": 0.63,
+        "superLongFallingSoundTime": 0.63,
+        "evidence": "Zombie::PlayDeathAnim 8907-9036 + UpdateDeath 9076-9290: default rate RandRangeFloat(24,30) at 9013; Rand(100) always consumed at 9017 and > 50 with TrackExists(anim_death2) selects anim_death2 at 9029. Zombie_paper.json (battle_all reanim) has anim_death start 96 end 131 frame_count 36 only; anim_death2/anim_superlongdeath/anim_waterdeath are absent, so Z_06 always plays anim_death at the rolled 24..30 fps while still consuming the Rand(100) draw. UpdateDeath newspaper aFallTime=0.63 at 9150-9152. Clip complete mLoopCount>0 -> mZombieFade=100 at 9287-9290; Update 4387-4393 decrements each tick and DieNoLoot at 0; Draw alpha=clamp(255*fade/10) at 5139-5145/5675-5682."
       },
       "components": [
         {

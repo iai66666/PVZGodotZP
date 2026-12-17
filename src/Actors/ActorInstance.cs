@@ -176,7 +176,7 @@ public sealed partial class ActorInstance
     public void MarkLootDropped() => DroppedLoot = true;
 
     // Original critical damage state (Zombie::UpdateDamageStates @0x52A470). These
-    // fields are only used when Definition.DamageStates is present (currently Z_01).
+    // fields are only used when Definition.DamageStates is present (Z_01..Z_06).
     public bool ArmDropped { get; private set; }
     public bool HeadDropped { get; private set; }
     public bool ArmDropPending { get; private set; }
@@ -210,7 +210,7 @@ public sealed partial class ActorInstance
         Definition.Reanim?.Companion?.Drop is not null && (_flagDropTriggered || MowerSquashStarted);
 
     // Original death timeline (Zombie::PlayDeathAnim @0x533240 / UpdateDeath). These
-    // fields are only active when Definition.Death is present (currently Z_01).
+    // fields are only active when Definition.Death is present (Z_01..Z_06).
     public bool DeathStarted { get; private set; }
     public string DeathAnimation { get; private set; } = string.Empty;
     public float DeathRateFps { get; private set; }
@@ -686,7 +686,17 @@ public sealed partial class ActorInstance
         if (Definition.DamageStates is { } damageStates && !mowerKill)
         {
             var suppressDropParticles = flags.HasFlag(DamageFlags.DoesntLeaveBody);
-            if (!ArmDropped && BodyHealth > 0 &&
+            // Zombie::DropArm guards: mShieldType DOOR/NEWSPAPER returns while the shield
+            // is attached, and PHASE_NEWSPAPER_READING returns even after a BypassShield hit.
+            // Both are evaluated AFTER the shield arithmetic above: a hit that breaks the
+            // newspaper clears ShieldType and enters DropShield's MADDENING phase, so the
+            // same hit may drop the arm when the remaining body health is in (0, 2/3 max).
+            // The component's State is advanced on the next PreTick, so the reading gate
+            // also requires the newspaper shield to still be present after this hit.
+            var newspaperStillReading = Definition.Newspaper is not null &&
+                                        State == NewspaperComponent.StateReading && ShieldHealth > 0;
+            var armBlockedByShield = ArmorFoley.BlocksArmDrop(ShieldType);
+            if (!ArmDropped && !armBlockedByShield && !newspaperStillReading && BodyHealth > 0 &&
                 BodyHealth < (BodyMaxHealth * damageStates.ArmNumerator) / damageStates.ArmDenominator)
             {
                 ArmDropped = true;
@@ -864,6 +874,23 @@ public sealed partial class ActorInstance
         return absorbed;
     }
 
+    /// <summary>
+    /// Zombie::PlayDeathAnim (GOTY 8959-8962) calls DropShield(1U) for every still-attached
+    /// shield before the death clip starts. The original DropShield branch already owns
+    /// StopEating, the detach tracks and the drop particle; this state transition is the
+    /// remaining mShieldType = NONE / mShieldHealth = 0 tail shared by all shield classes
+    /// (DetachShield 8846-8887). Returns the pre-drop shield type for the caller's cue routing.
+    /// </summary>
+    public int DropShieldAtDeath()
+    {
+        var shieldType = ShieldType;
+        if (shieldType == 0)
+            return 0;
+        ShieldHealth = 0;
+        ShieldType = 0;
+        return shieldType;
+    }
+
     public bool ConsumeArmDropPending()
     {
         if (!ArmDropPending)
@@ -910,8 +937,12 @@ public sealed partial class ActorInstance
 
         DeathStarted = true;
         DeathRateFps = death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
+        // Zombie::PlayDeathAnim 9017 always consumes Rand(100) before checking whether
+        // anim_death2 exists (9029). Zombie_paper has only anim_death (36 frames), so its
+        // roll is still drawn but never selects an alternative clip.
+        var deathAnimHit = host.Rng.NextBelow(100);
         var useAlternative = !string.IsNullOrWhiteSpace(death.AlternativeAnimation) &&
-                             host.Rng.NextBelow(100) > death.AlternativeThreshold;
+                             deathAnimHit > death.AlternativeThreshold;
         DeathAnimation = useAlternative ? death.AlternativeAnimation : death.Animation;
         var frames = death.FramesFor(DeathAnimation);
         DeathAnimationTicks = Math.Max(1, (int)MathF.Ceiling(frames / MathF.Max(1f, DeathRateFps) * 100f));

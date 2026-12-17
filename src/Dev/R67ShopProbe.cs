@@ -230,14 +230,17 @@ public partial class R67ShopProbe : Node
     private async Task<StoreScreenOverlay?> ClickStoreButton(SelectorMenuScreen menu)
     {
         var button = Field<MenuButton>(menu, "_storeButton");
-        Check("visible StoreButton node is the original 130x89 art at (405,484)",
+        // r80: the button is tracked every frame from BG_Right +(334,441). At the idle rest
+        // pose BG_Right=(71,41), so the original 130x89 art sits at (405,482), not the old fixed 484.
+        Check("visible StoreButton node is the original 130x89 art at BG_Right+(334,441) = rest (405,482)",
             button != null && GodotObject.IsInstanceValid(button) && button.Visible &&
-            button.Position == new Vector2(405f, 484f) && button.Size == new Vector2(130f, 89f) &&
+            button.Position == new Vector2(405f, 482f) && button.Size == new Vector2(130f, 89f) &&
+            button.MouseFilter == Control.MouseFilterEnum.Stop &&
             button.Normal != null && button.Normal.GetWidth() == 130 && button.Normal.GetHeight() == 89,
             button == null ? "button=null" : $"pos={button.Position} size={button.Size} normal={button.Normal?.GetWidth()}x{button.Normal?.GetHeight()}");
         if (button == null)
             return null;
-        await Click(new Vector2(405f + 65f, 484f + 44f));
+        await Click(button.GlobalPosition + button.Size * 0.5f);
         var opened = await WaitUntil(() => OverlayOf(menu) != null && GodotObject.IsInstanceValid(OverlayOf(menu)), 3);
         Check("real mouse click on main-menu Store opens StoreScreenOverlay", opened, $"phase={PhaseOf(menu)}");
         var overlay = OverlayOf(menu);
@@ -337,14 +340,21 @@ public partial class R67ShopProbe : Node
             p => { p.Unlocks.Add("SUNFLOWER"); p.Unlocks.Add("WALLNUT"); });
         var menu = await LoadMenu(path);
         var button = Field<MenuButton>(menu, "_storeButton");
-        Check("Level 24 (before completing 3-4): Store button is not created / hidden", button == null,
-            button == null ? "hidden" : "button exists");
+        // r80: _Ready creates the entry even for locked profiles, with Visible=false and
+        // MouseFilter Ignore during Opening; at idle rest it stays hidden at (405,482).
+        Check("Level 24 (before completing 3-4): StoreButton exists hidden at tracked rest (405,482), 130x89",
+            button != null && GodotObject.IsInstanceValid(button) && !button.Visible &&
+            button.Position == new Vector2(405f, 482f) && button.Size == new Vector2(130f, 89f) &&
+            menu.StoreButton == button && !menu.IsStoreButtonVisible && !menu.IsStoreUnlocked,
+            button == null ? "button=null" : $"visible={button.Visible} pos={button.Position} size={button.Size} filter={button.MouseFilter} unlocked={menu.IsStoreUnlocked}");
         await Shot("r67_menu_locked_en");
         // The shop hit point must not open anything before unlock (and must not break the selector).
-        await Click(new Vector2(405f + 65f, 484f + 44f));
+        var lockedCenter = button == null ? new Vector2(470f, 526.5f) : button.GlobalPosition + button.Size * 0.5f;
+        await Click(lockedCenter);
         await WaitSeconds(0.3);
-        Check("locked main menu click at (470,528) opens no store and stays Idle",
-            OverlayOf(menu) == null && PhaseOf(menu) == "Idle", $"phase={PhaseOf(menu)}");
+        Check($"locked main menu click at hidden Store center ({lockedCenter.X:F1},{lockedCenter.Y:F1}) opens no store and stays Idle",
+            OverlayOf(menu) == null && PhaseOf(menu) == "Idle" && button != null && !button.Visible && button.MouseFilter == Control.MouseFilterEnum.Stop,
+            $"phase={PhaseOf(menu)} button={(button == null ? "null" : button.Visible + "/" + button.MouseFilter)}");
         await FreeMenu();
     }
 

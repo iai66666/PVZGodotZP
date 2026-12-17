@@ -16,8 +16,16 @@ public static class SeedPacketLayout
 
     // seeds.png: 9 cels of 50x70; cel 2 is the normal day packet (green field, sun badge).
     public const int NormalDayPacketCel = 2;
+    public const int UpgradePacketCel = 1;
+    public const int ImitaterPacketCel = 0;
+    public const int SeedsCelCount = 9;
     public const int SeedsCelWidth = 50;
     public const int SeedsCelHeight = 70;
+
+    /// <summary>SeedPacket.cpp:308-316 packet background cel (IMAGE_SEEDS): Imitater 0,
+    /// Plant::IsUpgrade ? 1 : 2. The per-plant answer lives in plants.json's packetBackgroundCel</summary>
+    public static int PacketBackgroundCel(bool isImitater, bool isUpgrade) =>
+        isImitater ? ImitaterPacketCel : isUpgrade ? UpgradePacketCel : NormalDayPacketCel;
 
     // ReanimatorCache cached plant frame: 120x120, reanim origin at (20,20).
     public const int CachedFrameSize = 120;

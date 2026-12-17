@@ -79,6 +79,11 @@ public sealed partial class LevelRuntime
     private DaveVoicePicker? _daveVoicePicker;
     private string _daveVoiceFile = string.Empty;
     private int _daveVoiceSerial;
+    // r80: a new sentence restarts/blends the Dave body reanim even when the animation name
+    // stays the same. The clock counts 100 Hz Dave animation updates so the view steps StartBlend
+    // on the simulation tick, not on the render frame rate.
+    private int _daveDialogueClipSerial;
+    private int _daveAnimationClock;
     private DaveVoiceFamily? _daveVoiceFamily;
     private Mt19937? _daveRng;
     private int _daveBlinkCounter;
@@ -89,6 +94,7 @@ public sealed partial class LevelRuntime
     private int _daveAdviceRemaining;
     private int _daveAdviceTotal;
     private int _daveAdviceSerial;
+    private DaveAdviceBandStyle _daveAdviceBandStyle = DaveAdviceBandStyle.HintStay;
 
     // ---- tutorials ---------------------------------------------------------------------
     private DaveShovelTutorialDefinition? _daveShovel;
@@ -125,6 +131,8 @@ public sealed partial class LevelRuntime
     public bool DaveSpeechAnimation => _daveSpeech;
     public string DaveVoiceFile => _daveVoiceFile;
     public int DaveVoiceSerial => _daveVoiceSerial;
+    public int DaveDialogueClipSerial => _daveDialogueClipSerial;
+    public int DaveAnimationClock => _daveAnimationClock;
     public DaveVoiceFamily? DaveVoiceFamily => _daveVoiceFamily;
     public bool DaveBlinkActive => _daveBlinkTicks >= 0;
     public int DaveBlinkTicks => _daveBlinkTicks;
@@ -136,6 +144,8 @@ public sealed partial class LevelRuntime
     public int DaveAdviceRemainingTicks => Math.Max(0, _daveAdviceRemaining);
     public int DaveAdviceTotalTicks => _daveAdviceTotal;
     public int DaveAdviceSerial => _daveAdviceSerial;
+    /// <summary>Original MessageStyle geometry for the active advice key (set at DaveShowAdvice).</summary>
+    public DaveAdviceBandStyle DaveAdviceBandStyle => _daveAdviceBandStyle;
     public bool DaveOfferPending => _daveOfferPending;
     public DaveUpgradeOfferDefinition? DavePendingOffer => _daveOfferPending ? _daveOffer : null;
     public int DaveOfferSerial => _daveOfferSerial;
@@ -250,6 +260,7 @@ public sealed partial class LevelRuntime
         _daveAdviceKey = string.Empty;
         _daveAdviceRemaining = 0;
         _daveAdviceTotal = 0;
+        _daveAdviceBandStyle = DaveAdviceBandStyle.HintStay;
         _daveOffer = null;
         _daveOfferPending = false;
         _daveBlinkTicks = -1;
@@ -257,6 +268,8 @@ public sealed partial class LevelRuntime
         _daveMoreSunAdvice5Shown = false;
         _daveVoiceFile = string.Empty;
         _daveVoiceFamily = null;
+        _daveDialogueClipSerial = 0;
+        _daveAnimationClock = 0;
         _daveInitialBinding = null;
         _daveResumeBindingError = string.Empty;
         if (resumeBinding != null)
@@ -550,6 +563,7 @@ public sealed partial class LevelRuntime
     {
         if (_davePhase == DavePhase.Off)
             return;
+        _daveAnimationClock++;
         _daveAnimTicks++;
         var frames = DaveAnimFrameCount(_daveAnim);
         if (!_daveAnimLoop && frames > 1 && _daveAnimTicks * 0.01f * _daveAnimRateFps >= frames)
@@ -647,16 +661,28 @@ public sealed partial class LevelRuntime
         _daveStyle = DaveRules.Classify(_daveMessageRaw, Assets.Localization.IsChinese);
         _daveVoiceFile = string.Empty;
         _daveVoiceFamily = null;
-        _daveVoiceSerial++;
         if (_daveStyle.Voice is { } family && _daveVoicePicker != null)
         {
             _daveVoiceFamily = family;
             _daveVoiceFile = _daveVoicePicker.Pick(family);
+            // {NO_SOUND} has no voice; leaving the serial untouched also avoids stopping/replaying
+            // the previous voice (LawnApp::CrazyDaveTalkMessage only restarts sound when doSound).
+            _daveVoiceSerial++;
         }
-        var handing = _daveStyle.HandProp.Length > 0;
-        _davePhase = handing ? DavePhase.HandingTalking : DavePhase.Talking;
-        DaveStartClip(_daveStyle.Animation, loop: false, rateFps: 12f, speech: true);
-        GD.Print($"LEVEL dave msg={index} anim={_daveStyle.Animation} voice={_daveVoiceFile} " +
+        // LawnApp.cpp:2589: while already TALKING, a {NO_SOUND} line keeps the current clip
+        // (no restart, no StartBlend, cursor continues); HANDING_TALKING is not exempt.
+        var wasTalking = _davePhase == DavePhase.Talking;
+        var restartAnimation = !(_daveStyle.NoSound && wasTalking);
+        if (restartAnimation)
+        {
+            var handing = _daveStyle.HandProp.Length > 0;
+            _davePhase = handing ? DavePhase.HandingTalking : DavePhase.Talking;
+            // HANDING / SHOW_WALLNUT / SHOW_HAMMER all use anim_talk_handing with REANIM_LOOP.
+            var loop = string.Equals(_daveStyle.Animation, "anim_talk_handing", StringComparison.Ordinal);
+            DaveStartClip(_daveStyle.Animation, loop, rateFps: 12f, speech: true);
+            _daveDialogueClipSerial++;
+        }
+        GD.Print($"LEVEL dave msg={index} anim={_daveAnim} restart={restartAnimation} loop={_daveAnimLoop} voice={_daveVoiceFile} " +
                  $"hand={_daveStyle.HandProp} mouth={DaveRules.MouthSymbol(_daveMessageRaw)} rawLen={_daveMessageRaw.Length}");
         ExecuteDaveHooks(index, "enter");
         return true;
@@ -736,12 +762,39 @@ public sealed partial class LevelRuntime
         _daveBlinkTicks = -1;
         _davePhase = DavePhase.Leaving;
         DaveStartClip("anim_leave", loop: false, rateFps: 24f, speech: false);
-        if (musicFade && Definition.ReadySetPlant is not { Enabled: true })
+        if (musicFade && ChooseSeedsOnCurrentLevel())
+        {
+            // CutScene.cpp:1560-1562: MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS).
+            if (!ResumeAudioSilent &&
+                !string.Equals(Audio.LastMusicTrack, "chooseyourseeds", StringComparison.OrdinalIgnoreCase))
+            {
+                var music = Definition.Intro?.Music;
+                var defaults = new LevelPreviewMusicDefinition();
+                var loopOffset = music?.LoopOffsetSeconds ?? defaults.LoopOffsetSeconds;
+                var volumeDb = (float)(music?.VolumeDb ?? defaults.VolumeDb);
+                var fadeSeconds = (music?.FadeInTicks ?? defaults.FadeInTicks) / 1000f;
+                var ready = Definition.ReadySetPlant is { Enabled: true } readySet ? readySet : null;
+                Audio.PlayPreviewMusic("chooseyourseeds", loopOffset, volumeDb, fadeSeconds, 0.0,
+                    holdStopUntilReady: ready != null, readyCue: ready?.Cue ?? string.Empty);
+                GD.Print($"LEVEL dave choose seeds music track=chooseyourseeds loopOffset={loopOffset:F6} tick={TimelineTick}");
+            }
+        }
+        else if (musicFade && Definition.Dave is { NonScrollingCutscene: true })
         {
             Audio.StopMusic(0.05f);
             GD.Print($"LEVEL dave non-scrolling intro music fadeout=50ms tick={TimelineTick}");
         }
         GD.Print($"LEVEL dave leave tick={TimelineTick}");
+    }
+
+    /// <summary>Original Board::ChooseSeedsOnCurrentLevel (Board.cpp:1639-1655), data/profile driven.
+    /// Whack-a-Zombie has no chooser seed bank; conveyor levels have no chooser; otherwise the
+    /// first run auto-fills through level 7 and later/replay runs choose seeds.</summary>
+    public bool ChooseSeedsOnCurrentLevel()
+    {
+        if (WhackAZombieActive || IsConveyorActive)
+            return false;
+        return _daveAdventureFinished || Definition.Index > SeedChooserPolicy.FirstTimeAutoMaxLevel;
     }
 
     /// <summary>Player click / Space / Return: AdvanceCrazyDaveDialog(false).</summary>
@@ -792,11 +845,11 @@ public sealed partial class LevelRuntime
         if (shovel != null)
         {
             if (state == shovel.PickupState)
-                DaveShowAdvice(shovel.PickupAdviceKey, 10000);
+                DaveShowAdvice(shovel.PickupAdviceKey, 10000, DaveAdviceBandStyle.HintStay);
             else if (state == shovel.DigState)
-                DaveShowAdvice(shovel.DigAdviceKey, 10000);
+                DaveShowAdvice(shovel.DigAdviceKey, 10000, DaveAdviceBandStyle.HintStay);
             else if (state == shovel.KeepDiggingState)
-                DaveShowAdvice(shovel.KeepDiggingAdviceKey, 10000);
+                DaveShowAdvice(shovel.KeepDiggingAdviceKey, 10000, DaveAdviceBandStyle.HintStay);
             else if (state == shovel.CompletedState)
             {
                 DaveClearAdvice();
@@ -828,11 +881,12 @@ public sealed partial class LevelRuntime
         GD.Print($"LEVEL tutorial state={state} tick={TimelineTick} advice={_daveAdviceKey}");
     }
 
-    private void DaveShowAdvice(string key, int durationTicks)
+    private void DaveShowAdvice(string key, int durationTicks, DaveAdviceBandStyle style)
     {
         _daveAdviceKey = key;
         _daveAdviceRemaining = durationTicks;
         _daveAdviceTotal = durationTicks;
+        _daveAdviceBandStyle = style;
         _daveAdviceSerial++;
         GD.Print($"LEVEL tutorial advice key={key} duration={durationTicks} tick={TimelineTick}");
     }
@@ -844,6 +898,7 @@ public sealed partial class LevelRuntime
         _daveAdviceKey = string.Empty;
         _daveAdviceRemaining = 0;
         _daveAdviceTotal = 0;
+        _daveAdviceBandStyle = DaveAdviceBandStyle.HintStay;
         _daveAdviceSerial++;
         GD.Print($"LEVEL tutorial advice cleared tick={TimelineTick}");
     }
@@ -917,7 +972,8 @@ public sealed partial class LevelRuntime
             return false;
         if (card.FromConveyor)
             return true;
-        return card.CooldownTicks <= 0 && _battleSun >= card.Cost;
+        // r80: same CanTakeSunMoney input as SelectBattleCard (banked + pending sun).
+        return card.CooldownTicks <= 0 && SpendableSun >= card.Cost;
     }
 
     private void UpdateDaveMoreSunTutorial()
@@ -932,7 +988,7 @@ public sealed partial class LevelRuntime
             if (_daveTutorialTimer == 0 && active && !_daveMoreSunAdvice5Shown)
             {
                 _daveMoreSunAdvice5Shown = true;
-                DaveShowAdvice(cfg.FinishedAdviceKey, 500); // MESSAGE_STYLE_TUTORIAL_LATER
+                DaveShowAdvice(cfg.FinishedAdviceKey, 500, DaveAdviceBandStyle.TutorialLater); // MESSAGE_STYLE_TUTORIAL_LATER
                 _daveTutorialTimer = -1;
             }
         }
@@ -951,7 +1007,7 @@ public sealed partial class LevelRuntime
             _daveMoreSunArrowTicks = 0;
             _daveTutorialTimer = cfg.TimerTicks;
             _daveTutorialState = 9;
-            DaveShowAdvice(cfg.StartAdviceKey, 10000); // MESSAGE_STYLE_TUTORIAL_LATER_STAY
+            DaveShowAdvice(cfg.StartAdviceKey, 10000, DaveAdviceBandStyle.TutorialLater); // MESSAGE_STYLE_TUTORIAL_LATER_STAY
             GD.Print($"LEVEL moresun trigger wave={_waveIndex} tick={BattleTick} sun={_battleSun} " +
                      $"sunflowers={DaveCountPlants(cfg.SeedId)} timer={cfg.TimerTicks}");
             return;
@@ -996,7 +1052,7 @@ public sealed partial class LevelRuntime
             if (!_daveMoreSunAdvice5Shown)
             {
                 _daveMoreSunAdvice5Shown = true;
-                DaveShowAdvice(cfg.FinishedAdviceKey, 500);
+                DaveShowAdvice(cfg.FinishedAdviceKey, 500, DaveAdviceBandStyle.TutorialLater);
             }
             GD.Print($"LEVEL moresun COMPLETED sunflowers={DaveCountPlants(cfg.SeedId)}");
         }
@@ -1196,7 +1252,7 @@ public sealed partial class LevelRuntime
                 return false;
             _daveTutorialState = state;
             if (state == 9)
-                DaveShowAdvice(_daveMoreSun.StartAdviceKey, 10000);
+                DaveShowAdvice(_daveMoreSun.StartAdviceKey, 10000, DaveAdviceBandStyle.TutorialLater);
             return true;
         }
         return false;

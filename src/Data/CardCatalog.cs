@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Data;
 
@@ -231,6 +232,8 @@ public sealed class CardCatalog
                 continue;
             if (!seen.Add(id))
                 throw new InvalidDataException($"duplicate plant card id '{id}' in plants table");
+            if (plant.PacketBackgroundCel < 0 || plant.PacketBackgroundCel >= SeedPacketLayout.SeedsCelCount)
+                throw new InvalidDataException($"plants.json '{id}': packetBackgroundCel must be a valid seeds.png cel");
             actorArt.TryGetValue(id, out var art);
             list.Add(new CardIdentity
             {
@@ -241,6 +244,7 @@ public sealed class CardCatalog
                 FallbackTooltip = string.Empty,
                 Cost = plant.Cost,
                 ShowPrice = true,
+                PacketBackgroundCel = plant.PacketBackgroundCel,
                 RechargeTicks = Math.Max(0, plant.RechargeTicks),
                 IsPlant = true,
                 SeedIndex = plant.SeedIndex,
@@ -369,6 +373,7 @@ public sealed class CardCatalog
             FallbackTooltip = raw.FallbackTooltip,
             Cost = raw.Cost,
             ShowPrice = raw.ShowPrice,
+            PacketBackgroundCel = raw.PacketBackgroundCel,
             RechargeTicks = raw.RechargeTicks,
             IsPlant = raw.IsPlant,
             SeedIndex = raw.SeedIndex,

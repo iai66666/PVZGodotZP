@@ -589,6 +589,12 @@ public sealed class LevelRewardDefinition
     /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel=-20 = mHeight 80/2−60；note=-34 = mHeight 52/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
     public float? DropPickupOffsetY { get; set; }
 
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 X 偏移（原版 Coin::Collect 用 mWidth/2,mHeight/2）；null = shovel 40（COIN_SHOVEL mWidth=80），其余 25（保持原种子包中心，其它奖励卡种不动）。</summary>
+    public float? DropCollectCenterX { get; set; }
+
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 Y 偏移；null = shovel 40（COIN_SHOVEL mHeight=80），其余 35。</summary>
+    public float? DropCollectCenterY { get; set; }
+
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
     public string? Fade { get; set; }
 
@@ -665,6 +671,11 @@ public sealed class LevelRewardDefinition
     }
     [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, _ => EffectiveDropOffsetX });
     [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, _ => EffectiveDropOffsetY - 60f });
+    // Coin::Collect: AddPvzpParticle(mPosX+mWidth/2, mPosY+mHeight/2, ..., PARTICLE_SEED_PACKET_PICKUP).
+    // The collect-flight Award.xml system uses the coin's logical size: COIN_SHOVEL is 80x80 →
+    // coin+(40,40). Seed packets and the other unchanged reward kinds keep coin+(25,35).
+    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind == "shovel" ? 40f : 25f);
+    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind == "shovel" ? 40f : 35f);
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";

@@ -1749,7 +1749,18 @@ public sealed partial class ZombieActor : Actor
         // DropHead(flags) hides the head tracks first and skips the particle (and DropFlag)
         // when flags&0x10. Keep that separately from the persistent HeadDropped state.
         if (spawnParticle)
+        {
             SpawnLimbParticle(particle, damageStates.HeadTrack, new Vector2(11f, -75f), tickDriven: mowerDrop);
+            // Multi-emitter PARTICLE_ZOMBIE_NEWSPAPER_HEAD: the second (glasses) emitter
+            // starts from the same anim_head1 track origin as the head emitter. MowDown
+            // still uses its own single MowerSquash particle contract.
+            if (!mowerDrop)
+            {
+                for (var i = 0; i < damageStates.HeadParticleExtras.Count; i++)
+                    SpawnLimbParticle(damageStates.HeadParticleExtras[i], damageStates.HeadTrack,
+                        new Vector2(11f, -75f), nameSuffix: ":extra" + i);
+            }
+        }
     }
 
     /// <summary>
@@ -1805,7 +1816,7 @@ public sealed partial class ZombieActor : Actor
     }
 
     private void SpawnLimbParticle(LimbParticleDefinition? spec, string track, Vector2 fallback,
-        bool tickDriven = false, Vector2? worldOffset = null)
+        bool tickDriven = false, Vector2? worldOffset = null, string nameSuffix = "")
     {
         if (spec is null || Sprite is null)
             return;
@@ -1831,7 +1842,7 @@ public sealed partial class ZombieActor : Actor
 
         var node = new LimbParticleNode
         {
-            Name = $"LimbParticle_{track}",
+            Name = $"LimbParticle_{track}{nameSuffix}",
             ManualStep = !tickDriven,
         };
         node.Configure(texture, LimbParticleState.Spawn(spec, world.X, world.Y, _limbRng));

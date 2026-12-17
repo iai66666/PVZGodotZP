@@ -13,7 +13,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PEA"
+      "projectile": "PEA",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_02",
@@ -25,7 +26,8 @@
       "launchRateTicks": 2500,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_03",
@@ -37,7 +39,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_04",
@@ -49,7 +52,8 @@
       "launchRateTicks": 0,
       "health": 4000,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_05",
@@ -61,7 +65,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_06",
@@ -73,7 +78,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "SNOW_PEA"
+      "projectile": "SNOW_PEA",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_07",
@@ -85,7 +91,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_08",
@@ -97,7 +104,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PEA"
+      "projectile": "PEA",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_09",
@@ -110,7 +118,8 @@
       "health": 300,
       "damage": 20,
       "projectile": "PUFF",
-      "nocturnal": true
+      "nocturnal": true,
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_10",
@@ -122,7 +131,8 @@
       "launchRateTicks": 2500,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_11",
@@ -134,7 +144,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "FUME"
+      "projectile": "FUME",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_12",
@@ -146,7 +157,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_13",
@@ -158,7 +170,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_14",
@@ -170,7 +183,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PUFF"
+      "projectile": "PUFF",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_15",
@@ -182,7 +196,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_16",
@@ -194,7 +209,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_17",
@@ -206,7 +222,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_18",
@@ -218,7 +235,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_19",
@@ -230,7 +248,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PEA"
+      "projectile": "PEA",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_20",
@@ -242,7 +261,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_21",
@@ -254,7 +274,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_22",
@@ -266,7 +287,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_23",
@@ -278,7 +300,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_24",
@@ -290,7 +313,8 @@
       "launchRateTicks": 0,
       "health": 8000,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_25",
@@ -302,7 +326,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PUFF"
+      "projectile": "PUFF",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_26",
@@ -314,7 +339,8 @@
       "launchRateTicks": 2500,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_27",
@@ -326,7 +352,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "SPIKE"
+      "projectile": "SPIKE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_28",
@@ -338,7 +365,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_29",
@@ -350,7 +378,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PEA"
+      "projectile": "PEA",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_30",
@@ -362,7 +391,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "STAR"
+      "projectile": "STAR",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_31",
@@ -374,7 +404,8 @@
       "launchRateTicks": 0,
       "health": 4000,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_32",
@@ -386,7 +417,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_33",
@@ -398,7 +430,8 @@
       "launchRateTicks": 300,
       "health": 300,
       "damage": 40,
-      "projectile": "CABBAGE"
+      "projectile": "CABBAGE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_34",
@@ -410,7 +443,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_35",
@@ -422,7 +456,8 @@
       "launchRateTicks": 300,
       "health": 300,
       "damage": 20,
-      "projectile": "KERNEL"
+      "projectile": "KERNEL",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_36",
@@ -434,7 +469,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_37",
@@ -446,7 +482,8 @@
       "launchRateTicks": 0,
       "health": 400,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_38",
@@ -458,7 +495,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_39",
@@ -470,7 +508,8 @@
       "launchRateTicks": 2500,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_40",
@@ -482,7 +521,8 @@
       "launchRateTicks": 300,
       "health": 300,
       "damage": 80,
-      "projectile": "MELON"
+      "projectile": "MELON",
+      "packetBackgroundCel": 2
     },
     {
       "actorId": "P_41",
@@ -494,7 +534,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "PEA"
+      "projectile": "PEA",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_42",
@@ -506,7 +547,8 @@
       "launchRateTicks": 2500,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_43",
@@ -518,7 +560,8 @@
       "launchRateTicks": 200,
       "health": 300,
       "damage": 20,
-      "projectile": "FUME"
+      "projectile": "FUME",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_44",
@@ -530,7 +573,8 @@
       "launchRateTicks": 150,
       "health": 300,
       "damage": 20,
-      "projectile": "SPIKE"
+      "projectile": "SPIKE",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_45",
@@ -542,7 +586,8 @@
       "launchRateTicks": 300,
       "health": 300,
       "damage": 80,
-      "projectile": "WINTER_MELON"
+      "projectile": "WINTER_MELON",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_46",
@@ -554,7 +599,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_47",
@@ -566,7 +612,8 @@
       "launchRateTicks": 0,
       "health": 450,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_48",
@@ -578,7 +625,8 @@
       "launchRateTicks": 600,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 1
     },
     {
       "actorId": "P_49",
@@ -590,7 +638,8 @@
       "launchRateTicks": 0,
       "health": 300,
       "damage": 0,
-      "projectile": "NONE"
+      "projectile": "NONE",
+      "packetBackgroundCel": 0
     }
   ]
 }

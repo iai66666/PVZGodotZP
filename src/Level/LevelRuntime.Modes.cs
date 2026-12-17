@@ -241,7 +241,8 @@ public sealed partial class LevelRuntime
             var card = _host._battleCards[slot];
             if (!card.Active || card.CooldownTicks > 0 || !BowlingCards.Contains(card.CardId))
                 return false;
-            return _host._battleSun >= card.Cost;
+            // r80: generic paid-card gate uses Board::CanTakeSunMoney semantics (banked + flight).
+            return _host.SpendableSun >= card.Cost;
         }
 
         public bool TryUseCard(int slot, int gridX, int gridY)

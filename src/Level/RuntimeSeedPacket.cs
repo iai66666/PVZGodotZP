@@ -400,6 +400,8 @@ public sealed class RuntimeSeedPacketRenderer
 
         // 1. original packet cel: seeds.png cel 2 at <=1x, SeedPacket_Larger above 1x.
         var seeds = _assets.Texture(SeedsTextureName);
+        // Original aPacketBackground (SeedPacket.cpp:308-316): per-card cel, not a fixed cel 2.
+        var backgroundCel = Math.Clamp(identity.PacketBackgroundCel, 0, SeedPacketLayout.SeedsCelCount - 1);
         Texture2D? larger = null;
         if (scale > 1f)
             larger = _assets.Texture(LargerTextureName);
@@ -409,7 +411,7 @@ public sealed class RuntimeSeedPacketRenderer
         }
         else if (seeds != null)
         {
-            var src = new Rect2(SeedPacketLayout.NormalDayPacketCel * SeedPacketLayout.SeedsCelWidth, 0f,
+            var src = new Rect2(backgroundCel * SeedPacketLayout.SeedsCelWidth, 0f,
                 SeedPacketLayout.SeedsCelWidth, SeedPacketLayout.SeedsCelHeight);
             DrawTextureRegionClipped(canvas, seeds, new Rect2(x, y, w, h), src, tint, clipRect);
         }
@@ -499,7 +501,7 @@ public sealed class RuntimeSeedPacketRenderer
             }
             else if (seeds != null)
             {
-                var src = new Rect2(SeedPacketLayout.NormalDayPacketCel * SeedPacketLayout.SeedsCelWidth, 0f,
+                var src = new Rect2(backgroundCel * SeedPacketLayout.SeedsCelWidth, 0f,
                     SeedPacketLayout.SeedsCelWidth, darkHeight1x);
                 DrawTextureRegionClipped(canvas, seeds, new Rect2(x, y, w, clipH), src, darkTint, clipRect);
             }

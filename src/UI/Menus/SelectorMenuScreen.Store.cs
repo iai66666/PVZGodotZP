@@ -6,19 +6,32 @@ using PVZGodotZP.Data;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// r67 store entry, kept in this partial file so SelectorMenuScreen.cs only gains three narrow
-/// one-line hooks (CreateStoreButton / ParseStorePreviewArgs / HasOpenDialog clause).
-/// Original GameSelector: store button at (405,484) 130x89, visible only when
-/// HasFinishedAdventure || Level &gt;= 25 (finishing 3-4); hidden before unlock.
+/// r67 store entry, kept in this partial file so SelectorMenuScreen.cs only gains narrow hooks.
+/// Original GameSelector constructs mStoreButton in its ctor (130x89), SyncButtons sets its
+/// visibility from CanShowStore (HasFinishedAdventure || Level &gt;= 25), and TrackButton
+/// follows SelectorScreen_BG_Right +(334,441) every Update. At rest BG_Right=(71,41), so the
+/// live entry sits at (405,482); the authored track offset also moves it up with the tombstone.
 /// </summary>
 public partial class SelectorMenuScreen
 {
+    private static readonly Vector2 StoreButtonSize = new(130f, 89f);
+    private const float StoreTrackOffsetX = 334f;
+    private const float StoreTrackOffsetY = 441f;
     private StoreScreenOverlay? _storeOverlay;
     private MenuButton? _storeButton;
     private bool _shopPreviewRequested;
     private string _shopPreviewVariant = StorePreviewFixture.DefaultVariant;
     private bool _shopPreviewReset;
     private bool _shopPreviewScheduled;
+
+    public MenuButton? StoreButton =>
+        _storeButton != null && GodotObject.IsInstanceValid(_storeButton) ? _storeButton : null;
+
+    public bool IsStoreUnlocked =>
+        _userProfile != null && StoreRules.CanShowStoreEntry(StoreCatalog.LoadEmbedded(),
+            _userProfile.Level, _userProfile.AdventureFinished);
+
+    public bool IsStoreButtonVisible => StoreButton?.Visible == true;
 
     /// <summary>Called at the end of ParseStartupArgs, before LoadOrCreate: dev/test fixture only.</summary>
     private void ParseStorePreviewArgs()
@@ -50,15 +63,16 @@ public partial class SelectorMenuScreen
         StorePreviewFixture.Prepare(_shopPreviewVariant, _shopPreviewReset);
     }
 
-    /// <summary>Called from CreateMenuButtons after the stone buttons exist. Hidden before unlock.</summary>
+    /// <summary>Ensures the original Store entry from _Ready and after a profile rebuild. The
+    /// node exists even while locked (hidden); Visible follows CanShowStore every frame.</summary>
     private void CreateStoreButton()
     {
+        if (_storeButton != null && GodotObject.IsInstanceValid(_storeButton))
+            return;
         _storeButton = null;
-        if (_userProfile == null)
+        if (_userProfile == null || _menu == null || !GodotObject.IsInstanceValid(_menu))
             return;
-        var catalog = StoreCatalog.LoadEmbedded();
-        if (!StoreRules.CanShowStoreEntry(catalog, _userProfile.Level, _userProfile.AdventureFinished))
-            return;
+        var unlocked = IsStoreUnlocked;
         var normal = _localization?.Texture("images/SelectorScreen_Store.png")
                      ?? _assets.MenuLayer?.Texture("images/SelectorScreen_Store.png");
         var hover = _localization?.Texture("images/SelectorScreen_StoreHighlight.png")
@@ -68,13 +82,15 @@ public partial class SelectorMenuScreen
             GD.PushWarning("STARTUP selector: store button textures missing");
             return;
         }
+        var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
         var button = new MenuButton
         {
             Name = "StoreButton",
             Normal = normal,
             Hover = hover,
-            Position = new Vector2(405f, 484f),
-            Size = new Vector2(130f, 89f),
+            Position = bgRight + new Vector2(StoreTrackOffsetX, StoreTrackOffsetY),
+            Size = StoreButtonSize,
+            Visible = unlocked,
             Font = _font24,
             ZIndex = 40,
         };
@@ -85,12 +101,42 @@ public partial class SelectorMenuScreen
             OpenStore();
         };
         AddChild(button);
-        _buttons.Add(button); // RebuildForeground / DestroyDynamicMenuNodes cleans it with the stone buttons
+        // Keep r18's existing _buttons contract: eligible StoreButton was historically listed
+        // here, while the newly-created locked/hidden one must not change the exact count.
+        // DestroyDynamicMenuNodes frees both cases explicitly; eligible entries are also in
+        // _buttons so the Adventure start disables them with the rest of the active buttons.
+        if (unlocked)
+            _buttons.Add(button);
         _storeButton = button;
-        GD.Print($"STARTUP selector store button visible level={_userProfile.Level} finished={_userProfile.AdventureFinished} " +
+        UpdateStoreMenu();
+        GD.Print($"STARTUP selector store button created visible={unlocked} level={_userProfile.Level} finished={_userProfile.AdventureFinished} " +
                  $"texture={(normal != null)} preview={_shopPreviewRequested}");
-        if (_shopPreviewRequested && !_shopPreviewScheduled)
+        if (_shopPreviewRequested && !_shopPreviewScheduled && unlocked)
             ScheduleShopPreview();
+    }
+
+    /// <summary>Per-frame TrackButton(mStoreButton, SelectorScreen_BG_Right, 334, 441) plus
+    /// SyncButtons visibility and the same Sign/Idle interactivity window as the normal entries.</summary>
+    private void UpdateStoreMenu()
+    {
+        var button = _storeButton;
+        if (button == null || !GodotObject.IsInstanceValid(button))
+            return;
+        if (_menu != null && GodotObject.IsInstanceValid(_menu))
+        {
+            var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+            var target = bgRight + new Vector2(StoreTrackOffsetX, StoreTrackOffsetY);
+            if (button.Position != target)
+                button.Position = target;
+            if (button.Size != StoreButtonSize)
+                button.Size = StoreButtonSize;
+        }
+        var unlocked = IsStoreUnlocked;
+        if (button.Visible != unlocked)
+            button.Visible = unlocked;
+        var filter = IsMenuEntryInteractive() ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        if (button.MouseFilter != filter)
+            button.MouseFilter = filter;
     }
 
     private void ScheduleShopPreview()

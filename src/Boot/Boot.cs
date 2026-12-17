@@ -1,6 +1,7 @@
 using Godot;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.Boot;
 
@@ -10,6 +11,7 @@ public partial class Boot : Control
 
     public override void _Ready()
     {
+        AndroidAssetBootstrap.EnsureExtracted();
         var args = OS.GetCmdlineUserArgs();
 
         // Global frame-rate cap for the 30/60 fps GUI acceptance runs (title/menu/1-0 all use it).

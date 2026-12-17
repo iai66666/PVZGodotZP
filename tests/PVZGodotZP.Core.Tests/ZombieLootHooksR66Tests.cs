@@ -52,12 +52,30 @@ public class ZombieLootHooksR66Tests
     {
         var catalog = ActorCatalog.LoadEmbedded();
         var host = new NullActorHost(44u);
-        var zombie = Spawn(catalog, catalog.GetZombie(SimCombat.ZombieNewspaper), host);
+        // r80: Z_06 newspaper now owns damageStates/death (original threshold loot fires
+        // first). The no-threshold legacy path is represented by football Z_08.
+        var zombie = Spawn(catalog, catalog.Get("Z_08"), host);
         Assert.Null(zombie.Definition.DamageStates);
         Assert.True(ActorSimulation.ApplyDamage(zombie, 100000, DamageKind.Normal, host));
         Assert.False(zombie.IsAlive);
         Assert.Single(host.LootRequests);
         Assert.Equal(ZombieLootReason.NormalDeath, host.LootRequests[0].Reason);
+        Assert.True(zombie.DroppedLoot);
+    }
+
+    [Fact]
+    public void Newspaper_LethalHit_CrossesHeadThreshold_RequestsOnceAtThreshold()
+    {
+        var catalog = ActorCatalog.LoadEmbedded();
+        var host = new NullActorHost(441u);
+        var zombie = Spawn(catalog, catalog.GetZombie(SimCombat.ZombieNewspaper), host);
+        Assert.NotNull(zombie.Definition.DamageStates);
+        Assert.True(ActorSimulation.ApplyDamage(zombie, 100000, DamageKind.Normal, host));
+        Assert.False(zombie.IsAlive);
+        Assert.True(zombie.HeadDropped);
+        Assert.False(zombie.ArmDropped); // remaining body health is 0, arm needs > 0
+        Assert.Single(host.LootRequests);
+        Assert.Equal(ZombieLootReason.HeadThreshold, host.LootRequests[0].Reason);
         Assert.True(zombie.DroppedLoot);
     }
 

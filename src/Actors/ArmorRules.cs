@@ -94,6 +94,15 @@ public static class ArmorFoley
         && !flags.HasFlag(DamageFlags.DoesntCauseFlash)
         && !flags.HasFlag(DamageFlags.HitsShieldAndBody);
 
+    /// <summary>
+    /// Zombie::DropArm (GOTY Zombie.cpp:3891-3900): DOOR/NEWSPAPER shields block the arm
+    /// drop while the shield is still attached (mShieldType != NONE). After the shield breaks
+    /// TakeShieldDamage -> DropShield clears mShieldType, so the caller evaluates this on the
+    /// post-hit ShieldType, not on the pre-hit class.
+    /// </summary>
+    public static bool BlocksArmDrop(int currentShieldType) =>
+        currentShieldType is ShieldDoor or ShieldNewspaper;
+
     /// <summary>True for the two shield classes that play FOLEY_SHIELD_HIT inside TakeShieldDamage.</summary>
     public static bool ShieldHitOnDamage(int shieldType) =>
         shieldType is ShieldDoor or ShieldLadder;

@@ -33,6 +33,8 @@ public partial class LevelScene
     private bool _daveBlinkAttached;
     private string _lastDaveMouthSymbol = string.Empty;
     private string _lastDaveAnim = string.Empty;
+    private int _lastDaveDialogueClipSerial;
+    private int _lastDaveAnimationClock;
     private bool _lastDaveVisible;
     private int _daveBaseFrameIdleHanding;
     private ReanimDefinition? _daveDefinition;
@@ -41,8 +43,13 @@ public partial class LevelScene
     private static readonly Rect2 DaveUpsellDialogRect = new(313, 276, 413, 310);
     private static readonly Rect2 DaveUpsellYesRect = new(344, 504, 163, 46);
     private static readonly Rect2 DaveUpsellNoRect = new(520, 504, 163, 46);
-    private const int DaveAdviceBandY = 400;
-    private const int DaveAdviceBandHeight = 105;
+    // MessageWidget.cpp:409-417 HINT_STAY: y527 h55; :396-407 TUTORIAL_LATER*: y476 h100.
+    // :467-471 colour/alpha pulse; :480-486 bar RGBA(0,0,0,128), text rect shifted by textOffsetY -4.
+    internal const int DaveAdviceTextOffsetY = -4;
+    internal const int DaveAdviceMinAlpha = 192;
+    internal const int DaveAdviceMaxAlpha = 255;
+    internal const int DaveAdvicePulseTicks = 75;
+    internal const float DaveAdviceAscentPadding = 3f; // HouseofTerror28 descriptor ascentPadding
 
     private void EnsureDaveLayer()
     {
@@ -118,15 +125,37 @@ public partial class LevelScene
             DetachDaveBlink();
             SetDaveProp(string.Empty);
             _lastDaveAnim = string.Empty;
+            _lastDaveDialogueClipSerial = _runtime.DaveDialogueClipSerial;
+            _lastDaveAnimationClock = _runtime.DaveAnimationClock;
             return;
         }
         var anim = _runtime.DaveAnimation;
-        if (anim != _lastDaveAnim)
+        var dialogueClipSerial = _runtime.DaveDialogueClipSerial;
+        // Any new spoken line replays the clip (same animation name included) with the original
+        // PlayReanim(..., blend=50, rate=12): snapshot the outgoing pose, then play the new clip.
+        var newDialogueClip = dialogueClipSerial > _lastDaveDialogueClipSerial;
+        if (newDialogueClip || anim != _lastDaveAnim)
         {
             _lastDaveAnim = anim;
             if (_daveDefinition.FindAnimation(anim) != null)
+            {
+                if (newDialogueClip)
+                    _daveHost.StartBlend(50);
                 _daveHost.Play(anim, loop: _runtime.DaveAnimationLoop, speed: 1f);
+            }
         }
+        _lastDaveDialogueClipSerial = dialogueClipSerial;
+        // StartBlend(50) counts down once per 100 Hz Dave animation update. The host is seek-driven,
+        // so mirror runtime clock deltas (including the tick that started this line) instead of
+        // letting render frames decrement the blend.
+        var animationClock = _runtime.DaveAnimationClock;
+        var clockDelta = animationClock - _lastDaveAnimationClock;
+        if (clockDelta > 0)
+        {
+            for (var i = 0; i < clockDelta && _daveHost.HasActiveBlend; i++)
+                _daveHost.StepBlendTick();
+        }
+        _lastDaveAnimationClock = animationClock;
         _daveHost.SeekFramePosition(_runtime.DaveAnimationCursor);
 
         // Mouth override: only while IDLING/HANDING_IDLING (UpdateCrazyDave).
@@ -362,7 +391,11 @@ public partial class LevelScene
         return false;
     }
 
-    /// <summary>DrawOverlay calls this first: original advice is drawn after CrazyDave.</summary>
+    /// <summary>Original MessageWidget::Draw text layout (EN): the band rect is shifted by textOffsetY
+    /// and PvzpDrawStringWrapped(DS_ALIGN_CENTER_VERTICAL_MIDDLE) centres the block using the font's
+    /// ascent/ascentPadding/lineSpacing. HouseofTerror28 (ascent 41, ascentPadding 3, lineSpacing 57)
+    /// therefore draws the HINT_STAY line at glyph ink top y520, identical to the reference frame.
+    /// CN uses the localized hint face (cn24b) with the same metric-based centring.</summary>
     private void DrawDaveAdvice(CanvasItem canvas)
     {
         if (_runtime == null)
@@ -373,24 +406,91 @@ public partial class LevelScene
         var text = _loc.Text(key, FallbackAdvice(key));
         if (string.IsNullOrEmpty(text))
             return;
-        canvas.DrawRect(new Rect2(0, DaveAdviceBandY, ReferenceWidth, DaveAdviceBandHeight), new Color(0f, 0f, 0f, 0.5f));
-        if (_fontHint == null)
+        var font = _fontAdvice ?? _fontHint;
+        var style = _runtime.DaveAdviceBandStyle;
+        var bandY = DaveAdviceBandYFor(style);
+        var bandHeight = DaveAdviceBandHeightFor(style);
+        canvas.DrawRect(new Rect2(0, bandY, ReferenceWidth, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
+        if (font == null)
             return;
-        var lines = text.Replace("\r", string.Empty).Trim().Split('\n')
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth)
             .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
         if (lines.Count == 0)
             return;
-        var scale = lines.Count > 1 ? 0.62f : 0.8f;
-        var lineHeight = _fontHint.LineHeight * scale * 1.05f;
-        var centerY = DaveAdviceBandY + DaveAdviceBandHeight * 0.5f;
-        var top = centerY - (lines.Count - 1) * lineHeight * 0.5f;
+        // PvzpDrawStringWrapped vertical centring: returned block height = descent + ascent -
+        // ascentPadding + (n-1)*lineSpacing = glyphHeight - padding + (n-1)*lineSpacing.
+        // HouseofTerror28 glyph height is 54 (not its 57 line box): single HINT_STAY line →
+        // shift 2, glyph top 522, which overlays the original en_31 frame with IoU 0.998.
+        var lineSpacing = font.LineHeight;
+        var glyphHeight = DaveAdviceGlyphHeight(font);
+        var inkBlock = glyphHeight + (lines.Count - 1) * lineSpacing;
+        var bounds0 = font.InkBounds(lines[0], 1f);
+        float firstInkTop;
+        if (_loc.IsChinese)
+        {
+            // CN adaptation: cn24b's atlas cells are 24px high; centre that ink block in the same
+            // original band rect (shifted -4) so the localized text is visually centred.
+            firstInkTop = bandY + DaveAdviceTextOffsetY + (bandHeight - inkBlock) * 0.5f;
+        }
+        else
+        {
+            var blockHeight = inkBlock - DaveAdviceAscentPadding;
+            var shift = (int)((bandHeight - blockHeight) / 2f);
+            var firstOriginY = bandY + DaveAdviceTextOffsetY + shift + (font.Base - DaveAdviceAscentPadding);
+            firstInkTop = firstOriginY + bounds0.Top;
+        }
+        // MessageWidget.cpp:467-470: alpha = AnimateCurve(75,0,mainCounter%75,192,255,CURVE_BOUNCE_SLOW_MIDDLE).
+        // Board::mMainCounter advances only in the playing scene → use BattleTick (0 in the intro tutorial).
+        var color = DaveAdviceTextColorAt(_runtime.BattleTick);
         for (var i = 0; i < lines.Count; i++)
-            _fontHint.DrawCenteredWithOutline(canvas, lines[i], new Vector2(400, top + i * lineHeight), scale,
-                new Color(0.976f, 0.941f, 0.667f), Colors.Black, 3);
+        {
+            var bounds = font.InkBounds(lines[i], 1f);
+            var inkLeft = ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f;
+            var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
+            font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), 1f, color);
+        }
         if (_runtime.DaveMoreSunArrowVisible && _runtime.DaveMoreSunArrowAvailable)
             DrawDaveArrow(canvas);
         else if (_runtime.DaveShovelTutorialActive && _runtime.DaveShovelPickupState)
             DrawDaveShovelArrow(canvas);
+    }
+
+    /// <summary>Original ImageFont mHeight for the advice face: max glyph cell height (HouseofTerror28
+    /// = 54, cn24b = 24), distinct from the BMFont line box (LineHeight 57 / 24).</summary>
+    internal static float DaveAdviceGlyphHeight(MenuFont font)
+    {
+        var bounds = font.InkBounds("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 1f);
+        return bounds.Bottom - bounds.Top;
+    }
+
+    /// <summary>Original MessageWidget::Draw bands for the Dave tutorial Advice key.</summary>
+    internal static int DaveAdviceBandYFor(DaveAdviceBandStyle style) =>
+        style == DaveAdviceBandStyle.TutorialLater ? 476 : 527;
+    internal static int DaveAdviceBandHeightFor(DaveAdviceBandStyle style) =>
+        style == DaveAdviceBandStyle.TutorialLater ? 100 : 55;
+
+    /// <summary>PvzpAnimateCurve(75,0,mainCounter%75,192,255,CURVE_BOUNCE_SLOW_MIDDLE): min 192 at
+    /// age 0, max 255 at 37/38, back to 192 at 74 — the original 75-tick 100 Hz advice pulse.</summary>
+    internal static int DaveAdviceAlphaAt(int mainCounter)
+    {
+        var age = ((mainCounter % DaveAdvicePulseTicks) + DaveAdvicePulseTicks) % DaveAdvicePulseTicks;
+        var t = 1f - age / (float)DaveAdvicePulseTicks;
+        var bounce = 1f - MathF.Abs(2f * t - 1f);
+        var warped = 2f * bounce - bounce * bounce;
+        return (int)MathF.Round(DaveAdviceMinAlpha + (DaveAdviceMaxAlpha - DaveAdviceMinAlpha) * warped, MidpointRounding.AwayFromZero);
+    }
+
+    internal static Color DaveAdviceTextColorAt(int mainCounter) =>
+        new(253f / 255f, 245f / 255f, 173f / 255f, DaveAdviceAlphaAt(mainCounter) / 255f);
+
+    /// <summary>SeedPacketPick.xml Arrow particleStretch = -1 (VSeedPacketPick), so the two
+    /// tutorial pick arrows are flipped vertically about their centre. Only these two call this
+    /// helper; AwardPickupArrow / SeedPacket.xml / CoinPickupArrow / UpsellArrow stay unflipped.</summary>
+    private static void DrawSeedPacketPickArrow(CanvasItem canvas, Texture2D arrow, Vector2 center, Color tint)
+    {
+        canvas.DrawSetTransform(center, 0f, new Vector2(1f, -1f));
+        canvas.DrawTexture(arrow, new Vector2(-arrow.GetWidth() * 0.5f, -arrow.GetHeight() * 0.5f), tint);
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// <summary>Board::SetTutorialState SHOVEL_PICKUP TutorialArrowShow: anchor
@@ -406,8 +506,7 @@ public partial class LevelScene
         var t = phase <= 0.5f ? phase * 2f : (1f - phase) * 2f;
         var weak = t * t * (3f - 2f * t);
         var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + rect.Size.Y + 15f + 10f * weak);
-        canvas.DrawTexture(arrow, new Vector2(center.X - arrow.GetWidth() * 0.5f, center.Y - arrow.GetHeight() * 0.5f),
-            new Color(1f, 0.9f, 0.4f, 1f));
+        DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
     private static string FallbackAdvice(string key) => key switch
@@ -437,8 +536,7 @@ public partial class LevelScene
         var weak = t * t * (3f - 2f * t); // CURVE_EASE_IN_OUT_WEAK approximation
         var bob = 10f * weak;
         var center = new Vector2(card.Position.X + 25f, card.Position.Y + 80f + bob);
-        canvas.DrawTexture(arrow, new Vector2(center.X - arrow.GetWidth() * 0.5f, center.Y - arrow.GetHeight() * 0.5f),
-            new Color(1f, 0.9f, 0.4f, 1f));
+        DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
     private void DrawDaveUpsellModal(CanvasItem canvas)

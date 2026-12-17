@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Data;
+using Xunit;
+
+namespace PVZGodotZP.Core.Tests;
+
+/// <summary>r80-almanacfix: data-driven Suburban Almanac display contract (source tables
+/// from PvZ-Portable Plant.cpp / Zombie.cpp / SeedPacket.cpp / ReanimationLawn.cpp).</summary>
+public class AlmanacR80DisplayTests
+{
+    private static AlmanacCatalog C => AlmanacCatalog.Embedded;
+
+    private static readonly string[] Upgrades =
+    {
+        "GATLING_PEA", "WINTER_MELON", "TWIN_SUNFLOWER", "SPIKEROCK",
+        "COB_CANNON", "GOLD_MAGNET", "GLOOM_SHROOM", "CATTAIL",
+    };
+
+    private static readonly string[] NoPlantShadow =
+    {
+        "LILY_PAD", "STARFRUIT", "TANGLE_KELP", "SEA_SHROOM", "COB_CANNON",
+        "SPIKEWEED", "SPIKEROCK", "GRAVE_BUSTER", "CATTAIL",
+    };
+
+    private static readonly string[] NoZombieShadow = { "ZOMBONI", "BUNGEE_ZOMBIE", "CATAPULT_ZOMBIE", "BOSS" };
+
+    [Fact]
+    public void PacketBackgroundCel_EightUpgradesPurple_ImitaterZero_NormalTwo()
+    {
+        var cards = CardCatalog.Default;
+        foreach (var id in Upgrades)
+        {
+            Assert.Equal(1, cards.Get(id).PacketBackgroundCel);
+            Assert.Equal(1, C.FindPlant(id)!.GetType() == typeof(AlmanacPlantDef)
+                ? cards.Get(id).PacketBackgroundCel : -1);
+        }
+        Assert.Equal(8, cards.All.Count(cid => cid.IsPlant && cid.PacketBackgroundCel == 1));
+        Assert.Equal(0, cards.Get("IMITATER").PacketBackgroundCel);
+        foreach (var id in new[] { "PEASHOOTER", "SUNFLOWER", "TALL_NUT", "MELON_PULT", "GRAVE_BUSTER", "SQUASH" })
+            Assert.Equal(2, cards.Get(id).PacketBackgroundCel);
+        Assert.Equal(2, SeedPacketLayout.NormalDayPacketCel);
+        Assert.Equal(1, SeedPacketLayout.PacketBackgroundCel(false, true));
+        Assert.Equal(0, SeedPacketLayout.PacketBackgroundCel(true, true));
+        Assert.Equal(2, SeedPacketLayout.PacketBackgroundCel(false, false));
+    }
+
+    [Fact]
+    public void PlantCardSpecialLayout_FourMissingTables_MatchSeedPacketSource()
+    {
+        var tall = C.FindPlant("TALL_NUT")!;
+        Assert.Equal(0.6f, tall.CardScaleX, 4); Assert.Equal(0.6f, tall.CardScaleY, 4);
+        Assert.Equal(7f, tall.CardOffsetX); Assert.Equal(14f, tall.CardOffsetY);
+        foreach (var id in new[] { "MELON_PULT", "WINTER_MELON" })
+        {
+            var p = C.FindPlant(id)!;
+            Assert.Equal(0.7f, p.CardScaleX, 4); Assert.Equal(0.7f, p.CardScaleY, 4);
+            Assert.Equal(13f, p.CardOffsetX); Assert.Equal(11f, p.CardOffsetY);
+        }
+        var cob = C.FindPlant("COB_CANNON")!;
+        Assert.Equal(0.52f, cob.CardScaleX, 4); Assert.Equal(0.52f, cob.CardScaleY, 4);
+        Assert.Equal(1f, cob.CardOffsetX); Assert.Equal(14f, cob.CardOffsetY);
+        // unchanged authored layout
+        var grave = C.FindPlant("GRAVE_BUSTER")!;
+        Assert.Equal(0.8f, grave.CardScaleX, 4); Assert.Equal(5f, grave.CardOffsetX); Assert.Equal(7f, grave.CardOffsetY);
+    }
+
+    [Fact]
+    public void PlantDrawHeightOffset_TwelveNonZeroEntries_MatchOriginalBoardNullTable()
+    {
+        var expectedDelta = new Dictionary<string, float>
+        {
+            ["FLOWER_POT"] = 26, ["LILY_PAD"] = 25, ["STARFRUIT"] = 10, ["TANGLE_KELP"] = 24,
+            ["SEA_SHROOM"] = 28, ["COFFEE_BEAN"] = -20, ["PUMPKIN"] = 15, ["PUFF_SHROOM"] = 5,
+            ["SCAREDY_SHROOM"] = -14, ["GRAVE_BUSTER"] = -40, ["SPIKEWEED"] = 15, ["SPIKEROCK"] = 21,
+        };
+        foreach (var p in C.Plants)
+        {
+            var wantDelta = expectedDelta.TryGetValue(p.Id, out var d) ? d : 0f;
+            Assert.Equal(wantDelta, p.DrawHeightOffsetY, 4);
+        }
+        Assert.Equal(12, C.Plants.Count(p => p.DrawHeightOffsetY != 0f));
+        // final static Y offset = AlmanacDialog::SetupPlant liveOffset + PlantDrawHeightOffset
+        var total = new Dictionary<string, float>
+        {
+            ["FLOWER_POT"] = 6, ["LILY_PAD"] = 25, ["STARFRUIT"] = 10, ["TANGLE_KELP"] = 24,
+            ["SEA_SHROOM"] = 28, ["COFFEE_BEAN"] = 0, ["PUMPKIN"] = 15, ["PUFF_SHROOM"] = 5,
+            ["SCAREDY_SHROOM"] = -14, ["GRAVE_BUSTER"] = 15, ["SPIKEWEED"] = 15, ["SPIKEROCK"] = 21,
+            ["TALL_NUT"] = 18,
+        };
+        foreach (var (id, want) in total) Assert.Equal(want, C.FindPlant(id)!.LiveOffsetY + C.FindPlant(id)!.DrawHeightOffsetY, 4);
+        Assert.Equal(-40f, C.FindPlant("COB_CANNON")!.LiveOffsetX);
+        Assert.Equal(0f, C.FindPlant("COB_CANNON")!.DrawHeightOffsetY);
+        // SetupPlant values stay untouched for the cache path
+        Assert.Equal(55f, C.FindPlant("GRAVE_BUSTER")!.LiveOffsetY);
+        Assert.Equal(0f, C.FindPlant("GRAVE_BUSTER")!.CacheAnimTime);
+    }
+
+    [Fact]
+    public void PlantLiveShadow_40Present_9SourceExcluded_OffsetsAndScales()
+    {
+        Assert.Equal(40, C.Plants.Count(p => p.LiveShadowGeometry != null));
+        Assert.Equal(NoPlantShadow.OrderBy(x => x), C.Plants.Where(p => p.LiveShadowGeometry == null).Select(p => p.Id).OrderBy(x => x));
+        void Shape(string id, float x, float y, float s)
+        {
+            var g = C.FindPlant(id)!.LiveShadowGeometry!;
+            Assert.Equal(x, g.OffsetX); Assert.Equal(y, g.OffsetY); Assert.Equal(s, g.ScaleX); Assert.Equal(s, g.ScaleY);
+        }
+        Shape("PEASHOOTER", -3, 51, 1); Shape("CHOMPER", -21, 57, 1); Shape("PUFF_SHROOM", -3, 42, 0.5f);
+        Shape("SUN_SHROOM", -3, 42, 0.5f); Shape("UMBRELLA_LEAF", -7, 52, 0.5f); Shape("FUME_SHROOM", -3, 47, 1.3f);
+        Shape("GLOOM_SHROOM", -3, 47, 1.3f); Shape("CABBAGE_PULT", -3, 47, 1); Shape("MELON_PULT", -3, 47, 1);
+        Shape("WINTER_MELON", -3, 47, 1); Shape("KERNEL_PULT", 0, 47, 1); Shape("SCAREDY_SHROOM", -9, 55, 1);
+        Shape("FLOWER_POT", -4, 46, 1); Shape("TALL_NUT", -3, 54, 1.3f); Shape("PUMPKIN", -3, 46, 1.4f);
+        Shape("CACTUS", -8, 50, 1); Shape("PLANTERN", -3, 57, 1); Shape("SQUASH", -3, 56, 1); Shape("COFFEE_BEAN", -3, 81, 1);
+        Shape("SUNFLOWER", -3, 51, 1); Shape("IMITATER", -3, 51, 1);
+    }
+
+    [Fact]
+    public void ZombieLiveShadow_22Present_4Excluded_OffsetsAndScales()
+    {
+        Assert.Equal(22, C.Zombies.Count(z => z.LiveShadowGeometry != null));
+        Assert.Equal(NoZombieShadow.OrderBy(x => x), C.Zombies.Where(z => z.LiveShadowGeometry == null).Select(z => z.Id).OrderBy(x => x));
+        void Shape(string id, float x, float y, float s)
+        {
+            var g = C.FindZombie(id)!.LiveShadowGeometry!;
+            Assert.Equal(x, g.OffsetX); Assert.Equal(y, g.OffsetY); Assert.Equal(s, g.ScaleX); Assert.Equal(s, g.ScaleY);
+        }
+        Shape("ZOMBIE", 23, 92, 1); Shape("POLE_VAULTING_ZOMBIE", 30, 92, 1); Shape("NEWSPAPER_ZOMBIE", 29, 96, 1);
+        Shape("FOOTBALL_ZOMBIE", 41, 92, 1); Shape("DANCING_ZOMBIE", 19, 92, 0.8f); Shape("BACKUP_DANCER", 19, 92, 0.8f);
+        Shape("SNORKEL_ZOMBIE", 35, 97, 1); Shape("ZOMBIE_BOBSLED_TEAM", 20, 93, 1); Shape("DOLPHIN_RIDER_ZOMBIE", 19, 103, 1);
+        Shape("BALLOON_ZOMBIE", 23, 122, 1); Shape("DIGGER_ZOMBIE", 17, 97, 1); Shape("POGO_ZOMBIE", 23, 108, 1);
+        Shape("ZOMBIE_YETI", 3, 92, 1); Shape("GARGANTUAR", 27, 91, 1.5f); Shape("IMP", 25, 99, 0.6f);
+        foreach (var id in new[] { "FLAG_ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "SCREEN_DOOR_ZOMBIE", "DUCKY_TUBE_ZOMBIE", "JACK_IN_THE_BOX_ZOMBIE", "LADDER_ZOMBIE" })
+            Shape(id, 23, 92, 1);
+        Assert.All(C.Zombies, z => Assert.Equal(z.LiveShadowGeometry != null, z.LiveShadow));
+    }
+
+    [Fact]
+    public void LiveStateOverrides_AreSeparateFromCacheFields()
+    {
+        var sun = C.FindPlant("SUN_SHROOM")!;
+        Assert.Equal("anim_bigidle", sun.LiveAnim);
+        Assert.Equal("anim_idle", sun.CacheAnim);
+        Assert.Equal(0.15f, C.FindPlant("SUNFLOWER")!.CacheAnimTime);
+        var kernel = C.FindPlant("KERNEL_PULT")!;
+        Assert.Contains("Cornpult_butter", kernel.LiveHiddenTrackPrefixes);
+        Assert.DoesNotContain("anim_waterline", kernel.LiveHiddenTrackPrefixes);
+        var plantern = C.FindPlant("PLANTERN")!;
+        Assert.Equal("LANTERN_SHINE", plantern.LiveParticle);
+        Assert.Equal(40f, plantern.LiveParticleOffsetX); Assert.Equal(40f, plantern.LiveParticleOffsetY);
+        foreach (var id in new[] { "LILY_PAD", "TANGLE_KELP", "SEA_SHROOM", "CATTAIL" }) Assert.True(C.FindPlant(id)!.Aquatic);
+        Assert.True(C.FindPlant("COFFEE_BEAN")!.Flying);
+        Assert.Equal(4, C.Plants.Count(p => p.Aquatic));
+        Assert.Single(C.Plants.Where(p => p.Flying));
+
+        var dancer = C.FindZombie("DANCING_ZOMBIE")!;
+        var backup = C.FindZombie("BACKUP_DANCER")!;
+        Assert.Equal("anim_moonwalk", dancer.CacheAnim); Assert.Equal("anim_walk", backup.CacheAnim);
+        Assert.Equal("anim_armraise", dancer.LiveAnim); Assert.Equal("anim_armraise", backup.LiveAnim);
+        var pogo = C.FindZombie("POGO_ZOMBIE")!;
+        Assert.Equal("anim_pogo", pogo.LiveAnim); Assert.Equal(1f, pogo.LiveAnimTime); Assert.True(pogo.LiveAnimHold);
+        var boss = C.FindZombie("BOSS")!;
+        Assert.Equal("anim_head_idle", boss.LiveAnim);
+        Assert.Single(boss.LiveLayers);
+        Assert.Equal("Zombie_Boss_driver", boss.LiveLayers[0].Reanim);
+        Assert.Equal("anim_idle", boss.LiveLayers[0].Anim);
+        Assert.Equal("Boss_head2", boss.LiveLayers[0].AttachTrack);
+        Assert.Equal(28f, boss.LiveLayers[0].OffsetX); Assert.Equal(-84f, boss.LiveLayers[0].OffsetY);
+        Assert.Equal(1.2f, boss.LiveLayers[0].ScaleX); Assert.Equal(1.2f, boss.LiveLayers[0].ScaleY);
+        Assert.Equal(new[] { "boss_body1", "boss_neck", "boss_head2" }, boss.CacheOccluderHiddenTracks);
+        var balloon = C.FindZombie("BALLOON_ZOMBIE")!;
+        Assert.Single(balloon.LiveLayers);
+        Assert.Equal("propeller", balloon.LiveLayers[0].Track); Assert.Equal("hat", balloon.LiveLayers[0].AttachTrack);
+    }
+
+    [Fact]
+    public void ScreenDoor_KeepsDoorAndDoorArmsVisibleInCacheAndLive()
+    {
+        var door = C.FindZombie("SCREEN_DOOR_ZOMBIE")!;
+        foreach (var list in new[] { door.HiddenTracks, door.CacheHiddenTracks })
+        {
+            Assert.DoesNotContain("anim_screendoor", list);
+            Assert.DoesNotContain("Zombie_outerarm_screendoor", list);
+            Assert.DoesNotContain("Zombie_innerarm_screendoor", list);
+            Assert.DoesNotContain("Zombie_innerarm_screendoor_hand", list);
+            foreach (var hide in new[] { "anim_cone", "anim_bucket", "Zombie_flaghand", "Zombie_duckytube", "anim_tongue", "Zombie_mustache", "Zombie_outerarm_hand", "Zombie_outerarm_upper", "Zombie_outerarm_lower", "anim_innerarm1", "anim_innerarm2", "anim_innerarm3" })
+                Assert.Contains(hide, list);
+        }
+        Assert.Contains("anim_waterline", door.CacheHiddenTracks);
+        Assert.DoesNotContain("anim_waterline", door.HiddenTracks);
+        Assert.Contains("anim_screendoor", door.LiveShieldTrackPrefixes);
+        Assert.Contains("Zombie_outerarm_screendoor", door.LiveOverShieldTrackPrefixes);
+        // plain zombie keeps hiding the door layers
+        var plain = C.FindZombie("ZOMBIE")!;
+        Assert.Contains("anim_screendoor", plain.CacheHiddenTracks);
+        Assert.Contains("anim_screendoor", plain.HiddenTracks);
+    }
+
+    [Fact]
+    public void ShadowGeometry_KeepsUnscaledCelCentre()
+    {
+        // PvzpDrawImageCelCenterScaledF: top-left = param + cel/2 * (1-scale), cel 86x36.
+        var (x, y) = ShadowGeometry.CenterScaledTopLeft(100f, 200f, 86f, 36f, 0.5f, 0.5f);
+        Assert.Equal(121.5f, x, 4); Assert.Equal(209f, y, 4);
+        var (x1, y1) = ShadowGeometry.CenterScaledTopLeft(-3f, 51f, 86f, 36f, 1f, 1f);
+        Assert.Equal(-3f, x1, 4); Assert.Equal(51f, y1, 4);
+        var (x2, y2) = ShadowGeometry.CenterScaledTopLeft(0f, 42f, 86f, 36f, 0.5f, 0.5f);
+        Assert.Equal(21.5f, x2, 4); Assert.Equal(51f, y2, 4);
+    }
+}

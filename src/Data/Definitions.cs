@@ -23,6 +23,10 @@ public sealed class PlantDef
     public int Damage { get; set; }
     public string Projectile { get; set; } = "NONE";
 
+    /// <summary>SeedPacket::DrawSeedPacket packet background cel (IMAGE_SEEDS): 0 Imitater,
+    /// 1 Plant::IsUpgrade, 2 normal day packet. Data from plants.json; presentation only.</summary>
+    public int PacketBackgroundCel { get; set; } = 2;
+
     /// <summary>Nocturnal plants sleep on day levels (Puff-shroom). Presentation reads PlantEntity.Sleeping.</summary>
     public bool Nocturnal { get; set; }
 

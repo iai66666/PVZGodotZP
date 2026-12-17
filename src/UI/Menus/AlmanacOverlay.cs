@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Data;
 using PVZGodotZP.Level;
@@ -104,6 +105,10 @@ public partial class AlmanacOverlay : Control
     private AlmanacDrawLayer _layerBack = null!;
     private AlmanacDrawLayer _layerFront = null!;
     private Control _liveClip = null!;
+    private Texture2D? _texPlantShadow, _texLanternShine;
+    private readonly List<AlmanacLiveBob> _liveBobs = new();
+    private readonly List<AlmanacAttachmentTracker> _liveAttachments = new();
+    private double _liveTicks;
     private readonly List<Control> _thumbClips = new();
     private readonly List<int> _visibleSeeds = new();
     private readonly List<int> _visibleZombies = new();
@@ -203,6 +208,8 @@ public partial class AlmanacOverlay : Control
         _texStoneDownLeft = Image("button_down_left.png");
         _texStoneDownMiddle = Image("button_down_middle.png");
         _texStoneDownRight = Image("button_down_right.png");
+        _texPlantShadow = Image("plantshadow.png");
+        _texLanternShine = Image("particles/LanternShine.png");
     }
 
     private MenuFont? Font(string english, string chinese) =>
@@ -283,6 +290,10 @@ public partial class AlmanacOverlay : Control
                 AnimTime = plant.CacheAnimTime,
                 ExtraAnimations = plant.ExtraAnims,
                 HiddenAnimTracks = plant.CacheHiddenTracks,
+                // Original SeedPacket.cpp:308-316 / Plant::IsUpgrade: the 8 upgrade packets use
+                // the purple cel 1 and Imitater cel 0; every other plant keeps the day cel 2.
+                PacketBackgroundCel = CardCatalog.Default.TryGet(plant.Id, out var liveCard)
+                    ? liveCard.PacketBackgroundCel : SeedPacketLayout.NormalDayPacketCel,
                 ArtTint = CardTint.White,
                 ActorArtScaleX = plant.CardScaleX,
                 ActorArtScaleY = plant.CardScaleY,
@@ -581,6 +592,9 @@ public partial class AlmanacOverlay : Control
             _liveClip.RemoveChild(child);
             child.QueueFree();
         }
+        _liveBobs.Clear();
+        _liveAttachments.Clear();
+        _liveTicks = 0.0;
     }
 
     private ReanimPlayer? AddLivePlayer(ReanimDefinition definition, string animation, IEnumerable<string> hidden,
@@ -613,30 +627,170 @@ public partial class AlmanacOverlay : Control
         return player;
     }
 
+    /// <summary>Source live origin (AlmanacDialog::SetupPlant offset + PlantDrawHeightOffset).</summary>
+    private static Vector2 PlantLiveOrigin(AlmanacPlantDef plant, float x, float y) =>
+        new(x + plant.LiveOffsetX, y + plant.LiveOffsetY + plant.DrawHeightOffsetY);
+
+    /// <summary>Expand source track prefixes against the actual definition track names
+    /// (Reanimation::AssignRenderGroupToPrefix semantics).</summary>
+    private static List<string> ExpandTrackPrefixes(ReanimDefinition definition, IEnumerable<string> prefixes)
+    {
+        var result = new List<string>();
+        foreach (var prefix in prefixes)
+        {
+            if (string.IsNullOrWhiteSpace(prefix)) continue;
+            foreach (var track in definition.Tracks)
+                if (track.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    result.Add(track.Name);
+        }
+        return result;
+    }
+
+    /// <summary>Plant::DrawShadow / Zombie::DrawShadow live layer. Points are the original
+    /// PvzpDrawImageCelCenterScaledF draw-parameter deltas; the unscaled 86x36 cel centre is
+    /// kept at parameter + cel/2, so the drawn top-left is parameter + cel/2*(1-scale).
+    /// Added before the live body so it covers the ground but sits below the plant/zombie.</summary>
+    private Sprite2D? AddLiveShadow(Vector2 bodyOrigin, AlmanacShadowGeometryDef? geometry)
+    {
+        if (geometry == null || _texPlantShadow == null) return null;
+        var cel = new Vector2(_texPlantShadow.GetWidth(), _texPlantShadow.GetHeight());
+        var scaleX = geometry.ScaleX;
+        var scaleY = geometry.ScaleY;
+        var (left, top) = ShadowGeometry.CenterScaledTopLeft(
+            bodyOrigin.X + geometry.OffsetX, bodyOrigin.Y + geometry.OffsetY, cel.X, cel.Y, scaleX, scaleY);
+        var sprite = new Sprite2D
+        {
+            Name = "AlmanacShadow",
+            Texture = _texPlantShadow,
+            Centered = false,
+            Position = new Vector2(left, top),
+            Scale = new Vector2(scaleX, scaleY),
+        };
+        _liveClip.AddChild(sprite);
+        return sprite;
+    }
+
+    /// <summary>Original Plant::Draw/PlantInitialize live-detail body: liveAnim override
+    /// (Sun-shroom anim_bigidle), live-only hidden prefixes (Kernel-pult Cornpult_butter),
+    /// extras and the Plantern attached light. Aquatic/flying ±2px secondary motion is driven
+    /// continuously from _Process at the source 100 Hz mAppCounter rate.</summary>
     private void AddLivePlant(AlmanacPlantDef plant, Vector2 origin, bool loop = true, float speed = 1f)
     {
         var definition = Definition(plant.Reanim);
         if (definition == null) return;
-        var bodyAnimation = definition.FindAnimation("anim_idle") != null ? "anim_idle" : plant.CacheAnim;
+        var bodyAnimation = !string.IsNullOrWhiteSpace(plant.LiveAnim)
+            ? plant.LiveAnim
+            : definition.FindAnimation("anim_idle") != null ? "anim_idle" : plant.CacheAnim;
         // Live plants do not hide anim_waterline (that is a ReanimatorCache-only rule).
-        AddLivePlayer(definition, bodyAnimation, Array.Empty<string>(), origin, loop, speed);
+        var hidden = ExpandTrackPrefixes(definition, plant.LiveHiddenTrackPrefixes);
+        var body = AddLivePlayer(definition, bodyAnimation, hidden, origin, loop, speed);
+        if (body != null && plant.Flying) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: true));
+        if (body != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: false));
         for (var i = 0; i < plant.ExtraAnims.Count; i++)
-            AddLivePlayer(definition, plant.ExtraAnims[i], Array.Empty<string>(), origin, loop, speed);
+        {
+            var extra = AddLivePlayer(definition, plant.ExtraAnims[i], hidden, origin, loop, speed);
+            if (extra != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(extra, origin, flying: false));
+        }
+        if (!string.IsNullOrWhiteSpace(plant.LiveParticle) && _texLanternShine != null)
+        {
+            // Plant.cpp:413-420 AddAttachedParticle(mX+40, mY+40, ..., PARTICLE_LANTERN_SHINE).
+            var particlePosition = new Vector2(origin.X + plant.LiveParticleOffsetX,
+                origin.Y - plant.DrawHeightOffsetY + plant.LiveParticleOffsetY);
+            var shine = new AlmanacLanternShine
+            {
+                Name = "AlmanacLanternShine",
+                Position = particlePosition,
+                Texture = _texLanternShine,
+            };
+            _liveClip.AddChild(shine);
+        }
     }
 
-    private void AddLiveZombie(AlmanacZombieDef zombie, Vector2 origin, bool includeSecondary = true)
+    /// <summary>ReanimPlayer live layer attached to one body track: BossSetupReanim's driver
+    /// on Boss_head2 with offset (28,-84) x1.2, or the Balloon propeller layer on hat.
+    /// Overlay = body.GetAttachOverlayTransform(track, baseFrame) * offsetScale.</summary>
+    private ReanimPlayer? AddLiveAttachedLayer(ReanimPlayer host, AlmanacLiveLayerDef layer)
+    {
+        if (host.Definition == null || string.IsNullOrWhiteSpace(layer.AttachTrack)) return null;
+        var definition = string.IsNullOrWhiteSpace(layer.Reanim) ? host.Definition : Definition(layer.Reanim);
+        if (definition == null) return null;
+        var animName = !string.IsNullOrWhiteSpace(layer.Anim) ? layer.Anim
+            : !string.IsNullOrWhiteSpace(layer.Track) ? definition.FirstAnimation?.Name ?? string.Empty
+            : definition.FindAnimation("anim_idle") != null ? "anim_idle" : definition.FirstAnimation?.Name ?? string.Empty;
+        var anim = definition.FindAnimation(animName);
+        if (anim == null)
+        {
+            _warnings.Add($"reanim {definition.Name} has no animation '{animName}' for live layer");
+            return null;
+        }
+        var speed = layer.Speed <= 0f ? 1f : layer.Speed;
+        var player = new ReanimPlayer
+        {
+            Name = definition.Name + ":" + (string.IsNullOrWhiteSpace(layer.Track) ? anim.Name : layer.Track),
+            Position = Vector2.Zero,
+            Scale = Vector2.One,
+            AutoAdvance = layer.Loop,
+        };
+        host.AddChild(player); // inherits the host body's Position; OverlayTransform carries the attach
+        var offset = new Transform2D(new Vector2(layer.ScaleX, 0f), new Vector2(0f, layer.ScaleY),
+            new Vector2(layer.OffsetX, layer.OffsetY));
+        player.Configure(definition, anim.Name, layer.Loop, speed);
+        if (!string.IsNullOrWhiteSpace(layer.Track))
+            player.PlayLayer(layer.Track, layer.Loop, speed);
+        var tracker = new AlmanacAttachmentTracker
+        {
+            Name = "AlmanacAttachmentTracker",
+            Host = host,
+            Layer = player,
+            AttachTrack = layer.AttachTrack,
+            BaseFrame = layer.BaseFrame,
+            Offset = offset,
+        };
+        host.AddChild(tracker);
+        _liveAttachments.Add(tracker);
+        tracker.Apply();
+        return player;
+    }
+
+    private void AddLiveZombie(AlmanacZombieDef zombie, Vector2 origin, bool includeSecondary = true, bool withShadow = false)
     {
         var definition = Definition(zombie.Reanim);
         if (definition == null) return;
         var offset = new Vector2(zombie.LiveDx, zombie.LiveDy);
+        if (withShadow)
+            AddLiveShadow(origin + offset, zombie.LiveShadowGeometry);
         if (includeSecondary && zombie.Secondary is { DrawBehind: true } behind)
         {
             var secondary = Definition(behind.Reanim);
             if (secondary != null)
                 AddLivePlayer(secondary, behind.LiveAnim, Array.Empty<string>(), origin + offset, loop: false, speed: 0f, animate: false);
         }
-        var liveAnim = definition.FindAnimation("anim_idle") != null ? "anim_idle" : zombie.CacheAnim;
-        AddLivePlayer(definition, liveAnim, zombie.HiddenTracks, origin + offset);
+        var hidden = ExpandTrackPrefixes(definition, zombie.LiveHiddenTrackPrefixes);
+        hidden.AddRange(zombie.HiddenTracks);
+        var liveAnim = !string.IsNullOrWhiteSpace(zombie.LiveAnim)
+            ? zombie.LiveAnim
+            : definition.FindAnimation("anim_idle") != null ? "anim_idle" : zombie.CacheAnim;
+        var hold = zombie.LiveAnimHold;
+        var body = AddLivePlayer(definition, liveAnim, hidden, origin + offset,
+            loop: !hold, speed: 1f, animate: !hold);
+        if (body == null) return;
+        if (hold)
+        {
+            // Pogo non-board: anim_pogo PLAY_ONCE_AND_HOLD at 40 fps with mAnimTime=1.0 (last frame).
+            body.SeekNormalized(Mathf.Clamp(zombie.LiveAnimTime, 0f, 0.99999f));
+            body.AutoAdvance = false;
+            body.SetProcess(false);
+        }
+        if (zombie.LiveShieldTrackPrefixes.Count > 0 || zombie.LiveOverShieldTrackPrefixes.Count > 0)
+        {
+            // ScreenDoor AttachShield: anim_screendoor in RENDER_GROUP_SHIELD, the outer door arm
+            // over it; the normal body arms stay hidden through HiddenTracks.
+            body.SetShieldGroupTracks(
+                ExpandTrackPrefixes(definition, zombie.LiveShieldTrackPrefixes),
+                ExpandTrackPrefixes(definition, zombie.LiveOverShieldTrackPrefixes));
+        }
+        foreach (var layer in zombie.LiveLayers)
+            AddLiveAttachedLayer(body, layer);
     }
 
     private void RebuildLive()
@@ -653,7 +807,7 @@ public partial class AlmanacOverlay : Control
                 _liveClip.Size = new Vector2(800f, 600f);
                 var indexPlant = _catalog.FindPlant(_catalog.IndexPlantId);
                 if (indexPlant != null)
-                    AddLivePlant(indexPlant, new Vector2(layout.IndexPlantPositionX, layout.IndexPlantPositionY));
+                    AddLivePlant(indexPlant, PlantLiveOrigin(indexPlant, layout.IndexPlantPositionX, layout.IndexPlantPositionY));
                 var indexZombie = _catalog.GetZombie(_catalog.IndexZombieType);
                 if (indexZombie != null)
                     AddLiveZombie(indexZombie, new Vector2(layout.IndexZombiePositionX, layout.IndexZombiePositionY));
@@ -666,25 +820,41 @@ public partial class AlmanacOverlay : Control
                 _liveClip.Size = new Vector2(800f, 600f);
                 var plant = _catalog.GetPlant(SelectedSeedIndex);
                 if (plant != null)
-                    AddLivePlant(plant, new Vector2(layout.PlantPositionX + plant.LiveOffsetX,
-                        layout.PlantPositionY + plant.LiveOffsetY));
+                {
+                    // AlmanacDialog::SetupPlant offset + PlantDrawHeightOffset(board=null).
+                    // The live shadow follows the final body origin (Grave Buster is excluded
+                    // from DrawShadow; all other 40 plants draw it before the body).
+                    var origin = PlantLiveOrigin(plant, layout.PlantPositionX, layout.PlantPositionY);
+                    var liveShadow = AddLiveShadow(origin, plant.LiveShadowGeometry);
+                    // Aquatic PlantDrawHeightOffset floating shifts both the plant and its DrawShadow parameter.
+                    if (liveShadow != null && plant.Aquatic)
+                        _liveBobs.Add(new AlmanacLiveBob(liveShadow, liveShadow.Position, flying: false));
+                    AddLivePlant(plant, origin);
+                }
                 break;
             }
             case AlmanacPage.Zombies:
             {
-                // The card covers everything outside its transparent window; clipping the live
-                // stage to the card rectangle matches the original SetClipRect + card overlay.
-                var card = new Rect2(layout.ZombieCardX, layout.ZombieCardY, 324f, 497f);
+                // AlmanacDialog::DrawZombies: mZombie->BeginDraw translates by (mPosX,mPosY)=
+                // (559,175) and then SetClipRect(-42,-51,197,187) is applied in that translated
+                // space -> the transparent window interior (517,124,197,187) in screen pixels.
+                // Clipping the live stage to its own rectangle (not the whole card) is required
+                // so large live animations (Zomboss) cannot leak over the stone card frame.
+                var windowClip = new Rect2(layout.ZombiePositionX - 42f, layout.ZombiePositionY - 51f,
+                    197f, 187f);
                 _liveClip.ClipContents = true;
-                _liveClip.Position = card.Position;
-                _liveClip.Size = card.Size;
+                _liveClip.Position = windowClip.Position;
+                _liveClip.Size = windowClip.Size;
                 var zombie = _catalog.GetZombie(SelectedZombieType);
                 if (zombie != null && !AlmanacRules.ZombieHasSilhouette(zombie, Profile.Level, Profile.AdventureFinished))
-                    AddLiveZombie(zombie, new Vector2(layout.ZombiePositionX, layout.ZombiePositionY) - card.Position);
+                    AddLiveZombie(zombie, new Vector2(layout.ZombiePositionX, layout.ZombiePositionY) - windowClip.Position,
+                        includeSecondary: true, withShadow: true);
                 break;
             }
         }
         _liveClip.Visible = _liveClip.GetChildCount() > 0;
+        // Apply the t=0 source position right away (sin(0)=0 for both floating branches).
+        ApplyLiveBobs();
     }
 
     private void RebuildThumbnails()
@@ -719,7 +889,8 @@ public partial class AlmanacOverlay : Control
             // AlmanacDialog: clip at (x+2,y+2,72,72); translate(x+1+dx, y-6+dy); scale 0.5.
             // Cache building drew the zombie at CachePosX/CachePosY inside the cached frame.
             Vector2 CacheToScreen(float cacheX, float cacheY) =>
-                new(zombie.ThumbDx - 1f + cacheX * 0.5f, zombie.ThumbDy - 8f + cacheY * 0.5f);
+                new(zombie.ThumbDx - 1f + zombie.CacheAdjustX + cacheX * 0.5f,
+                    zombie.ThumbDy - 8f + zombie.CacheAdjustY + cacheY * 0.5f);
             // Yeti before it can spawn: original sets ColorizeImages Color(0,0,0,40) -> silhouette.
             var silhouette = AlmanacRules.ZombieHasSilhouette(zombie, Profile.Level, Profile.AdventureFinished);
             if (zombie.Secondary is { DrawBehind: true } behind)
@@ -730,6 +901,16 @@ public partial class AlmanacOverlay : Control
             if (zombie.Secondary is { DrawBehind: false } front)
                 AddThumbPlayer(clip, front.Reanim, front.Anim, Array.Empty<string>(),
                     CacheToScreen(front.PosX, front.PosY));
+            if (zombie.CacheOccluderHiddenTracks.Count > 0)
+            {
+                // ReanimatorCache Boss cached frame (ReanimationLawn.cpp:298-312): after the
+                // first boss + driver pass, hide boss_body1/boss_neck/boss_head2 on the boss
+                // reanim and redraw it so the front head/body occludes the driver.
+                var occluderHidden = new List<string>(zombie.CacheHiddenTracks);
+                occluderHidden.AddRange(zombie.CacheOccluderHiddenTracks);
+                AddThumbPlayer(clip, zombie.Reanim, zombie.CacheAnim, occluderHidden,
+                    CacheToScreen(zombie.CachePosX, zombie.CachePosY), silhouette);
+            }
             _thumbClips.Add(clip);
         }
         _layerBack.QueueRedraw();
@@ -762,6 +943,40 @@ public partial class AlmanacOverlay : Control
     }
 
     // ------------------------------------------------------------------ derived text state
+
+    // Continuous ±2px secondary motion: PlantDrawHeightOffset(board=null) floating for
+    // aquatic plants (body and shadow) at the source 100 Hz mAppCounter, and Plant::Draw's
+    // separate flying sine on the Instant Coffee body (shadow stays at its height offset).
+    public override void _Process(double delta)
+    {
+        if (_liveBobs.Count == 0) return;
+        _liveTicks += delta * 100.0;
+        ApplyLiveBobs();
+    }
+
+    private void ApplyLiveBobs()
+    {
+        if (_liveBobs.Count == 0) return;
+        var aquatic = Mathf.Sin((float)((_liveTicks % 200.0) * (Math.PI * 2.0 / 200.0))) * 2f;
+        var flying = Mathf.Sin((float)(_liveTicks * 0.03)) * 2f;
+        foreach (var bob in _liveBobs)
+        {
+            if (!GodotObject.IsInstanceValid(bob.Node)) continue;
+            bob.Node.Position = bob.Base + new Vector2(0f, bob.Flying ? flying : aquatic);
+        }
+    }
+
+    /// <summary>One live node taking part in the source ±2px secondary vertical motion.</summary>
+    private sealed class AlmanacLiveBob
+    {
+        public AlmanacLiveBob(Node2D node, Vector2 basePosition, bool flying)
+        {
+            Node = node; Base = basePosition; Flying = flying;
+        }
+        public Node2D Node { get; }
+        public Vector2 Base { get; }
+        public bool Flying { get; }
+    }
 
     private string RechargeValue(int rechargeTicks) =>
         _strings.Get(AlmanacRules.RechargeKey(rechargeTicks), "fast");
@@ -843,5 +1058,118 @@ public partial class AlmanacOverlay : Control
     {
         var def = _catalog.GetZombie(typeIndex);
         return def != null && AlmanacRules.ZombieHasSilhouette(def, Profile.Level, Profile.AdventureFinished);
+    }
+}
+
+/// <summary>Keeps a live attached layer (Boss driver on Boss_head2, Balloon propeller on hat)
+/// in sync with its host body track: OverlayTransform = host.GetAttachOverlayTransform(track,
+/// baseFrame) * offsetScale, matching AttachReanim's offset matrix (28,-84) x1.2 for the boss.
+public partial class AlmanacAttachmentTracker : Node
+{
+    public ReanimPlayer Host = null!;
+    public ReanimPlayer Layer = null!;
+    public string AttachTrack = string.Empty;
+    public int BaseFrame;
+    public Transform2D Offset = Transform2D.Identity;
+
+    public void Apply()
+    {
+        if (Host == null || Layer == null || !GodotObject.IsInstanceValid(Host) || !GodotObject.IsInstanceValid(Layer)) return;
+        if (Host.Definition == null || Host.CurrentAnimation == null || string.IsNullOrEmpty(AttachTrack)) return;
+        Layer.OverlayTransform = Host.GetAttachOverlayTransform(AttachTrack, BaseFrame) * Offset;
+    }
+
+    public override void _Process(double delta)
+    {
+        _ = delta;
+        Apply();
+    }
+}
+
+/// <summary>Plantern's live attached PARTICLE_LANTERN_SHINE (PlantInitialize:413-420).
+/// Decoded particle data (LanternShine.xml.compiled): 2 emitters, 10 active each, 200x200
+/// IMAGE_LANTERNSHINE, duration 60..120 ticks, alpha 0.5 -> 0.3..0.5 (linear), scale 1 ->
+/// 0.7..1, spin -20..-40 / +20..+40 deg/s, box x/y = 0, no launch speed. The original draws
+/// it additively; Here 20 deterministic additive copies reproduce the swirling soft glow
+/// without touching gameplay or the battle particle runtime.</summary>
+public partial class AlmanacLanternShine : Node2D
+{
+    private struct ShineParticle
+    {
+        public float Duration;
+        public float Phase;
+        public float EndAlpha;
+        public float EndScale;
+        public float SpinDegPerSec;
+    }
+
+    private static readonly ShineParticle[] Particles = BuildParticles();
+    private Texture2D? _texture;
+    private CanvasItemMaterial? _additive;
+    private float _time;
+    public const int ExpectedParticleCount = 20;
+
+    public Texture2D? Texture
+    {
+        get => _texture;
+        set { _texture = value; QueueRedraw(); }
+    }
+    public int ParticleCount => Particles.Length;
+    public int DrawnParticleCount { get; private set; }
+    public float ElapsedSeconds => _time;
+
+    public override void _Ready()
+    {
+        _additive ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        Material = _additive;
+    }
+
+    public override void _Process(double delta)
+    {
+        _time += (float)delta;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        DrawnParticleCount = 0;
+        if (_texture == null) return;
+        var center = new Vector2(_texture.GetWidth() * 0.5f, _texture.GetHeight() * 0.5f);
+        for (var i = 0; i < Particles.Length; i++)
+        {
+            var p = Particles[i];
+            if (p.Duration <= 0f) continue;
+            var cycle = _time / p.Duration + p.Phase;
+            var life = cycle - Mathf.Floor(cycle);
+            var age = life * p.Duration;
+            var alpha = Mathf.Lerp(0.5f, p.EndAlpha, life);
+            var scale = Mathf.Lerp(1f, p.EndScale, life);
+            DrawSetTransform(Vector2.Zero, Mathf.DegToRad(p.SpinDegPerSec * age), new Vector2(scale, scale));
+            DrawTexture(_texture, -center, new Color(1f, 1f, 1f, alpha));
+            DrawnParticleCount++;
+        }
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    private static ShineParticle[] BuildParticles()
+    {
+        var particles = new ShineParticle[ExpectedParticleCount];
+        uint state = 0x9E3779B9u;
+        float Next()
+        {
+            state = state * 1664525u + 1013904223u;
+            return ((state >> 8) & 0xFFFFFF) / 16777216f;
+        }
+        for (var i = 0; i < particles.Length; i++)
+        {
+            // emitters 0/1 differ only by spin direction (-20..-40 vs +20..+40 deg/s).
+            var spinSign = i < particles.Length / 2 ? -1f : 1f;
+            particles[i].Duration = 0.6f + Next() * 0.6f;    // 60..120 source ticks
+            particles[i].Phase = Next();
+            particles[i].SpinDegPerSec = spinSign * (20f + Next() * 20f);
+            particles[i].EndAlpha = 0.3f + Next() * 0.2f;
+            particles[i].EndScale = 0.7f + Next() * 0.3f;
+        }
+        return particles;
     }
 }

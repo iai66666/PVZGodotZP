@@ -49,6 +49,36 @@ public sealed class AlmanacSecondaryZombieDef
 }
 
 /// <summary>One of the 49 Suburban Almanac plants (original SeedType 0..48 order).</summary>
+/// <summary>Almanac live-detail shadow parameter (Plant::DrawShadow/Zombie::DrawShadow).
+/// Offsets are the original PvzpDrawImageCelCenterScaledF draw-parameter deltas from the
+/// live body origin; for non-unit scales the unscaled cel centre is kept at
+/// parameter + cel/2 (ShadowGeometry.CenterScaledTopLeft).</summary>
+public sealed class AlmanacShadowGeometryDef
+{
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    public float ScaleX { get; set; } = 1f;
+    public float ScaleY { get; set; } = 1f;
+}
+
+/// <summary>Extra live-detail layer attached to one track of the body reanimation:
+/// BossSetupReanim's driver on Boss_head2 (offset 28,-84, scale 1.2) and the Balloon
+/// propeller reanim layer on the hat track (track-only PlayLayer). Data only.</summary>
+public sealed class AlmanacLiveLayerDef
+{
+    public string Reanim { get; set; } = string.Empty;
+    public string Anim { get; set; } = string.Empty;
+    public string Track { get; set; } = string.Empty;
+    public string AttachTrack { get; set; } = string.Empty;
+    public int BaseFrame { get; set; }
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    public float ScaleX { get; set; } = 1f;
+    public float ScaleY { get; set; } = 1f;
+    public bool Loop { get; set; } = true;
+    public float Speed { get; set; } = 1f;
+}
+
 public sealed class AlmanacPlantDef
 {
     public int SeedIndex { get; set; }
@@ -81,6 +111,25 @@ public sealed class AlmanacPlantDef
     public float LiveOffsetX { get; set; }
     public float LiveOffsetY { get; set; }
 
+    /// <summary>PlantDrawHeightOffset(board=null) static vertical delta (Plant.cpp:3538-3671).
+    /// The live body/shadow origin is layout + liveOffset + this delta; cache cards do not use it.</summary>
+    public float DrawHeightOffsetY { get; set; }
+    /// <summary>Plant::DrawShadow(board=null) specification; null for the 9 source-excluded types.</summary>
+    public AlmanacShadowGeometryDef? LiveShadowGeometry { get; set; }
+    /// <summary>PlantInitialize live body clip override (Sun-shroom anim_bigidle); empty = anim_idle fallback.</summary>
+    public string LiveAnim { get; set; } = string.Empty;
+    /// <summary>Live-only hidden track prefixes (Kernel-pult Cornpult_butter; not cache-only anim_waterline).</summary>
+    public List<string> LiveHiddenTrackPrefixes { get; set; } = new();
+    /// <summary>Live attached particle effect name (Plantern LANTERN_SHINE); empty = none.</summary>
+    public string LiveParticle { get; set; } = string.Empty;
+    /// <summary>Attached particle origin relative to the plant mX/mY (Plantern 40,40).</summary>
+    public float LiveParticleOffsetX { get; set; }
+    public float LiveParticleOffsetY { get; set; }
+    /// <summary>Plant::IsAquatic: PlantDrawHeightOffset floating sine on the live body and shadow.</summary>
+    public bool Aquatic { get; set; }
+    /// <summary>Plant::IsFlying (Instant Coffee): Plant::Draw body-only sine after DrawShadow.</summary>
+    public bool Flying { get; set; }
+
     /// <summary>AlmanacDialog::DrawPlants ground thumbnail: day|night|pool|nightPool|roof.</summary>
     public string Ground { get; set; } = "day";
     public bool Nocturnal { get; set; }
@@ -109,14 +158,36 @@ public sealed class AlmanacZombieDef
     public float CachePosY { get; set; } = 40f;
     public List<string> HiddenTracks { get; set; } = new();
     public List<string> CacheHiddenTracks { get; set; } = new();
+    /// <summary>ReanimatorCache boss two-pass occlusion: third boss draw additionally hides these tracks.
+    /// (ReanimationLawn.cpp:308-311 boss_body1/boss_neck/boss_head2.)</summary>
+    public List<string> CacheOccluderHiddenTracks { get; set; } = new();
     /// <summary>AlmanacDialog::DrawZombies window TranslateF delta (screen pixels).</summary>
     public float ThumbDx { get; set; }
     public float ThumbDy { get; set; }
+    /// <summary>r80: cached-frame screen-pixel alignment delta for the two no-idle dancers.</summary>
+    public float CacheAdjustX { get; set; }
+    public float CacheAdjustY { get; set; }
     /// <summary>AlmanacDialog::DrawZombies detail TranslateF delta.</summary>
     public float LiveDx { get; set; }
     public float LiveDy { get; set; }
     public string Ground { get; set; } = "day";
     public bool LiveShadow { get; set; } = true;
+    /// <summary>Zombie::DrawShadow(almanac off-board) draw-parameter delta/scale; null = no shadow.</summary>
+    public AlmanacShadowGeometryDef? LiveShadowGeometry { get; set; }
+    /// <summary>ZombieInitialize non-board live clip (anim_head_idle for Boss, anim_pogo for Pogo,
+    /// anim_armraise for the two dancers); empty keeps the anim_idle → cacheAnim fallback.</summary>
+    public string LiveAnim { get; set; } = string.Empty;
+    /// <summary>Normalized source mAnimTime for LiveAnim (Pogo holds 1.0 = last frame).</summary>
+    public float LiveAnimTime { get; set; }
+    public bool LiveAnimHold { get; set; }
+    /// <summary>Live attached reanimation layers (Boss driver on Boss_head2; Balloon propeller on hat).</summary>
+    public List<AlmanacLiveLayerDef> LiveLayers { get; set; } = new();
+    /// <summary>Live render-group reassignments for AttachShield (ScreenDoor: anim_screendoor → SHIELD,
+    /// Zombie_outerarm_screendoor → OVER_SHIELD); exact track names are the prefix matches.</summary>
+    public List<string> LiveShieldTrackPrefixes { get; set; } = new();
+    public List<string> LiveOverShieldTrackPrefixes { get; set; } = new();
+    /// <summary>Live-only hidden track prefixes (none required by the non-board source path yet).</summary>
+    public List<string> LiveHiddenTrackPrefixes { get; set; } = new();
     /// <summary>Yeti-family silhouette rules (ZombieHasSilhouette / CanSpawnYetis).</summary>
     public bool SilhouetteOnly { get; set; }
     public AlmanacSecondaryZombieDef? Secondary { get; set; }

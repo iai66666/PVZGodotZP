@@ -517,8 +517,10 @@ public partial class R67AlmanacProbe : Node
                     overlay.CurrentRechargeText == "{KEYWORD}Recharge: {STAT}fast" &&
                     overlay.CurrentDescriptionLineCount > 8,
                     $"lines={overlay.CurrentDescriptionLineCount} cost={overlay.CurrentCostText} recharge={overlay.CurrentRechargeText}");
-                Check("plants: live Peashooter body+head ReanimPlayers created (2), 12 packet identities",
-                    overlay.LiveReanimCount == 2 && overlay.VisibleSeeds.All(i => overlay.TryGetPacketIdentity(i, out _)));
+                // r80 almanacfix: live plant details now include the r80 live shadow Sprite2D,
+                // so LiveReanimCount (all live-clip children) is shadow + body + head = 3.
+                Check("plants: live Peashooter detail children = live shadow + body + head (3), 12 packet identities",
+                    overlay.LiveReanimCount == 3 && overlay.VisibleSeeds.All(i => overlay.TryGetPacketIdentity(i, out _)));
                 await Frames(3);
                 await Capture("r67_en_plants_peashooter.png", "Plants page default Peashooter");
 
@@ -707,13 +709,15 @@ public partial class R67AlmanacProbe : Node
                 o.CurrentDescriptionRaw.Contains("Imitaters let you use two of the same plant"),
                 $"seed={o.SelectedSeedIndex} name={o.CurrentNameText} cost='{o.CurrentCostText}' recharge='{o.CurrentRechargeText}'");
             await Capture("r67_en_plant_imitater.png", "Imitater special cell + no cost/recharge lines");
-            // Threepeater multi-head static detail (index 18; col2,row2 -> x=130,y=248; centre 155,283)
+            // Threepeater multi-head live detail (index 18; col2,row2 -> x=130,y=248; centre 155,283)
             PushClick(new Vector2(155f, 282f));
             await Frames(4);
-            Check("dataOnly Threepeater selected (static detail; extra head layers configured)",
-                o.SelectedSeedIndex == 18 && o.CurrentNameText == "Threepeater" && o.LiveReanimCount == 4,
+            // r80 almanacfix: all plants use the live detail, with a live shadow sibling;
+            // Threepeater's live stage = shadow + body + 3 extra head ReanimPlayers = 5 children.
+            Check("live detail Threepeater selected (live shadow + body + 3 extra head layers = 5 children)",
+                o.SelectedSeedIndex == 18 && o.CurrentNameText == "Threepeater" && o.LiveReanimCount == 5,
                 $"seed={o.SelectedSeedIndex} name={o.CurrentNameText} live={o.LiveReanimCount}");
-            await Capture("r67_en_plant_threepeater_dataonly.png", "dataOnly Threepeater static detail");
+            await Capture("r67_en_plant_threepeater_dataonly.png", "Threepeater live detail with extra heads + shadow");
             // PotatoMine cached anim_armed / 0.85 cache transform packet (index 4; col4,row0 -> 234,92; centre 259,127)
             PushClick(new Vector2(259f, 127f));
             await Frames(4);

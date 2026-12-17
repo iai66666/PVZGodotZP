@@ -426,12 +426,29 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _levelAwardAge;
     private int _levelAwardLandedTicks;
     private int _levelAwardCollectTicks;
+    // Board::FadeOutLevel timing comes from the reward kind: paper-note black fades last 500 ticks,
+    // ordinary white fades 600. Both spend the final 200 ticks fading in the curtain.
+    private int _levelAwardFadeTotal = 600;
     private float _levelAwardCollectStartX;
     private float _levelAwardCollectStartY;
     private float _lastZombieX = 400f;
     private float _lastZombieY = 240f;
 
     public int Sun => _battleSun;
+    /// <summary>Board::CountSunBeingCollected: sun already picked up and flying to the bank.</summary>
+    public int SunBeingCollected
+    {
+        get
+        {
+            var sum = 0;
+            foreach (var sun in _suns)
+                if (sun.Collected)
+                    sum += sun.Value;
+            return sum;
+        }
+    }
+    /// <summary>Board::CanTakeSunMoney input: banked sun + CountSunBeingCollected().</summary>
+    public int SpendableSun => _battleSun + SunBeingCollected;
     public IReadOnlyList<BattleCardState> BattleCards => _battleCards;
     public IReadOnlyList<SunToken> Suns => _suns;
     /// <summary>Number of natural sky suns that have fallen this battle (original mNumSunsFallen).</summary>
@@ -551,15 +568,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int LevelAwardLandedTicks => _levelAwardLandedTicks;
     public int AwardScreenTicks { get; private set; }
 
-    /// <summary>Board::DrawFadeOut: 0 until collect tick 400, then 0→1 linearly to collect tick 600.
-    /// The fill comes from Reward.Fade (white default, black for note rewards) — no ordinal rule.</summary>
+    /// <summary>Board::DrawFadeOut: 0 until the final 200 ticks of the reward fade, then 0→1 linearly.
+    /// Black/note fades end at collect tick 500 (start 300), ordinary fades at 600 (start 400).</summary>
     public float LevelAwardFadeAlpha
     {
         get
         {
             if (!_levelAwardCollecting)
                 return 0f;
-            var t = Math.Clamp((_levelAwardCollectTicks - 400) / 200f, 0f, 1f);
+            var fadeStart = _levelAwardFadeTotal - 200;
+            var t = Math.Clamp((_levelAwardCollectTicks - fadeStart) / 200f, 0f, 1f);
             return t; // Board::DrawFadeOut uses CURVE_LINEAR
         }
     }
@@ -1483,6 +1501,28 @@ public sealed partial class LevelRuntime : IActorSceneHost
         }
     }
 
+    /// <summary>
+    /// SeedPacket::CanPickUp's availability/payment gate for one packet, in the original
+    /// MouseDown order: !mActive first, then cooldown, then CanTakeSunMoney(cost). Conveyor
+    /// packets bypass both recharge and price. r80: price uses SpendableSun
+    /// (Board::CanTakeSunMoney = mSunMoney + CountSunBeingCollected), not only banked sun.
+    /// </summary>
+    public CardPickupResult GetCardPickupResult(int slot)
+    {
+        if (slot < 0 || slot >= _battleCards.Count)
+            return CardPickupResult.Unavailable;
+        var card = _battleCards[slot];
+        if (!card.Active)
+            return CardPickupResult.Inactive;
+        if (card.FromConveyor)
+            return CardPickupResult.Ok;
+        if (card.CooldownTicks > 0)
+            return CardPickupResult.Cooldown;
+        if (SpendableSun < card.Cost)
+            return CardPickupResult.NotEnoughSun;
+        return CardPickupResult.Ok;
+    }
+
     public bool SelectBattleCard(int slot)
     {
         if (slot < 0 || slot >= _battleCards.Count)
@@ -1494,7 +1534,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var card = _battleCards[slot];
         // SeedPacket::CanPickUp/MouseDown: HasConveyorBeltSeedBank() bypasses the sun-price
         // check; conveyor packets never enter mRefreshing (refreshTime stays 0).
-        if (!card.Active || (!card.FromConveyor && (card.CooldownTicks > 0 || _battleSun < card.Cost)))
+        // r80: shared SeedPacket::CanPickUp gate: inactive -> cooldown -> CanTakeSunMoney
+        // (banked + CountSunBeingCollected), never only the banked _battleSun.
+        if (GetCardPickupResult(slot) != CardPickupResult.Ok)
             return false;
         // Mouse ownership before SeedPacket::MouseDown: with a plant in the cursor the
         // board click never reaches another SeedPacket. Clicking the selected slot again
@@ -1674,7 +1716,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
         var card = _battleCards[slot];
         // A conveyor packet is free (aDrawCost=false): its pick-up/plant gate ignores sun and
         // recharge like SeedPacket::CanPickUp's HasConveyorBeltSeedBank() bypass.
-        if (!card.Active || (!card.FromConveyor && (card.CooldownTicks > 0 || _battleSun < card.Cost)))
+        // r80: same shared gate as SelectBattleCard, including sun already in bank flight.
+        if (GetCardPickupResult(slot) != CardPickupResult.Ok)
             return false;
         if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
             return false;
@@ -2762,6 +2805,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         _levelAwardAge = 0;
         _levelAwardLandedTicks = 0;
         _levelAwardCollectTicks = 0;
+        _levelAwardFadeTotal = reward.IsBlackFade ? 500 : 600;
         _levelAwardCollectStartX = x;
         _levelAwardCollectStartY = y;
         // Zombie::TrySpawnLevelAward: PlayFoley(FOLEY_SPAWN_SUN 0x04, SOUND_THROW, pitch range 10).
@@ -2788,9 +2832,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
             var growT = Math.Clamp(_levelAwardCollectTicks / 400f, 0f, 1f);
             var growEase = growT * growT * (3f - 2f * growT); // CURVE_EASE_IN_OUT
             _levelAwardScale = 1.01f + (2.0f - 1.01f) * growEase;
-            if (_levelAwardCollectTicks == 300 && !ResumeAudioSilent)
+            if (_levelAwardCollectTicks == 300 && !ResumeAudioSilent && _levelAwardReward?.IsBlackFade != true)
                 Audio.PlaySfx("lightfill.ogg", -5f);
-            if (_levelAwardCollectTicks >= 600)
+            if (_levelAwardCollectTicks >= _levelAwardFadeTotal)
             {
                 _levelAwardActive = false;
                 _levelAwardCollecting = false;
@@ -2841,6 +2885,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
             return false;
         _levelAwardCollecting = true;
         _levelAwardCollectTicks = 0;
+        _levelAwardFadeTotal = _levelAwardReward?.IsBlackFade == true ? 500 : 600;
         // r66 Coin::TryAutoCollectAfterLevelAward: FadeOutLevel auto-collects every standing
         // money coin (FROM_PRESENT sub-coins keep their own age-80 auto-collect).
         AutoCollectMoneyAfterLevelAward();
@@ -2881,8 +2926,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
         AwardScreenTicks = 0;
         // GOTY AwardScreen ctor (0x405780): normal plant awards call
         // MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN) after the board is destroyed.
-        // The pickup's FOLEY_WINMUSIC is only 4.421 s and this Phase is reached at
-        // collect tick 600 (6 s), so it has already ended before this tune begins.
+        // The pickup's FOLEY_WINMUSIC is only 4.421 s and this Phase is reached at the end
+        // of the board fade (600 ticks ordinary, 500 ticks paper note), so it has already
+        // ended before this tune begins.
         // The track is Reward.AwardMusic: null = paper note silent / all other awards zen_garden,
         // empty = explicitly silent (paper notes). No ordinal/level-id rule.
         var reward = Definition.Reward;
@@ -3054,6 +3100,20 @@ public sealed partial class LevelRuntime : IActorSceneHost
     }
 
     public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);
+}
+
+/// <summary>
+/// SeedPacket::CanPickUp outcome (r80). MouseDown checks !mActive before CanTakeSunMoney;
+/// this project keeps the refresh counter as CooldownTicks, so both are reported separately.
+/// Unavailable = no such battle card slot. Conveyor packets are always Ok here.
+/// </summary>
+public enum CardPickupResult
+{
+    Ok,
+    Inactive,
+    Cooldown,
+    NotEnoughSun,
+    Unavailable,
 }
 
 /// <summary>战斗卡槽状态（由 LevelDefinition seedBank / chooser 选择生成）。</summary>

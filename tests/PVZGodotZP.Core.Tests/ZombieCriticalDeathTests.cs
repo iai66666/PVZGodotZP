@@ -17,7 +17,7 @@ public class ZombieCriticalDeathTests
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
 
     [Fact]
-    public void Z01_Z02_AndFlag_CarrySourceDamageAndDeathContracts_OnlyThoseOptIn()
+    public void Z01_ToZ06_CarrySourceDamageAndDeathContracts_OnlyThoseOptIn()
     {
         var catalog = Catalog;
         var zombie = catalog.GetZombie(0);
@@ -62,6 +62,8 @@ public class ZombieCriticalDeathTests
         // its helmet thresholds are separate (armorAppearance) and never replace these.
         // r24/S15-110: BUCKETHEAD (Z_03) and POLE_VAULTING (Z_05) also opt into the ordinary
         // body contract (their own particles/tracks are data in DamageStates). Remaining 28 unchanged.
+        // r80 newspaper: Z_06 also opts into the shared body contract with its own
+        // Zombie_paper arm tracks/particle images and the 36-frame anim_death timeline.
         Assert.NotNull(catalog.GetZombie(1).DamageStates);
         Assert.NotNull(catalog.GetZombie(1).Death);
         Assert.NotNull(catalog.Get("Z_02").DamageStates);
@@ -73,7 +75,10 @@ public class ZombieCriticalDeathTests
         Assert.NotNull(catalog.Get("Z_05").DamageStates);
         Assert.NotNull(catalog.Get("Z_05").Death);
         Assert.NotNull(catalog.Get("Z_05").MowerSquash);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05")), other =>
+        Assert.NotNull(catalog.Get("Z_06").DamageStates);
+        Assert.NotNull(catalog.Get("Z_06").Death);
+        Assert.Null(catalog.Get("Z_06").MowerSquash);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

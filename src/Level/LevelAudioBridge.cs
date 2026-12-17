@@ -32,6 +32,10 @@ public sealed class LevelAudioBridge
     // and release on the exact cue named in that data block (not a hardcoded file name).
     private bool _holdPreviewStopUntilReady;
     private string _readyCue = string.Empty;
+    // r80: the director MusicState created by this bridge's preview PlayMusic call. On scene
+    // exit only that exact state is stopped; a tune another scene already started (another
+    // MusicState instance) is left untouched.
+    private MusicState? _previewOwnedState;
     // r44: shared board random stream + 100 Hz update count for Foley cues. Bound by
     // LevelRuntime (its _rng and Tick); a bridge without a board (pure menu/legacy use)
     // leaves these null and falls back to AudioDirector.PlayCue(string).
@@ -55,7 +59,13 @@ public sealed class LevelAudioBridge
         sceneOwner.TreeExiting += OnSceneOwnerTreeExiting;
     }
 
-    private void OnSceneOwnerTreeExiting() => ReleaseFoleyBank();
+    private void OnSceneOwnerTreeExiting()
+    {
+        // r80: the Ready cue can no longer arrive once this scene leaves the tree. Deliver a
+        // held preview stop straight to the director (the in-level Ready hold is unchanged).
+        AbortHeldPreviewForExit(0.3f);
+        ReleaseFoleyBank();
+    }
 
     /// <summary>r46: free every Foley bank created by this bridge (idempotent).</summary>
     public void ReleaseFoleyBank()
@@ -128,6 +138,7 @@ public sealed class LevelAudioBridge
         track = NormalizeTrack(track);
         _previewHeld = true;
         _previewStopPending = false;
+        _previewOwnedState = null;
         _holdPreviewStopUntilReady = holdStopUntilReady;
         _readyCue = holdStopUntilReady ? NormalizeTrack(readyCue) : string.Empty;
         _previewStartMsec = Time.GetTicksMsec();
@@ -140,7 +151,13 @@ public sealed class LevelAudioBridge
             WarnMissing("PlayMusic(preview)");
             return;
         }
+        // Capture the MusicState this PlayMusic call created (null when the director rejected
+        // the request, e.g. missing stream, so an old preview can never claim another tune).
+        var audio = _director as AudioDirector;
+        var stateBefore = audio?.CurrentMusic;
         _director.Call("PlayMusic", track, loopOffsetSeconds, volumeDb, fadeSeconds, startAtSeconds);
+        if (audio != null && !ReferenceEquals(stateBefore, audio.CurrentMusic))
+            _previewOwnedState = audio.CurrentMusic;
     }
 
     /// <summary>战斗音乐：同一 AudioDirector，同曲不重启，换曲交叉淡化。</summary>
@@ -152,6 +169,7 @@ public sealed class LevelAudioBridge
         // requested an early fade, or a later win/lose StopMusic would be held.
         _previewHeld = false;
         _previewStopPending = false;
+        _previewOwnedState = null;
         track = NormalizeTrack(track);
         LastMusicTrack = track;
         LastMusicLoopOffset = loopOffsetSeconds;
@@ -174,6 +192,7 @@ public sealed class LevelAudioBridge
     {
         _previewHeld = false;
         _previewStopPending = false;
+        _previewOwnedState = null;
         track = NormalizeTrack(track);
         LastMusicTrack = track;
         LastMusicStartAt = 0.0;
@@ -218,10 +237,43 @@ public sealed class LevelAudioBridge
             // No READY cue exists in this level's data: the intro.music fade is the real stop request.
             _previewHeld = false;
             _previewStopPending = false;
+            _previewOwnedState = null;
             GD.Print($"[AUDIO] preview stop immediate track={LastMusicTrack} " +
                      $"fade={Math.Max(0f, fadeSeconds):F2}s at {PreviewElapsedSeconds:F2}s (no READY cue)");
         }
         _director.Call("StopMusic", fadeSeconds);
+    }
+
+    /// <summary>
+    /// r80: deliver a still-held preview stop when the owning scene leaves the tree (main menu,
+    /// title, next level/restart, window close). StopMusic's Ready-hold is intentionally kept
+    /// for in-level use; this exit-only path never waits for a cue that can no longer fire.
+    /// Clears every held flag and only stops the exact director MusicState this bridge's preview
+    /// created, so an old scene's exit can never stop a tune the new scene already started.
+    /// </summary>
+    public void AbortHeldPreviewForExit(float fadeSeconds)
+    {
+        if (!_previewHeld)
+            return;
+        var wasPending = _previewStopPending;
+        var fade = wasPending ? _previewStopFade : Math.Max(0f, fadeSeconds);
+        var ownedState = _previewOwnedState;
+        _previewHeld = false;
+        _previewStopPending = false;
+        _holdPreviewStopUntilReady = false;
+        _readyCue = string.Empty;
+        _previewOwnedState = null;
+        _previewStopFade = 0f;
+        if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio) &&
+            ownedState != null && ReferenceEquals(audio.CurrentMusic, ownedState))
+        {
+            GD.Print($"[AUDIO] preview abort on exit track={LastMusicTrack} fade={fade:F2}s " +
+                     $"pending={wasPending} t={PreviewElapsedSeconds:F2}s");
+            audio.StopMusic(fade);
+            return;
+        }
+        GD.Print($"[AUDIO] preview abort on exit skipped (director no longer owns preview " +
+                 $"track={LastMusicTrack})");
     }
 
     /// <summary>hugewave/siren 等 cutscene 音效：autoload 持久槽，跨阶段不截断。</summary>
@@ -338,6 +390,7 @@ public sealed class LevelAudioBridge
     private void FlushPreviewStop(string reason)
     {
         if (!_previewHeld) return;
+        _previewOwnedState = null;
         if (!_previewStopPending)
         {
             // Ready/battle ends the preview window even when the data never asked

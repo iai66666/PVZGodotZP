@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using PVZGodotZP.UI.Audio;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -150,6 +151,8 @@ public sealed class MenuAssets
     /// </summary>
     public static string ResolveDefaultRoot()
     {
+        if (AndroidAssetBootstrap.IsAndroid)
+            return AndroidAssetBootstrap.EnsureExtracted();
         var sourceRoot = ToAbsolutePath(DefaultRoot);
         if (OS.HasFeature("editor"))
             return sourceRoot;

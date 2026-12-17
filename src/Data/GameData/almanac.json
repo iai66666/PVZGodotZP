@@ -59,7 +59,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 1,
@@ -89,7 +96,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 2,
@@ -119,7 +133,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 3,
@@ -149,7 +170,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 4,
@@ -179,7 +207,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 5,
@@ -211,7 +246,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 6,
@@ -241,7 +283,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -21.0,
+    "offsetY": 57.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 7,
@@ -273,7 +322,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 8,
@@ -303,7 +359,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 5.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 42.0,
+    "scaleX": 0.5,
+    "scaleY": 0.5
+   }
   },
   {
    "seedIndex": 9,
@@ -333,7 +396,15 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 42.0,
+    "scaleX": 0.5,
+    "scaleY": 0.5
+   },
+   "liveAnim": "anim_bigidle"
   },
   {
    "seedIndex": 10,
@@ -363,7 +434,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 47.0,
+    "scaleX": 1.3,
+    "scaleY": 1.3
+   }
   },
   {
    "seedIndex": 11,
@@ -393,7 +471,9 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": -40.0,
+   "liveShadowGeometry": null
   },
   {
    "seedIndex": 12,
@@ -423,7 +503,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 13,
@@ -453,7 +540,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": -14.0,
+   "liveShadowGeometry": {
+    "offsetX": -9.0,
+    "offsetY": 55.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 14,
@@ -483,7 +577,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 15,
@@ -513,7 +614,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 16,
@@ -543,7 +651,10 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 25.0,
+   "liveShadowGeometry": null,
+   "aquatic": true
   },
   {
    "seedIndex": 17,
@@ -573,7 +684,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 56.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 18,
@@ -607,7 +725,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 19,
@@ -637,7 +762,10 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 24.0,
+   "liveShadowGeometry": null,
+   "aquatic": true
   },
   {
    "seedIndex": 20,
@@ -667,7 +795,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 21,
@@ -697,7 +832,9 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 15.0,
+   "liveShadowGeometry": null
   },
   {
    "seedIndex": 22,
@@ -727,7 +864,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 23,
@@ -747,17 +891,24 @@
    "cacheHiddenTracks": [
     "anim_waterline"
    ],
-   "cardScaleX": 1.0,
-   "cardScaleY": 1.0,
-   "cardOffsetX": 0.0,
-   "cardOffsetY": 0.0,
+   "cardScaleX": 0.6,
+   "cardScaleY": 0.6,
+   "cardOffsetX": 7.0,
+   "cardOffsetY": 14.0,
    "liveOffsetX": 0.0,
    "liveOffsetY": 18.0,
    "ground": "day",
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 54.0,
+    "scaleX": 1.3,
+    "scaleY": 1.3
+   }
   },
   {
    "seedIndex": 24,
@@ -787,7 +938,10 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 28.0,
+   "liveShadowGeometry": null,
+   "aquatic": true
   },
   {
    "seedIndex": 25,
@@ -817,7 +971,17 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 57.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "liveParticle": "LANTERN_SHINE",
+   "liveParticleOffsetX": 40.0,
+   "liveParticleOffsetY": 40.0
   },
   {
    "seedIndex": 26,
@@ -847,7 +1011,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -8.0,
+    "offsetY": 50.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 27,
@@ -877,7 +1048,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 28,
@@ -910,7 +1088,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 29,
@@ -940,7 +1125,9 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 10.0,
+   "liveShadowGeometry": null
   },
   {
    "seedIndex": 30,
@@ -970,7 +1157,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 15.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 46.0,
+    "scaleX": 1.4,
+    "scaleY": 1.4
+   }
   },
   {
    "seedIndex": 31,
@@ -1000,7 +1194,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 32,
@@ -1030,7 +1231,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 47.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 33,
@@ -1060,7 +1268,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 26.0,
+   "liveShadowGeometry": {
+    "offsetX": -4.0,
+    "offsetY": 46.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 34,
@@ -1091,7 +1306,17 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": 0.0,
+    "offsetY": 47.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "liveHiddenTrackPrefixes": [
+    "Cornpult_butter"
+   ]
   },
   {
    "seedIndex": 35,
@@ -1121,7 +1346,15 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": -20.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 81.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "flying": true
   },
   {
    "seedIndex": 36,
@@ -1151,7 +1384,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 37,
@@ -1181,7 +1421,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -7.0,
+    "offsetY": 52.0,
+    "scaleX": 0.5,
+    "scaleY": 0.5
+   }
   },
   {
    "seedIndex": 38,
@@ -1211,7 +1458,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 39,
@@ -1231,17 +1485,24 @@
    "cacheHiddenTracks": [
     "anim_waterline"
    ],
-   "cardScaleX": 1.0,
-   "cardScaleY": 1.0,
-   "cardOffsetX": 0.0,
-   "cardOffsetY": 0.0,
+   "cardScaleX": 0.7,
+   "cardScaleY": 0.7,
+   "cardOffsetX": 13.0,
+   "cardOffsetY": 11.0,
    "liveOffsetX": 0.0,
    "liveOffsetY": 0.0,
    "ground": "day",
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 47.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 40,
@@ -1273,7 +1534,14 @@
    "nocturnal": false,
    "hasHeadIdle": true,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 41,
@@ -1303,7 +1571,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 42,
@@ -1333,7 +1608,14 @@
    "nocturnal": true,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 47.0,
+    "scaleX": 1.3,
+    "scaleY": 1.3
+   }
   },
   {
    "seedIndex": 43,
@@ -1363,7 +1645,10 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": null,
+   "aquatic": true
   },
   {
    "seedIndex": 44,
@@ -1383,17 +1668,24 @@
    "cacheHiddenTracks": [
     "anim_waterline"
    ],
-   "cardScaleX": 1.0,
-   "cardScaleY": 1.0,
-   "cardOffsetX": 0.0,
-   "cardOffsetY": 0.0,
+   "cardScaleX": 0.7,
+   "cardScaleY": 0.7,
+   "cardOffsetX": 13.0,
+   "cardOffsetY": 11.0,
    "liveOffsetX": 0.0,
    "liveOffsetY": 0.0,
    "ground": "day",
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 47.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 45,
@@ -1423,7 +1715,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "seedIndex": 46,
@@ -1453,7 +1752,9 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 21.0,
+   "liveShadowGeometry": null
   },
   {
    "seedIndex": 47,
@@ -1473,17 +1774,19 @@
    "cacheHiddenTracks": [
     "anim_waterline"
    ],
-   "cardScaleX": 1.0,
-   "cardScaleY": 1.0,
-   "cardOffsetX": 0.0,
-   "cardOffsetY": 0.0,
+   "cardScaleX": 0.52,
+   "cardScaleY": 0.52,
+   "cardOffsetX": 1.0,
+   "cardOffsetY": 14.0,
    "liveOffsetX": -40.0,
    "liveOffsetY": 0.0,
    "ground": "day",
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": false,
-   "useImitaterCell": false
+   "useImitaterCell": false,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": null
   },
   {
    "seedIndex": 48,
@@ -1513,7 +1816,14 @@
    "nocturnal": false,
    "hasHeadIdle": false,
    "hideStats": true,
-   "useImitaterCell": true
+   "useImitaterCell": true,
+   "drawHeightOffsetY": 0.0,
+   "liveShadowGeometry": {
+    "offsetX": -3.0,
+    "offsetY": 51.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   }
  ],
  "zombies": [
@@ -1563,7 +1873,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 1,
@@ -1620,6 +1936,12 @@
     "posY": 40.0,
     "drawBehind": true,
     "liveAnim": "Zombie_flag"
+   },
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
    }
   },
   {
@@ -1668,7 +1990,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 3,
@@ -1695,7 +2023,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 30.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 4,
@@ -1743,7 +2077,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 5,
@@ -1770,7 +2110,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 29.0,
+    "offsetY": 96.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 6,
@@ -1786,7 +2132,6 @@
    "hiddenTracks": [
     "anim_cone",
     "anim_bucket",
-    "anim_screendoor",
     "Zombie_flaghand",
     "Zombie_duckytube",
     "anim_tongue",
@@ -1801,7 +2146,6 @@
    "cacheHiddenTracks": [
     "anim_cone",
     "anim_bucket",
-    "anim_screendoor",
     "Zombie_flaghand",
     "Zombie_duckytube",
     "anim_tongue",
@@ -1824,7 +2168,19 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "liveShieldTrackPrefixes": [
+    "anim_screendoor"
+   ],
+   "liveOverShieldTrackPrefixes": [
+    "Zombie_outerarm_screendoor"
+   ]
   },
   {
    "typeIndex": 7,
@@ -1851,7 +2207,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 41.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 8,
@@ -1861,7 +2223,7 @@
    "startingLevel": 18,
    "spawnOnly": false,
    "reanim": "Zombie_Jackson",
-   "cacheAnim": "anim_armraise",
+   "cacheAnim": "anim_moonwalk",
    "cachePosX": 40.0,
    "cachePosY": 40.0,
    "hiddenTracks": [],
@@ -1878,7 +2240,16 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 19.0,
+    "offsetY": 92.0,
+    "scaleX": 0.8,
+    "scaleY": 0.8
+   },
+   "liveAnim": "anim_armraise",
+   "cacheAdjustX": 0.0,
+   "cacheAdjustY": -14.0
   },
   {
    "typeIndex": 9,
@@ -1888,7 +2259,7 @@
    "startingLevel": 18,
    "spawnOnly": true,
    "reanim": "Zombie_dancer",
-   "cacheAnim": "anim_armraise",
+   "cacheAnim": "anim_walk",
    "cachePosX": 40.0,
    "cachePosY": 40.0,
    "hiddenTracks": [],
@@ -1905,7 +2276,16 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 19.0,
+    "offsetY": 92.0,
+    "scaleX": 0.8,
+    "scaleY": 0.8
+   },
+   "liveAnim": "anim_armraise",
+   "cacheAdjustX": -4.0,
+   "cacheAdjustY": -16.0
   },
   {
    "typeIndex": 10,
@@ -1951,7 +2331,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 11,
@@ -1978,7 +2364,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 35.0,
+    "offsetY": 97.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 12,
@@ -2005,7 +2397,8 @@
    "descriptionY": 372.0,
    "liveShadow": false,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": null
   },
   {
    "typeIndex": 13,
@@ -2032,7 +2425,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 20.0,
+    "offsetY": 93.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 14,
@@ -2059,7 +2458,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 19.0,
+    "offsetY": 103.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 15,
@@ -2086,7 +2491,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 16,
@@ -2113,7 +2524,22 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 122.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "liveLayers": [
+    {
+     "track": "propeller",
+     "attachTrack": "hat",
+     "baseFrame": 0,
+     "loop": true,
+     "speed": 1.0
+    }
+   ]
   },
   {
    "typeIndex": 17,
@@ -2140,7 +2566,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 17.0,
+    "offsetY": 97.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 18,
@@ -2167,7 +2599,16 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 108.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   },
+   "liveAnim": "anim_pogo",
+   "liveAnimTime": 1.0,
+   "liveAnimHold": true
   },
   {
    "typeIndex": 19,
@@ -2194,7 +2635,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": true,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 3.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 20,
@@ -2221,7 +2668,8 @@
    "descriptionY": 377.0,
    "liveShadow": false,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": null
   },
   {
    "typeIndex": 21,
@@ -2248,7 +2696,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 23.0,
+    "offsetY": 92.0,
+    "scaleX": 1.0,
+    "scaleY": 1.0
+   }
   },
   {
    "typeIndex": 22,
@@ -2275,7 +2729,8 @@
    "descriptionY": 377.0,
    "liveShadow": false,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": null
   },
   {
    "typeIndex": 23,
@@ -2302,7 +2757,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 27.0,
+    "offsetY": 91.0,
+    "scaleX": 1.5,
+    "scaleY": 1.5
+   }
   },
   {
    "typeIndex": 24,
@@ -2329,7 +2790,13 @@
    "descriptionY": 377.0,
    "liveShadow": true,
    "silhouetteOnly": false,
-   "secondary": null
+   "secondary": null,
+   "liveShadowGeometry": {
+    "offsetX": 25.0,
+    "offsetY": 99.0,
+    "scaleX": 0.6,
+    "scaleY": 0.6
+   }
   },
   {
    "typeIndex": 25,
@@ -2363,7 +2830,35 @@
     "posY": 22.0,
     "drawBehind": false,
     "liveAnim": "anim_idle"
-   }
+   },
+   "liveShadowGeometry": null,
+   "liveAnim": "anim_head_idle",
+   "liveLayers": [
+    {
+     "reanim": "Zombie_Boss_driver",
+     "anim": "anim_idle",
+     "attachTrack": "Boss_head2",
+     "baseFrame": 0,
+     "offsetX": 28.0,
+     "offsetY": -84.0,
+     "scaleX": 1.2,
+     "scaleY": 1.2,
+     "loop": true,
+     "speed": 1.0
+    }
+   ],
+   "cacheOccluderHiddenTracks": [
+    "boss_body1",
+    "boss_neck",
+    "boss_head2"
+   ],
+   "liveHiddenTrackPrefixes": [
+    "Boss_innerleg",
+    "Boss_outerleg",
+    "Boss_body2",
+    "Boss_innerarm",
+    "Boss_RV"
+   ]
   }
  ]
 }

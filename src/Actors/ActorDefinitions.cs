@@ -821,6 +821,14 @@ public sealed class DamageStateDefinition
     public LimbParticleDefinition? HeadParticle { get; set; }
     public LimbParticleDefinition? ArmParticle { get; set; }
 
+    /// <summary>
+    /// Additional emitters of the original head drop particle system. PARTICLE_ZOMBIE_HEAD
+    /// and PARTICLE_ZOMBIE_NEWSPAPER_HEAD both start with the ZombieHead emitter; the
+    /// newspaper effect (particles/ZombieNewspaperHead.xml.compiled) starts a second
+    /// glasses emitter at the same anim_head1 origin. Absent/empty keeps the single emitter.
+    /// </summary>
+    public List<LimbParticleDefinition> HeadParticleExtras { get; set; } = new();
+
     public string Evidence { get; set; } = string.Empty;
 }
 
@@ -921,7 +929,11 @@ public sealed class DeathDefinition
     public string AlternativeAnimation { get; set; } = "anim_death2";
     public int AlternativeAnimationFrames { get; set; } = 33;
 
-    /// <summary>Rand(100) &gt; this chooses the alternative clip (original 50).</summary>
+    /// <summary>
+    /// Rand(100) &gt; this chooses the alternative clip (original 50). The roll is consumed
+    /// even when AlternativeAnimation is empty/absent because TrackExists is checked only
+    /// after Rand(100) (PlayDeathAnim 9017/9029). Zombie_paper has no anim_death2.
+    /// </summary>
     public int AlternativeThreshold { get; set; } = 50;
 
     public float RateMin { get; set; } = 24f;

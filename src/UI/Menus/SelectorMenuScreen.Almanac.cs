@@ -12,7 +12,8 @@ namespace PVZGodotZP.UI.Menus;
 ///     IMAGE_SELECTORSCREEN_ALMANAC / ..HIGHLIGHT (localized CN art when available); visible
 ///     only when CanShowAlmanac (AdventureFinished || Level &gt;= 15).
 ///   * almanac_key_shadow selector track: normal almanac shadow when the button is visible,
-///     hidden while neither Almanac nor Store is available (original GameSelector::SyncButtons).
+///     almanac-only shadow when it is the sole entry, key-only shadow for Store alone, hidden
+///     while neither entry is available (original GameSelector::SyncButtons four-state rule).
 ///   * click = DoAlmanacDialog()-&gt;WaitForResult(true): opens the full-screen AlmanacOverlay,
 ///     then returns to the unchanged main menu (title music still playing).
 ///   * first-run popup: profile.AlmanacPopupPending set by level completion crossing the
@@ -25,12 +26,15 @@ public partial class SelectorMenuScreen
     private const float AlmanacTrackOffsetY = 387f;
     private const string AlmanacShadowTrack = "almanac_key_shadow";
     private const string AlmanacShadowSymbol = "IMAGE_REANIM_SELECTORSCREEN_ALMANAC_SHADOW";
+    private const string KeyShadowSymbol = "IMAGE_REANIM_SELECTORSCREEN_KEY_SHADOW";
 
     private AlmanacOverlay? _almanacOverlay;
     private MenuButton? _almanacButton;
     private int _almanacShadowState = -1;
     private bool _almanacShadowSymbolTried;
     private bool _almanacShadowSymbolReady;
+    private bool _keyShadowSymbolTried;
+    private bool _keyShadowSymbolReady;
 
     public bool IsAlmanacOverlayOpen() =>
         _almanacOverlay != null && GodotObject.IsInstanceValid(_almanacOverlay);
@@ -45,9 +49,12 @@ public partial class SelectorMenuScreen
 
     public bool IsAlmanacButtonVisible => AlmanacButton?.Visible == true;
 
-    /// <summary>Called once from CreateMenuButtons after the normal stone buttons exist.</summary>
+    /// <summary>Ensures the original Almanac entry from _Ready and after a profile rebuild.
+    /// It exists even while locked (hidden); visibility follows CanShowAlmanac every frame.</summary>
     private void CreateAlmanacButton()
     {
+        if (_almanacButton != null && GodotObject.IsInstanceValid(_almanacButton))
+            return;
         _almanacButton = null;
         _almanacShadowState = -1;
         if (_userProfile == null || _menu == null)
@@ -62,6 +69,7 @@ public partial class SelectorMenuScreen
             return;
         }
         var bgRight = _menu.GetTrackTransform("SelectorScreen_BG_Right").Origin;
+        var unlocked = IsAlmanacUnlocked;
         var button = new MenuButton
         {
             Name = "AlmanacButton",
@@ -69,6 +77,7 @@ public partial class SelectorMenuScreen
             Hover = hover ?? normal,
             Position = bgRight + new Vector2(AlmanacTrackOffsetX, AlmanacTrackOffsetY),
             Size = normal.GetSize(),
+            Visible = unlocked,
             Font = _font24,
             ZIndex = 40,
         };
@@ -76,12 +85,37 @@ public partial class SelectorMenuScreen
         button.Pressed += OnAlmanacButtonPressed;
         AddChild(button);
         _almanacButton = button;
-        // Deliberately NOT added to _buttons: r18 SelectorHitR18Probe asserts the exact 7
+        // Deliberately NOT added to _buttons: r18 SelectorHitR18Probe asserts the exact
         // original buttons in _buttons+_labelButtons. UpdateAlmanacMenu toggles MouseFilter
-        // from _phase/_transitioning/HasOpenDialog, and DestroyDynamicMenuNodes discards
-        // _almanacButton explicitly on a profile switch (CreateMenuButtons recreates it).
+        // from the menu phase/modals, and DestroyDynamicMenuNodes discards _almanacButton
+        // explicitly on a profile switch (CreateMenuButtons/EnsureMenuEntryButtons recreates it).
         UpdateAlmanacMenu(0.0);
-        GD.Print($"STARTUP selector almanac button created unlocked={IsAlmanacUnlocked} pos={button.Position} size={button.Size}");
+        GD.Print($"STARTUP selector almanac button created unlocked={unlocked} pos={button.Position} size={button.Size}");
+    }
+
+    /// <summary>Opening paints the entry widgets at their live tracked positions but keeps
+    /// them mouse-transparent. Once anim_open hands over to Sign/Idle they accept hover and
+    /// clicks like the original buttons, unless a modal dialog/transition owns the menu.</summary>
+    private bool IsMenuEntryInteractive()
+    {
+        if (_phase is not (Phase.Sign or Phase.Idle) || _transitioning || HasOpenDialog())
+            return false;
+        return _options == null || !GodotObject.IsInstanceValid(_options);
+    }
+
+    /// <summary>Per-frame owner for both entries and the SyncButtons shadow state. Safe from
+    /// _Ready (phase Opening) and after every menu/profile rebuild.</summary>
+    private void UpdateMenuEntryButtons(double delta)
+    {
+        UpdateAlmanacMenu(delta);
+        UpdateStoreMenu();
+        UpdateAlmanacShadow();
+    }
+
+    private void EnsureMenuEntryButtons()
+    {
+        CreateAlmanacButton();
+        CreateStoreButton();
     }
 
     /// <summary>Per-frame: track the live BG_Right transform, reflect the unlock and handle the
@@ -97,17 +131,18 @@ public partial class SelectorMenuScreen
                 var target = bgRight + new Vector2(AlmanacTrackOffsetX, AlmanacTrackOffsetY);
                 if (button.Position != target)
                     button.Position = target;
+                var size = button.Normal?.GetSize() ?? button.Size;
+                if (button.Size != size)
+                    button.Size = size;
             }
             var unlocked = IsAlmanacUnlocked;
             if (button.Visible != unlocked)
                 button.Visible = unlocked;
-            // Same interactivity window as the original mouse-visible GameSelector buttons:
-            // only in SELECTOR_IDLE with no dialog over the menu.
-            var interactive = _phase == Phase.Idle && !_transitioning && !HasOpenDialog();
-            var filter = interactive ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+            // Original sets mMouseVisible=true as soon as anim_open finishes and anim_sign
+            // starts. Opening remains mouse-transparent; Starting and modals are non-interactive.
+            var filter = IsMenuEntryInteractive() ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
             if (button.MouseFilter != filter)
                 button.MouseFilter = filter;
-            UpdateAlmanacShadow(unlocked);
         }
 
         // AwardScreen's first-run Almanac by proxy: the selector reaches idle with the pending
@@ -121,25 +156,20 @@ public partial class SelectorMenuScreen
         }
     }
 
-    private bool IsStoreVisibleForAlmanacShadow()
-    {
-        // r67-shop adds MenuButton "StoreButton" via its own partial file. When present and
-        // visible the original SyncButtons leaves the default key shadow and hides the
-        // almanac-only shadow override; without it no store exists yet.
-        var store = GetNodeOrNull<Control>("StoreButton");
-        return store != null && GodotObject.IsInstanceValid(store) && store.Visible;
-    }
+    /// <summary>Original GameSelector::SyncButtons almanac_key_shadow handling, independent
+    /// of whether either MenuButton node exists yet. States: 0=hidden (neither entry),
+    /// 1=default combined art (both), 2=almanac-only override, 3=key-only override (Store alone).</summary>
+    private void UpdateAlmanacShadow() =>
+        ApplyAlmanacShadowState(IsAlmanacUnlocked, IsStoreUnlocked);
 
-    /// <summary>Original GameSelector::SyncButtons almanac_key_shadow handling:
-    /// almanac visible + store closed -&gt; SelectorScreen_almanac_shadow.png;
-    /// either visible -&gt; default key shadow; neither -&gt; track hidden.</summary>
-    private void UpdateAlmanacShadow(bool unlocked)
+    private void ApplyAlmanacShadowState(bool almanacAvailable, bool storeAvailable)
     {
         if (_menu == null || !GodotObject.IsInstanceValid(_menu))
             return;
-        var storeOpen = IsStoreVisibleForAlmanacShadow();
-        var state = unlocked ? (storeOpen ? 1 : 2) : (storeOpen ? 1 : 0);
+        var state = almanacAvailable ? (storeAvailable ? 1 : 2) : (storeAvailable ? 3 : 0);
         if (state == 2 && !EnsureAlmanacShadowTexture())
+            state = 1;
+        if (state == 3 && !EnsureKeyShadowTexture())
             state = 1;
         if (state == _almanacShadowState)
             return;
@@ -149,18 +179,24 @@ public partial class SelectorMenuScreen
             _menu.HiddenTracks.Add(AlmanacShadowTrack);
             _menu.TrackImageOverrides.Remove(AlmanacShadowTrack);
         }
-        else if (state == 1)
-        {
-            _menu.HiddenTracks.Remove(AlmanacShadowTrack);
-            _menu.TrackImageOverrides.Remove(AlmanacShadowTrack);
-        }
-        else
+        else if (state == 2)
         {
             _menu.HiddenTracks.Remove(AlmanacShadowTrack);
             _menu.SetTrackImageOverride(AlmanacShadowTrack, AlmanacShadowSymbol);
         }
+        else if (state == 3)
+        {
+            _menu.HiddenTracks.Remove(AlmanacShadowTrack);
+            _menu.SetTrackImageOverride(AlmanacShadowTrack, KeyShadowSymbol);
+        }
+        else
+        {
+            // Both entries use the authored combined almanac+key shadow.
+            _menu.HiddenTracks.Remove(AlmanacShadowTrack);
+            _menu.TrackImageOverrides.Remove(AlmanacShadowTrack);
+        }
         _menu.QueueRedraw();
-        GD.Print($"STARTUP selector almanac shadow state={state} unlocked={unlocked} store={storeOpen}");
+        GD.Print($"STARTUP selector almanac shadow state={state} unlocked={almanacAvailable} store={storeAvailable}");
     }
 
     private bool EnsureAlmanacShadowTexture()
@@ -178,9 +214,24 @@ public partial class SelectorMenuScreen
         return true;
     }
 
+    private bool EnsureKeyShadowTexture()
+    {
+        if (_keyShadowSymbolReady)
+            return true;
+        if (_keyShadowSymbolTried)
+            return false;
+        _keyShadowSymbolTried = true;
+        var texture = _assets.MenuLayer?.Texture("images/SelectorScreen_key_shadow.png");
+        if (texture == null)
+            return false;
+        _selector.SetTexture(KeyShadowSymbol, new ReanimTextureInfo(texture, 1, 1, "selector key-only shadow"));
+        _keyShadowSymbolReady = true;
+        return true;
+    }
+
     private void OnAlmanacButtonPressed()
     {
-        if (_phase != Phase.Idle || _transitioning || HasOpenDialog())
+        if (!IsMenuEntryInteractive())
             return;
         PlaySound(_tap);
         OpenAlmanac(false);
@@ -190,7 +241,7 @@ public partial class SelectorMenuScreen
     /// stays underneath and the title theme resumes when the dialog closes.</summary>
     private void OpenAlmanac(bool firstRun)
     {
-        if (_phase != Phase.Idle || _transitioning || HasOpenDialog())
+        if (!IsMenuEntryInteractive())
             return;
         if (!IsAlmanacUnlocked || _userProfile == null || _assets.MenuLayer == null)
             return;

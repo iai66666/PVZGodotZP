@@ -258,6 +258,11 @@ public partial class SelectorMenuScreen : Control
         // The bag labels are widgets from the start; during Opening the original keeps
         // them non-interactive while painting them at BG_Right's live offset.
         EnsureLabelButtons();
+        // Original GameSelector constructs mStoreButton/mAlmanacButton in its ctor and
+        // tracks them every Update: the entries exist (eligible ones visible) while the
+        // tombstone is still rising, but are non-interactive until anim_open completes.
+        EnsureMenuEntryButtons();
+        UpdateMenuEntryButtons(0.0);
         BuildToast();
 
         GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
@@ -572,7 +577,7 @@ public partial class SelectorMenuScreen : Control
         UpdateLevelPlatePosition();
         UpdateLabelButtonPositions();
         UpdateChangeUserHotspot();
-        UpdateAlmanacMenu(delta);
+        UpdateMenuEntryButtons(delta);
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -750,8 +755,8 @@ public partial class SelectorMenuScreen : Control
         // anim_open they become interactive in the same frame the stone buttons appear.
         EnsureLabelButtons();
         SetLabelButtonsInteractive(true);
-        CreateAlmanacButton();
-        CreateStoreButton();
+        EnsureMenuEntryButtons();
+        UpdateMenuEntryButtons(0.0);
 
         if (_localization?.IsChinese == true && _localization.UsesCleanWelcomeSign && _font16 != null)
         {
@@ -1131,6 +1136,9 @@ public partial class SelectorMenuScreen : Control
             button.MouseFilter = MouseFilterEnum.Ignore;
         foreach (var button in _labelButtons)
             button.MouseFilter = MouseFilterEnum.Ignore;
+        // StoreButton is no longer in _buttons for locked profiles; both original menu
+        // entries go non-interactive with the stone buttons while Adventure starts.
+        UpdateMenuEntryButtons(0.0);
 
         var definition = _assets.Reanim("Zombie_hand");
         if (definition != null && definition.Animations.Count > 0)
@@ -1545,12 +1553,19 @@ public partial class SelectorMenuScreen : Control
         Discard(_lockedPreview);
         _menu = null!;
         _lockedPreview = null;
+        var storeWasInButtons = _storeButton != null && _buttons.Contains(_storeButton);
         foreach (var button in _buttons) Discard(button);
         _buttons.Clear();
         _adventureButton = null;
         // r67-almanac: the Almanac book button is intentionally not in _buttons (r18 probe
         // counts the 7 original buttons); free it here and CreateMenuButtons recreates it.
         Discard(_almanacButton); _almanacButton = null;
+        // StoreButton keeps its pre-r80 membership (only eligible profiles add it to
+        // _buttons); the newly-created hidden StoreButton for locked profiles is freed here
+        // too. A fresh menu always resets the four-state almanac_key_shadow decision below.
+        if (!storeWasInButtons) Discard(_storeButton);
+        _storeButton = null;
+        _almanacShadowState = -1;
         foreach (var button in _labelButtons) Discard(button);
         _labelButtons.Clear();
         _labelOffsets.Clear();

@@ -271,6 +271,13 @@ public partial class R67DaveProbe : Node2D
             $"state={rt.DaveTutorialState} msg={rt.DaveMessageIndex} phase={rt.DavePhase}");
         Check("1-5 first: advice CLICK_SHOVEL", rt.DaveAdviceKey == "ADVICE_CLICK_SHOVEL" && rt.DaveShovelPickupState,
             $"advice={rt.DaveAdviceKey}");
+        var r80AdviceFont = (MenuFont?)GetField(rig.Level, "_fontAdvice");
+        Check("r80 advice font/style: EN HouseofTerror28 (CN cn24b); HINT_STAY y527 h55, original alpha curve",
+            r80AdviceFont != null && r80AdviceFont.Name == (_zh ? "cn24b" : "HouseofTerror28") &&
+            rt.DaveAdviceBandStyle == DaveAdviceBandStyle.HintStay &&
+            LevelScene.DaveAdviceBandYFor(rt.DaveAdviceBandStyle) == 527 && LevelScene.DaveAdviceBandHeightFor(rt.DaveAdviceBandStyle) == 55 &&
+            LevelScene.DaveAdviceAlphaAt(0) == 192 && LevelScene.DaveAdviceAlphaAt(37) == 255,
+            $"font={r80AdviceFont?.Name} style={rt.DaveAdviceBandStyle} y={LevelScene.DaveAdviceBandYFor(rt.DaveAdviceBandStyle)} h={LevelScene.DaveAdviceBandHeightFor(rt.DaveAdviceBandStyle)}");
         StepN(rig, 20);
         Check("1-5 first: tutorial freezes cutscene clock", rt.TimelineTick == 2750, $"tick={rt.TimelineTick}");
         await Capture("04_shovel_state15_advice.png", "state15 PickUp advice + flashing shovel + arrow");
@@ -629,6 +636,9 @@ public partial class R67DaveProbe : Node2D
             rt.DaveTutorialTimer == 500 && rt.DaveMoreSunArrowVisible && rt.DaveMoreSunArrowAvailable,
             $"state={rt.DaveTutorialState} advice={rt.DaveAdviceKey} timer={rt.DaveTutorialTimer} arrow={rt.DaveMoreSunArrowVisible}");
         Check("1-3: process-global shown flag set", LevelRuntime.MoreSunAdviceShownThisProcess);
+        Check("r80 MoreSun advice style: TUTORIAL_LATER y476 h100", rt.DaveAdviceBandStyle == DaveAdviceBandStyle.TutorialLater &&
+            LevelScene.DaveAdviceBandYFor(rt.DaveAdviceBandStyle) == 476 && LevelScene.DaveAdviceBandHeightFor(rt.DaveAdviceBandStyle) == 100,
+            $"style={rt.DaveAdviceBandStyle} y={LevelScene.DaveAdviceBandYFor(rt.DaveAdviceBandStyle)} h={LevelScene.DaveAdviceBandHeightFor(rt.DaveAdviceBandStyle)} battleTick={rt.BattleTick}");
         Check("1-3: advice is STAY duration 10000", rt.DaveAdviceTotalTicks == 10000 && rt.DaveAdviceRemainingTicks == 10000);
         await Capture("25_13_moresun_pickup_arrow.png", "1-3 MoreSun Advice4 + sunflower slot arrow");
         StepN(rig, 10);

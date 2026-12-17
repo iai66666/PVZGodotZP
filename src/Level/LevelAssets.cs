@@ -57,6 +57,9 @@ public sealed class LevelAssets
         // Source SeedBank::Draw uses FONT_CONTINUUMBOLD14 centered at (34,78).
         SunFont = Menu.Font("ContinuumBold14") ?? Menu.Font("DwarvenTodcraft24") ?? Menu.Font("HouseofTerror28");
         HintFont = Menu.Font("BrianneTod32") ?? Menu.Font("HouseofTerror28");
+        // Original MessageWidget::GetFont: MESSAGE_STYLE_HINT_STAY / TUTORIAL_LATER* use FONT_HOUSEOFTERROR28.
+        // Advice keeps its own font so the other _fontHint HUD/tutorial labels are not changed.
+        AdviceFont = Menu.Font("HouseofTerror28") ?? HintFont;
         SmallFont = Menu.Font("DwarvenTodcraft18") ?? Menu.Font("DwarvenTodcraft24") ?? Menu.Font("BrianneTod16");
         // HouseofTerror28 renders as black boxes with this BMFont page; use the validated
         // BrianneTod32 hint font for the PLAYERS_HOUSE label until the font page is fixed.
@@ -76,6 +79,7 @@ public sealed class LevelAssets
     public StartupStrings? Strings { get; }
     public MenuFont? SunFont { get; }
     public MenuFont? HintFont { get; }
+    public MenuFont? AdviceFont { get; }
     public MenuFont? SmallFont { get; }
     public MenuFont? HouseFont { get; }
     public List<string> Warnings { get; } = new();

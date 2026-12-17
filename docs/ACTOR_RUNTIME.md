@@ -389,6 +389,17 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
   actor-local 数据为 (-3,54)（Chomper -21,60），已含 Godot 植物 rowY-3 的 origin 差 +3（r41 原版实帧复核）。
 - 未覆盖：特殊僵尸各自的 DrawShadow 分支偏移（撑杆/橄榄球等）、夜间 plantshadow2、池水 shadow（沿用原状）。
 
+## 8.4 r80：Z_06 读报僵尸接入通用断肢/死亡数据与门槛（2026-12-17）
+
+原版 `Zombie::UpdateDamageStates` / `DropArm` / `DropHead` / `PlayDeathAnim` / `UpdateDeath` 对普通僵尸通用；r80 仅用数据把 `Z_06` 接入既有通用路径，没有 actor/level 特判。
+
+- **数据（Z_06）**：`damageStates`（2/3 断臂、1/3 断头；`armTrack=Zombie_paper_leftarm_lower`，隐藏 `Zombie_paper_hands`+`Zombie_paper_leftarm_lower`，`Zombie_paper_leftarm_upper` 覆盖为 `IMAGE_REANIM_ZOMBIE_PAPER_LEFTARM_UPPER2`；头隐藏前缀 `anim_head`/`anim_hair`/`anim_tongue`，覆盖 `anim_head_glasses`/`anim_hairpiece`）。
+- **粒子(原版解包)**：臂 = `PARTICLE_ZOMBIE_ARM` 参数 + `OverrideImage(IMAGE_REANIM_ZOMBIE_PAPER_LEFTARM_LOWER)` → `reanim/Zombie_paper_leftarm_lower.png`；头 = `PARTICLE_ZOMBIE_NEWSPAPER_HEAD` 两个 emitter：`particles/ZombieHead.png` 与额外 `headParticleExtras[0]=reanim/Zombie_paper_glasses.png`（180 tick，速度 5.0，角度 150..170，自旋 ±1720）。`DamageStateDefinition.HeadParticleExtras` 是通用多 emitter 列表，`ZombieActor.ApplyHeadDrop` 同 `anim_head1` 原点各起一个 100Hz particle。
+- **死亡**：`Zombie_paper.reanim` 只有 `anim_death` 36 帧（无 `anim_death2`/`anim_superlongdeath`）。`death.animationFrames=36`、`alternativeAnimation=""`、rate 24..30、hold 100、fade 10、fall 0.63；`BeginDeath` 仍按原版 9017 行**无条件消耗** `Rand(100)`（有备用轨才按 >50 选择）。36 帧 @24..30fps = 120..150 tick，`mZombieFade=100` 起始并同 tick 递减到 99；alpha=clamp(CorpseFade/10)；在 `animTicks+99` 置 `RemoveRequested`（如 24fps → T+249；30fps → T+219），不再走 200-tick 桥回退。
+- **DropArm 门槛（通用）**：`ActorInstance.ApplyDamage` 的阈值段在护甲结算之后判断——`ArmorFoley.BlocksArmDrop(ShieldType)`（DOOR/NEWSPAPER 仍挂着）或 `Definition.Newspaper != null && State==StateReading && ShieldHealth>0`（READING）时不断臂。断纸的那一击已清 `ShieldType` 并进入 MADDENING，所以同一击把血打到 <2/3 且 >0 时按原版可断臂；断头不受此门槛。
+- **PlayDeathAnim DropShield(1U)**：`ActorSimulation.ApplyDamage` 在 `BeginDeath` 后对 `HasOriginalDeathTimeline` 且未 `ImmediateBodyRemoval`/未 Mower 的僵尸调用 `ActorInstance.DropShieldAtDeath()`；NEWSPAPER 类型播一次 `newspaper_rip`。随后的观察层 `ApplyArmorAppearance` 按 `armorAppearance.shield.depleted` 隐藏 `Zombie_paper_paper` 并生成纸张粒子。`DoesntLeaveBody` 的立即 DieNoLoot 不走 DropShield；普通破盾路径已播过 rip，不重复。
+- **测试**：`tests/PVZGodotZP.Core.Tests/NewspaperDeathR80Tests.cs`（数据轨/粒子、护甲+READING 门槛、同一击破盾可断臂、24..30 两种 roll 消耗/只选 `anim_death`、clip→hold→fade timeline、DropShield(1U) 正/负路径）；`ZombieLootHooksR66Tests` 更新 Z_06 阈值先掉宝 + Z_08 无阈值对照；`ZombieCriticalDeathTests` 纳入 Z_06。真窗口探针 `src/Dev/R80NewspaperProbe.cs/.tscn`。
+
 ## 9. 与 LevelScene 的接口（解耦）
 
 `src/Level/ActorSceneBridge.cs`（level-runtime 负责）实现 `IActorHost`：
