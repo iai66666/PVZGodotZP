@@ -1,0 +1,317 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    /// <summary>
+    /// 原版 Board::UpdateZombieSpawning 的波次节奏（1.0.0.1051 §7）：
+    /// huge-wave 警告冻结倒计时；上一波剩余血降到 rand(0.5,0.65)*本波血 之后，
+    /// 只要已过 400 tick 就把倒计时压到 200 tick（“不拖”的动态提前），
+    /// 否则普通波 2500+Rand(600)、下一波是旗帜波时 4500。每 tick 顺序与原版一致：
+    /// 警告 → 倒计时-- → 血量提前 → 5 tick 触发 → 0 生成。
+    /// </summary>
+    private void UpdateWaves()
+    {
+        // Generic whack_a_zombie mode: original Challenge::WhackAZombieSpawning replaces
+        // Board::UpdateZombieSpawning entirely; normal point budgets are never read.
+        if (WhackAZombieActive)
+        {
+            UpdateWhackWaves();
+            return;
+        }
+        if (_levelAwardActive)
+            return;
+        // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
+        if (_finalWaveCueCountdown > 0)
+        {
+            _finalWaveCueCountdown--;
+            if (_finalWaveCueCountdown == 0)
+            {
+                _finalWaveAnnounced = true;
+                // Board::NextWaveComing: SOUND_FINALWAVE fires 60 ticks after REANIM_FINAL_WAVE.
+                if (!ResumeAudioSilent) Audio.PlaySfx("finalwave.ogg", -8f);
+                GD.Print($"LEVEL final wave announced wave={_waveIndex}/{WaveCount} tick={BattleTick} " +
+                         "sfx=finalwave.ogg");
+            }
+        }
+        // Board::UpdateZombieSpawning 5286-5293: decremented at the top of the tick, before
+        // the mCurrentWave==mNumWaves early return. At zero the grave pass spawns one rising
+        // zombie for each valid stone, independent of the normal wave table.
+        if (_riseFromGraveCounter > 0)
+        {
+            _riseFromGraveCounter--;
+            if (_riseFromGraveCounter == 0)
+                SpawnZombiesFromGraves();
+        }
+
+        if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
+        {
+            WinLevel();
+            return;
+        }
+        if (_waveIndex >= WaveCount)
+            return;
+        if (_tutorialBlocks)
+            return;
+
+        var waves = Plan.Waves;
+
+        // 原版 mHugeWaveCountDown：警告期间不推进出怪倒计时。
+        if (_hugeWaveCountdown > 0)
+        {
+            _hugeWaveCountdown--;
+            if (_hugeWaveCountdown == 0)
+            {
+                GD.Print($"LEVEL huge wave warning ended battle={BattleTick} wave={_waveIndex + 1}/{WaveCount}");
+                NextWaveComing();
+                _waveCountdown = 1;
+            }
+            else
+            {
+                var warning = Math.Max(1, waves.HugeWaveWarningTicks);
+                if (_hugeWaveCountdown == Math.Max(0, warning - 25))
+                {
+                    // 原版在 mHugeWaveCountDown == 725（750-25）播放 SOUND_HUGE_WAVE。
+                    TriggerHugeWave();
+                }
+                else if (_hugeWaveCountdown == Math.Max(0, warning - 350))
+                {
+                    // Grasswalk 音乐在 400（750-350）进入 huge burst。
+                    if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
+                }
+            }
+            return;
+        }
+
+        _waveCountdown--;
+
+        var floor = Math.Clamp(waves.HealthFloorCountdown, 1, 100_000);
+        var elapsed = _waveCountdownStart - _waveCountdown;
+        if (_waveCountdown > floor &&
+            elapsed > Math.Max(0, waves.HealthMinElapsedTicks) &&
+            _zombieHealthToNextWave >= 0)
+        {
+            var waveHealth = TotalZombiesHealthInWave(_waveIndex - 1);
+            if (waveHealth <= _zombieHealthToNextWave)
+            {
+                _waveCountdown = floor;
+                GD.Print($"LEVEL wave advance battle={BattleTick} health={waveHealth} " +
+                         $"threshold={_zombieHealthToNextWave} elapsed={elapsed} -> countdown={_waveCountdown}");
+            }
+        }
+
+        var trigger = Math.Clamp(waves.HugeWaveTriggerCountdown, 1, 100_000);
+        if (_waveCountdown == trigger)
+        {
+            if (waves.IsFlagWave(_waveIndex) || waves.IsHugeWave(_waveIndex))
+            {
+                _hugeWaveCountdown = Math.Max(1, waves.HugeWaveWarningTicks);
+                GD.Print($"LEVEL huge wave warning battle={BattleTick} wave={_waveIndex + 1}/{WaveCount} " +
+                         $"ticks={_hugeWaveCountdown} flag={waves.IsFlagWave(_waveIndex)} " +
+                         $"textKey={waves.HugeWaveWarningTextKey}");
+                return;
+            }
+            NextWaveComing();
+        }
+
+        if (_waveCountdown > 0)
+            return;
+
+        SpawnWave(_waveIndex);
+    }
+
+    /// <summary>
+    /// 原版 Board::NextWaveComing：生成前 5 tick 的提示点（第一波 awoga、旗帜波 siren、
+    /// 最后一波 final wave）。HUD 横幅/音效归 HUD/Audio，本类只推进可观测状态。
+    /// </summary>
+    private void NextWaveComing()
+    {
+        _waveIncomingCount++;
+        var incoming = _waveIndex;
+        var isFinal = incoming + 1 >= WaveCount;
+        // Whack boards have no flag waves; NextWaveComing plays the siren for the wave
+        // entering the final wave (mCurrentWave == mNumWaves - 1).
+        var incomingFlag = WhackAZombieActive ? incoming == WaveCount - 1 : Plan.Waves.IsFlagWave(incoming);
+        // Source-r12b: NextWaveComing plays awooga only for the very first wave and
+        // siren only for the incoming flag wave; ordinary later waves are silent.
+        if (!ResumeAudioSilent)
+        {
+            if (incoming == 0)
+                Audio.PlaySfx("awooga.ogg", -10f);
+            else if (incomingFlag)
+                Audio.PlaySfx(Definition.Intro?.SirenSound ?? "siren.ogg", -13f);
+        }
+        GD.Print($"LEVEL next wave coming battle={BattleTick} wave={incoming + 1}/{WaveCount} " +
+                 $"final={isFinal} flag={incomingFlag}");
+        if (isFinal)
+        {
+            // Source-12b §6.2: NextWaveComing at huge==0 adds
+            // AddReanimation(0,30,ABOVE_UI,order0,FinalWave) and sets the 60-tick
+            // finalwave.ogg timer. The banner is one-shot 23f@12fps = 192 ticks.
+            _finalWaveBannerTick = BattleTick;
+            _finalWaveCueCountdown = 60;
+            GD.Print($"LEVEL final wave banner added battle={BattleTick} x=0 y=30 layer=above_ui reanim=FinalWave");
+        }
+    }
+
+    private void SpawnWave(int waveIndex)
+    {
+        // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
+        // SpawnWave must not spend composition RNG: only row/x/threshold/countdown draws remain,
+        // identical to the original battle consuming the already-filled wave table.
+        var typeIndices = _waveZombiePlan[waveIndex];
+        var spawned = new List<int>(typeIndices.Count);
+        var spawnedRows = new List<int>(typeIndices.Count);
+        // r44 / R43A-01: Board::SpawnZombieWave -> AddZombieInRow -> Zombie::Initialize now
+        // draws variant Rand(5) -> x Rand(40) (+40 on a flag wave) -> groan Rand(101) inside
+        // the actor spawn on the SAME shared RNG. LevelRuntime must NOT draw x here before
+        // Bridge.Spawn: that swapped the original variant and x tokens (R43A-02). The data
+        // flags RollInitializeSpawnX + IsFlagWave carry the wave context; the bridge records
+        // the actually rolled X in SpawnRequests.
+        var isFlagWave = Plan.Waves.IsFlagWave(waveIndex);
+        foreach (var typeIndex in typeIndices)
+        {
+            if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
+                continue;
+            // Source-r40 Board::PickRowForNewZombie FUN_0040dc50: smooth six-row array, not a
+            // uniform draw. Each pick immediately advances last/second so the NEXT zombie of the
+            // same wave already sees updated counters; recently mowered rows use 0.01/0.5/1.0.
+            // One RandFloat draw per pick, the same 31-bit draw count as the replaced row pick.
+            var row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
+            spawnedRows.Add(row);
+            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
+                string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave));
+            if (handle.Id != 0)
+                spawned.Add(handle.Id);
+        }
+        _waveZombieHandles[waveIndex] = spawned;
+        _waveIndex++;
+        // Board::SpawnZombieWave 4969-4972: only the real final wave (currentWave ==
+        // mNumWaves-1 at spawn time; not every flag wave) schedules the extra grave pass.
+        if (waveIndex == WaveCount - 1)
+        {
+            _riseFromGraveCounter = GraveRiseRules.FinalWaveDelayTicks;
+            GD.Print($"LEVEL grave rise scheduled wave={waveIndex + 1}/{WaveCount} tick={BattleTick} " +
+                     $"delay={_riseFromGraveCounter} candidates={Plan.GraveRisingZombies.Count}");
+        }
+
+        var waves = Plan.Waves;
+        var points = waves.Points;
+        var isFlag = waves.IsFlagWave(waveIndex);
+        var isHuge = waves.IsHugeWave(waveIndex);
+        // 旗帜/大波音效由 750-tick 警告期在 725 播放（原版）；只有未启用警告的脚本波在此补。
+        if ((isHuge || isFlag) && waves.HugeWaveTriggerCountdown <= 0)
+            TriggerHugeWave();
+        if (Definition.Presentation?.WaveStartedSound == true)
+            Audio.PlayCue("wave_started");
+        // r43 / R42A2-02: no per-wave groan. Original Board::SpawnZombieWave has no zombie
+        // sound; every on-board zombie owns its own Foley — PlayZombieAppearSound at
+        // Initialize for Zamboni/Dolphin/Balloon, then the per-zombie mGroanCounter ambient
+        // groan rolled in Zombie::UpdatePlaying (ActorSimulation.Spawn / Step).
+
+        // 原版 SpawnZombieWave 之后记账：本波存活总血、下一波提前阈值、下一段间隔。
+        _zombieHealthWaveStart = TotalZombiesHealthInWave(waveIndex);
+        if (isFlag)
+            _flagRaiseCounter = 100; // FLAG_RAISE_TIME (Board::SpawnZombieWave)
+        int countdown;
+        // source-r22: Board::SpawnZombieWave increments mCurrentWave first; the following
+        // UpdateZombieSpawning branch calls IsFlagWave with that incremented index. So
+        // threshold=0/countdown=4500 is the segment BEFORE an upcoming flag wave, not after
+        // spawning one. Out of range (after the final wave) is not flagged and rolls normally.
+        var nextIsFlag = waves.IsFlagWave(_waveIndex);
+        if (nextIsFlag)
+        {
+            _zombieHealthToNextWave = 0;
+            countdown = Math.Max(1, points?.AfterFlagCountdown ?? 4500);
+        }
+        else
+        {
+            _zombieHealthToNextWave = RollHealthThreshold(_zombieHealthWaveStart);
+            var range = Math.Max(1, points?.CountdownRandomRange ?? 600);
+            countdown = Math.Max(1, (points?.NormalCountdown ?? 2500) + _rng.NextBelow(range));
+        }
+        _waveCountdown = countdown;
+        _waveCountdownStart = countdown;
+        GD.Print($"LEVEL wave battle={BattleTick} wave={_waveIndex}/{WaveCount} zombies={spawned.Count} " +
+                 $"rows=[{string.Join(",", spawnedRows)}] " +
+                 $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +
+                 $"threshold={_zombieHealthToNextWave} nextCountdown={_waveCountdown} " +
+                 $"start={_waveCountdownStart}");
+    }
+
+    /// <summary>
+    /// 原版 Board::TotalZombiesHealthInWave 0x412E30：只统计该波仍未死亡僵尸的当前分层血量，
+    /// 每只累加 (int)(body + mHelmHealth + acc + mShieldHealth * 0.2f) + mFlyingHealth。
+    /// 防具是独立池：盔全算、盾只按 20% 计入波次总血（不是 body-only，也不是全盾）。
+    /// 原版还排除 Bungee（本工程由 ActorDefinition.ExcludeFromWaveHealth 数据标志声明，仅 Z_21）；
+    /// 同波由 _waveZombieHandles 限定，未死由 snapshot.IsAlive 限定（含Dying/Dead/Mowered/charred）。
+    /// 魅惑、related zombie、flyingHealth 在本工程尚无对应状态，未计入本函数。
+    /// 常量 0x6793E8=(double)0.2f，__ftol2 截断；公式见 Actors/ArmorRules.cs ArmorHealth。
+    /// </summary>
+    private int TotalZombiesHealthInWave(int waveIndex)
+    {
+        if (waveIndex < 0 || Bridge is not IActorCombatBridge combat ||
+            !_waveZombieHandles.TryGetValue(waveIndex, out var handles) || handles.Count == 0)
+            return 0;
+        var total = 0;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.ExcludeFromWaveHealth)
+                continue;
+            if (handles.Contains(snapshot.Handle))
+                total += ArmorHealth.WaveHealth(Math.Max(0, snapshot.Health),
+                    Math.Max(0, snapshot.HelmetHealth), Math.Max(0, snapshot.ShieldHealth));
+        }
+        return total;
+    }
+
+    /// <summary>原版 RandRangeFloat(0.5,0.65) * 本波总血 → int；每次一次 31-bit RNG draw。</summary>
+    private int RollHealthThreshold(int waveHealth)
+    {
+        if (waveHealth <= 0)
+            return 0;
+        var waves = Plan.Waves;
+        var min = Math.Clamp(waves.HealthMinFraction, 0.0, 1.0);
+        var max = Math.Clamp(waves.HealthMaxFraction, min, 1.0);
+        return (int)((min + _rng.NextFloatRange(max - min)) * waveHealth);
+    }
+
+    /// <summary>
+    /// Zombie::CheckForBoardEdge (普通僵尸 mPosX &lt;= -100) → Board::ZombiesWon → WalkIntoHouse。
+    /// 有推车的行由 AdvanceMowerCombat 先处理（推车触发/压扁），不进家。
+    /// </summary>
+    private void UpdateLoseCheck()
+    {
+        if (Bridge is not IActorCombatBridge combat || _houseEntryActive)
+            return;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            if (snapshot.MindControlled)
+                continue; // Zombie::CheckForBoardEdge: backwards walkers never enter the house
+            // source-r8 Zombie::CheckForBoardEdge (0x52b280):
+            //   if (mX <= edge && mHasHead)        -> Board::ZombiesWon (0x413400)
+            //   if (mX <= edge+70 && !mHasHead)    -> TakeDamage(1800, 9)
+            // A headless zombie therefore never starts the loss cutscene; it is finished
+            // 70px past the ordinary board edge (before reaching edge -100).
+            if (_headDroppedHandles.Contains(snapshot.Handle))
+            {
+                if (snapshot.X <= ZombieBoardEdgeX + ZombieHeadlessEdgeDamageRange)
+                    combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Normal);
+                continue;
+            }
+            if (snapshot.X > ZombieBoardEdgeX)
+                continue;
+            if (MowerPhaseFor(snapshot.Row) is MowerPhase.Idle or MowerPhase.Running or MowerPhase.Intro)
+                continue;
+            BeginHouseEntry(snapshot);
+            return;
+        }
+    }
+}

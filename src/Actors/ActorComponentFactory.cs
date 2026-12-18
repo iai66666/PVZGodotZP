@@ -1,0 +1,38 @@
+using System;
+using System.Collections.Generic;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// Generic, data-driven actor components. No per-plant/per-zombie class is allowed:
+/// behaviour differences come from JSON parameters and projectile ids.
+/// </summary>
+public static class ActorComponentFactory
+{
+    public static IActorComponent? Create(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
+    {
+        return definition.Type.ToLowerInvariant() switch
+        {
+            "health" => new HealthComponent(),
+            "armor" => new ArmorComponent(definition),
+            "shooter" => new ShooterComponent(definition, actor, catalog),
+            "sunproducer" => new SunProducerComponent(definition, actor.AttackInterval),
+            "fuseexplosion" => new FuseExplosionComponent(definition),
+            "proximitymine" => new ProximityMineComponent(definition),
+            "meleeconsume" => new MeleeConsumeComponent(definition),
+            "walker" => new WalkerComponent(definition, actor),
+            "vault" => new VaultComponent(definition, actor),
+            "newspaper" => new NewspaperComponent(definition, actor),
+            "dancer" => new DancerComponent(definition, actor),
+            "backupdancer" => new BackupDancerComponent(definition, actor),
+            "rowareaattack" => new RowAreaAttackComponent(definition, actor),
+            "threathide" => new ThreatHideComponent(definition, actor),
+            "graveconsume" => new GraveConsumeComponent(definition),
+            "charmonbite" => new CharmOnBiteComponent(definition),
+            "iceblast" => new IceBlastComponent(definition),
+            "doomblast" => new DoomBlastComponent(definition),
+            _ => null,
+        };
+    }
+}

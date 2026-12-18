@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>JSON shape accepted for one component parameter.</summary>
+public enum ComponentParameterKind
+{
+    /// <summary>JSON integer (no fractional part).</summary>
+    Int,
+    /// <summary>Any finite JSON number (int or float); GetFloat reads both.</summary>
+    Number,
+    String,
+    Bool,
+    StringList,
+    IntList,
+    Object,
+}
+
+/// <summary>One declared parameter: canonical key (case-sensitive), accepted JSON shape, and whether it is a legacy key retained for existing data only.</summary>
+public sealed record ComponentParameterSpec(string Name, ComponentParameterKind Kind, bool Legacy = false);
+
+/// <summary>
+/// r100: single declaration of the parameter whitelist for the 18 actor component types.
+/// Before this table, ComponentDefinition.GetInt/GetFloat/GetString silently fell back to
+/// defaults for a misspelled parameter name, and only a hand-picked subset of keys was
+/// range-checked in ActorCatalog.ValidateComponents.
+///
+/// The whitelist is the union of:
+///   - every key read by production code (Actors/*.cs and Presentation/Actors/PlantZombieActors.cs),
+///   - every key already present in the shipped src/Data/GameData/actors.json (Legacy = true
+///     where production no longer reads it, e.g. the per-component 'nocturnal' mirror now
+///     superseded by ActorDefinition.Nocturnal, and the unused shake* keys);
+///   - documented defaults read with GetX(key, fallback) that are simply absent from some data.
+/// Unknown keys (including wrong-case spellings, because GetX does an ordinary dictionary
+/// lookup) are rejected. Missing optional keys remain valid because runtime defaults them.
+/// </summary>
+public static class ComponentParameterRules
+{
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, ComponentParameterSpec>> Rules =
+        new Dictionary<string, IReadOnlyDictionary<string, ComponentParameterSpec>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["health"] = Specs(),
+            ["newspaper"] = Specs(),
+            ["dancer"] = Specs(),
+            ["backupDancer"] = Specs(),
+            ["armor"] = Specs(
+                I("helmetHealth"), I("shieldHealth"), I("helmetType"), I("shieldType")),
+            ["shooter"] = Specs(
+                I("burstCount"), I("launchRate"), I("launchResetJitter"), B("holdShotAfterRelease"),
+                N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
+                LegacyBool("nocturnal")),
+            ["sunProducer"] = Specs(
+                I("intervalMinTicks"), I("intervalMaxTicks"), I("initialMinTicks"), I("initialMaxTicks"),
+                I("productionGlowTicks"), I("sunValue"), I("grownSunValue"), I("growthTicks"),
+                I("growAnimationTicks"), S("growCue"), N("sunOffsetX"), N("sunOffsetY"),
+                LegacyBool("nocturnal")),
+            ["fuseExplosion"] = Specs(
+                I("fuseTicks"), I("damage"), N("centerOffsetX"), N("centerOffsetY"),
+                N("radiusPixels"), I("rowSpan"), S("fuseCue"), StringL("detonationCues"),
+                B("burn"), I("damageRangeFlags"), S("detonationParticle"), I("detonationParticleZIndex"),
+                S("fuseAnimation"), LegacyI("shakeTicks"), LegacyI("shakeX"), LegacyI("shakeY")),
+            ["proximityMine"] = Specs(
+                I("armTicks"), I("riseTicks"), N("attackOffsetX"), N("attackOffsetY"), N("attackWidth"),
+                N("attackHeight"), N("eatingExtraRange"), I("damage"), I("damageFlagsRaw"),
+                I("damageRangeFlags"), N("radiusPixels"), I("rowSpan"), N("centerOffsetX"),
+                N("centerOffsetY"), S("riseCue"), N("armedRateMinFps"), N("armedRateMaxFps"),
+                StringL("detonationCues"), S("armedAnimation"), S("glowAnimation"), S("glowAttachTrack"),
+                N("glowRateOffsetFps"), I("glowInitialFrameCount"), S("riseAnimation"), S("riseParticle"),
+                N("riseParticleOffsetX"), N("riseParticleOffsetY"), I("riseParticleZIndex"),
+                N("riseRateFps"), S("detonationParticle"), N("detonationParticleOffsetX"),
+                N("detonationParticleOffsetY"), I("detonationParticleZIndex"),
+                LegacyI("shakeTicks"), LegacyI("shakeX"), LegacyI("shakeY")),
+            ["meleeConsume"] = Specs(
+                I("biteTicks"), I("digestTicks"), I("swallowTicks"), I("biteAnimationTicks"),
+                N("attackOffsetX"), N("attackWidth"), N("bitingExtraRange"), N("eatingExtraRange"),
+                S("biteCue"), IntL("biteResistantLegacyIndices"), I("biteResistantDamage"),
+                S("biteResistantCue")),
+            ["walker"] = Specs(
+                N("speedMin"), N("speedMax"), I("eatIntervalTicks"), I("eatDamage"),
+                N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor")),
+            ["vault"] = Specs(I("durationTicks"), I("landOffsetX")),
+            ["rowAreaAttack"] = Specs(
+                I("burstCount"), I("launchRate"), I("launchResetJitter"), N("attackOffsetX"),
+                N("attackWidth"), I("damage"), I("damageFlagsRaw"), B("explosiveDamage"),
+                S("hitCue"), S("attackCue"), I("damageRangeFlags"), S("cloudParticle"), I("cloudTick"),
+                N("cloudOffsetX"), N("cloudOffsetY"), I("cloudParticleZIndex"),
+                LegacyBool("nocturnal")),
+            ["threatHide"] = Specs(
+                N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
+                I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),
+                N("raiseRateMinFps"), N("raiseRateMaxFps"), I("launchRate"),
+                LegacyBool("nocturnal")),
+            ["graveConsume"] = Specs(
+                I("landingTicks"), I("landingAnimationFrames"), I("eatTicks"), S("landingCue"),
+                N("eatingSinkOffsetY"), S("startParticle"), N("startParticleOffsetX"),
+                N("startParticleOffsetY"), I("startParticleZOffset"), S("clearedParticle"),
+                N("clearedParticleOffsetX"), N("clearedParticleOffsetY"), I("clearedParticleZOffset"),
+                O("lootDrop"), LegacyBool("nocturnal")),
+            ["charmOnBite"] = Specs(
+                S("charmCue"), S("controlCue"), N("charmSpeed"), I("animTicksPerFrame"),
+                S("particle"), N("particleOffsetX"), N("particleOffsetY"), I("particleZOffset"),
+                LegacyBool("nocturnal")),
+            ["iceBlast"] = Specs(
+                I("delayTicks"), I("chillTicks"), N("chillSpeedFactor"), S("chillCue"),
+                I("freezeMinTicks"), I("freezeMaxTicks"), I("coldFreezeMinTicks"), I("coldFreezeMaxTicks"),
+                I("damage"), I("damageFlagsRaw"), S("freezeCue"), S("blastParticle"),
+                N("blastParticleOffsetX"), N("blastParticleOffsetY"), I("blastParticleZIndex"),
+                LegacyBool("nocturnal")),
+            ["doomBlast"] = Specs(
+                I("delayTicks"), N("radiusPixels"), I("rowSpan"), N("centerOffsetX"),
+                N("centerOffsetY"), I("damage"), B("burn"), I("damageRangeFlags"), S("fuseCue"),
+                S("detonationCue"), S("detonationParticle"), I("detonationParticleZIndex"),
+                I("craterTicks"), LegacyBool("nocturnal")),
+        };
+
+    /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, ComponentParameterSpec>> ByType => Rules;
+
+    public static IEnumerable<string> KnownComponentTypes => Rules.Keys;
+
+    public static bool IsKnownComponentType(string? componentType) =>
+        !string.IsNullOrWhiteSpace(componentType) && Rules.ContainsKey(componentType);
+
+    /// <summary>Case-sensitive parameter lookup: ComponentDefinition.GetX uses an ordinary dictionary lookup, so casing matters.</summary>
+    public static bool TryGetSpec(string componentType, string parameterName, out ComponentParameterSpec spec)
+    {
+        if (Rules.TryGetValue(componentType, out var parameters) && parameters.TryGetValue(parameterName, out spec!))
+            return true;
+        spec = null!;
+        return false;
+    }
+
+    public static bool MatchesKind(JsonElement value, ComponentParameterKind kind)
+    {
+        switch (kind)
+        {
+            case ComponentParameterKind.Int:
+                return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _);
+            case ComponentParameterKind.Number:
+                return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number);
+            case ComponentParameterKind.String:
+                return value.ValueKind == JsonValueKind.String;
+            case ComponentParameterKind.Bool:
+                return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+            case ComponentParameterKind.StringList:
+                return value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String);
+            case ComponentParameterKind.IntList:
+                return value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out _));
+            case ComponentParameterKind.Object:
+                return value.ValueKind == JsonValueKind.Object;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Validates the component's type, duplicate parameter keys, unknown keys and value shapes. Messages do not carry an actor id.</summary>
+    public static IEnumerable<string> Validate(ComponentDefinition? component)
+    {
+        if (component is null)
+        {
+            yield return "component must not be null.";
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(component.Type) || !Rules.TryGetValue(component.Type, out var parameters))
+        {
+            yield return $"unknown component type '{component.Type}'.";
+            yield break;
+        }
+
+        if (component.Parameters is null)
+            yield break;
+
+        foreach (var pair in component.Parameters)
+        {
+            if (!parameters.TryGetValue(pair.Key, out var spec))
+            {
+                yield return $"component '{component.Type}' has unknown parameter '{pair.Key}'.";
+                continue;
+            }
+
+            if (!MatchesKind(pair.Value, spec.Kind))
+            {
+                yield return $"component '{component.Type}' parameter '{pair.Key}' must be {Describe(spec.Kind)}, got {pair.Value.ValueKind}.";
+            }
+        }
+    }
+
+    private static string Describe(ComponentParameterKind kind) => kind switch
+    {
+        ComponentParameterKind.Int => "a JSON integer",
+        ComponentParameterKind.Number => "a finite JSON number",
+        ComponentParameterKind.String => "a JSON string",
+        ComponentParameterKind.Bool => "a JSON boolean",
+        ComponentParameterKind.StringList => "a JSON array of strings",
+        ComponentParameterKind.IntList => "a JSON array of integers",
+        ComponentParameterKind.Object => "a JSON object",
+        _ => kind.ToString(),
+    };
+
+    private static ComponentParameterSpec I(string name) => new(name, ComponentParameterKind.Int);
+    private static ComponentParameterSpec N(string name) => new(name, ComponentParameterKind.Number);
+    private static ComponentParameterSpec S(string name) => new(name, ComponentParameterKind.String);
+    private static ComponentParameterSpec B(string name) => new(name, ComponentParameterKind.Bool);
+    private static ComponentParameterSpec StringL(string name) => new(name, ComponentParameterKind.StringList);
+    private static ComponentParameterSpec IntL(string name) => new(name, ComponentParameterKind.IntList);
+    private static ComponentParameterSpec O(string name) => new(name, ComponentParameterKind.Object);
+    private static ComponentParameterSpec LegacyBool(string name) => new(name, ComponentParameterKind.Bool, Legacy: true);
+    private static ComponentParameterSpec LegacyI(string name) => new(name, ComponentParameterKind.Int, Legacy: true);
+
+    private static IReadOnlyDictionary<string, ComponentParameterSpec> Specs(params ComponentParameterSpec[] specs)
+    {
+        var map = new Dictionary<string, ComponentParameterSpec>(StringComparer.Ordinal);
+        foreach (var spec in specs)
+        {
+            if (!map.TryAdd(spec.Name, spec))
+                throw new InvalidOperationException($"duplicate component parameter '{spec.Name}' in rule table");
+        }
+
+        return map;
+    }
+}

@@ -1,0 +1,255 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    public MowerPhase MowerPhaseFor(int row) =>
+        _mowers.TryGetValue(row, out var mower) ? mower.Phase : MowerPhase.Hidden;
+
+    public bool IsMowerVisible(int row) =>
+        MowerPhaseFor(row) is MowerPhase.Intro or MowerPhase.Idle or MowerPhase.Running;
+
+    public float MowerX(int row) =>
+        _mowers.TryGetValue(row, out var mower) ? mower.X : MowerIntroFrom;
+
+    public int MowerKills(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Kills : 0;
+    public int MowerChompTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.ChompTicks : 0;
+    public int MowerRunTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.RunTicks : 0;
+    public float MowerLastSpeed(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Speed : 0f;
+
+    /// <summary>
+    /// 原版 FUN_004586E0：状态 2/3 每 tick 调用 FUN_00471BC0 推进 reanim；车轮在
+    /// anim_normal（mFrameCount=17）上按 StartMower 写入的 mAnimRate=70 推进。
+    /// Reanimation::Update：mAnimTime += 70*0.01/17，到 1 回绕；GetFrameTime 的
+    /// REANIM_LOOP span=mFrameCount-1=16，所以 cursor=mAnimTime*16（0.6588 帧/tick，
+    /// 17/70s=24.2857 tick 一圈）。这里给 LevelScene 一个确定性的光标（0..16），
+    /// 30/60 fps 截图与 SeekTo 都不依赖墙钟。
+    /// </summary>
+    public float MowerAnimFrame(int row) =>
+        _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
+            ? mower.AnimFrame
+            : 0f;
+
+    /// <summary>当前 mAnimTime（0..1），仅供探针/自测对拍（r13）。</summary>
+    public float MowerAnimTime(int row) =>
+        _mowers.TryGetValue(row, out var mower) && mower.Phase == MowerPhase.Running
+            ? mower.AnimTime
+            : 0f;
+
+    private const float MowerAnimRateFps = 70f;
+    private const int MowerAnimFrameCount = 17;
+
+    /// <summary>
+    /// 0x471BC0 Reanimation::Update: mAnimTime += mAnimRate*0.01f/mFrameCount (float32);
+    /// REANIM_LOOP(loopType 0) wraps at 1. 0x472D90 GetFrameTime uses span=mFrameCount-1
+    /// for loopType 0 (only 1/4/5 FULL_LAST_FRAME use mFrameCount), so cursor=animTime*16.
+    /// </summary>
+    private static void AdvanceMowerAnimation(MowerRuntime mower)
+    {
+        mower.AnimTime += MowerAnimRateFps * 0.01f / MowerAnimFrameCount;
+        while (mower.AnimTime >= 1f)
+            mower.AnimTime -= 1f;
+        mower.AnimFrame = mower.AnimTime * (MowerAnimFrameCount - 1);
+    }
+
+    private void InitializeMowers()
+    {
+        _mowers.Clear();
+        if (!_boardMode.UsesMowers)
+            return;
+        foreach (var row in Plan.PlayableRows)
+        {
+            _mowers[row] = new MowerRuntime
+            {
+                Row = row,
+                Phase = MowerPhase.Hidden,
+                X = MowerIntroFrom,
+            };
+        }
+    }
+
+    /// <summary>
+    /// 原版 FUN_004586E0 状态 0：mCounter/100 做两次 smoothstep，mPosX = e*139-160；
+    /// counter==100 切状态 1（待机，reanim 不推进）。入场在 LawnLay/Ready 阶段就开始，
+    /// 所以不能等 InitializeBattle。
+    /// </summary>
+    private void AdvanceMowers()
+    {
+        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            return;
+        foreach (var mower in _mowers.Values)
+        {
+            if (mower.Phase == MowerPhase.Hidden)
+            {
+                var start = MowerStartTick(mower.Row);
+                if (TimelineTick < start)
+                    continue;
+                // SeekTo/--start-phase may jump past the 25-tick intro; keep the
+                // deterministic curve instead of snapping to idle.
+                var elapsed = (int)((TimelineTick - start) / 10f);
+                mower.Phase = MowerPhase.Intro;
+                mower.IntroTicks = Math.Max(0, elapsed);
+                mower.X = MowerIntroFrom;
+            }
+
+            if (mower.Phase != MowerPhase.Intro)
+                continue;
+            mower.IntroTicks++;
+            var t = Math.Clamp(mower.IntroTicks / (float)MowerIntroTicks, 0f, 1f);
+            var eased = t * t * (3f - 2f * t);
+            eased = eased * eased * (3f - 2f * eased);
+            mower.X = MowerIntroFrom + (MowerIntroTo - MowerIntroFrom) * eased;
+            if (mower.IntroTicks >= MowerIntroTicks)
+            {
+                mower.Phase = MowerPhase.Idle;
+                mower.X = MowerIntroTo;
+            }
+        }
+
+        if (Phase != LevelPhase.Battle || Bridge is not IActorCombatBridge combat)
+            return;
+        AdvanceMowerCombat(combat);
+    }
+
+    private void AdvanceMowerCombat(IActorCombatBridge combat)
+    {
+        foreach (var mower in _mowers.Values)
+        {
+            if (mower.Phase == MowerPhase.Idle)
+            {
+                // FUN_004586E0: a zombie whose GetZombieRect overlaps GetLawnMowerAttackRect
+                // by >0 triggers LawnMower::MowZombie. Its READY branch is StartMower() +
+                // mChompCounter = 25 + zombie->MowDown() (no early x<40 trigger).
+                // READY (state==1) skips a still-living zombie whose head is gone
+                // (mHasHead==0): Zombie::MowDown drops the head only at T+51. The
+                // Running (state==2) branch below deliberately does NOT apply this gate.
+                foreach (var snapshot in combat.SnapshotActors())
+                {
+                    if (snapshot.HeadDropped || snapshot.MowerSquashStarted ||
+                        !MowerOverlapsZombie(mower, snapshot))
+                        continue;
+                    StartMower(mower, snapshot.X);
+                    mower.ChompTicks = 25;
+                    MowZombie(mower, snapshot, combat);
+                    break;
+                }
+            }
+
+            if (mower.Phase != MowerPhase.Running)
+                continue;
+            mower.RunTicks++;
+            // FUN_004586E0: collisions are tested BEFORE the move. A running mower that
+            // touches another zombie calls MowZombie's TRIGGERED branch (chomp=50).
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                // LawnMower::Update's TRIGGERED branch skips dead/MOWERED zombies too.
+                // A squash lasts 51 ticks after health has already reached zero (101 overlay
+                // update calls, 2 per tick: EffectSystem auto-update + Zombie::UpdateReanim), so the
+                // overlap test must use the sticky MOWERED state rather than re-triggering
+                // MowZombie (which would reset ChompTicks to 50 every tick).
+                if (snapshot.MowerSquashStarted || !MowerOverlapsZombie(mower, snapshot))
+                    continue;
+                mower.ChompTicks = 50;
+                MowZombie(mower, snapshot, combat);
+            }
+
+            // FUN_004586E0: every tick after collisions, decrement chompCounter and
+            // evaluate PvzpAnimateCurveFloat(50, 0, chomp, 3.33, 1.0, CURVE_BOUNCE_SLOW_MIDDLE).
+            // That curve gives a real deceleration/recovery window instead of a flat 1.0 px
+            // crawl: with chomp=25 the hit tick is already ~1.00 px, then it eases back to
+            // 3.33 px/tick; a re-trigger (chomp=50) starts fast and decelerates through 1.0.
+            var speed = MowerSpeed;
+            if (mower.ChompTicks > 0)
+            {
+                mower.ChompTicks--;
+                speed = MowerBounceSlowMiddleSpeed(mower.ChompTicks);
+            }
+            mower.Speed = speed;
+            mower.X += speed;
+            AdvanceMowerAnimation(mower);
+            if (mower.X > MowerRightBoundary)
+            {
+                mower.Phase = MowerPhase.Finished;
+                mower.X = MowerRightBoundary;
+                GD.Print($"LEVEL mower finished row={mower.Row} kills={mower.Kills} tick={BattleTick}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// LawnMower::Update per-zombie gate: !dead, same row, not already MOWERED and
+    /// Rect(mPosX, mPosY, 50, 80) vs Zombie::GetZombieRect overlapping by > 0 pixels.
+    /// Zombie::mZombieRect = (mX+bodyLeft, rowY, bodyWidth, 115) from the actor data
+    /// (ordinary 36/42, Football 50/57; bodyY 0); mower mPosY = GetPosYBasedOnRow(row) + 23.
+    /// ActorSnapshot.X is the zombie mX.
+    /// </summary>
+    private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
+    {
+        if (!zombie.IsZombie || !zombie.IsAlive || zombie.MowerSquashStarted ||
+            zombie.Row != mower.Row)
+            return false;
+        var rowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
+        var mowerY = rowTop + MowerYOffset;
+        var zombieLeft = zombie.X + zombie.BodyLeft;
+        var zombieTop = rowTop;
+        var overlapX = MathF.Min(mower.X + MowerAttackWidth, zombieLeft + zombie.BodyWidth) -
+                       MathF.Max(mower.X, zombieLeft);
+        var overlapY = MathF.Min(mowerY + MowerAttackHeight, zombieTop + ProjectileCollision.ZombieBodyHeight) -
+                       MathF.Max(mowerY, zombieTop);
+        return overlapX > 0f && overlapY > 0f;
+    }
+
+    private void StartMower(MowerRuntime mower, float zombieX)
+    {
+        // Source-r40 LawnMower::StartMower FUN_00458da0: board+0x5f0+row*4 = mCurrentWave
+        // (0-based count of already-spawned waves = _waveIndex) before state 2 is written.
+        _rowPicker.RecordMowerTriggered(mower.Row, _waveIndex);
+        mower.Phase = MowerPhase.Running;
+        mower.RunTicks = 0;
+        Audio.PlayCue("mower");
+        GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={zombieX:F1} " +
+                 $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
+    }
+
+    private void MowZombie(MowerRuntime mower, ActorSnapshot snapshot, IActorCombatBridge combat)
+    {
+        // LawnMower::MowZombie (FUN_00458540): FOLEY_SPLAT + Zombie::MowDown. The Mower
+        // damage starts the LawnMoweredZombie locator overlay (mIsAttachment=false): each
+        // tick EffectSystem::Update + Zombie::UpdateReanim update it twice. T+1..T+50 give
+        // 100 updates (mAnimTime .99999934); the 101st at the start of T+51 sets loopCount
+        // and the same tick's UpdateMowered runs DropHead/DropArm -> DieWithLoot (source-r13).
+        Audio.PlayCue("mower_splat");
+        combat.ApplyDamageToActor(snapshot.Handle, 1800, DamageKind.Mower);
+        mower.Kills++;
+        GD.Print($"LEVEL mower kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
+                 $"chomp={mower.ChompTicks}");
+    }
+
+    /// <summary>
+    /// PvzpAnimateCurveFloat(50, 0, chompCounter, 3.33f, 1.0f, CURVE_BOUNCE_SLOW_MIDDLE):
+    /// t=(chomp-50)/(0-50); bounce=1-|2t-1|; warped=2*bounce-bounce^2; lerp from 3.33 to 1.
+    /// </summary>
+    public static float MowerBounceSlowMiddleSpeed(int chompCounter)
+    {
+        var t = Math.Clamp((chompCounter - 50f) / (0f - 50f), 0f, 1f);
+        var bounce = 1f - MathF.Abs(2f * t - 1f);
+        var warped = 2f * bounce - bounce * bounce;
+        return (1f - MowerSpeed) * warped + MowerSpeed;
+    }
+
+    public float MowerStartTick(int row)
+    {
+        if (Phase is LevelPhase.Intro or LevelPhase.Chooser)
+            return int.MaxValue;
+        // Source TimeLawnMowerStart[row] = 6300 - 50*row, shifted by mSodTime when a sod
+        // reveal runs (1-3 mSodTime=0 -> 6150..6250; 1-1/1-2/1-4 -> 8100..8300 range).
+        var sodEnd = HasSod ? SodEndTick : _introEndTick;
+        var start = sodEnd + (6300 - 50 * row) - 6000;
+        return Math.Max(0, Math.Min(start, _battleStartTick - 100));
+    }
+}

@@ -1,0 +1,696 @@
+using System;
+using System.Collections.Generic;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+public sealed class WalkerComponent : IActorComponent
+{
+    private static readonly float[] DefaultEatTimedEvents = { 0.14f, 0.68f };
+    private static readonly float[] PoleVaultEatTimedEvents = { 0.38f, 0.80f };
+    private readonly int _eatIntervalTicks;
+    private readonly int _eatDamage;
+    private readonly float _chilledEatIntervalFactor;
+    private readonly float _chilledEatAnimationRateFactor;
+    private readonly float _speedMin;
+    private readonly float _speedMax;
+    private readonly WalkDefinition? _walk;
+    private VaultComponent? _vault;
+
+    public WalkerComponent(ComponentDefinition definition, ActorDefinition actorDefinition)
+    {
+        _speedMin = definition.GetFloat("speedMin", 0.3f);
+        _speedMax = definition.GetFloat("speedMax", _speedMin);
+        _eatIntervalTicks = Math.Max(1, definition.GetInt("eatIntervalTicks", 4));
+        _eatDamage = definition.GetInt("eatDamage", 4);
+        // Zombie::UpdateEating 0x52F4C0 chooses the bite period from mChilledCounter:
+        // 4 ticks warm, 8 ticks chilled. The 4 -> 8 ratio is data (walker
+        // chilledEatIntervalFactor, 2.0 for every original zombie); 2 is only the
+        // compatibility fallback for catalogs authored before the field existed.
+        _chilledEatIntervalFactor = definition.GetFloat("chilledEatIntervalFactor", 2f);
+        if (!float.IsFinite(_chilledEatIntervalFactor) || _chilledEatIntervalFactor <= 0f)
+            _chilledEatIntervalFactor = 2f;
+        // Zombie::UpdateAnimSpeed 0x52F050 -> FUN_0052eff0 (0x52EFF0): after selecting the
+        // eating mAnimRate (36 fps, or 20 fps for the special types), the helper multiplies
+        // the current track's rate by [0x679300]=0.5 while the zombie is chilled. This is
+        // the eating animation-rate factor, separate from ChillSpeedFactor (walk ×0.4)
+        // and chilledEatIntervalFactor (bite period ×2).
+        _chilledEatAnimationRateFactor = definition.GetFloat("chilledEatAnimationRateFactor", 0.5f);
+        if (!float.IsFinite(_chilledEatAnimationRateFactor) || _chilledEatAnimationRateFactor <= 0f)
+            _chilledEatAnimationRateFactor = 0.5f;
+        _walk = actorDefinition.Walk;
+    }
+
+    public string Type => "walker";
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        _vault = actor.GetComponent<VaultComponent>();
+        // Zombie::Initialize calls PickRandomSpeed first (0x52279d). On-board zombies then
+        // go through LoadReanim -> StartWalkAnim(0) (0x52f2e0), which calls PickRandomSpeed
+        // a second time and only afterwards burns Rand(2) to choose anim_walk2/anim_walk.
+        // The first roll is overwritten, but it still advances the shared RNG stream. While
+        // mZombiePhase is still the default 0 both rolls take the ordinary .23...37 range;
+        // a vault actor with EnterPreVaultOnSpawn only enters PRE_VAULT (0xB) below, after
+        // this generic part. Off-board previews keep the single generic roll and never
+        // enter the branch (LoadReanim takes the idle path for them).
+        PickRandomSpeed(actor, context.Host);
+        if (!actor.IsPreview)
+            PickRandomSpeed(actor, context.Host);
+
+        actor.GaitDriven = _walk is not null;
+        if (_walk is not null && !actor.IsPreview)
+        {
+            RollWalkAnimation(actor, context.Host);
+        }
+        actor.WalkFrameCursor = 0f;
+        actor.WalkFrame = 0;
+        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
+        actor.WalkDeltaX = 0f;
+
+        // Local 1.0.0.1051 Zombie::Initialize pole-vaulter branch (source-13-14-evidence/
+        // ghidra_s1314_more.txt:740-750): on-board only, phase=0xB, play anim_run, then
+        // PickRandomSpeed again. The third roll is now in the walker's PRE_VAULT range and
+        // is the value that survives; the generic rolls and the walk-clip Rand(2) are
+        // discarded. VaultDefinition data opts in (never an actor id / legacy type), so
+        // ordinary walkers and previews keep their previous roll counts and ranges.
+        if (!actor.IsPreview && _vault?.Spec is { EnterPreVaultOnSpawn: true } vaultSpec)
+        {
+            // r44 / R43A-01: local Zombie::Initialize 0x522cb4..0x522d0f. After the generic
+            // StartWalkAnim PickRandomSpeed + Rand(2) above, the pole-vaulter branch clears
+            // mVariant and overwrites mPosX = SpawnX + Rand(SpawnXRandomRange) (0x522cdb..
+            // 0x522cef) BEFORE the kept third PickRandomSpeed. Data (ActorDefinition.SpawnX /
+            // SpawnXRandomRange / ForceNoVariant) selects and sizes the branch; no actor id,
+            // legacy type index or level id is read. The real wave path is unpinned so the
+            // rolled X survives (Z_05: 870..879, dropping the generic roll and flag bonus);
+            // scripted pinned spawns still consume the draw but keep their explicit X.
+            if (ZombieSpawnRules.HasInitializeBranch(actor.Definition, vaultSpec))
+            {
+                var branchX = ZombieSpawnRules.RollInitializeBranch(actor, context.Host.Rng);
+                if (!actor.SpawnXIsPinned)
+                    actor.X = branchX;
+            }
+            actor.InPreVaultPhase = true;
+            PickRandomSpeed(actor, context.Host);
+            if (_walk is not null)
+            {
+                actor.WalkAnimation = _walk.Animation;
+                actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                actor.WalkFrame = 0;
+                actor.WalkFrameCursor = 0f;
+                actor.WalkDeltaX = 0f;
+            }
+        }
+        actor.Phase = ActorPhase.Walking;
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead)
+            return;
+        // r54 Ice-shroom: Zombie::IsImmobilizied() (mIceTrapCounter>0) skips UpdateActions, so a
+        // frozen zombie does not move, vault, roll timers or chew. ActorSimulation.Step already
+        // decremented IceTrapTicks before components run (thaw tick acts again like the source).
+        if (actor.IceTrapTicks > 0)
+            return;
+
+        if (actor.Phase == ActorPhase.Vaulting)
+        {
+            if (_vault?.Spec is { } vaultSpec)
+            {
+                // r46 / R45A-02: local UpdateZombiePolevaulter 0x526038..0x5260fd. The anim_jump
+                // body reanim was advanced by the end of the previous 100 Hz tick; this tick
+                // tests its [mLastFrameTime, mAnimTime) interval for the data-declared timed cues
+                // (Z_05: 0.2 -> grassstep, 0.4 -> polevault) before movement/landing. Both cues
+                // reach the host synchronously, so their wrapper pitch + accepted variant draws
+                // precede the loop-end StartWalkAnim rolls in the shared board RNG stream.
+                AdvanceJumpReanim(actor, vaultSpec);
+                EmitJumpTimedCues(actor, vaultSpec, context);
+                // Zombie::UpdateZombieWalking uses aSpeed=mVelX and mPosX -= aSpeed during IN_VAULT.
+                actor.X -= actor.VaultSpeed;
+                actor.Y = context.Host.GetRowY(actor.Row);
+                actor.VaultElapsedTicks++;
+                actor.VaultTicks = Math.Max(0, actor.VaultDurationTicks - actor.VaultElapsedTicks);
+                if (actor.VaultElapsedTicks >= actor.VaultDurationTicks)
+                    CompleteVault(actor, vaultSpec, context.Host);
+            }
+            else
+            {
+                // Legacy component-params fallback when no typed VaultDefinition is present.
+                actor.X += actor.VaultSpeed;
+                actor.Y = context.Host.GetRowY(actor.Row);
+                actor.VaultTicks--;
+                if (actor.VaultTicks <= 0)
+                {
+                    actor.Phase = ActorPhase.Walking;
+                    actor.Vaulted = true;
+                }
+            }
+
+            return;
+        }
+
+        if (actor.Phase == ActorPhase.Attacking)
+        {
+            actor.WalkDeltaX = 0f;
+            // r54: Zombie::UpdateEating calls FindZombieTarget first for both normal and
+            // mind-controlled zombies (opposite mind-controlled state, same row, attack rect
+            // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
+            if (context.Host.TryGetZombieFoodTarget(actor, out var rival))
+            {
+                ChewZombieTarget(actor, rival, context);
+                return;
+            }
+            // A mind-controlled zombie never eats plants (UpdateEating: if (!mMindControlled) FindPlantTarget).
+            if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
+            {
+                // Zombie::StopEating -> StartWalkAnim(20): PickRandomSpeed() again and
+                // Rand(2)==0 → anim_walk2 / else anim_walk. The walk clip and speed are
+                // re-rolled every time a zombie resumes walking after a meal, so one
+                // zombie visibly alternates between the two source gaits.
+                var resumeWalk = ActiveWalk(actor);
+                if (resumeWalk is not null)
+                {
+                    PickRandomSpeed(actor, context.Host);
+                    RollWalkAnimation(actor, context.Host, resumeWalk);
+                    actor.WalkRateFps = resumeWalk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                }
+                actor.Phase = ActorPhase.Walking;
+                actor.WalkFrame = 0;
+                actor.WalkFrameCursor = 0f;
+                actor.EatAnimTime = 0f;
+                actor.EatAnimLastTime = -1f;
+                return;
+            }
+
+            // A headless zombie keeps playing the eating loop until the bleed roll in
+            // ActorSimulation.Step finishes it. It cannot chew: no damage, chew sound or
+            // plant flash is emitted after the head is gone.
+            if (actor.HeadDropped)
+            {
+                AdvanceEatReanim(actor);
+                return;
+            }
+
+            // Zombie::EatPlant calls StartEating before the Potato Mine state guard, so
+            // the walker stays in the eat pose but deals no damage and runs no chew beat
+            // while its food is not chewable (mine rising/armed). The mine's own tick
+            // sees this Attacking phase and applies FindTargetZombie's +30 eating range.
+            if (!food.CanBeEaten)
+            {
+                AdvanceEatReanim(actor);
+                return;
+            }
+
+            // B10 / Zombie::UpdateEating 0x52F4C0: the period is 4 ticks warm and 8
+            // ticks while chilled (mChilledCounter > 0), but this is NOT a countdown
+            // reset by each bite. The original only eats when the zombie's global
+            // mZombieAge is a multiple of the active period. ActorSimulation.Step has
+            // already incremented AgeTicks and decremented ChilledTicks for this tick,
+            // in the same order as Zombie::Update -> UpdatePlaying. A chill/thaw flip
+            // therefore selects the next globally aligned age without rescaling any
+            // pending wait. AttackCooldown only mirrors the remaining wait for probes.
+            var eatPeriod = EatIntervalTicks(actor);
+            var eatAge = actor.AgeTicks;
+            // r54 Hypno-shroom: awake charm plants take no bite damage (Plant::Update/GOTY
+            // Zombie::EatPlant 7057-7072 early-returns for HYPNOSHROOM). The plant dies and the
+            // zombie is charmed at the chew timed event below instead.
+            var charmFood = !food.Sleeping && food.Definition?.FindComponent("charmOnBite") is not null;
+            // r60: original Zombie::EatPlant 7057-7072 also early-returns for awake Cherry,
+            // Jalapeno, Doom, Ice, Hypno and the other active-protected plants. The plant
+            // stays selectable in CanBeEaten/FindPlantTarget and still reaches CheckEatTimedEvents
+            // below (chomp, chew flash, Hypno charm); only the bite HP damage/report is skipped.
+            var awakeChewImmune = food.Definition?.AwakeChewImmune == true && !food.Sleeping;
+            if (eatAge > 0 && eatAge % eatPeriod == 0 && !charmFood && !awakeChewImmune)
+            {
+                // Zombie::EatPlant (DAMAGE_PER_EAT=4 on a 4-tick chew cadence): Eaten marks
+                // the plant-side feedback (mRecentlyEatenCountdown=50; gulp on death).
+                context.Host.DamageRequest(actor, food, _eatDamage, DamageKind.Eaten);
+                context.Report(ActorEventType.Damaged, food.Handle, _eatDamage, 0, 0, food.X, food.Y);
+            }
+            actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
+            // Source order inside Zombie::Update: UpdatePlaying/UpdateEating -> Animate
+            // (0x52BCA0, checks the already-completed reanim interval) -> UpdateReanim
+            // (0x52C310 -> 0x471BC0, advances normalized mAnimTime by rate*0.01/N).
+            CheckEatTimedEvents(actor, context);
+            AdvanceEatReanim(actor);
+            return;
+        }
+
+        var chilled = actor.ChilledTicks > 0;
+        // Phase components (newspaper gasp, dancer finger-snap/hold/arm-raise, backup rising)
+        // run before the walker and hold it in place without disabling the component itself.
+        if (actor.WalkBlocked)
+        {
+            actor.WalkDeltaX = 0f;
+            actor.Y = context.Host.GetRowY(actor.Row);
+            // r90: a summoned Z_10 backup dancer also carries GraveRising while
+            // BackupDancerComponent.StateRising so the presentation can clip it, but original
+            // SummonBackupDancer sets SetAnimRate(0): its anim_walk stays frozen and must NOT run
+            // the generic grave-riser gait advance below.
+            if (actor.GraveRising && actor.Definition.BackupDancer is null)
+            {
+                // Zombie::Update decrements mPhaseCounter and calls UpdateZombieRiseFromGrave,
+                // whose early return skips UpdateActions/UpdateWalking, but the same Update
+                // still calls UpdateReanim at tick end. The walk clip is therefore advanced
+                // at the existing _ground rate while the actor stays at grave X-25.
+                var risingWalk = ActiveWalk(actor);
+                if (risingWalk is not null)
+                {
+                    var risingRate = risingWalk.AnimRateFps(actor.Speed, actor.WalkAnimation) *
+                                     (actor.ChilledTicks > 0 ? 0.5f : 1f);
+                    actor.WalkRateFps = risingRate;
+                    var graveX = actor.X;
+                    AdvanceGait(actor, risingWalk, risingRate);
+                    actor.X = graveX;
+                    actor.WalkDeltaX = 0f;
+                }
+            }
+            return;
+        }
+        var factor = chilled ? actor.ChillSpeedFactor : 1f;
+        var frameBefore = actor.WalkFrame;
+        var walk = ActiveWalk(actor);
+        if (walk is not null)
+        {
+            // Source UpdateAnimSpeed: mVelX * (frameCount/distance) * 47 / scale;
+            // ApplyAnimRate halves the rate when chilled. UpdateWalking samples the same
+            // _ground frame pair the body reanim is on, so world X and the rendered
+            // (count-1-interval) loop stay together without an extra held last frame.
+            var rate = walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
+            actor.WalkRateFps = rate;
+            AdvanceGait(actor, walk, rate);
+        }
+        else
+        {
+            var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+            actor.X -= actor.Speed * factor * direction;
+            actor.WalkDeltaX = -actor.Speed * factor * direction;
+        }
+
+        actor.Y = context.Host.GetRowY(actor.Row);
+
+        // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
+        // never acquires plants (it walks right, back towards the zombie spawn).
+        var hasRivalTarget = context.Host.TryGetZombieFoodTarget(actor, out _);
+        ActorTarget plant = default;
+        var hasPlantTarget = !hasRivalTarget && !actor.MindControlled &&
+                            context.Host.TryGetPlantTarget(actor, out plant);
+        if (!hasRivalTarget && !hasPlantTarget)
+        {
+            actor.Phase = ActorPhase.Walking;
+            return;
+        }
+
+        // Attack/idle animation switches on the next _ground frame event, not on an
+        // arbitrary tick: the walker keeps the current step until the cursor advances.
+        var frameEvent = walk is null || actor.WalkFrame != frameBefore;
+
+        if (hasPlantTarget && _vault is { } vault && !actor.Vaulted && !actor.HeadDropped)
+        {
+            // Original UpdateZombiePolevaulter requires mHasHead && HEIGHT_ZOMBIE_NORMAL.
+            // r60: local EN UpdateZombiePolevaulter 0x525dc0 is reached from UpdateActions
+            // every 100 Hz tick (not only on a walk frame event): 0x525dd1 phase==0xb,
+            // 0x525df5 FindPlantTarget(ATTACKTYPE_VAULT) -> 0x52e780 -> GetZombieAttackRect
+            // 0x532140 with the PRE_VAULT rect (-29,0,70,115) at 0x522d30..0x522d4c.
+            // TryGetPlantTarget supplies that rect for !Vaulted vault actors.
+            if (vault.Spec is { } vaultSpec)
+            {
+                // Zombie::UpdateZombiePolevaulter 0x52E...: enter IN_VAULT, anim_jump at 24fps
+                // PLAY_ONCE_AND_HOLD blend20, jumpDistance = mX - plant.mX - 80, mVelX =
+                // jumpDistance / (frameCount/24*100), mHasObject=false on this trigger tick.
+                actor.Phase = ActorPhase.Vaulting;
+                actor.VaultDurationTicks = vaultSpec.JumpDurationTicks;
+                actor.VaultElapsedTicks = 0;
+                // r46 / R45A-02: PlayZombieReanim(anim_jump, PLAY_ONCE_AND_HOLD, 20, 24fps)
+                // resets mAnimTime=0 / mLastFrameTime=-1; end-of-tick UpdateReanim supplies
+                // the first step before the next Vaulting tick checks timed cues.
+                actor.VaultAnimTime = 0f;
+                actor.VaultAnimLastTime = -1f;
+                actor.VaultTicks = vaultSpec.JumpDurationTicks;
+                var jumpDistance = MathF.Truncate(actor.X) - plant.X - vaultSpec.JumpDistanceOffsetX;
+                var duration = vaultSpec.JumpFrameCount * 100f / MathF.Max(1f, vaultSpec.JumpRateFps);
+                actor.VaultSpeed = jumpDistance / MathF.Max(0.001f, duration);
+                actor.VaultPoleDropped = true;
+                return;
+            }
+            actor.Phase = ActorPhase.Vaulting;
+            actor.VaultTicks = vault.DurationTicks;
+            var targetX = plant.X - vault.LandOffsetX;
+            actor.VaultSpeed = (targetX - actor.X) / vault.DurationTicks;
+            return;
+        }
+
+        if (!frameEvent)
+            return;
+
+        // Attack animation starts at its own frame 0; the walker no longer moves while eating.
+        actor.Phase = ActorPhase.Attacking;
+        var entryEatPeriod = EatIntervalTicks(actor);
+        var entryEatPhase = actor.AgeTicks % entryEatPeriod;
+        actor.AttackCooldown = entryEatPhase == 0 ? entryEatPeriod : entryEatPeriod - entryEatPhase;
+        actor.EatAnimTime = 0f;
+        actor.EatAnimLastTime = -1f;
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+        // StartEating (s) -> Animate (mLastFrameTime=-1, nothing fires) -> UpdateReanim:
+        // the entry tick advances the eat clip once to .009 and stores mLastFrameTime=0.
+        AdvanceEatReanim(actor);
+    }
+
+    /// <summary>
+    /// Local 1.0.0.1051 Zombie::UpdateAnimSpeed 0x52F050: eating non-special zombies use
+    /// mAnimRate 36.0f (0x679558); UpdateReanim->Reanimation::Update adds animRate*0.01/N
+    /// to normalized mAnimTime per 100Hz tick. At tick s+1 Animate 0x52BCA0 checks the
+    /// interval [last=0, current=.009) completed by tick s; s+16 checks [.135,.144) and
+    /// is the first default timed event (.14). Final UpdateReanim then moves to .153.
+    /// r52: while chilled, 0x52EFF0 multiplies that mAnimRate by 0.5 (36→18, 20→10), so
+    /// the normalized cursor and these timed events both progress at half speed.
+    /// </summary>
+    private static void CheckEatTimedEvents(ActorInstance actor, ActorContext context)
+    {
+        if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
+            return;
+        var frames = visual.EatFrameCount;
+        if (frames <= 0 || actor.Definition.EatAnimationRateFps <= 0f)
+            return;
+        var last = actor.EatAnimLastTime;
+        var current = actor.EatAnimTime;
+        if (last < 0f)
+            return; // first Animate after StartEating: mLastFrameTime = -1
+        // Normal timed events are 0x67A10C/0x679644 (.14/.68). The vault primitive uses
+        // the pole-vaulter clip's 0x67A108/0x679664 = (.38/.80); data selects it by component
+        // instead of the legacy zombie type index.
+        var fired = false;
+        var events = actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
+        if (current >= last)
+        {
+            // Normal interval [last, current), inclusive-left/exclusive-right.
+            foreach (var threshold in events)
+                if (threshold >= last && threshold < current)
+                    fired = true;
+        }
+        else
+        {
+            // Loop wrap: [last,1) union [0,current).
+            foreach (var threshold in events)
+                if (threshold >= last || threshold < current)
+                    fired = true;
+        }
+        if (!fired)
+            return;
+        // r54 Hypno-shroom: Zombie::AnimateChewSound 4838-4849 — a chewing zombie whose
+        // FindPlantTarget is an awake charm plant triggers floop + plant Die + StartMindControlled
+        // instead of the normal chew cue/effect. Awake-only: sleeping Hypno is eaten normally.
+        var charmProbe = context.Host.TryGetPlantTarget(actor, out var charmFood) ? charmFood : (ActorTarget?)null;
+        if (charmProbe is { } probe && !probe.Sleeping &&
+            probe.Definition?.FindComponent("charmOnBite") is not null)
+        {
+            var plantState = context.Host.FindActor(probe.Handle);
+            if (plantState is not null && ActorSimulation.Charm(plantState, actor, context.Host))
+                return;
+        }
+        // AnimateChewSound: FOLEY_CHOMP normally; a Wall-nut/Tall-nut/Pumpkin target selects
+        // FOLEY_CHOMP_SOFT. The target's own ChewFeedback data names the cue (no actor id check).
+        // FindPlantTarget is evaluated for the cue; on a lethal-chew tick there is no target and
+        // the default chomp still plays. AnimateChewEffect refreshes the plant flash to max(old,25).
+        var hasFood = context.Host.TryGetPlantTarget(actor, out var food);
+        var feedback = hasFood ? food.Definition?.ChewFeedback : null;
+        // r54: a mind-controlled zombie chewing another zombie with no plant target uses
+        // FOLEY_CHOMP_SOFT (GOTY AnimateChewSound 4873-4882); normals keep FOLEY_CHOMP.
+        var cue = feedback?.SoundCue is { Length: > 0 } chewCue ? chewCue : (actor.MindControlled ? "chomp_soft" : "chomp");
+        context.Cue(cue);
+        // AnimateChewEffect needs a live chew target (FindPlantTarget); on a lethal-chew
+        // tick the plant is already gone, so the sound still plays but no ChewEffect is sent.
+        if (!hasFood)
+            return;
+        context.Host.ReportActorEvent(new ActorEvent(
+            ActorEventType.ChewEffect, food.Handle, food.ActorId, actor.Handle, 25, 0, 0, food.X, food.Y));
+        // AnimateChewEffect (Zombie.cpp:4901-4934): a Wall-nut target also emits
+        // PARTICLE_WALLNUT_EAT_SMALL at the eater's mouth on every chew beat (mPosX+37,
+        // mPosY+40+bodyY). Target data supplies the system name and emitter offsets.
+        if (feedback is { Particle.Length: > 0 })
+        {
+            context.Host.ReportActorEvent(new ActorEvent(
+                ActorEventType.ChewParticle, food.Handle, food.ActorId, actor.Handle, 0, 0, 0,
+                actor.X + feedback.EmitterOffsetX, actor.Y + feedback.EmitterOffsetY));
+        }
+    }
+
+    /// <summary>
+    /// r54 Zombie::UpdateEating 6876-6880 + EatZombie 7134-7142: chew an opposing zombie on the
+    /// same global 4/8-tick eat cadence; 4 body damage (bypass shield + no hit flash, flags 9)
+    /// through the normal damage pipeline; chew animation timed cues advance identically to plants.
+    /// </summary>
+    private void ChewZombieTarget(ActorInstance actor, ActorTarget rival, ActorContext context)
+    {
+        if (actor.HeadDropped)
+        {
+            AdvanceEatReanim(actor);
+            return;
+        }
+        var eatPeriod = EatIntervalTicks(actor);
+        var eatAge = actor.AgeTicks;
+        if (eatAge > 0 && eatAge % eatPeriod == 0)
+        {
+            var rivalState = context.Host.FindActor(rival.Handle);
+            if (rivalState is not null)
+                ActorSimulation.ApplyDamage(rivalState, _eatDamage, DamageKind.Normal, context.Host,
+                    DamageFlags.BypassShield | DamageFlags.DoesntCauseFlash);
+        }
+        actor.AttackCooldown = eatAge > 0 ? eatPeriod - eatAge % eatPeriod : eatPeriod;
+        CheckEatTimedEvents(actor, context);
+        AdvanceEatReanim(actor);
+    }
+
+    /// <summary>
+    /// Reanimation::Update 0x471BC0: mLastFrameTime = current mAnimTime, then
+    /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
+    /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
+    /// </summary>
+    private static void AdvanceJumpReanim(ActorInstance actor, VaultDefinition vault)
+    {
+        if (!float.IsFinite(vault.JumpRateFps) || vault.JumpRateFps <= 0f)
+            return;
+        var frames = Math.Max(1, vault.JumpFrameCount);
+        // PLAY_ONCE_AND_HOLD: float32 accumulation clamps at 1.0 (mLoopCount becomes 1);
+        // it never wraps. 0.2 fires on the 36th Vaulting tick, 0.4 on the 72nd for Z_05.
+        var step = vault.JumpRateFps * 0.01f / frames;
+        actor.VaultAnimLastTime = actor.VaultAnimTime;
+        var next = actor.VaultAnimTime + step;
+        actor.VaultAnimTime = next > 1f ? 1f : next;
+    }
+
+    /// <summary>
+    /// r46 / R45A-02: local UpdateZombiePolevaulter checks Reanimation::ShouldTriggerTimedEvent
+    /// (0x473b70) at 0x526038 for 0.2 (FOLEY_GRASSSTEP 0x4A) and at 0x5260a5 for 0.4
+    /// (FOLEY_POLEVAULT 0x4E). The helper requires mLastFrameTime > 0 / positive rate and
+    /// uses the normal half-open interval [mLastFrameTime, mAnimTime). Timings and cue names
+    /// come only from VaultDefinition.TimedCues; the walker keys nothing off actor/legacy/level ids.
+    /// </summary>
+    private static void EmitJumpTimedCues(ActorInstance actor, VaultDefinition vault, ActorContext context)
+    {
+        if (vault.TimedCues is not { Count: > 0 } cues)
+            return;
+        if (actor.VaultAnimLastTime <= 0f || !(vault.JumpRateFps > 0f))
+            return;
+        var last = actor.VaultAnimLastTime;
+        var current = actor.VaultAnimTime;
+        foreach (var timed in cues)
+        {
+            if (timed is null || string.IsNullOrWhiteSpace(timed.Cue))
+                continue;
+            var fired = current >= last
+                ? timed.Time >= last && timed.Time < current
+                : timed.Time >= last || timed.Time < current;
+            if (fired)
+                context.Cue(timed.Cue);
+        }
+    }
+
+    /// <summary>
+    /// Reanimation::Update 0x471BC0: mLastFrameTime = current mAnimTime, then
+    /// mAnimTime += mAnimRate * 0.01 / mFrameCount (float32); loop type 0 wraps when
+    /// the new time exceeds 1.0. The old time is what next tick's Animate tests.
+    /// </summary>
+    private void AdvanceEatReanim(ActorInstance actor)
+    {
+        if (actor.Definition.Reanim is not { EatFrameCount: > 0 } visual)
+            return;
+        var frames = visual.EatFrameCount;
+        // UpdateAnimSpeed sets mAnimRate=36/20 fps, then 0x52EFF0 halves the playing
+        // track's rate when chilled. Reanimation::Update advances mAnimTime by rate*0.01/N.
+        var rate = actor.Definition.EatAnimationRateFps * EatAnimationRateScale(actor.ChilledTicks > 0);
+        var step = rate * 0.01f / frames;
+        if (frames <= 0 || step <= 0f)
+            return;
+        var current = actor.EatAnimTime;
+        actor.EatAnimLastTime = current;
+        var next = current + step;
+        while (next >= 1f)
+            next -= 1f;
+        actor.EatAnimTime = next;
+    }
+
+    /// <summary>Chilled eat period: ceil(eatIntervalTicks * chilledEatIntervalFactor), at least 1.
+    /// Data 4 x 2.0 = 8 matches Zombie::UpdateEating 0x52F4C0 (mChilledCounter>0 ? 8 : 4).</summary>
+    private int ChilledEatIntervalTicks
+    {
+        get
+        {
+            var scaled = _eatIntervalTicks * (double)_chilledEatIntervalFactor;
+            if (!double.IsFinite(scaled) || scaled <= 0d)
+                return _eatIntervalTicks;
+            return scaled >= int.MaxValue ? int.MaxValue : Math.Max(1, (int)Math.Ceiling(scaled));
+        }
+    }
+
+    /// <summary>Active EatPlant period from the actor's live chill state: base warm, scaled chilled.</summary>
+    private int EatIntervalTicks(ActorInstance actor) =>
+        actor.ChilledTicks > 0 ? ChilledEatIntervalTicks : _eatIntervalTicks;
+
+    /// <summary>Zombie::UpdateAnimSpeed 0x52F050 -> 0x52EFF0: the eating reanim rate is
+    /// multiplied by walker.chilledEatAnimationRateFactor (0.5) while chilled; warm is 1.
+    /// Shared with ZombieActor so seek-driven and auto-advanced anim_eat use one rate.</summary>
+    public float EatAnimationRateScale(bool chilled) =>
+        chilled ? _chilledEatAnimationRateFactor : 1f;
+
+    /// <summary>
+    /// Zombie::StopEating (0x52f440) -> StartWalkAnim(20): when a zombie is killed while
+    /// eating, the original clears mIsEating and rerolls PickRandomSpeed plus Rand(2)
+    /// walk clip before PlayDeathAnim draws the death rate/clip. The dying phase prevents
+    /// walking afterwards, but the walk values and RNG draw order stay observable.
+    /// </summary>
+    public void RollStopEatingForDeath(ActorInstance actor, IActorHost host)
+    {
+        var walk = ActiveWalk(actor);
+        if (walk is null)
+            return;
+        PickRandomSpeed(actor, host);
+        RollWalkAnimation(actor, host, walk);
+        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+    }
+
+    /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>
+    private void PickRandomSpeed(ActorInstance actor, IActorHost host)
+    {
+        float min;
+        float max;
+        if (actor.Vaulted && _vault?.Spec is { } vault)
+        {
+            // After the vault the original phase is POST_VAULT, so PickRandomSpeed falls
+            // through to the ordinary RandRangeFloat(0.23, 0.37) branch (not PRE_VAULT's .66...68).
+            min = vault.PostVaultSpeedMin;
+            max = vault.PostVaultSpeedMax;
+        }
+        else if (!actor.InPreVaultPhase && _vault?.Spec is { EnterPreVaultOnSpawn: true } spawn)
+        {
+            // Generic Initialize / StartWalkAnim calls (including the single preview roll)
+            // run before phase=0xB. PickRandomSpeed's phase-0 branch is the ordinary range,
+            // not the walker's primary PRE_VAULT range.
+            min = spawn.SpawnSpeedMin;
+            max = spawn.SpawnSpeedMax;
+        }
+        else
+        {
+            min = actor.WalkSpeedMinOverride ?? _speedMin;
+            max = actor.WalkSpeedMaxOverride ?? _speedMax;
+        }
+        actor.Speed = max > min ? min + (float)host.Rng.NextFloatRange(max - min) : min;
+    }
+
+    /// <summary>Public re-roll for phase components (newspaper MAD, dancer snap) using the active PickRandomSpeed range.</summary>
+    public void RerollSpeed(ActorInstance actor, IActorHost host) => PickRandomSpeed(actor, host);
+
+    /// <summary>
+    /// StartWalkAnim's default branch: Rand(2)==0 and anim_walk2 exists → anim_walk2,
+    /// else anim_walk. FLAG_ZOMBIE still burns the Rand(2) call (keeps the wave RNG
+    /// sequence intact) and forces the anim_walk2 branch.
+    /// </summary>
+    private void RollWalkAnimation(ActorInstance actor, IActorHost host, WalkDefinition? walk = null)
+    {
+        walk ??= _walk;
+        if (walk is null)
+            return;
+        actor.WalkAnimation = walk.Animation;
+        if (actor.WalkVariantRollDisabled)
+            return;
+        // StartWalkAnim always consumes Rand(2) before checking TrackExists(anim_walk2).
+        var roll = host.Rng.NextBelow(2);
+        if ((roll == 0 || walk.ForceAlternative) && !string.IsNullOrWhiteSpace(walk.AlternativeAnimation))
+            actor.WalkAnimation = walk.AlternativeAnimation;
+    }
+
+    /// <summary>Primary run/walk before landing; the vault's post-walk (anim_walk) afterwards.</summary>
+    private WalkDefinition? ActiveWalk(ActorInstance actor) => actor.ActiveWalk;
+
+    /// <summary>
+    /// Original UpdateZombiePolevaulter loop-end: mPosX -=150, phase=POST_VAULT, then
+    /// StartWalkAnim(0): PickRandomSpeed falls to the ordinary range (actor.Vaulted is set
+    /// before rolling), Rand(2) is burned and anim_walk becomes the active gait/_ground.
+    /// </summary>
+    private void CompleteVault(ActorInstance actor, VaultDefinition vault, IActorHost host)
+    {
+        actor.X -= vault.LandShiftX;
+        actor.VaultTicks = 0;
+        actor.Vaulted = true;
+        actor.Phase = ActorPhase.Walking;
+        var walk = vault.PostVaultWalk ?? _walk;
+        if (walk is null)
+            return;
+        PickRandomSpeed(actor, host);
+        RollWalkAnimation(actor, host, walk);
+        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+        actor.EatAnimTime = 0f;
+        actor.EatAnimLastTime = -1f;
+    }
+
+    private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
+    {
+        var ground = walk.GroundFor(actor.WalkAnimation);
+        var span = walk.FrameCount - 1f; // REANIM_LOOP frame-time intervals (GetFrameTime: mFrameCount - 1)
+        if (rateFps <= 0f || span <= 0f || ground.Count < walk.FrameCount)
+        {
+            actor.WalkDeltaX = 0f;
+            return;
+        }
+
+        // Zombie::UpdateZombieWalking @0x52AA40 -> Reanimation::GetTrackVelocity @0x4738D0:
+        // every 100 Hz tick moves by (_ground[after] - _ground[before]) * 0.01 * mAnimRate,
+        // times mScaleZombie; no unit conversion (1 reanim unit = 1 board px at scale 1).
+        // The frame pair is the pre-tick frame time, exactly as Reanimation::GetTrackVelocity
+        // reads GetFrameTime(). Only this per-tick fraction keeps the planted foot still.
+        // The platform windows are a slow toe roll, not a hard stop: only 65..68 have a zero
+        // delta in the data.
+        var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
+        var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f);
+
+        // r54: a mind-controlled zombie walks backwards (Zombie::IsWalkingBackwards -> mPosX +=
+        // speed); like WalkReverse this flips the shared gait displacement sign.
+        var direction = (actor.WalkReverse ^ actor.MindControlled) ? -1f : 1f;
+        actor.X += deltaX * direction;
+        actor.WalkDeltaX = deltaX * direction;
+
+        // Reanimation::Update: mAnimTime += 0.01 * mAnimRate / mFrameCount. For
+        // REANIM_LOOP, GetFrameTime maps mAnimTime over mFrameCount-1 intervals
+        // (aFrameCount = mFrameCount - 1), so the frame position advances
+        // rateFps/100 * (FrameCount-1)/FrameCount per tick and wraps at FrameCount-1.
+        // The old FrameCount-step cursor held the last frame for a whole interval and
+        // re-used the last _ground delta: that was the loop-end / reset hitch.
+        var position = actor.WalkLocalFrame + rateFps / 100f * (span / walk.FrameCount);
+        while (position >= span)
+            position -= span;
+        while (position < 0f)
+            position += span;
+        var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        actor.WalkFrame = before;
+        actor.WalkFrameCursor = position - before;
+    }
+}

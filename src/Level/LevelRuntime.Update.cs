@@ -1,0 +1,500 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    private void UpdateBattle()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+
+        DaveOnBattleStep();
+        TrackLastAliveZombie();
+        UpdateLevelAward();
+        IncrementGraveCounters();
+        AdvanceCraters();
+
+        foreach (var card in _battleCards)
+        {
+            if (card.CooldownTicks > 0)
+                card.CooldownTicks--;
+        }
+        if (_tutorialStage == LevelTutorialStage.Refresh &&
+            (_battleCards.Count == 0 || _battleCards[0].CooldownTicks <= 0))
+        {
+            _tutorialStage = LevelTutorialStage.PickUp;
+            GD.Print("LEVEL tutorial REFRESH -> PICK_UP");
+        }
+
+        UpdateSuns();
+        // r66: Board::Update money coins after suns, then the HUD coin-bank fade counter.
+        UpdateCoins();
+        if (_coinBankFadeTicks > 0)
+            _coinBankFadeTicks--;
+        // Original Board::Update ticks the particle systems before projectiles;
+        // planting particles are spawned in the click handler and already had one
+        // constructor Update, so this advances existing effects once per 100 Hz tick.
+        _plantingParticles.Advance();
+        // Original Board::Update calls mEffectSystem->Update() before projectiles, so this
+        // advances existing impact particles first; a projectile hit then spawns a new
+        // system already advanced once by its constructor (first draw = t=0).
+        AdvanceProjectileParticles();
+        // r65 grave rise particle systems (ZombieRise / WhackAZombieRise): 100 Hz, one Step
+        // per battle tick after the constructor's initial update.
+        AdvanceGraveRiseParticles();
+        FlushDancerRiseParticles();
+        UpdateProjectiles();
+        TickModeBattle();
+        // Normal-night final-wave grave risers tick before UpdateWaves spawns new zombies; a
+        // freshly spawned riser therefore receives its first decrement on the next 100 Hz tick.
+        TickFinalWaveGraveRisers();
+        if (AutoDemo)
+            UpdateAutoDemo();
+        UpdateWaves();
+        // Board::UpdateGame calls UpdateProgressMeter() after UpdateZombieSpawning() in
+        // the same 100Hz tick. Board::mMainCounter maps to BattleTick (both increment once
+        // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).
+        UpdateProgressMeter();
+        UpdateLoseCheck();
+    }
+
+    /// <summary>
+    /// Board::UpdateProgressMeter (GOTY Board.cpp:5447-5506; local 1.0.0.1051 confirmed
+    /// by source-r9): visible after the first wave spawn; current-wave start is
+    /// (mCurrentWave-1)*total/(mNumWaves-1), the next is mCurrentWave*total/(mNumWaves-1);
+    /// inter-wave fraction is max(countdown elapsed fraction, wave-health damage fraction);
+    /// length = round(lerp(current,next,fraction)), and the bar catches up +1 every 20
+    /// ticks (every 5 when more than one wave length behind). Never a stair-step
+    /// WaveIndex/WaveCount jump. For 1-1 the first-time-adventure flag test is false, so
+    /// total=150 and no flags are drawn (ProgressMeterHasFlags false).
+    /// </summary>
+    private void UpdateProgressMeter()
+    {
+        if (_waveIndex == 0 || WaveCount <= 0)
+            return;
+        if (_flagRaiseCounter > 0)
+            _flagRaiseCounter--;
+        const int totalWidth = 150;
+        var numWavesPerFlag = ProgressMeterWavesPerFlag;
+        var hasFlags = ProgressMeterHasFlags;
+        var widthBudget = totalWidth;
+        if (hasFlags)
+            widthBudget -= 12 * WaveCount / numWavesPerFlag;
+        if (WaveCount <= 1)
+        {
+            // Not reachable for the migrated 1-1 (4 waves); keep the single-wave edge safe.
+            if (BattleTick % 20 == 0 && _progressMeterWidth < totalWidth)
+                _progressMeterWidth++;
+            return;
+        }
+        var waveLength = widthBudget / (WaveCount - 1);
+        var currentWaveLength = (_waveIndex - 1) * widthBudget / (WaveCount - 1);
+        var nextWaveLength = _waveIndex * widthBudget / (WaveCount - 1);
+        if (hasFlags)
+        {
+            var extraLength = _waveIndex / numWavesPerFlag * 12;
+            currentWaveLength += extraLength;
+            nextWaveLength += extraLength;
+        }
+
+        var fraction = _waveCountdownStart > 0
+            ? (_waveCountdownStart - _waveCountdown) / (float)_waveCountdownStart
+            : 0f;
+        if (_zombieHealthToNextWave != -1)
+        {
+            var healthCurrent = TotalZombiesHealthInWave(_waveIndex - 1);
+            var damageTarget = _zombieHealthWaveStart - _zombieHealthToNextWave;
+            if (damageTarget < 1)
+                damageTarget = 1;
+            var healthFraction = (damageTarget - healthCurrent + _zombieHealthToNextWave) / (float)damageTarget;
+            fraction = MathF.Max(healthFraction, fraction);
+        }
+        // Local 0x41443D..0x41448D rounds half away from zero (positive: floor(x + 0.5)),
+        // not MathF.Round's banker's rounding. The product can be negative only on a
+        // malformed state; floor(x + 0.5) also matches half-up for the positive range here.
+        var scaled = (nextWaveLength - currentWaveLength) * fraction;
+        var rounded = scaled >= 0f ? (int)MathF.Floor(scaled + 0.5f) : (int)MathF.Ceiling(scaled - 0.5f);
+        var length = Math.Clamp(currentWaveLength + rounded, 1, totalWidth);
+        var delta = length - _progressMeterWidth;
+        // adjust every 20cs, or every 5cs when more than a wave length behind
+        if ((delta > waveLength && BattleTick % 5 == 0) || (delta > 0 && BattleTick % 20 == 0))
+            _progressMeterWidth++;
+    }
+
+    private void UpdateSuns()
+    {
+        for (var i = _suns.Count - 1; i >= 0; i--)
+        {
+            var sun = _suns[i];
+            // Coin::Update order: fading -> collected flight -> fall/motion. Once mFadeCount is
+            // active only UpdateFade runs (no motion, no extra disappear increments).
+            if (sun.FadeTicks > 0)
+            {
+                sun = sun with { FadeTicks = sun.FadeTicks - 1 };
+                if (sun.FadeTicks <= 0)
+                {
+                    _suns.RemoveAt(i);
+                    continue;
+                }
+                _suns[i] = sun;
+                continue;
+            }
+            if (sun.Collected)
+            {
+                // Coin::UpdateCollected: both axes move abs(delta)/21 toward the seed-bank sun
+                // icon; money is credited only after the pre-move distance is < 8 px.
+                var dx = SunCollectTarget.X - sun.X;
+                var dy = SunCollectTarget.Y - sun.Y;
+                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                if (distance < SunCoinRules.CollectArriveDistance)
+                {
+                    _battleSun += sun.Value;
+                    _suns.RemoveAt(i);
+                    SunCollectedCount++;
+                    continue;
+                }
+                _suns[i] = sun with
+                {
+                    X = sun.X + dx / SunCoinRules.CollectStepDivisor,
+                    Y = sun.Y + dy / SunCoinRules.CollectStepDivisor,
+                };
+                continue;
+            }
+            if (sun.Falling)
+            {
+                // COIN_MOTION_FROM_SKY: constant mVelY=0.67 until mGroundY (existing sky token
+                // coordinates are kept; produced suns below use original COIN_MOTION_FROM_PLANT).
+                var y = sun.Y + (sun.VelocityY <= 0f ? SunCoinRules.SkyVelocityY : sun.VelocityY);
+                if (y >= sun.TargetY)
+                    sun = sun with { Y = sun.TargetY, Falling = false, Grounded = true };
+                else
+                    sun = sun with { Y = y };
+                _suns[i] = sun;
+                continue;
+            }
+            if (sun.FromCoinMotion && !sun.Grounded)
+            {
+                // r66: COIN_MOTION_COIN sun (whack-a-zombie sun window). Coin.cpp UpdateFall:
+                // posY+=velY; velY+=0.15; posX+=velX; bounce at 0/740 (centre 30..770), landing
+                // snaps and the disappear counter starts at 1 on the landing tick. No scale growth.
+                if (sun.Y + sun.VelocityY < sun.TargetY)
+                {
+                    var nextY = sun.Y + sun.VelocityY;
+                    var nextVy = sun.VelocityY + 0.15f;
+                    var nextX = sun.X + sun.VelocityX;
+                    var nextVx = sun.VelocityX;
+                    const float minCenterX = SunCoinRules.SunCenterOffset;
+                    const float maxCenterX = 800f - SunCoinRules.CoinSize + SunCoinRules.SunCenterOffset;
+                    if (nextX > maxCenterX)
+                    {
+                        nextX = maxCenterX;
+                        nextVx = -0.4f - (float)_rng.NextFloatRange(0.4);
+                    }
+                    else if (nextX < minCenterX)
+                    {
+                        nextX = minCenterX;
+                        nextVx = 0.4f + (float)_rng.NextFloatRange(0.4);
+                    }
+                    _suns[i] = sun with { X = nextX, Y = nextY, VelocityX = nextVx, VelocityY = nextVy };
+                }
+                else
+                {
+                    _suns[i] = sun with
+                    {
+                        X = MathF.Round(sun.X), Y = MathF.Round(sun.TargetY),
+                        Grounded = true, Age = 1,
+                    };
+                }
+                continue;
+            }
+            if (sun.FromPlant && !sun.Grounded)
+            {
+                // Coin::UpdateFall COIN_MOTION_FROM_PLANT (GOTY Coin.cpp:497-520,594-605):
+                //   if (posY+velY < groundY) { posY+=velY; velY+=0.09; posX+=velX;
+                //     clamp at BOARD_WIDTH-60 / 0 and reflect velX = ±(0.4+RandFloat(0.4)); }
+                //   else { posY=groundY; posX=round(posX); }
+                //   if (scale < GetSunScale()) scale += 0.02 else scale=GetSunScale();
+                // r60: GetSunScale is the value curve (15->.5, 25->1, 50->2, 123->4.92);
+                // CoinInitialize's 0.4 is multiplied by it in SpawnProducedSun.
+                // SunToken uses reanim centre = coin top-left + (30,30), so X clamp is 30..770.
+                if (sun.Y + sun.VelocityY < sun.TargetY)
+                {
+                    var nextY = sun.Y + sun.VelocityY;
+                    var nextVy = sun.VelocityY + SunCoinRules.PlantGravity;
+                    var nextX = sun.X + sun.VelocityX;
+                    var nextVx = sun.VelocityX;
+                    const float minCenterX = SunCoinRules.SunCenterOffset;
+                    const float maxCenterX = 800f - SunCoinRules.CoinSize + SunCoinRules.SunCenterOffset;
+                    if (nextX > maxCenterX)
+                    {
+                        nextX = maxCenterX;
+                        nextVx = -SunCoinRules.PlantBounceMin - (float)_rng.NextFloatRange(SunCoinRules.PlantBounceRange);
+                    }
+                    else if (nextX < minCenterX)
+                    {
+                        nextX = minCenterX;
+                        nextVx = SunCoinRules.PlantBounceMin + (float)_rng.NextFloatRange(SunCoinRules.PlantBounceRange);
+                    }
+                    sun = sun with { X = nextX, Y = nextY, VelocityX = nextVx, VelocityY = nextVy };
+                }
+                else
+                {
+                    var landingX = MathF.Round(sun.X);
+                    sun = sun with { X = landingX, Y = MathF.Round(sun.TargetY), Grounded = true, Age = 0 };
+                }
+                // GOTY Coin.cpp:594-605: grow toward this value's full scale (not a global 1.0).
+                sun = sun with { Scale = SunCoinRules.GrowProducedScale(sun.Scale, sun.Value) };
+                _suns[i] = sun;
+                continue;
+            }
+
+            // Grounded sun: Coin::UpdateFall's mDisappearCounter++ after mHitGround. Scale
+            // growth for FROM_PLANT keeps running after it lands. At 750 ticks StartFade()
+            // sets mFadeCount=15; the fade runs on the following ticks (above).
+            sun = sun with { Age = sun.Age + 1 };
+            if (sun.FromPlant)
+                sun = sun with { Scale = SunCoinRules.GrowProducedScale(sun.Scale, sun.Value) };
+            if (sun.Age >= SunCoinRules.SunDisappearTicks)
+                sun = sun with { FadeTicks = SunCoinRules.SunFadeTicks };
+            _suns[i] = sun;
+        }
+
+        // Tutorial PICK_UP/PLANT before the first plant: no random sky sun.
+        if (_tutorialBlocks && _plantsPlaced == 0 &&
+            _tutorialStage is LevelTutorialStage.PickUp or LevelTutorialStage.Plant)
+            return;
+        // HasConveyorBeltSeedBank: UpdateSunSpawning returns before the sky-sun roll.
+        if (!UsesSkySun)
+            return;
+
+        if (--_skySunCountdown > 0)
+            return;
+        // Local 1.0.0.1051 Board::UpdateSunSpawning (0x413a70; spawn path 0x413b85..0x413bec):
+        //   x = Rand(550) + 100                      (draw x FIRST)
+        //   n++ ; countdown = min(950, 425 + n*10) + Rand(275)   (draw timer SECOND)
+        //   AddCoin(x, 60, COIN_SUN, FROM_SKY)
+        // Coin ctor 0x430706 (motion 0): mVelY=0.67, mVelX=0, mGroundY = Rand(250) + 300
+        //   (draw targetY THIRD). No playable-row draw is consumed for a sky sun.
+        // r8b had the first two draws swapped, which fed the timer a different draw from
+        // the shared stream (the GOTY reference draws the timer before x; local does not).
+        var x = 100 + _rng.NextBelow(550);
+        _skySunsFallen++;
+        _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
+        var targetY = 300 + _rng.NextBelow(250);
+        _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false,
+            0f, SunCoinRules.SunScaleForValue(25), DrawOrder: NextCoinDrawOrder()));
+        GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} nextCountdown={_skySunCountdown}");
+    }
+
+    /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>
+    private void UpdateAutoDemo()
+    {
+        if (_boardMode is WallnutBowlingMode)
+        {
+            UpdateBowlingAutoDemo();
+            return;
+        }
+        if (_conveyor != null)
+        {
+            UpdateConveyorAutoDemo();
+            return;
+        }
+        if (Plan.PlayableRows.Count > 1)
+        {
+            // First-time 1-2 (and any future multi-row migrated level): a small deterministic
+            // demo build order using only the real cards/sun/economy. 1-1 keeps its exact
+            // two-P_01 tutorial demo below (single-row path is untouched).
+            UpdateMultiRowAutoDemo();
+            return;
+        }
+        if (_levelAwardActive && _levelAwardLanded && !_levelAwardCollecting && _levelAwardLandedTicks >= 60)
+        {
+            CollectLevelAward();
+            return;
+        }
+        for (var i = 0; i < _suns.Count; i++)
+        {
+            var sun = _suns[i];
+            if (sun.Falling || sun.Collected || sun.Age < 5)
+                continue;
+            // Let the collection flight run; money is added when it reaches (15,0).
+            _suns[i] = sun with { Collected = true };
+        }
+
+        if (_plantsPlaced == 0 && BattleTick >= 10)
+        {
+            if (_tutorialStage == LevelTutorialStage.PickUp && _battleCards.Count > 0)
+                SelectBattleCard(0);
+            TryPlant(0, 1, 2);
+        }
+        else if (_plantsPlaced == 1 && _battleSun >= 100 && _battleCards.Count > 0 &&
+                 _battleCards[0].CooldownTicks <= 0)
+        {
+            if (_tutorialStage == LevelTutorialStage.PickUp)
+                SelectBattleCard(0);
+            TryPlant(0, 3, 2);
+        }
+    }
+
+    /// <summary>Deterministic multi-row GUI/demo autoplay (not production AI): collect landed
+    /// suns, then buy the next plan cell with real sun/card cooldown/terrain rules.
+    /// Plan: sunflower mid, peashooter mid, sunflowers outer rows, peashooters outer rows,
+    /// then a second line of peashooters on every playable row.</summary>
+    private void UpdateMultiRowAutoDemo()
+    {
+        if (_levelAwardActive && _levelAwardLanded && !_levelAwardCollecting && _levelAwardLandedTicks >= 60)
+        {
+            CollectLevelAward();
+            return;
+        }
+        for (var i = 0; i < _suns.Count; i++)
+        {
+            var sun = _suns[i];
+            if (sun.Falling || sun.Collected || sun.Age < 5)
+                continue;
+            _suns[i] = sun with { Collected = true };
+        }
+        if (_autoPlantPlan == null)
+            _autoPlantPlan = BuildMultiRowAutoPlantPlan();
+        while (_autoPlantPlanIndex < _autoPlantPlan.Count)
+        {
+            var step = _autoPlantPlan[_autoPlantPlanIndex];
+            var slot = -1;
+            for (var i = 0; i < _battleCards.Count; i++)
+            {
+                if (string.Equals(_battleCards[i].SeedId, step.SeedId, StringComparison.Ordinal))
+                {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0)
+            {
+                _autoPlantPlanIndex++;
+                continue;
+            }
+            var card = _battleCards[slot];
+            if (_battleSun < card.Cost || card.CooldownTicks > 0)
+                return;
+            // TryPlant enforces the same terrain/occupancy/sun/cooldown rules as a real click.
+            TryPlant(slot, step.Column, step.Row);
+            _autoPlantPlanIndex++;
+        }
+    }
+
+    private List<(string SeedId, int Column, int Row)> BuildMultiRowAutoPlantPlan()
+    {
+        var plan = new List<(string SeedId, int Column, int Row)>();
+        var rows = Plan.PlayableRows.OrderBy(row => row).ToList();
+        if (rows.Count == 0)
+            return plan;
+        if (!_battleCards.Any(card => string.Equals(card.SeedId, "PEASHOOTER", StringComparison.Ordinal)))
+            return plan;
+        var midRow = rows[rows.Count / 2];
+        var canSunflower = _battleCards.Any(card => string.Equals(card.SeedId, "SUNFLOWER", StringComparison.Ordinal));
+        if (canSunflower)
+            plan.Add(("SUNFLOWER", 0, midRow));
+        plan.Add(("PEASHOOTER", 1, midRow));
+        if (canSunflower)
+        {
+            foreach (var row in rows)
+            {
+                if (row != midRow)
+                    plan.Add(("SUNFLOWER", 0, row));
+            }
+        }
+        foreach (var row in rows)
+        {
+            if (row != midRow)
+                plan.Add(("PEASHOOTER", 1, row));
+        }
+        foreach (var column in new[] { 3, 2, 4 })
+        {
+            foreach (var row in rows)
+                plan.Add(("PEASHOOTER", column, row));
+        }
+        return plan;
+    }
+
+    private void UpdateProjectiles()
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        for (var i = _projectiles.Count - 1; i >= 0; i--)
+        {
+            // r60: one live object per original motion family (PeaProjectile / SnowPeaProjectile
+            // / PuffProjectile). AdvanceMotion = Projectile::Update's mProjectileAge++ then
+            // mPosX += mVelX. ExpiredAfterMotion = the CheckForCollision pre-checks that run
+            // BEFORE FindCollisionTarget: MOTION_PUFF age>=75 -> Die(), then board bounds.
+            var projectile = _projectiles[i];
+            projectile.AdvanceMotion();
+            if (projectile.ExpiredAfterMotion())
+            {
+                DetachProjectileTrail(projectile.Id);
+                _projectiles.RemoveAt(i);
+                continue;
+            }
+
+            ActorSnapshot? hit = null;
+            foreach (var snapshot in combat.SnapshotActors())
+            {
+                if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != projectile.Row)
+                    continue;
+                // r60 Zombie::EffectedByDamage(mDamageRangeFlags): Ground flags cannot reach a
+                // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
+                if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, projectile.RangeFlags))
+                    continue;
+                // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
+                // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).
+                // Touch (overlap == 0) counts, as in the original >= 0 test.
+                if (!projectile.OverlapsZombieBody(snapshot.X, snapshot.Body))
+                    continue;
+                if (hit is { } previous && snapshot.X >= previous.X)
+                    continue;
+                hit = snapshot;
+            }
+            if (hit is { } zombie)
+            {
+                // Projectile::DoImpact 0x46e000 calls Projectile::PlayImpactSound 0x46dd30
+                // BEFORE TakeDamage 0x5317c0. The helmet class sampled here is therefore the
+                // pre-hit mHelmType: PAIL → FOLEY_SHIELD_HIT only; CONE/FOOTBALL/DIGGER →
+                // FOLEY_PLASTIC_HIT then FOLEY_SPLAT; otherwise FOLEY_SPLAT. The hit that
+                // breaks the armor still plays the armor cue; the next hit sees the cleared
+                // HelmetType and plays the ordinary body splat. TakeShieldDamage adds its
+                // own FOLEY_SHIELD_HIT for DOOR/LADDER inside ApplyDamageToActor below.
+                // r45: always request the cues; silent replay still consumes the
+                // FOLEY_SPLAT / FOLEY_PLASTIC_HIT / FOLEY_SHIELD_HIT pitch+guard+variant
+                // draws on the shared board RNG (players are muted by the bridge).
+                {
+                    var impactCues = new List<string>(2);
+                    ArmorFoley.AppendProjectileImpactCues(impactCues, zombie.HelmetType);
+                    foreach (var impactCue in impactCues)
+                        Audio.PlayCue(impactCue);
+                }
+                // Generic projectile chill (definition chillTicks=1000, x0.4).
+                // Zombie::ApplyChill 0x530950 plays FOLEY_FROZEN only on 0 → positive.
+                if (projectile.ChillTicks > 0)
+                {
+                    var newlyChilled = combat.ApplyChillToActor(zombie.Handle, projectile.ChillTicks,
+                        projectile.ChillSpeedFactor);
+                    if (newlyChilled && !string.IsNullOrWhiteSpace(projectile.ChillCue))
+                        Audio.PlayCue(projectile.ChillCue);
+                }
+                combat.ApplyDamageToActor(zombie.Handle, projectile.Damage, DamageKind.Normal);
+                SpawnProjectileHitParticles(projectile, projectile.X, zombie);
+                DetachProjectileTrail(projectile.Id);
+                _projectiles.RemoveAt(i);
+                continue;
+            }
+            // Projectile::UpdateMotion: mShadowY follows the row slope change, never mPosY.
+            // Pea/snow update their ground shadow; PuffProjectile has no shadow (no-op).
+            projectile.AfterSurvivingTick(Plan.Terrain);
+        }
+        AdvanceProjectileTrails();
+    }
+}

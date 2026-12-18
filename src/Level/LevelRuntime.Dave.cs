@@ -42,7 +42,7 @@ public sealed partial class LevelRuntime
     // Original CutScene::StartLevelIntro sets mCrazyDaveTime = 4000 - 1500 = 2500 whenever a
     // dialogue start key was selected. Every cutscene camera/sod/grave/mower/ready/chooser
     // boundary is shifted by that amount in Cutscene::AnimateBoard (aTime... = base + shift).
-    private const int DaveTimeShiftTicks = 2500;
+    private const int DaveTimeShiftTicks = LevelMidlevelCodec.DaveTimeShiftTicks;
 
     // ---- profile snapshot + selected variant -------------------------------------------
     private LevelDaveDefinition? _daveConfig;

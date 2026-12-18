@@ -2,15 +2,24 @@ namespace PVZGodotZP.Core;
 
 /// <summary>
 /// Fixed-step clock. Accumulates real seconds and yields whole 10 ms simulation ticks.
-/// Rendering can use <see cref="Alpha"/> for interpolation between the previous and current tick.
+/// This is the single fixed-step accumulator for production simulation (LevelRuntime owns one).
+/// <see cref="Alpha"/> is a remainder reserved for a later render-interpolation experiment;
+/// r100 does not feed it to any renderer.
 /// </summary>
 public sealed class SimClock
 {
+    // Same 100 Hz tolerance as the historical ActorFrameClock: a remainder within 1e-9 tick
+    // of the next boundary counts as that tick.
+    public const double TickEpsilon = 1e-9;
+
     private double _accumulatorTicks;
 
     public int Tick { get; private set; }
 
-    /// <summary>Fraction (0..1) of the next tick already elapsed, for render interpolation.</summary>
+    /// <summary>
+    /// Fraction (0..1) of the next tick already elapsed. Informational only: no production
+    /// renderer reads it yet; drawing and hit-testing use the authoritative current-tick state.
+    /// </summary>
     public double Alpha => _accumulatorTicks;
 
     /// <summary>
@@ -28,7 +37,7 @@ public sealed class SimClock
         _accumulatorTicks += deltaSeconds / SimConstants.SecondsPerTick;
 
         var steps = 0;
-        while (_accumulatorTicks + 1e-9 >= 1.0 && steps < SimConstants.MaxStepsPerAdvance)
+        while (_accumulatorTicks + TickEpsilon >= 1.0 && steps < SimConstants.MaxStepsPerAdvance)
         {
             _accumulatorTicks -= 1.0;
             Tick++;
@@ -48,6 +57,17 @@ public sealed class SimClock
         }
 
         return steps;
+    }
+
+    /// <summary>
+    /// Advances the fixed-step tick counter without consuming accumulator time. Used by the
+    /// test/dev ActorFrameClock adapter for its historical StepTicks API (headless replay).
+    /// </summary>
+    public void StepTicks(int count)
+    {
+        if (count < 0)
+            throw new ArgumentOutOfRangeException(nameof(count));
+        Tick += count;
     }
 
     public void Reset()

@@ -560,6 +560,12 @@ public sealed class ActorCatalog
             if (!seen.Add(component.Type))
                 errors.Add($"{actor.Id} duplicate component '{component.Type}'.");
 
+            // r100: the declarative whitelist is the single owner of allowed parameter keys and
+            // their JSON shapes. Unknown keys (including wrong-case spellings) used to fall back
+            // silently to ComponentDefinition.GetX defaults; reject them before reading values.
+            foreach (var parameterError in ComponentParameterRules.Validate(component))
+                errors.Add($"{actor.Id} {parameterError}");
+
             switch (component.Type.ToLowerInvariant())
             {
                 case "shooter":

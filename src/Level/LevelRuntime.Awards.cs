@@ -1,0 +1,367 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    private void BeginHouseEntry(ActorSnapshot zombie)
+    {
+        _houseEntryActive = true;
+        _houseEntryTicks = 0;
+        _houseEntryRow = 2;             // WalkIntoHouse: day lawn forces row 2 / mPosY=290
+        _houseEntryHandle = zombie.Handle;
+        _houseEntryStartX = zombie.X;
+        _boardShiftX = 0f;
+        _houseEntryChompCount = 0;
+        _houseEntryScreamPlayed = false;
+        _selectedCard = -1;             // RefreshSeedPacketFromCursor
+        _shovelSelected = false;
+        // CutScene::StartZombiesWon (0x43c3c0): StopAllMusic + StopAllZombieSounds +
+        // SOUND_LOSEMUSIC at mCutsceneTime==0, menu button hidden. SFX voices stay live.
+        PlayStartZombiesWonMusic();
+        GD.Print($"LEVEL zombie enters house handle={zombie.Handle} row={zombie.Row}->2 " +
+                 $"x={zombie.X:F1} (WalkIntoHouse; anim_walk continues, LOSEMUSIC starts now)");
+        // Zombie::WalkIntoHouse keeps the real actor alive in mZombies (frozen board).
+        // LevelScene now owns its presentation (anim_walk continues, forced to row 2 /
+        // y=290 [our origin y=250], shown only when CutScene::ShowZombieWalking t>1500);
+        // it must NOT be removed here or the walk-in would be a disconnected copy.
+    }
+
+    /// <summary>CutScene::UpdateZombiesWon — one 100Hz Step, mCutsceneTime += 10 (ms).</summary>
+    private void UpdateHouseEntry()
+    {
+        _houseEntryTicks += 10;
+        var t = _houseEntryTicks;
+
+        // 1500 < t <= 3500: mBoard->Move(CalcPosition(1500,3500,0,220),0);
+        // CalcPosition = PvzpAnimateCurve(..., CURVE_EASE_IN_OUT) = S(S(u)).
+        if (t > HouseEntryPanStartMs && t <= HouseEntryPanEndMs)
+        {
+            var u = Math.Clamp((t - HouseEntryPanStartMs) / (float)(HouseEntryPanEndMs - HouseEntryPanStartMs), 0f, 1f);
+            var eased = u * u * (3f - 2f * u);
+            eased = eased * eased * (3f - 2f * eased);
+            _boardShiftX = HouseEntryBoardOffset * eased;
+        }
+        else if (t > HouseEntryPanEndMs)
+        {
+            _boardShiftX = HouseEntryBoardOffset;
+        }
+
+        // source-r8: machine code at 0x43c476 loads mCutsceneTime and compares it (strict ==)
+        // with [0x6aa284]-0x384 = 5100 and [0x6aa284]-0x190 = 5600. Both are multiples of the
+        // +10 ms step, so both hit. (Ghidra's int* pointer arithmetic displayed the old
+        // -100/-225 element counts; the byte immediates are -0x384/-0x190.) Each hit calls
+        // PlayFoley(FOLEY_CHOMP, id 5): random chomp/chomp2 variant, not a fixed chomp.ogg.
+        if ((t == HouseEntryChomp1Ms || t == HouseEntryChomp2Ms) && _houseEntryChompCount < 2)
+        {
+            _houseEntryChompCount++;
+            Audio.PlayCue("chomp");
+            GD.Print($"LEVEL house entry chomp #{_houseEntryChompCount}/2 FOLEY_CHOMP(id=5) t={t}ms");
+        }
+
+        // source-r8 0x43c5db..0x43c62b: at t==6000, after the ZombiesWon reanim is created
+        // and SetFramesForLayer("ZombiesWon") ran, PlayFoley(FOLEY_SCREAM, id 0x55).
+        if (t == HouseEntryScreamMs && !_houseEntryScreamPlayed)
+        {
+            _houseEntryScreamPlayed = true;
+            // Reanim object itself is created by LevelScene from HouseEntryReanimFrame;
+            // source also plays FOLEY_SCREAM at this exact ms.
+            Audio.PlayCue("scream");
+            GD.Print($"LEVEL house entry ZombiesWon reanim x=-220 rate=12 anim=ZombiesWon + scream FOLEY_SCREAM(id=0x55) t={t}ms");
+        }
+
+        if (t == HouseEntryShakeStartMs)
+            GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,1.0) t={t}ms");
+        if (t == HouseEntryShakeEndMs)
+            GD.Print($"LEVEL house entry SetShakeOverride(ZombiesWon,0.0) t={t}ms");
+
+        if (t >= HouseEntryScreenMs)
+        {
+            GD.Print($"LEVEL house entry anim_screen + GameOverDialog t={t}ms row={_houseEntryRow} " +
+                     $"startX={_houseEntryStartX:F1}");
+            _houseEntryActive = false;
+            EnterGameOver();
+        }
+    }
+    private void EnterGameOver()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        Phase = LevelPhase.Lost;
+        LogPhase(Phase, "zombie entered the house");
+    }
+
+    private void WinLevel()
+    {
+        if (Phase != LevelPhase.Battle || _levelAwardActive)
+            return;
+        var reward = Definition.Reward;
+        if (reward is null || !reward.HasDrop)
+        {
+            CompleteLevel();
+            return;
+        }
+        // Zombie::TrySpawnLevelAward: coin at the defeated zombie's rect centre;
+        // CoinMotion::COIN_MOTION_COIN throws it up, it then falls with gravity.
+        BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
+    }
+
+    private void TrackLastAliveZombie()
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            _lastZombieX = snapshot.X;
+            _lastZombieY = snapshot.Y;
+        }
+    }
+
+    private void BeginLevelAward(LevelRewardDefinition reward, float x, float y)
+    {
+        if (_levelAwardActive || reward is null || !reward.HasDrop)
+            return;
+        _levelAwardActive = true;
+        _levelAwardLanded = false;
+        _levelAwardCollecting = false;
+        _levelAwardReward = reward;
+        _levelAwardSeedId = reward.EffectiveKind == "seed" ? reward.EffectiveSeedId : string.Empty;
+        _levelAwardX = x;
+        _levelAwardY = y;
+        _levelAwardVelX = -0.5f + (float)_rng.NextFloatRange(1.0);
+        _levelAwardVelY = -3.0f - (float)_rng.NextFloatRange(2.0);
+        // Coin::CoinInitialize: ground = clamp(y+45+Rand(20),80,521) then -30 for
+        // COIN_FINAL_SEED_PACKET.
+        _levelAwardGroundY = Math.Clamp(y + 45f + _rng.NextBelow(20), 80f, 521f) - 30f;
+        _levelAwardScale = 1f;
+        _levelAwardAge = 0;
+        _levelAwardLandedTicks = 0;
+        _levelAwardCollectTicks = 0;
+        _levelAwardFadeTotal = reward.IsBlackFade ? 500 : 600;
+        _levelAwardCollectStartX = x;
+        _levelAwardCollectStartY = y;
+        // Zombie::TrySpawnLevelAward: PlayFoley(FOLEY_SPAWN_SUN 0x04, SOUND_THROW, pitch range 10).
+        // r45: wrapper RandFloat(10) then (if core accepts) Rand(1) on the shared board RNG;
+        // silent replay still consumes both. Replaces the old private 0.9..1.1 manual pitch.
+        Audio.PlayCue("spawn_sun");
+        GD.Print($"LEVEL level award dropped kind={reward.EffectiveKind} seed={_levelAwardSeedId} " +
+                 $"texture={reward.EffectiveDropTexture} x={x:F1} y={y:F1} " +
+                 $"vel=({_levelAwardVelX:F3},{_levelAwardVelY:F3}) ground={_levelAwardGroundY:F1}");
+    }
+
+    private void UpdateLevelAward()
+    {
+        if (!_levelAwardActive)
+            return;
+        _levelAwardAge++;
+        if (_levelAwardCollecting)
+        {
+            _levelAwardCollectTicks++;
+            var moveT = Math.Clamp(_levelAwardCollectTicks / 350f, 0f, 1f);
+            var moveEase = 1f - (1f - moveT) * (1f - moveT); // CURVE_EASE_OUT
+            _levelAwardX = _levelAwardCollectStartX + (400f - 25f - _levelAwardCollectStartX) * moveEase;
+            _levelAwardY = _levelAwardCollectStartY + (200f - 35f - _levelAwardCollectStartY) * moveEase;
+            var growT = Math.Clamp(_levelAwardCollectTicks / 400f, 0f, 1f);
+            var growEase = growT * growT * (3f - 2f * growT); // CURVE_EASE_IN_OUT
+            _levelAwardScale = 1.01f + (2.0f - 1.01f) * growEase;
+            if (_levelAwardCollectTicks == 300 && !ResumeAudioSilent && _levelAwardReward?.IsBlackFade != true)
+                Audio.PlaySfx("lightfill.ogg", -5f);
+            if (_levelAwardCollectTicks >= _levelAwardFadeTotal)
+            {
+                _levelAwardActive = false;
+                _levelAwardCollecting = false;
+                CompleteLevel();
+            }
+            return;
+        }
+
+        if (!_levelAwardLanded)
+        {
+            if (_levelAwardY + _levelAwardVelY < _levelAwardGroundY)
+            {
+                _levelAwardY += _levelAwardVelY;
+                _levelAwardVelY += 0.15f; // CoinMotion::COIN_MOTION_COIN gravity
+                _levelAwardX += _levelAwardVelX;
+                if (_levelAwardX > 800f - 50f)
+                {
+                    _levelAwardX = 800f - 50f;
+                    _levelAwardVelX = -0.4f - (float)_rng.NextFloatRange(0.4);
+                }
+                else if (_levelAwardX < 0f)
+                {
+                    _levelAwardX = 0f;
+                    _levelAwardVelX = 0.4f + (float)_rng.NextFloatRange(0.4);
+                }
+            }
+            else
+            {
+                _levelAwardY = _levelAwardGroundY;
+                _levelAwardX = MathF.Round(_levelAwardX);
+                _levelAwardLanded = true;
+                _levelAwardLandedTicks = 0;
+                GD.Print($"LEVEL level award landed x={_levelAwardX:F0} y={_levelAwardY:F0} " +
+                         $"age={_levelAwardAge} (PARTICLE_SEED_PACKET glow)");
+            }
+            return;
+        }
+
+        _levelAwardLandedTicks++;
+        if (LevelAwardAutoCollect && _levelAwardLandedTicks >= 60)
+            CollectLevelAward();
+    }
+
+    /// <summary>Coin::MouseDown for the level award: SeedLift + Tap2, start board fade.</summary>
+    public bool CollectLevelAward()
+    {
+        if (!_levelAwardActive || _levelAwardCollecting || Phase != LevelPhase.Battle)
+            return false;
+        _levelAwardCollecting = true;
+        _levelAwardCollectTicks = 0;
+        _levelAwardFadeTotal = _levelAwardReward?.IsBlackFade == true ? 500 : 600;
+        // r66 Coin::TryAutoCollectAfterLevelAward: FadeOutLevel auto-collects every standing
+        // money coin (FROM_PRESENT sub-coins keep their own age-80 auto-collect).
+        AutoCollectMoneyAfterLevelAward();
+        // FadeOutLevel -> RefreshSeedPacketFromCursor: a plant held in the cursor is
+        // dropped when the victory packet is collected.
+        _selectedCard = -1;
+        _shovelSelected = false;
+        _levelAwardCollectStartX = _levelAwardX;
+        _levelAwardCollectStartY = _levelAwardY;
+        if (!ResumeAudioSilent) Audio.PlaySfx("seedlift.ogg", -3f);
+        if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
+        StartWinMusic();
+        LogResumeAction("award");
+        GD.Print($"LEVEL level award collected seed={_levelAwardSeedId} " +
+                 $"from=({_levelAwardCollectStartX:F1},{_levelAwardCollectStartY:F1}) -> (375,165)");
+        return true;
+    }
+
+    private void StartWinMusic()
+    {
+        if (_winMusicStarted)
+            return;
+        _winMusicStarted = true;
+        // Board::FadeOutLevel: StopAllMusic then FOLEY_WINMUSIC.
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        // PlayCue("win") is the one persistent SOUND_WINMUSIC path. The old extra
+        // PlaySfx("winmusic.ogg", -3f) started the same OGG a second time in the SFX pool.
+        Audio.PlayCue("win");
+    }
+
+    private void CompleteLevel()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        StartWinMusic();
+        Phase = LevelPhase.Won;
+        _shovelSelected = false;
+        AwardScreenTicks = 0;
+        // GOTY AwardScreen ctor (0x405780): normal plant awards call
+        // MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN) after the board is destroyed.
+        // The pickup's FOLEY_WINMUSIC is only 4.421 s and this Phase is reached at the end
+        // of the board fade (600 ticks ordinary, 500 ticks paper note), so it has already
+        // ended before this tune begins.
+        // The track is Reward.AwardMusic: null = paper note silent / all other awards zen_garden,
+        // empty = explicitly silent (paper notes). No ordinal/level-id rule.
+        var reward = Definition.Reward;
+        var awardMusic = reward?.EffectiveAwardMusic ?? string.Empty;
+        if (!ResumeAudioSilent)
+        {
+            if (!string.IsNullOrWhiteSpace(awardMusic))
+                Audio.PlayAwardMusic(awardMusic, 0f, 0f);
+            else if (reward != null)
+                Audio.StopMusic(0f); // AwardScreen ctor: IsPaperNote() => StopAllMusic (no Zen Garden).
+            if (reward?.IsPaperAward == true)
+                Audio.PlaySfx("paper.ogg", 0f); // AwardScreen ctor: PlayFoley(FOLEY_PAPER) -> SOUND_PAPER once.
+        }
+        LogPhase(Phase, "all waves cleared");
+    }
+
+    /// <summary>Test/demo hook: run the full 11000 ms source WalkIntoHouse cutscene without an actor.</summary>
+    public bool StartHouseEntryForTest(int row = 2, float startX = -100f)
+    {
+        if (_houseEntryActive || Phase != LevelPhase.Battle)
+            return false;
+        _houseEntryActive = true;
+        _houseEntryTicks = 0;
+        _houseEntryRow = 2;             // WalkIntoHouse forces row 2 / y 290
+        _houseEntryHandle = 0;
+        _houseEntryStartX = startX;
+        _boardShiftX = 0f;
+        _houseEntryChompCount = 0;
+        _houseEntryScreamPlayed = false;
+        _selectedCard = -1;
+        _shovelSelected = false;
+        // In real play the row's mower has already been spent before a house entry.
+        if (_mowers.TryGetValue(row, out var mower))
+            mower.Phase = MowerPhase.Finished;
+        PlayStartZombiesWonMusic();
+        GD.Print($"LEVEL house entry TEST start row={row}->2 startX={startX:F1}");
+        return true;
+    }
+
+    /// <summary>
+    /// CutScene::StartZombiesWon (0x43c3c0): StopAllMusic, StopAllZombieSounds, then
+    /// PlaySample(SOUND_LOSEMUSIC) — once at mCutsceneTime==0 (not at 6000 ms).
+    /// StopAllZombieSounds (0x413220) only stops the looping zombie songs owned by
+    /// StopZombieSound (dancer / Jack-in-the-box / Digger); one-shot ambient groans are
+    /// not tracked there. This runtime has no looping zombie-song voices yet, so SFX
+    /// voices stay live.
+    /// </summary>
+    private void PlayStartZombiesWonMusic()
+    {
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+        GD.Print("LEVEL house entry t=0 StartZombiesWon -> StopAllMusic + SOUND_LOSEMUSIC (lose)");
+    }
+
+    /// <summary>Test/demo hook: real zombie walk-in (mower already spent) to exercise BeginHouseEntry.</summary>
+    public bool SpawnHouseEntryZombieForTest(float x = -99f, int row = 2)
+    {
+        if (Phase != LevelPhase.Battle)
+            return false;
+        if (_mowers.TryGetValue(row, out var mower))
+            mower.Phase = MowerPhase.Finished;
+        return SpawnZombieAtForTest("Z_01", x, row);
+    }
+
+    /// <summary>Test/demo hook: spawn a live zombie at a given x/row (mower/entry evidence).</summary>
+    public bool SpawnZombieAtForTest(string actorId, float x, int row)
+    {
+        if (Phase != LevelPhase.Battle)
+            return false;
+        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row,
+            true, false, string.Empty, Array.Empty<string>()));
+        return handle.Id != 0;
+    }
+
+    /// <summary>Module test hook: place the reward packet exactly as the last zombie would.</summary>
+    public bool StartLevelAwardForTest(float x, float y)
+    {
+        if (_levelAwardActive || Phase != LevelPhase.Battle)
+            return false;
+        if (Definition.Reward is not { HasDrop: true } reward)
+            return false;
+        BeginLevelAward(reward, x, y);
+        return true;
+    }
+
+    private void LoseLevel()
+    {
+        if (Phase != LevelPhase.Battle)
+            return;
+        Phase = LevelPhase.Lost;
+        LogPhase(Phase, "zombie reached the house");
+        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        Audio.PlayCue("lose");
+    }
+
+    private static float GetRowYForRow(LevelPlan plan, int row) =>
+        BoardGeometry.GridToPixelY(0, row, plan.Terrain) - 40f;
+}

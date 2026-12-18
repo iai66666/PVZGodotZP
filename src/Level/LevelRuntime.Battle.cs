@@ -1,0 +1,483 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    // ---------------------------------------------------------------------
+    // Battle (1-1 slice; Actor runtime owns actors, LevelScene owns pools)
+    // ---------------------------------------------------------------------
+    private void InitializeBattle()
+    {
+        _battleCards.Clear();
+        _suns.Clear();
+        ResetCoinsForBattle();
+        _projectiles.Clear();
+        ClearProjectileTrails();
+        _projectileParticles.Clear();
+        ResetGraveRiseRuntime();
+        ClearCraters();
+        _battleSun = Plan.StartingSun;
+        var index = 0;
+        if (_chooserSelected.Count > 0)
+        {
+            foreach (var seedId in _chooserSelected)
+            {
+                AddBattleCard(index++, seedId);
+            }
+        }
+        else
+        {
+            // 自动模式带入策略给出的全部 available（普通新档 1-1=[PEASHOOTER], 1-2=[PEASHOOTER,SUNFLOWER]）。
+            // 策略判定进入选卡但未选择时 _autoCardSeedIds 为空，不再回落到静态快照卡。
+            foreach (var seedId in _autoCardSeedIds)
+            {
+                AddBattleCard(index++, seedId);
+            }
+        }
+
+        // Local Board::Initialize 0x40b1ac..0x40b1bb: 425 + Rand(276), then n=0.
+        // This RNG draw is gated only by the generic stage-night data (night/fog skip it),
+        // NOT by UsesSkySun: daytime conveyor/wallnut-bowling still consume this draw even
+        // though UpdateSkySun (UsesSkySun) later suppresses actual sky suns.
+        // Explicit skySunEnabled=true on a night-like stage keeps its countdown valid via
+        // Plan.RollsInitialSkySun; explicit rollInitialSkySun can override independently.
+        _skySunCountdown = Plan.RollsInitialSkySun ? _rng.NextRange(425, 701) : 0;
+        _skySunsFallen = 0;
+        GD.Print($"LEVEL sky sun init n={_skySunsFallen} countdown={_skySunCountdown} seed={_seed}");
+        _plantingParticles.Clear();
+        _waveCountdown = Plan.Waves.FirstCountdownTicks;
+        _waveCountdownStart = _waveCountdown;
+        _waveIndex = 0;
+        _progressMeterWidth = 0;
+        _flagRaiseCounter = 0;
+        _hugeWaveCountdown = 0;
+        _finalWaveCueCountdown = 0;
+        _finalWaveBannerTick = -1;
+        _zombieHealthWaveStart = 0;
+        _zombieHealthToNextWave = -1;
+        _waveIncomingCount = 0;
+        _finalWaveAnnounced = false;
+        _waveZombieHandles.Clear();
+        // Source-r40 Board::Init: mRowPickingArray entries 0..5 get mItem=row, weight=800,
+        // last=second=0; mWaveRowGotLawnMowered=0xffffff9c (-100). Weight 800 is overwritten
+        // by PickRowForNewZombie before the first selection; only counters and mower waves persist.
+        _rowPicker = new WaveRowPicker(Plan.Rows, Plan.PlayableRows);
+        _plantsPlaced = 0;
+        _selectedCard = -1;
+        _shovelSelected = false;
+        _plantsShoveled = 0;
+        _tutorialBlocks = Plan.Tutorial is { Enabled: true } tutorial && tutorial.RequiredPlants > 0;
+        _tutorialStage = _tutorialBlocks ? LevelTutorialStage.PickUp : LevelTutorialStage.None;
+        _houseEntryActive = false;
+        _houseEntryTicks = 0;
+        _houseEntryRow = -1;
+        InitializeModeBattle();
+        PrepareGravesForBattle();
+        GD.Print($"LEVEL battle init sun={_battleSun} cards=[{string.Join(",", _battleCards.Select(c => c.SeedId))}] " +
+                 $"waves={WaveCount} firstCountdown={_waveCountdown} tutorialBlock={_tutorialBlocks}");
+    }
+
+    private void AddBattleCard(int slot, string seedId)
+    {
+        if (string.IsNullOrWhiteSpace(seedId))
+            return;
+        try
+        {
+            var plant = Data.GetPlant(seedId);
+            Bridge.TryGetActorIdForSeed(plant.SeedIndex, out var actorId);
+            _battleCards.Add(new BattleCardState
+            {
+                Slot = slot,
+                CardId = plant.Id,
+                SeedId = plant.Id,
+                SeedIndex = plant.SeedIndex,
+                ActorId = actorId,
+                Cost = plant.Cost,
+                RechargeTicks = plant.RechargeTicks,
+                ShowPrice = true,
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            GD.PrintErr($"LEVEL battle card unknown seed '{seedId}'");
+        }
+    }
+
+    /// <summary>
+    /// SeedPacket::CanPickUp's availability/payment gate for one packet, in the original
+    /// MouseDown order: !mActive first, then cooldown, then CanTakeSunMoney(cost). Conveyor
+    /// packets bypass both recharge and price. r80: price uses SpendableSun
+    /// (Board::CanTakeSunMoney = mSunMoney + CountSunBeingCollected), not only banked sun.
+    /// </summary>
+    public CardPickupResult GetCardPickupResult(int slot)
+    {
+        if (slot < 0 || slot >= _battleCards.Count)
+            return CardPickupResult.Unavailable;
+        var card = _battleCards[slot];
+        if (!card.Active)
+            return CardPickupResult.Inactive;
+        if (card.FromConveyor)
+            return CardPickupResult.Ok;
+        if (card.CooldownTicks > 0)
+            return CardPickupResult.Cooldown;
+        if (SpendableSun < card.Cost)
+            return CardPickupResult.NotEnoughSun;
+        return CardPickupResult.Ok;
+    }
+
+    public bool SelectBattleCard(int slot)
+    {
+        if (slot < 0 || slot >= _battleCards.Count)
+            return false;
+        // 铲子在光标中时 Board::MouseDown 走 MouseDownWithTool，不会直接抓卡；
+        // 调用方（输入层）必须先走 CancelBattleSelection 的落铲分支。
+        if (_shovelSelected)
+            return false;
+        var card = _battleCards[slot];
+        // SeedPacket::CanPickUp/MouseDown: HasConveyorBeltSeedBank() bypasses the sun-price
+        // check; conveyor packets never enter mRefreshing (refreshTime stays 0).
+        // r80: shared SeedPacket::CanPickUp gate: inactive -> cooldown -> CanTakeSunMoney
+        // (banked + CountSunBeingCollected), never only the banked _battleSun.
+        if (GetCardPickupResult(slot) != CardPickupResult.Ok)
+            return false;
+        // Mouse ownership before SeedPacket::MouseDown: with a plant in the cursor the
+        // board click never reaches another SeedPacket. Clicking the selected slot again
+        // (or any non-plantable UI/blank area) drops the cursor with FOLEY_DROP (tap2.ogg).
+        if (_selectedCard == slot)
+        {
+            CancelBattleSelection();
+            return true;
+        }
+        if (_selectedCard >= 0)
+            CancelBattleSelection();
+        _selectedCard = slot;
+        if (_tutorialStage == LevelTutorialStage.PickUp)
+            _tutorialStage = LevelTutorialStage.Plant;
+        Audio.PlayCue("card");
+        LogResumeAction("select", a: slot);
+        if (Phase == LevelPhase.Battle) DaveOnBattleCardSelected(slot, card.SeedId);
+        return true;
+    }
+
+    /// <summary>
+    /// RefreshSeedPacketFromCursor / cursor drop. The original plays FOLEY_DROP for
+    /// right-click and off-grid left-click, but ESC only refreshes the packet silently.
+    /// </summary>
+    public void CancelBattleSelection(bool playDropSound = true)
+    {
+        if (_selectedCard < 0 && !_shovelSelected)
+            return;
+        _selectedCard = -1;
+        _shovelSelected = false;
+        // r45: FOLEY_DROP (type 0x09, pitch 0, Rand(1)) -> shared board RNG; muted on replay.
+        if (playDropSound) Audio.PlayCue("drop");
+        LogResumeAction("cancel");
+        if (Phase == LevelPhase.Battle) DaveOnBattleCursorCleared();
+        else if (Phase == LevelPhase.Intro) DaveOnShovelCursorCleared();
+    }
+
+    /// <summary>
+    /// 原版 Board::PickUpTool(OBJECT_TYPE_SHOVEL)：抬起铲子进入 CURSOR_TYPE_SHOVEL。
+    /// 仅在战斗阶段、关卡允许且存档已解锁 SHOVEL、且没有种子卡在光标时可用；
+    /// 音效为 FOLEY_SHOVEL → shovel.ogg。点击铲子失败不改变当前光标。
+    /// </summary>
+    public bool SelectShovel()
+    {
+        // r67: PickUpTool allows the intro when the 1-5 shovel tutorial is active
+        // (CutScene::IsInShovelTutorial gate in the original).
+        var introTutorial = Phase == LevelPhase.Intro && DaveShovelTutorialActive;
+        if ((Phase != LevelPhase.Battle && !introTutorial) || !ShovelAvailable || _selectedCard >= 0 || _shovelSelected)
+            return false;
+        if (_houseEntryActive || _levelAwardCollecting)
+            return false;
+        _shovelSelected = true;
+        Audio.PlayCue("shovel");
+        LogResumeAction("shovel");
+        GD.Print($"LEVEL shovel picked up tick={Tick}");
+        DaveOnShovelPickedUp();
+        return true;
+    }
+
+    /// <summary>
+    /// 原版 Board::MouseDownWithTool / ToolHitTest：铲子左键点击。
+    /// 命中本格活植物：FOLEY_USE_SHOVEL(plant2.ogg)、mPlantsShoveled++、Plant::Die 立即移除（无 gulp/无死亡动画），
+    /// 随后无论命中与否 ClearCursor；空点或铲子按钮自身播放 FOLEY_DROP(tap2.ogg)。
+    /// 返回 true 当且仅当真的挖掉了一株植物。
+    /// </summary>
+    public bool TryUseShovelAt(Vector2 position)
+    {
+        var introTutorial = Phase == LevelPhase.Intro && DaveShovelTutorialActive;
+        if (!_shovelSelected || (Phase != LevelPhase.Battle && !introTutorial) || _houseEntryActive || _levelAwardCollecting)
+            return false;
+        var plant = FindShovelTarget(position);
+        if (plant.HasValue && Bridge is IActorCombatBridge combat &&
+            combat.ApplyDamageToActor(plant.Value.Handle, 1_000_000, DamageKind.Shovel))
+        {
+            _plantsShoveled++;
+            _shovelSelected = false;
+            Audio.PlayCue("use_shovel");
+            LogResumeAction("dig", x: position.X, y: position.Y);
+            GD.Print($"LEVEL shovel dug plant handle={plant.Value.Handle} id={plant.Value.ActorId} " +
+                     $"at=({position.X:F0},{position.Y:F0}) total={_plantsShoveled}");
+            if (Phase == LevelPhase.Intro) DaveOnShovelDug();
+            return true;
+        }
+        // ToolHitTest == null → FOLEY_DROP then ClearCursor（没有植物时空点取消）。
+        _shovelSelected = false;
+        Audio.PlayCue("drop"); // FOLEY_DROP (r45 shared board RNG)
+        LogResumeAction("cancel");
+        if (Phase == LevelPhase.Intro) DaveOnShovelCursorCleared();
+        return false;
+    }
+
+    /// <summary>
+    /// Board::ToolHitTest / MouseHitTestPlant 的通用格子命中：PixelToGridX/Y 定位格，
+    /// 取该格内坐标匹配的活植物（本项目每格最多一株）。屋顶/泳池由 BoardGeometry 处理。
+    /// 铲子点击与持铲悬停高亮共用这一只读查询（Board::MouseHitTestPlant）。
+    /// </summary>
+    public ActorSnapshot? FindShovelTarget(Vector2 position)
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return null;
+        var gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+        var gridY = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y),
+            Plan.Terrain, Plan.Rows);
+        if (gridX < 0 || gridY < 0)
+            return null;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        ActorSnapshot? best = null;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY ||
+                Math.Abs(snapshot.X - plantX) >= 30f)
+                continue;
+            // TOPPLANT_DIGGING_ORDER: normal plant before under-plant; same cell has at most one here.
+            best ??= snapshot;
+        }
+        return best;
+    }
+
+    public bool TryPlantSelected(int gridX, int gridY) =>
+        _selectedCard >= 0 && _boardMode.TryUseCard(_selectedCard, gridX, gridY);
+
+    /// <summary>CursorPreview::Update: only show the translucent plant when
+    /// Board::CanPlantAt(gridX, gridY, seed) == PLANTING_OK (same predicate as TryPlant).</summary>
+    public bool CanPlantSelectedAt(int gridX, int gridY) =>
+        _selectedCard >= 0 && _boardMode.CanUseCard(_selectedCard, gridX, gridY);
+
+    /// <summary>
+    /// Terrain-only planting predicate: true for a sod/plantable cell of this level.
+    /// It ignores occupancy, sun and card recharge. r15 product rule (source-r15): a
+    /// click on bare DIRT/NONE turf inside the grid drops the seed cursor with
+    /// FOLEY_DROP / tap2.ogg, while a failed planting attempt on an occupied, recharging
+    /// or unaffordable SOD cell keeps the cursor. Only the turf is classified here —
+    /// never CanPlantAt != OK.
+    /// </summary>
+    public bool IsPlantableTerrain(int gridX, int gridY)
+    {
+        if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
+            return false;
+        if (!_boardMode.IsCellAllowed(gridX, gridY))
+            return false;
+        var lawn = Plan.Definition.Lawn;
+        if (lawn != null)
+        {
+            if (lawn.SodRows.Count > 0)
+            {
+                // 1-4 first-time: rows 0/4 are outside the static sod3row but become grass
+                // through the background1 reveal window; all five playable rows are plantable.
+                return Plan.PlayableRows.Contains(gridY) &&
+                       (lawn.SodRows.Any(row => row.Row == gridY) || LawnRevealCoversRow(lawn, gridY));
+            }
+            if (lawn.UnsoddedRows.Contains(gridY))
+                return false;
+        }
+        return Plan.PlayableRows.Contains(gridY);
+    }
+
+    private bool LawnRevealCoversRow(LevelLawnDefinition lawn, int row)
+    {
+        if (lawn.Reveals.Count == 0)
+            return false;
+        var leftEdge = BoardGeometry.GridToPixelX(0);
+        var rightEdge = BoardGeometry.GridToPixelX(BoardGeometry.Columns - 1) + BoardGeometry.ColumnWidth;
+        var top = BoardGeometry.GridToPixelY(0, row, Plan.Terrain);
+        var bottom = row + 1 < Plan.Rows
+            ? BoardGeometry.GridToPixelY(0, row + 1, Plan.Terrain)
+            : top + (Plan.Terrain is TerrainKind.Pool or TerrainKind.Fog ? BoardGeometry.RowHeightPool : BoardGeometry.RowHeightNormal);
+        return lawn.Reveals.Any(reveal =>
+            reveal.SourceWidth > 0 && reveal.SourceHeight > 0 &&
+            reveal.X <= leftEdge && reveal.X + reveal.SourceWidth >= rightEdge &&
+            reveal.Y <= top && reveal.Y + reveal.SourceHeight >= bottom);
+    }
+
+    private bool CanPlant(int slot, int gridX, int gridY)
+    {
+        if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
+            return false;
+        var card = _battleCards[slot];
+        // A conveyor packet is free (aDrawCost=false): its pick-up/plant gate ignores sun and
+        // recharge like SeedPacket::CanPickUp's HasConveyorBeltSeedBank() bypass.
+        // r80: same shared gate as SelectBattleCard, including sun already in bank flight.
+        if (GetCardPickupResult(slot) != CardPickupResult.Ok)
+            return false;
+        if (!IsPlantableTerrain(gridX, gridY) || string.IsNullOrEmpty(card.ActorId))
+            return false;
+        // Generic Board::CanPlantAt grave rule: only cards whose actor data declares
+        // placement.requiresGrave may go on a live gravestone; every other card is rejected
+        // there. A grave-dependent card is rejected on empty cells. The grave itself is not
+        // consumed here: the plant's own component clears it after its eat task completes.
+        var hasGrave = HasGraveAt(gridX, gridY);
+        var requiresGrave = Bridge.TryGetActorDefinition(card.ActorId, out var actorDefinition) &&
+                            actorDefinition.Placement?.RequiresGrave == true;
+        if (requiresGrave != hasGrave)
+            return false;
+        // GOTY Board::CanPlantAt: GetCraterAt(theGridX,theGridY) -> PLANTING_NOT_ON_CRATER.
+        if (HasCraterAt(gridX, gridY))
+            return false;
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        return FindPlantSnapshotAt(plantX, gridY) == null;
+    }
+
+    public bool TryPlant(int slot, int gridX, int gridY)
+    {
+        if (!CanPlant(slot, gridX, gridY))
+            return false;
+        var card = _battleCards[slot];
+
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
+        // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
+        var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY, gridY,
+            true, false, string.Empty, Array.Empty<string>()));
+        if (handle.Id == 0)
+            return false;
+
+        _plantHandles.Add(handle);
+        _battleSun -= card.Cost;
+        card.CooldownTicks = card.RechargeTicks;
+        _selectedCard = -1;
+        _plantsPlaced++;
+        Audio.PlayCue("plant_placed");
+        LogResumeAction("plant", a: slot, b: gridX, c: gridY);
+        // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
+        // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
+        // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
+        _plantingParticles.Spawn(BoardGeometry.GridToPixelX(gridX) + 41f,
+            BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f, gridY);
+        if (card.FromConveyor)
+            _conveyor?.OnCardUsed(slot);
+        if (_tutorialStage == LevelTutorialStage.PickUp)
+            _tutorialStage = LevelTutorialStage.Plant;
+        OnPlantPlaced();
+        GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +
+                 $"plantsPlaced={_plantsPlaced}");
+        return true;
+    }
+
+    private ActorSnapshot? FindPlantSnapshotAt(float plantX, int row)
+    {
+        if (Bridge is not IActorCombatBridge combat)
+            return null;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (snapshot.IsPlant && snapshot.IsAlive && snapshot.Row == row &&
+                Math.Abs(snapshot.X - plantX) < 30f)
+                return snapshot;
+        }
+        return null;
+    }
+
+    private void OnPlantPlaced()
+    {
+        DaveOnBattlePlantPlaced();
+        if (!_tutorialBlocks || _tutorialStage == LevelTutorialStage.None ||
+            Plan.Tutorial is not { Enabled: true } tutorial)
+            return;
+        if (_tutorialStage == LevelTutorialStage.Plant && _plantsPlaced == 1)
+        {
+            var first = tutorial.Steps.FirstOrDefault(step => step.SunCountdownTicks is not null);
+            if (first?.SunCountdownTicks is { } sunTicks)
+                _skySunCountdown = Math.Max(1, sunTicks);
+            _tutorialStage = LevelTutorialStage.Refresh;
+            GD.Print($"LEVEL tutorial PICK_UP -> PLANT -> REFRESH sunCountDown={_skySunCountdown}");
+            return;
+        }
+        if (_plantsPlaced < tutorial.RequiredPlants)
+            return;
+        _tutorialBlocks = false;
+        _tutorialStage = LevelTutorialStage.Completed;
+        var release = tutorial.Steps.FirstOrDefault(step =>
+            step.Trigger == "plantPlaced" && step.ZombieCountdownTicks is not null);
+        if (release?.ZombieCountdownTicks is { } zombieTicks)
+            _waveCountdown = Math.Min(_waveCountdown, Math.Max(1, zombieTicks));
+        else
+            _waveCountdown = Math.Min(_waveCountdown, 99);
+        // 原版教学状态 4：zombieCountdown = zombieCountdownStart = 100，血量提前按新起点算。
+        _waveCountdownStart = _waveCountdown;
+        // Keep the same countdown curve if the tutorial path is enabled later.
+        if (UsesSkySun)
+            _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
+        GD.Print($"LEVEL tutorial COMPLETED plants={_plantsPlaced} -> zombie countdown={_waveCountdown}");
+    }
+
+    /// <summary>Coin::MouseHitTest sun eligibility (unchanged radius). Shared with the r72
+    /// click resolver so suns follow the same original topmost-coin selection as money.</summary>
+    private bool SunHitTest(in SunToken sun, Vector2 position)
+    {
+        if (sun.Collected || sun.FadeTicks > 0)
+            return false;
+        return new Vector2(sun.X, sun.Y).DistanceTo(position) <= 34f;
+    }
+
+    /// <summary>点击阳光：只加阳光，不生成 +25 文本/粒子（用户 bug 约束）。</summary>
+    /// r72: Board::MouseHitTest uses &gt;= over mCoins, so an equal render-order tie goes to the
+    /// later-created (topmost) coin. Scan suns newest-first as well.
+    public bool CollectSunAt(Vector2 position)
+    {
+        for (var i = _suns.Count - 1; i >= 0; i--)
+        {
+            var sun = _suns[i];
+            if (!SunHitTest(in sun, position))
+                continue;
+            // Coin::UpdateCollected: fly to (15,0); AddSunMoney only after distance < 8.
+            _suns[i] = sun with { Collected = true };
+            // User requirement: the pickup sound must fire at the mouse click, not after
+            // the flight; the sun value is still added only when the flight completes.
+            Audio.PlayCue("sun_collected");
+            LogResumeAction("sun", x: position.X, y: position.Y);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Static grounded sun for tests/demo hooks; X/Y are the Sun reanim centre.</summary>
+    public void SpawnSun(int value, float worldX, float worldY)
+    {
+        // A full (non-produced) sun is drawn at its value's GetSunScale equivalent (25 -> 1).
+        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
+            0f, SunCoinRules.SunScaleForValue(value), FromPlant: false, Grounded: true, FadeTicks: 0,
+            DrawOrder: NextCoinDrawOrder()));
+    }
+
+    /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
+    /// <paramref name="startScale"/> is the pre-value-ratio CoinInitialize mScale (0.4): the
+    /// token's stored mScale is startScale * SunScaleForValue(value), mirroring the original
+    /// "set 0.4 then multiply GetSunScale" order (15 -> .2, 25 -> .4, 50 -> .8, 123 -> 1.968).</summary>
+    public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
+        float groundY, float startScale)
+    {
+        var initialScale = startScale * SunCoinRules.SunScaleForValue(value);
+        _suns.Add(new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
+            Falling: false, Collected: false, VelocityX: velocityX, Scale: initialScale,
+            FromPlant: true, Grounded: false, FadeTicks: 0, DrawOrder: NextCoinDrawOrder()));
+        GD.Print($"LEVEL plant sun spawn value={value} x={centerX:F1} y={centerY:F1} " +
+                 $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={initialScale:F3}");
+    }
+}

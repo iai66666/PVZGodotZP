@@ -1,21 +1,27 @@
 using System;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
 
 /// <summary>
-/// Fixed 100 Hz actor clock with a render interpolation alpha. The same clock is
-/// used at 30, 60 or 144 FPS; the number of simulation ticks over a time span is
-/// frame-rate independent (covered by ActorRuntimeTests).
+/// r100: thin test/dev adapter over the one <see cref="SimClock"/> accumulator. Production
+/// simulation advances only through LevelRuntime's SimClock; src/Level, presentation and UI do
+/// not reference this class. Valid deltas reuse SimClock.Advance unchanged (same 10 ms tick,
+/// 1e-9-tick tolerance, carry and MaxStepsPerAdvance bound); the historical
+/// ArgumentOutOfRangeException for NaN/negative deltas stays here for probe callers.
+/// <see cref="Alpha"/> only mirrors SimClock.Alpha and is NOT used for render interpolation.
 /// </summary>
 public sealed class ActorFrameClock
 {
-    public const double StepSeconds = 0.01;
-    public const double Epsilon = 1e-9;
+    public const double StepSeconds = SimConstants.SecondsPerTick;
+    public const double Epsilon = SimClock.TickEpsilon;
 
-    private double _accumulator;
+    private readonly SimClock _clock = new();
 
-    public long Tick { get; private set; }
-    public float Alpha => (float)Math.Clamp(_accumulator / StepSeconds, 0d, 1d);
+    public long Tick => _clock.Tick;
+
+    /// <summary>Same remainder as <see cref="SimClock.Alpha"/> (clamped, float). Informational/test only.</summary>
+    public float Alpha => (float)Math.Clamp(_clock.Alpha, 0d, 1d);
 
     /// <summary>Adds render delta seconds, returns how many fixed ticks were consumed.</summary>
     public int Advance(double deltaSeconds)
@@ -23,31 +29,16 @@ public sealed class ActorFrameClock
         if (double.IsNaN(deltaSeconds) || deltaSeconds < 0d)
             throw new ArgumentOutOfRangeException(nameof(deltaSeconds));
 
-        _accumulator += deltaSeconds;
-        var steps = 0;
-        while (_accumulator + Epsilon >= StepSeconds)
-        {
-            _accumulator -= StepSeconds;
-            Tick++;
-            steps++;
-        }
-
-        if (_accumulator < 0d)
-            _accumulator = 0d;
-        return steps;
+        return _clock.Advance(deltaSeconds, static _ => { });
     }
 
-    /// <summary>Steps a fixed number of ticks (headless tests / replay).</summary>
+    /// <summary>Steps a fixed number of ticks (headless tests / replay) without accumulator time.</summary>
     public void StepTicks(int count)
     {
         if (count < 0)
             throw new ArgumentOutOfRangeException(nameof(count));
-        Tick += count;
+        _clock.StepTicks(count);
     }
 
-    public void Reset()
-    {
-        Tick = 0;
-        _accumulator = 0d;
-    }
+    public void Reset() => _clock.Reset();
 }

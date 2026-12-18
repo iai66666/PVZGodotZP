@@ -1,4 +1,5 @@
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Data;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -33,9 +34,11 @@ public partial class Boot : Control
             GD.Print($"BOOT level overrides: file={levelFile ?? "-"} dir={levelDirectory ?? "-"}");
         }
 
-        // `-- --validate-levels` runs the schema/reference validation and exits
-        // (0 = ok, 1 = problems). It loads embedded data plus the overrides above.
-        if (HasFlag(args, "--validate-levels"))
+        // `-- --validate-levels` (or `-- --validate-data`) loads the whole data stack —
+        // LevelLoader + GameDataLoader + ActorCatalog + AlmanacCatalog + CardCatalog — and
+        // runs DataCrossValidator (cross-table invariants + actor component parameters), then
+        // exits (0 = ok, 1 = problems). Embedded data plus the overrides above are used.
+        if (HasFlag(args, "--validate-levels") || HasFlag(args, "--validate-data"))
         {
             GetTree().Quit(ValidateLevels());
             return;
@@ -122,10 +125,28 @@ public partial class Boot : Control
         var options = LevelLoader.CreateDefaultOptions();
         try
         {
+            // Load every catalog before reporting: a broken actors.json / almanac.json / cards.json
+            // must fail this gate instead of surfacing only when a level first instantiates the data.
             var catalog = LevelLoader.Load(options);
             var data = GameDataLoader.LoadEmbedded(options);
+            var actors = ActorCatalog.LoadEmbedded();
+            var almanac = AlmanacCatalog.LoadEmbedded();
+            var cards = CardCatalog.LoadEmbedded(data);
+            var issues = DataCrossValidator.Validate(data, actors, almanac, cards);
+            if (issues.Count > 0)
+            {
+                foreach (var issue in issues)
+                    GD.PrintErr($"DATA ERROR {issue}");
+                GD.PrintErr($"LEVELS FAILED problems={issues.Count}");
+                return 1;
+            }
+
             GD.Print($"LEVELS OK levels={data.Levels.Count} plants={data.Plants.Count} " +
-                     $"zombies={data.Zombies.Count} waveTable={data.Waves.Count}");
+                     $"zombies={data.Zombies.Count} waveTable={data.Waves.Count} " +
+                     $"actors={actors.Plants.Count + actors.Zombies.Count} actorPlants={actors.Plants.Count} " +
+                     $"actorZombies={actors.Zombies.Count} projectiles={actors.ProjectileDefinitions.Count} " +
+                     $"almanacPlants={almanac.Plants.Count} almanacZombies={almanac.Zombies.Count} " +
+                     $"cards={cards.Count} crossIssues={issues.Count}");
             foreach (var level in data.Levels)
             {
                 var plan = LevelInterpreter.Interpret(level, data);
@@ -156,6 +177,19 @@ public partial class Boot : Control
             foreach (var error in exception.Errors)
                 GD.PrintErr($"LEVEL ERROR {error}");
             GD.PrintErr($"LEVELS FAILED problems={exception.Errors.Count}");
+            return 1;
+        }
+        catch (ActorDataException exception)
+        {
+            foreach (var error in exception.Errors)
+                GD.PrintErr($"LEVEL ERROR actors.json: {error}");
+            GD.PrintErr($"LEVELS FAILED problems={exception.Errors.Count}");
+            return 1;
+        }
+        catch (InvalidDataException exception)
+        {
+            GD.PrintErr($"LEVEL ERROR almanac/cards: {exception.Message}");
+            GD.PrintErr("LEVELS FAILED problems=1");
             return 1;
         }
         catch (Exception exception)

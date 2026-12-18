@@ -1,0 +1,386 @@
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+using PVZGodotZP.Data;
+using PVZGodotZP.Simulation;
+
+namespace PVZGodotZP.Level;
+
+public sealed partial class LevelRuntime
+{
+    public void Advance(double deltaSeconds)
+    {
+        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
+            return;
+        _clock.Advance(deltaSeconds, _ => Step());
+    }
+
+    /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>
+    public void Step()
+    {
+        if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
+            return;
+        if (Phase == LevelPhase.Won)
+        {
+            // AwardScreen::Draw fades in over its mFadeInCounter (180 ticks).
+            AwardScreenTicks++;
+            return;
+        }
+        Tick++;
+        if (_houseEntryActive)
+        {
+            // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the
+            // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
+            UpdateHouseEntry();
+            return;
+        }
+        Bridge.Tick(Tick);
+        AdvanceMowers();
+
+        switch (Phase)
+        {
+            case LevelPhase.Intro:
+                // CutScene::Update: mCutsceneTime stops while a Dave message is current, a
+                // shovel tutorial state is active, or a modal (upsell) waits for its answer.
+                if (!DaveTimelineFrozen)
+                    TimelineTick += 10; // original CutScene time units: 10 per 100 Hz update (ms)
+                DaveOnIntroStep();
+                if (!DaveTimelineFrozen)
+                    ApplyDaveTimelineJump();
+                AdvanceAudioTimeline();
+                if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed &&
+                    TimelineTick >= ChooserEntryTick)
+                {
+                    // CutScene::Update stops at TimeSeedChoserSlideOnEnd (4250 ms) when the
+                    // chooser is fully on screen; mSeedChoosing freezes this timeline/camera.
+                    Phase = LevelPhase.Chooser;
+                    LogPhase(Phase, "cutscene checkpoint -> chooser wait");
+                    break;
+                }
+                if (TimelineTick >= _introEndTick)
+                    EnterAfterIntro();
+                break;
+            case LevelPhase.LawnLay:
+                TimelineTick += 10;
+                AdvanceAudioTimeline();
+                if (TimelineTick >= _lawnEndTick)
+                    EnterReadyOrBattle();
+                break;
+            case LevelPhase.ReadySetPlant:
+                TimelineTick += 10;
+                if (!_readyCuePlayed)
+                {
+                    _readyCuePlayed = true;
+                    var ready = Definition.ReadySetPlant;
+                    if (ready is { Enabled: true })
+                    {
+                        GD.Print($"LEVEL ready banner cue={ready.Cue} banner={ready.BannerReady}/{ready.BannerSet}/{ready.BannerPlant} " +
+                                 "subtitle=(none; localized art only)");
+                        if (!ResumeAudioSilent) Audio.PlaySfx(ready.Cue, 0f);
+                    }
+                }
+                if (TimelineTick >= _battleStartTick)
+                    StartBattle();
+                break;
+            case LevelPhase.Battle:
+                TimelineTick = Math.Max(TimelineTick, _battleStartTick);
+                BattleTick++;
+                UpdateBattle();
+                // Original Music::UpdateMusicBurst uses CountZombiesOnScreen, not
+                // all active actors; plants must not start the drum burst. Step() is
+                // one 100 Hz tick, so pass 1 (BattleTick is elapsed time, not a delta).
+                if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, false);
+                break;
+        }
+        if (Phase is LevelPhase.Intro or LevelPhase.LawnLay or LevelPhase.ReadySetPlant)
+            AdvanceGraveTimelineTick();
+    }
+
+    private void AdvanceAudioTimeline()
+    {
+        var music = Definition.Intro?.Music;
+        var fadeStartTick = music?.FadeOutStartTick ?? -1;
+        if (DaveMusicOverrideActive && fadeStartTick >= 0)
+            fadeStartTick += _daveShiftTicks;
+        if (!_previewFadeTriggered && music != null && fadeStartTick >= 0 && TimelineTick >= fadeStartTick)
+        {
+            _previewFadeTriggered = true;
+            if (!ResumeAudioSilent) Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
+            GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={music.FadeOutTicks / 1000f:F2}s");
+        }
+
+        if (!_sodFoleyPlayed && HasSod && TimelineTick >= SodStartTick)
+        {
+            _sodFoleyPlayed = true;
+            var foley = Definition.Lawn?.SodRoll?.Foley;
+            // CutScene.cpp TimeRollSodStart: PlayFoley(FOLEY_DIGGER 0x21), flags LOOP|ONE_AT_A_TIME,
+            // pitchRange 0, single candidate digger_zombie.ogg -> shared board RNG on first start.
+            // r45: always request; silent replay executes the plan muted so resume stays in sync.
+            if (!string.IsNullOrWhiteSpace(foley))
+                Audio.PlayCue("foley_digger");
+            GD.Print($"LEVEL sod start tick={TimelineTick} foley={foley}");
+        }
+        // r46: CutScene::TimeRollSodEnd -> StopFoley(FOLEY_DIGGER 0x21). FOLEYFLAGS_LOOP keeps
+        // the slot active for the whole roll; end it in this same 100 Hz timeline on both real
+        // play and silent replay so the tick schedule never depends on wall-clock playback.
+        if (_sodFoleyPlayed && !_sodFoleyStopped && TimelineTick >= SodEndTick)
+        {
+            _sodFoleyStopped = true;
+            Audio.StopFoleyCue("foley_digger");
+            GD.Print($"LEVEL sod end tick={TimelineTick} foley_digger stop");
+        }
+    }
+
+    private void EnterAfterIntro()
+    {
+        if (ChooserEnabled && !_chooserConfirmed)
+        {
+            Phase = LevelPhase.Chooser;
+            LogPhase(Phase, "cutscene checkpoint -> chooser wait");
+            return;
+        }
+        if (HasLawnLay)
+        {
+            Phase = LevelPhase.LawnLay;
+            LogPhase(Phase, "intro end -> lawn lay");
+            return;
+        }
+        EnterReadyOrBattle();
+    }
+
+    public void ConfirmChooser(IReadOnlyList<string> selected)
+    {
+        if (Phase != LevelPhase.Chooser)
+            return;
+        _chooserSelected.Clear();
+        _chooserSelected.AddRange(selected);
+        LogResumeAction("chooser", items: selected);
+        // Let's Rock: resume the SAME CutScene timeline from the 4250 ms checkpoint.
+        // 4260..4500 holds the street preview while the panel slides off; 4500..6000 pans
+        // left via the intro camera track, 4750..6000 shifts the bank 0->10 and darkens
+        // 255->128; sod/mower/Ready use their existing absolute timeline ticks.
+        _chooserConfirmed = true;
+        _chooserConfirmTick = Tick;
+        if (HasLawnLay || (_cameraTrack != null && TimelineTick < _introEndTick))
+        {
+            Phase = LevelPhase.LawnLay;
+            LogPhase(Phase, "chooser confirmed -> resume cutscene/lawn lay");
+        }
+        else
+        {
+            EnterReadyOrBattle();
+        }
+    }
+
+    private void EnterReadyOrBattle()
+    {
+        if (Definition.ReadySetPlant is { Enabled: true })
+        {
+            Phase = LevelPhase.ReadySetPlant;
+            LogPhase(Phase, "lawn lay done -> ready set plant");
+            return;
+        }
+        StartBattle();
+    }
+
+    private void StartBattle()
+    {
+        Phase = LevelPhase.Battle;
+        TimelineTick = Math.Max(TimelineTick, _battleStartTick);
+        LogPhase(Phase, "battle start");
+        if (_previewSpawned && !_previewRemoved)
+        {
+            var remove = Definition.Intro?.StreetZombies?.RemoveWhenIntroEnds ?? true;
+            foreach (var handle in _previewHandles)
+            {
+                if (remove)
+                    Bridge.Remove(handle);
+                else
+                    Bridge.SetAiEnabled(handle, true);
+            }
+            if (remove)
+                _previewRemoved = true;
+        }
+        if (!_battleMusicStarted)
+        {
+            _battleMusicStarted = true;
+            InitializeBattle();
+            var music = Definition.Music;
+            if (!ResumeAudioSilent)
+                Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
+            GD.Print($"LEVEL battle music track={music.Track} loopOffset={music.LoopOffsetSeconds:F6}");
+        }
+    }
+
+    private List<LevelSceneMath.StreetZombieSlot> SpawnPreviewActors(LevelStreetZombiesDefinition street)
+    {
+        _previewSpawned = true;
+        var actorIds = StreetPreview?.ActorIds ?? Array.Empty<string>();
+        var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
+        var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
+        var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
+        for (var i = 0; i < count; i++)
+        {
+            // 0x43a625..0x43a66c: one 0x439590 per preview, in ascending legacy type order.
+            // Its 0x4394a0 slot pick (0x511570 -> Rand(available.Count)) is the FIRST draw
+            // of this preview and must happen before the actor's Initialize draws.
+            var cell = LevelSceneMath.PickStreetZombieCell(available, _rng);
+            var (baseX, baseY) = LevelSceneMath.StreetZombieBasePosition(cell,
+                street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
+            var actorId = i < actorIds.Count && !string.IsNullOrWhiteSpace(actorIds[i])
+                ? actorIds[i]
+                : street.Type;
+            // 0x439140: AddZombieInRow/Zombie::Initialize (variant/x/groan/speed/idle/branch)
+            // returns first, THEN the jitter Y/X Rand(15) draws and the slot coordinates are
+            // written. ActorSimulation resolves that final position at this exact point so
+            // the next preview's cell pick follows this preview's jitter.
+            LevelSceneMath.StreetZombieSlot resolvedSlot = default;
+            var hasResolvedSlot = false;
+            var request = new ActorSpawnRequest(
+                actorId,
+                baseX,
+                baseY,
+                -2,
+                street.AiEnabled,
+                true,
+                street.IdleAnimation,
+                street.HideTracks,
+                // r44: original off-board LoadReanim zombies still run Zombie::Initialize, so
+                // the generic x Rand(40) and the Z_05 branch Rand(10) are consumed from the
+                // shared RNG; the rolled X is then discarded and the street-slot X stays pinned.
+                RollInitializeSpawnX: true,
+                PreviewPosition: host =>
+                {
+                    resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
+                        street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
+                        host.Rng);
+                    hasResolvedSlot = true;
+                    return (resolvedSlot.X, resolvedSlot.Y);
+                });
+            var handle = Bridge.Spawn(request);
+            _previewHandles.Add(handle);
+            slots.Add(hasResolvedSlot
+                ? resolvedSlot
+                : new LevelSceneMath.StreetZombieSlot(cell.Column, cell.Row, baseX, baseY));
+        }
+        var mix = StreetPreview is { Entries.Count: > 0 } previewPlan
+            ? string.Join(",", previewPlan.Entries.Select(entry =>
+                $"{entry.ActorId}x{entry.Count}(c={entry.CandidateCount})"))
+            : street.Type;
+        GD.Print($"LEVEL street preview actors={_previewHandles.Count} type={street.Type} types=[{mix}] " +
+                 $"aiEnabled={street.AiEnabled} removeAtBattle={street.RemoveWhenIntroEnds} " +
+                 $"hideTracks={street.HideTracks.Count}");
+        GD.Print($"LEVEL street preview layout seed={_seed} count={slots.Count} " +
+                 $"source={(StreetPreview?.IsDataOverride == true ? "override" : "waves")} " +
+                 $"candidates={StreetPreview?.CandidateCount}/{StreetPreview?.TotalCandidateCount} " +
+                 $"candidateCounts=[{string.Join(",", (StreetPreview?.CandidateCounts ?? new Dictionary<int, int>()).OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"))}] " +
+                 $"slots=[{string.Join(";", slots.Select(slot => $"({slot.Column},{slot.Row})@{slot.X},{slot.Y}"))}]");
+        return slots;
+    }
+
+    /// <summary>Independent deterministic stream per level + street preview slot.</summary>
+    public static uint PreviewActorSeed(uint levelSeed, int levelIndex, int slotIndex)
+    {
+        unchecked
+        {
+            var x = levelSeed ^ 0x9E3779B9u;
+            x ^= (uint)levelIndex * 0x85EBCA6Bu;
+            x ^= (uint)(slotIndex + 1) * 0xC2B2AE35u;
+            x = (x ^ (x >> 16)) * 0x7FEB352Du;
+            x = (x ^ (x >> 15)) * 0x846CA68Bu;
+            return x ^ (x >> 16);
+        }
+    }
+
+    private void StartPreviewMusic()
+    {
+        var music = Definition.Intro?.Music;
+        if (music == null)
+            return;
+        if (!ResumeAudioSilent)
+        {
+            // Only hold the timeline fade when this level's data enables READY SET PLANT.
+            // The bridge flushes the deferred stop on the configured cue (or battle music).
+            var ready = Definition.ReadySetPlant is { Enabled: true } enabledReady ? enabledReady : null;
+            var holdStopUntilReady = ready != null;
+            var readyCue = ready?.Cue ?? string.Empty;
+            // r67: mCrazyDaveTime > 0 switches the intro tune to Crazy Dave main theme
+            // (MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME, tune7) from the top, loop point 0.
+            var track = DaveMusicOverrideActive ? DaveMusicTrack : music.Track;
+            var loopOffset = DaveMusicOverrideActive ? 0.0 : music.LoopOffsetSeconds;
+            var startAt = music.FromStart || DaveMusicOverrideActive ? 0.0 : loopOffset;
+            Audio.PlayPreviewMusic(track, loopOffset, (float)music.VolumeDb,
+                music.FadeInTicks / 1000f, startAt, holdStopUntilReady, readyCue);
+        }
+        GD.Print($"LEVEL preview music track={(DaveMusicOverrideActive ? DaveMusicTrack : music.Track)} fromStart={music.FromStart || DaveMusicOverrideActive} " +
+                 $"loopOffset={(DaveMusicOverrideActive ? 0.0 : music.LoopOffsetSeconds):F6} daveTheme={DaveMusicOverrideActive}");
+    }
+
+    /// <summary>把时间线快进到指定 tick（截图/自测）；保持阶段切换与音频事件顺序。</summary>
+    public void SeekTo(int timelineTick)
+    {
+        if (timelineTick < 0)
+            return;
+        var guard = 0;
+        while (TimelineTick < timelineTick && Phase is not (LevelPhase.Battle or LevelPhase.Chooser) && guard++ < 1_000_000)
+        {
+            var beforeTick = TimelineTick;
+            var beforePhase = Phase;
+            Step();
+            // r67 dev/seek fast-forward: a fresh runtime stops the cutscene clock on Dave's
+            // message / shovel tutorial. SeekTo is a probe/screenshot fast-forward (never live
+            // input), so consume the pending dialogue/tutorial without waiting for clicks.
+            if (TimelineTick == beforeTick && Phase == beforePhase && (DaveTimelineFrozen || DaveDialogueActive))
+                DevSkipDaveToIdle();
+        }
+        // A target beyond the battle start seeks inside the battle timeline (100 Hz ticks).
+        if (Phase is LevelPhase.Battle or LevelPhase.Won or LevelPhase.Lost && timelineTick > _battleStartTick)
+        {
+            var battleTarget = timelineTick - _battleStartTick;
+            guard = 0;
+            while (BattleTick < battleTarget && Phase == LevelPhase.Battle && guard++ < 1_000_000)
+                Step();
+        }
+    }
+
+    public void SkipIntro()
+    {
+        if (Phase == LevelPhase.Intro)
+        {
+            if (ChooserEnabled && _cameraTrack != null && !_chooserConfirmed)
+            {
+                TimelineTick = ChooserEntryTick;
+                Phase = LevelPhase.Chooser;
+                LogPhase(Phase, "skip -> cutscene checkpoint chooser wait");
+            }
+            else
+            {
+                TimelineTick = _introEndTick;
+                EnterAfterIntro();
+            }
+            LogResumeAction("skipintro");
+        }
+    }
+
+    public void SkipToBattle()
+    {
+        var guard = 0;
+        while (Phase != LevelPhase.Battle && guard++ < 1_000_000)
+            Step();
+    }
+
+    public void TriggerHugeWave()
+    {
+        HugeWaveCueCount++;
+        if (!ResumeAudioSilent) Audio.PlaySfxPersistent("hugewave", -8f);
+        GD.Print($"LEVEL hugewave cue count={HugeWaveCueCount} phase={Phase} (persistent across phases)");
+    }
+
+    /// <summary>阳光收集：按用户 bug 要求不生成 +25 文本/粒子。</summary>
+    public void CollectSun(int value)
+    {
+        _ = value;
+        SunCollectedCount++;
+        // Intentionally no floating text / particle burst (LevelSceneMath.SunCollect).
+    }
+}
