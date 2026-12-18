@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.UI;
 
@@ -33,6 +34,17 @@ public partial class LevelScene
 
     /// <summary>Full visible span in content-root local coordinates (-O,0,800+2O,600 at 16:9).</summary>
     private Rect2 WsSpan() => WidescreenLayout.VisibleSpanInContent(GetViewport().GetVisibleRect().Size);
+
+    /// <summary>
+    /// r113: the wave entrance fade is a 16:9-only presentation effect. Feed the live stage
+    /// width (the same WsOffsetX that anchors the left HUD) to the actor bridge; 4:3 has O=0
+    /// and therefore no fade at all. Called before every runtime advance and on (re)build.
+    /// </summary>
+    private void SyncWidescreenStageState()
+    {
+        if (_bridge is ActorSceneBridge actorBridge)
+            actorBridge.WidescreenStageActive = WsOffsetX > 0.01f;
+    }
 
     /// <summary>
     /// r107: the camera that actually draws the stage. In widescreen the original intro camera
@@ -117,6 +129,33 @@ public partial class LevelScene
         var half = WsOffsetX;
         _runtime.SunCollectTarget = new Vector2(45f - half, 30f);
         _runtime.CoinCollectTarget = new Vector2(CoinRules.CoinBankTargetX - half, CoinRules.CoinBankTargetY);
+    }
+
+    /// <summary>
+    /// r113: Wall-nut Bowling's despawn X follows the really visible stage right edge instead of
+    /// the fixed 800 content boundary. The visible span in content-local coords is [-O, 800+O]
+    /// (16:9 at 1280x720 / 1920x1080 measures visible=1066x600, O=133, right = 933; 4:3: 800).
+    /// The stage entity root is drawn
+    /// at -StageCameraX + StageShiftFor(BoardShiftX), so a stage-world X appears at content-local
+    /// X = worldX + entityRoot.Position.X; inverting that gives the visible world right edge.
+    /// Only when there is real extra horizontal visible space (O > 0) is it pushed into the
+    /// runtime; 4:3 always keeps the original hard 800 boundary. Battle camera/shift are 0, so
+    /// the wide value is simply 933 (BowlingRules.DespawnRight then adds the nut radius -> 983).
+    /// </summary>
+    private void SyncWidescreenStageBounds()
+    {
+        if (_runtime == null)
+            return;
+        var half = WsOffsetX;
+        if (half <= 0.01f)
+        {
+            _runtime.BowlingVisibleWorldRight = BowlingRules.LegacyDespawnRight;
+            return;
+        }
+        var visible = GetViewport().GetVisibleRect().Size;
+        var contentRight = WidescreenLayout.VisibleSpanInContent(visible).End.X;
+        var entityShift = -StageCameraX + StageShiftFor(_runtime.BoardShiftX);
+        _runtime.BowlingVisibleWorldRight = contentRight - entityShift;
     }
 
     /// <summary>Widened full-view fades for the award/cutscene layers (content-local rect).</summary>

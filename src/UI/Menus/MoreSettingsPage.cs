@@ -43,9 +43,12 @@ public partial class MoreSettingsPage : Control
     public static readonly Rect2 FpsLimitCycleButtonRect = new(295f, 130f, 209f, 46f);
     /// <summary>r111 persisted "show FPS/TPS" checkbox on the FPS &amp; Display subpage.</summary>
     public static readonly Rect2 ShowPerformanceStatsCheckboxRect = new(471f, 252f, 46f, 45f);
-    /// <summary>r109 hotkey subpage: 12 original-stone rows (3 columns x 4 rows, 209x46 each).</summary>
-    public static readonly Rect2 HotkeyResetRect = new(182f, 356f, 209f, 46f);
-    public static readonly Rect2 HotkeyClearRect = new(409f, 356f, 209f, 46f);
+    /// <summary>r109 hotkey subpage: original-stone rows, 209x46 each, 3 columns.
+    /// r113: 13 actions fill a 3x5 grid; the 13th (fullscreen) is the first cell of the last
+    /// row at y=338 and Reset/Clear occupy that row's remaining two cells (ending y=384, clear
+    /// of the unchanged Back slab at y=432).</summary>
+    public static readonly Rect2 HotkeyResetRect = new(295f, 338f, 209f, 46f);
+    public static readonly Rect2 HotkeyClearRect = new(522f, 338f, 209f, 46f);
     public const int HotkeyColumns = 3;
     public const float HotkeyColumnStep = 227f;
     public const float HotkeyRowStep = 52f;
@@ -57,8 +60,26 @@ public partial class MoreSettingsPage : Control
     private static readonly string[] s_hotkeyRowIds =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10",
-        "shovel", "slow",
+        "shovel", "slow", "fullscreen",
     };
+
+    // r113: live pages register here so the GLOBAL fullscreen hotkey can yield to a pending
+    // rebind capture (the page consumes that key itself and stores it as the new binding).
+    private static readonly HashSet<MoreSettingsPage> s_livePages = new();
+
+    /// <summary>True while any live MoreSettingsPage is waiting for a new hotkey key.</summary>
+    public static bool AnyHotkeyCaptureActive
+    {
+        get
+        {
+            foreach (var page in s_livePages)
+            {
+                if (GodotObject.IsInstanceValid(page) && page.IsOpen && page._waitingHotkeyRow >= 0)
+                    return true;
+            }
+            return false;
+        }
+    }
 
     public static Rect2 HotkeyRowRectAt(int index) =>
         index < 0 || index >= MenuSettings.HotkeyActionCount
@@ -164,6 +185,7 @@ public partial class MoreSettingsPage : Control
     public override void _Ready()
     {
         MenuSettings.EnsureLoaded();
+        s_livePages.Add(this);
         Position = Vector2.Zero;
         Size = new Vector2(800f, 600f);
         MouseFilter = MouseFilterEnum.Stop;
@@ -260,6 +282,7 @@ public partial class MoreSettingsPage : Control
 
     public override void _ExitTree()
     {
+        s_livePages.Remove(this);
         var viewport = GetViewport();
         if (viewport != null && GodotObject.IsInstanceValid(viewport))
             viewport.SizeChanged -= OnViewportSizeChanged;
@@ -547,7 +570,11 @@ public partial class MoreSettingsPage : Control
             return chinese ? $"植物槽 {index + 1}" : $"Seed Slot {index + 1}";
         if (index == MenuSettings.HotkeyShovelIndex)
             return chinese ? "铲子" : "Shovel";
-        return chinese ? "慢速" : "Slow";
+        if (index == MenuSettings.HotkeySlowIndex)
+            return chinese ? "慢速" : "Slow";
+        if (index == MenuSettings.HotkeyFullscreenIndex)
+            return chinese ? "全屏" : "Fullscreen";
+        return string.Empty;
     }
 
     /// <summary>Display name of a bound key code (uppercase ASCII: TAB, Q, 1, SPACE, ...).</summary>

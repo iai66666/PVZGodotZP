@@ -412,6 +412,7 @@ public partial class LevelScene : Control
         _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;
         _audio = new LevelAudioBridge(this);
         _bridge = new ActorSceneBridge(_assets);
+        SyncWidescreenStageState();
         if (_mute)
         {
             // AudioDirector owns global audio; muting is left to settings. Self-test only records cues.
@@ -940,6 +941,7 @@ public partial class LevelScene : Control
         _outcomeResumeCleared = false;
         ResetHouseEntryVisual();
         _bridge.Clear();
+        SyncWidescreenStageState();
         _chooserSelection.Clear();
         ResetChooserUi();
 
@@ -973,6 +975,7 @@ public partial class LevelScene : Control
         // avoids putting the sun 4 px right / 3 px low on the counter.
         // r104: the bank/sun counter is left-edge anchored in widescreen; targets follow it.
         SyncHudCollectTargets();
+        SyncWidescreenStageBounds();
         _runtime.AutoDemo = _autoDemo;
         _runtime.DaveUpgradeAnswered += HandleDaveUpgradeAnswered;
         EnsurePreviewIdleDiversity();
@@ -2433,7 +2436,9 @@ public partial class LevelScene : Control
             return;
         }
         _frames++;
+        SyncWidescreenStageState();
         SyncHudCollectTargets();
+        SyncWidescreenStageBounds();
         AdvanceRuntime(delta);
         TickSlowModePhaseGuard();
         DrainAlmanacDefeats();
@@ -3235,7 +3240,8 @@ public partial class LevelScene : Control
         if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(WsLeftHud(position)) &&
             _runtime.LevelAwardFadeAlpha <= 0.001f && !_runtime.LevelAwardCollecting)
         {
-            _runtime.SelectShovel();
+            // r113: same gated entry point as the shovel hotkey and the Intro click.
+            ActivateShovelFromInput();
             return;
         }
 
@@ -3349,8 +3355,11 @@ public partial class LevelScene : Control
         // r109: rebindable battle hotkeys (seed slots 1..10, shovel, slow motion). They are
         // evaluated before the original key switch so a user-rebound key such as Space can
         // own its action; Esc is never bindable (it is the settings cancel key).
-        if (_runtime.Phase == LevelPhase.Battle && key.Keycode != Key.Escape &&
-            HandleBattleHotkey(key.Keycode))
+        // r113: the scripted Intro shovel tutorial admits only the shovel binding; every
+        // other hotkey remains Battle-only inside HandleBattleHotkey.
+        var battleHotkeysAllowed = _runtime.Phase == LevelPhase.Battle ||
+            (_runtime.Phase == LevelPhase.Intro && _runtime.DaveShovelTutorialActive);
+        if (battleHotkeysAllowed && key.Keycode != Key.Escape && HandleBattleHotkey(key.Keycode))
         {
             AcceptEvent();
             return;

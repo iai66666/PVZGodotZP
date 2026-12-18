@@ -36,6 +36,29 @@ public static class BowlingRules
     public const float AttackWidth = 60f;
     public const float RowAlignmentTolerance = 2f;
 
+    /// <summary>Original Plant::UpdateBowling hard-coded off-board cull (`mX > 800`); the 4:3 contract.</summary>
+    public const float LegacyDespawnRight = 800f;
+
+    /// <summary>
+    /// r113: horizontal radius of the rolling Wall-nut's visible body, measured from the shipped
+    /// Wallnut.reanim: Wallnut_body.png is 100x100 (opaque alpha bbox x=8..93, y=0..99), and the
+    /// anim_face frames 43..55 scale it ~0.70x0.718 while rotating 0..360 deg. Across the whole
+    /// interpolated roll cycle the root-relative body envelope spans x in [-4.91, +93.21]
+    /// (98.12 px wide), so the radius is ceil(98.12 / 2) = 50 px.
+    /// </summary>
+    public const float NutRadius = 50f;
+
+    /// <summary>
+    /// r113 right-edge cull for a rolling nut. With the original 4:3 view (or no host sync at
+    /// all) this is the historical 800 exactly. When the host reports the real visible stage
+    /// right edge farther right, the nut is only removed after visibleWorldRight + NutRadius:
+    /// 16:9 at 1280x720 / 1920x1080 is 933 + 50 = 983 (its screen-space root X is then
+    /// 1066 + 50, i.e. the real screen right edge + the nut radius), so the body has
+    /// already left the screen. Only the despawn gate reads this; hit/score/RNG rules do not.
+    /// </summary>
+    public static float DespawnRight(float visibleWorldRight) =>
+        visibleWorldRight > LegacyDespawnRight ? visibleWorldRight + NutRadius : LegacyDespawnRight;
+
     /// <summary>Plant::UpdateBowling early-return gate: |GridToPixelY(mRow) - mY| &lt;= 2.</summary>
     public static bool IsRowAligned(float rowY, float nutY)
     {

@@ -30,11 +30,11 @@ public partial class R109SettingsFeaturesProbe : Node2D
     private static readonly Key[] s_defaultKeys =
     {
         Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5, Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-        Key.Q, Key.Tab,
+        Key.Q, Key.Tab, Key.F11,
     };
     private static readonly string[] s_rowIds =
     {
-        "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10", "shovel", "slow",
+        "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10", "shovel", "slow", "fullscreen",
     };
 
     private string _out = "work/r109-settings-features/out/probe";
@@ -353,24 +353,34 @@ public partial class R109SettingsFeaturesProbe : Node2D
         await Frames(3);
         Check("ui: original-stone Hotkeys entry opens the subpage on the same live page",
             page.HotkeysPageOpen && GodotObject.IsInstanceValid(page) && menu.IsMoreSettingsOpen() && page.SettingRowCount == 4);
-        var idsOk = page.HotkeyRowCount == 12;
+        var idsOk = page.HotkeyRowCount == 13;
         for (var i = 0; i < page.HotkeyRowCount; i++)
             if (page.HotkeyRowId(i) != s_rowIds[i]) idsOk = false;
-        Check("ui: subpage lists 10 seed slots + shovel + slow in order", idsOk, $"rows={page.HotkeyRowCount}");
+        Check("ui: subpage lists 10 seed slots + shovel + slow + fullscreen in order", idsOk, $"rows={page.HotkeyRowCount}");
         var rowsOk = true;
-        for (var i = 0; i < 12; i++)
+        for (var i = 0; i < 13; i++)
         {
             var expected = new Rect2(68f + i % 3 * 227f, 130f + i / 3 * 52f, 209f, 46f);
             var rect = page.HotkeyRowRect(i);
-            if (rect != expected || rect.Position.Y < 0 || rect.End.Y > 400f) rowsOk = false;
+            if (rect != expected || rect.Position.X < 0 || rect.Position.Y < 0 || rect.End.X > 800f || rect.End.Y > 400f) rowsOk = false;
         }
-        Check("ui: 12 rows use the original 209x46 stone size in a 3x4 grid above Reset/Clear/Back",
-            rowsOk && MoreSettingsPage.HotkeyResetRect == new Rect2(182f, 356f, 209f, 46f) &&
-            MoreSettingsPage.HotkeyClearRect == new Rect2(409f, 356f, 209f, 46f) &&
+        Check("ui: 13 rows use the original 209x46 stone size in a 3x5 grid above Reset/Clear/Back",
+            rowsOk && MoreSettingsPage.HotkeyResetRect == new Rect2(295f, 338f, 209f, 46f) &&
+            MoreSettingsPage.HotkeyClearRect == new Rect2(522f, 338f, 209f, 46f) &&
             !MoreSettingsPage.HotkeyResetRect.Intersects(MoreSettingsPage.HotkeyClearRect) &&
             MoreSettingsPage.HotkeyResetRect.End.Y <= MoreSettingsPage.BackButtonRect.Position.Y &&
             MoreSettingsPage.HotkeyClearRect.End.Y <= MoreSettingsPage.BackButtonRect.Position.Y);
-        Check("ui: all 12 subpage bindings start at their rounded defaults", DefaultKeysMatch());
+        var subRects = new List<Rect2>();
+        for (var i = 0; i < page.HotkeyRowCount; i++) subRects.Add(page.HotkeyRowRect(i));
+        subRects.Add(MoreSettingsPage.HotkeyResetRect);
+        subRects.Add(MoreSettingsPage.HotkeyClearRect);
+        subRects.Add(MoreSettingsPage.BackButtonRect);
+        var noOverlap = true;
+        for (var i = 0; i < subRects.Count; i++)
+            for (var j = i + 1; j < subRects.Count; j++)
+                if (subRects[i].Intersects(subRects[j])) noOverlap = false;
+        Check("ui: all 13 hotkey rows, Reset, Clear and Back are inside 800x600 without overlap", noOverlap);
+        Check("ui: all 13 subpage bindings start at their rounded defaults (fullscreen=F11)", DefaultKeysMatch() && MenuSettings.GetHotkey(MenuSettings.HotkeyFullscreenIndex) == Key.F11);
         Check("ui: subpage keeps the same original background + zero-position normal page (no drag)",
             page.BackgroundKind == expectedKind && Near(page.Position, Vector2.Zero) && Near(menu.Position, rootOffset) &&
             Raw(page, "_originalChallenge") is Texture2D subBg && subBg.GetSize() == new Vector2(800f, 600f));
@@ -414,7 +424,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
 
         await ClickAsync(rootOffset + MoreSettingsPage.HotkeyResetRect.GetCenter());
         await Frames(2);
-        Check("ui: Reset restores all 12 defaults in memory and cfg",
+        Check("ui: Reset restores all 13 defaults in memory and cfg (including fullscreen=F11)",
             DefaultKeysMatch() && ConfigText().Contains("slot1=" + (long)Key.Key1) && ConfigText().Contains("slow=" + (long)Key.Tab));
 
         await ClickAsync(rootOffset + MoreSettingsPage.BackButtonRect.GetCenter());
@@ -481,7 +491,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
 
 
     // ====================================================================== battle cases
-    private const float SlowScale = 0.1f;
+    private const float SlowScale = 0.3f;
 
     private async Task<LevelScene?> SpawnLevelAsync()
     {
@@ -678,7 +688,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
         var newSlowOn = level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f;
         await PushKeyAsync(Key.T);
         var newSlowOff = !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f;
-        Check("default: rebound slow=T toggles 0.1/1.0; old TAB no longer toggles", oldSlowDead && newSlowOn && newSlowOff);
+        Check("default: rebound slow=T toggles 0.3/1.0; old TAB no longer toggles", oldSlowDead && newSlowOn && newSlowOff);
         MenuSettings.ResetHotkeysToDefaults();
         Check("default: probe restored rounded hotkey defaults in memory", DefaultKeysMatch());
 
@@ -693,15 +703,15 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("timing: baseline normal cadence advances ~100 BattleTicks per 60 frames", normalDelta >= 90 && normalDelta <= 112, $"delta={normalDelta}");
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("timing: TAB enables slow mode: SlowModeActive + Engine.TimeScale == 0.1",
+        Check("timing: TAB enables slow mode: SlowModeActive + Engine.TimeScale == 0.3",
             level.SlowModeActive && level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f,
             $"active={level.SlowModeActive} applied={level.SlowTimeScaleApplied} ts={Engine.TimeScale}");
         var t1 = runtime.BattleTick;
         await Frames(60);
         var slowDelta = runtime.BattleTick - t1;
         GD.Print($"R109 TIMING slow frames=60 ticks={slowDelta} timeScale={Engine.TimeScale}");
-        Check("timing: during slow mode 60 rendered frames advance ~10 BattleTicks (tps 1/10, frame loop still runs)",
-            slowDelta >= 5 && slowDelta <= 18 && slowDelta * 4 <= normalDelta, $"slow={slowDelta} normal={normalDelta}");
+        Check("timing: during slow mode 60 rendered frames advance ~30 BattleTicks (tps 3/10, frame loop still runs)",
+            slowDelta >= 20 && slowDelta <= 42 && slowDelta * 2 <= normalDelta, $"slow={slowDelta} normal={normalDelta}");
         await PushKeyAsync(Key.Tab);
         await Frames(1);
         Check("timing: second TAB restores Engine.TimeScale=1.0 and SlowModeActive=false",
@@ -733,12 +743,12 @@ public partial class R109SettingsFeaturesProbe : Node2D
             level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
         Call(level, "SetPaused", false, false);
         await Frames(2);
-        Check("pause: resuming restores slow TimeScale=0.1", !(bool)(Raw(level, "_paused") ?? false) &&
+        Check("pause: resuming restores slow TimeScale=0.3", !(bool)(Raw(level, "_paused") ?? false) &&
             level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         var resumedTick = runtime.BattleTick;
         await Frames(20);
         var resumedDelta = runtime.BattleTick - resumedTick;
-        Check("pause: after resume the battle ticks slowly again (~3 ticks / 20 frames)", resumedDelta >= 0 && resumedDelta <= 8,
+        Check("pause: after resume the battle ticks slowly again (~6 ticks / 20 frames)", resumedDelta >= 2 && resumedDelta <= 12,
             $"delta={resumedDelta}");
         await PushKeyAsync(Key.Tab);
         await Frames(1);
@@ -918,7 +928,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("persist: loaded shovel=F selects the shovel", runtime.ShovelSelected);
         await PushKeyAsync(Key.F);
         await PushKeyAsync(Key.S);
-        Check("persist: loaded slow=S toggles TimeScale 0.1",
+        Check("persist: loaded slow=S toggles TimeScale 0.3",
             level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         await PushKeyAsync(Key.Tab);
         Check("persist: old slow default TAB is unbound", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
@@ -960,7 +970,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
             normalTps >= 65 && normalTps <= 130 && normalFps >= 25, $"fps={normalFps:F1} tps={normalTps:F1}");
         await PushKeyAsync(Key.Tab);
         await Frames(10);
-        Check("realtime: TAB turns Engine.TimeScale to 0.1", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        Check("realtime: TAB turns Engine.TimeScale to 0.3", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         sw.Restart();
         var tick1 = runtime.BattleTick;
         var framesSlow = 0;
@@ -970,10 +980,10 @@ public partial class R109SettingsFeaturesProbe : Node2D
         var slowFps = framesSlow * 1000.0 / slowMs;
         var slowTps = slowTicks * 1000.0 / slowMs;
         GD.Print($"R109 REALTIME slow frames={framesSlow} ms={slowMs:F0} fps={slowFps:F1} ticks={slowTicks} tps={slowTps:F1} ratio={slowTps / Math.Max(0.001, normalTps):F3}");
-        Check("realtime: slow mode lowers ticks to about 1/10 of normal tps",
-            slowTps >= 4 && slowTps <= 20 && slowTps / Math.Max(0.001, normalTps) >= 0.04 && slowTps / Math.Max(0.001, normalTps) <= 0.22,
+        Check("realtime: slow mode lowers ticks to about 3/10 of normal tps",
+            slowTps >= 18 && slowTps <= 42 && slowTps / Math.Max(0.001, normalTps) >= 0.18 && slowTps / Math.Max(0.001, normalTps) <= 0.45,
             $"normalTps={normalTps:F1} slowTps={slowTps:F1}");
-        Check("realtime: rendering FPS stays normal during slow mode (not reduced to 1/10)",
+        Check("realtime: rendering FPS stays normal during slow mode (not reduced to 3/10)",
             slowFps >= 25 && slowFps >= normalFps * 0.6, $"normalFps={normalFps:F1} slowFps={slowFps:F1}");
         await PushKeyAsync(Key.Tab);
         await Frames(3);
@@ -990,7 +1000,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("restart: baseline TimeScale 1.0 in Battle", runtime.Phase == LevelPhase.Battle && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("restart: slow armed before RestartLevel (TimeScale 0.1)", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        Check("restart: slow armed before RestartLevel (TimeScale 0.3)", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         // In this harness the probe hosts the level, so RestartLevel's original
         // current==GetParent() branch reloads the current (probe) scene; the old level is
         // freed and its _ExitTree/ResetSlowModeForExit has already set Engine.TimeScale=1.0.

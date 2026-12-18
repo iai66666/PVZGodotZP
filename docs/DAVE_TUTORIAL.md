@@ -71,6 +71,12 @@
 - Upsell modal：原生 LawnDialog 边框（413x310 at (313,276)，默认居中 +120,+130），金色标题 `$750`/`$5000`/`$1000`…（`CoinRules.GetMoneyString`），正文 `UPGRADE_DIALOG_BODY` 的 `{SLOTS}`=`Purchases+7`，原生石按钮 YES/NO（`DIALOG_BUTTON_YES/NO`）。模态等待时点击不推进/flout；YES/NO 仅按钮命中。
 - 层级：气泡层 z59 屏幕坐标（不随相机），Dave/挂件同样屏幕空间；Advice 在 OverlayLayer z60（Dave 之上）；modal 在 overlay；暂停菜单 z70+ 之上。
 
+### r113 16:9 左锚
+
+- `SyncDaveViews` 每帧把 `_daveActorLayer.Position=(-WsOffsetX,0)`：CrazyDave host + 眨眼 + 内联 Wallnut/Hammer 挂件一起回到逻辑屏幕 x=0；16:9 O=133，4:3 O=0。
+- 所有对话气泡（任意句子/说话风格/CN EN/点击提示）画在 `bubbleX=285−O`（逻辑屏幕仍 285..565）；两种 advice band 的文字 ink 也平移 −O（逻辑中心≈原 4:3 屏幕位置），底条仍跨满可见宽；箭头指针本来已随左 HUD 左锚。全屏居中 upsell modal 保持原居中。
+- 真窗测量与截图见 [LEVEL_FEEL_R113.md](LEVEL_FEEL_R113.md) 与 work/r113-level-feel/REPORT.md。
+
 ## 4. 输入与存档
 
 - Intro：左键任意位置，或（Dave 对话激活时）空格/回车 → `AdvanceDaveDialogue()`；Esc（当 Dave 或教学活跃）→ 打开暂停菜单；铲子教学 15..17 的鼠标交给铲子按钮/棋盘（右键落铲；state16 落空回到15）；模态等待时只有 YES/NO 按钮有效；其他按键不穿透。**r111 起空格/回车不再跳过无对话的 Intro、LawnLay、ReadySetPlant 动画**（这两支原为调试/测试加速，并非原版按键绑定；测试/截图探针请显式调用 `runtime.SkipIntro()` / `runtime.SeekTo()`，API 保留）。战斗中空格仍打开 GAME PAUSED（原行为）；选卡仍为鼠标操作（`SeedChooserScreen::KeyDown` 无空格/回车确认）。

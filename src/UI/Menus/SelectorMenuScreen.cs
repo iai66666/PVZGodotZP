@@ -1695,6 +1695,10 @@ public partial class SelectorMenuScreen : Control
             return;
         if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
         {
+            // r113: this modal swallows every key; give the global fullscreen hotkey first
+            // refusal so it still works while the AwardScreen help note is open.
+            if (FullscreenHotkey.TryHandle(key))
+                return;
             // AwardScreen::KeyDown: Space / Return / Escape all dismiss the help note.
             if (key.Keycode is Key.Escape or Key.Enter or Key.KpEnter or Key.Space)
                 _helpOverlay.CloseFromKeyboard();

@@ -1,5 +1,8 @@
 # 宽屏与多比例布局（r108 现状）
 
+> r113（2026-12-19）：坚果保龄球滚动坚果的 despawn 不再固定 world X>800：`LevelScene.SyncWidescreenStageBounds` 每帧把真实可见舞台右缘（content span [-O,800+O] 去掉实体根 -StageCameraX+StageShift 的偏移）推给 `LevelRuntime.BowlingVisibleWorldRight`，`BowlingRules.DespawnRight` 在宽屏时加实测球半径 `NutRadius=50`（Wallnut anim_face 43..55 连续插值的不透明体包络 98.12px 宽）。实测 16:9 1280x720/1920x1080 逻辑 visible=1066x600、O=133、可见 content/world 右缘 933 → 边界 983；旧值 800 在整颗球仍完全在屏内（体右缘约 1025）时消失，新值在体左缘已越过 1066 屏右（约 1110）后、于 X>983 的首个 tick 移除。4:3（O=0）始终为原 800。只改 `WallnutBowlingMode.Tick` 的 cull；碰撞/伤害/计分/升级/RNG/数据不变，普通僵尸/割草机/弹道边界未动。探针/证据见 `work/r113-walnut-rollout/REPORT.md`。
+> r113：16:9 Dave 出现位置按战斗左 HUD 的 −O 规则适配：`_daveActorLayer`（头像/眨眼/手部挂件）每帧 `Position=(-O,0)`；所有对话气泡、文字/点击提示用 `bubbleX=285−O`；Dave advice 文字 ink 平移 −O（两种 band 风格，黑色底条仍全宽）；已左锚的铲子/卡牌指针保持命中；4:3 O=0 原坐标，居中 upsell modal 不动。详见 [LEVEL_FEEL_R113.md](LEVEL_FEEL_R113.md)。
+
 > r108（2026-12-18）：① Title 页恢复宽屏包审计过的专用 1066x600 宽插画 `title/titlescreen.jpg`（纯插画不可 9-slice），仅 16:9 设置 ON + 真实 1066x600 逻辑视口绘制；800x600 内容根居中、允许溢出，logo/加载条/加载特效/文字仍用原坐标；4:3/缺失图仍用原 800x600 图 + r104 blur/feather。② Full Screen 进出统一走 `WidescreenLayout.SetFullscreen`：退出全屏时 16:9 ON 保留已恢复的 16:9 客户区或规范为 1280x720（按桌面可用区等比缩小），并重算 visible/根偏移/宽图/宽 HUD 状态；4:3 OFF 保持引擎恢复的 800x600。修复全屏+16:9 启动后关闭全屏掉回 800x600（4:3窗口/原版素材）与窗口16:9退出后掉回非16:9窗口。详见 §9 与 work/r108-title-fullscreen/REPORT.md。
 >
 

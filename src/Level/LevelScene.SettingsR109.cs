@@ -10,31 +10,47 @@ namespace PVZGodotZP.Level;
 ///     shovel cursor drops, missing slot is a no-op, invalid pickup buzzes/flashes once).
 ///   * Shovel key mirrors the shovel button click: pick up via runtime.SelectShovel under the
 ///     same visibility/fade guards, or drop the current cursor when something is held.
-///   * Slow key toggles Engine.TimeScale 0.1 <-> 1.0 only during the Battle phase. While the
+///   * r113: during Intro only the shovel binding is accepted and only while the scripted
+///     shovel tutorial is active. Intro pickup/cancel uses this same ActivateShovelFromInput
+///     -> runtime.SelectShovel path; slot and slow-motion hotkeys stay Battle-only.
+///   * Slow key toggles Engine.TimeScale 0.3 <-> 1.0 only during the Battle phase. While the
 ///     pause menu/dialog is open the scale is suspended to 1.0 (so pause/menu animations keep
-///     normal time) and restored to 0.1 if slow mode is still on after resuming. Leaving the
+///     normal time) and restored to 0.3 if slow mode is still on after resuming. Leaving the
 ///     battle phase, restarting, exiting the scene or leaving the level always resets it.
 /// Only the slow key owns a TimeScale write; the original probes that set Engine.TimeScale=0
 /// manually never enable slow mode, so their freeze remains untouched.
 /// </summary>
 public sealed partial class LevelScene
 {
-    public const float SlowModeTimeScale = 0.1f;
+    public const float SlowModeTimeScale = 0.3f;
     private bool _slowModeActive;
     private bool _slowTimeScaleApplied;
 
     /// <summary>True while the slow-motion toggle is on (also while paused/suspended).</summary>
     public bool SlowModeActive => _slowModeActive;
-    /// <summary>True while this scene currently owns Engine.TimeScale=0.1.</summary>
+    /// <summary>True while this scene currently owns Engine.TimeScale=0.3.</summary>
     public bool SlowTimeScaleApplied => _slowTimeScaleApplied;
 
-    /// <summary>Battle-only hotkey dispatch. Returns true when the key belongs to a bound action
-    /// (even if that action is a no-op such as an empty card slot); false lets the normal key
-    /// switch (Escape/Space/Enter/...) handle the event.</summary>
+    /// <summary>Hotkey dispatch. Battle owns every rebindable action; Intro admits only the
+    /// shovel binding while the scripted shovel tutorial is active (r113). Returns true when the
+    /// key belongs to an action allowed in this phase (even if it is a no-op such as an empty
+    /// card slot); false lets the normal key switch (Escape/Space/Enter/...) handle the event.</summary>
     private bool HandleBattleHotkey(Key keycode)
     {
-        if (keycode == Key.None || _runtime.Phase != LevelPhase.Battle)
+        if (keycode == Key.None)
             return false;
+        var introShovelTutorial = _runtime.Phase == LevelPhase.Intro && _runtime.DaveShovelTutorialActive;
+        if (_runtime.Phase != LevelPhase.Battle && !introShovelTutorial)
+            return false;
+        if (introShovelTutorial)
+        {
+            // r113: only the shovel binding is available before Battle, and only inside the
+            // scripted tutorial. Slot/slow hotkeys remain Battle-only.
+            if (MenuSettings.GetHotkey(MenuSettings.HotkeyShovelIndex) != keycode)
+                return false;
+            ActivateShovelFromInput();
+            return true;
+        }
         for (var slot = 0; slot < MenuSettings.HotkeySlotCount; slot++)
         {
             if (MenuSettings.GetHotkey(slot) != keycode)
@@ -55,10 +71,13 @@ public sealed partial class LevelScene
         return false;
     }
 
-    /// <summary>Keyboard equivalent of clicking the shovel HUD button in Battle.</summary>
+    /// <summary>Keyboard equivalent of clicking the shovel HUD button. Battle always; Intro only
+    /// during the active shovel tutorial (r113). ShovelAvailable/visibility/fade gates and the
+    /// cursor cancel/drop flow remain in this single entry point.</summary>
     private void ActivateShovelFromInput()
     {
-        if (_runtime.Phase != LevelPhase.Battle)
+        var introTutorial = _runtime.Phase == LevelPhase.Intro && _runtime.DaveShovelTutorialActive;
+        if (_runtime.Phase != LevelPhase.Battle && !introTutorial)
             return;
         if (_runtime.SelectedCard >= 0 || _runtime.ShovelSelected)
         {

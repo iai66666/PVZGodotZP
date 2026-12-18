@@ -61,6 +61,17 @@ public sealed partial class LevelRuntime
     public IReadOnlyList<BowlingNutState> BowlingNuts =>
         _boardMode is WallnutBowlingMode bowling ? bowling.Nuts : Array.Empty<BowlingNutState>();
 
+    /// <summary>
+    /// r113: right edge of the actually visible stage in stage-world X, pushed by LevelScene from
+    /// the real viewport + stage camera/board shift. Default 800 = the original 4:3 cull (headless
+    /// or Core callers that never sync a viewport keep the legacy behaviour). Only the Wall-nut
+    /// Bowling despawn gate reads it; zombie/mower/projectile bounds are separate and untouched.
+    /// </summary>
+    public float BowlingVisibleWorldRight { get; set; } = BowlingRules.LegacyDespawnRight;
+
+    /// <summary>r113: effective rolling-nut cull X (4:3 -> 800; wide -> visible world right + NutRadius).</summary>
+    public float BowlingDespawnRight => BowlingRules.DespawnRight(BowlingVisibleWorldRight);
+
     private void InitializeModes()
     {
         _cardCatalog = CardCatalog.LoadEmbedded(Data);
@@ -294,7 +305,9 @@ public sealed partial class LevelRuntime
                 // UP/DOWN Y interpolation. Reanimation::Update advances the clock afterwards.
                 nut.X -= SampleGroundVelocity(nut);
                 AdvanceRollClock(nut);
-                if (nut.X > 800f)
+                // r113: 4:3 keeps the original X>800 cull; wide screens use the real visible world
+                // right edge + nut radius so the whole nut has left the screen before it is removed.
+                if (nut.X > _host.BowlingDespawnRight)
                 {
                     Nuts.RemoveAt(i);
                     continue;

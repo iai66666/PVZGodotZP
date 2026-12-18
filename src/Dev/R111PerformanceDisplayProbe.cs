@@ -417,8 +417,8 @@ public partial class R111PerformanceDisplayProbe : Node2D
         await Shot("r111_" + _tag + "_more_settings_stats_on");
         await ClickAsync(rootOffset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(2);
-        Check("ui: r109 Hotkeys entry/geometry still opens its 12-row subpage with stats visible",
-            page.HotkeysPageOpen && page.HotkeyRowCount == 12 && display.StatsVisible);
+        Check("ui: r109 Hotkeys entry/geometry still opens its 13-row subpage with stats visible",
+            page.HotkeysPageOpen && page.HotkeyRowCount == 13 && display.StatsVisible);
         await Shot("r111_" + _tag + "_hotkeys_stats_on");
         await ClickAsync(rootOffset + MoreSettingsPage.BackButtonRect.GetCenter());
         await Frames(2);
@@ -521,7 +521,7 @@ public partial class R111PerformanceDisplayProbe : Node2D
 
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("battle slow: real Tab enables Engine.TimeScale=0.1", level.SlowModeActive && Math.Abs(Engine.TimeScale - 0.1) < 1e-5,
+        Check("battle slow: real Tab enables Engine.TimeScale=0.3", level.SlowModeActive && Math.Abs(Engine.TimeScale - LevelScene.SlowModeTimeScale) < 1e-5,
             $"active={level.SlowModeActive} timeScale={Engine.TimeScale}");
         await WaitSeconds(0.4);
         var slowTick0 = runtime.Tick;
@@ -532,10 +532,10 @@ public partial class R111PerformanceDisplayProbe : Node2D
         var slowMeasured = slowTicks / wallSw.Elapsed.TotalSeconds;
         LogDisplay("battle-slow");
         GD.Print($"R111 battle-slow actual ticks={slowTicks} elapsedMs={wallSw.ElapsedMilliseconds} avgTps={slowMeasured:0.0} battleTick={runtime.BattleTick} engineTimeScale={Engine.TimeScale}");
-        Check("battle slow: overlay stays on actual simulation ticks and falls to ~10 TPS while rendering continues",
+        Check("battle slow: overlay stays on actual simulation ticks and falls to ~30 TPS while rendering continues",
             display.IsSimulationTpsSource && display.DisplayedTpsSource == "simulation" && display.StatsVisible &&
-            display.DisplayedTps >= 5 && display.DisplayedTps <= 16 && display.DisplayedTps * 3 < 100 &&
-            Math.Abs(display.DisplayedTps - slowMeasured) <= 4.0,
+            display.DisplayedTps >= 19 && display.DisplayedTps <= 43 && display.DisplayedTps * 2 < 100 &&
+            Math.Abs(display.DisplayedTps - slowMeasured) <= 6.0,
             $"shown={display.DisplayedTps} measured={slowMeasured:0.0} actual={slowTicks} fps={display.DisplayedFps}");
         Check("battle slow: game clock slows while the measured render FPS stays near the 120 cap",
             display.DisplayedFps >= 105 && display.DisplayedFps <= 123, $"fps={display.DisplayedFps}");

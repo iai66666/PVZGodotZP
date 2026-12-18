@@ -2,6 +2,8 @@
 
 本文件记录 r111 的玩家可见行为、持久化契约、计量口径和字库调查结论。实现不引入任何外部字体或图片资源。
 
+> r113 更新：Tab 时缓的 `Engine.TimeScale` 从 0.1 改为 **0.3**（约 **30 TPS**）；正常仍为 1.0 / 约 100 TPS，暂停仍挂起为 0 / 恢复回 0.3。本文中旧的“≈10 TPS / 0.1”口径已同步替换。
+
 ## 1. 更多设置 → FPS 与显示
 
 - 入口：更多设置主页新增原版 3-slice 石按钮 **帧率与显示 / FPS & Display**，位于 r109 快捷键按钮左侧。
@@ -32,7 +34,7 @@
 - 可见性：顶层 CanvasLayer(120) 高于 StartupTransition 的 fade(100)，自动加载、跨场景常驻；页面/弹层/全屏 fade 之上都绘制同一实例。Control.MouseFilter=Ignore，不阻挡任何输入。
 - 文字：两行 `FPS:{n}`、`TPS:{n}`，约每 250ms 重新采样；1 秒滑动窗口，计的是窗口内真实事件。
   - FPS：统计 `_Process` 真正绘制的帧时间戳；用窗口内 `(帧数-1)/(最新-最早)` 的间隔速率，避免两端闭区间造成 30→31 / 60→61 的 +1 偏差。
-  - TPS：当存在 `LevelScene`（组 `level_simulation_runtime`）时，`LevelRuntime.Advance` 把 `SimClock.Advance` 真正执行的固定 100Hz tick 数通过 `SimulationTicksAdvanced` 报给 autoload，按同一窗口计算。正常约 100；Tab 时缓（`Engine.TimeScale=0.1`）约 10；暂停/冻结时真实为 0。没有用时间倍率或配置上限去乘/猜结果。
+  - TPS：当存在 `LevelScene`（组 `level_simulation_runtime`）时，`LevelRuntime.Advance` 把 `SimClock.Advance` 真正执行的固定 100Hz tick 数通过 `SimulationTicksAdvanced` 报给 autoload，按同一窗口计算。正常约 100；Tab 时缓（`Engine.TimeScale=0.3`）约 30；暂停/冻结时真实为 0。没有用时间倍率或配置上限去乘/猜结果。
   - 标题、主菜单、图鉴、商店、选项等没有关卡模拟的页面，采样引擎全局物理帧计数（正常约 100）；离开关卡后回到该回退。
 - 字体：与 Options/更多设置石按钮一致（见 `StoneButtonArt` / OptionsOverlay）：
   - 中文：原始 `cn19`（font6），19px，正常绿 `RGB(0,214,0)`；
@@ -62,7 +64,7 @@ dotnet test tests/PVZGodotZP.Core.Tests/PVZGodotZP.Core.Tests.csproj
 真窗探针：`src/Dev/R111PerformanceDisplayProbe.tscn`（`--case=ui|battle|pages|persist|guard|smoke`；需要真实窗口）。
 
 - `ui`：新装默认；真实点击 Options → 更多设置 → FPS 子页；单按钮真实循环 60→120→240→30→60→120；逐档检查 cfg/max_fps、Engine.MaxFps、实时显示 FPS、按钮当前值和屏幕锚点；stats 开关两次；返回后 r109 快捷键入口仍可用。
-- `battle`：真实 LevelScene 1-1，cfg=120；正常真实 sim TPS~100，真实 Tab 后~10，暂停1.25s后0，奖励页~100，离开关卡回退物理~100；全程 stats 可见。
+- `battle`：真实 LevelScene 1-1，cfg=120；正常真实 sim TPS~100，真实 Tab 后~30（r113），暂停1.25s后0，奖励页~100，离开关卡回退物理~100；全程 stats 可见。
 - `pages`：Title / MainMenu / 图鉴弹层 / 商店弹层均 stats 可见且锚点正确。
 - `persist`：新进程仅靠 cfg 启动恢复 max_fps=120、show_perf_stats=true、对应 locale 字体，无 More Settings 页面存在。
 - `guard`：`--fixed-fps 60` 与 `--max-fps=45` 两种受保护运行中，选择四档均不改写 Engine.MaxFps。

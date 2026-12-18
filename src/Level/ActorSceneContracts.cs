@@ -78,7 +78,12 @@ public readonly record struct ActorSpawnRequest(
     // r109: create the actor now (RNG/health identical to the original SpawnZombieWave loop)
     // but keep it hidden/non-ticking/untargetable until IActorStagedSpawnBridge.ReleaseStagedActor.
     // Only wave zombies after the first of their wave pass this flag.
-    bool Staged = false);
+    bool Staged = false,
+    // r113: true ONLY for zombies created by LevelRuntime.SpawnWave (the normal wave generator
+    // that rolls the right-entrance X). The scene bridge starts the 30-sim-tick alpha fade only
+    // for these actors and only while the 16:9 wide stage is actually active. Preview, tutorial,
+    // whack, grave-rise, summoned and explicit spawns leave this false and never fade.
+    bool WaveEntranceFade = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

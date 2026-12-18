@@ -16,7 +16,10 @@ public readonly record struct GroundShadowItem(
     int CelCol = 0,
     // r92: board row of the shadow owner (-1 = legacy layer-wide item). Row-ordered layers use
     // this to place a zombie/projectile shadow above the same-row graves and below its actor.
-    int Row = -1);
+    int Row = -1,
+    // r113: per-item alpha (1 = unchanged). The zombie wave entrance fade feeds its whole-actor
+    // alpha here so the detached ground shadow fades with the body instead of popping in first.
+    float Alpha = 1f);
 
 public enum GroundShadowKind
 {
@@ -207,7 +210,8 @@ public partial class GroundShadowLayer : Node2D
     {
         var cel = new Vector2(texture.GetWidth(), texture.GetHeight());
         var scale = new Vector2(item.ScaleX, item.ScaleY);
-        canvas.DrawTextureRect(texture, new Rect2(ZombieShadowTopLeft(new Vector2(item.X, item.Y), cel, scale), cel * scale), false);
+        canvas.DrawTextureRect(texture, new Rect2(ZombieShadowTopLeft(new Vector2(item.X, item.Y), cel, scale), cel * scale), false,
+            new Color(1f, 1f, 1f, Mathf.Clamp(item.Alpha, 0f, 1f)));
     }
 
     /// <summary>PvzpDrawImageCenterScaledF drawn top-left for a source parameter point and cel scale.</summary>

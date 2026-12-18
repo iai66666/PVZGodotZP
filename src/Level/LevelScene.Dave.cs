@@ -39,6 +39,10 @@ public partial class LevelScene
     private int _daveBaseFrameIdleHanding;
     private ReanimDefinition? _daveDefinition;
     private AudioStreamPlayer? _daveVoicePlayer;
+    // r113 diagnostics (content-root local coords): what the last draw actually used, for the real-window probe.
+    internal Rect2 DaveBubbleLastDrawRect { get; private set; }
+    internal Rect2 DaveAdviceLastTextRect { get; private set; }
+    internal Vector2 DaveLastArrowCenter { get; private set; }
 
     private static readonly Rect2 DaveUpsellDialogRect = new(313, 276, 413, 310);
     private static readonly Rect2 DaveUpsellYesRect = new(344, 504, 163, 46);
@@ -103,6 +107,11 @@ public partial class LevelScene
         if (_daveLayer == null || _runtime == null)
             return;
         _daveLayer.QueueRedraw();
+        // r113: the whole Dave actor stack (portrait, blink overlay, inline hand props) follows the
+        // left-anchored HUD rule: content x - O. At 4:3 O=0 -> original (0,0) unchanged. The root
+        // itself stays centered at (O,0), so the portrait is back at logical screen x=0 in 16:9.
+        if (_daveActorLayer != null)
+            _daveActorLayer.Position = new Vector2(-WsOffsetX, 0f);
 
         // Voice channel: one dedicated SFX player; serial bump = new line or silence (leave).
         if (_runtime.DaveVoiceSerial != _lastDaveVoiceSerial)
@@ -283,6 +292,7 @@ public partial class LevelScene
 
     private void DrawDaveBubble(CanvasItem canvas)
     {
+        DaveBubbleLastDrawRect = default;
         if (_runtime == null || _daveLayer == null)
             return;
         if (!_runtime.DaveVisible)
@@ -290,15 +300,21 @@ public partial class LevelScene
         var raw = _runtime.DaveMessageRaw;
         if (!_runtime.DaveDialogueActive || raw.Length == 0)
             return; // DrawCrazyDave only draws the speech bubble while mCrazyDaveMessageText is non-empty
+        // r113: left-anchor every dialogue bubble (all lines / styles) with the battle left HUD.
+        // O = 0 in 4:3, so the original (285,20) rectangle is unchanged there; 16:9 content x-O
+        // lands at the same logical screen x as the 4:3 layout (285..565), not 418..698.
+        var bubbleX = DaveRules.BubbleX - WsOffsetX;
+        var bubbleY = DaveRules.BubbleY;
         var bubble = _assets.Texture("Store_SpeechBubble2.png");
         if (bubble != null)
-            canvas.DrawTexture(bubble, new Vector2(DaveRules.BubbleX, DaveRules.BubbleY));
+            canvas.DrawTexture(bubble, new Vector2(bubbleX, bubbleY));
         else
-            canvas.DrawRect(new Rect2(DaveRules.BubbleX, DaveRules.BubbleY, 280, 183), new Color(1f, 1f, 0.9f, 0.9f));
+            canvas.DrawRect(new Rect2(bubbleX, bubbleY, 280, 183), new Color(1f, 1f, 0.9f, 0.9f));
+        DaveBubbleLastDrawRect = new Rect2(bubbleX, bubbleY, bubble?.GetWidth() ?? 280, bubble?.GetHeight() ?? 183);
         var style = DaveRules.Classify(raw, _loc.IsChinese);
         var display = DaveRules.DisplayText(raw);
-        var rectX = DaveRules.BubbleX + DaveRules.BubbleTextRelX;
-        var rectY = DaveRules.BubbleY + DaveRules.BubbleTextRelY;
+        var rectX = bubbleX + DaveRules.BubbleTextRelX;
+        var rectY = bubbleY + DaveRules.BubbleTextRelY;
         if (style.Shake)
         {
             rectX += (_runtime.Tick & 1);
@@ -317,10 +333,10 @@ public partial class LevelScene
                     var pscale = CnV2FontText.PromptScale;
                     var pbounds = promptFont.InkBounds(prompt, pscale);
                     var pwidth = CnV2FontText.Measure(promptFont, prompt, pscale);
-                    var pcenter = DaveRules.BubbleX + DaveRules.ClickPromptRelX + CnV2FontText.PromptXAdjust;
+                    var pcenter = bubbleX + DaveRules.ClickPromptRelX + CnV2FontText.PromptXAdjust;
                     CnV2FontText.Draw(canvas, promptFont, prompt,
                         new Vector2(pcenter - pwidth * 0.5f + pbounds.Left,
-                            DaveRules.BubbleY + DaveRules.ClickPromptRelY + pbounds.Top),
+                            bubbleY + DaveRules.ClickPromptRelY + pbounds.Top),
                         pscale, Colors.Black);
                 }
             }
@@ -329,7 +345,7 @@ public partial class LevelScene
                 var promptFont = _davePromptFont ?? _daveBubbleFont;
                 if (promptFont != null)
                     DrawFontBaselineCentered(canvas, promptFont, "click to continue",
-                        DaveRules.BubbleX + DaveRules.ClickPromptRelX, DaveRules.BubbleY + DaveRules.ClickPromptRelY,
+                        bubbleX + DaveRules.ClickPromptRelX, bubbleY + DaveRules.ClickPromptRelY,
                         1f, Colors.Black);
             }
         }
@@ -428,6 +444,8 @@ public partial class LevelScene
     /// CN uses the localized hint face (cn24b) with the same metric-based centring.</summary>
     private void DrawDaveAdvice(CanvasItem canvas)
     {
+        DaveAdviceLastTextRect = default;
+        DaveLastArrowCenter = default;
         if (_runtime == null)
             return;
         var key = _runtime.DaveAdviceKey;
@@ -440,7 +458,10 @@ public partial class LevelScene
         var style = _runtime.DaveAdviceBandStyle;
         var bandY = DaveAdviceBandYFor(style);
         var bandHeight = DaveAdviceBandHeightFor(style);
-        // r104: original advice band spans the full screen; text stays centered at 400.
+        // r104: original advice band spans the full screen. r113: Dave advice TEXT follows the
+        // same left-anchored HUD shift as the portrait/bubble: original screen centre 400 moves
+        // from content 400 to content 400-O (4:3 O=0 is unchanged); the dark strip stays full-width.
+        var daveShiftX = -WsOffsetX;
         canvas.DrawRect(new Rect2(-WsOffsetX, bandY, ReferenceWidth + 2f * WsOffsetX, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
         if (font == null)
             return;
@@ -475,19 +496,25 @@ public partial class LevelScene
         // MessageWidget.cpp:467-470: alpha = AnimateCurve(75,0,mainCounter%75,192,255,CURVE_BOUNCE_SLOW_MIDDLE).
         // Board::mMainCounter advances only in the playing scene → use BattleTick (0 in the intro tutorial).
         var color = DaveAdviceTextColorAt(_runtime.BattleTick);
+        var inkMinX = float.MaxValue;
+        var inkMaxX = float.MinValue;
         for (var i = 0; i < lines.Count; i++)
         {
             var bounds = font.InkBounds(lines[i], scale);
             // CN V2 centres the gdi42 cell_w advance (36, not the exported 37); EN keeps InkBounds.
-            var inkLeft = cnV2
+            var inkLeft = (cnV2
                 ? ReferenceWidth * 0.5f - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
-                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f;
+                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f) + daveShiftX;
             var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
+            inkMinX = MathF.Min(inkMinX, inkLeft);
+            inkMaxX = MathF.Max(inkMaxX, inkLeft + (bounds.Right - bounds.Left));
             if (cnV2)
                 CnV2FontText.DrawWithOutline(canvas, font, lines[i], new Vector2(inkLeft, inkTop), scale, color, Colors.Black, 1);
             else
                 font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), scale, color);
         }
+        if (inkMinX < float.MaxValue)
+            DaveAdviceLastTextRect = new Rect2(inkMinX, firstInkTop, Math.Max(0f, inkMaxX - inkMinX), inkBlock);
         if (_runtime.DaveMoreSunArrowVisible && _runtime.DaveMoreSunArrowAvailable)
             DrawDaveArrow(canvas);
         else if (_runtime.DaveShovelTutorialActive && _runtime.DaveShovelPickupState)
@@ -546,6 +573,7 @@ public partial class LevelScene
         var weak = t * t * (3f - 2f * t);
         // r104: the shovel button is drawn in the left-anchored HUD space (shift -O).
         var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f - WsOffsetX, rect.Position.Y + rect.Size.Y + 15f + 10f * weak);
+        DaveLastArrowCenter = center;
         DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
@@ -577,6 +605,7 @@ public partial class LevelScene
         var bob = 10f * weak;
         // r104: packet slots are drawn in the left-anchored HUD space (shift -O).
         var center = new Vector2(card.Position.X + 25f - WsOffsetX, card.Position.Y + 80f + bob);
+        DaveLastArrowCenter = center;
         DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
@@ -659,8 +688,11 @@ public partial class LevelScene
                 _runtime.TryUseShovelAt(position);
                 return true;
             }
-            if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(position))
-                _runtime.SelectShovel();
+            // r113: the intro HUD is drawn at (rect - WsOffsetX), so a 16:9 viewport click
+            // arrives in content-root local coordinates outside the un-offset rect. Map it back
+            // to left-anchored HUD space, then share the same gated lift path as the Q hotkey.
+            if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(WsLeftHud(position)))
+                ActivateShovelFromInput();
             return true;
         }
         return false;

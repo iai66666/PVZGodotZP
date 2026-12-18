@@ -201,7 +201,7 @@ public sealed partial class LevelRuntime
             var stage = stagedBridge != null && ordinal > 0;
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
                 string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave,
-                Staged: stage));
+                Staged: stage, WaveEntranceFade: true));
             if (handle.Id != 0)
             {
                 spawned.Add(handle.Id);

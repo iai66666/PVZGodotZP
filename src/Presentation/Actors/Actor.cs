@@ -35,7 +35,17 @@ public abstract partial class Actor : Node2D
     private bool _shieldDepletedApplied;
     // Armor drops use their own deterministic stream, not the level/wave RNG.
     private readonly Mt19937 _armorDropRng = new(0xC024u);
+    // r113: -1 = this actor has no wave entrance fade; 0..30 = elapsed 100 Hz simulation ticks
+    // since it became live. Presentation-only: never serialized, never read by simulation/RNG.
+    private int _waveSpawnFadeTicks = -1;
     public bool AnimationsFrozen => _animationsFrozen;
+
+    /// <summary>True while the 30-tick wave entrance fade is still running (elapsed 0..29).</summary>
+    public bool WaveSpawnFadeActive => WaveSpawnFadeRules.IsActiveAt(_waveSpawnFadeTicks);
+    /// <summary>Elapsed simulation ticks since the wave spawn/release (clamped to 0 before start).</summary>
+    public int WaveSpawnFadeElapsedTicks => Math.Max(0, _waveSpawnFadeTicks);
+    /// <summary>Whole-actor alpha for the wave entrance fade: 0 at spawn, k/30 after k ticks, 1 at 30+; 1 when not fading.</summary>
+    public float WaveSpawnFadeAlpha => _waveSpawnFadeTicks < 0 ? 1f : WaveSpawnFadeRules.AlphaAt(_waveSpawnFadeTicks);
 
     public long Handle => State.Handle;
     public ActorId ActorId => State.ActorId;
@@ -152,6 +162,9 @@ public abstract partial class Actor : Node2D
 
         ApplyVisualState();
         ApplyArmorAppearance();
+        // r113: reassert the composed whole-sprite alpha after every visual sync (also after a
+        // death-alpha write inside ApplyVisualState, which composes with this factor).
+        Sprite?.SetSpawnFadeAlpha(WaveSpawnFadeAlpha);
         // Plant::DrawShadow uses StageIsNight for its image and reads the live body
         // mAnimTime for the growing Sun-shroom shadow. Preview actors are off-board
         // and keep the unscaled idle shadow they historically exposed.
@@ -323,6 +336,39 @@ public abstract partial class Actor : Node2D
     public virtual void ApplyVisualState() { }
 
     /// <summary>
+    /// r113: start the wave entrance fade at alpha 0 on this simulation tick. Called by the
+    /// scene bridge only for a live zombie from SpawnWave while the 16:9 stage is active - once
+    /// at spawn for the first zombie and at ReleaseStagedActor for r109 staggered followers.
+    /// </summary>
+    public void BeginWaveSpawnFade()
+    {
+        if (State is null || !State.IsZombie || State.IsPreview)
+            return;
+        _waveSpawnFadeTicks = 0;
+        ApplyWaveSpawnFadeToLocalLayers();
+    }
+
+    /// <summary>Advance exactly one simulation tick; render frames never call this.</summary>
+    private void AdvanceWaveSpawnFadeTick()
+    {
+        if (_waveSpawnFadeTicks < 0)
+            return;
+        if (_waveSpawnFadeTicks < WaveSpawnFadeRules.DurationTicks)
+            _waveSpawnFadeTicks++;
+        ApplyWaveSpawnFadeToLocalLayers();
+    }
+
+    private void ApplyWaveSpawnFadeToLocalLayers()
+    {
+        var alpha = WaveSpawnFadeAlpha;
+        Sprite?.SetSpawnFadeAlpha(alpha);
+        ApplyWaveSpawnFadeToExtraLayers(alpha);
+    }
+
+    /// <summary>ZombieActor overrides this for its sibling ice/spotlight nodes (not Sprite children).</summary>
+    protected virtual void ApplyWaveSpawnFadeToExtraLayers(float alpha) { }
+
+    /// <summary>
     /// Called by the scene bridge once before the actor node is freed. App-layer nodes that
     /// were spawned as siblings (limb particles) must outlive the actor: subclasses hand any
     /// still-ticking manual nodes to an independent clock here instead of orphaning them.
@@ -332,6 +378,7 @@ public abstract partial class Actor : Node2D
     /// <summary>Advance the actor's AI for exactly one 100 Hz tick (LevelScene owns the clock).</summary>
     public void Tick()
     {
+        AdvanceWaveSpawnFadeTick();
         ActorSimulation.Step(State, Host);
         // Animation drives the release even in a headless SeekTo loop where no _Process runs.
         SyncVisualFrame();
@@ -341,6 +388,7 @@ public abstract partial class Actor : Node2D
     public void Tick(IActorHost host)
     {
         Host = host ?? throw new ArgumentNullException(nameof(host));
+        AdvanceWaveSpawnFadeTick();
         ActorSimulation.Step(State, Host);
         SyncVisualFrame();
         OnSimulationTick();

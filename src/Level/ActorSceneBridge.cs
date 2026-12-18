@@ -53,6 +53,9 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     // "no charmed zombie on the board" case can skip the per-zombie opposite-state scan in
     // TryGetZombieFoodTarget without changing its result.
     private bool _anyMindControlledZombie;
+    // r113: true only while the level is really laid out as the 16:9 stage (WsOffsetX > 0).
+    // LevelScene updates this from the live visible rect; it gates the wave entrance fade alone.
+    public bool WidescreenStageActive { get; set; }
 
     public ActorSceneBridge(LevelAssets assets)
     {
@@ -150,7 +153,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, state.MindControlled),
                 state.Definition.GroundShadowWorldY(state.Y),
-                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie, 0, state.Row));
+                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie, 0, state.Row,
+                actor.WaveSpawnFadeAlpha));
         }
 
         if (_host is LevelRuntime runtime)
@@ -227,6 +231,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             else
             {
                 actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
+                // r113: only a live (not staged) right-edge wave zombie starts fading here, and
+                // only on the real 16:9 stage. Its spawn tick is elapsed 0 -> alpha 0.
+                if (request.WaveEntranceFade && !request.Staged && actor.State.IsZombie && WidescreenStageActive)
+                    actor.BeginWaveSpawnFade();
             }
             if (request.Staged)
             {
@@ -281,6 +289,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         actor.Visible = true;
         actor.SetProcess(true);
         actor.State.AiEnabled = staged.Request.AiEnabled;
+        // r113: r109 staged followers start their fade exactly at release, never at the trigger
+        // tick while hidden. Release tick is elapsed 0 -> alpha 0.
+        if (staged.Request.WaveEntranceFade && actor.State.IsZombie && WidescreenStageActive)
+            actor.BeginWaveSpawnFade();
         actor.SyncVisualFrame();
         _actors[handle] = actor;
         _requests.Add(staged.Request);

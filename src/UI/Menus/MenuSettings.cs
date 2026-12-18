@@ -43,19 +43,21 @@ public static class MenuSettings
     public const int HotkeySlotCount = 10;
     public const int HotkeyShovelIndex = 10;
     public const int HotkeySlowIndex = 11;
-    public const int HotkeyActionCount = 12;
+    // r113: action 12 is the GLOBAL fullscreen toggle (default F11; config key fullscreen).
+    public const int HotkeyFullscreenIndex = 12;
+    public const int HotkeyActionCount = 13;
 
     private static readonly Key[] s_defaultHotkeys =
     {
         Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5,
         Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-        Key.Q, Key.Tab,
+        Key.Q, Key.Tab, Key.F11,
     };
     private static readonly string[] s_hotkeyConfigKeys =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5",
         "slot6", "slot7", "slot8", "slot9", "slot10",
-        "shovel", "slow",
+        "shovel", "slow", "fullscreen",
     };
     private static readonly Key[] s_hotkeys = (Key[])s_defaultHotkeys.Clone();
 

@@ -40,6 +40,11 @@ public abstract partial class ActorSprite : Node2D
     private string _lastTimedClip = string.Empty;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
+    // r113: the two independent whole-sprite alpha layers. Death/corpse fade stays the source
+    // mZombieFade factor; the wave entrance fade is our 30-sim-tick 0->1 fade. Both compose
+    // on this CanvasItem so Body, Head, Companion and any attached shadow inherit the product.
+    private float _deathAlpha = 1f;
+    private float _spawnFadeAlpha = 1f;
     private float _bodySpeed = 1f;
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
@@ -867,7 +872,30 @@ public abstract partial class ActorSprite : Node2D
     /// <summary>Original mZombieFade alpha applied to the whole reanim.</summary>
     public void SetDeathAlpha(float alpha)
     {
-        Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+        _deathAlpha = Mathf.Clamp(alpha, 0f, 1f);
+        ApplyCompositeAlpha();
+    }
+
+    /// <summary>
+    /// r113 wave-entrance fade alpha (1 = no fade). Kept separate from the death alpha so a
+    /// zombie that starts dying mid-fade keeps the corpse fade exact: the visible Modulate is
+    /// the product of both factors. All child CanvasItems (body reanim with head/armor tracks,
+    /// attached head/companion players, inline layers and attached shadows) inherit Modulate.
+    /// </summary>
+    public void SetSpawnFadeAlpha(float alpha)
+    {
+        _spawnFadeAlpha = Mathf.Clamp(alpha, 0f, 1f);
+        ApplyCompositeAlpha();
+    }
+
+    /// <summary>Effective whole-sprite alpha after composing death and wave-entrance fades.</summary>
+    public float CompositeDrawAlpha => Mathf.Clamp(_deathAlpha * _spawnFadeAlpha, 0f, 1f);
+    public float SpawnFadeAlpha => _spawnFadeAlpha;
+    public float DeathAlpha => _deathAlpha;
+
+    private void ApplyCompositeAlpha()
+    {
+        Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(_deathAlpha * _spawnFadeAlpha, 0f, 1f));
     }
 
     /// <summary>

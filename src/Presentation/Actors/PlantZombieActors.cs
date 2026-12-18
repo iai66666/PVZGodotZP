@@ -1245,6 +1245,24 @@ public sealed partial class ZombieActor : Actor
             ApplyDancerSpotlight();
     }
 
+    /// <summary>r113: keep the sibling ice/spotlight nodes in step with the wave entrance fade even
+    /// on the tick it starts, before the next full visual sync runs.</summary>
+    protected override void ApplyWaveSpawnFadeToExtraLayers(float alpha)
+    {
+        if (_dancerSpotlightFront is not null && GodotObject.IsInstanceValid(_dancerSpotlightFront) &&
+            _dancerSpotlightBack is not null && GodotObject.IsInstanceValid(_dancerSpotlightBack))
+        {
+            var front = _dancerSpotlightFront.Modulate;
+            var back = _dancerSpotlightBack.Modulate;
+            _dancerSpotlightFront.Modulate = new Color(front.R, front.G, front.B, alpha);
+            _dancerSpotlightBack.Modulate = new Color(back.R, back.G, back.B, alpha);
+        }
+        if (_iceBack is not null && GodotObject.IsInstanceValid(_iceBack))
+            _iceBack.Modulate = new Color(1f, 1f, 1f, alpha);
+        if (_iceFront is not null && GodotObject.IsInstanceValid(_iceFront))
+            _iceFront.Modulate = new Color(1f, 1f, 1f, alpha);
+    }
+
     public override void ApplyVisualState()
     {
         if (Sprite is null)
@@ -1682,7 +1700,9 @@ public sealed partial class ZombieActor : Actor
         if (!show)
             return;
         var (r, g, b) = DancerSpotlightRules.RgbForAge(State.AgeTicks);
-        var tint = new Color(r / 255f, g / 255f, b / 255f, 1f);
+        // r113: the spotlights are actor-root siblings, not Sprite children, so compose the
+        // wave entrance fade explicitly (alpha stays 1 for every non-fading spawn).
+        var tint = new Color(r / 255f, g / 255f, b / 255f, WaveSpawnFadeAlpha);
         _dancerSpotlightFront.Modulate = tint;
         _dancerSpotlightBack.Modulate = tint;
         _dancerSpotlightFront.QueueRedraw();
@@ -1751,6 +1771,9 @@ public sealed partial class ZombieActor : Actor
         var local = new Vector2(46f, 92f - State.Altitude);
         _iceBack!.Position = local;
         _iceFront!.Position = local;
+        // r113: ice overlays are actor-root siblings; fade them with the zombie as well.
+        _iceBack.Modulate = new Color(1f, 1f, 1f, WaveSpawnFadeAlpha);
+        _iceFront.Modulate = new Color(1f, 1f, 1f, WaveSpawnFadeAlpha);
         _iceBack.Visible = true;
         _iceFront.Visible = true;
         _iceOverlayShown = true;

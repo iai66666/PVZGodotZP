@@ -976,7 +976,7 @@
     }
   },
   "featureStatusCounts": {
-    "implemented": 21,
+    "implemented": 22,
     "partial": 1,
     "pending": 1,
     "outOfScope": 2
@@ -1316,7 +1316,7 @@
       "group": "玩法模块",
       "name": "战斗快捷键与时缓",
       "status": "implemented",
-      "summary": "战斗中 1-9/0 选第1-10卡槽（同键再按取消，等价鼠标点卡包；暂停/模态忽略）、Q 铲子；默认 Tab 时缓切换（TimeScale 0.1↔1.0，渲染fps约60、TPS约1/10；暂停挂起恢复1.0，回游戏复0.1，战斗结束/重开重置）。更多设置“快捷键”原版按钮材质子页可逐项重绑、冲突交换、清空/重置、Esc取消等待；12项热键与设置持久化（默认 Key1..Key9,Key0,Q,Tab）。",
+      "summary": "战斗中 1-9/0 选第1-10卡槽（同键再按取消，等价鼠标点卡包；暂停/模态忽略）、Q 铲子；默认 Tab 时缓切换（r113：TimeScale 0.3↔1.0，固定100Hz模拟约30 TPS、渲染FPS照旧；暂停挂起恢复1.0，回游戏复0.3，战斗结束/重开重置）。更多设置“快捷键”原版按钮材质子页可逐项重绑、冲突交换、清空/重置、Esc取消等待；12项热键与设置持久化（默认 Key1..Key9,Key0,Q,Tab）。",
       "evidence": [
         "src/UI/Menus/MenuSettings.cs",
         "src/UI/Menus/MoreSettingsPage.cs",
@@ -1386,7 +1386,7 @@
       "group": "玩法模块",
       "name": "帧率上限与实时FPS/TPS显示",
       "status": "implemented",
-      "summary": "更多设置新增原石按钮“帧率与显示/FPS & Display”（位于r109快捷键按钮左侧，HotkeysButtonRect及既有布局不变；原版9slice背景、不可拖）。子页只有一个原石循环按钮，按钮文字显示当前值，点击按30→60→120→240→30循环；默认60，持久化video/max_fps，正常窗口启动即应用Engine.MaxFps；--headless/--fixed-fps/--max-fps不代管帧率，LevelScene/Intro10不再用硬编码60覆盖所选档。子页原版checkbox持久化video/show_perf_stats（默认关），开启后顶层CanvasLayer在所有场景/弹层真屏左下显示FPS:{n}/TPS:{n}（约250ms更新、1秒滑动窗）；菜单无模拟时采引擎物理tick，LevelScene按LevelRuntime.Advance真实执行的100Hz tick计TPS（正常≈100、Tab时缓≈10、暂停0、奖励≈100，不伪造）。CN用cn19、EN用原DwarvenTodcraft18GreenInset字形（内存去烘焙阴影）+1px黑描边，统一绿字无阴影；随ui语言切换，抵消canvas_items缩放贴可见屏幕左下，涵盖1280/1920/4:3。原版CN六套字库只有1543字符，均无捷/键/帧，无同风格完整原版字库，保留既有系统fallback，不引入外部字体。",
+      "summary": "更多设置新增原石按钮“帧率与显示/FPS & Display”（位于r109快捷键按钮左侧，HotkeysButtonRect及既有布局不变；原版9slice背景、不可拖）。子页只有一个原石循环按钮，按钮文字显示当前值，点击按30→60→120→240→30循环；默认60，持久化video/max_fps，正常窗口启动即应用Engine.MaxFps；--headless/--fixed-fps/--max-fps不代管帧率，LevelScene/Intro10不再用硬编码60覆盖所选档。子页原版checkbox持久化video/show_perf_stats（默认关），开启后顶层CanvasLayer在所有场景/弹层真屏左下显示FPS:{n}/TPS:{n}（约250ms更新、1秒滑动窗）；菜单无模拟时采引擎物理tick，LevelScene按LevelRuntime.Advance真实执行的100Hz tick计TPS（正常≈100、Tab时缓≈30（r113，TimeScale 0.3）、暂停0、奖励≈100，不伪造）。CN用cn19、EN用原DwarvenTodcraft18GreenInset字形（内存去烘焙阴影）+1px黑描边，统一绿字无阴影；随ui语言切换，抵消canvas_items缩放贴可见屏幕左下，涵盖1280/1920/4:3。原版CN六套字库只有1543字符，均无捷/键/帧，无同风格完整原版字库，保留既有系统fallback，不引入外部字体。",
       "evidence": [
         "src/Core/PerformancePreferences.cs",
         "src/UI/PerformanceDisplay.cs",
@@ -1402,6 +1402,31 @@
       "tests": [
         "tests/PVZGodotZP.Core.Tests/PerformancePreferencesR111Tests.cs",
         "src/Dev/R111PerformanceDisplayProbe.cs"
+      ]
+    },
+    {
+      "id": "level_feel_r113",
+      "group": "玩法模块",
+      "name": "关卡体验优化 r113（时缓30TPS / 波次右入口淡入 / 戴夫宽屏左锚）",
+      "status": "implemented",
+      "summary": "① Tab时缓常量 SlowModeTimeScale 0.1→0.3：固定100Hz模拟约30 TPS（正常约100），渲染FPS照旧；暂停挂起为1.0并冻结tick、恢复回0.3；关掉/重开/离开关卡重置1.0。② 仅16:9实际宽舞台（WsOffsetX>0）下，由 LevelRuntime.SpawnWave 波生成器从右侧入口生成的僵尸（含r109错峰staged在释放时起算）用30个100Hz sim tick从alpha0线性淡入到1（常速0.3s，时缓仍恰好30 tick≈1s）；纯呈现层，不改RNG/位置/出现tick/碰撞/命中/存档；头/护甲/旗帜companion/地表影子/冰与舞者sibling灯随整只淡入；4:3、预览、教程、whack、墓碑出土、召唤等其它生成无fade。③ 16:9下Dave头像/挂件层、所有对话气泡(含文字与点击提示)、Dave advice band文字与指针按战斗左HUD同一 O=max(0,(visibleX-800)/2) 左锚：统一 content x−O（4:3 O=0原坐标）；头像层从 root+O 移到逻辑屏幕x0，气泡回到逻辑285..565，advice文字回到原4:3屏幕中心区，指针命中已左锚的铲子/卡槽；居中模态（含Dave upsell对话框）保持原居中约定。",
+      "evidence": [
+        "src/Actors/WaveSpawnFadeRules.cs",
+        "src/Presentation/Actors/Actor.cs",
+        "src/Presentation/Actors/ActorSprite.cs",
+        "src/Presentation/Actors/PlantZombieActors.cs",
+        "src/Presentation/Combat/GroundShadowLayer.cs",
+        "src/Level/ActorSceneBridge.cs",
+        "src/Level/ActorSceneContracts.cs",
+        "src/Level/LevelRuntime.Waves.cs",
+        "src/Level/LevelScene.Dave.cs",
+        "src/Level/LevelScene.Widescreen.cs",
+        "src/Level/LevelScene.SettingsR109.cs",
+        "docs/LEVEL_FEEL_R113.md"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/WaveSpawnFadeRulesR113Tests.cs",
+        "src/Dev/R113LevelFeelProbe.cs"
       ]
     }
   ]

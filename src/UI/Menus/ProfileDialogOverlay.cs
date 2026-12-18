@@ -72,6 +72,9 @@ public partial class ProfileDialogOverlay : Control
     private List<string>? _wrappedLines;
     private bool _closed;
     private bool _chinese;
+    // r113: live dialogs register here so the global fullscreen hotkey yields while a name
+    // edit box owns the keyboard (text input must never toggle the display).
+    private static readonly HashSet<ProfileDialogOverlay> s_liveDialogs = new();
     private bool _tallBottom = true;
     private bool _verticalCenterText;
     private int _dialogW;
@@ -124,6 +127,7 @@ public partial class ProfileDialogOverlay : Control
 
     public override void _Ready()
     {
+        s_liveDialogs.Add(this);
         Position = Vector2.Zero;
         Size = new Vector2(ScreenWidth, ScreenHeight);
         MouseFilter = MouseFilterEnum.Stop;
@@ -134,6 +138,26 @@ public partial class ProfileDialogOverlay : Control
         LoadFontsAndTextures();
         MouseExited += OnMouseExited;
         OpenUserList();
+    }
+
+    public override void _ExitTree()
+    {
+        s_liveDialogs.Remove(this);
+    }
+
+    /// <summary>r113: true while the name edit box owns the keyboard (CreateUser/RenameUser).</summary>
+    public bool IsEditingName => !_closed && (_mode is Mode.CreateUser or Mode.RenameUser);
+
+    /// <summary>True while any live profile dialog is in a name edit mode (text input owns keys).</summary>
+    public static bool AnyTextEditingActive
+    {
+        get
+        {
+            foreach (var dialog in s_liveDialogs)
+                if (GodotObject.IsInstanceValid(dialog) && dialog.IsEditingName)
+                    return true;
+            return false;
+        }
     }
 
     private void LoadFontsAndTextures()
@@ -866,7 +890,14 @@ public partial class ProfileDialogOverlay : Control
         if (_mode is Mode.CreateUser or Mode.RenameUser)
             handled = HandleEditKey(key);
         else
+        {
+            // r113: this dialog swallows every key in its list / confirm / message modes.
+            // Let the global fullscreen hotkey act first there; name edit modes above stay
+            // pure text input (FullscreenHotkey also yields while AnyTextEditingActive).
+            if (FullscreenHotkey.TryHandle(key))
+                return;
             handled = HandleDialogKey(key);
+        }
         if (handled)
             GetViewport().SetInputAsHandled();
     }
