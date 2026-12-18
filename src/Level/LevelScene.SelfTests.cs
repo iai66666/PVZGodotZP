@@ -251,8 +251,6 @@ public partial class LevelScene
         // without including AutoDemo's plant requests.
         var waveSpawns12 = new List<(int Index, int BattleTick, int Countdown, int CountdownStart, int Threshold, int Health, int Zombies)>();
         var trackedWave12 = _runtime.WaveIndex;
-        var trackedZombieRequests12 = _bridge.SpawnRequests.Count(request =>
-            !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
         while (_runtime.Phase == LevelPhase.Battle && simGuard++ < 300000)
         {
             _runtime.Step();
@@ -274,13 +272,13 @@ public partial class LevelScene
             }
             if (_runtime.WaveIndex != trackedWave12)
             {
-                var zombieRequests12 = _bridge.SpawnRequests.Count(request =>
-                    !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+                // r109: wave followers after the first are released on later ticks (same-wave
+                // stagger). The wave composition size is the pregenerated table; the actual
+                // number of live SpawnRequests is checked below (12 spawned total).
                 waveSpawns12.Add((trackedWave12, _runtime.BattleTick, _runtime.WaveCountdown,
                     _runtime.WaveCountdownStart, _runtime.ZombieHealthToNextWave, _runtime.ZombieHealthWaveStart,
-                    zombieRequests12 - trackedZombieRequests12));
+                    _runtime.WaveZombiePlan[trackedWave12].Count));
                 trackedWave12 = _runtime.WaveIndex;
-                trackedZombieRequests12 = zombieRequests12;
             }
             if (!_runtime.FinalWaveBannerActive)
                 continue;
@@ -2458,21 +2456,18 @@ public partial class LevelScene
         _runtime.SeekTo(_runtime.BattleStartTick + 10);
         var waveSpawns11 = new List<(int Index, int BattleTick, int Countdown, int CountdownStart, int Threshold, int Health, int Zombies)>();
         var trackedWave11 = _runtime.WaveIndex;
-        var trackedZombieRequests11 = _bridge.SpawnRequests.Count(request =>
-            !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
         var wave11Guard = 0;
         while (_runtime.Phase == LevelPhase.Battle && wave11Guard++ < 300000)
         {
             _runtime.Step();
             if (_runtime.WaveIndex == trackedWave11)
                 continue;
-            var zombieRequests11 = _bridge.SpawnRequests.Count(request =>
-                !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+            // r109: see the 1-2 note above - composition size from the pregenerated table because
+            // staggered followers are released (live SpawnRequest) on later ticks.
             waveSpawns11.Add((trackedWave11, _runtime.BattleTick, _runtime.WaveCountdown,
                 _runtime.WaveCountdownStart, _runtime.ZombieHealthToNextWave, _runtime.ZombieHealthWaveStart,
-                zombieRequests11 - trackedZombieRequests11));
+                _runtime.WaveZombiePlan[trackedWave11].Count));
             trackedWave11 = _runtime.WaveIndex;
-            trackedZombieRequests11 = zombieRequests11;
         }
         GD.Print("LEVEL SELFTEST r22 1-1 wave timing " + string.Join(" ", waveSpawns11.Select(wave =>
             $"[w{wave.Index} z={wave.Zombies} tick={wave.BattleTick} health={wave.Health} " +

@@ -21,7 +21,8 @@ public sealed partial class LevelRuntime
         _projectileParticles.Clear();
         ResetGraveRiseRuntime();
         ClearCraters();
-        _battleSun = Plan.StartingSun;
+        // r109 Big Sun: the starting bank follows the same generic value rule as every sun.
+        _battleSun = EffectiveSunValue(Plan.StartingSun);
         var index = 0;
         if (_chooserSelected.Count > 0)
         {
@@ -53,6 +54,12 @@ public sealed partial class LevelRuntime
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
+        // r109: new runs use the data-driven same-wave stagger; an old mid-level snapshot replay
+        // sets _legacyWaveSpawnTiming from its missing WaveSpawnStaggerTicks (0) before any Step.
+        _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0
+            : _replayedWaveSpawnStaggerTicks >= 0 ? _replayedWaveSpawnStaggerTicks
+            : Math.Max(0, Plan.Waves.SpawnStaggerTicks);
+        _pendingWaveSpawns.Clear();
         _progressMeterWidth = 0;
         _flagRaiseCounter = 0;
         _hugeWaveCountdown = 0;
@@ -460,10 +467,12 @@ public sealed partial class LevelRuntime
     /// <summary>Static grounded sun for tests/demo hooks; X/Y are the Sun reanim centre.</summary>
     public void SpawnSun(int value, float worldX, float worldY)
     {
+        value = EffectiveSunValue(value);
         // A full (non-produced) sun is drawn at its value's GetSunScale equivalent (25 -> 1).
-        _suns.Add(new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
+        var sun = new SunToken(_nextSunId++, worldX, worldY, worldY, 0f, value, 0, false, false,
             0f, SunCoinRules.SunScaleForValue(value), FromPlant: false, Grounded: true, FadeTicks: 0,
-            DrawOrder: NextCoinDrawOrder()));
+            DrawOrder: NextCoinDrawOrder());
+        _suns.Add(AutoCollectSunIfEnabled(sun));
     }
 
     /// <summary>IActorSceneHost: a freshly produced Coin with FROM_PLANT pop already rolled.
@@ -473,10 +482,15 @@ public sealed partial class LevelRuntime
     public void SpawnProducedSun(int value, float centerX, float centerY, float velocityX, float velocityY,
         float groundY, float startScale)
     {
+        // r109 Big Sun: 15 -> 25 (Sun-shroom small sun) / every other value x2 (SunValueRules).
+        // initialScale is derived from the effective value, exactly like the original 0.4 *
+        // GetSunScale(value) order for a normal 25-value sun.
+        value = EffectiveSunValue(value);
         var initialScale = startScale * SunCoinRules.SunScaleForValue(value);
-        _suns.Add(new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
+        var sun = new SunToken(_nextSunId++, centerX, centerY, groundY, velocityY, value, 0,
             Falling: false, Collected: false, VelocityX: velocityX, Scale: initialScale,
-            FromPlant: true, Grounded: false, FadeTicks: 0, DrawOrder: NextCoinDrawOrder()));
+            FromPlant: true, Grounded: false, FadeTicks: 0, DrawOrder: NextCoinDrawOrder());
+        _suns.Add(AutoCollectSunIfEnabled(sun));
         GD.Print($"LEVEL plant sun spawn value={value} x={centerX:F1} y={centerY:F1} " +
                  $"vel=({velocityX:F3},{velocityY:F3}) groundY={groundY:F1} scale={initialScale:F3}");
     }

@@ -129,7 +129,7 @@ public class AlmanacR80DisplayTests
             Assert.Equal(x, g.OffsetX); Assert.Equal(y, g.OffsetY); Assert.Equal(s, g.ScaleX); Assert.Equal(s, g.ScaleY);
         }
         Shape("ZOMBIE", 23, 92, 1); Shape("POLE_VAULTING_ZOMBIE", 30, 92, 1); Shape("NEWSPAPER_ZOMBIE", 29, 96, 1);
-        Shape("FOOTBALL_ZOMBIE", 41, 92, 1); Shape("DANCING_ZOMBIE", 19, 92, 0.8f); Shape("BACKUP_DANCER", 19, 92, 0.8f);
+        Shape("FOOTBALL_ZOMBIE", 41, 92, 1); Shape("DANCING_ZOMBIE", 19, 92, 1f); Shape("BACKUP_DANCER", 19, 92, 1f); // r109 almanac preview 1.0
         Shape("SNORKEL_ZOMBIE", 35, 97, 1); Shape("ZOMBIE_BOBSLED_TEAM", 20, 103, 1); Shape("DOLPHIN_RIDER_ZOMBIE", 19, 103, 1);
         Shape("BALLOON_ZOMBIE", 23, 122, 1); Shape("DIGGER_ZOMBIE", 17, 97, 1); Shape("POGO_ZOMBIE", 23, 108, 1);
         Shape("ZOMBIE_YETI", 3, 92, 1); Shape("GARGANTUAR", 27, 91, 1.5f); Shape("IMP", 25, 99, 0.6f);
@@ -257,9 +257,18 @@ public class AlmanacR80DisplayTests
         Assert.Equal(9f, BodyX("POLE_VAULTING_ZOMBIE"), 3); Assert.Equal(-19f, BodyY("POLE_VAULTING_ZOMBIE"), 3);
         Assert.Equal(5f, BodyX("FOOTBALL_ZOMBIE"), 3); Assert.Equal(-24f, BodyY("FOOTBALL_ZOMBIE"), 3);
         Assert.Equal(15f, BodyX("NEWSPAPER_ZOMBIE"), 3); Assert.Equal(-8f, BodyY("NEWSPAPER_ZOMBIE"), 3);
-        Assert.Equal(21f, BodyX("DANCING_ZOMBIE"), 3); Assert.Equal(16f, BodyY("DANCING_ZOMBIE"), 3);
-        Assert.Equal(0.8f, C.FindZombie("DANCING_ZOMBIE")!.LiveScale);
-        Assert.Equal(0.8f, C.FindZombie("BACKUP_DANCER")!.LiveScale);
+        // r109: user feedback that the Dancer/Backup Dancer almanac preview was too small. The
+        // almanac preview is a product override to 1.0 (the r108 source-mScaleZombie 0.8 is gone):
+        // body overlay returns to the plain mPos+(15,-8) = (574,167), shadow keeps its source
+        // parameter centre mPos+(62,110) = (621,285) and now scales by 1.0 with it.
+        Assert.Equal(15f, BodyX("DANCING_ZOMBIE"), 3); Assert.Equal(-8f, BodyY("DANCING_ZOMBIE"), 3);
+        Assert.Equal(1f, C.FindZombie("DANCING_ZOMBIE")!.LiveScale);
+        Assert.Equal(1f, C.FindZombie("BACKUP_DANCER")!.LiveScale);
+        foreach (var id in new[] { "DANCING_ZOMBIE", "BACKUP_DANCER" })
+        {
+            var g = C.FindZombie(id)!.LiveShadowGeometry!;
+            Assert.Equal((19f, 92f, 1f, 1f), (g.OffsetX, g.OffsetY, g.ScaleX, g.ScaleY));
+        }
         Assert.Equal(53f, BodyX("ZOMBONI"), 3); Assert.Equal(-26f, BodyY("ZOMBONI"), 3);
         Assert.Equal(15f, BodyX("ZOMBIE_BOBSLED_TEAM"), 3); Assert.Equal(-10f, BodyY("ZOMBIE_BOBSLED_TEAM"), 3);
         Assert.Equal(10f, C.FindZombie("ZOMBIE_BOBSLED_TEAM")!.LiveBodyY);

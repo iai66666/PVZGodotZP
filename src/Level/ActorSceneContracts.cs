@@ -32,6 +32,24 @@ public interface IActorSceneBridge
     }
 }
 
+/// <summary>
+/// r109 same-wave stagger support implemented by ActorSceneBridge. A wave trigger still runs the
+/// complete original AddZombieInRow/Zombie::Initialize RNG draw block inside the trigger tick
+/// (so variant/x/groan/speed/idle draws and wave health/threshold/countdown stay byte-identical);
+/// the followers are created STAGED (hidden, not ticked, not in SnapshotActors/SpawnRequests and
+/// not targetable) and are released onto the board one per interval tick by LevelRuntime.
+/// Only bridges that implement this interface can stage; other/fake bridges keep the old all-at-once path.
+/// </summary>
+public interface IActorStagedSpawnBridge
+{
+    /// <summary>Number of created-but-not-yet-released wave zombies.</summary>
+    int StagedActorCount { get; }
+    /// <summary>Make the staged actor live/visible/ticking and record its SpawnRequest + Spawned event.</summary>
+    bool ReleaseStagedActor(int handle);
+    /// <summary>Armor-weighted Board::TotalZombiesHealthInWave contribution of a staged zombie (0 if not staged).</summary>
+    int StagedZombieWaveHealth(int handle);
+}
+
 public readonly record struct ActorSpawnRequest(
     string ActorId,
     float WorldX,
@@ -56,7 +74,11 @@ public readonly record struct ActorSpawnRequest(
     // with that final State position immediately after Actor.Spawn returns, before ZIndex or
     // any other presentation reads request.WorldY. WorldY is therefore the final jittered Y
     // in every presentation value, SpawnRequests, handle and event after the resolver runs.
-    ActorPreviewPositionResolver? PreviewPosition = null);
+    ActorPreviewPositionResolver? PreviewPosition = null,
+    // r109: create the actor now (RNG/health identical to the original SpawnZombieWave loop)
+    // but keep it hidden/non-ticking/untargetable until IActorStagedSpawnBridge.ReleaseStagedActor.
+    // Only wave zombies after the first of their wave pass this flag.
+    bool Staged = false);
 
 public readonly record struct ActorSceneHandle(
     int Id,

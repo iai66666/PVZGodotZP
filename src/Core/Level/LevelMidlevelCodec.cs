@@ -90,6 +90,11 @@ public static class LevelMidlevelCodec
             error = $"resume target tick {snapshot.TargetTick} out of range";
             return false;
         }
+        if (snapshot.WaveSpawnStaggerTicks < 0 || snapshot.WaveSpawnStaggerTicks > 10_000)
+        {
+            error = $"resume wave spawn stagger {snapshot.WaveSpawnStaggerTicks} out of range";
+            return false;
+        }
         if (snapshot.Actions == null)
         {
             error = "resume has no actions";

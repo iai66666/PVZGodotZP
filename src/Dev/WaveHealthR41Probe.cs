@@ -91,6 +91,11 @@ public partial class WaveHealthR41Probe : Node2D
             Mode = "points",
             Count = 2,
             FirstCountdown = 1,
+            // r109: this probe asserts the trigger-tick wave-health oracle against all five
+            // zombies already being live snapshots on that tick. Pin its synthetic level to the
+            // legacy same-tick whole-wave path (0 disables the data-driven stagger); product
+            // levels keep the default 20-tick stagger (covered by R109WaveStaggerProbe/selftests).
+            SpawnStaggerTicks = 0,
             HugeWave = new LevelHugeWaveDefinition { WarningTicks = 750, TriggerAtCountdown = 5, WarningTextKey = "" },
             HealthAdvance = new LevelHealthAdvanceDefinition
             {

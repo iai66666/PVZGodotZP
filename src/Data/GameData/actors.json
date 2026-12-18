@@ -6611,11 +6611,15 @@
           "Zombie_outerarm_lower",
           "Zombie_outerarm_hand"
         ],
+        "armUpperTrack": "Zombie_Jackson_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_BACKUP_OUTERARM_UPPER2",
+        "armUpperImageFile": "reanim/Zombie_dancer_outerarm_upper2.png",
         "headTrack": "anim_head1",
         "headHidePrefixes": [
           "anim_head",
           "anim_hair",
-          "anim_tongue"
+          "anim_tongue",
+          "anim_earing"
         ],
         "soundCue": "zombie_died",
         "armParticle": {
@@ -6637,7 +6641,7 @@
           "collisionSpinMin": 3,
           "collisionSpinMax": 6,
           "collisionSpinStopAt": 2,
-          "evidence": "Zombie::SetupReanimForLostArm/DropArm ZOMBIE_BACKUP_DANCER (GOTY Zombie.cpp:3722-3725,3809-3812,3853-3855): local EN Zombie_dancer tracks are Zombie_outerarm_lower / Zombie_outerarm_hand / Zombie_Jackson_outerarm_upper (no Zombie_disco_* tracks). The local Backup upper2 damaged-arm image is absent from the EN asset bundle, so no upper image override is fabricated; lower+hand hiding and the innerarm_hand drop particle image (reanim/Zombie_dancer_innerarm_hand.png) are present."
+          "evidence": "Zombie::SetupReanimForLostArm/DropArm ZOMBIE_BACKUP_DANCER (GOTY Zombie.cpp:3722-3725,3809-3812,3853-3855): local EN Zombie_dancer tracks are Zombie_outerarm_lower / Zombie_outerarm_hand / Zombie_Jackson_outerarm_upper (no Zombie_disco_* tracks). r109: EN 1.0.0.1051 SetupReanimForLostArm @0x529ef0 type 9 hides only the forearm and has no upper-image call, so an arm-lost backup kept a plain upper arm with no bone; the later GOTY original adds IMAGE_REANIM_ZOMBIE_BACKUP_OUTERARM_UPPER2 (Zombie.cpp:3809-3812). The EN bundle has no such PNG, so r109 ships a derived 23x30 reanim/Zombie_dancer_outerarm_upper2.png: Zombie_dancer_outerarm_upper.png rows 0..21 unchanged plus the white bone/torn cuff from Zombie_Jackson_outerarm_upper2.png rows 22..29 with red sleeve tones remapped to the backup arm green (analysis/make_backup_upper2.py). Lower+hand hiding and the innerarm_hand drop particle image (reanim/Zombie_dancer_innerarm_hand.png) stay original."
         },
         "headParticle": {
           "image": "particles/ZombieBackupDancerHead.png",
@@ -6660,7 +6664,7 @@
           "collisionSpinStopAt": 0.4,
           "evidence": "Zombie::DropHead 3597-3603: PARTICLE_ZOMBIE_HEAD physics, OverrideImage(IMAGE_ZOMBIEBACKUPDANCERHEAD)=particles/ZombieBackupDancerHead.png and OverrideScale(nullptr,1.05f) => effective base scale 0.8*1.05=0.84 (PvzpParticle.cpp:913)."
         },
-        "evidence": "Shared Zombie::UpdateDamageStates + backup DropHead/DropArm: body 270 => arm <180 while >0, head <90; local Zombie_dancer 21 tracks, 35f anim_death. No actor-id branch."
+        "evidence": "Shared Zombie::UpdateDamageStates + backup DropHead/DropArm: body 270 => arm <180 while >0, head <90; local Zombie_dancer 21 tracks, 35f anim_death. r109: 1.0.0.1051 Zombie::DropHead @0x529a30 hides anim_head/anim_hair/anim_tongue for every zombie and then, for mZombieType 9 (BACKUP_DANCER), hides anim_earing; that earring track is the floating gold bolt left after the head falls. headHidePrefixes adds anim_earing for this zombie only. No actor-id branch."
       },
       "death": {
         "animation": "anim_death",

@@ -514,14 +514,20 @@ public partial class R107HdTexturesProbe : Node2D
         var page = await OpenMoreFromMenuAsync(menu);
         Check("menu: Options stone opens MoreSettingsPage at 800x600", page != null && menu.IsMoreSettingsOpen());
         if (page == null) return;
-        Check("menu: MoreSettings has two data rows: widescreen16x9 + hdTextures; HD default OFF",
-            page.SettingRowCount == 2 && page.FirstSettingRowId == "widescreen16x9" && page.LastSettingRowId == "hdTextures" &&
-            MoreSettingsPage.HdTexturesCheckboxRect == new Rect2(471f, 296f, 46f, 45f) &&
-            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 241f, 46f, 45f) &&
+        Check("menu: MoreSettings has four data rows: widescreen16x9, hdTextures, bigSun, autoCollect; HD/BigSun/Auto default OFF",
+            page.SettingRowCount == 4 && page.FirstSettingRowId == "widescreen16x9" && page.LastSettingRowId == "autoCollect" &&
+            MoreSettingsPage.HdTexturesCheckboxRect == new Rect2(471f, 212f, 46f, 45f) &&
+            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 162f, 46f, 45f) &&
+            MoreSettingsPage.BigSunCheckboxRect == new Rect2(471f, 262f, 46f, 45f) &&
+            MoreSettingsPage.AutoCollectCheckboxRect == new Rect2(471f, 312f, 46f, 45f) &&
+            MoreSettingsPage.HotkeysButtonRect == new Rect2(295f, 372f, 209f, 46f) &&
             MoreSettingsPage.BackButtonRect == new Rect2(218f, 432f, 360f, 100f) &&
             !MoreSettingsPage.HdTexturesCheckboxRect.Intersects(MoreSettingsPage.BackButtonRect) &&
             !MoreSettingsPage.HdTexturesCheckboxRect.Intersects(MoreSettingsPage.WidescreenCheckboxRect) &&
-            !MenuSettings.HdTextures, $"rows={page.SettingRowCount} last={page.LastSettingRowId}");
+            !MoreSettingsPage.AutoCollectCheckboxRect.Intersects(MoreSettingsPage.BackButtonRect) &&
+            !MoreSettingsPage.HotkeysButtonRect.Intersects(MoreSettingsPage.BackButtonRect) &&
+            !MenuSettings.HdTextures && !MenuSettings.BigSun && !MenuSettings.AutoCollect,
+            $"rows={page.SettingRowCount} last={page.LastSettingRowId}");
         var pageBg0 = Raw(page, "_originalChallenge") as Texture2D;
         // r108: the off-mode texture object is re-uploaded in place when HD flips, so keep the
         // pre-toggle pixel digest as the off reference instead of the live object hash.

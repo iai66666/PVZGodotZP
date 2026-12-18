@@ -332,12 +332,20 @@ public partial class WavePregenR41Probe : Node2D
                 }
                 var zombieRequests = rig.Bridge.SpawnRequests.Count(request =>
                     !request.IsPreview && request.ActorId.StartsWith("Z_", StringComparison.Ordinal));
+                // r109: the same-wave stagger releases the final wave's followers over several
+                // ticks. This probe kills every live zombie after each Step, so a final wave
+                // with >10 zombies stays in flight past the original 200-tick grave-rise timer:
+                // the night-level final-wave grave risers (SpawnZombiesFromGraves) now spawn
+                // (in a real battle they always do - the old instant-clear made WinLevel hide
+                // them). They are real board zombies recorded in SpawnRequests, so expect them.
+                var graveRisers = runtime.FinalWaveGraveSpawnedTotal;
                 var ok = runtime.Phase == LevelPhase.Won && runtime.WaveIndex == runtime.WaveCount &&
-                         runtime.WaveCount == plan.Waves.WaveCount && zombieRequests == expectedTotal;
+                         runtime.WaveCount == plan.Waves.WaveCount &&
+                         zombieRequests == expectedTotal + graveRisers;
                 if (ok) okCount++;
                 Check($"{level.Id}: real battle drives all {expectedTotal} pregenerated zombies across {plan.Waves.WaveCount} waves to Won",
                     ok,
-                    $"phase={runtime.Phase} wave={runtime.WaveIndex}/{runtime.WaveCount} spawned={zombieRequests}/{expectedTotal} " +
+                    $"phase={runtime.Phase} wave={runtime.WaveIndex}/{runtime.WaveCount} spawned={zombieRequests}/{expectedTotal}+{graveRisers}risers " +
                     $"ticks={ticks} counts=[{string.Join(",", expected.Select(w => w.Count))}]");
                 DisposeRig(rig);
             }

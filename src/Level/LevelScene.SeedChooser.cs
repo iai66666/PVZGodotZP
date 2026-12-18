@@ -885,7 +885,7 @@ public partial class LevelScene
         if (_fontSun != null)
         {
             // SeedBank::Draw: SunMoney centered at x=39 board-space, baseline 78.
-            _fontSun.DrawCentered(canvas, _plan.StartingSun.ToString(CultureInfo.InvariantCulture),
+            _fontSun.DrawCentered(canvas, LevelRuntime.EffectiveSunValue(_plan.StartingSun).ToString(CultureInfo.InvariantCulture),
                 new Vector2(bankX + 39f, 73.5f + bankOffsetY), 1f, Colors.Black);
         }
     }

@@ -12,7 +12,7 @@ namespace PVZGodotZP.Level;
 /// 预览与战斗都走 Actor.Spawn 的同一条路径；预览只是 aiEnabled=false + isPreview=true。
 /// 场景只管 entityLayer 挂点、每 tick 推进、伤害/投射物请求转发；Actor 自己持世界坐标与状态。
 /// </summary>
-public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge
+public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge, IActorStagedSpawnBridge
 {
     private readonly Dictionary<long, Actor> _actors = new();
     private readonly Dictionary<long, int> _dyingTicks = new();
@@ -20,6 +20,17 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     // Followers spawned from a zombie component during Tick (Dancer summon). They are promoted
     // into _actors after the current iteration so the dictionary is never mutated while iterated.
     private readonly List<Actor> _pendingSummons = new();
+    // r109: wave followers pre-created in the trigger tick (RNG/health identical to the original
+    // same-tick SpawnZombieWave loop) but hidden and not ticked/targetable until their release tick.
+    // They are not in _actors, not in SnapshotActors, not in SpawnRequests and own no ground shadow.
+    private readonly Dictionary<long, StagedWaveActor> _stagedActors = new();
+    private List<ActorSceneEvent>? _stagingEventsSink;
+    private sealed class StagedWaveActor
+    {
+        public Actor Actor = null!;
+        public ActorSpawnRequest Request;
+        public List<ActorSceneEvent> Events = new();
+    }
     private readonly LevelAssets _assets;
     private readonly ActorCatalog? _catalog;
     private Node2D? _entityLayer;
@@ -170,6 +181,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             return default;
         }
 
+        // r109: events reported synchronously by Actor.Spawn (the Spawned event) are buffered for
+        // a staged follower and emitted when it is released onto the board, so observable spawn
+        // events/ticks stay spread across the stagger window.
+        _stagingEventsSink = request.Staged ? new List<ActorSceneEvent>() : null;
         try
         {
             var actor = Actor.Spawn(
@@ -189,6 +204,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 rollInitializeSpawnX: request.RollInitializeSpawnX,
                 isFlagWave: request.IsFlagWave,
                 previewPosition: request.PreviewPosition);
+            var stagedEvents = _stagingEventsSink;
+            _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
             actor.State.AiEnabled = request.AiEnabled;
             // r46 / critic-r45-a R45A-03: the preview position resolver (street-grid Y/X
@@ -211,6 +228,24 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             {
                 actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
             }
+            if (request.Staged)
+            {
+                // Created now (all RNG rolls/health already happened in the original trigger-tick
+                // order) but dormant: no _Process visual sync, no bridge Tick, no snapshot, no
+                // shadow, no request record. ReleaseStagedActor makes it a normal board member.
+                actor.Visible = false;
+                actor.SetProcess(false);
+                _stagedActors[actor.Handle] = new StagedWaveActor
+                {
+                    Actor = actor,
+                    Request = request with { Staged = false },
+                    Events = stagedEvents ?? new List<ActorSceneEvent>(),
+                };
+                GD.Print($"LEVEL actor staged id={id} handle={actor.Handle} x={actor.State.X:F1} " +
+                         $"y={actor.State.Y:F1} row={request.Row} ai={request.AiEnabled} tick={_host.Tick}");
+                return new ActorSceneHandle((int)actor.Handle, id.ToString(), actor.State.X, actor.State.Y,
+                    request.Row, request.AiEnabled);
+            }
             _actors[actor.Handle] = actor;
             InvalidateActorLists();
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
@@ -227,9 +262,47 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         }
         catch (Exception exception)
         {
+            _stagingEventsSink = null;
             GD.PrintErr($"LEVEL actor spawn failed id={request.ActorId}: {exception}");
             return default;
         }
+    }
+
+    // IActorStagedSpawnBridge ---------------------------------------------
+    public int StagedActorCount => _stagedActors.Count;
+
+    public bool ReleaseStagedActor(int handle)
+    {
+        if (!_stagedActors.Remove(handle, out var staged))
+            return false;
+        var actor = staged.Actor;
+        if (_host == null || !GodotObject.IsInstanceValid(actor))
+            return false;
+        actor.Visible = true;
+        actor.SetProcess(true);
+        actor.State.AiEnabled = staged.Request.AiEnabled;
+        actor.SyncVisualFrame();
+        _actors[handle] = actor;
+        _requests.Add(staged.Request);
+        _activeCount = _actors.Count;
+        InvalidateActorLists();
+        foreach (var sceneEvent in staged.Events)
+            _host.Report(sceneEvent);
+        GD.Print($"LEVEL actor spawned id={actor.ActorId} handle={actor.Handle} x={actor.State.X:F1} " +
+                 $"y={actor.State.Y:F1} row={staged.Request.Row} ai={staged.Request.AiEnabled} preview={staged.Request.IsPreview} " +
+                 $"variant={actor.State.Variant} speed={actor.State.Speed:F4} anim={actor.State.WalkAnimation} released=1");
+        return true;
+    }
+
+    public int StagedZombieWaveHealth(int handle)
+    {
+        if (!_stagedActors.TryGetValue(handle, out var staged) || !GodotObject.IsInstanceValid(staged.Actor))
+            return 0;
+        var state = staged.Actor.State;
+        if (!state.IsZombie || !state.IsAlive || state.Definition.ExcludeFromWaveHealth)
+            return 0;
+        return ArmorHealth.WaveHealth(Math.Max(0, state.Health), Math.Max(0, state.HelmetHealth),
+            Math.Max(0, state.ShieldHealth));
     }
 
     public void SetAiEnabled(ActorSceneHandle handle, bool enabled)
@@ -395,6 +468,13 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (GodotObject.IsInstanceValid(actor))
                 actor.QueueFree();
         }
+        foreach (var staged in _stagedActors.Values)
+        {
+            if (GodotObject.IsInstanceValid(staged.Actor))
+                staged.Actor.QueueFree();
+        }
+        _stagedActors.Clear();
+        _stagingEventsSink = null;
         _actors.Clear();
         _pendingSummons.Clear();
         _dyingTicks.Clear();
@@ -933,7 +1013,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         var velocityX = -0.4f + (float)Rng.NextFloatRange(0.8);
         var groundY = y + 15f + Rng.NextBelow(20);
         _host?.SpawnProducedSun(value, x, y, velocityX, velocityY, groundY, SunCoinRules.PlantInitialScale);
-        _host?.Report(new ActorSceneEvent("sun", (int)source.Handle, value, $"{x:F1},{y:F1}"));
+        // r109 Big Sun: the physical SunToken is scaled by SpawnProducedSun above; the
+        // diagnostic scene event reports the same effective value (base value when OFF).
+        _host?.Report(new ActorSceneEvent("sun", (int)source.Handle, LevelRuntime.EffectiveSunValue(value),
+            $"{x:F1},{y:F1}"));
     }
 
     public void ChompRequest(ActorInstance source, ActorTarget target)
@@ -971,6 +1054,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void ReportActorEvent(in ActorEvent evt)
     {
+        if (_stagingEventsSink != null)
+        {
+            _stagingEventsSink.Add(new ActorSceneEvent(evt.Type.ToString(), (int)evt.ActorHandle, evt.A,
+                evt.ActorId.ToString()));
+            return;
+        }
         if (evt.Type == ActorEventType.MindControlled)
             _anyMindControlledZombie = true;
         if (_actors.TryGetValue(evt.ActorHandle, out var actor) && GodotObject.IsInstanceValid(actor))

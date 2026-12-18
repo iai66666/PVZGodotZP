@@ -324,6 +324,16 @@ public sealed partial class LevelRuntime : IActorSceneHost
     private int _waveIncomingCount;
     private bool _finalWaveAnnounced;
     private readonly Dictionary<int, List<int>> _waveZombieHandles = new();
+    // r109 same-wave stagger (see LevelRuntime.Waves.cs): followers already created by the bridge
+    // in the wave trigger tick and waiting for their ReleaseTick to become live board actors.
+    // Empty when the stagger is disabled (legacy snapshot replay / interval 0 / non-staging bridge).
+    private readonly List<PendingWaveSpawn> _pendingWaveSpawns = new();
+    private int _waveSpawnStaggerTicks;
+    private bool _legacyWaveSpawnTiming;
+    // -1 = not a snapshot replay (use Plan.Waves.SpawnStaggerTicks); >=0 = interval recorded
+    // by the replayed snapshot (applied when the replay reaches Battle/InitializeBattle).
+    private int _replayedWaveSpawnStaggerTicks = -1;
+    private readonly record struct PendingWaveSpawn(int Handle, int WaveIndex, int ReleaseTick, int OrderInWave);
     // r40: Board::PickRowForNewZombie (FUN_0040dc50) smooth 6-row array + mWaveRowGotLawnMowered.
     // Shared by every level; rebuilt in InitializeBattle (Board::Init: last=second=0, mowerWave=-100).
     private WaveRowPicker _rowPicker = null!;
@@ -467,6 +477,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public int PlantsPlaced => _plantsPlaced;
     public int WaveIndex => _waveIndex;
     public int WaveCount => Plan.Waves.WaveCount;
+    /// <summary>r109: 100Hz interval between same-wave followers becoming live (0 = legacy same-tick wave).</summary>
+    public int WaveSpawnStaggerTicks => _waveSpawnStaggerTicks;
+    /// <summary>r109: wave followers already created (RNG/health accounted) but not yet live on the board.</summary>
+    public int PendingWaveSpawnCount => _pendingWaveSpawns.Count;
     /// <summary>r41/B17: whole wave table composed at level init (original PickZombieWaves); each entry is one wave's zombie type-index list.</summary>
     public IReadOnlyList<IReadOnlyList<int>> WaveZombiePlan => _waveZombiePlan;
     public int WaveCountdown => _waveCountdown;

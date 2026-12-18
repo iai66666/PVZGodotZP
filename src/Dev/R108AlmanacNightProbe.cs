@@ -275,9 +275,12 @@ public partial class R108AlmanacNightProbe : Node2D
         {
             var body = clip.GetChildren().OfType<ReanimPlayer>().FirstOrDefault();
             var shadow = clip.GetChildren().OfType<Sprite2D>().FirstOrDefault(s => s.Name == "AlmanacShadow");
-            Check("Dancer source golden: scale .8, body (580,191) = pivot (21,16), shadow top-left (586.6,270.6) at .8",
-                body != null && NearV(clip.Position + body.Position, new Vector2(580f, 191f)) && NearV(body.Scale, new Vector2(0.8f, 0.8f)) &&
-                shadow != null && NearV(clip.Position + shadow.Position, new Vector2(586.6f, 270.6f)) && NearV(shadow.Scale, new Vector2(0.8f, 0.8f)),
+            // r109: the Dancer/Backup Dancer almanac preview is a product override to 1.0 (was the
+            // r108 source-mScaleZombie 0.8). Body back at mPos+(15,-8)=(574,167); shadow follows the
+            // 1.0 scale: top-left (578,267), centre stays mPos+(62,110)=(621,285).
+            Check("r109 Dancer preview golden: scale 1.0, body (574,167) = pivot (15,-8), shadow top-left (578,267) at 1.0",
+                body != null && NearV(clip.Position + body.Position, new Vector2(574f, 167f)) && NearV(body.Scale, new Vector2(1f, 1f)) &&
+                shadow != null && NearV(clip.Position + shadow.Position, new Vector2(578f, 267f)) && NearV(shadow.Scale, new Vector2(1f, 1f)),
                 $"body={clip.Position + body?.Position} scale={body?.Scale} shadow={clip.Position + shadow?.Position}");
         }
         overlay.ShowZombie(13); await Frames(2);

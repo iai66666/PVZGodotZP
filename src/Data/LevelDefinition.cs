@@ -242,6 +242,9 @@ public sealed class LevelChooserDefinition
 /// <summary>波次规则：显式脚本与点数预算二选一。</summary>
 public sealed class LevelWavesDefinition
 {
+    /// <summary>r109: default same-wave stagger interval (100Hz ticks; 20 = 0.2 s per follower).</summary>
+    public const int DefaultSpawnStaggerTicks = 20;
+
     /// <summary>script（显式脚本）/ points（点数预算）。</summary>
     [JsonRequired] public string Mode { get; set; } = "points";
 
@@ -262,6 +265,11 @@ public sealed class LevelWavesDefinition
 
     /// <summary>血量阈值提前推进规则（points 模式生效）。</summary>
     public LevelHealthAdvanceDefinition HealthAdvance { get; set; } = new();
+
+    /// <summary>r109 同一波内后续僵尸上板的错峰间隔（100Hz tick）。原版 1.0.0.1051 整波同 tick
+    /// 创建（RNG/血量仍按原版在该 tick 一次消耗），16:9 扩展视野会看到整批瞬间出现；本字段让
+    /// 后续僵尸以 Staged 方式预创建、每隔该 tick 释放上板。0 = 原版整波同 tick 上板。</summary>
+    public int SpawnStaggerTicks { get; set; } = DefaultSpawnStaggerTicks;
 }
 
 /// <summary>脚本模式的一波：倒计时 + 精确僵尸列表。</summary>

@@ -112,7 +112,14 @@ public class FootballDancerDeathR92Tests
         var ds10 = Assert.IsType<DamageStateDefinition>(z10.DamageStates);
         Assert.Equal("Zombie_outerarm_lower", ds10.ArmTrack);
         Assert.Equal(new[] { "Zombie_outerarm_lower", "Zombie_outerarm_hand" }, ds10.ArmHideTracks);
-        Assert.True(string.IsNullOrEmpty(ds10.ArmUpperImage)); // no Backup upper2 image exists in the EN bundle
+        // r109: the EN 1.0.0.1051 bundle has no Backup upper2 PNG; the data now opts into the
+        // derived 23x30 damaged upper arm (own green arm + bone/torn cuff from Jackson upper2),
+        // and the 1.0.0.1051 DropHead type-9 anim_earing hide is declared on this zombie only.
+        Assert.Equal("Zombie_Jackson_outerarm_upper", ds10.ArmUpperTrack);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_BACKUP_OUTERARM_UPPER2", ds10.ArmUpperImage);
+        Assert.Equal("reanim/Zombie_dancer_outerarm_upper2.png", ds10.ArmUpperImageFile);
+        Assert.Equal(new[] { "anim_head", "anim_hair", "anim_tongue" }, ds9.HeadHidePrefixes);
+        Assert.Equal(new[] { "anim_head", "anim_hair", "anim_tongue", "anim_earing" }, ds10.HeadHidePrefixes);
         Assert.Equal("reanim/Zombie_dancer_innerarm_hand.png", ds10.ArmParticle!.Image);
         Assert.Equal("particles/ZombieBackupDancerHead.png", ds10.HeadParticle!.Image);
         Assert.Equal(0.84f, ds10.HeadParticle.Scale, 3);
@@ -142,6 +149,33 @@ public class FootballDancerDeathR92Tests
         Assert.True(backup.HeadDropped && backup.Health == 89);
         Assert.True(ActorSimulation.ApplyDamage(backup, 89, DamageKind.Normal, host));
         Assert.True(backup.DeathStarted && backup.DeathAnimation == "anim_death" && backup.DeathAnimationTicks is >= 117 and <= 146);
+    }
+
+    [Fact]
+    public void R109_BackupDancer_HeadAccessoryAndDamagedArm_AreDataOnlyScoped()
+    {
+        // r109-dancer-art: only Z_10 (BACKUP_DANCER) gains anim_earing in its head-hide prefixes;
+        // no other zombie changes its head/arm damage configuration.
+        var prefixed = Catalog.Zombies.Where(z => z.DamageStates is not null && z.DamageStates.HeadHidePrefixes.Contains("anim_earing"))
+            .Select(z => z.Id).ToArray();
+        Assert.Equal(new[] { "Z_10" }, prefixed);
+        var upperFile = Catalog.Zombies.Where(z => z.DamageStates is not null &&
+            z.DamageStates.ArmUpperImageFile == "reanim/Zombie_dancer_outerarm_upper2.png").Select(z => z.Id).ToArray();
+        Assert.Equal(new[] { "Z_10" }, upperFile);
+        var ds10 = Catalog.Get("Z_10").DamageStates!;
+        Assert.Equal("Zombie_Jackson_outerarm_upper", ds10.ArmUpperTrack);
+        Assert.Equal(new[] { "anim_head", "anim_hair", "anim_tongue", "anim_earing" }, ds10.HeadHidePrefixes);
+        // The EN Zombie_dancer track list: prefixes hide the earring plus head/hair/jaw, and do not
+        // touch any body track (the headless zombie keeps its whole body animation).
+        var tracks = new[] { "anim_head1", "anim_head2", "anim_hair", "anim_earing", "Zombie_Jackson_body1", "Zombie_Jackson_colar", "Zombie_outerarm_lower" };
+        static bool PrefixMatch(string track, IEnumerable<string> prefixes) =>
+            prefixes.Any(p => track.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+        foreach (var t in tracks.Take(4)) Assert.True(PrefixMatch(t, ds10.HeadHidePrefixes), t);
+        foreach (var t in tracks.Skip(4)) Assert.False(PrefixMatch(t, ds10.HeadHidePrefixes), t);
+        // The backup arm upper image has the same 23x30 size as the authored Zombie_dancer arm
+        // upper, and the 1.0.0.1051 fixed head-hide list has no overlap with the arm tracks.
+        Assert.Equal(new[] { "Zombie_outerarm_lower", "Zombie_outerarm_hand" }, ds10.ArmHideTracks);
+        Assert.Equal("Zombie_outerarm_lower", ds10.ArmTrack);
     }
 
     [Fact]

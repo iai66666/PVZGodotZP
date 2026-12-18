@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using PVZGodotZP.Actors;
 
 namespace PVZGodotZP.Level;
@@ -131,4 +132,9 @@ public sealed class LevelMidlevelSnapshot
     /// the fly-to-bank flight. Older payloads omit this optional property and default to an empty
     /// list (normal chooser with no picks, Start disabled).</summary>
     public List<string> ChooserSelection { get; set; } = new();
+    /// <summary>r109: same-wave spawn stagger interval (100Hz ticks) the captured run used.
+    /// Missing/0 in every older payload = legacy same-tick whole-wave spawn (exact old replay).
+    /// Omitted from JSON when 0 so legacy recaptures stay byte-identical (golden behaviorHash).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int WaveSpawnStaggerTicks { get; set; }
 }

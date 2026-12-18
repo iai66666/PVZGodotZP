@@ -330,6 +330,76 @@
         "docs/DECISIONS.md"
       ],
       "tests": []
+    },
+    {
+      "id": "hotkeys_and_slowmo",
+      "group": "玩法模块",
+      "name": "战斗快捷键与时缓",
+      "status": "implemented",
+      "summary": "战斗中 1-9/0 选第1-10卡槽（同键再按取消，等价鼠标点卡包；暂停/模态忽略）、Q 铲子；默认 Tab 时缓切换（TimeScale 0.1↔1.0，渲染fps约60、TPS约1/10；暂停挂起恢复1.0，回游戏复0.1，战斗结束/重开重置）。更多设置“快捷键”原版按钮材质子页可逐项重绑、冲突交换、清空/重置、Esc取消等待；12项热键与设置持久化（默认 Key1..Key9,Key0,Q,Tab）。",
+      "evidence": [
+        "src/UI/Menus/MenuSettings.cs",
+        "src/UI/Menus/MoreSettingsPage.cs",
+        "src/Level/LevelScene.SettingsR109.cs",
+        "src/Level/LevelRuntime.SettingsR109.cs"
+      ],
+      "tests": [
+        "src/Dev/R109SettingsFeaturesProbe.cs"
+      ]
+    },
+    {
+      "id": "big_sun_mode",
+      "group": "玩法模块",
+      "name": "大阳光设置",
+      "status": "implemented",
+      "summary": "更多设置 checkbox，默认关；开启后所有阳光数值×2，唯一例外阳光菇15→25。覆盖起始、选卡显示、天空、全部植物producer、whack burst等统一经 SunValueRules；持久化且不新增HUD。",
+      "evidence": [
+        "src/Core/SunValueRules.cs",
+        "src/Level/LevelRuntime.SettingsR109.cs",
+        "src/Level/LevelScene.SettingsR109.cs",
+        "src/UI/Menus/MoreSettingsPage.cs",
+        "src/UI/Menus/MenuSettings.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/SunValueRulesR109Tests.cs",
+        "src/Dev/R109SettingsFeaturesProbe.cs"
+      ]
+    },
+    {
+      "id": "auto_collect",
+      "group": "玩法模块",
+      "name": "自动收集阳光与金币",
+      "status": "implemented",
+      "summary": "更多设置 checkbox，默认关；战斗中阳光和钱币一生成即进入原 Collected 飞行/到账状态（原 cue/动画/到账路径，无重复收取），不新增HUD；持久化。",
+      "evidence": [
+        "src/Level/LevelRuntime.SettingsR109.cs",
+        "src/Level/LevelScene.SettingsR109.cs",
+        "src/UI/Menus/MoreSettingsPage.cs",
+        "src/UI/Menus/MenuSettings.cs"
+      ],
+      "tests": [
+        "src/Dev/R109SettingsFeaturesProbe.cs"
+      ]
+    },
+    {
+      "id": "wave_stagger_spawning",
+      "group": "玩法模块",
+      "name": "同波僵尸错峰入场",
+      "status": "implemented",
+      "summary": "新关卡默认 waves.spawnStaggerTicks=20（数据可调，0=legacy整波同tick）：触发tick仍按原版顺序与RNG预生成整波全部请求/血量阈值，但首只立即上板，后续staged隐藏不Tick/不计数，按触发tick+序数×20逐只释放；下一波倒计时照常。旧快照无该字段保持legacy；runtime/存档字段升级且 golden 30保持。",
+      "evidence": [
+        "src/Level/LevelRuntime.Waves.cs",
+        "src/Level/LevelRuntime.cs",
+        "src/Level/LevelRuntime.Update.cs",
+        "src/Core/Level/LevelMidlevelSnapshot.cs",
+        "src/Core/Level/LevelMidlevelCodec.cs",
+        "src/Data/LevelDefinition.cs",
+        "src/Data/LevelInterpreter.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/WaveStaggerR109Tests.cs",
+        "src/Dev/R109WaveStaggerProbe.cs"
+      ]
     }
   ]
 }

@@ -319,9 +319,15 @@ public partial class R102WidescreenProbe
             menu.IsMoreSettingsOpen() && page != null && GodotObject.IsInstanceValid(page) &&
             Raw(menu, "_options") == null, $"open={menu.IsMoreSettingsOpen()}");
         if (page == null) return;
-        Check("more r106/r107: page is data-driven with rows widescreen16x9 then hdTextures",
-            page.SettingRowCount == 2 && page.FirstSettingRowId == "widescreen16x9" &&
-            page.LastSettingRowId == "hdTextures");
+        Check("more r106/r107/r109: page is data-driven with rows widescreen16x9, hdTextures, bigSun, autoCollect",
+            page.SettingRowCount == 4 && page.FirstSettingRowId == "widescreen16x9" &&
+            page.LastSettingRowId == "autoCollect" &&
+            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 162f, 46f, 45f) &&
+            MoreSettingsPage.HdTexturesCheckboxRect == new Rect2(471f, 212f, 46f, 45f) &&
+            MoreSettingsPage.BigSunCheckboxRect == new Rect2(471f, 262f, 46f, 45f) &&
+            MoreSettingsPage.AutoCollectCheckboxRect == new Rect2(471f, 312f, 46f, 45f) &&
+            MoreSettingsPage.HotkeysButtonRect == new Rect2(295f, 372f, 209f, 46f),
+            $"rows={page.SettingRowCount} last={page.LastSettingRowId}");
         Check("more r106 4:3: page draws original 800 Challenge_Background.jpg at 1:1 (not a wide-patch image)",
             page.BackgroundKind == "original_800" &&
             Raw(page, "_originalChallenge") is Texture2D origBg && origBg.GetSize() == new Vector2(800f, 600f) &&
@@ -356,8 +362,11 @@ public partial class R102WidescreenProbe
         page = menu.ActiveMoreSettings;
         Check("more r106 4:3: Options entry opens the page again after Back", page != null);
         if (page == null) return;
-        Check("more r106: checkbox/Back original rects unchanged (471,241,46,45 / 218,432,360,100)",
-            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 241f, 46f, 45f) &&
+        Check("more r106/r109: 4-row checkbox column (471,162/212/262/312,46,45) + Back slab unchanged (218,432,360,100)",
+            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 162f, 46f, 45f) &&
+            MoreSettingsPage.HdTexturesCheckboxRect == new Rect2(471f, 212f, 46f, 45f) &&
+            MoreSettingsPage.BigSunCheckboxRect == new Rect2(471f, 262f, 46f, 45f) &&
+            MoreSettingsPage.AutoCollectCheckboxRect == new Rect2(471f, 312f, 46f, 45f) &&
             MoreSettingsPage.BackButtonRect == new Rect2(218f, 432f, 360f, 100f));
 
         var rowCenter = MoreSettingsPage.WidescreenCheckboxRect.GetCenter();
@@ -384,7 +393,7 @@ public partial class R102WidescreenProbe
             !WidescreenArt.Describe().Contains("almanac", StringComparison.OrdinalIgnoreCase),
             WidescreenArt.Describe());
         Check("more r106 ON: heading/row stay in centered 800 content (same checkbox rect; root 133, page local 0)",
-            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 241f, 46f, 45f) &&
+            MoreSettingsPage.WidescreenCheckboxRect == new Rect2(471f, 162f, 46f, 45f) &&
             Near(menu.Position, new Vector2(133f, 0f)) && Near(page.Position, Vector2.Zero),
             $"row={MoreSettingsPage.WidescreenCheckboxRect} menuPos={menu.Position} pagePos={page.Position}");
         var skyAfterOn = menu.GetNodeOrNull<TextureRect>("Sky");

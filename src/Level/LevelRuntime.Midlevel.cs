@@ -81,6 +81,8 @@ public sealed partial class LevelRuntime
             ChooserSelection = Phase == LevelPhase.Chooser && chooserSelection != null
                 ? chooserSelection.ToList()
                 : new List<string>(),
+            // r109: record the same-wave stagger this run actually used (0 for a legacy replay).
+            WaveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : _waveSpawnStaggerTicks,
         };
         // r50: stamp the capture moment immediately before measuring real player progress.
         captured.FoleyCapturedUnixMsec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -105,6 +107,13 @@ public sealed partial class LevelRuntime
         }
         if (!ValidateSnapshot(snapshot, out error))
             return false;
+        // r109: the snapshot carries the same-wave stagger interval of the captured run. Every
+        // pre-r109 payload omits it (0) -> replay with the old all-at-once wave algorithm so old
+        // mid-level saves (and the frozen 30 save-replay goldens) stay bit-identical.
+        _legacyWaveSpawnTiming = snapshot.WaveSpawnStaggerTicks <= 0;
+        _replayedWaveSpawnStaggerTicks = snapshot.WaveSpawnStaggerTicks;
+        _waveSpawnStaggerTicks = _legacyWaveSpawnTiming ? 0 : snapshot.WaveSpawnStaggerTicks;
+        _pendingWaveSpawns.Clear();
         if (!string.Equals(snapshot.LevelId, Plan.Id, StringComparison.Ordinal))
         {
             error = $"resume level mismatch: payload={snapshot.LevelId} requested={Plan.Id}";

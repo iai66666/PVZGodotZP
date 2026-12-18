@@ -21,11 +21,45 @@ namespace PVZGodotZP.UI.Menus;
 /// </summary>
 public partial class MoreSettingsPage : Control
 {
-    public static readonly Rect2 WidescreenCheckboxRect = new(471f, 241f, 46f, 45f);
+    // r109: four checkbox rows now share the same column (50px pitch, 46x45 native checkbox
+    // size) leaving room for the original-stone Hotkeys entry above the unchanged Back slab.
+    public static readonly Rect2 WidescreenCheckboxRect = new(471f, 162f, 46f, 45f);
     /// <summary>r107: HD texture mode checkbox, second data-driven row below 16:9 (same checkbox size,
     /// 10px gap, well above the original Back slab at y=432).</summary>
-    public static readonly Rect2 HdTexturesCheckboxRect = new(471f, 296f, 46f, 45f);
+    public static readonly Rect2 HdTexturesCheckboxRect = new(471f, 212f, 46f, 45f);
+    /// <summary>r109 "Big Sun" checkbox (default OFF).</summary>
+    public static readonly Rect2 BigSunCheckboxRect = new(471f, 262f, 46f, 45f);
+    /// <summary>r109 "Auto Collect" checkbox (default OFF).</summary>
+    public static readonly Rect2 AutoCollectCheckboxRect = new(471f, 312f, 46f, 45f);
+    /// <summary>r109 original stone 3-slice button (209x46, same material as pause Options) that
+    /// opens the hotkey subpage.</summary>
+    public static readonly Rect2 HotkeysButtonRect = new(295f, 372f, 209f, 46f);
     public static readonly Rect2 BackButtonRect = new(218f, 432f, 360f, 100f);
+    /// <summary>r109 hotkey subpage: 12 original-stone rows (3 columns x 4 rows, 209x46 each).</summary>
+    public static readonly Rect2 HotkeyResetRect = new(182f, 356f, 209f, 46f);
+    public static readonly Rect2 HotkeyClearRect = new(409f, 356f, 209f, 46f);
+    public const int HotkeyColumns = 3;
+    public const float HotkeyColumnStep = 227f;
+    public const float HotkeyRowStep = 52f;
+    public const float HotkeyRowTop = 130f;
+    public const float HotkeyRowLeft = 68f;
+    public const float HotkeyRowWidth = 209f;
+    public const float HotkeyRowHeight = 46f;
+
+    private static readonly string[] s_hotkeyRowIds =
+    {
+        "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10",
+        "shovel", "slow",
+    };
+
+    public static Rect2 HotkeyRowRectAt(int index) =>
+        index < 0 || index >= MenuSettings.HotkeyActionCount
+            ? default
+            : new Rect2(HotkeyRowLeft + index % HotkeyColumns * HotkeyColumnStep,
+                HotkeyRowTop + index / HotkeyColumns * HotkeyRowStep, HotkeyRowWidth, HotkeyRowHeight);
+
+    public static string HotkeyRowIdAt(int index) =>
+        index >= 0 && index < s_hotkeyRowIds.Length ? s_hotkeyRowIds[index] : string.Empty;
     private static readonly Rect2 SurfaceRect = new(0f, 0f, 800f, 600f);
 
     private static readonly Color LabelColor = new(107f / 255f, 109f / 255f, 145f / 255f, 1f);
@@ -48,6 +82,17 @@ public partial class MoreSettingsPage : Control
     /// this after Back/Escape to know whether the main-menu asset layer must be rebuilt.</summary>
     public bool HdTexturesToggled { get; private set; }
     public Rect2 SurfaceLocalRect => SurfaceRect;
+
+    // r109 hotkey subpage state (same normal page Control, same original background, no drag).
+    public bool HotkeysPageOpen => _hotkeysPageOpen;
+    public bool HotkeyAwaitingKey => _waitingHotkeyRow >= 0;
+    public int HotkeyWaitingRow => _waitingHotkeyRow;
+    public int HotkeySelectedRow => _selectedHotkeyRow;
+    public int HotkeyRowCount => MenuSettings.HotkeyActionCount;
+    public string HotkeyRowId(int index) => HotkeyRowIdAt(index);
+    public Rect2 HotkeyRowRect(int index) => HotkeyRowRectAt(index);
+    public Key HotkeyRowCurrentKey(int index) => MenuSettings.GetHotkey(index);
+    public string HotkeyRowDisplayText(int index) => HotkeyDisplayText(index);
 
     /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
     /// original_800 or fallback_color. Read by the real-window probe.</summary>
@@ -78,6 +123,13 @@ public partial class MoreSettingsPage : Control
     private Texture2D? _originalBackground;
     private bool _closed;
     private bool _backDown;
+    private bool _hotkeysDown;
+    private bool _resetDown;
+    private bool _clearDown;
+    private bool _hotkeysPageOpen;
+    private int _waitingHotkeyRow = -1;
+    private int _selectedHotkeyRow = -1;
+    private SystemFont? _cjkFallback;
 
     private sealed class SettingRow
     {
@@ -110,6 +162,19 @@ public partial class MoreSettingsPage : Control
         _backFontEn = Assets.Font("DwarvenTodcraft36GreenInset");
         _backFontHoverEn = Assets.Font("DwarvenTodcraft36BrightGreenInset") ?? _backFontEn;
         _backFontCn = chinese ? Localization?.BigFont ?? Localization?.Font : null;
+        // r109: the original CN bitmap atlas has no glyphs for 快-捷-键 / 缓 / 默 etc.
+        // Covered text always uses the original bitmap faces; only a missing code point is
+        // drawn by this bold system fallback so the new labels stay readable.
+        _cjkFallback = new SystemFont
+        {
+            FontNames = new[]
+            {
+                "Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "Noto Sans CJK SC",
+                "Source Han Sans SC", "PingFang SC", "WenQuanYi Micro Hei", "Arial Unicode MS",
+            },
+            FontWeight = 600,
+            AllowSystemFallback = true,
+        };
 
         _checkboxOff = Assets.Texture("options_checkbox0.png") ?? Assets.Texture("options_checkbox_off.png");
         _checkboxOn = Assets.Texture("options_checkbox1.png") ?? Assets.Texture("options_checkbox_on.png");
@@ -143,11 +208,31 @@ public partial class MoreSettingsPage : Control
             Read = () => MenuSettings.HdTextures,
             Toggle = ToggleHdTextures,
         });
+        _rows.Add(new SettingRow
+        {
+            Id = "bigSun",
+            Rect = BigSunCheckboxRect,
+            LabelKey = "OPTIONS_BIG_SUN",
+            LabelFallback = chinese ? "大阳光" : "Big Sun",
+            Read = () => MenuSettings.BigSun,
+            Toggle = ToggleBigSun,
+        });
+        _rows.Add(new SettingRow
+        {
+            Id = "autoCollect",
+            Rect = AutoCollectCheckboxRect,
+            LabelKey = "OPTIONS_AUTO_COLLECT",
+            LabelFallback = chinese ? "自动收集" : "Auto Collect",
+            Read = () => MenuSettings.AutoCollect,
+            Toggle = ToggleAutoCollect,
+        });
 
         var viewport = GetViewport();
         if (viewport != null)
             viewport.SizeChanged += OnViewportSizeChanged;
-        GD.Print($"MORE SETTINGS open rows={_rows.Count} background={BackgroundKind} hd={HdTexturePack.Describe()} {WidescreenLayout.DescribeState()} " +
+        GD.Print($"MORE SETTINGS open rows={_rows.Count} bigSun={MenuSettings.BigSun} autoCollect={MenuSettings.AutoCollect} " +
+                 $"cjkFallback={(chinese ? _cjkFallback.HasChar('键') + "/" + _cjkFallback.HasChar('捷') : "na")} " +
+                 $"background={BackgroundKind} hd={HdTexturePack.Describe()} {WidescreenLayout.DescribeState()} " +
                  $"fourThreeBackground={(GodotObject.IsInstanceValid(_originalBackground) ? _originalBackground!.GetWidth() + "x" + _originalBackground!.GetHeight() : "missing")}");
         QueueRedraw();
     }
@@ -196,6 +281,32 @@ public partial class MoreSettingsPage : Control
         GD.Print($"MORE SETTINGS hdTextures toggled: {MenuSettings.HdTextures} {HdTexturePack.Describe()} " +
                  $"refresh=[{refresh}] (live textures updated in place; main menu still rebuilds on Back)");
         QueueRedraw();
+    }
+
+    /// <summary>r109 "Big Sun": persisted immediately; future sun values read it live.</summary>
+    private void ToggleBigSun()
+    {
+        MenuSettings.BigSun = !MenuSettings.BigSun;
+        SaveSettingsQuiet("bigSun");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS bigSun toggled: {MenuSettings.BigSun} cfg={(MenuSettings.BigSun ? "big_sun=true" : "big_sun=false")}");
+        QueueRedraw();
+    }
+
+    /// <summary>r109 "Auto Collect": persisted immediately; future sun/coin spawns read it live.</summary>
+    private void ToggleAutoCollect()
+    {
+        MenuSettings.AutoCollect = !MenuSettings.AutoCollect;
+        SaveSettingsQuiet("autoCollect");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS autoCollect toggled: {MenuSettings.AutoCollect} cfg={(MenuSettings.AutoCollect ? "auto_collect=true" : "auto_collect=false")}");
+        QueueRedraw();
+    }
+
+    private static void SaveSettingsQuiet(string context)
+    {
+        try { MenuSettings.Save(); }
+        catch (Exception exception) { GD.PushWarning($"MORE SETTINGS {context} save failed: {exception.Message}"); }
     }
 
     /// <summary>Re-read the handful of textures this page draws through a fresh MenuAssets so the
@@ -287,6 +398,11 @@ public partial class MoreSettingsPage : Control
     public override void _Draw()
     {
         DrawPageBackground();
+        if (_hotkeysPageOpen)
+        {
+            DrawHotkeysPage();
+            return;
+        }
 
         var title = L("MORE_SETTINGS", "More Settings");
         DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
@@ -317,7 +433,191 @@ public partial class MoreSettingsPage : Control
                     row.Read() ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
         }
 
+        DrawHotkeysEntryButton();
         DrawBackButton();
+    }
+
+    // ---------------------------------------------------------------------
+    // r109 hotkey settings subpage (same normal page, same original background/9-slice).
+    // ---------------------------------------------------------------------
+    private string HotkeyLabel(int index)
+    {
+        var chinese = Localization?.IsChinese == true;
+        if (index < 0 || index >= MenuSettings.HotkeyActionCount)
+            return string.Empty;
+        if (index < MenuSettings.HotkeySlotCount)
+            return chinese ? $"植物槽 {index + 1}" : $"Seed Slot {index + 1}";
+        if (index == MenuSettings.HotkeyShovelIndex)
+            return chinese ? "铲子" : "Shovel";
+        return chinese ? "慢速" : "Slow";
+    }
+
+    /// <summary>Display name of a bound key code (uppercase ASCII: TAB, Q, 1, SPACE, ...).</summary>
+    public static string HotkeyKeyName(Key key)
+    {
+        if (key == Key.None)
+            return "NONE";
+        var name = OS.GetKeycodeString(key);
+        if (string.IsNullOrWhiteSpace(name))
+            name = key.ToString();
+        return name.Trim().ToUpperInvariant();
+    }
+
+    private string HotkeyDisplayText(int index)
+    {
+        var label = HotkeyLabel(index);
+        if (index == _waitingHotkeyRow)
+            return label + ": ...";
+        var key = MenuSettings.GetHotkey(index);
+        var keyName = key == Key.None
+            ? (Localization?.IsChinese == true ? "无" : "None")
+            : HotkeyKeyName(key);
+        return label + ": " + keyName;
+    }
+
+    private Texture2D? ResolveStoneTexture(string name) => Assets.Texture("images/" + name) ?? Assets.Texture(name);
+
+    private void DrawStoneButton(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover, bool chinese)
+    {
+        if (!chinese)
+        {
+            StoneButtonArt.Draw(canvas, rect, label, down, hover, false, ResolveStoneTexture, Assets.Font, CnGreen, CnGreenHover);
+            return;
+        }
+        // Same original button slices + CN caption layout as StoneButtonArt.Draw; the caption
+        // path also covers the handful of CJK code points missing from the old bitmap atlas.
+        StoneButtonArt.Draw(canvas, rect, string.Empty, down, hover, true, ResolveStoneTexture, Assets.Font, CnGreen, CnGreenHover);
+        var font = Assets.Font("cn19") ?? _labelFont;
+        if (font == null)
+            return;
+        var textWidth = MixedCnWidth(font, label);
+        var penX = rect.Position.X + (rect.Size.X - textWidth) * 0.5f + 1f + (down ? 1f : 0f);
+        var cellTop = rect.Position.Y + 9f + (down ? 1f : 0f);
+        var fill = hover || down ? CnGreenHover : CnGreen;
+        DrawMixedCnLine(canvas, font, label, penX, cellTop, fill, -2f, -1f);
+    }
+
+    private void DrawHotkeysEntryButton()
+    {
+        var mouse = GetLocalMousePosition();
+        var hover = HotkeysButtonRect.HasPoint(mouse);
+        var chinese = Localization?.IsChinese == true;
+        var label = chinese ? "快捷键" : "Hotkeys";
+        DrawStoneButton(this, HotkeysButtonRect, label, _hotkeysDown && hover, hover, chinese);
+    }
+
+    private void DrawHotkeysPage()
+    {
+        var chinese = Localization?.IsChinese == true;
+        var title = chinese ? "快捷键" : "Hotkeys";
+        if (chinese && _titleFont != null)
+        {
+            if (_titleFont.Covers(title))
+            {
+                DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
+            }
+            else
+            {
+                var width = MixedCnWidth(_titleFont, title);
+                DrawMixedCnLine(this, _titleFont, title, 400f - width * 0.5f, 60f - _titleFont.Base, TitleGrey);
+            }
+        }
+        else
+        {
+            DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
+        }
+        DrawHotkeyHint(chinese);
+        var mouse = GetLocalMousePosition();
+        for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+        {
+            var rect = HotkeyRowRectAt(i);
+            var hover = rect.HasPoint(mouse);
+            var selected = i == _selectedHotkeyRow;
+            var waiting = i == _waitingHotkeyRow;
+            DrawStoneButton(this, rect, HotkeyDisplayText(i), down: waiting, hover: hover || selected, chinese: chinese);
+        }
+        DrawStoneButton(this, HotkeyResetRect, chinese ? "重置" : "Reset",
+            _resetDown && HotkeyResetRect.HasPoint(mouse), HotkeyResetRect.HasPoint(mouse), chinese);
+        DrawStoneButton(this, HotkeyClearRect, chinese ? "清空" : "Clear",
+            _clearDown && HotkeyClearRect.HasPoint(mouse), HotkeyClearRect.HasPoint(mouse), chinese);
+        DrawBackButton();
+    }
+
+    private void DrawHotkeyHint(bool chinese)
+    {
+        if (chinese && _labelFont != null)
+        {
+            var text = _waitingHotkeyRow >= 0
+                ? "正在等待新的按键...  Esc 取消"
+                : "点击项目，再按新的按键；Esc 取消，冲突互换。";
+            var width = MixedCnWidth(_labelFont, text);
+            var color = _waitingHotkeyRow >= 0 ? new Color(0.62f, 0.25f, 0.08f, 1f) : LabelColor;
+            DrawMixedCnLine(this, _labelFont, text, 400f - width * 0.5f, 100f, color, 1f, 1f);
+        }
+        else if (!chinese && _labelFont != null)
+        {
+            var text = _waitingHotkeyRow >= 0
+                ? "Waiting for a key...  Esc cancels"
+                : "Click an item, then press a new key. Esc cancels; conflicts swap.";
+            DrawBaselineCentered(this, _labelFont, text, 400f, 114f, 1f, LabelColor);
+        }
+    }
+
+    // --- mixed original-bitmap / missing-glyph fallback caption helpers -----------------
+    private float MixedCnWidth(MenuFont font, string text)
+    {
+        var width = 0f;
+        var fontSize = font.Base + 2;
+        foreach (var character in text)
+        {
+            var one = character.ToString();
+            if (font.Covers(one))
+            {
+                width += Math.Max(1f, font.Measure(one, 1f) - 1f);
+            }
+            else if (_cjkFallback != null)
+            {
+                width += _cjkFallback.GetStringSize(one, HorizontalAlignment.Left, -1, fontSize).X;
+            }
+        }
+        return width;
+    }
+
+    private float MixedCnPass(CanvasItem canvas, MenuFont font, string text, float penX, float cellTop, Color color)
+    {
+        var pen = penX;
+        var fontSize = font.Base + 2;
+        foreach (var character in text)
+        {
+            var one = character.ToString();
+            if (character is ' ' or '\t' or '\n' or '\r')
+            {
+                pen += Math.Max(1f, font.Measure(one, 1f) - 1f);
+                continue;
+            }
+            if (font.Covers(one))
+            {
+                var bounds = font.InkBounds(one, 1f);
+                font.Draw(canvas, one, new Vector2(pen + bounds.Left, cellTop), 1f, color);
+                pen += Math.Max(1f, font.Measure(one, 1f) - 1f);
+            }
+            else if (_cjkFallback != null)
+            {
+                var width = _cjkFallback.GetStringSize(one, HorizontalAlignment.Left, -1, fontSize).X;
+                canvas.DrawString(_cjkFallback, new Vector2(pen, cellTop + fontSize * 0.88f), one,
+                    HorizontalAlignment.Left, -1, fontSize, color);
+                pen += MathF.Max(1f, width);
+            }
+        }
+        return pen - penX;
+    }
+
+    private void DrawMixedCnLine(CanvasItem canvas, MenuFont font, string text, float penX, float cellTop,
+        Color fill, float shadowDx = 0f, float shadowDy = 0f)
+    {
+        if (shadowDx != 0f || shadowDy != 0f)
+            MixedCnPass(canvas, font, text, penX + shadowDx, cellTop + shadowDy, Colors.Black);
+        MixedCnPass(canvas, font, text, penX, cellTop, fill);
     }
 
     private void DrawPageBackground()
@@ -385,14 +685,21 @@ public partial class MoreSettingsPage : Control
     {
         if (_closed)
             return;
-        if (@event is InputEventMouseMotion motion)
+        if (@event is InputEventMouseMotion)
         {
             // r106: normal page, no DialogDrag. Motion only refreshes hover feedback.
             QueueRedraw();
             AcceptEvent();
             return;
         }
-        if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
+        if (@event is not InputEventMouseButton mouse)
+            return;
+        if (_hotkeysPageOpen)
+        {
+            HandleHotkeysMouse(mouse);
+            return;
+        }
+        if (mouse.ButtonIndex != MouseButton.Left)
             return;
         if (mouse.Pressed)
         {
@@ -405,15 +712,35 @@ public partial class MoreSettingsPage : Control
                 AcceptEvent();
                 return;
             }
+            if (HotkeysButtonRect.HasPoint(position))
+            {
+                _hotkeysDown = true;
+                _backDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
             if (BackButtonRect.HasPoint(position))
             {
                 _backDown = true;
+                _hotkeysDown = false;
                 QueueRedraw();
                 AcceptEvent();
                 return;
             }
             // Blank/title/paper presses do NOT start any drag in r106 (normal page).
             _backDown = false;
+            _hotkeysDown = false;
+            AcceptEvent();
+            return;
+        }
+        if (_hotkeysDown)
+        {
+            _hotkeysDown = false;
+            var inside = HotkeysButtonRect.HasPoint(mouse.Position);
+            QueueRedraw();
+            if (inside)
+                OpenHotkeysPage();
             AcceptEvent();
             return;
         }
@@ -426,6 +753,218 @@ public partial class MoreSettingsPage : Control
                 ClosePage();
             AcceptEvent();
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // r109 hotkey subpage mouse handling: row click starts capture, original-stone
+    // Reset/Clear buttons, right-click clears one row, Back returns to the main settings page.
+    // ---------------------------------------------------------------------
+    private void HandleHotkeysMouse(InputEventMouseButton mouse)
+    {
+        var position = mouse.Position;
+        if (mouse.ButtonIndex == MouseButton.Right)
+        {
+            if (!mouse.Pressed)
+                return;
+            for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            {
+                if (!HotkeyRowRectAt(i).HasPoint(position))
+                    continue;
+                ClearHotkeyAt(i, "right-click");
+                AcceptEvent();
+                return;
+            }
+            return;
+        }
+        if (mouse.ButtonIndex != MouseButton.Left)
+            return;
+        if (mouse.Pressed)
+        {
+            for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            {
+                if (!HotkeyRowRectAt(i).HasPoint(position))
+                    continue;
+                BeginHotkeyCapture(i);
+                AcceptEvent();
+                return;
+            }
+            if (HotkeyResetRect.HasPoint(position))
+            {
+                _resetDown = true;
+                _clearDown = false;
+                _backDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (HotkeyClearRect.HasPoint(position))
+            {
+                _clearDown = true;
+                _resetDown = false;
+                _backDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (BackButtonRect.HasPoint(position))
+            {
+                _backDown = true;
+                _resetDown = false;
+                _clearDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            _resetDown = false;
+            _clearDown = false;
+            _backDown = false;
+            AcceptEvent();
+            return;
+        }
+
+        var reset = _resetDown;
+        var clear = _clearDown;
+        var back = _backDown;
+        _resetDown = false;
+        _clearDown = false;
+        _backDown = false;
+        if (!reset && !clear && !back)
+            return;
+        var insideReset = reset && HotkeyResetRect.HasPoint(position);
+        var insideClear = clear && HotkeyClearRect.HasPoint(position);
+        var insideBack = back && BackButtonRect.HasPoint(position);
+        QueueRedraw();
+        if (insideReset)
+            ResetHotkeysFromInput();
+        else if (insideClear)
+            ClearSelectedHotkeyFromInput();
+        else if (insideBack)
+            LeaveHotkeysPage();
+        AcceptEvent();
+    }
+
+    private void OpenHotkeysPage()
+    {
+        if (_hotkeysPageOpen)
+            return;
+        _hotkeysPageOpen = true;
+        _waitingHotkeyRow = -1;
+        _selectedHotkeyRow = -1;
+        _backDown = false;
+        _resetDown = false;
+        _clearDown = false;
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkeys open rows={MenuSettings.HotkeyActionCount} keys=[{HotkeyListSummary()}]");
+        QueueRedraw();
+    }
+
+    private void LeaveHotkeysPage()
+    {
+        if (!_hotkeysPageOpen)
+            return;
+        _hotkeysPageOpen = false;
+        _waitingHotkeyRow = -1;
+        _resetDown = false;
+        _clearDown = false;
+        _backDown = false;
+        MenuAudio.PlayClick();
+        GD.Print("MORE SETTINGS hotkeys back -> main");
+        QueueRedraw();
+    }
+
+    private void BeginHotkeyCapture(int index)
+    {
+        _selectedHotkeyRow = index;
+        _waitingHotkeyRow = index;
+        _resetDown = false;
+        _clearDown = false;
+        _backDown = false;
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkey waiting row={s_hotkeyRowIds[index]} current={MenuSettings.GetHotkey(index)}");
+        QueueRedraw();
+    }
+
+    private void CommitHotkeyBinding(Key newKey)
+    {
+        var action = _waitingHotkeyRow;
+        if (action < 0 || action >= MenuSettings.HotkeyActionCount)
+            return;
+        _waitingHotkeyRow = -1;
+        var oldKey = MenuSettings.GetHotkey(action);
+        if (newKey == oldKey)
+        {
+            GD.Print($"MORE SETTINGS hotkey unchanged row={s_hotkeyRowIds[action]} key={newKey}");
+            QueueRedraw();
+            return;
+        }
+        var conflict = MenuSettings.BindHotkey(action, newKey);
+        SaveSettingsQuiet("hotkey");
+        MenuAudio.PlayClick();
+        var swapped = conflict >= 0 ? s_hotkeyRowIds[conflict] : "none";
+        GD.Print($"MORE SETTINGS hotkey bound row={s_hotkeyRowIds[action]} old={oldKey} new={newKey} " +
+                 $"conflict={swapped} swap={conflict >= 0} keys=[{HotkeyListSummary()}]");
+        QueueRedraw();
+    }
+
+    private void CancelHotkeyCapture(string reason)
+    {
+        if (_waitingHotkeyRow < 0)
+            return;
+        var row = _waitingHotkeyRow;
+        _waitingHotkeyRow = -1;
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkey cancel row={s_hotkeyRowIds[row]} reason={reason}");
+        QueueRedraw();
+    }
+
+    private void ResetHotkeysFromInput()
+    {
+        MenuSettings.ResetHotkeysToDefaults();
+        SaveSettingsQuiet("hotkey-reset");
+        _waitingHotkeyRow = -1;
+        _selectedHotkeyRow = -1;
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkey reset defaults keys=[{HotkeyListSummary()}]");
+        QueueRedraw();
+    }
+
+    private void ClearSelectedHotkeyFromInput()
+    {
+        var action = _waitingHotkeyRow >= 0 ? _waitingHotkeyRow : _selectedHotkeyRow;
+        if (action < 0)
+        {
+            GD.Print("MORE SETTINGS hotkey clear ignored: no selected row");
+            return;
+        }
+        _waitingHotkeyRow = -1;
+        _selectedHotkeyRow = action;
+        MenuSettings.ClearHotkey(action);
+        SaveSettingsQuiet("hotkey-clear");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkey cleared row={s_hotkeyRowIds[action]} keys=[{HotkeyListSummary()}]");
+        QueueRedraw();
+    }
+
+    private void ClearHotkeyAt(int index, string source)
+    {
+        if (index < 0 || index >= MenuSettings.HotkeyActionCount)
+            return;
+        if (_waitingHotkeyRow == index)
+            _waitingHotkeyRow = -1;
+        _selectedHotkeyRow = index;
+        MenuSettings.ClearHotkey(index);
+        SaveSettingsQuiet("hotkey-clear");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS hotkey cleared row={s_hotkeyRowIds[index]} source={source} keys=[{HotkeyListSummary()}]");
+        QueueRedraw();
+    }
+
+    private static string HotkeyListSummary()
+    {
+        var parts = new List<string>(MenuSettings.HotkeyActionCount);
+        for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            parts.Add(s_hotkeyRowIds[i] + "=" + HotkeyKeyName(MenuSettings.GetHotkey(i)));
+        return string.Join(",", parts);
     }
 
     private void ClosePage()
@@ -446,9 +985,30 @@ public partial class MoreSettingsPage : Control
             return;
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_hotkeysPageOpen && _waitingHotkeyRow >= 0)
+        {
+            if (key.Keycode == Key.Escape)
+            {
+                CancelHotkeyCapture("escape");
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            var pressed = key.Keycode != Key.None ? key.Keycode : key.PhysicalKeycode;
+            if (pressed != Key.None)
+            {
+                // "Press any key": commit the rebind (conflicts swap) and consume the event so
+                // the key cannot leak into the level/menu underneath the settings page.
+                CommitHotkeyBinding(pressed);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+        }
         if (key.Keycode == Key.Escape)
         {
-            ClosePage();
+            if (_hotkeysPageOpen)
+                LeaveHotkeysPage();
+            else
+                ClosePage();
             GetViewport().SetInputAsHandled();
         }
     }

@@ -2430,6 +2430,7 @@ public partial class LevelScene : Control
         _frames++;
         SyncHudCollectTargets();
         AdvanceRuntime(delta);
+        TickSlowModePhaseGuard();
         DrainAlmanacDefeats();
         UpdateChooserClock(delta);
         if (!_selfTest && !_outcomeResumeCleared &&
@@ -3256,6 +3257,14 @@ public partial class LevelScene : Control
     {
         if (slot < 0 || slot >= _runtime.BattleCards.Count)
             return;
+        // r109: a keyboard press must be the same as a mouse click on that seed packet.
+        // Board::MouseDown with a plant already in the cursor never calls SeedPacket::MouseDown:
+        // clicking ANY existing card (the same slot or a different one) drops the held cursor.
+        if (_runtime.SelectedCard >= 0)
+        {
+            _runtime.CancelBattleSelection();
+            return;
+        }
         if (_runtime.ShovelSelected)
         {
             // 光标有工具时 Board::MouseDown 不会进 SeedPacket::MouseDown：先按空点落铲并清光标。
@@ -3332,6 +3341,15 @@ public partial class LevelScene : Control
             }
             return;
         }
+        // r109: rebindable battle hotkeys (seed slots 1..10, shovel, slow motion). They are
+        // evaluated before the original key switch so a user-rebound key such as Space can
+        // own its action; Esc is never bindable (it is the settings cancel key).
+        if (_runtime.Phase == LevelPhase.Battle && key.Keycode != Key.Escape &&
+            HandleBattleHotkey(key.Keycode))
+        {
+            AcceptEvent();
+            return;
+        }
         switch (key.Keycode)
         {
             case Key.Escape:
@@ -3367,19 +3385,6 @@ public partial class LevelScene : Control
                     return;
                 }
                 break;
-            case Key.Key1:
-            case Key.Key2:
-            case Key.Key3:
-            case Key.Key4:
-            case Key.Key5:
-            {
-                if (_runtime.Phase == LevelPhase.Battle)
-                {
-                    SelectBattleCardFromInput((int)key.Keycode - (int)Key.Key1);
-                    AcceptEvent();
-                }
-                break;
-            }
             case Key.Space:
             case Key.Enter:
                 if (_runtime.Phase == LevelPhase.Battle)
@@ -4771,6 +4776,12 @@ public partial class LevelScene : Control
             return;
         _paused = paused;
         _pauseDialog = paused && dialog;
+        // r109 slow motion: the pause menu/dialog must run at normal time; suspend the slow
+        // scale while paused and restore it on resume when slow mode is still on.
+        if (paused)
+            SuspendSlowTimeScaleForPause();
+        else
+            ResumeSlowTimeScaleAfterPause();
         // r87-dialogs: every new pause menu / GAME PAUSED dialog starts at its default
         // centered position and previous offsets never accumulate into the next open.
         ResetPauseMenuDrags();
@@ -4927,6 +4938,8 @@ public partial class LevelScene : Control
 
     private void RestartLevel()
     {
+        // r109: a restart always resets slow motion / Engine.TimeScale.
+        ResetSlowModeForExit("restart");
         // Source RESTART_LEVEL: StopAllMusic + CancelPausedFoley, then restart the
         // same level/game mode. A restart discards the mid-level resume of this level.
         _resumePrompt = false;
@@ -5081,6 +5094,7 @@ public partial class LevelScene : Control
 
     public override void _ExitTree()
     {
+        ResetSlowModeForExit("exit-tree");
         if (_treePaused)
             GetTree().Paused = false;
         _treePaused = false;
@@ -5672,7 +5686,7 @@ public partial class LevelScene : Control
 
             if (_fontSun != null)
             {
-                var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : _plan.StartingSun;
+                var sun = _runtime.Phase == LevelPhase.Battle ? _runtime.Sun : LevelRuntime.EffectiveSunValue(_plan.StartingSun);
                 // Board::SeedBank::Draw shows std::max(mSunMoney,0); spending pending sun can
                 // briefly drive the bank negative while that collected sun is still in flight.
                 var sunText = Math.Max(sun, 0).ToString(CultureInfo.InvariantCulture);

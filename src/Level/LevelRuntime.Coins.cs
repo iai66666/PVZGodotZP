@@ -297,12 +297,13 @@ public sealed partial class LevelRuntime
             // Whack-a-zombie window: AddCoin(posX-20/40/60, posY, COIN_SUN, COIN_MOTION_COIN).
             // Suns use the existing sun bank/flight; each CoinInitialize consumes three draws.
             Audio.PlayCue("spawn_sun");
+            var burstValue = EffectiveSunValue(CoinRules.SunBurstValue);
             for (var i = 1; i <= CoinRules.SunBurstCount; i++)
                 SpawnWhackSunCoinMotion(posX - 20f * i, posY);
             _coinDropSunBurstCount++;
             _whackLootDropCount++;
             GD.Print($"LEVEL coin loot SUNBURST hit={dropHit} v={dropFactor} sun={_battleSun} " +
-                     $"pos=({posX:F1},{posY:F1}) x3 value=25 roll=#{_coinDropRollCount}");
+                     $"pos=({posX:F1},{posY:F1}) x3 value={burstValue} roll=#{_coinDropRollCount}");
             return;
         }
 
@@ -406,16 +407,19 @@ public sealed partial class LevelRuntime
             ? CoinRules.ExtendedDisappearTicks
             : CoinRules.DefaultDisappearTicks;
         var id = _nextCoinId++;
-        _coins.Add(new CoinToken(
+        var coin = new CoinToken(
             id, kind, CoinRules.GetCoinValue(kind), posX, posY, velocityX, velocityY, groundY,
             Age: 0, DisappearCounter: 0, HitGround: false, Collected: false,
             FromPresent: motion == CoinSpawnMotion.FromPresent, Scale: 1f, FadeTicks: 0,
             DisappearTicks: disappear, HasBouncyArrow: arrow, AnimPhase: animPhase,
-            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder()));
+            AnimRateFps: animRateFps, DrawOrder: NextCoinDrawOrder());
         // Coin::PlayLaunchSound: FOLEY_CHIME for diamond. Only the audible sample is available in
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
         if (kind == CoinKind.Diamond && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
             Audio.PlaySfx("chime.ogg", -4f);
+        // r109 Auto Collect: start the original Coin::Collect flight right at creation. The
+        // launch sound above stays first; scoring still happens only when the flight arrives.
+        _coins.Add(AutoCollectCoinIfEnabled(coin));
         return id;
     }
 
@@ -431,11 +435,13 @@ public sealed partial class LevelRuntime
         var groundTop = Math.Clamp(topLeftY + CoinRules.GroundOffset +
                                     _rng.NextBelow(CoinRules.GroundRandomRange),
             (float)CoinRules.GroundClampMin, (float)CoinRules.GroundClampMax);
-        _suns.Add(new SunToken(
+        var value = EffectiveSunValue(CoinRules.SunBurstValue);
+        var sun = new SunToken(
             _nextSunId++, topLeftX + SunCoinRules.SunCenterOffset, topLeftY + SunCoinRules.SunCenterOffset,
-            groundTop + SunCoinRules.SunCenterOffset, velocityY, CoinRules.SunBurstValue, Age: 0,
-            Falling: false, Collected: false, VelocityX: velocityX, Scale: 1f, FromPlant: false,
-            Grounded: false, FadeTicks: 0, FromCoinMotion: true, DrawOrder: NextCoinDrawOrder()));
+            groundTop + SunCoinRules.SunCenterOffset, velocityY, value, Age: 0,
+            Falling: false, Collected: false, VelocityX: velocityX, Scale: SunCoinRules.SunScaleForValue(value),
+            FromPlant: false, Grounded: false, FadeTicks: 0, FromCoinMotion: true, DrawOrder: NextCoinDrawOrder());
+        _suns.Add(AutoCollectSunIfEnabled(sun));
     }
 
     /// <summary>Coin::MouseHitTest (money): [mPosX, mPosX+60) x [mPosY, mPosY+60), plus the

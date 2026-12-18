@@ -118,6 +118,8 @@ public sealed class LevelWaveSchedule
     public double HealthMaxFraction { get; init; } = 0.65;
     public int HealthFloorCountdown { get; init; } = 200;
     public int HealthMinElapsedTicks { get; init; } = 400;
+    /// <summary>r109 same-wave follower release interval (100Hz ticks); 0 = legacy same-tick wave.</summary>
+    public int SpawnStaggerTicks { get; init; } = LevelWavesDefinition.DefaultSpawnStaggerTicks;
 
     public bool IsScript => Mode == WaveMode.Script;
 
@@ -679,6 +681,7 @@ public static class LevelInterpreter
                 HealthMaxFraction = health.MaxFraction,
                 HealthFloorCountdown = health.FloorCountdown,
                 HealthMinElapsedTicks = health.MinElapsedTicks,
+                SpawnStaggerTicks = Math.Max(0, waves.SpawnStaggerTicks),
             };
         }
 
@@ -785,6 +788,7 @@ public static class LevelInterpreter
                 HealthMaxFraction = health.MaxFraction,
                 HealthFloorCountdown = health.FloorCountdown,
                 HealthMinElapsedTicks = health.MinElapsedTicks,
+                SpawnStaggerTicks = Math.Max(0, waves.SpawnStaggerTicks),
             };
         }
 

@@ -2343,7 +2343,7 @@
    "thumbDy": 15.0,
    "liveDx": 0.0,
    "liveDy": 0.0,
-   "liveScale": 0.8,
+   "liveScale": 1.0,
    "ground": "day",
    "descriptionY": 377.0,
    "liveShadow": true,
@@ -2352,8 +2352,8 @@
    "liveShadowGeometry": {
     "offsetX": 19.0,
     "offsetY": 92.0,
-    "scaleX": 0.8,
-    "scaleY": 0.8
+    "scaleX": 1.0,
+    "scaleY": 1.0
    },
    "liveAnim": "anim_armraise",
    "cacheAdjustX": 0.0,
@@ -2380,7 +2380,7 @@
    "thumbDy": 20.0,
    "liveDx": 0.0,
    "liveDy": 0.0,
-   "liveScale": 0.8,
+   "liveScale": 1.0,
    "ground": "day",
    "descriptionY": 377.0,
    "liveShadow": true,
@@ -2389,8 +2389,8 @@
    "liveShadowGeometry": {
     "offsetX": 19.0,
     "offsetY": 92.0,
-    "scaleX": 0.8,
-    "scaleY": 0.8
+    "scaleX": 1.0,
+    "scaleY": 1.0
    },
    "liveAnim": "anim_armraise",
    "cacheAdjustX": -4.0,

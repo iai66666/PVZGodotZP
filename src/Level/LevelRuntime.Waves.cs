@@ -24,6 +24,10 @@ public sealed partial class LevelRuntime
             UpdateWhackWaves();
             return;
         }
+        // r109: release any staged follower of a triggered wave whose interval tick has arrived.
+        // Runs before every early return / win check so the last wave drains and a pending
+        // follower can never be skipped by WinLevel or by _waveIndex >= WaveCount.
+        PumpPendingWaveSpawns();
         if (_levelAwardActive)
             return;
         // 原版 mFinalWaveSoundCounter 在函数最前面递减（最后一波后 _waveIndex 已到头）。
@@ -49,7 +53,8 @@ public sealed partial class LevelRuntime
                 SpawnZombiesFromGraves();
         }
 
-        if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0)
+        if (AliveEnemyZombieCount == 0 && _waveIndex >= WaveCount && WaveCount > 0 &&
+            _pendingWaveSpawns.Count == 0)
         {
             WinLevel();
             return;
@@ -174,6 +179,14 @@ public sealed partial class LevelRuntime
         // flags RollInitializeSpawnX + IsFlagWave carry the wave context; the bridge records
         // the actually rolled X in SpawnRequests.
         var isFlagWave = Plan.Waves.IsFlagWave(waveIndex);
+        // r109 same-wave stagger: the whole wave is still created in this trigger tick, in the
+        // original order, so the variant/x/groan/speed RNG draws and the armor-weighted
+        // wave-start health + threshold/countdown rolls stay the exact original trigger-tick
+        // sequence. Followers after the first are STAGED by the bridge: hidden, not ticked, not
+        // in SnapshotActors/SpawnRequests/target lists/shadow. LevelRuntime releases them one
+        // per WaveSpawnStaggerTicks interval (PumpPendingWaveSpawns) so the wave walks in over
+        // time instead of popping in as one batch. 0 = legacy same-tick whole wave (old saves).
+        var stagedBridge = _waveSpawnStaggerTicks > 0 ? Bridge as IActorStagedSpawnBridge : null;
         foreach (var typeIndex in typeIndices)
         {
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
@@ -184,10 +197,20 @@ public sealed partial class LevelRuntime
             // One RandFloat draw per pick, the same 31-bit draw count as the replaced row pick.
             var row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);
+            var ordinal = spawned.Count;
+            var stage = stagedBridge != null && ordinal > 0;
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
-                string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave));
+                string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave,
+                Staged: stage));
             if (handle.Id != 0)
+            {
                 spawned.Add(handle.Id);
+                if (stage)
+                {
+                    _pendingWaveSpawns.Add(new PendingWaveSpawn(handle.Id, waveIndex,
+                        BattleTick + ordinal * _waveSpawnStaggerTicks, ordinal));
+                }
+            }
         }
         _waveZombieHandles[waveIndex] = spawned;
         _waveIndex++;
@@ -241,7 +264,49 @@ public sealed partial class LevelRuntime
                  $"rows=[{string.Join(",", spawnedRows)}] " +
                  $"huge={isHuge || isFlag} health={_zombieHealthWaveStart} " +
                  $"threshold={_zombieHealthToNextWave} nextCountdown={_waveCountdown} " +
-                 $"start={_waveCountdownStart}");
+                 $"start={_waveCountdownStart} stagger={_waveSpawnStaggerTicks} pending={_pendingWaveSpawns.Count}");
+    }
+
+    /// <summary>
+    /// r109: release staged wave followers whose BattleTick release time has arrived. They were
+    /// created (and their RNG/health already accounted for the wave budget) in the trigger tick;
+    /// from this tick on they are ordinary board actors: ticked, targetable, snapshot-listed,
+    /// counted alive, shadowed and recorded in SpawnRequests + the Spawned event stream.
+    /// </summary>
+    private void PumpPendingWaveSpawns()
+    {
+        if (_pendingWaveSpawns.Count == 0)
+            return;
+        if (Bridge is not IActorStagedSpawnBridge staged)
+        {
+            _pendingWaveSpawns.Clear();
+            return;
+        }
+        // Usually exactly one due item per tick. Handle overlapping waves / arbitrary configured
+        // intervals by always releasing the oldest due item (ReleaseTick, wave, in-wave order).
+        while (true)
+        {
+            var due = -1;
+            for (var i = 0; i < _pendingWaveSpawns.Count; i++)
+            {
+                var candidate = _pendingWaveSpawns[i];
+                if (candidate.ReleaseTick > BattleTick)
+                    continue;
+                if (due < 0 || candidate.ReleaseTick < _pendingWaveSpawns[due].ReleaseTick ||
+                    (candidate.ReleaseTick == _pendingWaveSpawns[due].ReleaseTick &&
+                     (candidate.WaveIndex < _pendingWaveSpawns[due].WaveIndex ||
+                      (candidate.WaveIndex == _pendingWaveSpawns[due].WaveIndex &&
+                       candidate.OrderInWave < _pendingWaveSpawns[due].OrderInWave))))
+                    due = i;
+            }
+            if (due < 0)
+                return;
+            var item = _pendingWaveSpawns[due];
+            _pendingWaveSpawns.RemoveAt(due);
+            var ok = staged.ReleaseStagedActor(item.Handle);
+            GD.Print($"LEVEL wave release wave={item.WaveIndex + 1}/{WaveCount} handle={item.Handle} " +
+                     $"tick={BattleTick} order={item.OrderInWave} ok={ok} pending={_pendingWaveSpawns.Count}");
+        }
     }
 
     /// <summary>
@@ -266,6 +331,15 @@ public sealed partial class LevelRuntime
             if (handles.Contains(snapshot.Handle))
                 total += ArmorHealth.WaveHealth(Math.Max(0, snapshot.Health),
                     Math.Max(0, snapshot.HelmetHealth), Math.Max(0, snapshot.ShieldHealth));
+        }
+        // r109: already-created staged followers of the current wave still count toward
+        // Board::TotalZombiesHealthInWave from the trigger tick on, exactly like the original
+        // same-tick batch (otherwise the 50-65% health threshold would trip early while some
+        // zombies are still staged). Active handles return 0 from the bridge accessor.
+        if (_pendingWaveSpawns.Count > 0 && Bridge is IActorStagedSpawnBridge stagedBridge)
+        {
+            foreach (var handle in handles)
+                total += stagedBridge.StagedZombieWaveHealth(handle);
         }
         return total;
     }

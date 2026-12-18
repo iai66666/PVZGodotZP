@@ -286,9 +286,12 @@ public sealed partial class LevelRuntime
         _skySunsFallen++;
         _skySunCountdown = Math.Min(950, 425 + _skySunsFallen * 10) + _rng.NextBelow(275);
         var targetY = 300 + _rng.NextBelow(250);
-        _suns.Add(new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, 25, 0, true, false,
-            0f, SunCoinRules.SunScaleForValue(25), DrawOrder: NextCoinDrawOrder()));
-        GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} nextCountdown={_skySunCountdown}");
+        // r109 Big Sun uses the same value rule as produced suns; the sky value 25 -> 50.
+        var sunValue = EffectiveSunValue(25);
+        var skySun = new SunToken(_nextSunId++, x, 60f, targetY, 0.67f, sunValue, 0, true, false,
+            0f, SunCoinRules.SunScaleForValue(sunValue), DrawOrder: NextCoinDrawOrder());
+        _suns.Add(AutoCollectSunIfEnabled(skySun));
+        GD.Print($"LEVEL sky sun spawn n={_skySunsFallen} battleTick={BattleTick} x={x} y=60 targetY={targetY} value={sunValue} nextCountdown={_skySunCountdown}");
     }
 
     /// <summary>GUI 验收用自动演示：收已落地阳光，按教程种两株 P_01。不是生产逻辑。</summary>

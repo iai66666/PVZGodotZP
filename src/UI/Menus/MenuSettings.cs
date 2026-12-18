@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
@@ -21,6 +22,93 @@ public static class MenuSettings
     /// Default OFF. Changing it is persisted here; a newly entered screen/level resolves the new
     /// mode (the main menu also rebuilds its assets when the More Settings page closes).</summary>
     public static bool HdTextures { get; set; }
+    /// <summary>r109: "Big Sun" difficulty option. Default OFF. Every normal sun value is
+    /// doubled except the small 15-value Sun-shroom sun, which becomes 25 (SunValueRules).</summary>
+    public static bool BigSun { get; set; }
+    /// <summary>r109: "Auto Collect" option. Default OFF. While ON, suns and money coins spawned
+    /// in Battle immediately enter the original collected-flight state (same sound/animation).</summary>
+    public static bool AutoCollect { get; set; }
+
+    // ---------------------------------------------------------------------
+    // r109: rebindable battle hotkeys (persisted as key codes under [hotkeys]).
+    // Actions 0..9 = seed slots 1..10, 10 = shovel, 11 = slow motion.
+    // Defaults: Key1..Key9, Key0, Q, Tab.
+    // ---------------------------------------------------------------------
+    public const int HotkeySlotCount = 10;
+    public const int HotkeyShovelIndex = 10;
+    public const int HotkeySlowIndex = 11;
+    public const int HotkeyActionCount = 12;
+
+    private static readonly Key[] s_defaultHotkeys =
+    {
+        Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5,
+        Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
+        Key.Q, Key.Tab,
+    };
+    private static readonly string[] s_hotkeyConfigKeys =
+    {
+        "slot1", "slot2", "slot3", "slot4", "slot5",
+        "slot6", "slot7", "slot8", "slot9", "slot10",
+        "shovel", "slow",
+    };
+    private static readonly Key[] s_hotkeys = (Key[])s_defaultHotkeys.Clone();
+
+    public static IReadOnlyList<Key> DefaultHotkeys => s_defaultHotkeys;
+    public static IReadOnlyList<Key> Hotkeys => s_hotkeys;
+
+    public static Key DefaultHotkey(int action) =>
+        action >= 0 && action < HotkeyActionCount ? s_defaultHotkeys[action] : Key.None;
+
+    public static Key GetHotkey(int action) =>
+        action >= 0 && action < HotkeyActionCount ? s_hotkeys[action] : Key.None;
+
+    public static void SetHotkey(int action, Key key)
+    {
+        if (action >= 0 && action < HotkeyActionCount)
+            s_hotkeys[action] = key;
+    }
+
+    /// <summary>
+    /// Assign <paramref name="key"/> to one hotkey action. If another action already owns that
+    /// key the two bindings are swapped (the old key of <paramref name="action"/> moves to the
+    /// conflicting action), so a successful assignment can never create a duplicate. Returns the
+    /// conflicting action index (or -1 when no swap happened).
+    /// </summary>
+    public static int BindHotkey(int action, Key key)
+    {
+        if (action < 0 || action >= HotkeyActionCount)
+            return -1;
+        var previous = s_hotkeys[action];
+        if (previous == key)
+            return -1;
+        var conflict = -1;
+        if (key != Key.None)
+        {
+            for (var i = 0; i < HotkeyActionCount; i++)
+            {
+                if (i != action && s_hotkeys[i] == key)
+                {
+                    conflict = i;
+                    break;
+                }
+            }
+        }
+        s_hotkeys[action] = key;
+        if (conflict >= 0)
+            s_hotkeys[conflict] = previous;
+        return conflict;
+    }
+
+    public static void ClearHotkey(int action)
+    {
+        if (action >= 0 && action < HotkeyActionCount)
+            s_hotkeys[action] = Key.None;
+    }
+
+    public static void ResetHotkeysToDefaults()
+    {
+        Array.Copy(s_defaultHotkeys, s_hotkeys, HotkeyActionCount);
+    }
 
     public static void EnsureLoaded()
     {
@@ -36,6 +124,19 @@ public static class MenuSettings
         Acceleration3D = config.GetValue("video", "acceleration3d", Acceleration3D).AsBool();
         Widescreen16x9 = config.GetValue("video", "widescreen16x9", Widescreen16x9).AsBool();
         HdTextures = config.GetValue("video", "hd_textures", HdTextures).AsBool();
+        BigSun = config.GetValue("gameplay", "big_sun", BigSun).AsBool();
+        AutoCollect = config.GetValue("gameplay", "auto_collect", AutoCollect).AsBool();
+        for (var i = 0; i < HotkeyActionCount; i++)
+        {
+            var fallback = s_defaultHotkeys[i];
+            if (!config.HasSectionKey("hotkeys", s_hotkeyConfigKeys[i]))
+            {
+                s_hotkeys[i] = fallback;
+                continue;
+            }
+            var raw = config.GetValue("hotkeys", s_hotkeyConfigKeys[i], (long)fallback).AsInt64();
+            s_hotkeys[i] = raw < 0 ? fallback : (Key)raw;
+        }
     }
 
     /// <summary>Applies the persisted fullscreen flag at startup (capture runs stay windowed).</summary>
@@ -60,6 +161,10 @@ public static class MenuSettings
         config.SetValue("video", "acceleration3d", Acceleration3D);
         config.SetValue("video", "widescreen16x9", Widescreen16x9);
         config.SetValue("video", "hd_textures", HdTextures);
+        config.SetValue("gameplay", "big_sun", BigSun);
+        config.SetValue("gameplay", "auto_collect", AutoCollect);
+        for (var i = 0; i < HotkeyActionCount; i++)
+            config.SetValue("hotkeys", s_hotkeyConfigKeys[i], (long)s_hotkeys[i]);
         var error = config.Save(ConfigPath);
         if (error != Error.Ok)
             GD.PushWarning($"[menu] could not save {ConfigPath}: {error}");
