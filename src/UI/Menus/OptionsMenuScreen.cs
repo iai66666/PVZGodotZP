@@ -23,7 +23,7 @@ public partial class OptionsMenuScreen : Control
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
         WidescreenLayout.AttachContentRoot(this);
-        WidescreenStage.Begin(this);
+        WidescreenBackdrop.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
 
@@ -51,8 +51,10 @@ public partial class OptionsMenuScreen : Control
     private void BuildBackdrop()
     {
         var background = _assets.Texture("menu_background.png");
-        WidescreenStage.SetBackdropSolid(new Color(0.10f, 0.16f, 0.24f), new Color(0.06f, 0.09f, 0.06f));
-        WidescreenStage.SetBackdropTexture(null, 0f, 0f);
+        if (background != null)
+            WidescreenBackdrop.SetBlurredExtension(background);
+        else
+            WidescreenBackdrop.SetBlack();
         if (background != null)
         {
             AddChild(new TextureRect

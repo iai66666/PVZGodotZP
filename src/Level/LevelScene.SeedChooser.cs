@@ -762,7 +762,12 @@ public partial class LevelScene
         }
 
         DrawChooserStartButton(canvas, offsetY);
-        DrawChooserMenuButton(canvas);
+        // r104: after Let's Rock the panel slides out while the level is already in LawnLay and the
+        // widescreen HUD draws its right-edge Menu stone. The chooser's Menu has the same rect as
+        // the 4:3 HUD menu but not the +O screen anchor, so skip it for the slide-out frames to
+        // avoid two Menu stones side by side.
+        if (_chooserUiPhase != ChooserUiPhase.SlidingOut)
+            DrawChooserMenuButton(canvas);
         DrawChooserAlmanacButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
     }
@@ -989,7 +994,7 @@ public partial class LevelScene
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive)
             return null;
         Actor? hit = null;
-        var camera = _runtime.CameraX;
+        var camera = StageCameraX;
         // Later children draw on top; keep the last overlapping preview zombie.
         foreach (var actor in ActivePreviewActors())
         {
@@ -1095,7 +1100,7 @@ public partial class LevelScene
         var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
         var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), bodyAscent, true,
             lines?.Count ?? 0);
-        var (zx, zy, zw, zh) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, _runtime.CameraX);
+        var (zx, zy, zw, zh) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, StageCameraX);
         // Board::UpdateToolTip: Center=true at zombie rect middle.x + 5, top = rect.bottom - 10;
         // mMinLeft=465 keeps the box out of the seed panel; mMaxBottom = 600 when neither the
         // Almanac nor Store button is drawn, 570 while the buttons own the bottom band, and 503

@@ -102,12 +102,11 @@ public partial class Intro10Scene : Control, IActorSceneHost
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
 
-        // r102: centered 800x600 cutscene root + full-visible side stage (black by default).
+        // r104: centered 800x600 cutscene root that is NOT clipped in widescreen, so the real
+        // 1400x600 pool board / street background and its diorama actors fill the visible span.
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
-        WidescreenLayout.AttachContentRoot(this);
-        WidescreenStage.Begin(this);
-        WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
+        WidescreenLayout.AttachContentRoot(this, allowOverflow: true);
 
         try
         {
@@ -146,7 +145,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
     {
         // The overlay draws the measured cutscene on top; underneath stays black during the
         // final fade to 1-1 (after the overlay is released at TimeIntro_End).
-        DrawRect(new Rect2(0f, 0f, ReferenceWidth, ReferenceHeight), Colors.Black);
+        // r104: cover the whole visible span (content-local); in 4:3 this is exactly (0,0,800,600).
+        DrawRect(WidescreenLayout.VisibleSpanInContent(this), Colors.Black);
     }
 
     private void EnsureLayers()

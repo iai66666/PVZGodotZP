@@ -452,7 +452,8 @@ public partial class LevelScene
         var style = _runtime.DaveAdviceBandStyle;
         var bandY = DaveAdviceBandYFor(style);
         var bandHeight = DaveAdviceBandHeightFor(style);
-        canvas.DrawRect(new Rect2(0, bandY, ReferenceWidth, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
+        // r104: original advice band spans the full screen; text stays centered at 400.
+        canvas.DrawRect(new Rect2(-WsOffsetX, bandY, ReferenceWidth + 2f * WsOffsetX, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
         if (font == null)
             return;
         var cnV2 = _loc.IsChinese;
@@ -555,7 +556,8 @@ public partial class LevelScene
         var phase = (_runtime.Tick % 40) / 40f;
         var t = phase <= 0.5f ? phase * 2f : (1f - phase) * 2f;
         var weak = t * t * (3f - 2f * t);
-        var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + rect.Size.Y + 15f + 10f * weak);
+        // r104: the shovel button is drawn in the left-anchored HUD space (shift -O).
+        var center = new Vector2(rect.Position.X + rect.Size.X * 0.5f - WsOffsetX, rect.Position.Y + rect.Size.Y + 15f + 10f * weak);
         DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 
@@ -585,7 +587,8 @@ public partial class LevelScene
         var t = phase <= 0.5f ? phase * 2f : (1f - phase) * 2f;
         var weak = t * t * (3f - 2f * t); // CURVE_EASE_IN_OUT_WEAK approximation
         var bob = 10f * weak;
-        var center = new Vector2(card.Position.X + 25f, card.Position.Y + 80f + bob);
+        // r104: packet slots are drawn in the left-anchored HUD space (shift -O).
+        var center = new Vector2(card.Position.X + 25f - WsOffsetX, card.Position.Y + 80f + bob);
         DrawSeedPacketPickArrow(canvas, arrow, center, new Color(1f, 0.9f, 0.4f, 1f));
     }
 

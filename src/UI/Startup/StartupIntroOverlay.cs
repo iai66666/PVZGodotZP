@@ -285,7 +285,6 @@ public partial class StartupIntroOverlay : Control
         {
             _done = true;
             Visible = false;
-            ClearWidescreenStageMasks();
             GD.Print($"STARTUP 1-0 handoff -> LevelScene elapsed={_elapsed:F2}s (street preview owned by LevelScene)");
             Completed?.Invoke();
             return;
@@ -295,65 +294,51 @@ public partial class StartupIntroOverlay : Control
         if (_elapsed >= HouseEnd)
         {
             _done = true;
-            ClearWidescreenStageMasks();
             GD.Print($"STARTUP intro complete elapsed={_elapsed:F2}s");
             Completed?.Invoke();
         }
     }
 
-    /// <summary>r102: the content root is only 800x600; drop the side-band masks when the overlay ends.</summary>
-    private static void ClearWidescreenStageMasks()
+    /// <summary>r104: visible span in content-local coordinates (4:3 = (0,0,800,600); 16:9 = (-133,0,1067,600)).</summary>
+    private Rect2 WideSpan() => WidescreenLayout.VisibleSpanInContent(this);
+
+    /// <summary>r104: clamp the pool-board pan so the real background3 1400x600 pixel column 0
+    /// never moves inside the visible span. 4:3 is untouched (the original pan already fits).</summary>
+    private float WideBoardPan(float t)
     {
-        WidescreenStage.SetMask(WidescreenStage.MaskIntroFlash, Colors.Transparent);
-        WidescreenStage.SetMask(WidescreenStage.MaskIntroFade, Colors.Transparent);
-        WidescreenStage.SetBandMask(Colors.Transparent, 300f, 150f);
+        var pan = PanX(t);
+        var span = WideSpan();
+        if (span.Position.X >= -0.01f || _boardBackground == null || _board == null)
+            return pan;
+        var origin = _board.BackgroundOffsetX + pan;
+        var clampedOrigin = WidescreenLayout.ClampOriginToCover(origin, _boardBackground.GetWidth(), span.Size.X);
+        return clampedOrigin - _board.BackgroundOffsetX;
     }
 
-    /// <summary>
-    /// r102: keep the root-canvas WidescreenStage in sync with this overlay's timeline:
-    ///  - presents/logo/closed phases: full black side bands (same as the 800x600 content),
-    ///  - pool board phase: continue the real background3 1400x600 art around the centered
-    ///    800x600 window at the same pan (originX = BackgroundOffsetX + pan),
-    ///  - street phase: continue background1unsodded at CameraX(t),
-    ///  - logo darken strip + white flash + black fade are mirrored full-width.
-    /// </summary>
-    private void UpdateWidescreenStage(float t)
+    /// <summary>r104: the street camera is also the background's content-local origin. Clamp it
+    /// to the original 1400x600 street art so the extra visible area is always real scenery.</summary>
+    private float WideHouseCameraX(float t)
     {
-        if (_cutscene == null)
-            return;
-        var fadeEnd = _cutscene.FadeOutEndMs / 1000f;
-        var boardStart = _cutscene.LogoScaleEndMs / 1000f;
-        if (t >= boardStart && t < fadeEnd)
+        var cameraX = CameraX(t);
+        var span = WideSpan();
+        if (span.Position.X >= -0.01f || _streetBackground == null)
+            return cameraX;
+        return WidescreenLayout.ClampOriginToCover(cameraX, _streetBackground.GetWidth(), span.Size.X);
+    }
+
+    /// <summary>r104: keep the logo darken band, white flash and black fade covering the whole
+    /// visible span (they are children of this overlay, whose local coords equal content coords).</summary>
+    private void SyncWideOverlaySpan()
+    {
+        var span = WideSpan();
+        if (_logoDarken != null)
         {
-            if (_boardBackground != null && _board != null)
-            {
-                var pan = PanX(t);
-                WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
-                WidescreenStage.SetBackdropTexture(_boardBackground, _board.BackgroundOffsetX + pan, 0f);
-            }
-            else
-            {
-                WidescreenStage.SetBackdropTexture(null, 0f, 0f);
-                WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
-            }
+            var h = _cutscene?.LogoDarkenHeight ?? 150;
+            _logoDarken.Position = new Vector2(span.Position.X, 300f - h * 0.5f);
+            _logoDarken.Size = new Vector2(span.Size.X, h);
         }
-        else if (t >= HouseStart)
-        {
-            WidescreenStage.SetBackdropSolid(new Color(0.06f, 0.10f, 0.16f), new Color(0.10f, 0.20f, 0.10f));
-            WidescreenStage.SetBackdropTexture(_streetBackground, CameraX(t), 0f);
-        }
-        else
-        {
-            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
-            WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
-        }
-        WidescreenStage.SetMask(WidescreenStage.MaskIntroFlash,
-            _flash != null && _flash.Visible ? _flash.Color : Colors.Transparent);
-        WidescreenStage.SetMask(WidescreenStage.MaskIntroFade,
-            _fade != null && _fade.Visible ? _fade.Color : Colors.Transparent);
-        var bandHeight = _cutscene.LogoDarkenHeight;
-        WidescreenStage.SetBandMask(_logoDarken != null && _logoDarken.Visible ? _logoDarken.Color : Colors.Transparent,
-            300f, bandHeight);
+        if (_flash != null) { _flash.Position = span.Position; _flash.Size = span.Size; }
+        if (_fade != null) { _fade.Position = span.Position; _fade.Size = span.Size; }
     }
 
     private void UpdateIntroActors()
@@ -452,7 +437,7 @@ public partial class StartupIntroOverlay : Control
         }
         if (houseVisible)
         {
-            var cameraX = CameraX(t);
+            var cameraX = WideHouseCameraX(t);
             for (var i = 0; i < _streetZombies.Count && i < _streetZombieBasePositions.Count; i++)
                 _streetZombies[i].Position = _streetZombieBasePositions[i] + new Vector2(cameraX, 0f);
         }
@@ -471,7 +456,7 @@ public partial class StartupIntroOverlay : Control
             if (t >= SodEnd)
                 _sodRoll.Visible = false;
         }
-        UpdateWidescreenStage(t);
+        SyncWideOverlaySpan();
     }
 
     private float PanX(float t)
@@ -489,7 +474,7 @@ public partial class StartupIntroOverlay : Control
 
     public override void _Draw()
     {
-        DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
+        DrawRect(WideSpan(), Colors.Black);
         if (_cutscene == null || _board == null)
             return;
         var presentsStart = _cutscene.PresentsStartMs / 1000f;
@@ -551,21 +536,27 @@ public partial class StartupIntroOverlay : Control
     {
         if (_boardBackground == null || _board == null || _cutscene == null)
             return;
-        var pan = PanX(_elapsed);
-        var sourceX = -_board.BackgroundOffsetX - pan;
-        DrawTextureRectRegion(_boardBackground, new Rect2(0f, 0f, 800f, 600f),
-            new Rect2(sourceX, 0f, 800f, 600f), Colors.White);
+        // r104: draw the REAL background3 pixels for the whole content-local visible span.
+        // Texture pixel (0,0) sits at content-local (BackgroundOffsetX + pan, 0).
+        var pan = WideBoardPan(_elapsed);
+        var span = WideSpan();
+        var sourceX = span.Position.X - _board.BackgroundOffsetX - pan;
+        DrawTextureRectRegion(_boardBackground, new Rect2(span.Position.X, span.Position.Y, span.Size.X, span.Size.Y),
+            new Rect2(sourceX, 0f, span.Size.X, span.Size.Y), Colors.White);
         if (_poolWater != null)
             DrawTextureRect(_poolWater, new Rect2(247f + _board.BackgroundOffsetX + pan, 282f, 720f, 159f), false);
     }
 
     private void DrawHouse()
     {
-        var cameraX = CameraX(_elapsed);
+        // r104: the street background pixel 0 sits at content-local cameraX; draw the real
+        // 1400x600 street pixels across the full visible span (camera clamped to the art).
+        var cameraX = WideHouseCameraX(_elapsed);
         if (_streetBackground != null)
         {
-            var source = new Rect2(-cameraX, 0f, 800f, 600f);
-            DrawTextureRectRegion(_streetBackground, new Rect2(0f, 0f, 800f, 600f), source, Colors.White);
+            var span = WideSpan();
+            var source = new Rect2(span.Position.X - cameraX, 0f, span.Size.X, span.Size.Y);
+            DrawTextureRectRegion(_streetBackground, new Rect2(span.Position.X, span.Position.Y, span.Size.X, span.Size.Y), source, Colors.White);
         }
 
         if (_houseFont != null)

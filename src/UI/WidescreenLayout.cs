@@ -6,14 +6,16 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.UI;
 
 /// <summary>
-/// r102: 16:9 widescreen display mode. The 800x600 logical content is never stretched or
-/// re-laid-out: it stays an 800x600 clipped root centered in the logical visible rect.
-///   OFF (MenuSettings.Widescreen16x9 == false): ContentScaleAspect=Keep  -> 800x600 centered
+/// r104: 16:9 display-mode helpers.
+///   OFF (MenuSettings.Widescreen16x9 == false): ContentScaleAspect=Keep -> 800x600 centered
 ///        with black pillar/letterbox bars in any window shape (fractional scaling).
-///   ON : ContentScaleAspect=Expand -> at 1280x720 the logical viewport is 1066x600, the
-///        visible rect is >=800x600 and the content root sits at ((visible-800)/2,0).
-/// The extra side bands are painted by WidescreenStage in the root canvas (NOT a CanvasLayer,
-/// because CanvasLayers do not follow the root canvas_items stretch transform in Godot 4.8).
+///   ON : ContentScaleAspect=Expand -> at 1280x720 the logical viewport is 1066x600; the
+///        original 800x600 stage stays centered at ((visible-800)/2,0) and is never scaled or
+///        re-laid-out. Scenes whose real art extends beyond 800x600 (LevelScene background,
+///        street and lawn; Intro10) pass allowOverflow=true so the existing world drawing
+///        spills to the full visible view instead of showing a fabricated backdrop. Scenes
+///        whose art is a fixed 800x600 illustration (title, selector, options) keep clipping
+///        and use WidescreenBackdrop for a soft extension of that same art.
 /// </summary>
 public static class WidescreenLayout
 {
@@ -78,6 +80,36 @@ public static class WidescreenLayout
         new(Mathf.Max(0f, (visible.X - ContentWidth) * 0.5f),
             Mathf.Max(0f, (visible.Y - ContentHeight) * 0.5f));
 
+    /// <summary>Width of the full visible span in the content root's local coordinates (800 at 4:3).</summary>
+    public static float VisibleSpanWidth(float visibleWidth) =>
+        ContentWidth + 2f * Mathf.Max(0f, (visibleWidth - ContentWidth) * 0.5f);
+
+    /// <summary>Full visible rect in content-root local coordinates: (-offset, visible size). At 4:3 = (0,0,800,600).</summary>
+    public static Rect2 VisibleSpanInContent(Vector2 visible)
+    {
+        var offset = ContentOffset(visible);
+        return new Rect2(-offset.X, -offset.Y, ContentWidth + 2f * offset.X, ContentHeight + 2f * offset.Y);
+    }
+
+    public static Rect2 VisibleSpanInContent(Control node) => VisibleSpanInContent(VisibleSize(node));
+
+    /// <summary>
+    /// r104: keeps a width-filling stage texture covering the whole visible span. 'origin' is the
+    /// content-local x where the texture's pixel column 0 is drawn (4:3 origin=offsetX-camera).
+    /// Visible span is [-half, 800+half]; the texture must start at or left of -half and end at or
+    /// right of 800+half. Used to clamp the intro camera / ZombiesWon board shift to real art.
+    /// If the texture is narrower than the span both sides are balanced around its midpoint.
+    /// </summary>
+    public static float ClampOriginToCover(float origin, float textureWidth, float visibleWidth)
+    {
+        if (textureWidth <= 0f || visibleWidth <= ContentWidth + 0.01f)
+            return origin;
+        var half = (visibleWidth - ContentWidth) * 0.5f;
+        var low = ContentWidth + half - textureWidth;
+        var high = -half;
+        return low <= high ? Mathf.Clamp(origin, low, high) : (low + high) * 0.5f;
+    }
+
     public static bool IsWidescreenEnabled
     {
         get
@@ -127,22 +159,28 @@ public static class WidescreenLayout
         ApplyDisplayMode(IsWidescreenEnabled, resizeWindow);
 
     /// <summary>
-    /// Turns the scene's root Control into the fixed 800x600 content root: top-left anchors,
-    /// explicit position offset and clip to the centered 800x600 rectangle. A tiny binder node
-    /// re-centers it whenever the logical viewport changes (window resize or aspect toggle).
-    /// All child controls / overlays / dialogs stay in the original 800x600 coordinate space,
-    /// so their drawing, hit rects, DialogDrag limits and GetLocalMousePosition() are unchanged.
+    /// Turns the scene's root Control into the fixed 800x600 content root at the centered offset.
+    /// All child controls / overlays / dialogs stay in the original 800x600 coordinate space, so
+    /// their drawing, hit rects, DialogDrag limits and GetLocalMousePosition() are unchanged.
+    /// allowOverflow=true (LevelScene, Intro10): in widescreen the root is NOT clipped so the real
+    /// wider world art (1400x600 backgrounds, actors in the extra area, full-width fades) shows
+    /// through. Menus leave it false: their fixed illustration stays 800x600 and is extended by
+    /// WidescreenBackdrop instead.
     /// </summary>
-    public static void AttachContentRoot(Control root)
+    public static void AttachContentRoot(Control root, bool allowOverflow = false)
     {
         root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
         root.Size = new Vector2(ContentWidth, ContentHeight);
-        root.Position = ContentOffset(VisibleSize(root));
-        root.ClipContents = true;
-        if (root.GetNodeOrNull<WidescreenRootBinder>("WidescreenRootBinder") == null)
-            root.AddChild(new WidescreenRootBinder { Name = "WidescreenRootBinder" });
+        var offset = ContentOffset(VisibleSize(root));
+        root.Position = offset;
+        root.ClipContents = !(allowOverflow && offset.X > 0.01f);
+        var existing = root.GetNodeOrNull<WidescreenRootBinder>("WidescreenRootBinder");
+        if (existing == null)
+            root.AddChild(new WidescreenRootBinder { Name = "WidescreenRootBinder", AllowOverflow = allowOverflow });
+        else
+            existing.AllowOverflow = allowOverflow;
         GD.Print($"WIDESCREEN attach root={root.Name} position={root.Position} size={root.Size} " +
-                 $"visible={VisibleSize(root)} clip={root.ClipContents}");
+                 $"visible={VisibleSize(root)} clip={root.ClipContents} overflow={allowOverflow}");
     }
 
     public static string DescribeState()
@@ -161,6 +199,7 @@ public static class WidescreenLayout
 /// <summary>Keeps its parent content root centered at the 800x600 offset when the viewport changes.</summary>
 public partial class WidescreenRootBinder : Node
 {
+    public bool AllowOverflow { get; set; }
     private Control? _root;
     private Viewport? _viewport;
 
@@ -188,7 +227,9 @@ public partial class WidescreenRootBinder : Node
         if (viewport == null)
             return;
         var visible = viewport.GetVisibleRect().Size;
-        _root.Position = WidescreenLayout.ContentOffset(visible);
+        var offset = WidescreenLayout.ContentOffset(visible);
+        _root.Position = offset;
         _root.Size = new Vector2(WidescreenLayout.ContentWidth, WidescreenLayout.ContentHeight);
+        _root.ClipContents = !(AllowOverflow && offset.X > 0.01f);
     }
 }

@@ -378,12 +378,11 @@ public partial class LevelScene : Control
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
 
-        // r102: fixed 800x600 centered content root + root-canvas side stage (no scene reload).
+        // r104: centered 800x600 stage; when wide it is not clipped, so the real 1400x600
+        // background / street / lawn and actors extend to the full visible view.
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
-        WidescreenLayout.AttachContentRoot(this);
-        WidescreenStage.Begin(this);
-        WidescreenStage.SetHudPainter(this, DrawWidescreenHud);
+        WidescreenLayout.AttachContentRoot(this, allowOverflow: true);
 
         _assets = new LevelAssets();
         // Options widgets read the same persisted settings as the menu screens.
@@ -684,7 +683,7 @@ public partial class LevelScene : Control
         // effective z=56 but below the pause/Ready overlay (z=60).
         _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore };
         _tooltipLayer.ZIndex = 58;
-        _tooltipLayer.DrawAction = DrawTooltip;
+        _tooltipLayer.DrawAction = DrawTooltipWide;
         AddChild(_tooltipLayer);
 
         _overlayLayer = new LevelDrawLayer { Name = "OverlayLayer", MouseFilter = MouseFilterEnum.Ignore };
@@ -955,7 +954,8 @@ public partial class LevelScene : Control
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
         // avoids putting the sun 4 px right / 3 px low on the counter.
-        _runtime.SunCollectTarget = new Vector2(45f, 30f);
+        // r104: the bank/sun counter is left-edge anchored in widescreen; targets follow it.
+        SyncHudCollectTargets();
         _runtime.AutoDemo = _autoDemo;
         _runtime.DaveUpgradeAnswered += HandleDaveUpgradeAnswered;
         EnsurePreviewIdleDiversity();
@@ -1641,7 +1641,7 @@ public partial class LevelScene : Control
     {
         var a = ZombiesWonDarkAlpha(_runtime.HouseEntryTicks);
         if (a > 0.001f)
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0f, 0f, 0f, a));
+            canvas.DrawRect(WsFullView(), new Color(0f, 0f, 0f, a));
     }
 
     /// <summary>
@@ -1674,12 +1674,15 @@ public partial class LevelScene : Control
         var tryAgain = (_loc.Text("TRY_AGAIN", _loc.IsChinese ? "再次尝试" : "Try Again") ?? "").Trim();
         var mainMenu = (_loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "Main Menu") ?? "").Trim();
         var tryHover = GameOverTryAgainRect.HasPoint(mouse - _gameOverDrag.Offset);
-        var menuHover = GameOverMenuRect.HasPoint(mouse);
+        var menuHover = GameOverMenuRect.HasPoint(WsRightHud(mouse));
         DrawStoneButton(canvas, GameOverTryAgainRect, tryAgain, _pauseLeftHeld && tryHover, tryHover);
         // LawnDialog.cpp:533-538: mMenuButton is resized to 635-mX,-10-mY in dialog-local
         // coordinates, i.e. screen (635,-10); it stays at the screen top-right while dragging.
         canvas.DrawSetTransform(Vector2.Zero);
+        // r104: the GameOver MAIN MENU stone stays pinned to the screen's top-right edge.
+        canvas.DrawSetTransform(new Vector2(WsOffsetX, 0f));
         DrawStoneButton(canvas, GameOverMenuRect, mainMenu, _pauseLeftHeld && menuHover, menuHover);
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 
     private void UpdatePauseDialogZombie(double delta)
@@ -2374,6 +2377,7 @@ public partial class LevelScene : Control
             return;
         }
         _frames++;
+        SyncHudCollectTargets();
         AdvanceRuntime(delta);
         DrainAlmanacDefeats();
         UpdateChooserClock(delta);
@@ -2418,6 +2422,11 @@ public partial class LevelScene : Control
         _awardFadeLayer.QueueRedraw();
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
+        // r104: GameOver hover reads GetLocalMousePosition(); keep it repainting like the pause
+        // layers so a hover that follows an OS cursor warp is never missed when motion events
+        // and the viewport mouse position update land on adjacent frames.
+        if (_runtime.Phase == LevelPhase.Lost)
+            _gameOverLayer.QueueRedraw();
         UpdatePauseDialogZombie(delta);
         UpdatePlantCursorPreview();
         UpdateShovelCursorPreview();
@@ -2426,7 +2435,6 @@ public partial class LevelScene : Control
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
         UpdateAwardScreenVisuals();
-        UpdateWidescreenStage();
         SyncDaveViews();
         _sodParticles.QueueRedraw();
 
@@ -2447,7 +2455,10 @@ public partial class LevelScene : Control
     /// </summary>
     private void ApplyBoardShift(float shift)
     {
-        var offset = new Vector2(shift, 0f);
+        // r104: the visual shift is clamped to the 1400px background coverage in widescreen;
+        // the runtime's BoardShiftX value itself (and every test of it) is untouched.
+        var visualShift = StageShiftFor(shift);
+        var offset = new Vector2(visualShift, 0f);
         _stageLayer.Position = offset;
         _mowerShadowLayer.Position = offset;
         _mowerLayer.Position = offset;
@@ -2459,7 +2470,7 @@ public partial class LevelScene : Control
         _sodParticles.Position = offset;
         _plantPreviewLayer.Position = offset;
         _decorLayer.Position = offset;
-        _entityRoot.Position = new Vector2(-_runtime.CameraX + shift, 0f);
+        _entityRoot.Position = new Vector2(-StageCameraX + visualShift, 0f);
         _hudLayer.Position = offset;
         _tooltipLayer.Position = offset;
         _overlayLayer.Position = offset;
@@ -2479,7 +2490,7 @@ public partial class LevelScene : Control
 
     private void UpdateDecorNodes()
     {
-        var camera = _runtime.CameraX;
+        var camera = StageCameraX;
         foreach (var (row, player) in _mowerNodes)
         {
             var visible = _runtime.IsMowerVisible(row);
@@ -2741,6 +2752,10 @@ public partial class LevelScene : Control
         // layers; pointer motion must stay inert there instead of dereferencing null layers.
         if (_notMigrated)
             return;
+        // r104: with the wide root _HasPoint spanning the side bands, an open in-level Almanac
+        // (a centered 800x600 Control that consumes its own clicks) must shield the level input.
+        if (_inLevelAlmanacOpen)
+            return;
         if (_resumePrompt)
         {
             if (@event is InputEventMouseMotion resumeMotion)
@@ -2896,7 +2911,7 @@ public partial class LevelScene : Control
             RestartLevel();
             return;
         }
-        if (GameOverMenuRect.HasPoint(position))
+        if (GameOverMenuRect.HasPoint(WsRightHud(position)))
         {
             GD.Print($"LEVEL game over MAIN_MENU click=({position.X:F0},{position.Y:F0})");
             _pauseLeftHeld = false;
@@ -3107,7 +3122,7 @@ public partial class LevelScene : Control
             _runtime.TryUseShovelAt(position);
             return;
         }
-        if (MenuRect.HasPoint(position))
+        if (MenuRect.HasPoint(WsRightHud(position)))
         {
             SetPaused(!_paused);
             return;
@@ -3134,7 +3149,7 @@ public partial class LevelScene : Control
             // sun) are not bare-terrain misses and keep the seed cursor.
             for (var i = 0; i < _runtime.BattleCards.Count; i++)
             {
-                if (CardArtRect(i).Grow(4).HasPoint(position))
+                if (CardArtRect(i).Grow(4).HasPoint(WsLeftHud(position)))
                 {
                     _runtime.CancelBattleSelection();
                     return;
@@ -3160,7 +3175,7 @@ public partial class LevelScene : Control
         // Board::MouseHitTest: mShowShovel && GetShovelButtonRect().Contains(x,y) &&
         // CanInteractWithBoardButtons() → OBJECT_TYPE_SHOVEL → PickUpTool.
         // 种子卡在光标时已在上面提前落卡返回，故这里只可能是正常光标。
-        if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(position) &&
+        if (IsShovelButtonVisible() && ShovelButtonRect().HasPoint(WsLeftHud(position)) &&
             _runtime.LevelAwardFadeAlpha <= 0.001f && !_runtime.LevelAwardCollecting)
         {
             _runtime.SelectShovel();
@@ -3169,7 +3184,7 @@ public partial class LevelScene : Control
 
         for (var i = 0; i < _runtime.BattleCards.Count; i++)
         {
-            if (!CardArtRect(i).Grow(4).HasPoint(position))
+            if (!CardArtRect(i).Grow(4).HasPoint(WsLeftHud(position)))
                 continue;
             SelectBattleCardFromInput(i);
             return;
@@ -3379,8 +3394,8 @@ public partial class LevelScene : Control
     // ---------------------------------------------------------------------
     private void DrawStage(CanvasItem canvas)
     {
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), Colors.Black);
-        var camera = _runtime.CameraX;
+        canvas.DrawRect(WsSpan(), Colors.Black);
+        var camera = StageCameraX;
         var background = _definition.Background;
         var texture = _assets.Texture(background?.Texture ?? _definition.Presentation?.Background ?? string.Empty);
         var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0;
@@ -3391,7 +3406,7 @@ public partial class LevelScene : Control
         }
         else
         {
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.42f, 0.55f, 0.25f));
+            canvas.DrawRect(WsSpan(), new Color(0.42f, 0.55f, 0.25f));
         }
 
         DrawLawnSod(canvas, camera);
@@ -3658,7 +3673,7 @@ public partial class LevelScene : Control
                 continue;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
-            var rect = MowerShadowRect(_runtime.MowerX(row), mowerY, _runtime.CameraX);
+            var rect = MowerShadowRect(_runtime.MowerX(row), mowerY, StageCameraX);
             // Source FUN_00458a80@0x458a80 calls the cel-scaled draw helper with
             // (mPosX-7, mPosY-yOffset+47); that helper treats the pair as the cel's
             // TOP-LEFT, not its centre (PvzpDrawImageCelScaledF). Centring it here
@@ -5154,7 +5169,7 @@ public partial class LevelScene : Control
         var fade = _runtime.LevelAwardFadeAlpha;
         if (fade <= 0.001f)
             return;
-        canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), LevelAwardFadeColor(fade));
+        canvas.DrawRect(WsFullView(), LevelAwardFadeColor(fade));
     }
 
     // ---- r12: native PARTICLE_SEED_PACKET (particles/SeedPacket.xml) ----
@@ -5552,12 +5567,21 @@ public partial class LevelScene : Control
 
     private void DrawHud(CanvasItem canvas)
     {
+        // r104: the ORIGINAL HUD widgets are anchored to the screen edges in widescreen.
+        // Left group (seed bank, sun counter, cards, shovel, coin bank) is drawn shifted by -O;
+        // right group (Menu, flag meter, Level label) by +O. At 4:3 O=0 -> identity.
+        var hudOffset = new Vector2(WsOffsetX, 0f);
+        var leftShift = new Vector2(-WsOffsetX, 0f);
         if (_runtime.Phase == LevelPhase.Intro)
         {
             // r67: CutScene::StartLevelIntro sets mShowShovel=true for the adventure
             // Wall-nut Bowling entry, so the shovel bank is drawn at y=0 during the intro.
             if (IsShovelButtonVisible())
+            {
+                canvas.DrawSetTransform(leftShift);
                 DrawShovelHud(canvas);
+                canvas.DrawSetTransform(Vector2.Zero);
+            }
             return;
         }
         if (_runtime.Phase == LevelPhase.Chooser)
@@ -5569,6 +5593,8 @@ public partial class LevelScene : Control
         var cutscene = _runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost;
         var bankOffset = _runtime.SeedBankSlideOffsetY;
         var bankVisible = !cutscene && bankOffset > -86.5f;
+        if (bankVisible)
+            canvas.DrawSetTransform(leftShift);
         if (bankVisible && _runtime.IsConveyorActive)
         {
             DrawConveyorBeltHud(canvas, bankOffset);
@@ -5641,21 +5667,31 @@ public partial class LevelScene : Control
             }
 
         }
+        if (bankVisible)
+            canvas.DrawSetTransform(Vector2.Zero);
 
         if (bankVisible && IsShovelButtonVisible())
+        {
+            canvas.DrawSetTransform(leftShift);
             DrawShovelHud(canvas);
+            canvas.DrawSetTransform(Vector2.Zero);
+        }
 
         // r66 Board::DrawUICoinBank: shown by Coin::Collect for 1000 ticks, fading at the end.
         if (!cutscene && _runtime.CoinBankFadeTicks > 0)
+        {
+            canvas.DrawSetTransform(leftShift);
             DrawCoinBankHud(canvas);
+            canvas.DrawSetTransform(Vector2.Zero);
+        }
 
+        // Right anchors: top-right Menu stone button, bottom-right flag meter + Level label.
+        canvas.DrawSetTransform(hudOffset);
         DrawMenuButton(canvas);
 
-        if (cutscene)
-            return;
-
-        if (_runtime.Phase != LevelPhase.Battle)
+        if (cutscene || _runtime.Phase != LevelPhase.Battle)
         {
+            canvas.DrawSetTransform(Vector2.Zero);
             return;
         }
 
@@ -5685,11 +5721,13 @@ public partial class LevelScene : Control
                 new Color(0.878f, 0.733f, 0.384f), Colors.Black, 2);
         }
 
+        canvas.DrawSetTransform(Vector2.Zero);
         var hintBand = _definition.Presentation?.HintBand;
         if (hintBand != null && _fontHint != null &&
             !(hintBand.HideAfterFirstZombie && _runtime.AliveZombieCount > 0))
         {
-            canvas.DrawRect(new Rect2(0, hintBand.Y, ReferenceWidth, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
+            // r104: the original hint band spans the whole screen (text stays centered at 400).
+            canvas.DrawRect(new Rect2(-WsOffsetX, hintBand.Y, ReferenceWidth + 2f * WsOffsetX, hintBand.Height), new Color(0f, 0f, 0f, 0.5f));
             var hintKey = _runtime.TutorialStage != LevelTutorialStage.None
                 ? _runtime.TutorialHintKey
                 : _runtime.SelectedCard >= 0
@@ -5804,8 +5842,9 @@ public partial class LevelScene : Control
     {
         if (_runtime.Phase != LevelPhase.Battle || _runtime.SeedBankSlideOffsetY < -70f)
             return -1;
-        var mouse = GetLocalMousePosition();
-        if (!new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(mouse))
+        // r104: the bank is drawn shifted by -O, so the pointer is converted into that HUD space.
+        var mouse = WsLeftHud(GetLocalMousePosition());
+        if (!new Rect2(0, 0, ReferenceWidth + 2f * WsOffsetX, ReferenceHeight).HasPoint(mouse))
             return -1;
         var count = _runtime.IsConveyorActive
             ? _runtime.BattleCards.Count
@@ -5908,7 +5947,8 @@ public partial class LevelScene : Control
             _runtime.LevelAwardFadeAlpha > 0.001f || _runtime.LevelAwardCollecting)
             return;
         var rect = ShovelButtonRect();
-        var pointer = _demoPointer ?? (GetLocalMousePosition() - _tooltipLayer.Position);
+        // r104: this layer is drawn in the left-anchored HUD space (shift -O).
+        var pointer = WsLeftHud(_demoPointer ?? (GetLocalMousePosition() - _tooltipLayer.Position));
         if (!rect.HasPoint(pointer))
             return;
         var font = _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
@@ -6009,7 +6049,8 @@ public partial class LevelScene : Control
     {
         var label = (_loc.Text("MENU_BUTTON", _loc.IsChinese ? "菜单" : "Menu") ?? string.Empty).Trim();
         // This layer is board-shifted during ZombiesWon; convert the scene-space pointer.
-        var pointer = _demoPointer ?? (GetLocalMousePosition() - _hudLayer.Position);
+        // r104: right-anchored HUD space (draw transform +O).
+        var pointer = WsRightHud(_demoPointer ?? (GetLocalMousePosition() - _hudLayer.Position));
         // Hit/visual area clipped by the top edge: original widget starts at y=-10.
         var hit = new Rect2(681, 0, 117, 36);
         var hover = hit.HasPoint(pointer);
@@ -6237,9 +6278,14 @@ public partial class LevelScene : Control
         }
         var back = _assets.Texture("AwardScreen_Back.jpg");
         if (back != null)
+        {
+            // r104: centered 800x600 award page unchanged; in widescreen a soft fill of the
+            // same original art covers the rest of the visible span (no extra UI).
+            DrawAwardWideBackdrop(canvas, back);
             canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
+        }
         else
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), new Color(0.62f, 0.42f, 0.25f));
+            canvas.DrawRect(WsSpan(), new Color(0.62f, 0.42f, 0.25f));
 
         var kind = reward?.EffectiveKind ?? "seed";
         var seedId = AwardSeedId;
@@ -6477,7 +6523,7 @@ public partial class LevelScene : Control
             return;
         var fade = 1f - Mathf.Clamp(_runtime.AwardScreenTicks / (float)AwardScreenFadeTicks, 0f, 1f);
         if (fade > 0.001f)
-            canvas.DrawRect(new Rect2(0, 0, ReferenceWidth, ReferenceHeight), LevelAwardFadeColor(fade));
+            canvas.DrawRect(WsFullView(), LevelAwardFadeColor(fade));
     }
 
     // REANIM_READYSETPLANT (compiled/reanim/StartReadySetPlant.reanim.compiled, 369 B,

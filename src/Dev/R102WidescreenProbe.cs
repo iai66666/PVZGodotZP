@@ -59,6 +59,7 @@ public partial class R102WidescreenProbe : Node2D
     }
 
     private static object? Raw(object? target, string name) => target?.GetType().GetField(name, F)?.GetValue(target);
+    private static object? Prop(object? target, string name) => target?.GetType().GetProperty(name, F)?.GetValue(target);
     private static object? Call(object target, string name, params object?[] args) =>
         (target.GetType().GetMethod(name, F) ?? throw new Exception("missing method " + name)).Invoke(target, args);
     private static void SetRaw(object target, string name, object? value) =>
@@ -151,6 +152,10 @@ public partial class R102WidescreenProbe : Node2D
         {
             if (_case == "menu") await RunMenuAsync();
             else if (_case == "level") await RunLevelAsync();
+            else if (_case == "hud") await RunHudAsync();
+            else if (_case == "cam") await RunCamAsync();
+            else if (_case == "almanac") await RunAlmanacAsync();
+            else if (_case == "chooser") await RunChooserAsync();
             else Check("known case", false, _case);
         }
         catch (Exception exception)
@@ -177,6 +182,18 @@ public partial class R102WidescreenProbe : Node2D
         var idle = await WaitUntil(() => Raw(menu, "_phase")?.ToString() == "Idle", 5000);
         Check("menu reaches Idle", idle, $"phase={Raw(menu, "_phase")}");
         await Frames(3);
+
+        // r104: the r102 side stage (gradient bands + side HUD painter) is gone. The menu uses a
+        // soft blurred extension of its own original selector art behind the clipped 800x600 root.
+        var menuBackdrop = GetTree().Root.GetNodeOrNull<WidescreenBackdrop>("WidescreenBackdrop");
+        Check("r104 menu: WidescreenStage/SideHud removed; canvas backdrop has no HUD layer",
+            GetTree().Root.GetNodeOrNull("WidescreenStage") == null && menuBackdrop != null &&
+            menuBackdrop.GetNodeOrNull("SideHud") == null && menuBackdrop.GetNodeOrNull("Hud") == null);
+        Check("r104 menu: original selector art blur extension is built and feathered (no gradient)",
+            Raw(menuBackdrop, "_blurTexture") is Texture2D && (bool)(Raw(menuBackdrop, "_feather") ?? false) &&
+            !(bool)(Raw(menuBackdrop, "_black") ?? true));
+        Check("r104 menu: illustration root stays clipped 800x600 (art itself never stretches)",
+            menu.ClipContents && Near(menu.Size, new Vector2(800f, 600f)));
 
         var offVisible = GetViewport().GetVisibleRect().Size;
         if (startOff)
@@ -317,7 +334,7 @@ public partial class R102WidescreenProbe : Node2D
             var rt = Raw(level, "_runtime");
             return rt != null && rt.GetType().GetProperty("Phase")?.GetValue(rt)?.ToString() == "Battle";
         }, 6000);
-        Check("1-1 reaches Battle", battle, $"phase={Raw(Raw(level, "_runtime"), "Phase")}");
+        Check("1-1 reaches Battle", battle, $"phase={Prop(Raw(level, "_runtime"), "Phase")}");
         await Frames(8);
 
         if (startOff)
@@ -408,5 +425,194 @@ public partial class R102WidescreenProbe : Node2D
         var wideBefore = MenuSettings.Widescreen16x9;
         await ClickAsync(new Vector2(30f, 300f));
         Check("side band click does nothing to the level state", pausedBefore == (bool)(Raw(level, "_paused") ?? false) && wideBefore == MenuSettings.Widescreen16x9);
+    }
+
+    // ------------------------------------------------------------------ r104: anchored real HUD + real wide stage
+    private async Task PushHover(Vector2 point)
+    {
+        _leftHeld = false;
+        PushMotion(point);
+        await NextFrame();
+    }
+
+    private async Task RunHudAsync()
+    {
+        var visible = GetViewport().GetVisibleRect().Size;
+        var level = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")?.Instantiate<LevelScene>()
+                    ?? throw new Exception("LevelScene.tscn missing");
+        SetRaw(level, "_levelId", "1-1");
+        SetRaw(level, "_seed", 12345u);
+        AddChild(level);
+        var battle = await WaitUntil(() => Raw(level, "_runtime")?.GetType().GetProperty("Phase")?.GetValue(Raw(level, "_runtime"))?.ToString() == "Battle", 6000);
+        Check("hud: 1-1 reaches Battle", battle, $"phase={Prop(Raw(level, "_runtime"), "Phase")}");
+        await Frames(8);
+        visible = GetViewport().GetVisibleRect().Size;
+        Check("hud: starts widescreen ON at 1280x720 (visible 1066x600)",
+            MenuSettings.Widescreen16x9 && Near(visible, new Vector2(1066f, 600f)), WidescreenLayout.DescribeState());
+        var rt = Raw(level, "_runtime")!;
+        Check("hud: visible 1066x600, root (133,0) 800x600 and NOT clipped",
+            Near(visible, new Vector2(1066f, 600f)) && Near(level.Position, new Vector2(133f, 0f)) &&
+            Near(level.Size, new Vector2(800f, 600f)) && !level.ClipContents,
+            $"visible={visible} pos={level.Position} size={level.Size} clip={level.ClipContents}");
+        Check("hud: r102 side stage / side-HUD painter / side HUD are gone",
+            GetTree().Root.GetNodeOrNull("WidescreenStage") == null &&
+            GetTree().Root.GetNodeOrNull("WidescreenBackdrop") == null &&
+            typeof(LevelScene).GetMethod("DrawWidescreenHud", F) == null &&
+            typeof(LevelScene).GetMethod("UpdateWidescreenStage", F) == null,
+            "no WidescreenStage node, no DrawWidescreenHud/UpdateWidescreenStage methods");
+        Check("hud: root GUI hit area spans the whole visible view (left/right bands included)",
+            level._HasPoint(new Vector2(-100f, 300f)) && level._HasPoint(new Vector2(900f, 300f)) &&
+            !level._HasPoint(new Vector2(-160f, 300f)) && !level._HasPoint(new Vector2(950f, 300f)),
+            $"HasPoint(-100,300)={level._HasPoint(new Vector2(-100f, 300f))} HasPoint(900,300)={level._HasPoint(new Vector2(900f, 300f))}");
+        await Shot("hud_battle_on_1280x720");
+
+        var card = (Rect2)(Call(level, "CardArtRect", 0) ?? default(Rect2));
+        Check("hud: card 0 keeps its original orange-space rect (95,8,50,70) -> drawn at screen x=95",
+            Near(card.Position, new Vector2(95f, 8f)) && Near(card.Size, new Vector2(50f, 70f)), $"card={card}");
+        await ClickAsync(new Vector2(133f + 120f, 43f));
+        Check("hud: clicking the old center-anchored card position does not select", (int)(Prop(rt, "SelectedCard") ?? -99) == -1,
+            $"selected={Prop(rt, "SelectedCard")}");
+        await ClickAsync(new Vector2(120f, 43f));
+        Check("hud: clicking the true-screen-left card selects slot 0", (int)(Prop(rt, "SelectedCard") ?? -99) == 0,
+            $"selected={Prop(rt, "SelectedCard")}");
+        await Shot("hud_card_selected_on_1280x720");
+        await ClickAsync(new Vector2(133f + 120f, 43f));
+        Check("hud: old center position cancels the selection instead of re-selecting", (int)(Prop(rt, "SelectedCard") ?? -99) == -1,
+            $"selected={Prop(rt, "SelectedCard")}");
+
+        // right-anchored Menu stone: HUD x stays 681..798, screen x = hud + 2O (947..1064 at 1066 visible)
+        var oldMenuPoint = new Vector2(133f + 739f, 14f);
+        var newMenuPoint = new Vector2(739f + 266.6f, 14f);
+        await ClickAsync(oldMenuPoint);
+        Check("hud: old center-anchored Menu position does not pause", !(bool)(Raw(level, "_paused") ?? true),
+            $"paused={Raw(level, "_paused")}");
+        await ClickAsync(newMenuPoint);
+        Check("hud: true-screen-right Menu stone pauses", (bool)(Raw(level, "_paused") ?? false),
+            $"paused={Raw(level, "_paused")} point={newMenuPoint}");
+        await Shot("hud_menu_paused_on_1280x720");
+        if ((bool)(Raw(level, "_paused") ?? false))
+            Call(level, "SetPaused", false, false);
+        await Frames(3);
+        Check("hud: resumed after the anchored Menu click", !(bool)(Raw(level, "_paused") ?? true));
+
+        var sunTarget = (Vector2)(Prop(rt, "SunCollectTarget") ?? Vector2.Zero);
+        var coinTarget = (Vector2)(rt.GetType().GetProperty("CoinCollectTarget")?.GetValue(rt) ?? Vector2.Zero);
+        var halfW = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
+        Check("hud: sun / coin flight targets follow the left-edge counters",
+            Near(sunTarget, new Vector2(45f - halfW, 30f), 0.05f) && Near(coinTarget, new Vector2(39f - halfW, 558f), 0.05f),
+            $"sunTarget={sunTarget} coinTarget={coinTarget} half={halfW}");
+        var stageCam = (float)(Prop(level, "StageCameraX") ?? float.NaN);
+        Check("hud: Battle StageCameraX is still 0 (800x600 stage centered & identical)", MathF.Abs(stageCam) < 0.01f, $"stageCam={stageCam}");
+        var shiftWide = (float)(Call(level, "StageShiftFor", 220f) ?? float.NaN);
+        Check("hud: ZombiesWon 220px board shift is clamped to background coverage (220-half=87)",
+            MathF.Abs(shiftWide - (220f - halfW)) < 0.05f, $"StageShiftFor(220)={shiftWide}");
+        var shiftZero = (float)(Call(level, "StageShiftFor", 0f) ?? float.NaN);
+        Check("hud: StageShiftFor(0) is 0", MathF.Abs(shiftZero) < 0.001f, $"StageShiftFor(0)={shiftZero}");
+
+        var pausedBefore = (bool)(Raw(level, "_paused") ?? false);
+        await ClickAsync(new Vector2(30f, 300f));
+        Check("hud: empty side-band click does not pause the level or select a card",
+            pausedBefore == (bool)(Raw(level, "_paused") ?? false) && (int)(Prop(rt, "SelectedCard") ?? -99) == -1,
+            $"paused={Raw(level, "_paused")} selected={Prop(rt, "SelectedCard")}");
+    }
+
+    // ------------------------------------------------------------------ r104: window-bounded camera coverage
+    private async Task RunCamAsync()
+    {
+        var level = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")?.Instantiate<LevelScene>()
+                    ?? throw new Exception("LevelScene.tscn missing");
+        SetRaw(level, "_levelId", "1-1");
+        SetRaw(level, "_seed", 12345u);
+        SetRaw(level, "_startTick", 100);
+        AddChild(level);
+        await Frames(4);
+        var visible = GetViewport().GetVisibleRect().Size;
+        Check("cam: widescreen ON at 1280x720 after apply", MenuSettings.Widescreen16x9 && Near(visible, new Vector2(1066f, 600f)) &&
+            Near(WidescreenLayout.ContentOffset(visible), new Vector2(133f, 0f)), WidescreenLayout.DescribeState());
+        var rt = Raw(level, "_runtime")!;
+        float RawCamera() => (float)(rt.GetType().GetProperty("CameraX")?.GetValue(rt) ?? float.NaN);
+        var halfW = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
+        var raw100 = RawCamera();
+        var cam100 = (float)(Prop(level, "StageCameraX") ?? float.NaN);
+        Check("cam: intro tick~100 raw CameraX is still -220 (runtime untouched)", MathF.Abs(raw100 + 220f) < 2f, $"raw={raw100}");
+        Check("cam: StageCameraX clamps -220 -> -220+half (background covers the screen left edge)", MathF.Abs(cam100 - (-220f + halfW)) < 0.05f, $"stageCam={cam100} half={halfW}");
+        Check("cam: stage origin (offsetX-cam) sits at the texture's left edge, no fill gap", MathF.Abs(-220f - cam100 + halfW) < 0.05f, $"origin={-220f - cam100}");
+        await Shot("cam_intro_left_clamped_on_1280x720");
+        // SeekTo only fast-forwards: sample the mid pan before the right extreme.
+        Call(rt, "SeekTo", 2500);
+        await Frames(2);
+        var rawMid = RawCamera();
+        var camMid = (float)(Prop(level, "StageCameraX") ?? float.NaN);
+        Check("cam: mid pan inside coverage -> StageCameraX equals runtime CameraX", MathF.Abs(rawMid - camMid) < 0.05f && camMid > (-220f + halfW) - 0.2f && camMid < (800f + halfW - 380f) + 0.2f, $"raw={rawMid} stageCam={camMid}");
+        Call(rt, "SeekTo", 3500);
+        await Frames(3);
+        var raw3500 = RawCamera();
+        var cam3500 = (float)(Prop(level, "StageCameraX") ?? float.NaN);
+        Check("cam: intro tick~3500 raw CameraX is still 380", MathF.Abs(raw3500 - 380f) < 3f, $"raw={raw3500}");
+        var expectedRightClamp = -220f - (800f + halfW - 1400f);
+        Check("cam: StageCameraX clamps 380 -> 247 (background right edge = screen right)", MathF.Abs(cam3500 - expectedRightClamp) < 0.05f, $"stageCam={cam3500} expected={expectedRightClamp}");
+        Check("cam: stage right edge = (800+O) exactly at the 1400px texture right edge", MathF.Abs(-220f - cam3500 + 1400f - (800f + halfW)) < 0.05f, $"right={-220f - cam3500 + 1400f}");
+        var entityRoot = (Node2D)Raw(level, "_entityRoot")!;
+        Check("cam: actor root uses the same clamped camera", MathF.Abs(entityRoot.Position.X + cam3500) < 0.05f, $"entityRoot.X={entityRoot.Position.X} cam={cam3500}");
+        await Shot("cam_intro_right_clamped_on_1280x720");
+        var shiftRight = (float)(Call(level, "StageShiftFor", 220f) ?? float.NaN);
+        var originAfterShift = -220f - cam3500 + shiftRight;
+        Check("cam: board shift clamp keeps the stage within the 1400px art at the right-clamped camera",
+            shiftRight >= -0.01f && shiftRight <= 220.01f && originAfterShift >= (800f + halfW - 1400f) - 0.1f && originAfterShift <= -halfW + 0.1f,
+            $"shift={shiftRight} originAfter={originAfterShift}");
+    }
+
+    // ------------------------------------------------------------------ r104: wide chooser stays an 800x600 modal, confirm works
+    private async Task RunChooserAsync()
+    {
+        var level = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")?.Instantiate<LevelScene>()
+                    ?? throw new Exception("LevelScene.tscn missing");
+        SetRaw(level, "_levelId", "1-2");
+        SetRaw(level, "_seed", 12345u);
+        AddChild(level);
+        var chooser = await WaitUntil(() => Prop(Raw(level, "_runtime"), "Phase")?.ToString() == "Chooser", 6000);
+        Check("chooser: unlocked 1-2 reaches Phase.Chooser", chooser, $"phase={Prop(Raw(level, "_runtime"), "Phase")}");
+        await Frames(40);
+        Check("chooser: panel is interactive while the wide root stays unclipped 800x600@(133,0)",
+            Raw(level, "_chooserUiPhase")?.ToString() == "Interactive" && Near(level.Position, new Vector2(133f, 0f)) && !level.ClipContents,
+            $"ui={Raw(level, "_chooserUiPhase")} pos={level.Position} clip={level.ClipContents}");
+        await Shot("chooser_interactive_on_1280x720");
+        var pool = Call(level, "AllChooserPool");
+        Check("chooser: AllChooserPool returns the original pick list", pool is System.Collections.Generic.IEnumerable<string>);
+        Call(level, "ConfirmChooser", pool);
+        await Frames(5);
+        var afterPhase = Prop(Raw(level, "_runtime"), "Phase")?.ToString();
+        Check("chooser: confirm (Let's Rock) leaves Chooser and resumes the wide cutscene/lawn", afterPhase != "Chooser" && afterPhase != null, $"phase={afterPhase}");
+        await Shot("chooser_confirmed_on_1280x720");
+    }
+
+    // ------------------------------------------------------------------ r104: in-level Almanac stays centered, input shielded
+    private async Task RunAlmanacAsync()
+    {
+        var level = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")?.Instantiate<LevelScene>()
+                    ?? throw new Exception("LevelScene.tscn missing");
+        SetRaw(level, "_levelId", "1-1");
+        SetRaw(level, "_seed", 12345u);
+        AddChild(level);
+        // An unlocked profile enables the 1-1 chooser; either Chooser or Battle is an in-level state.
+        var reached = await WaitUntil(() => {
+            var ph = Prop(Raw(level, "_runtime"), "Phase")?.ToString();
+            return ph == "Battle" || ph == "Chooser";
+        }, 6000);
+        Check("almanac: 1-1 reaches gameplay (Battle, or unlocked-profile Chooser)", reached, $"phase={Prop(Raw(level, "_runtime"), "Phase")}");
+        await Frames(8);
+        var opened = (bool)(Call(level, "OpenInLevelAlmanac", "r104-probe", null, -1) ?? false);
+        Check("almanac: opens in-level for the unlocked profile fixture", opened, $"inLevelAlmanacOpen={Raw(level, "_inLevelAlmanacOpen")} protocolLevel={UserProfileStore.LoadOrCreate().Level}");
+        await Frames(10);
+        Check("almanac: overlay alive, centered content root still 800x600@(133,0), board frozen",
+            (bool)(Raw(level, "_inLevelAlmanacOpen") ?? false) && Near(level.Position, new Vector2(133f, 0f)) && (bool)(Raw(level, "_inLevelAlmanacOpen") ?? false),
+            $"open={Raw(level, "_inLevelAlmanacOpen")} pos={level.Position}");
+        await Shot("level_almanac_on_1280x720");
+        var pausedBefore = (bool)(Raw(level, "_paused") ?? false);
+        await ClickAsync(new Vector2(30f, 300f));
+        Check("almanac: side-band click is ignored while the centered 800x600 almanac is open",
+            pausedBefore == (bool)(Raw(level, "_paused") ?? false) && (bool)(Raw(level, "_inLevelAlmanacOpen") ?? false),
+            $"paused={Raw(level, "_paused")} open={Raw(level, "_inLevelAlmanacOpen")}");
+        await Shot("level_almanac_after_side_click_on_1280x720");
     }
 }

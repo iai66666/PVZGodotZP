@@ -227,7 +227,7 @@ public partial class LevelScene
         // TRY AGAIN is a child stone button of the dialog and moves with it; MAIN MENU is a
         // separate button pinned to the screen top-right (LawnDialog.cpp:533-538) so its
         // hit test never subtracts the dialog offset.
-        if (GameOverTryAgainRect.HasPoint(local) || GameOverMenuRect.HasPoint(pointer))
+        if (GameOverTryAgainRect.HasPoint(local) || GameOverMenuRect.HasPoint(WsRightHud(pointer)))
             return false;
         return _gameOverDrag.Begin(pointer, GameOverDialogRect);
     }

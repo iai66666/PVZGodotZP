@@ -101,7 +101,9 @@ public sealed partial class LevelRuntime
     public int LastCoinDropHit => _lastCoinDropHit;
     public CoinDropOutcome LastCoinDropOutcome => _lastCoinDropOutcome;
     /// <summary>Original money flight destination in board coordinates (39,558).</summary>
-    public Vector2 CoinCollectTarget => new(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
+    // r104: settable so the widescreen HUD can move the coin bank to the screen's left edge
+    // (LevelScene.SyncHudCollectTargets). Default = the original (39,558) target.
+    public Vector2 CoinCollectTarget { get; set; } = new(CoinRules.CoinBankTargetX, CoinRules.CoinBankTargetY);
 
     private void InitializeCoinRuntime(int walletCoins, int purchases, long coinsEarnedTotal)
     {
@@ -612,8 +614,8 @@ public sealed partial class LevelRuntime
             {
                 // Coin::UpdateCollected: both axes move abs(delta)/21 toward (39,558); the
                 // distance is the pre-move distance and money scores only when it is < 12.
-                const float targetX = CoinRules.CoinBankTargetX;
-                const float targetY = CoinRules.CoinBankTargetY;
+                var targetX = CoinCollectTarget.X;
+                var targetY = CoinCollectTarget.Y;
                 var deltaX = MathF.Abs(coin.X - targetX);
                 var deltaY = MathF.Abs(coin.Y - targetY);
                 var nextX = coin.X;

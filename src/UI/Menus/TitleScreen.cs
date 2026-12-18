@@ -81,7 +81,7 @@ public partial class TitleScreen : Control
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
         WidescreenLayout.AttachContentRoot(this);
-        WidescreenStage.Begin(this);
+        WidescreenBackdrop.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
 
@@ -210,21 +210,14 @@ public partial class TitleScreen : Control
         QueueRedraw();
     }
 
-    /// <summary>r102: BootLogo/Error stay full black; the title page extends its own 800x600 art into the side stage.</summary>
+    /// <summary>r104: BootLogo/Error stay flat black; the title page uses a soft blurred
+    /// extension of its own 800x600 illustration behind the unchanged centered title art.</summary>
     private void UpdateWidescreenBackdrop()
     {
         if (_phase == Phase.Title && _titleBackground != null)
-        {
-            WidescreenStage.SetBackdropSolid(new Color(0.08f, 0.16f, 0.24f), new Color(0.10f, 0.20f, 0.12f));
-            // The title art is a flat 800x600 illustration; a 1px edge smear reads as noisy
-            // horizontal stripes, so the side bands use a calm sky-to-lawn gradient instead.
-            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
-        }
+            WidescreenBackdrop.SetBlurredExtension(_titleBackground);
         else
-        {
-            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
-            WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
-        }
+            WidescreenBackdrop.SetBlack();
     }
 
     public override void _Process(double delta)

@@ -1220,11 +1220,11 @@
       "group": "玩法模块",
       "name": "16:9 宽屏模式",
       "status": "implemented",
-      "summary": "选项新增16:9开关（默认关）：主菜单与暂停Options都可切换并持久化（video/widescreen16x9）；3D Acceleration因实际控制Award光效故保留。关=4:3 keep居中留黑；开=Expand，800x600内容居中，侧背景+侧HUD贴合两侧，窗口化自动扩为16:9。已真窗验证Title/Selector/Options/Intro/Level/暂停等，其它弹层按同内容根机制但未逐一截图。",
+      "summary": "第5行16:9开关（默认关=false；主菜单/暂停Options切换并持久化 video/widescreen16x9）；3D Acceleration继续控制Award光效。关=4:3 keep居中留黑；开=Expand，逻辑可见区1066x600，原800x600舞台居中不拉伸。r104移除r102侧栏HUD/重复数据/渐变backdrop：宽屏关卡根不裁剪，1400x600真实背景/街道/草坪/actor铺满，相机与ZombiesWon平移按原图覆盖夹取；原HUD贴真屏边（种子槽/阳光/铲子/金币/提示左，Menu/旗标/关卡名右），暂停Options/选卡/图鉴居中。主菜单/Title无宽幅原画，采用原画模糊延展+羽化（无新UI），不冒充官方宽幅原画。",
       "evidence": [
         "project.godot",
         "src/UI/WidescreenLayout.cs",
-        "src/UI/WidescreenStage.cs",
+        "src/UI/WidescreenBackdrop.cs",
         "src/Level/LevelScene.Widescreen.cs",
         "src/UI/Menus/MenuSettings.cs",
         "src/UI/Menus/OptionsOverlay.cs"
