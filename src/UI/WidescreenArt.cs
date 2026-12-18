@@ -8,10 +8,13 @@ using PVZGodotZP.UI.Menus;
 namespace PVZGodotZP.UI;
 
 /// <summary>
-/// r106: the optional local widescreen artwork layer. Only the three native main-menu
-/// SelectorScreen background layers remain (assets_local/generated/widescreen_16x9/main_menu):
-/// the wide sky, BG_Left and BG_Right. Every other page uses original assets: its old
-/// r104 fallback, or a runtime composition drawn from the original 800x600 art only.
+/// r106/r108: the optional local widescreen artwork layer. Only two page directories remain in
+/// assets_local/generated/widescreen_16x9 (gitignored, never committed):
+///   main_menu/ - the three native wide SelectorScreen background layers (wide sky, BG_Left, BG_Right);
+///   title/     - the dedicated 1066x600 title illustration used by TitleScreen only.
+/// The title page is pure illustration (nothing to 9-slice), so it keeps this dedicated wide
+/// bitmap; every other page uses original assets: its old r104 fallback, or a runtime composition
+/// drawn from the original 800x600 art only (r106 Challenge 9-slice, r107 Almanac/Award slices).
 /// The layer is read only when MenuSettings.Widescreen16x9 is ON and the actual logical
 /// viewport is 16:9 (1066x600). Original assets are never overwritten.
 /// </summary>
@@ -29,6 +32,7 @@ public static class WidescreenArt
     // the middle 440px band is stretched to 706px. Centre orig x=400 maps to 533.
     public const float ChallengeSliceCap = 180f;
     public const string ChallengeWideKind = "original_challenge_9slice_1066";
+    public const string TitleWideKind = "pack_titlescreen_1066x600";
 
     private const string SelectorBgSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG";
     private const string SelectorLeftSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG_LEFT";
@@ -91,6 +95,15 @@ public static class WidescreenArt
     public static Texture2D? MainMenuSky() => Load("main_menu/selectorscreen_bg.png", 1066, 600);
     public static Texture2D? MainMenuLeft() => Load("main_menu/selectorscreen_bg_left.png", 609, 680);
     public static Texture2D? MainMenuRight() => Load("main_menu/selectorscreen_bg_right.png", 863, 560);
+
+    /// <summary>
+    /// r108: TitleScreen-only 16:9 illustration from the user-provided widescreen pack
+    /// (title/titlescreen.jpg, 1066x600, byte-identical to the audited original). It is a
+    /// re-composed full illustration, not padding and not a 9-slice source; it replaces the
+    /// blurred r104 side extension only while the 16:9 setting is ON and the real logical
+    /// viewport is 1066x600. Missing/wrong-size art returns null -> original 800 title + blur.
+    /// </summary>
+    public static Texture2D? TitleBackground() => Load("title/titlescreen.jpg", 1066, 600);
 
     /// <summary>
     /// r106 MoreSettings 16:9 backdrop: horizontal 9-slice of the ORIGINAL 800x600

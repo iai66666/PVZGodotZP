@@ -31,7 +31,7 @@ $env:PVZ_EN_DIR = 'D:\all\Plants_Vs_Zombies_V1.0.0.1051_EN'
 $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 ```
 
-## 可选：高清模式（r107）
+## 可选：高清模式（r107，r108 修复发布包路径与关内即时生效）
 
 默认使用原版 startup_slice 贴图。若你手上有**原版替换式“高清修复”PAK**，先在本地生成（gitignored 的）HD 镜像：
 
@@ -40,7 +40,8 @@ python -X utf8 tools/prepare_hd_texture_pack.py --pak "<植物大战僵尸高清
 ```
 
 然后在 **主菜单/暂停 → Options → 更多设置 → “HD Textures / 高清模式”** 勾选（默认关；`video/hd_textures` 持久化）。
-主菜单在 Back 关页时即时重建；关卡在新进入/重开时完整生效（当前关保持进入时的贴图快照）。
+主菜单在 Back 关页时即时重建；**暂停中的当前关卡也在点选时立即生效**（r108：同一批 `Texture2D` 对象原地重传 + 种子卡帧缓存失效，不重开、不推进模拟/RNG）。
+发布包把 HD 镜像放在 `assets/hd_texture_pack/`（与 `assets/startup_slice/` 同级）或 r107 的 `assets_local/generated/hd_texture_pack/` 都能识别；开发树默认用后者；`PVZ_HD_TEXTURE_ROOT` 可显式覆盖。运行时按候选目录顺序探测，只接受带 `kind=hd_texture_pack`、含 `files{...mirror}` 的有效 `manifest.json`；找不到时安全回退原版。
 优先级固定为 **16:9 专属宽图 > 本地化覆盖 > HD 镜像 > 原版**：HD 不改坐标/裁切/逻辑，也不会覆盖 16:9 主菜单 3 张宽图。
 HD 开时魅惑菇/大嘴花/土豆雷的种子卡包改用 HD reanim 缓存帧（HD 关仍保留 r95 原版预烘焙 cel）。
 细节与证据见 [docs/HD_TEXTURES.md](docs/HD_TEXTURES.md)；HD pk 的来源/许可提示见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

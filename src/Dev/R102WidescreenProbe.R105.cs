@@ -23,7 +23,8 @@ namespace PVZGodotZP.Dev;
 ///   cam / hud              : original 1400px stage backgrounds again (r104 camera clamps).
 ///   almanac / almanacmenu  : original 800x600 Almanac page centered 1:1 over dim ambient
 ///                            wings made at runtime from the same original bitmap.
-/// The optional wide-art directory is audited to contain ONLY the three main-menu images.
+/// r108: the optional wide-art directory is audited to contain ONLY the three native main-menu
+/// images plus the Title-only 1066x600 illustration (title/titlescreen.jpg).
 /// </summary>
 public partial class R102WidescreenProbe
 {
@@ -55,7 +56,8 @@ public partial class R102WidescreenProbe
         await Frames(4);
     }
 
-    /// <summary>r106: only the three native main-menu images may live in widescreen_16x9.</summary>
+    /// <summary>r108: only the three native main-menu images + the Title-only wide illustration
+    /// may live in widescreen_16x9 (every other page keeps original art / runtime slices).</summary>
     private void CheckWideArtWhitelist()
     {
         var root = WidescreenArt.RootPath;
@@ -73,14 +75,24 @@ public partial class R102WidescreenProbe
             "main_menu/selectorscreen_bg.png",
             "main_menu/selectorscreen_bg_left.png",
             "main_menu/selectorscreen_bg_right.png",
+            "title/titlescreen.jpg",
         };
-        Check("r106 wide-art directory contains ONLY main_menu with the three native SelectorScreen images",
-            dirs.SequenceEqual(new[] { "main_menu" }) && images.SequenceEqual(expected),
+        Check("r108 wide-art directory contains ONLY main_menu (3 native SelectorScreen images) + title (1066x600 illustration)",
+            dirs.SequenceEqual(new[] { "main_menu", "title" }) && images.SequenceEqual(expected),
             $"dirs=[{string.Join(",", dirs)}] images=[{string.Join(",", images)}]");
         var t = typeof(WidescreenArt);
-        var removed = new[] { "AlmanacBackground", "TitleBackground", "AwardBackground", "SharedPageBackground", "LevelBackground" };
-        Check("r106 WidescreenArt has no loader/API for almanac/title/award/shared-page/level wide-patch art",
-            removed.All(n => t.GetMethod(n, F) == null), string.Join(",", removed.Where(n => t.GetMethod(n, F) != null)));
+        var removed = new[] { "AlmanacBackground", "AwardBackground", "SharedPageBackground", "LevelBackground" };
+        Check("r108 WidescreenArt: only TitleBackground is restored; no loader/API for almanac/award/shared-page/level wide-patch art",
+            removed.All(n => t.GetMethod(n, F) == null) && t.GetMethod("TitleBackground", F) != null,
+            string.Join(",", removed.Where(n => t.GetMethod(n, F) != null)));
+        // Read the file as a plain Image here so the whitelist check never populates the
+        // WidescreenArt cache (OFF/4:3 runs still assert loaded=0).
+        var titleWidePath = Path.Combine(root, "title", "titlescreen.jpg");
+        var titleWideImage = File.Exists(titleWidePath) ? Image.LoadFromFile(titleWidePath) : null;
+        Check("r108 title wide illustration is the audited 1066x600 image (local, optional, not a 9-slice)",
+            titleWideImage != null && titleWideImage.GetWidth() == 1066 && titleWideImage.GetHeight() == 600 &&
+            t.GetMethod("TitleBackground", F) != null && WidescreenArt.TitleWideKind == "pack_titlescreen_1066x600",
+            $"size={titleWideImage?.GetSize()} exists={File.Exists(titleWidePath)}");
         var asm = typeof(SelectorMenuScreen).Assembly;
         Check("r106 obsolete MoreSettingsOverlay / MoreSettingsButton types are removed",
             asm.GetType("PVZGodotZP.UI.Menus.MoreSettingsOverlay") == null &&

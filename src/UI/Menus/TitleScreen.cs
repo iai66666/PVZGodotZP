@@ -70,6 +70,22 @@ public partial class TitleScreen : Control
     private ulong _readyMsec;
     private readonly List<ReanimPlayer> _effects = new();
 
+    /// <summary>r108: what the current title frame paints (probe/log observability): boot_black /
+    /// error_black / original_800_blur_fallback / pack_titlescreen_1066x600.</summary>
+    public string BackgroundKind
+    {
+        get
+        {
+            if (_phase == Phase.BootLogo)
+                return "boot_black";
+            if (_phase == Phase.Error)
+                return "error_black";
+            return WidescreenArt.IsActive(this) && WidescreenArt.TitleBackground() != null
+                ? WidescreenArt.TitleWideKind
+                : "original_800_blur_fallback";
+        }
+    }
+
     public override void _Ready()
     {
         MenuCapture.Parse();
@@ -80,7 +96,10 @@ public partial class TitleScreen : Control
         // r102: centered 800x600 root in 16:9 expand (or 4:3 keep when off) + side stage.
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
-        WidescreenLayout.AttachContentRoot(this);
+        // r108: in real 16:9 the native 1066x600 title illustration is drawn by this root at
+        // content x=-133..933, so the root must not clip at 800. At 4:3 (offset 0) the binder
+        // still clips the original 800x600 title exactly as before.
+        WidescreenLayout.AttachContentRoot(this, allowOverflow: true);
         WidescreenBackdrop.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
@@ -210,14 +229,23 @@ public partial class TitleScreen : Control
         QueueRedraw();
     }
 
-    /// <summary>r104: BootLogo/Error stay flat black; the title page uses a soft blurred
-    /// extension of its own 800x600 illustration behind the unchanged centered title art.</summary>
+    /// <summary>r108: BootLogo/Error stay flat black. The Title page with 16:9 ON + a real
+    /// 1066x600 logical viewport draws the dedicated native 1066x600 illustration itself, so the
+    /// backdrop is simply black behind it (no blur, no feather, no leftover extension). OFF /
+    /// non-16:9 / missing-or-wrong-size art keep the r104 soft blurred extension of the original
+    /// 800x600 title bitmap.</summary>
     private void UpdateWidescreenBackdrop()
     {
-        if (_phase == Phase.Title && _titleBackground != null)
-            WidescreenBackdrop.SetBlurredExtension(_titleBackground);
-        else
+        if (_phase != Phase.Title || _titleBackground == null)
+        {
             WidescreenBackdrop.SetBlack();
+            return;
+        }
+        var wide = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
+        if (wide != null)
+            WidescreenBackdrop.SetBlack(); // native wide illustration covers every pixel itself
+        else
+            WidescreenBackdrop.SetBlurredExtension(_titleBackground);
     }
 
     public override void _Process(double delta)
@@ -378,8 +406,21 @@ public partial class TitleScreen : Control
             return;
         }
 
-        if (_titleBackground != null)
+        // r108: 16:9 + original wide title illustration: draw the single dedicated 1066x600
+        // bitmap at the content-root left (-133 at a raw 1280x720 window) so it covers the whole
+        // visible span. Logo / loading bar / sod effects / label below stay at their original
+        // 800x600 content coordinates in this centered root -> screen centre stays centre.
+        // 4:03 / non-16:9 / missing wide art keep the original 800x600 illustration + blur fallback.
+        var wideTitle = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
+        if (wideTitle != null)
+        {
+            var origin = WidescreenArt.Origin1066(this);
+            DrawTextureRect(wideTitle, new Rect2(origin.X, origin.Y, WidescreenArt.WideWidth, WidescreenArt.WideHeight), false);
+        }
+        else if (_titleBackground != null)
+        {
             DrawTextureRect(_titleBackground, new Rect2(0f, 0f, 800f, 600f), false);
+        }
 
         var logoY = TitleLogoY();
         if (_titleLogo != null)

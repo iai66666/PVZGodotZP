@@ -15,15 +15,17 @@ using PVZGodotZP.UI.Menus;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r87-dialogs real-window probe for the self-drawn LevelScene dialogs:
-/// ESC Options / Restart? / Leave Game?, GAME PAUSED (frame+text+Zombie_paper), Continue Game?,
-/// its nested Restart confirmation, Game Over (dialog + fixed MAIN MENU), and Dave's upsell.
-/// Uses real LevelScene + LevelRuntime, Viewport.PushInput mouse press/move/release and 800x600 PNGs.
+/// r87-dialogs → r108-drag-policy real-window probe for the self-drawn LevelScene dialogs.
+/// r108: ONLY the ESC pause Options panel and the GAME PAUSED dialog keep DialogDrag.
+/// Restart? / Leave Game? confirmations, Continue Game? (+its nested restart confirm),
+/// GameOverDialog and Dave's upsell are click-only again: a background press-move does not
+/// move them (no DialogDrag state at all) while their buttons still hit at the fixed rects.
+/// Real LevelScene + LevelRuntime, Viewport.PushInput mouse + 800x600 PNGs.
 /// </summary>
 public partial class R87LevelDragProbe : Control
 {
     private const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
-    private string _out = "work/r87-dialogs/out/level";
+    private string _out = "work/r108-drag-policy/out/level";
     private int _checks;
     private int _failures;
     private int _profileSeq;
@@ -251,14 +253,22 @@ public partial class R87LevelDragProbe : Control
         var level = rig.Level;
         Call(level, "SetPaused", true, false);
         await Frames(3);
-        Check("Pause Options: opens with paused=true dialog=false offsets zero",
-            Flag(level, "_paused") && !Flag(level, "_pauseDialog") && GetTree().Paused &&
-            level.PauseOptionsDragOffset == Vector2.Zero && level.PauseRestartDragOffset == Vector2.Zero &&
-            level.LeaveGameDragOffset == Vector2.Zero, $"paused={Flag(level, "_paused")} tree={GetTree().Paused}");
+        Check("r108 level policy: only pause Options + GAME PAUSED are opt-in DialogDrag (enabled, allow-listed targets)",
+            typeof(LevelScene).GetField("_pauseOptionsDrag", F)?.GetValue(level) is DialogDrag po && po.Enabled && po.Target == DialogDragTarget.PauseOptions &&
+            typeof(LevelScene).GetField("_pauseGamePausedDrag", F)?.GetValue(level) is DialogDrag gp && gp.Enabled && gp.Target == DialogDragTarget.GamePaused);
+        Check("r108 level policy: Restart/Leave confirmations, Continue Game? (+confirm), GameOver and Dave upsell carry NO DialogDrag state",
+            typeof(LevelScene).GetField("_pauseRestartDrag", F) == null && typeof(LevelScene).GetField("_leaveGameDrag", F) == null &&
+            typeof(LevelScene).GetField("_resumePromptDrag", F) == null && typeof(LevelScene).GetField("_resumeRestartDrag", F) == null &&
+            typeof(LevelScene).GetField("_gameOverDrag", F) == null && typeof(LevelScene).GetField("_daveUpsellDrag", F) == null &&
+            typeof(LevelScene).GetMethod("TryBeginGameOverDrag", F) == null && typeof(LevelScene).GetMethod("TryBeginResumePromptDrag", F) == null &&
+            typeof(LevelScene).GetMethod("ResetResumePromptDrags", F) == null);
+        Check("Pause Options: opens with paused=true dialog=false and drag offset zero",
+            Flag(level, "_paused") && !Flag(level, "_pauseDialog") && GetTree().Paused && level.PauseOptionsDragOffset == Vector2.Zero,
+            $"paused={Flag(level, "_paused")} tree={GetTree().Paused}");
         var before = await Shot("pause_options_before");
         await PressAsync(new Vector2(260, 80));
         await MoveHeldAsync(new Vector2(320, 110));
-        Check("Pause Options: title/background press-move drags live by (60,30)",
+        Check("Pause Options: title/background press-move drags live by (60,30) (r108 allow-listed dialog)",
             level.PauseOptionsDragging && level.PauseOptionsDragOffset == new Vector2(60, 30) && Flag(level, "_paused"),
             $"dragging={level.PauseOptionsDragging} offset={level.PauseOptionsDragOffset}");
         var during = await Shot("pause_options_dragging");
@@ -281,80 +291,75 @@ public partial class R87LevelDragProbe : Control
         await Frames(2);
         Check("Pause Options: shifted checkbox toggles back", MenuSettings.Acceleration3D == accelBefore);
 
-        // Restart Level? confirmation opens from the shifted Options button; it is a separate top dialog.
+        // Restart Level? confirmation opens from the shifted Options button; r108 it is click-only.
         await ClickAsync(Rect("PauseRestartRect").GetCenter() + level.PauseOptionsDragOffset);
         await Frames(3);
-        Check("Pause Options: shifted RESTART opens confirmation; Options offset retained, confirm starts zero",
-            Flag(level, "_confirmRestart") && Flag(level, "_paused") && level.PauseOptionsDragOffset == new Vector2(60, 30) &&
-            level.PauseRestartDragOffset == Vector2.Zero,
-            $"confirm={Flag(level, "_confirmRestart")} options={level.PauseOptionsDragOffset} confirmOffset={level.PauseRestartDragOffset}");
+        Check("Pause Options: shifted RESTART opens confirmation; Options offset retained",
+            Flag(level, "_confirmRestart") && Flag(level, "_paused") && level.PauseOptionsDragOffset == new Vector2(60, 30),
+            $"confirm={Flag(level, "_confirmRestart")} options={level.PauseOptionsDragOffset}");
         var restartBefore = await Shot("pause_restart_before");
 
         await PressAsync(new Vector2(399, 230));
         await MoveHeldAsync(new Vector2(429, 250));
-        Check("Restart confirm: title/background drag live offset (30,20); Options stays (60,30)",
-            level.PauseOptionsDragOffset == new Vector2(60, 30) && level.PauseRestartDragOffset == new Vector2(30, 20) && Flag(level, "_confirmRestart"),
-            $"options={level.PauseOptionsDragOffset} restart={level.PauseRestartDragOffset}");
+        Check("r108 Restart confirm: title/background press-move does NOT drag it (Options stays at its own 60,30)",
+            Flag(level, "_confirmRestart") && level.PauseOptionsDragOffset == new Vector2(60, 30));
         await ReleaseAsync();
         await Frames(2);
-        Check("Restart confirm: release keeps offset (30,20)", level.PauseRestartDragOffset == new Vector2(30, 20) && Flag(level, "_confirmRestart"));
-        var restartAfter = await Shot("pause_restart_after");
+        var restartAfter = await Shot("pause_restart_after_drag_attempt");
         var restartDiff = Diff(restartBefore, restartAfter);
-        Check("Restart confirm: real screen pixels changed after drag", restartDiff > 2000, $"changedPixels={restartDiff}");
+        Check("r108 Restart confirm: real screen pixels unchanged after drag attempt; confirm still open",
+            restartDiff == 0 && Flag(level, "_confirmRestart"), $"changedPixels={restartDiff}");
 
-        await ClickAsync(Rect("ConfirmRestartNoRect").GetCenter() + level.PauseRestartDragOffset);
+        await ClickAsync(Rect("ConfirmRestartNoRect").GetCenter());
         await Frames(3);
-        Check("Restart confirm: shifted CANCEL returns to Options, preserving its offset",
+        Check("Restart confirm: plain CANCEL at its fixed rect returns to Options, preserving its (60,30) offset",
             !Flag(level, "_confirmRestart") && Flag(level, "_paused") && level.PauseOptionsDragOffset == new Vector2(60, 30),
             $"confirm={Flag(level, "_confirmRestart")} options={level.PauseOptionsDragOffset}");
 
         await ClickAsync(Rect("PauseRestartRect").GetCenter() + level.PauseOptionsDragOffset);
         await Frames(3);
-        Check("Restart confirm: reopening resets the new confirmation to offset zero",
-            Flag(level, "_confirmRestart") && level.PauseRestartDragOffset == Vector2.Zero && level.PauseOptionsDragOffset == new Vector2(60, 30),
-            $"confirmOffset={level.PauseRestartDragOffset}");
+        Check("Restart confirm: reopening shows the fixed confirmation again",
+            Flag(level, "_confirmRestart") && Flag(level, "_paused") && level.PauseOptionsDragOffset == new Vector2(60, 30));
         await ClickAsync(Rect("ConfirmRestartNoRect").GetCenter());
         await Frames(3);
-        Check("Restart confirm: fresh un-dragged CANCEL closes confirmation", !Flag(level, "_confirmRestart") && Flag(level, "_paused"));
+        Check("Restart confirm: CANCEL at fixed rect closes confirmation", !Flag(level, "_confirmRestart") && Flag(level, "_paused"));
 
-        // Leave Game? confirm from shifted Options MAIN MENU button.
+        // Leave Game? confirm from shifted Options MAIN MENU button; r108 it is click-only.
         await ClickAsync(Rect("PauseMainMenuRect").GetCenter() + level.PauseOptionsDragOffset);
         await Frames(3);
-        Check("Leave Game: shifted MAIN MENU opens confirmation; Options offset retained, Leave starts zero",
-            Flag(level, "_confirmLeaveGame") && level.PauseOptionsDragOffset == new Vector2(60, 30) && level.LeaveGameDragOffset == Vector2.Zero,
-            $"leave={Flag(level, "_confirmLeaveGame")} options={level.PauseOptionsDragOffset} leaveOffset={level.LeaveGameDragOffset}");
+        Check("Leave Game: shifted MAIN MENU opens confirmation; Options offset retained",
+            Flag(level, "_confirmLeaveGame") && level.PauseOptionsDragOffset == new Vector2(60, 30),
+            $"leave={Flag(level, "_confirmLeaveGame")} options={level.PauseOptionsDragOffset}");
         var leaveBefore = await Shot("pause_leave_before");
 
         await PressAsync(new Vector2(399, 230));
         await MoveHeldAsync(new Vector2(369, 250));
-        Check("Leave Game: title/background drag live offset (-30,20); Options stays (60,30)",
-            level.PauseOptionsDragOffset == new Vector2(60, 30) && level.LeaveGameDragOffset == new Vector2(-30, 20) && Flag(level, "_confirmLeaveGame"),
-            $"options={level.PauseOptionsDragOffset} leave={level.LeaveGameDragOffset}");
+        Check("r108 Leave Game: title/background press-move does NOT drag it (Options stays at 60,30)",
+            Flag(level, "_confirmLeaveGame") && level.PauseOptionsDragOffset == new Vector2(60, 30));
         await ReleaseAsync();
         await Frames(2);
-        Check("Leave Game: release keeps offset (-30,20)", level.LeaveGameDragOffset == new Vector2(-30, 20) && Flag(level, "_confirmLeaveGame"));
-        var leaveAfter = await Shot("pause_leave_after");
+        var leaveAfter = await Shot("pause_leave_after_drag_attempt");
         var leaveDiff = Diff(leaveBefore, leaveAfter);
-        Check("Leave Game: real screen pixels changed after drag", leaveDiff > 2000, $"changedPixels={leaveDiff}");
+        Check("r108 Leave Game: real screen pixels unchanged after drag attempt; confirm still open",
+            leaveDiff == 0 && Flag(level, "_confirmLeaveGame"), $"changedPixels={leaveDiff}");
 
-        await ClickAsync(Rect("LeaveGameNoRect").GetCenter() + level.LeaveGameDragOffset);
+        await ClickAsync(Rect("LeaveGameNoRect").GetCenter());
         await Frames(3);
-        Check("Leave Game: shifted CANCEL keeps paused, closes confirmation and resets its offset; Options stays (60,30)",
-            !Flag(level, "_confirmLeaveGame") && Flag(level, "_paused") && level.LeaveGameDragOffset == Vector2.Zero &&
-            level.PauseOptionsDragOffset == new Vector2(60, 30),
-            $"leave={Flag(level, "_confirmLeaveGame")} leaveOffset={level.LeaveGameDragOffset} options={level.PauseOptionsDragOffset}");
+        Check("Leave Game: plain CANCEL at its fixed rect keeps paused, closes confirmation; Options stays (60,30)",
+            !Flag(level, "_confirmLeaveGame") && Flag(level, "_paused") && level.PauseOptionsDragOffset == new Vector2(60, 30),
+            $"leave={Flag(level, "_confirmLeaveGame")} options={level.PauseOptionsDragOffset}");
 
         await ClickAsync(Rect("PauseMainMenuRect").GetCenter() + level.PauseOptionsDragOffset);
         await Frames(3);
-        Check("Leave Game: reopening resets confirmation to zero", Flag(level, "_confirmLeaveGame") &&
-            level.LeaveGameDragOffset == Vector2.Zero && level.PauseOptionsDragOffset == new Vector2(60, 30));
+        Check("Leave Game: reopening shows the fixed confirmation again",
+            Flag(level, "_confirmLeaveGame") && level.PauseOptionsDragOffset == new Vector2(60, 30));
         await ClickAsync(Rect("LeaveGameNoRect").GetCenter());
         await Frames(3);
-        Check("Leave Game: fresh un-dragged CANCEL closes confirmation", !Flag(level, "_confirmLeaveGame") && Flag(level, "_paused"));
+        Check("Leave Game: CANCEL at fixed rect closes confirmation", !Flag(level, "_confirmLeaveGame") && Flag(level, "_paused"));
 
         await ClickAsync(Rect("PauseBackToGameRect").GetCenter() + level.PauseOptionsDragOffset);
         await Frames(3);
-        Check("Pause Options: shifted Back To Game closes pause and resets all offsets",
+        Check("Pause Options: shifted Back To Game closes pause and resets the Options offset",
             !Flag(level, "_paused") && !GetTree().Paused && level.PauseOptionsDragOffset == Vector2.Zero,
             $"paused={Flag(level, "_paused")} offset={level.PauseOptionsDragOffset}");
 
@@ -424,7 +429,7 @@ public partial class R87LevelDragProbe : Control
             !Flag(level, "_paused") && level.PauseGamePausedDragOffset == Vector2.Zero);
     }
 
-    // ------------------------------------------------------------------ Continue Game? prompt + nested confirm
+    // ------------------------------------------------------------------ Continue Game? prompt + nested confirm (r108 click-only)
     private async Task RunResumePromptAsync(Rig rig)
     {
         var level = rig.Level;
@@ -436,69 +441,66 @@ public partial class R87LevelDragProbe : Control
         SetRaw(level, "_confirmLeaveGame", false);
         SetRaw(level, "_treePaused", true);
         SetRaw(level, "_pauseLeftHeld", false);
-        Call(level, "ResetResumePromptDrags");
         GetTree().Paused = true;
         ((Control)Raw(level, "_pauseLayer")!).QueueRedraw();
         ((Control)Raw(level, "_pauseTextLayer")!).QueueRedraw();
         await Frames(3);
-        Check("Continue prompt: opens at default offset zero (resumePrompt=true, tree paused)",
-            Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart") && level.ResumePromptDragOffset == Vector2.Zero && GetTree().Paused);
+        Check("Continue prompt: opens (resumePrompt=true, tree paused) with no DialogDrag state",
+            Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart") && GetTree().Paused &&
+            typeof(LevelScene).GetField("_resumePromptDrag", F) == null);
         var before = await Shot("resume_prompt_before");
 
         await PressAsync(new Vector2(400, 200));
         await MoveHeldAsync(new Vector2(360, 220));
-        Check("Continue prompt: background drag live offset (-40,20), stays modal",
-            level.ResumePromptDragging && level.ResumePromptDragOffset == new Vector2(-40, 20) && Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart"),
-            $"offset={level.ResumePromptDragOffset}");
+        Check("r108 Continue prompt: background press-move does NOT drag it (still modal, no state change)",
+            Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart") && GetTree().Paused);
         await ReleaseAsync();
         await Frames(2);
-        Check("Continue prompt: release keeps (-40,20)", level.ResumePromptDragOffset == new Vector2(-40, 20) && !level.ResumePromptDragging && Flag(level, "_resumePrompt"));
-        var after = await Shot("resume_prompt_after");
+        var after = await Shot("resume_prompt_after_drag_attempt");
         var diff = Diff(before, after);
-        Check("Continue prompt: real screen pixels changed after drag", diff > 5000, $"changedPixels={diff}");
+        Check("r108 Continue prompt: real screen pixels unchanged after drag attempt", diff == 0, $"changedPixels={diff}");
 
-        await ClickAsync(Rect("ResumePromptRestartRect").GetCenter() + level.ResumePromptDragOffset);
+        await ClickAsync(Rect("ResumePromptRestartRect").GetCenter());
         await Frames(3);
-        Check("Continue prompt: shifted Restart Level opens confirm; prompt offset stays (-40,20), confirm starts zero",
-            Flag(level, "_confirmResumeRestart") && level.ResumePromptDragOffset == new Vector2(-40, 20) &&
-            level.ResumeRestartDragOffset == Vector2.Zero,
-            $"confirm={Flag(level, "_confirmResumeRestart")} prompt={level.ResumePromptDragOffset} confirmOffset={level.ResumeRestartDragOffset}");
+        Check("Continue prompt: Restart Level at its fixed rect opens the nested confirmation",
+            Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"),
+            $"confirm={Flag(level, "_confirmResumeRestart")}");
         var confirmBefore = await Shot("resume_restart_before");
 
         await PressAsync(new Vector2(399, 230));
         await MoveHeldAsync(new Vector2(419, 245));
-        Check("Resume Restart confirm: title drag live (+20,+15); prompt offset unchanged",
-            level.ResumeRestartDragOffset == new Vector2(20, 15) && level.ResumePromptDragOffset == new Vector2(-40, 20) && Flag(level, "_confirmResumeRestart"));
+        Check("r108 Resume Restart confirm: title/background press-move does NOT drag it",
+            Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"));
         await ReleaseAsync();
         await Frames(2);
-        Check("Resume Restart confirm: release keeps (20,15)", level.ResumeRestartDragOffset == new Vector2(20, 15) && Flag(level, "_confirmResumeRestart"));
-        var confirmAfter = await Shot("resume_restart_after");
+        var confirmAfter = await Shot("resume_restart_after_drag_attempt");
         var confirmDiff = Diff(confirmBefore, confirmAfter);
-        Check("Resume Restart confirm: real screen pixels changed after drag", confirmDiff > 2000, $"changedPixels={confirmDiff}");
+        Check("r108 Resume Restart confirm: real screen pixels unchanged after drag attempt; confirm still open",
+            confirmDiff == 0 && Flag(level, "_confirmResumeRestart"), $"changedPixels={confirmDiff}");
 
-        await ClickAsync(Rect("ResumeRestartConfirmNoRect").GetCenter() + level.ResumeRestartDragOffset);
-        await Frames(3);
-        Check("Resume Restart confirm: shifted NO returns to Continue prompt preserving its (-40,20)",
-            !Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt") && level.ResumePromptDragOffset == new Vector2(-40, 20),
-            $"confirm={Flag(level, "_confirmResumeRestart")} promptOffset={level.ResumePromptDragOffset}");
-
-        await ClickAsync(Rect("ResumePromptRestartRect").GetCenter() + level.ResumePromptDragOffset);
-        await Frames(3);
-        Check("Resume Restart confirm: reopening resets the confirmation to zero",
-            Flag(level, "_confirmResumeRestart") && level.ResumeRestartDragOffset == Vector2.Zero && level.ResumePromptDragOffset == new Vector2(-40, 20));
         await ClickAsync(Rect("ResumeRestartConfirmNoRect").GetCenter());
         await Frames(3);
-        Check("Resume Restart confirm: fresh un-dragged NO returns to Continue prompt", !Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"));
+        Check("Resume Restart confirm: plain NO at fixed rect returns to Continue prompt",
+            !Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"),
+            $"confirm={Flag(level, "_confirmResumeRestart")}");
 
-        await ClickAsync(Rect("ResumePromptContinueRect").GetCenter() + level.ResumePromptDragOffset);
+        await ClickAsync(Rect("ResumePromptRestartRect").GetCenter());
         await Frames(3);
-        Check("Continue prompt: shifted Continue button completes prompt and resets offsets/tree pause",
-            !Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart") && !GetTree().Paused &&
-            level.ResumePromptDragOffset == Vector2.Zero && level.ResumeRestartDragOffset == Vector2.Zero,
-            $"prompt={Flag(level, "_resumePrompt")} offset={level.ResumePromptDragOffset} treePaused={GetTree().Paused}");
+        Check("Resume Restart confirm: reopening shows the fixed confirmation again",
+            Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"));
+        await ClickAsync(Rect("ResumeRestartConfirmNoRect").GetCenter());
+        await Frames(3);
+        Check("Resume Restart confirm: NO at fixed rect returns to Continue prompt again",
+            !Flag(level, "_confirmResumeRestart") && Flag(level, "_resumePrompt"));
+
+        await ClickAsync(Rect("ResumePromptContinueRect").GetCenter());
+        await Frames(3);
+        Check("Continue prompt: Continue button at fixed rect completes prompt and clears tree pause",
+            !Flag(level, "_resumePrompt") && !Flag(level, "_confirmResumeRestart") && !GetTree().Paused,
+            $"prompt={Flag(level, "_resumePrompt")} treePaused={GetTree().Paused}");
     }
 
-    // ------------------------------------------------------------------ GameOverDialog
+    // ------------------------------------------------------------------ GameOverDialog (r108 click-only)
     private async Task RunGameOverAsync(Rig rig)
     {
         var level = rig.Level; var rt = rig.Rt;
@@ -506,56 +508,52 @@ public partial class R87LevelDragProbe : Control
         await Frames(4);
         var layer = (Control?)Raw(level, "_gameOverLayer");
         Check("GameOver: real runtime enters Lost and GameOverDialog layer becomes visible",
-            rt.Phase == LevelPhase.Lost && layer != null && layer.Visible && level.GameOverDragOffset == Vector2.Zero,
-            $"phase={rt.Phase} layerVisible={(layer != null && layer.Visible)} offset={level.GameOverDragOffset}");
+            rt.Phase == LevelPhase.Lost && layer != null && layer.Visible,
+            $"phase={rt.Phase} layerVisible={(layer != null && layer.Visible)}");
+        Check("r108 GameOver: no DialogDrag state / drag methods (click-only)",
+            typeof(LevelScene).GetField("_gameOverDrag", F) == null && typeof(LevelScene).GetMethod("TryBeginGameOverDrag", F) == null &&
+            typeof(LevelScene).GetMethod("MoveGameOverDrag", F) == null && typeof(LevelScene).GetMethod("HandleLostPress", F) == null &&
+            typeof(LevelScene).GetMethod("HandleLostRelease", F) == null);
         var dialog = Rect("GameOverDialogRect");
         var tryAgain = Rect("GameOverTryAgainRect");
         var menu = Rect("GameOverMenuRect");
         var before = await Shot("gameover_before");
 
+        // r108: title/background press-move no longer drags the dialog.
         await PressAsync(new Vector2(400, 250));
         await MoveHeldAsync(new Vector2(450, 275));
-        Check("GameOver: title/background press-move drags live by (50,25)",
-            level.GameOverDragging && level.GameOverDragOffset == new Vector2(50, 25) && rt.Phase == LevelPhase.Lost,
-            $"dragging={level.GameOverDragging} offset={level.GameOverDragOffset}");
         await ReleaseAsync();
         await Frames(3);
-        Check("GameOver: release keeps (50,25), still Lost", !level.GameOverDragging && level.GameOverDragOffset == new Vector2(50, 25) && rt.Phase == LevelPhase.Lost);
-        var after = await Shot("gameover_after_drag");
+        Check("r108 GameOver: title/background press-move does NOT drag the dialog; still Lost with layer visible",
+            rt.Phase == LevelPhase.Lost && layer != null && layer.Visible);
+        var after = await Shot("gameover_after_drag_attempt");
         var fullDiff = Diff(before, after);
-        Check("GameOver: real screen pixels changed after drag", fullDiff > 5000, $"changedPixels={fullDiff}");
+        Check("r108 GameOver: real screen pixels unchanged after drag attempt (fixed dialog frame, title, TRY AGAIN, pinned MAIN MENU)",
+            fullDiff == 0, $"changedPixels={fullDiff}");
         var menuRoi = new Rect2I(635, 0, 163, 36);
-        var menuDiff = Diff(before, after, menuRoi);
-        Check("GameOver: MAIN MENU button pixels stay pinned at screen top-right (635,-10,163,46)", menuDiff == 0, $"menuRoiDiff={menuDiff}");
+        Check("GameOver: MAIN MENU button pixels stay pinned at the screen top-right (635,-10,163,46)",
+            Diff(before, after, menuRoi) == 0, $"menuRoiDiff={Diff(before, after, menuRoi)}");
 
-        // Hover at the shifted TRY AGAIN location proves hit-testing follows the dialog offset.
-        var shiftedTry = tryAgain.GetCenter() + level.GameOverDragOffset;
-        var realAtShiftedTry = await WarpRealAsync(level, shiftedTry);
-        Check("GameOver: real OS pointer reaches shifted TRY AGAIN location", realAtShiftedTry, $"warp={shiftedTry} local={level.GetLocalMousePosition()}");
+        // Hover at the fixed TRY AGAIN rect still responds (real OS pointer).
+        var realAtTry = await WarpRealAsync(level, tryAgain.GetCenter());
+        Check("GameOver: real OS pointer reaches fixed TRY AGAIN location", realAtTry, $"warp={tryAgain.GetCenter()} local={level.GetLocalMousePosition()}");
         await Frames(3);
-        var tryHover = await Shot("gameover_hover_shifted_tryagain");
+        var tryHover = await Shot("gameover_hover_fixed_tryagain");
         var tryRoi = new Rect2I((int)tryAgain.Position.X + 50, (int)tryAgain.Position.Y + 25, (int)tryAgain.Size.X, (int)tryAgain.Size.Y);
         var hoverDiff = Diff(after, tryHover, tryRoi);
-        Check("GameOver: pointer over shifted TRY AGAIN repaints hover in its moved rect", hoverDiff > 100, $"hoverPixels={hoverDiff} rect={tryRoi}");
-
-        var realAtOldTry = await WarpRealAsync(level, tryAgain.GetCenter());
-        Check("GameOver: real OS pointer reaches old unshifted TRY AGAIN location", realAtOldTry, $"local={level.GetLocalMousePosition()}");
-        await Frames(3);
-        var oldTry = await Shot("gameover_hover_old_tryagain");
-        var oldDiff = Diff(after, oldTry, tryRoi);
-        Check("GameOver: old unshifted TRY AGAIN position no longer hovers", oldDiff < 50, $"oldPositionDiff={oldDiff}");
+        Check("GameOver: pointer over fixed TRY AGAIN repaints hover in its rect", hoverDiff > 100, $"hoverPixels={hoverDiff} rect={tryRoi}");
 
         var realAtMenu = await WarpRealAsync(level, menu.GetCenter());
         Check("GameOver: real OS pointer reaches fixed MAIN MENU button", realAtMenu, $"local={level.GetLocalMousePosition()}");
         await Frames(3);
         var menuHoverShot = await Shot("gameover_hover_fixed_menu");
-        var menuHoverDiff = Diff(oldTry, menuHoverShot, menuRoi);
+        var menuHoverDiff = Diff(tryHover, menuHoverShot, menuRoi);
         Check("GameOver: MAIN MENU hover still responds at its fixed screen rect", menuHoverDiff > 100, $"menuHoverPixels={menuHoverDiff}");
-        var menuAfterHoverDiff = Diff(after, menuHoverShot, menuRoi);
-        Check("GameOver: fixed MAIN MENU rect did not move with the dialog", menuAfterHoverDiff > 100 && Diff(before, after, menuRoi) == 0);
+        await WarpRealAsync(level, new Vector2(10, 590));
+        await Frames(2);
     }
 
-    // ------------------------------------------------------------------ Dave upsell modal
+    // ------------------------------------------------------------------ Dave upsell modal (r108 click-only)
     private async Task RunDaveUpsellAsync()
     {
         var rig = await Boot("2-3", Profile("dave-up", 13, false, 0, 75, 0));
@@ -568,9 +566,10 @@ public partial class R87LevelDragProbe : Control
             Call(level, "HandleDaveIntroClick", new Vector2(10, 10), MouseButton.Left);
             Call(level, "HandleDaveIntroClick", new Vector2(10, 10), MouseButton.Left);
             await Frames(3);
-            Check("Dave upsell: real runtime presents modal at message 1503 with zero offset",
-                rt.DaveOfferPending && rt.DaveMessageIndex == 1503 && rt.Phase == LevelPhase.Intro && level.DaveUpsellDragOffset == Vector2.Zero,
-                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex} phase={rt.Phase} offset={level.DaveUpsellDragOffset}");
+            Check("Dave upsell: real runtime presents modal at message 1503 with no DialogDrag state",
+                rt.DaveOfferPending && rt.DaveMessageIndex == 1503 && rt.Phase == LevelPhase.Intro &&
+                typeof(LevelScene).GetField("_daveUpsellDrag", F) == null && typeof(LevelScene).GetMethod("TryBeginDaveUpsellDrag", F) == null,
+                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex} phase={rt.Phase}");
             var before = await Shot("dave_upsell_before");
             var dialog = Rect("DaveUpsellDialogRect");
             var start = new Vector2(dialog.GetCenter().X, dialog.Position.Y + 100);
@@ -578,25 +577,25 @@ public partial class R87LevelDragProbe : Control
 
             await PressAsync(start);
             await MoveHeldAsync(target);
-            Check("Dave upsell: title/background press-move drags live (-60,-30), offer still pending",
-                level.DaveUpsellDragging && level.DaveUpsellDragOffset == new Vector2(-60, -30) && rt.DaveOfferPending && rt.DaveMessageIndex == 1503,
-                $"dragging={level.DaveUpsellDragging} offset={level.DaveUpsellDragOffset} pending={rt.DaveOfferPending}");
+            Check("r108 Dave upsell: title/background press-move does NOT drag the modal; offer still pending",
+                rt.DaveOfferPending && rt.DaveMessageIndex == 1503,
+                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex}");
             await ReleaseAsync();
             await Frames(3);
-            Check("Dave upsell: release keeps (-60,-30) and does not answer or advance dialogue",
-                !level.DaveUpsellDragging && level.DaveUpsellDragOffset == new Vector2(-60, -30) && rt.DaveOfferPending && rt.DaveMessageIndex == 1503 && rt.TimelineTick > 0,
-                $"offset={level.DaveUpsellDragOffset} pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex}");
-            var after = await Shot("dave_upsell_after_drag");
+            Check("r108 Dave upsell: release leaves offer pending at msg 1503 (no movement / no answer)",
+                rt.DaveOfferPending && rt.DaveMessageIndex == 1503 && rt.TimelineTick > 0,
+                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex} tick={rt.TimelineTick}");
+            var after = await Shot("dave_upsell_after_drag_attempt");
             var diff = Diff(before, after);
-            Check("Dave upsell: real screen pixels changed after modal drag", diff > 5000, $"changedPixels={diff}");
+            Check("r108 Dave upsell: real screen pixels unchanged after drag attempt", diff == 0, $"changedPixels={diff}");
 
-            var noButton = Rect("DaveUpsellNoRect").GetCenter() + level.DaveUpsellDragOffset;
+            var noButton = Rect("DaveUpsellNoRect").GetCenter();
             var declinesBefore = rt.DaveDeclines;
             await ClickAsync(noButton);
             await Frames(3);
-            Check("Dave upsell: shifted NO button answers the modal and resets its offset after close",
-                !rt.DaveOfferPending && rt.DaveMessageIndex == 1520 && rt.DaveDeclines == declinesBefore + 1 && level.DaveUpsellDragOffset == Vector2.Zero,
-                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex} declines={rt.DaveDeclines} offset={level.DaveUpsellDragOffset}");
+            Check("Dave upsell: NO button at its fixed rect answers the modal and advances dialogue",
+                !rt.DaveOfferPending && rt.DaveMessageIndex == 1520 && rt.DaveDeclines == declinesBefore + 1,
+                $"pending={rt.DaveOfferPending} msg={rt.DaveMessageIndex} declines={rt.DaveDeclines}");
         }
         finally
         {

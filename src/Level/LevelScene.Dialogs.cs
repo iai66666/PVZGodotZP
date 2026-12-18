@@ -5,93 +5,64 @@ using PVZGodotZP.UI.Menus;
 namespace PVZGodotZP.Level;
 
 /// <summary>
-/// r87-dialogs: drag state and routing for the self-drawn LevelScene popups. One DialogDrag
-/// instance per dialog keeps offsets independent (Options stays where it was while a
-/// confirmation is opened on top); only the topmost dialog receives a drag. Every
-/// coordinate check uses the same logical pointer transformation as the drawing transform.
+/// r87-dialogs / r108-drag-policy: drag state and routing for the self-drawn LevelScene popups.
+/// r108: only the two original pause dialogs keep DialogDrag — the in-level ESC pause Options
+/// panel and the GAME PAUSED dialog. Restart? / Leave Game? confirmations, Continue Game? and
+/// its nested restart confirmation, GameOverDialog and Dave's upsell are click-only: they have
+/// no DialogDrag state at all, so their buttons keep the plain pointer path.
 /// </summary>
 public partial class LevelScene
 {
     /// <summary>r107: real visible drag surface in content-local coords: (-O,0,800+2O,600)
-    /// at 16:9, the original (0,0,800,600) at 4:3. Every self-drawn dialog drag clamps to it.</summary>
+    /// at 16:9, the original (0,0,800,600) at 4:3. Both r108 draggable pause dialogs clamp to it.</summary>
     private Rect2 DialogDragSpan => WsSpan();
     private static readonly Rect2 OptionsDialogPanelRect = new(OptionsOrigin, new Vector2(423f, 498f));
-    private readonly DialogDrag _pauseOptionsDrag = new();
-    private readonly DialogDrag _pauseRestartDrag = new();
-    private readonly DialogDrag _pauseGamePausedDrag = new();
-    private readonly DialogDrag _leaveGameDrag = new();
-    private readonly DialogDrag _resumePromptDrag = new();
-    private readonly DialogDrag _resumeRestartDrag = new();
-    private readonly DialogDrag _gameOverDrag = new();
+
+    // r108: the ONLY two LevelScene dialogs allowed to drag (explicit opt-in; default is off).
+    private readonly DialogDrag _pauseOptionsDrag = new(DialogDragTarget.PauseOptions);
+    private readonly DialogDrag _pauseGamePausedDrag = new(DialogDragTarget.GamePaused);
 
     internal Vector2 PauseOptionsDragOffset => _pauseOptionsDrag.Offset;
-    internal Vector2 PauseRestartDragOffset => _pauseRestartDrag.Offset;
     internal Vector2 PauseGamePausedDragOffset => _pauseGamePausedDrag.Offset;
-    internal Vector2 LeaveGameDragOffset => _leaveGameDrag.Offset;
-    internal Vector2 ResumePromptDragOffset => _resumePromptDrag.Offset;
-    internal Vector2 ResumeRestartDragOffset => _resumeRestartDrag.Offset;
-    internal Vector2 GameOverDragOffset => _gameOverDrag.Offset;
-    internal bool GameOverDragging => _gameOverDrag.IsDragging;
     internal bool PauseOptionsDragging => _pauseOptionsDrag.IsDragging;
     internal bool PauseGamePausedDragging => _pauseGamePausedDrag.IsDragging;
-    internal bool ResumePromptDragging => _resumePromptDrag.IsDragging;
 
     /// <summary>New pause menu / GAME PAUSED instance starts centered (r87-dialogs).</summary>
     private void ResetPauseMenuDrags()
     {
         _pauseOptionsDrag.Reset();
-        _pauseRestartDrag.Reset();
         _pauseGamePausedDrag.Reset();
-        _leaveGameDrag.Reset();
         if (_pauseDialogZombie != null)
             _pauseDialogZombie.Position = PauseDialogZombieOrigin;
     }
 
-    /// <summary>A newly presented Continue Game? prompt starts centered (r87-dialogs).</summary>
-    private void ResetResumePromptDrags()
-    {
-        _resumePromptDrag.Reset();
-        _resumeRestartDrag.Reset();
-    }
+    // ------------------------------------------------------------------ pause Options / GAME PAUSED drag
 
-    // ------------------------------------------------------------------ pause / options / confirmations
-
+    /// <summary>Offset of the visible pause dialog: only the two draggable pause dialogs have
+    /// one. Restart? / Leave Game? confirmations are fixed (zero) and click-only.</summary>
     private Vector2 ActivePausedDialogOffset
     {
         get
         {
-            if (_confirmRestart) return _pauseRestartDrag.Offset;
-            if (_confirmLeaveGame) return _leaveGameDrag.Offset;
-            if (_pauseDialog) return _pauseGamePausedDrag.Offset;
+            if (_confirmRestart || _confirmLeaveGame)
+                return Vector2.Zero;
+            if (_pauseDialog)
+                return _pauseGamePausedDrag.Offset;
             return _pauseOptionsDrag.Offset;
         }
     }
 
     /// <summary>
-    /// Dialog::MouseDown gate for the visible paused popup. Buttons, checkboxes and the
-    /// WHOLE slider track rects are child widgets in the source and never start a dialog
-    /// drag. Everything else inside the topmost dialog rect (title, body, panel background)
-    /// begins the drag; only the topmost rect is consulted, so a confirmation over Options
-    /// moves alone.
+    /// Dialog::MouseDown gate for the two draggable pause dialogs. Buttons, checkboxes and the
+    /// WHOLE slider track rects are child widgets in the source and never start a dialog drag.
+    /// Everything else inside the topmost dialog rect (title, body, panel background) begins the
+    /// drag. The confirmations (Restart? / Leave Game?) on top of Options are not draggable:
+    /// this returns false for them so their buttons keep the plain click path.
     /// </summary>
     private bool TryBeginPausedDialogDrag(Vector2 pointer, bool doubleClick)
     {
-        if (doubleClick)
+        if (doubleClick || _confirmRestart || _confirmLeaveGame)
             return false;
-        if (_confirmRestart)
-        {
-            var local = pointer - _pauseRestartDrag.Offset;
-            if (ConfirmRestartYesRect.HasPoint(local) || ConfirmRestartNoRect.HasPoint(local))
-                return false;
-            return _pauseRestartDrag.Begin(pointer, RestartConfirmDialogRect);
-        }
-        if (_confirmLeaveGame)
-        {
-            var local = pointer - _leaveGameDrag.Offset;
-            if (LeaveGameYesRect.HasPoint(local) || LeaveGameNoRect.HasPoint(local))
-                return false;
-            return _leaveGameDrag.Begin(pointer, LeaveGameDialogRect);
-        }
         if (_pauseDialog)
         {
             var local = pointer - _pauseGamePausedDrag.Offset;
@@ -111,31 +82,23 @@ public partial class LevelScene
         return _pauseOptionsDrag.Begin(pointer, OptionsDialogPanelRect);
     }
 
-    /// <summary>Move whichever paused dialog owns the active drag. Returns true while dragging.</summary>
+    /// <summary>Move whichever pause dialog owns the active drag. Returns true while dragging.</summary>
     private bool MovePausedDialogDrag(Vector2 pointer)
     {
-        DialogDrag drag;
-        Rect2 rect;
-        if (_confirmRestart)
-        {
-            drag = _pauseRestartDrag; rect = RestartConfirmDialogRect;
-        }
-        else if (_confirmLeaveGame)
-        {
-            drag = _leaveGameDrag; rect = LeaveGameDialogRect;
-        }
-        else if (_pauseDialog)
-        {
-            drag = _pauseGamePausedDrag; rect = PauseDialogRect;
-        }
-        else
-        {
-            drag = _pauseOptionsDrag; rect = OptionsDialogPanelRect;
-        }
-        if (!drag.IsDragging)
+        // Restart? / Leave Game? confirmations are not draggable and sit on top of Options.
+        if (_confirmRestart || _confirmLeaveGame)
             return false;
-        if (drag.Move(pointer, rect, DialogDragSpan) && ReferenceEquals(drag, _pauseGamePausedDrag))
-            SyncPauseDialogZombieDragPosition();
+        if (_pauseDialog)
+        {
+            if (!_pauseGamePausedDrag.IsDragging)
+                return false;
+            if (_pauseGamePausedDrag.Move(pointer, PauseDialogRect, DialogDragSpan))
+                SyncPauseDialogZombieDragPosition();
+            return true;
+        }
+        if (!_pauseOptionsDrag.IsDragging)
+            return false;
+        _pauseOptionsDrag.Move(pointer, OptionsDialogPanelRect, DialogDragSpan);
         return true;
     }
 
@@ -149,6 +112,8 @@ public partial class LevelScene
     /// <summary>End the paused dialog drag on pointer-up. A stationary GAME PAUSED click resumes.</summary>
     private bool EndPausedDialogDrag(Vector2 pointer)
     {
+        if (_confirmRestart || _confirmLeaveGame)
+            return false;
         if (_pauseGamePausedDrag.IsDragging)
         {
             var moved = _pauseGamePausedDrag.Moved;
@@ -165,99 +130,6 @@ public partial class LevelScene
             _pauseOptionsDrag.End();
             return true;
         }
-        if (_pauseRestartDrag.IsDragging)
-        {
-            _pauseRestartDrag.End();
-            return true;
-        }
-        if (_leaveGameDrag.IsDragging)
-        {
-            _leaveGameDrag.End();
-            return true;
-        }
         return false;
-    }
-
-    // ------------------------------------------------------------------ Continue Game? prompt
-
-    private DialogDrag ActiveResumeDrag => _confirmResumeRestart ? _resumeRestartDrag : _resumePromptDrag;
-    private Rect2 ActiveResumeDialogRect => _confirmResumeRestart ? ResumeRestartConfirmRect : ResumePromptDialogRect;
-    private Vector2 ActiveResumePromptOffset => ActiveResumeDrag.Offset;
-
-    private bool TryBeginResumePromptDrag(Vector2 pointer, bool doubleClick)
-    {
-        if (doubleClick)
-            return false;
-        var local = pointer - ActiveResumePromptOffset;
-        if (_confirmResumeRestart)
-        {
-            if (ResumeRestartConfirmYesRect.HasPoint(local) || ResumeRestartConfirmNoRect.HasPoint(local))
-                return false;
-        }
-        else if (ResumePromptContinueRect.HasPoint(local) || ResumePromptRestartRect.HasPoint(local) ||
-                 ResumePromptCancelRect.HasPoint(local))
-        {
-            return false;
-        }
-        return ActiveResumeDrag.Begin(pointer, ActiveResumeDialogRect);
-    }
-
-    private bool MoveResumePromptDrag(Vector2 pointer)
-    {
-        var drag = ActiveResumeDrag;
-        if (!drag.IsDragging)
-            return false;
-        drag.Move(pointer, ActiveResumeDialogRect, DialogDragSpan);
-        return true;
-    }
-
-    private void HandleResumePromptRelease(Vector2 pointer)
-    {
-        var drag = ActiveResumeDrag;
-        if (drag.IsDragging)
-            drag.End();
-    }
-
-    // ------------------------------------------------------------------ GameOverDialog
-
-    private bool TryBeginGameOverDrag(Vector2 pointer, bool doubleClick)
-    {
-        if (doubleClick || _runtime == null || _runtime.Phase != LevelPhase.Lost)
-            return false;
-        var local = pointer - _gameOverDrag.Offset;
-        // TRY AGAIN is a child stone button of the dialog and moves with it; MAIN MENU is a
-        // separate button pinned to the screen top-right (LawnDialog.cpp:533-538) so its
-        // hit test never subtracts the dialog offset.
-        if (GameOverTryAgainRect.HasPoint(local) || GameOverMenuRect.HasPoint(WsRightHud(pointer)))
-            return false;
-        return _gameOverDrag.Begin(pointer, GameOverDialogRect);
-    }
-
-    private void MoveGameOverDrag(Vector2 pointer)
-    {
-        if (!_gameOverDrag.IsDragging)
-            return;
-        if (_gameOverDrag.Move(pointer, GameOverDialogRect, DialogDragSpan))
-            _gameOverLayer?.QueueRedraw();
-    }
-
-    private void HandleLostPress(Vector2 pointer, bool doubleClick)
-    {
-        if (TryBeginGameOverDrag(pointer, doubleClick))
-        {
-            _pauseLeftHeld = false;
-            _gameOverLayer?.QueueRedraw();
-            return;
-        }
-        HandleLostClick(pointer);
-    }
-
-    private void HandleLostRelease(Vector2 pointer)
-    {
-        if (!_gameOverDrag.IsDragging)
-            return;
-        _gameOverDrag.End();
-        _pauseLeftHeld = false;
-        _gameOverLayer?.QueueRedraw();
     }
 }

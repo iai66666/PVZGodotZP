@@ -1,4 +1,4 @@
-# 高清模式（r107，可选本地层）
+# 高清模式（r107，r108 修复，可选本地层）
 
 用户提供的**原版替换式高清修复 PAK**可让本工程在原版素材上叠加一套"高清修复"贴图。
 该层完全本地、默认关闭、可随时关闭回退；仓库不提交任何 HD 贴图。
@@ -11,7 +11,9 @@
 - **持久化**：`user://menu_settings.cfg` 的 `[video] hd_textures=true|false`（`MenuSettings.HdTextures`，默认 **false**）。`widescreen16x9` / 音频 / 全屏 / 3D 加速不动。
 - **生效时机**：
   - **主菜单即时**：在 MoreSettings 点 HD → 页面自己的背景/checkbox 立刻换新；点 Back 关闭页面时 `SelectorMenuScreen.RefreshAssetsForHdChange()` 重新创建 `StartupAssets/MenuAssets/ReanimAssetLibrary` 并用与 16:9 切换相同的重建路径刷新菜单；返回值后 Options 也是新的 HD 资产。16:9 开关与 HD 可任意组合、互不覆盖。
-  - **关卡内**：暂停 Options 的 MoreSettings 仍可切换并持久化，但**当前关卡**已创建的 MenuAssets/ReanimAssetLibrary 保持进入时的快照（`MenuAssets.HdTexturesEnabled` / `ReanimAssetLibrary.HdTexturesEnabled`），已加载的 reanim 定义/缓存/种子卡包不会热换；**重新进入关卡**（重开/再来一局）后完整生效。少量静态 helper（ActorShadow、无 library 的粒子贴图）按实时开关读取，可能在当前关内率先使用新设置，不影响布局或正确性。主菜单若不经过 Back 而是直接重进也会按新设置加载。
+  - **关卡内即时（r108）**：暂停 Options → MoreSettings 点 HD 时，`HdTexturePack.RefreshRegisteredTextures()` 对已经加载的同一批 `ImageTexture` 原地 `ImageTexture.Update`（HD 开/关双向）。登记点覆盖 `MenuAssets.TextureAbsolute`（菜单/UI/背景）、`ReanimAssetLibrary.TryAttachImage`（同时重跑 `SandAlphaEdges`）、`ActorShadow`、`LimbParticleTextures`、金币图；`MoreSettingsPage` 之后 Back 关页时 `LevelScene` 还会调 `RuntimeSeedPacketRenderer.InvalidateCache()` 清掉已光栅化帧与 `_sourceImages` 副本。**同一 LevelScene / 同一 LevelRuntime 的 Tick/BattleTick/阳光/RNG state 都不前进**，不重进/不重开；`MenuAssets.HdTexturesEnabled` / `ReanimAssetLibrary.HdTexturesEnabled` 改为实时读 `HdTexturePack.Active`，后续按需加载的图直接取当前模式。
+  - **边界**：16:9 专属宽图、locale overlay、字体页、未映射的 bundle 生成图不被 HD 替换（原优先级不变）；主菜单 Back 仍走原有 `RefreshAssetsForHdChange` 整层重建。r107 的“只在新进关生效”已被上述原地刷新取代。
+  - **镜像根候选（r108）**：依次探测 `PVZ_HD_TEXTURE_ROOT`（如设置）→ 当前实际 startup_slice 根（`PVZ_STARTUP_ASSET_ROOT` 优先，否则 `MenuAssets.ResolveRoot(null)`）的父目录 `hd_texture_pack` → 默认/source 布局（含 `res://assets_local/generated/hd_texture_pack`，导出后即 `<exe>/assets_local/generated/hd_texture_pack`）→ exe 旁 `assets/hd_texture_pack`、`<exe>/hd_texture_pack`、`<exe>/assets_local/generated/hd_texture_pack`。每个候选必须通过 `IsValidManifestRoot`（`kind == "hd_texture_pack"`、`files` 含非空 `mirror`、存在 `files/`）；第一个有效者胜出，无效/不存在的候选被跳过。开发树默认 `assets_local/generated/hd_texture_pack` 与发布包旧布局（r107 zip）都无需额外配置；推荐发布包再复制一份到 `assets/hd_texture_pack`（与 startup 同级，优先于 legacy 路径）。
   - 任何缺失/缺 manifest/加载失败都回退原版 startup_slice 贴图，不阻止启动；不会读 `widescreen_16x9` 目录充当 HD。
 - `HdTexturePack.Describe()` 日志输出 root / requested / installed / active / generation / files / hits / misses，便于探针对账。
 
@@ -76,13 +78,15 @@ assets_local/generated/hd_texture_pack/     (gitignored, .gdignore; 1492 PNG = 3
    `_left` 609×680、`_right` 863×560）在 `TryBuildWideSelector` 里于原版/HD 定义之后强制覆盖
    `IMAGE_REANIM_SELECTORSCREEN_BG/_BG_LEFT/_BG_RIGHT`。所以 16:9 时三张宽图永远是宽图（HD 的原版 BG 仅 100×75，
    Left 476×680，Right 730×560，无法冒充）；宽 variant 的其它 45 个非专属符号照旧从（HD 的）原定义复制 →
-   `wideHdSymbols=30`（探针），非专属云/花/中心图可 HD。当前 16:9 没有其它专属位图（MoreSettings 9-slice、
-   Almanac 柔化侧光都由原版图运行时派生，HD 开启时它们自然用 HD 的 800 原图作为输入，形状/坐标不变）。
+   `wideHdSymbols=30`（探针），非专属云/花/中心图可 HD。r108 另恢复 Title 专用的 `widescreen_16x9/title/titlescreen.jpg`
+   1066×600：TitleScreen 在 16:9 active 时直接画它，优先于 HD/原版 800x600 `_titleBackground`；4:3 或非 16:9 仍用
+   （HD 开启时的）原版 800x600 title。除此之外 16:9 没有其它专属位图（MoreSettings 9-slice、Almanac/Award 与
+   MoreSettings 的 r106/r107 派生都由原版 800 图运行时处理，HD 开启时它们自然用 HD 的同一张原版图作为输入，形状/坐标不变）。
 2. **本地化优先 HD**：`locale/**` 永不进 HD 映射（`HdTexturePack.IsExcluded`）；`StartupLocalization.Texture`、
    `StartupLocalization.TryLoadLocalizedArt`、`LevelAssets.TextureLocalized` 仍先取 CN overlay；
    中文专属贴图/文字图不会被英文 HD 原图替换。`fonts/**` 同理排除。
-3. **HD 镜像**：`MenuSettings.HdTextures == true` 且本地 manifest 存在才启用（`HdTexturePack.Active`）。
-   `MenuAssets` 与 `ReanimAssetLibrary` 在构造时快照该值；新 resource/level 用新值。
+3. **HD 镜像**：`MenuSettings.HdTextures == true` 且候选目录中存在有效 manifest 才启用（`HdTexturePack.Active`）。
+   `MenuAssets`/`ReanimAssetLibrary` 的 `HdTexturesEnabled` 实时读该值；切换时已加载的 `ImageTexture` 由 `RefreshRegisteredTextures()` 原地 `Update`，未加载的图之后按需取当前模式。
 4. **原版**：任何缺 key/缺文件/读图失败都回退原版。
 
 ### 3.1 覆盖入口（从原版 asset root 查找贴图的地方）
@@ -93,7 +97,7 @@ assets_local/generated/hd_texture_pack/     (gitignored, .gdignore; 1492 PNG = 3
 | 绝对路径贴图（字体页、store reanim 图标、CN overlay） | `MenuAssets.TextureAbsolute(fullPath)` | 仅 `RootPath` 内且非 locale/fonts 前缀才 HD；字体页/本地化原样 |
 | reanim 部件 | `ReanimAssetLibrary.ResolveImagePath` → `ResolveOriginalImagePath` 后 `HdTexturePack.ResolveUnderIfEnabled(_hdTextures,...)` | 例如 `HypnoShroom_head`、`Chomper_topjaw`、`PotatoMine_body`、`SelectorScreen_BG.jpg` 等 1148 个 reanim PNG；`TryAttachImage` 的 `SourcePath` 即 HD 路径（已过 SandAlphaEdges 同管线） |
 | reanim 外部加载器（金币光、粒子图） | 同 `ResolveImagePath`（`LevelScene.LoadReanimFileTexture`） | 返回 HD 路径 |
-| 断肢/粒子 | `LimbParticleTextures.Load(relative, library)` | 先走 `library.ResolveImagePath`（reanim 符号 HD）；若返回 null（`images/spotlight2.png`、`icetrap.png` 等不在 reanim index）则对根相对路径再查 HD——有 library 用其 HD 快照、无 library 用实时开关；如 spotlight/icetrap 等 34 张 particles 映射。探针对 `spotlight2`（无 library）与 `icetrap`（传 library）两路都验证 hash |
+| 断肢/粒子 | `LimbParticleTextures.Load(relative, library)` | 先走 `library.ResolveImagePath`（reanim 符号 HD）；若返回 null（`images/spotlight2.png`、`icetrap.png` 等不在 reanim index）则对根相对路径再查 HD——有 library 用其当前模式、无 library 用全局实时开关；如 spotlight/icetrap 等 34 张 particles 映射。探针对 `spotlight2`（无 library）与 `icetrap`（传 library）两路都验证 hash |
 | 植物/僵尸地面阴影 | `ActorShadow.LoadTexture(reanimRoot, "images/plantshadow.png")` | HD 候选优先（`images/plantshadow.png` 等） |
 | 金币银行 | `LevelScene.EnsureCoinTextures` | `images/coinbank.png` 走 `HdTexturePack.Resolve`（HD 有映射） |
 | 商店/F9 等通过绝对路径的图 | `StoreScreenOverlay.ItemTexture("reanim:...") → TextureAbsolute` | 走 HD（reanim 图标） |
@@ -110,7 +114,7 @@ assets_local/generated/hd_texture_pack/     (gitignored, .gdignore; 1492 PNG = 3
 - 本 HD pak 的 `images/packet_plants.png` 与原版 **字节完全相同**（`seeds.png` 也相同）；HD pak 没有更好的
   卡面 sheet。真正被 HD 修复的是这三株的 reanim 贴图（`HypnoShroom_*` / `Chomper_*` / `PotatoMine_*`）。
 - 因此 **HD 关闭**：完全保留 r95/R97 的原版预烘焙 cel 路径（HD 镜像不存在/未开启时 `RuntimeSeedPacketRenderer` 走原分支）。
-  **HD 开启**（`_assets.Menu.HdTexturesEnabled` == true，来自本关的 LevelAssets 快照）：`DrawCore` 对
+  **HD 开启**（`_assets.Menu.HdTexturesEnabled` == true，实时开关；切换后派生帧缓存会失效重建）：`DrawCore` 对
   "Actor && HasSheetArt && scale<=SheetMaxScale" 不再先画原 cel，而是走 r65 的缓存 reanim 帧路径
   （`HighResolutionFrame` 240×240，几何由原 `ResolveActorArtLayout`/actorCardArt 数据决定），此时它由
   **HD reanim 贴图**光栅化（同一 Key 包含 texture instance id，切 HD 后会重建缓存）。这 3 张在 HD 下变清，
@@ -133,4 +137,5 @@ assets_local/generated/hd_texture_pack/     (gitignored, .gdignore; 1492 PNG = 3
   HD 行只加在原 16:9 行下方。
 - 只验证 4:3 800×600 与 16:9 1280×720；1920×1080 的 r102 套件继续覆盖。
 - 历史：r95 种子包 `work/r95-seedpacket/REPORT.md`，r97 `work/r97-chooser-slots/REPORT.md`，
-  r106 宽屏 `work/r106-widescreen/REPORT.md`，r107 `work/r107-hd-pak/REPORT.md`。
+  r106 宽屏 `work/r106-widescreen/REPORT.md`，r107 `work/r107-hd-pak/REPORT.md`，
+  r108 根候选/有效 manifest 校验 + 关内原地热刷新 `work/r108-hd-fix/REPORT.md`。

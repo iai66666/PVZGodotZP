@@ -160,6 +160,9 @@ public sealed class RuntimeSeedPacketRenderer
     {
         _art.Clear();
         _failKeys.Clear();
+        // r108: cached GetImage() copies are keyed by the Texture2D instance id. In-place HD
+        // refresh keeps that id, so the raw images must be dropped together with the frames.
+        _sourceImages.Clear();
     }
 
     /// <summary>

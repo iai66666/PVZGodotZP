@@ -24,16 +24,14 @@ public sealed class MenuAssets
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _warned = new(StringComparer.OrdinalIgnoreCase);
-    // r107: snapshot of MenuSettings.HdTextures at construction. Every Texture()/TextureAbsolute()
-    // call of THIS instance resolves the HD mirror first (exact original relative path), then the
-    // original startup_slice file. A live level keeps its snapshot; a newly entered screen gets
-    // the new setting. See HdTexturePack for the full priority list.
-    private readonly bool _hdTextures;
+    // r108: the HD mode is LIVE for this instance. Already loaded ImageTextures are re-uploaded
+    // in place by HdTexturePack.RefreshRegisteredTextures() when the checkbox flips, and any
+    // later Texture()/TextureAbsolute() lookup resolves against the same current setting.
+    // See HdTexturePack for the priority list and the in-place refresh mechanism.
 
     public MenuAssets(string? explicitRoot = null)
     {
         RootPath = ResolveRoot(explicitRoot);
-        _hdTextures = HdTexturePack.Active;
         AudioDirector.Instance?.RegisterAssetRoot(RootPath);
         if (!Directory.Exists(RootPath))
         {
@@ -47,8 +45,8 @@ public sealed class MenuAssets
     public string RootPath { get; }
     public List<string> Warnings { get; } = new();
     public int LoadedTextureCount => _textures.Count;
-    /// <summary>r107: whether this asset layer resolves HD mirror files (captured when constructed).</summary>
-    public bool HdTexturesEnabled => _hdTextures;
+    /// <summary>r107/r108: whether this asset layer currently resolves HD mirror files (live setting).</summary>
+    public bool HdTexturesEnabled => HdTexturePack.Active;
 
     /// <summary>Loads a PNG/JPG straight from disk (no Godot import step required).</summary>
     public Texture2D? Texture(string fileName)
@@ -74,7 +72,7 @@ public sealed class MenuAssets
             return null;
         // r107: exact-original-relative-path lookup in the local HD mirror. Paths outside
         // RootPath and excluded prefixes (locale/**, fonts/**, previews/**, ...) never map.
-        var hdPath = HdTexturePack.ResolveUnderIfEnabled(_hdTextures, RootPath, fullPath);
+        var hdPath = HdTexturePack.ResolveUnderIfEnabled(HdTexturesEnabled, RootPath, fullPath);
         var loadPath = hdPath ?? fullPath;
         if (!File.Exists(loadPath))
         {
@@ -89,7 +87,11 @@ public sealed class MenuAssets
                 Warn($"empty image: {loadPath}");
                 return null;
             }
-            return ImageTexture.CreateFromImage(image);
+            var texture = ImageTexture.CreateFromImage(image);
+            // r108: let a later HD toggle re-upload THIS texture object in place (same pixels as
+            // opening the screen after the toggle). Excluded prefixes / outside-root paths are ignored.
+            HdTexturePack.RegisterHotSwap(texture, image, fullPath, RootPath);
+            return texture;
         }
         catch (Exception exception)
         {

@@ -46,11 +46,7 @@ public partial class HelpNoteOverlay : Control
     private bool _buttonDown;
     private bool _buttonHovered;
     private bool _closed;
-    private readonly DialogDrag _dialogDrag = new();
-
-    /// <summary>r87-dialogs: current translation of the paper/ink/button from the default rect.</summary>
-    public Vector2 DialogDragOffset => _dialogDrag.Offset;
-    public bool DialogDragging => _dialogDrag.IsDragging;
+    // r108: the help note is click-only: no DialogDrag state (drag is opt-in, default off).
 
     /// <summary>Black fade alpha for the first 180 ticks (1 = fully black on the opening frame).</summary>
     public float FadeAlpha => Mathf.Clamp(_fadeCounter / FadeTicks, 0f, 1f);
@@ -108,9 +104,6 @@ public partial class HelpNoteOverlay : Control
         else
             DrawRect(screen, new Color(0.07f, 0.10f, 0.05f, 1f));
 
-        // r87-dialogs: the paper popup (paper, ink and Main Menu button) follows the drag;
-        // the full-screen background and the opening fade stay fixed to the viewport.
-        DrawSetTransform(_dialogDrag.Offset);
         if (_paper != null)
             DrawTextureRect(_paper, new Rect2(PaperPosition, _paper.GetSize()), false, Colors.White);
         else
@@ -122,7 +115,6 @@ public partial class HelpNoteOverlay : Control
             DrawFallbackInkBody();
 
         DrawMainButton();
-        DrawSetTransform(Vector2.Zero);
 
         var fade = FadeAlpha;
         if (fade > 0.001f)
@@ -137,7 +129,7 @@ public partial class HelpNoteOverlay : Control
             DrawRect(ButtonRect, new Color(0.37f, 0.30f, 0.15f, 1f));
         // Real-window hover is read from the pointer; _buttonHovered mirrors the same
         // state from GUI mouse motion so viewport-injected window probes see the glow too.
-        var hovered = _buttonHovered || ButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
+        var hovered = _buttonHovered || ButtonRect.HasPoint(GetLocalMousePosition());
         if (hovered && _buttonGlow != null)
             DrawTextureRect(_buttonGlow, ButtonRect, false, Colors.White);
         if (_labelFont == null || string.IsNullOrEmpty(_buttonLabel))
@@ -187,26 +179,15 @@ public partial class HelpNoteOverlay : Control
     }
 
     /// <summary>r107: pointer picking covers the whole real visible span (content-local
-    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
-    /// receives hover/press/release there and its shifted buttons remain clickable.
-    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    /// (-133,0,1066,600) at 16:9) so the full-screen modal consumes clicks in the side bands;
+    /// r108 the note is not draggable (fixed rect). At 4:3 the span is (0,0,800,600).</summary>
     public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
 
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is InputEventMouseMotion motion)
         {
-            if (_dialogDrag.IsDragging)
-            {
-                // r107: clamp to the real visible span (content-local (-133,0,1066,600) at 16:9,
-                // the original (0,0,800,600) at 4:3) through the shared DialogDrag helper.
-                if (_dialogDrag.Move(motion.Position, new Rect2(0f, 0f, 800f, 600f),
-                        DialogDrag.VisibleSpan(this)))
-                    QueueRedraw();
-                AcceptEvent();
-                return;
-            }
-            var hover = ButtonRect.HasPoint(motion.Position - _dialogDrag.Offset);
+            var hover = ButtonRect.HasPoint(motion.Position);
             if (hover != _buttonHovered)
             {
                 _buttonHovered = hover;
@@ -216,33 +197,11 @@ public partial class HelpNoteOverlay : Control
         }
         if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
             return;
-        if (_dialogDrag.IsDragging)
-        {
-            if (!mouse.Pressed)
-            {
-                _dialogDrag.End();
-                _buttonHovered = ButtonRect.HasPoint(mouse.Position - _dialogDrag.Offset);
-                QueueRedraw();
-            }
-            AcceptEvent();
-            return;
-        }
         if (mouse.Pressed)
         {
-            var position = mouse.Position - _dialogDrag.Offset;
-            if (!ButtonRect.HasPoint(position))
-            {
-                // r87-dialogs: non-control area starts the generic dialog drag; the button's
-                // own press/hover/click path below is unchanged when the click hits it.
-                if (!mouse.DoubleClick && _dialogDrag.Begin(mouse.Position, new Rect2(0f, 0f, 800f, 600f)))
-                {
-                    _buttonDown = false;
-                    _buttonHovered = false;
-                    QueueRedraw();
-                    AcceptEvent();
-                }
+            // r108: the note is click-only — a press anywhere except the Main Menu stone is inert.
+            if (!ButtonRect.HasPoint(mouse.Position))
                 return;
-            }
             _buttonDown = true;
             _buttonHovered = true;
             PlayCue?.Invoke("tap");
@@ -253,7 +212,7 @@ public partial class HelpNoteOverlay : Control
         if (!_buttonDown)
             return;
         _buttonDown = false;
-        var inside = ButtonRect.HasPoint(mouse.Position - _dialogDrag.Offset);
+        var inside = ButtonRect.HasPoint(mouse.Position);
         _buttonHovered = inside;
         QueueRedraw();
         if (inside)
@@ -269,7 +228,6 @@ public partial class HelpNoteOverlay : Control
         if (_closed)
             return;
         _closed = true;
-        _dialogDrag.Reset();
         Closed?.Invoke();
         QueueFree();
     }

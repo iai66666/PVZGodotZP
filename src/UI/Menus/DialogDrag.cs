@@ -3,6 +3,33 @@ using Godot;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
+/// r108 drag policy: dragging is OPT-IN and OFF by default. Only the original pause/menu
+/// dialogs keep the Sexy::Dialog drag:
+///   MenuOptions  - main-menu OptionsOverlay (the original stone/tombstone Options panel);
+///   PauseOptions - in-level ESC pause Options panel (LevelScene);
+///   GamePaused   - in-level GAME PAUSED dialog (LevelScene).
+/// HelpNote, Almanac, Profile, Store, GameOver, Dave upsell, Continue Game? and every
+/// confirmation dialog are click-only and stay at Default.
+/// </summary>
+public enum DialogDragTarget
+{
+    Default = 0,
+    MenuOptions,
+    PauseOptions,
+    GamePaused,
+}
+
+/// <summary>r108: single allow-list for dialog dragging (default deny).</summary>
+public static class DialogDragPolicy
+{
+    public static bool Allows(DialogDragTarget target) => target is DialogDragTarget.MenuOptions
+        or DialogDragTarget.PauseOptions or DialogDragTarget.GamePaused;
+
+    /// <summary>Default target (no opt-in) is never draggable.</summary>
+    public static bool DefaultEnabled => Allows(DialogDragTarget.Default);
+}
+
+/// <summary>
 /// r87-dialogs: shared popup drag state, ported from the original Sexy::Dialog drag.
 /// Source: PvZ-Portable/src/SexyAppFramework/widget/Dialog.cpp:345-399.
 ///   MouseDown (click count 1): mDragging=true; mDragMouseX/Y = dialog-local pointer.
@@ -17,6 +44,24 @@ namespace PVZGodotZP.UI.Menus;
 /// </summary>
 public sealed class DialogDrag
 {
+    public DialogDrag() { }
+
+    /// <summary>r108: explicit opt-in for one of the three allow-listed pause/menu dialogs.</summary>
+    public DialogDrag(DialogDragTarget target)
+    {
+        Target = target;
+        Enabled = DialogDragPolicy.Allows(target);
+    }
+
+    /// <summary>Which allow-list entry this instance was created for (Default = not draggable).</summary>
+    public DialogDragTarget Target { get; }
+
+    /// <summary>
+    /// r108: drag is OPT-IN and OFF by default. A disabled DialogDrag never starts
+    /// (Begin returns false) and never moves (Move returns false); Offset stays (0,0).
+    /// </summary>
+    public bool Enabled { get; set; }
+
     /// <summary>Dialog overhang allowance on each screen edge (Dialog.cpp:361-372).</summary>
     public const float ScreenOverhang = 8f;
     /// <summary>Clamped drag anchor range is [8, size-9] (Dialog.cpp:379-387).</summary>
@@ -52,7 +97,7 @@ public sealed class DialogDrag
     /// </summary>
     public bool Begin(Vector2 pointer, Rect2 dialogAtRest)
     {
-        if (IsDragging)
+        if (!Enabled || IsDragging)
             return false;
         var current = new Rect2(dialogAtRest.Position + Offset, dialogAtRest.Size);
         if (!current.HasPoint(pointer))
@@ -84,7 +129,7 @@ public sealed class DialogDrag
     /// </summary>
     public bool Move(Vector2 pointer, Rect2 dialogAtRest, Vector2 viewport, Vector2 viewportOrigin = default)
     {
-        if (!IsDragging)
+        if (!Enabled || !IsDragging)
             return false;
         // Any pointer travel during the press is a drag gesture even when the dialog is already
         // clamped against the screen edge and cannot translate further. A stationary press/release

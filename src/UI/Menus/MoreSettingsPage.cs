@@ -178,9 +178,10 @@ public partial class MoreSettingsPage : Control
 
     /// <summary>
     /// r107: HD texture mode (video/hd_textures, default OFF). Persist, refresh this page's own
-    /// textures immediately, and mark the page so the main-menu host re-creates its asset layer
-    /// on Back (so returning to the menu already uses HD). A live level keeps its asset snapshot;
-    /// HD applies when the level is next entered/restarted.
+    /// textures immediately, re-upload every live tracked texture in place (r108: covers the
+    /// current level's MenuAssets/Reanim/particles/shadows/coins too), and mark the page so the
+    /// main-menu host re-creates its asset layer on Back. Level hosts invalidate their opaque
+    /// raster caches on the page's Closed callback; no level reload / RNG advance is involved.
     /// </summary>
     private void ToggleHdTextures()
     {
@@ -189,10 +190,11 @@ public partial class MoreSettingsPage : Control
         catch (Exception exception) { GD.PushWarning($"MORE SETTINGS save failed: {exception.Message}"); }
         MenuAudio.PlayClick();
         HdTexturePack.InvalidateCaches();
+        var refresh = HdTexturePack.RefreshRegisteredTextures();
         HdTexturesToggled = true;
         RefreshTexturesForHdMode();
         GD.Print($"MORE SETTINGS hdTextures toggled: {MenuSettings.HdTextures} {HdTexturePack.Describe()} " +
-                 "(main menu rebuilds its assets on page close; a running level applies it on next entry)");
+                 $"refresh=[{refresh}] (live textures updated in place; main menu still rebuilds on Back)");
         QueueRedraw();
     }
 

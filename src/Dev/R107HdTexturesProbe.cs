@@ -216,9 +216,13 @@ public partial class R107HdTexturesProbe : Node2D
             $"bg={mBg} hyp={mHyp}");
         Check("assets: HdTexturePack requested/active follows the persisted HD flag",
             HdTexturePack.Requested == hd && HdTexturePack.Active == hd, HdTexturePack.Describe());
-        Check("assets: wide-only widescreen_16x9 dir still contains exactly the 3 main_menu images",
-            Directory.GetFiles(Path.Combine(Path.GetDirectoryName(root) ?? "", "widescreen_16x9"), "*", SearchOption.AllDirectories)
-                .Count(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)) == 3);
+        var wideOnlyImages = Directory.GetFiles(WidescreenArt.RootPath, "*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
+            .Select(f => Path.GetRelativePath(WidescreenArt.RootPath, f).Replace('\\', '/').ToLowerInvariant())
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
+        Check("assets: wide-only widescreen_16x9 dir contains ONLY the 3 main_menu images + Title-only title/titlescreen.jpg",
+            wideOnlyImages.SequenceEqual(new[] { "main_menu/selectorscreen_bg.png", "main_menu/selectorscreen_bg_left.png", "main_menu/selectorscreen_bg_right.png", "title/titlescreen.jpg" }),
+            string.Join(",", wideOnlyImages));
 
         var menu = new MenuAssets(root);
         Check("assets: MenuAssets snapshots the HD flag at construction", menu.HdTexturesEnabled == hd, $"snapshot={menu.HdTexturesEnabled} setting={hd}");
@@ -519,6 +523,9 @@ public partial class R107HdTexturesProbe : Node2D
             !MoreSettingsPage.HdTexturesCheckboxRect.Intersects(MoreSettingsPage.WidescreenCheckboxRect) &&
             !MenuSettings.HdTextures, $"rows={page.SettingRowCount} last={page.LastSettingRowId}");
         var pageBg0 = Raw(page, "_originalChallenge") as Texture2D;
+        // r108: the off-mode texture object is re-uploaded in place when HD flips, so keep the
+        // pre-toggle pixel digest as the off reference instead of the live object hash.
+        var pageBg0Hash = TexHash(pageBg0);
         Check("menu: HD OFF page background is the original Challenge JPEG pixels",
             pageBg0 != null &&
             TexHash(pageBg0) == FileTexHash(Path.Combine(MenuAssets.ResolveDefaultRoot(), "images", "Challenge_Background.jpg")),
@@ -534,7 +541,7 @@ public partial class R107HdTexturesProbe : Node2D
         Check("menu: page marks HdTexturesToggled and its own background refreshed to the HD Challenge PNG pixels",
             page.HdTexturesToggled && Raw(page, "_originalChallenge") is Texture2D pageBg1 &&
             TexHash(pageBg1) == MirrorHash("images/Challenge_Background.jpg") &&
-            TexHash(pageBg1) != TexHash(pageBg0), page.BackgroundKind);
+            TexHash(pageBg1) != pageBg0Hash, page.BackgroundKind);
         await Shot("r107_more_hd_on_800x600");
 
         // Back -> Options immediately after an HD toggle: the main menu must already use HD.

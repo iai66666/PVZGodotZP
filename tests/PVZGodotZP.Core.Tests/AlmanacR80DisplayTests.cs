@@ -130,7 +130,7 @@ public class AlmanacR80DisplayTests
         }
         Shape("ZOMBIE", 23, 92, 1); Shape("POLE_VAULTING_ZOMBIE", 30, 92, 1); Shape("NEWSPAPER_ZOMBIE", 29, 96, 1);
         Shape("FOOTBALL_ZOMBIE", 41, 92, 1); Shape("DANCING_ZOMBIE", 19, 92, 0.8f); Shape("BACKUP_DANCER", 19, 92, 0.8f);
-        Shape("SNORKEL_ZOMBIE", 35, 97, 1); Shape("ZOMBIE_BOBSLED_TEAM", 20, 93, 1); Shape("DOLPHIN_RIDER_ZOMBIE", 19, 103, 1);
+        Shape("SNORKEL_ZOMBIE", 35, 97, 1); Shape("ZOMBIE_BOBSLED_TEAM", 20, 103, 1); Shape("DOLPHIN_RIDER_ZOMBIE", 19, 103, 1);
         Shape("BALLOON_ZOMBIE", 23, 122, 1); Shape("DIGGER_ZOMBIE", 17, 97, 1); Shape("POGO_ZOMBIE", 23, 108, 1);
         Shape("ZOMBIE_YETI", 3, 92, 1); Shape("GARGANTUAR", 27, 91, 1.5f); Shape("IMP", 25, 99, 0.6f);
         foreach (var id in new[] { "FLAG_ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "SCREEN_DOOR_ZOMBIE", "DUCKY_TUBE_ZOMBIE", "JACK_IN_THE_BOX_ZOMBIE", "LADDER_ZOMBIE" })
@@ -233,6 +233,70 @@ public class AlmanacR80DisplayTests
         Assert.Equal(1f, C.FindPlant("SUN_SHROOM")!.LiveShadowGeometry!.ScaleX);
         Assert.Equal(519f, C.Layout.PlantDescriptionFitBottom);
         Assert.Equal(539f, C.Layout.ZombieDescriptionFitBottom);
+    }
+
+    [Fact]
+    public void R108_LiveReanimPivotScale_AndBobsledBodyY_AreDataDriven()
+    {
+        // r108: Zombie::UpdateReanim (Zombie.cpp:5310-5365) places the body overlay at
+        //   mPos + TranslateF + (mImageOffsetX + 15 + 30*(1-s), mImageOffsetY + mBodyY - 8 + 120*(1-s))
+        // with scale s=mScaleZombie. The DrawShadow parameter uses the same ImageOffset/BodyY;
+        // Bobsled Team's off-board mAltitude=-10 -> mBodyY=+10 also shifts its shadow.
+        float BodyX(string id)
+        {
+            var z = C.FindZombie(id)!;
+            return z.LiveDx + 15f + z.LiveImageOffsetX + 30f * (1f - z.LiveScale);
+        }
+        float BodyY(string id)
+        {
+            var z = C.FindZombie(id)!;
+            return z.LiveDy + z.LiveImageOffsetY + z.LiveBodyY - 8f + 120f * (1f - z.LiveScale);
+        }
+        // Golden offsets relative to layout.ZombiePosition (559,175).
+        Assert.Equal(15f, BodyX("ZOMBIE"), 3); Assert.Equal(-8f, BodyY("ZOMBIE"), 3);
+        Assert.Equal(9f, BodyX("POLE_VAULTING_ZOMBIE"), 3); Assert.Equal(-19f, BodyY("POLE_VAULTING_ZOMBIE"), 3);
+        Assert.Equal(5f, BodyX("FOOTBALL_ZOMBIE"), 3); Assert.Equal(-24f, BodyY("FOOTBALL_ZOMBIE"), 3);
+        Assert.Equal(15f, BodyX("NEWSPAPER_ZOMBIE"), 3); Assert.Equal(-8f, BodyY("NEWSPAPER_ZOMBIE"), 3);
+        Assert.Equal(21f, BodyX("DANCING_ZOMBIE"), 3); Assert.Equal(16f, BodyY("DANCING_ZOMBIE"), 3);
+        Assert.Equal(0.8f, C.FindZombie("DANCING_ZOMBIE")!.LiveScale);
+        Assert.Equal(0.8f, C.FindZombie("BACKUP_DANCER")!.LiveScale);
+        Assert.Equal(53f, BodyX("ZOMBONI"), 3); Assert.Equal(-26f, BodyY("ZOMBONI"), 3);
+        Assert.Equal(15f, BodyX("ZOMBIE_BOBSLED_TEAM"), 3); Assert.Equal(-10f, BodyY("ZOMBIE_BOBSLED_TEAM"), 3);
+        Assert.Equal(10f, C.FindZombie("ZOMBIE_BOBSLED_TEAM")!.LiveBodyY);
+        Assert.Equal(15f, BodyX("BALLOON_ZOMBIE"), 3); Assert.Equal(-11f, BodyY("BALLOON_ZOMBIE"), 3);
+        Assert.Equal(15f, BodyX("POGO_ZOMBIE"), 3); Assert.Equal(8f, BodyY("POGO_ZOMBIE"), 3);
+        Assert.Equal(15f, BodyX("ZOMBIE_YETI"), 3); Assert.Equal(-28f, BodyY("ZOMBIE_YETI"), 3);
+        Assert.Equal(12f, BodyX("BUNGEE_ZOMBIE"), 3); Assert.Equal(-8f, BodyY("BUNGEE_ZOMBIE"), 3);
+        Assert.Equal(-20f, BodyX("CATAPULT_ZOMBIE"), 3); Assert.Equal(-26f, BodyY("CATAPULT_ZOMBIE"), 3);
+        Assert.Equal(15f, BodyX("GARGANTUAR"), 3); Assert.Equal(24f, BodyY("GARGANTUAR"), 3);
+        Assert.Equal(15f, BodyX("IMP"), 3); Assert.Equal(-8f, BodyY("IMP"), 3);
+        Assert.Equal(-525f, BodyX("BOSS"), 3); Assert.Equal(-183f, BodyY("BOSS"), 3);
+        // Every non-special zombie keeps the plain (15,-8) pivot and scale 1.
+        foreach (var z in C.Zombies.Where(z => z.Id is not ("POLE_VAULTING_ZOMBIE" or "FOOTBALL_ZOMBIE" or "ZOMBONI" or
+                     "ZOMBIE_BOBSLED_TEAM" or "BALLOON_ZOMBIE" or "POGO_ZOMBIE" or "ZOMBIE_YETI" or
+                     "BUNGEE_ZOMBIE" or "CATAPULT_ZOMBIE" or "GARGANTUAR" or "DANCING_ZOMBIE" or "BACKUP_DANCER")))
+        {
+            Assert.Equal(1f, z.LiveScale);
+            Assert.Equal(0f, z.LiveImageOffsetX); Assert.Equal(0f, z.LiveImageOffsetY); Assert.Equal(0f, z.LiveBodyY);
+        }
+        // r108: Plant::UpdateReanim (Plant.cpp:2766-2779) body-only 0.8 scale + offsets for two plants.
+        var potato = C.FindPlant("POTATO_MINE")!;
+        Assert.Equal(0.8f, potato.LiveScaleX); Assert.Equal(0.8f, potato.LiveScaleY);
+        Assert.Equal(12f, potato.LiveReanimOffsetX); Assert.Equal(12f, potato.LiveReanimOffsetY);
+        var coffee = C.FindPlant("COFFEE_BEAN")!;
+        Assert.Equal(0.8f, coffee.LiveScaleX); Assert.Equal(0.8f, coffee.LiveScaleY);
+        Assert.Equal(12f, coffee.LiveReanimOffsetX); Assert.Equal(10f, coffee.LiveReanimOffsetY);
+        Assert.All(C.Plants.Where(p => p.Id is not ("POTATO_MINE" or "COFFEE_BEAN")), p =>
+        {
+            Assert.Equal(1f, p.LiveScaleX); Assert.Equal(1f, p.LiveScaleY);
+            Assert.Equal(0f, p.LiveReanimOffsetX); Assert.Equal(0f, p.LiveReanimOffsetY);
+        });
+        // Scaredy-shroom keeps the original placement (height -14 -> body y 140-14=126; shadow 569,181).
+        var scaredy = C.FindPlant("SCAREDY_SHROOM")!;
+        Assert.Equal(1f, scaredy.LiveScaleX); Assert.Equal(0f, scaredy.LiveReanimOffsetX);
+        Assert.Equal(-14f, scaredy.DrawHeightOffsetY);
+        Assert.Equal(140f + scaredy.LiveOffsetY + scaredy.DrawHeightOffsetY, 126f);
+        Assert.Equal(-9f, scaredy.LiveShadowGeometry!.OffsetX); Assert.Equal(55f, scaredy.LiveShadowGeometry.OffsetY);
     }
 
     [Fact]

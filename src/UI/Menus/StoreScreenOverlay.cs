@@ -118,14 +118,7 @@ public partial class StoreScreenOverlay : Control
     private bool _closed;
     private bool _loggedClose;
     private static readonly Rect2 StoreScreenRect = new(0f, 0f, StoreScreenWidth, StoreScreenHeight);
-    private readonly DialogDrag _screenDrag = new();
-    private readonly DialogDrag _dialogDrag = new();
-
-    /// <summary>r87-dialogs: whole-store translation and the independent modal confirmation offset.</summary>
-    public Vector2 ScreenDragOffset => _screenDrag.Offset;
-    public Vector2 DialogDragOffset => _dialogDrag.Offset;
-    public bool ScreenDragging => _screenDrag.IsDragging;
-    public bool DialogDragging => _dialogDrag.IsDragging;
+    // r108: the store screen and its confirmation dialog are click-only: no DialogDrag state.
 
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _strings = new(StringComparer.OrdinalIgnoreCase);
@@ -162,7 +155,6 @@ public partial class StoreScreenOverlay : Control
         LoadPacketRenderer();
         _backdrop = new StoreBackdropLayer { Name = "Backdrop", DrawAction = DrawBackdrop };
         AddChild(_backdrop);
-        ApplyScreenDragOffset();
         TryCreateDave();
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         _page = pages.Count > 0 ? pages[0] : 0;
@@ -438,128 +430,21 @@ public partial class StoreScreenOverlay : Control
     {
         if (@event is InputEventMouseMotion motion)
         {
-            if (_dialog != null)
-            {
-                if (_dialogDrag.IsDragging)
-                    _dialogDrag.Move(motion.Position, DialogPanelRect, DialogDrag.VisibleSpan(this));
-                UpdateHoverAtPointer(motion.Position);
-                QueueRedraw();
-                if (_dialogDrag.IsDragging) AcceptEvent();
-                return;
-            }
-            if (_screenDrag.IsDragging)
-            {
-                if (_screenDrag.Move(motion.Position, StoreScreenRect, DialogDrag.VisibleSpan(this)))
-                    ApplyScreenDragOffset();
-                UpdateHoverAtPointer(motion.Position);
-                QueueRedraw();
-                AcceptEvent();
-                return;
-            }
-            UpdateHoverAtPointer(motion.Position);
+            // r108: click-only store again — no drag branch, hover is read at the plain pointer.
+            UpdateHover(motion.Position);
             QueueRedraw();
             return;
         }
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
         {
-            if (_dialog != null)
-            {
-                if (_dialogDrag.IsDragging)
-                {
-                    if (!mouse.Pressed)
-                    {
-                        // r87-dialogs: releasing a dragged dialog never activates the button below.
-                        _dialogDrag.End();
-                        UpdateHoverAtPointer(mouse.Position);
-                        QueueRedraw();
-                    }
-                    AcceptEvent();
-                    return;
-                }
-                if (mouse.Pressed)
-                {
-                    var dialogPoint = mouse.Position - _dialogDrag.Offset;
-                    var onControl = HitDialogButton(dialogPoint) >= 0;
-                    if (!onControl && !mouse.DoubleClick && _dialogDrag.Begin(mouse.Position, DialogPanelRect))
-                    {
-                        _dialogPressed = -1;
-                        _dialogHover = -1;
-                        UpdateHoverAtPointer(mouse.Position);
-                        QueueRedraw();
-                        AcceptEvent();
-                        return;
-                    }
-                    OnPointerDown(dialogPoint);
-                }
-                else
-                    OnPointerUp(mouse.Position - _dialogDrag.Offset);
-                UpdateHoverAtPointer(mouse.Position);
-                QueueRedraw();
-                AcceptEvent();
-                return;
-            }
-            if (_screenDrag.IsDragging)
-            {
-                if (!mouse.Pressed)
-                {
-                    _screenDrag.End();
-                    UpdateHoverAtPointer(mouse.Position);
-                    QueueRedraw();
-                }
-                AcceptEvent();
-                return;
-            }
             if (mouse.Pressed)
-            {
-                var storePoint = mouse.Position - _screenDrag.Offset;
-                var onControl = IsStoreScreenControlPoint(storePoint);
-                if (!onControl && !mouse.DoubleClick && _screenDrag.Begin(mouse.Position, StoreScreenRect))
-                {
-                    _pressedChrome = -1;
-                    _hoverItemSlot = -1;
-                    _hoverChrome = -1;
-                    UpdateHoverAtPointer(mouse.Position);
-                    QueueRedraw();
-                    AcceptEvent();
-                    return;
-                }
-                OnPointerDown(storePoint);
-            }
+                OnPointerDown(mouse.Position);
             else
-                OnPointerUp(mouse.Position - _screenDrag.Offset);
-            UpdateHoverAtPointer(mouse.Position);
+                OnPointerUp(mouse.Position);
+            UpdateHover(mouse.Position);
             QueueRedraw();
             AcceptEvent();
         }
-    }
-
-    /// <summary>r87-dialogs: move the backdrop/car/Dave layer together with the store canvas.</summary>
-    private void ApplyScreenDragOffset()
-    {
-        if (_backdrop != null)
-            _backdrop.Position = _screenDrag.Offset;
-    }
-
-    private Vector2 CurrentDialogLocalPoint(Vector2 pointer) =>
-        _dialog != null ? pointer - _dialogDrag.Offset : pointer - _screenDrag.Offset;
-
-    private void UpdateHoverAtPointer(Vector2 pointer) => UpdateHover(CurrentDialogLocalPoint(pointer));
-
-    /// <summary>Store child widgets: Back/Prev/Next buttons and every visible item icon/title.
-    /// A press on any of them keeps the original click path and never starts a dialog drag.</summary>
-    private bool IsStoreScreenControlPoint(Vector2 point)
-    {
-        if (BackButtonRect.HasPoint(point) || PrevButtonRect.HasPoint(point) || NextButtonRect.HasPoint(point))
-            return true;
-        if (_hatchTicks != 0 || !_hatchOpen)
-            return false;
-        for (var slot = 0; slot < 8; slot++)
-        {
-            var item = _catalog.ItemAt(_page, slot);
-            if (item != null && GetStatus(item) != StoreItemStatus.Unavailable && GetItemClickRect(slot).HasPoint(point))
-                return true;
-        }
-        return false;
     }
 
     public override void _Input(InputEvent @event)
@@ -730,7 +615,6 @@ public partial class StoreScreenOverlay : Control
 
     private void ShowDialog(string title, string body, string[] buttons, Action<int> onChoice, int cancelIndex, int defaultIndex)
     {
-        _dialogDrag.Reset();
         _dialog = new StoreDialog
         {
             Title = title, Body = body, Buttons = buttons, OnChoice = onChoice,
@@ -748,7 +632,6 @@ public partial class StoreScreenOverlay : Control
         if (index < 0 || index >= dialog.Buttons.Length)
             return;
         _dialog = null;
-        _dialogDrag.Reset();
         _dialogHover = -1;
         _dialogPressed = -1;
         PlaySfx(_sndClick);
@@ -830,13 +713,9 @@ public partial class StoreScreenOverlay : Control
         if (_dialog != null)
         {
             _dialog = null;
-            _dialogDrag.Reset();
             return;
         }
         _closed = true;
-        _screenDrag.Reset();
-        _dialogDrag.Reset();
-        ApplyScreenDragOffset();
         Closed?.Invoke();
         QueueFree();
     }
@@ -848,9 +727,6 @@ public partial class StoreScreenOverlay : Control
             return;
         _closed = true;
         _dialog = null;
-        _screenDrag.Reset();
-        _dialogDrag.Reset();
-        ApplyScreenDragOffset();
         Closed?.Invoke();
         QueueFree();
     }
@@ -882,9 +758,6 @@ public partial class StoreScreenOverlay : Control
     {
         if (_catalog == null)
             return;
-        // r87-dialogs: the store canvas/backdrop share _screenDrag; DrawBackdrop lives on the
-        // child layer whose Position is kept equal to the same offset.
-        DrawSetTransform(_screenDrag.Offset);
         if (_hatchTicks == 0 && _hatchOpen)
             for (var slot = 0; slot < 8; slot++)
             {
@@ -895,15 +768,11 @@ public partial class StoreScreenOverlay : Control
 
         DrawCoinBank();
         DrawChrome();
-        DrawSetTransform(Vector2.Zero);
         if (_dialog != null)
         {
-            // Full-screen dim is backdrop, not part of the movable dialog; then the stone
-            // dialog panel, title/body and buttons move together by their own drag offset.
+            // r108: fixed full-screen dim + fixed stone dialog (no drag offset).
             DrawRect(StoreScreenRect, new Color(0f, 0f, 0f, 0.35f));
-            DrawSetTransform(_dialogDrag.Offset);
             DrawDialog(_dialog);
-            DrawSetTransform(Vector2.Zero);
         }
     }
 

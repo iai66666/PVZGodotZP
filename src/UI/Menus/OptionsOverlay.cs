@@ -42,7 +42,9 @@ public partial class OptionsOverlay : Control
     private int _activeSlider = -1;
     private bool _dragging;
     private float _dragRelX;
-    private readonly DialogDrag _dialogDrag = new();
+    // r108: explicit opt-in — the main-menu Options "tombstone" panel is one of the three
+    // dialogs allowed to drag (pause Options and GAME PAUSED are the other two).
+    private readonly DialogDrag _dialogDrag = new(DialogDragTarget.MenuOptions);
 
     /// <summary>r87-dialogs: current translation from the default panel origin.</summary>
     public Vector2 DialogDragOffset => _dialogDrag.Offset;
@@ -530,8 +532,9 @@ public partial class OptionsOverlay : Control
             GD.Print($"MENU fullscreen toggled to {enabled} (suppressed for screenshot capture)");
             return;
         }
-        DisplayServer.WindowSetMode(enabled ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
-        GD.Print($"MENU fullscreen={enabled} mode={DisplayServer.WindowGetMode()}");
+        // r108: centralized toggle restores/normalises the 16:9 windowed client and stretch state.
+        WidescreenLayout.SetFullscreen(enabled, "menu-options");
+        GD.Print($"MENU fullscreen={enabled} mode={DisplayServer.WindowGetMode()} {WidescreenLayout.DescribeState()}");
     }
 
     private void CloseDialog()

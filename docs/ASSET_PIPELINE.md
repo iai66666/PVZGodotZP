@@ -108,3 +108,4 @@ python tools/assetforge/assetforge.py render   --en-dir $Out/en --manifest $Out/
 - 运行时 `HdTexturePack`（MenuAssets / ReanimAssetLibrary / particles / shadows / coinbank）只在
   More Settings → HD Textures 开启时按 manifest 取 `files/<key>.png`。优先级见 `docs/HD_TEXTURES.md`：
   16:9 专属宽图 > locale > HD 镜像 > 原版。HD pak 来源/许可：`THIRD_PARTY_NOTICES.md`（用户提供，包内未发现独立许可声明，不提交）。
+- r108：`HdTexturePack` 对候选根逐一校验有效 manifest（`PVZ_HD_TEXTURE_ROOT` → 实际 startup_slice 根 sibling → `res://assets_local/generated/hd_texture_pack` → exe 旁 `assets/hd_texture_pack`/`<exe>/hd_texture_pack`/legacy `assets_local/generated`）；发布包把镜像放 `assets/hd_texture_pack` 或保留 `assets_local/generated/hd_texture_pack` 均可。关内切换走原地 `ImageTexture.Update` 热刷新（同一 LevelRuntime / RNG / 状态不动）。

@@ -1,5 +1,21 @@
-# 宽屏与多比例布局（r107 现状）
+# 宽屏与多比例布局（r108 现状）
 
+> r108（2026-12-18）：① Title 页恢复宽屏包审计过的专用 1066x600 宽插画 `title/titlescreen.jpg`（纯插画不可 9-slice），仅 16:9 设置 ON + 真实 1066x600 逻辑视口绘制；800x600 内容根居中、允许溢出，logo/加载条/加载特效/文字仍用原坐标；4:3/缺失图仍用原 800x600 图 + r104 blur/feather。② Full Screen 进出统一走 `WidescreenLayout.SetFullscreen`：退出全屏时 16:9 ON 保留已恢复的 16:9 客户区或规范为 1280x720（按桌面可用区等比缩小），并重算 visible/根偏移/宽图/宽 HUD 状态；4:3 OFF 保持引擎恢复的 800x600。修复全屏+16:9 启动后关闭全屏掉回 800x600（4:3窗口/原版素材）与窗口16:9退出后掉回非16:9窗口。详见 §9 与 work/r108-title-fullscreen/REPORT.md。
+>
+
+> r108（2026-12-18）：① 16:9 下整个选卡界面一起左贴真屏边：面板/网格/选择植物标题/Start/预览命中与
+> tooltip/Almanac/Imitater/飞行卡/已选卡全部 content x−O（与 bank 同一锚点），4:3 O=0 保持原坐标。
+> 右上 Menu 石是唯一 +O 右锚控件：content 681+O..798+O，屏幕 947..1064（1066 逻辑宽），与战斗 HUD
+> Menu 同坐标/同命中；旧居中位置不再响应。② Continue Game 读档恢复：`ReplayMidlevelSnapshot` 成功
+> 重放 Chooser 快照后调用 `StartPreviewMusic`，按原版数据（从曲首/loop offset/Dave override/READY hold）
+> 恢复 chooseyourseeds 预览音乐；restored InBank 卡包绘制 `Y + bankOffsetY`，随真实 25 tick 银行滑入
+> 一起落下（不再停在 Y=8 空中）。存档 schema / ChooserSelection 字段未动。详见 §5c。
+
+> r107（2026-12-18）：① 16:9 相机/转场不再对已求值的相机做硬 clamp，而是把关键帧 X 重映射到真实背景覆盖区间并保留原关键帧时间/缓动（StageCameraX 的 1-1 标准轨 1500..3500 / 4500..6000 平滑无停顿；ZombiesWon board shift 按可覆盖比例缩放；Intro10 棋盘背景与 actors 共用重映射后的线性 pan；legacy WideHouseCameraX 改为整条 Hermite 值域压缩到覆盖区间）。4:3 返回原 runtime 值，逐点一致。
+> ② 16:9 选卡界面：r107 只把已选卡槽 bank 左贴；r108 已把整个 chooser 面板/网格/Start/预览命中/tooltip 也 left-anchor 到 content x−O，仅右上 Menu 是 +O 右锚（屏幕 947..1064 与战斗 HUD 同坐标）。ChooserSelection 存档字段不变。
+
+> r108（2026-12-18）：拖拽策略改为默认关。`DialogDrag` 显式 opt-in（`Enabled` 默认 false，`DialogDragTarget` 白名单只有 MenuOptions/PauseOptions/GamePaused），只有主菜单 OptionsOverlay（原版墓碑/石 Options 面板）、关卡 ESC 暂停 Options、GAME PAUSED 三个对话框可拖（r107 visible-span clamp / 8px overhang 保留）。HelpNote / Almanac / Profile / Store（整屏与 modal）/ GameOver / Dave upsell / Restart?、Leave Game?、Continue Game? 及其内层 Restart 确认都移除 DialogDrag 状态，恢复固定位置点击；`_HasPoint` 仍覆盖 visible span。4:3 与 16:9 同策。证据/回归见 work/r108-drag-policy/REPORT.md。
+>
 > r107（2026-12-18）：① 16:9 相机/转场不再对已求值的相机做硬 clamp，而是把关键帧 X 重映射到真实背景覆盖区间并保留原关键帧时间/缓动（StageCameraX 的 1-1 标准轨 1500..3500 / 4500..6000 平滑无停顿；ZombiesWon board shift 按可覆盖比例缩放；Intro10 棋盘背景与 actors 共用重映射后的线性 pan；legacy WideHouseCameraX 改为整条 Hermite 值域压缩到覆盖区间）。4:3 返回原 runtime 值，逐点一致。② 16:9 选卡界面已选卡槽 bank 与战斗 HUD 同样左贴屏边：bank/空槽/已选卡/飞行目标/取消后移/命中/tooltip 都用 content x −O（屏幕 x 0 起），确认后 HUD 以同一 −O 坐标无缝接手 0→10 银行滑动动画（无 133px 跳变）。选卡面板/网格/Start/Menu/Almanac 仍居中；ChooserSelection 存档字段不变。
 >
 > r106（2026-12-18）：返修 r105 宽屏 UI。用户反馈：更多设置不是可拖动弹窗；16:9 更多设置必须有 4:3 的
@@ -21,20 +37,16 @@
 都只有原 4 项（Music/Sound FX 滑条、3D Acceleration、Full Screen）以及各自原有的 OK / 重新开始 / 主菜单 /
 返回游戏；16:9 第 5 行已不存在，Options 本身仍是原来的原版可拖动对话框（r87 语义保留）。
 
-## 1. 本地宽屏素材层（白名单只剩主菜单 3 图）
+**r108 Full Screen**：`WidescreenLayout.SetFullscreen(enabled, source)` 是唯一全屏开关入口（启动恢复 `MenuSettings.ApplySavedFullScreen`、主菜单 `OptionsOverlay.ApplyFullScreen`、暂停 `LevelScene.ApplyFullscreenSetting`）。退出全屏后同步重设 `canvas_items + fractional + ContentScaleSize 800x600` 与由持久化设置决定的 Expand/Keep；16:9 ON 时若引擎恢复的窗口客户区不是 16:9（全屏启动时 Godot 记录的是初始 800x600；或系统还原出的其它非16:9尺寸），规范为 1280x720（大于桌面可用区则等比缩小）；若已是 16:9（1280x720/1920x1080 等）则保留。4:3 OFF 保留引擎恢复的原窗口（原版路径为 800x600）。不重载场景：root viewport SizeChanged → `WidescreenRootBinder` / `WidescreenBackdrop` / `MoreSettingsPage` / `SelectorMenuScreen.ApplySelectorArtModeIfNeeded` / TitleScreen 每帧宽图分支 / LevelScene 的按需 `WsOffsetX` 都从新的 visible=1066x600 重算，不存在旧材质或 4:3 缓存。`menu_settings.cfg` 的 `fullscreen` 与 `widescreen16x9` 仍由点击即时保存。
 
-- 目录 `assets_local/generated/widescreen_16x9/` 现在 **只保留** `main_menu/`：
-  - `selectorscreen_bg.png`（1066x600，原生宽天空）
-  - `selectorscreen_bg_left.png`（609x680）
-  - `selectorscreen_bg_right.png`（863x560）
-  以及目录内说明 README.md / Godot 生成的 .import。r105 的 `almanac/`、`award/`、`level/`、
-  `shared_page/`、`title/`、`data/selector_wide_delta.json` 已从本地宽屏目录删除；`startup_slice` 原版
-  资产与 4:3 / 16:9 原版图没有删除或覆盖。目录仍 gitignored，不进 patch / git / 默认导出。
-- `src/UI/WidescreenArt.cs` 是唯一读取该目录的入口：只提供 `MainMenuSky/MainMenuLeft/MainMenuRight` 三个 loader
-  （期望尺寸校验，缺失返回 null）与主菜单 S1 变体构建；不再存在 Almanac/Title/Award/SharedPage/Level 的宽图 API。
-  启用条件仍是 `MenuSettings.Widescreen16x9 && 逻辑可见区为 1066x600（16:9）`；4:3 / 非 16:9 不读宽图（4:3 启动
-  `loaded=0`），缺失宽图回退 r104 fallback。
-- 许可边界：宽屏包的 PopCap EULA / 作者无授权条款只适用于这 3 张主菜单本地文件：不提交 git、不默认进 release。
+## 1. 本地宽屏素材层（白名单：主菜单 3 图 + Title 专用 1 图）
+
+- 目录 `assets_local/generated/widescreen_16x9/` 只保留两个页面子目录（gitignored，不进 patch / git / 默认导出）：
+  - `main_menu/`：`selectorscreen_bg.png`（1066x600，原生宽天空）、`selectorscreen_bg_left.png`（609x680）、`selectorscreen_bg_right.png`（863x560）。
+  - `title/titlescreen.jpg`（1066x600，r108 恢复）：Title 专用的原版重排宽插画（纯插画不可 9-slice；来源为 r105 审计过的宽屏包 `images/titlescreen.jpg`，逐字节拷贝）。只在设置 ON + 真实 1066x600 逻辑视口由 `TitleScreen` 绘制；4:3 / 缺失回退原版 800x600 + blur。
+  其余 r105 的 `almanac/`、`award/`、`level/`、`shared_page/`、`data/selector_wide_delta.json` 仍不在本地宽屏目录；`startup_slice` 原版资产与 4:3 / 16:9 原版图没有删除或覆盖。
+- `src/UI/WidescreenArt.cs` 是唯一读取该目录的入口：提供 `MainMenuSky/MainMenuLeft/MainMenuRight` + `TitleBackground` 四个 loader（期望尺寸校验，缺失返回 null）与主菜单 S1 变体构建；仍不存在 Almanac/Award/SharedPage/Level 的宽图 API。启用条件仍是 `MenuSettings.Widescreen16x9 && 逻辑可见区为 1066x600（16:9）`；4:3 / 非 16:9 不读宽图（4:3 启动 `loaded=0`），缺失宽图回退原版 800 / r104 fallback。
+- 许可边界：宽屏包的 PopCap EULA / 作者无授权条款只适用于这 3 张主菜单 + Title 宽图本地文件：不提交 git、不默认进 release。
 
 ## 2. 主菜单：S1 宽 SelectorScreen 变体（保留 r105）
 
@@ -112,10 +124,10 @@
   Plant `0,0 16,16 24,157 776,909 784,1050 800,1066`；Zombie `0,0 16,16 32,165 776,909 784,1050 800,1066`。
   拉宽只发生在测得无结构边的纸面带（例如 Plant 24..776 全部 1:1 原样），因此种子格/面板不拉伸也不移位。
 
-## 5. Title / Award / 关卡背景（回退原版资源）
+## 5. Title / Award / 关卡背景（r108：Title 专用宽图；Award/关卡用原版素材）
 
-- **Title**：\`TitleScreen.cs\` 回退到 r104 原版 800x600 \`titlescreen.jpg\` + 原黑底/blur/feather WidescreenBackdrop。
-  \`allowOverflow:true\`、widescreen title 分支全删；不再读取 title/titlescreen.jpg 宽补丁图（目录已删）。
+- **Title（r108）**：用户“开始界面的16:9…两侧模糊延展”反馈。`TitleScreen` 在 16:9 ON + 真实 1066x600 逻辑视口且 `WidescreenArt.TitleBackground()`（`title/titlescreen.jpg` 1066x600）存在时：根 `AttachContentRoot(allowOverflow:true)`（宽屏 ClipContents=false、4:3 clip=true），在根内 `WidescreenArt.Origin1066(this)` = (-133,0) 处画整张 1066x600 插画覆盖整窗；WidescreenBackdrop 置纯黑（无 blur/feather/source）。加载 dirt+grass / SodRoll / logo / LOADING… / CLICK TO START! 仍用原 800x600 内容坐标（BarX=239、BarWidth=314、logo 与按钮 Y 动效、文字中心不变）→ 随根 offset 133 始终居中。4:3 / 非16:9 / 宽图缺失或尺寸不对：仍走 r104 原版 800x600 `_titleBackground` + `SetBlurredExtension` 模糊扩展 fallback；`TitleScreen.BackgroundKind` 可观测（`pack_titlescreen_1066x600` / `original_800_blur_fallback` / boot/error）。
+
 - **Award（r107）**：`DrawAwardWideBackdrop` 现在是 bool。16:9（ON+真实1066x600）用原版 800x600 `AwardScreen_Back.jpg`
   按 `WidescreenArt.AwardWideSlices`（`0,0 40,40 70,203 690,823 760,1026 800,1066`）做内容对齐水平切片扩到 1066x600：
   外框圆角 1:1 留在 0/1066 真屏边，两侧纯纸带拉宽；标题条（130..670→263..803，中心533）、中央卡框
@@ -130,7 +142,7 @@
   - `StartupIntroOverlay.WideBoardPan` 与 `Intro10Scene.DisplayPanXForMs`：1-0 board 的线性 pan 100→-100 在 16:9 线性重映射到 [-100,87]（背景 `BackgroundOffsetX=-220`），同一 5890..11890ms 窗口从第一帧连续移动（不再前 ~0.4 s 静止）；**diorama actor root 与背景使用同一个 display pan**（r104 只 clamp 背景导致 16:9 前 0.4 s actors 与背景错位）。
   - `WideHouseCameraX`（legacy 1-1 street 分支；当前主流程在 14.1s 交给 LevelScene，不走它）：C1 Hermite 0→-214→-600→-220 的行值域 [-600,0] 仿射映射到 16:9 覆盖区间 [-467,-133]，保持 C1/速度形状按比例缩放，不再有 r104 clamp 造成的 ~55% 静止平台。
   - 16:9 证据：1-1 camera 1820/2150/2500/3000/3490/4750/5000/5250/5750 tick 真窗抽帧，另覆盖 1920x1080 与 4:3 800x600；曲线采样见 work/r107-wide-motion/out/r107_motion_*/motion_*.csv。
-- **r107 选卡 bank 左贴屏边**：`LevelScene.SeedChooser.cs` 的 `ChooserBankShiftX = WsOffsetX`。16:9 下 `DrawChooserSeedBank`（原 SeedBank/太阳数字）、空槽 silhouette、已选 InBank card、`ChooserPickSeed` 的飞行 EndX、`ChooserCancelSeed` 的 back-shift EndX、`RestoreChooserSelection` 的落槽 X、`ChooserSeedBankRect` 命中、tooltip 边界与种子 tooltip x clamp 全部按 content x −O 计算（1280/1920：O=133，slot0 = 85−133=−48 → 屏幕 85；bank 背景 content −133.. → 屏幕 0 起）。确认 Let's Rock 后 HUD 的 `DrawSetTransform(-O)` + `bankX=SeedBankOffsetX(0→10)` 以同一坐标无缝接手：card0 屏幕 x 85→95，逐帧最大步长 0.315px(60fps)，无 133px 跳变。网格/面板/Start/Menu/Almanac/Imitater 仍居中；4:3 O=0 完全原坐标。选卡中若经暂停 Options 切 4:3↔16:9，`SyncChooserBankAnchor` 会 land 飞行并重新锚定已选槽。`ChooserSelection` 仍只存 seed id 列表，存档字段不受影响。
+- **r107 选卡 bank 左贴屏边（r108 已把同一锚点扩展到整个 chooser；见 §5c）**：`LevelScene.SeedChooser.cs` 的 bank 坐标全部按 content x −O 计算（1280/1920：O=133，slot0 = 85−133=−48 → 屏幕 85；bank 背景 content −133.. → 屏幕 0 起）。确认 Let's Rock 后 HUD 的 `DrawSetTransform(-O)` + `bankX=SeedBankOffsetX(0→10)` 以同一坐标无缝接手：card0 屏幕 x 85→95，逐帧最大步长 0.315px(60fps)，无 133px 跳变。r108 起面板/网格/Start/Almanac/Imitater/标题/飞行卡/tooltip 也同用 content x−O，Menu 石改 +O 右贴（见 §5c）；4:3 O=0 完全原坐标。`ChooserSelection` 只存 seed id 列表，存档字段不受影响。
 - 其它 Store/Intro10/Zen/Scenery 不变（原 800 / r104 方式）。
 
 ## 5b. r107：浮层/游标/音效返修
@@ -159,6 +171,54 @@
   `_audio.PlaySfx("buttonclick.ogg", -6f)`，与暂停 Restart/Main Menu 同款。MoreSettingsPage Toggle/Back/Esc
   各只播一次 `MenuAudio.PlayClick()`；Back 回 Options 不再有额外 click（旧 MainMenuScreen 回开 Options 也改 playClick:false）。
 - 回归（r107，work/r107-wide-overlays）：见 REPORT.md。
+
+## 5c. r108：选卡整体左贴 / 右上 Menu / Continue Game 恢复
+
+- **一处锚点 helper（SeedChooser）**：`ChooserShiftX = -WsOffsetX`（16:9 = −O，4:3 = 0），
+  `ChooserAnchorX/Xi(localX)` 用于 panel/Start/Almanac/Imitater/add-on/标题中心/grid 坐标/飞行起点终点/
+  cancel 回家坐标/Cancel 后左移 EndX/Restore 银行槽 X；`ChooserSeed.X` 现在一律是 content x−O
+  （初始 InChooser 也如此），命中测试与种子 tooltip 直接沿用 seed.X。`ChooserSeedBankRect`（−O..）、
+  `ChooserSeedSlotRect`、`ChooserSlotCenterForTest`、`ChooserPanelOffsetY` 语义不变（y 仍按原 slide）。
+  `ChooserMenuRect` 单独用 `ChooserMenuShiftX = +WsOffsetX`：内容 (681+O, −10, 117x46)（16:9 = 814,−10，
+  屏幕 947..1064 = 1066−2，与战斗 HUD 的 `DrawSetTransform(+O)`+TopRightMenuButtonRect 同屏 rect），
+  悬停/按下/命中全用这一 rect；4:3 = 681,−10 原值。预览僵尸命中仍按舞台 camera/content（10/10 命中），
+  预览 zombie tooltip 的 `minLeft`/Imitater 阈值也随 panel 平移 −O（screen 465 起）。
+- **16:9 数字（1280x720 / 1920x1080 都是 logical 1066x600，O=133）**：panel content (−133,87,465,513)
+  → screen x 0；title 中心 content 98 → screen 231；Start content x 21..177 → screen 154..310；
+  Almanac content 427..538 → screen 560..671；Imitater content 331..381 → screen 464..514；
+  grid seed0 content X −111（原 22）→ screen 22；bank 仍 content −133 → screen 0；Menu screen 947..1064。
+  结果：0..800 屏幕范围内与原 4:3 的 chooser UI **同屏坐标**，右侧多出的 266 宽度全是原生街景预览；
+  `PreviewZombieScreenRect` hits 仍在 panel 右侧（minRectX 622 content > panel right 332）。4:3 O=0 逐项等值。
+- **live 4:3↔16:9 切换**：`SyncChooserAnchor` 取代 r107 `SyncChooserBankAnchor`：land 全部飞行后按当前
+  O 重放所有 seed（InBank → BankPosition−O，InChooser → ChooserPosition−O；取消途中已落回 InChooser 的也重锚）。
+- **Continue Game 音频**：`LevelRuntime.Midlevel.cs` 的 `ReplayMidlevelSnapshot` 在成功后（audio silent 已
+  clear）若是 Chooser 快照则 `StartPreviewMusic()`（走与 fresh run 相同的 Definition.Intro.Music：
+  fromStart=0, loopOffset=3.598844（1-2 data）、Dave override/Fade/Ready-hold 规则）。修复前重放全程 silent
+  且只有 `_battleMusicStarted` 才 PlayLevelMusic → 重新进入选卡无预览音乐。无存档字段更改。
+- **Continue Game 卡包归属**：`DrawChooser` 的 InBank 包绘制 Y 改为 `seed.Y + bankOffsetY`
+  （`ChooserInBankPacketDrawY`；与 bank/空槽 silhouette 同一 `by+bankOffsetY`）。修复前 restored InBank
+  seed.Y=8 但不加 bankOffsetY：Continue prompt 时 bank 在 −87（离屏）卡却停 y=8 空中；Continue 后 bank
+  25 tick 滑入（−87→0）卡也不跟随。现在 age0 drawY=−79，逐帧与 bank 同 Y，Interactive 时 8。
+- **真实流程/探针（R108ChooserPanelProbe/R108ChooserPanelHarness）**：StartupTransition.RequestBattle
+  →交互选卡→真实点击 3 张（PEASHOOTER/SUNFLOWER/CHERRY_BOMB）→真实点右上 Menu→暂停 MAIN MENU→
+  LEAVE GAME YES 存盘→真 MainMenu→RequestBattle→Continue Game?→真实点继续→逐帧采样 slide-in→
+  Let's Rock→Battle。运行 16:9 1280x720 **59/0**、16:9 1920x1080 **59/0**、4:3 800x600 **58/0**；
+  证据/CSV/日志在 work/r108-chooser-panel/{shots,out,runs}。
+- **回归（r108）**：R107WideMotionProbe --case=chooser 20/20（1280、1920、4:3，4:3 tooltip 首跑
+  1 次旧有时序 flake 后复跑 20/0）；R102WidescreenProbe 全 14 runs 252/0；SeedChooserR40Probe 5 case
+  103/0；Core 1202/0；golden 30/0；LevelScene --selftest --level=1-1 239/0；build 0 errors。
+
+## 5d. r108：拖拽策略（默认禁拖，仅暂停/菜单可拖）
+
+> 用户反馈图鉴、字条等悬浮窗可以拖动；原版大概只有暂停与菜单可拖，Options 弹窗可拖。r108 把策略翻回默认禁拖。
+
+- **默认关的显式 opt-in**：`DialogDrag.Enabled` 默认 false（`Target=Default`）；禁用实例 `Begin` 返回 false、`Move` 返回 false、Offset 恒 0。`DialogDragPolicy.Allows(target)` 白名单只有三项：
+  `MenuOptions`（主菜单 `OptionsOverlay`，原版墓碑/石 Options 面板）、`PauseOptions`（关卡 ESC 暂停 Options）、`GamePaused`（GAME PAUSED）。
+  三个宿主用 `new DialogDrag(DialogDragTarget.X)` 显式 opt-in；r107 的 `VisibleSpan`（4:3 `(0,0,800,600)` / 16:9 `(-133,0,1066,600)`）、8px overhang、拖后按钮命中原样保留。
+- **禁拖（移除 `_dialogDrag` 字段、offset API 及全部 transform/offset 写法）**：`HelpNoteOverlay`、`AlmanacOverlay`（含 r107 `_layerWideBack` 的偏移；仍画固定 1066 宽原版切片）、`ProfileDialogOverlay`、`StoreScreenOverlay`（`_screenDrag` 整屏 + modal `_dialogDrag`）、LevelScene 的 Restart? / Leave Game? 确认、Continue Game? 及其内层 Restart 确认、GameOverDialog（TRY AGAIN 回固定 rect；MAIN MENU 仍贴右屏边）、Dave upsell。选卡 / MoreSettings 页面原本就没有 DialogDrag。
+- **命中不坏**：`_HasPoint`（HelpNote / Options / Almanac / Profile 的 VisibleSpan；Store 恒 true）保留，禁拖项仍作为 modal 吃整屏点击；按钮 / 关闭 / 切页 / 选植物 / 选僵尸 / 店铺翻页 / 购买 modal 等都在固定坐标按原有 MouseUp / press 逻辑工作。
+- **探针**：`R107WideOverlaysProbe --case=widepolicy`（新增，16:9 1280x720 与 1920x1080：Profile、Store 整屏+modal、Restart? / Leave Game? / Continue / 内层 Restart 确认禁拖，验状态 + 对话框静态 ROI 像素；拖后固定坐标按钮仍命中）；R87Menu / R87Level 改为 r108 期望（Options、暂停 Options、GAME PAUSED 仍可拖，其余禁拖并验证点击）；R102WidescreenProbe 未改（Options / 暂停 Options 拖拽断言仍成立并绿）。
+- **回归（work/r108-drag-policy）**：Core 1202/0、golden 30/0、selftest 239/0、R102 252/0、R107 20-run 全部 0 fail、R87Menu 90/0、R87Level 57/0、R67Almanac 147/0、R67Dave 215/0、R67Shop 89/0、validate-levels exit0。
 
 
 ## 6. 坐标 / 回归 / 边界（r106）
@@ -192,3 +252,25 @@ r106 返修 `work/r106-widescreen/REPORT.md`。
   仍来自（HD 的）原定义。宽屏 9-slice / Almanac 柔化等运行时派生的 16:9 画面自然用 HD 的同一张原版 800 图作为输入。
 - HD 只换贴图来源：不改 `WidescreenLayout`、坐标、裁切、9-slice、相机/舞台或 r106 的所有宽屏逻辑。
   主菜单 HD 切换在 Back 时重建资产；关卡内当前关保持快照，重进生效。详见 [HD_TEXTURES.md](HD_TEXTURES.md)。
+
+## 9. r108：Title 专属 16:9 宽图 + Full Screen 退出恢复客户区
+
+### 9.1 Title 宽图（用户“开始界面16:9两侧模糊延展”）
+
+- 原版 Title 是纯 800x600 插画，无法 9-slice；用户提供的宽屏包里有已审计的 `images/titlescreen.jpg` 1066x600（r105 §4：按16:9重排的整幅插画，不是+133拼边/放大）。它只复制到 gitignored 的 `assets_local/generated/widescreen_16x9/title/titlescreen.jpg`（sha256 C2C1F47CE61CC6B3ACAC66CEFD9B4F041B40069CFED55D5B9343791DCF177A94，151623 bytes），不改 `startup_slice`、不提交、不默认导出。
+- `WidescreenArt.TitleWideKind="pack_titlescreen_1066x600"`、`TitleBackground()` 读取 `title/titlescreen.jpg` 并校验 1066x600（使用 `Load()` 静态缓存，缺文件/尺寸不对返回 null 并 NoteOnce）。其它页面的宽图 loader 仍不存在（R102 白名单只允许 `main_menu/` 3 图 + `title/` 1 图）。
+- `TitleScreen._Ready` 的 `AttachContentRoot(this, allowOverflow:true)`：16:9 根 800x600@(133,0) 且不 clip；4:3 根@(0,0) 仍 clip 800x600。`_Draw` 在 `WidescreenArt.IsActive(this)`（ON + 真实 1066x600）且宽图存在时用 `DrawTextureRect(wide, Rect2(Origin1066=(-133,0),1066,600))` 画满整窗；否则原 800x600 `_titleBackground` 1:1。logo `(50,TitleLogoY,700,116)`、加载 dirt `(239,grassY+18,321,53)`、grass/进度条 `(239,grassY,314,33)`、SodRoll、文字中心 `(239+157,StartButtonY+27)` 等原坐标和动效全部未改。
+- `_Process → UpdateWidescreenBackdrop`：Title 宽图 active 时 `WidescreenBackdrop.SetBlack()`（清掉 r104 blur texture/source/feather，整窗由宽插画覆盖）；4:3/non-16:9/宽图缺失 → `SetBlurredExtension(_titleBackground)` 原 r104 blur/feather。`TitleScreen.BackgroundKind` 供探针/日志判断。
+- 证据：`work/r108-title-fullscreen/shots/title_wide_1280x720.png`、`title_wide_1920x1080.png`（两侧是清晰原生插画，无模糊/接缝；logo/加载条居中）、`title_4x3_800x600.png`（原版800）、`title_wide_missing_art_fallback_1280x720.png`（宽图缺失仍模糊扩展）、`title_savedfull_start_wide_2560x1440.png` / `title_after_fullscreen_exit_wide_1280x720.png`。探针像素：1280 raw 与宽插画两侧条 meanAbsDiffRGB 1.63/255（1920 为 0.93），旧 fallback 远离阈值。
+
+### 9.2 Full Screen 进入/退出客户区（用户两条全屏反馈）
+
+- **根因（基线复现）**：`DisplayServer.WindowSetMode(Fullscreen/Windowed)` 是唯一路径，退出时完全依赖 Godot 恢复进入前记录的窗口客户区。若以已保存的 `video/fullscreen=true, widescreen16x9=true` 启动，初始窗口是 project.godot 的 800x600 → Godot 记录 800x600 → 退出全屏还原 800x600；内容缩放 Expand 在 visible 800x600 下不产生 16:9 逻辑视口（`WidescreenArt.IsActive=false`），于是窗口变成4:3、原版素材+blur重新出现。若窗口 16:9 的客户区被引擎/系统恢复成非16:9（用户截图约1018宽，内容根居中仅800版图+模糊侧带），同样 `IsWideViewport=false`。基线真窗实测：wide+full 启动〔800x600〕→ 全屏 2560x1440/visible 1066x600 → 关闭全屏 = 800x600/visible 800x600；wide窗口1280x720 路径则能回1280x720但未防非16:9还原。
+- **修**：`WidescreenLayout.SetFullscreen(bool enabled, string source)` 统一入口：进入前记录日志（真实窗口状态）；退出时先 `WindowSetMode(Windowed)` 后立刻读取引擎恢复的客户区 `DisplayServer.WindowGetSize()`，同步重设 `ContentScaleMode=CanvasItems / Stretch=Fractional / Size=800x600 / Aspect=settings?Expand:Keep`。若 16:9 ON：已是16:9（`IsWidescreenWindowSize`：|w/h-16/9|<=0.02，如1280x720/1920x1080）则保留；否则 `WindowSetSize(PreferredWidescreenWindowSize())` = 1280x720（`ScreenGetUsableRect` 不足时按可用宽/高等比缩小）。4:3 OFF：不改引擎恢复的窗口（原版800x600）。调用方：`MenuSettings.ApplySavedFullScreen`（source=startup-saved）、`OptionsOverlay.ApplyFullScreen`（menu-options）、`LevelScene.ApplyFullscreenSetting`（level-pause-options）。保存/读取仍由原 `MenuSettings.FullScreen` + `MenuSettings.Save` 处理，`wide=true` 不会被全屏开关改写。
+- **重算宽状态**：无场景重载、无缓存替换逻辑——同步改窗口后 root viewport 触发 `SizeChanged` → `WidescreenRootBinder.Relayout`（根@133、size800x600、clip=false）→ `WidescreenBackdrop._Process` 检查 visible 重绘并保持 wide 时黑底/无 blur → `SelectorMenuScreen.ApplySelectorArtModeIfNeeded` 保持/切回 wide variant → `TitleScreen` 每帧宽图分支 → `LevelScene` 的 `WsOffsetX/SyncHudCollectTargets` 按新 visible 重算（SunCollectTarget=-88,CoinCollectTarget=-94）、`WidescreenArt.IsActive` 重新 true。`MoreSettingsPage` 注册 SizeChanged→QueueRedraw。
+- **真窗证据（2560x1440 桌面；OS GetClientRect/GetWindowRect 独立量测）**：
+  - 窗口16:9（1280x720 client，OS outer 1296x759）→ 检查/Options 实际点击 Full Screen → Fullscreen 2560x1440（OS client 2560x1442 覆盖整屏，outer=client 无标题栏）→ 再点 → Windowed：DisplayServer/Window.Size/OS client 全 1280x720，outer 1296x759（标题栏39px 在16:9客户区外），visible 1066x600 Expand，根133，SelectorArtIsWide=true，backdrop black/no blur，cfg fullscreen=false+widescreen16x9=true。见 `shots/menu_wide_*`、`menu_savedfull_*`。
+  - 以 16:9+全屏 启动（cfg fullscreen=true, wide=true, 初始800x600）→ 真全屏 visible1066x600，wide selector/title 正常；实际点击 Full Screen 退出 → 引擎恢复800x600，被规范为1280x720：OS client 1280x720/outer1296x759，visible1066x600 Expand，root133，wide selector active（无旧4:3材质），cfg 持久化 fullscreen=false+widescreen16x9=true。
+  - 关卡 1-1 16:9 1280x720 → 暂停 Options 实际点击 Full Screen 进/出：退出后 Windowed 1280x720，paused 保持，root133，SunCollectTarget=-88/CoinCollectTarget=-94，宽舞台/宽HUD/菜单仍在（`shots/level_*`）。
+  - 4:3 对照：OFF+800x600 进全屏（2560x1440 Keep → 逻辑仍800x600，原版素材居中、两侧黑柱）再退出 → 800x600 Windowed（OS client 800x600/outer816x639），visible800x600 Keep，根0，SelectorArtIsWide=false，loaded=0；OFF+全屏启动退出亦为800x600。见 `shots/menu43_*`。
+- **回归/探针**：`src/Dev/R108TitleFullscreenProbe.cs/.tscn`（真实窗口/像素/OS窗口 API）；r108 10-case matrix 全通过见 REPORT.md。`R102WidescreenProbe.R105.cs` 白名单/反射断言更新为 3 主菜单+Title 1 图，其它原断言未放松；R102 全14、R107四套、R87/R67、R105Limb、Core1202、golden30、selftest239 见 REPORT.md 回归表。

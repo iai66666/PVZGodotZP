@@ -136,6 +136,17 @@ public sealed class AlmanacPlantDef
     public float DrawHeightOffsetY { get; set; }
     /// <summary>Plant::DrawShadow(board=null) specification; null for the 9 source-excluded types.</summary>
     public AlmanacShadowGeometryDef? LiveShadowGeometry { get; set; }
+    /// <summary>r108: Plant::UpdateReanim (Plant.cpp:2740-2854) body overlay scale for the
+    /// almanac live detail (board=null). Source: Potato Mine and Instant Coffee use 0.8;
+    /// every other almanac plant keeps 1.0. The shadow is NOT scaled by this (Plant::DrawShadow
+    /// computes its own scale from the species table).</summary>
+    public float LiveScaleX { get; set; } = 1f;
+    public float LiveScaleY { get; set; } = 1f;
+    /// <summary>r108: Plant::UpdateReanim body-only offset added AFTER PlantDrawHeightOffset
+    /// (Potato Mine +12,+12; Instant Coffee +12,+10). It shifts the body overlay only; the
+    /// DrawShadow parameter stays (mX+aShadowOffsetX, mY+heightOffset+aShadowOffsetY).</summary>
+    public float LiveReanimOffsetX { get; set; }
+    public float LiveReanimOffsetY { get; set; }
     /// <summary>PlantInitialize live body clip override (Sun-shroom anim_bigidle); empty = anim_idle fallback.</summary>
     public string LiveAnim { get; set; } = string.Empty;
     /// <summary>r86: explicit live body rate in frames/s. Source Plant.cpp:227/244/265 uses
@@ -201,6 +212,20 @@ public sealed class AlmanacZombieDef
     public bool LiveShadow { get; set; } = true;
     /// <summary>Zombie::DrawShadow(almanac off-board) draw-parameter delta/scale; null = no shadow.</summary>
     public AlmanacShadowGeometryDef? LiveShadowGeometry { get; set; }
+    /// <summary>r108: Zombie::UpdateReanim overlay scale (mScaleZombie at almanac init). The two
+    /// dancers use 0.8 (Zombie.cpp:654/670); all other almanac zombies keep 1.0.</summary>
+    public float LiveScale { get; set; } = 1f;
+    /// <summary>r108: Zombie::GetDrawPos (Zombie.cpp:5969-6004 + Bungee branch 6151)
+    /// type-specific mImageOffsetX/Y adjustments for the almanac (off-board) state. The body
+    /// reanim overlay and the DrawShadow parameter both consume these; the shadow table's
+    /// derived offsets already include them, the body pivot needs them explicitly.</summary>
+    public float LiveImageOffsetX { get; set; }
+    public float LiveImageOffsetY { get; set; }
+    /// <summary>r108: aDrawPos.mBodyY = -mAltitude for the almanac (off-board) initial state.
+    /// Only Bobsled Team has a non-zero value (-mAltitude = +10); Bungee's 3000px drop altitude
+    /// is NOT reproduced here (the PvZ-Portable almanac would clip it away; the product shows
+    /// the Bungee detail visibly at the original TranslateF slot, as before r108).</summary>
+    public float LiveBodyY { get; set; }
     /// <summary>ZombieInitialize non-board live clip (anim_head_idle for Boss, anim_pogo for Pogo,
     /// anim_armraise for the two dancers); empty keeps the anim_idle → cacheAnim fallback.</summary>
     public string LiveAnim { get; set; } = string.Empty;

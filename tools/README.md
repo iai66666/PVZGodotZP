@@ -23,5 +23,6 @@
 `assets_local/generated/hd_texture_pack/`（gitignored + .gdignore；不写 startup_slice / widescreen_16x9）。
 lookup key 是原 startup_slice 相对路径，manifest.files[key].mirror 指向 files/ 下的 PNG 文件；16 张预合成透明图
 使用 HD RGB + 原 bundle alpha。详见 [docs/HD_TEXTURES.md](../docs/HD_TEXTURES.md)。
+运行时会自动探测开发树默认目录、实际 startup_slice 旁的 `hd_texture_pack`、`assets/hd_texture_pack`（exe 旁）及 `PVZ_HD_TEXTURE_ROOT`，只接受有效 `kind=hd_texture_pack` manifest。
 
 工具只处理用户指定的原版安装，不附带素材，也不联网下载素材；`assets_local/` 被 Git 忽略。

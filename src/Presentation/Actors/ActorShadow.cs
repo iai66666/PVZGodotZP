@@ -86,9 +86,13 @@ public partial class ActorShadow : Node2D
         var candidates = new List<string>(4);
         if (hdPath != null)
             candidates.Add(hdPath);
-        candidates.Add(Path.Combine(assetRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
-        candidates.Add(Path.Combine(reanimRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
-        candidates.Add(Path.GetFullPath(texture));
+        var originalCandidates = new List<string>(3)
+        {
+            Path.Combine(assetRoot, relative.Replace('/', Path.DirectorySeparatorChar)),
+            Path.Combine(reanimRoot, relative.Replace('/', Path.DirectorySeparatorChar)),
+            Path.GetFullPath(texture),
+        };
+        candidates.AddRange(originalCandidates);
 
         foreach (var path in candidates)
         {
@@ -106,6 +110,18 @@ public partial class ActorShadow : Node2D
             TextureCache[path] = loaded;
             if (loaded is not null)
             {
+                // r108: a live HD toggle re-uploads this same object in place (also for already
+                // existing ActorShadow nodes that hold the Texture2D reference).
+                string? originalPath = null;
+                foreach (var candidate in originalCandidates)
+                {
+                    if (File.Exists(candidate))
+                    {
+                        originalPath = candidate;
+                        break;
+                    }
+                }
+                HdTexturePack.RegisterHotSwap(loaded, image, originalPath ?? originalCandidates[0], assetRoot);
                 GD.Print($"SHADOW loaded {path} size={loaded.GetWidth()}x{loaded.GetHeight()}");
                 return loaded;
             }

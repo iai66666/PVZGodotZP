@@ -14,15 +14,18 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.Dev;
 
 /// <summary>
-/// r87-dialogs real-window probe for the shared DialogDrag helper and the menu-hosted popups:
-/// Browser OptionsOverlay, HelpNoteOverlay, ProfileDialogOverlay, AlmanacOverlay and
-/// StoreScreenOverlay (whole store + its purchase/error confirmation dialog).
+/// r87-dialogs → r108-drag-policy real-window probe for the menu-hosted popups.
+/// r108 default is NO DRAG: only the main-menu OptionsOverlay (the original stone/tombstone
+/// Options panel) keeps DialogDrag and its r107 real-span clamp. HelpNoteOverlay,
+/// ProfileDialogOverlay, AlmanacOverlay and StoreScreenOverlay (whole screen + modal) are
+/// click-only again: a background press-move does nothing, while their buttons / rows /
+/// page switches / close / modal paths still hit at the fixed rects.
 /// Uses real 800x600 Windows window + Viewport.PushInput mouse press/move/release and PNGs.
 /// </summary>
 public partial class R87MenuDragProbe : Node2D
 {
     private const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
-    private string _out = "work/r87-dialogs/out/menu";
+    private string _out = "work/r108-drag-policy/out/menu";
     private int _checks;
     private int _failures;
     private StartupAssets _startup = null!;
@@ -63,6 +66,7 @@ public partial class R87MenuDragProbe : Node2D
 
     private static object? Raw(object? target, string name) => target?.GetType().GetField(name, F)?.GetValue(target);
     private static bool Near(Vector2 a, Vector2 b, float eps = 0.01f) => MathF.Abs(a.X - b.X) <= eps && MathF.Abs(a.Y - b.Y) <= eps;
+    private static bool Near(Rect2 a, Rect2 b, float eps = 0.01f) => Near(a.Position, b.Position, eps) && Near(a.Size, b.Size, eps);
 
     private async Task NextFrame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     private async Task Frames(int n) { for (var i = 0; i < n; i++) await NextFrame(); }
@@ -119,15 +123,10 @@ public partial class R87MenuDragProbe : Node2D
         await NextFrame();
     }
 
-    private async Task DragAsync(Vector2 from, Vector2 to, bool steps = false)
+    private async Task DragAsync(Vector2 from, Vector2 to)
     {
         await PressAsync(from);
-        if (steps)
-        {
-            for (var i = 1; i <= 4; i++) await MoveHeldAsync(from.Lerp(to, i / 4f));
-        }
-        else
-            await MoveHeldAsync(to);
+        await MoveHeldAsync(to);
         await ReleaseAsync();
     }
 
@@ -174,9 +173,31 @@ public partial class R87MenuDragProbe : Node2D
     // ------------------------------------------------------------------ shared helper (pure state)
     private void RunPureStateTests()
     {
-        var d = new DialogDrag();
         var rect = new Rect2(100, 100, 300, 200);
         var view = new Vector2(800, 600);
+        // r108: DEFAULT IS OFF. A bare DialogDrag never begins or moves a drag.
+        var off = new DialogDrag();
+        Check("r108 helper: new DialogDrag() defaults to Enabled=false / Target=Default (no implicit drag)",
+            !off.Enabled && off.Target == DialogDragTarget.Default && !DialogDragPolicy.DefaultEnabled);
+        Check("r108 helper: disabled DialogDrag rejects Begin at any dialog point (stays non-dragging, offset zero)",
+            !off.Begin(new Vector2(150, 130), rect) && !off.IsDragging && off.Offset == Vector2.Zero && off.Target == DialogDragTarget.Default);
+        Check("r108 helper: disabled DialogDrag never moves (Move returns false, offset stays zero)",
+            !off.Move(new Vector2(170, 145), rect, view) && off.Offset == Vector2.Zero && !off.Moved);
+        Check("r108 allow-list: ONLY MenuOptions / PauseOptions / GamePaused may drag; Default and unknown targets stay off",
+            DialogDragPolicy.Allows(DialogDragTarget.MenuOptions) && DialogDragPolicy.Allows(DialogDragTarget.PauseOptions) &&
+            DialogDragPolicy.Allows(DialogDragTarget.GamePaused) && !DialogDragPolicy.Allows(DialogDragTarget.Default) &&
+            !DialogDragPolicy.Allows((DialogDragTarget)99) &&
+            new DialogDrag(DialogDragTarget.MenuOptions).Enabled && new DialogDrag(DialogDragTarget.PauseOptions).Enabled &&
+            new DialogDrag(DialogDragTarget.GamePaused).Enabled && !new DialogDrag(DialogDragTarget.Default).Enabled);
+        Check("r108 menu policy: HelpNote / Profile / Almanac / Store carry no DialogDrag field or offset API",
+            typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null && typeof(HelpNoteOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(ProfileDialogOverlay).GetField("_dialogDrag", F) == null && typeof(ProfileDialogOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(AlmanacOverlay).GetField("_dialogDrag", F) == null && typeof(AlmanacOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(StoreScreenOverlay).GetField("_dialogDrag", F) == null && typeof(StoreScreenOverlay).GetField("_screenDrag", F) == null &&
+            typeof(StoreScreenOverlay).GetProperty("DialogDragOffset", F) == null && typeof(StoreScreenOverlay).GetProperty("ScreenDragOffset", F) == null);
+
+        // The opt-in helper keeps the original Sexy::Dialog math (explicit Enabled=true for this fixture).
+        var d = new DialogDrag { Enabled = true };
         Check("helper: begin outside dialog rejected", !d.Begin(new Vector2(99, 100), rect) && !d.IsDragging);
         Check("helper: begin at non-control dialog point", d.Begin(new Vector2(150, 130), rect) && d.IsDragging && d.AnchorLocal == new Vector2(50, 30));
         Check("helper: move translates by pointer delta", d.Move(new Vector2(170, 145), rect, view) && d.Offset == new Vector2(20, 15) && d.Moved &&
@@ -204,9 +225,14 @@ public partial class R87MenuDragProbe : Node2D
         d.Begin(new Vector2(20, 130), rect);
         var clampedMove = d.Move(new Vector2(15, 130), rect, view);
         Check("helper: pointer travel at edge marks Moved even with unchanged clamped offset", !clampedMove && d.Moved && d.Offset == new Vector2(-108, -50) && d.End());
+        // Explicitly turning Enabled off makes the same instance inert again.
+        var toggled = new DialogDrag { Enabled = true };
+        toggled.Enabled = false;
+        Check("r108 helper: Enabled=false disables an instance again (Begin false, Move false, no offset)",
+            !toggled.Begin(new Vector2(150, 130), rect) && !toggled.Move(new Vector2(170, 145), rect, view) && toggled.Offset == Vector2.Zero);
     }
 
-    // ------------------------------------------------------------------ OptionsOverlay
+    // ------------------------------------------------------------------ OptionsOverlay (r108: the ONLY draggable menu-hosted overlay)
     private async Task RunOptionsAsync()
     {
         var panel = new Rect2(188, 51, 423, 498);
@@ -224,6 +250,10 @@ public partial class R87MenuDragProbe : Node2D
         AddChild(overlay);
         await Frames(3);
         Check("Options: opens at default offset zero", overlay.DialogDragOffset == Vector2.Zero && !overlay.DialogDragging);
+        var dragState = Raw(overlay, "_dialogDrag") as DialogDrag;
+        Check("r108 Options: explicit opt-in DialogDragTarget.MenuOptions (Enabled=true; the original stone/tombstone Options panel)",
+            dragState != null && dragState.Enabled && dragState.Target == DialogDragTarget.MenuOptions,
+            $"enabled={dragState?.Enabled} target={dragState?.Target}");
         var before = await Shot("options_before");
 
         // Child widget exclusion: OK button press + move must not start a dialog drag or click-close.
@@ -293,55 +323,67 @@ public partial class R87MenuDragProbe : Node2D
         try { MenuSettings.Save(); } catch { }
     }
 
-    // ------------------------------------------------------------------ HelpNoteOverlay
+    // ------------------------------------------------------------------ HelpNoteOverlay (r108: click-only)
     private async Task RunHelpAsync()
     {
         var overlay = new HelpNoteOverlay { Name = "R87Help", Assets = _menu };
         AddChild(overlay);
         await Frames(2);
         var ready = await WaitUntil(() => GodotObject.IsInstanceValid(overlay) && overlay.FadeTicksRemaining == 0, 8);
-        Check("HelpNote: real fade completes before drag test", ready, $"remaining={(GodotObject.IsInstanceValid(overlay) ? overlay.FadeTicksRemaining : -1)}");
-        Check("HelpNote: opens at default offset zero", overlay.DialogDragOffset == Vector2.Zero);
+        Check("HelpNote: real fade completes before click test", ready, $"remaining={(GodotObject.IsInstanceValid(overlay) ? overlay.FadeTicksRemaining : -1)}");
+        Check("r108 HelpNote: no DialogDrag field / offset API (drag opt-in default off)",
+            typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(HelpNoteOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(HelpNoteOverlay).GetProperty("DialogDragging", F) == null);
         var before = await Shot("help_before");
         var button = overlay.MainButtonRect;
 
         // Main Menu button is a child widget: press+move does not drag and release outside does not close.
         await PressAsync(button.GetCenter());
         await MoveHeldAsync(button.GetCenter() + new Vector2(0, -70));
-        Check("HelpNote: Main Menu press+move does not start dialog drag", overlay.DialogDragOffset == Vector2.Zero && !overlay.DialogDragging);
         await ReleaseAsync();
         await Frames(2);
-        Check("HelpNote: release outside Main Menu keeps overlay alive", GodotObject.IsInstanceValid(overlay));
+        Check("HelpNote: Main Menu press+move then release outside keeps the overlay alive (no drag state)",
+            GodotObject.IsInstanceValid(overlay));
 
-        // Anywhere else on the paper/background drags; 800x600 surface overhang is +-8.
-        await DragAsync(new Vector2(450, 200), new Vector2(480, 180));
-        Check("HelpNote: background drag clamps to +8,-8 for 800x600 popup", overlay.DialogDragOffset == new Vector2(8, -8) && !overlay.DialogDragging,
-            $"offset={overlay.DialogDragOffset}");
-        var after = await Shot("help_after_drag");
-        var changed = Diff(before, after);
-        Check("HelpNote: real screen pixels changed after paper drag", changed > 1000, $"changedPixels={changed}");
+        // r108: the old any-background drag is inert at the fixed 800x600 surface.
+        await PressAsync(new Vector2(450, 200));
+        await MoveHeldAsync(new Vector2(650, 380));
+        var during = await Shot("help_during_drag_attempt");
+        Check("r108 HelpNote: background press-move does NOT drag; paper stays at its fixed rect (no pixel change)",
+            GodotObject.IsInstanceValid(overlay) && Diff(before, during) == 0, $"changedPixels={Diff(before, during)}");
+        await ReleaseAsync();
+        await Frames(2);
+        var after = await Shot("help_after_drag_attempt");
+        Check("r108 HelpNote: release leaves the note alive and visually fixed",
+            GodotObject.IsInstanceValid(overlay) && Diff(before, after) == 0, $"changedPixels={Diff(before, after)}");
 
-        var shiftedButton = button.GetCenter() + overlay.DialogDragOffset;
-        await ClickAsync(shiftedButton);
+        // The one interactive child still hits at its fixed (unshifted) rect.
+        await ClickAsync(button.GetCenter());
         await Frames(3);
-        Check("HelpNote: shifted Main Menu button closes after drag", !GodotObject.IsInstanceValid(overlay));
+        Check("r108 HelpNote: Main Menu button at its fixed rect still closes the note", !GodotObject.IsInstanceValid(overlay));
 
         var reopened = new HelpNoteOverlay { Name = "R87Help2", Assets = _menu };
         AddChild(reopened);
         await Frames(2);
-        Check("HelpNote: reopened overlay starts at default offset zero", reopened.DialogDragOffset == Vector2.Zero);
+        Check("r108 HelpNote: reopened overlay is at the fixed 800x600 rect and has no drag state",
+            GodotObject.IsInstanceValid(reopened) && reopened.Position == Vector2.Zero && reopened.Size == new Vector2(800f, 600f) &&
+            typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null);
         reopened.QueueFree();
         await Frames(2);
     }
 
-    // ------------------------------------------------------------------ ProfileDialogOverlay
+    // ------------------------------------------------------------------ ProfileDialogOverlay (r108: click-only)
     private async Task RunProfileAsync()
     {
         var overlay = new ProfileDialogOverlay { Name = "R87Profile", Assets = _startup };
         AddChild(overlay);
         await Frames(3);
-        Check("Profile: opens UserList at default offset zero", overlay.ModeName == "UserList" && overlay.DialogDragOffset == Vector2.Zero,
-            $"mode={overlay.ModeName} rect={overlay.ProbeDialogRect}");
+        Check("Profile: opens UserList at default origin", overlay.ModeName == "UserList", $"{overlay.ModeName} rect={overlay.ProbeDialogRect}");
+        Check("r108 Profile: no DialogDrag field / offset API (drag opt-in default off)",
+            typeof(ProfileDialogOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(ProfileDialogOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(ProfileDialogOverlay).GetProperty("DialogDragging", F) == null);
         var dialog = overlay.ProbeDialogRect;
         var cancel = overlay.ProbeButtonRect(ProfileDialogOverlay.DialogAction.Cancel);
         var before = await Shot("profile_list_before");
@@ -349,161 +391,212 @@ public partial class R87MenuDragProbe : Node2D
         // Stone button child: press on Cancel + move away -> no drag, no activation.
         await PressAsync(cancel.GetCenter());
         await MoveHeldAsync(cancel.GetCenter() + new Vector2(0, -70));
-        Check("Profile: Cancel press+move does not start dialog drag", overlay.DialogDragOffset == Vector2.Zero && !overlay.DialogDragging);
+        Check("Profile: Cancel press+move starts no drag and keeps the UserDialog fixed",
+            GodotObject.IsInstanceValid(overlay) && Near(overlay.ScreenDialogRect, dialog) && overlay.ModeName == "UserList");
         await ReleaseAsync();
         await Frames(2);
         Check("Profile: release away from Cancel keeps UserDialog open", GodotObject.IsInstanceValid(overlay) && overlay.ModeName == "UserList");
 
-        // Title band background drags the whole UserDialog.
+        // r108: title-band background press-move is inert (fixed dialog; no pixel change).
         var start = new Vector2(dialog.GetCenter().X, dialog.Position.Y + 108);
-        await DragAsync(start, start + new Vector2(50, 30));
-        Check("Profile: title-band drag moves UserDialog by (50,30)", overlay.DialogDragOffset == new Vector2(50, 30) && !overlay.DialogDragging,
-            $"offset={overlay.DialogDragOffset} start={start}");
-        var after = await Shot("profile_list_after_drag");
-        var changed = Diff(before, after);
-        Check("Profile: real screen pixels changed after drag", changed > 3000, $"changedPixels={changed}");
+        await PressAsync(start);
+        await MoveHeldAsync(start + new Vector2(50, 30));
+        var during = await Shot("profile_list_during_drag_attempt");
+        Check("r108 Profile: title-band press-move does NOT drag UserDialog (fixed rect, no pixel change)",
+            Near(overlay.ScreenDialogRect, dialog) && Near(overlay.ProbeDialogRect, dialog) && Diff(before, during) == 0,
+            $"rect={overlay.ScreenDialogRect} diff={Diff(before, during)}");
+        await ReleaseAsync();
+        await Frames(2);
+        var after = await Shot("profile_list_after_drag_attempt");
+        Check("r108 Profile: release leaves dialog fixed and pixels unchanged",
+            Near(overlay.ScreenDialogRect, dialog) && Diff(before, after) == 0, $"rect={overlay.ScreenDialogRect} diff={Diff(before, after)}");
 
-        // Hit test follows the dragged top dialog: shifted Cancel closes the real overlay.
-        await ClickAsync(cancel.GetCenter() + overlay.DialogDragOffset);
+        // Cancel at the fixed rect still closes the real overlay.
+        await ClickAsync(cancel.GetCenter());
         await Frames(3);
-        Check("Profile: shifted Cancel button closes UserDialog after drag", !GodotObject.IsInstanceValid(overlay));
+        Check("r108 Profile: Cancel button at its fixed rect still closes UserDialog", !GodotObject.IsInstanceValid(overlay));
 
-        // Mode change creates a fresh centered dialog: drag reset; edit child is excluded.
+        // Rename mode: Edit child and title band are plain widgets now (no drag state).
         var overlay2 = new ProfileDialogOverlay { Name = "R87Profile2", Assets = _startup };
         AddChild(overlay2);
         await Frames(3);
         overlay2.ProbeActivateAction("Rename");
         await Frames(2);
-        Check("Profile: Rename mode opens at default offset zero", overlay2.ModeName == "RenameUser" && overlay2.DialogDragOffset == Vector2.Zero,
-            $"mode={overlay2.ModeName} rect={overlay2.ProbeDialogRect} edit={overlay2.ProbeEditRect}");
+        var renameDialog = overlay2.ProbeDialogRect;
+        Check("Profile: Rename mode opens at its fixed default rect", overlay2.ModeName == "RenameUser" && Near(overlay2.ScreenDialogRect, renameDialog),
+            $"mode={overlay2.ModeName} rect={renameDialog}");
         var edit = overlay2.ProbeEditRect;
         await DragAsync(edit.GetCenter(), edit.GetCenter() + new Vector2(30, 20));
-        Check("Profile: name Edit child press+move never drags the dialog", overlay2.DialogDragOffset == Vector2.Zero &&
-            overlay2.ModeName == "RenameUser", $"offset={overlay2.DialogDragOffset} edit={edit}");
-        var renameDialog = overlay2.ProbeDialogRect;
+        Check("Profile: name Edit child press+move keeps the dialog fixed (no drag)",
+            Near(overlay2.ScreenDialogRect, renameDialog) && overlay2.ModeName == "RenameUser", $"rect={overlay2.ScreenDialogRect}");
         var renameStart = new Vector2(renameDialog.GetCenter().X, renameDialog.Position.Y + 110);
-        await DragAsync(renameStart, renameStart + new Vector2(30, 20));
-        Check("Profile: Rename title-band drag moves dialog by (30,20)", overlay2.DialogDragOffset == new Vector2(30, 20),
-            $"offset={overlay2.DialogDragOffset} start={renameStart} rect={renameDialog}");
-        var renameAfter = await Shot("profile_rename_after_drag");
-        Check("Profile: Rename dragged screenshot captured", renameAfter != null);
+        await PressAsync(renameStart);
+        await MoveHeldAsync(renameStart + new Vector2(30, 20));
+        Check("r108 Profile: Rename title-band press-move does NOT drag the dialog",
+            Near(overlay2.ScreenDialogRect, renameDialog) && overlay2.ModeName == "RenameUser", $"rect={overlay2.ScreenDialogRect}");
+        await ReleaseAsync();
+        await Frames(2);
+        var renameAfter = await Shot("profile_rename_after_drag_attempt");
+        Check("Profile: Rename drag-attempt screenshot captured", renameAfter != null);
         overlay2.ProbeActivateAction("Cancel");
         await Frames(2);
-        Check("Profile: returning to UserList mode resets the new dialog to offset zero",
-            overlay2.ModeName == "UserList" && overlay2.DialogDragOffset == Vector2.Zero, $"mode={overlay2.ModeName} offset={overlay2.DialogDragOffset}");
+        Check("Profile: returning to UserList keeps the plain fixed dialog",
+            overlay2.ModeName == "UserList" && Near(overlay2.ScreenDialogRect, overlay2.ProbeDialogRect),
+            $"mode={overlay2.ModeName} rect={overlay2.ScreenDialogRect}");
         overlay2.QueueFree();
         await Frames(2);
 
         var reopened = new ProfileDialogOverlay { Name = "R87Profile3", Assets = _startup };
         AddChild(reopened);
         await Frames(2);
-        Check("Profile: reopened UserDialog starts at default offset zero", reopened.DialogDragOffset == Vector2.Zero && reopened.ModeName == "UserList");
+        Check("Profile: reopened UserDialog is at its fixed default rect and has no drag state",
+            reopened.ModeName == "UserList" && Near(reopened.ScreenDialogRect, reopened.ProbeDialogRect) &&
+            typeof(ProfileDialogOverlay).GetField("_dialogDrag", F) == null);
         reopened.QueueFree();
         await Frames(2);
     }
 
-    // ------------------------------------------------------------------ AlmanacOverlay
+    // ------------------------------------------------------------------ AlmanacOverlay (r108: click-only)
     private async Task RunAlmanacAsync()
     {
         var overlay = new AlmanacOverlay { Name = "R87Almanac", Assets = _startup, Profile = _profile };
         AddChild(overlay);
         await Frames(4);
-        Check("Almanac: opens Index at default offset zero", overlay.Page == AlmanacPage.Index && overlay.DialogDragOffset == Vector2.Zero,
-            $"page={overlay.Page} offset={overlay.DialogDragOffset}");
+        Check("Almanac: opens Index at fixed origin", overlay.Page == AlmanacPage.Index, $"page={overlay.Page}");
+        Check("r108 Almanac: no DialogDrag field / offset API (drag opt-in default off)",
+            typeof(AlmanacOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(AlmanacOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(AlmanacOverlay).GetProperty("DialogDragging", F) == null);
+        var layerBack = (Control)Raw(overlay, "_layerBack")!;
+        var liveClip = (Control)Raw(overlay, "_liveClip")!;
+        var layerFront = (Control)Raw(overlay, "_layerFront")!;
         var before = await Shot("almanac_index_before");
 
         // Button child: press on View Plants + drag off must not move dialog nor switch page.
         await PressAsync(AlmanacOverlay.PlantsButtonRect.GetCenter());
         await MoveHeldAsync(AlmanacOverlay.PlantsButtonRect.GetCenter() + new Vector2(0, -80));
-        Check("Almanac: button press+move does not start dialog drag or change page",
-            overlay.DialogDragOffset == Vector2.Zero && overlay.Page == AlmanacPage.Index && !overlay.DialogDragging);
+        Check("Almanac: button press+move keeps page and fixed layers",
+            overlay.Page == AlmanacPage.Index && Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero));
         await ReleaseAsync();
         await Frames(2);
-        Check("Almanac: button release outside still does not change page", overlay.Page == AlmanacPage.Index && overlay.DialogDragOffset == Vector2.Zero);
+        Check("Almanac: button release outside still does not change page", overlay.Page == AlmanacPage.Index);
 
-        // Non-control index background drags all layers; full-screen dialog clamps to +8,+8.
+        // r108: non-control index background press-move used to drag all layers; now it is inert.
         await PressAsync(new Vector2(400, 200));
-        await MoveHeldAsync(new Vector2(430, 230));
-        Check("Almanac: background press-move drags to +8,+8", overlay.DialogDragging && overlay.DialogDragOffset == new Vector2(8, 8),
-            $"dragging={overlay.DialogDragging} offset={overlay.DialogDragOffset}");
-        Check("Almanac: all three visual layers moved by same offset",
-            Near(((Control)Raw(overlay, "_layerBack")!).Position, new Vector2(8, 8)) &&
-            Near(((Control)Raw(overlay, "_liveClip")!).Position, new Vector2(8, 8)) &&
-            Near(((Control)Raw(overlay, "_layerFront")!).Position, new Vector2(8, 8)));
-        var during = await Shot("almanac_index_dragging");
+        await MoveHeldAsync(new Vector2(700, 400));
+        Check("r108 Almanac: background press-move does NOT drag any layer (all stay at fixed origin)",
+            Near(layerBack.Position, Vector2.Zero) && Near(liveClip.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+            $"back={layerBack.Position} live={liveClip.Position} front={layerFront.Position}");
         await ReleaseAsync();
         await Frames(2);
-        Check("Almanac: release keeps offset (8,8) on Index", overlay.Page == AlmanacPage.Index && overlay.DialogDragOffset == new Vector2(8, 8));
-        var after = await Shot("almanac_index_after");
-        var changed = Diff(before, after);
-        Check("Almanac: real screen pixels changed after drag", changed > 5000, $"changedPixels={changed}");
+        Check("r108 Almanac: release after background press-move keeps Index page at origin",
+            overlay.Page == AlmanacPage.Index && Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero));
+        var after = await Shot("almanac_index_after_drag_attempt");
+        Check("Almanac: index drag-attempt screenshots captured", before != null && after != null);
 
-        // MouseUp page switch uses shifted coordinates.
-        await ClickAsync(AlmanacOverlay.PlantsButtonRect.GetCenter() + overlay.DialogDragOffset);
+        // Plain buttons at their fixed rect still switch pages (hit tests unchanged).
+        await ClickAsync(AlmanacOverlay.PlantsButtonRect.GetCenter());
         await Frames(3);
-        Check("Almanac: shifted View Plants button switches to Plants page", overlay.Page == AlmanacPage.Plants,
-            $"page={overlay.Page} offset={overlay.DialogDragOffset}");
-        Check("Almanac: page switch keeps the same dragged dialog position", overlay.DialogDragOffset == new Vector2(8, 8));
-        Check("Almanac: Plants page keeps live stage and all visual layers registered to dragged position",
-            Near(((Control)Raw(overlay, "_liveClip")!).Position, new Vector2(8, 8)) &&
-            Near(((Control)Raw(overlay, "_layerBack")!).Position, new Vector2(8, 8)) &&
-            Near(((Control)Raw(overlay, "_layerFront")!).Position, new Vector2(8, 8)),
-            $"live={((Control)Raw(overlay, "_liveClip")!).Position} back={((Control)Raw(overlay, "_layerBack")!).Position}");
-
-        // Second drag on Plants title band (left edge touch region), clamped to -8,-8.
+        Check("Almanac: View Plants at its fixed rect switches to Plants page", overlay.Page == AlmanacPage.Plants, $"page={overlay.Page}");
+        Check("Almanac: Plants page keeps live stage and all visual layers at origin",
+            Near(layerBack.Position, Vector2.Zero) && Near(liveClip.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+            $"live={liveClip.Position} back={layerBack.Position}");
         var plantsBefore = await Shot("almanac_plants_after_page");
-        await DragAsync(new Vector2(458, 78), new Vector2(410, 60));
-        Check("Almanac: Plants-page title drag reaches clamp (-8,-8)", overlay.DialogDragOffset == new Vector2(-8, -8) && overlay.Page == AlmanacPage.Plants,
-            $"offset={overlay.DialogDragOffset} page={overlay.Page}");
-        var plantsAfter = await Shot("almanac_plants_after_drag");
-        var plantsChanged = Diff(plantsBefore, plantsAfter);
-        Check("Almanac: Plants page pixels changed after second drag", plantsChanged > 5000, $"changedPixels={plantsChanged}");
-        Check("Almanac: Plants live stage followed the second drag offset (-8,-8)",
-            Near(((Control)Raw(overlay, "_liveClip")!).Position, new Vector2(-8, -8)) &&
-            Near(((Control)Raw(overlay, "_layerFront")!).Position, new Vector2(-8, -8)) &&
-            Near(((Control)Raw(overlay, "_layerBack")!).Position, new Vector2(-8, -8)),
-            $"live={((Control)Raw(overlay, "_liveClip")!).Position} front={((Control)Raw(overlay, "_layerFront")!).Position}");
 
-        await ClickAsync(AlmanacOverlay.IndexButtonRect.GetCenter() + overlay.DialogDragOffset);
+        // r108: Plants title-band press-move is inert (used to clamp the surface to -8,-8).
+        await PressAsync(new Vector2(458, 78));
+        await MoveHeldAsync(new Vector2(410, 60));
+        Check("r108 Almanac: Plants-page title press-move does NOT move any layer",
+            overlay.Page == AlmanacPage.Plants && Near(layerBack.Position, Vector2.Zero) && Near(liveClip.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+            $"back={layerBack.Position} live={liveClip.Position} front={layerFront.Position}");
+        await ReleaseAsync();
+        await Frames(2);
+        var plantsAfter = await Shot("almanac_plants_after_drag_attempt");
+        Check("Almanac: Plants drag-attempt screenshot captured", plantsAfter != null);
+
+        // Plain seed-cell click still selects a different plant on the fixed page.
+        var seedPoint = new Vector2(-1, -1);
+        var seedIndex = -1;
+        for (var y = 100; y < 580 && seedIndex < 0; y += 6)
+        for (var x = 20; x < 780 && seedIndex < 0; x += 6)
+        {
+            var hit = overlay.SeedHitTest(new Vector2(x, y));
+            if (hit >= 0 && hit != overlay.SelectedSeedIndex) { seedIndex = hit; seedPoint = new Vector2(x, y); }
+        }
+        Check("Almanac: an alternate plant seed cell exists for click-through test", seedIndex >= 0, $"index={seedIndex} at={seedPoint}");
+        if (seedIndex >= 0)
+        {
+            await ClickAsync(seedPoint);
+            await Frames(2);
+            Check("Almanac: plain click on a seed cell at fixed coords selects that plant",
+                overlay.SelectedSeedIndex == seedIndex, $"selected={overlay.SelectedSeedIndex} expected={seedIndex}");
+        }
+
+        await ClickAsync(AlmanacOverlay.IndexButtonRect.GetCenter());
         await Frames(3);
-        Check("Almanac: shifted Index button returns to Index", overlay.Page == AlmanacPage.Index && overlay.DialogDragOffset == new Vector2(-8, -8),
-            $"page={overlay.Page} offset={overlay.DialogDragOffset}");
-        Check("Almanac: returning to Index keeps live stage and layers at dragged position",
-            Near(((Control)Raw(overlay, "_liveClip")!).Position, new Vector2(-8, -8)) &&
-            Near(((Control)Raw(overlay, "_layerBack")!).Position, new Vector2(-8, -8)) &&
-            Near(((Control)Raw(overlay, "_layerFront")!).Position, new Vector2(-8, -8)));
-
-        // Zombies page uses a clipped live stage whose base position is the zombie window rect;
-        // the drag offset must be added to that page-local base, not replace it.
-        await ClickAsync(AlmanacOverlay.ZombiesButtonRect.GetCenter() + overlay.DialogDragOffset);
+        Check("Almanac: Index button at fixed rect returns to Index", overlay.Page == AlmanacPage.Index);
+        await ClickAsync(AlmanacOverlay.ZombiesButtonRect.GetCenter());
         await Frames(3);
         var layout = AlmanacCatalog.Embedded.Layout;
         var zombieLiveBase = new Vector2(layout.ZombiePositionX - 42f, layout.ZombiePositionY - 51f);
-        Check("Almanac: shifted View Zombies button switches to Zombies page at same dragged position",
-            overlay.Page == AlmanacPage.Zombies && overlay.DialogDragOffset == new Vector2(-8, -8),
-            $"page={overlay.Page} offset={overlay.DialogDragOffset}");
-        Check("Almanac: Zombies live stage stays inside its dragged window (base window rect + offset)",
-            Near(((Control)Raw(overlay, "_liveClip")!).Position, zombieLiveBase + overlay.DialogDragOffset) &&
-            Near(((Control)Raw(overlay, "_layerBack")!).Position, overlay.DialogDragOffset) &&
-            Near(((Control)Raw(overlay, "_layerFront")!).Position, overlay.DialogDragOffset),
-            $"live={((Control)Raw(overlay, "_liveClip")!).Position} expected={zombieLiveBase + overlay.DialogDragOffset} base={zombieLiveBase}");
-        var zombieShot = await Shot("almanac_zombies_after_drag");
-        Check("Almanac: Zombies dragged screenshot captured", zombieShot != null);
-        await ClickAsync(AlmanacOverlay.CloseButtonRect.GetCenter() + overlay.DialogDragOffset);
+        Check("Almanac: View Zombies at fixed rect switches to Zombies page; live clip stays at its window rect",
+            overlay.Page == AlmanacPage.Zombies && Near(liveClip.Position, zombieLiveBase) &&
+            Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+            $"page={overlay.Page} live={liveClip.Position} expected={zombieLiveBase}");
+        var zombieShotBefore = await Shot("almanac_zombies_before_drag_attempt");
+        var blank = new Vector2(-1, -1);
+        for (var y = 30; y < 570 && blank.X < 0; y += 10)
+        for (var x = 20; x < 780 && blank.X < 0; x += 10)
+        {
+            var p = new Vector2(x, y);
+            if (overlay.ZombieHitTest(p) < 0 && !AlmanacOverlay.CloseButtonRect.HasPoint(p) && !AlmanacOverlay.IndexButtonRect.HasPoint(p))
+                blank = p;
+        }
+        await PressAsync(blank);
+        await MoveHeldAsync(blank + new Vector2(200, 100));
+        Check("r108 Almanac: Zombies-page background press-move does NOT move the clipped live stage or layers",
+            overlay.Page == AlmanacPage.Zombies && Near(liveClip.Position, zombieLiveBase) &&
+            Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+            $"blank={blank} live={liveClip.Position} back={layerBack.Position}");
+        await ReleaseAsync();
+        await Frames(2);
+        var zombieShot = await Shot("almanac_zombies_after_drag_attempt");
+        Check("Almanac: Zombies drag-attempt screenshot captured", zombieShot != null && zombieShotBefore != null);
+
+        var zPoint = new Vector2(-1, -1);
+        var zIndex = -1;
+        for (var y = 80; y < 560 && zIndex < 0; y += 6)
+        for (var x = 30; x < 770 && zIndex < 0; x += 6)
+        {
+            var hit = overlay.ZombieHitTest(new Vector2(x, y));
+            if (hit >= 0 && hit != overlay.SelectedZombieType) { zIndex = hit; zPoint = new Vector2(x, y); }
+        }
+        Check("Almanac: an alternate zombie entry exists for click-through test", zIndex >= 0, $"index={zIndex} at={zPoint}");
+        if (zIndex >= 0)
+        {
+            await ClickAsync(zPoint);
+            await Frames(2);
+            Check("Almanac: plain click on a zombie entry at fixed coords selects it and re-clips the live stage",
+                overlay.SelectedZombieType == zIndex && Near(liveClip.Position, zombieLiveBase) &&
+                Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero),
+                $"selected={overlay.SelectedZombieType} expected={zIndex} live={liveClip.Position}");
+        }
+        await ClickAsync(AlmanacOverlay.CloseButtonRect.GetCenter());
         await Frames(3);
-        Check("Almanac: shifted Close button closes after drag", !GodotObject.IsInstanceValid(overlay));
+        Check("Almanac: Close button at its fixed rect closes the overlay", !GodotObject.IsInstanceValid(overlay));
 
         var reopened = new AlmanacOverlay { Name = "R87Almanac2", Assets = _startup, Profile = _profile };
         AddChild(reopened);
         await Frames(4);
-        Check("Almanac: reopened dialog starts at default offset zero and layers at origin",
-            reopened.DialogDragOffset == Vector2.Zero && Near(((Control)Raw(reopened, "_layerBack")!).Position, Vector2.Zero) &&
-            Near(((Control)Raw(reopened, "_layerFront")!).Position, Vector2.Zero));
+        Check("Almanac: reopened dialog starts at fixed origin with all layers at origin",
+            Near(((Control)Raw(reopened, "_layerBack")!).Position, Vector2.Zero) &&
+            Near(((Control)Raw(reopened, "_layerFront")!).Position, Vector2.Zero) &&
+            Near(((Control)Raw(reopened, "_liveClip")!).Position, Vector2.Zero));
         reopened.QueueFree();
         await Frames(3);
     }
 
-    // ------------------------------------------------------------------ StoreScreenOverlay
+    // ------------------------------------------------------------------ StoreScreenOverlay (r108: click-only screen + modal)
     private async Task RunStoreAsync()
     {
         var overlay = new StoreScreenOverlay { Name = "R87Store", Assets = _startup, Profile = _profile };
@@ -511,29 +604,36 @@ public partial class R87MenuDragProbe : Node2D
         await Frames(2);
         var ready = await WaitUntil(() => GodotObject.IsInstanceValid(overlay) && overlay.IsInteractive, 8);
         Check("Store: real overlay reaches interactive state", ready, $"page={overlay.Page} ticks={overlay.StoreTimeTicks} valid={GodotObject.IsInstanceValid(overlay)}");
-        Check("Store: opens with both drag offsets zero", overlay.ScreenDragOffset == Vector2.Zero && overlay.DialogDragOffset == Vector2.Zero);
+        Check("r108 Store: no DialogDrag state / offset API for the screen OR its modal (drag opt-in default off)",
+            typeof(StoreScreenOverlay).GetField("_screenDrag", F) == null &&
+            typeof(StoreScreenOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(StoreScreenOverlay).GetProperty("ScreenDragOffset", F) == null &&
+            typeof(StoreScreenOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(StoreScreenOverlay).GetProperty("ScreenDragging", F) == null &&
+            typeof(StoreScreenOverlay).GetProperty("DialogDragging", F) == null);
         var back = StoreScreenOverlay.BackButtonRect;
         var before = await Shot("store_before");
+        var backdrop = (Control)Raw(overlay, "_backdrop")!;
 
         // Back button is a child widget: press+move off does not drag and does not activate on release.
         await PressAsync(back.GetCenter());
         await MoveHeldAsync(new Vector2(465, 480));
-        Check("Store: Back press+move does not start dialog drag", overlay.ScreenDragOffset == Vector2.Zero && !overlay.ScreenDragging);
+        Check("Store: Back press+move starts no drag and backdrop stays at origin", Near(backdrop.Position, Vector2.Zero));
         await ReleaseAsync();
         await Frames(2);
-        Check("Store: release away from Back keeps store open", GodotObject.IsInstanceValid(overlay) && overlay.ScreenDragOffset == Vector2.Zero);
+        Check("Store: release away from Back keeps store open", GodotObject.IsInstanceValid(overlay));
 
-        // Drag entire store surface from a non-control background point.
-        await DragAsync(new Vector2(100, 100), new Vector2(130, 125));
-        Check("Store: background drag clamps whole 800x600 surface to (8,8)", overlay.ScreenDragOffset == new Vector2(8, 8) && !overlay.ScreenDragging,
-            $"offset={overlay.ScreenDragOffset}");
-        var backdrop = (Control)Raw(overlay, "_backdrop")!;
-        Check("Store: backdrop/Dave child layer follows the same screen offset", Near(backdrop.Position, new Vector2(8, 8)), $"backdrop={backdrop.Position}");
-        var after = await Shot("store_after_drag");
-        var changed = Diff(before, after);
-        Check("Store: real screen pixels changed after store drag", changed > 5000, $"changedPixels={changed}");
+        // r108: whole-store background press-move is inert (was a screen drag in r87-r107).
+        await PressAsync(new Vector2(100, 100));
+        await MoveHeldAsync(new Vector2(270, 260));
+        Check("r108 Store: background press-move does NOT move the store screen or backdrop",
+            Near(backdrop.Position, Vector2.Zero) && GodotObject.IsInstanceValid(overlay) && overlay.IsInteractive);
+        await ReleaseAsync();
+        await Frames(2);
+        var after = await Shot("store_after_drag_attempt");
+        Check("Store: drag-attempt screenshot captured (store still open)", after != null && GodotObject.IsInstanceValid(overlay));
 
-        // Find a visible Available item; clicking it at shifted screen position opens the insufficient-funds dialog.
+        // Plain item click at fixed coords still opens the modal confirmation.
         var slot = -1;
         for (var i = 0; i < 8; i++)
         {
@@ -541,64 +641,50 @@ public partial class R87MenuDragProbe : Node2D
             if (candidate != null && overlay.GetStatus(candidate) == StoreItemStatus.Available) { slot = i; break; }
         }
         Check("Store: an Available item slot exists for click-through test", slot >= 0, $"slot={slot} coins={_profile.Coins}");
-        var itemCenter = StoreScreenOverlay.GetItemClickRect(slot).GetCenter() + overlay.ScreenDragOffset;
+        var itemCenter = StoreScreenOverlay.GetItemClickRect(slot).GetCenter();
         await ClickAsync(itemCenter);
         await Frames(2);
-        Check("Store: shifted item click opens modal confirmation", overlay.HasDialog, $"dialog={overlay.DialogTitle} slot={slot}");
-        Check("Store: new modal starts centered (dialog offset zero) while store stays at (8,8)",
-            overlay.DialogDragOffset == Vector2.Zero && overlay.ScreenDragOffset == new Vector2(8, 8),
-            $"dialogOffset={overlay.DialogDragOffset} screenOffset={overlay.ScreenDragOffset}");
+        Check("Store: plain item click at fixed coords opens modal confirmation", overlay.HasDialog, $"dialog={overlay.DialogTitle} slot={slot}");
         var dialogBefore = await Shot("store_dialog_before");
 
         // OK button child of modal: press+move out must not drag or resolve.
         var button0 = overlay.GetDialogButtonRect(0);
         await PressAsync(button0.GetCenter());
         await MoveHeldAsync(button0.GetCenter() + new Vector2(0, -80));
-        Check("Store dialog: OK press+move does not start dialog drag", overlay.DialogDragOffset == Vector2.Zero && !overlay.DialogDragging && overlay.HasDialog);
+        Check("Store dialog: OK press+move starts no drag and keeps the modal open", overlay.HasDialog && Near(backdrop.Position, Vector2.Zero));
         await ReleaseAsync();
         await Frames(2);
-        Check("Store dialog: release away from OK keeps confirmation open", overlay.HasDialog && overlay.DialogDragOffset == Vector2.Zero);
+        Check("Store dialog: release away from OK keeps confirmation open", overlay.HasDialog);
 
-        // Drag the dialog itself by title/background. Only the modal moves; store + dim stay put.
+        // r108: modal title-band press-move no longer drags the dialog; store/backdrop stay put.
         var dialogPanel = (Rect2)Raw(overlay, "DialogPanelRect")!;
         var dragStart = new Vector2(dialogPanel.GetCenter().X, dialogPanel.Position.Y + 48);
-        await DragAsync(dragStart, dragStart + new Vector2(40, 25));
-        Check("Store dialog: title-band drag moves modal by (40,25)", overlay.DialogDragOffset == new Vector2(40, 25) && !overlay.DialogDragging,
-            $"offset={overlay.DialogDragOffset} start={dragStart}");
-        Check("Store dialog: store screen does not move while modal is dragged", overlay.ScreenDragOffset == new Vector2(8, 8));
-        Check("Store dialog: backdrop stays at store screen offset while modal moves", Near(backdrop.Position, new Vector2(8, 8)));
-        var dialogAfter = await Shot("store_dialog_after_drag");
-        var dialogChanged = Diff(dialogBefore, dialogAfter);
-        Check("Store dialog: real screen pixels changed after modal drag", dialogChanged > 3000, $"changedPixels={dialogChanged}");
-
-        // Shifted OK resolves the modal; both offsets afterwards: dialog reset zero, store retained.
-        await ClickAsync(button0.GetCenter() + overlay.DialogDragOffset);
-        await Frames(3);
-        Check("Store dialog: shifted OK resolves modal", !overlay.HasDialog, $"hasDialog={overlay.HasDialog}");
-        Check("Store dialog: closing modal resets dialog offset zero and preserves store offset",
-            overlay.DialogDragOffset == Vector2.Zero && overlay.ScreenDragOffset == new Vector2(8, 8),
-            $"dialogOffset={overlay.DialogDragOffset} screenOffset={overlay.ScreenDragOffset}");
-
-        // Reopen at same shifted store: fresh modal defaults to zero; stationary OK click works.
-        await ClickAsync(itemCenter);
+        await PressAsync(dragStart);
+        await MoveHeldAsync(dragStart + new Vector2(120, 80));
+        Check("r108 Store dialog: title-band press-move does NOT move the modal or the store",
+            overlay.HasDialog && Near(backdrop.Position, Vector2.Zero));
+        await ReleaseAsync();
         await Frames(2);
-        var reopenedModal = overlay.HasDialog && overlay.DialogDragOffset == Vector2.Zero;
-        Check("Store dialog: reopening presents a fresh centered modal (offset zero, no accumulation)", reopenedModal,
-            $"hasDialog={overlay.HasDialog} dialogOffset={overlay.DialogDragOffset}");
-        await ClickAsync(overlay.GetDialogButtonRect(0).GetCenter());
-        await Frames(3);
-        Check("Store dialog: un-dragged OK still resolves reopened modal", !overlay.HasDialog && overlay.DialogDragOffset == Vector2.Zero);
+        var dialogAfter = await Shot("store_dialog_after_drag_attempt");
+        Check("Store dialog: drag-attempt screenshot captured", dialogAfter != null && dialogBefore != null);
 
-        // Store Back button at its shifted position still closes the store.
-        await ClickAsync(back.GetCenter() + overlay.ScreenDragOffset);
+        // OK at the fixed rect resolves the modal; store/backdrop remain at origin.
+        await ClickAsync(button0.GetCenter());
         await Frames(3);
-        Check("Store: shifted Back button closes store after all drag/click-through tests", !GodotObject.IsInstanceValid(overlay));
+        Check("Store dialog: OK at its fixed rect resolves modal", !overlay.HasDialog, $"hasDialog={overlay.HasDialog}");
+        Check("Store dialog: closing modal leaves the backdrop at origin", Near(backdrop.Position, Vector2.Zero));
+
+        // Back at its fixed rect still closes the store.
+        await ClickAsync(back.GetCenter());
+        await Frames(3);
+        Check("Store: Back at fixed rect closes store after all click-through tests", !GodotObject.IsInstanceValid(overlay));
 
         var reopened = new StoreScreenOverlay { Name = "R87Store2", Assets = _startup, Profile = _profile };
         AddChild(reopened);
         await Frames(3);
-        Check("Store: newly opened store starts again at zero screen/dialog offsets",
-            reopened.ScreenDragOffset == Vector2.Zero && reopened.DialogDragOffset == Vector2.Zero);
+        Check("Store: newly opened store starts with backdrop at origin (no drag state)",
+            Near(((Control)Raw(reopened, "_backdrop")!).Position, Vector2.Zero) &&
+            typeof(StoreScreenOverlay).GetField("_screenDrag", F) == null);
         reopened.ForceCloseStore();
         await Frames(3);
     }

@@ -365,6 +365,15 @@ public sealed partial class LevelRuntime
             var music = Definition.Music;
             Audio.PlayLevelMusic(music.Track, music.LoopOffsetSeconds, (float)music.VolumeDb, 0.5f);
         }
+        else if (snapshot.Phase == nameof(LevelPhase.Chooser))
+        {
+            // r108: the silent replay constructor deliberately skipped the intro/preview tune.
+            // Once replay ends and audio is live again, a restored chooser must resume the
+            // original preview music exactly like a fresh run (same data block, same Dave
+            // override / loop offset). Without this, Continue Game reopened the chooser mute
+            // until battle music. No save field or snapshot schema changes.
+            StartPreviewMusic();
+        }
         GD.Print($"LEVEL resume replay ok tick={Tick} timeline={TimelineTick} battle={BattleTick} " +
                  $"sun={_battleSun} plants={_plantsPlaced} wave={_waveIndex} selected={_selectedCard} " +
                  $"actions={snapshot.Actions.Count} phase={Phase}" +

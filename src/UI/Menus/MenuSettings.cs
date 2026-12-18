@@ -43,9 +43,11 @@ public static class MenuSettings
     {
         if (MenuCapture.Requested || StartupFrameCapture.Enabled || !FullScreen)
             return;
-        if (DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen)
+        if (WidescreenLayout.IsFullscreenMode)
             return;
-        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+        // r108: funnel through WidescreenLayout so leaving this startup-fullscreen session
+        // restores a real 16:9 client area when Widescreen16x9 is ON.
+        WidescreenLayout.SetFullscreen(true, "startup-saved");
         GD.Print("MENU restored fullscreen setting");
     }
 

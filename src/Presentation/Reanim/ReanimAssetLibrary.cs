@@ -25,18 +25,15 @@ public sealed class ReanimAssetLibrary
     private readonly List<string> _warnings = new();
     private string? _imagePathTemplate;
     private string? _manifestAssetRoot;
-    // r107: snapshot of the HD setting at library construction + the original asset root
-    // (RootPath is <assetRoot>/reanim). ResolveImagePath() first resolves the original path as
-    // before, then substitutes the HD mirror file keyed by that original asset-root-relative
-    // path. A re-entered level constructs a new library and gets the new mode.
-    private readonly bool _hdTextures;
+    // r108: the HD setting is live. Existing ImageTextures are re-uploaded in place by
+    // HdTexturePack.RefreshRegisteredTextures (TryAttachImage registers them below); new
+    // ResolveImagePath lookups use the current setting immediately.
     private readonly string _assetRootPath;
 
     public ReanimAssetLibrary(string rootPath)
     {
         RootPath = ReanimAssetLocator.ToAbsolutePath(rootPath);
         _assetRootPath = Path.GetFullPath(Path.Combine(RootPath, ".."));
-        _hdTextures = HdTexturePack.Active;
         if (!Directory.Exists(RootPath))
             throw new DirectoryNotFoundException($"asset root does not exist: {RootPath}");
         BuildFileIndex();
@@ -45,8 +42,10 @@ public sealed class ReanimAssetLibrary
     }
 
     public string RootPath { get; }
-    /// <summary>r107: whether this library resolves HD mirror textures (captured at construction).</summary>
-    public bool HdTexturesEnabled => _hdTextures;
+    /// <summary>Original startup_slice root (the parent of RootPath; HD paths are relative to this).</summary>
+    public string AssetRootPath => _assetRootPath;
+    /// <summary>r107/r108: whether this library currently resolves HD mirror textures (live setting).</summary>
+    public bool HdTexturesEnabled => HdTexturePack.Active;
     public IReadOnlyList<string> Warnings => _warnings;
     public int CachedTextureCount => _texturesByPath.Count;
 
@@ -123,11 +122,11 @@ public sealed class ReanimAssetLibrary
         var originalPath = ResolveOriginalImagePath(relativeOrName);
         if (originalPath == null)
             return null;
-        var hdPath = HdTexturePack.ResolveUnderIfEnabled(_hdTextures, _assetRootPath, originalPath);
+        var hdPath = HdTexturePack.ResolveUnderIfEnabled(HdTexturesEnabled, _assetRootPath, originalPath);
         return hdPath ?? originalPath;
     }
 
-    private string? ResolveOriginalImagePath(string relativeOrName)
+    public string? ResolveOriginalImagePath(string relativeOrName)
     {
         if (string.IsNullOrWhiteSpace(relativeOrName))
             return null;
@@ -206,6 +205,7 @@ public sealed class ReanimAssetLibrary
 
     private bool TryAttachImage(ReanimDefinition definition, string symbol, string relative)
     {
+        var originalPath = ResolveOriginalImagePath(relative);
         var path = ResolveImagePath(relative);
         if (path == null)
         {
@@ -225,6 +225,9 @@ public sealed class ReanimAssetLibrary
                 SandAlphaEdges(image);
                 texture = ImageTexture.CreateFromImage(image);
                 _texturesByPath[path] = texture;
+                // r108: same Texture2D instance is re-uploaded in place on a live HD toggle;
+                // re-apply the alpha-edge sanding pipeline to the replacement image.
+                HdTexturePack.RegisterHotSwap(texture, image, originalPath ?? path, _assetRootPath, SandAlphaEdges);
             }
 
             definition.SetTexture(symbol,

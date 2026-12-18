@@ -16,6 +16,10 @@ namespace PVZGodotZP.UI;
 ///        spills to the full visible view instead of showing a fabricated backdrop. Scenes
 ///        whose art is a fixed 800x600 illustration (title, selector, options) keep clipping
 ///        and use WidescreenBackdrop for a soft extension of that same art.
+/// r108: the Title page has its own local 1066x600 illustration (TitleScreen passes
+///        allowOverflow=true just like the wide Selector); fixed 800x600 pages still clip.
+///        Full Screen toggles go through SetFullscreen so leaving fullscreen restores a real
+///        16:9 client area when the 16:9 setting is ON (never the 800x600 startup default).
 /// </summary>
 public static class WidescreenLayout
 {
@@ -25,6 +29,8 @@ public static class WidescreenLayout
     public const int BaseHeight = 600;
     public const int ToggleWindowWidth = 1280;
     public const int ToggleWindowHeight = 720;
+    public const int DefaultWindowWidth = 800;
+    public const int DefaultWindowHeight = 600;
 
     private static bool _windowArgParsed;
     private static bool _hasWindowSizeArg;
@@ -157,6 +163,98 @@ public static class WidescreenLayout
 
     public static void ApplyFromSettings(bool resizeWindow = false) =>
         ApplyDisplayMode(IsWidescreenEnabled, resizeWindow);
+
+    /// <summary>r108: true while the root window is in either fullscreen mode.</summary>
+    public static bool IsFullscreenMode
+    {
+        get
+        {
+            var window = MainWindow;
+            return window != null &&
+                   (window.Mode == Window.ModeEnum.Fullscreen || window.Mode == Window.ModeEnum.ExclusiveFullscreen);
+        }
+    }
+
+    /// <summary>r108: a real 16:9 client size (1280x720, 1920x1080, or a DPI-fitted equivalent).</summary>
+    public static bool IsWidescreenWindowSize(Vector2I size)
+    {
+        if (size.X <= 0 || size.Y <= 0)
+            return false;
+        return Mathf.Abs(size.X / (float)size.Y - 16f / 9f) <= 0.02f;
+    }
+
+    /// <summary>r108: canonical 1280x720 16:9 window, fitted to the usable desktop if it is smaller.</summary>
+    public static Vector2I PreferredWidescreenWindowSize()
+    {
+        var width = ToggleWindowWidth;
+        var height = ToggleWindowHeight;
+        var usable = DisplayServer.ScreenGetUsableRect();
+        if (usable.Size.X > 0 && usable.Size.Y > 0)
+        {
+            var maxHeight = Math.Min(height, Math.Min(usable.Size.Y, usable.Size.X * 9 / 16));
+            if (maxHeight >= 240 && maxHeight < height)
+            {
+                height = maxHeight;
+                width = (int)Math.Round(height * 16f / 9f);
+            }
+        }
+        return new Vector2I(width, height);
+    }
+
+    /// <summary>
+    /// r108: the single funnel for Full Screen toggles (startup saved setting, menu Options and
+    /// pause Options). DisplayServer.WindowSetMode(Fullscreen) remembers the windowed client rect
+    /// Godot last saw. When the game was launched already fullscreen, that rect is the 800x600
+    /// project default; after leaving fullscreen the engine restored 800x600 while the 16:9
+    /// setting stayed ON -> visible 800x600 -> IsWideViewport false -> every wide texture was
+    /// replaced by the original 800 art + blur fallback. A windowed 16:9 session can also be
+    /// restored to a non-16:9 DWM/DPI size. On exit we therefore re-assert the stretch contract
+    /// and, when the 16:9 setting is ON, keep a restored 16:9 client size or normalise it to
+    /// 1280x720 (fitted to the screen). With the setting OFF the engine-restored 4:3 window
+    /// stays 800x600 exactly as before. No scene reload: the root binder/backdrop/selector/title
+    /// all recompute from the new real visible rect.
+    /// </summary>
+    public static void SetFullscreen(bool enabled, string source = "options")
+    {
+        var window = MainWindow;
+        if (window == null)
+            return;
+        var wasFullscreen = IsFullscreenMode;
+        if (enabled == wasFullscreen)
+            return;
+        if (enabled)
+        {
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Fullscreen);
+            GD.Print($"WIDESCREEN fullscreen enter source={source} fixedWide={IsWidescreenEnabled} {DescribeState()}");
+            return;
+        }
+
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        var restored = DisplayServer.WindowGetSize();
+        // Re-assert the canvas_items/fractional contract after the OS mode switch; the aspect is
+        // taken from the persisted 16:9 setting, never from the restored window shape.
+        window.ContentScaleMode = Window.ContentScaleModeEnum.CanvasItems;
+        window.ContentScaleStretch = Window.ContentScaleStretchEnum.Fractional;
+        window.ContentScaleSize = new Vector2I(BaseWidth, BaseHeight);
+        var wide = IsWidescreenEnabled;
+        var aspect = wide ? Window.ContentScaleAspectEnum.Expand : Window.ContentScaleAspectEnum.Keep;
+        if (window.ContentScaleAspect != aspect)
+            window.ContentScaleAspect = aspect;
+
+        if (!wide)
+        {
+            GD.Print($"WIDESCREEN fullscreen exit source={source} restored={restored.X}x{restored.Y} kept (4:3 mode) {DescribeState()}");
+            return;
+        }
+        if (IsWidescreenWindowSize(restored))
+        {
+            GD.Print($"WIDESCREEN fullscreen exit source={source} restored={restored.X}x{restored.Y} kept (16:9 client) {DescribeState()}");
+            return;
+        }
+        var target = PreferredWidescreenWindowSize();
+        DisplayServer.WindowSetSize(target);
+        GD.Print($"WIDESCREEN fullscreen exit source={source} restored={restored.X}x{restored.Y} -> normalized={target.X}x{target.Y} (16:9 client) {DescribeState()}");
+    }
 
     /// <summary>
     /// Turns the scene's root Control into the fixed 800x600 content root at the centered offset.

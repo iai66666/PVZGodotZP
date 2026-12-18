@@ -23,16 +23,23 @@ internal static class LimbParticleTextures
         var normalized = relative.Replace('\\', '/').TrimStart('/');
         Texture2D? texture = null;
         string? path = null;
+        string? originalPath = null;
+        string? assetRoot = null;
         // Reanim bundle symbols (FLAG_ZOMBIE's dropped flag: reanim/Zombie_flag3.png) live
         // under the battle_all imagePathTemplate; resolve those through the same library
         // that loaded the actor's reanims. Limb particles stay in the startup slice.
         // r107: ReanimAssetLibrary.ResolveImagePath() returns the HD mirror path for its
         // snapshot; for standalone textures (no library) consult the live HD setting here.
         if (library is not null)
+        {
             path = library.ResolveImagePath(relative);
+            originalPath = library.ResolveOriginalImagePath(relative);
+            assetRoot = library.AssetRootPath;
+        }
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
             var root = MenuAssets.ResolveRoot(null);
+            assetRoot ??= root;
             path = Path.Combine(root, normalized.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(path))
             {
@@ -41,6 +48,8 @@ internal static class LimbParticleTextures
                 if (File.Exists(alternative))
                     path = alternative;
             }
+            if (string.IsNullOrEmpty(originalPath) || !File.Exists(originalPath))
+                originalPath = path;
             // r107: images/particles, spotlight*, icetrap* are not in ReanimAssetLibrary's
             // reanim index, so ResolveImagePath() returns null above even when a library was
             // passed. Apply the HD lookup here for BOTH cases (snapshot when a library exists,
@@ -71,6 +80,8 @@ internal static class LimbParticleTextures
             if (image == null || image.IsEmpty())
                 throw new InvalidDataException("Image.LoadFromFile returned an empty image");
             texture = ImageTexture.CreateFromImage(image);
+            // r108: same texture object is re-uploaded in place when HD is toggled mid-level.
+            HdTexturePack.RegisterHotSwap(texture, image, originalPath, assetRoot);
         }
         catch (Exception exception)
         {

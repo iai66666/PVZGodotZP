@@ -77,6 +77,15 @@ public partial class GroundShadowLayer : Node2D
     public bool RowOrdered { get; set; }
     public Node2D? RowLayerParent { get; set; }
     private GroundShadowRowLayer[]? _rowLayers;
+    /// <summary>r108: ActorState.Row of the off-board SeedChooser street preview zombies
+    /// (LevelRuntime SpawnPreviewActors passes row -2). Their shadow items used to be filtered
+    /// out by every board-row proxy (item.Row != row), so the previews drew no shadow at all.
+    /// This sentinel selects them in their own proxy instead.</summary>
+    public const int PreviewRow = -2;
+    /// <summary>r108: proxy under EntityLayer that draws ONLY the off-board preview shadows
+    /// (row == PreviewRow), below every preview actor. Not part of RowLayers, which stays one
+    /// proxy per board row (R92GraveCoinProbe asserts RowLayers.Count == BoardGeometry.MaxRows).</summary>
+    public GroundShadowRowLayer? PreviewLayer { get; private set; }
     /// <summary>r92 per-row draw proxies (empty until _Ready / for legacy non-row-ordered callers).</summary>
     public IReadOnlyList<GroundShadowRowLayer> RowLayers =>
         _rowLayers is null ? Array.Empty<GroundShadowRowLayer>() : _rowLayers;
@@ -105,6 +114,17 @@ public partial class GroundShadowLayer : Node2D
             layers[row] = layer;
         }
         _rowLayers = layers;
+        // r108: preview/street shadows. Preview actors use ZIndex = 5 + clamp(y/20, 0, 40) under
+        // EntityLayer, so ZIndex 4 keeps every preview shadow below every preview actor (the same
+        // original ground-layer-below-body relationship as in-level shadows).
+        PreviewLayer = new GroundShadowRowLayer
+        {
+            Name = "GroundShadowPreviewLayer",
+            Row = PreviewRow,
+            Owner = this,
+            ZIndex = 4,
+        };
+        RowLayerParent.AddChild(PreviewLayer);
     }
 
     public override void _ExitTree()
@@ -114,6 +134,9 @@ public partial class GroundShadowLayer : Node2D
         foreach (var layer in _rowLayers)
             if (layer is not null && GodotObject.IsInstanceValid(layer))
                 layer.QueueFree();
+        if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
+            PreviewLayer.QueueFree();
+        PreviewLayer = null;
         _rowLayers = null;
     }
 
@@ -127,6 +150,8 @@ public partial class GroundShadowLayer : Node2D
             foreach (var layer in _rowLayers)
                 if (layer is not null && GodotObject.IsInstanceValid(layer))
                     layer.QueueRedraw();
+            if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
+                PreviewLayer.QueueRedraw();
             return;
         }
         QueueRedraw();
@@ -149,8 +174,10 @@ public partial class GroundShadowLayer : Node2D
         var zombieShadow = ActiveZombieShadow;
         foreach (var item in Source())
         {
-            if (row >= 0 && item.Row != row)
-                continue;
+            // r108: row = board row (>=0) -> only that row; PreviewRow -> only off-board preview
+            // items; the legacy non-row-ordered -1 call keeps drawing every item.
+            if (row >= 0) { if (item.Row != row) continue; }
+            else if (row == PreviewRow) { if (item.Row != PreviewRow) continue; }
             switch (item.Kind)
             {
                 case GroundShadowKind.Zombie:

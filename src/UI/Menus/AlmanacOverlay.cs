@@ -128,17 +128,12 @@ public partial class AlmanacOverlay : Control
     private readonly List<string> _warnings = new();
     private readonly HashSet<string> _warnedTextures = new(StringComparer.Ordinal);
     private Vector2 _pointer = new(-1000f, -1000f);
-    // r87-dialogs: RebuildLive computes the live stage's page-local base position (0,0 for
-    // Index/Plants, the zombie window rect for Zombies); the dialog drag offset is added.
+    // RebuildLive computes the live stage's page-local base position (0,0 for Index/Plants,
+    // the zombie window rect for Zombies).
     private Vector2 _liveClipBasePosition;
     private bool _closed;
     private bool _ready;
-    private static readonly Rect2 ScreenRect = new(0f, 0f, 800f, 600f);
-    private readonly DialogDrag _dialogDrag = new();
-
-    /// <summary>r87-dialogs: current translation of every Almanac layer (dialog surface is 800x600).</summary>
-    public Vector2 DialogDragOffset => _dialogDrag.Offset;
-    public bool DialogDragging => _dialogDrag.IsDragging;
+    // r108: the almanac is click-only: no DialogDrag state (drag is opt-in, default off).
 
     // ---- textures ----
     private Texture2D? _texIndexBack, _texPlantBack, _texZombieBack, _texPlantCard, _texZombieCard;
@@ -485,8 +480,6 @@ public partial class AlmanacOverlay : Control
     {
         if (_closed) return;
         _closed = true;
-        _dialogDrag.Reset();
-        ApplyDialogDragOffset();
         Closed?.Invoke();
         QueueFree();
     }
@@ -589,48 +582,19 @@ public partial class AlmanacOverlay : Control
         if (!active)
             return;
         var basePosition = WidescreenArt.Origin1066(this);
-        if (basePosition != _wideBackBase || _layerWideBack.Position != _wideBackBase + _dialogDrag.Offset)
+        if (basePosition != _wideBackBase || _layerWideBack.Position != basePosition)
         {
             _wideBackBase = basePosition;
-            _layerWideBack.Position = _wideBackBase + _dialogDrag.Offset;
+            _layerWideBack.Position = basePosition;
             _layerWideBack.QueueRedraw();
         }
     }
 
     public bool IsWideBackdropActive => _layerWideBack != null && _layerWideBack.Visible;
 
-    /// <summary>
-    /// r87-dialogs: move the whole almanac surface (back layer, live plants/zombies, front
-    /// layer and the zombie thumbnail clips parented to the back layer) by the shared
-    /// offset. The root Control stays a fixed 800x600 MouseFilter.Stop hit surface.
-    /// </summary>
-    private void ApplyDialogDragOffset()
-    {
-        var offset = _dialogDrag.Offset;
-        if (_layerWideBack != null) _layerWideBack.Position = _wideBackBase + offset;
-        if (_layerBack != null) _layerBack.Position = offset;
-        if (_liveClip != null) _liveClip.Position = _liveClipBasePosition + offset;
-        if (_layerFront != null) _layerFront.Position = offset;
-    }
-
-    /// <summary>Buttons and selectable plant/zombie entries are child widgets and never start a drag.</summary>
-    private bool IsAlmanacControlPoint(Vector2 point)
-    {
-        if (Page == AlmanacPage.Index)
-            return PlantsButtonRect.HasPoint(point) || ZombiesButtonRect.HasPoint(point) || CloseButtonRect.HasPoint(point);
-        if (CloseButtonRect.HasPoint(point) || IndexButtonRect.HasPoint(point))
-            return true;
-        if (Page == AlmanacPage.Plants)
-            return SeedHitTest(point) >= 0;
-        if (Page == AlmanacPage.Zombies)
-            return ZombieHitTest(point) >= 0;
-        return false;
-    }
-
     /// <summary>r107: pointer picking covers the whole real visible span (content-local
-    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
-    /// receives hover/press/release there and its shifted buttons remain clickable.
-    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    /// (-133,0,1066,600) at 16:9) so the modal almanac consumes clicks in the side bands;
+    /// r108 the almanac is not draggable. At 4:3 the span is (0,0,800,600).</summary>
     public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
 
     public override void _GuiInput(InputEvent @event)
@@ -638,44 +602,17 @@ public partial class AlmanacOverlay : Control
         if (_closed) return;
         if (@event is InputEventMouseMotion motion)
         {
-            if (_dialogDrag.IsDragging)
-            {
-                // r107: the dialog clamps to the REAL visible span (-133..933 in content-local coords
-        // at 16:9, the original 0..800 at 4:3) through the shared DialogDrag helper.
-        var span = WidescreenLayout.VisibleSpanInContent(this);
-        _dialogDrag.Move(motion.Position, ScreenRect, span.Size, span.Position);
-                ApplyDialogDragOffset();
-            }
-            UpdatePointer(motion.Position - _dialogDrag.Offset);
+            UpdatePointer(motion.Position);
             AcceptEvent();
             return;
         }
         if (@event is not InputEventMouseButton button || button.ButtonIndex != MouseButton.Left)
             return;
-        if (_dialogDrag.IsDragging)
-        {
-            // r87-dialogs: a drag owns the full press/move/release cycle. In particular
-            // AlmanacDialog switches pages/closes on MouseUp, so that release must be ignored
-            // even if the moving dialog puts a button under the cursor.
-            if (!button.Pressed)
-            {
-                _dialogDrag.End();
-                UpdatePointer(button.Position - _dialogDrag.Offset);
-                AcceptEvent();
-            }
-            return;
-        }
-        var point = button.Position - _dialogDrag.Offset;
+        // r108: fixed almanac again — no drag branch; pages switch/close on MouseUp as before.
+        var point = button.Position;
         UpdatePointer(point);
         if (button.Pressed)
         {
-            // r87-dialogs: any non-control point of this full-screen dialog starts the source
-            // Dialog drag (the original AlmanacDialog doesn't drag; product request: all popups).
-            if (!button.DoubleClick && !IsAlmanacControlPoint(point) && _dialogDrag.Begin(button.Position, ScreenRect))
-            {
-                AcceptEvent();
-                return;
-            }
             HandleMouseDown(point);
         }
         else
@@ -844,9 +781,16 @@ public partial class AlmanacOverlay : Control
         // RandRangeFloat(15,20) fps. liveFps is the deterministic data value (18 fps); layers
         // with followHostSpeed reuse host.Speed so body and heads can never drift apart.
         var liveSpeed = plant.LiveFps > 0f && definition.Fps > 0f ? plant.LiveFps / definition.Fps : speed;
-        var body = AddLivePlayer(definition, bodyAnimation, hidden, origin, loop, liveSpeed);
-        if (body != null && plant.Flying) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: true));
-        if (body != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(body, origin, flying: false));
+        // r108: Plant::UpdateReanim (Plant.cpp:2766-2779) body-only overlay specials that apply in
+        // the almanac (board=null): Potato Mine / Instant Coffee scale the body to 0.8 and move it
+        // +12 X (and +12/+10 Y) from the DrawShadow parameter. The shadow keeps its own source
+        // scale (Plant::DrawShadow) and stays at `origin`; only the body player is offset/scaled.
+        var bodyOrigin = origin + new Vector2(plant.LiveReanimOffsetX, plant.LiveReanimOffsetY);
+        var body = AddLivePlayer(definition, bodyAnimation, hidden, bodyOrigin, loop, liveSpeed);
+        if (body != null)
+            body.Scale = new Vector2(plant.LiveScaleX, plant.LiveScaleY);
+        if (body != null && plant.Flying) _liveBobs.Add(new AlmanacLiveBob(body, bodyOrigin, flying: true));
+        if (body != null && plant.Aquatic) _liveBobs.Add(new AlmanacLiveBob(body, bodyOrigin, flying: false));
         // A head animation claimed by an attached live layer is no longer a flat sibling player:
         // it hangs under the body and follows its attach track (ExtraAnims stays intact for cache art).
         var attachedAnims = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -958,9 +902,21 @@ public partial class AlmanacOverlay : Control
             ? zombie.LiveAnim
             : definition.FindAnimation("anim_idle") != null ? "anim_idle" : zombie.CacheAnim;
         var hold = zombie.LiveAnimHold;
-        var body = AddLivePlayer(definition, liveAnim, hidden, origin + offset,
+        // r108: Zombie::UpdateReanim (Zombie.cpp:5310-5365) positions the body reanim overlay at
+        //   (mPos + TranslateF) + (mImageOffsetX + 15 + 30*(1-s), mImageOffsetY + mBodyY - 8 + 120*(1-s))
+        // and scales it by mScaleZombie = s. GetDrawPos' per-type mImageOffset (Pole Vaulter,
+        // Football, Zomboni, Bobsled, Balloon, Pogo, Yeti, Catapult, Gargantuar, Bungee) is part
+        // of that. The DrawShadow parameter above is already correct (uses the raw mPos plus the
+        // same TranslateF); the body used to sit at the bare mPos, i.e. 45px left / 8px low for
+        // every unit-scale type and unscaled for the two 0.8-scale dancers.
+        var scale = zombie.LiveScale > 0f ? zombie.LiveScale : 1f;
+        var bodyOrigin = origin + offset + new Vector2(
+            15f + zombie.LiveImageOffsetX + 30f * (1f - scale),
+            zombie.LiveImageOffsetY + zombie.LiveBodyY - 8f + 120f * (1f - scale));
+        var body = AddLivePlayer(definition, liveAnim, hidden, bodyOrigin,
             loop: !hold, speed: 1f, animate: !hold);
         if (body == null) return;
+        body.Scale = new Vector2(scale, scale);
         if (hold)
         {
             // Pogo non-board: anim_pogo PLAY_ONCE_AND_HOLD at 40 fps with mAnimTime=1.0 (last frame).
@@ -991,7 +947,7 @@ public partial class AlmanacOverlay : Control
             {
                 _liveClip.ClipContents = false;
                 _liveClipBasePosition = Vector2.Zero;
-                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
+                _liveClip.Position = _liveClipBasePosition;
                 _liveClip.Size = new Vector2(800f, 600f);
                 var indexPlant = _catalog.FindPlant(_catalog.IndexPlantId);
                 if (indexPlant != null)
@@ -1005,7 +961,7 @@ public partial class AlmanacOverlay : Control
             {
                 _liveClip.ClipContents = false;
                 _liveClipBasePosition = Vector2.Zero;
-                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
+                _liveClip.Position = _liveClipBasePosition;
                 _liveClip.Size = new Vector2(800f, 600f);
                 var plant = _catalog.GetPlant(SelectedSeedIndex);
                 if (plant != null)
@@ -1033,7 +989,7 @@ public partial class AlmanacOverlay : Control
                     197f, 187f);
                 _liveClip.ClipContents = true;
                 _liveClipBasePosition = windowClip.Position;
-                _liveClip.Position = _liveClipBasePosition + _dialogDrag.Offset;
+                _liveClip.Position = _liveClipBasePosition;
                 _liveClip.Size = windowClip.Size;
                 var zombie = _catalog.GetZombie(SelectedZombieType);
                 if (zombie != null && !AlmanacRules.ZombieHasSilhouette(zombie, Profile.Level, Profile.AdventureFinished))

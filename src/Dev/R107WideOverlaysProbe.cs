@@ -21,7 +21,8 @@ namespace PVZGodotZP.Dev;
 ///   --case=gameover  EnterGameOver: dialog centred in 16:9, buttons hit at their drawn spots
 ///   --case=cursor    held plant ghost draws in the 16:9 side band (content-local x<0 / >=800)
 ///   --case=dragmenu  Options/Almanac/Help drags clamp to the real visible span
-///   --case=draglevel pause Options / GAME PAUSED / GameOver drag clamp + shifted hit
+///   --case=draglevel pause Options / GAME PAUSED real-span drag clamp + shifted hit (r108)
+///   --case=widepolicy r108: 16:9 click-only Profile/Store/confirmations/Continue prompt (no drag, fixed coords hit)
 ///   --case=audio     main menu + pause Options More Settings click counts, page toggle/back
 /// </summary>
 public partial class R107WideOverlaysProbe : Node2D
@@ -153,6 +154,26 @@ public partial class R107WideOverlaysProbe : Node2D
         return image;
     }
 
+    /// <summary>r108: exact RGBA pixel diff helper for "drag attempt did not move anything" checks.</summary>
+    private static int Diff(Image? a, Image? b, Rect2I? roi = null)
+    {
+        if (a == null || b == null) return -1;
+        if (a.GetFormat() != Image.Format.Rgba8) a.Convert(Image.Format.Rgba8);
+        if (b.GetFormat() != Image.Format.Rgba8) b.Convert(Image.Format.Rgba8);
+        if (a.GetWidth() != b.GetWidth() || a.GetHeight() != b.GetHeight()) return -1;
+        var w = a.GetWidth(); var h = a.GetHeight();
+        var r = roi ?? new Rect2I(0, 0, w, h);
+        var ad = a.GetData(); var bd = b.GetData();
+        var count = 0;
+        for (var y = Math.Max(0, r.Position.Y); y < Math.Min(h, r.End.Y); y++)
+        for (var x = Math.Max(0, r.Position.X); x < Math.Min(w, r.End.X); x++)
+        {
+            var i = (y * w + x) * 4;
+            if (ad[i] != bd[i] || ad[i + 1] != bd[i + 1] || ad[i + 2] != bd[i + 2] || ad[i + 3] != bd[i + 3]) count++;
+        }
+        return count;
+    }
+
     private async Task RunAsync()
     {
         try
@@ -164,6 +185,7 @@ public partial class R107WideOverlaysProbe : Node2D
             else if (_case == "audio") await RunAudioAsync();
             else if (_case == "dragmenu") await RunDragMenuAsync();
             else if (_case == "draglevel") await RunDragLevelAsync();
+            else if (_case == "widepolicy") await RunWidePolicyAsync();
             else Check("known case", false, _case);
         }
         catch (Exception exception)
@@ -354,28 +376,27 @@ public partial class R107WideOverlaysProbe : Node2D
             }
             else if (_action == "drag")
             {
+                // r108: GameOverDialog is click-only. The old r107 drag-clamp assertion is replaced by:
+                // press-move on the title must NOT move it (no DialogDrag field / drag method at all),
+                // the pixels stay identical and the fixed TRY AGAIN rect is unchanged.
+                Check("gameover r108: GameOverDialog has no DialogDrag field or drag entry points (click-only)",
+                    Raw(level, "_gameOverDrag") == null && typeof(LevelScene).GetMethod("TryBeginGameOverDrag", F) == null &&
+                    typeof(LevelScene).GetMethod("MoveGameOverDrag", F) == null &&
+                    typeof(LevelScene).GetMethod("HandleLostPress", F) == null && typeof(LevelScene).GetMethod("HandleLostRelease", F) == null);
+                var beforeDragShot = await Shot("gameover_before_drag_attempt");
                 await PressAsync(rootOffset + new Vector2(400f, 230f));
                 await MoveHeldAsync(rootOffset + new Vector2(1000f, 230f));
+                await MoveHeldAsync(rootOffset + new Vector2(1000f, 500f));
                 await ReleaseAsync();
                 await Frames(2);
-                var off = (Vector2)(Prop(level, "GameOverDragOffset") ?? Vector2.Zero);
-                GD.Print($"R107 GAMEOVER dragOffset={off}");
-                Check("gameover r107: dialog drag clamps to the real visible span (+141 max at 1066, not 4:3's +8)",
-                    Near(off.X, (visible.X * 0.5f + 800f * 0.5f) + 8f - (dialog.Position.X + dialog.Size.X), 0.51f),
-                    $"offset={off} expected={(visible.X * 0.5f + 800f * 0.5f) + 8f - (dialog.Position.X + dialog.Size.X)}");
-                await Shot("gameover_wide_dragged");
-                // Hit geometry after the drag: TRY AGAIN follows the dialog offset, MAIN MENU stays
-                // right-anchored; neither point starts a dialog drag (so the lost click reaches the button).
-                var tryHitAfterDrag = !(bool)(Call(level, "TryBeginGameOverDrag", tryAgain.GetCenter() + off, false) ?? true);
-                var menuAfter = menu.GetCenter() + new Vector2(half, 0f);
-                var menuHitAfterDrag = !(bool)(Call(level, "TryBeginGameOverDrag", menuAfter, false) ?? true);
-                var blankStartsDrag = (bool)(Call(level, "TryBeginGameOverDrag", dialog.Position + new Vector2(160f, 35f) + off, false) ?? false);
-                var goDrag = Raw(level, "_gameOverDrag");
-                if (goDrag != null) Call(goDrag, "End");
-                Check("gameover r107: after drag the shifted TRY AGAIN and fixed MAIN MENU are still button hits (not drag blanks); blank title still drags",
-                    tryHitAfterDrag && menuHitAfterDrag && blankStartsDrag,
-                    $"tryHit={tryHitAfterDrag} menuHit={menuHitAfterDrag} blankDrag={blankStartsDrag}");
-                await Shot("gameover_wide_dragged");
+                Check("gameover r108: after the drag attempt the level is still Lost with GameOverLayer visible",
+                    Prop(rt, "Phase")?.ToString() == "Lost" && layer?.Visible == true);
+                var afterDragShot = await Shot("gameover_wide_drag_attempt");
+                var dragAttemptDiff = Diff(beforeDragShot, afterDragShot);
+                Check("gameover r108: GameOverDialog pixels are unchanged by the drag attempt (frame/title/TRY AGAIN stay fixed)",
+                    beforeDragShot != null && afterDragShot != null && dragAttemptDiff == 0, $"changedPixels={dragAttemptDiff}");
+                Check("gameover r108: TRY AGAIN keeps its fixed default rect (289,347,209,46) — the click geometry from --action=try still applies",
+                    tryAgain == new Rect2(289f, 347f, 209f, 46f), $"tryAgain={tryAgain}");
             }
         }
         else
@@ -450,7 +471,7 @@ public partial class R107WideOverlaysProbe : Node2D
         await NextFrame();
     }
 
-    // ------------------------------------------------------------------ drag menu (shared DialogDrag real span)
+    // ------------------------------------------------------------------ drag menu (shared DialogDrag real span; r108 default-off policy)
     private async Task RunDragMenuAsync()
     {
         var wide = MenuSettings.Widescreen16x9;
@@ -458,40 +479,64 @@ public partial class R107WideOverlaysProbe : Node2D
                    ?? throw new Exception("MainMenu.tscn missing");
         AddChild(menu);
         var idle = await WaitUntil(() => Raw(menu, "_phase")?.ToString() == "Idle", 5000);
-        Check("dragmenu r107: main menu reaches Idle", idle, $"phase={Raw(menu, "_phase")}");
+        Check("dragmenu r108: main menu reaches Idle", idle, $"phase={Raw(menu, "_phase")}");
         await Frames(8);
         var visible = GetViewport().GetVisibleRect().Size;
         var rootOffset = WidescreenLayout.ContentOffset(visible);
         var span = WidescreenLayout.VisibleSpanInContent(menu);
         GD.Print($"R107 DRAGMENU visible={visible} root={rootOffset} span={span} wide={wide}");
-        // ---- shared helper: any dialog size clamps to the real visible span with the same 8 px overhang
-        var helper = new DialogDrag();
+
+        // ---- r108 policy: a new DialogDrag is OFF (no implicit drag); the allow-list has 3 entries only.
+        var defaultHelper = new DialogDrag();
         var rest = new Rect2(140f, 150f, 520f, 300f); // Profile-sized modal
+        Check("dragmenu r108: a bare DialogDrag defaults to Enabled=false and refuses Begin/Move (default cannot drag)",
+            !defaultHelper.Enabled && defaultHelper.Target == DialogDragTarget.Default &&
+            !defaultHelper.Begin(new Vector2(200f, 200f), rest) && !defaultHelper.IsDragging &&
+            !defaultHelper.Move(new Vector2(5000f, 5000f), rest, span) && defaultHelper.Offset == Vector2.Zero &&
+            rest.Size == new Vector2(520f, 300f));
+        Check("dragmenu r108: allow-list = MenuOptions/PauseOptions/GamePaused only (Default/unknown locked out)",
+            DialogDragPolicy.Allows(DialogDragTarget.MenuOptions) && DialogDragPolicy.Allows(DialogDragTarget.PauseOptions) &&
+            DialogDragPolicy.Allows(DialogDragTarget.GamePaused) && !DialogDragPolicy.Allows(DialogDragTarget.Default) &&
+            !DialogDragPolicy.Allows((DialogDragTarget)99) && !DialogDragPolicy.DefaultEnabled);
+        Check("dragmenu r108: non-draggable overlay types have NO DialogDrag field/props (HelpNote/Almanac/Profile/Store/GameOver/Dave/confirms)",
+            typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null && typeof(AlmanacOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(ProfileDialogOverlay).GetField("_dialogDrag", F) == null && typeof(StoreScreenOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(StoreScreenOverlay).GetField("_screenDrag", F) == null &&
+            typeof(LevelScene).GetField("_gameOverDrag", F) == null && typeof(LevelScene).GetField("_daveUpsellDrag", F) == null &&
+            typeof(LevelScene).GetField("_pauseRestartDrag", F) == null && typeof(LevelScene).GetField("_leaveGameDrag", F) == null &&
+            typeof(LevelScene).GetField("_resumePromptDrag", F) == null && typeof(LevelScene).GetField("_resumeRestartDrag", F) == null);
+
+        // ---- explicitly opted-in helper: same real visible span clamp + 8 px overhang as r107.
+        var helper = new DialogDrag(DialogDragTarget.MenuOptions);
         helper.Begin(new Vector2(200f, 200f), rest);
         helper.Move(new Vector2(5000f, 5000f), rest, span);
-        Check("dragmenu r107: shared DialogDrag helper clamps any dialog to the real 16:9 span keeping the 8px overhang",
+        Check("dragmenu r108: opt-in DialogDrag clamps any dialog to the real 16:9 span keeping the 8px overhang",
             Near(helper.Offset.X, span.End.X + 8f - rest.End.X) && Near(helper.Offset.Y, span.End.Y + 8f - rest.End.Y),
             $"offset={helper.Offset}");
         helper.Move(new Vector2(-5000f, -5000f), rest, span);
-        Check("dragmenu r107: shared helper left/top clamp = span.Position - 8",
+        Check("dragmenu r108: opt-in helper left/top clamp = span.Position - 8",
             Near(helper.Offset.X, span.Position.X - 8f - rest.Position.X) && Near(helper.Offset.Y, span.Position.Y - 8f - rest.Position.Y),
             $"offset={helper.Offset}");
-        var helper43 = new DialogDrag();
+        var helper43 = new DialogDrag(DialogDragTarget.PauseOptions);
         helper43.Begin(new Vector2(200f, 200f), rest);
         helper43.Move(new Vector2(5000f, 5000f), rest, new Rect2(0f, 0f, 800f, 600f));
-        Check("dragmenu r107: shared helper at 4:3 span (0,0,800,600) keeps the original +8 clamp",
+        Check("dragmenu r108: opt-in helper at 4:3 span (0,0,800,600) keeps the original +8 clamp",
             Near(helper43.Offset.X, 800f + 8f - rest.End.X) && Near(helper43.Offset.Y, 600f + 8f - rest.End.Y), $"offset={helper43.Offset}");
-        if (!wide) return; // 4:3 is covered by R87MenuDragProbe (unchanged 800x600 clamps)
+        if (!wide) return; // 4:3 is covered by R87MenuDragProbe / R87LevelDragProbe
         // ---- OptionsOverlay: drag the panel title to the far right of the real 16:9 span.
         Call(menu, "OpenOptions");
         await Frames(4);
         var options = Raw(menu, "_options") as OptionsOverlay;
-        Check("dragmenu r107: main-menu OptionsOverlay open", options != null && GodotObject.IsInstanceValid(options));
+        Check("dragmenu r108: main-menu OptionsOverlay open", options != null && GodotObject.IsInstanceValid(options));
         if (options == null) return;
+        var optionsDrag = Raw(options, "_dialogDrag") as DialogDrag;
+        Check("dragmenu r108: OptionsOverlay is opt-in DialogDragTarget.MenuOptions (Enabled=true)",
+            optionsDrag != null && optionsDrag.Enabled && optionsDrag.Target == DialogDragTarget.MenuOptions,
+            $"enabled={optionsDrag?.Enabled} target={optionsDrag?.Target}");
         await PressAsync(rootOffset + new Vector2(200f, 500f));
         await MoveHeldAsync(rootOffset + new Vector2(1000f, 500f));
         var expectedOptionsX = span.End.X + 8f - (188f + 423f); // newX - dialogAtRest.X = (spanRight - width) - 188
-        Check("dragmenu r107: Options title drag reaches the real 16:9 right edge (+142 offset; 4:3 clamp was only +8)",
+        Check("dragmenu r108: Options title drag reaches the real 16:9 right edge (+142 offset; 4:3 clamp was only +8)",
             options.DialogDragging && Near(options.DialogDragOffset.X, expectedOptionsX, 0.51f) && Near(options.DialogDragOffset.Y, 0f),
             $"offset={options.DialogDragOffset} expectedX={expectedOptionsX}");
         await ReleaseAsync();
@@ -499,7 +544,7 @@ public partial class R107WideOverlaysProbe : Node2D
         var shiftedMore = rootOffset + options.DialogDragOffset + OptionsOverlay.MoreSettingsButtonRect.GetCenter();
         await ClickAsync(shiftedMore);
         await Frames(6);
-        Check("dragmenu r107: shifted Options More Settings button still hits after the far-right drag -> opens the page",
+        Check("dragmenu r108: shifted Options More Settings button still hits after the far-right drag -> opens the page",
             menu.ActiveMoreSettings != null && menu.IsMoreSettingsOpen(), $"page={(menu.ActiveMoreSettings != null)}");
         // Back -> fresh Options at zero; close it, then open Almanac from the wide menu.
         var page = menu.ActiveMoreSettings;
@@ -510,7 +555,7 @@ public partial class R107WideOverlaysProbe : Node2D
             await Frames(6);
         }
         var optionsBack = Raw(menu, "_options") as OptionsOverlay;
-        Check("dragmenu r107: Back returns a fresh OptionsOverlay at offset zero",
+        Check("dragmenu r108: Back returns a fresh OptionsOverlay at offset zero",
             menu.ActiveMoreSettings == null && optionsBack != null && Near(optionsBack.DialogDragOffset, Vector2.Zero));
         if (optionsBack != null)
         {
@@ -520,34 +565,268 @@ public partial class R107WideOverlaysProbe : Node2D
         }
         await Frames(20);
         var almanacButton = menu.AlmanacButton;
-        Check("dragmenu r107: wide menu Almanac entry available for the unlocked fixture", almanacButton != null && almanacButton.Visible);
+        Check("dragmenu r108: wide menu Almanac entry available for the unlocked fixture", almanacButton != null && almanacButton.Visible);
         if (almanacButton == null) return;
         await ClickAsync(menu.Position + almanacButton.Position + almanacButton.Size * 0.5f);
         await Frames(8);
         var overlay = menu.ActiveAlmanac;
-        Check("dragmenu r107: Almanac opened from the wide main menu", overlay != null);
+        Check("dragmenu r108: Almanac opened from the wide main menu", overlay != null);
         if (overlay == null) return;
+        var layerWideBack = Raw(overlay, "_layerWideBack") as Control;
+        var layerBack = Raw(overlay, "_layerBack") as Control;
+        var layerFront = Raw(overlay, "_layerFront") as Control;
+        var liveClip = Raw(overlay, "_liveClip") as Control;
+        var wideBackBaseX = layerWideBack?.Position.X ?? float.NaN;
+        // r108: the r107 any-background Almanac drag is GONE. Press/move must not move any layer.
         await PressAsync(rootOffset + new Vector2(300f, 300f));
         await MoveHeldAsync(rootOffset + new Vector2(1000f, 300f));
-        var expectedAlmanacX = span.End.X + 8f - 800f;
-        Check("dragmenu r107: Almanac blank-area drag clamps to the real span right edge +8 (offset +141 at 1066)",
-            overlay.DialogDragging && Near(overlay.DialogDragOffset.X, expectedAlmanacX, 0.51f) &&
-            Near(overlay.DialogDragOffset.Y, 0f) && Near((Raw(overlay, "_layerWideBack") as Control)!.Position.X, -133f + expectedAlmanacX, 0.51f),
-            $"offset={overlay.DialogDragOffset} expectedX={expectedAlmanacX}");
+        Check("dragmenu r108: Almanac blank-area press-move does NOT drag (all layers stay at their fixed positions)",
+            layerWideBack != null && layerBack != null && layerFront != null && liveClip != null &&
+            Near(layerWideBack.Position.X, wideBackBaseX, 0.01f) && Near(layerBack.Position, Vector2.Zero) &&
+            Near(layerFront.Position, Vector2.Zero) && Near(layerWideBack.Position.Y, 0f) && Near(liveClip.Position, Vector2.Zero),
+            $"wideBack={layerWideBack?.Position} back={layerBack?.Position} front={layerFront?.Position} live={liveClip?.Position}");
         await MoveHeldAsync(rootOffset + new Vector2(1000f, 1000f));
-        Check("dragmenu r107: same drag also clamps vertically to span bottom +8 (offset.Y +8)",
-            Near(overlay.DialogDragOffset.Y, 8f, 0.51f), $"offset={overlay.DialogDragOffset}");
+        Check("dragmenu r108: Almanac drag attempt over both axes leaves layers exactly fixed",
+            layerBack != null && layerFront != null && layerWideBack != null &&
+            Near(layerBack.Position, Vector2.Zero) && Near(layerFront.Position, Vector2.Zero) &&
+            Near(layerWideBack.Position.X, wideBackBaseX, 0.01f));
         await ReleaseAsync();
-        await Shot("almanac_dragged_real_span_wide");
-        await ClickAsync(rootOffset + overlay.DialogDragOffset + AlmanacOverlay.PlantsButtonRect.GetCenter());
+        await Shot("almanac_dragged_attempt_wide");
+        await ClickAsync(rootOffset + AlmanacOverlay.PlantsButtonRect.GetCenter());
         await Frames(8);
-        Check("dragmenu r107: shifted Almanac View Plants button still hits after the drag (Plants page)",
+        Check("dragmenu r108: Almanac View Plants at its fixed coords still hits without any drag (Plants page)",
             overlay.Page == AlmanacPage.Plants, $"page={overlay.Page}");
-        await Shot("almanac_plants_dragged_real_span_wide");
-        await ClickAsync(rootOffset + overlay.DialogDragOffset + AlmanacOverlay.CloseButtonRect.GetCenter());
+        Check("dragmenu r108: Almanac Plants page keeps all layers fixed after the page switch",
+            layerBack != null && layerFront != null && layerWideBack != null && Near(layerBack.Position, Vector2.Zero) &&
+            Near(layerFront.Position, Vector2.Zero) && Near(layerWideBack.Position.X, wideBackBaseX, 0.01f));
+        await Shot("almanac_plants_after_drag_attempt_wide");
+        await ClickAsync(rootOffset + AlmanacOverlay.CloseButtonRect.GetCenter());
         await Frames(6);
-        Check("dragmenu r107: shifted Almanac Close button hits after the drag (overlay closed)",
+        Check("dragmenu r108: Almanac Close at its fixed coords still hits (overlay closed)",
             !menu.IsAlmanacOverlayOpen(), $"open={menu.IsAlmanacOverlayOpen()}");
+    }
+
+
+    // ------------------------------------------------------------------ wide drag policy: 16:9 click-only overlays (r108)
+    private async Task RunWidePolicyAsync()
+    {
+        var wide = MenuSettings.Widescreen16x9 && WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X > 0.5f;
+        Check("widepolicy r108: 16:9 widescreen active for the wide policy case", wide, WidescreenLayout.DescribeState());
+        if (!wide) return; // 4:3 is covered by R87MenuDragProbe / R87LevelDragProbe
+        var visible = GetViewport().GetVisibleRect().Size;
+        var rootOffset = WidescreenLayout.ContentOffset(visible);
+
+        var menu = GD.Load<PackedScene>("res://src/Scenes/MainMenu.tscn")?.Instantiate<SelectorMenuScreen>()
+                   ?? throw new Exception("MainMenu.tscn missing");
+        AddChild(menu);
+        var idle = await WaitUntil(() => Raw(menu, "_phase")?.ToString() == "Idle", 5000);
+        Check("widepolicy r108: wide menu reaches Idle", idle, $"phase={Raw(menu, "_phase")}");
+        await Frames(8);
+
+        // ---------- main-menu Profile dialog at 16:9: click-only, fixed rect, Cancel still hits.
+        Call(menu, "OpenProfileDialog");
+        await Frames(6);
+        var profile = Raw(menu, "_profileDialog") as ProfileDialogOverlay;
+        Check("widepolicy r108: Profile dialog opened from the wide main menu (16:9)", profile != null && GodotObject.IsInstanceValid(profile));
+        if (profile != null)
+        {
+            Check("widepolicy r108: Profile dialog has NO DialogDrag state (click-only)",
+                typeof(ProfileDialogOverlay).GetField("_dialogDrag", F) == null);
+            var rect = profile.ScreenDialogRect;
+            var before = await Shot("widepolicy_profile_before_drag_attempt");
+            await PressAsync(rootOffset + new Vector2(rect.GetCenter().X, rect.Position.Y + 108f));
+            await MoveHeldAsync(rootOffset + new Vector2(rect.GetCenter().X + 120f, rect.Position.Y + 170f));
+            await ReleaseAsync();
+            await Frames(2);
+            Check("widepolicy r108: Profile title-band press-move at 16:9 does NOT move the dialog",
+                GodotObject.IsInstanceValid(profile) && Near(profile.ScreenDialogRect, rect),
+                $"rect={profile.ScreenDialogRect} expected={rect}");
+            var after = await Shot("widepolicy_profile_after_drag_attempt");
+            var profileHeader = before != null && after != null
+                ? new Rect2I(
+                    (int)MathF.Ceiling((rootOffset.X + rect.Position.X) * before.GetWidth() / visible.X) + 2,
+                    (int)MathF.Ceiling((rootOffset.Y + rect.Position.Y) * before.GetHeight() / visible.Y) + 2,
+                    (int)MathF.Floor(rect.Size.X * before.GetWidth() / visible.X) - 4,
+                    (int)MathF.Floor(88f * before.GetHeight() / visible.Y))
+                : new Rect2I(0, 0, 0, 0);
+            Check("widepolicy r108: Profile dialog header/frame band is pixel-identical after the 16:9 drag attempt (fixed frame; menu backdrop animates)",
+                before != null && after != null && Diff(before, after, profileHeader) == 0,
+                $"roi={profileHeader} roiDiff={Diff(before, after, profileHeader)} fullDiff={Diff(before, after)}");
+            var cancel = profile.ProbeButtonRect(ProfileDialogOverlay.DialogAction.Cancel);
+            await ClickAsync(rootOffset + cancel.GetCenter());
+            await Frames(4);
+            Check("widepolicy r108: Profile Cancel at its fixed coords still closes the dialog at 16:9",
+                Raw(menu, "_profileDialog") == null && !GodotObject.IsInstanceValid(profile));
+        }
+
+        // ---------- main-menu Store overlay at 16:9: click-only screen + fixed modal.
+        Call(menu, "OpenStore");
+        await Frames(6);
+        var store = Raw(menu, "_storeOverlay") as StoreScreenOverlay;
+        Check("widepolicy r108: Store overlay opened from the wide main menu (16:9)", store != null && GodotObject.IsInstanceValid(store));
+        if (store != null)
+        {
+            var interactive = await WaitUntil(() => GodotObject.IsInstanceValid(store) && store.IsInteractive, 1200);
+            Check("widepolicy r108: Store reaches interactive state at 16:9", interactive, $"ticks={store.StoreTimeTicks}");
+            var backdrop = Raw(store, "_backdrop") as Control;
+            await PressAsync(rootOffset + new Vector2(100f, 100f));
+            await MoveHeldAsync(rootOffset + new Vector2(270f, 260f));
+            await ReleaseAsync();
+            await Frames(2);
+            Check("widepolicy r108: Store background press-move at 16:9 does NOT move the screen/backdrop",
+                backdrop != null && Near(backdrop.Position, Vector2.Zero) && GodotObject.IsInstanceValid(store),
+                $"backdrop={backdrop?.Position}");
+            await Shot("widepolicy_store_after_drag_attempt_wide");
+            var slot = -1;
+            for (var i = 0; i < 8; i++)
+            {
+                var candidate = store.GetItemAtSlot(i);
+                if (candidate != null && store.GetStatus(candidate) == StoreItemStatus.Available) { slot = i; break; }
+            }
+            Check("widepolicy r108: Store has an Available item for the 16:9 modal click-through", slot >= 0, $"slot={slot}");
+            if (slot >= 0)
+            {
+                var itemCenter = rootOffset + StoreScreenOverlay.GetItemClickRect(slot).GetCenter();
+                await ClickAsync(itemCenter);
+                await Frames(2);
+                Check("widepolicy r108: Store plain item click at 16:9 opens the fixed modal", store.HasDialog, $"dialog={store.DialogTitle}");
+                if (store.HasDialog)
+                {
+                    var dialogBefore = await Shot("widepolicy_store_dialog_before_drag_attempt");
+                    var panel = (Rect2)Raw(store, "DialogPanelRect")!;
+                    await PressAsync(rootOffset + new Vector2(panel.GetCenter().X, panel.Position.Y + 48f));
+                    await MoveHeldAsync(rootOffset + new Vector2(panel.GetCenter().X + 120f, panel.Position.Y + 130f));
+                    await ReleaseAsync();
+                    await Frames(2);
+                    var dialogAfter = await Shot("widepolicy_store_dialog_after_drag_attempt");
+                    var modalHeader = dialogBefore != null && dialogAfter != null
+                        ? new Rect2I(
+                            (int)MathF.Ceiling((rootOffset.X + panel.Position.X + 20f) * dialogBefore.GetWidth() / visible.X),
+                            (int)MathF.Ceiling((rootOffset.Y + panel.Position.Y + 2f) * dialogBefore.GetHeight() / visible.Y),
+                            (int)MathF.Floor((panel.Size.X - 40f) * dialogBefore.GetWidth() / visible.X),
+                            (int)MathF.Floor(45f * dialogBefore.GetHeight() / visible.Y))
+                        : new Rect2I(0, 0, 0, 0);
+                    Check("widepolicy r108: Store modal title/body band is pixel-identical after the 16:9 press-move (dialog fixed; store backdrop keeps animating under the dim)",
+                        store.HasDialog && dialogBefore != null && dialogAfter != null && Diff(dialogBefore, dialogAfter, modalHeader) == 0,
+                        $"roi={modalHeader} roiDiff={Diff(dialogBefore, dialogAfter, modalHeader)} fullDiff={Diff(dialogBefore, dialogAfter)}");
+                    var okRect = store.GetDialogButtonRect(0);
+                    await ClickAsync(rootOffset + okRect.GetCenter());
+                    await Frames(3);
+                    Check("widepolicy r108: Store modal OK at its fixed coords resolves at 16:9", !store.HasDialog);
+                }
+            }
+            var back = StoreScreenOverlay.BackButtonRect;
+            await ClickAsync(rootOffset + back.GetCenter());
+            await Frames(5);
+            Check("widepolicy r108: Store Back at its fixed coords closes the overlay at 16:9",
+                Raw(menu, "_storeOverlay") == null && !GodotObject.IsInstanceValid(store));
+        }
+        RemoveChild(menu); menu.QueueFree(); await Frames(4);
+
+        // ---------- LevelScene pause confirmations + Continue prompt at 16:9: click-only.
+        var level = await NewLevelAsync("1-1");
+        try
+        {
+            var pausePhase = Prop(Raw(level, "_runtime"), "Phase")?.ToString();
+            Check("widepolicy r108: 1-1 is in a pausable phase (Battle/Chooser) for the 16:9 pause confirmation case",
+                pausePhase is "Battle" or "Chooser", $"phase={pausePhase}");
+            Call(level, "SetPaused", true, false);
+            await Frames(5);
+            var restart = StaticRect(typeof(LevelScene), "PauseRestartRect");
+            await ClickAsync(rootOffset + restart.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: pause RESTART opens its confirmation at 16:9",
+                (bool)(Raw(level, "_confirmRestart") ?? false) && !level.PauseOptionsDragging);
+            var restartBefore = await Shot("widepolicy_pause_restart_before_drag_attempt");
+            await PressAsync(rootOffset + new Vector2(399f, 230f));
+            await MoveHeldAsync(rootOffset + new Vector2(429f, 250f));
+            await ReleaseAsync();
+            await Frames(2);
+            var restartAfter = await Shot("widepolicy_pause_restart_after_drag_attempt");
+            Check("widepolicy r108: Restart confirmation title-band press-move at 16:9 does NOT drag it",
+                (bool)(Raw(level, "_confirmRestart") ?? false) && Diff(restartBefore, restartAfter) == 0,
+                $"diff={Diff(restartBefore, restartAfter)}");
+            var no = StaticRect(typeof(LevelScene), "ConfirmRestartNoRect");
+            await ClickAsync(rootOffset + no.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: Restart confirmation CANCEL at its fixed coords returns to paused Options at 16:9",
+                !(bool)(Raw(level, "_confirmRestart") ?? false) && (bool)(Raw(level, "_paused") ?? false));
+
+            var mainMenu = StaticRect(typeof(LevelScene), "PauseMainMenuRect");
+            await ClickAsync(rootOffset + mainMenu.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: pause MAIN MENU opens Leave Game at 16:9",
+                (bool)(Raw(level, "_confirmLeaveGame") ?? false));
+            var leaveBefore = await Shot("widepolicy_pause_leave_before_drag_attempt");
+            await PressAsync(rootOffset + new Vector2(399f, 230f));
+            await MoveHeldAsync(rootOffset + new Vector2(369f, 250f));
+            await ReleaseAsync();
+            await Frames(2);
+            var leaveAfter = await Shot("widepolicy_pause_leave_after_drag_attempt");
+            Check("widepolicy r108: Leave Game confirmation title-band press-move at 16:9 does NOT drag it",
+                (bool)(Raw(level, "_confirmLeaveGame") ?? false) && Diff(leaveBefore, leaveAfter) == 0,
+                $"diff={Diff(leaveBefore, leaveAfter)}");
+            var leaveNo = StaticRect(typeof(LevelScene), "LeaveGameNoRect");
+            await ClickAsync(rootOffset + leaveNo.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: Leave Game CANCEL at its fixed coords returns to paused Options at 16:9",
+                !(bool)(Raw(level, "_confirmLeaveGame") ?? false) && (bool)(Raw(level, "_paused") ?? false));
+            Call(level, "SetPaused", false, false);
+            await Frames(2);
+
+            // Continue Game? prompt + nested confirm: same as R87LevelDragProbe but at 16:9.
+            SetRaw(level, "_resumePrompt", true);
+            SetRaw(level, "_confirmResumeRestart", false);
+            SetRaw(level, "_paused", false);
+            SetRaw(level, "_pauseDialog", false);
+            SetRaw(level, "_confirmRestart", false);
+            SetRaw(level, "_confirmLeaveGame", false);
+            SetRaw(level, "_treePaused", true);
+            SetRaw(level, "_pauseLeftHeld", false);
+            GetTree().Paused = true;
+            ((Control)Raw(level, "_pauseLayer")!).QueueRedraw();
+            ((Control)Raw(level, "_pauseTextLayer")!).QueueRedraw();
+            await Frames(3);
+            var promptBefore = await Shot("widepolicy_resume_prompt_before_drag_attempt");
+            await PressAsync(rootOffset + new Vector2(400f, 200f));
+            await MoveHeldAsync(rootOffset + new Vector2(360f, 220f));
+            await ReleaseAsync();
+            await Frames(2);
+            var promptAfter = await Shot("widepolicy_resume_prompt_after_drag_attempt");
+            Check("widepolicy r108: Continue Game? prompt background press-move at 16:9 does NOT drag it",
+                (bool)(Raw(level, "_resumePrompt") ?? false) && Diff(promptBefore, promptAfter) == 0,
+                $"diff={Diff(promptBefore, promptAfter)}");
+            var promptRestart = StaticRect(typeof(LevelScene), "ResumePromptRestartRect");
+            await ClickAsync(rootOffset + promptRestart.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: Continue prompt Restart Level at fixed coords opens nested confirm at 16:9",
+                (bool)(Raw(level, "_confirmResumeRestart") ?? false));
+            var confirmBefore = await Shot("widepolicy_resume_restart_before_drag_attempt");
+            await PressAsync(rootOffset + new Vector2(399f, 230f));
+            await MoveHeldAsync(rootOffset + new Vector2(419f, 245f));
+            await ReleaseAsync();
+            await Frames(2);
+            var confirmAfter = await Shot("widepolicy_resume_restart_after_drag_attempt");
+            Check("widepolicy r108: nested Restart confirmation press-move at 16:9 does NOT drag it",
+                (bool)(Raw(level, "_confirmResumeRestart") ?? false) && Diff(confirmBefore, confirmAfter) == 0,
+                $"diff={Diff(confirmBefore, confirmAfter)}");
+            var nestedNo = StaticRect(typeof(LevelScene), "ResumeRestartConfirmNoRect");
+            await ClickAsync(rootOffset + nestedNo.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: nested Restart confirmation NO at fixed coords returns to Continue prompt at 16:9",
+                !(bool)(Raw(level, "_confirmResumeRestart") ?? false) && (bool)(Raw(level, "_resumePrompt") ?? false));
+            var promptContinue = StaticRect(typeof(LevelScene), "ResumePromptContinueRect");
+            await ClickAsync(rootOffset + promptContinue.GetCenter());
+            await Frames(3);
+            Check("widepolicy r108: Continue prompt Continue at fixed coords finishes prompt and clears tree pause at 16:9",
+                !(bool)(Raw(level, "_resumePrompt") ?? false) && !GetTree().Paused);
+        }
+        finally
+        {
+            level.QueueFree();
+            GetTree().Paused = false;
+            await Frames(4);
+        }
     }
 
     // ------------------------------------------------------------------ drag level
@@ -834,39 +1113,42 @@ public partial class R107WideOverlaysProbe : Node2D
         await Frames(3);
         Check("help r107: 180-tick fade completes and the note stays open", faded && GodotObject.IsInstanceValid(overlay),
             $"alpha={overlay.FadeAlpha}");
-        await Shot(wide ? "help_full_wide" : "help_full_4x3");
-        // Drag: press blank background (content-local 60,560), drag right/down far beyond 4:3's +8 limit.
+        var fullShot = await Shot(wide ? "help_full_wide" : "help_full_4x3");
+        Check("help r108: HelpNoteOverlay has no DialogDrag field / offset API (click-only)",
+            typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null &&
+            typeof(HelpNoteOverlay).GetProperty("DialogDragOffset", F) == null &&
+            typeof(HelpNoteOverlay).GetProperty("DialogDragging", F) == null);
+        // r108: the r107 any-background drag is gone. Press/move far right/down must not move the note.
         await PressAsync(rootOffset + new Vector2(60f, 560f));
         await MoveHeldAsync(rootOffset + new Vector2(60f + 900f, 560f - 300f));
-        var expectedMax = new Vector2(span.End.X + 8f - 800f, -8f);
-        Check("help r107: drag to the right/bottom clamps at real-span +8 overhang",
-            overlay.DialogDragging && Near(overlay.DialogDragOffset, expectedMax, 0.51f),
-            $"offset={overlay.DialogDragOffset} expected={expectedMax} dragging={overlay.DialogDragging}");
+        var duringShot = await Shot(wide ? "help_drag_attempt_wide" : "help_drag_attempt_4x3");
+        Check("help r108: background press-move does NOT drag the note (pixels stay identical to the full frame)",
+            fullShot != null && duringShot != null && Diff(fullShot, duringShot) == 0,
+            $"diff={Diff(fullShot, duringShot)}");
         await ReleaseAsync();
-        await Shot(wide ? "help_dragged_max_wide" : "help_dragged_max_4x3");
-        var shiftedButton = overlay.DialogDragOffset + new Vector2(402f, 541f) + rootOffset;
-        await ClickAsync(shiftedButton);
+        var afterAttemptShot = await Shot(wide ? "help_after_drag_attempt_wide" : "help_after_drag_attempt_4x3");
+        Check("help r108: releasing the background press keeps the note fixed and alive",
+            fullShot != null && afterAttemptShot != null && Diff(fullShot, afterAttemptShot) == 0 &&
+            GodotObject.IsInstanceValid(overlay), $"diff={Diff(fullShot, afterAttemptShot)}");
+        // Main Menu button at its fixed (unshifted) rect still closes the note.
+        await ClickAsync(rootOffset + new Vector2(402f, 541f));
         await Frames(4);
-        Check("help r107: shifted Main Menu button still hits after the wide drag (closes the note)",
+        Check("help r108: Main Menu button at its fixed rect still hits and closes the note (no drag offset in the way)",
             Raw(menu, "_helpOverlay") == null && !GodotObject.IsInstanceValid(overlay), $"overlayAlive={GodotObject.IsInstanceValid(overlay)}");
-        // Reopen and drag to the far left/top: clamp = span start - 8.
+        // Reopen: still fixed and clickable after an attempted drag.
         Call(menu, "OpenHelp");
         await NextFrame();
         overlay = Raw(menu, "_helpOverlay") as HelpNoteOverlay;
-        if (overlay == null) { Check("help r107: reopened overlay", false); return; }
+        if (overlay == null) { Check("help r108: reopened overlay", false); return; }
         var faded2 = await WaitUntil(() => overlay.FadeAlpha <= 0.001f, 600);
         await PressAsync(rootOffset + new Vector2(500f, 400f));
         await MoveHeldAsync(rootOffset + new Vector2(-1000f, -1000f));
-        var expectedMin = new Vector2(span.Position.X - 8f, -8f);
-        Check("help r107: drag to the far left/top clamps at real-span -8 overhang",
-            overlay.DialogDragging && Near(overlay.DialogDragOffset, expectedMin, 0.51f),
-            $"offset={overlay.DialogDragOffset} expected={expectedMin}");
+        Check("help r108: reopened note stays non-draggable after a far-left/top drag attempt",
+            GodotObject.IsInstanceValid(overlay) && typeof(HelpNoteOverlay).GetField("_dialogDrag", F) == null);
         await ReleaseAsync();
-        await Shot(wide ? "help_dragged_min_wide" : "help_dragged_min_4x3");
-        Call(menu, "OpenHelp");
-        // close via keyboard (single click not tested here)
+        await Shot(wide ? "help_drag_attempt_min_wide" : "help_drag_attempt_min_4x3");
         overlay.CloseFromKeyboard();
         await Frames(4);
-        Check("help r107: keyboard close returns to the selector", !GodotObject.IsInstanceValid(overlay) && (Raw(menu, "_helpOverlay") == null));
+        Check("help r108: keyboard close returns to the selector", !GodotObject.IsInstanceValid(overlay) && (Raw(menu, "_helpOverlay") == null));
     }
 }

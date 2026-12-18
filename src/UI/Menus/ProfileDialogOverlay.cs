@@ -90,11 +90,7 @@ public partial class ProfileDialogOverlay : Control
     private List<DialogButtonInfo> _bgButtons = new();
     private bool _caretVisible = true;
     private ulong _caretForceUntil;
-    private readonly DialogDrag _dialogDrag = new();
-
-    /// <summary>r87-dialogs: translation of the topmost LawnDialog/UserDialog from its default origin.</summary>
-    public Vector2 DialogDragOffset => _dialogDrag.Offset;
-    public bool DialogDragging => _dialogDrag.IsDragging;
+    // r108: the profile dialog is click-only: no DialogDrag state (drag is opt-in, default off).
 
     // fonts
     private MenuFont? _headerFont;
@@ -305,8 +301,7 @@ public partial class ProfileDialogOverlay : Control
     private void FinishModeChange()
     {
         // Each UserDialog / NewUserDialog / LawnDialog in the source is a fresh centered
-        // widget; r87-dialogs therefore forgets the previous dialog's drag on every mode change.
-        _dialogDrag.Reset();
+        // widget; hover/pressed state and the layout are recomputed on every mode change.
         _hoverRow = -1;
         _hoverAction = DialogAction.None;
         _pressedAction = DialogAction.None;
@@ -328,7 +323,6 @@ public partial class ProfileDialogOverlay : Control
         if (_closed)
             return;
         _closed = true;
-        _dialogDrag.Reset();
         GD.Print("PROFILE ui closed");
         Closed?.Invoke();
         QueueFree();
@@ -754,9 +748,8 @@ public partial class ProfileDialogOverlay : Control
     // ------------------------------------------------------------------ input
 
     /// <summary>r107: pointer picking covers the whole real visible span (content-local
-    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
-    /// receives hover/press/release there and its shifted buttons remain clickable.
-    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    /// (-133,0,1066,600) at 16:9) so the modal dialog consumes clicks in the side bands;
+    /// r108 the dialog is not draggable. At 4:3 the span is (0,0,800,600).</summary>
     public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
 
     public override void _GuiInput(InputEvent @event)
@@ -765,68 +758,25 @@ public partial class ProfileDialogOverlay : Control
             return;
         if (@event is InputEventMouseMotion motion)
         {
-            if (_dialogDrag.IsDragging)
-            {
-                // r87-dialogs: only the top dialog moves; DrawBackgroundUserDialog stays put.
-                // r107: clamp to the real visible span (16:9 1066x600 / 4:3 original 800x600).
-                _dialogDrag.Move(motion.Position, new Rect2(_origin, new Vector2(_dialogW, _dialogH)),
-                    DialogDrag.VisibleSpan(this));
-                _mousePosition = motion.Position - _dialogDrag.Offset;
-                UpdateHoverFromMouse();
-                // r89: the title hover state usually stays unchanged while dragging; the
-                // overlay draws itself in _Draw, so the drag offset must explicitly repaint.
-                QueueRedraw();
-                AcceptEvent();
-                return;
-            }
-            _mousePosition = motion.Position - _dialogDrag.Offset;
+            _mousePosition = motion.Position;
             UpdateHoverFromMouse();
             AcceptEvent();
             return;
         }
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
         {
-            if (_dialogDrag.IsDragging)
-            {
-                if (!mouse.Pressed)
-                {
-                    // Pointer-up ends the original Dialog::MouseDrag; the button under the
-                    // release point is never activated because no child press was recorded.
-                    _dialogDrag.End();
-                    _pressedAction = DialogAction.None;
-                    _mousePosition = mouse.Position - _dialogDrag.Offset;
-                    UpdateHoverFromMouse();
-                    QueueRedraw();
-                }
-                AcceptEvent();
-                return;
-            }
-            var position = mouse.Position - _dialogDrag.Offset;
-            _mousePosition = position;
+            _mousePosition = mouse.Position;
             if (mouse.Pressed)
             {
-                // r87-dialogs: buttons, roster rows (the list child widget) and the name edit
-                // child keep their own mouse paths. Anywhere else on the top dialog (title,
-                // text, frame/background) starts the generic drag on the first click.
-                var onChildWidget = HitButton(position) != DialogAction.None || HitRow(position) >= 0 ||
-                                   (_editRect.Size.X > 0f && _editRect.HasPoint(position));
-                if (!onChildWidget && !mouse.DoubleClick &&
-                    _dialogDrag.Begin(mouse.Position, new Rect2(_origin, new Vector2(_dialogW, _dialogH))))
-                {
-                    _hoverAction = DialogAction.None;
-                    _hoverRow = -1;
-                    _pressedAction = DialogAction.None;
-                    QueueRedraw();
-                    AcceptEvent();
-                    return;
-                }
-                OnMouseDown(position, mouse.DoubleClick);
+                // r108: click-only dialog again — buttons, roster rows and the name edit
+                // child get the plain pointer path; there is no drag branch.
+                OnMouseDown(mouse.Position, mouse.DoubleClick);
                 AcceptEvent();
                 return;
             }
             var pressed = _pressedAction;
             _pressedAction = DialogAction.None;
-            var releasedOver = HitButton(position);
+            var releasedOver = HitButton(mouse.Position);
             QueueRedraw();
             if (pressed != DialogAction.None && pressed == releasedOver)
                 Activate(pressed);
@@ -1010,9 +960,6 @@ public partial class ProfileDialogOverlay : Control
             return;
         if (_mode != Mode.UserList)
             DrawBackgroundUserDialog();
-        // r87-dialogs: the inactive UserDialog behind a child dialog stays at its own origin;
-        // the active top dialog and every child widget move together.
-        DrawSetTransform(_dialogDrag.Offset);
         DrawFrame(_dialogW, _dialogH, _origin, _tallBottom);
         DrawHeaderAndLines();
         switch (_mode)
@@ -1026,7 +973,6 @@ public partial class ProfileDialogOverlay : Control
                 break;
         }
         DrawButtonList(_buttons, true);
-        DrawSetTransform(Vector2.Zero);
     }
 
     private void DrawBackgroundUserDialog()
@@ -1257,8 +1203,8 @@ public partial class ProfileDialogOverlay : Control
     public int ProbeSelectedIndex => _selectedIndex;
     public IReadOnlyList<string> ProbeRows => _rows;
     public Rect2 ProbeDialogRect => new(_origin, new Vector2(_dialogW, _dialogH));
-    /// <summary>Screen-space rect of the active dialog including its current drag offset.</summary>
-    public Rect2 ScreenDialogRect => new(_origin + _dialogDrag.Offset, new Vector2(_dialogW, _dialogH));
+    /// <summary>Screen-space rect of the active dialog (r108: fixed default origin, no drag).</summary>
+    public Rect2 ScreenDialogRect => new(_origin, new Vector2(_dialogW, _dialogH));
     public Rect2 ProbeListRect => _listRect;
     public Rect2 ProbeEditRect => _editRect;
     public IReadOnlyList<string> ProbeButtons
