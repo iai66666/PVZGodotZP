@@ -53,6 +53,10 @@ public partial class LevelScene
     private double _chooserTickAccumulator;
     private int _chooserSeedsInBank;
     private int _chooserSeedsInFlight;
+    // r107: the 16:9 offset the currently stored bank-space seed X values were built with.
+    // Used only to re-anchor live in-bank cards if More Settings flips 4:3<->16:9 while the
+    // chooser is open; 0 at 4:3.
+    private float _chooserBankAnchorShift;
     // Last pointer position seen via _GuiInput (motion/button events). Using the event position
     // rather than GetLocalMousePosition keeps hover / tooltip identical for real OS input and
     // for Viewport.PushInput synthetic clicks in probes/selftests.
@@ -84,6 +88,7 @@ public partial class LevelScene
         _chooserTickAccumulator = 0;
         _chooserSeedsInBank = 0;
         _chooserSeedsInFlight = 0;
+        _chooserBankAnchorShift = WsOffsetX;
         _chooserLastTooltipRect = new Rect2();
     }
 
@@ -174,7 +179,7 @@ public partial class LevelScene
             var (bankX, bankY) = SeedChooserLayout.BankPosition(slot, required);
             match.State = ChooserSeedState.InBank;
             match.SeedIndexInBank = slot;
-            match.StartX = match.EndX = match.X = bankX;
+            match.StartX = match.EndX = match.X = ChooserBankXi(bankX);
             match.StartY = match.EndY = match.Y = bankY;
             match.TimeStartMotion = 0;
             match.TimeEndMotion = 0;
@@ -203,6 +208,7 @@ public partial class LevelScene
             _chooserCloseStartTick = _chooserAgeTicks;
             _chooserPressedButton = ChooserButton.None;
         }
+        SyncChooserBankAnchor();
         if (_paused || _resumePrompt || _inLevelAlmanacOpen)
             return;
         _chooserTickAccumulator += delta;
@@ -308,6 +314,38 @@ public partial class LevelScene
     // ---------------------------------------------------------------------
     // Geometry helpers (widget-local + CurrentOffsetY)
     // ---------------------------------------------------------------------
+    /// <summary>r107: 16:9 horizontal shift of the chooser's seed bank. The battle HUD draws
+    /// its bank/sun/cards with DrawSetTransform(-O) so bank-local x=10 lands at screen x=10;
+    /// the chooser (drawn directly on the overlay layer) applies the same -O to its bank, empty
+    /// silhouettes and every packet in bank space. Grid, panel, Start/Menu/Almanac stay centred.
+    /// 0 at 4:3 (original coordinates untouched).</summary>
+    private float ChooserBankShiftX => WsOffsetX;
+    private float ChooserBankX(float bankLocalX) => bankLocalX - ChooserBankShiftX;
+    /// <summary>Integer variant for the ChooserSeed.X/Y curve fields (AnimateCurveInt uses ints).
+    /// At 1280x720 / 1920x1080 the logical offset is exactly 133 so this is loss-free.</summary>
+    private int ChooserBankXi(float bankLocalX) => Mathf.RoundToInt(ChooserBankX(bankLocalX));
+
+    /// <summary>r107: if the window/setting switches 4:3<->16:9 while a chooser is open,
+    /// land any in-flight packet and re-place every banked packet at the new bank-local X so
+    /// they stay on the left-anchored bank instead of keeping the old offset.</summary>
+    private void SyncChooserBankAnchor()
+    {
+        var shift = WsOffsetX;
+        if (Mathf.Abs(shift - _chooserBankAnchorShift) < 0.0001f)
+            return;
+        _chooserBankAnchorShift = shift;
+        LandAllChooserFlights();
+        var required = RequiredChooserCount();
+        foreach (var seed in _chooserSeeds)
+        {
+            if (seed.State != ChooserSeedState.InBank)
+                continue;
+            var (bankX, bankY) = SeedChooserLayout.BankPosition(seed.SeedIndexInBank, required);
+            seed.X = seed.EndX = seed.StartX = ChooserBankXi(bankX);
+            seed.Y = seed.EndY = seed.StartY = bankY;
+        }
+    }
+
     private List<string> ChooserPool() => _runtime.ChooserPoolSeedIds.ToList();
 
     private int RequiredChooserCount() => Math.Min(_runtime.ChooserRequiredCount, ChooserPool().Count);
@@ -405,7 +443,9 @@ public partial class LevelScene
         if (_chooserSeedsInBank >= required)
             return;
         var slot = _chooserSeedsInBank;
-        var (endX, endY) = SeedChooserLayout.BankPosition(slot, required);
+        var (bankSlotX, endY) = SeedChooserLayout.BankPosition(slot, required);
+        // r107: bank slots are pinned to the screen's left edge in 16:9 (same x as battle HUD).
+        var endX = ChooserBankXi(bankSlotX);
         seed.StartX = seed.X;
         seed.StartY = seed.Y;
         seed.EndX = endX;
@@ -437,8 +477,9 @@ public partial class LevelScene
                 continue;
             other.StartX = other.X;
             other.StartY = other.Y;
-            var (nextX, nextY) = SeedChooserLayout.BankPosition(other.SeedIndexInBank - 1, required);
-            other.EndX = nextX;
+            var (nextSlotX, nextY) = SeedChooserLayout.BankPosition(other.SeedIndexInBank - 1, required);
+            other.EndX = ChooserBankXi(nextSlotX);
+            var nextX = other.EndX;
             other.EndY = nextY;
             other.TimeStartMotion = _chooserAgeTicks;
             other.TimeEndMotion = _chooserAgeTicks + SeedChooserLayout.BankShiftTicks;
@@ -716,10 +757,11 @@ public partial class LevelScene
                 }
                 if (occupied || silhouette == null)
                     continue;
-                var (bx, by) = SeedChooserLayout.BankPosition(slot, required);
+                var (bankSlotX, by) = SeedChooserLayout.BankPosition(slot, required);
                 // SeedChooserScreen::Draw places bank silhouettes in board space (GetSeedPositionInBank),
                 // so they stay with the seed bank instead of moving with the chooser widget.
-                canvas.DrawTexture(silhouette, new Vector2(bx, by + bankOffsetY));
+                // r107: the whole bank is left-anchored by -O in 16:9 (same as battle HUD).
+                canvas.DrawTexture(silhouette, new Vector2(ChooserBankX(bankSlotX), by + bankOffsetY));
             }
 
             foreach (var seed in _chooserSeeds)
@@ -785,7 +827,8 @@ public partial class LevelScene
         // CutScene: the bank sits at mSeedBank->mX = SEED_BANK_OFFSET_X = 0 in the chooser.
         // After Let's Rock the runtime plays the bank 0 -> 10 move (DrawHud reads SeedBankOffsetX)
         // over the CutScene 4750..6000 ms window, so no frame snaps the slots by 10 px.
-        var bankX = (float)SeedChooserLayout.SeedBankOffsetX;
+        // r107: 16:9 left-anchored bank, identical to battle DrawHud's DrawSetTransform(-O).
+        var bankX = ChooserBankX(SeedChooserLayout.SeedBankOffsetX);
         var bank = _assets.Texture("SeedBank.png");
         if (bank != null)
         {
@@ -969,7 +1012,8 @@ public partial class LevelScene
         if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused)
             return;
         var pointer = _chooserPointer;
-        if (!new Rect2(0, 0, ReferenceWidth, ReferenceHeight).HasPoint(pointer))
+        // r107: the 16:9 visible span includes the left bank band (content x -O..0).
+        if (!WsSpan().HasPoint(pointer))
             return;
         // SeedChooserScreen::ShowToolTip: the seed tooltip is hidden while packets fly.
         if (_chooserSeedsInFlight <= 0)
@@ -1019,7 +1063,8 @@ public partial class LevelScene
     private Rect2 ChooserSeedBankRect()
     {
         var required = RequiredChooserCount();
-        return new Rect2(SeedChooserLayout.SeedBankOffsetX, 0f,
+        // r107: the bank rect follows the same left-edge anchor as the drawing / seed hitboxes.
+        return new Rect2(ChooserBankX(SeedChooserLayout.SeedBankOffsetX), 0f,
             Math.Max(446f, 446f + SeedChooserLayout.BankExtraWidth(required)), 87f);
     }
 
@@ -1061,8 +1106,11 @@ public partial class LevelScene
         var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
         var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont),
             ChooserTooltipAscent(bodyFont), title.Length > 0, lines.Count);
-        var maxX = Math.Max(0f, ReferenceWidth - width);
-        var x = Mathf.Clamp((SeedPacketWidth - width) * 0.5f + seed.X, 0f, maxX);
+        // r107: keep the tooltip inside the full visible 16:9 span, not the old centred 800
+        // (banked packets now sit at content x -O..; 4:3 gives minX=0/maxX=800-width as before).
+        var minX = -WsOffsetX;
+        var maxX = Math.Max(minX, ReferenceWidth + WsOffsetX - width);
+        var x = Mathf.Clamp((SeedPacketWidth - width) * 0.5f + seed.X, minX, maxX);
         // ToolTipWidget::Draw clamps y to [0, maxBottom(600)-height]; bottom-row packets (5-row
         // row4 y=420, 6-row row5 y=473) would otherwise push a tall tooltip below the 600 px screen.
         var y = Mathf.Clamp(seed.Y + SeedPacketHeight + offsetY, 0f, Mathf.Max(0f, ReferenceHeight - height));
@@ -1106,7 +1154,8 @@ public partial class LevelScene
         // Almanac nor Store button is drawn, 570 while the buttons own the bottom band, and 503
         // above the Imitater button band when that button is shown.
         var minLeft = SeedChooserLayout.PreviewZombieTooltipMaxLeft;
-        var maxRight = Math.Max(minLeft, ReferenceWidth - width);
+        // r107: the street-preview strip continues to the right edge of the visible span.
+        var maxRight = Math.Max(minLeft, ReferenceWidth + WsOffsetX - width);
         var x = Mathf.Clamp(zx + zw * 0.5f + 5f - width * 0.5f, minLeft, maxRight);
         var maxBottom = _chooserAlmanacUnlocked ? 570f : (float)ReferenceHeight;
         if (_chooserHasImitater && x < 524f)

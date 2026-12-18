@@ -441,7 +441,7 @@ public partial class StoreScreenOverlay : Control
             if (_dialog != null)
             {
                 if (_dialogDrag.IsDragging)
-                    _dialogDrag.Move(motion.Position, DialogPanelRect, StoreScreenRect.Size);
+                    _dialogDrag.Move(motion.Position, DialogPanelRect, DialogDrag.VisibleSpan(this));
                 UpdateHoverAtPointer(motion.Position);
                 QueueRedraw();
                 if (_dialogDrag.IsDragging) AcceptEvent();
@@ -449,7 +449,7 @@ public partial class StoreScreenOverlay : Control
             }
             if (_screenDrag.IsDragging)
             {
-                if (_screenDrag.Move(motion.Position, StoreScreenRect, StoreScreenRect.Size))
+                if (_screenDrag.Move(motion.Position, StoreScreenRect, DialogDrag.VisibleSpan(this)))
                     ApplyScreenDragOffset();
                 UpdateHoverAtPointer(motion.Position);
                 QueueRedraw();

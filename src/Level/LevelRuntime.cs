@@ -525,6 +525,8 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public float HouseEntryStartX => _houseEntryStartX;
     /// <summary>Board::Move x offset: 0→220 during 1500..3500 ms, then stays 220.</summary>
     public float BoardShiftX => _boardShiftX;
+    /// <summary>r107: full raw CutScene board-shift distance (220). Presentation may remap it to the covered span.</summary>
+    public float HouseEntryBoardShiftMax => HouseEntryBoardOffset;
     public bool HouseEntryScreenLayer => _houseEntryActive && _houseEntryTicks >= HouseEntryScreamMs;
     public bool HouseEntryShakeActive => _houseEntryActive && _houseEntryTicks is >= HouseEntryShakeStartMs and < HouseEntryShakeEndMs;
     public int HouseEntryChompCount => _houseEntryChompCount;

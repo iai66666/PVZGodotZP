@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Presentation.Reanim;
 
@@ -24,10 +25,18 @@ public sealed class ReanimAssetLibrary
     private readonly List<string> _warnings = new();
     private string? _imagePathTemplate;
     private string? _manifestAssetRoot;
+    // r107: snapshot of the HD setting at library construction + the original asset root
+    // (RootPath is <assetRoot>/reanim). ResolveImagePath() first resolves the original path as
+    // before, then substitutes the HD mirror file keyed by that original asset-root-relative
+    // path. A re-entered level constructs a new library and gets the new mode.
+    private readonly bool _hdTextures;
+    private readonly string _assetRootPath;
 
     public ReanimAssetLibrary(string rootPath)
     {
         RootPath = ReanimAssetLocator.ToAbsolutePath(rootPath);
+        _assetRootPath = Path.GetFullPath(Path.Combine(RootPath, ".."));
+        _hdTextures = HdTexturePack.Active;
         if (!Directory.Exists(RootPath))
             throw new DirectoryNotFoundException($"asset root does not exist: {RootPath}");
         BuildFileIndex();
@@ -36,6 +45,8 @@ public sealed class ReanimAssetLibrary
     }
 
     public string RootPath { get; }
+    /// <summary>r107: whether this library resolves HD mirror textures (captured at construction).</summary>
+    public bool HdTexturesEnabled => _hdTextures;
     public IReadOnlyList<string> Warnings => _warnings;
     public int CachedTextureCount => _texturesByPath.Count;
 
@@ -99,8 +110,24 @@ public sealed class ReanimAssetLibrary
         return null;
     }
 
-    /// <summary>Resolve the PNG for a reanim image symbol or symbol path.</summary>
+    /// <summary>
+    /// Resolve the PNG for a reanim image symbol or symbol path. r107: when HD textures are
+    /// enabled, the HD mirror file for the resolved original path wins (e.g. the bundle's
+    /// reanim/textures/reanim/HypnoShroom_head.png ->
+    /// hd_texture_pack/files/reanim/textures/reanim/HypnoShroom_head.png.png via manifest).
+    /// Callers that load the returned path directly (coin glow, limb particles) therefore get
+    /// the HD file too.
+    /// </summary>
     public string? ResolveImagePath(string relativeOrName)
+    {
+        var originalPath = ResolveOriginalImagePath(relativeOrName);
+        if (originalPath == null)
+            return null;
+        var hdPath = HdTexturePack.ResolveUnderIfEnabled(_hdTextures, _assetRootPath, originalPath);
+        return hdPath ?? originalPath;
+    }
+
+    private string? ResolveOriginalImagePath(string relativeOrName)
     {
         if (string.IsNullOrWhiteSpace(relativeOrName))
             return null;

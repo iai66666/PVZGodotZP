@@ -12,7 +12,9 @@ namespace PVZGodotZP.Level;
 /// </summary>
 public partial class LevelScene
 {
-    private static readonly Vector2 DialogViewportSize = new(ReferenceWidth, ReferenceHeight);
+    /// <summary>r107: real visible drag surface in content-local coords: (-O,0,800+2O,600)
+    /// at 16:9, the original (0,0,800,600) at 4:3. Every self-drawn dialog drag clamps to it.</summary>
+    private Rect2 DialogDragSpan => WsSpan();
     private static readonly Rect2 OptionsDialogPanelRect = new(OptionsOrigin, new Vector2(423f, 498f));
     private readonly DialogDrag _pauseOptionsDrag = new();
     private readonly DialogDrag _pauseRestartDrag = new();
@@ -132,7 +134,7 @@ public partial class LevelScene
         }
         if (!drag.IsDragging)
             return false;
-        if (drag.Move(pointer, rect, DialogViewportSize) && ReferenceEquals(drag, _pauseGamePausedDrag))
+        if (drag.Move(pointer, rect, DialogDragSpan) && ReferenceEquals(drag, _pauseGamePausedDrag))
             SyncPauseDialogZombieDragPosition();
         return true;
     }
@@ -205,7 +207,7 @@ public partial class LevelScene
         var drag = ActiveResumeDrag;
         if (!drag.IsDragging)
             return false;
-        drag.Move(pointer, ActiveResumeDialogRect, DialogViewportSize);
+        drag.Move(pointer, ActiveResumeDialogRect, DialogDragSpan);
         return true;
     }
 
@@ -235,7 +237,7 @@ public partial class LevelScene
     {
         if (!_gameOverDrag.IsDragging)
             return;
-        if (_gameOverDrag.Move(pointer, GameOverDialogRect, DialogViewportSize))
+        if (_gameOverDrag.Move(pointer, GameOverDialogRect, DialogDragSpan))
             _gameOverLayer?.QueueRedraw();
     }
 

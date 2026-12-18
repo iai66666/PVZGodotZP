@@ -22,6 +22,9 @@ namespace PVZGodotZP.UI.Menus;
 public partial class MoreSettingsPage : Control
 {
     public static readonly Rect2 WidescreenCheckboxRect = new(471f, 241f, 46f, 45f);
+    /// <summary>r107: HD texture mode checkbox, second data-driven row below 16:9 (same checkbox size,
+    /// 10px gap, well above the original Back slab at y=432).</summary>
+    public static readonly Rect2 HdTexturesCheckboxRect = new(471f, 296f, 46f, 45f);
     public static readonly Rect2 BackButtonRect = new(218f, 432f, 360f, 100f);
     private static readonly Rect2 SurfaceRect = new(0f, 0f, 800f, 600f);
 
@@ -40,6 +43,10 @@ public partial class MoreSettingsPage : Control
     public bool IsOpen => !_closed && GodotObject.IsInstanceValid(this);
     public int SettingRowCount => _rows.Count;
     public string FirstSettingRowId => _rows.Count > 0 ? _rows[0].Id : string.Empty;
+    public string LastSettingRowId => _rows.Count > 0 ? _rows[_rows.Count - 1].Id : string.Empty;
+    /// <summary>r107: true once the HD checkbox was toggled on this page instance. Hosts use
+    /// this after Back/Escape to know whether the main-menu asset layer must be rebuilt.</summary>
+    public bool HdTexturesToggled { get; private set; }
     public Rect2 SurfaceLocalRect => SurfaceRect;
 
     /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
@@ -126,11 +133,21 @@ public partial class MoreSettingsPage : Control
             Read = () => MenuSettings.Widescreen16x9,
             Toggle = ToggleWidescreen,
         });
+        _rows.Add(new SettingRow
+        {
+            Id = "hdTextures",
+            Rect = HdTexturesCheckboxRect,
+            LabelKey = "OPTIONS_HD_TEXTURES",
+            // cn19/cn12 lack the glyph 贴; "高清模式" is fully covered (user's own wording).
+            LabelFallback = chinese ? "高清模式" : "HD Textures",
+            Read = () => MenuSettings.HdTextures,
+            Toggle = ToggleHdTextures,
+        });
 
         var viewport = GetViewport();
         if (viewport != null)
             viewport.SizeChanged += OnViewportSizeChanged;
-        GD.Print($"MORE SETTINGS open rows={_rows.Count} background={BackgroundKind} {WidescreenLayout.DescribeState()} " +
+        GD.Print($"MORE SETTINGS open rows={_rows.Count} background={BackgroundKind} hd={HdTexturePack.Describe()} {WidescreenLayout.DescribeState()} " +
                  $"fourThreeBackground={(GodotObject.IsInstanceValid(_originalBackground) ? _originalBackground!.GetWidth() + "x" + _originalBackground!.GetHeight() : "missing")}");
         QueueRedraw();
     }
@@ -157,6 +174,43 @@ public partial class MoreSettingsPage : Control
         GD.Print($"MORE SETTINGS widescreen16x9 toggled: {MenuSettings.Widescreen16x9} {WidescreenLayout.DescribeState()} " +
                  $"background={BackgroundKind}");
         QueueRedraw();
+    }
+
+    /// <summary>
+    /// r107: HD texture mode (video/hd_textures, default OFF). Persist, refresh this page's own
+    /// textures immediately, and mark the page so the main-menu host re-creates its asset layer
+    /// on Back (so returning to the menu already uses HD). A live level keeps its asset snapshot;
+    /// HD applies when the level is next entered/restarted.
+    /// </summary>
+    private void ToggleHdTextures()
+    {
+        MenuSettings.HdTextures = !MenuSettings.HdTextures;
+        try { MenuSettings.Save(); }
+        catch (Exception exception) { GD.PushWarning($"MORE SETTINGS save failed: {exception.Message}"); }
+        MenuAudio.PlayClick();
+        HdTexturePack.InvalidateCaches();
+        HdTexturesToggled = true;
+        RefreshTexturesForHdMode();
+        GD.Print($"MORE SETTINGS hdTextures toggled: {MenuSettings.HdTextures} {HdTexturePack.Describe()} " +
+                 "(main menu rebuilds its assets on page close; a running level applies it on next entry)");
+        QueueRedraw();
+    }
+
+    /// <summary>Re-read the handful of textures this page draws through a fresh MenuAssets so the
+    /// page backdrop/checkbox reflect the just-toggled HD mode (never touches wide art).</summary>
+    private void RefreshTexturesForHdMode()
+    {
+        if (Assets == null || string.IsNullOrWhiteSpace(Assets.RootPath))
+            return;
+        var fresh = new MenuAssets(Assets.RootPath);
+        _checkboxOff = fresh.Texture("options_checkbox0.png") ?? fresh.Texture("options_checkbox_off.png");
+        _checkboxOn = fresh.Texture("options_checkbox1.png") ?? fresh.Texture("options_checkbox_on.png");
+        _backNormal = fresh.Texture("options_backtogamebutton0.png") ?? fresh.Texture("options_button.png");
+        _backDownTexture = fresh.Texture("options_backtogamebutton2.png") ?? fresh.Texture("options_button_down.png");
+        _originalChallenge = Localization?.Texture("images/Challenge_Background.jpg")
+                             ?? fresh.Texture("images/Challenge_Background.jpg")
+                             ?? fresh.Texture("Challenge_Background.jpg");
+        _originalBackground = _originalChallenge ?? fresh.Texture("images/Almanac_IndexBack.jpg");
     }
 
     private static void DrawBaseline(CanvasItem canvas, MenuFont? font, string text, float originX,

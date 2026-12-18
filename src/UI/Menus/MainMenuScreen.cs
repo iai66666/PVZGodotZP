@@ -47,7 +47,7 @@ public partial class MainMenuScreen : Control
             GD.Print("MENU profile=unlocked requested, but Almanac/Shop/Zen are not implemented yet; using the new-profile layout");
 
         if (MenuCapture.OpenOptionsOnStart)
-            OpenOptions();
+            OpenOptions(playClick: false);
 
         GD.Print($"MENU main-menu layout=new level=1-1 warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
@@ -168,7 +168,7 @@ public partial class MainMenuScreen : Control
 
         var options = CreateLabelButton("OptionsBag", "menu_label_options.png", "menu_label_options_hl.png",
             new Vector2(548f, 440f), new Vector2(90f, 100f), new Vector2(16f, 50f), "OPTIONS");
-        options.Pressed += OpenOptions;
+        options.Pressed += () => OpenOptions();
 
         var help = CreateLabelButton("HelpBag", "menu_label_help.png", "menu_label_help_hl.png",
             new Vector2(636f, 460f), new Vector2(80f, 96f), new Vector2(10f, 69f), "HELP");
@@ -277,11 +277,15 @@ public partial class MainMenuScreen : Control
         GD.Print($"MENU locked mode clicked: {mode}");
     }
 
-    private void OpenOptions()
+    private void OpenOptions(bool playClick = true)
     {
         if (_options != null && GodotObject.IsInstanceValid(_options))
             return;
-        MenuAudio.PlayClick();
+        // r107 audio: the bag button open and Esc-open play one click; returning from
+        // MoreSettingsPage via Back passes playClick:false because the page's ClosePage
+        // already played its single click.
+        if (playClick)
+            MenuAudio.PlayClick();
         var overlay = new OptionsOverlay
         {
             Name = "OptionsOverlay",
@@ -306,7 +310,7 @@ public partial class MainMenuScreen : Control
         page.Closed = () =>
         {
             _moreSettingsPage = null;
-            OpenOptions();
+            OpenOptions(playClick: false);
         };
         _moreSettingsPage = page;
         AddChild(page);

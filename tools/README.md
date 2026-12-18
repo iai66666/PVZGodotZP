@@ -16,4 +16,12 @@
 
 用法见 [assetforge/README.md](assetforge/README.md) 与 [docs/ASSET_PIPELINE.md](../docs/ASSET_PIPELINE.md)。
 
+## prepare_hd_texture_pack.py（r107）
+
+`python -X utf8 tools/prepare_hd_texture_pack.py --pak "<用户提供的高清修复贴图.pak>"`
+读取用户提供的原版替换式 HD PAK（PopCap PAK v0, XOR 0xF7），只把映射到的 1492 张贴图写进
+`assets_local/generated/hd_texture_pack/`（gitignored + .gdignore；不写 startup_slice / widescreen_16x9）。
+lookup key 是原 startup_slice 相对路径，manifest.files[key].mirror 指向 files/ 下的 PNG 文件；16 张预合成透明图
+使用 HD RGB + 原 bundle alpha。详见 [docs/HD_TEXTURES.md](../docs/HD_TEXTURES.md)。
+
 工具只处理用户指定的原版安装，不附带素材，也不联网下载素材；`assets_local/` 被 Git 忽略。

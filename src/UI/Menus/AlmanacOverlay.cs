@@ -112,9 +112,8 @@ public partial class AlmanacOverlay : Control
     private LevelAssets _levelAssets = null!;
     private RuntimeSeedPacketRenderer _packet = null!;
     private MenuAssets? _menuAssets;
-    private AlmanacDrawLayer _layerAmbient = null!;
-    private readonly Dictionary<AlmanacPage, Texture2D?> _ambientCache = new();
-    private Vector2 _ambientBase;
+    private AlmanacDrawLayer _layerWideBack = null!;
+    private Vector2 _wideBackBase;
     private AlmanacDrawLayer _layerBack = null!;
     private AlmanacDrawLayer _layerFront = null!;
     private Control _liveClip = null!;
@@ -295,16 +294,17 @@ public partial class AlmanacOverlay : Control
 
     private void BuildLayers()
     {
-        // r106: 16:9 ambient wings only. The normal 800x600 original Almanac background is
-        // ALWAYS drawn 1:1 by _layerBack at content-local (0,0); this bottom layer merely
-        // fills the two side bands with a dim, softly enlarged copy of that same original
-        // bitmap (runtime Image from the original texture, no wide-patch file, no new UI).
-        _layerAmbient = new AlmanacDrawLayer
+        // r107: 16:9 wide backdrop. Same original 800x600 page bitmap is cut into horizontal
+        // paper bands and widened to 1066x600 (no wide-patch file, no blur/ambient wash). The
+        // layer sits at content-local (-133,0) so its centre lands on the screen centre; the
+        // original page structures stay exactly behind their original 800x600 content coords.
+        // Hidden at 4:3, where _layerBack draws the same original bitmap 1:1 at (0,0).
+        _layerWideBack = new AlmanacDrawLayer
         {
-            Name = "AlmanacAmbient", Position = new Vector2(-133f, 0f), Size = new Vector2(1066f, 600f),
-            MouseFilter = MouseFilterEnum.Ignore, Visible = false, DrawAction = DrawAmbientBack,
+            Name = "AlmanacWideBack", Position = new Vector2(-133f, 0f), Size = new Vector2(1066f, 600f),
+            MouseFilter = MouseFilterEnum.Ignore, Visible = false, DrawAction = DrawWideBack,
         };
-        AddChild(_layerAmbient);
+        AddChild(_layerWideBack);
         _layerBack = new AlmanacDrawLayer
         {
             Name = "AlmanacBack", Position = Vector2.Zero, Size = new Vector2(800f, 600f),
@@ -565,37 +565,39 @@ public partial class AlmanacOverlay : Control
 
     private void QueueRedrawAll()
     {
-        UpdateAmbientBackdrop();
-        _layerAmbient?.QueueRedraw();
+        UpdateWideBackdrop();
+        _layerWideBack?.QueueRedraw();
         _layerBack?.QueueRedraw();
         _layerFront?.QueueRedraw();
     }
 
-    /// <summary>r106: show/hide the original-art ambient wings only for SETTING ON + real
-    /// 16:9. The original centered 800x600 page (and every title/grid/card/button/hit rect)
-    /// is never moved, scaled, skipped or replaced.</summary>
-    private void UpdateAmbientBackdrop()
+    /// <summary>r107: show/hide the widened original-art backdrop only for SETTING ON + real
+    /// 16:9. The centred 800x600 content root (titles, seed grid, cards, live actors,
+    /// buttons and every hit rect) never moves or scales; at 4:3 the layer is hidden and
+    /// _layerBack draws the original page 1:1 as before.</summary>
+    private void UpdateWideBackdrop()
     {
-        if (_layerAmbient == null)
+        if (_layerWideBack == null)
             return;
         var active = WidescreenArt.IsActive(this) && CurrentOriginalBackground() != null;
-        if (_layerAmbient.Visible != active)
+        if (_layerWideBack.Visible != active)
         {
-            _layerAmbient.Visible = active;
-            _layerAmbient.QueueRedraw();
+            _layerWideBack.Visible = active;
+            _layerBack?.QueueRedraw();
+            _layerWideBack.QueueRedraw();
         }
         if (!active)
             return;
         var basePosition = WidescreenArt.Origin1066(this);
-        if (basePosition != _ambientBase || _layerAmbient.Position != _ambientBase + _dialogDrag.Offset)
+        if (basePosition != _wideBackBase || _layerWideBack.Position != _wideBackBase + _dialogDrag.Offset)
         {
-            _ambientBase = basePosition;
-            _layerAmbient.Position = _ambientBase + _dialogDrag.Offset;
-            _layerAmbient.QueueRedraw();
+            _wideBackBase = basePosition;
+            _layerWideBack.Position = _wideBackBase + _dialogDrag.Offset;
+            _layerWideBack.QueueRedraw();
         }
     }
 
-    public bool IsAmbientBackdropActive => _layerAmbient != null && _layerAmbient.Visible;
+    public bool IsWideBackdropActive => _layerWideBack != null && _layerWideBack.Visible;
 
     /// <summary>
     /// r87-dialogs: move the whole almanac surface (back layer, live plants/zombies, front
@@ -605,7 +607,7 @@ public partial class AlmanacOverlay : Control
     private void ApplyDialogDragOffset()
     {
         var offset = _dialogDrag.Offset;
-        if (_layerAmbient != null) _layerAmbient.Position = _ambientBase + offset;
+        if (_layerWideBack != null) _layerWideBack.Position = _wideBackBase + offset;
         if (_layerBack != null) _layerBack.Position = offset;
         if (_liveClip != null) _liveClip.Position = _liveClipBasePosition + offset;
         if (_layerFront != null) _layerFront.Position = offset;
@@ -625,6 +627,12 @@ public partial class AlmanacOverlay : Control
         return false;
     }
 
+    /// <summary>r107: pointer picking covers the whole real visible span (content-local
+    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
+    /// receives hover/press/release there and its shifted buttons remain clickable.
+    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
+
     public override void _GuiInput(InputEvent @event)
     {
         if (_closed) return;
@@ -632,7 +640,10 @@ public partial class AlmanacOverlay : Control
         {
             if (_dialogDrag.IsDragging)
             {
-                _dialogDrag.Move(motion.Position, ScreenRect, ScreenRect.Size);
+                // r107: the dialog clamps to the REAL visible span (-133..933 in content-local coords
+        // at 16:9, the original 0..800 at 4:3) through the shared DialogDrag helper.
+        var span = WidescreenLayout.VisibleSpanInContent(this);
+        _dialogDrag.Move(motion.Position, ScreenRect, span.Size, span.Position);
                 ApplyDialogDragOffset();
             }
             UpdatePointer(motion.Position - _dialogDrag.Offset);
@@ -1128,7 +1139,7 @@ public partial class AlmanacOverlay : Control
     // separate flying sine on the Instant Coffee body (shadow stays at its height offset).
     public override void _Process(double delta)
     {
-        UpdateAmbientBackdrop();
+        UpdateWideBackdrop();
         if (_liveBobs.Count == 0) return;
         _liveTicks += delta * 100.0;
         ApplyLiveBobs();

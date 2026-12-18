@@ -98,7 +98,11 @@ public partial class HelpNoteOverlay : Control
 
     public override void _Draw()
     {
-        var screen = new Rect2(0f, 0f, 800f, 600f);
+        // r107: the opening black fade is a full-screen overlay of the REAL visible span
+        // (content-local (-133,0,1066,600) at 16:9 = the whole 1280x720/1920x1080 window).
+        // Before this it was only the centred 800x600 rect, leaving the wide side bands bright
+        // for the whole 180-tick fade. At 4:3 the span is exactly the original (0,0,800,600).
+        var screen = WidescreenLayout.VisibleSpanInContent(this);
         if (_background != null)
             DrawTextureRect(_background, BackgroundRect, false, Colors.White);
         else
@@ -182,13 +186,22 @@ public partial class HelpNoteOverlay : Control
         }
     }
 
+    /// <summary>r107: pointer picking covers the whole real visible span (content-local
+    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
+    /// receives hover/press/release there and its shifted buttons remain clickable.
+    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
+
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is InputEventMouseMotion motion)
         {
             if (_dialogDrag.IsDragging)
             {
-                if (_dialogDrag.Move(motion.Position, new Rect2(0f, 0f, 800f, 600f), new Vector2(800f, 600f)))
+                // r107: clamp to the real visible span (content-local (-133,0,1066,600) at 16:9,
+                // the original (0,0,800,600) at 4:3) through the shared DialogDrag helper.
+                if (_dialogDrag.Move(motion.Position, new Rect2(0f, 0f, 800f, 600f),
+                        DialogDrag.VisibleSpan(this)))
                     QueueRedraw();
                 AcceptEvent();
                 return;

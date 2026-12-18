@@ -115,35 +115,110 @@ public static class WidescreenArt
         return true;
     }
 
-    /// <summary>
-    /// r106 Almanac 16:9 ambient wings: a soft, heavily dimmed enlargement of the SAME
-    /// original 800x600 Almanac bitmap used behind the 1:1 centered page. Only original art
-    /// feeds it (runtime Image, no new asset file, no new UI). Returns null on failure.
-    /// </summary>
-    public static Texture2D? SoftAmbientFromOriginal(Texture2D? original, int width = 1066, int height = 600)
+    // ---------------------------------------------------------------------------------
+    // r107: content-aligned horizontal slices of the ORIGINAL 800x600 page bitmaps.
+    //
+    // Same idea as DrawOriginalChallengeWide above (one original bitmap is cut into
+    // horizontal bands; no wide-patch file, no wide bitmap is written, no blur/soft side),
+    // but the band boundaries are chosen from the page's own layout so that every panel,
+    // grid, button stone, sketch and frame line stays at its original 800x600 pixel
+    // column +133 (the centred content root). Only the plain paper bands just inside
+    // the left/right frame are widened by 133 px each (800 -> 1066 at 16:9).
+    // Each array is a flat knot list: srcX0,dstX0,srcX1,dstX1,...,800,1066.
+    //   source x=0   -> dst 0    (left outer frame corner 1:1)
+    //   source x=400 -> dst 533  (centre stays centre)
+    //   source x=800 -> dst 1066 (right outer frame corner 1:1)
+    // Every original structural coordinate x in the untouched middle maps to x+133,
+    // exactly where the centred 800x600 content root draws its matching UI.
+    // ---------------------------------------------------------------------------------
+    public const string AlmanacWideKind = "original_almanac_bespoke_slices_1066";
+    public const string AwardWideKind = "original_award_bespoke_slices_1066";
+
+    // Paper band between the inner frame line and the brown panel (Index page).
+    public static readonly float[] AlmanacIndexWideSlices =
+        { 0f, 0f, 14f, 14f, 21f, 154f, 776f, 909f, 784f, 1050f, 800f, 1066f };
+    // Paper band between the inner frame line and the seed grid / sunflower sketch (Plant page).
+    public static readonly float[] AlmanacPlantWideSlices =
+        { 0f, 0f, 16f, 16f, 24f, 157f, 776f, 909f, 784f, 1050f, 800f, 1066f };
+    // Paper band between the inner frame line and the zombie sketch / window grid (Zombie page).
+    // The sketch starts ~x36, so the measured low-edge paper band is [16..32].
+    public static readonly float[] AlmanacZombieWideSlices =
+        { 0f, 0f, 16f, 16f, 32f, 165f, 776f, 909f, 784f, 1050f, 800f, 1066f };
+    // AwardScreen_Back: wide clean paper margins left and right of the title bar / card column.
+    public static readonly float[] AwardWideSlices =
+        { 0f, 0f, 40f, 40f, 70f, 203f, 690f, 823f, 760f, 1026f, 800f, 1066f };
+
+    public static float[] AlmanacWideSlicesFor(AlmanacPage page) => page switch
     {
-        if (original == null)
-            return null;
-        try
+        AlmanacPage.Plants => AlmanacPlantWideSlices,
+        AlmanacPage.Zombies => AlmanacZombieWideSlices,
+        _ => AlmanacIndexWideSlices,
+    };
+
+    /// <summary>
+    /// r107: draws one original 800x600 bitmap across the full 1066x600 wide page using its
+    /// horizontal band knot list. 'origin' is the content-local top-left of the wide page
+    /// (-133,0 at 16:9 inside the centred 800x600 root). Returns false when the caller should
+    /// draw the original 1:1 page instead (4:3, missing/wrong-sized texture, invalid knots).
+    /// </summary>
+    public static bool DrawOriginalWideSlices(CanvasItem canvas, Texture2D? original, Vector2 origin,
+        float[]? knots)
+    {
+        if (canvas == null || original == null || knots == null || knots.Length < 4 ||
+            original.GetWidth() != 800 || original.GetHeight() != 600)
+            return false;
+        for (var i = 0; i + 3 < knots.Length; i += 2)
         {
-            var image = original.GetImage();
-            if (image == null || image.IsEmpty())
-                return null;
-            if (image.IsCompressed())
-                image.Decompress();
-            // Very small downsample + smooth upsample = soft colour wash of the original art.
-            // Keeps the wings quiet (no recognisable duplicated buttons/cards), only the page's
-            // own warm/cool colours continue behind its original centered frame.
-            image.Resize(40, 30, Image.Interpolation.Bilinear);
-            image.Resize(width, height, Image.Interpolation.Cubic);
-            return ImageTexture.CreateFromImage(image);
+            var sx0 = knots[i]; var dx0 = knots[i + 1];
+            var sx1 = knots[i + 2]; var dx1 = knots[i + 3];
+            if (sx1 <= sx0 || dx1 <= dx0 || sx0 < 0f || sx1 > 800f)
+                return false;
         }
-        catch (Exception exception)
+        if (Mathf.Abs(knots[^2] - 800f) > 0.01f || Mathf.Abs(knots[^1] - WideWidth) > 0.01f)
+            return false;
+        // Verification invariant: the original page centre (x=400) must land on the wide
+        // centre (533), the same mapping the centred content root + MoreSettings use.
+        if (Mathf.Abs(MapWideSliceX(knots, 400f) - 533f) > 0.01f)
+            return false;
+        for (var i = 0; i + 3 < knots.Length; i += 2)
         {
-            GD.Print($"WIDESCREEN ambient fallback: {exception.Message}");
-            return null;
+            var sx0 = knots[i]; var dx0 = knots[i + 1];
+            var sx1 = knots[i + 2]; var dx1 = knots[i + 3];
+            canvas.DrawTextureRectRegion(original,
+                new Rect2(origin.X + dx0, origin.Y, dx1 - dx0, WideHeight),
+                new Rect2(sx0, 0f, sx1 - sx0, 600f), Colors.White);
         }
+        return true;
     }
+
+    /// <summary>Source X -> destination X for a flat knot list (linear inside each band).</summary>
+    public static float MapWideSliceX(float[] knots, float sourceX)
+    {
+        if (knots == null || knots.Length < 4)
+            return sourceX;
+        for (var i = 0; i + 3 < knots.Length; i += 2)
+        {
+            var sx0 = knots[i]; var dx0 = knots[i + 1];
+            var sx1 = knots[i + 2]; var dx1 = knots[i + 3];
+            if (sourceX <= sx1 || i + 5 >= knots.Length)
+            {
+                if (sx1 <= sx0)
+                    return dx0;
+                return dx0 + (sourceX - sx0) * (dx1 - dx0) / (sx1 - sx0);
+            }
+        }
+        return sourceX;
+    }
+
+    /// <summary>r107 Almanac 16:9: original Almanac_IndexBack / PlantBack / ZombieBack stretched
+    /// horizontally to 1066x600 by its content-aligned paper-band slices. No ambient/blur.</summary>
+    public static bool DrawOriginalAlmanacWide(CanvasItem canvas, AlmanacPage page, Texture2D? original,
+        Vector2 origin) => DrawOriginalWideSlices(canvas, original, origin, AlmanacWideSlicesFor(page));
+
+    /// <summary>r107 AwardScreen 16:9: original AwardScreen_Back.jpg widened to 1066x600 by its
+    /// own paper-band slices. Title bar / card / text / packet / button stay centred.</summary>
+    public static bool DrawOriginalAwardWide(CanvasItem canvas, Texture2D? original, Vector2 origin) =>
+        DrawOriginalWideSlices(canvas, original, origin, AwardWideSlices);
 
     /// <summary>Status summary for probes/logs (never includes secrets or mutates anything).</summary>
     public static string Describe()

@@ -15,15 +15,13 @@ namespace PVZGodotZP.Level;
 ///   left group  (seed bank, sun counter, cards, shovel, coin bank, tooltips) -> shifted by -O
 ///   right group (Menu stone button, flag meter, Level label, GameOver Main Menu) -> +O
 ///   center      (all dialogs / pause / options / almanac / award page / chooser modal) -> unchanged
-/// Camera and the ZombiesWon board shift are clamped to the original 1400px texture coverage
-/// (window-bounded camera) so the extra visible columns are always real pixels, never a fill.
+/// r107: the 16:9 camera is the original keyframe track with its X values remapped into the
+/// 1400px texture coverage (same times/easing; see WidescreenMotion), and the ZombiesWon board
+/// shift is scaled by the covered fraction — no value-clamp plateaus or hard starts. The extra
+/// visible columns are always real pixels, never a fill.
 /// </summary>
 public partial class LevelScene
 {
-    // Cached blurred ambient cover for the natively 800x600 AwardScreen_Back illustration.
-    private Texture2D? _awardWideBlur;
-    private Texture2D? _awardWideBlurSource;
-
     /// <summary>Logical horizontal offset O = max(0,(visibleX-800)/2): 0 at 4:3, 133.33 at 16:9.</summary>
     private float WsOffsetX => WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
 
@@ -37,11 +35,20 @@ public partial class LevelScene
     private Rect2 WsSpan() => WidescreenLayout.VisibleSpanInContent(GetViewport().GetVisibleRect().Size);
 
     /// <summary>
-    /// The camera that actually draws the stage. In widescreen the original intro camera track
-    /// (-220..380) runs past the 1400x600 background at both ends; clamping it to the texture
-    /// coverage keeps the whole visible span filled with real background pixels. Actors, sod,
-    /// mowers and the background share this one value, so the scene never splits apart. Battle
-    /// camera 0 is inside the range (unchanged); at 4:3 (O=0) the original track already fits.
+    /// r107: the camera that actually draws the stage. In widescreen the original intro camera
+    /// track (standard: -220..380, 1500..3500 and 4500..6000 ms smoothstep) runs past the
+    /// 1400x600 background at both ends. r104 clamped the evaluated VALUE, which parked the
+    /// camera at the boundary through the ease-in/out head and tail and then jumped straight
+    /// to the ramp's mid speed (and stopped dead on the other side): the reported stiff
+    /// pre-battle preview pan.
+    ///
+    /// Now the keyframe X VALUES are remapped into the covered camera interval while the
+    /// keyframe times and easing stay untouched (WidescreenMotion.EvaluateCameraTrack): the
+    /// full smoothstep runs from standstill to standstill and the post-confirm pan to battle
+    /// camera 0 starts/ends with zero velocity as authored. In-range anchors stay exact
+    /// (battle 0; chooser-preview hold 380 -> 247 = 380-O at 1280x720). Actors, sod, mowers
+    /// and the background share this one value. At 4:3 (O=0) the original runtime camera is
+    /// returned untouched.
     /// </summary>
     private float StageCameraX
     {
@@ -57,16 +64,27 @@ public partial class LevelScene
             if (texture == null || texture.GetWidth() <= 0)
                 return camera;
             var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0f;
-            var origin = offsetX - camera;
-            var clamped = WidescreenLayout.ClampOriginToCover(origin, texture.GetWidth(), ReferenceWidth + 2f * half);
-            return offsetX - clamped;
+            var (minCamera, maxCamera) = WidescreenMotion.CoverCameraRange(offsetX, texture.GetWidth(), half);
+            var introCamera = _definition.Intro?.Camera;
+            if (_runtime != null && introCamera?.Keyframes is { Count: > 0 } keyframes &&
+                (_runtime.Phase == LevelPhase.Intro || _runtime.ChooserEnabled))
+            {
+                // Same tick condition runtime.CameraX uses (_cameraTrack.Evaluate(EffectiveCutsceneTick)).
+                return WidescreenMotion.EvaluateCameraTrack(keyframes, introCamera.Easing,
+                    _runtime.EffectiveCutsceneTick, minCamera, maxCamera);
+            }
+            // Battle / LawnLay without chooser control: raw camera is the settled battle value.
+            return Mathf.Clamp(camera, minCamera, maxCamera);
         }
     }
 
     /// <summary>
-    /// r104: CutScene::UpdateZombiesWon shifts the board 0..220 px right. In widescreen the
-    /// 1400x600 backdrop would run out on the left before the shift ends, so clamp the effective
-    /// drawing shift to the texture coverage. The runtime's BoardShiftX stays untouched.
+    /// r107: CutScene::UpdateZombiesWon shifts the board 0..220 px right with an eased curve.
+    /// At 16:9 the 1400x600 backdrop runs out on the left before raw shift 220. r104 clamped the
+    /// evaluated shift to the bound (87 at battle camera 0 / 1280x720), so the eased move stopped dead
+    /// at the limit. WidescreenMotion.RemapShiftToCover scales the raw shift curve by the
+    /// covered fraction (same 87 end position at 1280x720) so the authored eased timing keeps its
+    /// zero-velocity end. Runtime BoardShiftX stays untouched; 4:3 unchanged.
     /// </summary>
     private float StageShiftFor(float shift)
     {
@@ -80,8 +98,11 @@ public partial class LevelScene
             return shift;
         var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0f;
         var baseOrigin = offsetX - StageCameraX;
-        var target = WidescreenLayout.ClampOriginToCover(baseOrigin + shift, texture.GetWidth(), ReferenceWidth + 2f * half);
-        return target - baseOrigin;
+        var fullShift = _runtime?.HouseEntryBoardShiftMax ?? 0f;
+        if (fullShift <= 0.0001f)
+            return shift;
+        var (low, high) = WidescreenMotion.CoverOriginRange(texture.GetWidth(), half);
+        return WidescreenMotion.RemapShiftToCover(shift, fullShift, baseOrigin, low, high);
     }
 
     /// <summary>
@@ -110,29 +131,19 @@ public partial class LevelScene
     }
 
     /// <summary>
-    /// r104: AwardScreen_Back is natively 800x600. In widescreen the centered original page stays
-    /// pixel-identical; outside it uses a soft blurred ambient fill of that SAME original art (no
-    /// new UI, no gradient). Falls back to edge-column continuation if the blur cannot be built.
+    /// r107: AwardScreen_Back is natively 800x600. In 16:9 (setting ON + real 1066x600 viewport)
+    /// the SAME original bitmap is widened to 1066x600 by content-aligned horizontal slices
+    /// (WidescreenArt.AwardWideSlices: the outer frame stays 1:1 at both real screen edges, the
+    /// paper margins stretch, the title bar / card column / text column stay centred 1:1 behind
+    /// the original 800x600 content coordinates). No wide-patch bitmap, no blur/soft fill.
+    /// Returns false at 4:3 or when the slices cannot be drawn (caller then draws the original
+    /// 800x600 page 1:1 at content-local (0,0), exactly as before).
     /// </summary>
-    private void DrawAwardWideBackdrop(CanvasItem canvas, Texture2D back)
+    private bool DrawAwardWideBackdrop(CanvasItem canvas, Texture2D back)
     {
-        var half = WsOffsetX;
-        if (half <= 0.01f)
-            return;
-        if (!ReferenceEquals(_awardWideBlurSource, back))
-        {
-            _awardWideBlurSource = back;
-            _awardWideBlur = WidescreenBackdrop.MakeBlurredCover(back);
-        }
-        if (_awardWideBlur != null)
-        {
-            canvas.DrawTextureRect(_awardWideBlur, WsSpan(), false, new Color(0.80f, 0.82f, 0.88f, 1f));
-            return;
-        }
-        canvas.DrawTextureRectRegion(back, new Rect2(-half, 0f, half, ReferenceHeight),
-            new Rect2(0f, 0f, 1f, ReferenceHeight), Colors.White);
-        canvas.DrawTextureRectRegion(back, new Rect2(ReferenceWidth, 0f, half, ReferenceHeight),
-            new Rect2(Mathf.Max(0, back.GetWidth() - 1), 0f, 1f, ReferenceHeight), Colors.White);
+        if (WsOffsetX <= 0.01f || !WidescreenArt.IsActive(this))
+            return false;
+        return WidescreenArt.DrawOriginalAwardWide(canvas, back, new Vector2(-WsOffsetX, 0f));
     }
 
     /// <summary>

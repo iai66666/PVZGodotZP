@@ -177,6 +177,11 @@ public partial class LevelScene : Control
     // row gravestone layer (row*10-1) and row plants (row*10). DrawCrater uses crater.png or,
     // while counter<9000, crater_fading.png; night boards select cel column 1 (GOTY 241-313).
     private readonly List<LevelDrawLayer> _craterLayers = new();
+    // r107: draw the crater art on whole native texels (Nearest) so the source's transparent
+    // border colours cannot be bilinearly sampled into a light fringe at scaled window sizes.
+    // The sprite is slightly inset and lifted from the raw cel centre per user visual feedback.
+    private const float CraterVisualScale = 0.94f;
+    private const float CraterVisualLiftY = 4f;
     // Board::DrawHouseDoorTop: MakeRenderOrder(GRAVE_STONE=301000,row 3,offset 2)=331002.
     // EntityRoot z=5; this layer is its child at local z=29 -> effective 34: above the
     // row-2 walk-in zombie (5+21=26) and below row-3 actors (5+30=35). The bottom
@@ -512,9 +517,11 @@ public partial class LevelScene : Control
         _mowerShadowLayer.DrawAction = DrawMowerShadows;
         AddChild(_mowerShadowLayer);
 
-        // Source CursorPreview::Draw runs at the object's default render order (below
-        // plants/zombies): between the ground layers (z1) and the mower/entity layers.
-        _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = 3 };
+        // r107: CursorPreview is a GameObject with the default RENDER_LAYER_TOP order, i.e.
+        // above graves/plants/zombies and below the HUD. The old root z3 put every planting
+        // ghost under every EntityRoot row. The top-of-board z is chosen in
+        // UpdatePlantCursorPreview because a 6-row pool board reaches a higher effective row z.
+        _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = PlantPreviewTopZ };
         AddChild(_plantPreviewLayer);
 
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
@@ -552,6 +559,10 @@ public partial class LevelScene : Control
                 Name = $"CraterLayer_{row}",
                 MouseFilter = MouseFilterEnum.Ignore,
                 ZIndex = row * 10 - 2,
+                // r107: crater.png/crater_fading.png retain RGB in low-alpha edge texels.
+                // Linear sampling there produced the reported pale fringe at 1280x720; the
+                // original 800px software blit and our r87 grave layers use whole texels.
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 DrawAction = canvas => DrawCraters(canvas, craterRow),
             };
             _entityLayer.AddChild(craterLayer);
@@ -1319,6 +1330,11 @@ public partial class LevelScene : Control
     /// advances _ground per reanim frame: (_ground[after]-_ground[before]) * 0.01 * mAnimRate
     /// per 100Hz Step, while anim frames advance by mAnimRate/100. WalkIntoHouse forces
     /// mPosY=290 (our origin y=250) and zombie layer row 2 (z=21).
+    /// r107: the pre-1500 hide is only invisible in the original 800x600 window because
+    /// board-relative x is then &lt;= -100. In an expanded (16:9) viewport the visible span
+    /// starts at content x=-133, so the same zombie is still on screen when the cutscene
+    /// starts. Keep that real actor visible from t=0 there; at ms&gt;1500 both modes take the
+    /// original WalkIntoHouse path. At 4:3 every line stays behaviourally equal.
     /// </summary>
     private void UpdateHouseEntryZombie()
     {
@@ -1366,9 +1382,13 @@ public partial class LevelScene : Control
         // frame/cursor from t=0; moveTicks (= animTicks-150) accumulates _ground X only.
         var animTicks = Math.Max(0, ms / 10);
         var moveTicks = Math.Max(0, animTicks - 150); // first displacement tick at 1510ms
-        actor.Visible = ms > 1500;
-        state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
-        state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
+        // r107: 16:9 keeps the r7 winner visible from cutscene t=0 (the normal actor was just
+        // reparented, not removed/replaced). Before 1500ms the original walk-in does not move
+        // the board; leave its current row/Y/Z untouched so the handoff has no visual jump.
+        // Once the original ShowZombieWalking threshold is reached, use the unchanged path.
+        var wideImmediate = WsOffsetX > 0.01f;
+        var beforeWalkWindow = ms <= 1500;
+        actor.Visible = ms > 1500 || wideImmediate;
         (float X, int Frame, float Cursor) gait = state.ActiveWalk is { } walk
             ? AdvanceHouseEntryGait(walk, _houseEntryWalkAnimation, _houseEntryWalkStartFrame,
                 _houseEntryWalkStartCursor, _houseEntryWalkStartX, _houseEntryWalkRate, animTicks, moveTicks)
@@ -1378,6 +1398,16 @@ public partial class LevelScene : Control
         state.WalkFrame = gait.Frame;
         state.WalkFrameCursor = gait.Cursor;
         state.WalkDeltaX = 0f;
+        if (wideImmediate && beforeWalkWindow)
+        {
+            // Expanded-only t=0..1500ms: continue the actor at its original row/y/z. The
+            // hidden-window gait clock still advances exactly as in the original cutscene.
+            actor.SyncVisualFrame();
+            actor.Position = new Vector2(x - HouseEntryClipLeftX, state.Y);
+            return;
+        }
+        state.Row = 2;       // WalkIntoHouse: forced zombie layer row 2
+        state.Y = 250f;      // PZP mPosY=290; our actor origin is 40px above the feet
         // Reparented under the clip Control at board x=-123: actor-local x = world x + 123.
         var localPosition = new Vector2(x - HouseEntryClipLeftX, 250f);
         if (!actor.Visible)
@@ -1610,7 +1640,14 @@ public partial class LevelScene : Control
         }
 
         // Reanimation::mShakeOverride: 7000–8000 ms; deterministic shake (same at 30/60 fps).
-        var position = new Vector2(-220f, 0f);
+        // r107: the green ZOMBIES ATE YOUR BRAINS! reanim is an 800-wide screen-space art
+        // (its art centre is at local x~404.9, designed to sit on the 4:3 screen centre).
+        // In 4:3 the board-shift layer is +220 and the old fixed -220 cancelled it exactly.
+        // In 16:9 the visual board shift is clamped by StageShiftFor (220 -> 87), so keeping
+        // the fixed -220 pushed the art to content-local -133 = screen x 0: the text was
+        // off-centre to the left by the whole side band. Anchor it so layer+reanim = 0 in
+        // every layout (4:3 -220 stays exactly the original value; 16:9 uses -87).
+        var position = new Vector2(-_zombiesWonLayer.Position.X, 0f);
         if (_runtime.HouseEntryShakeActive)
             position += new Vector2(Mathf.Sin(_runtime.Tick * 1.9f), Mathf.Sin(_runtime.Tick * 2.7f)) * 1.5f;
         _zombiesWonReanim.Position = position;
@@ -1982,7 +2019,11 @@ public partial class LevelScene : Control
         }
 
         var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
-        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        // r107: the cursor/preview may draw over the whole real visible span (content-local
+        // (-133,0,1066,600) at 16:9). The old 0..800 x 0..600 test hid the held-plant ghost
+        // (and the shovel/hammer cursors) in the wide side bands. At 4:3 WsSpan() is exactly
+        // the original (0,0,800,600) rectangle, so nothing changes there.
+        if (!WsSpan().HasPoint(mouse))
         {
             _plantCursorGhost.Visible = false;
             _plantGridPreview.Visible = false;
@@ -2017,6 +2058,9 @@ public partial class LevelScene : Control
             // 32,32 minus the 20 px cache padding = +12,+12 at scale .8) matches ActorSprite.
             var cell = new Vector2(BoardGeometry.GridToPixelX(gridX),
                 BoardGeometry.GridToPixelY(gridX, gridY, _plan.Terrain) + plantHeightOffset);
+            // r107: draw the translucent grid ghost in the top board band of its current row
+            // (above that row's grave; row 5 needs the higher band above all pool actors).
+            _plantPreviewLayer.ZIndex = PlantPreviewZForRow(gridY);
             _plantGridPreview.SetPosePosition(cell);
             _plantGridPreview.Visible = true;
         }
@@ -2078,7 +2122,11 @@ public partial class LevelScene : Control
             return;
         }
         var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
-        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        // r107: the cursor/preview may draw over the whole real visible span (content-local
+        // (-133,0,1066,600) at 16:9). The old 0..800 x 0..600 test hid the held-plant ghost
+        // (and the shovel/hammer cursors) in the wide side bands. At 4:3 WsSpan() is exactly
+        // the original (0,0,800,600) rectangle, so nothing changes there.
+        if (!WsSpan().HasPoint(mouse))
         {
             _shovelCursorSprite.Visible = false;
             ApplyShovelHoverTarget(0);
@@ -2140,7 +2188,11 @@ public partial class LevelScene : Control
             return;
         }
         var mouse = forcedMouse ?? _demoPointer ?? GetLocalMousePosition();
-        if (mouse.X < 0f || mouse.X >= ReferenceWidth || mouse.Y < 0f || mouse.Y >= ReferenceHeight)
+        // r107: the cursor/preview may draw over the whole real visible span (content-local
+        // (-133,0,1066,600) at 16:9). The old 0..800 x 0..600 test hid the held-plant ghost
+        // (and the shovel/hammer cursors) in the wide side bands. At 4:3 WsSpan() is exactly
+        // the original (0,0,800,600) rectangle, so nothing changes there.
+        if (!WsSpan().HasPoint(mouse))
         {
             _hammerCursor.Visible = false;
             return;
@@ -2679,7 +2731,9 @@ public partial class LevelScene : Control
         _coinAwardGlowTexture ??= LoadReanimFileTexture(library, "AwardPickupGlow.png");
         // Loaded straight from disk like the reanim textures: local-only coinbank.png has no
         // committed .import sidecar (assets_local is git-ignored).
-        _coinBankTexture ??= LoadAbsoluteTexture(Path.Combine(_assets.AssetRoot, "images", "coinbank.png"));
+        // r107: images/coinbank.png follows the HD setting too (same relative key as the mirror).
+        _coinBankTexture ??= LoadAbsoluteTexture(HdTexturePack.Resolve("images/coinbank.png")
+                                                ?? Path.Combine(_assets.AssetRoot, "images", "coinbank.png"));
     }
 
     private static Texture2D? LoadAbsoluteTexture(string path)
@@ -3466,12 +3520,26 @@ public partial class LevelScene : Control
         { 0, -2, 4, -3, -5 },
     };
 
+    // r107: CursorPreview is RENDER_LAYER_TOP in the source (above the row layers, below
+    // the HUD). This project's HUD is root z50 and its top normal row actors top out at 46
+    // (mowers 47); z49 sits above the entire normal board and below HUD/tooltip/dialog.
+    // A 6-row pool/fog board reaches effective z58 for row-5 actors/mowers, so that row
+    // uses the next free top band (tooltip is 58 but is added later and still draws above).
+    private const int PlantPreviewTopZ = 49;
+    private const int PlantPreviewTopRowZ = 58;
+    private static int PlantPreviewZForRow(int gridY) => gridY >= 5 ? PlantPreviewTopRowZ : PlantPreviewTopZ;
+
     /// <summary>
     /// Original GridItem::DrawGraveStone (GOTY GridItem.cpp L158-200), per-row draw layer.
     /// <summary>
     /// r54 GridItem::DrawCrater (GOTY GridItem.cpp 241-313): night board -> cel column 1;
     /// counter<9000 uses crater_fading.png; counter<25 linearly fades alpha 255->0;
     /// draw at (GridToPixelX(gridX)-8, GridToPixelY(gridX,row)+40), cel 90x61 (180x61 two columns).
+    /// r107: keep that source anchor as the layout basis, then inset the whole cel by 6%
+    /// (scale .94 around its centre) and lift its centre 4 logical px. User request supersedes
+    /// the raw cel geometry here; the original screenshot art is itself a 5x view of this cel.
+    /// Nearest sampling on the row layers removes the pale fringe caused by linear filtering
+    /// of transparent border RGB at non-integer (16:9 physical) scales.
     /// </summary>
     private void DrawCraters(CanvasItem canvas, int row)
     {
@@ -3491,10 +3559,14 @@ public partial class LevelScene : Control
             var celHeight = texture.GetHeight();
             var x = BoardGeometry.GridToPixelX(crater.Column) - 8f;
             var y = BoardGeometry.GridToPixelY(crater.Column, crater.Row, _plan.Terrain) + 40f;
+            var drawWidth = celWidth * CraterVisualScale;
+            var drawHeight = celHeight * CraterVisualScale;
+            x += (celWidth - drawWidth) * 0.5f;
+            y += (celHeight - drawHeight) * 0.5f - CraterVisualLiftY;
             var color = Colors.White;
             if (crater.Counter < 25)
                 color = new Color(1f, 1f, 1f, Mathf.Clamp(crater.Counter / 25f, 0f, 1f));
-            canvas.DrawTextureRectRegion(texture, new Rect2(x, y, celWidth, celHeight),
+            canvas.DrawTextureRectRegion(texture, new Rect2(x, y, drawWidth, drawHeight),
                 new Rect2(celCol * celWidth, 0f, celWidth, celHeight), color);
         }
     }
@@ -4582,6 +4654,10 @@ public partial class LevelScene : Control
         }
         if (PauseMoreSettingsRect.HasPoint(position))
         {
+            // r107 audio: same original stone-button click as Restart Level / Main Menu
+            // (buttonclick.ogg, -6 dB) once on release; the MoreSettings page itself is silent
+            // on open, plays one click for its Toggle and one for Back/Esc (ClosePage).
+            _audio.PlaySfx("buttonclick.ogg", -6f);
             OpenPauseMoreSettingsPage();
             return;
         }
@@ -6246,11 +6322,12 @@ public partial class LevelScene : Control
         var back = _assets.Texture("AwardScreen_Back.jpg");
         if (back != null)
         {
-            // r106: original 800x600 AwardScreen_Back.jpg again (the wide-patch award bitmap is
-            // gone). r104's soft extension covers the rest of the visible span outside the
-            // unchanged centered 800 page; title/seed packets/buttons keep their original coords.
-            DrawAwardWideBackdrop(canvas, back);
-            canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
+            // r107: the original 800x600 AwardScreen_Back.jpg is widened to the real 16:9
+            // visible span by its content-aligned horizontal slices (no wide-patch bitmap, no
+            // blur sides). Title/seed packet/text/buttons keep their original 800x600 coords at
+            // the centre of the screen. 4:3 (or unavailable slices) draws the original 1:1.
+            if (!DrawAwardWideBackdrop(canvas, back))
+                canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
         }
         else
             canvas.DrawRect(WsSpan(), new Color(0.62f, 0.42f, 0.25f));

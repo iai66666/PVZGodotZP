@@ -24,10 +24,16 @@ public sealed class MenuAssets
     private readonly Dictionary<string, Texture2D?> _textures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuFont?> _fonts = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _warned = new(StringComparer.OrdinalIgnoreCase);
+    // r107: snapshot of MenuSettings.HdTextures at construction. Every Texture()/TextureAbsolute()
+    // call of THIS instance resolves the HD mirror first (exact original relative path), then the
+    // original startup_slice file. A live level keeps its snapshot; a newly entered screen gets
+    // the new setting. See HdTexturePack for the full priority list.
+    private readonly bool _hdTextures;
 
     public MenuAssets(string? explicitRoot = null)
     {
         RootPath = ResolveRoot(explicitRoot);
+        _hdTextures = HdTexturePack.Active;
         AudioDirector.Instance?.RegisterAssetRoot(RootPath);
         if (!Directory.Exists(RootPath))
         {
@@ -41,6 +47,8 @@ public sealed class MenuAssets
     public string RootPath { get; }
     public List<string> Warnings { get; } = new();
     public int LoadedTextureCount => _textures.Count;
+    /// <summary>r107: whether this asset layer resolves HD mirror files (captured when constructed).</summary>
+    public bool HdTexturesEnabled => _hdTextures;
 
     /// <summary>Loads a PNG/JPG straight from disk (no Godot import step required).</summary>
     public Texture2D? Texture(string fileName)
@@ -50,6 +58,11 @@ public sealed class MenuAssets
         var normalized = fileName.Replace('\\', '/').TrimStart('/');
         if (_textures.TryGetValue(normalized, out var cached))
             return cached;
+        // r107: TextureAbsolute applies the HD mirror for paths inside RootPath (except the
+        // locale/fonts/... exclusions in HdTexturePack), e.g. images/background1.jpg ->
+        // <hd_texture_pack>/files/images/background1.jpg.png (manifest files{key}.mirror).
+        // Wide-16:9 art never passes through here (WidescreenArt owns its three files and
+        // overrides the selector symbols afterwards).
         var texture = TextureAbsolute(Path.Combine(RootPath, normalized.Replace('/', Path.DirectorySeparatorChar)));
         _textures[normalized] = texture;
         return texture;
@@ -57,24 +70,30 @@ public sealed class MenuAssets
 
     public Texture2D? TextureAbsolute(string fullPath)
     {
-        if (!File.Exists(fullPath))
+        if (string.IsNullOrWhiteSpace(fullPath))
+            return null;
+        // r107: exact-original-relative-path lookup in the local HD mirror. Paths outside
+        // RootPath and excluded prefixes (locale/**, fonts/**, previews/**, ...) never map.
+        var hdPath = HdTexturePack.ResolveUnderIfEnabled(_hdTextures, RootPath, fullPath);
+        var loadPath = hdPath ?? fullPath;
+        if (!File.Exists(loadPath))
         {
-            Warn($"missing texture: {fullPath}");
+            Warn($"missing texture: {loadPath}");
             return null;
         }
         try
         {
-            var image = Godot.Image.LoadFromFile(fullPath);
+            var image = Godot.Image.LoadFromFile(loadPath);
             if (image == null || image.IsEmpty())
             {
-                Warn($"empty image: {fullPath}");
+                Warn($"empty image: {loadPath}");
                 return null;
             }
             return ImageTexture.CreateFromImage(image);
         }
         catch (Exception exception)
         {
-            Warn($"image load failed: {fullPath}: {exception.Message}");
+            Warn($"image load failed: {loadPath}: {exception.Message}");
             return null;
         }
     }

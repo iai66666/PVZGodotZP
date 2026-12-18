@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Presentation.Actors;
 
@@ -79,12 +80,15 @@ public partial class ActorShadow : Node2D
         }
 
         var assetRoot = Path.GetFullPath(Path.Combine(reanimRoot, ".."));
-        var candidates = new[]
-        {
-            Path.Combine(assetRoot, relative.Replace('/', Path.DirectorySeparatorChar)),
-            Path.Combine(reanimRoot, relative.Replace('/', Path.DirectorySeparatorChar)),
-            Path.GetFullPath(texture),
-        };
+        // r107: HD mirror candidate keyed by the original asset-root-relative path
+        // (images/plantshadow.png etc.). Off/missing -> exactly the original candidates.
+        var hdPath = HdTexturePack.Resolve(relative);
+        var candidates = new List<string>(4);
+        if (hdPath != null)
+            candidates.Add(hdPath);
+        candidates.Add(Path.Combine(assetRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+        candidates.Add(Path.Combine(reanimRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+        candidates.Add(Path.GetFullPath(texture));
 
         foreach (var path in candidates)
         {

@@ -655,7 +655,7 @@ public partial class LevelScene
     {
         if (!_daveUpsellDrag.IsDragging)
             return;
-        if (_daveUpsellDrag.Move(pointer, DaveUpsellDialogRect, new Vector2(ReferenceWidth, ReferenceHeight)))
+        if (_daveUpsellDrag.Move(pointer, DaveUpsellDialogRect, WsSpan()))
             _overlayLayer?.QueueRedraw();
     }
 

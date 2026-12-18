@@ -307,8 +307,9 @@ public partial class R102WidescreenProbe
             menu.IsMoreSettingsOpen() && page != null && GodotObject.IsInstanceValid(page) &&
             Raw(menu, "_options") == null, $"open={menu.IsMoreSettingsOpen()}");
         if (page == null) return;
-        Check("more r106: page is data-driven with exactly one migrated row id=widescreen16x9",
-            page.SettingRowCount == 1 && page.FirstSettingRowId == "widescreen16x9");
+        Check("more r106/r107: page is data-driven with rows widescreen16x9 then hdTextures",
+            page.SettingRowCount == 2 && page.FirstSettingRowId == "widescreen16x9" &&
+            page.LastSettingRowId == "hdTextures");
         Check("more r106 4:3: page draws original 800 Challenge_Background.jpg at 1:1 (not a wide-patch image)",
             page.BackgroundKind == "original_800" &&
             Raw(page, "_originalChallenge") is Texture2D origBg && origBg.GetSize() == new Vector2(800f, 600f) &&
@@ -698,9 +699,13 @@ public partial class R102WidescreenProbe
         await Frames(2);
         var rawMid = RawCamera();
         var camMid = (float)(Prop(level, "StageCameraX") ?? float.NaN);
-        Check("cam r106: mid pan inside coverage -> StageCameraX equals runtime CameraX",
-            MathF.Abs(rawMid - camMid) < 0.05f && camMid > (-220f + halfW) - 0.2f && camMid < (800f + halfW - 380f) + 0.2f,
-            $"raw={rawMid} stageCam={camMid}");
+        // r107: the 16:9 display camera is no longer Mathf.Clamp(raw); it evaluates the same
+        // keyframe times/easing with the keyframe X values remapped into [-220+half, 380-half].
+        var expectedMidRemap = (-220f + halfW) + (600f - 2f * halfW) * ((rawMid + 220f) / 600f);
+        Check("cam r107: mid pan is the keyframe-X remap (same smoothing over covered range), not the raw value clamp",
+            MathF.Abs(camMid - expectedMidRemap) < 0.08f && MathF.Abs(rawMid - camMid) > 0.3f &&
+            camMid > (-220f + halfW) - 0.2f && camMid < (800f + halfW - 380f) + 0.2f,
+            $"raw={rawMid} stageCam={camMid} remapExpected={expectedMidRemap}");
         Call(rt, "SeekTo", 3500);
         await Frames(3);
         var raw3500 = RawCamera();
@@ -717,13 +722,15 @@ public partial class R102WidescreenProbe
         await Shot("cam_intro_right_clamped_v106");
         var shiftRight = (float)(Call(level, "StageShiftFor", 220f) ?? float.NaN);
         var originAfterShift = -220f - cam3500 + shiftRight;
-        Check("cam r106: board shift clamp keeps the stage within the 1400px art at the right-clamped camera",
-            shiftRight >= -0.01f && shiftRight <= 220.01f &&
+        // r107: at the remapped right-end camera (247) the background starts at the texture's
+        // right-edge limit, so the full raw 0..220 board shift fits without a value clamp.
+        Check("cam r107: board shift at the remapped right-end camera fits fully (220) and stays within the 1400px art",
+            MathF.Abs(shiftRight - 220f) < 0.05f &&
             originAfterShift >= (800f + halfW - 1400f) - 0.1f && originAfterShift <= -halfW + 0.1f,
             $"shift={shiftRight} originAfter={originAfterShift}");
     }
 
-    // ------------------------------------------------------------------ r106: centered original Almanac + original-derived ambient wings (in-level)
+    // ------------------------------------------------------------------ r107: original Almanac widened by content-aligned horizontal slices (in-level)
     private async Task RunAlmanacWideAsync()
     {
         var level = GD.Load<PackedScene>("res://src/Scenes/LevelScene.tscn")?.Instantiate<LevelScene>()
@@ -736,72 +743,91 @@ public partial class R102WidescreenProbe
             var ph = Prop(Raw(level, "_runtime"), "Phase")?.ToString();
             return ph == "Battle" || ph == "Chooser";
         }, 6000);
-        Check("almanac r106: 1-1 reaches gameplay (Battle, or unlocked-profile Chooser)", reached,
+        Check("almanac r107: 1-1 reaches gameplay (Battle, or unlocked-profile Chooser)", reached,
             $"phase={Prop(Raw(level, "_runtime"), "Phase")}");
         await Frames(8);
-        var opened = (bool)(Call(level, "OpenInLevelAlmanac", "r106-probe", null, -1) ?? false);
-        Check("almanac r106: opens in-level for the unlocked profile fixture", opened,
+        var opened = (bool)(Call(level, "OpenInLevelAlmanac", "r107-probe", null, -1) ?? false);
+        Check("almanac r107: opens in-level for the unlocked profile fixture", opened,
             $"inLevelAlmanacOpen={Raw(level, "_inLevelAlmanacOpen")} protocolLevel={UserProfileStore.LoadOrCreate().Level}");
         await Frames(10);
         var launcher = Raw(level, "_almanacLauncher");
         var overlay = Prop(launcher, "Overlay") as AlmanacOverlay;
-        Check("almanac r106: overlay alive; content root still 800x600@(133,0); board frozen",
+        Check("almanac r107: overlay alive; content root still 800x600@(133,0); board frozen",
             overlay != null && (bool)(Raw(level, "_inLevelAlmanacOpen") ?? false) && Near(level.Position, new Vector2(133f, 0f)),
             $"open={Raw(level, "_inLevelAlmanacOpen")} pos={level.Position} overlay={overlay != null}");
         if (overlay == null) return;
-        var ambientLayer = Raw(overlay, "_layerAmbient") as AlmanacDrawLayer;
+        var wideLayer = Raw(overlay, "_layerWideBack") as AlmanacDrawLayer;
         var backLayer = Raw(overlay, "_layerBack") as AlmanacDrawLayer;
         var orig = Call(overlay, "CurrentOriginalBackground") as Texture2D;
-        var cache = Raw(overlay, "_ambientCache") as IDictionary;
-        Check("almanac r106 Index: original 800x600 Almanac_IndexBack is the page bitmap; no wide-patch almanac file is loaded",
+        Check("almanac r107 Index: original 800x600 Almanac_IndexBack is the page bitmap; no wide-patch almanac file / blur API",
             overlay.Page == AlmanacPage.Index && orig != null && orig.GetSize() == new Vector2(800f, 600f) &&
             WidescreenArt.Describe().Contains("loaded=0", StringComparison.Ordinal) &&
-            typeof(WidescreenArt).GetMethod("AlmanacBackground", F) == null,
+            typeof(WidescreenArt).GetMethod("AlmanacBackground", F) == null &&
+            typeof(WidescreenArt).GetMethod("SoftAmbientFromOriginal", F) == null &&
+            Raw(overlay, "_layerAmbient") == null && Raw(overlay, "_ambientCache") == null,
             $"orig={orig?.GetSize()} {WidescreenArt.Describe()}");
-        Check("almanac r106 Index: original 800 back layer stays visible at content-local 0,0 (never skipped/replaced)",
-            backLayer != null && backLayer.Visible && Near(backLayer.Position, Vector2.Zero) && Near(backLayer.Size, new Vector2(800f, 600f)),
-            $"backPos={backLayer?.Position} backSize={backLayer?.Size} visible={backLayer?.Visible}");
-        Check("almanac r106 Index: original-derived ambient wings visible behind at content (-133,0), 1066x600, below back",
-            ambientLayer != null && ambientLayer.Visible && (bool)(Prop(overlay, "IsAmbientBackdropActive") ?? false) &&
-            Near(ambientLayer.Position, new Vector2(-133f, 0f)) && Near(ambientLayer.Size, new Vector2(1066f, 600f)) &&
-            ambientLayer.GetIndex() < backLayer!.GetIndex() && cache != null && cache.Contains(AlmanacPage.Index) &&
-            cache[AlmanacPage.Index] is Texture2D ambIndex && ambIndex.GetSize() == new Vector2(1066f, 600f),
-            $"ambientPos={ambientLayer?.Position} size={ambientLayer?.Size} active={Prop(overlay, "IsAmbientBackdropActive")}");
-        Check("almanac r106: centered original overlay stays (0,0,800x600); grid/button/hit rects untouched",
+        Check("almanac r107 Index: widened original back layer visible at content (-133,0) 1066x600, below the unchanged 800x600 content layers",
+            wideLayer != null && wideLayer.Visible && (bool)(Prop(overlay, "IsWideBackdropActive") ?? false) &&
+            Near(wideLayer.Position, new Vector2(-133f, 0f)) && Near(wideLayer.Size, new Vector2(1066f, 600f)) &&
+            wideLayer.GetIndex() < backLayer!.GetIndex() && backLayer.Visible &&
+            Near(backLayer.Position, Vector2.Zero) && Near(backLayer.Size, new Vector2(800f, 600f)),
+            $"widePos={wideLayer?.Position} size={wideLayer?.Size} active={Prop(overlay, "IsWideBackdropActive")}");
+        Check("almanac r107 Index: horizontal slices are centre-preserving original-800 bands (400->533, structures keep their original column +133)",
+            WidescreenArt.AlmanacIndexWideSlices.Length == 12 &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 0f)) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 400f) - 533f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 800f) - 1066f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 23f) - 156f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 394f) - 527f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 410f) - 543f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 771f) - 904f) < 0.01f,
+            $"400->{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 400f)} 23->{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacIndexWideSlices, 23f)}");
+        Check("almanac r107: centred original content overlay stays (0,0,800x600); grid/button/hit rects untouched",
             Near(overlay.Position, Vector2.Zero) && Near(overlay.Size, new Vector2(800f, 600f)) &&
             AlmanacOverlay.PlantsButtonRect == new Rect2(130f, 345f, 156f, 42f) &&
             AlmanacOverlay.ZombiesButtonRect == new Rect2(487f, 345f, 210f, 48f) &&
             Near(overlay.SeedPosition(overlay.Catalog.GetPlant(overlay.VisibleSeeds[0])!), new Vector2(26f, 92f)));
-        await Shot("level_almanac_index_ambient_1280");
+        await Shot("level_almanac_index_wide_1280");
         var pausedBefore = (bool)(Raw(level, "_paused") ?? false);
         await ClickAsync(new Vector2(30f, 300f));
-        Check("almanac r106: side-band ambient click still ignored while open",
+        Check("almanac r107: side-band click still ignored while open",
             pausedBefore == (bool)(Raw(level, "_paused") ?? false) && (bool)(Raw(level, "_inLevelAlmanacOpen") ?? false));
 
         overlay.ShowPage(AlmanacPage.Plants);
         await Frames(10);
         var origPlants = Call(overlay, "CurrentOriginalBackground") as Texture2D;
-        Check("almanac r106 Plants: original 800x600 Almanac_PlantBack centered; ambient wings from that same original only",
-            overlay.Page == AlmanacPage.Plants && ambientLayer!.Visible && origPlants != null && origPlants.GetSize() == new Vector2(800f, 600f) &&
-            cache != null && cache.Contains(AlmanacPage.Plants) && cache[AlmanacPage.Plants] is Texture2D ambPlants &&
-            ambPlants.GetSize() == new Vector2(1066f, 600f) && backLayer != null && Near(backLayer.Position, Vector2.Zero) &&
-            WidescreenArt.Describe().Contains("loaded=0", StringComparison.Ordinal),
-            $"page={overlay.Page} orig={origPlants?.GetSize()}");
-        await Shot("level_almanac_plants_ambient_1280");
+        Check("almanac r107 Plants: original 800x600 Almanac_PlantBack; widened slices keep every seed-grid column on its original x+133",
+            overlay.Page == AlmanacPage.Plants && wideLayer!.Visible && origPlants != null && origPlants.GetSize() == new Vector2(800f, 600f) &&
+            backLayer != null && Near(backLayer.Position, Vector2.Zero) &&
+            WidescreenArt.Describe().Contains("loaded=0", StringComparison.Ordinal) &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 26f) - 159f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 390f) - 523f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 400f) - 533f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 459f) - 592f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 776f) - 909f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 784f) - 1050f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 800f) - 1066f) < 0.01f,
+            $"page={overlay.Page} orig={origPlants?.GetSize()} wideVis={wideLayer?.Visible} backPos={backLayer?.Position} loaded={WidescreenArt.Describe()} maps={WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 26f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 390f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 400f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 459f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 783f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacPlantWideSlices, 800f):F2}");
+        await Shot("level_almanac_plants_wide_1280");
 
         overlay.ShowPage(AlmanacPage.Zombies);
         await Frames(10);
         var origZombies = Call(overlay, "CurrentOriginalBackground") as Texture2D;
-        Check("almanac r106 Zombies: original 800x600 Almanac_ZombieBack centered; ambient wings from that same original only",
-            overlay.Page == AlmanacPage.Zombies && ambientLayer!.Visible && origZombies != null && origZombies.GetSize() == new Vector2(800f, 600f) &&
-            cache != null && cache.Contains(AlmanacPage.Zombies) && cache[AlmanacPage.Zombies] is Texture2D ambZombies &&
-            ambZombies.GetSize() == new Vector2(1066f, 600f) && backLayer != null && Near(backLayer.Position, Vector2.Zero) &&
-            WidescreenArt.Describe().Contains("loaded=0", StringComparison.Ordinal),
-            $"page={overlay.Page} orig={origZombies?.GetSize()}");
-        await Shot("level_almanac_zombies_ambient_1280");
+        Check("almanac r107 Zombies: original 800x600 Almanac_ZombieBack; widened slices keep the window grid / sketch on original x+133",
+            overlay.Page == AlmanacPage.Zombies && wideLayer!.Visible && origZombies != null && origZombies.GetSize() == new Vector2(800f, 600f) &&
+            backLayer != null && Near(backLayer.Position, Vector2.Zero) &&
+            WidescreenArt.Describe().Contains("loaded=0", StringComparison.Ordinal) &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 32f) - 165f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 36f) - 169f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 784f) - 1050f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 400f) - 533f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 484f) - 617f) < 0.01f &&
+            MathF.Abs(WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 800f) - 1066f) < 0.01f,
+            $"page={overlay.Page} orig={origZombies?.GetSize()} wideVis={wideLayer?.Visible} backPos={backLayer?.Position} maps={WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 22f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 400f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 484f):F2},{WidescreenArt.MapWideSliceX(WidescreenArt.AlmanacZombieWideSlices, 800f):F2}");
+        await Shot("level_almanac_zombies_wide_1280");
     }
 
-    // ------------------------------------------------------------------ r106: centered original Almanac from main menu
+    // ------------------------------------------------------------------ r107: original Almanac widened by content-aligned slices (main menu)
     private async Task RunAlmanacMenuAsync()
     {
         CheckWideArtWhitelist();
@@ -809,7 +835,7 @@ public partial class R102WidescreenProbe
                    ?? throw new Exception("MainMenu.tscn missing");
         AddChild(menu);
         var idle = await WaitUntil(() => Raw(menu, "_phase")?.ToString() == "Idle", 5000);
-        Check("almanacmenu r106: wide main menu idle and Almanac entry unlocked/visible",
+        Check("almanacmenu r107: wide main menu idle and Almanac entry unlocked/visible",
             idle && menu.SelectorArtIsWide && menu.AlmanacButton != null && menu.AlmanacButton.Visible,
             $"phase={Raw(menu, "_phase")} wide={menu.SelectorArtIsWide} almanac={menu.AlmanacButton != null}");
         await Frames(6);
@@ -818,34 +844,36 @@ public partial class R102WidescreenProbe
         await ClickAsync(menu.Position + button.Position + button.Size * 0.5f);
         await Frames(8);
         var overlay = menu.ActiveAlmanac;
-        Check("almanacmenu r106: real click opens the centered Almanac from the native wide main menu",
+        Check("almanacmenu r107: real click opens the centred Almanac from the native wide main menu",
             menu.IsAlmanacOverlayOpen() && overlay != null && Near(menu.Position, new Vector2(133f, 0f)),
             $"open={menu.IsAlmanacOverlayOpen()} pos={menu.Position}");
         if (overlay == null) return;
-        var ambientLayer = Raw(overlay, "_layerAmbient") as AlmanacDrawLayer;
+        var wideLayer = Raw(overlay, "_layerWideBack") as AlmanacDrawLayer;
         var backLayer = Raw(overlay, "_layerBack") as AlmanacDrawLayer;
         var orig = Call(overlay, "CurrentOriginalBackground") as Texture2D;
-        Check("almanacmenu r106 Index: original 800 background centered; original-derived ambient wings below at -133",
-            ambientLayer != null && ambientLayer.Visible && Near(ambientLayer.Position, new Vector2(-133f, 0f)) &&
-            backLayer != null && Near(backLayer.Position, Vector2.Zero) && ambientLayer.GetIndex() < backLayer.GetIndex() &&
+        Check("almanacmenu r107 Index: original 800 bitmap widened by content-aligned slices; no ambient/blur layer, no wide almanac file loaded",
+            wideLayer != null && wideLayer.Visible && Near(wideLayer.Position, new Vector2(-133f, 0f)) &&
+            Near(wideLayer.Size, new Vector2(1066f, 600f)) && wideLayer.GetIndex() < backLayer!.GetIndex() &&
+            backLayer != null && Near(backLayer.Position, Vector2.Zero) &&
             orig != null && orig.GetSize() == new Vector2(800f, 600f) &&
-            (bool)(Prop(overlay, "IsAmbientBackdropActive") ?? false) &&
+            (bool)(Prop(overlay, "IsWideBackdropActive") ?? false) &&
+            Raw(overlay, "_layerAmbient") == null && Raw(overlay, "_ambientCache") == null &&
             WidescreenArt.Describe().Contains("loaded=3", StringComparison.Ordinal) &&
             !WidescreenArt.Describe().Contains("almanac", StringComparison.OrdinalIgnoreCase),
             $"orig={orig?.GetSize()} {WidescreenArt.Describe()}");
-        await Shot("menu_almanac_index_ambient_1280");
+        await Shot("menu_almanac_index_wide_1280");
         overlay.ShowPage(AlmanacPage.Plants);
         await Frames(10);
-        await Shot("menu_almanac_plants_ambient_1280");
-        Check("almanacmenu r106 Plants: original 800x600 PlantBack centered with original-derived ambient wings",
-            ambientLayer != null && ambientLayer.Visible && overlay.Page == AlmanacPage.Plants &&
+        await Shot("menu_almanac_plants_wide_1280");
+        Check("almanacmenu r107 Plants: original PlantBack widened by its slices; content layer stays at (0,0) 800x600",
+            wideLayer != null && wideLayer.Visible && overlay.Page == AlmanacPage.Plants &&
             (Call(overlay, "CurrentOriginalBackground") as Texture2D)?.GetSize() == new Vector2(800f, 600f) &&
             Near(backLayer!.Position, Vector2.Zero));
         overlay.ShowPage(AlmanacPage.Zombies);
         await Frames(10);
-        await Shot("menu_almanac_zombies_ambient_1280");
-        Check("almanacmenu r106 Zombies: original 800x600 ZombieBack centered with original-derived ambient wings",
-            ambientLayer != null && ambientLayer.Visible && overlay.Page == AlmanacPage.Zombies &&
+        await Shot("menu_almanac_zombies_wide_1280");
+        Check("almanacmenu r107 Zombies: original ZombieBack widened by its slices; no wide almanac patch ever loaded",
+            wideLayer != null && wideLayer.Visible && overlay.Page == AlmanacPage.Zombies &&
             (Call(overlay, "CurrentOriginalBackground") as Texture2D)?.GetSize() == new Vector2(800f, 600f) &&
             Near(backLayer!.Position, Vector2.Zero) &&
             WidescreenArt.Describe().Contains("loaded=3", StringComparison.Ordinal));

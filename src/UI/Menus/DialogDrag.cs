@@ -65,10 +65,24 @@ public sealed class DialogDrag
     }
 
     /// <summary>
-    /// Dialog::MouseDrag. Returns true when Offset changed. The viewport is the logical
-    /// 800x600 dialog surface (canvas_items stretch), matching the original widget manager.
+    /// r107: the drag surface is the REAL visible span in the dialog's own (content-root)
+    /// coordinate space: at 4:3 that is the original (0,0,800,600); at 16:9 it is
+    /// (-133,0,1066,600) in content-local coords (1066x600 logical visible area). The 8 px
+    /// overhang is kept relative to this span so a dialog can reach the true screen edges.
     /// </summary>
-    public bool Move(Vector2 pointer, Rect2 dialogAtRest, Vector2 viewport)
+    public static Rect2 VisibleSpan(Control host) => WidescreenLayout.VisibleSpanInContent(host);
+
+    /// <summary>Dialog::MouseDrag. Returns true when Offset changed. Convenience overload: the
+    /// visible span rect in content-local coordinates (origin + size).</summary>
+    public bool Move(Vector2 pointer, Rect2 dialogAtRest, Rect2 visibleSpan) =>
+        Move(pointer, dialogAtRest, visibleSpan.Size, visibleSpan.Position);
+
+    /// <summary>
+    /// Dialog::MouseDrag. Returns true when Offset changed. 'viewport' is the visible surface
+    /// rectangle; 'viewportOrigin' is its content-local origin (zero at 4:3, -O in widescreen).
+    /// Defaulted so the original 3-argument (800x600) call shape stays valid.
+    /// </summary>
+    public bool Move(Vector2 pointer, Rect2 dialogAtRest, Vector2 viewport, Vector2 viewportOrigin = default)
     {
         if (!IsDragging)
             return false;
@@ -86,14 +100,20 @@ public sealed class DialogDrag
         var newY = currentY + localY - AnchorLocal.Y;
 
         // Dialog.cpp:361-372: keep the whole dialog on screen except for an 8 px overhang.
-        if (newX < -ScreenOverhang)
-            newX = -ScreenOverhang;
-        else if (newX + dialogAtRest.Size.X > viewport.X + ScreenOverhang)
-            newX = viewport.X - dialogAtRest.Size.X + ScreenOverhang;
-        if (newY < -ScreenOverhang)
-            newY = -ScreenOverhang;
-        else if (newY + dialogAtRest.Size.Y > viewport.Y + ScreenOverhang)
-            newY = viewport.Y - dialogAtRest.Size.Y + ScreenOverhang;
+        // r107: "screen" = the actual visible span (origin..origin+size), so the same 8 px
+        // allowance holds against the real 16:9 edges (min/max offsets grow by the side bands).
+        var spanLeft = viewportOrigin.X - ScreenOverhang;
+        var spanTop = viewportOrigin.Y - ScreenOverhang;
+        var spanRight = viewportOrigin.X + viewport.X + ScreenOverhang;
+        var spanBottom = viewportOrigin.Y + viewport.Y + ScreenOverhang;
+        if (newX < spanLeft)
+            newX = spanLeft;
+        else if (newX + dialogAtRest.Size.X > spanRight)
+            newX = spanRight - dialogAtRest.Size.X;
+        if (newY < spanTop)
+            newY = spanTop;
+        else if (newY + dialogAtRest.Size.Y > spanBottom)
+            newY = spanBottom - dialogAtRest.Size.Y;
 
         // Dialog.cpp:374-387: mDragMouseX/Y = old mX + local x - aNewX, clamped to [8, size-9].
         var anchorX = currentX + localX - newX;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
 
@@ -50,7 +51,9 @@ public partial class SelectorMenuScreen
             return;
         if (_assets.MenuLayer == null)
             return;
-        PlaySound(_tap);
+        // r107 audio: NO extra tap here. The OptionsOverlay 'More Settings' stone already
+        // plays the one original MenuAudio.PlayClick() when it is activated; the page open
+        // itself is silent, and Back/Esc plays exactly one click in MoreSettingsPage.ClosePage.
         var page = new MoreSettingsPage
         {
             Name = "MoreSettingsPage",
@@ -60,6 +63,10 @@ public partial class SelectorMenuScreen
         page.Closed = () =>
         {
             _moreSettingsPage = null;
+            // r107: if the HD checkbox was toggled on this page, recreate the main-menu asset
+            // layer so returning to Options already shows the new textures (no app restart).
+            if (page.HdTexturesToggled)
+                RefreshAssetsForHdChange();
             UpdateChangeUserHotspot();
             LogEvent("more_settings_closed");
             if (returnToOptions)
@@ -70,6 +77,69 @@ public partial class SelectorMenuScreen
         UpdateChangeUserHotspot();
         LogEvent("more_settings_open");
         GD.Print($"STARTUP selector MoreSettingsPage open mode={(returnToOptions ? "from_options" : "direct")} {WidescreenLayout.DescribeState()}");
+    }
+
+    /// <summary>
+    /// r107: HD texture mode changed in MoreSettings. Re-create StartupAssets/MenuAssets, fonts
+    /// and the selector definitions from disk (so the new MenuAssets/ReanimAssetLibrary HD
+    /// snapshot is picked up), then rebuild the dynamic menu exactly like SwitchSelectorArtMode.
+    /// Only called for the finished Sign/Idle menu (the only phases where MoreSettings is
+    /// reachable); the page itself is already closing. 16:9-art selection is recomputed.
+    /// </summary>
+    private void RefreshAssetsForHdChange()
+    {
+        if (_phase is not (Phase.Sign or Phase.Idle) || _transitioning)
+        {
+            GD.Print($"HD selector refresh skipped phase={_phase} transitioning={_transitioning}");
+            return;
+        }
+        var started = Time.GetTicksMsec();
+        var assets = new StartupAssets();
+        if (!assets.Validate())
+        {
+            GD.PrintErr("HD selector refresh: startup_slice validation failed; keeping the previous assets");
+            return;
+        }
+        assets.LoadLocalization(_userProfile?.Language ?? string.Empty);
+        _assets = assets;
+        _localization = assets.Localization;
+        _font12 = _localization?.SmallFont ?? _assets.Font("BrianneTod12");
+        _font16 = _localization?.Font ?? _assets.Font("BrianneTod16");
+        _font24 = _localization?.Font ?? _assets.Font("DwarvenTodcraft24");
+        _originalSelector = _localization?.SelectorScreen
+                            ?? _assets.Reanim("SelectorScreen")
+                            ?? throw new InvalidOperationException("SelectorScreen reanim missing after HD refresh");
+        _wideSelector = WidescreenArt.IsActive(this) ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
+        _selectorArtWide = _wideSelector != null;
+        _selector = _selectorArtWide ? _wideSelector! : _originalSelector;
+        _pressSymbolRegistered = false;
+        RegisterChangeUserPressTexture();
+
+        // Same rebuild steps as SwitchSelectorArtMode (r105/r106 live 16:9 switch).
+        DestroyDynamicMenuNodes();
+        DiscardForRebuild(_background);
+        _background = null!;
+        foreach (var cloud in _clouds) DiscardForRebuild(cloud.Player);
+        _clouds.Clear();
+        foreach (var flower in _flowers) DiscardForRebuild(flower);
+        _flowers.Clear();
+        _flowerPlaying.Clear();
+        DiscardForRebuild(_grass);
+        _grass = null;
+        _leafStarted = false;
+        _leafCounter = 50f;
+        DiscardForRebuild(GetNodeOrNull("Sky"));
+
+        BuildSky();
+        BuildClouds();
+        BuildMenuReanim();
+        BuildGrass();
+        BuildFlowers();
+        FinishRebuiltMenuAtIdle();
+        UpdateSelectorBackdrop();
+        QueueRedraw();
+        GD.Print($"HD selector refresh done hdEnabled={_assets.MenuLayer?.HdTexturesEnabled} wide={_selectorArtWide} " +
+                 $"ms={Time.GetTicksMsec() - started} {HdTexturePack.Describe()}");
     }
 
     /// <summary>

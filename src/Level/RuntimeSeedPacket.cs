@@ -111,6 +111,10 @@ public sealed class RuntimeSeedPacketRenderer
     public int ArtCacheMisses { get; private set; }
     public string LastRebuildReason { get; private set; } = string.Empty;
     public IReadOnlyDictionary<string, SeedPacketPlantArt> CachedArt => _art;
+    /// <summary>r107 diagnostic: illustration source chosen by the last DrawCore call: "sheet"
+    /// (pre-baked packet_plants.png cel), "reanim" (cached HighResolutionFrame), "image", "none".
+    /// HD OFF keeps r95's sheet choice for sheet-art Actors; HD ON switches those to "reanim".</summary>
+    public string LastIllustrationSource { get; private set; } = string.Empty;
 
     /// <summary>
     /// Nominal sun price of a card: plants.json plants use the live GameData.PlantDef.Cost
@@ -423,6 +427,7 @@ public sealed class RuntimeSeedPacketRenderer
         // 2. illustration. Actor / explicit Reanim cards use the ReanimatorCache-equivalent
         // 120x120 frame (default 60x60 at card-local (-5,-1), reanim origin (5,9)); image
         // cards draw their texture inside the same packet base, with price still optional.
+        LastIllustrationSource = "none";
         Texture2D? artTexture = null;
         Rect2 artRect = default;
         var artIsSheet = false;
@@ -434,6 +439,7 @@ public sealed class RuntimeSeedPacketRenderer
             {
                 artTexture = imageTexture;
                 artRect = ResolveImageRect(identity, imageTexture, x, y, scale);
+                LastIllustrationSource = "image";
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
             }
             else
@@ -449,14 +455,22 @@ public sealed class RuntimeSeedPacketRenderer
             // illustration from ReanimatorCache's idle frame (Chomper/Hypno/PotatoMine visibly
             // differ), so the original pre-baked sheet must win at <= SheetMaxScale exactly like
             // the original game. >1x (big award packet) still takes the cached reanim frame.
-            if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
-                scale <= identity.SheetMaxScale + 1e-6f &&
+            // r107 HD mode: the user-provided HD PAK leaves packet_plants.png byte-identical to
+            // the original (only the plant reanim textures are repaired), so drawing that 50x70
+            // cel would keep Hypno-shroom / Chomper / PotatoMine blurry. When the HD layer is
+            // active for this LevelAssets snapshot, prefer the cached reanim frame
+            // (HighResolutionFrame, rasterized from the HD textures) for sheet-art Actors too.
+            // HD OFF keeps the r95 original cel path unchanged (R95/R97/R65 regressions).
+            var allowOriginalSheet = identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
+                                     scale <= identity.SheetMaxScale + 1e-6f;
+            if (allowOriginalSheet && !_assets.Menu.HdTexturesEnabled &&
                 TryResolveSheetArt(identity, out var sheet, out var sheetRect))
             {
                 artTexture = sheet;
                 sheetSource = sheetRect;
                 artIsSheet = true;
                 artRect = new Rect2(x, y, w, h);
+                LastIllustrationSource = "sheet";
                 DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
             }
             // r65: for every other Actor/Reanim card, and for the original >1x cached path,
@@ -480,7 +494,21 @@ public sealed class RuntimeSeedPacketRenderer
                 // safe fallback for synthetic/hand-built SeedPacketPlantArt instances in probes.
                 artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
                 artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
+                LastIllustrationSource = "reanim";
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
+            }
+            else if (allowOriginalSheet &&
+                     TryResolveSheetArt(identity, out var sheetFallback, out var sheetFallbackRect))
+            {
+                // HD requested but this Actor has no reanim cache at all (10 sheet-only cards, or
+                // the cache could not be built): keep the original pre-baked cel visible rather
+                // than showing a blank illustration. packet_plants.png is identical in both paks.
+                artTexture = sheetFallback;
+                sheetSource = sheetFallbackRect;
+                artIsSheet = true;
+                artRect = new Rect2(x, y, w, h);
+                LastIllustrationSource = "sheet";
+                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetFallbackRect, tint, clipRect);
             }
         }
 

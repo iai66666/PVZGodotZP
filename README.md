@@ -31,6 +31,20 @@ $env:PVZ_EN_DIR = 'D:\all\Plants_Vs_Zombies_V1.0.0.1051_EN'
 $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 ```
 
+## 可选：高清模式（r107）
+
+默认使用原版 startup_slice 贴图。若你手上有**原版替换式“高清修复”PAK**，先在本地生成（gitignored 的）HD 镜像：
+
+```powershell
+python -X utf8 tools/prepare_hd_texture_pack.py --pak "<植物大战僵尸高清修复贴图.pak 的路径>"
+```
+
+然后在 **主菜单/暂停 → Options → 更多设置 → “HD Textures / 高清模式”** 勾选（默认关；`video/hd_textures` 持久化）。
+主菜单在 Back 关页时即时重建；关卡在新进入/重开时完整生效（当前关保持进入时的贴图快照）。
+优先级固定为 **16:9 专属宽图 > 本地化覆盖 > HD 镜像 > 原版**：HD 不改坐标/裁切/逻辑，也不会覆盖 16:9 主菜单 3 张宽图。
+HD 开时魅惑菇/大嘴花/土豆雷的种子卡包改用 HD reanim 缓存帧（HD 关仍保留 r95 原版预烘焙 cel）。
+细节与证据见 [docs/HD_TEXTURES.md](docs/HD_TEXTURES.md)；HD pk 的来源/许可提示见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## 技术基线
 
 - Godot **4.8 stable mono**，C# / .NET 10（Godot 4.8 的 C# 程序集目标为 net10.0）
@@ -109,4 +123,4 @@ docs/             架构、路线图、决策与素材政策
 
 ## License
 
-除另有说明外，本项目源代码以 **GNU GPL v3.0** 发布，完整许可证见 [LICENSE](LICENSE)。Godot/.NET 等第三方组件仍按各自许可。原版《植物大战僵尸》素材不在本项目许可范围内（权利归 PopCap/EA）。可选的宽屏补丁主菜单素材来自 HenryJk/PvZWidescreen（GPL-3.0）并可能经 X1aoYuan 打包；署名、来源与修改说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+除另有说明外，本项目源代码以 **GNU GPL v3.0** 发布，完整许可证见 [LICENSE](LICENSE)。Godot/.NET 等第三方组件仍按各自许可。原版《植物大战僵尸》素材不在本项目许可范围内（权利归 PopCap/EA）。可选的宽屏补丁主菜单素材来自 HenryJk/PvZWidescreen（GPL-3.0）并可能经 X1aoYuan 打包；可选的 HD 贴图来自用户提供的 `植物大战僵尸高清修复贴图.pak`（本地 gitignored、不提交；包内未发现独立许可/作者说明）。署名、来源与修改说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

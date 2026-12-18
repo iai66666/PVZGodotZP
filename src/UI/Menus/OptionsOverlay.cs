@@ -367,13 +367,21 @@ public partial class OptionsOverlay : Control
             OkButtonRect.Position.X + offsetX + OkButtonRect.Size.X * 0.5f, baseline, 1f, Colors.White);
     }
 
+    /// <summary>r107: pointer picking covers the whole real visible span (content-local
+    /// (-133,0,1066,600) at 16:9), so a dialog dragged toward the wide side bands still
+    /// receives hover/press/release there and its shifted buttons remain clickable.
+    /// At 4:3 the span is exactly the original (0,0,800,600) control rectangle.</summary>
+    public override bool _HasPoint(Vector2 point) => WidescreenLayout.VisibleSpanInContent(this).HasPoint(point);
+
     public override void _GuiInput(InputEvent @event)
     {
         if (@event is InputEventMouseMotion motion)
         {
             if (_dialogDrag.IsDragging)
             {
-                if (_dialogDrag.Move(motion.Position, new Rect2(PanelPosition, PanelSize), new Vector2(800f, 600f)))
+                // r107: clamp to the real visible span (16:9 1066x600 / 4:3 original 800x600).
+                if (_dialogDrag.Move(motion.Position, new Rect2(PanelPosition, PanelSize),
+                        DialogDrag.VisibleSpan(this)))
                     QueueRedraw();
                 AcceptEvent();
                 return;

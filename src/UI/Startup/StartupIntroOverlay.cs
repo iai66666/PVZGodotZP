@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
@@ -302,28 +303,38 @@ public partial class StartupIntroOverlay : Control
     /// <summary>r104: visible span in content-local coordinates (4:3 = (0,0,800,600); 16:9 = (-133,0,1067,600)).</summary>
     private Rect2 WideSpan() => WidescreenLayout.VisibleSpanInContent(this);
 
-    /// <summary>r104: clamp the pool-board pan so the real background3 1400x600 pixel column 0
-    /// never moves inside the visible span. 4:3 is untouched (the original pan already fits).</summary>
+    /// <summary>r107: the pool-board pan is a linear 100 -> -100 ramp (PanX, 6 s). At 16:9 the
+    /// real background3 1400x600 only covers a smaller board-pan interval, so the ramp is
+    /// remapped linearly onto that covered interval across the SAME window (instead of r104's
+    /// value clamp, which froze the first ~0.4 s and then started moving abruptly). The
+    /// Intro10Scene diorama actors use the same helper so the board never splits from its art.
+    /// 4:3 returns the untouched original pan.</summary>
     private float WideBoardPan(float t)
     {
         var pan = PanX(t);
         var span = WideSpan();
-        if (span.Position.X >= -0.01f || _boardBackground == null || _board == null)
+        if (span.Position.X >= -0.01f || _boardBackground == null || _board == null || _cutscene == null)
             return pan;
-        var origin = _board.BackgroundOffsetX + pan;
-        var clampedOrigin = WidescreenLayout.ClampOriginToCover(origin, _boardBackground.GetWidth(), span.Size.X);
-        return clampedOrigin - _board.BackgroundOffsetX;
+        var half = -span.Position.X;
+        var (lowOrigin, highOrigin) = WidescreenMotion.CoverOriginRange(_boardBackground.GetWidth(), half);
+        var lowPan = lowOrigin - _board.BackgroundOffsetX;
+        var highPan = highOrigin - _board.BackgroundOffsetX;
+        return WidescreenMotion.RemapLinearValue(pan, _cutscene.BoardXFrom, _cutscene.BoardXTo, lowPan, highPan);
     }
 
-    /// <summary>r104: the street camera is also the background's content-local origin. Clamp it
-    /// to the original 1400x600 street art so the extra visible area is always real scenery.</summary>
+    /// <summary>r107: the street camera is also the background's content-local origin. Its C1
+    /// Hermite track runs 0 -> -214 -> -600 -> -220; r104 value-clamped that evaluated curve to
+    /// the 1400x600 coverage, which parked it on a boundary for ~55% of the shot. The whole
+    /// raw curve value range is now mapped (same time, affine, C1 preserved) onto the covered
+    /// interval, so the camera never leaves real art and never stops mid-pan. 4:3 unchanged.</summary>
     private float WideHouseCameraX(float t)
     {
         var cameraX = CameraX(t);
         var span = WideSpan();
         if (span.Position.X >= -0.01f || _streetBackground == null)
             return cameraX;
-        return WidescreenLayout.ClampOriginToCover(cameraX, _streetBackground.GetWidth(), span.Size.X);
+        var (low, high) = WidescreenMotion.CoverOriginRange(_streetBackground.GetWidth(), -span.Position.X);
+        return WidescreenMotion.RemapValueRange(cameraX, HouseCameraValueMin, HouseCameraValueMax, low, high);
     }
 
     /// <summary>r104: keep the logo darken band, white flash and black fade covering the whole
@@ -583,6 +594,10 @@ public partial class StartupIntroOverlay : Control
 
     private static readonly float[] CameraTimes = { 14.1f, 16.4f, 18.4f, 20.1f };
     private static readonly float[] CameraValues = { 0f, -214f, -600f, -220f };
+    // r107: raw range of the CameraX(t) Hermite (CameraValues minimum / maximum) used for the
+    // widescreen value-range remap. Kept next to the waypoints so any future change stays local.
+    private const float HouseCameraValueMin = -600f;
+    private const float HouseCameraValueMax = 0f;
 
     /// <summary>
     /// One C1 cubic Hermite curve through the house/street waypoints. The old

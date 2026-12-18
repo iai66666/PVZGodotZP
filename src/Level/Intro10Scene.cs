@@ -263,6 +263,26 @@ public partial class Intro10Scene : Control, IActorSceneHost
         return Mathf.Lerp(_data.Intro.BoardXFrom, _data.Intro.BoardXTo, t);
     }
 
+    /// <summary>r107: the diorama actor pan that is actually drawn. 4:3 = raw linear 100 -> -100.
+    /// 16:9: the 1400px background3 only covers a smaller pan interval, so the same linear ramp
+    /// is remapped onto it across the SAME 5890..11890 ms window. Uses the same pure helper and
+    /// inputs as StartupIntroOverlay.WideBoardPan so actors stay glued to the background art
+    /// (r104 clamped only the background, which split them for the first ~0.4 s).</summary>
+    private float DisplayPanXForMs(float ms)
+    {
+        var raw = PanXForMs(ms);
+        var half = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
+        if (half <= 0.01f || _data == null || _assets == null)
+            return raw;
+        var texture = _assets.Texture(_data.Background);
+        if (texture == null || texture.GetWidth() <= 0)
+            return raw;
+        var (lowOrigin, highOrigin) = WidescreenMotion.CoverOriginRange(texture.GetWidth(), half);
+        var offsetX = _data.Presentation.BackgroundOffsetX;
+        return WidescreenMotion.RemapLinearValue(raw, _data.Intro.BoardXFrom, _data.Intro.BoardXTo,
+            lowOrigin - offsetX, highOrigin - offsetX);
+    }
+
     /// <summary>
     /// CutScene::LoadIntroBoard @0x43dba0: fixed table (implemented P_01×4 + Z_01×8 here;
     /// other native entries stay deferred), then exactly 100 Board::Update pre-updates.
@@ -402,7 +422,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
         if (_entityRoot.Visible != boardVisible)
             _entityRoot.Visible = boardVisible;
         if (boardVisible)
-            _entityRoot.Position = new Vector2(PanXForMs((float)ms), 0f);
+            _entityRoot.Position = new Vector2(DisplayPanXForMs((float)ms), 0f);
     }
 
     private void UpdateProjectiles()
@@ -733,12 +753,13 @@ public partial class Intro10Scene : Control, IActorSceneHost
         var hiddenBeforeBoard = !_entityRoot.Visible;
         _presentationElapsed = 5.900;
         UpdateActorPresentation();
-        var expectedAtVisible = PanXForMs(5900);
+        var expectedAtVisible = DisplayPanXForMs(5900);
         var visibleAtBoard = _entityRoot.Visible && Mathf.Abs(_entityRoot.Position.X - expectedAtVisible) < 0.01f &&
             Mathf.IsEqualApprox(PanXForMs(5890), _data.Intro.BoardXFrom);
         _presentationElapsed = 8.890;
         UpdateActorPresentation();
-        var panMid = _entityRoot.Visible && Mathf.Abs(_entityRoot.Position.X) < 0.01f;
+        var expectedMidPan = DisplayPanXForMs(8890);
+        var panMid = _entityRoot.Visible && Mathf.Abs(_entityRoot.Position.X - expectedMidPan) < 0.01f;
         _presentationElapsed = 10.890;
         UpdateActorPresentation();
         var stillVisibleAtFade = _entityRoot.Visible;

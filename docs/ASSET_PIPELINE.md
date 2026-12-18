@@ -96,3 +96,15 @@ python tools/assetforge/assetforge.py render   --en-dir $Out/en --manifest $Out/
 - 不提交、不发布任何原版素材、截图、转换产物；`assets_local/`、`docs/evidence/` 已在 `.gitignore` 中排除。
 - 工具只读取用户指定路径，不联网下载素材；首次启动向导负责让用户选择 EN/CN 目录并在本机生成缓存。
 - 详细政策见 `docs/ASSET_POLICY.md`。
+
+## 9. r107 高清贴图包（可选本地层，非 AssetForge 原版管线）
+
+- `tools/prepare_hd_texture_pack.py --pak <用户提供的 植物大战僵尸高清修复贴图.pak>` 将用户提供的
+  原版替换式 HD PAK（PopCap PAK v0、XOR 0xF7、2413 条目）按“stem + 同尺寸 + 像素相似度”映射回
+  startup_slice 相对路径，只写 `assets_local/generated/hd_texture_pack/`（gitignored）。
+- 1492 个映射文件（33,047,334 B，全部 PNG，源 1444 png + 48 jpg）；5 个与 HD 字节相同的保持原版
+  （含 `packet_plants.png`、`seeds.png`）；96 个 bundle 本地生成图无 HD 对应，回退原版；16 张预合成透明图
+  使用 HD RGB + 原 bundle alpha；不改 `startup_slice/` 或 `widescreen_16x9/`。HD pak 贴图尺寸与原版相同（不是放大）。
+- 运行时 `HdTexturePack`（MenuAssets / ReanimAssetLibrary / particles / shadows / coinbank）只在
+  More Settings → HD Textures 开启时按 manifest 取 `files/<key>.png`。优先级见 `docs/HD_TEXTURES.md`：
+  16:9 专属宽图 > locale > HD 镜像 > 原版。HD pak 来源/许可：`THIRD_PARTY_NOTICES.md`（用户提供，包内未发现独立许可声明，不提交）。
