@@ -272,8 +272,8 @@ public partial class R67DaveProbe : Node2D
         Check("1-5 first: advice CLICK_SHOVEL", rt.DaveAdviceKey == "ADVICE_CLICK_SHOVEL" && rt.DaveShovelPickupState,
             $"advice={rt.DaveAdviceKey}");
         var r80AdviceFont = (MenuFont?)GetField(rig.Level, "_fontAdvice");
-        Check("r80 advice font/style: EN HouseofTerror28 (CN cn24b); HINT_STAY y527 h55, original alpha curve",
-            r80AdviceFont != null && r80AdviceFont.Name == (_zh ? "cn24b" : "HouseofTerror28") &&
+        Check("r80 advice font/style: EN HouseofTerror28 (CN V2 font3/cn36); HINT_STAY y527 h55, original alpha curve",
+            r80AdviceFont != null && r80AdviceFont.Name == (_zh ? "cn36" : "HouseofTerror28") &&
             rt.DaveAdviceBandStyle == DaveAdviceBandStyle.HintStay &&
             LevelScene.DaveAdviceBandYFor(rt.DaveAdviceBandStyle) == 527 && LevelScene.DaveAdviceBandHeightFor(rt.DaveAdviceBandStyle) == 55 &&
             LevelScene.DaveAdviceAlphaAt(0) == 192 && LevelScene.DaveAdviceAlphaAt(37) == 255,

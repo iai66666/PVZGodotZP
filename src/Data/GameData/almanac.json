@@ -28,7 +28,10 @@
   "zombieCardX": 455.0,
   "zombieCardY": 78.0,
   "plantDescriptionFitBottom": 519.0,
-  "zombieDescriptionFitBottom": 539.0
+  "zombieDescriptionFitBottom": 539.0,
+  "zhHansDescriptionLineHeight": 15.0,
+  "zhHansDescriptionWrapWidth": 273.0,
+  "zhHansDescriptionMaxLineWidth": 260.0
  },
  "plants": [
   {

@@ -39,6 +39,16 @@ public sealed class AlmanacLayoutDef
     /// (the frame bevel starts at y=539), so long official EN zombie copy shrinks by <=5%.</summary>
     public float PlantDescriptionFitBottom { get; set; } = 519f;
     public float ZombieDescriptionFitBottom { get; set; } = 539f;
+    /// <summary>r91: zh-Hans description typography, measured on the original CN almanac reference
+    /// (reference-capture cn_08_almanac_plants.png + docs/FONT_PIPELINE.md §4): cn12/CN V2 font1 is a
+    /// 12 px cell but the CN almanac advances 15 px per full line. CN V2 descriptions wrap at 273 px
+    /// so all authored line breaks stay intact (max authored line width, 21 full-width glyphs);
+    /// the fitted ink column must stay within 260 px from x=485 (20 full-width glyphs, inside the
+    /// 267 px tan panel x=482..748). Only these CN values are used for zh-Hans; EN keeps 258 px
+    /// wrap and font.LineHeight (BrianneTod12 = 17 px) exactly as r86.</summary>
+    public float ZhHansDescriptionLineHeight { get; set; } = 15f;
+    public float ZhHansDescriptionWrapWidth { get; set; } = 273f;
+    public float ZhHansDescriptionMaxLineWidth { get; set; } = 260f;
 }
 
 /// <summary>Second reanim composited into a cached zombie thumbnail (flag pole / Zomboss driver).</summary>

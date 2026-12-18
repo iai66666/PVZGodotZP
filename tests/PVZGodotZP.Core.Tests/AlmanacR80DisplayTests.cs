@@ -234,4 +234,19 @@ public class AlmanacR80DisplayTests
         Assert.Equal(519f, C.Layout.PlantDescriptionFitBottom);
         Assert.Equal(539f, C.Layout.ZombieDescriptionFitBottom);
     }
+
+    [Fact]
+    public void R91_ZhHansDescriptionMetrics_AreDataDriven()
+    {
+        // r91: zh-Hans CN V2 descriptions draw on cn12 with the CN almanac pitch/wrap/metrics;
+        // EN keeps the r86 258 px box and BrianneTod12 line height (17 px).
+        Assert.Equal(15f, C.Layout.ZhHansDescriptionLineHeight);
+        Assert.Equal(273f, C.Layout.ZhHansDescriptionWrapWidth);
+        Assert.Equal(260f, C.Layout.ZhHansDescriptionMaxLineWidth);
+        Assert.Equal(519f, C.Layout.PlantDescriptionFitBottom);
+        Assert.Equal(539f, C.Layout.ZombieDescriptionFitBottom);
+        var keys = C.Plants.Select(p => p.DescriptionKey).Concat(C.Zombies.Select(z => z.DescriptionKey)).ToList();
+        Assert.Equal(75, keys.Count);
+        Assert.Equal(75, keys.Distinct().Count());
+    }
 }

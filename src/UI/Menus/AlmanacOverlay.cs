@@ -98,6 +98,9 @@ public partial class AlmanacOverlay : Control
     public float CurrentDescriptionBottom { get; private set; }
     /// <summary>r86: lowest allowed bottom edge (plant: above Cost/Recharge; zombie: description box).</summary>
     public float CurrentDescriptionBoxBottom { get; private set; }
+    /// <summary>r91: widest wrapped description line at CurrentDescriptionScale (CN limit 260 px).</summary>
+    public float CurrentDescriptionMaxLineWidth { get; private set; }
+    /// <summary>r91: true when the fitted description exceeds its vertical limit or the CN horizontal limit.</summary>
     public bool CurrentDescriptionOverflow { get; private set; }
     public int LastDrawCount { get; private set; }
     public bool IsChinese => Localization?.IsChinese == true;
@@ -149,10 +152,17 @@ public partial class AlmanacOverlay : Control
     private MenuFont? _fontDescription, _fontChrome, _fontButtonSmall, _fontPlantButton, _fontZombieButton, _fontZombieButtonHot;
     private MenuFont? _fontPrice;
     private float _plantTitleScale = 1f;
-    // r86: official EN descriptions that exceed the original card height are uniformly shrunk
-    // (full text kept, no placeholders/truncation) by at most 5%; all 75 entries fit at >= 0.95.
+    // r86: descriptions that exceed the original card height are uniformly shrunk (full text kept,
+    // no placeholders/truncation) by at most 5%. r91: zh-Hans also limits the widest line to the
+    // 260 px CN column; EN keeps its r86 258 px wrap / font line height and 0.95 floor.
     private const float MinDescriptionScale = 0.95f;
     private const float DescriptionScaleStep = 0.01f;
+
+    /// <summary>r91: full-line pitch actually used for description drawing. CN uses the measured
+    /// 15 px CN almanac pitch (cn12 is a 12 px cell font); EN uses BrianneTod12's own LineHeight.</summary>
+    private float DescriptionLineHeight => IsChinese ? _catalog.Layout.ZhHansDescriptionLineHeight : _fontDescription?.LineHeight ?? 0f;
+    /// <summary>r91: CN wraps at the CN V2 authored width (273 px, zero source-line reflow); EN keeps rect width.</summary>
+    private float DescriptionWrapWidth => IsChinese ? _catalog.Layout.ZhHansDescriptionWrapWidth : 0f;
 
     public override void _Ready()
     {
@@ -267,10 +277,11 @@ public partial class AlmanacOverlay : Control
         _fontZombieTitle = Font("DwarvenTodcraft24", "cn24b") ?? Localization?.Font;
         _fontPlantName = Font("DwarvenTodcraft18Yellow", "cn19") ?? Localization?.Font;
         _fontZombieName = Font("DwarvenTodcraft18GreenInset", "cn19") ?? Localization?.Font;
-        // r86: descriptions are the official EN LawnStrings in both locales, so they use the official
-        // EN BrianneTod12 face; the CN cn12 face lacks ASCII '#', ';' and '*' used by that official copy.
-        _fontDescription = Assets.Font("BrianneTod12") ?? Localization?.SmallFont;
-        // Localized small chrome (cost/recharge, not-encountered-yet) keeps the CN face when Chinese.
+        // r91: zh-Hans descriptions are the CN V2 Chinese text and use the CN almanac body face
+        // cn12 (= CN V2 font1, byte-identical page); EN keeps the official BrianneTod12. cn12 lacks
+        // a few ASCII punctuation glyphs, which no longer matters because zh-Hans no longer draws
+        // EN copy. r86's separate chrome face stays: cost/recharge/not-encountered use cn12 in CN.
+        _fontDescription = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
         _fontChrome = Font("BrianneTod12", "cn12") ?? Localization?.SmallFont;
         _fontButtonSmall = Font("BrianneTod12", "cn12b") ?? Localization?.SmallFont;
         _fontPlantButton = Font("DwarvenTodcraft18Yellow", "cn15") ?? Localization?.OptionsFont;
@@ -1157,20 +1168,27 @@ public partial class AlmanacOverlay : Control
         UpdateDescriptionMetrics();
     }
 
-    /// <summary>r86: largest uniform scale in [0.95, 1.0] at which the full official description
+    /// <summary>r86/r91: largest uniform scale in [0.95, 1.0] at which the full description
     /// fits above the plant Cost/Recharge row / inside the zombie description box. Uses the same
-    /// wrap and line-height arithmetic as DrawLawnWrapped (including {SHORTLINE}).</summary>
+    /// wrap and line-height arithmetic as DrawLawnWrapped (including {SHORTLINE}). EN uses the
+    /// 258 px box width and BrianneTod12 line height (17 px). r91: zh-Hans uses the CN V2
+    /// authored wrap width (273 px, so the source line breaks are kept verbatim), the measured
+    /// 15 px CN line pitch and an additional 260 px max-line-width limit.</summary>
     private (List<LawnTextLine> Lines, float TotalHeight, float Scale) LayoutFittedDescription(
-        string markup, Rect2 rect, MenuFont font, float maxBottom)
+        string markup, Rect2 rect, MenuFont font, float maxBottom, float lineHeight, float wrapWidth,
+        float maxLineWidth)
     {
         var steps = Mathf.RoundToInt((1f - MinDescriptionScale) / DescriptionScaleStep);
+        var width = wrapWidth > 0f ? wrapWidth : rect.Size.X;
+        var pitch = lineHeight > 0f ? lineHeight : font.LineHeight;
         for (var step = 0; step <= steps; step++)
         {
             var scale = 1f - step * DescriptionScaleStep;
-            var lines = LawnTextLayout.Wrap(LawnTextMarkup.Tokenize(markup), rect.Size.X,
+            var lines = LawnTextLayout.Wrap(LawnTextMarkup.Tokenize(markup), width,
                 text => font.Measure(text, scale));
-            var total = lines.Sum(line => MathF.Max(1f, (font.LineHeight + line.LineSpacingOffset) * scale));
-            if (rect.Position.Y + total <= maxBottom + 0.01f || step == steps)
+            var total = lines.Sum(line => MathF.Max(1f, (pitch + line.LineSpacingOffset) * scale));
+            var widest = lines.Count == 0 ? 0f : lines.Max(line => line.Width);
+            if ((rect.Position.Y + total <= maxBottom + 0.01f && widest <= maxLineWidth + 0.01f) || step == steps)
                 return (lines, total, scale);
         }
         throw new InvalidOperationException("description auto-fit loop did not execute");
@@ -1180,6 +1198,7 @@ public partial class AlmanacOverlay : Control
     {
         CurrentDescriptionScale = 1f;
         CurrentDescriptionBottom = 0f;
+        CurrentDescriptionMaxLineWidth = 0f;
         CurrentDescriptionOverflow = false;
         CurrentDescriptionLineCount = 0;
         CurrentDescriptionBoxBottom = 0f;
@@ -1204,14 +1223,23 @@ public partial class AlmanacOverlay : Control
             var chromeLines = LawnTextLayout.Wrap(LawnTextMarkup.Tokenize(text), rect.Size.X, value => font.Measure(value, 1f));
             CurrentDescriptionLineCount = chromeLines.Count;
             CurrentDescriptionBottom = rect.Position.Y + chromeLines.Sum(line => MathF.Max(1f, font.LineHeight + line.LineSpacingOffset));
+            CurrentDescriptionMaxLineWidth = chromeLines.Count == 0 ? 0f : chromeLines.Max(line => line.Width);
             CurrentDescriptionOverflow = CurrentDescriptionBottom > CurrentDescriptionBoxBottom + 0.01f;
             return;
         }
-        var (lines, total, scale) = LayoutFittedDescription(text, rect, font, CurrentDescriptionBoxBottom);
+        // r91: zh-Hans uses the CN V2 text on cn12 with the measured CN pitch/wrap width; EN keeps
+        // the r86 box width, BrianneTod12 line height and no extra horizontal limit.
+        var lineHeight = IsChinese ? _catalog.Layout.ZhHansDescriptionLineHeight : 0f;
+        var wrapWidth = IsChinese ? _catalog.Layout.ZhHansDescriptionWrapWidth : 0f;
+        var maxLineWidth = IsChinese ? _catalog.Layout.ZhHansDescriptionMaxLineWidth : float.PositiveInfinity;
+        var (lines, total, scale) = LayoutFittedDescription(text, rect, font, CurrentDescriptionBoxBottom,
+            lineHeight, wrapWidth, maxLineWidth);
         CurrentDescriptionScale = scale;
         CurrentDescriptionLineCount = lines.Count;
         CurrentDescriptionBottom = rect.Position.Y + total;
-        CurrentDescriptionOverflow = CurrentDescriptionBottom > CurrentDescriptionBoxBottom + 0.01f;
+        CurrentDescriptionMaxLineWidth = lines.Count == 0 ? 0f : lines.Max(line => line.Width);
+        CurrentDescriptionOverflow = CurrentDescriptionBottom > CurrentDescriptionBoxBottom + 0.01f ||
+            CurrentDescriptionMaxLineWidth > maxLineWidth + 0.01f;
     }
 
     // Probe helpers for the two "shown / has description" sets.

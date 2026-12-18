@@ -61,8 +61,10 @@ public partial class LevelScene
     {
         var def = _assets.Reanim("CrazyDave");
         _daveDefinition = def;
+        // CN V2 Dave bubble: gdi42 style 2 = font3 (cn36) at 1/2; click prompt style 19 =
+        // font1 (cn12) at 1.0. (Earlier CN path drew both with cn12.)
         _daveBubbleFont = _loc.IsChinese
-            ? _loc.SmallFont ?? _assets.SmallFont
+            ? _assets.Font(CnV2FontText.DialogFontName) ?? _loc.SmallFont ?? _assets.SmallFont
             : _assets.Font("BrianneTod16") ?? _assets.SmallFont;
         _davePromptFont = _assets.Font("Pico129") ?? _fontPrice;
         _daveLayer = new LevelDrawLayer
@@ -314,12 +316,31 @@ public partial class LevelScene
         DrawDaveBubbleText(canvas, display, new Rect2(rectX, rectY, DaveRules.BubbleTextWidth, DaveRules.BubbleTextHeight));
         if (!style.NoClick)
         {
-            var prompt = _loc.IsChinese ? "点击继续" : "click to continue";
-            var promptFont = _loc.IsChinese ? _daveBubbleFont : _davePromptFont ?? _daveBubbleFont;
-            if (promptFont != null)
-                DrawFontBaselineCentered(canvas, promptFont, prompt,
-                    DaveRules.BubbleX + DaveRules.ClickPromptRelX, DaveRules.BubbleY + DaveRules.ClickPromptRelY,
-                    _loc.IsChinese ? 0.85f : 1f, Colors.Black);
+            if (_loc.IsChinese)
+            {
+                // CN V2 gdi42 style 19: font1 (= cn12) at 1.0 with cell_w advance and a small x pull.
+                var prompt = "点击继续";
+                var promptFont = _assets.Font(CnV2FontText.PromptFontName) ?? _loc.SmallFont;
+                if (promptFont != null)
+                {
+                    var pscale = CnV2FontText.PromptScale;
+                    var pbounds = promptFont.InkBounds(prompt, pscale);
+                    var pwidth = CnV2FontText.Measure(promptFont, prompt, pscale);
+                    var pcenter = DaveRules.BubbleX + DaveRules.ClickPromptRelX + CnV2FontText.PromptXAdjust;
+                    CnV2FontText.Draw(canvas, promptFont, prompt,
+                        new Vector2(pcenter - pwidth * 0.5f + pbounds.Left,
+                            DaveRules.BubbleY + DaveRules.ClickPromptRelY + pbounds.Top),
+                        pscale, Colors.Black);
+                }
+            }
+            else
+            {
+                var promptFont = _davePromptFont ?? _daveBubbleFont;
+                if (promptFont != null)
+                    DrawFontBaselineCentered(canvas, promptFont, "click to continue",
+                        DaveRules.BubbleX + DaveRules.ClickPromptRelX, DaveRules.BubbleY + DaveRules.ClickPromptRelY,
+                        1f, Colors.Black);
+            }
         }
     }
 
@@ -327,7 +348,9 @@ public partial class LevelScene
     {
         if (_daveBubbleFont == null || display.Length == 0)
             return;
-        var scale = _loc.IsChinese ? 1.0f : 1.0f;
+        // CN V2 gdi42 style 2: font3 (cn36) at 0.5, cell_w advance, x-4; black fill.
+        var cnV2 = _loc.IsChinese;
+        var scale = cnV2 ? CnV2FontText.DialogScale : 1.0f;
         var lines = WrapDaveLines(_daveBubbleFont, display, rect.Size.X / scale);
         var lineHeight = Math.Max(10f, _daveBubbleFont.LineHeight * scale);
         var total = lines.Count * lineHeight;
@@ -337,9 +360,12 @@ public partial class LevelScene
             var line = lines[i];
             if (line.Length == 0)
                 continue;
-            var width = _daveBubbleFont.Measure(line, scale);
-            var x = rect.Position.X + (rect.Size.X - width) * 0.5f;
-            _daveBubbleFont.Draw(canvas, line, new Vector2(x, top + i * lineHeight), scale, Colors.Black);
+            var width = cnV2 ? CnV2FontText.Measure(_daveBubbleFont, line, scale) : _daveBubbleFont.Measure(line, scale);
+            var x = rect.Position.X + (rect.Size.X - width) * 0.5f + (cnV2 ? CnV2FontText.DialogXAdjust : 0f);
+            if (cnV2)
+                CnV2FontText.Draw(canvas, _daveBubbleFont, line, new Vector2(x, top + i * lineHeight), scale, Colors.Black);
+            else
+                _daveBubbleFont.Draw(canvas, line, new Vector2(x, top + i * lineHeight), scale, Colors.Black);
         }
     }
 
@@ -426,24 +452,26 @@ public partial class LevelScene
         canvas.DrawRect(new Rect2(0, bandY, ReferenceWidth, bandHeight), new Color(0f, 0f, 0f, 128f / 255f));
         if (font == null)
             return;
-        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth)
+        var cnV2 = _loc.IsChinese;
+        var scale = cnV2 ? CnV2FontText.AdviceScale : 1f;
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth / scale)
             .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
         if (lines.Count == 0)
             return;
-        // PvzpDrawStringWrapped vertical centring: returned block height = descent + ascent -
+        // PvzpDrawStringWrapped vertical centring (EN): returned block height = descent + ascent -
         // ascentPadding + (n-1)*lineSpacing = glyphHeight - padding + (n-1)*lineSpacing.
         // HouseofTerror28 glyph height is 54 (not its 57 line box): single HINT_STAY line →
         // shift 2, glyph top 522, which overlays the original en_31 frame with IoU 0.998.
-        var lineSpacing = font.LineHeight;
-        var glyphHeight = DaveAdviceGlyphHeight(font);
+        // CN V2 gdi42 style 18 draws font3 (= cn36) at 7/9 for both HINT_STAY and
+        // TUTORIAL_LATER; the scaled cell block is centred in the same band.
+        var lineSpacing = font.LineHeight * scale;
+        var glyphHeight = DaveAdviceGlyphHeight(font) * scale;
         var inkBlock = glyphHeight + (lines.Count - 1) * lineSpacing;
-        var bounds0 = font.InkBounds(lines[0], 1f);
+        var bounds0 = font.InkBounds(lines[0], scale);
         float firstInkTop;
-        if (_loc.IsChinese)
+        if (cnV2)
         {
-            // CN adaptation: cn24b's atlas cells are 24px high; centre that ink block in the same
-            // original band rect (shifted -4) so the localized text is visually centred.
-            firstInkTop = bandY + DaveAdviceTextOffsetY + (bandHeight - inkBlock) * 0.5f;
+            firstInkTop = bandY + MathF.Floor((bandHeight - inkBlock) * 0.5f + CnV2FontText.AdviceYAdjust);
         }
         else
         {
@@ -457,10 +485,16 @@ public partial class LevelScene
         var color = DaveAdviceTextColorAt(_runtime.BattleTick);
         for (var i = 0; i < lines.Count; i++)
         {
-            var bounds = font.InkBounds(lines[i], 1f);
-            var inkLeft = ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f;
+            var bounds = font.InkBounds(lines[i], scale);
+            // CN V2 centres the gdi42 cell_w advance (36, not the exported 37); EN keeps InkBounds.
+            var inkLeft = cnV2
+                ? ReferenceWidth * 0.5f - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
+                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f;
             var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
-            font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), 1f, color);
+            if (cnV2)
+                CnV2FontText.DrawWithOutline(canvas, font, lines[i], new Vector2(inkLeft, inkTop), scale, color, Colors.Black, 1);
+            else
+                font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), scale, color);
         }
         if (_runtime.DaveMoreSunArrowVisible && _runtime.DaveMoreSunArrowAvailable)
             DrawDaveArrow(canvas);

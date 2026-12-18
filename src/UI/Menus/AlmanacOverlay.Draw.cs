@@ -113,10 +113,13 @@ public partial class AlmanacOverlay
         if (_texPlantCard != null)
             c.DrawTextureRect(_texPlantCard, new Rect2(layout.PlantCardX, layout.PlantCardY, 324f, 484f), false, Colors.White);
         DrawBaselineCentered(c, _fontPlantName, CurrentNameText, 617f, 288f, Colors.White);
-        // r86: official EN description (auto-fitted so long entries never overlap the cost row);
-        // localized Cost/Recharge chrome keeps the CN small face when Chinese.
+        // r86/r91: description (EN official copy on BrianneTod12; zh-Hans CN V2 copy on cn12) is
+        // auto-fitted so long entries never overlap the cost row. zh-Hans adds the measured CN
+        // 15 px pitch, 273 px authored wrap width and 260 px max line width; EN keeps r86 values.
+        // Localized Cost/Recharge chrome stays on the cn12 chrome face when Chinese.
         DrawLawnWrapped(c, CurrentDescriptionRaw, PlantDescriptionRect, _fontDescription, TextBlue,
-            HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale);
+            HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale,
+            lineHeight: DescriptionLineHeight, wrapWidth: DescriptionWrapWidth);
         if (!string.IsNullOrEmpty(CurrentCostText))
             DrawLawnWrapped(c, CurrentCostText, PlantCostRect, _fontChrome, Colors.White,
                 HorizontalAlignment.Left, verticalMiddle: false);
@@ -208,7 +211,8 @@ public partial class AlmanacOverlay
                 HorizontalAlignment.Center, verticalMiddle: true);
         else
             DrawLawnWrapped(c, CurrentDescriptionRaw, rect2, _fontDescription, TextBlue,
-                HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale);
+                HorizontalAlignment.Left, verticalMiddle: false, scale: CurrentDescriptionScale,
+                lineHeight: DescriptionLineHeight, wrapWidth: DescriptionWrapWidth);
     }
 
     // ------------------------------------------------------------------ buttons
@@ -348,16 +352,20 @@ public partial class AlmanacOverlay
 
     /// <summary>PvzpDrawStringWrapped equivalent for one text box: tokenize LawnStrings format
     /// codes, greedy wrap at the box width with the real BMFont advances, then draw each run at
-    /// baseline y = top + font.Base advancing by font.LineHeight + the per-line offset
-    /// ({SHORTLINE} gives a shorter blank separator line).</summary>
+    /// baseline y = top + font.Base advancing by the line pitch + the per-line offset
+    /// ({SHORTLINE} gives a shorter blank separator line). r91: optional lineHeight/wrapWidth let
+    /// CN descriptions use the measured 15 px pitch and 273 px authored wrap width; 0 keeps
+    /// font.LineHeight / rect.Size.X (EN and all chrome/button labels are unchanged).</summary>
     private static float DrawLawnWrapped(CanvasItem c, string markup, Rect2 rect, MenuFont? font, Color baseColor,
-        HorizontalAlignment alignment, bool verticalMiddle, float scale = 1f)
+        HorizontalAlignment alignment, bool verticalMiddle, float scale = 1f, float lineHeight = 0f, float wrapWidth = 0f)
     {
         if (font == null || string.IsNullOrEmpty(markup)) return 0f;
+        var width = wrapWidth > 0f ? wrapWidth : rect.Size.X;
+        var pitch = lineHeight > 0f ? lineHeight : font.LineHeight;
         var tokens = LawnTextMarkup.Tokenize(markup);
-        var lines = LawnTextLayout.Wrap(tokens, rect.Size.X, text => font.Measure(text, scale));
+        var lines = LawnTextLayout.Wrap(tokens, width, text => font.Measure(text, scale));
         if (lines.Count == 0) return 0f;
-        var heights = lines.Select(line => MathF.Max(1f, (font.LineHeight + line.LineSpacingOffset) * scale)).ToList();
+        var heights = lines.Select(line => MathF.Max(1f, (pitch + line.LineSpacingOffset) * scale)).ToList();
         var total = heights.Sum();
         var y = verticalMiddle ? rect.Position.Y + (rect.Size.Y - total) / 2f : rect.Position.Y;
         for (var i = 0; i < lines.Count; i++)
@@ -365,8 +373,8 @@ public partial class AlmanacOverlay
             var line = lines[i];
             var x = alignment switch
             {
-                HorizontalAlignment.Center => rect.Position.X + (rect.Size.X - line.Width) / 2f,
-                HorizontalAlignment.Right => rect.Position.X + rect.Size.X - line.Width,
+                HorizontalAlignment.Center => rect.Position.X + (width - line.Width) / 2f,
+                HorizontalAlignment.Right => rect.Position.X + width - line.Width,
                 _ => rect.Position.X,
             };
             x = MathF.Round(x);

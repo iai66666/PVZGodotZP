@@ -10,15 +10,17 @@ namespace PVZGodotZP.UI.Menus;
 ///   EN: &lt;root&gt;/text/LawnStrings_almanac_en.json (installed by work/r67-almanac/install_almanac_assets.ps1
 ///       from asset-pipeline/en/properties/LawnStrings.txt; the stock startup_slice excerpt only carries 113 keys);
 ///   CN: &lt;root&gt;/locale/cn_shared/strings/LawnStrings.json (already shipped, 872 keys),
-///       with the EN table merged underneath as fallback. r86: the CN community table is only
-///       used for localized UI chrome and entry names/titles; its `*_DESCRIPTION` overrides are
-///       skipped so all 75 descriptions are the official EN LawnStrings content (user request
-///       "use the English version assets"). This also removes the CN community placeholders.
+///       with the EN table merged underneath as fallback. Its `*_DESCRIPTION` overrides are skipped
+///       (they carried CN community placeholders such as pure "---" stats); it only supplies
+///       localized UI chrome and entry names/titles.
+///   zh-Hans descriptions (r91): &lt;root&gt;/text/LawnStrings_almanac_zh_Hans.json, extracted verbatim from
+///       the user's new CN V2 properties/LawnStrings.txt (GBK): 49 plant + 26 zombie *_DESCRIPTION.
+///       Only the Chinese table reads it; EN stays on the official EN copy.
 /// Titles/buttons have small built-in English fallbacks so a missing text file never crashes the dialog.
 /// </summary>
 public sealed class AlmanacStrings
 {
-    /// <summary>r86: descriptions are official EN copy regardless of UI locale.</summary>
+    /// <summary>LawnStrings suffix for almanac entry descriptions.</summary>
     public const string DescriptionSuffix = "_DESCRIPTION";
 
     private static readonly Dictionary<string, string> BuiltinEnglish = new(StringComparer.OrdinalIgnoreCase)
@@ -49,8 +51,10 @@ public sealed class AlmanacStrings
     public bool IsChinese { get; }
     public List<string> Warnings { get; } = new();
     public int Count => _values.Count;
-    /// <summary>Number of CN community *_DESCRIPTION overrides ignored in favour of the EN table.</summary>
+    /// <summary>Number of old CN community *_DESCRIPTION overrides ignored (they carried placeholders).</summary>
     public int LocalizedDescriptionKeysSkipped { get; private set; }
+    /// <summary>r91: number of zh-Hans descriptions loaded from the CN V2 table (49 plants + 26 zombies = 75).</summary>
+    public int LocalizedDescriptionKeysLoaded { get; private set; }
 
     public static AlmanacStrings Load(string rootPath, bool chinese)
     {
@@ -61,12 +65,21 @@ public sealed class AlmanacStrings
         strings.LoadJson(Path.Combine(rootPath, "text", "LawnStrings_almanac_en.json"), values, required: false);
         strings.LoadJson(Path.Combine(rootPath, "text", "LawnStrings_en.json"), values, required: false);
         if (chinese)
+        {
             strings.LoadJson(Path.Combine(rootPath, "locale", "cn_shared", "strings", "LawnStrings.json"), values,
                 required: false, skipDescriptions: true);
+            // r91: the old CN community table above only supplies chrome/names. zh-Hans descriptions
+            // come from the new CN V2 LawnStrings.txt export (49 plants + 26 zombies), loaded after
+            // the EN fallback so every catalog DescriptionKey resolves to the CN V2 Chinese copy.
+            // EN (chinese=false) never reads this table and stays on the official EN strings.
+            strings.LoadJson(Path.Combine(rootPath, "text", "LawnStrings_almanac_zh_Hans.json"), values,
+                required: true, countDescriptions: true);
+        }
         return strings;
     }
 
-    private void LoadJson(string path, Dictionary<string, string> values, bool required, bool skipDescriptions = false)
+    private void LoadJson(string path, Dictionary<string, string> values, bool required, bool skipDescriptions = false,
+        bool countDescriptions = false)
     {
         if (!File.Exists(path))
         {
@@ -81,9 +94,10 @@ public sealed class AlmanacStrings
                 return;
             foreach (var property in document.RootElement.EnumerateObject())
             {
-                // r86: CN keeps chrome/names only; never let its community-supported *_DESCRIPTION
-                // text replace the official EN description (some CN stats were pure --- placeholders).
-                if (skipDescriptions && property.Name.EndsWith(DescriptionSuffix, StringComparison.OrdinalIgnoreCase))
+                var isDescription = property.Name.EndsWith(DescriptionSuffix, StringComparison.OrdinalIgnoreCase);
+                // r86: the old CN community table keeps chrome/names only; its community-supported
+                // *_DESCRIPTION text (some CN stats were pure --- placeholders) never overrides here.
+                if (skipDescriptions && isDescription)
                 {
                     LocalizedDescriptionKeysSkipped++;
                     continue;
@@ -92,7 +106,11 @@ public sealed class AlmanacStrings
                     continue;
                 var value = property.Value.GetString();
                 if (!string.IsNullOrEmpty(value))
+                {
                     values[property.Name] = value;
+                    if (countDescriptions && isDescription)
+                        LocalizedDescriptionKeysLoaded++;
+                }
             }
         }
         catch (Exception exception)

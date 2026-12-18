@@ -379,9 +379,12 @@ public partial class LevelScene : Control
         _fontSun = _assets.SunFont;
         _loc = _assets.Localization;
         _fontHint = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.HintFont;
-        // Dave tutorial Advice follows original MessageWidget::GetFont: EN HouseofTerror28,
-        // CN keeps the localized hint face (cn24b) already mapped by StartupLocalization.
-        _fontAdvice = _loc.IsChinese ? _loc.HintFont ?? _assets.HintFont : _assets.AdviceFont ?? _assets.HintFont;
+        // Dave tutorial Advice follows original MessageWidget::GetFont: EN HouseofTerror28.
+        // CN V2: gdi42 TextOut style 18 draws font/font3 (= cn36) at 7/9 for HINT_STAY and
+        // TUTORIAL_LATER; cn24b was a synthetic 2x font2 and is not the CN V2 Advice face.
+        _fontAdvice = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _assets.HintFont
+            : _assets.AdviceFont ?? _assets.HintFont;
         _fontSmall = _loc.IsChinese ? _loc.SmallFont ?? _assets.SmallFont : _assets.SmallFont;
         _fontHouse = _loc.IsChinese ? _loc.HintFont ?? _assets.HouseFont : _assets.HouseFont;
         _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;

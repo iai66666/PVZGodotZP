@@ -348,6 +348,8 @@ public partial class R67AlmanacProbe : Node
         var root = new StartupAssets().RootPath;
         var en = AlmanacStrings.Load(root, false);
         var cn = AlmanacStrings.Load(root, true);
+        var cnV2 = JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(root, "text", "LawnStrings_almanac_zh_Hans.json"))) ?? new();
         var missingEn = catalog.Plants.SelectMany(p => new[] { p.NameKey, p.DescriptionKey })
             .Concat(catalog.Zombies.SelectMany(z => new[] { z.NameKey, z.DescriptionKey }))
             .Where(k => !en.Has(k)).ToList();
@@ -357,13 +359,24 @@ public partial class R67AlmanacProbe : Node
             en.Get("PEASHOOTER") == "Peashooter" && en.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
             en.Get("ZOMBIE") == "Zombie" && en.Get("NOT_ENCOUNTERED_YET") == "(not encountered yet)" &&
             en.Get("WAIT_TIME_SHORT") == "fast" && en.Get("WAIT_TIME") == "Recharge" && en.Get("COST") == "Cost");
-        // r86: CN keeps localized titles/names/chrome; every description is the official EN copy.
-        var r86DescriptionKeys = catalog.Plants.Select(p => p.DescriptionKey).Concat(catalog.Zombies.Select(z => z.DescriptionKey)).ToList();
-        Check("CN LawnStrings: localized titles/names kept; all 75 descriptions are official EN copy", cn.IsChinese &&
+        // r91: zh-Hans keeps localized titles/names/chrome from the old CN table; all 75
+        // descriptions are the CN V2 Chinese copy loaded over the EN fallback. EN is untouched.
+        var descriptionKeys = catalog.Plants.Select(p => p.DescriptionKey).Concat(catalog.Zombies.Select(z => z.DescriptionKey)).ToList();
+        Check("CN V2 description table: 75 keys, non-empty Chinese, no ---, equals AlmanacStrings zh-Hans; none equals EN",
+            cnV2.Count == 75 && descriptionKeys.All(k => cnV2.TryGetValue(k, out var v) && !string.IsNullOrWhiteSpace(v) &&
+                v.Any(ch => ch >= 0x4E00 && ch <= 0x9FFF) && v != en.Get(k, "") && !v.Contains("---")) &&
+            descriptionKeys.All(k => cn.Get(k) == cnV2[k]),
+            $"cnV2={cnV2.Count} loaded={cn.LocalizedDescriptionKeysLoaded} skipped={cn.LocalizedDescriptionKeysSkipped}");
+        Check("CN LawnStrings: localized titles/names/chrome kept; all 75 descriptions are CN V2 Chinese (not EN); EN stays EN", cn.IsChinese &&
             cn.Get("SUBURBAN_ALMANAC_INDEX") == "图鉴——索引" && cn.Get("VIEW_PLANTS") == "查看植物" &&
-            cn.Get("PEASHOOTER") == "豌豆射手" && cn.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
+            cn.Get("PEASHOOTER") == "豌豆射手" && cn.Get("PEASHOOTER_DESCRIPTION").Contains("第一道防线") &&
+            !cn.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
             cn.Get("ZOMBIE") == "僵尸" && cn.Get("CLOSE_BUTTON") == "关闭" && cn.Get("ALMANAC_INDEX") == "图鉴索引" &&
-            r86DescriptionKeys.All(k => cn.Get(k) == en.Get(k)) && cn.LocalizedDescriptionKeysSkipped > 0);
+            descriptionKeys.All(k => cn.Get(k) == cnV2[k]) && cn.LocalizedDescriptionKeysSkipped > 0 &&
+            cn.LocalizedDescriptionKeysLoaded == 75 && en.LocalizedDescriptionKeysLoaded == 0 &&
+            en.Get("PEASHOOTER_DESCRIPTION").Contains("first line of defense") &&
+            en.Get("PEASHOOTER_DESCRIPTION") != cnV2["PEASHOOTER_DESCRIPTION"],
+            $"cnLoaded={cn.LocalizedDescriptionKeysLoaded} skipped={cn.LocalizedDescriptionKeysSkipped} enLoaded={en.LocalizedDescriptionKeysLoaded}");
         Check("CN cost/recharge markup", cn.CostMarkup(100) == "{KEYWORD}花费:{STAT} 100" &&
             cn.RechargeMarkup(750) == "{KEYWORD}冷却时间: {STAT}7.5s", cn.CostMarkup(100) + " | " + cn.RechargeMarkup(750));
         var assets = new StartupAssets();
@@ -908,6 +921,8 @@ public partial class R67AlmanacProbe : Node
 
     private async Task RunChineseLocaleAsync()
     {
+        var cnV2 = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(
+            new StartupAssets().RootPath, "text", "LawnStrings_almanac_zh_Hans.json"))) ?? new();
         var path = WriteProfile("cn_all.json", 30, true, AllPlantIds, seenZombies: new[] { "ZOMBIE" },
             seenPlants: AllPlantIds, language: "zh-Hans");
         var sel = await NewMenu(path);
@@ -923,9 +938,10 @@ public partial class R67AlmanacProbe : Node
             await Capture("r67_cn_index.png", "CN Almanac Index");
             PushClick(new Vector2(208f, 366f));
             await Frames(4);
-            Check("CN Plants page: CN title/name/cost chrome + official EN Peashooter description",
+            Check("CN Plants page: CN title/name/cost chrome + CN V2 Chinese Peashooter description",
                 o.Page == AlmanacPage.Plants && o.CurrentTitle == "图鉴——植物" && o.CurrentNameText == "豌豆射手" &&
-                o.CurrentDescriptionRaw.Contains("first line of defense") && !o.CurrentDescriptionRaw.Contains("第一道防线") &&
+                o.CurrentDescriptionRaw == cnV2["PEASHOOTER_DESCRIPTION"] && o.CurrentDescriptionRaw.Contains("第一道防线") &&
+                !o.CurrentDescriptionRaw.Contains("first line of defense") &&
                 !o.CurrentDescriptionOverflow && o.CurrentCostText.Contains("花费") &&
                 o.CurrentRechargeText.Contains("冷却时间") && o.VisibleSeeds.Count == 49,
                 $"title={o.CurrentTitle} name={o.CurrentNameText} cost={o.CurrentCostText} lines={o.CurrentDescriptionLineCount}");
@@ -935,9 +951,10 @@ public partial class R67AlmanacProbe : Node
             await Frames(3);
             PushClick(new Vector2(592f, 369f)); // zombies
             await Frames(4);
-            Check("CN Zombies page: CN title/name chrome + official EN Zombie description",
+            Check("CN Zombies page: CN title/name chrome + CN V2 Chinese Zombie description",
                 o.Page == AlmanacPage.Zombies && o.CurrentTitle == "图鉴——僵尸" && o.CurrentNameText == "僵尸" &&
-                o.CurrentDescriptionRaw.Contains("Regular Garden-variety Zombie") && !o.CurrentDescriptionRaw.Contains("普通僵尸") &&
+                o.CurrentDescriptionRaw == cnV2["ZOMBIE_DESCRIPTION"] && o.CurrentDescriptionRaw.Contains("这种僵尸酷爱脑子") &&
+                !o.CurrentDescriptionRaw.Contains("Regular Garden-variety Zombie") &&
                 !o.CurrentDescriptionOverflow && o.VisibleZombies.Count == 26,
                 $"title={o.CurrentTitle} name={o.CurrentNameText} lines={o.CurrentDescriptionLineCount}");
             await Frames(3);
