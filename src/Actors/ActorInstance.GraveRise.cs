@@ -54,7 +54,8 @@ public sealed partial class ActorInstance
     /// Ordinary/Whack grave risers use the PHASE_RISING_FROM_GRAVE formula (with the 40-tick cap).
     /// r90: a backup dancer StateRising uses PHASE_DANCER_RISING clipHeight=-altitude (no cap);
     /// its local bottom is divided by the reanim Scale.Y so the GlobalTransform-mapped world line
-    /// matches the original unscaled screen clip (Z_10 .8).
+    /// matches the original unscaled screen clip. Z_10 uses original source scale .8; r94's
+    /// product visual override displays it at .9 and the formula stays scale-generic.
     /// </summary>
     public float GraveRiseClipBottomLocal =>
         Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising

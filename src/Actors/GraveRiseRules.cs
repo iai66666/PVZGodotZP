@@ -51,8 +51,9 @@ public static class GraveRiseRules
     /// unscaled screen line is (121 - clipHeight - pivotY) / parentScaleY, where r92's
     /// ActorSprite zoom-pivot correction for zombies adds pivotY = 120*(1-scale) to the body
     /// origin (Zombie::UpdateReanim SetPosition). scaleY=1: simply 121+altitude.
-    /// Z_10 scale .8: (97+altitude)/.8. Its world line is state.Y + 16 - altitude + .8*local
-    /// = state.Y + 113 (the original DrawReanim clip bottom) for every rising altitude.
+    /// Original Z_10 scale .8: (97+altitude)/.8, world line state.Y + 16 - altitude + .8*local.
+    /// r94 product override displays Z_10 at .9: local=(109+altitude)/.9, world line
+    /// state.Y + 4 - altitude + .9*local = state.Y + 113 for every rising altitude.
     /// </summary>
     public static float DancerClipHeight(float altitude) => -altitude;
 

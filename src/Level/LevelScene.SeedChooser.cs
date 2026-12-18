@@ -15,7 +15,8 @@ namespace PVZGodotZP.Level;
 ///  * clicked seeds fly from their grid cell into the seed bank at the top (25 100 Hz
 ///    ticks EASE_IN_OUT); the emptied grid cell keeps a grayness-55 ghost packet;
 ///  * clicking a seed in the bank shifts the later slots left (15 ticks) and flies the
-///    seed back to its cell (25 ticks); Let's Rock is enabled only when every slot is filled;
+///    seed back to its cell (25 ticks); r97: Let's Rock is enabled with any non-empty
+///    banked subset (0 stays disabled), and the unused capacity keeps its silhouette slots;
 ///  * Start (154,545,156x42), Menu stone button (681,-10,117x46), Imitater button (464,515),
 ///    SOUND_TAP on every pick/cancel and the original slide-on/off (516 px, 25 ticks).
 /// The pool/required count still come exclusively from SeedChooserPolicy via LevelRuntime;
@@ -62,7 +63,10 @@ public partial class LevelScene
 
     private bool IsChooserUiVisible => _chooserUiPhase != ChooserUiPhase.None;
     private bool IsChooserInteractive => _chooserUiPhase == ChooserUiPhase.Interactive;
-    private bool ChooserStartEnabled => _chooserSeedsInBank == RequiredChooserCount() && RequiredChooserCount() > 0;
+    // r97: user-requested — Let's Rock accepts any non-empty subset of the chooser capacity
+    // (a full bank still works). 0 stays disabled: an empty ChooserSelected is also the
+    // runtime's sentinel for the auto-card path, so an empty manual selection is not a start.
+    private bool ChooserStartEnabled => SeedChooserLayout.CanStartChooser(_chooserSeedsInBank, RequiredChooserCount());
 
     // ---------------------------------------------------------------------
     // State / lifecycle
@@ -784,7 +788,10 @@ public partial class LevelScene
             var extra = SeedChooserLayout.BankExtraWidth(required);
             if (extra > 0)
             {
-                var source = new Rect2(446 - 12, 0, extra + 12, 87);
+                // SeedBank::Draw: theSrcRect = (IMAGE_SEEDBANK.width - extraWidth - 12, 0, extra+12, 87),
+                // drawn at (446-12, 0). r97: fixed x=434 read past the 446px texture for upgraded
+                // 7..10-slot banks (transparent gap); source x must depend on extra as in the source.
+                var source = new Rect2(446 - extra - 12, 0, extra + 12, 87);
                 canvas.DrawTextureRectRegion(bank, new Rect2(bankX + 446 - 12, bankOffsetY, extra + 12, 87), source);
             }
         }
@@ -919,9 +926,13 @@ public partial class LevelScene
     private MenuFont? ChooserTooltipBodyFont() => _loc.IsChinese ? _loc.SmallFont ?? _fontPrice : _fontPrice;
 
     private MenuFont? ChooserTooltipTitleFont(MenuFont? bodyFont) =>
-        // Local 1.0.0.1051 FONT_TINYBOLD = Pix118Bold (resources.xml: TINYBOLD path Pix118Bold.txt;
-        // BMFont base/ascent 9). r40 used BrianneTod16 (ascent 19), inflating every box.
-        _loc.IsChinese ? _loc.LabelFont ?? bodyFont : _assets.Font("Pix118Bold") ?? _fontSmall ?? bodyFont;
+        // EN local 1.0.0.1051 FONT_TINYBOLD = Pix118Bold (resources.xml TINYBOLD -> Pix118Bold.txt,
+        // BMFont base 9); r41 already matched the Pix118Bold title screenshots. CN V2 keeps
+        // the same bold TINYBOLD role but renders it with gdi42 font2 = cn12b (bold 12 px
+        // atlas, 14 px advance): user screenshot 樱桃炸弹 is 4*14=56 px wide at 1x. The body
+        // stays font1 = cn12 (13 px advance). r97: title was wrongly using cn12 regular.
+        _loc.IsChinese ? _assets.Font("cn12b") ?? _loc.LabelFont ?? bodyFont
+                       : _assets.Font("Pix118Bold") ?? _fontSmall ?? bodyFont;
 
     /// <summary>BMFont base is the original GetAscent() (Pix118Bold 9, Pico129 10 EN / cn12).</summary>
     private static float ChooserTooltipAscent(MenuFont font) => font.Base > 0 ? font.Base : font.LineHeight;
@@ -1032,7 +1043,12 @@ public partial class LevelScene
         var titleWidth = title.Length > 0 ? titleFont.Measure(title, 1f) : 0f;
         var wrapWidth = SeedChooserLayout.TooltipWrapWidth(titleWidth);
         var lines = body.Length > 0
-            ? SeedChooserLayout.WrapTooltipLines(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
+            ? _loc.IsChinese
+                // CN V2 GetLines breaks only at spaces/newlines (see WrapTooltipLinesCnv2):
+                // Cherry Bomb has no space so it stays one line; "...伤害, 同时..." breaks
+                // after the comma-space. The old UTF-8 CJK auto-break cut every ~8 chars.
+                ? SeedChooserLayout.WrapTooltipLinesCnv2(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
+                : SeedChooserLayout.WrapTooltipLines(body, wrapWidth, ch => bodyFont.Measure(ch.ToString(), 1f))
             : new List<string>();
         var lineWidths = new List<float>(lines.Count);
         foreach (var line in lines)

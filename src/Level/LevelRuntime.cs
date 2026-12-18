@@ -1913,6 +1913,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         // r65 grave rise particle systems (ZombieRise / WhackAZombieRise): 100 Hz, one Step
         // per battle tick after the constructor's initial update.
         AdvanceGraveRiseParticles();
+        FlushDancerRiseParticles();
         UpdateProjectiles();
         TickModeBattle();
         // Normal-night final-wave grave risers tick before UpdateWaves spawns new zombies; a

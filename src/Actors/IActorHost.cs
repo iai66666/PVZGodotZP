@@ -60,11 +60,26 @@ public interface IActorHost
     ActorInstance? FindActor(long handle) => null;
 
     /// <summary>
+    /// r94: original Zombie::DrawDancerReanim tests mApp-&gt;mGameScene != SCENE_ZOMBIES_WON.
+    /// True while the house-entry cutscene / lost screen is the active game scene. Bare hosts
+    /// and previews inherit false.
+    /// </summary>
+    bool ZombiesWonScene => false;
+
+    /// <summary>
     /// Spawn an actor owned by another actor (original Zombie::SummonBackupDancer): explicit x/row,
     /// relatedLeaderHandle + slot already set before component OnSpawn, and Initialize RNG draws
     /// consumed like any zombie spawn. Returns 0 when the row cannot hold it or the spawn fails.
     /// </summary>
     long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot) => 0;
+
+    /// <summary>
+    /// r94: called immediately after SpawnSummonedZombie actually created a backup actor.
+    /// Original Zombie::SummonBackupDancer then adds PARTICLE_DANCER_RISE at its position
+    /// (row-owned particle layer) and plays FOLEY_GRAVESTONE_RUMBLE. Failed summons never
+    /// call this. Hosts that do not run presentation inherit the no-op.
+    /// </summary>
+    void BackupDancerSummoned(ActorInstance leader, ActorInstance backup) { }
 
     /// <summary>Plant-side query: the zombie this shooter should target.</summary>
     bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target);

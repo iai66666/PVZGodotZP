@@ -84,6 +84,11 @@ public sealed partial class LevelRuntime
     // on the simulation tick, not on the render frame rate.
     private int _daveDialogueClipSerial;
     private int _daveAnimationClock;
+    // r96: every visible clip start (spoken line, automatic idle, leave) carries the original
+    // Reanimation::PlayReanim blend duration and a serial. The view must not infer either from
+    // animation-name changes: consecutive lines may reuse a clip, and idle transitions do not.
+    private int _daveClipSerial;
+    private int _daveClipBlendTicks;
     private DaveVoiceFamily? _daveVoiceFamily;
     private Mt19937? _daveRng;
     private int _daveBlinkCounter;
@@ -133,6 +138,9 @@ public sealed partial class LevelRuntime
     public int DaveVoiceSerial => _daveVoiceSerial;
     public int DaveDialogueClipSerial => _daveDialogueClipSerial;
     public int DaveAnimationClock => _daveAnimationClock;
+    public int DaveClipSerial => _daveClipSerial;
+    public int DaveClipBlendTicks => _daveClipBlendTicks;
+    public int DaveAnimationTicks => _daveAnimTicks;
     public DaveVoiceFamily? DaveVoiceFamily => _daveVoiceFamily;
     public bool DaveBlinkActive => _daveBlinkTicks >= 0;
     public int DaveBlinkTicks => _daveBlinkTicks;
@@ -270,6 +278,8 @@ public sealed partial class LevelRuntime
         _daveVoiceFamily = null;
         _daveDialogueClipSerial = 0;
         _daveAnimationClock = 0;
+        _daveClipSerial = 0;
+        _daveClipBlendTicks = 0;
         _daveInitialBinding = null;
         _daveResumeBindingError = string.Empty;
         if (resumeBinding != null)
@@ -509,12 +519,16 @@ public sealed partial class LevelRuntime
         _daveStyle = null;
         _daveBlinkTicks = -1;
         _daveBlinkCounter = 400 + (_daveRng?.NextBelow(401) ?? 0);
-        DaveStartClip("anim_enter", loop: false, rateFps: 24f, speech: false);
+        DaveStartClip("anim_enter", loop: false, rateFps: 24f, speech: false, blendTicks: 0);
         GD.Print($"LEVEL dave enter tick={TimelineTick}");
     }
 
-    private void DaveStartClip(string animation, bool loop, float rateFps, bool speech)
+    /// <summary>Start a source clip. blendTicks is LawnApp's PlayReanim blend argument:
+    /// 50 for every talked line, 20 for automatic return to idle and for leaving, 0 for entering.</summary>
+    private void DaveStartClip(string animation, bool loop, float rateFps, bool speech, int blendTicks)
     {
+        _daveClipSerial++;
+        _daveClipBlendTicks = blendTicks;
         _daveAnim = animation;
         _daveAnimLoop = loop;
         _daveAnimTicks = 0;
@@ -572,16 +586,16 @@ public sealed partial class LevelRuntime
             {
                 case DavePhase.Entering:
                     _davePhase = DavePhase.Idling;
-                    DaveStartClip("anim_idle", loop: true, rateFps: 12f, speech: false);
+                    DaveStartClip("anim_idle", loop: true, rateFps: 12f, speech: false, blendTicks: 20);
                     break;
                 case DavePhase.Talking:
                 case DavePhase.HandingIdling:
                     _davePhase = DavePhase.Idling;
-                    DaveStartClip("anim_idle", loop: true, rateFps: 12f, speech: false);
+                    DaveStartClip("anim_idle", loop: true, rateFps: 12f, speech: false, blendTicks: 20);
                     break;
                 case DavePhase.HandingTalking:
                     _davePhase = DavePhase.HandingIdling;
-                    DaveStartClip("anim_idle_handing", loop: true, rateFps: 12f, speech: false);
+                    DaveStartClip("anim_idle_handing", loop: true, rateFps: 12f, speech: false, blendTicks: 20);
                     break;
                 case DavePhase.Leaving:
                     _davePhase = DavePhase.Off;
@@ -679,7 +693,7 @@ public sealed partial class LevelRuntime
             _davePhase = handing ? DavePhase.HandingTalking : DavePhase.Talking;
             // HANDING / SHOW_WALLNUT / SHOW_HAMMER all use anim_talk_handing with REANIM_LOOP.
             var loop = string.Equals(_daveStyle.Animation, "anim_talk_handing", StringComparison.Ordinal);
-            DaveStartClip(_daveStyle.Animation, loop, rateFps: 12f, speech: true);
+            DaveStartClip(_daveStyle.Animation, loop, rateFps: 12f, speech: true, blendTicks: 50);
             _daveDialogueClipSerial++;
         }
         GD.Print($"LEVEL dave msg={index} anim={_daveAnim} restart={restartAnimation} loop={_daveAnimLoop} voice={_daveVoiceFile} " +
@@ -761,7 +775,7 @@ public sealed partial class LevelRuntime
         _daveVoiceSerial++;
         _daveBlinkTicks = -1;
         _davePhase = DavePhase.Leaving;
-        DaveStartClip("anim_leave", loop: false, rateFps: 24f, speech: false);
+        DaveStartClip("anim_leave", loop: false, rateFps: 24f, speech: false, blendTicks: 20);
         if (musicFade && ChooseSeedsOnCurrentLevel())
         {
             // CutScene.cpp:1560-1562: MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS).

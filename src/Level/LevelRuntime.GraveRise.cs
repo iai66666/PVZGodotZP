@@ -22,8 +22,15 @@ public sealed partial class LevelRuntime
     private readonly Dictionary<int, int> _finalWaveRising = new();
     private readonly List<int> _finalWaveGraveSpawnedHandles = new();
     private readonly List<ParticleEffectState>[] _graveRiseFxByRow = CreateGraveRiseFxRows();
+    // r94: SummonBackupDancer adds PARTICLE_DANCER_RISE during Bridge.Tick, which runs before
+    // this tick's particle update. Queue until after AdvanceGraveRiseParticles so a freshly
+    // spawned state has exactly one constructor Update (age 0) on its spawn tick, like a
+    // system added from UpdateBattle after the particle phase.
+    private readonly List<DancerRiseRequest> _pendingDancerRiseFx = new();
+    private readonly record struct DancerRiseRequest(float CenterX, float CenterY, int Row, long Handle);
     private int _riseFromGraveCounter;
     private int _graveRiseParticleSpawnCount;
+    private int _dancerRiseParticleSpawnCount;
 
     private static List<ParticleEffectState>[] CreateGraveRiseFxRows()
     {
@@ -42,8 +49,12 @@ public sealed partial class LevelRuntime
     public IReadOnlyList<int> FinalWaveGraveSpawnedHandles => _finalWaveGraveSpawnedHandles;
     /// <summary>100 Hz particle systems created by grave rise (ZombieRise / WhackAZombieRise).</summary>
     public int GraveRiseParticleSystemsSpawned => _graveRiseParticleSpawnCount;
+    /// <summary>r94 100 Hz PARTICLE_DANCER_RISE systems created by successful backup summons.</summary>
+    public int DancerRiseParticleSystemsSpawned => _dancerRiseParticleSpawnCount;
 
-    /// <summary>Active runtime-owned grave-rise particle systems for a row (100 Hz simulation).</summary>
+    /// <summary>Active runtime-owned row particle systems for the grave-rise layer (100 Hz simulation):
+    /// zombie_rise / whack_a_zombie_rise and r94 summoned-backup dancer_rise share this original
+    /// RENDER_LAYER_PARTICLE row slot. GraveRiseParticleSystemsSpawned still counts only grave rise.</summary>
     public IReadOnlyList<ParticleEffectState> GraveRiseParticlesForRow(int row) =>
         row >= 0 && row < _graveRiseFxByRow.Length
             ? _graveRiseFxByRow[row]
@@ -56,6 +67,8 @@ public sealed partial class LevelRuntime
         _finalWaveGraveSpawnedHandles.Clear();
         _riseFromGraveCounter = 0;
         _graveRiseParticleSpawnCount = 0;
+        _dancerRiseParticleSpawnCount = 0;
+        _pendingDancerRiseFx.Clear();
         foreach (var row in _graveRiseFxByRow)
             row.Clear();
         _whackRising.Clear();
@@ -99,6 +112,53 @@ public sealed partial class LevelRuntime
                 if (state.Finished)
                     list.RemoveAt(i);
             }
+        }
+    }
+
+    /// <summary>
+    /// r94: Zombie::SummonBackupDancer success tail (PvZ-Portable Zombie.cpp:2838-2846):
+    /// AddPvzpParticle(int(mPosX)+60, int(mPosY)+110, RENDER_LAYER_PARTICLE,row,0,
+    /// PARTICLE_DANCER_RISE), then FOLEY_GRAVESTONE_RUMBLE (the component plays the cue).
+    /// State.Y is the row-top-40 snapshot while source mPosY = GetPosYBasedOnRow(theRow), hence
+    /// the shared GetZombieRiseParticleY helper (already includes the source -30 and the roof
+    /// high-ground -30) is the single correct ground/roof anchor. Calling does not touch board RNG.
+    /// </summary>
+    internal void RequestDancerRiseParticle(ActorInstance backup)
+    {
+        if (backup is null || !backup.IsZombie || backup.Row < 0 || backup.Row >= _graveRiseFxByRow.Length)
+            return;
+        var particleX = (float)MathF.Truncate(backup.X) + 60f;
+        var particleY = BoardGeometry.GetZombieRiseParticleY(backup.X, backup.Row, Plan.Terrain);
+        _pendingDancerRiseFx.Add(new DancerRiseRequest(particleX, particleY, backup.Row, backup.Handle));
+    }
+
+    /// <summary>Materialise the r94 summons queued during Bridge.Tick after this tick's particle step.</summary>
+    private void FlushDancerRiseParticles()
+    {
+        if (_pendingDancerRiseFx.Count == 0)
+            return;
+        try
+        {
+            if (!ParticleCatalog.TryGet("dancer_rise", out var definition))
+            {
+                GD.PushWarning("LEVEL dancer rise particle 'dancer_rise' missing from ParticleCatalog");
+                return;
+            }
+            foreach (var request in _pendingDancerRiseFx)
+            {
+                var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^
+                    (uint)request.Handle * 2246822519u ^
+                    (uint)_dancerRiseParticleSpawnCount * 3266489917u ^ 0x44524953u);
+                var state = new ParticleEffectState(definition, request.CenterX, request.CenterY, seed);
+                _graveRiseFxByRow[request.Row].Add(state);
+                _dancerRiseParticleSpawnCount++;
+                GD.Print($"LEVEL dancer rise particle system=dancer_rise row={request.Row} handle={request.Handle} " +
+                         $"x={request.CenterX:F1} y={request.CenterY:F1} emitters={definition.Emitters.Count} live={state.LiveParticleCount}");
+            }
+        }
+        finally
+        {
+            _pendingDancerRiseFx.Clear();
         }
     }
 

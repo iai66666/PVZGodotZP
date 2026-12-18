@@ -346,8 +346,8 @@ public partial class NightZombiesR54Probe : Node2D
         var rig = NewRig(0x5409u, "dancer");
         var (h, actor) = SpawnZombie(rig, "Z_09", 600f, 2);
         var dancer = rig.Bridge.TryGetActorState(h.Id);
-        Check("dancer: real ZombieActor + Zombie_Jackson reanim at scale .8 (r92 DANCING_IN opposite: mirror X=-.8), health500, state DANCING_IN, timer300..311, speed .5",
-            actor?.Sprite?.BodyDefinition?.Name == "Zombie_Jackson" && MathF.Abs(actor.Sprite.Scale.X + 0.8f) < 0.001f &&
+        Check("dancer: real ZombieActor + Zombie_Jackson reanim at r94 product scale .9 (original .8; DANCING_IN opposite mirror X=-.9), health500, state DANCING_IN, timer300..311, speed .5",
+            actor?.Sprite?.BodyDefinition?.Name == "Zombie_Jackson" && MathF.Abs(actor.Sprite.Scale.X + 0.9f) < 0.001f &&
             dancer is not null && dancer.Health == 500 && dancer.State == DancerComponent.StateDancingIn &&
             dancer.StateTimer is >= 300 and <= 311 && MathF.Abs(dancer.Speed - 0.5f) < 0.001f && !dancer.Variant,
             $"body={actor?.Sprite?.BodyDefinition?.Name} scale={actor?.Sprite?.Scale.X} state={dancer?.State} timer={dancer?.StateTimer} speed={dancer?.Speed:F3}");
@@ -373,11 +373,11 @@ public partial class NightZombiesR54Probe : Node2D
             $"snapTicks={snapTicks} zombies={snapshots.Count} followers=[{string.Join(",", dancer.FollowerHandles)}]");
         var backups = dancer.FollowerHandles.Select(f => rig.Bridge.TryGetActorState((int)f)).ToList();
         var backupNodes = dancer.FollowerHandles.Select(f => rig.Layer.GetChildren().OfType<ZombieActor>().FirstOrDefault(a => a.Handle == f)).ToList();
-        Check("backup actors are real ZombieActor with Zombie_dancer reanim scale .8, state RISING, altitude -200, timer150, related leader",
+        Check("backup actors are real ZombieActor with Zombie_dancer reanim at r94 product scale .9 (original .8), state RISING, altitude -200, timer150, related leader",
             backups.All(b => b is not null) && backups.All(b => b!.ActorId.Value == "Z_10" && b.State == BackupDancerComponent.StateRising &&
                 b.StateTimer == 150 && MathF.Abs(b.Altitude + 200f) < 0.001f && b.RelatedLeaderHandle == dancer.Handle &&
                 MathF.Abs(b.Speed - 0.45f) < 0.001f && !b.Variant) &&
-            backupNodes.All(n => n is not null && n.Sprite?.BodyDefinition?.Name == "Zombie_dancer" && MathF.Abs(n.Sprite.Scale.X - 0.8f) < 0.001f),
+            backupNodes.All(n => n is not null && n.Sprite?.BodyDefinition?.Name == "Zombie_dancer" && MathF.Abs(n.Sprite.Scale.X - 0.9f) < 0.001f),
             string.Join(";", backups.Select(b => $"id={b?.ActorId} state={b?.State} alt={b?.Altitude:F1} timer={b?.StateTimer} body={backupNodes[backups.IndexOf(b)]?.Sprite?.BodyDefinition?.Name}")));
         if (backups.Any(b => b is null) || backupNodes.Any(n => n is null)) { DisposeRig(rig); return; }
         var expectedRows = new[] { dancer.Row - 1, dancer.Row + 1, dancer.Row, dancer.Row };
@@ -388,19 +388,19 @@ public partial class NightZombiesR54Probe : Node2D
             string.Join(";", Enumerable.Range(0, 4).Select(i => $"#{i} row={backups[i]!.Row} x={backups[i]!.X:F0} slot={backups[i]!.SummonSlot}")));
         var b0 = backups[0]!;
         var b0node = backupNodes[0]!;
-        Check("backup rising is frozen at anim_walk speed0 and sprite bodyY=-Altitude (starts +200)",
+        Check("backup rising is frozen at anim_walk speed0 and r94 product sprite bodyY = base 4 - Altitude (starts +204; original .8 base 16 => +216)",
             b0node.Sprite!.Body!.CurrentAnimation?.Name == "anim_walk" && MathF.Abs(b0node.Sprite.Body.Speed) < 0.001f &&
-            MathF.Abs(b0node.Sprite.Position.Y - 216f) < 0.01f,
+            MathF.Abs(b0node.Sprite.Position.Y - 204f) < 0.01f,
             $"anim={b0node.Sprite.Body.CurrentAnimation?.Name} spd={b0node.Sprite.Body.Speed} spriteY={b0node.Sprite.Position.Y:F2}");
         for (var i = 0; i < 75; i++) rig.Runtime.Step();
-        Check("backup mid-rise 75 ticks: altitude≈-100, sprite bodyY≈+92, still RISING and held",
+        Check("backup mid-rise 75 ticks: altitude≈-100, r94 product sprite bodyY≈+104 (base 4 +100; original .8 +116), still RISING and held",
             b0.State == BackupDancerComponent.StateRising && MathF.Abs(b0.Altitude + 100f) < 1.5f && b0.StateTimer == 75 &&
-            MathF.Abs(b0node.Sprite.Position.Y - 116f) < 2f && b0.StateTimer > 0,
+            MathF.Abs(b0node.Sprite.Position.Y - 104f) < 2f && b0.StateTimer > 0,
             $"alt={b0.Altitude:F2} timer={b0.StateTimer} spriteY={b0node.Sprite.Position.Y:F2}");
         for (var i = 0; i < 75; i++) rig.Runtime.Step();
-        Check("backup after 150 rise ticks: altitude0, sprite bodyY back to r92 pivot-corrected root 16, state DANCING_LEFT",
+        Check("backup after 150 rise ticks: altitude0, sprite bodyY back to r94 product pivot-corrected root 4 (original .8: 16), state DANCING_LEFT",
             b0.State == BackupDancerComponent.StateDancingLeft && MathF.Abs(b0.Altitude) < 0.001f &&
-            MathF.Abs(b0node.Sprite.Position.Y - 16f) < 0.01f, $"state={b0.State} alt={b0.Altitude:F2} spriteY={b0node.Sprite.Position.Y:F2}");
+            MathF.Abs(b0node.Sprite.Position.Y - 4f) < 0.01f, $"state={b0.State} alt={b0.Altitude:F2} spriteY={b0node.Sprite.Position.Y:F2}");
         Check("dancer still HOLD after its 200 tick hold starts (50 ticks remaining at backup rise completion)",
             dancer.State == DancerComponent.StateHold && dancer.StateTimer == 50 && dsp.Body.CurrentAnimation?.Name == "anim_point",
             $"state={dancer.State} timer={dancer.StateTimer} anim={dsp.Body.CurrentAnimation?.Name}");

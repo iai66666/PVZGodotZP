@@ -33,8 +33,8 @@ public partial class LevelScene
     private bool _daveBlinkAttached;
     private string _lastDaveMouthSymbol = string.Empty;
     private string _lastDaveAnim = string.Empty;
-    private int _lastDaveDialogueClipSerial;
-    private int _lastDaveAnimationClock;
+    private int _lastDaveClipSerial;
+    private int _lastDaveClipTicks;
     private bool _lastDaveVisible;
     private int _daveBaseFrameIdleHanding;
     private ReanimDefinition? _daveDefinition;
@@ -140,37 +140,40 @@ public partial class LevelScene
             DetachDaveBlink();
             SetDaveProp(string.Empty);
             _lastDaveAnim = string.Empty;
-            _lastDaveDialogueClipSerial = _runtime.DaveDialogueClipSerial;
-            _lastDaveAnimationClock = _runtime.DaveAnimationClock;
+            _lastDaveClipSerial = _runtime.DaveClipSerial;
+            _lastDaveClipTicks = _runtime.DaveAnimationTicks;
             return;
         }
         var anim = _runtime.DaveAnimation;
-        var dialogueClipSerial = _runtime.DaveDialogueClipSerial;
-        // Any new spoken line replays the clip (same animation name included) with the original
-        // PlayReanim(..., blend=50, rate=12): snapshot the outgoing pose, then play the new clip.
-        var newDialogueClip = dialogueClipSerial > _lastDaveDialogueClipSerial;
-        if (newDialogueClip || anim != _lastDaveAnim)
+        var clipSerial = _runtime.DaveClipSerial;
+        // Every source clip start carries its PlayReanim blend time: 50 ticks for every new
+        // spoken line (even when the animation name is unchanged), 20 when Talk ends back at
+        // idle or Dave leaves, and 0 for entering. Snapshot before Play; Play keeps the blend.
+        var newClip = clipSerial != _lastDaveClipSerial;
+        if (newClip || anim != _lastDaveAnim)
         {
             _lastDaveAnim = anim;
             if (_daveDefinition.FindAnimation(anim) != null)
             {
-                if (newDialogueClip)
-                    _daveHost.StartBlend(50);
+                if (newClip && _runtime.DaveClipBlendTicks > 0)
+                    _daveHost.StartBlend(_runtime.DaveClipBlendTicks);
                 _daveHost.Play(anim, loop: _runtime.DaveAnimationLoop, speed: 1f);
+                if (newClip)
+                    _lastDaveClipTicks = 0;
             }
         }
-        _lastDaveDialogueClipSerial = dialogueClipSerial;
-        // StartBlend(50) counts down once per 100 Hz Dave animation update. The host is seek-driven,
-        // so mirror runtime clock deltas (including the tick that started this line) instead of
-        // letting render frames decrement the blend.
-        var animationClock = _runtime.DaveAnimationClock;
-        var clockDelta = animationClock - _lastDaveAnimationClock;
-        if (clockDelta > 0)
+        _lastDaveClipSerial = clipSerial;
+        // StartBlend counts down once per 100 Hz update of the NEW clip. The global animation
+        // clock also advances on ticks before a mid-frame line change, so subtracting its render
+        // delta shortened 50 to 48/49. Follow the current clip's own tick counter instead.
+        var animationTicks = _runtime.DaveAnimationTicks;
+        var tickDelta = animationTicks - _lastDaveClipTicks;
+        if (tickDelta > 0)
         {
-            for (var i = 0; i < clockDelta && _daveHost.HasActiveBlend; i++)
+            for (var i = 0; i < tickDelta && _daveHost.HasActiveBlend; i++)
                 _daveHost.StepBlendTick();
         }
-        _lastDaveAnimationClock = animationClock;
+        _lastDaveClipTicks = animationTicks;
         _daveHost.SeekFramePosition(_runtime.DaveAnimationCursor);
 
         // Mouth override: only while IDLING/HANDING_IDLING (UpdateCrazyDave).

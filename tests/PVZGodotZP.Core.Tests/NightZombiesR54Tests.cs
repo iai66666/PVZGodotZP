@@ -74,9 +74,9 @@ public class NightZombiesR54Tests
         Assert.Equal(500, dancer.Health);
         Assert.Equal(0.45f, dancer.SpeedMin, 3);
         Assert.Equal(0.45f, dancer.SpeedMax, 3);
-        Assert.Equal(0.8f, dancer.Reanim.ScaleX, 3);
+        Assert.Equal(0.9f, dancer.Reanim.ScaleX, 3); // r94 product override; original mScaleZombie=.8 retained in evidence/report
         Assert.Equal(21, dancer.Walk!.FrameCount);
-        Assert.Equal(0.8f, dancer.Walk.PixelsPerUnit, 3);
+        Assert.Equal(0.8f, dancer.Walk.PixelsPerUnit, 3); // movement scale remains original .8 (not visual override)
         var ds = dancer.Dancer!;
         Assert.Equal(300, ds.DelayMinTicks);
         Assert.Equal(12, ds.DelayJitterTicks);
@@ -424,6 +424,8 @@ internal sealed class NightTestHost : IActorHost
     public int RowCount => 5;
     public Dictionary<long, ActorInstance> Actors { get; } = new();
     public List<(long LeaderHandle, int Row, float X, int Slot)> SummonLog { get; } = new();
+    public List<(long LeaderHandle, long BackupHandle, int Row, float X)> BackupSummonCallbacks { get; } = new();
+    public Func<long, int, bool>? RejectSummon { get; set; }
     public List<string> Cues { get; } = new();
     public List<ActorEvent> Events { get; } = new();
     public float GetRowY(int row) => 80f + row * 100f;
@@ -450,6 +452,7 @@ internal sealed class NightTestHost : IActorHost
     public long SpawnSummonedZombie(ActorInstance leader, string actorId, int row, float x, int slot)
     {
         if (row < 0 || row >= RowCount) return 0;
+        if (RejectSummon?.Invoke(leader.Handle, slot) == true) return 0;
         if (!_catalog.TryGetByLegacyId(actorId.Replace("Z_10", "BACKUP_DANCER"), out var def)) return 0;
         var handle = _nextHandle++;
         var a = ActorSimulation.Spawn(_catalog, def, handle, x, GetRowY(row), row, 0, true, this,
@@ -461,6 +464,8 @@ internal sealed class NightTestHost : IActorHost
         SummonLog.Add((leader.Handle, row, x, slot));
         return handle;
     }
+    public void BackupDancerSummoned(ActorInstance leader, ActorInstance backup) =>
+        BackupSummonCallbacks.Add((leader.Handle, backup.Handle, backup.Row, backup.X));
     public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
     public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
     public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y, int row, int direction) { }

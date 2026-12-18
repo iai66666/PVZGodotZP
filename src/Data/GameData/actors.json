@@ -6244,8 +6244,8 @@
         "eat": "anim_eat",
         "eatFrameCount": 34,
         "death": "anim_death",
-        "scaleX": 0.8,
-        "scaleY": 0.8,
+        "scaleX": 0.9,
+        "scaleY": 0.9,
         "offsetX": 0,
         "offsetY": 0,
         "hiddenTracks": [],
@@ -6282,7 +6282,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "r54: real runtime DancerComponent (300+Rand12 moonwalk, 42-tick anim_point snap, summons 4 Z_10 backups via ActorSceneBridge.SpawnSummonedZombie, 200-tick hold, 460-tick global arm-raise dance, retry) + Zombie_Jackson visual (moonwalk/point/walk/eat/armraise) + .45 speed; no actor-id or level-id branch in runtime.",
+      "evidence": "r54: real runtime DancerComponent (300+Rand12 moonwalk, 42-tick anim_point snap, summons 4 Z_10 backups via ActorSceneBridge.SpawnSummonedZombie, 200-tick hold, 460-tick global arm-raise dance, retry) + Zombie_Jackson visual (moonwalk/point/walk/eat/armraise) + .45 speed; no actor-id or level-id branch in runtime. r94 PRODUCT OVERRIDE (user preference, not original): source mScaleZombie=.8 is retained as evidence, but this build raises visual reanim/root/shadow scale to .9 for Z_09 + Z_10. Movement scale .8, hitbox, anchor pivot(30,120), clip world line state.Y+113 stay invariant.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -6290,9 +6290,9 @@
         "backwardsOffsetX": -8,
         "offsetY": 100,
         "layer": "ground",
-        "scaleX": 0.8,
-        "scaleY": 0.8,
-        "evidence": "r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
+        "scaleX": 0.9,
+        "scaleY": 0.9,
+        "evidence": "r94 PRODUCT OVERRIDE (user preference, not original): display scale raised 0.8→0.9; shadow expands about the original centre (43,18). Original source mScaleZombie=.8 evidence: r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
       },
       "dancer": {
         "delayMinTicks": 300,
@@ -6540,8 +6540,8 @@
         "eat": "anim_eat",
         "eatFrameCount": 33,
         "death": "anim_death",
-        "scaleX": 0.8,
-        "scaleY": 0.8,
+        "scaleX": 0.9,
+        "scaleY": 0.9,
         "offsetX": 0,
         "offsetY": 0,
         "hiddenTracks": [],
@@ -6578,7 +6578,7 @@
         }
       ],
       "status": "implemented",
-      "evidence": "r54: real runtime BackupDancerComponent (summon-only, rise -200→0 in 150 ticks, .45, global arm-raise/walk rhythm) + Zombie_dancer visual. Wave allowedZombies/weight0 untouched (Z_10 not in 2-8/2-9/2-10 allowedZombies).",
+      "evidence": "r54: real runtime BackupDancerComponent (summon-only, rise -200→0 in 150 ticks, .45, global arm-raise/walk rhythm) + Zombie_dancer visual. Wave allowedZombies/weight0 untouched (Z_10 not in 2-8/2-9/2-10 allowedZombies). r94 PRODUCT OVERRIDE (user preference): visual reanim/root/shadow scale .8→.9, same as Z_09; source mScaleZombie=.8, movement scale .8/hitbox unchanged.",
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
@@ -6586,9 +6586,9 @@
         "backwardsOffsetX": -8,
         "offsetY": 100,
         "layer": "ground",
-        "scaleX": 0.8,
-        "scaleY": 0.8,
-        "evidence": "r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
+        "scaleX": 0.9,
+        "scaleY": 0.9,
+        "evidence": "r94 PRODUCT OVERRIDE (user preference, not original): display scale raised 0.8→0.9; shadow expands about the original centre (43,18). Original source mScaleZombie=.8 evidence: r60: Zombie::DrawShadow generic reanimation branch with mScaleZombie=.8 (GOTY 9385-9386, 9506-9516, 9559): source draw parameter world = mPos+(15,-8)+(4,100) = mPos+(19,92), aScale=.8. PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18); top-left=parameter+(43,18)*(1-.8)=parameter+(8.6,3.6); drawn rect 68.8x28.8. Night plantshadow2.png."
       },
       "backupDancer": {
         "riseTicks": 150,

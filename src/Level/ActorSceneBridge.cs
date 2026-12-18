@@ -331,6 +331,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
     public bool IsNight => _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
+    /// <summary>r94: original mApp-&gt;mGameScene == SCENE_ZOMBIES_WON gate for DrawDancerReanim.</summary>
+    public bool ZombiesWonScene =>
+        _host is LevelRuntime { HouseEntryActive: true } ||
+        _host is LevelRuntime { Phase: LevelPhase.Lost };
     public Mt19937 Rng => _host?.Rng ?? new Mt19937(1);
     public int RowCount => _host?.Layout.Rows ?? 5;
 
@@ -450,6 +454,15 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     /// </summary>
     public bool HasLevelAwardDropped =>
         _host is LevelRuntime runtime && (runtime.LevelAwardActive || runtime.Phase == LevelPhase.Won);
+
+    /// <summary>r94 IActorHost: a real backup actor was summoned; the runtime owns the
+    /// row-layered PARTICLE_DANCER_RISE state (same 100 Hz row particle pool as grave rise).</summary>
+    public void BackupDancerSummoned(ActorInstance leader, ActorInstance backup)
+    {
+        _ = leader;
+        if (_host is LevelRuntime runtime && backup is not null)
+            runtime.RequestDancerRiseParticle(backup);
+    }
 
     public float GetRowY(int row)
     {

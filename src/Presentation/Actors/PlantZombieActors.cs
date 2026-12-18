@@ -1141,6 +1141,13 @@ public sealed partial class ZombieActor : Actor
     private Sprite2D? _iceBack;
     private Sprite2D? _iceFront;
     private bool _iceOverlayShown;
+    // r94: Zombie::DrawDancerReanim (Z_09 only by Dancer data): two actor-root siblings
+    // around Sprite, at the same row slot. Deliberately not Sprite children: the source
+    // draws these on the unscaled Graphics frame, not the .9 / mirrored body overlay.
+    private DancerSpotlightNode? _dancerSpotlightFront;
+    private DancerSpotlightNode? _dancerSpotlightBack;
+    public DancerSpotlightNode? DancerSpotlightFront => _dancerSpotlightFront;
+    public DancerSpotlightNode? DancerSpotlightBack => _dancerSpotlightBack;
     // r40 ash death: one independent Zombie_charred node spawned as a sibling of the dead actor.
     private bool _ashCorpseSpawned;
     private AshCorpseNode? _ashCorpse;
@@ -1229,6 +1236,15 @@ public sealed partial class ZombieActor : Actor
         base._Process(delta);
     }
 
+    /// <summary>House-entry freezes every non-winner actor. Apply the mGameScene ==
+    /// SCENE_ZOMBIES_WON spotlight gate once before their frames stop syncing.</summary>
+    public override void SetAnimationsFrozen(bool frozen)
+    {
+        base.SetAnimationsFrozen(frozen);
+        if (frozen)
+            ApplyDancerSpotlight();
+    }
+
     public override void ApplyVisualState()
     {
         if (Sprite is null)
@@ -1238,6 +1254,7 @@ public sealed partial class ZombieActor : Actor
         // killed while rising also drops the clip so the death reanim is shown whole.
         Sprite.SetGraveRiseClip(State.IsAlive && State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null);
         ApplyMindControlPose();
+        ApplyDancerSpotlight();
         ApplyChillColor();
         ApplyShieldArmPose();
         ApplyIceTrapOverlay();
@@ -1640,6 +1657,66 @@ public sealed partial class ZombieActor : Actor
         {
             Sprite.Scale = new Vector2(MathF.Abs(_charmBaseScale.X), MathF.Abs(_charmBaseScale.Y));
         }
+    }
+
+    /// <summary>
+    /// r94 Zombie::DrawDancerReanim: original front glow is painted on the actor-root Graphics
+    /// frame before the body reanim; the tall back glow is painted after it. Both are 4x
+    /// PvzpDrawImageScaledF images at (-30,60) / (-30,-480), tinted with the age-cycle colour.
+    /// In this port they are siblings placed before / after Sprite (same ZIndex, same row slot):
+    /// IceTrapBack → SpotlightFront → Sprite/Body → SpotlightBack → IceTrapFront. The ordering
+    /// matches Zombie::Draw while keeping both glows inside the dancer's render order.
+    /// </summary>
+    private void ApplyDancerSpotlight()
+    {
+        if (Sprite is null || State.Definition.Dancer is null || !State.HasComponent("dancer"))
+            return;
+        if (_dancerSpotlightFront is null || !GodotObject.IsInstanceValid(_dancerSpotlightFront) ||
+            _dancerSpotlightBack is null || !GodotObject.IsInstanceValid(_dancerSpotlightBack))
+            BuildDancerSpotlightNodes();
+        if (_dancerSpotlightFront is null || _dancerSpotlightBack is null)
+            return;
+        var show = DancerSpotlightRules.ShouldDraw(State, Host.ZombiesWonScene);
+        _dancerSpotlightFront.Visible = show;
+        _dancerSpotlightBack.Visible = show;
+        if (!show)
+            return;
+        var (r, g, b) = DancerSpotlightRules.RgbForAge(State.AgeTicks);
+        var tint = new Color(r / 255f, g / 255f, b / 255f, 1f);
+        _dancerSpotlightFront.Modulate = tint;
+        _dancerSpotlightBack.Modulate = tint;
+        _dancerSpotlightFront.QueueRedraw();
+        _dancerSpotlightBack.QueueRedraw();
+    }
+
+    private void BuildDancerSpotlightNodes()
+    {
+        if (Sprite is null)
+            return;
+        var frontTexture = LimbParticleTextures.Load("images/spotlight2.png", Assets);
+        var backTexture = LimbParticleTextures.Load("images/spotlight.png", Assets);
+        if (frontTexture is null || backTexture is null)
+            GD.PushWarning($"DancerSpotlight: missing spotlight textures front={frontTexture is not null} back={backTexture is not null}");
+        var front = new DancerSpotlightNode
+        {
+            Name = "DancerSpotlightFront", Texture = frontTexture, TopLeft = new Vector2(-30f, 60f),
+            ImageScale = 4f, ZIndex = 0, Visible = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear, TextureRepeat = CanvasItem.TextureRepeatEnum.Disabled,
+        };
+        var back = new DancerSpotlightNode
+        {
+            Name = "DancerSpotlightBack", Texture = backTexture, TopLeft = new Vector2(-30f, -480f),
+            ImageScale = 4f, ZIndex = 0, Visible = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear, TextureRepeat = CanvasItem.TextureRepeatEnum.Disabled,
+        };
+        AddChild(front);
+        MoveChild(front, Sprite.GetIndex()); // IceTrapBack stays before us; SpotlightFront before body.
+        AddChild(back);                     // after Sprite/Body (and its ordered layers), same actor slot.
+        // Preserve Zombie::Draw order if the ice overlay already exists when lights are built.
+        if (_iceBack is not null && GodotObject.IsInstanceValid(_iceBack)) MoveChild(_iceBack, 0);
+        if (_iceFront is not null && GodotObject.IsInstanceValid(_iceFront)) MoveChild(_iceFront, GetChildCount() - 1);
+        _dancerSpotlightFront = front;
+        _dancerSpotlightBack = back;
     }
 
     /// <summary>r54 DrawIceTrap: when IceTrapTicks&gt;0 draw IMAGE_ICETRAP behind the zombie body

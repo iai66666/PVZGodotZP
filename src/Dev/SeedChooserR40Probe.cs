@@ -18,7 +18,8 @@ namespace PVZGodotZP.Dev;
 /// Viewport with InputEventMouseMotion / InputEventMouseButton (PushInput) — it never calls
 /// HandleChooserPointerDown / ConfirmChooser directly. Verifies the rebuilt SeedChooserScreen:
 /// 25-tick slide-in gate, 8-column layout, click picks -> 25-tick flight to bank, bank click
-/// cancels (seed flies home), bank full -> Start enabled, Let's Rock -> LawnLay/Ready -> Battle
+/// cancels (seed flies home), r97 any non-empty bank (1..6) -> Start enabled (empty stays
+/// disabled), full bank also works, Let's Rock -> LawnLay/Ready -> Battle
 /// with exactly the chosen cards, plus the Menu/Esc Options overlay. Options:
 ///   --r40-case=cheat11|all49|level18|cn|replay   --r40-out=work/chooser-r40/probe   --r40-fps=60
 /// Run (windowed): Godot_console.exe --path . --resolution 800x600 --fixed-fps 60 --
@@ -378,13 +379,18 @@ public partial class SeedChooserR40Probe : Node
             var chomperTip = TooltipRect();
             var widthStable = peaTip.Size.X >= 90f && chomperTip.Size.X >= 90f &&
                 peaTip.Size.X <= 170f && chomperTip.Size.X <= 170f &&
-                Math.Abs(peaTip.Size.X - chomperTip.Size.X) <= 40f &&
                 peaTip.Size.Y >= 25f && peaTip.Size.Y <= 80f && chomperTip.Size.Y >= 25f && chomperTip.Size.Y <= 80f;
-            var exactEn = _case == "cn" || (Math.Abs(peaTip.Size.X - 121f) < 1.5f && Math.Abs(peaTip.Size.Y - 39f) < 1.5f &&
+            var exactEn = _case != "cn" && (Math.Abs(peaTip.Size.X - 121f) < 1.5f && Math.Abs(peaTip.Size.Y - 39f) < 1.5f &&
                 Math.Abs(sunflowerTip.Size.X - 125f) < 1.5f && Math.Abs(sunflowerTip.Size.Y - 39f) < 1.5f &&
                 Math.Abs(chomperTip.Size.X - 146f) < 1.5f && Math.Abs(chomperTip.Size.Y - 51f) < 1.5f);
-            Check("R41 seed tooltip uses title-driven wrap + measured Pix118Bold/Pico129 ascents (no Pea->Chomper widening)",
-                widthStable && exactEn,
+            // r97 CN V2: bold title is font2/cn12b (14px advance, base 10) and the body is
+            // font1/cn12 (13px advance, base 10, breaks only at space/newline). Measured from
+            // the window: Peashooter 101x28, Sunflower 114x28, Chomper 166x40 (two lines).
+            var exactCn = _case != "cn" || (Math.Abs(peaTip.Size.X - 101f) < 1.5f && Math.Abs(peaTip.Size.Y - 28f) < 1.5f &&
+                Math.Abs(sunflowerTip.Size.X - 114f) < 1.5f && Math.Abs(sunflowerTip.Size.Y - 28f) < 1.5f &&
+                Math.Abs(chomperTip.Size.X - 166f) < 1.5f && Math.Abs(chomperTip.Size.Y - 40f) < 1.5f);
+            Check("R41/r97 seed tooltip uses title-driven wrap + measured Pix118Bold/Pico129 (EN) or cn12b/cn12 (CN) ascents",
+                widthStable && (_case == "cn" ? exactCn : exactEn),
                 $"sun={sunflowerTip.Position} {sunflowerTip.Size} pea={peaTip.Position} {peaTip.Size} chomper={chomperTip.Position} {chomperTip.Size}");
             // Board::UpdateToolTip: the chooser-only preview-zombie tooltip. r92: with
             // CanShowAlmanac() the source adds the [CLICK_TO_VIEW] label line (Board.cpp:3260-3267,
@@ -446,7 +452,7 @@ public partial class SeedChooserR40Probe : Node
                 var landedSnap = Seeds().Last();
                 Check("click native Imitater button at (489,550) -> flying -> lands in bank slot 0 (85,8)",
                     pickedImitater && imitaterLanded && landedSnap.X == 85 && landedSnap.Y == 8 &&
-                    landedSnap.BankSlot == 0 && StartEnabled() == false,
+                    landedSnap.BankSlot == 0 && StartEnabled(),
                     $"state={landedSnap.State} x={landedSnap.X} y={landedSnap.Y}");
                 await Shot(prefix + "_03_imitater_in_bank");
                 await ClickAt(new Vector2(85 + 25, 8 + 35));
@@ -461,17 +467,17 @@ public partial class SeedChooserR40Probe : Node
                 // Click PEASHOOTER at the real grid centre (22+25, 128+35).
                 await ClickAt(GridCenter(0, false), postFrames: 1);
                 var afterPick = Seeds()[0];
-                Check("real click PEASHOOTER begins FLYING_TO_BANK, bank count 1/6 immediately",
+                Check("real click PEASHOOTER begins FLYING_TO_BANK, bank count 1/6 immediately, r97 Start enabled with a subset",
                     Selection().SequenceEqual(new[] { "PEASHOOTER" }) &&
                     afterPick.State == "FlyingToBank" && SceneInt("_chooserSeedsInBank") == 1 &&
-                    SceneInt("_chooserSeedsInFlight") == 1 && StartEnabled() == false,
+                    SceneInt("_chooserSeedsInFlight") == 1 && StartEnabled(),
                     $"state={afterPick.State} x={afterPick.X} y={afterPick.Y}");
                 await Shot(prefix + "_03_seed_flying");
                 var landed = await WaitUntil(() => Seeds()[0].State == "InBank", _fps * 2);
                 var landedSeed = Seeds()[0];
-                Check("seed reaches bank slot 0 at (85,8) after ~25 ticks (bright card in bank, ghost in grid)",
+                Check("seed reaches bank slot 0 at (85,8) after ~25 ticks (bright card in bank, ghost in grid, 1/6 lets rock)",
                     landed && landedSeed.X == 85 && landedSeed.Y == 8 && landedSeed.BankSlot == 0 &&
-                    SceneInt("_chooserSeedsInFlight") == 0 && !StartEnabled(),
+                    SceneInt("_chooserSeedsInFlight") == 0 && StartEnabled(),
                     $"state={landedSeed.State} x={landedSeed.X} y={landedSeed.Y} flight={SceneInt("_chooserSeedsInFlight")}");
                 await Shot(prefix + "_04_seed_in_bank");
                 // Click the bank card at (85+25, 8+35) to cancel it.

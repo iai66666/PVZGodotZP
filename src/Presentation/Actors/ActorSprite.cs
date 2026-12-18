@@ -104,11 +104,12 @@ public abstract partial class ActorSprite : Node2D
         // scales the body overlay around its (30,120) pivot:
         //   SetPosition(anOffsetX + 30 - 30*mScaleZombie, anOffsetY + 120 - 120*mScaleZombie).
         // visualRootOffset carries the scale-1 origin (anOffsetX, anOffsetY); scaled zombies
-        // (Z_09/Z_10, mScaleZombie=.8) need the +(6,24) pivot correction. Without it the whole
-        // body draws 6 left / 24 above the original and the (source-correct) ground shadow looks
-        // far below the feet. Only the Sprite root moves: logical State.X/Y, collision and the
-        // DrawShadow world parameters (GroundShadowWorldX/Y) stay unchanged. Plants keep their
-        // own Plant::Draw space, so this is zombie-only.
+        // need the +(30*(1-s),120*(1-s)) pivot correction. The original mScaleZombie=.8 for
+        // Z_09/Z_10 gave +(6,24); r94's user-preference product override displays them at .9,
+        // giving +(3,12) (both keep the same fixed world pivot state+(45,112)). Only the Sprite
+        // root moves: logical State.X/Y, collision and the DrawShadow world parameters
+        // (GroundShadowWorldX/Y) stay unchanged. Plants keep their own Plant::Draw space, so
+        // this is zombie-only.
         if (isZombie)
         {
             _basePosition.X += 30f * (1f - visual.ScaleX);

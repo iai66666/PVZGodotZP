@@ -5419,6 +5419,12 @@ public partial class LevelScene : Control
                 requested += Math.Max(0, _runtime.PacketUpgrades);
             else if (_runtime.DaveAvailable)
                 requested += Math.Max(0, _runtime.DavePurchases - _runtime.DaveStartingPurchases);
+            // r97: on chooser boards the chosen subset can be smaller than the chooser
+            // capacity (e.g. 1 of 6). Keep the whole capacity laid out so the bank width,
+            // slot X positions, shovel X and the empty-slot silhouettes stay the ones the
+            // chooser showed. Non-chooser boards keep their exact pre-r97 count.
+            if (_runtime.ChooserEnabled)
+                requested = Math.Max(requested, _runtime.ChooserRequiredCount);
         }
         var active = ActiveCardCount;
         return Math.Clamp(Math.Max(active, Math.Max(1, requested)), 1, 10);
@@ -5526,16 +5532,27 @@ public partial class LevelScene : Control
             var extraWidth = SeedBankExtraWidth(slots);
             if (extraWidth > 0 && bank != null)
             {
-                var source = new Rect2(446 - 12, 0, extraWidth + 12, 87);
+                // r97: match SeedBank::Draw's theSrcRect (width - extraWidth - 12) so 7..10-slot
+                // banks tile the real right border instead of transparent pixels past x=446.
+                var source = new Rect2(446 - extraWidth - 12, 0, extraWidth + 12, 87);
                 canvas.DrawTextureRectRegion(bank,
                     new Rect2(bankX + 446 - 12, bankOffset, extraWidth + 12, 87), source);
             }
 
             var cards = CurrentCardHudStates();
+            // r97: empty chooser slots (partial selection) keep the pale SeedPacketSilhouette
+            // the chooser draws, at the same card geometry (bank slide X/Y and capacity X
+            // table). They stay decorative: hover/click loops still run only over
+            // BattleCards.Count real cards. Other board modes never reach this branch.
+            var emptySlotSilhouette = _runtime.ChooserEnabled ? _assets.Texture("SeedPacketSilhouette.png") : null;
             for (var slot = 0; slot < slots; slot++)
             {
                 if (slot >= cards.Count)
+                {
+                    if (emptySlotSilhouette != null)
+                        canvas.DrawTexture(emptySlotSilhouette, CardArtRect(slot).Position);
                     continue;
+                }
                 var card = cards[slot];
                 var art = CardArtRect(slot);
                 // r21: same runtime pipeline for 1-1 and 1-2. SeedPacket::Draw inputs:
@@ -7065,10 +7082,10 @@ public partial class LevelScene : Control
             _chooserSeeds[0].X == SeedChooserLayout.AnimateCurveInt(0, 25, 12, 22, 85) &&
             _chooserSeeds[0].Y == SeedChooserLayout.AnimateCurveInt(0, 25, 12, 128, 8));
         AdvanceChooserForTest(13);
-        Check("r40 seed lands in bank slot 0 at (85,8) on tick 25; Start still disabled (1/6)",
+        Check("r40 seed lands in bank slot 0 at (85,8) on tick 25; r97 Start now enabled with 1/6",
             _chooserSeeds[0].State == ChooserSeedState.InBank && _chooserSeeds[0].X == 85 &&
             _chooserSeeds[0].Y == 8 && _chooserSeeds[0].SeedIndexInBank == 0 && _chooserSeedsInFlight == 0 &&
-            !ChooserStartEnabled);
+            ChooserStartEnabled);
         var cancelClick = HandleChooserClick(new Vector2(85 + 25, 8 + 35));
         Check("r40 click the seed in the bank cancels it -> FLYING_TO_CHOOSER 25 ticks, bank 0/6",
             cancelClick && _chooserSeeds[0].State == ChooserSeedState.FlyingToChooser && _chooserSeedsInBank == 0 &&
@@ -7192,6 +7209,25 @@ public partial class LevelScene : Control
             RequiredChooserCount() == 6 && lastCellClick &&
             _chooserSelection.SequenceEqual(new[] { lastPoolId }) && lastPoolId == "IMITATER" &&
             _chooserSeeds[48].State == ChooserSeedState.FlyingToBank && _chooserSeeds[48].EndX == 85);
+
+        // ---- r97: a non-empty subset may start; capacity slots stay laid out in battle ----
+        SeedProfile(firstSix);
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        var partialPick = HandleChooserClick(ChooserSlotCenterForTest(1));
+        var partialReady = partialPick && _chooserSeedsInBank == 1 && ChooserStartEnabled &&
+            _chooserSelection.SequenceEqual(new[] { "SUNFLOWER" });
+        var partialConfirm = HandleChooserClick(ChooserStartCenterForTest());
+        Check("r97 chooser: 1 of 6 banked enables Let's Rock and confirms only that subset",
+            partialReady && partialConfirm && _runtime.Phase == LevelPhase.LawnLay &&
+            _runtime.ChooserSelected.SequenceEqual(new[] { "SUNFLOWER" }));
+        Check("r97 after partial confirm: HUD keeps chooser capacity 6 slots for 1 chosen card",
+            BankSlotCount() == 6 && ActiveCards().Count == 1);
+        _runtime.SeekTo(_runtime.BattleStartTick + 10);
+        Check("r97 battle with 1 chosen seed: 1 real BattleCard but the 6-slot bank layout remains",
+            _runtime.Phase == LevelPhase.Battle && _runtime.BattleCards.Count == 1 &&
+            _runtime.BattleCards[0].SeedId == "SUNFLOWER" && BankSlotCount() == 6);
 
         // ---- purchases: effective cap = min(data capacity 10, 6 + Purchases) ----
         var p1Path = SeedProfile(firstSix, purchases: 1);

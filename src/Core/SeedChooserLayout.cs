@@ -114,6 +114,15 @@ public static class SeedChooserLayout
 
     public static int GridSlotCount(bool has7Rows) => has7Rows ? GridSlotCount6Rows : GridSlotCount5Rows;
 
+    /// <summary>
+    /// r97 (user-requested deviation): Let's Rock needs any non-empty subset of the
+    /// chooser capacity; a full bank is no longer required. An empty bank stays disabled
+    /// (and LevelRuntime treats an empty ChooserSelected as the auto-card path). Generic
+    /// counts only: no seed type, level id or policy branch is consulted.
+    /// </summary>
+    public static bool CanStartChooser(int seedsInBank, int chooserCapacity) =>
+        chooserCapacity > 0 && seedsInBank > 0;
+
     /// <summary>GetSeedPositionInChooser for grid seed types (0..47).</summary>
     public static (int X, int Y) GridPosition(int seedIndex, bool has7Rows)
     {
@@ -287,6 +296,54 @@ public static class SeedChooserLayout
     }
 
     private static bool IsTooltipAutoBreakChar(char ch) => ch >= 0x2E80;
+
+    /// <summary>
+    /// r97: CN V2 ToolTipWidget::GetLines (local 0x51a530) is the narrow-string build, not
+    /// PvZ-Portable's UTF-8 version. It only ever breaks before an ASCII space or a '\n':
+    /// there is no per-CJK-character break. The width accumulated so far is compared with
+    /// the threshold before adding the space. A break drops that space (or the newline) and
+    /// any spaces following it. That is why CN V2 leaves e.g. CHERRY_BOMB_TOOLTIP
+    /// ("炸掉一定区域内的所有僵尸", no spaces) on one line, while descriptions containing
+    /// ", " wrap at that comma-space once the preceding text reached the threshold.
+    /// Widths are the already-measured CN bitmap-font advances (cn12 xadvance); EN keeps
+    /// WrapTooltipLines above and its captured Pix118Bold / Pico129 results are untouched.
+    /// </summary>
+    public static List<string> WrapTooltipLinesCnv2(string text, float wrapWidth, Func<char, float> charWidth)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text)) return lines;
+        var lineStart = 0;
+        var width = 0f;
+        var cur = 0;
+        while (cur < text.Length)
+        {
+            var ch = text[cur];
+            if (ch == '\n')
+            {
+                lines.Add(text[lineStart..cur]);
+                cur++;
+                while (cur < text.Length && text[cur] == ' ') cur++;
+                lineStart = cur;
+                width = 0f;
+                continue;
+            }
+            if (ch == ' ' && width >= wrapWidth)
+            {
+                lines.Add(text[lineStart..cur]);
+                cur++;
+                while (cur < text.Length && text[cur] == ' ') cur++;
+                lineStart = cur;
+                width = 0f;
+                continue;
+            }
+            if (ch != '\r')
+                width += charWidth(ch);
+            cur++;
+        }
+        if (lineStart < text.Length)
+            lines.Add(text[lineStart..]);
+        return lines;
+    }
 
     private static bool IsTooltipClosingPunctuation(char ch) =>
         "，。、；：？！）》」』】〕〉…".IndexOf(ch) >= 0 || ch is ')' or ']' or '}' or ',' or '.' or ';' or ':' or '!' or '?';

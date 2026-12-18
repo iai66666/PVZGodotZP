@@ -58,8 +58,9 @@ public class ShadowsR92Tests
         Assert.Equal(BackupDancerComponent.StateRising, backup.State);
         Assert.True(backup.GraveRising);
         Assert.False(backup.ShowsGroundShadow);
-        // r92 pivot: clip local subtracts 120*(1-scaleY)=24 so the world line stays at state.Y+113.
-        Assert.Equal((97f + backup.Altitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
+        // r94 product override: display/pivot scale .9 (original source .8). Clip local subtracts
+        // 120*(1-.9)=12 so the world line stays invariant at state.Y+113: (109+alt)/.9.
+        Assert.Equal((109f + backup.Altitude) / 0.9f, backup.GraveRiseClipBottomLocal, 3);
         for (var i = 0; i < 150; i++) host.Step();
         Assert.False(backup.GraveRising);
         Assert.Equal(BackupDancerComponent.StateDancingLeft, backup.State);

@@ -348,7 +348,7 @@ public abstract partial class Actor : Node2D
     /// that are otherwise driven by Godot _Process (plant idle reanim, companions, flash
     /// visuals) and preserves every cursor for an optional unfreeze.
     /// </summary>
-    public void SetAnimationsFrozen(bool frozen)
+    public virtual void SetAnimationsFrozen(bool frozen)
     {
         if (_animationsFrozen == frozen)
             return;

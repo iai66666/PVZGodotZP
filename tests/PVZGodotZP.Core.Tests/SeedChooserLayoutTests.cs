@@ -240,6 +240,46 @@ public class SeedChooserLayoutTests
     }
 
     [Fact]
+    public void Chooser_Start_Rule_Is_Any_NonEmpty_Subset_Of_Capacity()
+    {
+        // r97 user rule: fewer than the chooser capacity may start; zero still cannot.
+        Assert.False(SeedChooserLayout.CanStartChooser(0, 6));
+        Assert.False(SeedChooserLayout.CanStartChooser(0, 0));
+        Assert.False(SeedChooserLayout.CanStartChooser(2, 0));
+        Assert.True(SeedChooserLayout.CanStartChooser(1, 6));
+        Assert.True(SeedChooserLayout.CanStartChooser(3, 6));
+        Assert.True(SeedChooserLayout.CanStartChooser(6, 6));
+        Assert.True(SeedChooserLayout.CanStartChooser(7, 7));
+    }
+
+    [Fact]
+    public void Cnv2_Tooltip_Wrap_Breaks_Only_At_Space_Or_Newline_Like_Cn45A530()
+    {
+        float W(char ch) => ch == ' ' ? 4f : ch == ',' ? 7f : 13f; // cn12 advances: 13 CJK, 7 comma
+        // CN V2 user screenshot: CHERRY_BOMB_TOOLTIP has no spaces => one line, box width 12*13+10=166.
+        // The old UTF-8/PvZ-Portable CJK auto-break cut it after ~8 chars; CN V2 never does.
+        var cherry = SeedChooserLayout.WrapTooltipLinesCnv2("炸掉一定区域内的所有僵尸", 100f, W);
+        Assert.Equal(new[] { "炸掉一定区域内的所有僵尸" }, cherry);
+        Assert.Equal(166f, SeedChooserLayout.TooltipBoxWidth(56f, new[] { 156f }));
+        // CN V2 breaks at the ASCII space after the comma once the preceding text reached 100.
+        var chomper = SeedChooserLayout.WrapTooltipLinesCnv2("能一口气吞下一只僵尸, 但处于咀嚼状态中十分脆弱", 100f, W);
+        Assert.Equal(new[] { "能一口气吞下一只僵尸,", "但处于咀嚼状态中十分脆弱" }, chomper);
+        // Same description with a threshold above the width before the comma-space: one line.
+        var whole = SeedChooserLayout.WrapTooltipLinesCnv2("能一口气吞下一只僵尸, 但处于咀嚼状态中十分脆弱", 200f, W);
+        Assert.Equal(new[] { "能一口气吞下一只僵尸, 但处于咀嚼状态中十分脆弱" }, whole);
+        // Forced newline always breaks; following spaces are dropped (CN V2 skips them).
+        Assert.Equal(new[] { "ab", "cdef" }, SeedChooserLayout.WrapTooltipLinesCnv2("ab\n  cdef", 100f, _ => 1f));
+        // CN V2 compares the width BEFORE adding the space (jge), so unit-width text breaks after
+        // 'abcd efgh' at threshold 9; at threshold 10 the space is added and no break occurs.
+        Assert.Equal(new[] { "abcd efgh", "ijkl" }, SeedChooserLayout.WrapTooltipLinesCnv2("abcd efgh ijkl", 9f, _ => 1f));
+        Assert.Equal(new[] { "abcd efgh ijkl" }, SeedChooserLayout.WrapTooltipLinesCnv2("abcd efgh ijkl", 10f, _ => 1f));
+        // No spaces at all: even text wider than the threshold stays on one line.
+        Assert.Equal(new[] { "123456789012" }, SeedChooserLayout.WrapTooltipLinesCnv2("123456789012", 10f, _ => 1f));
+        // Empty label => no lines.
+        Assert.Empty(SeedChooserLayout.WrapTooltipLinesCnv2(string.Empty, 100f, _ => 1f));
+    }
+
+    [Fact]
     public void Preview_Zombie_Hit_Rect_Converts_Actor_Origin_And_Camera_To_Screen()
     {
         // Actor.State.X/Y is the raw PlaceAZombie mPosX/mPosY (Actor.Bind Position=State,

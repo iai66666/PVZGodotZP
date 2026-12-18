@@ -133,9 +133,9 @@ public partial class ZombieVisualRootR42Probe : Node2D
             $"vroot=({z08.VisualRootOffset?.X},{z08.VisualRootOffset?.Y}) shadow=({z08.Shadow?.OffsetX},{z08.Shadow?.OffsetY}) world=({z08.GroundShadowWorldX(520f)},{z08.GroundShadowWorldY(40f)})");
         var z09 = zombies.Single(z => z.Id == "Z_09");
         var (z09Left, z09Top) = ShadowGeometry.CenterScaledTopLeft(z09.GroundShadowWorldX(520f), z09.GroundShadowWorldY(40f), 86f, 36f, z09.Shadow!.ScaleX, z09.Shadow.ScaleY);
-        Check("r60 Z_09 dancer shadow: param world state+(19,92)=(539,132), scale .8 -> centre-scaled top-left (547.6,135.6), centre (582,150)",
+        Check("r94 product Z_09 dancer shadow: param world state+(19,92)=(539,132), displayed scale .9 (original .8) -> centre-scaled top-left (543.3,133.8), centre still (582,150)",
             z09.Shadow is { OffsetX: 4f, OffsetY: 100f } && z09.GroundShadowWorldX(520f) == 539f && z09.GroundShadowWorldY(40f) == 132f &&
-            MathF.Abs(z09Left - 547.6f) < 0.001f && MathF.Abs(z09Top - 135.6f) < 0.001f,
+            MathF.Abs(z09Left - 543.3f) < 0.001f && MathF.Abs(z09Top - 133.8f) < 0.001f,
             $"param=({z09.GroundShadowWorldX(520f)},{z09.GroundShadowWorldY(40f)}) scale={z09.Shadow?.ScaleX} topLeft=({z09Left},{z09Top})");
     }
 

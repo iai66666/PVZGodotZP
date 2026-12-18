@@ -404,6 +404,15 @@ public sealed class DancerComponent : IPreTickActorComponent
             // arguments. Offsets are integral so only the fractional part of X is dropped.
             var x = (float)MathF.Truncate(actor.X + slot.XOffset);
             var handle = context.Host.SpawnSummonedZombie(actor, _spec.SummonActorId, row, x, slot.Slot);
+            // SummonBackupDancer tail (PvZ-Portable Zombie.cpp:2838-2846): only a successful
+            // AddZombie gets the DancerRise particle and GRAVESTONE_RUMBLE foley. The host
+            // callback receives the new backup's real state (including its row/X).
+            if (handle != 0)
+            {
+                if (context.Host.FindActor(handle) is { } backup)
+                    context.Host.BackupDancerSummoned(actor, backup);
+                context.Cue("gravestone_rumble");
+            }
             if (i < actor.FollowerHandles.Length)
                 actor.FollowerHandles[i] = handle;
         }

@@ -373,8 +373,8 @@ public sealed class RuntimeSeedPacketRenderer
         }
         var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
         // Legacy r21/r60 diagnostic: true when this original layout would have bypassed the
-        // 60x60 half mip. r65 DrawCore always samples HighResolutionFrame (or NativeFrame for
-        // hand-built probe art), so this flag no longer selects a low-resolution path.
+        // 60x60 half mip. r65/r95 DrawCore samples HighResolutionFrame (or NativeFrame for
+        // hand-built probe art) for every non-sheet card; it no longer selects a half-mip path.
         return new SeedPacketArtLayout(frameLeft, frameTop, frameWidth, frameHeight, fitted, fitScale,
             UseNativeFrame: fitted || !unitScale);
     }
@@ -444,11 +444,26 @@ public sealed class RuntimeSeedPacketRenderer
         }
         else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
-            // r65: reanim cache is the single high-quality source for every Actor/Reanim
-            // card at every packet scale. The former <=1x pre-baked 50x70 sheet and the
-            // half-size mip were the low-resolution paths (blurred when the window renders
-            // the 800x600 canvas at 1600x1200); both are no longer used when this succeeds.
-            if (TryGetCardArt(identity, out var art) && art.HasPlant)
+            // r95: SeedPacketDrawSeed (SeedPacket.cpp:228-279) gives these original Actor
+            // cards a pre-baked IMAGE_PACKET_PLANTS cel at g.scale<=1. That cel is a different
+            // illustration from ReanimatorCache's idle frame (Chomper/Hypno/PotatoMine visibly
+            // differ), so the original pre-baked sheet must win at <= SheetMaxScale exactly like
+            // the original game. >1x (big award packet) still takes the cached reanim frame.
+            if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
+                scale <= identity.SheetMaxScale + 1e-6f &&
+                TryResolveSheetArt(identity, out var sheet, out var sheetRect))
+            {
+                artTexture = sheet;
+                sheetSource = sheetRect;
+                artIsSheet = true;
+                artRect = new Rect2(x, y, w, h);
+                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
+            }
+            // r65: for every other Actor/Reanim card, and for the original >1x cached path,
+            // the reanim cache is the single high-quality source at every packet scale. The
+            // old <=1x half-size mip was the low-resolution path (blurred when the window
+            // renders the 800x600 canvas at 1600x1200); it is no longer used when this succeeds.
+            else if (TryGetCardArt(identity, out var art) && art.HasPlant)
             {
                 // DrawCachedPlant: the 120x120 original cache has -20,-20 padding → at 1x
                 // default 60x60 at card-local (-5,-1), reanim origin (5,9). Actor card data
@@ -466,20 +481,6 @@ public sealed class RuntimeSeedPacketRenderer
                 artTexture = art.HighResolutionFrame ?? art.NativeFrame!;
                 artRect = new Rect2(x + layout.Left * scale, y + layout.Top * scale, layout.Width * scale, layout.Height * scale);
                 DrawTextureFullClipped(canvas, artTexture, artRect, tint, clipRect);
-            }
-            else if (identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
-                     scale <= identity.SheetMaxScale + 1e-6f &&
-                     TryResolveSheetArt(identity, out var sheet, out var sheetRect))
-            {
-                // Compatibility fallback only when no reanim cache exists at all for the id
-                // (the current asset slice has not extracted some late-game plant reanims).
-                // Those cards keep their original visible sheet rather than becoming blank;
-                // every card with a reanim is uniformly drawable from the HD cache above.
-                artTexture = sheet;
-                sheetSource = sheetRect;
-                artIsSheet = true;
-                artRect = new Rect2(x, y, w, h);
-                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
             }
         }
 

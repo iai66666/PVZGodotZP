@@ -128,22 +128,23 @@ public class ZombieVisualRootR42Tests
         Assert.Equal(92f, football.GroundShadowWorldY(0f));
         Assert.Equal(1f, football.Shadow.ScaleX);
 
-        // Z_09/Z_10 dancers: mScaleZombie=.8, source parameter world = mPos+(19,92), actor-local
-        // (4,100). PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18): top-left adds
-        // (43,18)*(1-.8)=(8.6,3.6); drawn size 86*.8 x 36*.8.
+        // Z_09/Z_10 dancers: original mScaleZombie=.8; r94 product override raises the displayed
+        // body/shadow scale to .9 for user preference. Source parameter world stays mPos+(19,92),
+        // actor-local (4,100). PvzpDrawImageCenterScaledF keeps centre at parameter+(43,18):
+        // top-left adds (43,18)*(1-.9)=(4.3,1.8); drawn size 86*.9 x 36*.9.
         foreach (var zombie in shadowed.Where(z => z.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER"))
         {
             Assert.Equal(4f, zombie.Shadow!.OffsetX);
             Assert.Equal(100f, zombie.Shadow.OffsetY);
-            Assert.Equal(0.8f, zombie.Shadow.ScaleX, 4);
-            Assert.Equal(0.8f, zombie.Shadow.ScaleY, 4);
+            Assert.Equal(0.9f, zombie.Shadow.ScaleX, 4);
+            Assert.Equal(0.9f, zombie.Shadow.ScaleY, 4);
             Assert.Equal(19f, zombie.GroundShadowWorldX(0f));
             Assert.Equal(92f, zombie.GroundShadowWorldY(0f));
-            var (left, top) = ShadowGeometry.CenterScaledTopLeft(19f, 92f, 86f, 36f, 0.8f, 0.8f);
-            Assert.Equal(27.6f, left, 3);
-            Assert.Equal(95.6f, top, 3);
-            Assert.Equal(19f + 43f, left + 43f * 0.8f, 3);
-            Assert.Equal(92f + 18f, top + 18f * 0.8f, 3);
+            var (left, top) = ShadowGeometry.CenterScaledTopLeft(19f, 92f, 86f, 36f, 0.9f, 0.9f);
+            Assert.Equal(23.3f, left, 3);
+            Assert.Equal(93.8f, top, 3);
+            Assert.Equal(19f + 43f, left + 43f * 0.9f, 3);
+            Assert.Equal(92f + 18f, top + 18f * 0.9f, 3);
         }
     }
 
@@ -154,10 +155,11 @@ public class ZombieVisualRootR42Tests
         {
             Assert.Equal(0f, zombie.Reanim!.OffsetX);
             Assert.Equal(0f, zombie.Reanim.OffsetY);
-            // Dancer/Backup carry the original mScaleZombie=0.8; all other zombies are 1:1.
+            // Dancer/Backup: original source mScaleZombie=.8 (kept in evidence/report), r94 product
+            // override displays both at .9; all other zombies remain 1:1.
             var scaled = zombie.LegacyId is "DANCING_ZOMBIE" or "BACKUP_DANCER";
-            Assert.Equal(scaled ? 0.8f : 1f, zombie.Reanim.ScaleX, 4);
-            Assert.Equal(scaled ? 0.8f : 1f, zombie.Reanim.ScaleY, 4);
+            Assert.Equal(scaled ? 0.9f : 1f, zombie.Reanim.ScaleX, 4);
+            Assert.Equal(scaled ? 0.9f : 1f, zombie.Reanim.ScaleY, 4);
         }
 
         // P_05 Potato Mine carries its original reanim-local +12,+12 at scale 0.8; its shadow

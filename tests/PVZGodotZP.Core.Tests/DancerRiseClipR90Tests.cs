@@ -9,7 +9,9 @@ namespace PVZGodotZP.Core.Tests;
 /// r90: the backup dancer's PHASE_DANCER_RISING (BackupDancerComponent.StateRising) is a rising
 /// state with its own original clip: Zombie.cpp:6125-6128 sets mBodyY=-mAltitude and
 /// mClipHeight=-mAltitude (no +min(phaseCounter,40) grave-rise cap), then DrawReanim clips the
-/// screen-space line while the dancer reanim is drawn at mScaleZombie=.8. Z_10 therefore carries
+/// screen-space line while the dancer reanim is drawn at mScaleZombie=.8 (original). r94's
+/// user-preference product override displays Z_09/Z_10 at .9 instead; the same pivot/world-line
+/// invariant must hold at both scales. Z_10 therefore carries
 /// GraveRising + a DancerClipBottomLocal while rising; the world line is mapped through the
 /// actor's GlobalTransform by ReanimPlayer. No actor-id branch is added.
 /// </summary>
@@ -32,6 +34,14 @@ public class DancerRiseClipR90Tests
         Assert.Equal(121.25f, GraveRiseRules.DancerClipBottomLocal(0f, 0.8f), 3);
         Assert.Equal(-103f, GraveRiseRules.DancerClipBottomLocal(-200f, 0.8f) * 0.8f, 3); // = 97 + altitude
 
+        // r94 product override (user preference, not original): displayed dancers use .9.
+        // Pivot compensation becomes 120*(1-.9)=12: (121-12+altitude)/.9 = (109+altitude)/.9.
+        const float productScale = 0.9f;
+        Assert.Equal(-101.111f, GraveRiseRules.DancerClipBottomLocal(-200f, productScale), 3);
+        Assert.Equal(10f, GraveRiseRules.DancerClipBottomLocal(-100f, productScale), 3);
+        Assert.Equal(121.111f, GraveRiseRules.DancerClipBottomLocal(0f, productScale), 3);
+        Assert.Equal((109f + -200f) / productScale, GraveRiseRules.DancerClipBottomLocal(-200f, productScale), 3);
+
         // Original DrawReanim sets the clip rect in screen coordinates (not scaled by mScaleZombie):
         // body origin (state.Y + visualRootOffsetY + pivot 24 - altitude) + 0.8 * local
         // == fixed ground line state.Y + 113 for every rising tick (same line as the unscaled
@@ -43,6 +53,8 @@ public class DancerRiseClipR90Tests
             var bodyOriginY = stateY - 8f + 24f - altitude;
             var screenLine = bodyOriginY + 0.8f * GraveRiseRules.DancerClipBottomLocal(altitude, 0.8f);
             Assert.Equal(stateY + 113f, screenLine, 3);
+            var productOriginY = stateY - 8f + 120f * (1f - productScale) - altitude;
+            Assert.Equal(stateY + 113f, productOriginY + productScale * GraveRiseRules.DancerClipBottomLocal(altitude, productScale), 3);
         }
 
         // Ordinary/Whack PHASE_RISING_FROM_GRAVE formula is unchanged (still has the 40 cap).
@@ -67,9 +79,9 @@ public class DancerRiseClipR90Tests
         Assert.Equal(150, backup.StateTimer);
         Assert.Equal(-200f, backup.Altitude, 3);
         Assert.True(backup.GraveRising);
-        Assert.Equal(0.8f, backup.Definition.Reanim!.ScaleY, 3);
-        Assert.Equal(GraveRiseRules.DancerClipBottomLocal(backup.Altitude, 0.8f), backup.GraveRiseClipBottomLocal, 3);
-        Assert.Equal(-128.75f, backup.GraveRiseClipBottomLocal, 3);
+        Assert.Equal(0.9f, backup.Definition.Reanim!.ScaleY, 3); // r94 product override; source .8 evidence in report
+        Assert.Equal(GraveRiseRules.DancerClipBottomLocal(backup.Altitude, 0.9f), backup.GraveRiseClipBottomLocal, 3);
+        Assert.Equal(-101.111f, backup.GraveRiseClipBottomLocal, 3);
         var walkFrame = backup.WalkLocalFrame;
 
         for (var i = 1; i <= 75; i++)
@@ -81,7 +93,7 @@ public class DancerRiseClipR90Tests
             Assert.Equal(BackupDancerComponent.StateRising, backup.State);
             Assert.Equal(timer, backup.StateTimer);
             Assert.Equal(expectedAltitude, backup.Altitude, 3);
-            Assert.Equal((97f + expectedAltitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
+            Assert.Equal((109f + expectedAltitude) / 0.9f, backup.GraveRiseClipBottomLocal, 3);
             // Original SummonBackupDancer sets SetAnimRate(0): the generic grave-riser gait advance
             // must not run merely because GraveRising is now set for the clip.
             Assert.Equal(walkFrame, backup.WalkLocalFrame, 4);
@@ -94,7 +106,7 @@ public class DancerRiseClipR90Tests
             {
                 Assert.True(backup.GraveRising);
                 Assert.Equal(150 - i, backup.StateTimer);
-                Assert.Equal((97f + backup.Altitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
+                Assert.Equal((109f + backup.Altitude) / 0.9f, backup.GraveRiseClipBottomLocal, 3);
                 Assert.Equal(walkFrame, backup.WalkLocalFrame, 4); // still frozen until the rise ends
             }
         }

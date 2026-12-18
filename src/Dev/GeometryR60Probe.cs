@@ -223,7 +223,7 @@ public partial class GeometryR60Probe : Node2D
         Check("r60 data: 15 plant shadows (actor layer z 0) and 10 zombie shadows (ground layer), no ZIndex changes",
             plants.Count == 15 && zombies.Count == 10 &&
             plants.All(p => p.Shadow!.Layer == "actor" && p.Shadow.ZIndex == 0 && p.VisualRootOffset is null) &&
-            zombies.All(z => z.Shadow!.Layer == "ground" && z.Shadow.ScaleX == z.Shadow.ScaleY && z.Shadow.ScaleX is 1f or 0.8f),
+            zombies.All(z => z.Shadow!.Layer == "ground" && z.Shadow.ScaleX == z.Shadow.ScaleY && z.Shadow.ScaleX is 1f or 0.9f),
             $"plants={plants.Count} zombies={zombies.Count}");
         Check("r60 data: every implemented plant declares plantDrawHeightOffsetY (Puff 5, Scaredy -14, Grave -40, others 0)",
             _catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).All(p => p.PlantDrawHeightOffsetY.HasValue) &&
@@ -242,9 +242,9 @@ public partial class GeometryR60Probe : Node2D
         Check("r60 data: Z_08 visualRootOffset (15,-24), shadow (26,116) -> mPos+(41,92)",
             z08.VisualRootOffset is { X: 15f, Y: -24f } && z08.Shadow is { OffsetX: 26f, OffsetY: 116f, Layer: "ground", ScaleX: 1f, ScaleY: 1f } &&
             z08.GroundShadowWorldX(520f) == 561f && z08.GroundShadowWorldY(40f) == 132f);
-        Check("r60 data: Z_09/Z_10 dancers keep shadow parameter (4,100) scale .8 -> world mPos+(19,92)",
-            z09.Shadow is { OffsetX: 4f, OffsetY: 100f, ScaleX: 0.8f, ScaleY: 0.8f } && z09.GroundShadowWorldX(520f) == 539f && z09.GroundShadowWorldY(40f) == 132f &&
-            z10.Shadow is { OffsetX: 4f, OffsetY: 100f, ScaleX: 0.8f, ScaleY: 0.8f } && z10.GroundShadowWorldX(520f) == 539f && z10.GroundShadowWorldY(40f) == 132f);
+        Check("r94 product override: Z_09/Z_10 dancers keep shadow parameter (4,100), displayed scale .9 (original .8) -> world mPos+(19,92), centre fixed",
+            z09.Shadow is { OffsetX: 4f, OffsetY: 100f, ScaleX: 0.9f, ScaleY: 0.9f } && z09.GroundShadowWorldX(520f) == 539f && z09.GroundShadowWorldY(40f) == 132f &&
+            z10.Shadow is { OffsetX: 4f, OffsetY: 100f, ScaleX: 0.9f, ScaleY: 0.9f } && z10.GroundShadowWorldX(520f) == 539f && z10.GroundShadowWorldY(40f) == 132f);
     }
 
     // ===================================================================== node geometry (no pixels needed)
