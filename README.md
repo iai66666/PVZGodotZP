@@ -10,7 +10,7 @@
 
 - 本项目是**非盈利同人项目**，与 PopCap Games / Electronic Arts 无任何关联，也未获其授权。
 - 仓库**不包含**任何原版游戏素材（图片、音频、字体、文本、存档等）。游戏必须读取你合法拥有的原版安装。
-- 代码以 MIT 许可证发布；《植物大战僵尸》及其素材、商标归其权利人所有。
+- 本项目源代码以 **GNU GPL v3.0** 许可证发布（见 `LICENSE`）；《植物大战僵尸》及其素材、商标归其权利人所有。
 - 请勿将本项目用于商业用途，也不要分发从原版提取的素材。
 
 详细素材政策见 [docs/ASSET_POLICY.md](docs/ASSET_POLICY.md)。
@@ -109,4 +109,4 @@ docs/             架构、路线图、决策与素材政策
 
 ## License
 
-代码：[MIT](LICENSE)。原版素材不在许可范围内。
+除另有说明外，本项目源代码以 **GNU GPL v3.0** 发布，完整许可证见 [LICENSE](LICENSE)。Godot/.NET 等第三方组件仍按各自许可。原版《植物大战僵尸》素材不在本项目许可范围内（权利归 PopCap/EA）。可选的宽屏补丁主菜单素材来自 HenryJk/PvZWidescreen（GPL-3.0）并可能经 X1aoYuan 打包；署名、来源与修改说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
