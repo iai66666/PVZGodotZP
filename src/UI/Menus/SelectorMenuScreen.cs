@@ -287,8 +287,6 @@ public partial class SelectorMenuScreen : Control
         EnsureMenuEntryButtons();
         UpdateMenuEntryButtons(0.0);
         BuildToast();
-        EnsureMoreSettingsButton();
-        UpdateMoreSettingsButton();
 
         GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
@@ -622,7 +620,6 @@ public partial class SelectorMenuScreen : Control
         UpdateLabelButtonPositions();
         UpdateChangeUserHotspot();
         UpdateMenuEntryButtons(delta);
-        UpdateMoreSettingsButton();
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -1343,6 +1340,9 @@ public partial class SelectorMenuScreen : Control
             Localization = _localization,
         };
         overlay.Closed = () => _options = null;
+        // r106: the normal More Settings page is reached from the stone button inside Options
+        // (not a standalone menu button). Back/Escape from the page returns to Options.
+        overlay.MoreSettingsRequested = () => OpenMoreSettingsPage(returnToOptions: true);
         AddChild(overlay);
         _options = overlay;
     }
@@ -1596,7 +1596,7 @@ public partial class SelectorMenuScreen : Control
         if (_options != null && GodotObject.IsInstanceValid(_options))
             MoveChild(_options, GetChildCount() - 1);
         if (IsMoreSettingsOpen())
-            MoveChild(_moreSettingsOverlay!, GetChildCount() - 1);
+            MoveChild(_moreSettingsPage!, GetChildCount() - 1);
         UpdateChangeUserHotspot();
         UpdateChangeUserVisual();
         QueueRedraw();

@@ -1,122 +1,141 @@
-# 宽屏与多比例布局（r105 现状）
+# 宽屏与多比例布局（r106 现状）
 
-> r105（2026-12-18）：在 r104 宽屏返工之上，接入用户本地提供的 16:9 宽屏补丁素材（仅本地、gitignored），
-> 新增“更多设置”页并把 16:9 选项迁移过去。当前行为以本文件、`docs/CURRENT_CAPABILITIES.md` 与
-> `work/r105-widescreen-ui/REPORT.md` 为准；r104 的宽舞台/贴边 HUD 方案保留。
+> r106（2026-12-18）：返修 r105 宽屏 UI。用户反馈：更多设置不是可拖动弹窗；16:9 更多设置必须有 4:3 的
+> 两层框（外层标题 stone bar + 下方内容面板）；16:9 专属素材只留主菜单原生宽 Selector 图，其它页面全部
+> 回退/改用原版资源；更多设置入口移入主菜单 Options 与暂停 Options 内，外观复刻暂停菜单的
+> “重新开始/主菜单”原版石三切片按钮。当前行为以本文件与 work/r106-widescreen/REPORT.md 为准。
 
 ## 0. 模式与设置入口
 
-| 设置 (`video/widescreen16x9`) | Godot stretch | 逻辑可见区 | 800x600 内容根 |
+| 设置 (\`video/widescreen16x9\`) | Godot stretch | 逻辑可见区 | 800x600 内容根 |
 | --- | --- | --- | --- |
-| 默认 `false`（4:3） | `canvas_items` + `keep` + `fractional` | 800x600 | 原点 (0,0)，ClipContents=true；不读取任何宽屏素材 |
-| `true`（16:9 扩展） | `canvas_items` + `expand` + `fractional` | 16:9 窗口 = 1066x600（居中偏移 133,0） | 仍 800x600@(133,0)，不缩放/不重排；菜单根允许溢出以显示原生宽画 |
+| 默认 \`false\`（4:3） | \`canvas_items\` + \`keep\` + \`fractional\` | 800x600 | 原点 (0,0)，ClipContents=true；不读取任何宽屏素材 |
+| \`true\`（16:9 扩展） | \`canvas_items\` + \`expand\` + \`fractional\` | 16:9 窗口 = 1066x600（居中偏移 133,0） | 仍 800x600@(133,0)，不缩放/不重排；菜单根允许溢出以显示原生宽画 |
 
 1280x720 = 1.2× 缩放；1920x1080 = 1.8×。完整逻辑画幅在 4:3 下仍是 800x600。
-“16:9 屏幕”开关现在只位于主菜单右下/宽屏右边带的 **更多设置** 页面：立即 `ApplyDisplayMode` 并写回
-`user://menu_settings.cfg` 的 `video/widescreen16x9`；4:3 窗口点 ON 仍自动把客户区扩到 1280x720，ON→OFF
-窗口保持不变。主菜单 OptionsOverlay 与关卡暂停自绘 Options 都只剩原 4 项（3D Acceleration、Full Screen、
-Music/Sound FX 及其 OK/返回/重开/主菜单按钮），16:9 行不再绘制也不再响应。3D Acceleration 默认 true，行为未变。
+“16:9 屏幕”开关只在 **更多设置** 常规页面（从 Options 内的“更多设置”进入）：立即
+\`WidescreenLayout.ApplyDisplayMode\` 并写回 \`user://menu_settings.cfg\` 的 \`video/widescreen16x9\`；
+4:3 窗口点 ON 仍自动把客户区扩到 1280x720，ON→OFF 窗口保持不变。主菜单 Options 与关卡暂停自绘 Options
+都只有原 4 项（Music/Sound FX 滑条、3D Acceleration、Full Screen）以及各自原有的 OK / 重新开始 / 主菜单 /
+返回游戏；16:9 第 5 行已不存在，Options 本身仍是原来的原版可拖动对话框（r87 语义保留）。
 
-## 1. 本地宽屏素材层（可选，仅 16:9 且设置 ON 时读取）
+## 1. 本地宽屏素材层（白名单只剩主菜单 3 图）
 
-- 独立白名单目录：`assets_local/generated/widescreen_16x9/`（在 `assets_local/*` 的 gitignore 下，**不进 git**）。
-  它只包含 r105 资产审计选出的 minimal 文件，按页面分目录、不覆盖 startup_slice：
-  `main_menu/selectorscreen_bg.png`（1066x600）、`_bg_left.png`（609x680）、`_bg_right.png`（863x560）；
-  `almanac/almanac_{index,plant,zombie}back.png`（1066x600）；`shared_page/challenge_background.png`（1066x600）；
-  `title/titlescreen.jpg`（1066x600）；`award/awardscreen_back.png`（1066x600）；
-  `level/background1.png`、`background1unsodded.png`、`background2.png`（1666x600）。
-- `src/UI/WidescreenArt.cs` 是唯一读取该目录的入口：按 manifest 期望尺寸校验（错尺寸/缺失返回 null），
-  并集中判断实际启用条件 `MenuSettings.Widescreen16x9 && 逻辑可见区为 1066x600（16:9）`。
-  4:3/800x600 或非 16:9 宽窗口（16:10、21:9）都不读宽图，走原图/r104 fallback；4:3 启动时 `loaded=0`。
-- fallback：任一宽图缺失或尺寸不对 → 对应页面保持原 800/r104 模糊延展或 r104 宽舞台逻辑，不崩溃。
-- 许可边界：宽屏 zip 的 PopCap EULA / 作者无授权条款——只作为用户本地可选层，不提交 git、不默认进 release/导出包。
-- 4:3 的更多设置页优先读原版 800x600 `images/Challenge_Background.jpg`（来自用户自己的原版 EN 素材，应放在
-  `assets_local/generated/startup_slice/images/Challenge_Background.jpg`）；该文件不存在时可见回退到原 800
-  `Almanac_IndexBack.jpg`。绝不能拿宽版 1066 图裁/缩成 800 用于 4:3。
+- 目录 \`assets_local/generated/widescreen_16x9/\` 现在 **只保留** \`main_menu/\`：
+  - \`selectorscreen_bg.png\`（1066x600，原生宽天空）
+  - \`selectorscreen_bg_left.png\`（609x680）
+  - \`selectorscreen_bg_right.png\`（863x560）
+  以及目录内说明 README.md / Godot 生成的 .import。r105 的 \`almanac/\`、\`award/\`、\`level/\`、
+  \`shared_page/\`、\`title/\`、\`data/selector_wide_delta.json\` 已从本地宽屏目录删除；\`startup_slice\` 原版
+  资产与 4:3 / 16:9 原版图没有删除或覆盖。目录仍 gitignored，不进 patch / git / 默认导出。
+- \`src/UI/WidescreenArt.cs\` 是唯一读取该目录的入口：只提供 \`MainMenuSky/MainMenuLeft/MainMenuRight\` 三个 loader
+  （期望尺寸校验，缺失返回 null）与主菜单 S1 变体构建；不再存在 Almanac/Title/Award/SharedPage/Level 的宽图 API。
+  启用条件仍是 \`MenuSettings.Widescreen16x9 && 逻辑可见区为 1066x600（16:9）\`；4:3 / 非 16:9 不读宽图（4:3 启动
+  \`loaded=0\`），缺失宽图回退 r104 fallback。
+- 许可边界：宽屏包的 PopCap EULA / 作者无授权条款只适用于这 3 张主菜单本地文件：不提交 git、不默认进 release。
 
-## 2. 主菜单：S1 宽 SelectorScreen 变体（真正宽画，不再模糊延展）
+## 2. 主菜单：S1 宽 SelectorScreen 变体（保留 r105）
 
-- 运行时由 `WidescreenArt.TryBuildWideSelector(original)` 从当前实际使用的（本地化）SelectorScreen 定义构建内存
-  变体，原定义不修改：保留原 **20 fps / 706 timeline frames / 48 tracks / 13 anims**（不采用重编包的 12fps 副作用）。
-- 只改两条背景轨，其余 46 条保持原 instance/原 keyframe/原按钮文字/原 localize 纹理：
-  - `SelectorScreen_BG`：所有帧 x=-133，sx=1，sy=1（运行时 ReanimDefinition 已 forward-fill 706 帧；宽 sky 原生 1066x600）；
-  - `SelectorScreen_BG_Left`：所有帧 x=-133（宽左层 609 宽，多出的 133 列在左）；
-  - 仅替换 3 个图像 symbol（BG / BG_Left / BG_Right）到 wide 文件；`BG_Center` 仍是原版 720x350 贴图。
-- 绘制顺序保持 reanim z：sky（BuildSky）→ clouds → BG_Center(21) → BG_Left(22) → BG_Right(23) → 按钮/花/木牌。
-  `BuildSky` 宽屏路径原生 rect：content-local (-133,0)、1066x600（不再套用 r104 的 800x600 StretchMode.Scale）。
-- 菜单根仍 `800x600@(133,0)`，`AttachContentRoot(this, allowOverflow:true)`：宽屏 `ClipContents=false` 让原生宽画/右边带
-  按钮可绘制和命中；4:3 offset=0 时 binder 仍把根裁剪为 800x600。`_HasPoint` 在宽屏覆盖整个 visible span。
-- 宽变体激活（设置 ON 且实际 16:9 且宽图齐全）时 `WidescreenBackdrop` 为黑且不建 blur/feather；r104 模糊主菜单不再显示。
-  宽图缺失或非 16:9 宽窗口仍用 r104 模糊 fallback；其 ComposeSelectorArt 合成顺序已修正为 Center→Left→Right。
-- 动态切换：主菜单在 Sign/Idle 阶段检测模式和设置，切换时重建 sky/clouds/background/foreground/grass/flowers 到
-  已完成的 anim_sign 静止姿态，保留打开的对话框在树顶；不会重载场景。
-- 主菜单的其它既有入口（Almanac/Store/Options/Help/Profile/Quit/Adventure 等）坐标/命中/素材不变。
+- \`WidescreenArt.TryBuildWideSelector(original)\` 从当前实际使用的（本地化）SelectorScreen 定义构建内存变体，原定义不变：
+  保留原 **20 fps / 706 timeline frames / 48 tracks / 13 anims**（不采用重编包 12fps）。
+- 只改两条背景轨，其余 46 条保持原 instance / keyframe / 原按钮文字 / localize 纹理：
+  - \`SelectorScreen_BG\`：所有帧 x=-133，sx=1，sy=1（原生 1066x600 宽 sky）；
+  - \`SelectorScreen_BG_Left\`：所有帧 x=-133（宽左层 609 宽）；
+  - 仅替换 3 个 symbol（BG / BG_Left / BG_Right）；\`BG_Center\` 仍原版 720x350。
+- 绘制顺序保持 reanim z：sky → clouds → BG_Center → BG_Left → BG_Right → 按钮/花/木牌。\`BuildSky\` 宽路径原生
+  rect content-local (-133,0)、1066x600（不是 800x600 StretchMode.Scale）。根仍 800x600@(133,0)，
+  \`AttachContentRoot(this, allowOverflow:true)\`，宽屏 ClipContents=false；\`_HasPoint\` 覆盖整个 visible span。
+- 宽变体激活时 \`WidescreenBackdrop\` 为黑、无 blur/feather；缺失或非 16:9 时走 r104 fallback（合成顺序 Center→Left→Right）。
+- 动态切换：Sign/Idle 阶段检测设置，重建 sky/clouds/background/foreground/grass/flowers 到 anim_sign 静止姿态，保留打开
+  的常规 MoreSettingsPage 在树顶；不重载场景。4:3 时恢复原 800 selector、clip 与 r104 backend 状态。
+- 主菜单其它入口 Almanac/Store/Options/Help/Profile/Quit/Adventure 的坐标/命中/素材不变；**菜单上不再有独立的
+  More Settings 按钮**（旧的 MoreSettingsButton.cs / 独立节点 / 4:3 SeedChooser 绿材质 / 16:9 右带按钮全部删除）。
 
-## 3. “更多设置”按钮与页面（r105 新功能）
+## 3. “更多设置”入口（Options 内原版石按钮）与普通页面
 
-- 按钮 `src/UI/Menus/MoreSettingsButton.cs`（独立 Control，不加入 `_buttons`/`_labelButtons`，原按钮清单计数不变）：
-  - **16:9**：content-local (808,546,117x46) = screen (941,546)；原版石头按钮三切片 `button_left/middle/right`（按下用
-    `button_down_*`），位于 800 内容之外的右侧空带，不挡 Options/Help/Quit 花盆/花/Help；
-  - **4:3（含非 16:9 fallback）**：content-local/screen (622,556,156x42)；原版 `SeedChooser_Button.png` + hover `SeedChooser_Button_Glow.png`，
-    在 800 内右下，不碰任何原按钮/花盆/花（最低花盆 y=554，本按钮 y=556 起）。
-  - 文案“更多设置”（EN `More Settings`）由原版 bitmap 字体绘制（CN cn15 着原石按钮绿；EN DwarvenTodcraft18GreenInset）；
-    任一模态 Options/Help/Profile/Almanac/Store 或更多设置页打开时该入口隐藏且不可命中，关闭后恢复。
-- 页面 `src/UI/Menus/MoreSettingsOverlay.cs` 是 SelectorMenuScreen 的 content-root 子节点（ZIndex 3000），全窗点击/拖拽由它消费：
-  - 宽屏 + 设置 ON + 实际 16:9：整窗画 `WidescreenArt.SharedPageBackground()`（1066x600 challenge_background 空白纸页）于
-    content-local origin (-133,0)（屏幕 0,0），标题中心仍 content x=400（屏幕 533）；
-  - 4:3 / 非 16:9 / 宽图缺失：画原 800x600 `images/Challenge_Background.jpg`（最后回退 Almanac_IndexBack.jpg），原坐标 1:1；
-  - 标题“更多设置/More Settings”与原 Options 标签字体；设置行数据化（id=`widescreen16x9`、rect、labelKey、getter、toggle）：
-    原版 `options_checkbox0/1.png`（42x39 画在 46x45 命中 rect，x=471,y=241；标签右对齐 x=462，baseline 263，同原 Options 行距），
-    CN 标签使用原 `OPTIONS_WIDESCREEN` 值“16:9 屏幕”，EN `16:9 Widescreen`；
-  - 返回/关闭按钮为原版 `options_backtogamebutton0/2.png` 360x100 @(218,432)，CN 用 cn36 绿色字形原式绘制“返回”，EN 原绿色 Inset 字体；
-  - 点 checkbox（press 即切换）→ `MenuSettings.Widescreen16x9 = !` → `MenuSettings.Save()` → `MenuAudio.PlayClick()` →
-    `WidescreenLayout.ApplyDisplayMode(..., resizeWindow:true)`。不重载场景；根 binder 立刻移到 (133,0)/回 (0,0)，
-    页面背景即时在 1066 challenge / 原 800 challenge 间切换、标题/行随居中；4:3 下按 screen=content 局部命中，
-    宽屏下按 root offset+局部命中；支持原 DialogDrag（全页 800 表面 → 原版最多 8px overhang），拖动后 checkbox/Back 仍按 offset 命中；
-  - Esc 或 Back 关闭并再 Save；关闭后入口在对应模式的新位置恢复可见可点。
+### 3.1 入口按钮（r106 新位置/新造型）
 
-## 4. 图鉴（主菜单 + in-level）16:9 宽底
+- 新增共享绘制 helper \`src/UI/Menus/StoneButtonArt.cs\`：功能与原 \`LevelScene.DrawStoneButton\` 相同——原版
+  \`button_left/middle/right.png\`（36/46/35 x46）三切片、按下 \`button_down_*\` 右移 1px，CN \`cn19\` 原石按钮绿色
+  (0,214,0)/(hover 0,255,0) + (-2,-1) 黑影，EN \`DwarvenTodcraft18GreenInset\`/\`BrightGreenInset\`，基线公式不变。
+  \`LevelScene.DrawStoneButton\` 现在也调用它，因此入口按钮与暂停菜单“重新开始/主菜单”完全同一尺寸/比例/材质/字色。
+- **主菜单 Options（OptionsOverlay，自绘原版面板 188,51,423x498）**：按钮 rect \`(295,378,209,46)\`，在 4 项与
+  OK 原石底条 (218,432,360x100) 之间、紧贴底条上方（底 424，留 8px），不挡滑条/4 个勾选项/标题拖动/OK。
+  普通/按下随原 Options 的 DialogDrag offset 一起绘制和命中；点下释放于按钮内才触发，不开始拖拽。
+- **关卡暂停 Options（LevelScene 自绘）**：\`PauseRestartRect=(295,303,209,46)\`、\`PauseMainMenuRect=(295,342,209,46)\`、
+  \`PauseMoreSettingsRect=(295,381,209,46)\`，三枚完全相同的 209x46 原石按钮紧贴成列，紧邻原版“重新开始/主菜单”
+  并将其整体上移让位；原 4 行 (到 y302) 与返回游戏 (218,432,360x100) 坐标不变，不挡任何行/返回/重开/主菜单。
+  \`LevelScene.Dialogs.cs\` 的拖拽起点排除表已包含新 rect；原暂停对话框 DialogDrag 保留（拖标题移动后按钮仍按 offset 命中）。
+- 两处 Options 的按钮文字为 “更多设置”（CN）/ “More Settings”（EN），由原 bitmap 字体绘制；都通过各自 host 的回调
+  关闭 Options 并进入普通 MoreSettingsPage，不重载场景。
 
-- `AlmanacOverlay` 增加最底层的 `_layerWide`（AlmanacDrawLayer，1066x600），按当前页选 `almanac_indexback.png`/
-  `almanac_plantback.png`/`almanac_zombieback.png`，仅 `WidescreenArt.IsActive && 宽图存在` 时显示。
-- 它挂在 AlmanacOverlay content-local 原点下，`Position=-133` → 屏幕 (0,0) 整窗；始终位于三层原 800 层（back/live/front）之下。
-  16:9 激活时 DrawIndexBack/PlantsBack/ZombiesBack 跳过原 800 背景贴图，只保留原坐标的标题/网格/卡片/按钮/命中。
-- 原网格/按钮/站位/数据完全不动：内容根仍 800x600@133，屏幕坐标 = 原坐标+133；4:3 时 `_layerWide` 隐藏，原 800 背景照旧。
-- DialogDrag 移动三层原有层 + 宽底层同一 offset（宽底本身仍在最下）；视口变化由逐帧 UpdateWideBackdrop 更新宽底层位置/显隐。
-- 主菜单打开（SelectorMenuScreen.Almanac）与关卡内打开（LevelScene.Almanac / AlmanacLauncher）使用同一个 AlmanacOverlay，两处都自动适用。
+### 3.2 页面 \`MoreSettingsPage\`（原 MoreSettingsOverlay 已删除）
 
-## 5. Title / Award / 关卡背景 / 其它页面
+- 文件 \`src/UI/Menus/MoreSettingsPage.cs\`，名字/类型均为 Page，不再是 Overlay 弹窗：**无 DialogDrag、无 offset、
+  无 \`_dialogDrag\`；\`DialogDragOffset/DialogDragging\` API 不存在**。空白/标题/纸面按下滑动不移动页面或根；
+  \`Position=(0,0)\` content-local 在整个生命周期不变，Size 800x600，全窗点击由 \`_HasPoint\` + \`_GuiInput\` 消费。
+- **4:3（OFF）**：1:1 画原版 800x600 \`images/Challenge_Background.jpg\`（来自用户 EN 原包的 \`startup_slice/images\`；
+  缺失最后回退 Almanac_IndexBack.jpg）。原图本身含外边框、顶部 stone 标题条、下方纸面板，不裁不缩。
+- **16:9（ON + 真实 1066x600）**：仍只使用**同一张原版 800x600 Challenge_Background.jpg**，运行时做水平 9-slice：
+  左右各 180px 原图 cap 1:1（保留原边框圆角、标题条两端碎石、纸边），中间原 440px 带横向拉至 706px；
+  三段 rect: x=0/180/886 宽 180/706/180，居中映射 orig x400 → wide x533（=屏幕640@1280）。原图的外框线、
+  顶部标题条、下方纸内容面板的“两层框”结构横跨整个 1066x600；标题(400,60)、行 checkbox(471,241,46x45)、
+  返回石钮 (218,432,360x100) 仍为原 800 内容坐标，居中根 @133。完全不读取 widescreen_16x9 的 challenge/shared_page 图，
+  没有新宽图/假面板/程序绘制假边框；4:3 原样。
+- 页面元素不变：原字体标题“更多设置/More Settings”；数据化一行 id=widescreen16x9，原版 options_checkbox0/1.png 42x39
+  (同一 46x45 命中 rect)；CN 标签“16:9 屏幕”/EN “16:9 Widescreen”；原版 options_backtogamebutton0/2.png 360x100
+  +原绿色“返回/Back”字。press 即切换：\`MenuSettings.Widescreen16x9 = !\` → Save → \`MenuAudio.PlayClick\` →
+  \`WidescreenLayout.ApplyDisplayMode(..., resizeWindow:true)\`，同页不重载；根立刻 4:3(0,0)↔16:9(133,0)，页面背景
+  立刻 original_800 ↔ original_challenge_9slice_1066，checkbox/Back 按 root offset+local 命中；Esc / Back 关闭页面，
+  **返回原 Options**（主菜单回新 Options 弹窗、暂停回原暂停 Options 并保持暂停/原拖动 offset）；主菜单的宽 Selector
+  在同一次切换中重建，关闭页面后不再有独立入口。
+- 主菜单 Host \`SelectorMenuScreen\`、暂停 Host \`LevelScene\` 使用同一 Page 类；旧 \`MoreSettingsButton\` 独立节点与 \`MoreSettingsOverlay\`
+  类型已删除；\`MainMenuScreen\`/\`OptionsMenuScreen\` 旧宿主的 Options 回调也接到同一 Page。
 
-- **Title**：`TitleScreen` root 改 `allowOverflow:true`；实际 16:9 + 宽图存在时 `_Draw` 在 content-local (-133,0) 画原生 1066x600
-  `titlescreen.jpg`（重排的宽插画，不拉伸），不画原 800 黑底/标题背景；`UpdateWidescreenBackdrop` 为黑（无 blur/feather）。
-  logo/加载条/文字仍原位置居中（屏幕 +133）。4:03/缺失退回原 800 标题画 + r104 blur。
-- **Award**：`DrawAwardWideBackdrop` 在宽屏且 wide 图存在时画 1066x600 `awardscreen_back.png` 覆盖整可见 span 并跳过居中 800
-  AwardScreen_Back；其余 Award 标题/种子包/文字/按钮坐标不变。缺 wide 图保留 r104 原 800 页+模糊两侧。note 页分支未改。
-- **关卡舞台背景**：`StageBackdrop()` 按关卡数据的 background.texture 名（无 levelID 特判）查 `level/background1.png`、
-  `background1unsodded.png`、`background2.png`（1666x600）。命中时绘制原点 `original.offsetX - O(-133) - camera = -353-camera`，
-  原 1400 内容与草坪/植物/割草机在居中 800 坐标中 1:1 对齐，JSON offset 不改。未命中时原 1400 图/r104 相机 clamp 完全照旧。
-  1666 图比 r104 的 1400 多左右各 133 列 → 原 intro camera -220..380 仍完全覆盖可见 span [-133,933]，因此
-  `StageCameraX` 不再把 -220→-87 / 380→247（即原轨道可在宽屏直接显示），ZombiesWon 的 220 板移也不再被截成 87；
-  runtime.CameraX/BoardShiftX/JSON 逻辑仍原值。若宽图缺失自动回到 r104 的 clamp 行为。
-- 其余页面（Store、Intro10、Zen/Tree、Scenery 树丛等非 minimal 素材）本轮未接宽图；按 r104 原有 800/r104 方式。
+## 4. 图鉴（主菜单 + in-level）16:9：原版 800x600 居中 + 原图柔化侧光
 
-## 6. 坐标 / 回归 / 边界（r105）
+- r105 的宽补丁 \`almanac_indexback/almanac_plantback/almanac_zombieback.png\` 已删除，不再读取；\`WidescreenArt.AlmanacBackground\` 不存在。
+- \`AlmanacOverlay\` 的 \`_layerBack\` 在 **所有比例** 都照常画原版 800x600 的 \`Almanac_IndexBack.jpg / Almanac_PlantBack.jpg /
+  Almanac_ZombieBack.jpg\` 1:1（DrawIndexBack/DrawPlantsBack/DrawZombiesBack 不再有 skip 分支）。内容根仍 800x600@133：
+  标题/网格文字/卡片/按钮/命中 rect 完全按原坐标，没有缩放、重排或新 UI；4:3 完全原样。
+- 16:9（设置 ON + 真实 1066x600）只在最底层多一个 \`_layerAmbient\`（AlmanacDrawLayer，Name=AlmanacAmbient，1066x600，
+  content-local Position(-133,0) → screen 0,0，始终位于原 back/live/front 层之下）：用 runtime Image 把**当前页同一张
+  原版 800x600 位图**先 Bilinear 缩到 40x30 再 Cubic 放大到 1066x600，得到极柔和的同色调侧光并压暗 38%（只填两侧
+  133px 边带；中间被原版 800 原图覆盖）。无新增图片文件、无补丁素材、无假面板。缓存 \`_ambientCache\` 按页。
+- 原 \`_layerBack\` 在宽屏仍与原 live/front 一起按原 DialogDrag offset 移动（\`ApplyDialogDragOffset\`）；\`_layerAmbient\`
+  同时以 \`_ambientBase + offset\` 跟随。\`_Process\`/\`QueueRedrawAll\` 调 \`UpdateAmbientBackdrop\`，4:3/非16:9 隐藏 ambient。
+  主菜单（SelectorMenuScreen.Almanac）与 in-level（LevelScene.Almanac/AlmanacLauncher）同一 AlmanacOverlay，均自动适用。
 
-- O=133（visible=1066x600）；屏幕 = 内容局部 + (133,0)。关卡 HUD 贴边与所有 800 模态的原布局未改。
-- 宽屏素材只用于 16:9 适配；不覆盖 startup_slice 旧素材、不改原 4:3 图；除上述新页面/新素材层外不增假侧栏/新 HUD。
-- 回归：Core 1195/1195；golden saves 30/0；Level selftest 239/0；validate-levels exit0；R87Menu 88/0、R87Level 62/0、
-  R67Almanac 147/0、R67Dave 215/0、R67Shop 89/0；R102WidescreenProbe 的 menu(off/on1280/on1920)/more/more1920/level(off/on)/
-  hud/cam/almanac(1280/1920)/almanacmenu(1280/1920)/chooser 全部 0 fail（真实窗口 raw 截图在 work/r105-widescreen-ui/）。
-- 边界：16:10、21:9、竖窗不读 1066 宽图，走 r104 的 800/宽舞台 fallback 公式；本轮只真窗验证 4:3 800x600 与 16:9 1280x720/1920x1080。
-  Store、Intro10 宽背景、extended 的 background3..6boss/greenhouse/mushroom garden、灌木/电线杆均未接。
+## 5. Title / Award / 关卡背景（回退原版资源）
+
+- **Title**：\`TitleScreen.cs\` 回退到 r104 原版 800x600 \`titlescreen.jpg\` + 原黑底/blur/feather WidescreenBackdrop。
+  \`allowOverflow:true\`、widescreen title 分支全删；不再读取 title/titlescreen.jpg 宽补丁图（目录已删）。
+- **Award**：\`DrawAwardWideBackdrop\` 回退为 r104 的无返回值原版 800x600 \`AwardScreen_Back.jpg\` 居中 + 同图模糊/边列两侧延展；
+  标题/种子包/文字/按钮坐标不变。note 页分支未改。宽 awardscreen_back.png 不再存在/读取。
+- **关卡舞台背景**：\`LevelScene.Widescreen.cs\` 回退 r104：原 1400px 的 background1/1unsodded/2 等按原 \`offsetX\` 绘制；
+  \`StageBackdrop()\`/1666 宽图映射/1666 offsetX-133 逻辑全部移除。StageCameraX 恢复窗口覆盖 clamp：1280x720 intro
+  camera -220→-87、380→247；StageShiftFor(220) 在 Battle 为 220-half=87，在右端 intro 状态可到 220；runtime.CameraX/
+  BoardShiftX/JSON 不变。无宽图依赖。
+- 其它 Store/Intro10/Zen/Scenery 不变（原 800 / r104 方式）。
+
+## 6. 坐标 / 回归 / 边界（r106）
+
+- O=133（visible=1066x600）；屏幕 = 内容局部 + (133,0)。关卡 HUD 贴边与 800 模态原布局未改；断肢修复（§7）保留。
+- 宽素材只用于主菜单 Selector；其它全部原版资源/原版 800 图运行时派生；不覆盖 startup_slice 原版，不增假侧栏/HUD。
+- 回归（最终见 work/r106-widescreen/REPORT.md、regression_summary.txt）：R102WidescreenProbe 全部 cases 0 fail；
+  R87Menu 88/0、R87Level 62/0、R67Almanac 147/0、R67Dave 215/0、R67Shop 89/0；R105LimbCoords --case=all 宽 51/0、4:3 51/0；
+  Core 1195/0；golden 30/0；validate-levels exit0 LEVELS OK；LevelSelftest 239/0；build 0 errors。
+- 边界：只真窗验 4:3 800x600、16:9 1280x720/1920x1080；16:10/21:9/竖窗走 r104 fallback 公式，不读主菜单宽图。
+  更多设置 16:9 9-slice 只针对原版 Challenge 800x600；缺失该图时仍 1:1 回退原图，不拿其它宽图替代。
 
 ---
 
-历史：r101 审计 `work/r101-widescreen-audit/REPORT.md`；r102 最小版 `work/r102-widescreen/REPORT.md`；r104 返工 `work/r104-widescreen/REPORT.md`；r105 宽屏 UI `work/r105-widescreen-ui/REPORT.md`。
+历史：r101 审计 \`work/r101-widescreen-audit/REPORT.md\`；r102 最小版 \`work/r102-widescreen/REPORT.md\`；
+r104 返工 \`work/r104-widescreen/REPORT.md\`；r105 宽屏 UI \`work/r105-widescreen-ui/REPORT.md\`；
+r106 返修 \`work/r106-widescreen/REPORT.md\`。
 
-## 7. 任务层粒子 / 掉落坐标（r105 断肢修复）
+## 7. 任务层粒子 / 掉落坐标（r105 断肢修复，r106 保留）
 
-- **舞台 content world** = Actor 图层的本地坐标（`Actor.State.X/Y`、`Actor.Position`、`LimbParticleState.X/Y`、`LimbParticleNode.Position` 同一空间）。它不含宽屏 LevelScene 根在屏幕上的居中偏移 `(O,0)`。
-- 断肢 / 头盔 / 盾掉落（`ZombieActor.SpawnLimbParticle`、`Actor.SpawnArmorDropParticle`）：死亡时 reanim track centre 用 `Actor.SpritePointToStageWorld(local)` 从 Sprite 局部空间换算到父图层（舞台 world），再写 `node.Position = world`。不要用 `Sprite.ToGlobal()` 的 viewport-global 值喂 `LimbParticleState` 或写 `node.GlobalPosition`：16:9 第一次 100 Hz step 后 `ApplyTransform` 会把根偏移 133 再加一次（粒子 +133px）。`LimbParticleNode` 只做 `Position = state.X/Y`（父图层局部）。
-- 同空间审计（r105 均无屏幕边距换算）：`ParticleEffectNode` / `ParticleStateLayer` / `ProjectileParticleLayer` / `AshCorpseNode` / `GroundShadowRowLayer` / `SunSprite` / `CoinSprite` 坐标均为 stage world（`_entityLayer` / `_entityRoot` 局部；EntityRoot 的相机/板移只在父级）；`DrawAward` 在 LevelScene 本地 content 坐标。`SunCollectTarget` / `CoinCollectTarget` 为 content 坐标（16:9 = 45−O / 39−O），屏幕位置正好是贴左的 HUD 计数器；只有 UI 绘制/命中用 `WsOffsetX`。`LevelRuntime` 的 800−50 等是原版棋盘 content 边界，不是窗口宽度。
-
+- **舞台 content world** = Actor 图层的本地坐标（\`Actor.State.X/Y\`、\`Actor.Position\`、\`LimbParticleState.X/Y\`、\`LimbParticleNode.Position\` 同一空间）。它不含宽屏 LevelScene 根在屏幕上的居中偏移 \`(O,0)\`。
+- 断肢 / 头盔 / 盾掉落（\`ZombieActor.SpawnLimbParticle\`、\`Actor.SpawnArmorDropParticle\`）：死亡时 reanim track centre 用 \`Actor.SpritePointToStageWorld(local)\` 从 Sprite 局部空间换算到父图层（舞台 world），再写 \`node.Position = world\`。不要用 \`Sprite.ToGlobal()\` 的 viewport-global 值喂 \`LimbParticleState\` 或写 \`node.GlobalPosition\`：16:9 第一次 100 Hz step 后 \`ApplyTransform\` 会把根偏移 133 再加一次（粒子 +133px）。\`LimbParticleNode\` 只做 \`Position = state.X/Y\`（父图层局部）。
+- 同空间审计（r105 均无屏幕边距换算）：\`ParticleEffectNode\` / \`ParticleStateLayer\` / \`ProjectileParticleLayer\` / \`AshCorpseNode\` / \`GroundShadowRowLayer\` / \`SunSprite\` / \`CoinSprite\` 坐标均为 stage world（\`_entityLayer\` / \`_entityRoot\` 局部；EntityRoot 的相机/板移只在父级）；\`DrawAward\` 在 LevelScene 本地 content 坐标。\`SunCollectTarget\` / \`CoinCollectTarget\` 为 content 坐标（16:9 = 45−O / 39−O），屏幕位置正好是贴左的 HUD 计数器；只有 UI 绘制/命中用 \`WsOffsetX\`。\`LevelRuntime\` 的 800−50 等是原版棋盘 content 边界，不是窗口宽度。

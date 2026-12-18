@@ -254,8 +254,8 @@ public partial class R102WidescreenProbe : Node2D
         var stageCam = (float)(Prop(level, "StageCameraX") ?? float.NaN);
         Check("hud: Battle StageCameraX is still 0 (800x600 stage centered & identical)", MathF.Abs(stageCam) < 0.01f, $"stageCam={stageCam}");
         var shiftWide = (float)(Call(level, "StageShiftFor", 220f) ?? float.NaN);
-        Check("hud: r105 wide 1666 art covers the full ZombiesWon 220px board shift without clamping",
-            MathF.Abs(shiftWide - 220f) < 0.05f, $"StageShiftFor(220)={shiftWide}");
+        Check("hud r106: original 1400px art again clamps the ZombiesWon 220px board shift to 220-half=87",
+            MathF.Abs(shiftWide - (220f - halfW)) < 0.05f, $"StageShiftFor(220)={shiftWide} half={halfW}");
         var shiftZero = (float)(Call(level, "StageShiftFor", 0f) ?? float.NaN);
         Check("hud: StageShiftFor(0) is 0", MathF.Abs(shiftZero) < 0.001f, $"StageShiftFor(0)={shiftZero}");
 

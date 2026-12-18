@@ -6,32 +6,30 @@ using PVZGodotZP.Presentation.Reanim;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// r105: main-menu 16:9 selector variant + the More Settings entry/page. Kept in a separate
-/// partial so SelectorMenuScreen.cs only grows by a handful of hook lines.
+/// r106: main-menu 16:9 selector variant + the normal More Settings page host. The old r105
+/// standalone menu button is gone; the entry lives in OptionsOverlay. This partial keeps the
+/// main-menu wide selector logic only.
 /// </summary>
 public partial class SelectorMenuScreen
 {
     private ReanimDefinition _originalSelector = null!;
     private ReanimDefinition? _wideSelector;
     private bool _selectorArtWide;
-    private MoreSettingsButton? _moreSettingsButton;
-    private MoreSettingsOverlay? _moreSettingsOverlay;
+    private MoreSettingsPage? _moreSettingsPage;
 
     public bool IsMoreSettingsOpen() =>
-        _moreSettingsOverlay != null && GodotObject.IsInstanceValid(_moreSettingsOverlay);
+        _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
 
-    public MoreSettingsOverlay? ActiveMoreSettings => IsMoreSettingsOpen() ? _moreSettingsOverlay : null;
-
-    public MoreSettingsButton? MoreSettingsButton =>
-        _moreSettingsButton != null && GodotObject.IsInstanceValid(_moreSettingsButton) ? _moreSettingsButton : null;
+    public MoreSettingsPage? ActiveMoreSettings => IsMoreSettingsOpen() ? _moreSettingsPage : null;
+    public MoreSettingsPage? ActiveMoreSettingsPage => ActiveMoreSettings;
 
     public bool SelectorArtIsWide => _selectorArtWide;
     public ReanimDefinition? WideSelectorDefinition => _wideSelector;
     public ReanimDefinition OriginalSelectorDefinition => _originalSelector;
 
     /// <summary>r105: in a real wide viewport the unclipped menu root accepts pointer input over
-    /// the whole visible span (so the right-band entry works and margin clicks are consumed by
-    /// the menu's dialog guards). At 4:3 this is exactly the original 800x600 rectangle.</summary>
+    /// the whole visible span (so the normal More Settings page receives every click and margin
+    /// clicks are consumed by the menu's dialog guards). At 4:3 this is exactly 800x600.</summary>
     public override bool _HasPoint(Vector2 point)
     {
         var half = WidescreenLayout.ContentOffset(GetViewport().GetVisibleRect().Size).X;
@@ -41,106 +39,37 @@ public partial class SelectorMenuScreen
                point.Y >= -0.01f && point.Y <= 600f + 0.01f;
     }
 
-    private Texture2D? MenuUiTexture(string fileName)
+    /// <summary>r106: invoked by the OptionsOverlay 'More Settings' stone button. It is a
+    /// normal page (not a draggable dialog): opened from Options and Back/Escape returns to
+    /// Options. Nothing is position-offset; the root's centered 800x600 content is kept.</summary>
+    private void OpenMoreSettingsPage(bool returnToOptions)
     {
-        var layer = _assets.MenuLayer;
-        if (layer == null)
-            return null;
-        return layer.Texture("images/" + fileName) ?? layer.Texture(fileName);
-    }
-
-    /// <summary>
-    /// Original stone 3-slice + SeedChooser button material for the one new entry. The button
-    /// is a standalone Control and deliberately not part of _buttons/_labelButtons.
-    /// </summary>
-    private void EnsureMoreSettingsButton()
-    {
-        if (_moreSettingsButton != null && GodotObject.IsInstanceValid(_moreSettingsButton))
+        if (IsMoreSettingsOpen())
             return;
-        if (_assets.MenuLayer == null)
-            return;
-        var chinese = _localization?.IsChinese == true;
-        var label = _localization?.Get("MORE_SETTINGS", "More Settings")
-                    ?? (chinese ? "更多设置" : "More Settings");
-        var font = chinese
-            ? _localization?.OptionsFont ?? _assets.MenuLayer.Font("cn15")
-            : _assets.MenuLayer.Font("DwarvenTodcraft18GreenInset");
-        var button = new MoreSettingsButton
-        {
-            Name = "MoreSettingsButton",
-            ZIndex = 80,
-            Label = label,
-            Font = font,
-            StoneLeft = MenuUiTexture("button_left.png"),
-            StoneMiddle = MenuUiTexture("button_middle.png"),
-            StoneRight = MenuUiTexture("button_right.png"),
-            StoneDownLeft = MenuUiTexture("button_down_left.png"),
-            StoneDownMiddle = MenuUiTexture("button_down_middle.png"),
-            StoneDownRight = MenuUiTexture("button_down_right.png"),
-            SeedButton = MenuUiTexture("SeedChooser_Button.png"),
-            SeedGlow = MenuUiTexture("SeedChooser_Button_Glow.png"),
-            // cn15 is a white glyph atlas: tint it with the original stone-button green.
-            // DwarvenTodcraft18GreenInset is already the original green inset glyph art.
-            NormalColor = chinese ? new Color(0f, 214f / 255f, 0f, 1f) : Colors.White,
-            HoverColor = chinese ? new Color(0f, 1f, 0f, 1f) : Colors.White,
-            OutlineColor = Colors.Black,
-            OutlinePixels = 1,
-            LabelScale = 1f,
-            Visible = false,
-        };
-        button.Pressed += OnMoreSettingsPressed;
-        AddChild(button);
-        _moreSettingsButton = button;
-        button.ApplyLayout(WidescreenArt.IsActive(this));
-        GD.Print($"STARTUP selector more-settings entry created label='{label}' font={font?.Name ?? "none"} " +
-                 $"stone={(button.StoneLeft != null && button.StoneMiddle != null && button.StoneRight != null)} " +
-                 $"seed={(button.SeedButton != null && button.SeedGlow != null)}");
-    }
-
-    private void UpdateMoreSettingsButton()
-    {
-        var button = _moreSettingsButton;
-        if (button == null || !GodotObject.IsInstanceValid(button))
-            return;
-        var wide = WidescreenArt.IsActive(this);
-        if (button.UseRightBand != wide)
-            button.ApplyLayout(wide);
-        var inMenu = _phase is Phase.Sign or Phase.Idle;
-        var interactive = inMenu && !_transitioning && !HasOpenDialog() &&
-                          (_options == null || !GodotObject.IsInstanceValid(_options));
-        // Also hidden while an original modal (Options/Help/Profile/Almanac/Store) or this
-        // page is open: a wide Options panel only covers the 800 centre, so without this the
-        // right-band stone would still paint over the modal's edge in 16:9.
-        if (button.Visible != interactive)
-            button.Visible = interactive;
-        button.SetInteractive(interactive);
-    }
-
-    private void OnMoreSettingsPressed()
-    {
         if (_phase is not (Phase.Sign or Phase.Idle) || _transitioning || HasOpenDialog())
-            return;
-        if (_options != null && GodotObject.IsInstanceValid(_options))
             return;
         if (_assets.MenuLayer == null)
             return;
         PlaySound(_tap);
-        var overlay = new MoreSettingsOverlay
+        var page = new MoreSettingsPage
         {
-            Name = "MoreSettingsOverlay",
+            Name = "MoreSettingsPage",
             Assets = _assets.MenuLayer,
             Localization = _localization,
         };
-        overlay.Closed = () =>
+        page.Closed = () =>
         {
-            _moreSettingsOverlay = null;
+            _moreSettingsPage = null;
             UpdateChangeUserHotspot();
             LogEvent("more_settings_closed");
+            if (returnToOptions)
+                OpenOptions();
         };
-        _moreSettingsOverlay = overlay;
-        AddChild(overlay);
+        _moreSettingsPage = page;
+        AddChild(page);
         UpdateChangeUserHotspot();
         LogEvent("more_settings_open");
+        GD.Print($"STARTUP selector MoreSettingsPage open mode={(returnToOptions ? "from_options" : "direct")} {WidescreenLayout.DescribeState()}");
     }
 
     /// <summary>
@@ -199,7 +128,6 @@ public partial class SelectorMenuScreen
         BuildFlowers();
         FinishRebuiltMenuAtIdle();
         UpdateSelectorBackdrop();
-        UpdateMoreSettingsButton();
         QueueRedraw();
     }
 
@@ -254,7 +182,7 @@ public partial class SelectorMenuScreen
         if (_options != null && GodotObject.IsInstanceValid(_options))
             MoveChild(_options, GetChildCount() - 1);
         if (IsMoreSettingsOpen())
-            MoveChild(_moreSettingsOverlay!, GetChildCount() - 1);
+            MoveChild(_moreSettingsPage!, GetChildCount() - 1);
         QueueRedraw();
     }
 }

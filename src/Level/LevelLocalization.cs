@@ -136,6 +136,9 @@ public sealed class LevelLocalization
 
     public bool IsChinese { get; }
 
+    /// <summary>r106: shared startup localization instance, reused by the in-level MoreSettings page.</summary>
+    public StartupLocalization? Startup => _startup;
+
     public MenuFont? HintFont => _startup?.HintFont ?? null;
 
     public MenuFont? SmallFont => _startup?.SmallFont ?? null;

@@ -21,6 +21,8 @@ public partial class OptionsOverlay : Control
     public StartupLocalization? Localization;
     public bool Standalone;
     public Action? Closed;
+    /// <summary>r106: invoked after this dialog has closed so the host opens the normal MoreSettings page.</summary>
+    public Action? MoreSettingsRequested;
 
     private MenuFont? _labelFont;
     private MenuFont? _okFontEn;
@@ -36,6 +38,7 @@ public partial class OptionsOverlay : Control
 
     private bool _closed;
     private bool _okDown;
+    private bool _moreSettingsDown;
     private int _activeSlider = -1;
     private bool _dragging;
     private float _dragRelX;
@@ -54,6 +57,9 @@ public partial class OptionsOverlay : Control
     private static readonly Rect2 AccelCheckboxRect = new(188f + 283f, 51f + 175f + 15f, 46f, 45f);
     private static readonly Rect2 FullCheckboxRect = new(188f + 284f, 51f + 206f + 20f, 46f, 45f);
     private static readonly Rect2 OkButtonRect = new(188f + 30f, 51f + 381f, 360f, 100f);
+    // r106: same 209x46 original stone button as the pause menu's Restart Level / Main Menu.
+    // Placed directly above (8px gap) the original bottom OK slab, in the blank lower panel area.
+    public static readonly Rect2 MoreSettingsButtonRect = new(295f, 378f, 209f, 46f);
     private const float SliderTrackWidth = 135f;
     private const float SliderKnobWidth = 22f;
     private const float SliderKnobTravel = SliderTrackWidth - SliderKnobWidth;
@@ -258,6 +264,7 @@ public partial class OptionsOverlay : Control
         DrawSlider(1, SfxSliderRect);
         DrawCheckbox(AccelCheckboxRect, MenuSettings.Acceleration3D);
         DrawCheckbox(FullCheckboxRect, MenuSettings.FullScreen);
+        DrawMoreSettingsButton();
         DrawOkButton();
     }
 
@@ -283,6 +290,37 @@ public partial class OptionsOverlay : Control
             DrawTextureRect(image, new Rect2(rect.Position, image.GetSize()), false);
         else
             DrawRect(new Rect2(rect.Position, new Vector2(42f, 39f)), on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
+    }
+
+    private void DrawMoreSettingsButton()
+    {
+        var hover = MoreSettingsButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
+        var down = _moreSettingsDown && hover;
+        var chinese = Localization?.IsChinese == true;
+        var label = L("MORE_SETTINGS", chinese ? "更多设置" : "More Settings");
+        // r106: exact same original stone 3-slice helper + green caption convention as the
+        // battle pause menu's '重新开始' / '主菜单' buttons (size 209x46, cn19 / Dwarven18GreenInset).
+        // MenuAssets.Texture keys are relative to startup_slice ("images/..."); LevelAssets
+        // already prefixes images/ for the same files, so do the same lookup here explicitly.
+        StoneButtonArt.Draw(this, MoreSettingsButtonRect, label, down, hover, chinese,
+            name => Assets.Texture("images/" + name) ?? Assets.Texture(name), Assets.Font, CnGreen, CnGreenHover);
+    }
+
+    private void ActivateMoreSettings()
+    {
+        if (_closed)
+            return;
+        _closed = true;
+        _moreSettingsDown = false;
+        _okDown = false;
+        _activeSlider = -1;
+        _dragging = false;
+        _dialogDrag.Reset();
+        MenuAudio.PlayClick();
+        var requested = MoreSettingsRequested;
+        Closed?.Invoke();
+        requested?.Invoke();
+        QueueFree();
     }
 
     private void DrawOkButton()
@@ -409,6 +447,14 @@ public partial class OptionsOverlay : Control
                 AcceptEvent();
                 return;
             }
+            if (MoreSettingsButtonRect.HasPoint(position))
+            {
+                _moreSettingsDown = true;
+                _okDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
             if (OkButtonRect.HasPoint(position))
             {
                 _okDown = true;
@@ -423,6 +469,7 @@ public partial class OptionsOverlay : Control
                 _activeSlider = -1;
                 _dragging = false;
                 _okDown = false;
+                _moreSettingsDown = false;
                 QueueRedraw();
                 AcceptEvent();
             }
@@ -441,6 +488,19 @@ public partial class OptionsOverlay : Control
             if (slider == 1)
                 MenuAudio.PlayClick();
             QueueRedraw();
+            AcceptEvent();
+            return;
+        }
+        if (_moreSettingsDown)
+        {
+            _moreSettingsDown = false;
+            var insideMore = MoreSettingsButtonRect.HasPoint(mouse.Position - _dialogDrag.Offset);
+            QueueRedraw();
+            if (insideMore)
+            {
+                ActivateMoreSettings();
+                return;
+            }
             AcceptEvent();
             return;
         }

@@ -11,15 +11,36 @@ public partial class AlmanacOverlay
 {
     // ------------------------------------------------------------------ layer dispatch
 
-    /// <summary>r105: 1066x600 wide paper layer (content-local 0..1066 at Position -133).
-    /// Drawn only when the layer is shown by UpdateWideBackdrop; the original 800 background
-    /// drawing is skipped for that page, while all original content stays on its layers.</summary>
-    private void DrawWideBack(CanvasItem c)
+    /// <summary>The original 800x600 page bitmap currently selected (never a wide-patch file).</summary>
+    private Texture2D? CurrentOriginalBackground() => Page switch
+    {
+        AlmanacPage.Index => _texIndexBack,
+        AlmanacPage.Plants => _texPlantBack,
+        AlmanacPage.Zombies => _texZombieBack,
+        _ => null,
+    };
+
+    /// <summary>
+    /// r106: ambient wings behind the centered original page. Built at runtime from the SAME
+    /// original page bitmap (down/up-scaled Image only, no asset file, no new UI); always sits
+    /// beneath the original 800x600 background which is still drawn by DrawIndexBack / etc.
+    /// </summary>
+    private void DrawAmbientBack(CanvasItem c)
     {
         if (!_ready) return;
-        var texture = WidescreenArt.AlmanacBackground(Page);
-        if (texture != null)
-            c.DrawTextureRect(texture, new Rect2(0f, 0f, 1066f, 600f), false, Colors.White);
+        var original = CurrentOriginalBackground();
+        if (original == null) return;
+        if (!_ambientCache.TryGetValue(Page, out var ambient))
+        {
+            ambient = WidescreenArt.SoftAmbientFromOriginal(original);
+            _ambientCache[Page] = ambient;
+        }
+        if (ambient != null)
+            c.DrawTextureRect(ambient, new Rect2(0f, 0f, 1066f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 1066f, 600f), new Color(0.10f, 0.07f, 0.05f, 1f));
+        // Dim only the ambient wings; the 1:1 original page is drawn by _layerBack above this.
+        c.DrawRect(new Rect2(0f, 0f, 1066f, 600f), new Color(0f, 0f, 0f, 0.38f));
     }
 
     private void DrawBack(CanvasItem c)
@@ -50,13 +71,10 @@ public partial class AlmanacOverlay
     {
         // AlmanacDialog::DrawIndex: Almanac_IndexBack.jpg at (0,0); title centered at x=400,
         // baseline y=60, HouseofTerror28, RGB(220,220,220).
-        if (!IsWideBackdropActive())
-        {
-            if (_texIndexBack != null)
-                c.DrawTextureRect(_texIndexBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
-            else
-                c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.96f, 0.83f, 0.56f));
-        }
+        if (_texIndexBack != null)
+            c.DrawTextureRect(_texIndexBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.96f, 0.83f, 0.56f));
         DrawBaselineCentered(c, _fontIndexTitle, CurrentTitle, 400f, 60f, TitleGrey);
     }
 
@@ -66,13 +84,10 @@ public partial class AlmanacOverlay
     {
         // AlmanacDialog::DrawPlants: PlantBack.jpg; title centered x=400 baseline y=48,
         // HouseofTerror20, RGB(213,159,43).
-        if (!IsWideBackdropActive())
-        {
-            if (_texPlantBack != null)
-                c.DrawTextureRect(_texPlantBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
-            else
-                c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
-        }
+        if (_texPlantBack != null)
+            c.DrawTextureRect(_texPlantBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
         DrawBaselineCentered(c, _fontPlantTitle, CurrentTitle, 400f, 48f, TitleGold, _plantTitleScale);
 
         // for seed 0..48: only HasSeedType entries are drawn; at (seed%8*52+26, seed/8*78+92)
@@ -163,13 +178,10 @@ public partial class AlmanacOverlay
         // DwarvenTodcraft24 RGB(0,196,0). 26 windows: x=type%5*85+22, y=type/5*80+86 (Boss 2,5).
         // Not shown -> Almanac_ZombieBlank.png; shown -> Almanac_ZombieWindow.png (+ live
         // cached-frame ReanimPlayer children of this layer, then Window2 on the front layer).
-        if (!IsWideBackdropActive())
-        {
-            if (_texZombieBack != null)
-                c.DrawTextureRect(_texZombieBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
-            else
-                c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
-        }
+        if (_texZombieBack != null)
+            c.DrawTextureRect(_texZombieBack, new Rect2(0f, 0f, 800f, 600f), false, Colors.White);
+        else
+            c.DrawRect(new Rect2(0f, 0f, 800f, 600f), new Color(0.93f, 0.78f, 0.55f));
         DrawBaselineCentered(c, _fontZombieTitle, CurrentTitle, 400f, 54f, TitleGreen);
 
         foreach (var zombie in _catalog.Zombies)

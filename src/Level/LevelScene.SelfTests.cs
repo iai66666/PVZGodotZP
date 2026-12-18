@@ -1069,9 +1069,10 @@ public partial class LevelScene
             _pauseDialogZombie.Scale == new Vector2(1f, 1f) &&
             _pauseDialogZombie.ZIndex == 0 &&
             PauseDialogZombieOrigin == new Vector2(337f, 220f));
-        Check("ESC menu source button rects",
-            PauseRestartRect == new Rect2(295, 335, 209, 46) &&
-            PauseMainMenuRect == new Rect2(295, 378, 209, 46) &&
+        Check("ESC menu source button rects (r106: Restart/MainMenu/MoreSettings stacked above original Back)",
+            PauseRestartRect == new Rect2(295, 303, 209, 46) &&
+            PauseMainMenuRect == new Rect2(295, 342, 209, 46) &&
+            PauseMoreSettingsRect == new Rect2(295, 381, 209, 46) &&
             PauseBackToGameRect == new Rect2(218, 432, 360, 100));
         Check("no VIEW_ALMANAC in 1-1 tombstone (source CanShowAlmanac false)",
             !IsAlmanacSlotVisible);

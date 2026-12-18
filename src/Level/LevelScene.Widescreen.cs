@@ -43,30 +43,6 @@ public partial class LevelScene
     /// mowers and the background share this one value, so the scene never splits apart. Battle
     /// camera 0 is inside the range (unchanged); at 4:3 (O=0) the original track already fits.
     /// </summary>
-    /// <summary>
-    /// r105: resolves the actual stage backdrop for the current viewport.
-    /// In real 16:9 with the optional wide layer present, the wide texture (1666x600: the
-    /// original 1400 art plus 133 columns on each side) is drawn at originalOffsetX - 133 - camera,
-    /// the exact same screen position the original 1400 art occupies in the centered 800 content
-    /// root. The runtime/JSON offsets, board, lawn and actors are untouched. Without the wide
-    /// texture this returns the original texture/offset and r104's 1400px coverage clamp applies.
-    /// </summary>
-    private (Texture2D? Texture, float OffsetX, float OffsetY, bool Wide) StageBackdrop()
-    {
-        var background = _definition?.Background;
-        var textureName = background?.Texture ?? _definition?.Presentation?.Background ?? string.Empty;
-        var offsetX = background?.OffsetX ?? _definition?.Presentation?.BackgroundOffsetX ?? 0f;
-        var offsetY = background?.OffsetY ?? _definition?.Presentation?.BackgroundOffsetY ?? 0f;
-        var half = WsOffsetX;
-        if (half > 0.5f && WidescreenArt.IsActive(this))
-        {
-            var wide = WidescreenArt.LevelBackground(textureName);
-            if (wide != null)
-                return (wide, offsetX - half, offsetY, true);
-        }
-        return (_assets?.Texture(textureName), offsetX, offsetY, false);
-    }
-
     private float StageCameraX
     {
         get
@@ -75,12 +51,15 @@ public partial class LevelScene
             var half = WsOffsetX;
             if (half <= 0.01f || _definition == null || _assets == null)
                 return camera;
-            var stage = StageBackdrop();
-            if (stage.Texture == null || stage.Texture.GetWidth() <= 0)
+            var background = _definition.Background;
+            var textureName = background?.Texture ?? _definition.Presentation?.Background ?? string.Empty;
+            var texture = _assets.Texture(textureName);
+            if (texture == null || texture.GetWidth() <= 0)
                 return camera;
-            var origin = stage.OffsetX - camera;
-            var clamped = WidescreenLayout.ClampOriginToCover(origin, stage.Texture.GetWidth(), ReferenceWidth + 2f * half);
-            return stage.OffsetX - clamped;
+            var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0f;
+            var origin = offsetX - camera;
+            var clamped = WidescreenLayout.ClampOriginToCover(origin, texture.GetWidth(), ReferenceWidth + 2f * half);
+            return offsetX - clamped;
         }
     }
 
@@ -94,11 +73,14 @@ public partial class LevelScene
         var half = WsOffsetX;
         if (half <= 0.01f || _definition == null || _assets == null || Mathf.Abs(shift) < 0.0001f)
             return shift;
-        var stage = StageBackdrop();
-        if (stage.Texture == null || stage.Texture.GetWidth() <= 0)
+        var background = _definition.Background;
+        var textureName = background?.Texture ?? _definition.Presentation?.Background ?? string.Empty;
+        var texture = _assets.Texture(textureName);
+        if (texture == null || texture.GetWidth() <= 0)
             return shift;
-        var baseOrigin = stage.OffsetX - StageCameraX;
-        var target = WidescreenLayout.ClampOriginToCover(baseOrigin + shift, stage.Texture.GetWidth(), ReferenceWidth + 2f * half);
+        var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0f;
+        var baseOrigin = offsetX - StageCameraX;
+        var target = WidescreenLayout.ClampOriginToCover(baseOrigin + shift, texture.GetWidth(), ReferenceWidth + 2f * half);
         return target - baseOrigin;
     }
 
@@ -132,19 +114,11 @@ public partial class LevelScene
     /// pixel-identical; outside it uses a soft blurred ambient fill of that SAME original art (no
     /// new UI, no gradient). Falls back to edge-column continuation if the blur cannot be built.
     /// </summary>
-    private bool DrawAwardWideBackdrop(CanvasItem canvas, Texture2D back)
+    private void DrawAwardWideBackdrop(CanvasItem canvas, Texture2D back)
     {
         var half = WsOffsetX;
         if (half <= 0.01f)
-            return false;
-        // r105: the user-provided wide AwardScreen_Back (1066x600, original paper content
-        // centered at +133) replaces both the 800 centre and r104's blurred side extension.
-        // If this optional file is absent keep the original 800 art + r104 soft extension.
-        if (WidescreenArt.IsActive(this) && WidescreenArt.AwardBackground() is { } wideAward)
-        {
-            canvas.DrawTextureRect(wideAward, WsSpan(), false, Colors.White);
-            return true;
-        }
+            return;
         if (!ReferenceEquals(_awardWideBlurSource, back))
         {
             _awardWideBlurSource = back;
@@ -153,13 +127,12 @@ public partial class LevelScene
         if (_awardWideBlur != null)
         {
             canvas.DrawTextureRect(_awardWideBlur, WsSpan(), false, new Color(0.80f, 0.82f, 0.88f, 1f));
-            return false;
+            return;
         }
         canvas.DrawTextureRectRegion(back, new Rect2(-half, 0f, half, ReferenceHeight),
             new Rect2(0f, 0f, 1f, ReferenceHeight), Colors.White);
-            canvas.DrawTextureRectRegion(back, new Rect2(ReferenceWidth, 0f, half, ReferenceHeight),
-                new Rect2(Mathf.Max(0, back.GetWidth() - 1), 0f, 1f, ReferenceHeight), Colors.White);
-        return false;
+        canvas.DrawTextureRectRegion(back, new Rect2(ReferenceWidth, 0f, half, ReferenceHeight),
+            new Rect2(Mathf.Max(0, back.GetWidth() - 1), 0f, 1f, ReferenceHeight), Colors.White);
     }
 
     /// <summary>

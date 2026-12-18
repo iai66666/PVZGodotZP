@@ -45,11 +45,15 @@ public partial class LevelScene : Control
 
     // Native options menu: assets-r6 options_panel_*.png 423x498 @ (188,51);
     // rects are menu-local
-    // restart (107,284,209,46), main (107,327,209,46), back (30,381).
+    // r106: the three 209x46 stone buttons (Restart Level / Main Menu / More Settings)
+    // are stacked immediately below the unchanged four options rows and above the original
+    // Back-To-Game slab (top 432). Only their vertical pitch is tightened (39 vs 43) so the
+    // new same-size More Settings button fits without overlapping rows or the footer.
     // VIEW_ALMANAC (107,241,209,46) is only shown after adventure completion or
     // level>=15, so 1-1/1-2 correctly have no almanac slot (en_05/cn_12 match).
-    private static readonly Rect2 PauseRestartRect = new(295, 335, 209, 46);
-    private static readonly Rect2 PauseMainMenuRect = new(295, 378, 209, 46);
+    private static readonly Rect2 PauseRestartRect = new(295, 303, 209, 46);
+    private static readonly Rect2 PauseMainMenuRect = new(295, 342, 209, 46);
+    private static readonly Rect2 PauseMoreSettingsRect = new(295, 381, 209, 46);
     private static readonly Rect2 PauseBackToGameRect = new(218, 432, 360, 100);
     // Source RESTART_LEVEL opens DIALOG_CONFIRM_RESTART (RESTART / CANCEL). It is a
     // generic LawnDialog (same 13 native dialog tiles + 2 stone buttons), NOT a second
@@ -211,6 +215,7 @@ public partial class LevelScene : Control
     private ParticleStateLayer? _whackPowLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
+    private MoreSettingsPage? _moreSettingsPage;
     private Node2D _pauseZombieLayer = null!;
     // source-r6 §6 ZombiesWon cutscene layers: dark fullscreen fade, reanim at (-220,0), GameOverDialog.
     private LevelDrawLayer _cutsceneDarkLayer = null!;
@@ -2748,6 +2753,10 @@ public partial class LevelScene : Control
         // layers; pointer motion must stay inert there instead of dereferencing null layers.
         if (_notMigrated)
             return;
+        // r106: the in-level More Settings page is a normal full-viewport page hosted by this
+        // content root; it owns pointer input while open (its Back/Escape returns to pause Options).
+        if (IsMoreSettingsPageOpen)
+            return;
         // r104: with the wide root _HasPoint spanning the side bands, an open in-level Almanac
         // (a centered 800x600 Control that consumes its own clicks) must shield the level input.
         if (_inLevelAlmanacOpen)
@@ -3372,6 +3381,11 @@ public partial class LevelScene : Control
     {
         if (_inLevelAlmanacOpen)
             return;
+        // r106: MoreSettingsPage handles its own Escape; pause shortcuts must stay dormant.
+        // IsInputHandled guards against a child page closing on this same key event (the page
+        // calls SetInputAsHandled in _Input) so the pause is never also cancelled.
+        if (IsMoreSettingsPageOpen || GetViewport().IsInputHandled())
+            return;
         if (_resumePrompt)
         {
             if (@event is InputEventKey resumeKey && resumeKey.Pressed && !resumeKey.Echo &&
@@ -3392,10 +3406,12 @@ public partial class LevelScene : Control
     {
         canvas.DrawRect(WsSpan(), Colors.Black);
         var camera = StageCameraX;
-        var stage = StageBackdrop();
-        var texture = stage.Texture;
-        var offsetX = stage.OffsetX;
-        var offsetY = stage.OffsetY;
+        // r106: level backgrounds use the original 1400px art again (no wide-patch bitmaps);
+        // r104's window-bounded camera coverage keeps the original stage at every window width.
+        var background = _definition.Background;
+        var texture = _assets.Texture(background?.Texture ?? _definition.Presentation?.Background ?? string.Empty);
+        var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0;
+        var offsetY = background?.OffsetY ?? _definition.Presentation?.BackgroundOffsetY ?? 0;
         if (texture != null)
         {
             canvas.DrawTexture(texture, new Vector2(offsetX - camera, offsetY));
@@ -3892,63 +3908,16 @@ public partial class LevelScene : Control
     /// </summary>
     private void DrawStoneButton(CanvasItem canvas, Rect2 rect, string label, bool down, bool hover)
     {
-        var prefix = down ? "button_down_" : "button_";
-        var left = _assets.Texture(prefix + "left.png");
-        var middle = _assets.Texture(prefix + "middle.png");
-        var right = _assets.Texture(prefix + "right.png");
-        var x = rect.Position.X + (down ? 1f : 0f);
-        if (left != null && middle != null && right != null)
-        {
-            canvas.DrawTexture(left, new Vector2(x, rect.Position.Y));
-            x += left.GetWidth();
-            var repeat = Math.Max(0, (int)((rect.Size.X - left.GetWidth() - right.GetWidth()) / middle.GetWidth()));
-            for (var i = 0; i < repeat; i++)
-            {
-                canvas.DrawTexture(middle, new Vector2(x, rect.Position.Y));
-                x += middle.GetWidth();
-            }
-            canvas.DrawTexture(right, new Vector2(x, rect.Position.Y));
-        }
-        else
-        {
-            canvas.DrawRect(rect, new Color(0.3f, 0.31f, 0.4f));
-        }
-
-        if (_loc.IsChinese)
-        {
-            // CN 1.0 stone buttons: font6 (cn19) at cell_w advance, pure green fill with
-            // the native (-2,-1) black Inset glyph shadow. cn_12 anchors: 重新开始 (361,344),
-            // 主菜单 (370,387); other stone buttons use the same centring rule as the
-            // original DrawStoneButton x = left + (width - textW)/2 + 1.
-            var cnFont = _assets.Font("cn19") ?? _assets.Font("DwarvenTodcraft18GreenInset");
-            if (cnFont == null)
-                return;
-            var fill = hover || down ? CnGreenHover : CnGreen;
-            var nativeWidth = CnNativeWidth(cnFont, label);
-            float penX;
-            if (rect == PauseRestartRect)
-                penX = 361f;
-            else if (rect == PauseMainMenuRect)
-                penX = 370f;
-            else if (rect == TopRightMenuButtonRect)
-                penX = 719f; // cn_12 top-right '菜单' native cell anchor (cell top rect.y+9 = -1)
-            else
-                penX = rect.Position.X + (rect.Size.X - nativeWidth) * 0.5f + 1f;
-            // cn_12 cell tops 344/387 = rect.y + 9; down keeps the original +1/+1 shift.
-            var cellTop = rect.Position.Y + 9f + (down ? 1f : 0f);
-            DrawCnGlyphText(canvas, cnFont, label, penX + (down ? 1f : 0f), cellTop, fill, -2f, -1f);
-            return;
-        }
-
-        var font = _assets.Font(hover || down ? "DwarvenTodcraft18BrightGreenInset" : "DwarvenTodcraft18GreenInset");
-        if (font == null)
-            return;
-        var textWidth = font.Measure(label, 1f);
-        // (height - ascent/6 - 1 + ascent)/2 - 4 : integer ascent/6; = y+27 for 46-high buttons.
-        var baseline = rect.Position.Y + (down ? 1f : 0f) +
-                       (rect.Size.Y - font.Base / 6 - 1 + font.Base) / 2f - 4f;
-        DrawFontBaseline(canvas, font, label,
-            rect.Position.X + (down ? 1f : 0f) + (rect.Size.X - textWidth) * 0.5f + 1f, baseline, 1f, Colors.White);
+        // r106: one shared painter (StoneButtonArt) is used by the pause menu's original
+        // Restart Level / Main Menu buttons AND the new More Settings entry in both Options
+        // panels, guaranteeing identical size, original stone slices and green caption art.
+        float? cnAnchor = rect == PauseRestartRect ? 361f
+            : rect == PauseMainMenuRect ? 370f
+            : rect == TopRightMenuButtonRect ? 719f
+            : null;
+        StoneButtonArt.Draw(canvas, rect, label, down, hover, _loc.IsChinese,
+            name => _assets.Texture(name), name => _assets.Font(name),
+            CnGreen, CnGreenHover, cnAnchor);
     }
 
     private void DrawOptionsMenu(CanvasItem canvas)
@@ -3997,13 +3966,17 @@ public partial class LevelScene : Control
         DrawOptionCheckbox(canvas, OptionsFullscreenCheckRect, MenuSettings.FullScreen);
 
         // In-level NewOptionsDialog: VIEW_ALMANAC hidden on 1-1 (CanShowAlmanac false);
-        // mRestartButton @ local y284, mBackToMainButton @ y327, 209x46 stone buttons.
+        // r106: three 209x46 original stone buttons stacked above the original footer slab:
+        // Restart Level / Main Menu / More Settings (same helper, same source art).
         var restartLabel = (_loc.Text("RESTART_LEVEL", _loc.IsChinese ? "重新开始" : "Restart Level") ?? "").Trim();
         var mainMenuLabel = (_loc.Text("MAIN_MENU_BUTTON", _loc.IsChinese ? "主菜单" : "Main Menu") ?? "").Trim();
+        var moreSettingsLabel = (_loc.Text("MORE_SETTINGS", _loc.IsChinese ? "更多设置" : "More Settings") ?? "").Trim();
         DrawStoneButton(canvas, PauseRestartRect, restartLabel,
             _pauseLeftHeld && PauseRestartRect.HasPoint(mouse), PauseRestartRect.HasPoint(mouse));
         DrawStoneButton(canvas, PauseMainMenuRect, mainMenuLabel,
             _pauseLeftHeld && PauseMainMenuRect.HasPoint(mouse), PauseMainMenuRect.HasPoint(mouse));
+        DrawStoneButton(canvas, PauseMoreSettingsRect, moreSettingsLabel,
+            _pauseLeftHeld && PauseMoreSettingsRect.HasPoint(mouse), PauseMoreSettingsRect.HasPoint(mouse));
         DrawOptionsBackToGameButton(canvas, mouse);
     }
 
@@ -4607,6 +4580,11 @@ public partial class LevelScene : Control
             _pauseTextLayer.QueueRedraw();
             return;
         }
+        if (PauseMoreSettingsRect.HasPoint(position))
+        {
+            OpenPauseMoreSettingsPage();
+            return;
+        }
         if (OptionsAccelerationCheckRect.HasPoint(position))
         {
             ToggleAcceleration3D();
@@ -4617,6 +4595,35 @@ public partial class LevelScene : Control
             ToggleFullscreen();
             return;
         }
+    }
+
+    /// <summary>r106: in-level Options entry opens the same normal MoreSettingsPage as the main menu.</summary>
+    public bool IsMoreSettingsPageOpen =>
+        _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
+    public MoreSettingsPage? ActiveMoreSettingsPage => IsMoreSettingsPageOpen ? _moreSettingsPage : null;
+
+    private void OpenPauseMoreSettingsPage()
+    {
+        if (IsMoreSettingsPageOpen)
+            return;
+        _pauseLeftHeld = false;
+        var page = new MoreSettingsPage
+        {
+            Name = "MoreSettingsPage",
+            Assets = _assets.Menu,
+            Localization = _loc.Startup,
+        };
+        page.Closed = () =>
+        {
+            _moreSettingsPage = null;
+            _pauseLayer.QueueRedraw();
+            _pauseTextLayer.QueueRedraw();
+        };
+        _moreSettingsPage = page;
+        AddChild(page);
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+        GD.Print($"LEVEL pause Options -> MoreSettingsPage open {WidescreenLayout.DescribeState()}");
     }
 
     /// <summary>
@@ -6239,11 +6246,11 @@ public partial class LevelScene : Control
         var back = _assets.Texture("AwardScreen_Back.jpg");
         if (back != null)
         {
-            // r105: with the wide layer the whole span is the native 1066x600 award page (and
-            // the 800 centre is NOT drawn over it). Missing wide art keeps r104's behaviour:
-            // soft original-art extension outside the unchanged centered 800 page.
-            if (!DrawAwardWideBackdrop(canvas, back))
-                canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
+            // r106: original 800x600 AwardScreen_Back.jpg again (the wide-patch award bitmap is
+            // gone). r104's soft extension covers the rest of the visible span outside the
+            // unchanged centered 800 page; title/seed packets/buttons keep their original coords.
+            DrawAwardWideBackdrop(canvas, back);
+            canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
         }
         else
             canvas.DrawRect(WsSpan(), new Color(0.62f, 0.42f, 0.25f));

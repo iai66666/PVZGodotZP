@@ -6,24 +6,20 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.UI.Menus;
 
 /// <summary>
-/// r105 "More settings" page, opened from the selector main menu's More Settings button.
-/// It is the new home of the migrated 16:9 option:
-///   * ON + real 16:9: the whole visible window is the wide 1066x600 blank-paper
-///     challenge_background (same stone title strip and paper as the original challenge /
-///     almanac pages); the heading and single setting row stay centered with the original
-///     800x600 content (+133 screen).
-///   * 4:3 OFF (or a non-16:9 / missing-wide-asset fallback): the original 800x600
-///     challenge background is drawn at 1:1. The original 800 file is preferred when the
-///     local startup_slice has it; the original almanac paper is the visible last fallback.
-/// The widget row uses the original options_checkbox0/1 art and the original options label
-/// font; the Back button is the original options back-to-game 360x100 button artwork with the
-/// original green caption convention. Toggling writes video/widescreen16x9 via MenuSettings.Save
-/// and calls WidescreenLayout.ApplyDisplayMode immediately (no reload), so the root binder moves
-/// to (133,0), the page background switches, and the checkbox keeps hit-testing in local coords.
-/// The rows are data-driven (id / rect / label key / getter / toggle) so a second option can be
-/// added later without touching the drawing or hit-test code.
+/// r106 "More settings" normal page (NOT a floating/draggable dialog). The entry now lives
+/// inside the main-menu and pause Options panels; nothing here reads a mouse drag, keeps a
+/// drag offset or draws a floating window.
+///   * 4:3: the original 800x600 Challenge_Background.jpg is drawn 1:1 at local (0,0).
+///   * 16:9 (setting ON and a real 1066x600 viewport): the SAME original bitmap is widened
+///     with a horizontal 9-slice (180px original caps + stretched middle band) so the original
+///     outer frame, stone title bar and paper content panel keep the exact 4:3 structure.
+///     No widescreen-package / wide-patch bitmap is loaded for this page.
+/// The heading, checkbox row and Back button remain at their original 800x600 coordinates
+/// inside the centered content root. Toggling writes video/widescreen16x9 and immediately
+/// calls WidescreenLayout.ApplyDisplayMode (no scene reload); the same page stays open.
+/// Back / Escape closes the page; the page itself never moves with the mouse.
 /// </summary>
-public partial class MoreSettingsOverlay : Control
+public partial class MoreSettingsPage : Control
 {
     public static readonly Rect2 WidescreenCheckboxRect = new(471f, 241f, 46f, 45f);
     public static readonly Rect2 BackButtonRect = new(218f, 432f, 360f, 100f);
@@ -44,28 +40,24 @@ public partial class MoreSettingsOverlay : Control
     public bool IsOpen => !_closed && GodotObject.IsInstanceValid(this);
     public int SettingRowCount => _rows.Count;
     public string FirstSettingRowId => _rows.Count > 0 ? _rows[0].Id : string.Empty;
-    public Vector2 DialogDragOffset => _dialogDrag.Offset;
-    public bool DialogDragging => _dialogDrag.IsDragging;
     public Rect2 SurfaceLocalRect => SurfaceRect;
 
-    /// <summary>Which background the page is currently drawing ("widescreen_challenge_1066",
-    /// "original_800" or "fallback_color"). Read by the real-window probe.</summary>
+    /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
+    /// original_800 or fallback_color. Read by the real-window probe.</summary>
     public string BackgroundKind
     {
         get
         {
             if (WidescreenArt.IsActive(this))
             {
-                var wide = WidescreenArt.SharedPageBackground();
-                if (wide != null)
-                    return "widescreen_challenge_1066";
+                if (_originalChallenge != null && _originalChallenge.GetWidth() == 800 && _originalChallenge.GetHeight() == 600)
+                    return WidescreenArt.ChallengeWideKind;
             }
             return _originalBackground != null ? "original_800" : "fallback_color";
         }
     }
 
     private readonly List<SettingRow> _rows = new();
-    private readonly DialogDrag _dialogDrag = new();
     private MenuFont? _titleFont;
     private MenuFont? _labelFont;
     private MenuFont? _backFontEn;
@@ -75,6 +67,7 @@ public partial class MoreSettingsOverlay : Control
     private Texture2D? _checkboxOn;
     private Texture2D? _backNormal;
     private Texture2D? _backDownTexture;
+    private Texture2D? _originalChallenge;
     private Texture2D? _originalBackground;
     private bool _closed;
     private bool _backDown;
@@ -116,13 +109,13 @@ public partial class MoreSettingsOverlay : Control
         _backNormal = Assets.Texture("options_backtogamebutton0.png") ?? Assets.Texture("options_button.png");
         _backDownTexture = Assets.Texture("options_backtogamebutton2.png") ?? Assets.Texture("options_button_down.png");
 
-        // 4:3 uses the original 800x600 challenge page when the local user-owned asset is
-        // present. The original almanac paper is only a last-resort visual fallback; the wide
-        // 1066 PNG in the wide root is NEVER cropped or scaled down into 4:3.
-        _originalBackground = Localization?.Texture("images/Challenge_Background.jpg")
-                              ?? Assets.Texture("images/Challenge_Background.jpg")
-                              ?? Assets.Texture("Challenge_Background.jpg")
-                              ?? Assets.Texture("images/Almanac_IndexBack.jpg");
+        // Both 4:3 and 16:9 use the ORIGINAL 800x600 challenge page: at 4:3 it is drawn 1:1,
+        // at 16:9 the exact same bitmap is widened with a horizontal 9-slice (see _Draw).
+        // The almanac paper remains only a last-resort fallback when the challenge file is missing.
+        _originalChallenge = Localization?.Texture("images/Challenge_Background.jpg")
+                             ?? Assets.Texture("images/Challenge_Background.jpg")
+                             ?? Assets.Texture("Challenge_Background.jpg");
+        _originalBackground = _originalChallenge ?? Assets.Texture("images/Almanac_IndexBack.jpg");
 
         _rows.Add(new SettingRow
         {
@@ -238,7 +231,6 @@ public partial class MoreSettingsOverlay : Control
     public override void _Draw()
     {
         DrawPageBackground();
-        DrawSetTransform(_dialogDrag.Offset);
 
         var title = L("MORE_SETTINGS", "More Settings");
         DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
@@ -274,15 +266,13 @@ public partial class MoreSettingsOverlay : Control
 
     private void DrawPageBackground()
     {
-        if (WidescreenArt.IsActive(this))
+        if (WidescreenArt.IsActive(this) && _originalChallenge != null)
         {
-            var wide = WidescreenArt.SharedPageBackground();
-            if (wide != null)
-            {
-                var origin = WidescreenArt.Origin1066(this);
-                DrawTextureRect(wide, new Rect2(origin.X, origin.Y, 1066f, 600f), false, Colors.White);
+            var origin = WidescreenArt.Origin1066(this);
+            // r106: horizontal 9-slice of the ORIGINAL 800x600 art only. The original
+            // outer frame / title stone bar / paper content panel now span the wide page.
+            if (WidescreenArt.DrawOriginalChallengeWide(this, _originalChallenge, origin))
                 return;
-            }
         }
         if (_originalBackground != null)
         {
@@ -294,7 +284,7 @@ public partial class MoreSettingsOverlay : Control
 
     private void DrawBackButton()
     {
-        var hover = BackButtonRect.HasPoint(GetLocalMousePosition() - _dialogDrag.Offset);
+        var hover = BackButtonRect.HasPoint(GetLocalMousePosition());
         var down = _backDown && hover;
         var texture = down && _backDownTexture != null ? _backDownTexture : _backNormal;
         if (texture != null)
@@ -341,30 +331,16 @@ public partial class MoreSettingsOverlay : Control
             return;
         if (@event is InputEventMouseMotion motion)
         {
-            if (_dialogDrag.IsDragging)
-            {
-                _dialogDrag.Move(motion.Position, SurfaceRect, SurfaceRect.Size);
-                QueueRedraw();
-            }
+            // r106: normal page, no DialogDrag. Motion only refreshes hover feedback.
             QueueRedraw();
             AcceptEvent();
             return;
         }
         if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left)
             return;
-        if (_dialogDrag.IsDragging)
-        {
-            if (!mouse.Pressed)
-            {
-                _dialogDrag.End();
-                QueueRedraw();
-            }
-            AcceptEvent();
-            return;
-        }
         if (mouse.Pressed)
         {
-            var position = mouse.Position - _dialogDrag.Offset;
+            var position = mouse.Position;
             foreach (var row in _rows)
             {
                 if (!row.Rect.HasPoint(position))
@@ -380,18 +356,15 @@ public partial class MoreSettingsOverlay : Control
                 AcceptEvent();
                 return;
             }
-            if (!mouse.DoubleClick && _dialogDrag.Begin(mouse.Position, SurfaceRect))
-            {
-                _backDown = false;
-                QueueRedraw();
-                AcceptEvent();
-            }
+            // Blank/title/paper presses do NOT start any drag in r106 (normal page).
+            _backDown = false;
+            AcceptEvent();
             return;
         }
         if (_backDown)
         {
             _backDown = false;
-            var inside = BackButtonRect.HasPoint(mouse.Position - _dialogDrag.Offset);
+            var inside = BackButtonRect.HasPoint(mouse.Position);
             QueueRedraw();
             if (inside)
                 ClosePage();
@@ -404,7 +377,6 @@ public partial class MoreSettingsOverlay : Control
         if (_closed)
             return;
         _closed = true;
-        _dialogDrag.Reset();
         MenuAudio.PlayClick();
         try { MenuSettings.Save(); }
         catch (Exception exception) { GD.PushWarning($"MORE SETTINGS close save failed: {exception.Message}"); }

@@ -240,7 +240,7 @@
       "group": "玩法模块",
       "name": "16:9 宽屏模式",
       "status": "implemented",
-      "summary": "16:9开关已迁到主菜单“更多设置”页（默认关=false，持久化video/widescreen16x9）；3D Acceleration仍在Options并控制Award光效。关=4:3 keep居中留黑；开=Expand，逻辑可见区1066x600，800x600舞台居中不拉伸。r104移除r102侧栏HUD/重复数据/渐变backdrop：关卡根不裁剪，真实背景/街道/草坪/actor铺满，相机/ZombiesWon平移按原图覆盖夹取；原HUD贴真屏边。r105接入用户本地widescreen_16x9专属素材（Selector宽屏变体/宽图鉴三底/Title/Award/关卡1666背景/共享页宽底；仅16:9且文件存在时读，4:3/缺失回退），新增主菜单“更多设置”按钮与同小游戏/图鉴背景的设置页；图鉴主菜单/in-level宽底居中内容。r105-limbcoords将断肢粒子从viewport-global改为舞台绝对坐标。",
+      "summary": "“16:9 屏幕”开关只位于“更多设置”常规页（从主菜单 Options 与暂停 Options 内原版石三切片“更多设置”按钮进入；主菜单不再有外置入口，Options 仍只有原4项）；默认 false，立即 ApplyDisplayMode 并持久化 video/widescreen16x9。关=4:3 keep 800x600；开=Expand 逻辑1066x600，原800内容根@133不缩放。r106 清掉全部非主菜单宽补丁素材：widescreen_16x9 仅留 main_menu 三张原生宽 Selector 图；MoreSettings 为普通不可拖页面，4:3 原版800 Challenge 1:1，16:9 用同一原版图水平9-slice(180 cap，外层标题/边框+内容面板横跨1066，无新宽图)；Almanac 主菜单+in-level 回原版800x600居中1:1+同原图柔化侧光(无宽底新图/无新UI)；Title/Award/关卡恢复 r104 原版800/1400+模糊延展/相机clamp。r104 宽舞台/贴边HUD、r105 断肢坐标修复保留。",
       "evidence": [
         "project.godot",
         "src/UI/WidescreenLayout.cs",

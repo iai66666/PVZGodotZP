@@ -80,9 +80,7 @@ public partial class TitleScreen : Control
         // r102: centered 800x600 root in 16:9 expand (or 4:3 keep when off) + side stage.
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
-        // r105: in real 16:9 the native 1066x600 title art is drawn by this root at content
-        // x=-133..933, so the root must not clip at 800. At 4:3 (offset 0) it still clips 800x600.
-        WidescreenLayout.AttachContentRoot(this, allowOverflow: true);
+        WidescreenLayout.AttachContentRoot(this);
         WidescreenBackdrop.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
@@ -216,16 +214,10 @@ public partial class TitleScreen : Control
     /// extension of its own 800x600 illustration behind the unchanged centered title art.</summary>
     private void UpdateWidescreenBackdrop()
     {
-        if (_phase != Phase.Title || _titleBackground == null)
-        {
-            WidescreenBackdrop.SetBlack();
-            return;
-        }
-        var wide = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
-        if (wide == null)
+        if (_phase == Phase.Title && _titleBackground != null)
             WidescreenBackdrop.SetBlurredExtension(_titleBackground);
         else
-            WidescreenBackdrop.SetBlack(); // native wide art: no blur, no feather overlay
+            WidescreenBackdrop.SetBlack();
     }
 
     public override void _Process(double delta)
@@ -368,16 +360,15 @@ public partial class TitleScreen : Control
 
     public override void _Draw()
     {
+        DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
         if (_phase == Phase.Error)
         {
-            DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
             DrawErrorScreen();
             return;
         }
 
         if (_phase == Phase.BootLogo)
         {
-            DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
             if (_popcapLogo != null)
             {
                 var alpha = BootLogoAlpha();
@@ -387,22 +378,8 @@ public partial class TitleScreen : Control
             return;
         }
 
-        // r105: the original user-supplied titlescreen is a recomposed 1066x600 illustration
-        // (not an edge extension), so draw it natively at content x=-133 in real 16:9 instead
-        // of covering it with r104's blurred 800 illustration. 4:03 and missing-art fallback
-        // keep the exact original 800 title background + r104 backdrop path.
-        var wideTitle = WidescreenArt.IsActive(this) ? WidescreenArt.TitleBackground() : null;
-        if (wideTitle != null)
-        {
-            var origin = WidescreenArt.Origin1066(this);
-            DrawTextureRect(wideTitle, new Rect2(origin.X, origin.Y, 1066f, 600f), false);
-        }
-        else
-        {
-            DrawRect(new Rect2(0f, 0f, 800f, 600f), Colors.Black);
-            if (_titleBackground != null)
-                DrawTextureRect(_titleBackground, new Rect2(0f, 0f, 800f, 600f), false);
-        }
+        if (_titleBackground != null)
+            DrawTextureRect(_titleBackground, new Rect2(0f, 0f, 800f, 600f), false);
 
         var logoY = TitleLogoY();
         if (_titleLogo != null)

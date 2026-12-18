@@ -8,12 +8,12 @@ using PVZGodotZP.UI.Menus;
 namespace PVZGodotZP.UI;
 
 /// <summary>
-/// r105: optional local 16:9 artwork layer. The user-provided widescreen package is kept in
-/// its own gitignored directory (assets_local/generated/widescreen_16x9) and is only read when
-/// MenuSettings.Widescreen16x9 is ON AND the actual logical viewport is 16:9 (1066x600).
-/// Every lookup validates the expected source dimensions and returns null when the local file
-/// is absent or wrong; callers then keep the r104 / original 800x600 path. No original asset is
-/// overwritten and no wide file is ever used by 4:3.
+/// r106: the optional local widescreen artwork layer. Only the three native main-menu
+/// SelectorScreen background layers remain (assets_local/generated/widescreen_16x9/main_menu):
+/// the wide sky, BG_Left and BG_Right. Every other page uses original assets: its old
+/// r104 fallback, or a runtime composition drawn from the original 800x600 art only.
+/// The layer is read only when MenuSettings.Widescreen16x9 is ON and the actual logical
+/// viewport is 16:9 (1066x600). Original assets are never overwritten.
 /// </summary>
 public static class WidescreenArt
 {
@@ -21,9 +21,14 @@ public static class WidescreenArt
     public const string AssetRootEnvironmentVariable = "PVZ_WIDESCREEN_ASSET_ROOT";
     public const float WideWidth = 1066f;
     public const float WideHeight = 600f;
-    public const int WideLevelWidth = 1666;
-    public const int WideLevelHeight = 600;
     public const float SelectorWideOffsetX = -133f;
+
+    // r106: 16:9 MoreSettings background, generated at draw time from the original
+    // 800x600 Challenge_Background.jpg only. It is a horizontal 9-slice: both original
+    // 180px caps (stone frame corners / title bar ends / paper edge) stay 1:1, and only
+    // the middle 440px band is stretched to 706px. Centre orig x=400 maps to 533.
+    public const float ChallengeSliceCap = 180f;
+    public const string ChallengeWideKind = "original_challenge_9slice_1066";
 
     private const string SelectorBgSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG";
     private const string SelectorLeftSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG_LEFT";
@@ -34,7 +39,7 @@ public static class WidescreenArt
     private static readonly HashSet<string> Noted = new(StringComparer.OrdinalIgnoreCase);
     private static string? _root;
 
-    /// <summary>Directory the optional wide layer is read from (environment override supported for tests).</summary>
+    /// <summary>Directory the optional wide main-menu layer is read from (environment override supported for tests).</summary>
     public static string RootPath
     {
         get
@@ -72,8 +77,8 @@ public static class WidescreenArt
     }
 
     /// <summary>
-    /// Screen-local origin for a 1066x600 page inside the content root (-133 at 1066 wide;
-    /// still -133 when the logical viewport is 1066.667 wide because the art is then centered).
+    /// Screen-local origin for a 1066x600 wide element inside the centered 800x600 content
+    /// root (-133 at 1066 wide). Kept for the selector sky variant and original-texture helpers.
     /// </summary>
     public static Vector2 Origin1066(Control owner)
     {
@@ -82,40 +87,62 @@ public static class WidescreenArt
         return new Vector2(-offset.X + Mathf.Max(0f, (visible.X - WideWidth) * 0.5f), 0f);
     }
 
+    // ---- the ONLY files read by the optional wide layer (native main-menu selector art) ----
     public static Texture2D? MainMenuSky() => Load("main_menu/selectorscreen_bg.png", 1066, 600);
     public static Texture2D? MainMenuLeft() => Load("main_menu/selectorscreen_bg_left.png", 609, 680);
     public static Texture2D? MainMenuRight() => Load("main_menu/selectorscreen_bg_right.png", 863, 560);
 
-    public static Texture2D? AlmanacBackground(AlmanacPage page) => page switch
+    /// <summary>
+    /// r106 MoreSettings 16:9 backdrop: horizontal 9-slice of the ORIGINAL 800x600
+    /// Challenge_Background.jpg. The original outer frame, title stone bar and paper panel
+    /// keep their structure across the wide page. No wide bitmap is written or loaded.
+    /// </summary>
+    public static bool DrawOriginalChallengeWide(CanvasItem canvas, Texture2D? original, Vector2 origin)
     {
-        AlmanacPage.Index => Load("almanac/almanac_indexback.png", 1066, 600),
-        AlmanacPage.Plants => Load("almanac/almanac_plantback.png", 1066, 600),
-        AlmanacPage.Zombies => Load("almanac/almanac_zombieback.png", 1066, 600),
-        _ => null,
-    };
-
-    public static Texture2D? TitleBackground() => Load("title/titlescreen.jpg", 1066, 600);
-    public static Texture2D? AwardBackground() => Load("award/awardscreen_back.png", 1066, 600);
-    public static Texture2D? SharedPageBackground() => Load("shared_page/challenge_background.png", 1066, 600);
+        if (canvas == null || original == null || original.GetWidth() != 800 || original.GetHeight() != 600)
+            return false;
+        var cap = ChallengeSliceCap;
+        var middleSourceWidth = 800f - 2f * cap; // 440
+        var middleWidth = WideWidth - 2f * cap;   // 706
+        canvas.DrawTextureRectRegion(original,
+            new Rect2(origin.X, origin.Y, cap, 600f), new Rect2(0f, 0f, cap, 600f), Colors.White);
+        canvas.DrawTextureRectRegion(original,
+            new Rect2(origin.X + cap, origin.Y, middleWidth, 600f),
+            new Rect2(cap, 0f, middleSourceWidth, 600f), Colors.White);
+        canvas.DrawTextureRectRegion(original,
+            new Rect2(origin.X + WideWidth - cap, origin.Y, cap, 600f),
+            new Rect2(800f - cap, 0f, cap, 600f), Colors.White);
+        return true;
+    }
 
     /// <summary>
-    /// Level background lookup by the level data's texture name (no level-ID branches).
-    /// Only the three wide backgrounds shipped in the minimal selection are recognised.
-    /// The caller must subtract the 16:9 content offset (-133) from the original offsetX.
+    /// r106 Almanac 16:9 ambient wings: a soft, heavily dimmed enlargement of the SAME
+    /// original 800x600 Almanac bitmap used behind the 1:1 centered page. Only original art
+    /// feeds it (runtime Image, no new asset file, no new UI). Returns null on failure.
     /// </summary>
-    public static Texture2D? LevelBackground(string? textureName)
+    public static Texture2D? SoftAmbientFromOriginal(Texture2D? original, int width = 1066, int height = 600)
     {
-        if (string.IsNullOrWhiteSpace(textureName))
+        if (original == null)
             return null;
-        var name = Path.GetFileName(textureName.Replace('\\', '/')).ToLowerInvariant();
-        var relative = name switch
+        try
         {
-            "background1.jpg" or "background1.png" => "level/background1.png",
-            "background1unsodded.jpg" or "background1unsodded.png" => "level/background1unsodded.png",
-            "background2.jpg" or "background2.png" => "level/background2.png",
-            _ => null,
-        };
-        return relative == null ? null : Load(relative, WideLevelWidth, WideLevelHeight);
+            var image = original.GetImage();
+            if (image == null || image.IsEmpty())
+                return null;
+            if (image.IsCompressed())
+                image.Decompress();
+            // Very small downsample + smooth upsample = soft colour wash of the original art.
+            // Keeps the wings quiet (no recognisable duplicated buttons/cards), only the page's
+            // own warm/cool colours continue behind its original centered frame.
+            image.Resize(40, 30, Image.Interpolation.Bilinear);
+            image.Resize(width, height, Image.Interpolation.Cubic);
+            return ImageTexture.CreateFromImage(image);
+        }
+        catch (Exception exception)
+        {
+            GD.Print($"WIDESCREEN ambient fallback: {exception.Message}");
+            return null;
+        }
     }
 
     /// <summary>Status summary for probes/logs (never includes secrets or mutates anything).</summary>

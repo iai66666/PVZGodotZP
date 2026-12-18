@@ -104,7 +104,7 @@ public partial class LevelScene
         if (OptionsMusicSliderRect.HasPoint(optionsLocal) || OptionsSfxSliderRect.HasPoint(optionsLocal) ||
             OptionsAccelerationCheckRect.HasPoint(optionsLocal) || OptionsFullscreenCheckRect.HasPoint(optionsLocal) ||
             PauseRestartRect.HasPoint(optionsLocal) || PauseMainMenuRect.HasPoint(optionsLocal) ||
-            PauseBackToGameRect.HasPoint(optionsLocal))
+            PauseMoreSettingsRect.HasPoint(optionsLocal) || PauseBackToGameRect.HasPoint(optionsLocal))
             return false;
         return _pauseOptionsDrag.Begin(pointer, OptionsDialogPanelRect);
     }

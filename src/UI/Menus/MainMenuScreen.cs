@@ -17,7 +17,12 @@ public partial class MainMenuScreen : Control
     private MenuFont? _font24;
     private MenuToast _toast = null!;
     private OptionsOverlay? _options;
+    private MoreSettingsPage? _moreSettingsPage;
     private bool _navigating;
+
+    public bool IsMoreSettingsOpen() =>
+        _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
+    public MoreSettingsPage? ActiveMoreSettings => IsMoreSettingsOpen() ? _moreSettingsPage : null;
 
     public override void _Ready()
     {
@@ -283,8 +288,28 @@ public partial class MainMenuScreen : Control
             Assets = _assets,
         };
         overlay.Closed = () => _options = null;
+        overlay.MoreSettingsRequested = OpenMoreSettingsPage;
         AddChild(overlay);
         _options = overlay;
+    }
+
+    /// <summary>r106: legacy MainMenuScreen uses the same normal MoreSettings page via Options.</summary>
+    private void OpenMoreSettingsPage()
+    {
+        if (IsMoreSettingsOpen())
+            return;
+        var page = new MoreSettingsPage
+        {
+            Name = "MoreSettingsPage",
+            Assets = _assets,
+        };
+        page.Closed = () =>
+        {
+            _moreSettingsPage = null;
+            OpenOptions();
+        };
+        _moreSettingsPage = page;
+        AddChild(page);
     }
 
     public override void _Input(InputEvent @event)

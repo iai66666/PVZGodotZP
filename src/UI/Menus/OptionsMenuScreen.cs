@@ -15,6 +15,12 @@ public partial class OptionsMenuScreen : Control
 {
     private MenuAssets _assets = null!;
     private MenuFont? _font12;
+    private OptionsOverlay? _options;
+    private MoreSettingsPage? _moreSettingsPage;
+
+    public bool IsMoreSettingsOpen() =>
+        _moreSettingsPage != null && GodotObject.IsInstanceValid(_moreSettingsPage);
+    public MoreSettingsPage? ActiveMoreSettings => IsMoreSettingsOpen() ? _moreSettingsPage : null;
 
     public override void _Ready()
     {
@@ -34,18 +40,49 @@ public partial class OptionsMenuScreen : Control
 
         BuildBackdrop();
 
+        OpenOptions();
+
+        GD.Print($"MENU options scene warnings={_assets.Warnings.Count}");
+        foreach (var warning in _assets.Warnings)
+            GD.Print("MENU asset warning: " + warning);
+        MenuCapture.Schedule(this);
+    }
+
+    /// <summary>r106: Options now hosts the More Settings entry; OK still behaves as Standalone.</summary>
+    private void OpenOptions()
+    {
+        if (IsMoreSettingsOpen())
+            return;
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            return;
         var overlay = new OptionsOverlay
         {
             Name = "OptionsOverlay",
             Assets = _assets,
             Standalone = true,
         };
+        overlay.Closed = () => _options = null;
+        overlay.MoreSettingsRequested = OpenMoreSettingsPage;
         AddChild(overlay);
+        _options = overlay;
+    }
 
-        GD.Print($"MENU options scene warnings={_assets.Warnings.Count}");
-        foreach (var warning in _assets.Warnings)
-            GD.Print("MENU asset warning: " + warning);
-        MenuCapture.Schedule(this);
+    private void OpenMoreSettingsPage()
+    {
+        if (IsMoreSettingsOpen())
+            return;
+        var page = new MoreSettingsPage
+        {
+            Name = "MoreSettingsPage",
+            Assets = _assets,
+        };
+        page.Closed = () =>
+        {
+            _moreSettingsPage = null;
+            OpenOptions();
+        };
+        _moreSettingsPage = page;
+        AddChild(page);
     }
 
     private void BuildBackdrop()

@@ -112,7 +112,9 @@ public partial class AlmanacOverlay : Control
     private LevelAssets _levelAssets = null!;
     private RuntimeSeedPacketRenderer _packet = null!;
     private MenuAssets? _menuAssets;
-    private AlmanacDrawLayer _layerWide = null!;
+    private AlmanacDrawLayer _layerAmbient = null!;
+    private readonly Dictionary<AlmanacPage, Texture2D?> _ambientCache = new();
+    private Vector2 _ambientBase;
     private AlmanacDrawLayer _layerBack = null!;
     private AlmanacDrawLayer _layerFront = null!;
     private Control _liveClip = null!;
@@ -130,7 +132,6 @@ public partial class AlmanacOverlay : Control
     // r87-dialogs: RebuildLive computes the live stage's page-local base position (0,0 for
     // Index/Plants, the zombie window rect for Zombies); the dialog drag offset is added.
     private Vector2 _liveClipBasePosition;
-    private Vector2 _wideBackBase;
     private bool _closed;
     private bool _ready;
     private static readonly Rect2 ScreenRect = new(0f, 0f, 800f, 600f);
@@ -294,16 +295,16 @@ public partial class AlmanacOverlay : Control
 
     private void BuildLayers()
     {
-        // r105: window-filling wide paper for 16:9. It is added before the three original
-        // 800x600 layers so it always sits underneath the unchanged grid/cards/buttons/title.
-        // Its own local coordinates are 0..1066x600; Position = -133 in the content root puts
-        // it at screen (0,0). 4:3 keeps it invisible and uses the original 800 background.
-        _layerWide = new AlmanacDrawLayer
+        // r106: 16:9 ambient wings only. The normal 800x600 original Almanac background is
+        // ALWAYS drawn 1:1 by _layerBack at content-local (0,0); this bottom layer merely
+        // fills the two side bands with a dim, softly enlarged copy of that same original
+        // bitmap (runtime Image from the original texture, no wide-patch file, no new UI).
+        _layerAmbient = new AlmanacDrawLayer
         {
-            Name = "AlmanacWideBack", Position = new Vector2(-133f, 0f), Size = new Vector2(1066f, 600f),
-            MouseFilter = MouseFilterEnum.Ignore, Visible = false, DrawAction = DrawWideBack,
+            Name = "AlmanacAmbient", Position = new Vector2(-133f, 0f), Size = new Vector2(1066f, 600f),
+            MouseFilter = MouseFilterEnum.Ignore, Visible = false, DrawAction = DrawAmbientBack,
         };
-        AddChild(_layerWide);
+        AddChild(_layerAmbient);
         _layerBack = new AlmanacDrawLayer
         {
             Name = "AlmanacBack", Position = Vector2.Zero, Size = new Vector2(800f, 600f),
@@ -564,41 +565,37 @@ public partial class AlmanacOverlay : Control
 
     private void QueueRedrawAll()
     {
-        UpdateWideBackdrop();
-        _layerWide?.QueueRedraw();
+        UpdateAmbientBackdrop();
+        _layerAmbient?.QueueRedraw();
         _layerBack?.QueueRedraw();
         _layerFront?.QueueRedraw();
     }
 
-    /// <summary>r105: show the wide page only in real 16:9 while the widescreen setting is ON
-    /// and the current page's wide texture exists. Keeps the 1066 layer at content x=-133 (so
-    /// the original 800 content at content origin stays centered at screen +133) even when the
-    /// 800 surface is dragged: the wide page moves with the dialog like the original layers.</summary>
-    private void UpdateWideBackdrop()
+    /// <summary>r106: show/hide the original-art ambient wings only for SETTING ON + real
+    /// 16:9. The original centered 800x600 page (and every title/grid/card/button/hit rect)
+    /// is never moved, scaled, skipped or replaced.</summary>
+    private void UpdateAmbientBackdrop()
     {
-        if (_layerWide == null)
+        if (_layerAmbient == null)
             return;
-        var visible = GetViewport().GetVisibleRect().Size;
-        var half = WidescreenLayout.ContentOffset(visible).X;
-        var active = half > 0.5f && WidescreenArt.IsActive(this) && WidescreenArt.AlmanacBackground(Page) != null;
-        if (_layerWide.Visible != active)
+        var active = WidescreenArt.IsActive(this) && CurrentOriginalBackground() != null;
+        if (_layerAmbient.Visible != active)
         {
-            _layerWide.Visible = active;
-            _layerWide.QueueRedraw();
+            _layerAmbient.Visible = active;
+            _layerAmbient.QueueRedraw();
         }
         if (!active)
             return;
-        var basePosition = new Vector2(-half + Mathf.Max(0f, (visible.X - WidescreenArt.WideWidth) * 0.5f), 0f);
-        if (basePosition != _wideBackBase)
+        var basePosition = WidescreenArt.Origin1066(this);
+        if (basePosition != _ambientBase || _layerAmbient.Position != _ambientBase + _dialogDrag.Offset)
         {
-            _wideBackBase = basePosition;
-            _layerWide.Position = _wideBackBase + _dialogDrag.Offset;
-            _layerWide.QueueRedraw();
+            _ambientBase = basePosition;
+            _layerAmbient.Position = _ambientBase + _dialogDrag.Offset;
+            _layerAmbient.QueueRedraw();
         }
     }
 
-    private bool IsWideBackdropActive() =>
-        _layerWide != null && _layerWide.Visible && WidescreenArt.AlmanacBackground(Page) != null;
+    public bool IsAmbientBackdropActive => _layerAmbient != null && _layerAmbient.Visible;
 
     /// <summary>
     /// r87-dialogs: move the whole almanac surface (back layer, live plants/zombies, front
@@ -608,7 +605,7 @@ public partial class AlmanacOverlay : Control
     private void ApplyDialogDragOffset()
     {
         var offset = _dialogDrag.Offset;
-        if (_layerWide != null) _layerWide.Position = _wideBackBase + offset;
+        if (_layerAmbient != null) _layerAmbient.Position = _ambientBase + offset;
         if (_layerBack != null) _layerBack.Position = offset;
         if (_liveClip != null) _liveClip.Position = _liveClipBasePosition + offset;
         if (_layerFront != null) _layerFront.Position = offset;
@@ -1131,7 +1128,7 @@ public partial class AlmanacOverlay : Control
     // separate flying sine on the Instant Coffee body (shadow stays at its height offset).
     public override void _Process(double delta)
     {
-        UpdateWideBackdrop();
+        UpdateAmbientBackdrop();
         if (_liveBobs.Count == 0) return;
         _liveTicks += delta * 100.0;
         ApplyLiveBobs();
