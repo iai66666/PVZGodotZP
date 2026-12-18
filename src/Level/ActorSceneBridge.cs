@@ -1081,6 +1081,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void PlayCue(string cue) => _host?.PlayCue(cue);
 
+    // r114 presentation-only accessibility effects: neither request is an ActorSceneEvent, so
+    // the golden save event list/digest and every gameplay record stay byte-identical.
+    public void ScreenShakeRequest(int amountX, int amountY, int ticks) =>
+        (_host as LevelRuntime)?.RequestScreenShake(amountX, amountY, ticks);
+
+    public void ScreenFlashRequest(ExplosionFlashKind kind) =>
+        (_host as LevelRuntime)?.RequestScreenFlash(kind);
+
     // r54 night plants: Doom-shroom same-cell plant kill + crater, bridge -> LevelRuntime.
     public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row)
     {

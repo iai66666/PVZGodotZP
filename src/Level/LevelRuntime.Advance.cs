@@ -27,6 +27,7 @@ public sealed partial class LevelRuntime
         if (Phase == LevelPhase.Won)
         {
             // AwardScreen::Draw fades in over its mFadeInCounter (180 ticks).
+            ResetScreenEffects(); // r114: no board shake/flash over the AwardScreen
             AwardScreenTicks++;
             return;
         }
@@ -35,9 +36,14 @@ public sealed partial class LevelRuntime
         {
             // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the
             // 11000 ms loss cutscene advances (pan / chomp / scream / reanim / shake).
+            ResetScreenEffects(); // r114: board shake/flash never freezes over the loss cutscene
             UpdateHouseEntry();
             return;
         }
+        // r114: same placement as original Board::Update (mShakeCounter block before UpdateGame):
+        // a request raised later this tick keeps offset 0 on its trigger tick and bounces from
+        // the next 100 Hz Step. Also ages the Doom/Ice screen flashes. Presentation-only.
+        AdvanceScreenEffects();
         Bridge.Tick(Tick);
         AdvanceMowers();
 

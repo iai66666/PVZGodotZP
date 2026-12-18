@@ -258,6 +258,9 @@ public sealed class IceBlastComponent : IActorComponent
     private readonly float _blastOffsetX;
     private readonly float _blastOffsetY;
     private readonly int _blastParticleZ;
+    // r114: original IceTrap particle system includes the blue IceFlash full-screen emitter.
+    // Data param flashKind: "ice" (default) / "" for none; only this blast requests the flash.
+    private readonly ExplosionFlashKind _flashKind;
     private bool _done;
 
     public IceBlastComponent(ComponentDefinition definition)
@@ -277,6 +280,7 @@ public sealed class IceBlastComponent : IActorComponent
         _blastOffsetX = definition.GetFloat("blastParticleOffsetX", 40f);
         _blastOffsetY = definition.GetFloat("blastParticleOffsetY", 40f);
         _blastParticleZ = definition.GetInt("blastParticleZIndex", 45);
+        _flashKind = ExplosionFlashRules.Parse(definition.GetString("flashKind", "ice"));
     }
 
     public string Type => "iceBlast";
@@ -333,6 +337,11 @@ public sealed class IceBlastComponent : IActorComponent
             HitIceTrap(zombies[i], context.Host);
         if (_blastParticle.Length > 0)
             context.ReportParticle(_blastParticle, actor.X + _blastOffsetX, actor.Y + _blastOffsetY, _blastParticleZ);
+        // Original IceTrap system IceFlash: 30 tick blue full-screen flash; no board shake in
+        // original Plant::IceZombies / DoSpecial (only the screen flash; Doom/Cherry/Jalapeno/
+        // PotatoMine are the ShakeBoard callers).
+        if (_flashKind != ExplosionFlashKind.None)
+            context.ScreenFlash(_flashKind);
         actor.RequestRemove();
     }
 
@@ -383,6 +392,12 @@ public sealed class DoomBlastComponent : IActorComponent
     private readonly int _particleZ;
     private readonly int _craterTicks;
     private readonly int _legacyRadiusColumns;
+    // r114: original DoSpecial Doom order: particle -> crater -> ShakeBoard(3,-4) -> Die.
+    private readonly int _shakeTicks;
+    private readonly int _shakeX;
+    private readonly int _shakeY;
+    // r114: Doom particle system includes the purple DoomFlash full-screen emitter.
+    private readonly ExplosionFlashKind _flashKind;
     private bool _detonated;
 
     public DoomBlastComponent(ComponentDefinition definition)
@@ -402,6 +417,10 @@ public sealed class DoomBlastComponent : IActorComponent
         _particleZ = definition.GetInt("detonationParticleZIndex", 45);
         _craterTicks = Math.Max(1, definition.GetInt("craterTicks", 18000));
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
+        _shakeTicks = Math.Max(0, definition.GetInt("shakeTicks", 0));
+        _shakeX = definition.GetInt("shakeX", 0);
+        _shakeY = definition.GetInt("shakeY", 0);
+        _flashKind = ExplosionFlashRules.Parse(definition.GetString("flashKind", "doom"));
     }
 
     public string Type => "doomBlast";
@@ -459,8 +478,14 @@ public sealed class DoomBlastComponent : IActorComponent
         context.Host.KillPlantsInCellRequest(actor, actor.X, actor.Row);
         if (_particle.Length > 0)
             context.ReportParticle(_particle, centerX, centerY, _particleZ);
+        if (_flashKind != ExplosionFlashKind.None)
+            context.ScreenFlash(_flashKind);
         // AddACrater(mPlantCol,mRow)->mGridItemCounter = 18000; does not touch gravestones.
         context.Host.CraterRequest(actor, actor.X, actor.Row, _craterTicks);
+        // Original Plant::DoSpecial SEED_DOOMSHROOM: ... AddPvzpParticle(DOOM) -> AddACrater ->
+        // ShakeBoard(3,-4) -> Die. Visual-only request; RNG/damage/save are untouched.
+        if (_shakeTicks > 0)
+            context.ScreenShake(_shakeX, _shakeY, _shakeTicks);
         actor.RequestRemove();
     }
 }

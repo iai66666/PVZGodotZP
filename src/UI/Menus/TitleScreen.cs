@@ -96,6 +96,8 @@ public partial class TitleScreen : Control
         // r102: centered 800x600 root in 16:9 expand (or 4:3 keep when off) + side stage.
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
+        // r114: a windowed 16:9 session must actually open in a 16:9 client area.
+        WidescreenLayout.ApplyStartupWindowSize();
         // r108: in real 16:9 the native 1066x600 title illustration is drawn by this root at
         // content x=-133..933, so the root must not clip at 800. At 4:3 (offset 0) the binder
         // still clips the original 800x600 title exactly as before.

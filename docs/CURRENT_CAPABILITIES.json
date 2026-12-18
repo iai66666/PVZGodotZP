@@ -976,7 +976,7 @@
     }
   },
   "featureStatusCounts": {
-    "implemented": 22,
+    "implemented": 23,
     "partial": 1,
     "pending": 1,
     "outOfScope": 2
@@ -1427,6 +1427,31 @@
       "tests": [
         "tests/PVZGodotZP.Core.Tests/WaveSpawnFadeRulesR113Tests.cs",
         "src/Dev/R113LevelFeelProbe.cs"
+      ]
+    },
+    {
+      "id": "explosion_accessibility_r114",
+      "group": "玩法模块",
+      "name": "爆炸屏幕抖动与爆炸闪屏（无障碍开关 r114）",
+      "status": "implemented",
+      "summary": "更多设置→帧率与显示子页新增两个原版checkbox：屏幕抖动（默认开，video/screen_shake）与爆炸闪屏（默认开，video/explosion_flash），均持久化且即时生效、互相独立。屏幕抖动OFF时禁止一切屏幕抖动：新增的原版Board::ShakeBoard全画面偏移（仅当前已迁移的CherryBomb/DoomShroom/PotatoMine，原版(3,-4)/12tick/BOUNCE整数表；确定性哈希替代原版Rand(3)翻转，RNG/命中/伤害/存档/事件不变；Ice原版不震只闪）、既有HouseEntry reanim shake、既有Plant::Animate CherryBomb身体shake全部归零。爆炸闪屏OFF时不绘制Doom紫色(0.78,0.30,0.95→0.60,0.00,0.40,alpha1→0,50tick)与Ice蓝色(0.5,1.0,1.0,alpha0.5→0,30tick)真全屏闪屏（仅这两个原版PARTICLE_FULLSCREEN发射器；不再作为世界白quad绘制；颜色按用户指定紫/蓝，时长/淡出取原版粒子数据）。全画面层偏移含HUD/提示/光标/全屏fade，暂停/设置对话框不动；HD开/关与4:3/16:9一致。",
+      "evidence": [
+        "src/Core/ScreenShakeRules.cs",
+        "src/Core/ExplosionFlashRules.cs",
+        "src/Level/LevelRuntime.ScreenEffects.cs",
+        "src/Level/LevelScene.cs",
+        "src/Actors/NightPlantComponents.cs",
+        "src/Actors/FuseExplosionComponent.cs",
+        "src/Actors/ProximityMineComponent.cs",
+        "src/Actors/ParticleEffects.cs",
+        "src/UI/Menus/MenuSettings.cs",
+        "src/UI/Menus/MoreSettingsPage.cs",
+        "src/Presentation/Actors/PlantZombieActors.cs",
+        "docs/EXPLOSION_ACCESSIBILITY_R114.md"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/ExplosionAccessibilityR114Tests.cs",
+        "src/Dev/R114ExplosionAccessibilityProbe.cs"
       ]
     }
   ]

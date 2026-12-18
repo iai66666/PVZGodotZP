@@ -43,6 +43,12 @@ public partial class MoreSettingsPage : Control
     public static readonly Rect2 FpsLimitCycleButtonRect = new(295f, 130f, 209f, 46f);
     /// <summary>r111 persisted "show FPS/TPS" checkbox on the FPS &amp; Display subpage.</summary>
     public static readonly Rect2 ShowPerformanceStatsCheckboxRect = new(471f, 252f, 46f, 45f);
+    /// <summary>r114 accessibility "Screen Shake" checkbox (default ON). Same original-stone
+    /// checkbox in the same column, 50 px pitch below Show FPS/TPS; ends y=347, well above the
+    /// unchanged Back slab (y=432). Toggles video/screen_shake immediately and persists it.</summary>
+    public static readonly Rect2 ScreenShakeCheckboxRect = new(471f, 302f, 46f, 45f);
+    /// <summary>r114 accessibility "Explosion Flash" checkbox (default ON); independent of shake.</summary>
+    public static readonly Rect2 ExplosionFlashCheckboxRect = new(471f, 352f, 46f, 45f);
     /// <summary>r109 hotkey subpage: original-stone rows, 209x46 each, 3 columns.
     /// r113: 13 actions fill a 3x5 grid; the 13th (fullscreen) is the first cell of the last
     /// row at y=338 and Reset/Clear occupy that row's remaining two cells (ending y=384, clear
@@ -131,6 +137,8 @@ public partial class MoreSettingsPage : Control
     public string FpsLimitCycleLabel => FpsLimitButtonLabel(Localization?.IsChinese == true);
     public int SelectedFpsLimit => MenuSettings.PerformanceFpsLimit;
     public bool ShowPerformanceStatsSetting => MenuSettings.ShowPerformanceStats;
+    public bool ScreenShakeSetting => MenuSettings.ScreenShakeEnabled;
+    public bool ExplosionFlashSetting => MenuSettings.ExplosionFlashEnabled;
 
     /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
     /// original_800 or fallback_color. Read by the real-window probe.</summary>
@@ -534,7 +542,37 @@ public partial class MoreSettingsPage : Control
         else
             DrawRect(new Rect2(checkbox.Position, new Vector2(42f, 39f)),
                 MenuSettings.ShowPerformanceStats ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
+        // r114: two original-style accessibility checkboxes on the SAME FPS & Display subpage.
+        DrawFpsDisplayCheckbox(ScreenShakeCheckboxRect, chinese ? "屏幕抖动" : "Screen Shake",
+            MenuSettings.ScreenShakeEnabled, chinese);
+        DrawFpsDisplayCheckbox(ExplosionFlashCheckboxRect, chinese ? "爆炸闪屏" : "Explosion Flash",
+            MenuSettings.ExplosionFlashEnabled, chinese);
         DrawBackButton();
+    }
+
+    /// <summary>r114: original checkbox/title style for a boolean option on the FPS &amp; Display
+    /// subpage. Chinese captions go through the mixed atlas/system-font helper because the
+    /// original cn19 bitmap may lack some of the new characters; English uses the same
+    /// DwarvenTodcraft18 right-aligned label as Show FPS/TPS.</summary>
+    private void DrawFpsDisplayCheckbox(Rect2 checkbox, string label, bool on, bool chinese)
+    {
+        if (chinese && _labelFont != null)
+        {
+            var width = MixedCnWidth(_labelFont, label);
+            DrawMixedCnLine(this, _labelFont, label, checkbox.Position.X - 9f - width,
+                checkbox.Position.Y + 2f, CnLabelColor, 1f, 1f);
+        }
+        else
+        {
+            DrawBaselineRight(this, _labelFont, label, checkbox.Position.X - 9f,
+                checkbox.Position.Y + 22f, LabelColor);
+        }
+        var image = on ? _checkboxOn : _checkboxOff;
+        if (image != null)
+            DrawTextureRect(image, new Rect2(checkbox.Position, image.GetSize()), false, Colors.White);
+        else
+            DrawRect(new Rect2(checkbox.Position, new Vector2(42f, 39f)),
+                on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
     }
 
     private void DrawSubpageTitle(string title)
@@ -932,6 +970,18 @@ public partial class MoreSettingsPage : Control
                 AcceptEvent();
                 return;
             }
+            if (ScreenShakeCheckboxRect.HasPoint(position))
+            {
+                ToggleScreenShake();
+                AcceptEvent();
+                return;
+            }
+            if (ExplosionFlashCheckboxRect.HasPoint(position))
+            {
+                ToggleExplosionFlash();
+                AcceptEvent();
+                return;
+            }
             if (BackButtonRect.HasPoint(position))
             {
                 _backDown = true;
@@ -977,7 +1027,8 @@ public partial class MoreSettingsPage : Control
         _backDown = false;
         MenuAudio.PlayClick();
         GD.Print($"MORE SETTINGS fpsDisplay open limit={MenuSettings.PerformanceFpsLimit} " +
-                 $"showStats={MenuSettings.ShowPerformanceStats} engineMaxFps={Engine.MaxFps}");
+                 $"showStats={MenuSettings.ShowPerformanceStats} engineMaxFps={Engine.MaxFps} " +
+                 $"screenShake={MenuSettings.ScreenShakeEnabled} explosionFlash={MenuSettings.ExplosionFlashEnabled}");
         QueueRedraw();
     }
 
@@ -1030,6 +1081,31 @@ public partial class MoreSettingsPage : Control
         PerformanceDisplay.Instance?.RefreshFromSettings("more-settings");
         GD.Print($"MORE SETTINGS showPerformanceStats toggled: {MenuSettings.ShowPerformanceStats} " +
                  $"cfg=video/show_perf_stats={(MenuSettings.ShowPerformanceStats ? "true" : "false")}");
+        QueueRedraw();
+    }
+
+    /// <summary>r114 "Screen Shake" (video/screen_shake, default ON): persisted immediately,
+    /// applied immediately because every shake source reads MenuSettings.ScreenShakeEnabled
+    /// when it draws (board ShakeBoard bounce, HouseEntry reanim shake, Plant body shake).</summary>
+    private void ToggleScreenShake()
+    {
+        MenuSettings.ScreenShakeEnabled = !MenuSettings.ScreenShakeEnabled;
+        SaveSettingsQuiet("screenShake");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS screenShake toggled: {MenuSettings.ScreenShakeEnabled} " +
+                 $"cfg=video/screen_shake={(MenuSettings.ScreenShakeEnabled ? "true" : "false")}");
+        QueueRedraw();
+    }
+
+    /// <summary>r114 "Explosion Flash" (video/explosion_flash, default ON): persisted immediately;
+    /// gates only the Doom purple / Ice blue full-screen flash, independent from Screen Shake.</summary>
+    private void ToggleExplosionFlash()
+    {
+        MenuSettings.ExplosionFlashEnabled = !MenuSettings.ExplosionFlashEnabled;
+        SaveSettingsQuiet("explosionFlash");
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS explosionFlash toggled: {MenuSettings.ExplosionFlashEnabled} " +
+                 $"cfg=video/explosion_flash={(MenuSettings.ExplosionFlashEnabled ? "true" : "false")}");
         QueueRedraw();
     }
 

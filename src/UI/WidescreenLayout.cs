@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -163,6 +164,72 @@ public static class WidescreenLayout
 
     public static void ApplyFromSettings(bool resizeWindow = false) =>
         ApplyDisplayMode(IsWidescreenEnabled, resizeWindow);
+
+    private static bool _startupWindowSettled;
+
+    /// <summary>
+    /// r114: normal windowed startup reads the saved 16:9 setting only after the window already
+    /// exists at the Godot project default 800x600 (4:3) client size; ApplyDisplayMode only
+    /// changed stretch/aspect, so a saved widescreen session still opened as an 800x600 window.
+    /// Settle the startup client area exactly once per process, after the first screen loaded
+    /// the settings: when the effective 16:9 mode is ON and the session is not saved fullscreen,
+    /// grow a windowed 4:3 startup to the same 1280x720 (usable-desktop fitted) 16:9 client that
+    /// SetFullscreen(false) restores / the Options toggle grows to (PreferredWidescreenWindowSize).
+    /// 4:3 stays 800x600. Saved fullscreen is left alone: r108's SetFullscreen(true) then
+    /// SetFullscreen(false) normalization owns the exit client size. Explicit engine
+    /// --resolution (before `--`), --window-size capture sizing, --screenshot/--capture-dir
+    /// automation, --headless and non-windowed modes (maximized/minimized/fullscreen) are
+    /// never changed. The old launcher `-- --resolution 800x600` sits after `--` (a user arg,
+    /// not an engine resolution) and therefore cannot pin the startup client to 4:3.
+    /// </summary>
+    public static void ApplyStartupWindowSize()
+    {
+        if (_startupWindowSettled)
+            return;
+        _startupWindowSettled = true;
+        var window = MainWindow;
+        if (window == null || DisplayServer.GetName() == "headless")
+            return;
+        // Parse first: capture runs force (or explicitly choose) their own window size below.
+        MenuCapture.Parse();
+        StartupFrameCapture.Parse();
+        if (MenuCapture.Requested || StartupFrameCapture.Enabled || WindowSizeArg.HasValue)
+            return;
+        if (!IsWidescreenEnabled || MenuSettings.FullScreen)
+            return;
+        // Only a plain windowed startup is ours; --fullscreen/--maximized (engine args) are
+        // explicit display choices, and r108's helpers own all later transitions.
+        if (window.Mode != Window.ModeEnum.Windowed || IsFullscreenMode)
+            return;
+        if (HasExplicitResolutionArg())
+            return;
+        var before = DisplayServer.WindowGetSize();
+        if (IsWidescreenWindowSize(before))
+            return;
+        var target = PreferredWidescreenWindowSize();
+        DisplayServer.WindowSetSize(target);
+        GD.Print($"WIDESCREEN startup window {before.X}x{before.Y} -> {target.X}x{target.Y} (16:9 windowed) {DescribeState()}");
+    }
+
+    /// <summary>
+    /// r114: Godot 4.8 removes recognised engine switches (e.g. --resolution) from
+    /// OS.GetCmdlineArgs() on Windows, so the real .NET process command line is consulted.
+    /// Only tokens before the `--` separator are engine arguments; anything after `--` is a
+    /// user/script argument and must not disable the saved 16:9 startup client size.
+    /// </summary>
+    private static bool HasExplicitResolutionArg()
+    {
+        if (PerformancePreferences.HasCommandLineSwitch(OS.GetCmdlineArgs(), "--resolution"))
+            return true;
+        foreach (var raw in System.Environment.GetCommandLineArgs())
+        {
+            if (raw == "--")
+                break;
+            if (PerformancePreferences.HasCommandLineSwitch(new[] { raw }, "--resolution"))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>r108: true while the root window is in either fullscreen mode.</summary>
     public static bool IsFullscreenMode

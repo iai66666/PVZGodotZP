@@ -21,6 +21,10 @@ public sealed partial class LevelRuntime
         _projectileParticles.Clear();
         ResetGraveRiseRuntime();
         ClearCraters();
+        // r114: a new battle starts with no residual board shake / explosion flash (and a
+        // deterministic first flip sequence for the fresh run).
+        ResetScreenEffects();
+        _shakeSerial = 0;
         // Big Sun only doubles PRODUCED sun (r110 clarification); the starting bank and all
         // seed costs stay exactly as the level defines them.
         _battleSun = Plan.StartingSun;

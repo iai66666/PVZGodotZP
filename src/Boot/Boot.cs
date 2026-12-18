@@ -1,6 +1,7 @@
 using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Data;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -14,6 +15,9 @@ public partial class Boot : Control
     {
         AndroidAssetBootstrap.EnsureExtracted();
         var args = OS.GetCmdlineUserArgs();
+        // r114: settle the saved 16:9 startup client area before choosing any scene.
+        // Idempotent: TitleScreen calls the same one-shot helper for direct scene runs.
+        WidescreenLayout.ApplyStartupWindowSize();
 
         // Global frame-rate cap for the 30/60 fps GUI acceptance runs (title/menu/1-0 all use it).
         var maxFpsArg = FindArgValue(args, "--max-fps");

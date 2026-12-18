@@ -10,6 +10,7 @@ public sealed partial class LevelRuntime
 {
     private void BeginHouseEntry(ActorSnapshot zombie)
     {
+        ResetScreenEffects(); // r114: a board shake / flash never freezes into the loss cutscene
         _houseEntryActive = true;
         _houseEntryTicks = 0;
         _houseEntryRow = 2;             // WalkIntoHouse: day lawn forces row 2 / mPosY=290
@@ -92,6 +93,7 @@ public sealed partial class LevelRuntime
         if (Phase != LevelPhase.Battle)
             return;
         Phase = LevelPhase.Lost;
+        ResetScreenEffects();
         LogPhase(Phase, "zombie entered the house");
     }
 
@@ -258,6 +260,7 @@ public sealed partial class LevelRuntime
             return;
         StartWinMusic();
         Phase = LevelPhase.Won;
+        ResetScreenEffects();
         _shovelSelected = false;
         AwardScreenTicks = 0;
         // GOTY AwardScreen ctor (0x405780): normal plant awards call

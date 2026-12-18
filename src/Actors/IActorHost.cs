@@ -227,6 +227,14 @@ public interface IActorHost
     void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason) { }
     void ReportActorEvent(in ActorEvent evt);
     void PlayCue(string cue);
+    /// <summary>r114 original Board::ShakeBoard(amountX, amountY) for a deterministic 100 Hz
+    /// tick count (12 on every shipped call site). Presentation-only: must never consume RNG,
+    /// change hit boxes/logical X/Y or enter saves. Bare hosts inherit the no-op.</summary>
+    void ScreenShakeRequest(int amountX, int amountY, int ticks) { }
+    /// <summary>r114 original PARTICLE_FULLSCREEN explosion flash request. Only Doom (purple)
+    /// and Ice (blue) ask for it; the renderer derives duration/colour from ExplosionFlashRules
+    /// and the MenuSettings.ExplosionFlashEnabled accessibility gate. Purely presentational.</summary>
+    void ScreenFlashRequest(ExplosionFlashKind kind) { }
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>
@@ -257,6 +265,9 @@ public sealed class NullActorHost : IActorHost
     public List<(long Handle, ZombieLootReason Reason)> LootRequests { get; } = new();
     /// <summary>r87 generic world-point DropLootPiece requests (graveConsume component tests).</summary>
     public List<(float PosX, float PosY, int DropFactor, ZombieLootReason Reason)> LootPieceRequests { get; } = new();
+    /// <summary>r114 headless request recording: last-wins is the runtime's job.</summary>
+    public List<(int AmountX, int AmountY, int Ticks)> ScreenShakeRequests { get; } = new();
+    public List<ExplosionFlashKind> ScreenFlashRequests { get; } = new();
 
     public void Advance() => Tick++;
 
@@ -318,4 +329,6 @@ public sealed class NullActorHost : IActorHost
     public void ReportActorEvent(in ActorEvent evt) => Events.Add(evt);
 
     public void PlayCue(string cue) => Cues.Add(cue);
+    public void ScreenShakeRequest(int amountX, int amountY, int ticks) => ScreenShakeRequests.Add((amountX, amountY, ticks));
+    public void ScreenFlashRequest(ExplosionFlashKind kind) => ScreenFlashRequests.Add(kind);
 }

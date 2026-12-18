@@ -220,6 +220,8 @@ public partial class LevelScene : Control
     private ParticleStateLayer? _whackPowLayer;
     private LevelDrawLayer _pauseLayer = null!;
     private LevelDrawLayer _pauseTextLayer = null!;
+    // r114: full-screen Doom (purple) / Ice (blue) explosion flash overlay (see DrawExplosionFlash).
+    private LevelDrawLayer _explosionFlashLayer = null!;
     private MoreSettingsPage? _moreSettingsPage;
     private Node2D _pauseZombieLayer = null!;
     // source-r6 §6 ZombiesWon cutscene layers: dark fullscreen fade, reanim at (-220,0), GameOverDialog.
@@ -513,12 +515,17 @@ public partial class LevelScene : Control
 
     private void EnsureLayers()
     {
-        _stageLayer = new LevelDrawLayer { Name = "StageLayer", MouseFilter = MouseFilterEnum.Ignore };
+        // r114: LevelDrawLayers that participate in the Board::ShakeBoard translation get an
+        // explicit 800x600 rect. A zero-size Control stops being submitted once its Position
+        // is non-zero (Godot culls its empty rect) — the debugmove probe shows the screen
+        // going to the clear colour. Size does not clip (ClipContents=false, MouseFilter=Ignore)
+        // and changes no drawing coordinates (all DrawActions draw in local 800x600 space).
+        _stageLayer = new LevelDrawLayer { Name = "StageLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _stageLayer.ZIndex = 0;
         _stageLayer.DrawAction = DrawStage;
         AddChild(_stageLayer);
 
-        _mowerShadowLayer = new LevelDrawLayer { Name = "MowerShadowLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _mowerShadowLayer = new LevelDrawLayer { Name = "MowerShadowLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _mowerShadowLayer.ZIndex = 1;
         _mowerShadowLayer.DrawAction = DrawMowerShadows;
         AddChild(_mowerShadowLayer);
@@ -679,7 +686,7 @@ public partial class LevelScene : Control
         };
         AddChild(_sodParticles);
 
-        _hudLayer = new LevelDrawLayer { Name = "HudLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _hudLayer = new LevelDrawLayer { Name = "HudLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         // Original 800x600 software blit is integer 1:1; keep the HUD (seed bank, flag meter,
         // 25x25 zombie-head cel, baked text) pixel-crisp when the 800x600 canvas is scaled
         // to the 1600x1200 window instead of linear-filtering the tiny sprites.
@@ -693,18 +700,19 @@ public partial class LevelScene : Control
         _waveWarningLayer = new LevelDrawLayer
         {
             Name = "WaveWarningLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 50,
+            Size = new Vector2(ReferenceWidth, ReferenceHeight),
             TextureFilter = CanvasItem.TextureFilterEnum.Linear, DrawAction = DrawHugeWaveWarning,
         };
         AddChild(_waveWarningLayer);
 
         // Board::Draw paints mToolTip last, above suns/UI. Keep it above SunLayer's
         // effective z=56 but below the pause/Ready overlay (z=60).
-        _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _tooltipLayer.ZIndex = 58;
         _tooltipLayer.DrawAction = DrawTooltipWide;
         AddChild(_tooltipLayer);
 
-        _overlayLayer = new LevelDrawLayer { Name = "OverlayLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _overlayLayer = new LevelDrawLayer { Name = "OverlayLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _overlayLayer.ZIndex = 60;
         _overlayLayer.DrawAction = DrawOverlay;
         AddChild(_overlayLayer);
@@ -745,12 +753,13 @@ public partial class LevelScene : Control
             Name = "AwardRaysLayer",
             MouseFilter = MouseFilterEnum.Ignore,
             ZIndex = 61,
+            Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardRays,
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         };
         AddChild(_awardRaysLayer);
 
-        _awardLayer = new LevelDrawLayer { Name = "AwardLayer", MouseFilter = MouseFilterEnum.Ignore };
+        _awardLayer = new LevelDrawLayer { Name = "AwardLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _awardLayer.ZIndex = 62;
         _awardLayer.DrawAction = DrawAward;
         AddChild(_awardLayer);
@@ -760,6 +769,7 @@ public partial class LevelScene : Control
             Name = "AwardStarsLayer",
             MouseFilter = MouseFilterEnum.Ignore,
             ZIndex = 63,
+            Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardStars,
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         };
@@ -771,6 +781,7 @@ public partial class LevelScene : Control
         _awardFadeLayer = new LevelDrawLayer
         {
             Name = "AwardFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 63,
+            Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardFade,
         };
         AddChild(_awardFadeLayer);
@@ -837,6 +848,19 @@ public partial class LevelScene : Control
         _pauseTextLayer.DrawAction = DrawPauseFront;
         AddChild(_pauseTextLayer);
 
+        // r114: the original DoomFlash/IceFlash PARTICLE_FULLSCREEN emitters are painted here
+        // as a true full-viewport flash (not a 1600px world quad). Z=69 is above every board /
+        // HUD / cutscene layer and below the app-level pause layers (70/71/72) and the
+        // MoreSettingsPage (3000), mirroring original RENDER_LAYER_TOP = 400000 < dialogs.
+        // The draw reads MenuSettings.ExplosionFlashEnabled and the runtime's tick ages every
+        // repaint, so toggling the FPS & Display checkbox applies on the very next frame.
+        _explosionFlashLayer = new LevelDrawLayer
+        {
+            Name = "ExplosionFlashLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 69,
+            DrawAction = DrawExplosionFlash,
+        };
+        AddChild(_explosionFlashLayer);
+
         // Draw nodes must keep repainting while the tree is paused (the pause panel
         // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
         foreach (var layer in new[]
@@ -845,6 +869,7 @@ public partial class LevelScene : Control
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _awardFadeLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                      _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
+                     _explosionFlashLayer,
                  })
             layer.ProcessMode = ProcessModeEnum.Always;
         _pauseZombieLayer.ProcessMode = ProcessModeEnum.Always;
@@ -1655,7 +1680,10 @@ public partial class LevelScene : Control
         // off-centre to the left by the whole side band. Anchor it so layer+reanim = 0 in
         // every layout (4:3 -220 stays exactly the original value; 16:9 uses -87).
         var position = new Vector2(-_zombiesWonLayer.Position.X, 0f);
-        if (_runtime.HouseEntryShakeActive)
+        // r114 accessibility: the existing HouseEntry/SetShakeOverride reanim shake is one of the
+        // 'any other shake' sources and is suppressed by video/screen_shake = OFF (the runtime
+        // timeline value HouseEntryShakeActive and its logs/tests stay byte-identical).
+        if (_runtime.HouseEntryShakeActive && MenuSettings.ScreenShakeEnabled)
             position += new Vector2(Mathf.Sin(_runtime.Tick * 1.9f), Mathf.Sin(_runtime.Tick * 2.7f)) * 1.5f;
         _zombiesWonReanim.Position = position;
         _zombiesWonReanim.QueueRedraw();
@@ -2484,6 +2512,7 @@ public partial class LevelScene : Control
         _awardFadeLayer.QueueRedraw();
         _pauseLayer.QueueRedraw();
         _pauseTextLayer.QueueRedraw();
+        _explosionFlashLayer.QueueRedraw();
         // r104: GameOver hover reads GetLocalMousePosition(); keep it repainting like the pause
         // layers so a hover that follows an OS cursor warp is never missed when motion events
         // and the viewport mouse position update land on adjacent frames.
@@ -2520,7 +2549,15 @@ public partial class LevelScene : Control
         // r104: the visual shift is clamped to the 1400px background coverage in widescreen;
         // the runtime's BoardShiftX value itself (and every test of it) is untouched.
         var visualShift = StageShiftFor(shift);
-        var offset = new Vector2(visualShift, 0f);
+        // r114: original Board::ShakeBoard offset (mX/mY of the Board widget) for THIS frame.
+        // Runtime.ScreenShakeOffset* is already gated by MenuSettings.ScreenShakeEnabled, so a
+        // disabled setting or a setting toggled off during pause produces exactly (0,0) here
+        // on the next _Process (LevelScene keeps processing while the tree is paused).
+        // This is a pure presentation translation: no logical X/Y, hit rect, or saved value
+        // reads these layer positions. The per-layer local position of HUD widgets (and
+        // pointer conversions relative to the layer) follow the drawn board, as in original.
+        var shake = new Vector2(_runtime.ScreenShakeOffsetX, _runtime.ScreenShakeOffsetY);
+        var offset = new Vector2(visualShift, 0f) + shake;
         _stageLayer.Position = offset;
         _mowerShadowLayer.Position = offset;
         _mowerLayer.Position = offset;
@@ -2532,13 +2569,56 @@ public partial class LevelScene : Control
         _sodParticles.Position = offset;
         _plantPreviewLayer.Position = offset;
         _decorLayer.Position = offset;
-        _entityRoot.Position = new Vector2(-StageCameraX + visualShift, 0f);
+        _entityRoot.Position = new Vector2(-StageCameraX + visualShift + shake.X, shake.Y);
         _hudLayer.Position = offset;
         _tooltipLayer.Position = offset;
         _overlayLayer.Position = offset;
         _awardRaysLayer.Position = offset;
         _awardLayer.Position = offset;
         _awardStarsLayer.Position = offset;
+        // r114: board-owned layers that the r113 cutscene pan never moved (they are outside
+        // the pan's visual language) still follow the Board shake, because the original
+        // Board widget translates ALL of Board::DrawGameObjects: wave warning / modal overlay
+        // text, cursor preview + cursor objects, whack particle, pickup fade, FinalWave banner.
+        // During the loss pan visualShift stays 0 for these layers (unchanged r113 geometry);
+        // ScreenShakeOffset is reset to zero at BeginHouseEntry so they come back to rest.
+        _waveWarningLayer.Position = shake;
+        _plantCursorLayer.Position = shake;
+        if (_whackPowLayer != null)
+            _whackPowLayer.Position = shake;
+        if (_hammerCursorLayer != null)
+            _hammerCursorLayer.Position = shake;
+        _awardFadeLayer.Position = shake;
+        if (_finalWaveBanner != null)
+            _finalWaveBanner.Position = new Vector2(0f, 30f) + shake;
+    }
+
+    /// <summary>
+    /// r114 full-screen explosion flash. Draws one opaque-to-transparent screen rectangle per
+    /// live Doom/Ice flash, in request order (oldest first, source-over), over the whole visible
+    /// viewport (WsFullView: 800x600 at 4:3, the full 1066x600 / 1920-friendly span at 16:9).
+    /// Colours/durations come from ExplosionFlashRules (Doom purple 50 ticks / Ice blue 30 ticks).
+    /// Z=69: above all board and HUD content, below pause layers (70+) and the MoreSettingsPage
+    /// (3000); the paused frame keeps the frozen alpha exactly like the original frozen board.
+    /// Reads MenuSettings.ExplosionFlashEnabled on every draw: OFF paints nothing at all and
+    /// does not depend on whether the runtime still holds an in-flight flash (independent of
+    /// the ScreenShake gate). No texture / HD asset is read: HD on/off behaves identically.
+    /// </summary>
+    private void DrawExplosionFlash(CanvasItem canvas)
+    {
+        if (!MenuSettings.ExplosionFlashEnabled || _runtime.ScreenFlashCount == 0)
+            return;
+        var span = WsFullView();
+        var flashes = _runtime.ScreenFlashes;
+        for (var i = 0; i < flashes.Count; i++)
+        {
+            var sample = flashes[i].Sample;
+            if (sample.Alpha <= 0.001f)
+                continue;
+            canvas.DrawRect(span, new Color(
+                Mathf.Clamp(sample.Red, 0f, 1f), Mathf.Clamp(sample.Green, 0f, 1f),
+                Mathf.Clamp(sample.Blue, 0f, 1f), Mathf.Clamp(sample.Alpha, 0f, 1f)));
+        }
     }
 
     /// <summary>Gameplay tick advancement, gated by the pause MENU.</summary>

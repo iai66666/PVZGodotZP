@@ -4,6 +4,7 @@ using Godot;
 using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Presentation.Actors;
 
@@ -255,7 +256,13 @@ public sealed partial class PlantActor : Actor
     {
         if (Sprite is null)
             return;
-        var offset = new Vector2(State.PlantShakeOffsetX, State.PlantShakeOffsetY);
+        // r114 accessibility: with video/screen_shake OFF the CherryBomb/Jalapeno body shake
+        // (the only Plant::Animate shake actor in data, P_03) draws at its un-shaken position.
+        // The RNG draws and stored State.PlantShakeOffsetX/Y are untouched; the cached compare
+        // below turns the toggle into a zero/non-zero transition on the next visual sync.
+        var offset = MenuSettings.ScreenShakeEnabled
+            ? new Vector2(State.PlantShakeOffsetX, State.PlantShakeOffsetY)
+            : Vector2.Zero;
         if (!float.IsNaN(_plantShakeOffset.X) && offset == _plantShakeOffset)
             return;
         _plantShakeOffset = offset;

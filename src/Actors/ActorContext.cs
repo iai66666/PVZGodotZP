@@ -23,6 +23,12 @@ public readonly struct ActorContext
 
     public void Cue(string cue) => Host.PlayCue(cue);
 
+    /// <summary>r114 original Board::ShakeBoard(amountX, amountY) — presentation-only, 100 Hz ticks.</summary>
+    public void ScreenShake(int amountX, int amountY, int ticks) => Host.ScreenShakeRequest(amountX, amountY, ticks);
+
+    /// <summary>r114 original PARTICLE_FULLSCREEN explosion flash (Doom purple / Ice blue only).</summary>
+    public void ScreenFlash(ExplosionFlashKind kind) => Host.ScreenFlashRequest(kind);
+
     /// <summary>r54: request one original particle system from the presentation layer.
     /// A = absolute ZIndex (same space as actor.ZIndex / renderOrder), X/Y world position.</summary>
     public void ReportParticle(string particle, float worldX, float worldY, int zIndex) =>

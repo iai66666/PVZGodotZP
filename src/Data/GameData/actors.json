@@ -1762,7 +1762,8 @@
             "blastParticle": "ice_trap",
             "blastParticleOffsetX": 40.0,
             "blastParticleOffsetY": 40.0,
-            "blastParticleZIndex": 45
+            "blastParticleZIndex": 45,
+            "flashKind": "ice"
           }
         }
       ],
@@ -1868,7 +1869,11 @@
             "detonationCue": "doomshroom",
             "detonationParticle": "doom",
             "detonationParticleZIndex": 45,
-            "craterTicks": 18000
+            "craterTicks": 18000,
+            "shakeTicks": 12,
+            "shakeX": 3,
+            "shakeY": -4,
+            "flashKind": "doom"
           }
         }
       ],

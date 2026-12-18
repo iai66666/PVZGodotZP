@@ -832,6 +832,13 @@ public sealed class ParticleEffectState
             if (e.Dead)
                 continue;
             var def = e.Def;
+            // r114: PARTICLE_FULLSCREEN (bit 9 = 512) emitters are FillRect(0,0,800,600) overlays
+            // in the original kernel, never world-space quads. Shipped data has exactly two
+            // (doom.DoomFlash, ice_trap.IceFlash). They are painted by LevelScene's gated
+            // full-screen flash layer (ExplosionFlashRules); skip them here so the old
+            // 1600px white quad is gone and ExplosionFlashEnabled=OFF leaves zero flash pixels.
+            if ((def.ParticleFlags & 512) != 0)
+                continue;
             var sysRed = SystemTrack(e, 5);
             var sysGreen = SystemTrack(e, 6);
             var sysBlue = SystemTrack(e, 7);

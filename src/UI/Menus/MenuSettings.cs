@@ -34,6 +34,14 @@ public static class MenuSettings
     // bottom-left FPS/TPS readout toggle (default OFF). Applied by PerformanceDisplay.
     public static int PerformanceFpsLimit { get; set; } = PerformancePreferences.DefaultFpsLimit;
     public static bool ShowPerformanceStats { get; set; } = PerformancePreferences.ShowStatsByDefault;
+    // r114: accessibility toggles on the same FPS & Display subpage. Both default ON; an old
+    // menu_settings.cfg without these keys therefore keeps the original visuals.
+    //   video/screen_shake    -> ScreenShakeEnabled: gates the new board ShakeBoard offset AND the
+    //                            existing HouseEntry reanim shake and Plant::Animate body shake.
+    //   video/explosion_flash -> ExplosionFlashEnabled: gates only the Doom purple / Ice blue
+    //                            full-screen explosion flash (independent from screen shake).
+    public static bool ScreenShakeEnabled { get; set; } = true;
+    public static bool ExplosionFlashEnabled { get; set; } = true;
 
     // ---------------------------------------------------------------------
     // r109: rebindable battle hotkeys (persisted as key codes under [hotkeys]).
@@ -146,6 +154,8 @@ public static class MenuSettings
             _ => PerformancePreferences.DefaultFpsLimit,
         };
         ShowPerformanceStats = config.GetValue("video", "show_perf_stats", ShowPerformanceStats).AsBool();
+        ScreenShakeEnabled = config.GetValue("video", "screen_shake", ScreenShakeEnabled).AsBool();
+        ExplosionFlashEnabled = config.GetValue("video", "explosion_flash", ExplosionFlashEnabled).AsBool();
         for (var i = 0; i < HotkeyActionCount; i++)
         {
             var fallback = s_defaultHotkeys[i];
@@ -183,6 +193,8 @@ public static class MenuSettings
         config.SetValue("video", "hd_textures", HdTextures);
         config.SetValue("video", "max_fps", PerformancePreferences.NormalizeFpsLimit(PerformanceFpsLimit));
         config.SetValue("video", "show_perf_stats", ShowPerformanceStats);
+        config.SetValue("video", "screen_shake", ScreenShakeEnabled);
+        config.SetValue("video", "explosion_flash", ExplosionFlashEnabled);
         config.SetValue("gameplay", "big_sun", BigSun);
         config.SetValue("gameplay", "auto_collect", AutoCollect);
         for (var i = 0; i < HotkeyActionCount; i++)

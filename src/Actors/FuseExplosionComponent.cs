@@ -28,6 +28,11 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly int _legacyRadiusColumns;
     private readonly bool _burn;
     private readonly DamageRangeFlags _rangeFlags;
+    // r114: original DoSpecial ShakeBoard(3,-4) after the particle, before Die. Data params;
+    // a fuse explosion without them (or with shakeTicks 0) simply does not shake.
+    private readonly int _shakeTicks;
+    private readonly int _shakeX;
+    private readonly int _shakeY;
     private bool _detonated;
 
     public FuseExplosionComponent(ComponentDefinition definition)
@@ -48,6 +53,9 @@ public sealed class FuseExplosionComponent : IActorComponent
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
         // Original Plant::GetDamageRangeFlags for the fuse plant (Cherry/Jalapeno = 127).
         _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", (int)DamageRangeFlags.All);
+        _shakeTicks = Math.Max(0, definition.GetInt("shakeTicks", 0));
+        _shakeX = definition.GetInt("shakeX", 0);
+        _shakeY = definition.GetInt("shakeY", 0);
     }
 
     public string Type => "fuseExplosion";
@@ -94,6 +102,10 @@ public sealed class FuseExplosionComponent : IActorComponent
         // Report drives the presentation Powie particle (State.Definition's detonationParticle)
         // before RequestRemove; the particle node is parented beside the actor and outlives it.
         context.Report(ActorEventType.Explosion, 0, _damage, (int)MathF.Round(_radiusPixels), _rowSpan, centerX, centerY);
+        // Original DoSpecial cherry/jalapeno order: ... AddPvzpParticle(POWIE) -> ShakeBoard(3,-4)
+        // -> Die. Purely presentational: no RNG / damage / state fields are touched here.
+        if (_shakeTicks > 0)
+            context.ScreenShake(_shakeX, _shakeY, _shakeTicks);
         actor.RequestRemove();
     }
 }

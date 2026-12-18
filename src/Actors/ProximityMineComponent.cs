@@ -53,6 +53,10 @@ public sealed class ProximityMineComponent : IActorComponent
     private readonly float _armedRateMaxFps;
     private readonly List<string> _detonationCues;
     private readonly int _legacyRadiusColumns;
+    // r114: original DoSpecial potato mine ShakeBoard(3,-4) after the detonation particle.
+    private readonly int _shakeTicks;
+    private readonly int _shakeX;
+    private readonly int _shakeY;
     private bool _exploded;
 
     public ProximityMineComponent(ComponentDefinition definition)
@@ -77,6 +81,9 @@ public sealed class ProximityMineComponent : IActorComponent
         _armedRateMaxFps = Math.Max(_armedRateMinFps, definition.GetFloat("armedRateMaxFps", 15f));
         _detonationCues = definition.GetStringList("detonationCues");
         _legacyRadiusColumns = Math.Max(0, (int)MathF.Round(_radiusPixels / 80f) - 1);
+        _shakeTicks = Math.Max(0, definition.GetInt("shakeTicks", 0));
+        _shakeX = definition.GetInt("shakeX", 0);
+        _shakeY = definition.GetInt("shakeY", 0);
     }
 
     public string Type => "proximityMine";
@@ -190,6 +197,9 @@ public sealed class ProximityMineComponent : IActorComponent
         // ActorHandle = mine's handle; presentation OnActorEvent(Explosion) spawns the
         // detonationParticle at (center + detonationParticleOffset) from this component's params.
         context.Report(ActorEventType.Explosion, 0, _damage, (int)MathF.Round(_radiusPixels), _rowSpan, centerX, centerY);
+        // Original DoSpecial seed4 order: ... AddPvzpParticle -> ShakeBoard(3,-4) -> Die.
+        if (_shakeTicks > 0)
+            context.ScreenShake(_shakeX, _shakeY, _shakeTicks);
         actor.RequestRemove();
     }
 }

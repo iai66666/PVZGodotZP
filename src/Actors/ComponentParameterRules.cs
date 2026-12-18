@@ -108,12 +108,16 @@ public static class ComponentParameterRules
                 I("freezeMinTicks"), I("freezeMaxTicks"), I("coldFreezeMinTicks"), I("coldFreezeMaxTicks"),
                 I("damage"), I("damageFlagsRaw"), S("freezeCue"), S("blastParticle"),
                 N("blastParticleOffsetX"), N("blastParticleOffsetY"), I("blastParticleZIndex"),
+                S("flashKind"), // r114 full-screen explosion flash ("ice")
                 LegacyBool("nocturnal")),
             ["doomBlast"] = Specs(
                 I("delayTicks"), N("radiusPixels"), I("rowSpan"), N("centerOffsetX"),
                 N("centerOffsetY"), I("damage"), B("burn"), I("damageRangeFlags"), S("fuseCue"),
                 S("detonationCue"), S("detonationParticle"), I("detonationParticleZIndex"),
-                I("craterTicks"), LegacyBool("nocturnal")),
+                I("craterTicks"),
+                // r114: Board::ShakeBoard(3,-4) for 12 ticks + DoomFlash purple full-screen flash.
+                I("shakeTicks"), I("shakeX"), I("shakeY"), S("flashKind"),
+                LegacyBool("nocturnal")),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>
