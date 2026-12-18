@@ -768,8 +768,8 @@ public partial class R109SettingsFeaturesProbe : Node2D
     private async Task BattleBigSunAsync(LevelScene level, LevelRuntime runtime)
     {
         Check("bigsun: persisted option loaded ON (AutoCollect OFF)", MenuSettings.BigSun && !MenuSettings.AutoCollect);
-        Check("bigsun: 1-1 starting sun 150 doubles to 300 in the real Battle bank",
-            runtime.Sun == 300 && LevelRuntime.EffectiveSunValue(150) == 300, $"sun={runtime.Sun}");
+        Check("bigsun: 1-1 starting sun stays 150 in the real Battle bank (only produced sun doubles)",
+            runtime.Sun == 150, $"sun={runtime.Sun}");
         Check("bigsun: value rule 15->25 and every other positive value x2",
             LevelRuntime.EffectiveSunValue(15) == 25 && LevelRuntime.EffectiveSunValue(25) == 50 &&
             LevelRuntime.EffectiveSunValue(50) == 100 && LevelRuntime.EffectiveSunValue(123) == 246 && !MenuSettings.AutoCollect);
@@ -898,7 +898,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
             HotkeySummary());
         Check("persist: untouched slots stay default Key2..Key0",
             MenuSettings.GetHotkey(1) == Key.Key2 && MenuSettings.GetHotkey(9) == Key.Key0);
-        Check("persist: saved BigSun changes 1-1 starting sun to 300", runtime.Sun == 300, $"sun={runtime.Sun}");
+        Check("persist: saved BigSun keeps 1-1 starting sun at 150 (produced sun only)", runtime.Sun == 150, $"sun={runtime.Sun}");
         if (runtime.BattleCards.Count == 0)
         {
             var addBattleCard = typeof(LevelRuntime).GetMethod("AddBattleCard", F) ?? throw new Exception("AddBattleCard missing");

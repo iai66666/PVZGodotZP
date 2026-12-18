@@ -1,12 +1,12 @@
 namespace PVZGodotZP.Core;
 
 /// <summary>
-/// r109 "Big Sun" difficulty option (gameplay setting, default OFF).
-/// Every normal sun value is doubled. The single documented exception is the small sun
-/// produced by Sun-shroom: its normal value 15 becomes 25 instead of 30. The rule is
-/// intentionally value-driven (no plant, actor or level id participates), so any future
-/// producer that emits a 15-value small sun receives the same exception and any other
-/// value follows the generic x2 rule.
+/// r109/r110 "Big Sun" difficulty option (gameplay setting, default OFF).
+/// Only PRODUCED sun is doubled: sky/natural sun, plant-produced sun, Sun-shroom and whack
+/// sun bursts. Starting sun and seed costs are deliberately NOT changed. The single
+/// documented production exception is the small sun produced by Sun-shroom: its normal
+/// value 15 becomes 25 instead of 30. The rule is intentionally value-driven (no plant,
+/// actor or level id participates).
 /// </summary>
 public static class SunValueRules
 {

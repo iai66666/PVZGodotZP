@@ -21,8 +21,9 @@ public sealed partial class LevelRuntime
         _projectileParticles.Clear();
         ResetGraveRiseRuntime();
         ClearCraters();
-        // r109 Big Sun: the starting bank follows the same generic value rule as every sun.
-        _battleSun = EffectiveSunValue(Plan.StartingSun);
+        // Big Sun only doubles PRODUCED sun (r110 clarification); the starting bank and all
+        // seed costs stay exactly as the level defines them.
+        _battleSun = Plan.StartingSun;
         var index = 0;
         if (_chooserSelected.Count > 0)
         {

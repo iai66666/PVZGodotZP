@@ -1332,7 +1332,7 @@
       "group": "玩法模块",
       "name": "大阳光设置",
       "status": "implemented",
-      "summary": "更多设置 checkbox，默认关；开启后所有阳光数值×2，唯一例外阳光菇15→25。覆盖起始、选卡显示、天空、全部植物producer、whack burst等统一经 SunValueRules；持久化且不新增HUD。",
+      "summary": "更多设置 checkbox，默认关；开启后仅“生产”的阳光数值×2（天空、植物产出、阳光菇、whack sun burst），唯一例外阳光菇小太阳15→25。初始阳光和种子消耗均不变（r110澄清）；统一经 SunValueRules；持久化且不新增HUD。",
       "evidence": [
         "src/Core/SunValueRules.cs",
         "src/Level/LevelRuntime.SettingsR109.cs",

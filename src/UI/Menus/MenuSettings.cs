@@ -22,8 +22,9 @@ public static class MenuSettings
     /// Default OFF. Changing it is persisted here; a newly entered screen/level resolves the new
     /// mode (the main menu also rebuilds its assets when the More Settings page closes).</summary>
     public static bool HdTextures { get; set; }
-    /// <summary>r109: "Big Sun" difficulty option. Default OFF. Every normal sun value is
-    /// doubled except the small 15-value Sun-shroom sun, which becomes 25 (SunValueRules).</summary>
+    /// <summary>r109/r110: "Big Sun" difficulty option. Default OFF. Only PRODUCED sun values
+    /// are doubled except the small 15-value Sun-shroom sun, which becomes 25 (SunValueRules).
+    /// Starting sun and seed costs are never changed.</summary>
     public static bool BigSun { get; set; }
     /// <summary>r109: "Auto Collect" option. Default OFF. While ON, suns and money coins spawned
     /// in Battle immediately enter the original collected-flight state (same sound/animation).</summary>
