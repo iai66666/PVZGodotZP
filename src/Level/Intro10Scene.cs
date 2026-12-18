@@ -8,7 +8,9 @@ using PVZGodotZP.Actors;
 using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Startup;
+using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
 
@@ -99,6 +101,13 @@ public partial class Intro10Scene : Control, IActorSceneHost
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
+
+        // r102: centered 800x600 cutscene root + full-visible side stage (black by default).
+        MenuSettings.EnsureLoaded();
+        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
+        WidescreenLayout.AttachContentRoot(this);
+        WidescreenStage.Begin(this);
+        WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
 
         try
         {
@@ -533,14 +542,16 @@ public partial class Intro10Scene : Control, IActorSceneHost
         var image = GetViewport().GetTexture().GetImage();
         if (image != null)
         {
-            if (image.GetWidth() != ReferenceWidth || image.GetHeight() != ReferenceHeight)
+            // r102: capture the native window pixels when --window-size=WxH is explicit.
+            var explicitWindow = WidescreenLayout.WindowSizeArg.HasValue;
+            if (!explicitWindow && (image.GetWidth() != ReferenceWidth || image.GetHeight() != ReferenceHeight))
                 image.Resize(ReferenceWidth, ReferenceHeight, Image.Interpolation.Bilinear);
             var path = ToAbsolutePath(_screenshotPath);
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
             var error = image.SavePng(path);
-            GD.Print($"INTRO10 screenshot {path} result={error}");
+            GD.Print($"INTRO10 screenshot {path} result={error} raw={image.GetWidth()}x{image.GetHeight()} {WidescreenLayout.DescribeState()}");
         }
         if (!_keepOpen && !StartupFrameCapture.Enabled)
             GetTree().Quit();

@@ -4,7 +4,7 @@ using PVZGodotZP.Core;
 namespace PVZGodotZP.Actors;
 
 /// <summary>Per-actor, per-tick view of the scene contract.</summary>
-public sealed class ActorContext
+public readonly struct ActorContext
 {
     public ActorContext(ActorInstance actor, IActorHost host)
     {

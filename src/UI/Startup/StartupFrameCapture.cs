@@ -67,7 +67,13 @@ public static class StartupFrameCapture
         if (!_enabled || _prepared)
             return;
         _prepared = true;
-        DisplayServer.WindowSetSize(new Vector2I(800, 600));
+        // r102: native-resolution frames when --window-size=WxH is passed; otherwise the
+        // historical forced 800x600 capture window stays unchanged.
+        var explicitWindow = WidescreenLayout.WindowSizeArg;
+        if (explicitWindow.HasValue)
+            DisplayServer.WindowSetSize(explicitWindow.Value);
+        else
+            DisplayServer.WindowSetSize(new Vector2I(800, 600));
         _directory = ToAbsolutePath(_directory);
         Directory.CreateDirectory(_directory);
         _startMsec = Time.GetTicksMsec();
@@ -114,7 +120,7 @@ public static class StartupFrameCapture
         var image = owner.GetViewport().GetTexture().GetImage();
         if (image == null)
             return;
-        if (image.GetWidth() != 800 || image.GetHeight() != 600)
+        if (!WidescreenLayout.WindowSizeArg.HasValue && (image.GetWidth() != 800 || image.GetHeight() != 600))
             image.Resize(800, 600, Image.Interpolation.Bilinear);
         var name = $"frame_{_index:D4}.png";
         var path = Path.Combine(_directory, name);
@@ -130,6 +136,8 @@ public static class StartupFrameCapture
             ["timeSeconds"] = _elapsed,
             ["timeMs"] = Time.GetTicksMsec() - _startMsec,
             ["phase"] = _phase,
+            ["window"] = $"{DisplayServer.WindowGetSize().X}x{DisplayServer.WindowGetSize().Y}",
+            ["visibleLogical"] = $"{owner.GetViewport().GetVisibleRect().Size.X:0.##}x{owner.GetViewport().GetVisibleRect().Size.Y:0.##}",
         });
         _index++;
     }

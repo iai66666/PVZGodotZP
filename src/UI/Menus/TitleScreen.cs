@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
@@ -76,6 +77,11 @@ public partial class TitleScreen : Control
         StartupFrameCapture.Parse();
         StartupFrameCapture.PrepareWindow();
         StartupFrameCapture.Mark("boot");
+        // r102: centered 800x600 root in 16:9 expand (or 4:3 keep when off) + side stage.
+        MenuSettings.EnsureLoaded();
+        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
+        WidescreenLayout.AttachContentRoot(this);
+        WidescreenStage.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
 
@@ -204,10 +210,28 @@ public partial class TitleScreen : Control
         QueueRedraw();
     }
 
+    /// <summary>r102: BootLogo/Error stay full black; the title page extends its own 800x600 art into the side stage.</summary>
+    private void UpdateWidescreenBackdrop()
+    {
+        if (_phase == Phase.Title && _titleBackground != null)
+        {
+            WidescreenStage.SetBackdropSolid(new Color(0.08f, 0.16f, 0.24f), new Color(0.10f, 0.20f, 0.12f));
+            // The title art is a flat 800x600 illustration; a 1px edge smear reads as noisy
+            // horizontal stripes, so the side bands use a calm sky-to-lawn gradient instead.
+            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
+        }
+        else
+        {
+            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
+            WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
+        }
+    }
+
     public override void _Process(double delta)
     {
         if (_phase == Phase.Error)
             return;
+        UpdateWidescreenBackdrop();
         StartupFrameCapture.Tick(this, delta);
         _sceneElapsed += (float)delta;
         if (_autoClickSeconds > 0f && !_autoClicked && _loadingComplete && !_transitioning &&

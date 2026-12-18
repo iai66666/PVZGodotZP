@@ -6,6 +6,7 @@ using PVZGodotZP.Data;
 using PVZGodotZP.Presentation.Actors;
 using PVZGodotZP.Presentation.Combat;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Menus;
 using PVZGodotZP.UI.Startup;
 
@@ -88,6 +89,10 @@ public partial class LevelScene : Control
     private static readonly Rect2 OptionsSfxSliderRect = new(387, 194, 135, 40);
     private static readonly Rect2 OptionsAccelerationCheckRect = new(471, 226, 46, 45);
     private static readonly Rect2 OptionsFullscreenCheckRect = new(472, 257, 46, 45);
+    // r102: the 5th (16:9) row lives in the 33 px gap between the Full Screen row (ends 302)
+    // and RESTART LEVEL (starts 335). The 46x45 audit proposal collided with the restart
+    // button, so the in-game checkbox is drawn at 42x39 * 0.72 and hit-tested in this 46x32 rect.
+    private static readonly Rect2 OptionsWidescreenCheckRect = new(471, 303, 46, 32);
     private const float OptionsSliderWidth = 135f;
     private const float OptionsSliderKnobWidth = 22f;
 
@@ -372,6 +377,13 @@ public partial class LevelScene : Control
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
+
+        // r102: fixed 800x600 centered content root + root-canvas side stage (no scene reload).
+        MenuSettings.EnsureLoaded();
+        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
+        WidescreenLayout.AttachContentRoot(this);
+        WidescreenStage.Begin(this);
+        WidescreenStage.SetHudPainter(this, DrawWidescreenHud);
 
         _assets = new LevelAssets();
         // Options widgets read the same persisted settings as the menu screens.
@@ -2414,6 +2426,7 @@ public partial class LevelScene : Control
         UpdateHouseEntryZombie();
         UpdateZombiesWonCutscene();
         UpdateAwardScreenVisuals();
+        UpdateWidescreenStage();
         SyncDaveViews();
         _sodParticles.QueueRedraw();
 
@@ -2706,14 +2719,17 @@ public partial class LevelScene : Control
         var image = GetViewport().GetTexture().GetImage();
         if (image != null)
         {
-            if (image.GetWidth() != ReferenceWidth || image.GetHeight() != ReferenceHeight)
+            // r102: an explicit --window-size=WxH capture keeps the native window pixels
+            // (16:9 evidence must not be squashed back to 800x600). Old runs still resize.
+            var explicitWindow = WidescreenLayout.WindowSizeArg.HasValue;
+            if (!explicitWindow && (image.GetWidth() != ReferenceWidth || image.GetHeight() != ReferenceHeight))
                 image.Resize(ReferenceWidth, ReferenceHeight, Image.Interpolation.Bilinear);
             var path = ToAbsolutePath(_screenshotPath);
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
             var error = image.SavePng(path);
-            GD.Print($"LEVEL screenshot {path} result={error}");
+            GD.Print($"LEVEL screenshot {path} result={error} raw={image.GetWidth()}x{image.GetHeight()} {WidescreenLayout.DescribeState()}");
         }
         if (!_keepOpen && !StartupFrameCapture.Enabled)
             GetTree().Quit();
@@ -3955,6 +3971,12 @@ public partial class LevelScene : Control
             DrawCnGlyphText(canvas, labelFont, "音效", 303f, 198f, CnLabelColor);
             DrawCnGlyphText(canvas, labelFont, "3D 加速", 328f, 228f, CnLabelColor);
             DrawCnGlyphText(canvas, labelFont, "全屏", 364f, 260f, CnLabelColor);
+            if (labelFont != null)
+            {
+                const string wideLabel = "16:9 屏幕";
+                DrawCnGlyphText(canvas, labelFont, wideLabel,
+                    OptionsOrigin.X + 274f - CnNativeWidth(labelFont, wideLabel), 309f, CnLabelColor);
+            }
         }
         else
         {
@@ -3962,12 +3984,14 @@ public partial class LevelScene : Control
             DrawOptionsLabel(canvas, labelFont, "Sound FX", 186f, 167f, labelColor);
             DrawOptionsLabel(canvas, labelFont, "3D Acceleration", 274f, 197f, labelColor);
             DrawOptionsLabel(canvas, labelFont, "Full Screen", 274f, 229f, labelColor);
+            DrawOptionsLabel(canvas, labelFont, "16:9 Widescreen", 274f, 278f, labelColor);
         }
 
         DrawOptionSlider(canvas, OptionsMusicSliderRect, SliderSettingValue(0));
         DrawOptionSlider(canvas, OptionsSfxSliderRect, SliderSettingValue(1));
         DrawOptionCheckbox(canvas, OptionsAccelerationCheckRect, MenuSettings.Acceleration3D);
         DrawOptionCheckbox(canvas, OptionsFullscreenCheckRect, MenuSettings.FullScreen);
+        DrawWidescreenCheckbox(canvas);
 
         // In-level NewOptionsDialog: VIEW_ALMANAC hidden on 1-1 (CanShowAlmanac false);
         // mRestartButton @ local y284, mBackToMainButton @ y327, 209x46 stone buttons.
@@ -4019,6 +4043,17 @@ public partial class LevelScene : Control
         else
             canvas.DrawRect(new Rect2(rect.Position, new Vector2(42f, 39f)),
                 on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.2f, 0.25f));
+    }
+
+    /// <summary>r102: compact 0.72x checkbox for the 5th row; same native checkbox art.</summary>
+    private void DrawWidescreenCheckbox(CanvasItem canvas)
+    {
+        var image = _assets.Texture(MenuSettings.Widescreen16x9 ? "options_checkbox1.png" : "options_checkbox0.png");
+        var visual = new Rect2(OptionsWidescreenCheckRect.Position + new Vector2(3f, 1f), new Vector2(42f, 39f) * 0.72f);
+        if (image != null)
+            canvas.DrawTextureRect(image, visual, false);
+        else
+            canvas.DrawRect(visual, MenuSettings.Widescreen16x9 ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.2f, 0.25f));
     }
 
     /// <summary>
@@ -4487,6 +4522,18 @@ public partial class LevelScene : Control
         _pauseLayer.QueueRedraw();
     }
 
+    /// <summary>r102: fifth Options row. Applies immediately (aspect + window grow) and persists.</summary>
+    private void ToggleWidescreen()
+    {
+        MenuSettings.Widescreen16x9 = !MenuSettings.Widescreen16x9;
+        PersistMenuSettings();
+        _audio.PlaySfx("buttonclick.ogg", -6f);
+        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9, resizeWindow: true);
+        GD.Print($"LEVEL options widescreen16x9 toggled: {MenuSettings.Widescreen16x9} {WidescreenLayout.DescribeState()}");
+        _pauseLayer.QueueRedraw();
+        _pauseTextLayer.QueueRedraw();
+    }
+
     private void ApplyFullscreenSetting(bool enabled)
     {
         // Never disturb the window while a 30/60 fps capture is running; the value is still
@@ -4588,6 +4635,11 @@ public partial class LevelScene : Control
         if (OptionsFullscreenCheckRect.HasPoint(position))
         {
             ToggleFullscreen();
+            return;
+        }
+        if (OptionsWidescreenCheckRect.HasPoint(position))
+        {
+            ToggleWidescreen();
             return;
         }
     }

@@ -107,7 +107,7 @@
 
 ## 3. 功能与范围（登记表：`src/Data/GameData/capabilities.json`）
 
-登记表当前共 18 项：implemented × 14、partial × 1、pending × 1、outOfScope × 2。
+登记表当前共 19 项：implemented × 15、partial × 1、pending × 1、outOfScope × 2。
 
 ### 关卡流程
 
@@ -132,6 +132,7 @@
 | **图鉴（数据、规则、入口/浮层）**<br>`almanac` | `implemented` | almanac.json 目录、AlmanacCatalog/AlmanacRules 的解锁/展示规则、AlmanacOverlay 与主菜单入口都有实现，Core 测试覆盖目录与显示数据；不宣称逐像素全量原版验收已完成。 | 源码/数据：[`src/Data/AlmanacCatalog.cs`](../src/Data/AlmanacCatalog.cs)<br>[`src/Core/AlmanacRules.cs`](../src/Core/AlmanacRules.cs)<br>[`src/UI/Menus/AlmanacOverlay.cs`](../src/UI/Menus/AlmanacOverlay.cs)<br>[`src/UI/Menus/SelectorMenuScreen.Almanac.cs`](../src/UI/Menus/SelectorMenuScreen.Almanac.cs)<br>[`src/Data/GameData/almanac.json`](../src/Data/GameData/almanac.json)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/AlmanacR67Tests.cs`](../tests/PVZGodotZP.Core.Tests/AlmanacR67Tests.cs)<br>[`tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs`](../tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs) |
 | **商店（数据、规则、入口/浮层）**<br>`store` | `implemented` | store.json 目录/页面、StoreRules/StoreCatalog 的价格/解锁/库存规则、StoreScreenOverlay 与主菜单入口都有实现，Core 测试覆盖目录、门槛与购买状态；不宣称逐像素全量原版验收已完成。 | 源码/数据：[`src/Data/StoreCatalog.cs`](../src/Data/StoreCatalog.cs)<br>[`src/Core/StoreRules.cs`](../src/Core/StoreRules.cs)<br>[`src/UI/Menus/StoreScreenOverlay.cs`](../src/UI/Menus/StoreScreenOverlay.cs)<br>[`src/UI/Menus/SelectorMenuScreen.Store.cs`](../src/UI/Menus/SelectorMenuScreen.Store.cs)<br>[`src/Data/GameData/store.json`](../src/Data/GameData/store.json)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/StoreRulesR67Tests.cs`](../tests/PVZGodotZP.Core.Tests/StoreRulesR67Tests.cs) |
 | **CN V2 中文内容与排版**<br>`cn_v2` | `implemented` | 中文图鉴描述、CN V2 字体（cn12/cn36 等）及排版/换行规则（图鉴、选卡 tooltip 等）按来源接入并有数据驱动测试；默认中文可切英文。不是全部 UI 的逐像素验收。 | 源码/数据：[`src/UI/Menus/AlmanacStrings.cs`](../src/UI/Menus/AlmanacStrings.cs)<br>[`src/Level/CnV2FontText.cs`](../src/Level/CnV2FontText.cs)<br>[`src/Core/SeedChooserLayout.cs`](../src/Core/SeedChooserLayout.cs)<br>[`src/Dev/R67AlmanacProbe.cs`](../src/Dev/R67AlmanacProbe.cs)<br>测试/探针：[`tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs`](../tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs)<br>[`tests/PVZGodotZP.Core.Tests/SeedChooserLayoutTests.cs`](../tests/PVZGodotZP.Core.Tests/SeedChooserLayoutTests.cs) |
+| **16:9 宽屏模式**<br>`widescreen_16_9` | `implemented` | 选项新增16:9开关（默认关）：主菜单与暂停Options都可切换并持久化（video/widescreen16x9）；3D Acceleration因实际控制Award光效故保留。关=4:3 keep居中留黑；开=Expand，800x600内容居中，侧背景+侧HUD贴合两侧，窗口化自动扩为16:9。已真窗验证Title/Selector/Options/Intro/Level/暂停等，其它弹层按同内容根机制但未逐一截图。 | 源码/数据：[`project.godot`](../project.godot)<br>[`src/UI/WidescreenLayout.cs`](../src/UI/WidescreenLayout.cs)<br>[`src/UI/WidescreenStage.cs`](../src/UI/WidescreenStage.cs)<br>[`src/Level/LevelScene.Widescreen.cs`](../src/Level/LevelScene.Widescreen.cs)<br>[`src/UI/Menus/MenuSettings.cs`](../src/UI/Menus/MenuSettings.cs)<br>[`src/UI/Menus/OptionsOverlay.cs`](../src/UI/Menus/OptionsOverlay.cs)<br>测试/探针：[`src/Dev/R102WidescreenProbe.cs`](../src/Dev/R102WidescreenProbe.cs) |
 
 ### 范围与边界
 

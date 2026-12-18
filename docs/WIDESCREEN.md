@@ -1,5 +1,7 @@
 # 宽屏与多比例布局
 
+> r102 现状（2026-12-18）：16:9开关已在主菜单/暂停 Options 实现（默认关=4:3 keep留黑，开=Expand 内容800×600居中+侧背景/侧HUD），3D Acceleration 保留（控制Award光效）。当前行为以 `docs/CURRENT_CAPABILITIES.md`、`work/r102-widescreen/REPORT.md` 与 `project.godot` 为准；下方是早期 Godot spike 方案，不是当前完整规格。
+
 基准：逻辑画布固定 **800×600**，战斗棋盘 9 列×5 行、草坪格数与坐标不变；宽屏只扩展两侧背景与 HUD。
 
 ## 方案（已由 Godot spike 实测）

@@ -285,6 +285,7 @@ public partial class StartupIntroOverlay : Control
         {
             _done = true;
             Visible = false;
+            ClearWidescreenStageMasks();
             GD.Print($"STARTUP 1-0 handoff -> LevelScene elapsed={_elapsed:F2}s (street preview owned by LevelScene)");
             Completed?.Invoke();
             return;
@@ -294,9 +295,65 @@ public partial class StartupIntroOverlay : Control
         if (_elapsed >= HouseEnd)
         {
             _done = true;
+            ClearWidescreenStageMasks();
             GD.Print($"STARTUP intro complete elapsed={_elapsed:F2}s");
             Completed?.Invoke();
         }
+    }
+
+    /// <summary>r102: the content root is only 800x600; drop the side-band masks when the overlay ends.</summary>
+    private static void ClearWidescreenStageMasks()
+    {
+        WidescreenStage.SetMask(WidescreenStage.MaskIntroFlash, Colors.Transparent);
+        WidescreenStage.SetMask(WidescreenStage.MaskIntroFade, Colors.Transparent);
+        WidescreenStage.SetBandMask(Colors.Transparent, 300f, 150f);
+    }
+
+    /// <summary>
+    /// r102: keep the root-canvas WidescreenStage in sync with this overlay's timeline:
+    ///  - presents/logo/closed phases: full black side bands (same as the 800x600 content),
+    ///  - pool board phase: continue the real background3 1400x600 art around the centered
+    ///    800x600 window at the same pan (originX = BackgroundOffsetX + pan),
+    ///  - street phase: continue background1unsodded at CameraX(t),
+    ///  - logo darken strip + white flash + black fade are mirrored full-width.
+    /// </summary>
+    private void UpdateWidescreenStage(float t)
+    {
+        if (_cutscene == null)
+            return;
+        var fadeEnd = _cutscene.FadeOutEndMs / 1000f;
+        var boardStart = _cutscene.LogoScaleEndMs / 1000f;
+        if (t >= boardStart && t < fadeEnd)
+        {
+            if (_boardBackground != null && _board != null)
+            {
+                var pan = PanX(t);
+                WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
+                WidescreenStage.SetBackdropTexture(_boardBackground, _board.BackgroundOffsetX + pan, 0f);
+            }
+            else
+            {
+                WidescreenStage.SetBackdropTexture(null, 0f, 0f);
+                WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
+            }
+        }
+        else if (t >= HouseStart)
+        {
+            WidescreenStage.SetBackdropSolid(new Color(0.06f, 0.10f, 0.16f), new Color(0.10f, 0.20f, 0.10f));
+            WidescreenStage.SetBackdropTexture(_streetBackground, CameraX(t), 0f);
+        }
+        else
+        {
+            WidescreenStage.SetBackdropTexture(null, 0f, 0f);
+            WidescreenStage.SetBackdropSolid(Colors.Black, Colors.Black);
+        }
+        WidescreenStage.SetMask(WidescreenStage.MaskIntroFlash,
+            _flash != null && _flash.Visible ? _flash.Color : Colors.Transparent);
+        WidescreenStage.SetMask(WidescreenStage.MaskIntroFade,
+            _fade != null && _fade.Visible ? _fade.Color : Colors.Transparent);
+        var bandHeight = _cutscene.LogoDarkenHeight;
+        WidescreenStage.SetBandMask(_logoDarken != null && _logoDarken.Visible ? _logoDarken.Color : Colors.Transparent,
+            300f, bandHeight);
     }
 
     private void UpdateIntroActors()
@@ -414,6 +471,7 @@ public partial class StartupIntroOverlay : Control
             if (t >= SodEnd)
                 _sodRoll.Visible = false;
         }
+        UpdateWidescreenStage(t);
     }
 
     private float PanX(float t)

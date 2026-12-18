@@ -214,13 +214,16 @@ public static class ActorSimulation
         // Source order: mPhaseCounter/UpdateZombieDancer/Newspaper/Backup run before the
         // walking update in the same 100 Hz tick. Pre-tick components own those transitions
         // so the shared walker reads this tick's WalkBlocked / Speed / WalkOverride.
-        foreach (var component in actor.Components)
+        // r102: index loops over the IReadOnlyList<IActorComponent> surface (a foreach over
+        // the interface would box List<T>.Enumerator once per loop per actor per tick).
+        var components = actor.Components;
+        for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
         {
-            if (component is IPreTickActorComponent preTick)
+            if (components[componentIndex] is IPreTickActorComponent preTick)
                 preTick.PreTick(actor, context);
         }
-        foreach (var component in actor.Components)
-            component.Tick(actor, context);
+        for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
+            components[componentIndex].Tick(actor, context);
 
         // Plant::Animate (after UpdateAbilities -> component ticks): AnimateNuts' eaten
         // slowdown and its shared-RNG resume roll (GOTY Plant.cpp:3143-3154 / 0x464480),

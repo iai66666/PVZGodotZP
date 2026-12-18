@@ -114,12 +114,10 @@ public sealed partial class LevelRuntime
     {
         if (Bridge is not IActorCombatBridge combat)
             return;
-        foreach (var snapshot in combat.SnapshotActors())
+        if (combat.TryGetLastAliveZombie(out var x, out var y))
         {
-            if (!snapshot.IsZombie || !snapshot.IsAlive)
-                continue;
-            _lastZombieX = snapshot.X;
-            _lastZombieY = snapshot.Y;
+            _lastZombieX = x;
+            _lastZombieY = y;
         }
     }
 

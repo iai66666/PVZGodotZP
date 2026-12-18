@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
@@ -189,6 +190,11 @@ public partial class SelectorMenuScreen : Control
         StartupFrameCapture.Parse();
         StartupFrameCapture.PrepareWindow();
         StartupFrameCapture.Mark("open");
+        // r102: centered 800x600 content root + widescreen side stage (no scene reload).
+        MenuSettings.EnsureLoaded();
+        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
+        WidescreenLayout.AttachContentRoot(this);
+        WidescreenStage.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
         _readyMsec = Time.GetTicksMsec();
@@ -251,6 +257,10 @@ public partial class SelectorMenuScreen : Control
         PlaySound(_rollIn);
 
         BuildSky();
+        // r102: menu art is a native 800x600 scene; the side band extends the static
+        // background's edge columns (same palette) and falls back to a sky/lawn gradient.
+        WidescreenStage.SetBackdropSolid(new Color(0.10f, 0.36f, 0.68f), new Color(0.07f, 0.21f, 0.08f));
+        WidescreenStage.SetBackdropTexture(null, 0f, 0f);
         BuildClouds();
         BuildMenuReanim();
         // GameSelector::DrawOverlay draws the level plate whenever the Adventure

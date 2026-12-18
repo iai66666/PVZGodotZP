@@ -69,8 +69,17 @@ public static class MenuCapture
     {
         if (!Requested)
             return;
-        DisplayServer.WindowSetSize(new Vector2I(800, 600));
-        GD.Print($"MENU capture requested: {MenuAssets.ToAbsolutePath(ScreenshotPath ?? "<default>")}");
+        // r102: --window-size=WxH captures the native window pixels (16:9 evidence);
+        // without it the historical 800x600 capture size is preserved bit-for-bit.
+        var explicitWindow = WidescreenLayout.WindowSizeArg;
+        if (explicitWindow.HasValue)
+        {
+            DisplayServer.WindowSetSize(explicitWindow.Value);
+            GD.Print($"MENU capture window-size={explicitWindow.Value.X}x{explicitWindow.Value.Y}");
+        }
+        else
+            DisplayServer.WindowSetSize(new Vector2I(800, 600));
+        GD.Print($"MENU capture requested: {MenuAssets.ToAbsolutePath(ScreenshotPath ?? "<default>")} explicit={explicitWindow.HasValue}");
     }
 
     public static void Schedule(Node owner)
@@ -98,8 +107,10 @@ public static class MenuCapture
                 return;
             }
             GD.Print($"MENU SCREENSHOT raw={image.GetWidth()}x{image.GetHeight()} " +
-                     $"window={DisplayServer.WindowGetSize()} viewport={owner.GetViewport().GetVisibleRect().Size}");
-            if (image.GetWidth() != 800 || image.GetHeight() != 600)
+                     $"window={DisplayServer.WindowGetSize()} viewport={owner.GetViewport().GetVisibleRect().Size} " +
+                     WidescreenLayout.DescribeState());
+            var explicitWindow = WidescreenLayout.WindowSizeArg.HasValue;
+            if (!explicitWindow && (image.GetWidth() != 800 || image.GetHeight() != 600))
                 image.Resize(800, 600, Image.Interpolation.Bilinear);
             var path = MenuAssets.ToAbsolutePath(ScreenshotPath ?? "res://docs/evidence/menu_ui.png");
             var directory = Path.GetDirectoryName(path);

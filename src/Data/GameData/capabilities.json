@@ -236,6 +236,24 @@
       ]
     },
     {
+      "id": "widescreen_16_9",
+      "group": "玩法模块",
+      "name": "16:9 宽屏模式",
+      "status": "implemented",
+      "summary": "选项新增16:9开关（默认关）：主菜单与暂停Options都可切换并持久化（video/widescreen16x9）；3D Acceleration因实际控制Award光效故保留。关=4:3 keep居中留黑；开=Expand，800x600内容居中，侧背景+侧HUD贴合两侧，窗口化自动扩为16:9。已真窗验证Title/Selector/Options/Intro/Level/暂停等，其它弹层按同内容根机制但未逐一截图。",
+      "evidence": [
+        "project.godot",
+        "src/UI/WidescreenLayout.cs",
+        "src/UI/WidescreenStage.cs",
+        "src/Level/LevelScene.Widescreen.cs",
+        "src/UI/Menus/MenuSettings.cs",
+        "src/UI/Menus/OptionsOverlay.cs"
+      ],
+      "tests": [
+        "src/Dev/R102WidescreenProbe.cs"
+      ]
+    },
+    {
       "id": "roof_pool_fog_content",
       "group": "范围与边界",
       "name": "泳池 / 浓雾 / 屋顶与最终关",

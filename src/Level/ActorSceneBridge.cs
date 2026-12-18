@@ -27,6 +27,21 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     private GroundShadowLayer? _groundShadows;
     private readonly List<GroundShadowItem> _groundShadowItems = new();
     private int _activeCount;
+    // r102: snapshot / zombie-list caches. A cached list is never mutated after it has been
+    // handed out: when the live state changes (or membership changes) a NEW list is built so
+    // references held by earlier callers keep their original snapshot contents.
+    private List<ActorSnapshot>? _snapshotCache;
+    private List<ActorInstance>? _zombieInstancesCache;
+    private List<ActorInstance>? _plantInstancesCache;
+    // r102: direct children of the entity layer that are advanced by SyncTickDrivenLimbParticles.
+    // Rebuilt whenever a child enters or leaves the layer (ChildEnteredTree/ChildExitingTree).
+    private List<Node>? _tickDrivenChildren;
+    private Node2D? _tickDrivenChildrenLayer;
+    // r102: true when at least one live zombie is mind-controlled. Recomputed at the start of
+    // every bridge Tick (and set by the MindControlled actor event) so the very common
+    // "no charmed zombie on the board" case can skip the per-zombie opposite-state scan in
+    // TryGetZombieFoodTarget without changing its result.
+    private bool _anyMindControlledZombie;
 
     public ActorSceneBridge(LevelAssets assets)
     {
@@ -50,8 +65,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void Initialize(Node2D entityLayer, IActorSceneHost host)
     {
+        HookTickDrivenChildren(entityLayer);
         _entityLayer = entityLayer;
         _host = host;
+        _snapshotCache = null;
+        _anyMindControlledZombie = false;
+        InvalidateActorLists();
         InstallGroundShadows();
     }
 
@@ -193,6 +212,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 actor.ZIndex = 5 + Math.Max(0, request.Row) * 10;
             }
             _actors[actor.Handle] = actor;
+            InvalidateActorLists();
             // r44: wave requests carry RollInitializeSpawnX and therefore do not know their
             // X until ActorSimulation.Spawn has drawn it in the original RNG order. Record
             // the actually spawned state (rolled X/Y for waves, resolved jitter for previews /
@@ -228,6 +248,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     {
         if (!_actors.Remove(handle.Id, out var actor))
             return;
+        InvalidateActorLists();
         if (GodotObject.IsInstanceValid(actor))
         {
             actor.PrepareForRemoval();
@@ -240,6 +261,15 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public void Tick(int tick)
     {
         _ = tick;
+        _anyMindControlledZombie = false;
+        foreach (var candidate in _actors.Values)
+        {
+            if (GodotObject.IsInstanceValid(candidate) && candidate.State.IsZombie && candidate.State.MindControlled)
+            {
+                _anyMindControlledZombie = true;
+                break;
+            }
+        }
         List<long>? finished = null;
         foreach (var (handle, actor) in _actors)
         {
@@ -271,6 +301,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             }
             _pendingSummons.Clear();
             _activeCount = _actors.Count;
+            InvalidateActorLists();
         }
         if (finished != null)
         {
@@ -286,6 +317,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 _dyingTicks.Remove(handle);
             }
             _activeCount = _actors.Count;
+            InvalidateActorLists();
         }
         // r10: mower DropHead/DropArm particles live in the app particle system, not on
         // the actor, and update once per 100 Hz board tick. Advance tick-driven limb
@@ -295,12 +327,58 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         SyncTickDrivenLimbParticles(tick);
     }
 
+    private void HookTickDrivenChildren(Node2D? layer)
+    {
+        if (_tickDrivenChildrenLayer is not null)
+        {
+            if (GodotObject.IsInstanceValid(_tickDrivenChildrenLayer))
+            {
+                _tickDrivenChildrenLayer.ChildEnteredTree -= OnTickDrivenChildrenChanged;
+                _tickDrivenChildrenLayer.ChildExitingTree -= OnTickDrivenChildrenChanged;
+            }
+            _tickDrivenChildrenLayer = null;
+        }
+        _tickDrivenChildren = null;
+        _tickDrivenChildrenLayer = layer;
+        if (layer is not null)
+        {
+            layer.ChildEnteredTree += OnTickDrivenChildrenChanged;
+            layer.ChildExitingTree += OnTickDrivenChildrenChanged;
+        }
+    }
+
+    private void OnTickDrivenChildrenChanged(Node node) => _tickDrivenChildren = null;
+
+    // r102: the zombie/plant membership lists depend only on _actors / _pendingSummons
+    // membership (IsZombie/IsPlant/IsPreview are fixed for an actor's lifetime), so every
+    // membership mutation drops both cached lists. A dropped list is never mutated again.
+    private void InvalidateActorLists()
+    {
+        _zombieInstancesCache = null;
+        _plantInstancesCache = null;
+    }
+
     private void SyncTickDrivenLimbParticles(int tick)
     {
         if (_entityLayer is null)
             return;
-        foreach (var child in _entityLayer.GetChildren())
+        // r102: GetChildren() builds a fresh managed array every tick. Cache the direct
+        // children that this loop can act on and rebuild the cache only when the entity
+        // layer's child set changes (signals above). Iteration order is the layer's order.
+        var children = _tickDrivenChildren;
+        if (children is null)
         {
+            children = new List<Node>(_entityLayer.GetChildCount());
+            foreach (var child in _entityLayer.GetChildren())
+            {
+                if (child is LimbParticleNode or ParticleEffectNode or AshCorpseNode)
+                    children.Add(child);
+            }
+            _tickDrivenChildren = children;
+        }
+        for (var i = 0; i < children.Count; i++)
+        {
+            var child = children[i];
             if (child is LimbParticleNode { ManualStep: false } particle && GodotObject.IsInstanceValid(particle))
                 particle.SyncToHostTick(tick);
             else if (child is ParticleEffectNode effect && GodotObject.IsInstanceValid(effect))
@@ -322,6 +400,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         _dyingTicks.Clear();
         _requests.Clear();
         _activeCount = 0;
+        _snapshotCache = null;
+        _anyMindControlledZombie = false;
+        InvalidateActorLists();
+        HookTickDrivenChildren(null);
         _entityLayer = null;
         _host = null;
         _groundShadows = null;
@@ -371,19 +453,74 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     /// <summary>r54 ice-shroom IceZombies: all on-board zombies in board (spawn) order, including
     /// pending summoned backup dancers that were appended to the original mZombies list.</summary>
-    public IReadOnlyList<ActorInstance> ZombieInstances
+    public IReadOnlyList<ActorInstance> ZombieInstances => EnsureZombieInstances();
+
+    private List<ActorInstance> EnsureZombieInstances()
     {
-        get
+        // r102: rebuild only after a membership change (all _actors/_pendingSummons
+        // mutations invalidate the cached lists). The cached list is never modified afterwards,
+        // so a reference retained across a membership change still sees its old snapshot.
+        var cached = _zombieInstancesCache;
+        if (cached != null)
+            return cached;
+        var list = new List<ActorInstance>(_actors.Count + _pendingSummons.Count);
+        foreach (var actor in _actors.Values)
+            if (GodotObject.IsInstanceValid(actor) && actor.State.IsZombie && !actor.State.IsPreview)
+                list.Add(actor.State);
+        foreach (var pending in _pendingSummons)
+            if (GodotObject.IsInstanceValid(pending) && pending.State.IsZombie && !pending.State.IsPreview)
+                list.Add(pending.State);
+        _zombieInstancesCache = list;
+        return list;
+    }
+
+    /// <summary>r102: plant member list in _actors insertion order (same order TryGetPlantTarget
+    /// saw when it scanned every actor). Rebuilt only when membership changes.</summary>
+    private List<ActorInstance> EnsurePlantInstances()
+    {
+        var cached = _plantInstancesCache;
+        if (cached != null)
+            return cached;
+        var list = new List<ActorInstance>(_actors.Count);
+        foreach (var actor in _actors.Values)
+            if (GodotObject.IsInstanceValid(actor) && actor.State.IsPlant)
+                list.Add(actor.State);
+        _plantInstancesCache = list;
+        return list;
+    }
+
+    /// <summary>
+    /// r102 IActorHost override: same rules and board order as
+    /// ZombieMeleeRules.TryFindFoodTarget(actor, ZombieInstances, out target), reading the
+    /// cached zombie list directly (no IReadOnlyList interface dispatch per candidate and
+    /// no re-checks for facts that list membership already guarantees: non-null, valid,
+    /// IsZombie, !IsPreview).
+    /// </summary>
+    public bool TryGetZombieFoodTarget(ActorInstance actor, out ActorTarget target)
+    {
+        target = default;
+        if (actor is null || !actor.IsZombie)
+            return false;
+        // Opposite mind-control state is required for a rival food target. With no charmed
+        // zombie on the board (the common case) no actor can have an opposite-state rival.
+        if (!_anyMindControlledZombie)
+            return false;
+        var zombies = EnsureZombieInstances();
+        for (var i = 0; i < zombies.Count; i++)
         {
-            var list = new List<ActorInstance>();
-            foreach (var actor in _actors.Values)
-                if (GodotObject.IsInstanceValid(actor) && actor.State.IsZombie && !actor.State.IsPreview)
-                    list.Add(actor.State);
-            foreach (var pending in _pendingSummons)
-                if (GodotObject.IsInstanceValid(pending) && pending.State.IsZombie && !pending.State.IsPreview)
-                    list.Add(pending.State);
-            return list;
+            var other = zombies[i];
+            if (ReferenceEquals(other, actor) || !other.IsAlive || other.IsPreview)
+                continue;
+            if (other.Row != actor.Row || other.MindControlled == actor.MindControlled)
+                continue;
+            var overlap = ZombieMeleeRules.HorizontalOverlap(actor, other);
+            if (overlap < 20f && !(overlap >= 0f && other.Phase == ActorPhase.Attacking))
+                continue;
+            target = new ActorTarget(other.Handle, other.ActorId, other.X, other.Y, other.Row, other.Health,
+                other.Definition, other.CanBeEaten, other.Sleeping);
+            return true;
         }
+        return false;
     }
 
     /// <summary>
@@ -415,6 +552,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             actor.Position = new Vector2(x, y);
             actor.SyncVisualFrame();
             _pendingSummons.Add(actor);
+            InvalidateActorLists();
             _requests.Add(new ActorSpawnRequest(actorId, x, y, row, true, false, string.Empty,
                 Array.Empty<string>(), false, false, null));
             GD.Print($"LEVEL actor summoned id={id} handle={actor.Handle} leader={leader.Handle} " +
@@ -697,11 +835,15 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     {
         target = default;
         ActorInstance? best = null;
-        foreach (var other in _actors.Values)
+        // r102: scan the cached live plant member list (same _actors insertion order) instead
+        // of every actor; non-plants can never pass the IsPlant filter below.
+        var plantCandidates = EnsurePlantInstances();
+        for (var plantIndex = 0; plantIndex < plantCandidates.Count; plantIndex++)
         {
-            if (!GodotObject.IsInstanceValid(other) || !other.State.IsPlant || !other.State.IsAlive)
+            var other = plantCandidates[plantIndex];
+            if (!other.IsAlive)
                 continue;
-            if (other.State.Row != actor.Row)
+            if (other.Row != actor.Row)
                 continue;
             // r60: original Zombie::FindPlantTarget (local EN 0x52e780..0x52e838):
             // GetZombieAttackRect 0x532140 vs Plant::GetPlantRect 0x467ef0 with
@@ -710,10 +852,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // no zombie-side extraRange. Data attack rects: ordinary 20..70 (d in [-30,+40]),
             // Football default 50..70 (d in [0,+40]), PRE_VAULT pole-vaulter -29..41
             // (d in [-79,+11] / zX <= pX+79 while approaching from the right).
-            if (!ZombieAttackRules.OverlapsPlantForTarget(actor, other.State.X))
+            if (!ZombieAttackRules.OverlapsPlantForTarget(actor, other.X))
                 continue;
-            if (best == null || other.State.X > best.X)
-                best = other.State;
+            if (best == null || other.X > best.X)
+                best = other;
         }
         if (best == null)
             return false;
@@ -829,6 +971,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public void ReportActorEvent(in ActorEvent evt)
     {
+        if (evt.Type == ActorEventType.MindControlled)
+            _anyMindControlledZombie = true;
         if (_actors.TryGetValue(evt.ActorHandle, out var actor) && GodotObject.IsInstanceValid(actor))
             actor.OnActorEvent(evt);
         _host?.Report(new ActorSceneEvent(evt.Type.ToString(), (int)evt.ActorHandle, evt.A, evt.ActorId.ToString()));
@@ -921,21 +1065,72 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     public IReadOnlyList<ActorSnapshot> SnapshotActors()
     {
+        // r102: a snapshot is a read-only copy of live actor state at this call. Reuse the
+        // previous list only when comparing every actor, in iteration order, shows that all
+        // snapshot fields are still identical. Any change - including a state mutation made
+        // directly through an ActorInstance reference, without going through this bridge -
+        // makes the comparison fail and builds a NEW list; lists handed out earlier are
+        // therefore never modified and remain valid snapshots for their holders.
+        if (_snapshotCache is { } cached && SnapshotMatchesCache(cached))
+            return cached;
         var list = new List<ActorSnapshot>(_actors.Count);
         foreach (var actor in _actors.Values)
         {
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
-            var state = actor.State;
-            var body = ZombieBodySpan.From(state.Definition);
-            list.Add(new ActorSnapshot((int)state.Handle, state.ActorId.ToString(), state.IsZombie, state.IsPlant,
-                state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
-                state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
-                state.ShieldHealth, state.ShieldMaxHealth,
-                state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
-                state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width));
+            list.Add(MakeActorSnapshot(actor.State));
         }
+        _snapshotCache = list;
         return list;
+    }
+
+    private static ActorSnapshot MakeActorSnapshot(ActorInstance state)
+    {
+        var body = ZombieBodySpan.From(state.Definition);
+        return new ActorSnapshot((int)state.Handle, state.ActorId.Value, state.IsZombie, state.IsPlant,
+            state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
+            state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
+            state.ShieldHealth, state.ShieldMaxHealth,
+            state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
+            state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width);
+    }
+
+    private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
+    {
+        var index = 0;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            if (index >= cached.Count)
+                return false;
+            if (!MatchesCached(cached[index], actor.State))
+                return false;
+            index++;
+        }
+        return index == cached.Count;
+    }
+
+    // r102: field-by-field comparison of a cached ActorSnapshot with the live ActorInstance.
+    // Same equality as the record struct's generated Equals (float.Equals semantics) but
+    // without its per-field EqualityComparer calls or constructing a throw-away snapshot.
+    private static bool MatchesCached(ActorSnapshot s, ActorInstance state)
+    {
+        if (s.Handle != (int)state.Handle ||
+            !string.Equals(s.ActorId, state.ActorId.Value, StringComparison.Ordinal) ||
+            s.IsZombie != state.IsZombie || s.IsPlant != state.IsPlant ||
+            !s.X.Equals(state.X) || !s.Y.Equals(state.Y) || s.Row != state.Row || s.Health != state.Health ||
+            s.IsAlive != state.IsAlive || s.HeadDropped != state.HeadDropped ||
+            s.MowerSquashStarted != state.MowerSquashStarted ||
+            s.HelmetHealth != state.HelmetHealth || s.HelmetMaxHealth != state.HelmetMaxHealth ||
+            s.ShieldHealth != state.ShieldHealth || s.ShieldMaxHealth != state.ShieldMaxHealth ||
+            s.HelmetType != state.ActiveHelmetType || s.ShieldType != state.ActiveShieldType ||
+            s.ExcludeFromWaveHealth != state.Definition.ExcludeFromWaveHealth ||
+            s.MindControlled != state.MindControlled || s.IceTrapTicks != state.IceTrapTicks ||
+            s.Phase != state.Phase)
+            return false;
+        var body = ZombieBodySpan.From(state.Definition);
+        return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
     }
 
     public bool ApplyDamageToActor(int handle, int damage, DamageKind kind)
@@ -1015,6 +1210,41 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     // r39 SnowPea: original Projectile::DoImpact → Zombie::ApplyChill (ChilledTicks=1000, speed
     // x0.4 for SNOW_PEA). LevelRuntime calls this after the damage of a projectile whose
     // definition declares ChillTicks > 0. No effect on missing/dead/non-zombie handles.
+    /// <summary>r102: direct live-state count (same filter/order as SnapshotActors() + count).</summary>
+    public int CountAliveZombies(bool enemyOnly = false)
+    {
+        var count = 0;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (state.IsZombie && state.IsAlive && (!enemyOnly || !state.MindControlled))
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>r102: direct live-state last-alive-zombie scan (same order as SnapshotActors()).</summary>
+    public bool TryGetLastAliveZombie(out float x, out float y)
+    {
+        x = 0f;
+        y = 0f;
+        var found = false;
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsZombie || !state.IsAlive)
+                continue;
+            x = state.X;
+            y = state.Y;
+            found = true;
+        }
+        return found;
+    }
+
     public bool ApplyChillToActor(int handle, int ticks, float speedFactor)
     {
         if (ticks <= 0 || !_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))

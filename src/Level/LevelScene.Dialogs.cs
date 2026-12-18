@@ -103,6 +103,7 @@ public partial class LevelScene
         var optionsLocal = pointer - _pauseOptionsDrag.Offset;
         if (OptionsMusicSliderRect.HasPoint(optionsLocal) || OptionsSfxSliderRect.HasPoint(optionsLocal) ||
             OptionsAccelerationCheckRect.HasPoint(optionsLocal) || OptionsFullscreenCheckRect.HasPoint(optionsLocal) ||
+            OptionsWidescreenCheckRect.HasPoint(optionsLocal) ||
             PauseRestartRect.HasPoint(optionsLocal) || PauseMainMenuRect.HasPoint(optionsLocal) ||
             PauseBackToGameRect.HasPoint(optionsLocal))
             return false;

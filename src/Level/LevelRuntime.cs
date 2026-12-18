@@ -583,13 +583,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (Bridge is not IActorCombatBridge combat)
                 return 0;
-            var count = 0;
-            foreach (var snapshot in combat.SnapshotActors())
-            {
-                if (snapshot.IsZombie && snapshot.IsAlive)
-                    count++;
-            }
-            return count;
+            return combat.CountAliveZombies();
         }
     }
 
@@ -601,13 +595,7 @@ public sealed partial class LevelRuntime : IActorSceneHost
         {
             if (Bridge is not IActorCombatBridge combat)
                 return 0;
-            var count = 0;
-            foreach (var snapshot in combat.SnapshotActors())
-            {
-                if (snapshot.IsZombie && snapshot.IsAlive && !snapshot.MindControlled)
-                    count++;
-            }
-            return count;
+            return combat.CountAliveZombies(enemyOnly: true);
         }
     }
 

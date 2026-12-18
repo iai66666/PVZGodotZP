@@ -202,6 +202,43 @@ public interface IActorCombatBridge
     /// (Zombie::ApplyChill 0x530950 gates FOLEY_FROZEN on the old count being zero).
     /// </summary>
     bool ApplyChillToActor(int handle, int ticks, float speedFactor);
+
+    /// <summary>
+    /// r102 allocation-free board counts: living zombies (enemyOnly also excludes
+    /// mind-controlled ones, i.e. Board::AreEnemyZombiesOnScreen). The default walks
+    /// SnapshotActors() so non-scene bridges keep the exact snapshot order/semantics;
+    /// ActorSceneBridge overrides it with a direct read of the same live actor states.
+    /// </summary>
+    int CountAliveZombies(bool enemyOnly = false)
+    {
+        var count = 0;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (snapshot.IsZombie && snapshot.IsAlive && (!enemyOnly || !snapshot.MindControlled))
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// r102 allocation-free TrackLastAliveZombie query: the X/Y of the last living zombie
+    /// in board (spawn) order, exactly as scanning SnapshotActors() would yield. Returns
+    /// false (leaving x/y at 0) when there is none. Default walks SnapshotActors().
+    /// </summary>
+    bool TryGetLastAliveZombie(out float x, out float y)
+    {
+        x = 0f; y = 0f;
+        var found = false;
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive)
+                continue;
+            x = snapshot.X;
+            y = snapshot.Y;
+            found = true;
+        }
+        return found;
+    }
 }
 
 /// <summary>actor-runtime 未接线前的空实现：记录请求、维持句柄，不渲染。</summary>

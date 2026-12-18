@@ -354,7 +354,13 @@ public partial class StartupTransition : CanvasLayer
     {
         if (!GodotObject.IsInstanceValid(_fade))
             return;
-        var size = GetViewport().GetVisibleRect().Size;
+        // r102: CanvasLayers do NOT follow the root canvas_items stretch transform (measured in
+        // Godot 4.8: layer canvas transform stays identity at 1920x1080). Sizing this ColorRect
+        // from the logical visible rect therefore only covered the top-left ~1066x600 PHYSICAL
+        // pixels in 16:9. Use the real window client size so the fade covers everything: 4:3
+        // pillars, 16:9 side bands, windowed and fullscreen.
+        var window = GetWindow();
+        var size = window != null ? new Vector2(window.Size.X, window.Size.Y) : GetViewport().GetVisibleRect().Size;
         _fade.Position = Vector2.Zero;
         _fade.Size = size;
     }

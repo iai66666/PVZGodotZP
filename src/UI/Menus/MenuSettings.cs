@@ -15,6 +15,8 @@ public static class MenuSettings
     public static float SfxVolume { get; set; } = 0.7f;
     public static bool FullScreen { get; set; }
     public static bool Acceleration3D { get; set; } = true;
+    /// <summary>r102: false = classic 4:3 (800x600, keep/fractional, black bars); true = 16:9 expand (content centered, side stage).</summary>
+    public static bool Widescreen16x9 { get; set; }
 
     public static void EnsureLoaded()
     {
@@ -28,6 +30,7 @@ public static class MenuSettings
         SfxVolume = Mathf.Clamp((float)config.GetValue("audio", "sfx", SfxVolume).AsDouble(), 0f, 1f);
         FullScreen = config.GetValue("video", "fullscreen", FullScreen).AsBool();
         Acceleration3D = config.GetValue("video", "acceleration3d", Acceleration3D).AsBool();
+        Widescreen16x9 = config.GetValue("video", "widescreen16x9", Widescreen16x9).AsBool();
     }
 
     /// <summary>Applies the persisted fullscreen flag at startup (capture runs stay windowed).</summary>
@@ -48,6 +51,7 @@ public static class MenuSettings
         config.SetValue("audio", "sfx", SfxVolume);
         config.SetValue("video", "fullscreen", FullScreen);
         config.SetValue("video", "acceleration3d", Acceleration3D);
+        config.SetValue("video", "widescreen16x9", Widescreen16x9);
         var error = config.Save(ConfigPath);
         if (error != Error.Ok)
             GD.PushWarning($"[menu] could not save {ConfigPath}: {error}");
