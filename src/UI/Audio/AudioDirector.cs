@@ -942,7 +942,11 @@ public partial class AudioDirector : Node
     // feedback keep playing. StreamPaused preserves the song clock, so
     // unpausing resumes at the exact position instead of restarting/muting.
     private bool _musicPaused;
-    // r48: tree-pause state already folded into the Foley pause-boundary lifecycle.
+    // r92: an in-level Suburban Almanac pauses the board (GetTree().Paused) but must not
+    // silence the music that was already playing (seed chooser preview / AwardScreen Zen Garden).
+    // While this guard is set, SyncTreePause does not mirror the tree pause to StreamPaused.
+    // PauseMusic(paused) for the pause menu is unchanged; Foley pause state still follows the tree.
+    private bool _musicKeepsPlayingInTreePause;
     private bool _foleyPauseObserved;
     // r50: UTC ms at which the current tree pause was first observed (0 = not paused).
     // Used to reconstruct PauseCandidate for a pause that began after a snapshot was captured.
@@ -1136,15 +1140,36 @@ public partial class AudioDirector : Node
                  $"track={_state?.Track ?? "-"} pos={MusicPositionSeconds:F2}s sfx=live");
     }
 
+    /// <summary>r92: true while an in-level overlay (Suburban Almanac) has paused the board but
+    /// the current music must keep playing. Read by probes / LevelAudioBridge.</summary>
+    public bool MusicKeepsPlayingInTreePause => _musicKeepsPlayingInTreePause;
+
+    /// <summary>r92: let the Music bus keep playing while GetTree().Paused is true. The
+    /// in-level Almanac sets this only for the pause it owns and clears it right after
+    /// releasing the tree pause (so pause-menu StreamPaused behavior is unchanged).
+    /// Setting re-syncs immediately: enabling while paused never pauses the music; clearing
+    /// after the tree is unpaused never pauses it either.</summary>
+    public void KeepMusicPlayingInTreePause(bool keep)
+    {
+        if (_musicKeepsPlayingInTreePause == keep) return;
+        _musicKeepsPlayingInTreePause = keep;
+        SyncTreePause();
+        GD.Print($"[AUDIO] tree-pause music guard={(keep ? "on" : "off")} " +
+                 $"track={_state?.Track ?? "-"} treePaused={GetTree().Paused} musicPaused={_musicPaused}");
+    }
+
     /// <summary>
     /// Mirrors the scene-tree pause (in-level ESC menu / GAME PAUSED) onto the
     /// music streams only. The Director is ProcessMode.Always, so this runs
     /// while the tree is paused; SFX players never enter this path.
+    /// r92: the in-level Almanac holds _musicKeepsPlayingInTreePause so its board pause
+    /// leaves the Music bus (and the playing song clock) running.
     /// </summary>
     private void SyncTreePause()
     {
         var paused = GetTree().Paused;
-        if (_musicPaused != paused) PauseMusic(paused);
+        var musicPaused = paused && !_musicKeepsPlayingInTreePause;
+        if (_musicPaused != musicPaused) PauseMusic(musicPaused);
         SyncFoleyPauseState(paused);
     }
 

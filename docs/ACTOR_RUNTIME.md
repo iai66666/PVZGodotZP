@@ -515,3 +515,12 @@ godot --headless --path . res://src/Dev/ActorAnimationAcceptance.tscn
 
 `src/Dev/ActorSmoke.tscn` 是 headless 冒烟工具（60 帧后自退），用于验证同一 `Actor.Spawn`
 路径确实加载了 PeaShooterSingle/Zombie、头部层和逐帧移动的 muzzle；不是生产场景。
+
+## 14. r92：全动画状态阴影显隐 + 舞王/伴舞缩放锚点（2026-12-18）
+
+- **原版门控**：`Zombie::HasShadow`（GOTY Zombie.cpp:9304-9340）对普通 dying / burned / dead 无影；`PHASE_RISING_FROM_GRAVE`、`PHASE_DANCER_RISING`、`PHASE_POLEVAULTER_IN_VAULT` 无影；`PHASE_ZOMBIE_MOWERED`（mower 压扁 51 tick）**仍返回 true**（影保持到 DieWithLoot 移除）。`Zombie::DrawShadow` 本身不随 walk/eat/snap/hold/chill/freeze 动画帧移动；只有 mindControl 的 backwards X 分支（r87）和已数据化的类型分支。
+- **`ActorInstance.ShowsGroundShadow`**：`IsZombie && !RemoveRequested && !GraveRising && Phase != Vaulting && (IsAlive || (MowerSquashStarted && Phase == Dying))`。`ActorSceneBridge.BuildGroundShadowItems` 改用该属性（原只排除 Vaulting 且要求 IsAlive）。
+- **缩放锚点**：`Zombie::UpdateReanim`（GOTY 5312-5365；本地 `FUN_0052c310`）用 `SetPosition(anOffsetX+30−30s, anOffsetY+120−120s)` 围绕 (30,120) 缩放。`ActorSprite.Configure` 在 `isZombie` 时把 `(30(1−sx),120(1−sy))` 加到 scale-1 的 `visualRootOffset` 上：Z_09/Z_10（s=.8）本体根 **(15,−8)→(21,16)**；state.X/Y、碰撞、`GroundShadowWorldX/Y`、灰烬/肢体/冰层坐标不变（灰烬/冰层仍按原版 mPos 偏移）。
+- **Dancer opposite**：`Zombie::UpdateReanim` 5333-5369 对 DANCER/BACKUP 重置 opposite，`PHASE_DANCER_DANCING_IN && !mIsEating` → true，再 `mMindControlled` 取反；opposite 时 `anOffsetX += 90*s` 且 m00=−s。`ApplyMindControlPose` 现按 `dancingIn ^ MindControlled` 处理（`!IsPreview` 防止预览 State=0 误当 DANCING_IN；`Phase != Attacking` 对应 !mIsEating）。影子/粒子不镜像；魅惑舞王影 X=state+7，普通舞王影 X=state+19。
+- **Dancer rising clip**：`DancerClipBottomLocal(alt, .8)` = `(121−24+alt)/.8` = `(97+alt)/.8`（扣除 r92 的 24px 缩放锚点补偿）；`GlobalTransform*(0,local)` 的原版世界线仍为 `state.Y+113`。
+- **证据**：`work/r92-shadows/R92ShadowProbe.cs/.tscn`（真实 800×600 窗口、真实 LevelRuntime/ActorBridge/GroundShadowLayer；基线 52 checks 37 pass/15 fail → 修后 **52/52 PASS**，日志 `runs/baseline.log` / `runs/after2.log`），含真窗像素影心/影框、Z_09 起手 DANCING_IN 镜像、arm-raise 姿势脚底到影子的 24px 差、四个 Z_10 真 summon rising、mower 51 tick、进食/进食时击杀/魅惑/魅惑死/灰烬/出土/寒冰。回归：GeometryR60 144/144、ZombieVisualRootR42 57/57、NightShadowR56 58/58、ShadowR41 140/140、R65Shadow 17/17、NightZombiesR54 56/56、R87ClipZ07 104/104、R60Layers 54/54、R60Combat 44/44、GraveRiseR65 64/64；Core tests 1099/1099。

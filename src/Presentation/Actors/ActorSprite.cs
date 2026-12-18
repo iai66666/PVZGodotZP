@@ -100,6 +100,20 @@ public abstract partial class ActorSprite : Node2D
         _drawHeightOffsetY = drawHeightOffsetY;
         _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X,
             visual.OffsetY + visualRootOffset.Y + drawHeightOffsetY);
+        // r92: Zombie::UpdateReanim (PvZ-Portable Zombie.cpp:5364-5365; local FUN_0052c310)
+        // scales the body overlay around its (30,120) pivot:
+        //   SetPosition(anOffsetX + 30 - 30*mScaleZombie, anOffsetY + 120 - 120*mScaleZombie).
+        // visualRootOffset carries the scale-1 origin (anOffsetX, anOffsetY); scaled zombies
+        // (Z_09/Z_10, mScaleZombie=.8) need the +(6,24) pivot correction. Without it the whole
+        // body draws 6 left / 24 above the original and the (source-correct) ground shadow looks
+        // far below the feet. Only the Sprite root moves: logical State.X/Y, collision and the
+        // DrawShadow world parameters (GroundShadowWorldX/Y) stay unchanged. Plants keep their
+        // own Plant::Draw space, so this is zombie-only.
+        if (isZombie)
+        {
+            _basePosition.X += 30f * (1f - visual.ScaleX);
+            _basePosition.Y += 120f * (1f - visual.ScaleY);
+        }
         Position = _basePosition;
         Scale = new Vector2(visual.ScaleX, visual.ScaleY);
 

@@ -172,6 +172,13 @@ public partial class BlinkPoseR59Probe : Node2D
         var head = sprite.Head;
         var composite = await GrabAsync();
         SaveShot(composite, tag + ".png");
+        // r92: the blink overlay is now an inline attachment of the body (original
+        // Reanimation::DrawRenderGroup order), so hiding Body hides the overlay with it.
+        // For this overlay-only pixel measurement detach it from the host temporarily so it
+        // draws standalone at the same overlay/position, then re-attach inline.
+        var wasInline = layer.InlineAttached;
+        if (wasInline && !body.DetachInline(layer))
+            Check(tag + ": detach inline blink for overlay-only pixel measurement", false);
         var bodyWas = body.Visible;
         var headWas = head?.Visible ?? false;
         body.Visible = false;
@@ -183,6 +190,8 @@ public partial class BlinkPoseR59Probe : Node2D
         var only = await GrabAsync();
         SaveShot(only, tag + "-overlay-only.png");
         layer.Visible = true;
+        if (wasInline && !body.AttachInline(layer, "anim_face"))
+            Check(tag + ": re-attach inline blink after overlay-only pixel measurement", false);
         body.Visible = bodyWas;
         if (head is not null) head.Visible = headWas;
         sprite.SetShadowVisible(true);

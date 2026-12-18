@@ -85,7 +85,19 @@ public class ZombieCriticalDeathTests
         Assert.Equal("Zombie", catalog.Get("Z_07").Reanim!.Body);
         Assert.Equal(39, catalog.Get("Z_07").Death!.AnimationFrames);
         Assert.Equal(33, catalog.Get("Z_07").Death!.AlternativeAnimationFrames);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07")), other =>
+        // r92: all playable-zombie rows opt in. Football is the 18f fixed-24fps clip;
+        // Dancer/Backup are the 35f anim_death clips with their own dancer limb data.
+        Assert.NotNull(catalog.Get("Z_08").DamageStates);
+        Assert.NotNull(catalog.Get("Z_08").Death);
+        Assert.Equal(18, catalog.Get("Z_08").Death!.AnimationFrames);
+        Assert.Equal("Zombie_football", catalog.Get("Z_08").Reanim!.Body);
+        Assert.NotNull(catalog.Get("Z_09").DamageStates);
+        Assert.NotNull(catalog.Get("Z_09").Death);
+        Assert.Equal(35, catalog.Get("Z_09").Death!.AnimationFrames);
+        Assert.NotNull(catalog.Get("Z_10").DamageStates);
+        Assert.NotNull(catalog.Get("Z_10").Death);
+        Assert.Equal(35, catalog.Get("Z_10").Death!.AnimationFrames);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

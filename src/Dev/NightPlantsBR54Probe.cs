@@ -248,9 +248,10 @@ public partial class NightPlantsBR54Probe : Node
             var graveActor = (PlantActor?)ActorNodeFor(bridge, graveHandle);
             graveActor?.SyncVisualFrame();
             var gravePlantTick = runtime.BattleTick;
+            var landTicks = graveState is null ? 60 : (int)Math.Ceiling(7 * 100.0 / graveState.BodyAnimationRateFps) + 1;
             Check("real TryPlant P_12 on live grave succeeds, costs 75 sun, awake, state0 anim_land, chomp cue",
                 gravePlanted && graveState is not null && runtime.Sun == sunBefore - 75 && graveState.State == 0 &&
-                graveState.StateTimer == 60 && !graveState.Sleeping &&
+                graveState.StateTimer == landTicks && !graveState.Sleeping &&
                 graveActor?.Sprite?.Body?.CurrentAnimation?.Name == "anim_land" &&
                 runtime.Audio.CueLog.Contains("gravebusterchomp"),
                 $"planted={gravePlanted} sun={runtime.Sun} state={graveState?.State} timer={graveState?.StateTimer} anim={graveActor?.Sprite?.Body?.CurrentAnimation?.Name} cues=[{string.Join(",", runtime.Audio.CueLog.TakeLast(4))}]");
@@ -285,11 +286,11 @@ public partial class NightPlantsBR54Probe : Node
                     break;
                 }
             }
-            Check("P_12 lands at step 60 (anim_land 7f@12fps + 1 tick loop check), switches to anim_idle, emits grave_buster",
-                transitionStep == 60 && transitionAnim == "anim_idle" && transitionParticle && hadGraveAtTransition,
+            Check("P_12 lands at rolled body rate (anim_land 7f + 1 tick loop check), switches to anim_idle, emits grave_buster",
+                transitionStep == landTicks && transitionAnim == "anim_idle" && transitionParticle && hadGraveAtTransition,
                 $"transitionStep={transitionStep} anim={transitionAnim} particle={transitionParticle} graveAlive={hadGraveAtTransition}");
-            Check("P_12 clears grave at step 460, removes plant, grave_buster_die particle, exactly one chomp cue",
-                clearStep == 460 && clearStateTick - gravePlantTick == 460 && !grave.IsAlive && !runtime.HasGraveAt(grave.Column, grave.Row) &&
+            Check("P_12 clears grave at step landTicks+400, removes plant, grave_buster_die particle, exactly one chomp cue",
+                clearStep == landTicks + 400 && clearStateTick - gravePlantTick == landTicks + 400 && !grave.IsAlive && !runtime.HasGraveAt(grave.Column, grave.Row) &&
                 runtime.GravesCleared == 1 && runtime.GraveCount == 10 && clearParticle && graveState!.RemoveRequested &&
                 runtime.Audio.CueLog.Count(c => c == "gravebusterchomp") == 1 &&
                 !combat.SnapshotActors().Any(s => s.IsPlant && s.ActorId == "P_12"),

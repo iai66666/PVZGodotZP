@@ -129,6 +129,18 @@ public sealed class LevelAudioBridge
     public string LastBurstState { get; private set; } = string.Empty;
     public bool PreviewMusicHeld => _previewHeld;
     public bool PreviewStopPending => _previewStopPending;
+    /// <summary>r92: in-level Almanac pauses the board but keeps the current tune playing.
+    /// Forwarded to AudioDirector.KeepMusicPlayingInTreePause (no-op without a director).</summary>
+    public bool MusicKeepsPlayingInTreePause
+    {
+        get => _director is AudioDirector audio && GodotObject.IsInstanceValid(audio) &&
+               audio.MusicKeepsPlayingInTreePause;
+        set
+        {
+            if (_director is AudioDirector audio && GodotObject.IsInstanceValid(audio))
+                audio.KeepMusicPlayingInTreePause(value);
+        }
+    }
     public int DeferredPreviewStops { get; private set; }
 
     /// <summary>预览音乐：从曲首（startAt=0），循环点由数据提供。</summary>

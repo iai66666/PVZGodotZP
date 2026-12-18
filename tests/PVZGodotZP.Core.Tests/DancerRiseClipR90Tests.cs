@@ -24,21 +24,23 @@ public class DancerRiseClipR90Tests
         Assert.Equal(-79f, GraveRiseRules.DancerClipBottomLocal(-200f), 3);
         Assert.Equal(21f, GraveRiseRules.DancerClipBottomLocal(-100f), 3);
         Assert.Equal(121f, GraveRiseRules.DancerClipBottomLocal(0f), 3);
-        // Z_10 draws at 0.8. The shader maps the local line through GlobalTransform, so the
-        // screen-equivalent local bottom is divided by Scale.Y: (121+altitude)/.8.
-        Assert.Equal(-98.75f, GraveRiseRules.DancerClipBottomLocal(-200f, 0.8f), 3);
-        Assert.Equal(26.25f, GraveRiseRules.DancerClipBottomLocal(-100f, 0.8f), 3);
-        Assert.Equal(151.25f, GraveRiseRules.DancerClipBottomLocal(0f, 0.8f), 3);
-        Assert.Equal(-79f, GraveRiseRules.DancerClipBottomLocal(-200f, 0.8f) * 0.8f, 3); // = 121 + altitude
+        // Z_10 draws at 0.8. r92: the body overlay origin also carries Zombie::UpdateReanim's
+        // scaled pivot 120*(1-.8)=24, so the screen-equivalent local bottom is
+        // (121 - 24 + altitude)/.8 = (97+altitude)/.8.
+        Assert.Equal(-128.75f, GraveRiseRules.DancerClipBottomLocal(-200f, 0.8f), 3);
+        Assert.Equal(-3.75f, GraveRiseRules.DancerClipBottomLocal(-100f, 0.8f), 3);
+        Assert.Equal(121.25f, GraveRiseRules.DancerClipBottomLocal(0f, 0.8f), 3);
+        Assert.Equal(-103f, GraveRiseRules.DancerClipBottomLocal(-200f, 0.8f) * 0.8f, 3); // = 97 + altitude
 
         // Original DrawReanim sets the clip rect in screen coordinates (not scaled by mScaleZombie):
-        // body origin (state.Y + visualRootOffsetY - altitude) + 0.8 * local == fixed ground line
-        // state.Y + 113 for every rising tick (same line as the unscaled PHASE_RISING_FROM_GRAVE
-        // endpoint at timer 0; the project's zombies sit 10 px above original mPosY).
+        // body origin (state.Y + visualRootOffsetY + pivot 24 - altitude) + 0.8 * local
+        // == fixed ground line state.Y + 113 for every rising tick (same line as the unscaled
+        // PHASE_RISING_FROM_GRAVE endpoint at timer 0; the project's zombies sit 10 px above
+        // original mPosY).
         const float stateY = 240f;
         for (var altitude = -200f; altitude <= 0f; altitude += 4f)
         {
-            var bodyOriginY = stateY - 8f - altitude;
+            var bodyOriginY = stateY - 8f + 24f - altitude;
             var screenLine = bodyOriginY + 0.8f * GraveRiseRules.DancerClipBottomLocal(altitude, 0.8f);
             Assert.Equal(stateY + 113f, screenLine, 3);
         }
@@ -67,7 +69,7 @@ public class DancerRiseClipR90Tests
         Assert.True(backup.GraveRising);
         Assert.Equal(0.8f, backup.Definition.Reanim!.ScaleY, 3);
         Assert.Equal(GraveRiseRules.DancerClipBottomLocal(backup.Altitude, 0.8f), backup.GraveRiseClipBottomLocal, 3);
-        Assert.Equal(-98.75f, backup.GraveRiseClipBottomLocal, 3);
+        Assert.Equal(-128.75f, backup.GraveRiseClipBottomLocal, 3);
         var walkFrame = backup.WalkLocalFrame;
 
         for (var i = 1; i <= 75; i++)
@@ -79,7 +81,7 @@ public class DancerRiseClipR90Tests
             Assert.Equal(BackupDancerComponent.StateRising, backup.State);
             Assert.Equal(timer, backup.StateTimer);
             Assert.Equal(expectedAltitude, backup.Altitude, 3);
-            Assert.Equal((121f + expectedAltitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
+            Assert.Equal((97f + expectedAltitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
             // Original SummonBackupDancer sets SetAnimRate(0): the generic grave-riser gait advance
             // must not run merely because GraveRising is now set for the clip.
             Assert.Equal(walkFrame, backup.WalkLocalFrame, 4);
@@ -92,7 +94,7 @@ public class DancerRiseClipR90Tests
             {
                 Assert.True(backup.GraveRising);
                 Assert.Equal(150 - i, backup.StateTimer);
-                Assert.Equal((121f + backup.Altitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
+                Assert.Equal((97f + backup.Altitude) / 0.8f, backup.GraveRiseClipBottomLocal, 3);
                 Assert.Equal(walkFrame, backup.WalkLocalFrame, 4); // still frozen until the rise ends
             }
         }

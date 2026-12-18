@@ -990,12 +990,12 @@ public partial class R87ClipZ07Probe : Node
                 var spawnUniformsOk = ClipUniformsMatch(body, expectedLine, out _, out var ud);
                 var ok = st.State == BackupDancerComponent.StateRising && st.StateTimer == 150 && Near(st.Altitude, -200f) && st.GraveRising &&
                          Near(view.Sprite!.Scale.Y, 0.8f, 0.001f) && Near(body.GlobalScale.Y, 0.8f, 0.001f) &&
-                         body.ClipBottomLocal is float bl && Near(bl, local, 0.01f) && Near(local, expectedLocal, 0.01f) && Near(local, -98.75f, 0.01f) &&
+                         body.ClipBottomLocal is float bl && Near(bl, local, 0.01f) && Near(local, expectedLocal, 0.01f) && Near(local, -128.75f, 0.01f) &&
                          body.ClipMaterialActive && spawnUniformsOk && Near(expectedLine, st.Y + 113f, 0.05f);
                 if (!ok) spawnStateOk = false;
-                spawnLines.Add($"h{handle}:row{st.Row} x={st.X:F1} state={st.State} timer={st.StateTimer} alt={st.Altitude:F1} GraveRising={st.GraveRising} spriteScaleY={view.Sprite!.Scale.Y:F2} bodyGlobalScaleY={body.GlobalScale.Y:F2} bodyGlobalY={body.GlobalPosition.Y:F1} local={local:F2} (121+alt)/.8={expectedLocal:F2} worldLine={expectedLine:F2} fixedSourceLine=stateY+113={st.Y + 113f:F1} oldUnscaled={oldUnscaled:F2} {ud}");
+                spawnLines.Add($"h{handle}:row{st.Row} x={st.X:F1} state={st.State} timer={st.StateTimer} alt={st.Altitude:F1} GraveRising={st.GraveRising} spriteScaleY={view.Sprite!.Scale.Y:F2} bodyGlobalScaleY={body.GlobalScale.Y:F2} bodyGlobalY={body.GlobalPosition.Y:F1} local={local:F2} (97+alt)/.8={expectedLocal:F2} worldLine={expectedLine:F2} fixedSourceLine=stateY+113={st.Y + 113f:F1} oldUnscaled={oldUnscaled:F2} {ud}");
             }
-            Check("all four Z_10 at spawn timer150/alt-200: StateRising => GraveRising=true, exact Dancer clip local (121+alt)/.8=-98.75, Body.GlobalScale.Y=.8, uniform=GlobalTransform*(0,local)=row stateY+113 (old unscaled formula is 19.75px off)",
+            Check("all four Z_10 at spawn timer150/alt-200: StateRising => GraveRising=true, r92 pivot-corrected Dancer clip local (97+alt)/.8=-128.75, Body.GlobalScale.Y=.8, uniform=GlobalTransform*(0,local)=row stateY+113 (old unscaled formula is 19.75px off)",
                 spawnStateOk, string.Join(" | ", spawnLines));
             Log("Z10 spawn: " + string.Join(" | ", spawnLines));
 
@@ -1027,10 +1027,10 @@ public partial class R87ClipZ07Probe : Node
                     if (st.State == BackupDancerComponent.StateRising)
                     {
                         var local = st.GraveRiseClipBottomLocal;
-                        var expectedGlobal = st.Y + st.Definition.VisualRootOffsetY - st.Altitude;
+                        var expectedGlobal = st.Y + st.Definition.VisualRootOffsetY + 24f - st.Altitude; // r92: +120*(1-.8) pivot
                         var expectedLine = (body.GlobalTransform * new Vector2(0f, local)).Y;
                         var unscaledLine = body.GlobalPosition.Y + local;
-                        var ok = st.GraveRising && Near(local, (121f + st.Altitude) / 0.8f, 0.01f) &&
+                        var ok = st.GraveRising && Near(local, (97f + st.Altitude) / 0.8f, 0.01f) &&
                                  body.ClipBottomLocal is float bl && Near(bl, local, 0.01f) && body.ClipMaterialActive &&
                                  Near(body.GlobalPosition.Y, expectedGlobal, 0.05f) && Near(body.GlobalScale.Y, 0.8f, 0.001f) &&
                                  ClipUniformsMatch(body, expectedLine, out _, out _) &&
@@ -1059,7 +1059,7 @@ public partial class R87ClipZ07Probe : Node
                         Log($"Z10 sample timer={cst.StateTimer}: stateY={cst.Y:F1} alt={cst.Altitude:F2} local={localNow:F2} bodyGlobalY={cbody.GlobalPosition.Y:F2} worldLine={worldNow:F2} oldUnscaled={cbody.GlobalPosition.Y + localNow:F2} clip={m.ClipMask.Count}px maxY={(m.ClipMask.Count == 0 ? -1 : m.ClipMask.MaxY)} noclip={m.NoClipMask.Count}px maxY={m.NoClipMask.MaxY}");
                 }
             }
-            Check("real Z_10 rise all ticks 1..150 x four backups: StateRising => GraveRising, local=(121+alt)/.8, uniform == GlobalTransform*(0,local) == stateY+113, all four cleared to dancing at timer0",
+            Check("real Z_10 rise all ticks 1..150 x four backups: StateRising => GraveRising, r92 local=(97+alt)/.8, uniform == GlobalTransform*(0,local) == stateY+113, all four cleared to dancing at timer0",
                 firstFail.Length == 0 && ticksChecked == 150 && rising.Count == 4, firstFail.Length > 0 ? firstFail : $"ticksChecked={ticksChecked} backups={rising.Count}");
             Check("real Z_10 pixel masks at spawn + representative rising timers: every clip frame equals the live noclip mask above the world line (none below); kept pixels identical (scale .8 GlobalTransform line)",
                 _fails == failsBefore && masksSampled > 1, $"masksSampled={masksSampled} timers=[150,{string.Join(",", sampleTimers.OrderByDescending(x => x))}] firstFail={(firstFail.Length > 0 ? firstFail : "none")}");

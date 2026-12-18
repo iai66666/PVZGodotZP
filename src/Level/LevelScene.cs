@@ -3405,6 +3405,24 @@ public partial class LevelScene : Control
         }
     }
 
+    // r92 user request "墓碑应该在格子正中间": after LevelRuntime.Graves zeroes the original
+    // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
+    // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08
+    // bounding-box centre minus cel centre (atlas row x col, pixels):
+    //   row0 special : +1.0 +1.0 -0.5 +2.5 +1.5      row1 half : +1.0 +3.0 +1.0 +2.0 +4.5
+    //   row2 big     : +1.0 +1.0 -0.5 +2.5 +1.5      row3 small: +1.0 +2.5 -3.0 +3.5 +5.5
+    // The original x=GridX-4 left the content centre at GridX+39+bias. Shift by the rounded
+    // (1-bias) so every look's visible alpha bbox centre lands on the grid centre (GridX+40,
+    // within 0.5px of integer rounding). This is art-shape compensation, NOT random jitter;
+    // zombie-rise and Grave Buster anchors are the same grid centre.
+    private static readonly int[,] GraveArtCenterShiftX =
+    {
+        { 0, 0, 2, -2, -1 },
+        { 0, -2, 0, -1, -4 },
+        { 0, 0, 2, -2, -1 },
+        { 0, -2, 4, -3, -5 },
+    };
+
     /// <summary>
     /// Original GridItem::DrawGraveStone (GOTY GridItem.cpp L158-200), per-row draw layer.
     /// <summary>
@@ -3463,7 +3481,8 @@ public partial class LevelScene : Control
             var extraBottomClip = GraveCurveInt(0, 50, heightPosition, 0, 14);
             var visibleHeightDirt = GraveCurveInt(500, 1000, heightPosition, celHeight, 0);
             const int extraTopClip = 0;
-            var x = BoardGeometry.GridToPixelX(grave.Column) + grave.CelOffsetX - 4;
+            var x = BoardGeometry.GridToPixelX(grave.Column) + grave.CelOffsetX - 4 +
+                    GraveArtCenterShiftX[graveRow, graveColumn];
             var y = BoardGeometry.GridToPixelY(grave.Column, grave.Row, _plan.Terrain) +
                     celHeight + grave.CelOffsetY - 9;
             var bodyHeight = visibleHeight - extraBottomClip - extraTopClip;
@@ -4979,6 +4998,13 @@ public partial class LevelScene : Control
         if (_treePaused)
             GetTree().Paused = false;
         _treePaused = false;
+        // r92: an in-level Almanac that never delivered Closed (scene freed mid-dialog) must
+        // not leak the AudioDirector tree-pause music guard into the next scene / pause menu.
+        if (_almanacOverlayOwnsTreePause)
+        {
+            _almanacOverlayOwnsTreePause = false;
+            if (_audio != null) _audio.MusicKeepsPlayingInTreePause = false;
+        }
     }
 
     // ---------------------------------------------------------------------

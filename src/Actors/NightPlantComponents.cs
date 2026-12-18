@@ -25,6 +25,7 @@ public sealed class GraveConsumeComponent : IActorComponent
     public const int StateEating = 1;
 
     private readonly int _landingTicks;
+    private readonly int _landingAnimationFrames;
     private readonly int _eatTicks;
     private readonly string _landingCue;
     private readonly float _eatingSinkOffsetY;
@@ -45,6 +46,10 @@ public sealed class GraveConsumeComponent : IActorComponent
     public GraveConsumeComponent(ComponentDefinition definition)
     {
         _landingTicks = Math.Max(1, definition.GetInt("landingTicks", 60));
+        // r92: anim_land frame count from data. With the PlantInitialize body-rate roll
+        // (RandRangeFloat(10,15)) the landing ends when the clip really finishes; the old
+        // fixed 60-tick timer held the last frame for up to ~14 ticks at rate 13.65.
+        _landingAnimationFrames = Math.Max(0, definition.GetInt("landingAnimationFrames", 0));
         _eatTicks = Math.Max(1, definition.GetInt("eatTicks", 400));
         _landingCue = definition.GetString("landingCue", string.Empty);
         _eatingSinkOffsetY = definition.GetFloat("eatingSinkOffsetY", 30f);
@@ -75,6 +80,7 @@ public sealed class GraveConsumeComponent : IActorComponent
 
     public string Type => "graveConsume";
     public int LandingTicks => _landingTicks;
+    public int LandingAnimationFrames => _landingAnimationFrames;
     public int EatTicks => _eatTicks;
     public float EatingSinkOffsetY => _eatingSinkOffsetY;
     public bool Completed => _completed;
@@ -89,11 +95,26 @@ public sealed class GraveConsumeComponent : IActorComponent
         actor.TargetHandle = 0;
         actor.CanBeEaten = true;
         actor.State = actor.IsPreview ? -1 : StateLanding;
-        actor.StateTimer = _landingTicks;
+        actor.StateTimer = ResolveLandingTicks(actor);
         // r59: actor.Sleeping was set by PlantSleepRules at PlantInitialize (data-driven).
         // GOTY PlantInitialize seed GRAVEBUSTER: in play -> PlayFoley(FOLEY_GRAVEBUSTERCHOMP).
         if (!actor.IsPreview && actor.AiEnabled && _landingCue.Length > 0)
             context.Cue(_landingCue);
+    }
+
+    /// <summary>
+    /// r92 GOTY Plant.cpp:168 rolls the body mAnimRate=RandRangeFloat(10,15) for every plant;
+    /// :357-368 starts Grave Buster anim_land at that rate (PLAY_ONCE_AND_HOLD) and :1109-1114
+    /// switches to anim_idle only when Reanimation::mLoopCount>0, checked by the next 100 Hz
+    /// update after the clip finished. Project equivalent: a clip with N frames at rate R
+    /// finishes after ceil(N*100/R) updates, then one more update performs the loop check.
+    /// landingAnimationFrames=0 keeps the old data timer (used when no body rate exists).
+    /// </summary>
+    private int ResolveLandingTicks(ActorInstance actor)
+    {
+        if (_landingAnimationFrames > 0 && actor.BodyAnimationRateFps > 0.001f)
+            return Math.Max(1, (int)Math.Ceiling(_landingAnimationFrames * 100.0 / actor.BodyAnimationRateFps) + 1);
+        return _landingTicks;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)

@@ -52,9 +52,10 @@ public class ZombieLootHooksR66Tests
     {
         var catalog = ActorCatalog.LoadEmbedded();
         var host = new NullActorHost(44u);
-        // r80: Z_06 newspaper now owns damageStates/death (original threshold loot fires
-        // first). The no-threshold legacy path is represented by football Z_08.
-        var zombie = Spawn(catalog, catalog.Get("Z_08"), host);
+        // r80/r87/r92: Z_06 newspaper, Z_07 screen door, Z_08 football, Z_09 dancer and
+        // Z_10 backup dancer all own damageStates/death (threshold loot fires first).
+        // The no-threshold legacy path is represented by the remaining data-only Z_11 row.
+        var zombie = Spawn(catalog, catalog.Get("Z_11"), host);
         Assert.Null(zombie.Definition.DamageStates);
         Assert.True(ActorSimulation.ApplyDamage(zombie, 100000, DamageKind.Normal, host));
         Assert.False(zombie.IsAlive);

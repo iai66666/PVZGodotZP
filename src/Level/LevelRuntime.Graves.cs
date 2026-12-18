@@ -140,8 +140,15 @@ public sealed partial class LevelRuntime
             for (var row = 0; row < BoardGeometry.MaxRows; row++)
             {
                 _gridCelLook[column, row] = visualRng.NextBelow(20);
-                _gridCelOffsetX[column, row] = visualRng.NextBelow(10) - 5;
-                _gridCelOffsetY[column, row] = visualRng.NextBelow(10) - 5;
+                // Original PvZ-Portable Board.cpp:123-124 also rolls Rand(10)-5 for X/Y and
+                // GridItem.cpp:196-198 adds it to the grave draw origin. User request (r92):
+                // the tombstone must sit at the grid centre (zombie rise / Grave Buster align).
+                // Keep consuming the same two draws so the per-cell look sequence is unchanged,
+                // then force the placement offsets to 0 (no per-grave horizontal/vertical jitter).
+                _ = visualRng.NextBelow(10);
+                _ = visualRng.NextBelow(10);
+                _gridCelOffsetX[column, row] = 0;
+                _gridCelOffsetY[column, row] = 0;
             }
         }
     }

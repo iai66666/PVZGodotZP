@@ -153,7 +153,12 @@ public partial class ZombieVisualRootR42Probe : Node2D
                 aiEnabled: false, isPreview: true, host: null, parent: container);
             await NextFrame();
             var sprite = actor.Sprite;
-            var expectedRoot = new Vector2(def.VisualRootOffsetX, def.VisualRootOffsetY);
+            // r92: Zombie::UpdateReanim scales the body around its 30,120 pivot; ActorSprite adds
+            // (30*(1-scaleX), 120*(1-scaleY)) to the scale-1 visualRootOffset (Z_09/Z_10 +6,+24).
+            var zv = def.Reanim!;
+            var expectedRoot = new Vector2(
+                def.VisualRootOffsetX + 30f * (1f - zv.ScaleX),
+                def.VisualRootOffsetY + 120f * (1f - zv.ScaleY));
             var expectedGlobal = new Vector2(520f, 40f) + expectedRoot;
             var ok = actor.State.X == 520f && actor.State.Y == 40f &&
                      actor.Position == new Vector2(520f, 40f) &&

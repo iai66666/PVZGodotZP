@@ -38,6 +38,10 @@ public sealed partial class PlantActor : Actor
     private PlantBlinkState? _blink;
     private BlinkDefinition? _blinkDefinition;
     private ReanimPlayer? _blinkPlayer;
+    // r92: host player the blink overlay is drawn inside (AttachInline at the host attachment
+    // track, original Reanimation::DrawRenderGroup inline attachment order). Null = standalone
+    // fallback when the host/track is unavailable.
+    private ReanimPlayer? _blinkInlineHost;
     private string _blinkLayerAnimation = string.Empty;
     private string _blinkAttachTrack = string.Empty;
     private bool _blinkAttachToHead;
@@ -269,6 +273,15 @@ public sealed partial class PlantActor : Actor
         var states = State.Definition.StateAnimations;
         if (states is null || states.Count == 0 || Sprite is null)
             return false;
+        // r92: while a body-layer shooting clip owns the reanimated body (Scaredy:
+        // Shoot.Layer "body" + holdShotAfterRelease), the state-0 idle mapping must not
+        // re-play anim_idle on every visual sync. Doing so reset the clip cursor and the
+        // StartBlend snapshot to idle frame 0 every tick, so anim_shooting was never actually
+        // drawn. Source UpdateScaredyShroom returns immediately while mShootingCounter > 0;
+        // FindTargetAndFire plays anim_shooting on the body until UpdateShooting restores idle.
+        if (State.ShotActive &&
+            string.Equals(State.Definition.Shoot?.Layer, "body", StringComparison.OrdinalIgnoreCase))
+            return true;
         StateAnimationDefinition? match = null;
         foreach (var entry in states)
         {
@@ -287,7 +300,9 @@ public sealed partial class PlantActor : Actor
         var body = Sprite.Body;
         var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition?.Fps ?? 12f);
         // r54 night plants / r56 O-01: randomized state-entry rate (original Plant::UpdateScaredyShroom
-        // RandRangeFloat(7,12), UpdateSunShroom big-idle 12..15) and rate-0 freeze (anim_scaredidle).
+        // RandRangeFloat(7,12), UpdateSunShroom big-idle 12..15). r92: Scaredy anim_scaredidle is
+        // an 11-frame REANIM_LOOP at 10fps (PlayBodyReanim(...,0.0f) keeps the previous rate because
+        // it only assigns mAnimRate when theAnimRate > 0), NOT a rate-0 freeze.
         // The shared board RNG roll already happened in the simulation at the original transition
         // tick (PlantAnimationRates) and is stored on State; presentation only reads it, so replays
         // and snapshot restores consume exactly the same tokens at the same points.
@@ -314,6 +329,12 @@ public sealed partial class PlantActor : Actor
         // anim_bite PLAY_ONCE_AND_HOLD clip. The original only continues updating it; it never
         // calls PlayBodyReanim again, so the remaining frames/cursor stay untouched.
         var continueOneShot = !match.Loop && sameClip && !body.IsFinished;
+        // r92: only a real state-clip switch gets StartBlend. The very first state activation
+        // (PlantInitialize/ApplyVisualState) merely takes over the idle clip that OnBound /
+        // PlayPlantIdle already started — the original PlantInitialize SetFramesForLayer does
+        // no StartBlend there. Without this gate a fresh Scaredy/Sun got an extra 20-tick
+        // blend from idle frame 0 (r59 overlay oracle saw a 0.106 matrix deviation).
+        var wasActive = _stateAnimationActive;
         if (!_stateAnimationActive || _stateAnimationState != State.State || !sameClip)
         {
             var speed = fixedSpeed;
@@ -321,15 +342,26 @@ public sealed partial class PlantActor : Actor
             {
                 body.Speed = speed;
             }
-            else if (!Sprite.PlayBody(match.Animation, match.Loop, speed, force: true))
-            {
-                _stateAnimationActive = false;
-                _stateAnimationState = -1;
-                PlayPlantIdle();
-                return true;
-            }
             else
             {
+                // r92: Plant::PlayBodyReanim(..., theBlendTime, ...) always calls
+                // StartBlend(theBlendTime) before SetFramesForLayer. Snapshot the previous
+                // clip's current pose BEFORE PlayBody resets the cursor.
+                // - enterBlendTicks: Grave Buster's first LANDING→EATING blend (10) applies
+                //   unconditionally (original call isn't gated on wasActive).
+                // - blendTicks: Scaredy's state switches (10/10/10, idle 20) apply only after
+                //   a previous state (wasActive); other plants keep 0 = historical no-blend.
+                if (match.EnterBlendTicks > 0)
+                    body.StartBlend(match.EnterBlendTicks);
+                else if (match.BlendTicks > 0 && wasActive)
+                    body.StartBlend(match.BlendTicks);
+                if (!Sprite.PlayBody(match.Animation, match.Loop, speed, force: true))
+                {
+                    _stateAnimationActive = false;
+                    _stateAnimationState = -1;
+                    PlayPlantIdle();
+                    return true;
+                }
                 // A wake transition restores the preserved normalized mAnimTime (SetSleeping(false));
                 // every other state entry starts its clip at frame 0 as before.
                 var restore = _restoreIdleNormalized;
@@ -773,9 +805,11 @@ public sealed partial class PlantActor : Actor
         {
             Name = "Blink",
             AutoAdvance = false,
-            // r60-layers: the blink overlay is an attachment inside the plant's own draw;
-            // relative ZIndex 0 keeps it in the row*10 plant slot, below every same-row
-            // zombie (row*10+1). Its sibling order after Body/Head paints it as the eye.
+            // r60-layers: the blink overlay stays in the row*10 plant slot, below every
+            // same-row zombie (row*10+1). r92: like the mine light, it is NOT a top sibling:
+            // Reanimation::DrawRenderGroup (Reanimator.cpp:931-955) flushes the host track and
+            // then draws the attachment INLINE at the host's attachment track. Mushroom caps
+            // / head tracks after anim_face must paint over the eyelid, as in the original.
             ZIndex = 0,
         };
         player.Configure(bodyDefinition, animation, loop: false, speed: definition.RateFps / fps);
@@ -783,6 +817,12 @@ public sealed partial class PlantActor : Actor
         sprite.AddChild(player);
         _blinkPlayer = player;
         _blinkLayerAnimation = animation;
+        // AttachBlinkAnim targets the body anim_face by default (anim_idle for Sunflower/Lilypad)
+        // or the head reanim's anim_face for the pea family. Draw the overlay inline at that
+        // host track; the host's ordered leaf layers then place it below every later track.
+        var host = _blinkAttachToHead ? sprite.Head : sprite.Body;
+        if (host is not null && host.HasTrack(_blinkAttachTrack) && host.AttachInline(player, _blinkAttachTrack))
+            _blinkInlineHost = host;
         HideBlinkPrefix(definition.HideTrackPrefix);
         ApplyBlinkFlash(CurrentAdditiveColor());
         UpdateBlinkLayerPose();
@@ -835,13 +875,15 @@ public sealed partial class PlantActor : Actor
             ? _blinkDefinition.BasePoseFrame
             : host.CurrentAnimation?.StartFrame ?? 0;
         var overlay = host.GetAttachOverlayTransform(_blinkAttachTrack, baseFrame);
-        if (_blinkAttachToHead)
+        // An inline child is drawn by the host's leaf layers, which already prepend the host's
+        // OverlayTransform (host-local space). A standalone (fallback) head child still needs
+        // the old composed head overlay. Body inline: host overlay is identity for plants.
+        if (_blinkAttachToHead && !_blinkPlayer.InlineAttached)
             overlay = host.OverlayTransform * overlay;
         _blinkPlayer.OverlayTransform = overlay;
         // Plant::Draw adds mShakeOffsetX/Y to the body's graphics translation before drawing
-        // the body and its attachments (GOTY :4025-4026,4043). The blink player is a sibling of
-        // the host player, so mirror the host node offset (body-host blinks follow the shake;
-        // head hosts keep their own position, unchanged from r58).
+        // the body and its attachments (GOTY :4025-4026,4043). Mirror the host node offset
+        // (inline drawing follows the host's own node transform; standalone needs Position).
         _blinkPlayer.Position = host.Position;
     }
 
@@ -867,6 +909,9 @@ public sealed partial class PlantActor : Actor
                 body.HiddenTracks.Remove(track);
             _blinkHiddenTracks.Clear();
         }
+        if (_blinkInlineHost is not null && _blinkPlayer is not null && GodotObject.IsInstanceValid(_blinkInlineHost))
+            _blinkInlineHost.DetachInline(_blinkPlayer);
+        _blinkInlineHost = null;
         if (_blinkPlayer is not null)
         {
             if (GodotObject.IsInstanceValid(_blinkPlayer))
@@ -1560,9 +1605,12 @@ public sealed partial class ZombieActor : Actor
             Sprite.HideTracksWithPrefix(pose.MissingArmHidePrefixes);
     }
 
-    /// <summary>r54 DrawReanim mirror override: mMindControlled flips the zombie reanim around
-    /// its 120px frame and shifts the overlay origin by +90*scale on X (anOffsetX += 90*mScaleZombie,
-    /// mOverlayMatrix.m00 = -scale). Shadow/particles/overlays live outside Sprite and are unaffected.</summary>
+    /// <summary>r54/r92 DrawReanim mirror override. Zombie::UpdateReanim 5333-5369 computes
+    /// anOpposite: mMindControlled for every zombie, but for DANCER/BACKUP it resets the flag,
+    /// sets it for PHASE_DANCER_DANCING_IN while not eating (the moonwalk intro) and then toggles
+    /// it for mMindControlled. Opposite shifts the overlay origin by +90*mScaleZombie on X and
+    /// flips m00 to -scale. The ground shadow (DrawShadow uses only IsWalkingBackwards) and the
+    /// particles/overlays stay outside Sprite and are never mirrored by this pose.</summary>
     private void ApplyMindControlPose()
     {
         if (Sprite is null)
@@ -1573,14 +1621,24 @@ public sealed partial class ZombieActor : Actor
             _charmBaseScaleCaptured = true;
         }
         var basePosition = Sprite.Position;
-        if (State.MindControlled)
+        // DancerComponent.StateDancingIn is PHASE_DANCER_DANCING_IN. The component pauses the
+        // snap/dance state machine while eating (actor.Phase == Attacking), matching the
+        // source's "if (!mIsEating)" condition on the opposite flag. Backup dancers never
+        // enter DANCING_IN, so they stay on the plain mMindControlled branch.
+        // Preview/almanac/street actors (IsPreview) never entered the on-board DANCING_IN state:
+        // DancerComponent.OnSpawn returns before setting it, and the default State=0 would alias
+        // StateDancingIn. Original SetupZombie with no board plays anim_armraise with no mirror.
+        var dancingIn = !State.IsPreview && State.Definition.Dancer is not null && State.HasComponent("dancer") &&
+                        State.State == DancerComponent.StateDancingIn && State.Phase != ActorPhase.Attacking;
+        var opposite = dancingIn ^ State.MindControlled;
+        if (opposite)
         {
-            Sprite.Scale = new Vector2(-_charmBaseScale.X, _charmBaseScale.Y);
+            Sprite.Scale = new Vector2(-MathF.Abs(_charmBaseScale.X), _charmBaseScale.Y);
             Sprite.Position = new Vector2(basePosition.X + 90f * MathF.Abs(_charmBaseScale.X), basePosition.Y);
         }
         else
         {
-            Sprite.Scale = _charmBaseScale;
+            Sprite.Scale = new Vector2(MathF.Abs(_charmBaseScale.X), MathF.Abs(_charmBaseScale.Y));
         }
     }
 
@@ -1720,7 +1778,11 @@ public sealed partial class ZombieActor : Actor
         Sprite.HideTracks(damageStates.ArmHideTracks);
         if (!string.IsNullOrWhiteSpace(damageStates.ArmUpperTrack) &&
             !string.IsNullOrWhiteSpace(damageStates.ArmUpperImage))
+        {
+            if (!string.IsNullOrWhiteSpace(damageStates.ArmUpperImageFile))
+                Assets.RegisterImageAlias(Sprite.BodyDefinition!, damageStates.ArmUpperImage, damageStates.ArmUpperImageFile);
             Sprite.SetTrackImageOverride(damageStates.ArmUpperTrack, damageStates.ArmUpperImage);
+        }
         // Zombie::SetupReanimForLostArm ZOMBIE_FLAG branch: the attached flag stays in
         // hand but its brain-flag cel is swapped to the torn IMAGE_REANIM_ZOMBIE_FLAG3.
         if (!State.FlagDropped)

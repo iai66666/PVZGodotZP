@@ -1366,7 +1366,7 @@
       "appearance": null,
       "stateAnimations": [
         { "state": 0, "animation": "anim_land", "loop": false },
-        { "state": 1, "animation": "anim_idle", "loop": true, "rateFps": 12.0 }
+        { "state": 1, "animation": "anim_idle", "loop": true, "rateFps": 12.0, "enterBlendTicks": 10 }
       ],
       "components": [
         {
@@ -1376,6 +1376,7 @@
           "type": "graveConsume",
           "params": {
             "landingTicks": 60,
+            "landingAnimationFrames": 7,
             "eatTicks": 400,
             "landingCue": "gravebusterchomp",
             "nocturnal": false,
@@ -1585,26 +1586,30 @@
           "animation": "anim_idle",
           "loop": true,
           "rateMinFps": 10.0,
-          "rateMaxFps": 15.0
+          "rateMaxFps": 15.0,
+          "blendTicks": 20
         },
         {
           "state": 1,
           "animation": "anim_scared",
           "loop": false,
-          "rateFps": 10.0
+          "rateFps": 10.0,
+          "blendTicks": 10
         },
         {
           "state": 2,
           "animation": "anim_scaredidle",
           "loop": true,
-          "freeze": true
+          "rateFps": 10.0,
+          "blendTicks": 10
         },
         {
           "state": 3,
           "animation": "anim_grow",
           "loop": false,
           "rateMinFps": 7.0,
-          "rateMaxFps": 12.0
+          "rateMaxFps": 12.0,
+          "blendTicks": 10
         }
       ],
       "reanim": {
@@ -1677,7 +1682,7 @@
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from ScaredyShroom.json (3 frames = the anim_eye1/anim_eye2 tracks EYE1/EYE2 visible in that layer) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0); DoBlink hides the body anim_eye prefix (anim_eye1/anim_eye2) while the overlay runs and EndBlink restores them. Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
       "status": "implemented",
-      "evidence": "source-night.md §8.2; GOTY Plant.cpp UpdateScaredyShroom 1314-1376 (README→LOWERING anim_scared 36..48@10fps→SCARED anim_scaredidle@0→RAISING anim_grow 60..69@RandRangeFloat(7,12)→READY; any non-READY resets mLaunchCounter=mLaunchRate; hide while mShootingCounter>0; circle center mX,mY+20 radius120 inclusive, row±1, zombie body rect), Fire 4510-4513/4548-4551/4630-4634/4673-4677 (PUFF, FOLEY_PUFF, origin mX+29,mY+21). ScaredyShroom.reanim/textures present in startup_slice."
+      "evidence": "source-night.md §8.2; GOTY Plant.cpp UpdateScaredyShroom 1314-1376 (README→LOWERING anim_scared 36..48@10fps→SCARED anim_scaredidle 49..59 REANIM_LOOP, 11 frames: PlayBodyReanim(...,0.0f) keeps the previous 10fps because mAnimRate is only assigned when theAnimRate>0, Plant.cpp:1132-1142; r92 blendTicks 20/10/10/10 are the PlayBodyReanim/PlayIdleAnim StartBlend args→RAISING anim_grow 60..69@RandRangeFloat(7,12)→READY; any non-READY resets mLaunchCounter=mLaunchRate; hide while mShootingCounter>0; circle center mX,mY+20 radius120 inclusive, row±1, zombie body rect), Fire 4510-4513/4548-4551/4630-4634/4673-4677 (PUFF, FOLEY_PUFF, origin mX+29,mY+21). ScaredyShroom.reanim/textures present in startup_slice."
     },
     {
       "actorId": "P_15",
@@ -6080,6 +6085,87 @@
           "evidence": "Zombie::GetHelmDamageIndex/TakeHelmDamage: mHelmMaxHealth=1400, damageIndex 1 (<933) => FOOTBALL_HELMET2, index 2 (<466) => FOOTBALL_HELMET3 on zombie_football_helmet. HelmetType=3 routes FOLEY_PLASTIC_HIT then FOLEY_SPLAT via ArmorFoley, including the breaking hit."
         },
         "evidence": "Generic armorAppearance for Z_08 football helmet, local EN 1.0.0.1051 Zombie_football.reanim track zombie_football_helmet and ZombieHelmet.xml.compiled."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_football_leftarm_hand",
+        "armHideTracks": [
+          "Zombie_football_leftarm_lower",
+          "Zombie_football_leftarm_hand"
+        ],
+        "armUpperTrack": "Zombie_football_leftarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_FOOTBALL_LEFTARM_UPPER2",
+        "armUpperImageFile": "reanim/zombie_football_leftarm_upper2.png",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "reanim/Zombie_football_leftarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "Zombie::SetupReanimForLostArm ZOMBIE_FOOTBALL: hide Zombie_football_leftarm_lower + Zombie_football_leftarm_hand; GetTrackPosition(Zombie_football_leftarm_hand); SetImageOverride(Zombie_football_leftarm_upper, IMAGE_REANIM_ZOMBIE_FOOTBALL_LEFTARM_UPPER2); arm particle uses PARTICLE_ZOMBIE_ARM physics (ZombieArm.xml.compiled) with OverrideImage(IMAGE_REANIM_ZOMBIE_FOOTBALL_LEFTARM_HAND)=reanim/Zombie_football_leftarm_hand.png (GOTY Zombie.cpp:3705-3708,3746-3748,3844-3845). The upper2 PNG exists locally but is not in Zombie_football.json images; armUpperImageFile is registered as an alias."
+        },
+        "headParticle": {
+          "image": "particles/ZombieFootballHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "Zombie::DropHead 3549-3620: PARTICLE_ZOMBIE_HEAD (ZombieHead.xml.compiled physics) with OverrideImage(IMAGE_ZOMBIEFOOTBALLHEAD)=particles/ZombieFootballHead.png; it hides anim_head/hair/tongue, gets track centre from anim_head1 and does not clear the helmet (only DropHelm does that). Default PARTICLE_ZOMBIE_HEAD has systemDuration/particleDuration 180, gravity 0.17, groundOffset 90, launchSpeed 3.3, angles 150..185, spin -720..720, scale 0.8, alpha hold 0.95."
+        },
+        "evidence": "Zombie::UpdateDamageStates (shared): body 270 => arm < 180 when body>0, head < 90. Football DropHead uses ZombieFootballHead.png; DropArm tracks/image as above (GOTY Zombie.cpp:3507-3523,3558-3563,3616-3619,3705-3725,3746-3748,3844-3845). Arm lowering is not gated by helmet type in the original."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 18,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 24,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.52,
+        "alternativeFallingSoundTime": 0.52,
+        "superLongFallingSoundTime": 0.52,
+        "evidence": "Zombie::PlayDeathAnim 8982-8985: ZOMBIE_FOOTBALL aDeathAnimRate = 24.0f fixed (no RandRangeFloat draw); 9017 still draws Rand(100); anim_death2/superlongdeath are absent in local EN Zombie_football.reanim (only anim_death 87..104=18 frames), so anim_death@24fps -> ceil(18/24*100)=75 ticks to PLAY_ONCE_AND_HOLD; UpdateDeath 9146-9148 football falling foley at 0.52; then mZombieFade=100 -> hold/fade as shared 9016-9034,9287-9290."
       }
     },
     {
@@ -6295,6 +6381,87 @@
         "raiseAnimation": "anim_armraise",
         "raiseRateFps": 18,
         "evidence": "Local EN compiled/reanim: lead uses Zombie_Jackson.reanim (unique anim_moonwalk 0..26 and anim_point 27..36, walk 46..66, eat 78..111, death 112..146); EN Zombie_dancer lacks moonwalk/point. Source Zombie::ZombieInitialize DANCER: scale .8, renderOffset8, phase DANCING_IN, mVelX=.5, mPhaseCounter=300+Rand(12), anim_moonwalk 24fps; UpdateZombieDancer: phaseCounter0 -> SNAPPING, anim_point PLAY_ONCE_AND_HOLD blend20 24fps, PickRandomSpeed (.45 fixed for DANCER/BACKUP/POGO/FLAG); loopCount>0 -> optional FOLEY_DANCER when CountZombiesOnScreen<=15, SummonBackupDancers, SNAPPING_FINGERS_HOLD phaseCounter200 -> DANCING_LEFT; GetDancerFrame mAppCounter%(20*23)/20, frames 0..11 DANCING_LEFT, 12 WALK_TO_RAISE, 13..18 RAISE_LEFT_1, 19..22 RAISE_LEFT_2, armraise 18fps and no walking for >=12; missing followers retry mSummonCounter100 then only at GetDancerFrame()==12 && X<700 enter SNAPPING_FINGERS_WITH_LIGHT; SummonBackupDancers slots row-1/x,row+1/x,row/x-100,row/x+100; src Zombie.cpp 651-667,2815-3045,6167-6203."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "armUpperTrack": "Zombie_Jackson_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_DISCO_OUTERARM_UPPER2",
+        "armUpperImageFile": "reanim/Zombie_Jackson_outerarm_upper2.png",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "reanim/Zombie_Jackson_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "Zombie::SetupReanimForLostArm ZOMBIE_DANCER + DropArm override (GOTY Zombie.cpp:3717-3721,3805-3808,3850-3852): local EN Zombie_Jackson tracks are Zombie_outerarm_lower / Zombie_outerarm_hand / Zombie_Jackson_outerarm_upper (no Zombie_disco_* names in the compiled 1.0.0.1051 JSON). The upper2 PNG is local, absent from the stock images map, so armUpperImageFile is the alias; the particle image is the local outer-hand reanim texture with shared ZombieArm.xml.compiled physics."
+        },
+        "headParticle": {
+          "image": "particles/ZombieDancerHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "Zombie::DropHead 3558-3560,3591-3595 (ZOMBIE_DANCER): PARTICLE_ZOMBIE_HEAD physics with OverrideImage(IMAGE_ZOMBIEDANCERHEAD)=particles/ZombieDancerHead.png; hide anim_head/hair/tongue. The GOTY disco_chops/disco_glasses tracks do not exist in local Zombie_Jackson.json."
+        },
+        "evidence": "Shared Zombie::UpdateDamageStates with dancer-specific DropHead/DropArm: body 500 => arm <333 while >0, head <166; local Zombie_Jackson (35f anim_death) is the lead-selected dancer visual. No actor-id branch."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 35,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.83,
+        "alternativeFallingSoundTime": 0.83,
+        "superLongFallingSoundTime": 0.83,
+        "evidence": "PlayDeathAnim generic branch: RandRangeFloat(24,30), Rand(100), no anim_death2 in local Zombie_Jackson.json -> anim_death 35 frames; UpdateDeath 9154-9157 DANCER falling foley at 0.83; hold/fade shared."
       }
     },
     {
@@ -6433,6 +6600,84 @@
         "raiseAnimation": "anim_armraise",
         "raiseRateFps": 18,
         "evidence": "Local EN backup visual is Zombie_dancer.reanim (anim_walk 0..20, anim_armraise 21..31, eat 32..64, death 65..99; no moonwalk/point) — there is no separate Zombie_backup.reanim in 1.0.0.1051. Source Zombie::ZombieInitialize BACKUP: DANCING_LEFT, scale .8, renderOffset8, speed .45 fixed. SummonBackupDancer: mAltitude=ZOMBIE_BACKUP_DANCER_RISE_HEIGHT=-200, phase DANCER_RISING, mPhaseCounter=150, relatedLeaderID=leader, SetAnimRate(0), mindControlled=leader. UpdateZombieBackupDancer: altitude=AnimateCurve(150,0,phaseCounter,-200,0,LINEAR) returning until 0; then GetDancerPhase drives anim_walk / anim_armraise 18fps. ZombieNotWalking: group stands while any member is eating/immobilized. Wave pickWeight=0 / allowedZombies excludes BACKUP_DANCER: summon-only."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "reanim/Zombie_dancer_innerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "Zombie::SetupReanimForLostArm/DropArm ZOMBIE_BACKUP_DANCER (GOTY Zombie.cpp:3722-3725,3809-3812,3853-3855): local EN Zombie_dancer tracks are Zombie_outerarm_lower / Zombie_outerarm_hand / Zombie_Jackson_outerarm_upper (no Zombie_disco_* tracks). The local Backup upper2 damaged-arm image is absent from the EN asset bundle, so no upper image override is fabricated; lower+hand hiding and the innerarm_hand drop particle image (reanim/Zombie_dancer_innerarm_hand.png) are present."
+        },
+        "headParticle": {
+          "image": "particles/ZombieBackupDancerHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.84,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "Zombie::DropHead 3597-3603: PARTICLE_ZOMBIE_HEAD physics, OverrideImage(IMAGE_ZOMBIEBACKUPDANCERHEAD)=particles/ZombieBackupDancerHead.png and OverrideScale(nullptr,1.05f) => effective base scale 0.8*1.05=0.84 (PvzpParticle.cpp:913)."
+        },
+        "evidence": "Shared Zombie::UpdateDamageStates + backup DropHead/DropArm: body 270 => arm <180 while >0, head <90; local Zombie_dancer 21 tracks, 35f anim_death. No actor-id branch."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 35,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.83,
+        "alternativeFallingSoundTime": 0.83,
+        "superLongFallingSoundTime": 0.83,
+        "evidence": "PlayDeathAnim generic branch: RandRangeFloat(24,30), Rand(100), no anim_death2 in local Zombie_dancer.json -> anim_death 35 frames; UpdateDeath 9154-9157 BACKUP_DANCER falling foley at 0.83; hold/fade shared."
       }
     },
     {

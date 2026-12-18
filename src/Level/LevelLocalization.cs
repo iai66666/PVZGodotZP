@@ -67,6 +67,8 @@ public sealed class LevelLocalization
         // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
         "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
         "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",
+        // r92: preview-zombie tooltip label (Board::UpdateToolTip SetLabel("[CLICK_TO_VIEW]")).
+        "CLICK_TO_VIEW",
     };
     private readonly StartupLocalization? _startup;
     private readonly string _assetsRoot;

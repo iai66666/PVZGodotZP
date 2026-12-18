@@ -346,8 +346,8 @@ public partial class NightZombiesR54Probe : Node2D
         var rig = NewRig(0x5409u, "dancer");
         var (h, actor) = SpawnZombie(rig, "Z_09", 600f, 2);
         var dancer = rig.Bridge.TryGetActorState(h.Id);
-        Check("dancer: real ZombieActor + Zombie_Jackson reanim at scale .8, health500, state DANCING_IN, timer300..311, speed .5",
-            actor?.Sprite?.BodyDefinition?.Name == "Zombie_Jackson" && MathF.Abs(actor.Sprite.Scale.X - 0.8f) < 0.001f &&
+        Check("dancer: real ZombieActor + Zombie_Jackson reanim at scale .8 (r92 DANCING_IN opposite: mirror X=-.8), health500, state DANCING_IN, timer300..311, speed .5",
+            actor?.Sprite?.BodyDefinition?.Name == "Zombie_Jackson" && MathF.Abs(actor.Sprite.Scale.X + 0.8f) < 0.001f &&
             dancer is not null && dancer.Health == 500 && dancer.State == DancerComponent.StateDancingIn &&
             dancer.StateTimer is >= 300 and <= 311 && MathF.Abs(dancer.Speed - 0.5f) < 0.001f && !dancer.Variant,
             $"body={actor?.Sprite?.BodyDefinition?.Name} scale={actor?.Sprite?.Scale.X} state={dancer?.State} timer={dancer?.StateTimer} speed={dancer?.Speed:F3}");
@@ -390,17 +390,17 @@ public partial class NightZombiesR54Probe : Node2D
         var b0node = backupNodes[0]!;
         Check("backup rising is frozen at anim_walk speed0 and sprite bodyY=-Altitude (starts +200)",
             b0node.Sprite!.Body!.CurrentAnimation?.Name == "anim_walk" && MathF.Abs(b0node.Sprite.Body.Speed) < 0.001f &&
-            MathF.Abs(b0node.Sprite.Position.Y - 192f) < 0.01f,
+            MathF.Abs(b0node.Sprite.Position.Y - 216f) < 0.01f,
             $"anim={b0node.Sprite.Body.CurrentAnimation?.Name} spd={b0node.Sprite.Body.Speed} spriteY={b0node.Sprite.Position.Y:F2}");
         for (var i = 0; i < 75; i++) rig.Runtime.Step();
         Check("backup mid-rise 75 ticks: altitude≈-100, sprite bodyY≈+92, still RISING and held",
             b0.State == BackupDancerComponent.StateRising && MathF.Abs(b0.Altitude + 100f) < 1.5f && b0.StateTimer == 75 &&
-            MathF.Abs(b0node.Sprite.Position.Y - 92f) < 2f && b0.StateTimer > 0,
+            MathF.Abs(b0node.Sprite.Position.Y - 116f) < 2f && b0.StateTimer > 0,
             $"alt={b0.Altitude:F2} timer={b0.StateTimer} spriteY={b0node.Sprite.Position.Y:F2}");
         for (var i = 0; i < 75; i++) rig.Runtime.Step();
-        Check("backup after 150 rise ticks: altitude0, sprite bodyY back to -8 data root, state DANCING_LEFT",
+        Check("backup after 150 rise ticks: altitude0, sprite bodyY back to r92 pivot-corrected root 16, state DANCING_LEFT",
             b0.State == BackupDancerComponent.StateDancingLeft && MathF.Abs(b0.Altitude) < 0.001f &&
-            MathF.Abs(b0node.Sprite.Position.Y + 8f) < 0.01f, $"state={b0.State} alt={b0.Altitude:F2} spriteY={b0node.Sprite.Position.Y:F2}");
+            MathF.Abs(b0node.Sprite.Position.Y - 16f) < 0.01f, $"state={b0.State} alt={b0.Altitude:F2} spriteY={b0node.Sprite.Position.Y:F2}");
         Check("dancer still HOLD after its 200 tick hold starts (50 ticks remaining at backup rise completion)",
             dancer.State == DancerComponent.StateHold && dancer.StateTimer == 50 && dsp.Body.CurrentAnimation?.Name == "anim_point",
             $"state={dancer.State} timer={dancer.StateTimer} anim={dsp.Body.CurrentAnimation?.Name}");

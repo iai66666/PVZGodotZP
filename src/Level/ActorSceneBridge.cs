@@ -56,10 +56,17 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     }
 
     /// <summary>
-    /// Board::Draw ground-layer shadows (RENDER_LAYER_GROUND+3): zombie plantshadow top-left
-    /// at (mPosX+23, mPosY+92) and pea IMAGE_PEA_SHADOWS at (mPosX+3, mShadowY=rowY+67
-    /// on flat day rows). The layer sits
-    /// under EntityRoot so every shadow is below plants/zombies and never follows flight Y.
+    /// Board::Draw ground-layer shadows: zombie plantshadow top-left at (mPosX+23, mPosY+92)
+    /// and pea IMAGE_PEA_SHADOWS at (mPosX+3, mShadowY=rowY+67 on flat day rows).
+    ///
+    /// r92 USER-REQUESTED LAYER ORDER (deviation from the reference): PvZ-Portable draws these
+    /// items at RENDER_LAYER_GROUND=200000+row*10000+3, which is BELOW gravestones
+    /// (RENDER_LAYER_GRAVE_STONE=301000+row*10000+3; Board.cpp:507,6205). The user explicitly
+    /// wants zombie shadows ABOVE tombstones and below actors/plants. GroundShadowLayer keeps
+    /// its legacy source/controller node under EntityRoot, but now draws through per-row
+    /// GroundShadowRowLayer children of EntityLayer with ZIndex=row*10: they are inserted here
+    /// before any actor spawn, tie with that row's plant z (row*10) and therefore paint after
+    /// GraveLayer (row*10-1) and before the actors (plants row*10, zombies row*10+1).
     /// </summary>
     private void InstallGroundShadows()
     {
@@ -70,12 +77,14 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         _groundShadows = new GroundShadowLayer
         {
             Name = "GroundShadowLayer",
-            ZIndex = -3,
+            ZIndex = -3, // legacy controller value (probes read Source from this node); row proxies draw
             PlantShadow = _assets.Texture("plantshadow.png"),
             NightPlantShadow = _assets.Texture("plantshadow2.png"),
             StageIsNight = BoardGeometry.StageIsNight(terrain),
             PeaShadow = _assets.Texture("pea_shadows.png"),
             Source = BuildGroundShadowItems,
+            RowOrdered = true,
+            RowLayerParent = _entityLayer,
         };
         entityRoot.AddChild(_groundShadows);
     }
@@ -89,13 +98,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!GodotObject.IsInstanceValid(actor))
                 continue;
             var state = actor.State;
-            if (!state.IsZombie || !state.IsAlive)
-                continue;
-            // r60: Zombie::HasShadow (GOTY Zombie.cpp:9304-9317) is false for
-            // PHASE_POLEVAULTER_IN_VAULT. The shadow is rebuilt from live state.X every
-            // redraw, so on every other phase it keeps following X; only the in-air
-            // Vaulting ticks omit the ground shadow item.
-            if (state.Phase == ActorPhase.Vaulting)
+            // r92: ShowsGroundShadow is the original Zombie::HasShadow gate: false in Vaulting
+            // and GraveRising (rising from grave / PHASE_DANCER_RISING), true while a mower
+            // squash (PHASE_ZOMBIE_MOWERED) is still on the board, false for normal dying / ash
+            // / removed. The item is rebuilt from live state.X every redraw, so it keeps
+            // following X and scale in every visible state.
+            if (!state.IsZombie || !state.ShowsGroundShadow)
                 continue;
             if (state.Definition.Shadow is not { } shadow ||
                 !string.Equals(shadow.Layer, "ground", System.StringComparison.OrdinalIgnoreCase))
@@ -112,7 +120,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, state.MindControlled),
                 state.Definition.GroundShadowWorldY(state.Y),
-                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie));
+                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie, 0, state.Row));
         }
 
         if (_host is LevelRuntime runtime)
@@ -128,7 +136,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                     continue;
                 var kind = projectile is SnowPeaProjectile ? GroundShadowKind.SnowPea : GroundShadowKind.Pea;
                 _groundShadowItems.Add(new GroundShadowItem(anchor.X, anchor.Y, anchor.ScaleX, anchor.ScaleY,
-                    kind, anchor.CelCol));
+                    kind, anchor.CelCol, projectile.Row));
             }
         }
 

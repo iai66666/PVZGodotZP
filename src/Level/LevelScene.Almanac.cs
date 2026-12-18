@@ -67,11 +67,19 @@ public partial class LevelScene
 
     /// <summary>
     /// Opens the shared in-level Almanac overlay. The board clock is frozen (runtime ticks +
-    /// scene tree pause so ReanimPlayers and the chooser previews stop; AudioDirector pauses
-    /// and resumes the music stream with the tree pause). Esc belongs to the overlay while it
-    /// is open; <paramref name="onClosed"/> runs after the board/input state is restored.
+    /// scene tree pause so ReanimPlayers and the chooser previews stop). r92: the tree pause
+    /// must NOT silence the music — AudioDirector.MusicKeepsPlayingInTreePause is held for the
+    /// duration of this dialog so the current tune (chooseyourseeds from the SeedChooser, or
+    /// AwardScreen's Zen Garden from the 2-4 reward) keeps playing at its song clock with no
+    /// restart. Pause-menu music pausing still uses the unmodified tree-pause path. Esc belongs
+    /// to the overlay while it is open; <paramref name="onClosed"/> runs after the board/input
+    /// state is restored.
+    /// r92: <paramref name="zombieType"/> &gt;= 0 opens directly on that Almanac zombie window
+    /// (LawnApp::DoAlmanacDialog(SEED_NONE, type) → AlmanacDialog::ShowZombie, used by the
+    /// SeedChooser preview-zombie click); the same overlay, pause and close/music path as the
+    /// Almanac button.
     /// </summary>
-    private bool OpenInLevelAlmanac(string source, Action? onClosed = null)
+    private bool OpenInLevelAlmanac(string source, Action? onClosed = null, int zombieType = -1)
     {
         if (_inLevelAlmanacOpen || _notMigrated || _almanacLauncher?.IsOpen == true)
             return false;
@@ -108,9 +116,17 @@ public partial class LevelScene
             return false;
         }
         _inLevelAlmanacOpen = true;
+        // LawnApp::DoAlmanacDialog: AddDialog then ShowZombie before the first frame, so the
+        // chooser-preview entry never paints the Index page on its way to the selected zombie.
+        if (zombieType >= 0)
+            _almanacLauncher.Overlay?.ShowZombie(zombieType);
         _almanacOverlayOwnsTreePause = !GetTree().Paused;
         if (_almanacOverlayOwnsTreePause)
         {
+            // r92: pause the board only. AudioDirector must keep playing the current tune
+            // (user: opening the Almanac cannot leave us with no music; original DoAlmanacDialog
+            // from SeedChooser does not pause audio). The guard only covers the pause we own.
+            _audio.MusicKeepsPlayingInTreePause = true;
             _treePaused = true;
             GetTree().Paused = true;
         }
@@ -119,7 +135,8 @@ public partial class LevelScene
         // returning to the main menu cannot show the same Almanac a second time.
         ConsumeAlmanacPopupPending();
         GD.Print($"LEVEL almanac OPEN source={source} phase={_runtime.Phase} level={profile.Level} " +
-                 $"treePaused={GetTree().Paused} probe={_almanacOverlayOwnsTreePause}");
+                 $"treePaused={GetTree().Paused} probe={_almanacOverlayOwnsTreePause} " +
+                 $"musicGuard={_audio.MusicKeepsPlayingInTreePause}");
         _pauseLayer?.QueueRedraw();
         _pauseTextLayer?.QueueRedraw();
         return true;
@@ -152,6 +169,10 @@ public partial class LevelScene
             _almanacOverlayOwnsTreePause = false;
             _treePaused = false;
             GetTree().Paused = false;
+            // r92: release the music guard only after the tree pause is gone, so the setter's
+            // immediate SyncTreePause never observes (treePaused && !guard) and pauses the stream.
+            // The song was never StreamPaused; it just keeps advancing from the same position.
+            _audio.MusicKeepsPlayingInTreePause = false;
         }
         var after = _afterInLevelAlmanacClosed;
         _afterInLevelAlmanacClosed = null;
@@ -170,10 +191,10 @@ public partial class LevelScene
 
     /// <summary>
     /// SeedChooserScreen_Almanac: DoAlmanacDialog()-&gt;WaitForResult(true); when the dialog
-    /// closes the original calls MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS). The
-    /// tree-pause watcher in AudioDirector already resumes the paused stream; if the track was
-    /// not the chooser preview (or had been dropped) start the same data-driven preview tune
-    /// that DaveLeave starts when the chooser opens.
+    /// closes the original calls MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS). r92: the
+    /// guard keeps the stream playing throughout the dialog, so the same MusicState/song clock
+    /// is still there; if the track was not the chooser preview (or had been dropped) start the
+    /// same data-driven preview tune that DaveLeave starts when the chooser opens.
     /// </summary>
     private void EnsureChooserMusicAfterAlmanac()
     {

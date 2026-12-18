@@ -106,10 +106,12 @@ public class NightPlantsAR54Tests
         Assert.Equal("SCAREDY_PUFF", scaredy.Projectile); // r61: spore body, Motion=Straight (D1)
         Assert.NotNull(scaredy.Shoot);
         Assert.Equal((25, 35f, 15, 24, 29f, 21f), (scaredy.Shoot!.Counter, scaredy.Shoot.Rate, scaredy.Shoot.FrameCount, scaredy.Shoot.FireTick, scaredy.Shoot.OriginX ?? -1f, scaredy.Shoot.OriginY ?? -1f));
-        Assert.Contains(scaredy.StateAnimations!, a => a.State == 0 && a.Animation == "anim_idle" && a.Loop && a.RateMinFps == 10f && a.RateMaxFps == 15f);
-        Assert.Contains(scaredy.StateAnimations!, a => a.State == 1 && a.Animation == "anim_scared" && !a.Loop && a.RateFps == 10f);
-        Assert.Contains(scaredy.StateAnimations!, a => a.State == 2 && a.Animation == "anim_scaredidle" && a.Loop && a.Freeze);
-        Assert.Contains(scaredy.StateAnimations!, a => a.State == 3 && a.Animation == "anim_grow" && !a.Loop && a.RateMinFps == 7f && a.RateMaxFps == 12f);
+        Assert.Contains(scaredy.StateAnimations!, a => a.State == 0 && a.Animation == "anim_idle" && a.Loop && a.RateMinFps == 10f && a.RateMaxFps == 15f && a.BlendTicks == 20);
+        Assert.Contains(scaredy.StateAnimations!, a => a.State == 1 && a.Animation == "anim_scared" && !a.Loop && a.RateFps == 10f && a.BlendTicks == 10);
+        // r92: PlayBodyReanim("anim_scaredidle", REANIM_LOOP, 10, 0.0f) leaves mAnimRate at the
+        // previous 10fps (theAnimRate is only assigned when > 0): 11-frame loop, NOT rate-0 freeze.
+        Assert.Contains(scaredy.StateAnimations!, a => a.State == 2 && a.Animation == "anim_scaredidle" && a.Loop && !a.Freeze && a.RateFps == 10f && a.BlendTicks == 10);
+        Assert.Contains(scaredy.StateAnimations!, a => a.State == 3 && a.Animation == "anim_grow" && !a.Loop && a.RateMinFps == 7f && a.RateMaxFps == 12f && a.BlendTicks == 10);
         // Component order is the original UpdateScaredyShroom-before-UpdateShooter order.
         Assert.Equal(new[] { "health", "threatHide", "shooter" }, scaredy.Components.Select(c => c.Type));
 

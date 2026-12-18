@@ -1234,7 +1234,7 @@ public partial class ReanimPlayer : Node2D
     /// <summary>Draw all visible tracks of this attached reanim directly onto the host canvas.</summary>
     private int DrawInlineInto(CanvasItem canvas, Transform2D hostOverlay)
     {
-        if (_definition == null || _animation == null)
+        if (_definition == null || _animation == null || !Visible)
             return 0;
         var drawn = 0;
         for (var group = RenderGroupBase; group <= RenderGroupOverShield; group++)
@@ -1253,9 +1253,11 @@ public partial class ReanimPlayer : Node2D
     internal int RenderTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
         DrawTrackOn(layer, trackIndex, additive) ? 1 : 0;
 
-    /// <summary>Draw one track of an inline attachment into the host's ordered leaf layer.</summary>
+    /// <summary>Draw one track of an inline attachment into the host's ordered leaf layer.
+    /// r92: an inline-attached reanim keeps its own Visible flag; hiding the child (probe /
+    /// layer-isolation or gameplay visibility) suppresses its contribution inside the host.</summary>
     internal int RenderAttachmentTrackLayer(ReanimTrackLayer layer, int trackIndex, bool additive) =>
-        DrawTrackOn(layer, trackIndex, additive, _inlineHost?.OverlayTransform ?? Transform2D.Identity) ? 1 : 0;
+        Visible && DrawTrackOn(layer, trackIndex, additive, _inlineHost?.OverlayTransform ?? Transform2D.Identity) ? 1 : 0;
 
     /// <summary>
     /// Draws one track on the given CanvasItem. Normal: original tint/alpha. Additive:

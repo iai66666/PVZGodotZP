@@ -384,6 +384,15 @@ public sealed partial class ActorInstance
 
     public IReadOnlyList<IActorComponent> Components => _components;
     public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
+    /// <summary>r92: original Zombie::HasShadow (PvZ-Portable Zombie.cpp:9304-9340) gates the
+    /// ground shadow. Ordinary dying/burned/dead zombies have none; PHASE_POLEVAULTER_IN_VAULT
+    /// (Phase=Vaulting) and PHASE_RISING_FROM_GRAVE / PHASE_DANCER_RISING (GraveRising) hide it,
+    /// while the PHASE_ZOMBIE_MOWERED squash (MowerSquashStarted) keeps it drawn until
+    /// DieWithLoot removes the actor at removeRequested. The implemented game has no
+    /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
+    public bool ShowsGroundShadow =>
+        IsZombie && !RemoveRequested && !GraveRising && Phase != ActorPhase.Vaulting &&
+        (IsAlive || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
 
@@ -936,7 +945,12 @@ public sealed partial class ActorInstance
             return;
 
         DeathStarted = true;
-        DeathRateFps = death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
+        // A data row with min == max is PlayDeathAnim's fixed-rate branch (football 24.0f,
+        // GOTY Zombie.cpp:8982-8985). It must not consume RandRangeFloat: the original only
+        // takes the two random draws (rate then Rand(100)) in the generic 24..30fps else branch.
+        DeathRateFps = death.RateMin == death.RateMax
+            ? death.RateMin
+            : death.RateMin + (float)host.Rng.NextFloatRange(death.RateMax - death.RateMin);
         // Zombie::PlayDeathAnim 9017 always consumes Rand(100) before checking whether
         // anim_death2 exists (9029). Zombie_paper has only anim_death (36 frames), so its
         // roll is still drawn but never selects an alternative clip.

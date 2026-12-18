@@ -386,7 +386,12 @@ public partial class SeedChooserR40Probe : Node
             Check("R41 seed tooltip uses title-driven wrap + measured Pix118Bold/Pico129 ascents (no Pea->Chomper widening)",
                 widthStable && exactEn,
                 $"sun={sunflowerTip.Position} {sunflowerTip.Size} pea={peaTip.Position} {peaTip.Size} chomper={chomperTip.Position} {chomperTip.Size}");
-            // Board::UpdateToolTip: the chooser-only preview-zombie tooltip (title only; no almanac).
+            // Board::UpdateToolTip: the chooser-only preview-zombie tooltip. r92: with
+            // CanShowAlmanac() the source adds the [CLICK_TO_VIEW] label line (Board.cpp:3260-3267,
+            // ToolTipWidget::CalculateSize), so the unlocked 'replay' case is a taller two-line box;
+            // a locked chooser keeps the title-only box.
+            var almanacUnlocked = SceneBool("_chooserAlmanacUnlocked");
+            var zombieTipMaxHeight = almanacUnlocked ? 34f : 24f;
             var zombieTargets = PreviewZombieRects().Where(r => r.Position.X >= SeedChooserLayout.PanelWidth &&
                 r.End.X <= 800f && r.Position.Y >= 0f && r.End.Y <= 600f).ToList();
             if (zombieTargets.Count > 0)
@@ -398,7 +403,7 @@ public partial class SeedChooserR40Probe : Node
                 var zombieTip = TooltipRect();
                 var minZombieTipWidth = _case == "cn" ? 28f : 45f;
                 Check("R41 hovering a preview zombie shows the chooser-only ToolTipWidget clamped to the 465..800 preview strip",
-                    zombieTip.Size.X >= minZombieTipWidth && zombieTip.Size.Y >= 14f && zombieTip.Size.Y <= 24f &&
+                    zombieTip.Size.X >= minZombieTipWidth && zombieTip.Size.Y >= 14f && zombieTip.Size.Y <= zombieTipMaxHeight &&
                     zombieTip.Position.X >= SeedChooserLayout.PanelWidth && zombieTip.End.X <= 800.01f &&
                     zombieTip.Position.Y >= 0f && zombieTip.End.Y <= 600.01f,
                     $"tip={zombieTip.Position} {zombieTip.Size} zombie={zombieTargets[0].Position} {zombieTargets[0].Size} count={zombieTargets.Count}");

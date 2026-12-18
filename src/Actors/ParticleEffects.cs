@@ -312,6 +312,9 @@ public sealed class ParticleEffectState
         public ParticleEmitterDefinition Def = null!;
         public readonly List<ParticleRuntime> Particles = new();
         public readonly float[] TrackInterp = new float[SystemTrackCount];
+        /// <summary>r92 PvzpParticleEmitter::mSystemFieldInterp[MAX_PARTICLE_FIELDS][2]</summary>
+        public readonly float[] SystemFieldInterpX = new float[8];
+        public readonly float[] SystemFieldInterpY = new float[8];
         public float CenterX, CenterY;
         public int Age = -1;
         public int Duration;
@@ -421,6 +424,9 @@ public sealed class ParticleEffectState
 
     /// <summary>Emitter lifetime in ticks as rolled at spawn (debug/tests).</summary>
     public int EmitterDuration(int index) => _emitters[index].Duration;
+    /// <summary>r92: current emitter centre (moves with FIELD_SYSTEM_POSITION); diagnostics/tests.</summary>
+    public float EmitterCenterX(int index) => _emitters[index].CenterX;
+    public float EmitterCenterY(int index) => _emitters[index].CenterY;
 
     private float Unit() => (float)_rng.NextFloatRange(1.0);
 
@@ -432,6 +438,14 @@ public sealed class ParticleEffectState
             ? def.SystemDuration.Evaluate(0f, Unit())
             : def.ParticleDuration.Evaluate(0f, 1f);
         e.Duration = Math.Max(1, (int)duration);
+        // PvzpEmitterInitialize order (PvzpParticle.cpp:305-311): system-field interp draws
+        // come BEFORE the 10 system track interp draws. They were missing for systems with
+        // SystemField (grave_buster, doom), shifting every following random value.
+        for (var i = 0; i < def.SystemFields.Count && i < 8; i++)
+        {
+            e.SystemFieldInterpX[i] = Unit();
+            e.SystemFieldInterpY[i] = Unit();
+        }
         for (var i = 0; i < SystemTrackCount; i++)
             e.TrackInterp[i] = Unit();
         UpdateEmitter(e); // PvzpEmitterInitialize ends with Update()
@@ -518,6 +532,10 @@ public sealed class ParticleEffectState
             }
         }
         e.TimeValue = e.Duration > 1 ? e.Age / (float)(e.Duration - 1) : 0f;
+        // PvzpParticleEmitter::Update (PvzpParticle.cpp:819-821): system fields are applied
+        // BEFORE particle updates/spawning so a particle spawned this tick already uses the
+        // moved emitter centre (mSystemCenter).
+        UpdateSystemFields(e);
         for (var i = e.Particles.Count - 1; i >= 0; i--)
         {
             if (!UpdateParticle(e, e.Particles[i]))
@@ -599,6 +617,32 @@ public sealed class ParticleEffectState
         p.Age++;
         p.LastTimeValue = p.TimeValue;
         return true;
+    }
+
+    /// <summary>
+    /// r92 PvzpParticleEmitter::UpdateSystemField (PvzpParticle.cpp:590-612). Only
+    /// FIELD_SYSTEM_POSITION (7) appears in shipped data: grave_buster y 0→30 over its 400-tick
+    /// life (rocks follow the sinking plant), doom constant offsets for its 7 outer emitters.
+    /// Move the emitter centre by value(now)-value(lastTime) (lastTime -1 evaluates to 0).
+    /// Already-live particles keep their absolute positions, exactly like the source.
+    /// </summary>
+    private void UpdateSystemFields(EmitterState e)
+    {
+        var fields = e.Def.SystemFields;
+        for (var i = 0; i < fields.Count && i < 8; i++)
+        {
+            var field = fields[i];
+            if (field.FieldType != 7)
+                continue;
+            var ix = e.SystemFieldInterpX[i];
+            var iy = e.SystemFieldInterpY[i];
+            var x = field.X.Evaluate(e.TimeValue, ix);
+            var y = field.Y.Evaluate(e.TimeValue, iy);
+            var lastX = field.X.EvaluateFromLast(e.LastTimeValue, ix);
+            var lastY = field.Y.EvaluateFromLast(e.LastTimeValue, iy);
+            e.CenterX += x - lastX;
+            e.CenterY += y - lastY;
+        }
     }
 
     private static float DegToRad(float degrees) => degrees * (MathF.PI / 180f);

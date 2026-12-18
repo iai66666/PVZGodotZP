@@ -386,6 +386,11 @@ public partial class R60LayersProbe : Node
                         // Negative control: lift the same Blink node to probe-only ZIndex=2 (above the
                         // zombie layer, like the old positive-Z bug) and confirm the identical oracle
                         // detects the reversed ordering.
+                        // r92: blink is drawn inline inside the body's ordered layers, so a sibling
+                        // ZIndex no longer decides its paint order. Detach it to recreate the old
+                        // top-sibling draw as the negative control, then re-attach inline below.
+                        var blinkWasInline = blink.InlineAttached;
+                        if (blinkWasInline) body.DetachInline(blink);
                         blink.ZIndex = 2;
                         await Frames(2);
                         blink.Visible = false; z.Visible = false; await Frames(2);
@@ -401,6 +406,7 @@ public partial class R60LayersProbe : Node
                             neg.OpaqueOverlap > 15 && !neg.OpaqueUpperWins,
                             $"opaqueOverlap={neg.OpaqueOverlap} closerUpper={neg.CloserToUpper} (expected << overlap) followsUpper={neg.FollowsUpper} violations={neg.Violations}");
                         blink.ZIndex = 0;
+                        if (blinkWasInline) body.AttachInline(blink, "anim_face");
                         z.Visible = true; blink.Visible = true; z.SyncVisualFrame(); await Frames(2);
                     }
                 }

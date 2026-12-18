@@ -1842,7 +1842,9 @@ public sealed class RowAreaAttackComponent : IActorComponent
 /// <summary>
 /// Generic proximity-hide behaviour (Scaredy-shroom; GOTY Plant.cpp UpdateScaredyShroom 1314-1376).
 /// READY → LOWERING (anim_scared PLAY_ONCE_AND_HOLD @10fps, 13 frames = 130 ticks) → SCARED
-/// (anim_scaredidle, rate 0) → RAISING (anim_grow @ RandRangeFloat(7,12) fps, 10 frames) → READY.
+/// (anim_scaredidle REANIM_LOOP: 11 frames @ the retained 10fps; PlayBodyReanim(..., 0.0f)
+/// does not assign mAnimRate when theAnimRate &lt;= 0) → RAISING (anim_grow @ RandRangeFloat(7,12)
+/// fps, 10 frames) → READY. r92.
 /// Every tick with mShootingCounter&gt;0 skips the state machine. While any non-READY state the
 /// shooter's mLaunchCounter is restored to mLaunchRate BEFORE UpdateShooter decrements it.
 /// Threat test: non-dead zombie in rows actor.Row±rowSpan with original

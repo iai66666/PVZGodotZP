@@ -505,6 +505,26 @@ public partial class LevelScene
             _audio.PlaySfx("tap.ogg", -8f);
             return true;
         }
+        // r92 SeedChooserScreen::MouseDown 1024-1033: after the chooser widgets, a click on a
+        // street-preview zombie opens the Almanac at that zombie (tap on MouseDown, not a
+        // chooser button press). Source guards: inside neither the seed bank nor the Imitater /
+        // Almanac button, CanShowAlmanac(), and the type has an Almanac window (the source's
+        // explicit REDEYE_GARGANTUAR exclusion is the catalog lookup here: 26 windows, 0..25).
+        if (_chooserAlmanacUnlocked && !ChooserSeedBankRect().HasPoint(position) &&
+            !(_chooserHasImitater && ChooserImitaterRect().HasPoint(position)))
+        {
+            var preview = ChooserPreviewZombieAt(position);
+            if (preview != null && ChooserZombieHasAlmanacEntry(preview))
+            {
+                var zombieType = preview.State.Definition.LegacyIndex;
+                _audio.PlaySfx("tap.ogg", -8f);
+                GD.Print($"LEVEL chooser ALMANAC preview click type={zombieType} " +
+                         $"id={preview.State.Definition.LegacyId} pos=({position.X:F1},{position.Y:F1})");
+                if (!OpenInLevelAlmanac("chooser-preview:" + zombieType, null, zombieType))
+                    GD.PushWarning("LEVEL chooser preview almanac could not open; chooser stays interactive");
+                return true;
+            }
+        }
         var hit = ChooserSeedHitTest(position);
         if (hit == null)
             return false;
@@ -971,6 +991,27 @@ public partial class LevelScene
         return hit;
     }
 
+    /// <summary>r92: the data-driven equivalent of the source's preview-type filter
+    /// (SeedChooserScreen.cpp:1027 excludes REDEYE_GARGANTUAR, legacyIndex 32, which has no
+    /// almanac window). AlmanacCatalog holds the 26 windows 0..25; an unlisted zombie is neither
+    /// clickable nor given the [CLICK_TO_VIEW] label, so ShowZombie always lands on a real entry.</summary>
+    private static bool ChooserZombieHasAlmanacEntry(Actor actor) =>
+        actor.State.IsZombie && AlmanacCatalog.Embedded.GetZombie(actor.State.Definition.LegacyIndex) != null;
+
+    /// <summary>r92: Board::mSeedBank->ContainsPoint for the chooser (SeedBank::Draw rect:
+    /// x=SeedBankOffsetX, y=0, 446 + BankExtraWidth(required) wide, 87 high).</summary>
+    private Rect2 ChooserSeedBankRect()
+    {
+        var required = RequiredChooserCount();
+        return new Rect2(SeedChooserLayout.SeedBankOffsetX, 0f,
+            Math.Max(446f, 446f + SeedChooserLayout.BankExtraWidth(required)), 87f);
+    }
+
+    /// <summary>r92: Imitater GameButton rect (464,515,50x70) riding the panel offset; the source
+    /// tests this button before the preview-zombie branch, so its clicks must not open the Almanac.</summary>
+    private Rect2 ChooserImitaterRect() =>
+        ChooserRectToScene(SeedChooserLayout.ImitaterButton, ChooserPanelOffsetY());
+
     private void DrawChooserSeedTooltip(CanvasItem canvas, ChooserSeed seed, float offsetY)
     {
         var title = CardDisplayName(seed.SeedId);
@@ -1016,18 +1057,41 @@ public partial class LevelScene
         var title = ChooserZombieDisplayName(actor);
         if (string.IsNullOrWhiteSpace(title))
             return;
-        var width = titleFont.Measure(title, 1f) + SeedChooserLayout.TooltipPaddingX;
-        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), 0f, true, 0);
+        var titleWidth = titleFont.Measure(title, 1f);
+        // r92 Board::UpdateToolTip 3260-3267: while CanShowAlmanac() and the preview type has an
+        // Almanac window the shared ToolTipWidget gets label [CLICK_TO_VIEW] (PICO129 body face),
+        // measured and laid out by the same ToolTipWidget::CalculateSize rules as seed tooltips.
+        List<string>? lines = null;
+        var lineWidths = new List<float>();
+        var bodyAscent = 0f;
+        if (_chooserAlmanacUnlocked && ChooserZombieHasAlmanacEntry(actor) && bodyFont != null)
+        {
+            var label = _loc.Text("CLICK_TO_VIEW", "click to view");
+            if (!string.IsNullOrEmpty(label))
+            {
+                lines = SeedChooserLayout.WrapTooltipLines(label,
+                    SeedChooserLayout.TooltipWrapWidth(titleWidth), ch => bodyFont.Measure(ch.ToString(), 1f));
+                foreach (var line in lines)
+                    lineWidths.Add(bodyFont.Measure(line, 1f));
+                bodyAscent = ChooserTooltipAscent(bodyFont);
+            }
+        }
+        var width = SeedChooserLayout.TooltipBoxWidth(titleWidth, lineWidths);
+        var height = SeedChooserLayout.TooltipBoxHeight(ChooserTooltipAscent(titleFont), bodyAscent, true,
+            lines?.Count ?? 0);
         var (zx, zy, zw, zh) = SeedChooserLayout.PreviewZombieScreenRect(actor.State.X, actor.State.Y, _runtime.CameraX);
         // Board::UpdateToolTip: Center=true at zombie rect middle.x + 5, top = rect.bottom - 10;
-        // mMinLeft=465 keeps the box out of the seed panel; no almanac/store here, so the
-        // floor limit is 600 (503 above the Imitater button band when that button is shown).
+        // mMinLeft=465 keeps the box out of the seed panel; mMaxBottom = 600 when neither the
+        // Almanac nor Store button is drawn, 570 while the buttons own the bottom band, and 503
+        // above the Imitater button band when that button is shown.
         var minLeft = SeedChooserLayout.PreviewZombieTooltipMaxLeft;
         var maxRight = Math.Max(minLeft, ReferenceWidth - width);
         var x = Mathf.Clamp(zx + zw * 0.5f + 5f - width * 0.5f, minLeft, maxRight);
-        var maxBottom = _chooserHasImitater && x < 524f ? 503f : (float)ReferenceHeight;
+        var maxBottom = _chooserAlmanacUnlocked ? 570f : (float)ReferenceHeight;
+        if (_chooserHasImitater && x < 524f)
+            maxBottom = 503f;
         var y = Mathf.Clamp(zy + zh - 10f, 0f, Math.Max(0f, maxBottom - height));
-        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, null, bodyFont);
+        DrawChooserTooltipCard(canvas, x, y, width, height, title, titleFont, lines, bodyFont);
     }
 
     private void DrawChooserTooltipCard(CanvasItem canvas, float x, float y, float width, float height,

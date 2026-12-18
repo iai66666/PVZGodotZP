@@ -379,8 +379,9 @@ public partial class PlantRateRngR56Probe : Node2D
             runtime.Rng.StateHash() == calmHash,
             $"startedLowering={lowerOk} state={plant.State.State} timer={plant.State.StateTimer} loweringTicks={guard - 1} rngSame={runtime.Rng.StateHash() == calmHash} changes={lowerHashChanges} cooldown={plant.State.AttackCooldown}");
         plant.SyncVisualFrame();
-        Check("scaredy: SCARED body is anim_scaredidle frozen at 0 fps",
-            plant.Sprite!.Body?.CurrentAnimation?.Name == "anim_scaredidle" && MathF.Abs(BodyFps(plant)) < 0.001f,
+        // r92: PlayBodyReanim("anim_scaredidle", REANIM_LOOP, 10, 0.0f) keeps the retained 10fps.
+        Check("scaredy: SCARED body is anim_scaredidle looping at retained 10 fps",
+            plant.Sprite!.Body?.CurrentAnimation?.Name == "anim_scaredidle" && MathF.Abs(BodyFps(plant) - 10f) < 0.01f,
             $"anim={plant.Sprite!.Body?.CurrentAnimation?.Name} bodyFps={F(BodyFps(plant))}");
 
         // Move the zombie out of the circle: SCARED -> RAISING draws RandRangeFloat(7,12) from shared RNG.

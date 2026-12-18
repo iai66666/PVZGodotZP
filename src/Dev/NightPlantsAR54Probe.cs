@@ -384,9 +384,11 @@ public partial class NightPlantsAR54Probe : Node
                 $"offset={runtime.BattleTick - lowerStart} state={scaredyState.State} timer={scaredyState.StateTimer} cooldown={scaredyState.AttackCooldown}");
             runtime.Step();
             var scaredAnim = scaredyActor?.Sprite?.Body?.CurrentAnimation?.Name ?? string.Empty;
-            Check("P_14 enters SCARED exactly after 130 lowering ticks: timer 0, anim_scaredidle frozen at rate 0",
+            // r92: original PlayBodyReanim("anim_scaredidle", REANIM_LOOP, 10, 0.0f) keeps the
+            // previous 10fps rate (mAnimRate is only assigned when theAnimRate > 0): 11-frame loop.
+            Check("P_14 enters SCARED exactly after 130 lowering ticks: timer 0, anim_scaredidle loops at retained 10fps",
                 runtime.BattleTick - lowerStart == 130 && scaredyState.State == ThreatHideComponent.StateScared && scaredyState.StateTimer == 0 &&
-                scaredAnim == "anim_scaredidle" && Math.Abs(scaredyActor?.Sprite?.Body?.Speed ?? -1f) < 0.0001f,
+                scaredAnim == "anim_scaredidle" && Math.Abs((scaredyActor?.Sprite?.Body?.Speed ?? -1f) - 10f / 12f) < 0.001f,
                 $"offset={runtime.BattleTick - lowerStart} state={scaredyState.State} anim={scaredAnim} speed={scaredyActor?.Sprite?.Body?.Speed}");
             for (var i = 0; i < 300; i++) runtime.Step();
             Check("P_14 while SCARED stays hidden and never starts/shoots a SCAREDY_PUFF (cooldown reset to149 each tick)",

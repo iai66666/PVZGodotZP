@@ -240,16 +240,21 @@ public class NightPlantsBR54Tests
         host.Graves.Add((5, 2));
         var plant = Spawn(host, "P_12", 101, BoardGeometry.GridToPixelX(5), 240f, 2);
         var grave = plant.GetComponent<GraveConsumeComponent>()!;
-        Assert.Equal(0, plant.State); Assert.Equal(60, plant.StateTimer); Assert.False(plant.Sleeping);
+        // r92: anim_land has 7 frames at the rolled PlantInitialize body rate (10..15 fps);
+        // original switches on Reanimation::mLoopCount>0, i.e. ceil(7*100/rate) updates to finish
+        // plus the next update's loop check. No fixed 60-tick timer any more.
+        var landTicks = (int)Math.Ceiling(7 * 100.0 / plant.BodyAnimationRateFps) + 1;
+        Assert.InRange(landTicks, 48, 71);
+        Assert.Equal(0, plant.State); Assert.Equal(landTicks, plant.StateTimer); Assert.False(plant.Sleeping);
         Assert.Equal(new[] { "gravebusterchomp" }, host.Cues);
         Assert.False(grave.Completed);
 
-        for (var i = 0; i < 59; i++) StepAll(host);
+        for (var i = 0; i < landTicks - 1; i++) StepAll(host);
         Assert.Equal(0, plant.State); Assert.Equal(1, plant.StateTimer);
         Assert.Contains((5, 2), host.Graves);
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "grave_buster");
 
-        host.Tick++; ActorSimulation.Step(plant, host); // step 60
+        host.Tick++; ActorSimulation.Step(plant, host); // step landTicks
         Assert.Equal(1, plant.State); Assert.Equal(400, plant.StateTimer);
         var start = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "grave_buster");
         Assert.Equal(480f, start.X); Assert.Equal(280f, start.Y); Assert.Equal(24, start.A);
@@ -261,7 +266,7 @@ public class NightPlantsBR54Tests
         Assert.Equal(1, plant.StateTimer); Assert.True(plant.IsAlive); Assert.Contains((5, 2), host.Graves);
         Assert.Equal(0, host.GravesConsumed);
 
-        host.Tick++; ActorSimulation.Step(plant, host); // step 460
+        host.Tick++; ActorSimulation.Step(plant, host); // step landTicks + 400
         Assert.False(plant.IsAlive); Assert.True(plant.RemoveRequested); Assert.True(grave.Completed);
         Assert.DoesNotContain((5, 2), host.Graves); Assert.Equal(1, host.GravesConsumed); Assert.Equal(1, host.GraveConsumeAttempts);
         var die = Assert.Single(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "grave_buster_die");
@@ -275,8 +280,9 @@ public class NightPlantsBR54Tests
         var host = new NightHost();
         host.Graves.Add((6, 2));
         var plant = Spawn(host, "P_12", 102, BoardGeometry.GridToPixelX(6), 240f, 2);
-        for (var i = 0; i < 70; i++) StepAll(host); // landing 60 + 10 eating
-        Assert.Equal(1, plant.State); Assert.Equal(390, plant.StateTimer);
+        var landTicks = (int)Math.Ceiling(7 * 100.0 / plant.BodyAnimationRateFps) + 1;
+        for (var i = 0; i < landTicks + 10; i++) StepAll(host); // landing at rolled rate + 10 eating
+        Assert.Equal(1, plant.State); Assert.Equal(400 - 10, plant.StateTimer);
         Assert.True(ActorSimulation.ApplyDamage(plant, 9999, DamageKind.Eaten, host));
         Assert.False(plant.IsAlive);
         for (var i = 0; i < 50; i++) StepAll(host);

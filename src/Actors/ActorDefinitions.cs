@@ -405,8 +405,22 @@ public sealed class StateAnimationDefinition
     /// <summary>Optional randomized entry rate (RandRangeFloat(rateMinFps, rateMaxFps)), rolled once per entry.</summary>
     public float RateMinFps { get; set; }
     public float RateMaxFps { get; set; }
-    /// <summary>Original PlayBodyReanim(..., 0.0f): hold the clip's start pose (anim_scaredidle).</summary>
+    /// <summary>Legacy rate-0 hold flag (no longer set for Scaredy's anim_scaredidle since r92:
+    /// the original PlayBodyReanim(..., 0.0f) keeps the previous 10fps rate because it only
+    /// assigns mAnimRate when theAnimRate &gt; 0; the clip loops REANIM_LOOP over 11 frames).</summary>
     public bool Freeze { get; set; }
+    /// <summary>r92: Reanimation::StartBlend ticks for entering this state clip. Original
+    /// Plant::PlayBodyReanim(..., theBlendTime, ...) always calls StartBlend(theBlendTime)
+    /// before SetFramesForLayer (Scaredy 10 for anim_scared/anim_scaredidle/anim_grow;
+    /// PlayIdleAnim uses 20 for anim_idle). Applied only on a real state-clip switch
+    /// when wasActive; 0 = historical no-blend for other plants.</summary>
+    public int BlendTicks { get; set; }
+    /// <summary>r92: original PlayBodyReanim(..., theBlendTime, ...) StartBlend before switching to this
+    /// state's clip (Grave Buster LANDING→EATING: PlayBodyReanim("anim_idle", LOOP, 10, 12.0f)).
+    /// Kept separately because Grave Buster's first transition into state 1 applies it
+    /// unconditionally, whereas mushroom blendTicks only applies after a previous state.
+    /// 0 = no blend (other state entries keep their existing hard switch).</summary>
+    public int EnterBlendTicks { get; set; }
 }
 
 /// <summary>
@@ -819,6 +833,9 @@ public sealed class DamageStateDefinition
     /// <summary>Original SetImageOverride("Zombie_outerarm_upper", IMAGE_..._UPPER2).</summary>
     public string ArmUpperTrack { get; set; } = string.Empty;
     public string ArmUpperImage { get; set; } = string.Empty;
+    /// <summary>Optional image file for ArmUpperImage when that symbol is absent from the
+    /// stock reanim images map (football leftarm_upper2). Registered before SetImageOverride.</summary>
+    public string ArmUpperImageFile { get; set; } = string.Empty;
 
     /// <summary>Track used for the head particle origin (original "anim_head1").</summary>
     public string HeadTrack { get; set; } = "anim_head1";
