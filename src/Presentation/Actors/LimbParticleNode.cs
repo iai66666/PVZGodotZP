@@ -9,6 +9,11 @@ namespace PVZGodotZP.Presentation.Actors;
 /// scale and alpha come from the pure 100 Hz <see cref="LimbParticleState"/>; this node
 /// is deliberately not parented to the walking zombie because the original particle
 /// does not follow the emitter after launch.
+/// r105: LimbParticleState.X/Y (and therefore Position) are STAGE-WORLD coordinates:
+/// the actor layer's local space, identical to Actor.State.X/Y / Actor.Position. They are
+/// not viewport-global screen pixels. Do not feed Sprite.ToGlobal() values into Spawn()
+/// nor write GlobalPosition from them: at 16:9 the content root is offset (133,0) and
+/// doing so shifted the detached limb by +133 px after the first 100 Hz step.
 /// </summary>
 public partial class LimbParticleNode : Node2D
 {
@@ -147,6 +152,7 @@ public partial class LimbParticleNode : Node2D
     {
         if (_state is null)
             return;
+        // r105: state coordinates are stage-world == this node's parent-layer local space.
         Position = new Vector2(_state.X, _state.Y);
         // PvzpScaleRotateTransformMatrix uses m01=+sin, m10=-sin: original mSpinPosition
         // radians are mathematically opposite to Godot's clockwise Node2D.Rotation.

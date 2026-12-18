@@ -209,7 +209,7 @@ public partial class SelectorMenuScreen
         var texture = _assets.MenuLayer?.Texture("images/SelectorScreen_almanac_shadow.png");
         if (texture == null)
             return false;
-        _selector.SetTexture(AlmanacShadowSymbol, new ReanimTextureInfo(texture, 1, 1, "almanac button shadow"));
+        RegisterSelectorTexture(AlmanacShadowSymbol, texture, "almanac button shadow");
         _almanacShadowSymbolReady = true;
         return true;
     }
@@ -224,7 +224,7 @@ public partial class SelectorMenuScreen
         var texture = _assets.MenuLayer?.Texture("images/SelectorScreen_key_shadow.png");
         if (texture == null)
             return false;
-        _selector.SetTexture(KeyShadowSymbol, new ReanimTextureInfo(texture, 1, 1, "selector key-only shadow"));
+        RegisterSelectorTexture(KeyShadowSymbol, texture, "selector key-only shadow");
         _keyShadowSymbolReady = true;
         return true;
     }

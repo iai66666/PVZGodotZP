@@ -253,6 +253,25 @@ public abstract partial class Actor : Node2D
     }
 
     /// <summary>
+    /// r105: converts a point in the Sprite's local draw space (for example a reanim body
+    /// track centre) to the actor layer's stage/world space. LimbParticleState.X/Y, the
+    /// particle node's Position, Actor.Position and State.X/Y all live in this ONE space:
+    /// the parent layer's local coordinates. In a LevelScene battle that is the 800x600
+    /// content world (16:9 root offset 133 is NOT part of it). The old Sprite.ToGlobal()
+    /// value was viewport-global; writing it back into Position after a 100 Hz step added
+    /// the widescreen content offset a second time (+133 at 16:9). Off-tree callers keep
+    /// the same layer-local math (Actor.Position == State.X/Y).
+    /// </summary>
+    protected Vector2 SpritePointToStageWorld(Vector2 spriteLocalPoint)
+    {
+        var parent = GetParent();
+        if (IsInsideTree() && Sprite is not null && Sprite.IsInsideTree() && parent is CanvasItem parentCanvas)
+            return parentCanvas.GetGlobalTransform().AffineInverse() * Sprite.ToGlobal(spriteLocalPoint);
+        var basis = Sprite?.Transform ?? Transform2D.Identity;
+        return new Vector2(State.X, State.Y) + basis * spriteLocalPoint;
+    }
+
+    /// <summary>
     /// Original DropHelm: AddPvzpParticle(GetTrackPosition(armorTrack), mRenderOrder + 1).
     /// The particle belongs to the app particle layer, not to the walking actor: it is
     /// parented beside the actor and samples Host.Tick so it survives actor death and
@@ -274,10 +293,8 @@ public abstract partial class Actor : Node2D
         // original GetTrackPosition (track pivot including the image half-cel).
         if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
             local = body.GetTrackCenterLocal(track);
-        var scaled = new Vector2(local.X * Sprite.Scale.X, local.Y * Sprite.Scale.Y);
-        var world = IsInsideTree() && Sprite.IsInsideTree()
-            ? Sprite.ToGlobal(local)
-            : new Vector2(State.X, State.Y) + Sprite.Position + scaled;
+        // r105: stage-world coordinates (actor layer local, same space as State.X/Y).
+        var world = SpritePointToStageWorld(local);
 
         var node = new LimbParticleNode
         {
@@ -291,7 +308,9 @@ public abstract partial class Actor : Node2D
         if (parent is not null)
         {
             parent.AddChild(node);
-            node.GlobalPosition = world;
+            // world is already in the parent layer's local space; GlobalPosition here would
+            // re-apply the 16:9 content-root offset (r105).
+            node.Position = world;
         }
         else
         {

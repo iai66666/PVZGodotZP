@@ -113,6 +113,10 @@ public sealed class ReanimDefinition
     public IReadOnlyList<ReanimAnimation> Animations { get; }
     public IReadOnlyDictionary<string, string> ImageFiles { get; }
     public IReadOnlyList<string> MissingImageSymbols => _missingImages;
+    /// <summary>r105: all resolved image symbols (including dynamically registered localized
+    /// textures such as the selector change-user press and almanac/key shadows). Read-only
+    /// snapshot used when cloning the SelectorScreen layout for the 16:9 wide variant.</summary>
+    public IReadOnlyDictionary<string, ReanimTextureInfo> Textures => _textures;
 
     public ReanimTrack? FindTrack(string name) =>
         _trackByName.TryGetValue(name, out var track) ? track : null;

@@ -1975,9 +1975,14 @@ public sealed partial class ZombieActor : Actor
         if (Sprite.Body is { } body && !string.IsNullOrWhiteSpace(track) && body.HasTrack(track))
             local = body.GetTrackCenterLocal(track);
 
-        var world = IsInsideTree() && Sprite.IsInsideTree()
-            ? Sprite.ToGlobal(local)
-            : new Vector2(State.X, State.Y) + Sprite.Position + local;
+        // r105: the limb simulation (LimbParticleState) and LimbParticleNode.Position use
+        // stage-world coordinates: the actor layer's local space, the same space as
+        // State.X/Y and Actor.Position. Sprite.ToGlobal() returned viewport-global pixels
+        // (16:9 adds the content-root offset 133); ApplyTransform then handed those back
+        // to Position after the first 100 Hz step, shifting the detached arm/head +133 px
+        // to the right. Convert the death-pose track centre into the parent layer space
+        // once, here, and keep the particle node in that same space below.
+        var world = SpritePointToStageWorld(local);
         if (worldOffset is { } offset)
             world += offset;
 
@@ -1994,7 +1999,9 @@ public sealed partial class ZombieActor : Actor
         if (parent is not null)
         {
             parent.AddChild(node);
-            node.GlobalPosition = world;
+            // world is parent-layer local; do not write GlobalPosition (would add the
+            // content-root offset again in widescreen / 4:3 parity bug r105).
+            node.Position = world;
         }
         else
         {

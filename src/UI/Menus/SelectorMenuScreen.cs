@@ -193,7 +193,10 @@ public partial class SelectorMenuScreen : Control
         // r102: centered 800x600 content root + widescreen side stage (no scene reload).
         MenuSettings.EnsureLoaded();
         WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9);
-        WidescreenLayout.AttachContentRoot(this);
+        // r105: the root is still the centered 800x600 content root. allowOverflow lets the native
+        // 1066-wide selector art and the right-band More Settings entry draw in the side bands while
+        // a real 16:9 viewport is active; at 4:3 (offset 0) the binder still clips to 800x600.
+        WidescreenLayout.AttachContentRoot(this, allowOverflow: true);
         WidescreenBackdrop.Begin(this);
         MouseFilter = MouseFilterEnum.Stop;
         TextureFilter = TextureFilterEnum.Linear;
@@ -246,9 +249,16 @@ public partial class SelectorMenuScreen : Control
         _buttonClick = _assets.Sound("buttonclick.ogg");
         _rollIn = _assets.Sound("roll_in.ogg");
 
-        _selector = _localization?.SelectorScreen
-                    ?? _assets.Reanim("SelectorScreen")
-                    ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
+        _originalSelector = _localization?.SelectorScreen
+                            ?? _assets.Reanim("SelectorScreen")
+                            ?? throw new InvalidOperationException("SelectorScreen reanim missing after validation");
+        // r105 S1: only when the optional wide layer is complete and the real viewport is 16:9
+        // does the menu use the variant; otherwise it keeps the original definition unchanged.
+        // Lazy: at 4:3/off no wide image is even read. The variant is built on the first real
+        // 16:9+ON frame (or right here when launched at 1280x720 / 1920x1080 with the flag on).
+        _wideSelector = WidescreenArt.IsActive(this) ? WidescreenArt.TryBuildWideSelector(_originalSelector) : null;
+        _selectorArtWide = _wideSelector != null;
+        _selector = _selectorArtWide ? _wideSelector! : _originalSelector;
         RegisterChangeUserPressTexture();
         StartupTransition.Instance?.PreloadIntro(_assets);
         MenuAudio.Initialize(this, _assets.MenuLayer!);
@@ -257,10 +267,9 @@ public partial class SelectorMenuScreen : Control
         PlaySound(_rollIn);
 
         BuildSky();
-        // r104: the main menu is a native 800x600 composition. Behind the centered original,
-        // extend the SAME original background art (sky + BG_Left/Center/Right layers) as a soft
-        // blurred ambient fill. No gradient panels, no added UI.
-        WidescreenBackdrop.SetBlurredExtension(WidescreenBackdrop.ComposeSelectorArt(_selector), "SelectorScreenArt");
+        // r105: with complete wide art the native wide selector draws every pixel itself (no
+        // blur). Without the local wide layer, keep the r104 blurred-extension fallback.
+        UpdateSelectorBackdrop();
         BuildClouds();
         BuildMenuReanim();
         // GameSelector::DrawOverlay draws the level plate whenever the Adventure
@@ -278,6 +287,8 @@ public partial class SelectorMenuScreen : Control
         EnsureMenuEntryButtons();
         UpdateMenuEntryButtons(0.0);
         BuildToast();
+        EnsureMoreSettingsButton();
+        UpdateMoreSettingsButton();
 
         GD.Print($"STARTUP selector ready profile={_profileMode} level={_levelText} modesUnlocked={_modesUnlocked} warnings={_assets.Warnings.Count}");
         foreach (var warning in _assets.Warnings)
@@ -390,16 +401,34 @@ public partial class SelectorMenuScreen : Control
             GD.PrintErr("STARTUP selector: SelectorScreen_BG texture missing");
             return;
         }
+        // r104 wrote a fixed 800x600 StretchMode.Scale rect. That would squeeze the native
+        // 1066x600 wide sky; the wide variant is drawn at its native size at content x=-133
+        // (same offset as the SelectorScreen_BG track), while 4:3 keeps 800x600 at (0,0).
+        var wide = _selectorArtWide;
         AddChild(new TextureRect
         {
             Name = "Sky",
             Texture = texture,
-            Position = Vector2.Zero,
-            Size = new Vector2(800f, 600f),
+            Position = wide ? new Vector2(WidescreenArt.SelectorWideOffsetX, 0f) : Vector2.Zero,
+            Size = wide ? texture.GetSize() : new Vector2(800f, 600f),
             StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = MouseFilterEnum.Ignore,
             TextureFilter = TextureFilterEnum.Linear,
         });
+        if (wide)
+            GD.Print($"WIDESCREEN selector sky: native {texture.GetWidth()}x{texture.GetHeight()} at content x={WidescreenArt.SelectorWideOffsetX}");
+    }
+
+    /// <summary>r105: the wide selector variant is a complete native illustration, so no blurred
+    /// extension may be built behind it. Missing/inactive wide art keeps the r104 fallback.</summary>
+    private void UpdateSelectorBackdrop()
+    {
+        if (_selectorArtWide)
+        {
+            WidescreenBackdrop.SetBlack();
+            return;
+        }
+        WidescreenBackdrop.SetBlurredExtension(WidescreenBackdrop.ComposeSelectorArt(_originalSelector), "SelectorScreenArt");
     }
 
     private void BuildClouds()
@@ -584,6 +613,7 @@ public partial class SelectorMenuScreen : Control
             return;
         }
 
+        ApplySelectorArtModeIfNeeded();
         UpdateClouds(delta);
         UpdateGrass(delta);
         UpdateFlowers();
@@ -592,6 +622,7 @@ public partial class SelectorMenuScreen : Control
         UpdateLabelButtonPositions();
         UpdateChangeUserHotspot();
         UpdateMenuEntryButtons(delta);
+        UpdateMoreSettingsButton();
 
         if (_phase == Phase.Opening && _menu.IsFinished)
         {
@@ -1293,6 +1324,8 @@ public partial class SelectorMenuScreen : Control
 
     private void OpenOptions()
     {
+        if (IsMoreSettingsOpen())
+            return;
         if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
             return;
         if (_options != null && GodotObject.IsInstanceValid(_options))
@@ -1375,8 +1408,19 @@ public partial class SelectorMenuScreen : Control
             GD.PushWarning("STARTUP selector: woodsign2 press texture missing");
             return;
         }
-        _selector.SetTexture(ChangeUserPressSymbol, new ReanimTextureInfo(press, 1, 1, "localized woodsign2 press"));
+        RegisterSelectorTexture(ChangeUserPressSymbol, press, "localized woodsign2 press");
         GD.Print($"STARTUP selector change-user press texture={press.GetWidth()}x{press.GetHeight()} symbol={ChangeUserPressSymbol}");
+    }
+
+    /// <summary>r105: every dynamically registered original/localized symbol (change-user press,
+    /// almanac/key shadow) must exist on both the original and the S1 wide variant so a runtime
+    /// 4:3 <-> 16:9 switch never loses a localized texture.</summary>
+    private void RegisterSelectorTexture(string symbol, Texture2D texture, string source)
+    {
+        var info = new ReanimTextureInfo(texture, 1, 1, source);
+        _originalSelector?.SetTexture(symbol, info);
+        _wideSelector?.SetTexture(symbol, info);
+        _selector?.SetTexture(symbol, info);
     }
 
     private void CreateChangeUserHotspot()
@@ -1446,6 +1490,7 @@ public partial class SelectorMenuScreen : Control
     private bool HasOpenDialog() =>
         (_profileDialog != null && GodotObject.IsInstanceValid(_profileDialog)) ||
         (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay)) ||
+        IsMoreSettingsOpen() ||
         IsAlmanacOverlayOpen() ||
         IsStoreOverlayOpen();
 
@@ -1548,6 +1593,10 @@ public partial class SelectorMenuScreen : Control
             MoveChild(_profileDialog, GetChildCount() - 1);
         if (_helpOverlay != null && GodotObject.IsInstanceValid(_helpOverlay))
             MoveChild(_helpOverlay, GetChildCount() - 1);
+        if (_options != null && GodotObject.IsInstanceValid(_options))
+            MoveChild(_options, GetChildCount() - 1);
+        if (IsMoreSettingsOpen())
+            MoveChild(_moreSettingsOverlay!, GetChildCount() - 1);
         UpdateChangeUserHotspot();
         UpdateChangeUserVisual();
         QueueRedraw();

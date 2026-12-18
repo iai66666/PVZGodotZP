@@ -75,6 +75,8 @@ public sealed class StartupLocalization
         ["OPTIONS_FULLSCREEN"] = "全屏",
         ["OPTIONS_WIDESCREEN"] = "16:9 屏幕",
         ["OPTIONS_OK"] = "确定",
+        ["MORE_SETTINGS"] = "更多设置",
+        ["MORE_SETTINGS_BACK"] = "返回",
         ["MAIN_MENU_BUTTON"] = "主菜单",
         ["INTRO_PRESENTS"] = "PopCap Games 出品",
         ["PLAYERS_HOUSE"] = "{PLAYER}的房子",

@@ -8,6 +8,10 @@ namespace PVZGodotZP.Actors;
 /// PvzpParticleEmitter::UpdateParticle every board tick: particle fields (gravity, then
 /// ground constraint), position += velocity, then spin. The visual node only renders this
 /// state, which is what makes the 30/60/144 screenshots share the same tick trajectory.
+/// r105: X/Y are in the stage content/world coordinate space (the actor layer's local
+/// coordinates: Actor.State.X/Y). They are NOT canvas/viewport-global: the widescreen
+/// 16:9 content-root offset (133,0) must never be baked into these values or the particle
+/// receives it twice on the next tick.
 ///
 /// Evidence: particles/ZombieHead.xml.compiled and ZombieArm.xml.compiled (EN 1.0.0.1051),
 /// cross-checked against PvZ-Portable PvzpParticle.cpp (GOTY source; not an original address).

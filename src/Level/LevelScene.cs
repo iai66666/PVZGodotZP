@@ -89,10 +89,6 @@ public partial class LevelScene : Control
     private static readonly Rect2 OptionsSfxSliderRect = new(387, 194, 135, 40);
     private static readonly Rect2 OptionsAccelerationCheckRect = new(471, 226, 46, 45);
     private static readonly Rect2 OptionsFullscreenCheckRect = new(472, 257, 46, 45);
-    // r102: the 5th (16:9) row lives in the 33 px gap between the Full Screen row (ends 302)
-    // and RESTART LEVEL (starts 335). The 46x45 audit proposal collided with the restart
-    // button, so the in-game checkbox is drawn at 42x39 * 0.72 and hit-tested in this 46x32 rect.
-    private static readonly Rect2 OptionsWidescreenCheckRect = new(471, 303, 46, 32);
     private const float OptionsSliderWidth = 135f;
     private const float OptionsSliderKnobWidth = 22f;
 
@@ -3396,10 +3392,10 @@ public partial class LevelScene : Control
     {
         canvas.DrawRect(WsSpan(), Colors.Black);
         var camera = StageCameraX;
-        var background = _definition.Background;
-        var texture = _assets.Texture(background?.Texture ?? _definition.Presentation?.Background ?? string.Empty);
-        var offsetX = background?.OffsetX ?? _definition.Presentation?.BackgroundOffsetX ?? 0;
-        var offsetY = background?.OffsetY ?? _definition.Presentation?.BackgroundOffsetY ?? 0;
+        var stage = StageBackdrop();
+        var texture = stage.Texture;
+        var offsetX = stage.OffsetX;
+        var offsetY = stage.OffsetY;
         if (texture != null)
         {
             canvas.DrawTexture(texture, new Vector2(offsetX - camera, offsetY));
@@ -3986,12 +3982,6 @@ public partial class LevelScene : Control
             DrawCnGlyphText(canvas, labelFont, "音效", 303f, 198f, CnLabelColor);
             DrawCnGlyphText(canvas, labelFont, "3D 加速", 328f, 228f, CnLabelColor);
             DrawCnGlyphText(canvas, labelFont, "全屏", 364f, 260f, CnLabelColor);
-            if (labelFont != null)
-            {
-                const string wideLabel = "16:9 屏幕";
-                DrawCnGlyphText(canvas, labelFont, wideLabel,
-                    OptionsOrigin.X + 274f - CnNativeWidth(labelFont, wideLabel), 309f, CnLabelColor);
-            }
         }
         else
         {
@@ -3999,14 +3989,12 @@ public partial class LevelScene : Control
             DrawOptionsLabel(canvas, labelFont, "Sound FX", 186f, 167f, labelColor);
             DrawOptionsLabel(canvas, labelFont, "3D Acceleration", 274f, 197f, labelColor);
             DrawOptionsLabel(canvas, labelFont, "Full Screen", 274f, 229f, labelColor);
-            DrawOptionsLabel(canvas, labelFont, "16:9 Widescreen", 274f, 278f, labelColor);
         }
 
         DrawOptionSlider(canvas, OptionsMusicSliderRect, SliderSettingValue(0));
         DrawOptionSlider(canvas, OptionsSfxSliderRect, SliderSettingValue(1));
         DrawOptionCheckbox(canvas, OptionsAccelerationCheckRect, MenuSettings.Acceleration3D);
         DrawOptionCheckbox(canvas, OptionsFullscreenCheckRect, MenuSettings.FullScreen);
-        DrawWidescreenCheckbox(canvas);
 
         // In-level NewOptionsDialog: VIEW_ALMANAC hidden on 1-1 (CanShowAlmanac false);
         // mRestartButton @ local y284, mBackToMainButton @ y327, 209x46 stone buttons.
@@ -4058,17 +4046,6 @@ public partial class LevelScene : Control
         else
             canvas.DrawRect(new Rect2(rect.Position, new Vector2(42f, 39f)),
                 on ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.2f, 0.25f));
-    }
-
-    /// <summary>r102: compact 0.72x checkbox for the 5th row; same native checkbox art.</summary>
-    private void DrawWidescreenCheckbox(CanvasItem canvas)
-    {
-        var image = _assets.Texture(MenuSettings.Widescreen16x9 ? "options_checkbox1.png" : "options_checkbox0.png");
-        var visual = new Rect2(OptionsWidescreenCheckRect.Position + new Vector2(3f, 1f), new Vector2(42f, 39f) * 0.72f);
-        if (image != null)
-            canvas.DrawTextureRect(image, visual, false);
-        else
-            canvas.DrawRect(visual, MenuSettings.Widescreen16x9 ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.2f, 0.25f));
     }
 
     /// <summary>
@@ -4537,18 +4514,6 @@ public partial class LevelScene : Control
         _pauseLayer.QueueRedraw();
     }
 
-    /// <summary>r102: fifth Options row. Applies immediately (aspect + window grow) and persists.</summary>
-    private void ToggleWidescreen()
-    {
-        MenuSettings.Widescreen16x9 = !MenuSettings.Widescreen16x9;
-        PersistMenuSettings();
-        _audio.PlaySfx("buttonclick.ogg", -6f);
-        WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9, resizeWindow: true);
-        GD.Print($"LEVEL options widescreen16x9 toggled: {MenuSettings.Widescreen16x9} {WidescreenLayout.DescribeState()}");
-        _pauseLayer.QueueRedraw();
-        _pauseTextLayer.QueueRedraw();
-    }
-
     private void ApplyFullscreenSetting(bool enabled)
     {
         // Never disturb the window while a 30/60 fps capture is running; the value is still
@@ -4650,11 +4615,6 @@ public partial class LevelScene : Control
         if (OptionsFullscreenCheckRect.HasPoint(position))
         {
             ToggleFullscreen();
-            return;
-        }
-        if (OptionsWidescreenCheckRect.HasPoint(position))
-        {
-            ToggleWidescreen();
             return;
         }
     }
@@ -6279,10 +6239,11 @@ public partial class LevelScene : Control
         var back = _assets.Texture("AwardScreen_Back.jpg");
         if (back != null)
         {
-            // r104: centered 800x600 award page unchanged; in widescreen a soft fill of the
-            // same original art covers the rest of the visible span (no extra UI).
-            DrawAwardWideBackdrop(canvas, back);
-            canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
+            // r105: with the wide layer the whole span is the native 1066x600 award page (and
+            // the 800 centre is NOT drawn over it). Missing wide art keeps r104's behaviour:
+            // soft original-art extension outside the unchanged centered 800 page.
+            if (!DrawAwardWideBackdrop(canvas, back))
+                canvas.DrawTextureRect(back, new Rect2(0, 0, ReferenceWidth, ReferenceHeight), false, Colors.White);
         }
         else
             canvas.DrawRect(WsSpan(), new Color(0.62f, 0.42f, 0.25f));

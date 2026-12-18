@@ -53,8 +53,6 @@ public partial class OptionsOverlay : Control
     private static readonly Rect2 SfxSliderRect = new(387f, 51f + 143f + 10f, 135f, 40f);
     private static readonly Rect2 AccelCheckboxRect = new(188f + 283f, 51f + 175f + 15f, 46f, 45f);
     private static readonly Rect2 FullCheckboxRect = new(188f + 284f, 51f + 206f + 20f, 46f, 45f);
-    // r102: fifth row. 4:3 main-menu rows end at y=322 and OK starts at 432: 46x45 here.
-    private static readonly Rect2 WidescreenCheckboxRect = new(471f, 324f, 46f, 45f);
     private static readonly Rect2 OkButtonRect = new(188f + 30f, 51f + 381f, 360f, 100f);
     private const float SliderTrackWidth = 135f;
     private const float SliderKnobWidth = 22f;
@@ -243,13 +241,6 @@ public partial class OptionsOverlay : Control
             DrawCnGlyphText(this, _labelFont, "音效", 303f, PanelPosition.Y + 167f + 10f - 20f, CnLabelColor);
             DrawCnGlyphText(this, _labelFont, "3D 加速", 328f, PanelPosition.Y + 197f + 15f - 20f, CnLabelColor);
             DrawCnGlyphText(this, _labelFont, "全屏", 364f, PanelPosition.Y + 229f + 20f - 20f, CnLabelColor);
-            if (_labelFont != null)
-            {
-                const string wideLabel = "16:9 屏幕";
-                DrawCnGlyphText(this, _labelFont, wideLabel,
-                    PanelPosition.X + 274f - CnNativeWidth(_labelFont, wideLabel),
-                    PanelPosition.Y + 296f - 20f, CnLabelColor);
-            }
         }
         else
         {
@@ -261,15 +252,12 @@ public partial class OptionsOverlay : Control
                 PanelPosition.X + 274f, PanelPosition.Y + 197f + 15f, LabelColor);
             DrawBaselineRight(this, _labelFont, L("OPTIONS_FULLSCREEN", "Full Screen"),
                 PanelPosition.X + 274f, PanelPosition.Y + 229f + 20f, LabelColor);
-            DrawBaselineRight(this, _labelFont, L("OPTIONS_WIDESCREEN", "16:9 Widescreen"),
-                PanelPosition.X + 274f, PanelPosition.Y + 296f, LabelColor);
         }
 
         DrawSlider(0, MusicSliderRect);
         DrawSlider(1, SfxSliderRect);
         DrawCheckbox(AccelCheckboxRect, MenuSettings.Acceleration3D);
         DrawCheckbox(FullCheckboxRect, MenuSettings.FullScreen);
-        DrawCheckbox(WidescreenCheckboxRect, MenuSettings.Widescreen16x9);
         DrawOkButton();
     }
 
@@ -417,17 +405,6 @@ public partial class OptionsOverlay : Control
                 SaveSettings();
                 MenuAudio.PlayClick();
                 ApplyFullScreen(MenuSettings.FullScreen);
-                QueueRedraw();
-                AcceptEvent();
-                return;
-            }
-            if (WidescreenCheckboxRect.HasPoint(position))
-            {
-                MenuSettings.Widescreen16x9 = !MenuSettings.Widescreen16x9;
-                SaveSettings();
-                MenuAudio.PlayClick();
-                WidescreenLayout.ApplyDisplayMode(MenuSettings.Widescreen16x9, resizeWindow: true);
-                GD.Print($"MENU widescreen16x9 toggled: {MenuSettings.Widescreen16x9} {WidescreenLayout.DescribeState()}");
                 QueueRedraw();
                 AcceptEvent();
                 return;

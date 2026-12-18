@@ -188,8 +188,12 @@ public partial class WidescreenBackdrop : Control
             if (sky == null || left == null || center == null || right == null)
                 return null;
             sky.Resize(800, 600, Image.Interpolation.Bilinear);
-            BlendClipped(sky, left, 0, -80);
+            // r105: r104 blended Left before Center, which leaves a vertical seam at x~213
+            // when these source layers are viewed as a composed image. The real reanim z order
+            // (and the wide variant) is Center(21) -> Left(22) -> Right(23); keep that in the
+            // still-fallback too. This fallback is only used when no wide selector art exists.
             BlendClipped(sky, center, 80, 250);
+            BlendClipped(sky, left, 0, -80);
             BlendClipped(sky, right, 71, 41);
             return sky;
         }
