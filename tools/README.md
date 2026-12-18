@@ -1,5 +1,9 @@
 # Tools
 
+## capabilities
+
+`tools/capabilities` 生成并校验仓库的当前能力表：从关卡 JSON、`actors.json`、`LevelSceneRoute` / `ActorCatalog` 与功能登记表生成 `docs/CURRENT_CAPABILITIES.md` 和 `docs/CURRENT_CAPABILITIES.json`，并由 `CapabilityReportTests` 逐字校验。用法与事实来源见 [capabilities/README.md](capabilities/README.md) 与 [docs/CURRENT_CAPABILITIES.md](../docs/CURRENT_CAPABILITIES.md)。
+
 ## assetforge
 
 `tools/assetforge` 是资源提取/转换工具（Python 3.10+，Pillow + numpy）：

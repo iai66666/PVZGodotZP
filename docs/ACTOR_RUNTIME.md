@@ -1,8 +1,12 @@
 # Actor runtime（植物/僵尸统一 JSON + Sprite/Actor）
 
-> 状态：设计 + 首批实现。旧 `World/CombatSystems/PlantBehaviors/Entities` 未删除；等
+> **当前状态（r99 起）**：已实现角色数量、植物/僵尸清单与 `dataOnly` 以 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md) 为准（生成自 `actors.json` / `ActorCatalog`）。本文是 Actor 数据、组件与迁移的设计/证据文档；旧数量与早期进度段保留为历史。
+>
+> 历史原文（迁移前，已过时）：状态：设计 + 首批实现。旧 `World/CombatSystems/PlantBehaviors/Entities` 未删除；等
 > level-runtime 把 `BattleScene.tscn` 入口切到新 `LevelScene` 后，由 lead 按
 > `work/pvz_research/rebuild/legacy-audit.md` 统一删除。本文所有“删除”均为迁移目标，不是本次已执行。
+>
+> 状态校正：上述旧文件已按 §11 在 2026-12-14 物理删除；旧 `BattleScene` 也不再是运行时入口，统一入口为 `LevelScene`（可路由范围见能力表）。
 
 ## 1. 目标与边界
 
@@ -484,7 +488,9 @@ public interface IActorHost {
 保留：src/Core/*（Mt19937/SimClock/SimConstants/BoardGeometry/ZOrder）、src/Data/* 数据管线、
 src/Presentation/Reanim/*。
 
-## 12. 已知 TODO / 边界
+## 12. 已知 TODO / 边界（早期快照；数量与状态已过时，当前见能力表）
+
+> 下文“13/10”“40/26”等是当时的阶段数字，后续轮次已继续补齐；当前 `implemented/dataOnly` 数量与清单只以 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md) 的 actors 表为准。
 
 - 视觉映射 13 植物/10 僵尸；其余 40 植物/26 僵尸是 `dataOnly`（其中 4 植物/3 僵尸已有 visual，
   但行为/数值仍未逐项验收），evidence 里标 TODO，不凭记忆补图。

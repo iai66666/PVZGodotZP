@@ -52,6 +52,15 @@ public partial class Boot : Control
             return;
         }
 
+        // r99 save-replay golden gate: `-- --golden-saves` runs the frozen old-save fixtures
+        // headless (see src/Dev/SaveGoldenProbe.cs, docs/SAVE_COMPATIBILITY.md).
+        if (HasFlag(args, "--golden-saves"))
+        {
+            GD.Print("BOOT golden-saves probe");
+            GetTree().CallDeferred("change_scene_to_file", "res://src/Dev/SaveGoldenProbe.tscn");
+            return;
+        }
+
         // Normal windowed launch (double-click / no arguments): enter the real title and
         // loading flow through Boot so --scene and --validate-levels keep working. Explicit
         // headless smoke runs can still use the lightweight Boot status screen.

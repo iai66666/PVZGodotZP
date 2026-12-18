@@ -35,11 +35,25 @@ $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 
 - Godot **4.8 stable mono**，C# / .NET 10（Godot 4.8 的 C# 程序集目标为 net10.0）
 - 逻辑画布 **800×600**（4:3），窗口默认 800×600，可全屏
-- 模拟固定 **100 Hz**，渲染插值；逻辑与表现分离
-- 数据驱动植物/僵尸/关卡/掉落，预留资源覆盖与 Mod API
+- 模拟固定 **100 Hz**（1 tick = 10 ms）；逻辑与表现分离，当前渲染直接读取最新逻辑位置（位置插值尚未接入；Reanim 动画自身仍插值）
+- 数据驱动植物/僵尸/关卡/掉落；已有有限的数据/关卡覆盖入口，完整 Mod API 尚未实装（边界见[当前能力表](docs/CURRENT_CAPABILITIES.md)）
 - 首发 Windows x64，代码保持跨平台
 
 ## 当前状态
+
+> **当前能力状态的唯一入口是 [docs/CURRENT_CAPABILITIES.md](docs/CURRENT_CAPABILITIES.md)**（机器可读快照：[docs/CURRENT_CAPABILITIES.json](docs/CURRENT_CAPABILITIES.json)）。
+>
+> 该表由 [tools/capabilities/CapabilityReport.csproj](tools/capabilities/CapabilityReport.csproj) 生成，并由 `dotnet test` 的 `CapabilityReportTests` 校验：可路由关卡、schema、`capabilities.levelScene`、角色 `implemented/dataOnly` 数量全部实时取自关卡 JSON、`actors.json`、`LevelSceneRoute`、`ActorCatalog`；功能状态只登记在 [src/Data/GameData/capabilities.json](src/Data/GameData/capabilities.json)。**不要在本文件或专题文档里再手写一份“当前可玩到哪”的清单。**
+>
+> 改了关卡/角色数据、路由或功能登记后，运行：
+>
+> ```powershell
+> dotnet run --project tools/capabilities/CapabilityReport.csproj -- --write
+> dotnet run --project tools/capabilities/CapabilityReport.csproj -- --check
+> ```
+
+<details>
+<summary>历史手工清单（1-1 时期，已过时；仅保留作历史记录）</summary>
 
 - [x] 需求澄清与原始资源侦察
 - [x] 工程骨架与仓库初始化
@@ -52,7 +66,9 @@ $env:PVZ_CN_DIR = 'D:\all\1.0汉化第二版图鉴加强'
 - [ ] 图鉴 / 商店
 - [ ] 还原度验收
 
-新关卡架构见 [docs/LEVEL_SCENE.md](docs/LEVEL_SCENE.md)、Actor 运行时见 [docs/ACTOR_RUNTIME.md](docs/ACTOR_RUNTIME.md)。旧 BattleScene/旧 Simulation 已按审计删除；路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+</details>
+
+当前能力与范围以[当前能力表](docs/CURRENT_CAPABILITIES.md)为准；专题文档里的早期进度段已标注为历史。新关卡架构见 [docs/LEVEL_SCENE.md](docs/LEVEL_SCENE.md)、Actor 运行时见 [docs/ACTOR_RUNTIME.md](docs/ACTOR_RUNTIME.md)。旧 BattleScene/旧 Simulation 已按审计删除；路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，架构见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 开发
 
@@ -73,7 +89,7 @@ dotnet build
 > 也可以使用 `scripts/build.ps1` 与 `scripts/run.ps1`（先设置 `GODOT_BIN`）。
 > Windows x64 导出见 [docs/EXPORT.md](docs/EXPORT.md)（`scripts/export.ps1`，需要 Godot 4.8 mono 导出模板）。
 > 发布目录不需要 `.bat`：直接双击 `PVZGodotZP.exe` 会从 exe 同目录 `assets/startup_slice` 读取素材并进入标题/加载流程。
-> 具体的资源提取、转换与首次启动向导会在 M1 完成。
+> 资源提取/转换见 [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md)，导出与启动解包见 [docs/EXPORT.md](docs/EXPORT.md)。（原文“会在 M1 完成”是早期计划，已过时。）
 
 ## 目录
 
@@ -85,7 +101,7 @@ src/Level/        统一 LevelScene/LevelRuntime、Actor 场景桥、HUD/本地�
 src/Actors/       ActorCatalog/组件/纯状态机（无场景依赖）
 src/Presentation/ Reanim 运行时、Actor Sprite 等表现层
 src/UI/           菜单、HUD、图鉴、商店
-src/Modding/      资源覆盖与 Mod API
+src/Modding/      资源覆盖与 Mod API 规划占位（当前只有 README）
 assets_local/     本地导入素材（被 .gitignore 忽略）
 tools/            资源提取/转换工具
 docs/             架构、路线图、决策与素材政策

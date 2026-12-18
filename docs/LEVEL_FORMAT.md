@@ -1,14 +1,15 @@
 # 关卡 JSON 格式（schema v2/v3）
 
-> 状态：**已落地**。每关一个 JSON 文件 + 关卡解释器；新增/修改关卡不需要重编译。
+> 状态：**格式与解释器已落地**。每关一个 JSON 文件 + 关卡解释器。内置关卡作为资源编入 Core，改内置数据需要重新编译；`--level-file` / `--level-dir` 是无需重编译的覆盖入口（仍需重启进程）。
 > 数据来源：`src/Data/Levels/*.json`；字段与 wave-re 的 Ghidra 逆向提案一致（`work/pvz_research/wave-re/data/level_definition_proposal`）。
+> **当前状态（r99）**：哪些关可路由、schema 分布与角色实现数以 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md) 为准。下文个别逐关迁移进度（如“1-1..1-4 已升 v3”“其余 v2”）是早期阶段记录，已过时。
 
 ## 1. 目标与原则
 
 - **每关一文件**：`src/Data/Levels/{id}.json`（当前 50 关，`1-1.json` … `5-10.json`）。
 - **一个解释器**：`LevelInterpreter` 把 JSON 翻译成 `LevelPlan`；`World`/`WaveDirector`/表现层只消费 `LevelPlan` 或 `LevelDefinition`。
 - **禁止按关卡 id 分支**：任何"1-1 才这样""1-2 首次这样"的规则都必须落在 JSON 字段里。
-- **版本化**：`schemaVersion` 当前为 `2`；加载器拒绝其他版本并报出文件与字段路径。
+- **版本化**：加载器当前接受 `schemaVersion` 为 `2` / `3`（最新为 `3`）；其他版本会被拒绝并报出文件与字段路径。`schemaVersion` 只声明 JSON 形状，不单独决定可路由（§10.2）。
 - **严格字段**：未知字段、缺失必需字段、非法枚举值、越界数值、悬空引用都会在启动/加载时失败，错误可定位。
 
 ## 2. 文件、加载与覆盖

@@ -1,5 +1,9 @@
-# LevelScene / LevelRuntime（1-1 统一切片）
+# LevelScene / LevelRuntime（1-1 切片设计文档）
 
+> **当前状态（r99 起）**：关卡路由、可路由范围和功能状态统一以 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md) 为准（由关卡 JSON、actors.json、LevelSceneRoute 与 ActorCatalog 生成，并由 `CapabilityReportTests` 校验）。本文保留 1-1 初版的接口设计、数据示例与验收记录；下文出现“只有 1-1”“130/130”等数字均为当时历史，不再代表当前范围。
+>
+> 以下为 1-1 切片时期的历史状态原文：
+>
 > 状态：1-1 已从标题→Adventure→1-0→LevelScene→预览→铺草→战斗跑通（30/60 fps GUI 验收，中文 HUD/街景）。
 > 旧 BattleScene/旧 Simulation 已按 legacy-audit C 类删除；本文件记录新架构接口、数据与验收命令。
 
@@ -19,12 +23,14 @@ Intro(街道/房屋相机) → 可选选卡(等待) → LawnLay(铺草) → 可�
 | `src/Level/ActorSceneBridge.cs` | actor-runtime 适配器：Actor.Spawn、Tick、伤害/查询、预览/战斗同路径 |
 | `src/Level/LevelAudioBridge.cs` | 全局 AudioDirector 薄桥（不 new 场景内 BGM player） |
 | `src/Level/LevelAssets.cs` | 复用 startup_slice：MenuAssets/ReanimAssetLibrary/StartupStrings |
-| `src/Level/LevelSceneRoute.cs` | 能力路由（编入 Core）：`schemaVersion>=3`、handler 已实现且解释器可编译成 `LevelPlan` 才进完整流程；无关卡 ID 白名单，v2 仍可加载但显示“重建中” |
+| `src/Level/LevelSceneRoute.cs` | 能力路由（编入 Core）：`schemaVersion>=3`、handler 已实现、`capabilities.levelScene=true` 且解释器可编译成 `LevelPlan` 才进完整流程；无关卡 ID 白名单，v2 仍可加载但不路由 |
 | `src/Data/LevelSceneMath.cs` | 纯 C# 相机/街道/铺草/推车锚点/阳光反馈常量（Core 测试覆盖） |
 | `src/Data/Levels/1-1.json` | schema v3 数据（相机/街道/铺草/chooser/ready/音乐） |
 
 载入：`StartupTransition.RequestBattle("1-1")` 在 1-0 overlay 到 14.1 s 时切到
 `res://src/Scenes/LevelScene.tscn`；overlay 的 1-1 街道段不再绘制（只负责 1-0 与音频淡出）。
+
+> 历史入口说明：这是 1-1 首切片的路径记录；现在 `RequestBattle(levelId)` 由当前档案/解锁决定，可路由范围见[当前能力表](CURRENT_CAPABILITIES.md)。
 
 ## 2. 数据（schema v3）
 
@@ -83,7 +89,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
   `ApplyDamageToActor`；僵尸吃植物、P_01 射击、Z_01 行走/死亡都走同一 Actor 状态。
 - 预览也可被子弹伤害：`Actor.ApplyDamage` 不检查 IsPreview。
 
-## 4. 1-1 战斗切片（P_01 / Z_01）
+## 4. 1-1 战斗切片（P_01 / Z_01）（1-1 首切片历史记录；当前角色覆盖见能力表）
 
 - 卡槽来自 `seedBank`（1-1 locked PEASHOOTER，100 阳光，750 tick 冷却）。
 - 阳光：天空阳光 425-950 ms 后落下；收集 +25，**不生成 +25 文本/粒子**（用户 bug 约束）。
@@ -109,7 +115,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 - hugewave/siren 走持久槽 / 全局池，跨场景不截断。persistent 槽语义（audio-bgm 确认）：同一 key 再次触发会重启该槽（新事件覆盖旧 tail），但不会因 scene free 停止；正常 1-0/1-1 时序里 Intro 与 Battle 的 hugewave 不重叠。若将来需要两段同时叠响，应使用 PlaySfx 全局池或不同 key。
 - 自测在 Intro/Battle 各触发一次只验证 cue/persistent 路径，不把它当作 tail 叠加重叠验收。
 
-## 7. 用户 bug 覆盖
+## 7. 用户 bug 覆盖（早期 1-1 验收历史）
 
 | bug | 实现 | 证据 |
 | --- | --- | --- |
@@ -128,7 +134,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 | HUD 原版坐标 | 10 槽 89+51i、1-1 单卡 x95、SunMoney(34,78) CONTINUUMBOLD14、菜单(681,-10,117,46)、WaveMeter(600,575)/字(638,589) 出僵尸后 | 自测/截图 |
 | 阳光飞行 | 飞向(15,0)，每 tick 剩余 delta 1/21，距离<8 才加钱 | 自测/GUI 帧 |
 
-## 8. 验收命令
+## 8. 验收命令（1-1 切片时期；命令仍可复用）
 
 ```powershell
 # 编译/测试
@@ -152,9 +158,11 @@ dotnet test tests\PVZGodotZP.Core.Tests\PVZGodotZP.Core.Tests.csproj
 `--level-file=shots/level_1_1_optional.json --start-tick=6000`（选卡等待），
 `--start-phase=ready --auto-chooser`（READY）。1-1 与 1-2 均按用户要求启用 Ready 设计覆盖（同一数据字段/时间线/音效；原版首通 level<=2 无 Ready）。`reward` 的通用字段见 `LEVEL_FORMAT.md` §10，掉落/Award/解锁全部由 `reward.kind`/`seedId`/`seeds`/`nextLevel` 派生。
 
-当前验证：`dotnet test` 130/130；`LevelScene --selftest` 56/0；flow30r13/flow60r13 各 558 帧，Intro 21.96–27.87（camera 6000ms，含 1000t 街道停），Battle 32.3–56.0s。价格用 source-composed packet；小推车 EASE 入场、front≈-15、底对齐 rowY+42、大部分屏外；教程 PICK_UP→PLANT→REFRESH→PICK_UP→COMPLETED（400/99，hints 不循环）；Ready 中/英单一语言；SOD 原版 roll clip，粒子在卷草，战斗无残留；WaveMeter 原版资源。
+历史验证原文（1-1 切片时期，数字已过时；当前测试数以 `dotnet test` 为准）：`dotnet test` 130/130；`LevelScene --selftest` 56/0；flow30r13/flow60r13 各 558 帧，Intro 21.96–27.87（camera 6000ms，含 1000t 街道停），Battle 32.3–56.0s。价格用 source-composed packet；小推车 EASE 入场、front≈-15、底对齐 rowY+42、大部分屏外；教程 PICK_UP→PLANT→REFRESH→PICK_UP→COMPLETED（400/99，hints 不循环）；Ready 中/英单一语言；SOD 原版 roll clip，粒子在卷草，战斗无残留；WaveMeter 原版资源。
 
-## 9. 边界
+## 9. 边界（以下为 1-1 切片时期的历史边界；当前以能力表为准）
+
+> 这些条目保留了当时的范围说明，后续轮次已扩展（例如更多关卡与角色已可路由/已实现）。当前待迁移关卡、已实现角色与范围外项目只看 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md)。
 
 - 旧 BattleScene/Simulation 已删除；`LevelSceneRoute` 由数据能力派生（v3 + implemented handler + 可解释），不再有 ID 白名单。v2 的 1-3..5-10 以及未实现 handler 的关卡进入 LevelScene 后显示“关卡重建中”。
 - 选卡 UI 是程序化简化面板，不是原版 Selector 美术；1-1 不使用。

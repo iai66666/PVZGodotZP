@@ -3,6 +3,10 @@
 800×600 逻辑画布下的标题画面、主菜单与 Options 页。本文件对应的启动/菜单保持验收版本；
 战斗入口已切到新 `src/Level/LevelScene.cs`（旧 BattleScene 已删除），Reanim 运行时保留。
 
+> **当前状态校正（r99 核对）**：`src/Scenes/MainMenu.tscn` 当前挂载的脚本是 `src/UI/Menus/SelectorMenuScreen.cs`（另有 `SelectorMenuScreen.Almanac.cs` / `SelectorMenuScreen.Store.cs`、`ProfileDialogOverlay`、`AlmanacOverlay`、`StoreScreenOverlay` 等配套文件），不是 `MainMenuScreen.cs`（后者仍留在源码里，但不承载当前主菜单）。当前主菜单有档案/存档、图鉴与商店浮层（按解锁条件显示）并有菜单音乐 `menu_bgm.ogg`；可路由关卡与功能边界统一见 [docs/CURRENT_CAPABILITIES.md](CURRENT_CAPABILITIES.md)。
+>
+> **下文是早期菜单切片的历史记录**（原文保留）：其中“MainMenuScreen.cs 新档主菜单”“未实现 Almanac/商店”“其他关卡显示重建中”“没有菜单 BGM”等均已过时，不能作为当前状态引用。
+
 ## 新增文件
 
 ```
@@ -16,7 +20,7 @@ src/UI/Menus/MenuLevelLabel.cs  关卡数字条（备用实现）
 src/UI/Menus/MenuToast.cs       锁定/占位提示条
 src/UI/Menus/OptionsOverlay.cs  en_04 的 MENU 石牌选项页（可复用）
 src/UI/Menus/TitleScreen.cs     标题画面
-src/UI/Menus/MainMenuScreen.cs  新档主菜单
+src/UI/Menus/MainMenuScreen.cs  早期新档主菜单实现（当前 MainMenu.tscn 挂 SelectorMenuScreen.cs）
 src/UI/Menus/OptionsMenuScreen.cs 独立 Options 场景（截图/后续暂停集成）
 src/UI/Menus/MenuCapture.cs     --screenshot / --options 命令行自动化
 src/UI/Menus/MenuSettings.cs    user:// 设置 + Music/Sfx 总线
@@ -26,6 +30,8 @@ src/Scenes/OptionsMenu.tscn
 tools/prepare_menu_assets.py    从本机原版素材生成 assets_local/generated/menu
 scripts/run_menu.ps1            菜单启动/截图脚本
 ```
+
+> r99 当前入口核对：`MainMenu.tscn` 挂 `SelectorMenuScreen.cs`；`MainMenuScreen.cs` 是早期新档主菜单实现，不在当前主菜单场景上。
 
 `project.godot` 主场景未改，仍为 `res://src/Boot/Boot.tscn`；菜单通过 Boot 的
 `-- --scene=...` 覆盖参数进入。
@@ -76,7 +82,7 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
 .\scripts\run_menu.ps1 -Scene menu -Level 3
 ```
 
-## 交互
+## 交互（早期菜单切片历史；当前以 SelectorMenuScreen 为准）
 
 - 标题页：鼠标左键 / Enter / Space → MainMenu；Esc 退出。
 - 主菜单：
@@ -114,7 +120,7 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
 | 3D / Full Screen 复选框 | (471,241)/(472,277)，42×39 |
 | OK | (218,432) 360×100 |
 
-## 验证
+## 验证（早期菜单切片历史记录）
 
 - `dotnet build`：0 warnings / 0 errors。
 - 截图（均为 800×600，保存在 `work/pvz_research/menu-ui/`）：
@@ -134,7 +140,7 @@ $env:GODOT_BIN = 'D:\all\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win
   记录 21 条 `MENU asset warning`，界面降级为程序绘制的色块/热区；
   证据 `work/pvz_research/menu-ui/06_fallback_main_menu.png`。
 
-## 与参考的差异 / 占位
+## 与参考的差异 / 占位（早期菜单切片历史）
 
 - 标题：静态背景 + logo + 木牌，未做原版标题动画（僵尸手、云等）。
 - 主菜单：静态合成背景；未做云、草、花、僵尸手的逐帧动画；

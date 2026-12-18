@@ -1,0 +1,1275 @@
+{
+  "schemaVersion": 1,
+  "notice": "GENERATED FILE — do not edit by hand. Regenerate with: dotnet run --project tools/capabilities/CapabilityReport.csproj -- --write",
+  "generator": "tools/capabilities/CapabilityReport.csproj",
+  "sources": {
+    "levels": "src/Data/Levels/*.json via GameDataLoader.LoadEmbedded()",
+    "router": "src/Level/LevelSceneRoute.cs via LevelSceneRoute.IsImplemented/GetUnsupportedReason (evaluated in-process)",
+    "actors": "src/Data/GameData/actors.json via ActorCatalog.LoadEmbedded()",
+    "featureRegistry": "src/Data/GameData/capabilities.json"
+  },
+  "levels": {
+    "total": 50,
+    "routedCount": 20,
+    "pendingCount": 30,
+    "routedIds": [
+      "1-1",
+      "1-2",
+      "1-3",
+      "1-4",
+      "1-5",
+      "1-6",
+      "1-7",
+      "1-8",
+      "1-9",
+      "1-10",
+      "2-1",
+      "2-2",
+      "2-3",
+      "2-4",
+      "2-5",
+      "2-6",
+      "2-7",
+      "2-8",
+      "2-9",
+      "2-10"
+    ],
+    "pendingIds": [
+      "3-1",
+      "3-2",
+      "3-3",
+      "3-4",
+      "3-5",
+      "3-6",
+      "3-7",
+      "3-8",
+      "3-9",
+      "3-10",
+      "4-1",
+      "4-2",
+      "4-3",
+      "4-4",
+      "4-5",
+      "4-6",
+      "4-7",
+      "4-8",
+      "4-9",
+      "4-10",
+      "5-1",
+      "5-2",
+      "5-3",
+      "5-4",
+      "5-5",
+      "5-6",
+      "5-7",
+      "5-8",
+      "5-9",
+      "5-10"
+    ],
+    "schemaVersionCounts": {
+      "2": 29,
+      "3": 21
+    },
+    "levelSceneDeclarations": {
+      "true": 20,
+      "false": 1,
+      "unspecified": 29
+    },
+    "byArea": [
+      {
+        "area": 1,
+        "terrainKinds": [
+          "day"
+        ],
+        "total": 10,
+        "routed": 10,
+        "schemaVersionCounts": {
+          "3": 10
+        },
+        "levelSceneDeclarations": {
+          "true": 10,
+          "false": 0,
+          "unspecified": 0
+        },
+        "unsupportedReasons": {}
+      },
+      {
+        "area": 2,
+        "terrainKinds": [
+          "night"
+        ],
+        "total": 10,
+        "routed": 10,
+        "schemaVersionCounts": {
+          "3": 10
+        },
+        "levelSceneDeclarations": {
+          "true": 10,
+          "false": 0,
+          "unspecified": 0
+        },
+        "unsupportedReasons": {}
+      },
+      {
+        "area": 3,
+        "terrainKinds": [
+          "pool"
+        ],
+        "total": 10,
+        "routed": 0,
+        "schemaVersionCounts": {
+          "2": 10
+        },
+        "levelSceneDeclarations": {
+          "true": 0,
+          "false": 0,
+          "unspecified": 10
+        },
+        "unsupportedReasons": {
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 10
+        }
+      },
+      {
+        "area": 4,
+        "terrainKinds": [
+          "fog"
+        ],
+        "total": 10,
+        "routed": 0,
+        "schemaVersionCounts": {
+          "2": 10
+        },
+        "levelSceneDeclarations": {
+          "true": 0,
+          "false": 0,
+          "unspecified": 10
+        },
+        "unsupportedReasons": {
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 10
+        }
+      },
+      {
+        "area": 5,
+        "terrainKinds": [
+          "roof"
+        ],
+        "total": 10,
+        "routed": 0,
+        "schemaVersionCounts": {
+          "2": 9,
+          "3": 1
+        },
+        "levelSceneDeclarations": {
+          "true": 0,
+          "false": 1,
+          "unspecified": 9
+        },
+        "unsupportedReasons": {
+          "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability": 1,
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 9
+        }
+      }
+    ],
+    "levels": [
+      {
+        "index": 1,
+        "id": "1-1",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 2,
+        "id": "1-2",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 3,
+        "id": "1-3",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 4,
+        "id": "1-4",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 5,
+        "id": "1-5",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "wallnut_bowling",
+        "conveyorMode": "weighted_pool",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 6,
+        "id": "1-6",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 7,
+        "id": "1-7",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 8,
+        "id": "1-8",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 9,
+        "id": "1-9",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 10,
+        "id": "1-10",
+        "area": 1,
+        "terrain": "day",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "weighted_pool",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 11,
+        "id": "2-1",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 12,
+        "id": "2-2",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 13,
+        "id": "2-3",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 14,
+        "id": "2-4",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 15,
+        "id": "2-5",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "whack_a_zombie",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 16,
+        "id": "2-6",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 17,
+        "id": "2-7",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 18,
+        "id": "2-8",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 19,
+        "id": "2-9",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 20,
+        "id": "2-10",
+        "area": 2,
+        "terrain": "night",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "weighted_pool",
+        "declaresLevelScene": true,
+        "finishesAdventure": false,
+        "routable": true,
+        "unsupportedReason": null
+      },
+      {
+        "index": 21,
+        "id": "3-1",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 22,
+        "id": "3-2",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 23,
+        "id": "3-3",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 24,
+        "id": "3-4",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 25,
+        "id": "3-5",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 26,
+        "id": "3-6",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 27,
+        "id": "3-7",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 28,
+        "id": "3-8",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 29,
+        "id": "3-9",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 30,
+        "id": "3-10",
+        "area": 3,
+        "terrain": "pool",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 31,
+        "id": "4-1",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 32,
+        "id": "4-2",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 33,
+        "id": "4-3",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 34,
+        "id": "4-4",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 35,
+        "id": "4-5",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 36,
+        "id": "4-6",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 37,
+        "id": "4-7",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 38,
+        "id": "4-8",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 39,
+        "id": "4-9",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 40,
+        "id": "4-10",
+        "area": 4,
+        "terrain": "fog",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 41,
+        "id": "5-1",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 42,
+        "id": "5-2",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 43,
+        "id": "5-3",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 44,
+        "id": "5-4",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 45,
+        "id": "5-5",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 46,
+        "id": "5-6",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 47,
+        "id": "5-7",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 48,
+        "id": "5-8",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 49,
+        "id": "5-9",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 2,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": null,
+        "finishesAdventure": false,
+        "routable": false,
+        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+      },
+      {
+        "index": 50,
+        "id": "5-10",
+        "area": 5,
+        "terrain": "roof",
+        "schemaVersion": 3,
+        "handler": "adventure",
+        "minigameMode": "",
+        "conveyorMode": "",
+        "declaresLevelScene": false,
+        "finishesAdventure": true,
+        "routable": false,
+        "unsupportedReason": "capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability"
+      }
+    ]
+  },
+  "actors": {
+    "plants": {
+      "total": 49,
+      "implemented": 16,
+      "dataOnly": 33,
+      "implementedIds": [
+        "P_01",
+        "P_02",
+        "P_03",
+        "P_04",
+        "P_05",
+        "P_06",
+        "P_07",
+        "P_08",
+        "P_09",
+        "P_10",
+        "P_11",
+        "P_12",
+        "P_13",
+        "P_14",
+        "P_15",
+        "P_16"
+      ],
+      "dataOnlyIds": [
+        "P_17",
+        "P_18",
+        "P_19",
+        "P_20",
+        "P_21",
+        "P_22",
+        "P_23",
+        "P_24",
+        "P_25",
+        "P_26",
+        "P_27",
+        "P_28",
+        "P_29",
+        "P_30",
+        "P_31",
+        "P_32",
+        "P_33",
+        "P_34",
+        "P_35",
+        "P_36",
+        "P_37",
+        "P_38",
+        "P_39",
+        "P_40",
+        "P_41",
+        "P_42",
+        "P_43",
+        "P_44",
+        "P_45",
+        "P_46",
+        "P_47",
+        "P_48",
+        "P_49"
+      ]
+    },
+    "zombies": {
+      "total": 33,
+      "implemented": 10,
+      "dataOnly": 23,
+      "implementedIds": [
+        "Z_01",
+        "Z_02",
+        "Z_03",
+        "Z_04",
+        "Z_05",
+        "Z_06",
+        "Z_07",
+        "Z_08",
+        "Z_09",
+        "Z_10"
+      ],
+      "dataOnlyIds": [
+        "Z_11",
+        "Z_12",
+        "Z_13",
+        "Z_14",
+        "Z_15",
+        "Z_16",
+        "Z_17",
+        "Z_18",
+        "Z_19",
+        "Z_20",
+        "Z_21",
+        "Z_22",
+        "Z_23",
+        "Z_24",
+        "Z_25",
+        "Z_26",
+        "Z_27",
+        "Z_28",
+        "Z_29",
+        "Z_30",
+        "Z_31",
+        "Z_32",
+        "Z_33"
+      ]
+    }
+  },
+  "featureStatusCounts": {
+    "implemented": 14,
+    "partial": 1,
+    "pending": 1,
+    "outOfScope": 2
+  },
+  "features": [
+    {
+      "id": "level_scene_router",
+      "group": "关卡流程",
+      "name": "统一 LevelScene 路由",
+      "status": "implemented",
+      "summary": "只有 schema≥v3、已实现 handler（当前 adventure）、显式 capabilities.levelScene=true 且 LevelInterpreter 可编译的关卡才可路由；无关卡 ID 白名单。旧 BattleScene/旧 Simulation 已删除，不再回退。",
+      "evidence": [
+        "src/Level/LevelSceneRoute.cs",
+        "src/Level/LevelScene.cs",
+        "src/Level/LevelRuntime.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/LevelRoutingTests.cs",
+        "tests/PVZGodotZP.Core.Tests/LevelV3Tests.cs"
+      ]
+    },
+    {
+      "id": "seed_chooser",
+      "group": "关卡流程",
+      "name": "选卡（SeedChooser）",
+      "status": "implemented",
+      "summary": "按档案解锁数与关卡能力决定自动选卡或等待选卡；数据驱动的选卡策略、布局（含空槽/重选）与 CN V2 tooltip 换行已有实现。",
+      "evidence": [
+        "src/Data/SeedChooserPolicy.cs",
+        "src/Level/LevelScene.SeedChooser.cs",
+        "src/Core/SeedChooserLayout.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/SeedChooserPolicyTests.cs",
+        "tests/PVZGodotZP.Core.Tests/SeedChooserLayoutTests.cs",
+        "tests/PVZGodotZP.Core.Tests/SeedPacketRuntimeTests.cs"
+      ]
+    },
+    {
+      "id": "seed_packet_and_cooldowns",
+      "group": "关卡流程",
+      "name": "种子卡绘制、价格与冷却",
+      "status": "implemented",
+      "summary": "种子包/传送带卡的布局、价格、冷却灰度与可用性走数据驱动规则（冷却按 tick，成功种植后开始）；不表示每一关的卡片池都经过独立验收。",
+      "evidence": [
+        "src/Core/SeedPacketLayout.cs",
+        "src/Level/RuntimeSeedPacket.cs",
+        "src/Level/LevelRuntime.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/SeedPacketRuntimeTests.cs",
+        "tests/PVZGodotZP.Core.Tests/CardIdentityR26Tests.cs"
+      ]
+    },
+    {
+      "id": "conveyor_belt",
+      "group": "关卡流程",
+      "name": "传送带供卡（冒险内模式）",
+      "status": "implemented",
+      "summary": "关卡 JSON 的 conveyorMode/配置触发 ConveyorBeltRuntime；传送带 HUD、免费/无冷却卡、加权池与运行时接入存在。属于冒险关卡内规则，不是独立菜单模式。",
+      "evidence": [
+        "src/Level/LevelRuntime.Modes.cs",
+        "src/Core/ConveyorHudLayout.cs",
+        "src/Data/LevelInterpreter.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/ConveyorHudR40Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/CardIdentityR26Tests.cs"
+      ]
+    },
+    {
+      "id": "shovel",
+      "group": "关卡流程",
+      "name": "铲子与解锁",
+      "status": "implemented",
+      "summary": "铲子可用性由关卡能力/数据与档案解锁共同约束；ShovelPolicy 有规则测试，LevelScene/LevelRuntime 有选铲、悬停、使用和取消的运行时实现。",
+      "evidence": [
+        "src/Data/ShovelPolicy.cs",
+        "src/Level/LevelRuntime.cs",
+        "src/Level/LevelScene.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/ShovelR40Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/RewardR24Tests.cs"
+      ]
+    },
+    {
+      "id": "award_and_adventure_completion",
+      "group": "关卡流程",
+      "name": "关卡结算、奖励与冒险解锁",
+      "status": "implemented",
+      "summary": "奖励/解锁/下一关由关卡数据与档案通用字段驱动；completion.finishesAdventure 是 v3 元数据，不自动赋予 LevelScene 执行资格。是否可执行以上方逐关实测为准，有结局元数据不等于可路由。",
+      "evidence": [
+        "src/Level/LevelRuntime.cs",
+        "src/Level/LevelScene.cs",
+        "src/Data/Levels/5-10.json"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/AdventureCompletionR41Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/RewardR24Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/RewardNoteR52Tests.cs"
+      ]
+    },
+    {
+      "id": "profile_slots_and_midlevel_resume",
+      "group": "关卡流程",
+      "name": "多档案与关卡中途续玩",
+      "status": "implemented",
+      "summary": "UserProfileStore 管理多档案、槽位/解锁/金币与关卡中动作回放存档；LevelRuntime.Midlevel 记录种子+动作流+校验摘要。证据包含 Godot 探针与既有验收记录；不宣称跨版本存档兼容已经冻结。",
+      "evidence": [
+        "src/UI/Menus/UserProfileStore.cs",
+        "src/Level/LevelRuntime.Midlevel.cs",
+        "src/Level/LevelScene.cs"
+      ],
+      "tests": [
+        "src/Dev/SaveR14Probe.cs",
+        "src/Dev/WhackResumeR55Probe.cs",
+        "src/Dev/R69DaveResumeProbe.cs"
+      ]
+    },
+    {
+      "id": "wallnut_bowling",
+      "group": "玩法模块",
+      "name": "坚果保龄球（冒险内变体）",
+      "status": "implemented",
+      "summary": "由关卡数据 minigameMode/conveyorMode 选择 WallnutBowlingMode：滚动坚果、碰撞/伤害、音乐/Ready 差异与原版规则表有 Core 测试；仅冒险内变体，不是独立 Mini-Games 入口；启用关卡见上方逐关表的“特殊模式”列。",
+      "evidence": [
+        "src/Level/LevelRuntime.Modes.cs",
+        "src/Actors/BowlingRules.cs",
+        "src/Data/Levels/1-5.json"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/BowlingR40Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/BowlingOriginalR60Tests.cs"
+      ]
+    },
+    {
+      "id": "whack_a_zombie",
+      "group": "玩法模块",
+      "name": "打僵尸（冒险内变体）",
+      "status": "implemented",
+      "summary": "由关卡数据 minigameMode 选择 WhackAZombieMode；墓碑位、波次出怪曲线、锤击/护甲、金币窗口与中断恢复由 LevelRuntime.Whack + WhackAZombieRules 实现；仅冒险内变体，不是独立 Mini-Games；启用关卡见上方逐关表的“特殊模式”列。",
+      "evidence": [
+        "src/Level/LevelRuntime.Whack.cs",
+        "src/Level/LevelRuntime.Modes.cs",
+        "src/Actors/WhackAZombieRules.cs",
+        "src/Data/Levels/2-5.json"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/WhackR54Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/CoinRulesR66Tests.cs"
+      ]
+    },
+    {
+      "id": "coins",
+      "group": "玩法模块",
+      "name": "金币掉落、拾取与钱包",
+      "status": "implemented",
+      "summary": "银/金/钻面值、掉落判定、钱包上下限/显示与商店费用相关纯规则有 Core 测试；LevelRuntime.Coins 中有掉落/飞币/钱包同步运行时。禅境花园等范围外内容没有因此变成已实现。",
+      "evidence": [
+        "src/Core/CoinRules.cs",
+        "src/Level/LevelRuntime.Coins.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/CoinRulesR66Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/ZombieLootHooksR66Tests.cs"
+      ]
+    },
+    {
+      "id": "night_content",
+      "group": "玩法模块",
+      "name": "夜间关卡内容（墓碑/夜间植物/夜间僵尸）",
+      "status": "implemented",
+      "summary": "夜间关卡是否可路由由上方数据实测；墓碑生成/出土、夜生植物行为与夜间僵尸数据/组件有 Core 测试。具体关卡与角色覆盖以本表生成结果为准。",
+      "evidence": [
+        "src/Level/LevelRuntime.Graves.cs",
+        "src/Actors/NightPlantComponents.cs",
+        "src/Actors/NightZombieComponents.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/NightLevelR54Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/NightPlantsAR54Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/NightPlantsBR54Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/NightZombiesR54Tests.cs"
+      ]
+    },
+    {
+      "id": "almanac",
+      "group": "玩法模块",
+      "name": "图鉴（数据、规则、入口/浮层）",
+      "status": "implemented",
+      "summary": "almanac.json 目录、AlmanacCatalog/AlmanacRules 的解锁/展示规则、AlmanacOverlay 与主菜单入口都有实现，Core 测试覆盖目录与显示数据；不宣称逐像素全量原版验收已完成。",
+      "evidence": [
+        "src/Data/AlmanacCatalog.cs",
+        "src/Core/AlmanacRules.cs",
+        "src/UI/Menus/AlmanacOverlay.cs",
+        "src/UI/Menus/SelectorMenuScreen.Almanac.cs",
+        "src/Data/GameData/almanac.json"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/AlmanacR67Tests.cs",
+        "tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs"
+      ]
+    },
+    {
+      "id": "store",
+      "group": "玩法模块",
+      "name": "商店（数据、规则、入口/浮层）",
+      "status": "implemented",
+      "summary": "store.json 目录/页面、StoreRules/StoreCatalog 的价格/解锁/库存规则、StoreScreenOverlay 与主菜单入口都有实现，Core 测试覆盖目录、门槛与购买状态；不宣称逐像素全量原版验收已完成。",
+      "evidence": [
+        "src/Data/StoreCatalog.cs",
+        "src/Core/StoreRules.cs",
+        "src/UI/Menus/StoreScreenOverlay.cs",
+        "src/UI/Menus/SelectorMenuScreen.Store.cs",
+        "src/Data/GameData/store.json"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/StoreRulesR67Tests.cs"
+      ]
+    },
+    {
+      "id": "cn_v2",
+      "group": "玩法模块",
+      "name": "CN V2 中文内容与排版",
+      "status": "implemented",
+      "summary": "中文图鉴描述、CN V2 字体（cn12/cn36 等）及排版/换行规则（图鉴、选卡 tooltip 等）按来源接入并有数据驱动测试；默认中文可切英文。不是全部 UI 的逐像素验收。",
+      "evidence": [
+        "src/UI/Menus/AlmanacStrings.cs",
+        "src/Level/CnV2FontText.cs",
+        "src/Core/SeedChooserLayout.cs",
+        "src/Dev/R67AlmanacProbe.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/AlmanacR80DisplayTests.cs",
+        "tests/PVZGodotZP.Core.Tests/SeedChooserLayoutTests.cs"
+      ]
+    },
+    {
+      "id": "roof_pool_fog_content",
+      "group": "范围与边界",
+      "name": "泳池 / 浓雾 / 屋顶与最终关",
+      "status": "pending",
+      "summary": "泳池/浓雾/屋顶关卡数据存在，但对应 LevelScene 运行时仍在迁移（哪些关可路由见上方逐关实测）；Boss 运行时尚未接入，最终关的结局元数据不自动赋予执行资格。",
+      "evidence": [
+        "src/Data/Levels/3-1.json",
+        "src/Data/Levels/5-10.json",
+        "src/Data/GameData/actors.json",
+        "src/Level/LevelSceneRoute.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/LevelRoutingTests.cs"
+      ]
+    },
+    {
+      "id": "mod_api",
+      "group": "范围与边界",
+      "name": "Mod API 与数据覆盖",
+      "status": "partial",
+      "summary": "当前只有数据/关卡文件覆盖与本地资源覆盖等有限入口（--level-file/--level-dir 等）；src/Modding 只有规划占位，没有公开 Mod API/脚本扩展。",
+      "evidence": [
+        "src/Modding/README.md",
+        "src/Data/LevelLoader.cs",
+        "README.md"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/GameDataTests.cs",
+        "tests/PVZGodotZP.Core.Tests/LevelRoutingTests.cs"
+      ]
+    },
+    {
+      "id": "independent_minigames_survival_puzzle_zen",
+      "group": "范围与边界",
+      "name": "独立迷你游戏 / 生存 / 解谜 / 禅境花园",
+      "status": "outOfScope",
+      "summary": "按 README 与 DECISIONS D-004，独立迷你游戏、生存、解谜、禅境花园不在当前范围；主菜单里这些入口只是锁定/占位，不代表已实现玩法。注意：冒险内的坚果保龄球/打僵尸变体已单列。",
+      "evidence": [
+        "README.md",
+        "docs/DECISIONS.md"
+      ],
+      "tests": []
+    },
+    {
+      "id": "achievements_and_stats",
+      "group": "范围与边界",
+      "name": "成就 / 统计页",
+      "status": "outOfScope",
+      "summary": "原版 1.0.0.1051 没有成就/统计页，按 DECISIONS D-021 不做，不是待实现功能。",
+      "evidence": [
+        "README.md",
+        "docs/DECISIONS.md"
+      ],
+      "tests": []
+    }
+  ]
+}
