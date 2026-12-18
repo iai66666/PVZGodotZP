@@ -40,6 +40,9 @@ public enum MowerPhase
 /// </summary>
 public sealed partial class LevelRuntime : IActorSceneHost
 {
+    /// <summary>r111: number of fixed 100 Hz ticks really executed by LevelRuntime.Advance.</summary>
+    public static event Action<int>? SimulationTicksAdvanced;
+
     private readonly SimClock _clock = new();
     private readonly Mt19937 _rng;
     private readonly uint _seed;

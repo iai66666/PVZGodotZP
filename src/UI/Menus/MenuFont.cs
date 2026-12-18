@@ -33,7 +33,7 @@ public sealed class MenuFont
     public int LineHeight { get; private set; } = 1;
     public int Base { get; private set; }
 
-    public static MenuFont Load(string fntPath, MenuAssets assets)
+    public static MenuFont Load(string fntPath, MenuAssets assets, Func<Color, Color>? pagePixelFilter = null)
     {
         var directory = Path.GetDirectoryName(fntPath) ?? ".";
         var font = new MenuFont();
@@ -98,8 +98,25 @@ public sealed class MenuFont
         if (string.IsNullOrEmpty(pageFile))
             throw new InvalidDataException($"font has no page: {fntPath}");
         var pagePath = Path.Combine(directory, pageFile);
-        font.Page = assets.TextureAbsolute(pagePath)
-                     ?? throw new InvalidDataException($"font page missing: {pagePath}");
+        if (pagePixelFilter == null)
+        {
+            font.Page = assets.TextureAbsolute(pagePath)
+                         ?? throw new InvalidDataException($"font page missing: {pagePath}");
+        }
+        else
+        {
+            // r111: derive a clean in-memory glyph page (e.g. strip a baked Inset shadow from
+            // the original EN green font). The FNT metrics/atlas rects stay untouched and no
+            // new asset file is written or shipped.
+            var pageImage = Godot.Image.LoadFromFile(pagePath)
+                            ?? throw new InvalidDataException($"font page missing: {pagePath}");
+            for (var y = 0; y < pageImage.GetHeight(); y++)
+            {
+                for (var x = 0; x < pageImage.GetWidth(); x++)
+                    pageImage.SetPixel(x, y, pagePixelFilter(pageImage.GetPixel(x, y)));
+            }
+            font.Page = ImageTexture.CreateFromImage(pageImage);
+        }
         font.Name = face ?? Path.GetFileNameWithoutExtension(fntPath);
         font.LineHeight = Math.Max(1, lineHeight);
         font.Base = baseLine;

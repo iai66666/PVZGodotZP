@@ -73,7 +73,7 @@
 
 ## 4. 输入与存档
 
-- Intro：左键任意位置/空格/回车 → `AdvanceDaveDialogue()`；Esc（当 Dave 或教学活跃）→ 打开暂停菜单；铲子教学 15..17 的鼠标交给铲子按钮/棋盘（右键落铲；state16 落空回到15）；模态等待时只有 YES/NO 按钮有效；其他按键不穿透。重玩/无 Dave intro 仍保留空格 SkipIntro 快速测试入口。
+- Intro：左键任意位置，或（Dave 对话激活时）空格/回车 → `AdvanceDaveDialogue()`；Esc（当 Dave 或教学活跃）→ 打开暂停菜单；铲子教学 15..17 的鼠标交给铲子按钮/棋盘（右键落铲；state16 落空回到15）；模态等待时只有 YES/NO 按钮有效；其他按键不穿透。**r111 起空格/回车不再跳过无对话的 Intro、LawnLay、ReadySetPlant 动画**（这两支原为调试/测试加速，并非原版按键绑定；测试/截图探针请显式调用 `runtime.SkipIntro()` / `runtime.SeekTo()`，API 保留）。战斗中空格仍打开 GAME PAUSED（原行为）；选卡仍为鼠标操作（`SeedChooserScreen::KeyDown` 无空格/回车确认）。
 - `LevelRuntime.AnswerDaveUpgrade(bool yes)`：YES → `_daveCoins -= cost; _davePurchases++`；NO → `_daveDeclines++`；切到 yesKey/noKey；触发 `DaveUpgradeAnswered(DaveUpgradeResult)`。LevelScene 订阅后用 `UserProfileStore.LoadOrCreate()` → `TrySpendCoins(profile,cost)` + `Purchases++`（YES）或 `DidntPurchasePacketUpgrade++`（NO）→ `UserProfileStore.Save(profile)`。`BankSlotCount()` 在本次游戏内按 `DavePurchases - DaveStartingPurchases` 立即加宽。
 - 开发/探针 API：`SeekTo()` 在 Dave 消息/教学冻结点会自动 `DevSkipDaveToIdle()`；`DevSkipDaveToIdle()`、`DevCompleteDaveShovelTutorial()`、`DevSetDaveTutorialState(15..18 或 9..12)`、`DevSetDaveMessage(index)`；`LevelRuntime.DevResetMoreSunAdviceOnce()`；测试文本 resolver `DaveSetTextResolver`。`chooserProfile == null` 的旧直接运行时探针视为无档案 harness：Dave 关闭（仅旧战斗回归用）。
 

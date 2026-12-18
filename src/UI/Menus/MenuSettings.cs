@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.UI.Audio;
 using PVZGodotZP.UI.Startup;
 
@@ -29,6 +30,10 @@ public static class MenuSettings
     /// <summary>r109: "Auto Collect" option. Default OFF. While ON, suns and money coins spawned
     /// in Battle immediately enter the original collected-flight state (same sound/animation).</summary>
     public static bool AutoCollect { get; set; }
+    // r111: persisted frame-rate cap (30/60/120/240; default 60) and the global
+    // bottom-left FPS/TPS readout toggle (default OFF). Applied by PerformanceDisplay.
+    public static int PerformanceFpsLimit { get; set; } = PerformancePreferences.DefaultFpsLimit;
+    public static bool ShowPerformanceStats { get; set; } = PerformancePreferences.ShowStatsByDefault;
 
     // ---------------------------------------------------------------------
     // r109: rebindable battle hotkeys (persisted as key codes under [hotkeys]).
@@ -127,6 +132,18 @@ public static class MenuSettings
         HdTextures = config.GetValue("video", "hd_textures", HdTextures).AsBool();
         BigSun = config.GetValue("gameplay", "big_sun", BigSun).AsBool();
         AutoCollect = config.GetValue("gameplay", "auto_collect", AutoCollect).AsBool();
+        var savedFpsLimit = config.GetValue("video", "max_fps", PerformancePreferences.DefaultFpsLimit);
+        // Accept an integer or numeric-text value; unknown/corrupt tiers normalize to the
+        // default 60 cap instead of becoming unlimited or crashing startup.
+        PerformanceFpsLimit = savedFpsLimit.VariantType switch
+        {
+            Variant.Type.Int => PerformancePreferences.NormalizeFpsLimit(savedFpsLimit.AsInt32()),
+            Variant.Type.Float => PerformancePreferences.NormalizeFpsLimit((int)Math.Round(savedFpsLimit.AsDouble())),
+            Variant.Type.String => PerformancePreferences.TryParseFpsLimit(savedFpsLimit.AsString(), out var parsed)
+                ? parsed : PerformancePreferences.DefaultFpsLimit,
+            _ => PerformancePreferences.DefaultFpsLimit,
+        };
+        ShowPerformanceStats = config.GetValue("video", "show_perf_stats", ShowPerformanceStats).AsBool();
         for (var i = 0; i < HotkeyActionCount; i++)
         {
             var fallback = s_defaultHotkeys[i];
@@ -162,6 +179,8 @@ public static class MenuSettings
         config.SetValue("video", "acceleration3d", Acceleration3D);
         config.SetValue("video", "widescreen16x9", Widescreen16x9);
         config.SetValue("video", "hd_textures", HdTextures);
+        config.SetValue("video", "max_fps", PerformancePreferences.NormalizeFpsLimit(PerformanceFpsLimit));
+        config.SetValue("video", "show_perf_stats", ShowPerformanceStats);
         config.SetValue("gameplay", "big_sun", BigSun);
         config.SetValue("gameplay", "auto_collect", AutoCollect);
         for (var i = 0; i < HotkeyActionCount; i++)

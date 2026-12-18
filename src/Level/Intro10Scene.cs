@@ -69,7 +69,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
 
     private bool _selfTest;
     private bool _mute;
-    private int _maxFps = 60;
+    // r111: explicit --max-fps only; otherwise keep the persisted PerformanceDisplay cap.
+    private int? _maxFps;
     private string? _dataFile;
     private string _screenshotPath = string.Empty;
     private int _screenshotDelayFrames = 4;
@@ -97,7 +98,8 @@ public partial class Intro10Scene : Control, IActorSceneHost
         ProcessMode = ProcessModeEnum.Always;
         MouseFilter = MouseFilterEnum.Ignore;
         ParseArguments(OS.GetCmdlineUserArgs());
-        Engine.MaxFps = _maxFps;
+        if (_maxFps is int explicitMaxFps)
+            Engine.MaxFps = explicitMaxFps;
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
@@ -137,7 +139,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
                  $"nativePlants={_data.NativePlantCount} nativeZombies={_data.NativeZombieCount} activePlants={_data.Plants.Count} activeZombies={_data.Zombies.Count} " +
                  $"deferredPlants={_data.Deferred.Plants.Count} deferredZombies={_data.Deferred.Zombies.Count} implementedSubset=true " +
                  $"loadMs={_data.Intro.BoardLoadMs} preUpdateTicks={_data.Intro.PreUpdateTicks} panStartMs={_data.Intro.PanStartMs} panEndMs={_data.Intro.PanEndMs} " +
-                 $"boardVisibleMs={_data.Intro.BoardVisibleMs} fadeOutStartMs={_data.Intro.FadeOutStartMs} endMs={_data.Intro.EndMs} next={_data.NextLevel} fps={_maxFps}");
+                 $"boardVisibleMs={_data.Intro.BoardVisibleMs} fadeOutStartMs={_data.Intro.FadeOutStartMs} endMs={_data.Intro.EndMs} next={_data.NextLevel} fps={_maxFps?.ToString() ?? Engine.MaxFps.ToString()}");
         StartCutsceneOverlay();
     }
 

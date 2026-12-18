@@ -92,6 +92,7 @@ v3 字段全部可选，旧 v2 关卡继续通过 `LevelValidator`：
 ## 4. 1-1 战斗切片（P_01 / Z_01）（1-1 首切片历史记录；当前角色覆盖见能力表）
 
 - 卡槽来自 `seedBank`（1-1 locked PEASHOOTER，100 阳光，750 tick 冷却）。
+- r111 显示规则（仅表现，不改卡组上限/解锁/玩法）：战斗中标准 bank 始终铺满 `SeedChooserPolicy.EffectiveCapacity` 个槽位（6+已购卡槽升级，受 `seedBank.capacity` 限制；即原版解锁计数策略的 max slots）；没有真实卡的槽画原版淡色 `SeedPacketSilhouette.png`，宽度按原 `SeedBankExtraWidth` 表平铺。槽位不加入 `BattleCards`，hover/点击/tooltip/热键仍只认真实卡；conveyor 自己的 10 格不变。
 - 阳光：天空阳光 425-950 ms 后落下；收集 +25，**不生成 +25 文本/粒子**（用户 bug 约束）。
 - 教程：种 2 株后解除出怪阻断，首波倒计时 100 tick（数据 tutorial.onEnter）。
 - 波次：读取 `waves.points.budgets` 的 forced/missing/spendBudget；1-1 每波 Z_01 1-2 只，

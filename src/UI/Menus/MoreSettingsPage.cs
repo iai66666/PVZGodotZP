@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.UI.Startup;
 
 namespace PVZGodotZP.UI.Menus;
@@ -34,7 +35,14 @@ public partial class MoreSettingsPage : Control
     /// <summary>r109 original stone 3-slice button (209x46, same material as pause Options) that
     /// opens the hotkey subpage.</summary>
     public static readonly Rect2 HotkeysButtonRect = new(295f, 372f, 209f, 46f);
+    /// <summary>r111 original-stone entry left of the unchanged r109 HotkeysButtonRect; opens FPS &amp; Display.</summary>
+    public static readonly Rect2 FpsDisplayButtonRect = new(70f, 372f, 209f, 46f);
     public static readonly Rect2 BackButtonRect = new(218f, 432f, 360f, 100f);
+    /// <summary>r111 FPS &amp; Display subpage: ONE original-stone cycle button. Each click advances
+    /// 30 -> 60 -> 120 -> 240 -> 30; its caption always shows the current value.</summary>
+    public static readonly Rect2 FpsLimitCycleButtonRect = new(295f, 130f, 209f, 46f);
+    /// <summary>r111 persisted "show FPS/TPS" checkbox on the FPS &amp; Display subpage.</summary>
+    public static readonly Rect2 ShowPerformanceStatsCheckboxRect = new(471f, 252f, 46f, 45f);
     /// <summary>r109 hotkey subpage: 12 original-stone rows (3 columns x 4 rows, 209x46 each).</summary>
     public static readonly Rect2 HotkeyResetRect = new(182f, 356f, 209f, 46f);
     public static readonly Rect2 HotkeyClearRect = new(409f, 356f, 209f, 46f);
@@ -94,6 +102,15 @@ public partial class MoreSettingsPage : Control
     public Key HotkeyRowCurrentKey(int index) => MenuSettings.GetHotkey(index);
     public string HotkeyRowDisplayText(int index) => HotkeyDisplayText(index);
 
+    // r111 FPS & Display subpage state (same normal non-draggable page and background).
+    public bool FpsDisplayPageOpen => _fpsDisplayPageOpen;
+    public int FpsLimitOptionCount => PerformancePreferences.FpsLimits.Count;
+    public int FpsLimitOptionAt(int index) => PerformancePreferences.FpsLimits[index];
+    public Rect2 FpsCycleButtonRect => FpsLimitCycleButtonRect;
+    public string FpsLimitCycleLabel => FpsLimitButtonLabel(Localization?.IsChinese == true);
+    public int SelectedFpsLimit => MenuSettings.PerformanceFpsLimit;
+    public bool ShowPerformanceStatsSetting => MenuSettings.ShowPerformanceStats;
+
     /// <summary>Which background the page is drawing: original_challenge_9slice_1066,
     /// original_800 or fallback_color. Read by the real-window probe.</summary>
     public string BackgroundKind
@@ -124,6 +141,9 @@ public partial class MoreSettingsPage : Control
     private bool _closed;
     private bool _backDown;
     private bool _hotkeysDown;
+    private bool _fpsDisplayDown;
+    private bool _fpsCycleDown;
+    private bool _fpsDisplayPageOpen;
     private bool _resetDown;
     private bool _clearDown;
     private bool _hotkeysPageOpen;
@@ -231,6 +251,7 @@ public partial class MoreSettingsPage : Control
         if (viewport != null)
             viewport.SizeChanged += OnViewportSizeChanged;
         GD.Print($"MORE SETTINGS open rows={_rows.Count} bigSun={MenuSettings.BigSun} autoCollect={MenuSettings.AutoCollect} " +
+                 $"fpsLimit={MenuSettings.PerformanceFpsLimit} showStats={MenuSettings.ShowPerformanceStats} " +
                  $"cjkFallback={(chinese ? _cjkFallback.HasChar('键') + "/" + _cjkFallback.HasChar('捷') : "na")} " +
                  $"background={BackgroundKind} hd={HdTexturePack.Describe()} {WidescreenLayout.DescribeState()} " +
                  $"fourThreeBackground={(GodotObject.IsInstanceValid(_originalBackground) ? _originalBackground!.GetWidth() + "x" + _originalBackground!.GetHeight() : "missing")}");
@@ -403,6 +424,11 @@ public partial class MoreSettingsPage : Control
             DrawHotkeysPage();
             return;
         }
+        if (_fpsDisplayPageOpen)
+        {
+            DrawFpsDisplayPage();
+            return;
+        }
 
         var title = L("MORE_SETTINGS", "More Settings");
         DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
@@ -433,8 +459,80 @@ public partial class MoreSettingsPage : Control
                     row.Read() ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
         }
 
+        DrawFpsDisplayEntryButton();
         DrawHotkeysEntryButton();
         DrawBackButton();
+    }
+
+    // ---------------------------------------------------------------------
+    // r111 FPS & Display subpage: original-stone cycle button + original checkbox/title/background,
+    // zero page position, never draggable. Left entry button keeps r109 HotkeysButtonRect intact.
+    // ---------------------------------------------------------------------
+    private void DrawFpsDisplayEntryButton()
+    {
+        var mouse = GetLocalMousePosition();
+        var hover = FpsDisplayButtonRect.HasPoint(mouse);
+        var chinese = Localization?.IsChinese == true;
+        var label = chinese ? "帧率与显示" : "FPS & Display";
+        DrawStoneButton(this, FpsDisplayButtonRect, label, _fpsDisplayDown && hover, hover, chinese);
+    }
+
+    private string FpsLimitButtonLabel(bool chinese) =>
+        (chinese ? "帧率上限: " : "FPS Limit: ") + MenuSettings.PerformanceFpsLimit;
+
+    private void DrawFpsDisplayPage()
+    {
+        var chinese = Localization?.IsChinese == true;
+        var title = chinese ? "帧率与显示" : "FPS & Display";
+        DrawSubpageTitle(title);
+        var mouse = GetLocalMousePosition();
+        // One button, not a grid: every click advances the persisted four-tier cycle and the
+        // caption immediately re-renders the new current value in the original stone style.
+        var hover = FpsLimitCycleButtonRect.HasPoint(mouse);
+        DrawStoneButton(this, FpsLimitCycleButtonRect, FpsLimitButtonLabel(chinese),
+            down: _fpsCycleDown && hover, hover: hover, chinese: chinese);
+
+        var checkbox = ShowPerformanceStatsCheckboxRect;
+        var label = chinese ? "显示 FPS/TPS" : "Show FPS/TPS";
+        if (chinese && _labelFont != null)
+        {
+            DrawCnGlyphText(this, _labelFont, label,
+                checkbox.Position.X - 9f - CnNativeWidth(_labelFont, label),
+                checkbox.Position.Y + 2f, CnLabelColor);
+        }
+        else
+        {
+            DrawBaselineRight(this, _labelFont, label, checkbox.Position.X - 9f,
+                checkbox.Position.Y + 22f, LabelColor);
+        }
+        var image = MenuSettings.ShowPerformanceStats ? _checkboxOn : _checkboxOff;
+        if (image != null)
+            DrawTextureRect(image, new Rect2(checkbox.Position, image.GetSize()), false, Colors.White);
+        else
+            DrawRect(new Rect2(checkbox.Position, new Vector2(42f, 39f)),
+                MenuSettings.ShowPerformanceStats ? new Color(0.25f, 0.8f, 0.25f) : new Color(0.2f, 0.25f, 0.3f));
+        DrawBackButton();
+    }
+
+    private void DrawSubpageTitle(string title)
+    {
+        var chinese = Localization?.IsChinese == true;
+        if (chinese && _titleFont != null)
+        {
+            if (_titleFont.Covers(title))
+            {
+                DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
+            }
+            else
+            {
+                var width = MixedCnWidth(_titleFont, title);
+                DrawMixedCnLine(this, _titleFont, title, 400f - width * 0.5f, 60f - _titleFont.Base, TitleGrey);
+            }
+        }
+        else
+        {
+            DrawBaselineCentered(this, _titleFont, title, 400f, 60f, 1f, TitleGrey);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -699,6 +797,11 @@ public partial class MoreSettingsPage : Control
             HandleHotkeysMouse(mouse);
             return;
         }
+        if (_fpsDisplayPageOpen)
+        {
+            HandleFpsDisplayMouse(mouse);
+            return;
+        }
         if (mouse.ButtonIndex != MouseButton.Left)
             return;
         if (mouse.Pressed)
@@ -712,9 +815,19 @@ public partial class MoreSettingsPage : Control
                 AcceptEvent();
                 return;
             }
+            if (FpsDisplayButtonRect.HasPoint(position))
+            {
+                _fpsDisplayDown = true;
+                _hotkeysDown = false;
+                _backDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
             if (HotkeysButtonRect.HasPoint(position))
             {
                 _hotkeysDown = true;
+                _fpsDisplayDown = false;
                 _backDown = false;
                 QueueRedraw();
                 AcceptEvent();
@@ -724,6 +837,7 @@ public partial class MoreSettingsPage : Control
             {
                 _backDown = true;
                 _hotkeysDown = false;
+                _fpsDisplayDown = false;
                 QueueRedraw();
                 AcceptEvent();
                 return;
@@ -731,6 +845,17 @@ public partial class MoreSettingsPage : Control
             // Blank/title/paper presses do NOT start any drag in r106 (normal page).
             _backDown = false;
             _hotkeysDown = false;
+            _fpsDisplayDown = false;
+            AcceptEvent();
+            return;
+        }
+        if (_fpsDisplayDown)
+        {
+            _fpsDisplayDown = false;
+            var insideFps = FpsDisplayButtonRect.HasPoint(mouse.Position);
+            QueueRedraw();
+            if (insideFps)
+                OpenFpsDisplayPage();
             AcceptEvent();
             return;
         }
@@ -753,6 +878,132 @@ public partial class MoreSettingsPage : Control
                 ClosePage();
             AcceptEvent();
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // r111 FPS & Display mouse handling: one original-stone cycle button, persisted stats
+    // checkbox, and Back to main. No drag handling exists on this normal page.
+    // ---------------------------------------------------------------------
+    private void HandleFpsDisplayMouse(InputEventMouseButton mouse)
+    {
+        if (mouse.ButtonIndex != MouseButton.Left)
+            return;
+        var position = mouse.Position;
+        if (mouse.Pressed)
+        {
+            if (FpsLimitCycleButtonRect.HasPoint(position))
+            {
+                _fpsCycleDown = true;
+                _backDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            if (ShowPerformanceStatsCheckboxRect.HasPoint(position))
+            {
+                ToggleShowPerformanceStats();
+                AcceptEvent();
+                return;
+            }
+            if (BackButtonRect.HasPoint(position))
+            {
+                _backDown = true;
+                _fpsCycleDown = false;
+                QueueRedraw();
+                AcceptEvent();
+                return;
+            }
+            _backDown = false;
+            _fpsCycleDown = false;
+            AcceptEvent();
+            return;
+        }
+        if (_fpsCycleDown)
+        {
+            _fpsCycleDown = false;
+            var insideCycle = FpsLimitCycleButtonRect.HasPoint(position);
+            QueueRedraw();
+            if (insideCycle)
+                CycleFpsLimit();
+            AcceptEvent();
+            return;
+        }
+        if (!_backDown)
+            return;
+        _backDown = false;
+        var insideBack = BackButtonRect.HasPoint(position);
+        QueueRedraw();
+        if (insideBack)
+            LeaveFpsDisplayPage();
+        AcceptEvent();
+    }
+
+    private void OpenFpsDisplayPage()
+    {
+        if (_fpsDisplayPageOpen)
+            return;
+        _fpsDisplayPageOpen = true;
+        _hotkeysPageOpen = false;
+        _fpsDisplayDown = false;
+        _fpsCycleDown = false;
+        _hotkeysDown = false;
+        _backDown = false;
+        MenuAudio.PlayClick();
+        GD.Print($"MORE SETTINGS fpsDisplay open limit={MenuSettings.PerformanceFpsLimit} " +
+                 $"showStats={MenuSettings.ShowPerformanceStats} engineMaxFps={Engine.MaxFps}");
+        QueueRedraw();
+    }
+
+    private void LeaveFpsDisplayPage()
+    {
+        if (!_fpsDisplayPageOpen)
+            return;
+        _fpsDisplayPageOpen = false;
+        _backDown = false;
+        _fpsCycleDown = false;
+        _fpsDisplayDown = false;
+        MenuAudio.PlayClick();
+        GD.Print("MORE SETTINGS fpsDisplay back -> main");
+        QueueRedraw();
+    }
+
+    /// <summary>Advance the single cycle button: 30 -> 60 -> 120 -> 240 -> 30.</summary>
+    private void CycleFpsLimit()
+    {
+        var from = MenuSettings.PerformanceFpsLimit;
+        var next = PerformancePreferences.NextFpsLimit(from);
+        GD.Print($"MORE SETTINGS fpsCycle from={from} next={next} order=[30,60,120,240]");
+        SelectFpsLimit(next);
+    }
+
+    private void SelectFpsLimit(int limit)
+    {
+        if (!PerformancePreferences.IsValidFpsLimit(limit))
+            return;
+        if (MenuSettings.PerformanceFpsLimit == limit)
+        {
+            GD.Print($"MORE SETTINGS fpsLimit unchanged tier={limit}");
+            QueueRedraw();
+            return;
+        }
+        MenuSettings.PerformanceFpsLimit = limit;
+        SaveSettingsQuiet("fpsLimit");
+        MenuAudio.PlayClick();
+        var applied = PerformanceDisplay.Instance?.ApplySettingsFpsLimit("more-settings") ?? false;
+        GD.Print($"MORE SETTINGS fpsLimit selected={limit} engineMaxFps={Engine.MaxFps} applied={applied} " +
+                 $"reason={(PerformanceDisplay.Instance?.FpsLimitSkipReason ?? "no-autoload")} cfg=video/max_fps");
+        QueueRedraw();
+    }
+
+    private void ToggleShowPerformanceStats()
+    {
+        MenuSettings.ShowPerformanceStats = !MenuSettings.ShowPerformanceStats;
+        SaveSettingsQuiet("showPerfStats");
+        MenuAudio.PlayClick();
+        PerformanceDisplay.Instance?.RefreshFromSettings("more-settings");
+        GD.Print($"MORE SETTINGS showPerformanceStats toggled: {MenuSettings.ShowPerformanceStats} " +
+                 $"cfg=video/show_perf_stats={(MenuSettings.ShowPerformanceStats ? "true" : "false")}");
+        QueueRedraw();
     }
 
     // ---------------------------------------------------------------------
@@ -848,6 +1099,7 @@ public partial class MoreSettingsPage : Control
         if (_hotkeysPageOpen)
             return;
         _hotkeysPageOpen = true;
+        _fpsDisplayPageOpen = false;
         _waitingHotkeyRow = -1;
         _selectedHotkeyRow = -1;
         _backDown = false;
@@ -1007,6 +1259,8 @@ public partial class MoreSettingsPage : Control
         {
             if (_hotkeysPageOpen)
                 LeaveHotkeysPage();
+            else if (_fpsDisplayPageOpen)
+                LeaveFpsDisplayPage();
             else
                 ClosePage();
             GetViewport().SetInputAsHandled();

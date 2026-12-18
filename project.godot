@@ -18,6 +18,7 @@ config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 StartupTransition="*res://src/UI/Startup/StartupTransition.tscn"
 AudioDirector="*res://src/UI/Audio/AudioDirector.tscn"
+PerformanceDisplay="*res://src/UI/PerformanceDisplay.tscn"
 
 [display]
 

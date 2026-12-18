@@ -147,6 +147,7 @@ the metrics are identical.
 - The meaning of `pixel_size` (header word 4) is inferred: it matches the measured
   size of `font1` (12 px SimSun) and `font4`/`font5` (13/15 px YaHei), but the file
   never states it.
+- r111 note: the six shipped CN V2 atlases all contain 1,543 code points and include 快 U+5FEB, but none has 捷 U+6377 or 键 U+952E (nor 帧 U+5E27). `cn19`/its exports have the same set, and the CN install ships no other same-style TTF/OTF/TTC font. New labels keep the existing SystemFont fallback for those code points instead of hand-gluing bitmap glyphs or adding an external font; see `docs/PERFORMANCE_DISPLAY_R111.md` §4.
 - The six fonts share one character set but serve six different UI sizes. Only
   `font1` is proven to be used verbatim by the game (almanac body text, 1:1). The
   exact UI role of `font2`–`font6` is not established; their sizes (12 bold, 36,

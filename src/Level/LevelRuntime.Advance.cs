@@ -12,7 +12,11 @@ public sealed partial class LevelRuntime
     {
         if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
             return;
-        _clock.Advance(deltaSeconds, _ => Step());
+        var ticks = _clock.Advance(deltaSeconds, _ => Step());
+        // r111: report the real fixed-step ticks produced by production advancement. The
+        // persistent stats overlay uses this instead of estimating TPS from wall-clock time.
+        if (ticks > 0)
+            SimulationTicksAdvanced?.Invoke(ticks);
     }
 
     /// <summary>固定 tick 推进（自测/截帧时用，不依赖真实时间）。</summary>

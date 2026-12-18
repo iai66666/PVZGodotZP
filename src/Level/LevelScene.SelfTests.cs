@@ -65,7 +65,7 @@ public partial class LevelScene
             _plan.StartingSun == 50 && _definition.StartingSun == 50 &&
             _plan.Cards.Select(card => card.SeedId).SequenceEqual(new[] { "PEASHOOTER", "SUNFLOWER" }) &&
             _definition.SeedBank.Capacity == 10 &&
-            _definition.Presentation!.SeedBankSlots == 2 && BankSlotCount() == 2 &&
+            _definition.Presentation!.SeedBankSlots == 2 && BankSlotCount() == 6 && // r111: 6-slot bank always laid out
             _definition.Ui!.CardPackets.Count == 0 &&
             _packetRenderer.IsReady("PEASHOOTER") && _packetRenderer.IsReady("SUNFLOWER") &&
             _packetRenderer.CachedArt["PEASHOOTER"].BodyDefinition == "PeaShooterSingle" &&

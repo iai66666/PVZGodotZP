@@ -976,7 +976,7 @@
     }
   },
   "featureStatusCounts": {
-    "implemented": 20,
+    "implemented": 21,
     "partial": 1,
     "pending": 1,
     "outOfScope": 2
@@ -1379,6 +1379,29 @@
       "tests": [
         "tests/PVZGodotZP.Core.Tests/WaveStaggerR109Tests.cs",
         "src/Dev/R109WaveStaggerProbe.cs"
+      ]
+    },
+    {
+      "id": "fps_limit_and_stats_overlay",
+      "group": "玩法模块",
+      "name": "帧率上限与实时FPS/TPS显示",
+      "status": "implemented",
+      "summary": "更多设置新增原石按钮“帧率与显示/FPS & Display”（位于r109快捷键按钮左侧，HotkeysButtonRect及既有布局不变；原版9slice背景、不可拖）。子页只有一个原石循环按钮，按钮文字显示当前值，点击按30→60→120→240→30循环；默认60，持久化video/max_fps，正常窗口启动即应用Engine.MaxFps；--headless/--fixed-fps/--max-fps不代管帧率，LevelScene/Intro10不再用硬编码60覆盖所选档。子页原版checkbox持久化video/show_perf_stats（默认关），开启后顶层CanvasLayer在所有场景/弹层真屏左下显示FPS:{n}/TPS:{n}（约250ms更新、1秒滑动窗）；菜单无模拟时采引擎物理tick，LevelScene按LevelRuntime.Advance真实执行的100Hz tick计TPS（正常≈100、Tab时缓≈10、暂停0、奖励≈100，不伪造）。CN用cn19、EN用原DwarvenTodcraft18GreenInset字形（内存去烘焙阴影）+1px黑描边，统一绿字无阴影；随ui语言切换，抵消canvas_items缩放贴可见屏幕左下，涵盖1280/1920/4:3。原版CN六套字库只有1543字符，均无捷/键/帧，无同风格完整原版字库，保留既有系统fallback，不引入外部字体。",
+      "evidence": [
+        "src/Core/PerformancePreferences.cs",
+        "src/UI/PerformanceDisplay.cs",
+        "src/UI/PerformanceStatsView.cs",
+        "src/UI/PerformanceDisplay.tscn",
+        "src/UI/Menus/MoreSettingsPage.cs",
+        "src/UI/Menus/MenuSettings.cs",
+        "src/Level/LevelRuntime.Advance.cs",
+        "src/Level/LevelScene.cs",
+        "src/Level/Intro10Scene.cs",
+        "docs/PERFORMANCE_DISPLAY_R111.md"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/PerformancePreferencesR111Tests.cs",
+        "src/Dev/R111PerformanceDisplayProbe.cs"
       ]
     }
   ]

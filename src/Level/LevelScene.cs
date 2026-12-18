@@ -343,7 +343,8 @@ public partial class LevelScene : Control
     // SeedBank::Draw reds the sun number while counter%20 < 10 (0.7 s @100 Hz).
     private int _sunMoneyFlashUntilTick = -1;
     private bool _mute;
-    private int _maxFps = 60;
+    // r111: explicit --max-fps only; otherwise keep the persisted PerformanceDisplay cap.
+    private int? _maxFps;
     private int _selftestFailures;
     private int _selftestPasses;
     private bool _screenshotSaved;
@@ -352,6 +353,9 @@ public partial class LevelScene : Control
     public override void _Ready()
     {
         Name = "LevelScene";
+        // r111: tells the global stats overlay to count real LevelRuntime ticks while this scene
+        // is alive (including pause/freeze, where the measured rate truthfully falls to zero).
+        AddToGroup(PerformancePreferences.SimulationGroup);
         // The scene keeps processing while _paused so the pause MENU stays live;
         // all gameplay nodes inherit Pausable and freeze with GetTree().Paused.
         ProcessMode = ProcessModeEnum.Always;
@@ -379,7 +383,8 @@ public partial class LevelScene : Control
         _fallbackPendingLevelId = null;
         if (!string.IsNullOrWhiteSpace(pendingLevelId))
             _levelId = pendingLevelId.Trim();
-        Engine.MaxFps = _maxFps;
+        if (_maxFps is int explicitMaxFps)
+            Engine.MaxFps = explicitMaxFps;
         StartupFrameCapture.Parse();
         if (StartupFrameCapture.Enabled)
             StartupFrameCapture.PrepareWindow();
@@ -3404,6 +3409,8 @@ public partial class LevelScene : Control
                     }
                     if (_runtime.DaveDialogueActive)
                     {
+                        // The cutscene dialogue itself still advances with Space/Return,
+                        // exactly like a left click on Crazy Dave's line.
                         _runtime.AdvanceDaveDialogue();
                         AcceptEvent();
                         return;
@@ -3413,14 +3420,15 @@ public partial class LevelScene : Control
                         AcceptEvent();
                         return;
                     }
-                    _runtime.SkipIntro();
                 }
-                else if (_runtime.Phase == LevelPhase.LawnLay)
-                    _runtime.SeekTo(_runtime.BattleStartTick);
-                else if (_runtime.Phase == LevelPhase.ReadySetPlant)
-                    _runtime.SeekTo(_runtime.BattleStartTick);
-                // Native SeedChooserScreen::KeyDown has no Space/Enter confirm binding:
-                // the chooser is mouse-only (see OpenChooserMenuFromKey for ESC).
+                // r111: Space/Return are NOT a cutscene/ready-set-plant fast-forward.
+                // SkipIntro()/SeekTo(BattleStartTick) here were a debug/test accelerator
+                // from the first LevelScene port, not a native player binding: the
+                // original SeedChooserScreen::KeyDown only binds ESC, and the intro,
+                // lawn-lay and READY SET PLANT animations must play out for the player.
+                // Probes that need to bypass them call runtime.SkipIntro()/SeekTo()
+                // explicitly (the public test APIs are unchanged). The chooser remains
+                // mouse-only (no Space/Enter confirm).
                 AcceptEvent();
                 break;
         }
@@ -5508,26 +5516,22 @@ public partial class LevelScene : Control
 
     private int BankSlotCount()
     {
-        var requested = _definition.Presentation?.SeedBankSlots ?? 0;
-        // r70: chooser boards mirror the owned packet-upgrade tier already present in the
-        // runtime (persisted from a store/Dave purchase, or synced right after a live YES),
-        // so a normal re-entry / resume keeps 6+Purchases slots instead of only the old r67
-        // same-run delta. Non-chooser boards keep that delta so fixed layouts stay unchanged.
-        if (_runtime != null)
-        {
-            if (_runtime.UsesSeedChooser)
-                requested += Math.Max(0, _runtime.PacketUpgrades);
-            else if (_runtime.DaveAvailable)
-                requested += Math.Max(0, _runtime.DavePurchases - _runtime.DaveStartingPurchases);
-            // r97: on chooser boards the chosen subset can be smaller than the chooser
-            // capacity (e.g. 1 of 6). Keep the whole capacity laid out so the bank width,
-            // slot X positions, shovel X and the empty-slot silhouettes stay the ones the
-            // chooser showed. Non-chooser boards keep their exact pre-r97 count.
-            if (_runtime.ChooserEnabled)
-                requested = Math.Max(requested, _runtime.ChooserRequiredCount);
-        }
-        var active = ActiveCardCount;
-        return Math.Clamp(Math.Max(active, Math.Max(1, requested)), 1, 10);
+        // r111: this is a pure LAYOUT/DRAW count (bank width, packet X table, shovel X and
+        // the empty-slot silhouettes) - it never feeds card capacity, unlocks or chooser
+        // decisions. Before the unlock-count chooser opens (available <= effective cap) the
+        // original hides every slot that has no packet (e.g. 1-1 shows one card in a 6-slot
+        // bank). The user asked for the seed slots to always be visible, with the original
+        // empty-slot silhouette, so lay out the whole capacity the unlock-count policy uses:
+        // 6 + owned packet upgrades (clamped by the bank's data capacity, 1..10). A capacity-
+        // limited board (e.g. the 3-slot whack bank) therefore still shows only its own 3;
+        // conveyor keeps its own 10-packet belt width and is not part of the standard bank.
+        if (_runtime == null)
+            return Math.Clamp(Math.Max(1, _definition.Presentation?.SeedBankSlots ?? 0), 1, 10);
+        if (_runtime.IsConveyorActive)
+            return Math.Clamp(Math.Max(1, _definition.Presentation?.SeedBankSlots ?? 0), 1, 10);
+        var capacity = SeedChooserPolicy.EffectiveCapacity(_definition, _runtime.PacketUpgrades);
+        var requested = Math.Max(1, _definition.Presentation?.SeedBankSlots ?? 0);
+        return Math.Clamp(Math.Max(Math.Max(ActiveCardCount, capacity), requested), 1, 10);
     }
 
     private static int SeedPacketX(int index, int count) => count switch
@@ -5651,11 +5655,13 @@ public partial class LevelScene : Control
             }
 
             var cards = CurrentCardHudStates();
-            // r97: empty chooser slots (partial selection) keep the pale SeedPacketSilhouette
-            // the chooser draws, at the same card geometry (bank slide X/Y and capacity X
-            // table). They stay decorative: hover/click loops still run only over
-            // BattleCards.Count real cards. Other board modes never reach this branch.
-            var emptySlotSilhouette = _runtime.ChooserEnabled ? _assets.Texture("SeedPacketSilhouette.png") : null;
+            // r97/r111: every laid-out slot without a real packet draws the original pale
+            // IMAGE_SEEDPACKETSILHOUETTE the chooser uses, at the same card geometry (bank
+            // slide X/Y and capacity X table). r111 extends this from chooser boards to all
+            // standard banks: locked/auto boards before the chooser opens show all slots too.
+            // They stay decorative only: hover/click/tooltip/hotkey loops still range over
+            // BattleCards.Count real cards, and the conveyor branch above is untouched.
+            var emptySlotSilhouette = _assets.Texture("SeedPacketSilhouette.png");
             for (var slot = 0; slot < slots; slot++)
             {
                 if (slot >= cards.Count)
