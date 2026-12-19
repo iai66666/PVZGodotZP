@@ -753,7 +753,10 @@ public sealed partial class ActorInstance
         // MowDown replaces the whole death path: it does not run the arm/head
         // critical thresholds (those belong to PlayDeathAnim / DropHead / DropArm).
         var mowerKill = kind == DamageKind.Mower && Definition.MowerSquash is not null;
-        if (Definition.DamageStates is { } damageStates && !mowerKill)
+        // r118 residual-b B-05: Zombie::CanLoseBodyParts 3493-3505 excludes IsBobsledTeamWithSled()
+        // (GetBobsledPosition != -1: sliding/boarding/crashing). Arm/head threshold drops only
+        // start once the sled team has crashed and the leftover walkers are detached.
+        if (Definition.DamageStates is { } damageStates && !mowerKill && !IsBobsledTeamWithSled)
         {
             var suppressDropParticles = flags.HasFlag(DamageFlags.DoesntLeaveBody);
             // Zombie::DropArm guards: mShieldType DOOR/NEWSPAPER returns while the shield

@@ -25,6 +25,7 @@ public sealed partial class LevelRuntime
         ClearIce();
         ClearFwoosh();
         ClearFireImpacts();
+        ClearSplashEffects();
         // r114: a new battle starts with no residual board shake / explosion flash (and a
         // deterministic first flip sequence for the fresh run).
         ResetScreenEffects();

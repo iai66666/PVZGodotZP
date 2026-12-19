@@ -304,6 +304,11 @@ public interface IActorHost
     /// and the MenuSettings.ExplosionFlashEnabled accessibility gate. Purely presentational.</summary>
     void ScreenFlashRequest(ExplosionFlashKind kind) { }
 
+    /// <summary>r118 residual-b B-01: original AddReanimation(x, y, renderOrder, REANIM_SPLASH)
+    /// with optional OverrideScale. Presentation-only: consumes no board RNG and changes no
+    /// logical position/hit box.</summary>
+    void SplashRequest(float x, float y, int zIndex, float scaleX, float scaleY) { }
+
     // ---------------------------------------------------------------------------------
     // r116 3-6 JALAPENO / ZOMBONI / BOBSLED host requests
     // ---------------------------------------------------------------------------------
@@ -412,6 +417,8 @@ public class NullActorHost : IActorHost
     /// <summary>r114 headless request recording: last-wins is the runtime's job.</summary>
     public List<(int AmountX, int AmountY, int Ticks)> ScreenShakeRequests { get; } = new();
     public List<ExplosionFlashKind> ScreenFlashRequests { get; } = new();
+    /// <summary>r118 residual-b: REANIM_SPLASH requests recorded by bare-host probes.</summary>
+    public List<(float X, float Y, int ZIndex, float ScaleX, float ScaleY)> SplashRequests { get; } = new();
     public List<(long Source, int Row, DamageRangeFlags Flags)> RowBurnRequests { get; } = new();
     public List<FwooshSpec> FwooshRequests { get; } = new();
     public List<(int Row, int Ticks)> IceTimerRequests { get; } = new();
@@ -526,6 +533,8 @@ public class NullActorHost : IActorHost
     public void PlayCue(string cue) => Cues.Add(cue);
     public void ScreenShakeRequest(int amountX, int amountY, int ticks) => ScreenShakeRequests.Add((amountX, amountY, ticks));
     public void ScreenFlashRequest(ExplosionFlashKind kind) => ScreenFlashRequests.Add(kind);
+    public void SplashRequest(float x, float y, int zIndex, float scaleX, float scaleY) =>
+        SplashRequests.Add((x, y, zIndex, scaleX, scaleY));
 
     public virtual int RowBurnRequest(ActorInstance source, int row, DamageRangeFlags rangeFlags)
     {

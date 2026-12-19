@@ -29,6 +29,10 @@ public readonly struct ActorContext
     /// <summary>r114 original PARTICLE_FULLSCREEN explosion flash (Doom purple / Ice blue only).</summary>
     public void ScreenFlash(ExplosionFlashKind kind) => Host.ScreenFlashRequest(kind);
 
+    /// <summary>r118 residual-b B-01: original AddReanimation(..., REANIM_SPLASH) (+OverrideScale).</summary>
+    public void Splash(float worldX, float worldY, int zIndex, float scaleX, float scaleY) =>
+        Host.SplashRequest(worldX, worldY, zIndex, scaleX, scaleY);
+
     /// <summary>r54: request one original particle system from the presentation layer.
     /// A = absolute ZIndex (same space as actor.ZIndex / renderOrder), X/Y world position.</summary>
     public void ReportParticle(string particle, float worldX, float worldY, int zIndex) =>

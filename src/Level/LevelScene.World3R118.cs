@@ -63,8 +63,13 @@ public sealed partial class LevelScene
                 projectile.Y + fire.Definition.FireReanimOffsetY);
             var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
             var rate = fire.FireAnimRate > 0f ? fire.FireAnimRate : fire.Definition.FireReanimRateMin;
-            var frame = fire.FireElapsedTicks * rate / 100f;
-            var wrapped = ((frame % frames) + frames) % frames;
+            // r118 residual-b B-06: Reanimation::Update adds 0.01*mAnimRate/mFrameCount per 100 Hz
+            // update (FireElapsedTicks counts those updates, including the conversion tick's
+            // AttachmentUpdateAndMove->Attachment::Update). REANIM_LOOP wraps mAnimTime at 1.0
+            // and GetFrameTime maps it over (mFrameCount-1) intervals, not mFrameCount.
+            var normalized = fire.FireElapsedTicks * rate * 0.01f / frames;
+            normalized -= MathF.Floor(normalized);
+            var wrapped = normalized * (frames - 1);
             body.SeekFramePosition(wrapped);
             node.LastAge = fire.FireElapsedTicks;
             node.LastRate = rate;
@@ -84,8 +89,9 @@ public sealed partial class LevelScene
 
     /// <summary>
     /// r116 3-8 fireball impact REANIM_JALAPENO_FIRE (Projectile.cpp 874-884): added at
-    /// (mPosX+38, mPosY-20), mAnimTime=0.25, mAnimRate=24, OverrideScale(0.7,0.4). The 13-frame
-    /// timeline (anim_flame 0..2 + anim_done 3..12) is seeked from 0.25*13 + age*24/100.
+    /// (mPosX+38, mPosY-20), mAnimTime=0.25, mAnimRate=24, OverrideScale(0.7,0.4).
+    /// r118 residual-b B-06: exact Reanimation::Update lifetime (PLAY_ONCE, mFrameCount=13,
+    /// death at mAnimTime>=1 after 41 updates) and GetFrameTime position mAnimTime*(mFrameCount-1).
     /// </summary>
     private void SyncFireImpactNodes()
     {
@@ -119,10 +125,10 @@ public sealed partial class LevelScene
             var body = node.Player;
             body.Position = new Vector2(state.X, state.Y);
             body.Scale = new Vector2(state.ScaleX, state.ScaleY);
-            var frames = Math.Max(1, body.Definition?.TimelineFrames ?? 13);
-            var frame = state.StartFrame + state.FirstFrameTicks * state.RateFps / 100f
-                        + state.AgeTicks * state.RateFps / 100f;
-            body.SeekFramePosition(Math.Min(frames - 1f, Math.Max(0f, frame)));
+            var frames = Math.Max(1, body.Definition?.TimelineFrames ?? state.FrameCount);
+            // r118 residual-b B-06: REANIM_PLAY_ONCE GetFrameTime = mAnimTime * (mFrameCount - 1).
+            // state.AnimTime is the source mAnimTime after this tick's EffectSystem update.
+            body.SeekFramePosition(Math.Clamp(state.AnimTime, 0f, 1f) * (frames - 1));
             node.LastAge = state.AgeTicks;
         }
         if (_fireImpactNodes.Count != live.Count)

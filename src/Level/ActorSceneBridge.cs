@@ -1207,6 +1207,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     public void ScreenFlashRequest(ExplosionFlashKind kind) =>
         (_host as LevelRuntime)?.RequestScreenFlash(kind);
 
+    // r118 residual-b B-01: original AddReanimation(..., REANIM_SPLASH) requested by a component.
+    // Presentation-only; LevelRuntime owns the 100 Hz lifetime (no shared RNG, no hit boxes).
+    public void SplashRequest(float x, float y, int zIndex, float scaleX, float scaleY) =>
+        (_host as LevelRuntime)?.RequestSplash(x, y, zIndex, scaleX, scaleY);
+
     // r54 night plants: Doom-shroom same-cell plant kill + crater, bridge -> LevelRuntime.
     public void KillPlantsInCellRequest(ActorInstance source, float worldX, int row)
     {

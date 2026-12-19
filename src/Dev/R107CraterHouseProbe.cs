@@ -209,11 +209,12 @@ public partial class R107CraterHouseProbe : Node
         var baseY = BoardGeometry.GridToPixelY(2, 3, rt.Plan.Terrain) + 40f;
         var drawW = 90f * scale; var drawH = 61f * scale;
         var drawX = baseX + (90f - drawW) * 0.5f; var drawY = baseY + (61f - drawH) * 0.5f - lift;
-        Check("crater visual transform = source anchor + 0.94 centred inset + 4px upward lift",
-            MathF.Abs(scale - 0.94f) < 1e-5f && MathF.Abs(lift - 4f) < 1e-5f &&
-            MathF.Abs(drawW - 84.6f) < 0.01f && MathF.Abs(drawH - 57.34f) < 0.01f &&
-            MathF.Abs((drawX + drawW * 0.5f) - (baseX + 45f)) < 0.01f &&
-            MathF.Abs((drawY + drawH * 0.5f) - (baseY + 30.5f - 4f)) < 0.01f,
+        // r118 residual-b B-04: strict source geometry restored (r107 0.94/+4 was an aesthetic
+        // user override, not source). Raw 90x61 cel, top-left = (GridX-8, GridY+40).
+        Check("crater visual = raw source cel 90x61 at (GridX-8, GridY+40), no inset/lift",
+            MathF.Abs(scale - 1f) < 1e-5f && MathF.Abs(lift) < 1e-5f &&
+            MathF.Abs(drawW - 90f) < 0.01f && MathF.Abs(drawH - 61f) < 0.01f &&
+            MathF.Abs(drawX - baseX) < 0.01f && MathF.Abs(drawY - baseY) < 0.01f,
             $"scale={scale} lift={lift} cell(2,3) base=({baseX},{baseY}) -> dest=({drawX:F2},{drawY:F2},{drawW:F2},{drawH:F2}) centre=({drawX + drawW / 2:F2},{drawY + drawH / 2:F2}) rawCentre=({baseX + 45},{baseY + 30.5})");
     }
 

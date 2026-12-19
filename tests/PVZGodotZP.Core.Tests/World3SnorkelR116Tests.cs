@@ -43,6 +43,9 @@ public class World3SnorkelR116Tests
         public List<(ActorInstance Source, ActorTarget Target, int Damage, DamageKind Kind)> Damages { get; } = new();
         public List<ActorEvent> Events { get; } = new();
         public List<string> Cues { get; } = new();
+        public List<(float X, float Y, int ZIndex, float ScaleX, float ScaleY)> SplashRequests { get; } = new();
+        public void SplashRequest(float x, float y, int zIndex, float scaleX, float scaleY) =>
+            SplashRequests.Add((x, y, zIndex, scaleX, scaleY));
         public List<(long Handle, ZombieLootReason Reason)> LootRequests { get; } = new();
         public void ZombieLootRequested(ActorInstance actor, ZombieLootReason reason) => LootRequests.Add((actor.Handle, reason));
         public void Advance() => Tick++;
@@ -343,7 +346,11 @@ public class World3SnorkelR116Tests
         Assert.Equal(0.3f, z.Speed, 3);
         Assert.InRange(z.Altitude, 9.8f, 10.01f);
         Assert.Contains("zombie_entering_water", host.Cues);
-        Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "pool_splash");
+        // r118 residual-b B-01: Zombie.cpp 1957-1959 REANIM_SPLASH at (mX-47,mY+73) 1.2x0.8 plus
+        // PLANTING_POOL at (mX-10,mY+115) (the particle previously named pool_splash).
+        var plantPool = host.Events.Last(e => e.Type == ActorEventType.Particle && e.Text == "planting_pool");
+        Assert.NotEmpty(host.SplashRequests);
+        Assert.Equal((plantPool.X - 37f, plantPool.Y - 42f, 21, 1.2f, 0.8f), host.SplashRequests[^1]);
         Assert.False(Hit(z, Ground));
         Assert.True(Hit(z, DamageRangeFlags.Submerged));
         var x = z.X;

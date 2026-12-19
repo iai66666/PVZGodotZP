@@ -16,14 +16,15 @@ public sealed class FireImpactEffect
     public float Y;
     public int ZIndex;
     public string Reanim = "JalapenoFire";
-    public int StartFrame;
-    public int EndFrame;
-    public int FirstFrameTicks;
+    /// <summary>r118 residual-b B-06: source Reanimation::mAnimTime (starts at definition .25 and
+    /// advances .01*mAnimRate/mFrameCount per 100 Hz EffectSystem update; PLAY_ONCE dies at 1.0).</summary>
+    public float AnimTime;
+    /// <summary>Reanimation::mFrameCount = definition timelineFrames (13 for JalapenoFire).</summary>
+    public int FrameCount = 13;
     public float RateFps = 24f;
     public float ScaleX = 0.7f;
     public float ScaleY = 0.4f;
     public int AgeTicks;
-    public int LifetimeTicks;
     public int LastAgeTicks = -1;
 }
 
@@ -218,19 +219,34 @@ public sealed partial class LevelRuntime
                 RateFps = definition.ImpactReanimRateFps > 0f ? definition.ImpactReanimRateFps : 24f,
                 ScaleX = definition.ImpactReanimScaleX,
                 ScaleY = definition.ImpactReanimScaleY,
+                AnimTime = definition.ImpactReanimTime,
+                FrameCount = definition.ImpactReanimFrames > 0 ? definition.ImpactReanimFrames : 13,
                 AgeTicks = 0,
-                LifetimeTicks = 48,
             });
+            // Projectile::Update runs inside Board::UpdateGameObjects; mApp->EffectSystem->Update()
+            // (Board::Update 5760) runs the same tick right after it, so the freshly added
+            // Reanimation gets its first Update NOW: mAnimTime=.25 -> .25+.01*24/13=0.2684615.
+            StepFireImpact(_fireImpacts[^1]);
         }
     }
 
+    private static void StepFireImpact(FireImpactEffect effect)
+    {
+        effect.AgeTicks++;
+        effect.AnimTime += 0.01f * effect.RateFps / Math.Max(1, effect.FrameCount);
+    }
+
+    /// <summary>Reanimation::Update (Reanimator.cpp 427-456): REANIM_PLAY_ONCE sets mDead at
+    /// mAnimTime >= 1.0. GetFrameTime (908-928) maps a non-FULL loop type over mFrameCount-1
+    /// intervals. The visible lifetime is therefore ceil((1-.25)/(0.01*24/13)) = 41 Updates
+    /// starting with the spawn-tick update; the last drawn AnimTime is .9884615 (k=40).</summary>
     private void AdvanceFireImpacts()
     {
         for (var i = _fireImpacts.Count - 1; i >= 0; i--)
         {
             var effect = _fireImpacts[i];
-            effect.AgeTicks++;
-            if (effect.AgeTicks >= effect.LifetimeTicks)
+            StepFireImpact(effect);
+            if (effect.AnimTime >= 1f)
                 _fireImpacts.RemoveAt(i);
         }
     }

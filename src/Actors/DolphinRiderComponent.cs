@@ -69,7 +69,6 @@ public sealed class DolphinRiderComponent : IActorComponent
             return;
         if (actor.IceTrapTicks > 0)
             return; // IsImmobilizied: UpdatePlaying skips UpdateActions/UpdateZombiePosition
-
         var phase = actor.DolphinPhase;
         // UpdateActions -> UpdateZombiePool 3267-3283: OUT_OF_POOL altitude +1 per tick
         // (Snorkel is the only +2 type).  It runs before UpdateZombieDolphinRider.
@@ -85,6 +84,12 @@ public sealed class DolphinRiderComponent : IActorComponent
                 }
             }
         }
+
+        // r118 residual-b B-09: Zombie.cpp 1819-1820 UpdateZombieDolphinRider returns at once
+        // while IsTangleKelpTarget() (the generic UpdateZombiePool height step above still runs,
+        // exactly like UpdateActions 4445-4472). Stops movement/jump/eat acquisition.
+        if (actor.IsTangleKelpTarget)
+            return;
 
         switch (phase)
         {
@@ -151,6 +156,9 @@ public sealed class DolphinRiderComponent : IActorComponent
         // PLANTING_POOL particle at (mX-46, mY+115) + FOLEY_ZOMBIE_ENTERING_WATER.
         if (ShouldTrigger(actor, _spec.JumpInPoolSplashTime))
         {
+            // r118 residual-b B-01: Zombie.cpp 1836 REANIM_SPLASH at (mX-83, mY+73), scale 1.2x0.8.
+            context.Splash(actor.X + _spec.JumpInPoolSplashOffsetX, actor.Y + _spec.JumpInPoolSplashOffsetY,
+                actor.Row * 10 + 1, _spec.JumpInPoolSplashScaleX, _spec.JumpInPoolSplashScaleY);
             if (_spec.JumpInPoolSplashParticle.Length > 0)
                 context.ReportParticle(_spec.JumpInPoolSplashParticle, actor.X + _spec.JumpInPoolParticleOffsetX,
                     actor.Y + _spec.JumpInPoolParticleOffsetY, actor.Row * 10 + 1);
@@ -258,6 +266,8 @@ public sealed class DolphinRiderComponent : IActorComponent
             hit049 = true;
             // 1900-1907: REANIM_SPLASH stand-in + PLANTING_POOL at (mX-26,mY+115) +
             // FOLEY_ZOMBIE_ENTERING_WATER; mVelX=0.
+            context.Splash(actor.X + _spec.JumpSplashOffsetX, actor.Y + _spec.JumpSplashOffsetY,
+                actor.Row * 10 + 1, _spec.JumpSplashScaleX, _spec.JumpSplashScaleY);
             if (_spec.JumpSplashParticle.Length > 0)
                 context.ReportParticle(_spec.JumpSplashParticle, actor.X + _spec.JumpParticleOffsetX,
                     actor.Y + _spec.JumpParticleOffsetY, actor.Row * 10 + 1);
@@ -349,9 +359,10 @@ public sealed class DolphinRiderComponent : IActorComponent
     private void PoolSplash(ActorInstance actor, ActorContext context, bool intoPool)
     {
         _ = intoPool;
-        if (_spec.ExitSplashParticle.Length > 0)
-            context.ReportParticle(_spec.ExitSplashParticle, actor.X + _spec.ExitSplashOffsetX,
-                actor.Y + _spec.ExitSplashOffsetY, actor.Row * 10 + 1);
+        // r118 residual-b B-01: Zombie.cpp 6914-6915 AddReanimation(REANIM_SPLASH) at (mX+23,mY+78)
+        // OverrideScale(.8,.8) + PLANTING_POOL at (mX+60,mY+120) + FOLEY_PLANT_WATER.
+        context.Splash(actor.X + _spec.ExitSplashOffsetX, actor.Y + _spec.ExitSplashOffsetY,
+            actor.Row * 10 + 1, _spec.ExitSplashScaleX, _spec.ExitSplashScaleY);
         if (_spec.ExitSplashParticle.Length > 0)
             context.ReportParticle(_spec.ExitSplashParticle, actor.X + _spec.ExitSplashParticleOffsetX,
                 actor.Y + _spec.ExitSplashParticleOffsetY, actor.Row * 10 + 1);

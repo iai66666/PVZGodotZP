@@ -130,6 +130,9 @@ public sealed partial class LevelRuntime
             state.Speed = speed;
         }
         _finalWaveRising[handle] = GraveRiseRules.PoolRiseTicks;
+        // r118 residual-b B-01: Zombie::RiseFromGrave pool branch 8248 calls PoolSplash(false):
+        // REANIM_SPLASH at (mX+23,mY+78) OverrideScale(.8,.8) + PLANTING_POOL at (mX+60,mY+120).
+        RequestSplash(worldX + 23f, worldY + 78f, row * 10 + 3, 0.8f, 0.8f);
         SpawnGraveRiseParticles("pool_splash", worldX + 23f, worldY + 78f, row, handle);
         SpawnGraveRiseParticles("planting_pool", worldX + 60f, worldY + 120f, row, handle);
     }

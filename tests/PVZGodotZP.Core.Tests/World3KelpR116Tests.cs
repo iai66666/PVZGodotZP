@@ -331,10 +331,11 @@ public class World3KelpR116Tests
         Assert.Equal(15f, z.TangleKelpGrabOffsetY);
         Assert.Equal(new[] { "floop", "plant_water" }, host.Cues.ToArray());
         var p0 = Particles(host);
-        Assert.Equal(2, p0.Count);
-        // PoolSplash(false) at mPos+(23,78) pool_splash + PLANTING_POOL at mPos+(60,120), row*10+1.
-        Assert.Equal(("pool_splash", 343f, z.Y + 78f, 21), (p0[0].Text, p0[0].X, p0[0].Y, p0[0].A));
-        Assert.Equal(("planting_pool", 380f, z.Y + 120f, 21), (p0[1].Text, p0[1].X, p0[1].Y, p0[1].A));
+        Assert.Single(p0);
+        // r118 residual-b B-01: PoolSplash(false) = REANIM_SPLASH at mPos+(23,78) scale .8/.8
+        // (SplashRequest) + PLANTING_POOL particle at mPos+(60,120), row*10+1.
+        Assert.Equal((343f, z.Y + 78f, 21, 0.8f, 0.8f), host.SplashRequests[0]);
+        Assert.Equal(("planting_pool", 380f, z.Y + 120f, 21), (p0[0].Text, p0[0].X, p0[0].Y, p0[0].A));
         var xAtGrab = z.X;
 
         // 50 further ticks after the lock tick: countdown 99..50; DragUnder at 50.
@@ -350,17 +351,20 @@ public class World3KelpR116Tests
         Assert.Equal(ActorPhase.Walking, z.Phase);
         // PoolSplash(false) a second time at countdown 50 -> cue plant_water and 2 more particles.
         Assert.Equal(2, host.Cues.Count(c => c == "plant_water"));
-        Assert.Equal(4, Particles(host).Count);
+        Assert.Equal(2, host.SplashRequests.Count);
+        Assert.Equal(2, Particles(host).Count);
+        Assert.Equal((343f, z.Y + 78f, 21, 0.8f, 0.8f), host.SplashRequests[1]);
 
         // 30 further ticks: countdown 49..20. At 20 the plant-anchored splash, planting pool particle
         // and FOLEY_ZOMBIE_ENTERING_WATER fire (zombie_entering_water).
         for (var i = 52; i <= 81; i++) Tick(host, plant, z);
         Assert.Equal(20, plant.StateTimer);
         Assert.Equal(-31f, z.Altitude, 4);
-        Assert.Equal(6, Particles(host).Count);
-        var deathSplash = Particles(host)[4];
-        Assert.Equal(("pool_splash", plant.X - 23f, plant.Y + 7f, 21), (deathSplash.Text, deathSplash.X, deathSplash.Y, deathSplash.A));
-        var deathPlanting = Particles(host)[5];
+        Assert.Equal(3, Particles(host).Count);
+        Assert.Equal(3, host.SplashRequests.Count);
+        // r118 residual-b B-01: countdown-20 Plant.cpp 1248 REANIM_SPLASH at (mX-23,mY+7), 1.3x1.3.
+        Assert.Equal((plant.X - 23f, plant.Y + 7f, 21, 1.3f, 1.3f), host.SplashRequests[2]);
+        var deathPlanting = Particles(host)[2];
         Assert.Equal(("planting_pool", plant.X + 31f, plant.Y + 64f, 21), (deathPlanting.Text, deathPlanting.X, deathPlanting.Y, deathPlanting.A));
         Assert.Equal(1, host.Cues.Count(c => c == "zombie_entering_water"));
         Assert.True(plant.IsAlive && z.IsAlive);
@@ -401,10 +405,12 @@ public class World3KelpR116Tests
         Assert.Equal(50, plant.StateTimer);
         // Host.FindActor(target) is null: no DragUnder, no second PoolSplash(false).
         Assert.Equal(1, host.Cues.Count(c => c == "plant_water"));
-        Assert.Equal(2, Particles(host).Count);
+        Assert.Single(Particles(host));
+        Assert.Single(host.SplashRequests);
         for (var i = 52; i <= 81; i++) Tick(host, plant);
         // The countdown-20 plant splash and cue are unconditional.
-        Assert.Equal(4, Particles(host).Count);
+        Assert.Equal(2, Particles(host).Count);
+        Assert.Equal(2, host.SplashRequests.Count);
         Assert.Equal(1, host.Cues.Count(c => c == "zombie_entering_water"));
         for (var i = 82; i <= 101; i++) Tick(host, plant);
         Assert.True(plant.RemoveRequested);

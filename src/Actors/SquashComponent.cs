@@ -282,9 +282,10 @@ public sealed class SquashComponent : IActorComponent
             // PlayFoley(FOLEY_SPLAT); PlaySample(SOUND_ZOMBIESPLASH); Die(). The installed
             // PoolSplash particle system is the data-driven stand-in for the absent splash
             // reanim; the two source sound requests keep their Foley/sample split.
-            if (_waterLandParticle.Length > 0)
-                context.ReportParticle(_waterLandParticle, actor.X + _waterLandParticleOffsetX,
-                    actor.Y + _waterLandParticleOffsetY, actor.Row * 10 + _waterLandParticleZOffset);
+            // r118 residual-b B-01: the real REANIM_SPLASH (Plant.cpp 1556) replaces the
+            // pool_splash particle stand-in; offset/scale 1/1/renderOrder+1 are source values.
+            context.Splash(actor.X + _waterLandParticleOffsetX, actor.Y + _waterLandParticleOffsetY,
+                actor.Row * 10 + _waterLandParticleZOffset, 1f, 1f);
             if (_waterLandCue.Length > 0)
                 context.Cue(_waterLandCue);
             if (_waterSplashCue.Length > 0)

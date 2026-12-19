@@ -23,6 +23,10 @@ public sealed class SnorkelComponent : IActorComponent
     private readonly float _enterSplashOffsetX;
     private readonly float _enterSplashOffsetY;
     private readonly int _enterSplashZOffset;
+    private readonly float _enterSplashReanimOffsetX;
+    private readonly float _enterSplashReanimOffsetY;
+    private readonly float _enterSplashReanimScaleX;
+    private readonly float _enterSplashReanimScaleY;
     private readonly string _enterCue;
     private readonly float _exitMinX;
     private readonly float _exitShiftX;
@@ -33,6 +37,10 @@ public sealed class SnorkelComponent : IActorComponent
     private readonly float _exitSplashOffsetX;
     private readonly float _exitSplashOffsetY;
     private readonly int _exitSplashZOffset;
+    private readonly float _exitPlantingOffsetX;
+    private readonly float _exitPlantingOffsetY;
+    private readonly float _exitSplashScaleX;
+    private readonly float _exitSplashScaleY;
     private readonly string _exitCue;
     private readonly float _swimSpeed;
     private readonly string _walkAnimation;
@@ -66,6 +74,11 @@ public sealed class SnorkelComponent : IActorComponent
         _enterSplashOffsetX = definition.GetFloat("enterSplashOffsetX", -10f);
         _enterSplashOffsetY = definition.GetFloat("enterSplashOffsetY", 115f);
         _enterSplashZOffset = definition.GetInt("enterSplashZOffset", 1);
+        // r118 residual-b B-01: Zombie.cpp 1957 REANIM_SPLASH at (mX-47, mY+73), OverrideScale(1.2, 0.8).
+        _enterSplashReanimOffsetX = definition.GetFloat("enterSplashReanimOffsetX", -47f);
+        _enterSplashReanimOffsetY = definition.GetFloat("enterSplashReanimOffsetY", 73f);
+        _enterSplashReanimScaleX = definition.GetFloat("enterSplashReanimScaleX", 1.2f);
+        _enterSplashReanimScaleY = definition.GetFloat("enterSplashReanimScaleY", 0.8f);
         _enterCue = definition.GetString("enterCue", "zombie_entering_water");
         _exitMinX = definition.GetFloat("exitMinX", 25f);
         _exitShiftX = definition.GetFloat("exitShiftX", 15f);
@@ -76,6 +89,12 @@ public sealed class SnorkelComponent : IActorComponent
         _exitSplashOffsetX = definition.GetFloat("exitSplashOffsetX", 23f);
         _exitSplashOffsetY = definition.GetFloat("exitSplashOffsetY", 78f);
         _exitSplashZOffset = definition.GetInt("exitSplashZOffset", 1);
+        // r118 residual-b B-01: PoolSplash(false) 6904-6925 at exit: REANIM_SPLASH (mX+23,mY+78)
+        // OverrideScale(.8,.8), PLANTING_POOL at (mX+60,mY+120), FOLEY_PLANT_WATER.
+        _exitPlantingOffsetX = definition.GetFloat("exitPlantingOffsetX", 60f);
+        _exitPlantingOffsetY = definition.GetFloat("exitPlantingOffsetY", 120f);
+        _exitSplashScaleX = definition.GetFloat("exitSplashScaleX", 0.8f);
+        _exitSplashScaleY = definition.GetFloat("exitSplashScaleY", 0.8f);
         _exitCue = definition.GetString("exitCue", "plant_water");
         _swimSpeed = definition.GetFloat("swimSpeed", 0.3f);
         _walkAnimation = definition.GetString("walkAnimation", "anim_walk");
@@ -198,6 +217,8 @@ public sealed class SnorkelComponent : IActorComponent
             _splashTime >= actor.SnorkelAnimLastTime && _splashTime < actor.SnorkelAnimTime)
         {
             actor.SnorkelSplashTriggered = true;
+            context.Splash(actor.X + _enterSplashReanimOffsetX, actor.Y + _enterSplashReanimOffsetY,
+                actor.Row * 10 + _enterSplashZOffset, _enterSplashReanimScaleX, _enterSplashReanimScaleY);
             if (_splashParticle.Length > 0)
                 context.ReportParticle(_splashParticle, actor.X + _enterSplashOffsetX,
                     actor.Y + _enterSplashOffsetY, actor.Row * 10 + _enterSplashZOffset);
@@ -256,9 +277,11 @@ public sealed class SnorkelComponent : IActorComponent
         actor.ComponentOwnsWalk = false;
         actor.InPool = true; // stays true (and submerged-drawn) until OUT_OF_POOL completes
         actor.WalkDeltaX = 0f;
+        context.Splash(actor.X + _exitSplashOffsetX, actor.Y + _exitSplashOffsetY,
+            actor.Row * 10 + _exitSplashZOffset, _exitSplashScaleX, _exitSplashScaleY);
         if (_exitSplashParticle.Length > 0)
-            context.ReportParticle(_exitSplashParticle, actor.X + _exitSplashOffsetX,
-                actor.Y + _exitSplashOffsetY, actor.Row * 10 + _exitSplashZOffset);
+            context.ReportParticle(_exitSplashParticle, actor.X + _exitPlantingOffsetX,
+                actor.Y + _exitPlantingOffsetY, actor.Row * 10 + _exitSplashZOffset);
         if (_exitCue.Length > 0)
             context.Cue(_exitCue);
         // StartWalkAnim(0): PickRandomSpeed (.66..68) then the unconditional Rand(2) roll,

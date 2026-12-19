@@ -180,8 +180,12 @@ public partial class LevelScene : Control
     // r107: draw the crater art on whole native texels (Nearest) so the source's transparent
     // border colours cannot be bilinearly sampled into a light fringe at scaled window sizes.
     // The sprite is slightly inset and lifted from the raw cel centre per user visual feedback.
-    private const float CraterVisualScale = 0.94f;
-    private const float CraterVisualLiftY = 4f;
+    // r118 residual-b B-04: strict source geometry. r107's 0.94 centred inset + 4px upward
+    // lift was an explicit user aesthetic override, NOT source (GridItem::DrawCrater
+    // 241-313 / PvzpDrawImageCelF draw the 90x61 cel 1:1 at GridToPixelX-8, GridToPixelY+40).
+    // The current user directive ("strict equivalence wherever possible") supersedes it.
+    private const float CraterVisualScale = 1f;
+    private const float CraterVisualLiftY = 0f;
     // Board::DrawHouseDoorTop: MakeRenderOrder(GRAVE_STONE=301000,row 3,offset 2)=331002.
     // EntityRoot z=5; this layer is its child at local z=29 -> effective 34: above the
     // row-2 walk-in zombie (5+21=26) and below row-3 actors (5+30=35). The bottom
@@ -2569,6 +2573,7 @@ public partial class LevelScene : Control
         SyncFwooshNodes();
         SyncFirePeaNodes();
         SyncFireImpactNodes();
+        SyncSplashNodes();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();
@@ -3761,11 +3766,11 @@ public partial class LevelScene : Control
     /// r54 GridItem::DrawCrater (GOTY GridItem.cpp 241-313): night board -> cel column 1;
     /// counter<9000 uses crater_fading.png; counter<25 linearly fades alpha 255->0;
     /// draw at (GridToPixelX(gridX)-8, GridToPixelY(gridX,row)+40), cel 90x61 (180x61 two columns).
-    /// r107: keep that source anchor as the layout basis, then inset the whole cel by 6%
-    /// (scale .94 around its centre) and lift its centre 4 logical px. User request supersedes
-    /// the raw cel geometry here; the original screenshot art is itself a 5x view of this cel.
-    /// Nearest sampling on the row layers removes the pale fringe caused by linear filtering
-    /// of transparent border RGB at non-integer (16:9 physical) scales.
+    /// r118 residual-b B-04: the earlier r107 .94 inset / +4 lift is reverted to the raw
+    /// source cel geometry (scale 1, lift 0): GridItem.cpp 311 PvzpDrawImageCelF unscaled at
+    /// (GridToPixelX-8, GridToPixelY+40); water rows add only the sin sway (272-276) and use
+    /// cel column 1 while fading (267-270, counter<9000) — both unchanged. Nearest sampling on
+    /// the row layers stays (it only replaces the non-integer 16:9 bilinear fringe).
     /// </summary>
     private void DrawCraters(CanvasItem canvas, int row)
     {

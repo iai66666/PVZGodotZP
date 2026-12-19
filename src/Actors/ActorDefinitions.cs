@@ -1657,6 +1657,9 @@ public sealed class DolphinRiderDefinition
     public float JumpInPoolSplashTime { get; set; } = 0.56f;
     public float JumpInPoolSplashOffsetX { get; set; } = -83f;
     public float JumpInPoolSplashOffsetY { get; set; } = 73f;
+    /// <summary>r118 residual-b B-01: REANIM_SPLASH OverrideScale(1.2, 0.8) at timed event 0.56.</summary>
+    public float JumpInPoolSplashScaleX { get; set; } = 1.2f;
+    public float JumpInPoolSplashScaleY { get; set; } = 0.8f;
     public float JumpInPoolParticleOffsetX { get; set; } = -46f;
     public float JumpInPoolParticleOffsetY { get; set; } = 115f;
     public string JumpInPoolSplashParticle { get; set; } = "planting_pool";
@@ -1679,6 +1682,9 @@ public sealed class DolphinRiderDefinition
     public string ExitSplashParticle { get; set; } = "planting_pool";
     public float ExitSplashOffsetX { get; set; } = 23f;
     public float ExitSplashOffsetY { get; set; } = 78f;
+    /// <summary>r118 residual-b B-01: PoolSplash(false) REANIM_SPLASH OverrideScale(0.8, 0.8).</summary>
+    public float ExitSplashScaleX { get; set; } = 0.8f;
+    public float ExitSplashScaleY { get; set; } = 0.8f;
     public float ExitSplashParticleOffsetX { get; set; } = 60f;
     public float ExitSplashParticleOffsetY { get; set; } = 120f;
     public string ExitCue { get; set; } = "plant_water";
@@ -1691,6 +1697,9 @@ public sealed class DolphinRiderDefinition
     public float JumpSplashTime { get; set; } = 0.49f;
     public float JumpSplashOffsetX { get; set; } = -63f;
     public float JumpSplashOffsetY { get; set; } = 73f;
+    /// <summary>r118 residual-b B-01: timed event 0.49 REANIM_SPLASH OverrideScale(1.2, 0.8).</summary>
+    public float JumpSplashScaleX { get; set; } = 1.2f;
+    public float JumpSplashScaleY { get; set; } = 0.8f;
     public float JumpParticleOffsetX { get; set; } = -26f;
     public float JumpParticleOffsetY { get; set; } = 115f;
     public string JumpSplashParticle { get; set; } = "planting_pool";
@@ -1833,6 +1842,10 @@ public sealed class ProjectileDefinition
     public string ImpactReanim { get; set; } = string.Empty;
     public float ImpactReanimTime { get; set; }
     public float ImpactReanimRateFps { get; set; } = 24f;
+    /// <summary>r118 residual-b B-06: Reanimation::mFrameCount of the impact reanim = its definition
+    /// timelineFrames (JalapenoFire.json format.timelineFrames=13). Drives mAnimTime advance and
+    /// the REANIM_PLAY_ONCE GetFrameTime position mAnimTime*(mFrameCount-1).</summary>
+    public int ImpactReanimFrames { get; set; } = 13;
     public float ImpactReanimOffsetX { get; set; } = 38f;
     public float ImpactReanimOffsetY { get; set; } = -20f;
     public float ImpactReanimScaleX { get; set; } = 1f;

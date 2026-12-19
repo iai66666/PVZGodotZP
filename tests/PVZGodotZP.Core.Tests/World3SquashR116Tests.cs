@@ -347,11 +347,10 @@ public class World3SquashR116Tests
         Assert.Equal(0, host.ScreenShakeRequests.Count);
         Assert.Equal(0, host.Cues.Count(c => c == "thump"));
         Assert.Equal(new[] { "squash_hmm", "splat", "zombiesplash" }, host.Cues.ToArray());
-        var particle = host.Events.Last(e => e.Type == ActorEventType.Particle);
-        Assert.Equal("pool_splash", particle.Text);
-        Assert.Equal(506f, particle.X); // actor.X517 - 11
-        Assert.Equal(278f, particle.Y); // actor.Y258 + 20
-        Assert.Equal(21, particle.A); // Row*10 + 1
+        // r118 residual-b B-01: Plant.cpp 1556 AddReanimation(REANIM_SPLASH) at (mX-11,mY+20),
+        // renderOrder+1 -> SplashRequest (no pool_splash particle stand-in any more).
+        Assert.Single(host.SplashRequests);
+        Assert.Equal((506f, 278f, 21, 1f, 1f), host.SplashRequests[0]);
     }
 
     [Fact]

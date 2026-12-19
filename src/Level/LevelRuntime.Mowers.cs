@@ -133,8 +133,10 @@ public sealed partial class LevelRuntime
         switch (mower.PoolHeight)
         {
             case PoolMowerHeight.Land when inPoolRange:
+                // LawnMower::UpdatePool 98-105: REANIM_SPLASH(x, y+25, renderOrder+1, 1.2x0.8) +
+                // PLANTING_POOL at (x+50,y+42) + FOLEY_ZOMBIESPLASH. r118 residual-b B-01.
+                RequestSplash(mower.X, mowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
                 SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
-                // LawnMower::UpdatePool 98-105: REANIM_SPLASH + PLANTING_POOL + FOLEY_ZOMBIESPLASH.
                 Audio.PlayCue("foley_zombiesplash");
                 mower.PoolHeight = PoolMowerHeight.DownToPool;
                 break;
@@ -152,6 +154,8 @@ public sealed partial class LevelRuntime
                 {
                     mower.Altitude = -28f;
                     mower.PoolHeight = PoolMowerHeight.UpToLand;
+                    // r118 residual-b B-01: LawnMower.cpp 122-125 REANIM_SPLASH(x,y+25) 1.2x0.8.
+                    RequestSplash(mower.X, mowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
                     SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
                     // LawnMower::UpdatePool 116-127: exiting the pool plays FOLEY_PLANT_WATER.
                     Audio.PlayCue("plant_water");
@@ -284,6 +288,8 @@ public sealed partial class LevelRuntime
             {
                 var waterRowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
                 var waterMowerY = waterRowTop + MowerYOffset;
+                // r118 residual-b B-01: LawnMower.cpp 262-264 REANIM_SPLASH(x,y+25) 1.2x0.8.
+                RequestSplash(mower.X, waterMowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
                 SpawnPoolPlantingParticle(mower.X + 50f, waterMowerY + 67f, mower.Row);
                 Audio.PlayCue("zombie_entering_water");
                 mower.Phase = MowerPhase.Finished;

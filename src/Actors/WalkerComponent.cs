@@ -8,6 +8,9 @@ public sealed class WalkerComponent : IActorComponent
 {
     private static readonly float[] DefaultEatTimedEvents = { 0.14f, 0.68f };
     private static readonly float[] PoleVaultEatTimedEvents = { 0.38f, 0.80f };
+    // r118 residual-b B-05: Zombie::Animate 4989-4993 ZOMBIE_BOBSLED (all 4 team members,
+    // including the post-crash walkers) uses aLeftHandTime=0.33, aRightHandTime=0.83.
+    private static readonly float[] BobsledEatTimedEvents = { 0.33f, 0.83f };
     private readonly int _eatIntervalTicks;
     private readonly int _eatDamage;
     private readonly float _chilledEatIntervalFactor;
@@ -438,7 +441,8 @@ public sealed class WalkerComponent : IActorComponent
         // the pole-vaulter clip's 0x67A108/0x679664 = (.38/.80); data selects it by component
         // instead of the legacy zombie type index.
         var fired = false;
-        var events = actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
+        var events = actor.Definition.HasComponent("bobsled") ? BobsledEatTimedEvents
+            : actor.Definition.HasComponent("vault") ? PoleVaultEatTimedEvents : DefaultEatTimedEvents;
         if (current >= last)
         {
             // Normal interval [last, current), inclusive-left/exclusive-right.

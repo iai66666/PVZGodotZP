@@ -21,6 +21,9 @@ public sealed partial class LevelRuntime
         AdvanceIce();
         AdvanceFwoosh();
         AdvanceFireImpacts();
+        // r118 residual-b B-01: Reanimation::Update for every REANIM_SPLASH. Sits after Bridge.Tick /
+        // AdvanceMowers and before UpdateProjectiles, i.e. the same tick's EffectSystem::Update.
+        AdvanceSplashEffects();
 
         foreach (var card in _battleCards)
         {

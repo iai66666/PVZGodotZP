@@ -61,6 +61,14 @@ public sealed class TangleKelpComponent : IActorComponent
     private readonly float _grabOffsetY;
     private readonly float _snorkelGrabOffsetX;
     private readonly float _snorkelGrabOffsetY;
+    // r118 residual-b B-01: REANIM_SPLASH OverrideScale (PoolSplash .8 / death splash 1.3).
+    private readonly float _splashScaleX;
+    private readonly float _splashScaleY;
+    private readonly float _deathSplashScaleX;
+    private readonly float _deathSplashScaleY;
+    // r118 residual-b B-09: Plant.cpp 1217-1221 PHASE_DOLPHIN_RIDING vines offset.
+    private readonly float _dolphinRidingGrabOffsetX;
+    private readonly float _dolphinRidingGrabOffsetY;
 
     public TangleKelpComponent(ComponentDefinition definition)
     {
@@ -97,6 +105,12 @@ public sealed class TangleKelpComponent : IActorComponent
         _grabOffsetY = definition.GetFloat("grabOffsetY", 15f);
         _snorkelGrabOffsetX = definition.GetFloat("snorkelGrabOffsetX", -43f);
         _snorkelGrabOffsetY = definition.GetFloat("snorkelGrabOffsetY", 55f);
+        _splashScaleX = definition.GetFloat("splashScaleX", 0.8f);
+        _splashScaleY = definition.GetFloat("splashScaleY", 0.8f);
+        _deathSplashScaleX = definition.GetFloat("deathSplashScaleX", 1.3f);
+        _deathSplashScaleY = definition.GetFloat("deathSplashScaleY", 1.3f);
+        _dolphinRidingGrabOffsetX = definition.GetFloat("dolphinGrabOffsetX", -20f);
+        _dolphinRidingGrabOffsetY = definition.GetFloat("dolphinGrabOffsetY", 37f);
     }
 
     public string Type => "tangleKelp";
@@ -150,9 +164,9 @@ public sealed class TangleKelpComponent : IActorComponent
         // particle at (mX+31,mY+64) + FOLEY_ZOMBIE_ENTERING_WATER.
         if (actor.StateTimer == _splashAtTimer)
         {
-            if (_deathSplashParticle.Length > 0)
-                context.ReportParticle(_deathSplashParticle, actor.X + _deathSplashOffsetX,
-                    actor.Y + _deathSplashOffsetY, actor.Row * 10 + _deathSplashZOffset);
+            // r118 residual-b B-01: Plant.cpp 1248-1249 REANIM_SPLASH at (mX-23,mY+7), 1.3x1.3.
+            context.Splash(actor.X + _deathSplashOffsetX, actor.Y + _deathSplashOffsetY,
+                actor.Row * 10 + _deathSplashZOffset, _deathSplashScaleX, _deathSplashScaleY);
             if (_deathParticle.Length > 0)
                 context.ReportParticle(_deathParticle, actor.X + _deathParticleOffsetX,
                     actor.Y + _deathParticleOffsetY, actor.Row * 10 + _deathParticleZOffset);
@@ -183,6 +197,12 @@ public sealed class TangleKelpComponent : IActorComponent
         var snorkel = target.Definition.HasComponent("snorkel");
         target.TangleKelpGrabOffsetX = snorkel ? _snorkelGrabOffsetX : _grabOffsetX;
         target.TangleKelpGrabOffsetY = snorkel ? _snorkelGrabOffsetY : _grabOffsetY;
+        // r118 residual-b B-09: Plant.cpp 1217-1221 PHASE_DOLPHIN_RIDING uses (-20, 37).
+        if (target.Definition.HasComponent("dolphinrider") && target.DolphinPhase == DolphinRiderPhase.Riding)
+        {
+            target.TangleKelpGrabOffsetX = _dolphinRidingGrabOffsetX;
+            target.TangleKelpGrabOffsetY = _dolphinRidingGrabOffsetY;
+        }
         SplashOnZombie(target, context);
     }
 
@@ -190,9 +210,9 @@ public sealed class TangleKelpComponent : IActorComponent
     /// pool_splash particle), PLANTING_POOL particle at zombie+(60,120), FOLEY_PLANT_WATER.</summary>
     private void SplashOnZombie(ActorInstance target, ActorContext context)
     {
-        if (_splashParticle.Length > 0)
-            context.ReportParticle(_splashParticle, target.X + _splashOffsetX, target.Y + _splashOffsetY,
-                target.Row * 10 + _splashZOffset);
+        // r118 residual-b B-01: Zombie::PoolSplash(false) 6914 REANIM_SPLASH, OverrideScale(.8,.8).
+        context.Splash(target.X + _splashOffsetX, target.Y + _splashOffsetY, target.Row * 10 + _splashZOffset,
+            _splashScaleX, _splashScaleY);
         if (_plantingParticle.Length > 0)
             context.ReportParticle(_plantingParticle, target.X + _plantingOffsetX,
                 target.Y + _plantingOffsetY, target.Row * 10 + _plantingZOffset);
