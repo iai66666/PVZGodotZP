@@ -29,7 +29,9 @@ public static class TangleKelpTargetRules
     {
         if (!host.IsWaterRow(zombie.Row))
             return false;
-        if (zombie.Definition.HasComponent("snorkel"))
+        // r116 3-8: the dolphin rider owns mInPool from the end of INTO_POOL until OUT_OF_POOL
+        // finishes (Zombie.cpp 1846/1931, UpdateZombiePool 3277-3281): same as Snorkel.
+        if (zombie.Definition.HasComponent("snorkel") || zombie.Definition.HasComponent("dolphinrider"))
             return zombie.InPool;
         return zombie.X < PoolEntryMaxX && zombie.X >= PoolLeftMinX;
     }

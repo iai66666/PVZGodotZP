@@ -14,9 +14,9 @@ public class LevelRoutingTests
     {
         var data = Data;
 
-        // r116: playable range 1-1..2-10 + 3-1..3-7 (ordinals 1..27). Each v3 level must explicitly
+        // r116: playable range 1-1..2-10 + 3-1..3-8 (ordinals 1..28). Each v3 level must explicitly
         // declare the generic capabilities.levelScene=true; schemaVersion alone is not enough.
-        for (var index = 1; index <= 27; index++)
+        for (var index = 1; index <= 28; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(3, level.Definition.SchemaVersion);
@@ -36,9 +36,9 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(27, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(28, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
 
-        // r116: 3-1..3-7 (pool) are the routed levels. 3-8..5-9 are still legacy v2 data
+        // r116: 3-1..3-8 (pool) are the routed levels. 3-9..5-9 are still legacy v2 data
         // and remain pending for the schema-version reason.
         var pool = data.GetLevel(21);
         Assert.Equal("3-1", pool.Id);
@@ -80,7 +80,13 @@ public class LevelRoutingTests
         Assert.True(spikeweed.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(spikeweed.Definition, data));
-        for (var index = 28; index <= 49; index++)
+        var dolphin = data.GetLevel(28);
+        Assert.Equal("3-8", dolphin.Id);
+        Assert.Equal(3, dolphin.Definition.SchemaVersion);
+        Assert.True(dolphin.Definition.Capabilities?.LevelScene == true);
+        Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(dolphin.Definition, data));
+        for (var index = 29; index <= 49; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -90,7 +96,7 @@ public class LevelRoutingTests
             Assert.NotNull(reason);
             Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
         }
-        Assert.False(LevelSceneRoute.IsImplemented("3-8", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-9", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime

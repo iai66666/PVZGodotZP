@@ -96,8 +96,10 @@ public class World3SpikeweedR117Tests
         Assert.Equal("3-8", def.NextLevel);
         Assert.Equal(new[] { "TORCHWOOD" }, def.Reward!.Seeds.ToArray());
         Assert.Equal(0, def.Reward.Money);
-        // 3-8..3-10 are still legacy v2 pending; 3-7 is the 27th routed level.
-        foreach (var index in new[] { 28, 29, 30 })
+        // r116 3-8: 3-8 is routed; 3-9..3-10 are still legacy v2 pending (3-8 is the 28th routed level).
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(28).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
+        foreach (var index in new[] { 29, 30 })
         {
             var pending = data.GetLevel(index).Definition;
             Assert.Equal(2, pending.SchemaVersion);
@@ -106,7 +108,7 @@ public class World3SpikeweedR117Tests
         }
         Assert.True(LevelSceneRoute.IsImplemented(def, data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(27, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(28, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         var issues = DataCrossValidator.Validate(data, Catalog, AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(data));
         Assert.True(issues.Count == 0, string.Join("\n", issues.Select(i => i.ToString())));
     }
@@ -161,9 +163,10 @@ public class World3SpikeweedR117Tests
             hasBasePlant: false, hasTopPlant: false, onlyOnGround: true));
         Assert.False(AquaticPlantingRules.CanOccupy(waterCell: false, requiresWater: false, isAquaticBase: false,
             hasBasePlant: false, hasTopPlant: true, onlyOnGround: true));
-        // Next award TORCHWOOD stays dataOnly with its full award-card metadata present.
+        // r116 3-8: P_23 TORCHWOOD is now implemented; the next award P_24 TALL_NUT stays dataOnly
+        // with its award-card metadata present.
         var torch = Catalog.Get("P_23");
-        Assert.Equal(ActorImplementationStatus.DataOnly, torch.Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, torch.Status);
         Assert.Equal("Torchwood", torch.Reanim!.Body);
         Assert.NotNull(torch.BodyRate);
         Assert.NotNull(torch.Blink);

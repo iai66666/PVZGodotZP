@@ -199,10 +199,11 @@ public class World3JalapenoR116Tests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(28).Definition, data));
-        for (var index = 28; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(29).Definition, data));
+        for (var index = 29; index <= 30; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
-        Assert.Equal(27, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(28, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]
@@ -218,17 +219,18 @@ public class World3JalapenoR116Tests
         var def = data.GetLevel(25).Definition;
         Assert.Equal("JALAPENO", Assert.Single(def.Reward!.Seeds));
         Assert.Equal(ActorImplementationStatus.Implemented, actors.Get("P_21").Status);
-        // r116 3-7: P_22 SPIKEWEED is now implemented and joins the 3-7 chooser pool; P_23
-        // TORCHWOOD is still dataOnly (award-card metadata only, behaviour 3-8).
+        // r116 3-8: P_23 TORCHWOOD is now implemented and joins the 3-8 chooser pool; P_24
+        // TALL_NUT is still dataOnly (award-card metadata only, behaviour 3-9).
         Assert.Equal(ActorImplementationStatus.Implemented, actors.Get("P_22").Status);
-        Assert.Equal(ActorImplementationStatus.DataOnly, actors.Get("P_23").Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, actors.Get("P_23").Status);
+        Assert.Equal(ActorImplementationStatus.DataOnly, actors.Get("P_24").Status);
         Assert.Contains(data.Plants.Single(p => p.Id == "JALAPENO").SeedIndex, data.GetLevel(26).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         Assert.Contains(data.Plants.Single(p => p.Id == "SPIKEWEED").SeedIndex, data.GetLevel(27).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("TORCHWOOD");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("TALL_NUT");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("TORCHWOOD", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("TALL_NUT", StringComparison.Ordinal));
     }
 
     [Fact]

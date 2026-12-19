@@ -28,6 +28,13 @@ public partial class LevelProjectileLayer : Node2D
             return;
         foreach (var projectile in Source())
         {
+            // r116 3-8 FIREBALL: Projectile::Draw 996-998 uses aImage=nullptr; the looping FirePea
+            // reanim (LevelScene.SyncFirePeaNodes) is the whole visual, so no static cel is drawn.
+            if (projectile.IsFireball)
+            {
+                LastDrawnCount++;
+                continue;
+            }
             var visual = Visuals?.Resolve(projectile.ProjectileId);
             var texture = visual?.Texture ?? Texture;
             var tint = visual?.Tint ?? Colors.White;

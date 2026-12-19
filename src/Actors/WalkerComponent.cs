@@ -312,9 +312,11 @@ public sealed class WalkerComponent : IActorComponent
 
         // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
         // never acquires plants (it walks right, back towards the zombie spawn).
-        var hasRivalTarget = context.Host.TryGetZombieFoodTarget(actor, out _);
+        // r116 3-8 Zombie::CheckIfPreyCaught 6848-6852: every dolphin phase except
+        // WALKING_IN_POOL returns before target acquisition. ChewBlocked carries that state.
+        var hasRivalTarget = !actor.ChewBlocked && context.Host.TryGetZombieFoodTarget(actor, out _);
         ActorTarget plant = default;
-        var hasPlantTarget = !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
+        var hasPlantTarget = !actor.ChewBlocked && !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
                             context.Host.TryGetPlantTarget(actor, out plant);
         if (!hasRivalTarget && !hasPlantTarget)
         {

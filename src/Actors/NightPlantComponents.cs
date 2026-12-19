@@ -226,7 +226,8 @@ public static class IceTrapRules
     /// Phase components mark other freeze-immune transitional phases with FreezeImmune.</summary>
     public static bool CanBeFrozen(ActorInstance? zombie) =>
         CanBeChilled(zombie) && !zombie!.FreezeImmune &&
-        zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool) && zombie.Altitude >= 0f;
+        zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinInJump) &&
+        zombie.Altitude >= 0f;
 }
 
 /// <summary>

@@ -41,6 +41,12 @@ public enum ActorPhase
     /// <summary>r116 3-6 BOBSLED_CRASHING (150 ticks): EffectedByDamage 8152 treats it like the
     /// other off-ground phases, so only range flags carrying OffGround can reach it.</summary>
     SledCrashing,
+    /// <summary>r116 3-8 Z_15 PHASE_DOLPHIN_INTO_POOL: off-ground class (EffectedByDamage 8147-8148).</summary>
+    DolphinIntoPool,
+    /// <summary>r116 3-8 Z_15 PHASE_DOLPHIN_RIDING: on the water surface, ordinary damage eligibility.</summary>
+    DolphinRiding,
+    /// <summary>r116 3-8 Z_15 PHASE_DOLPHIN_IN_JUMP: off-ground class (EffectedByDamage 8148).</summary>
+    DolphinInJump,
 }
 
 public enum DamageKind
@@ -203,6 +209,8 @@ public sealed class ActorDefinition
     public WalkDefinition? Walk { get; set; }
     /// <summary>Pole-vault contract (Zombie::UpdateZombiePolevaulter); null = no vaulting.</summary>
     public VaultDefinition? Vault { get; set; }
+    /// <summary>r116 3-8 Dolphin rider contract (Zombie::UpdateZombieDolphinRider 1817-1936); null = not a dolphin rider.</summary>
+    public DolphinRiderDefinition? DolphinRider { get; set; }
     /// <summary>Generic planting placement contract (original Board::CanPlantAt seed rules). Null = normal.</summary>
     public ActorPlacementDefinition? Placement { get; set; }
     /// <summary>Optional Zombie collision/attack rect override (GOTY ZombieInitialize per type).
@@ -1601,6 +1609,74 @@ public sealed class ActorPlacementDefinition
 /// <summary>r54 generic zombie melee geometry: original Zombie mWidth + mZombieRect (body target) +
 /// mZombieAttackRect (own bite reach), x coordinates in the unmirrored sprite frame. Football
 /// overrides only its body rect (50,57); every other 2-x zombie keeps the defaults.</summary>
+/// <summary>
+/// r116 3-8 Z_15 DOLPHIN_RIDER_ZOMBIE contract (PvZ-Portable Zombie.cpp UpdateZombieDolphinRider
+/// 1817-1936, Initialize 402-412, UpdateZombiePool 3267-3283, UpdateZombieWalking 4120-4154,
+/// PickRandomSpeed 1213-1217, GetDrawPos 6028-6093, PlayDeathAnim 8918-8922). All numbers live in
+/// actors.json; the component never reads an actor/legacy/level id.
+/// </summary>
+public sealed class DolphinRiderDefinition
+{
+    /// <summary>anim_walkdolphin _ground definition (on land with the dolphin / rising OUT_OF_POOL).</summary>
+    public WalkDefinition WalkDolphin { get; set; } = new();
+    /// <summary>anim_walk _ground definition (WALKING_WITHOUT_DOLPHIN after the OUT_OF_POOL exit).</summary>
+    public WalkDefinition WalkWithout { get; set; } = new();
+    public float EnterPoolMinX { get; set; } = 700f;
+    public float EnterPoolMaxX { get; set; } = 720f;
+    public string JumpInPoolAnimation { get; set; } = "anim_jumpinpool";
+    public int JumpInPoolFrames { get; set; } = 45;
+    public float JumpInPoolRateFps { get; set; } = 16f;
+    public float JumpInPoolSplashTime { get; set; } = 0.56f;
+    public float JumpInPoolSplashOffsetX { get; set; } = -83f;
+    public float JumpInPoolSplashOffsetY { get; set; } = 73f;
+    public float JumpInPoolParticleOffsetX { get; set; } = -46f;
+    public float JumpInPoolParticleOffsetY { get; set; } = 115f;
+    public string JumpInPoolSplashParticle { get; set; } = "planting_pool";
+    public string JumpInPoolSplashCue { get; set; } = "zombie_entering_water";
+    public float MountShiftX { get; set; } = -70f;
+    public string RideAnimation { get; set; } = "anim_ride";
+    public int RideFrames { get; set; } = 5;
+    public float RideRateFps { get; set; } = 12f;
+    public float RideAttackLeft { get; set; } = -29f;
+    public float RideAttackWidth { get; set; } = 70f;
+    public float RideExitMaxX { get; set; } = 10f;
+    public float ExitAltitude { get; set; } = -40f;
+    public float OutOfPoolAltitudeStep { get; set; } = 1f;
+    public float WalkExitMaxX { get; set; } = 10f;
+    public float WalkExitBackwardsMinX { get; set; } = 680f;
+    public float WalkSpeedMin { get; set; } = 0.89f;
+    public float WalkSpeedMax { get; set; } = 0.91f;
+    public float PoolWalkSpeedMin { get; set; } = 0.23f;
+    public float PoolWalkSpeedMax { get; set; } = 0.37f;
+    public string ExitSplashParticle { get; set; } = "planting_pool";
+    public float ExitSplashOffsetX { get; set; } = 23f;
+    public float ExitSplashOffsetY { get; set; } = 78f;
+    public float ExitSplashParticleOffsetX { get; set; } = 60f;
+    public float ExitSplashParticleOffsetY { get; set; } = 120f;
+    public string ExitCue { get; set; } = "plant_water";
+    public string JumpAnimation { get; set; } = "anim_dolphinjump";
+    public int JumpFrames { get; set; } = 23;
+    public float JumpRateFps { get; set; } = 10f;
+    public int JumpTicks { get; set; } = 120;
+    public float JumpSpeed { get; set; } = 0.5f;
+    public float JumpAltitudeMax { get; set; } = 10f;
+    public float JumpSplashTime { get; set; } = 0.49f;
+    public float JumpSplashOffsetX { get; set; } = -63f;
+    public float JumpSplashOffsetY { get; set; } = 73f;
+    public float JumpParticleOffsetX { get; set; } = -26f;
+    public float JumpParticleOffsetY { get; set; } = 115f;
+    public string JumpSplashParticle { get; set; } = "planting_pool";
+    public string JumpCue { get; set; } = "dolphin_before_jumping";
+    public string JumpSplashCue { get; set; } = "zombie_entering_water";
+    public float LandShiftX { get; set; } = 94f;
+    public float LandAttackLeft { get; set; } = 30f;
+    public float LandAttackWidth { get; set; } = 30f;
+    public float LandBodyLeft { get; set; } = 20f;
+    public float LandBodyWidth { get; set; } = 42f;
+    public string LandWalkAnimation { get; set; } = "anim_swim";
+    public string Evidence { get; set; } = string.Empty;
+}
+
 public sealed class ZombieMeleeRectDefinition
 {
     public float Width { get; set; } = 120f;
@@ -1716,6 +1792,22 @@ public sealed class ProjectileDefinition
     public int SplashDamage { get; set; }
     public float SplashRadiusX { get; set; }
     public float SplashRadiusY { get; set; }
+    // r116 3-8 FIRE_PEA (PROJECTILE_FIREBALL): DoSplashDamage 477-490 / IsZombieHitBySplash 428-460 /
+    // DoImpact 825-940. Values are read from the FIRE_PEA definition; PEA/SNOW_PEA keep zeros/empty.
+    public int MaxSplashDamage { get; set; }
+    public float FireReanimOffsetX { get; set; } = -25f;
+    public float FireReanimOffsetY { get; set; } = -25f;
+    public float FireReanimRateMin { get; set; } = 50f;
+    public float FireReanimRateMax { get; set; } = 80f;
+    public string ImpactCue { get; set; } = string.Empty;
+    public string ImpactReanim { get; set; } = string.Empty;
+    public float ImpactReanimTime { get; set; }
+    public float ImpactReanimRateFps { get; set; } = 24f;
+    public float ImpactReanimOffsetX { get; set; } = 38f;
+    public float ImpactReanimOffsetY { get; set; } = -20f;
+    public float ImpactReanimScaleX { get; set; } = 1f;
+    public float ImpactReanimScaleY { get; set; } = 1f;
+    public bool ClearColdOnHit { get; set; }
 
     public string Image { get; set; } = string.Empty;
     /// <summary>Hex sRGB with alpha last: #RRGGBBAA. Empty/white = untinted.</summary>

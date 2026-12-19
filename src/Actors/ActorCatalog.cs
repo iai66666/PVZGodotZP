@@ -54,6 +54,8 @@ public sealed class ActorCatalog
         "zamboni",
         "bobsled",
         "spikeweed",
+        "torchwood",
+        "dolphinrider",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

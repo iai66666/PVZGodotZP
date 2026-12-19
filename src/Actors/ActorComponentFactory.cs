@@ -38,6 +38,8 @@ public static class ActorComponentFactory
             "zamboni" => new ZamboniComponent(definition),
             "bobsled" => new BobsledComponent(definition),
             "spikeweed" => new SpikeweedComponent(definition),
+            "torchwood" => new TorchwoodComponent(definition),
+            "dolphinrider" => new DolphinRiderComponent(definition, actor),
             _ => null,
         };
     }

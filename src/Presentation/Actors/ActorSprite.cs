@@ -1021,6 +1021,11 @@ public abstract partial class ActorSprite : Node2D
         Body.Speed = speed;
         Body.AutoAdvance = false;
         _bodySeekControlled = true;
+        // r116 3-8: keep the PlayBody cache in sync with the clip this seek path actually put on
+        // the Body. Without this, a later PlayBody("anim_walkdolphin") after Riding saw the stale
+        // cached name and returned without switching the body away from anim_ride.
+        _bodyAnimation = animation;
+        _bodySpeed = speed;
         var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
         Body.SeekFramePosition(Mathf.Clamp(normalizedTime, 0f, 1f) * count);
         return true;
@@ -1081,15 +1086,37 @@ public abstract partial class ActorSprite : Node2D
     /// to 0, so the whole reanim layer is offset down by 200 at spawn and returns to its data root.
     /// Logical State.X/Y (collision, targeting, shadow anchors) is unchanged.
     /// </summary>
+    private float _altitude;
+    private float _drawOffsetX;
+    private float _drawOffsetY;
+
     public void SetAltitude(float altitude)
     {
-        if (!float.IsFinite(altitude) || MathF.Abs(altitude) < 0.0001f)
-            Position = _basePosition;
-        else
-            Position = _basePosition + new Vector2(0f, -altitude);
+        _altitude = float.IsFinite(altitude) ? altitude : 0f;
+        ApplyDrawPosition();
         // r87: the grave clip is a world-Y line, so moving the sprite (altitude) also moves the
         // uniform even when ClipBottomLocal itself stays unchanged.
         Body?.RefreshClipWorldAnchor();
+    }
+
+    /// <summary>r116 3-8 Zombie::GetDrawPos mImageOffsetX/Y for the DOLPHIN_RIDER phases
+    /// (RIDING +70 X, IN_JUMP +70+altitude X, WALKING_IN_POOL / ZOMBIE_DYING +50 Y).
+    /// Composed with the source mBodyY=-mAltitude offset (SetAltitude).</summary>
+    public void SetDrawOffset(float offsetX, float offsetY)
+    {
+        if (!float.IsFinite(offsetX)) offsetX = 0f;
+        if (!float.IsFinite(offsetY)) offsetY = 0f;
+        if (MathF.Abs(_drawOffsetX - offsetX) < 0.0001f && MathF.Abs(_drawOffsetY - offsetY) < 0.0001f)
+            return;
+        _drawOffsetX = offsetX;
+        _drawOffsetY = offsetY;
+        ApplyDrawPosition();
+        Body?.RefreshClipWorldAnchor();
+    }
+
+    private void ApplyDrawPosition()
+    {
+        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY);
     }
 
     /// <summary>

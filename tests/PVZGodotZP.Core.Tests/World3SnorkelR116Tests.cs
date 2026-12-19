@@ -258,7 +258,8 @@ public class World3SnorkelR116Tests
         Assert.Equal("SNORKEL_ZOMBIE", z.LegacyId);
         Assert.Equal(ActorImplementationStatus.Implemented, z.Status);
         Assert.True(z.PoolOnly);
-        Assert.All(Catalog.Zombies.Where(o => o.Id != "Z_12"), o => Assert.False(o.PoolOnly));
+        // r116 3-8: Z_15 DOLPHIN_RIDER is the other poolOnly zombie (Board::IsZombieTypePoolOnly).
+        Assert.All(Catalog.Zombies.Where(o => o.Id is not ("Z_12" or "Z_15")), o => Assert.False(o.PoolOnly));
         Assert.Equal("Zombie_snorkle", z.Reanim!.Body);
         Assert.Equal(0.66f, z.SpeedMin);
         Assert.Equal(0.68f, z.SpeedMax);
@@ -290,9 +291,9 @@ public class World3SnorkelR116Tests
         Assert.NotNull(z.DamageStates);
         Assert.NotNull(z.MowerSquash);
         Assert.True(ParticleCatalog.TryGet(c.GetString("splashParticle", ""), out _));
-        // The whole point of 3-3 is the data: TORCHWOOD is still dataOnly and not in the 3-3 chooser.
-        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_23").Status);
-        Assert.DoesNotContain("TORCHWOOD", Data.GetLevel(23).Definition.SeedBank.Chooser!.Pool);
+        // The whole point of 3-3 is the data: P_24 TALL_NUT is still dataOnly and not in the 3-3 chooser.
+        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_24").Status);
+        Assert.DoesNotContain("TALL_NUT", Data.GetLevel(23).Definition.SeedBank.Chooser!.Pool);
     }
 
     [Fact]
@@ -532,13 +533,14 @@ public class World3SnorkelR116Tests
         Assert.Equal(new[] { data.GetZombie("CONEHEAD_ZOMBIE").TypeIndex }, plan.Waves.Points.Budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.Equal(6, plan.Rows);
         Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
-        // r116 3-7: 3-1..3-7 are routed; 3-8..3-10 remain legacy pending.
+        // r116 3-8: 3-1..3-8 are routed; 3-9..3-10 remain legacy pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-5", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(28).Definition, data));
-        for (var index = 28; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(29).Definition, data));
+        for (var index = 29; index <= 30; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
         // TANGLE_KELP (P_20): implemented in r116 3-4 with the data-driven tangleKelp component.
         var kelp = Catalog.Get("P_20");

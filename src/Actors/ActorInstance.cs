@@ -407,7 +407,8 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && !RemoveRequested && !GraveRising && Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool) &&
+        IsZombie && !RemoveRequested && !GraveRising &&
+        Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
         (IsAlive || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
@@ -794,6 +795,20 @@ public sealed partial class ActorInstance
                 return true;
             }
             Health = 0;
+            // r116 3-8 Zombie::PlayDeathAnim 8918-8922: a DOLPHIN_RIDER killed in any phase other
+            // than PHASE_DOLPHIN_WALKING_IN_POOL calls DieNoLoot immediately (no death clip, no
+            // limb Drops, no StopEating reroll, not a corpse). Only WALKING_IN_POOL falls through
+            // to the ordinary anim_death timeline.
+            if (Definition.HasComponent("dolphinrider") && DolphinPhase != DolphinRiderPhase.WalkingInPool)
+            {
+                ArmDropPending = false;
+                HeadDropPending = false;
+                _eatingWhenKilled = false;
+                Phase = ActorPhase.Dead;
+                RemoveRequested = true;
+                ImmediateBodyRemoval = true;
+                return true;
+            }
             var wasEating = Phase == ActorPhase.Attacking;
             if (wasEating)
             {

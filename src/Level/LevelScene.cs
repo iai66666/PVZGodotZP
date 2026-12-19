@@ -2550,6 +2550,8 @@ public partial class LevelScene : Control
         foreach (var iceLayer in _iceLayers)
             iceLayer.QueueRedraw();
         SyncFwooshNodes();
+        SyncFirePeaNodes();
+        SyncFireImpactNodes();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();

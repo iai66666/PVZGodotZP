@@ -32,8 +32,8 @@ public class NightShadowR56Tests
     {
         var catalog = Catalog;
         var shadows = catalog.Plants.Concat(catalog.Zombies).Where(a => a.Shadow is not null).ToList();
-        // r116 3-6: 17 plant shadows + 12 zombie shadows (new Z_13 ZOMBONI and Z_14 BOBSLED).
-        Assert.Equal(29, shadows.Count);
+        // r116 3-8: 18 plant shadows (TORCHWOOD generic DrawShadow) + 12 zombie shadows.
+        Assert.Equal(30, shadows.Count);
         foreach (var actor in shadows)
         {
             var shadow = actor.Shadow!;

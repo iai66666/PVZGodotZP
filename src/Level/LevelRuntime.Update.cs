@@ -20,6 +20,7 @@ public sealed partial class LevelRuntime
         AdvanceCraters();
         AdvanceIce();
         AdvanceFwoosh();
+        AdvanceFireImpacts();
 
         foreach (var card in _battleCards)
         {
@@ -454,6 +455,15 @@ public sealed partial class LevelRuntime
                 continue;
             }
 
+            // r116 3-8 Projectile::FindCollisionTarget 228-229: a straight PEA/SNOW_PEA about to
+            // enter a live Torchwood's attack zone skips zombie collision this tick, so it reaches
+            // the Torchwood and converts (the source "torchwood clip" trick).
+            if (PeaAboutToHitTorchwood(combat, projectile))
+            {
+                projectile.AfterSurvivingTick(Plan.Terrain);
+                continue;
+            }
+
             ActorSnapshot? hit = null;
             foreach (var snapshot in combat.SnapshotActors())
             {
@@ -474,6 +484,17 @@ public sealed partial class LevelRuntime
             }
             if (hit is { } zombie)
             {
+                // r116 3-8 PROJECTILE_FIREBALL (FIRE_PEA): source DoImpact 825-940: FOLEY_IGNITE,
+                // RemoveColdEffects on the direct target, DoSplashDamage (40 direct / 13 splash
+                // same-row X..X+100 with the 40 cap, HITS_SHIELD_AND_BODY flags), small
+                // REANIM_JALAPENO_FIRE effect and no splat particle; the projectile then dies.
+                if (projectile is FirePeaProjectile firePea)
+                {
+                    ApplyFireballImpact(combat, firePea, zombie);
+                    DetachProjectileTrail(projectile.Id);
+                    _projectiles.RemoveAt(i);
+                    continue;
+                }
                 // Projectile::DoImpact 0x46e000 calls Projectile::PlayImpactSound 0x46dd30
                 // BEFORE TakeDamage 0x5317c0. The helmet class sampled here is therefore the
                 // pre-hit mHelmType: PAIL → FOLEY_SHIELD_HIT only; CONE/FOOTBALL/DIGGER →

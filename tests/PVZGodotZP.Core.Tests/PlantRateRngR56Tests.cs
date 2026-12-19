@@ -48,9 +48,9 @@ public class PlantRateRngR56Tests
     {
         var catalog = Catalog;
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        // r116 3-5: P_21 JALAPENO gains award-only reanim metadata (+bodyRate/blink data) while
-        // staying dataOnly -> the "reanim data complete" set grows 22 -> 23 plants.
-        Assert.Equal(23, bodyReanimPlants.Count);
+        // r116 3-8: P_24 TALL_NUT gains award-only reanim metadata (+bodyRate/blink data, blink
+        // clips empty: Tallnut has no anim_blink) while staying dataOnly -> the set grows to 24.
+        Assert.Equal(24, bodyReanimPlants.Count);
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;

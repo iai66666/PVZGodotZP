@@ -84,7 +84,10 @@ public static class SquashTargetRules
             // not a squash target). Once submerged (WALKING_IN_POOL) the source uses
             // EffectedByDamage(13) whose SUBMERGED bit DOES include the Snorkel; the damage
             // pass below repeats that same test (Plant.cpp:1414).
-            if (zombie.Phase == ActorPhase.EnteringPool)
+            // r116 3-8 Plant.cpp:1447-1450 also excludes SNORKEL_INTO_POOL, DOLPHIN_INTO_POOL,
+            // DOLPHIN_RIDING and DOLPHIN_IN_JUMP from the squash target scan.
+            if (zombie.Phase is ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
+                or ActorPhase.DolphinRiding or ActorPhase.DolphinInJump)
                 continue;
             if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags))
                 continue;

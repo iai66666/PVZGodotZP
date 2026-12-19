@@ -105,10 +105,11 @@ public class World3VehiclesR116Tests
         Assert.Equal(0, budgets[19].SpendBudget);
         Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        // r116 3-7: 3-7 is routed now; 3-8 remains pending.
+        // r116 3-8: 3-8 is routed now; 3-9 remains pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(27, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-9", data));
+        Assert.Equal(28, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]
@@ -142,8 +143,10 @@ public class World3VehiclesR116Tests
         var spike = Catalog.Get("P_22");
         Assert.Equal(ActorImplementationStatus.Implemented, spike.Status);
         Assert.Equal("Caltrop", spike.Reanim!.Body);
-        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_23").Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_23").Status);
         Assert.Equal("Torchwood", Catalog.Get("P_23").Reanim!.Body);
+        // r116 3-8: the next award P_24 TALL_NUT stays dataOnly (award-card metadata only).
+        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_24").Status);
     }
 
     [Fact]
@@ -194,8 +197,8 @@ public class World3VehiclesR116Tests
         Assert.Equal(150, bobsled.GetInt("crashTicks", 0));
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
-        Assert.Equal(13, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented));
-        Assert.Equal(22, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented));
+        Assert.Equal(14, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented));
+        Assert.Equal(23, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented));
     }
 
     private sealed class BurnHost : NullActorHost

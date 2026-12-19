@@ -352,6 +352,15 @@ public interface IActorHost
     /// SpikeReaction takes the override damage and reports DestroysPlant (plain Spikeweed Die).
     /// Bare/test hosts inherit zero.</summary>
     SpikeweedAttackResult SpikeweedAttackRequest(ActorInstance source, in SpikeweedAttackSpec spec) => SpikeweedAttackResult.None;
+
+    // ---------------------------------------------------------------------------------
+    // r116 3-8 P_23 TORCHWOOD host request
+    // ---------------------------------------------------------------------------------
+    /// <summary>Plant::UpdateTorchwood (Plant.cpp 1378-1403): the torchwood plant's own 100 Hz
+    /// update scans the live projectile pool for same-row PEA/SNOW_PEA whose rect overlaps its
+    /// attack rect by >= 10 and converts them (PEA -> FIRE_PEA, SNOW_PEA -> PEA). The scene host
+    /// (LevelRuntime) owns the pool. Bare/test hosts record the call and inherit a no-op.</summary>
+    void TorchwoodConvertRequest(ActorInstance source) { }
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>
@@ -395,6 +404,9 @@ public class NullActorHost : IActorHost
     public List<(long Source, int Column, int Row)> SquishRequests { get; } = new();
     /// <summary>r116 3-7 headless request recording: Spikeweed DoRowAreaDamage calls.</summary>
     public List<SpikeweedAttackSpec> SpikeweedAttackRequests { get; } = new();
+    /// <summary>r116 3-8: TorchwoodComponent.Tick calls in board order (headless recording).</summary>
+    public List<ActorInstance> TorchwoodConvertRequests { get; } = new();
+    public virtual void TorchwoodConvertRequest(ActorInstance source) => TorchwoodConvertRequests.Add(source);
     public SpikeweedAttackResult NextSpikeweedResult { get; set; } = SpikeweedAttackResult.None;
     public HashSet<int> IceRows { get; } = new();
     public bool CanAddBobSledFlag { get; set; }

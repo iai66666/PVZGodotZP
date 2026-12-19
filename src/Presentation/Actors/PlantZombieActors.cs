@@ -1404,7 +1404,16 @@ public sealed partial class ZombieActor : Actor
         // clipHeight = -altitude -5 +20 -20*scale (local bottom = 121 - clipHeight, same
         // waterline constant as the 3-1 normal-zombie in-pool formula). Land walking and the
         // post-exit walk (mInPool false) are un-clipped: the generic water-row clip is skipped.
-        if (State.Definition.HasComponent("snorkel"))
+        float drawOffsetX = 0f;
+        float drawOffsetY = 0f;
+        if (State.Definition.HasComponent("dolphinrider"))
+        {
+            // r116 3-8 Zombie::GetDrawPos 6028-6093 (DOLPHIN_RIDER): per-phase mClipHeight and
+            // mImageOffsetX/Y (never the generic in-pool waterline).
+            bodyClip = DolphinWaterlineClip();
+            (drawOffsetX, drawOffsetY) = DolphinDrawOffset();
+        }
+        else if (State.Definition.HasComponent("snorkel"))
         {
             bodyClip = SnorkelWaterlineClip();
         }
@@ -1420,6 +1429,7 @@ public sealed partial class ZombieActor : Actor
                 clipHeight += 7f;
             bodyClip = 121f - clipHeight; // bottom local: 128 at scale 1 (121 while eating)
         }
+        Sprite.SetDrawOffset(drawOffsetX, drawOffsetY);
         Sprite.SetGraveRiseClip(bodyClip);
         // HEIGHT_DRAGGED_UNDER: HasShadow() 9332-9335 returns false.
         if (State.TangleKelpDraggedUnder)
@@ -1555,6 +1565,13 @@ public sealed partial class ZombieActor : Actor
             ApplySnorkelPoolVisual(State.Definition.FindComponent("snorkel")!);
             return;
         }
+
+        // r116 3-8 Z_15 DOLPHIN_RIDER component-owned clips (Zombie.cpp 1828/1848/1876):
+        // INTO_POOL anim_jumpinpool @16fps once-hold, RIDING anim_ride @12fps loop-full-last,
+        // IN_JUMP anim_dolphinjump @10fps once-hold.  Walking/WALKING_IN_POOL/WALKING_WITHOUT are
+        // left to the shared walker seek (anim_walkdolphin / anim_swim / anim_walk).
+        if (State.Definition.HasComponent("dolphinrider") && ApplyDolphinRiderClipVisual())
+            return;
 
         // r116 3-6 Z_13 ZAMBONI / Z_14 ZOMBIE_BOBSLED_TEAM clip selection (data components).
         if (State.Definition.HasComponent("zamboni") && ApplyZamboniVehicleVisual())
@@ -1725,6 +1742,83 @@ public sealed partial class ZombieActor : Actor
         return null;
     }
 
+
+    /// <summary>r116 3-8 Zombie::GetDrawPos 6028-6093 DOLPHIN_RIDER waterline clips. Values are
+    /// bottomLocal = 121 - clipHeight, the same body-local bottom edge convention as Snorkel.</summary>
+    private float? DolphinWaterlineClip()
+    {
+        var spec = State.Definition.DolphinRider;
+        if (spec is null)
+            return null;
+        if (State.Phase is ActorPhase.Dying or ActorPhase.Dead)
+            return 121f - (-State.Altitude + 44f); // 6077-6079: dying clip = -altitude+44
+        switch (State.DolphinPhase)
+        {
+            case DolphinRiderPhase.IntoPool:
+                // 6037-6044: [0.56,0.65] clip 0; animTime>=0.75 clip -altitude-10; else OFF.
+                if (State.DolphinAnimTime >= 0.56f && State.DolphinAnimTime <= 0.65f)
+                    return 121f;
+                if (State.DolphinAnimTime >= 0.75f)
+                    return 121f - (-State.Altitude - 10f);
+                return null;
+            case DolphinRiderPhase.Riding:
+                // 6050-6057: dragged under -altitude-15, otherwise -altitude-10.
+                return 121f - (State.TangleKelpDraggedUnder ? -State.Altitude - 15f : -State.Altitude - 10f);
+            case DolphinRiderPhase.InJump:
+                // 6063-6071: animTime<=0.06 -altitude-10; [0.5,0.76] -13; else OFF.
+                if (State.DolphinAnimTime <= 0.06f)
+                    return 121f - (-State.Altitude - 10f);
+                if (State.DolphinAnimTime >= 0.5f && State.DolphinAnimTime <= 0.76f)
+                    return 121f - (-13f);
+                return null;
+            case DolphinRiderPhase.WalkingInPool:
+                // 6073-6084: alive WALKING_IN_POOL OFF (only dragged under gets -altitude+36).
+                return State.TangleKelpDraggedUnder ? 121f - (-State.Altitude + 36f) : null;
+            case DolphinRiderPhase.Walking:
+            case DolphinRiderPhase.WalkingWithoutDolphin:
+                // 6086-6093: HEIGHT_OUT_OF_POOL -> clipHeight=-altitude.
+                return State.InPool ? 121f - (-State.Altitude) : null;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>r116 3-8 Zombie::GetDrawPos 6046-6076: mImageOffsetX += 70 (RIDING) / 70+altitude
+    /// (IN_JUMP); mImageOffsetY += 50 (WALKING_IN_POOL or ZOMBIE_DYING).</summary>
+    private (float X, float Y) DolphinDrawOffset()
+    {
+        if (State.Phase is ActorPhase.Dying or ActorPhase.Dead || State.DolphinPhase == DolphinRiderPhase.WalkingInPool)
+            return (0f, 50f);
+        if (State.DolphinPhase == DolphinRiderPhase.Riding)
+            return (70f, 0f);
+        if (State.DolphinPhase == DolphinRiderPhase.InJump)
+            return (70f + State.Altitude, 0f);
+        return (0f, 0f);
+    }
+
+    /// <summary>r116 3-8 Z_15 component-owned clips: INTO_POOL anim_jumpinpool@16 once,
+    /// RIDING anim_ride@12 loop full-last-frame, IN_JUMP anim_dolphinjump@10 once. The
+    /// DolphinAnimTime cursor is the only clock; render FPS only samples it.</summary>
+    private bool ApplyDolphinRiderClipVisual()
+    {
+        var spec = State.Definition.DolphinRider;
+        if (spec is null)
+            return false;
+        switch (State.DolphinPhase)
+        {
+            case DolphinRiderPhase.IntoPool:
+                return Sprite.SeekSnorkelBodyFrame(spec.JumpInPoolAnimation, State.DolphinAnimTime,
+                    spec.JumpInPoolRateFps, loop: false);
+            case DolphinRiderPhase.Riding:
+                return Sprite.SeekSnorkelBodyFrame(spec.RideAnimation, State.DolphinAnimTime,
+                    spec.RideRateFps, loop: true);
+            case DolphinRiderPhase.InJump:
+                return Sprite.SeekSnorkelBodyFrame(spec.JumpAnimation, State.DolphinAnimTime,
+                    spec.JumpRateFps, loop: false);
+            default:
+                return false;
+        }
+    }
 
     /// <summary>r116 3-4 TANGLE_KELP grab attachment (Plant.cpp:1210-1228 AddAttachedReanim):
     /// a second copy of the grabbing plant's reanim on the ZOMBIE, anim_grab at 24 fps

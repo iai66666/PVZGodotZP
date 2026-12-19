@@ -1570,4 +1570,67 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         _host?.Report(new ActorSceneEvent("squish", (int)source.Handle, squished, $"col={column} row={row}"));
         return squished;
     }
+    // -------------------------------------------------------------------------------
+    // r116 3-8 P_23 TORCHWOOD / FIRE_PEA / Z_15 DOLPHIN_RIDER bridge support
+    // -------------------------------------------------------------------------------
+    /// <summary>TorchwoodComponent.Tick -> Plant::UpdateTorchwood runs inside the actor tick,
+    /// like the original plant update before the projectile loop. LevelRuntime owns the pool.</summary>
+    public void TorchwoodConvertRequest(ActorInstance source)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.ApplyTorchwoodConversion(source);
+    }
+
+    /// <summary>Live torchwood attack spans in _actors (board insertion) order.  AttackLeft =
+    /// trunc(mX) + attackOffsetX; AttackRight = AttackLeft + attackWidth; Column = PixelToGridX(mX).
+    /// The component parameters are the only source of geometry (no actor id switch).</summary>
+    public IReadOnlyList<TorchwoodZone> TorchwoodZones()
+    {
+        var zones = new List<TorchwoodZone>();
+        foreach (var actor in _actors.Values)
+        {
+            if (!GodotObject.IsInstanceValid(actor))
+                continue;
+            var state = actor.State;
+            if (!state.IsPlant || !state.IsAlive)
+                continue;
+            var component = state.Definition.FindComponent("torchwood");
+            if (component is null)
+                continue;
+            var x = MathF.Truncate(state.X);
+            var left = x + component.GetFloat("attackOffsetX", 50f);
+            var right = left + component.GetFloat("attackWidth", 30f);
+            var column = BoardGeometry.PixelToGridX((int)x);
+            zones.Add(new TorchwoodZone(column, state.Row, left, right,
+                component.GetString("peaProjectile", "PEA"),
+                component.GetString("snowPeaProjectile", "SNOW_PEA"),
+                component.GetString("fireProjectile", "FIRE_PEA"),
+                component.GetString("convertCue", "firepea"),
+                component.GetString("snowConvertCue", "throw")));
+        }
+        return zones;
+    }
+
+    public bool TryGetProjectileDefinition(string projectileId, out ProjectileDefinition definition)
+    {
+        if (_catalog is not null && _catalog.TryGetProjectile(projectileId, out definition!))
+            return true;
+        definition = null!;
+        return false;
+    }
+
+    /// <summary>Zombie::RemoveColdEffects 8654-8666: clears mIceTrapCounter and mChilledCounter.
+    /// Used by the FIRE_PEA direct hit before DoSplashDamage (Projectile.cpp 831-834).</summary>
+    public bool RemoveColdEffectsFromActor(int handle)
+    {
+        if (!_actors.TryGetValue(handle, out var actor) || !GodotObject.IsInstanceValid(actor))
+            return false;
+        var state = actor.State;
+        if (!state.IsZombie || !state.IsAlive)
+            return false;
+        state.RemoveColdEffects();
+        actor.SyncVisualFrame();
+        return true;
+    }
 }
+

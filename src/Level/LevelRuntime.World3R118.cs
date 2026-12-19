@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>r116 3-8: one transient PROJECTILE_FIREBALL impact REANIM_JALAPENO_FIRE
+/// (Projectile.cpp 874-884: at mPos+(38,-20), renderOrder+1, mAnimTime=.25, mAnimRate=24,
+/// OverrideScale(.7,.4)).  Presentation-only; stepped on the 100 Hz battle clock.</summary>
+public sealed class FireImpactEffect
+{
+    public int Serial;
+    public float X;
+    public float Y;
+    public int ZIndex;
+    public string Reanim = "JalapenoFire";
+    public int StartFrame;
+    public int EndFrame;
+    public int FirstFrameTicks;
+    public float RateFps = 24f;
+    public float ScaleX = 0.7f;
+    public float ScaleY = 0.4f;
+    public int AgeTicks;
+    public int LifetimeTicks;
+    public int LastAgeTicks = -1;
+}
+
+public sealed partial class LevelRuntime
+{
+    private readonly List<FireImpactEffect> _fireImpacts = new();
+    private int _nextFireImpactSerial;
+    public IReadOnlyList<FireImpactEffect> FireImpacts => _fireImpacts;
+
+    /// <summary>
+    /// r116 3-8 P_23 TORCHWOOD / Plant::UpdateTorchwood (Plant.cpp 1378-1403).  Called from
+    /// TorchwoodComponent.Tick during Bridge.Tick, i.e. the plant's update precedes the
+    /// projectile loop in the same 100 Hz tick, exactly like Board::UpdateGameObjects
+    /// (plants -> zombies -> projectiles, Board.cpp 4981-5002).
+    ///   aAttackRect = GetPlantAttackRect(WEAPON_PRIMARY): mX+50, mY, 30, mHeight=80.
+    ///   for each live projectile in board order: same row, type PEA or SNOW_PEA,
+    ///   GetRectOverlap(aAttackRect, projectileRect) >= 10, mHitTorchwoodGridX != mPlantCol ->
+    ///     PEA      -> ConvertToFireball(mPlantCol)
+    ///     SNOW_PEA -> ConvertToPea(mPlantCol)
+    /// ConvertToFireball rolls the attached REANIM_FIRE_PEA mAnimRate RandRangeFloat(50,80).
+    /// No actor id, legacy id or level id is inspected.
+    /// </summary>
+    public void ApplyTorchwoodConversion(ActorInstance source)
+    {
+        if (source is null || !source.IsAlive || Bridge is not IActorCombatBridge combat)
+            return;
+        var component = source.Definition.FindComponent("torchwood");
+        if (component is null)
+            return;
+        var column = BoardGeometry.PixelToGridX((int)MathF.Truncate(source.X));
+        var x = MathF.Truncate(source.X);
+        var attackLeft = x + component.GetFloat("attackOffsetX", 50f);
+        var attackRight = attackLeft + component.GetFloat("attackWidth", 30f);
+        var peaId = component.GetString("peaProjectile", "PEA");
+        var snowId = component.GetString("snowPeaProjectile", "SNOW_PEA");
+        var fireId = component.GetString("fireProjectile", "FIRE_PEA");
+        var convertCue = component.GetString("convertCue", "firepea");
+        var snowCue = component.GetString("snowConvertCue", "throw");
+        for (var i = 0; i < _projectiles.Count; i++)
+        {
+            var projectile = _projectiles[i];
+            if (projectile.Dead || projectile.Row != source.Row || !projectile.CanConvertAtTorchwood)
+                continue;
+            if (projectile.HitTorchwoodGridX == column)
+                continue;
+            var isSnow = string.Equals(projectile.ProjectileId, snowId, StringComparison.OrdinalIgnoreCase);
+            var isPea = string.Equals(projectile.ProjectileId, peaId, StringComparison.OrdinalIgnoreCase);
+            if (!isSnow && !isPea)
+                continue;
+            // Projectile::GetProjectileRect() for PEA/SNOW_PEA: (mX-15, mY, 55, 40).
+            var projectileLeft = projectile.X - projectile.CollisionLeftExtend;
+            var projectileRight = projectile.X + projectile.CollisionRightExtend;
+            var overlap = MathF.Min(attackRight, projectileRight) - MathF.Max(attackLeft, projectileLeft);
+            if (overlap < 10f)
+                continue;
+            if (isSnow)
+            {
+                if (!combat.TryGetProjectileDefinition(peaId, out var peaDefinition))
+                    continue;
+                _projectiles[i] = projectile.ConvertTo(peaDefinition, column);
+                if (snowCue.Length > 0)
+                    Audio.PlayCue(snowCue);
+            }
+            else
+            {
+                if (!combat.TryGetProjectileDefinition(fireId, out var fireDefinition))
+                    continue;
+                if (convertCue.Length > 0)
+                    Audio.PlayCue(convertCue);
+                var range = Math.Max(0f, fireDefinition.FireReanimRateMax - fireDefinition.FireReanimRateMin);
+                var rate = fireDefinition.FireReanimRateMin + (range > 0f ? (float)_rng.NextFloatRange(range) : 0f);
+                _projectiles[i] = projectile.ConvertTo(fireDefinition, column, rate);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Projectile::PeaAboutToHitTorchwood (Projectile.cpp 198-224), consulted by
+    /// FindCollisionTarget 228-229 for every moving straight PEA/SNOW_PEA after its motion step:
+    ///   MOTION_STRAIGHT and type PEA/SNOW_PEA only; for any live torchwood in the row with
+    ///   mHitTorchwoodGridX != plantCol: projectileRect shifted 40px right;
+    ///   GetRectOverlap(torchwoodAttackRect, shiftedRect) > 10 (strict) -> skip zombie collision
+    ///   this tick (the "torchwood clip" trick).
+    /// </summary>
+    private static bool PeaAboutToHitTorchwood(IActorCombatBridge combat, BattleProjectile projectile)
+    {
+        if (projectile.IsFireball || !projectile.CanConvertAtTorchwood)
+            return false;
+        var zones = combat.TorchwoodZones();
+        for (var i = 0; i < zones.Count; i++)
+        {
+            var zone = zones[i];
+            if (zone.Row != projectile.Row || projectile.HitTorchwoodGridX == zone.Column)
+                continue;
+            if (!string.Equals(projectile.ProjectileId, zone.PeaProjectileId, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(projectile.ProjectileId, zone.SnowPeaProjectileId, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var left = projectile.X - projectile.CollisionLeftExtend + 40f;
+            var right = projectile.X + projectile.CollisionRightExtend + 40f;
+            if (MathF.Min(zone.AttackRight, right) - MathF.Max(zone.AttackLeft, left) > 10f)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Projectile::DoImpact for PROJECTILE_FIREBALL (Projectile.cpp 825-940):
+    ///   PlayImpactSound 794-799: FOLEY_IGNITE when IsSplashDamage(theZombie) (always for a
+    ///     fireball; no helm/splat cue).
+    ///   831-834: direct target RemoveColdEffects() (chilled + ice trap cleared).
+    ///   DoSplashDamage 462-509: every living same-row zombie (row deviation == 0 for FIREBALL,
+    ///     447-453) passing EffectedByDamage(mDamageRangeFlags) whose rect overlaps the fireball
+    ///     rect widened to 100px (GetRectOverlap >= 0) is hit: the direct target takes 40,
+    ///     every other target 13 = 40/3; if 13 * splashedOthers > 40 the splash is reduced to
+    ///     max(1, 40*40/(13*others*3)) (integer arithmetic).  GetDamageFlags 403-426:
+    ///     HITS_SHIELD_AND_BODY (2) for every splash target.  No freeze, no burn flag.
+    ///   874-884: REANIM_JALAPENO_FIRE at (mPosX+38,mPosY-20), animTime .25, rate 24, scale .7,.4.
+    /// </summary>
+    private void ApplyFireballImpact(IActorCombatBridge combat, FirePeaProjectile projectile, ActorSnapshot? hit)
+    {
+        var definition = projectile.Definition;
+        if (definition.ImpactCue.Length > 0)
+            Audio.PlayCue(definition.ImpactCue);
+        if (hit is { } direct && definition.ClearColdOnHit)
+            combat.RemoveColdEffectsFromActor(direct.Handle);
+
+        var targets = new List<ActorSnapshot>();
+        var others = 0;
+        var snapshots = combat.SnapshotActors();
+        for (var i = 0; i < snapshots.Count; i++)
+        {
+            var zombie = snapshots[i];
+            if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != projectile.Row)
+                continue;
+            if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, projectile.RangeFlags))
+                continue;
+            // GetProjectileRect() for FIREBALL = (X, Y, 30, 40); IsZombieHitBySplash widens to 100.
+            var left = projectile.X;
+            var right = projectile.X + (definition.SplashRadiusX > 0f ? definition.SplashRadiusX : 100f);
+            var zombieLeft = zombie.X + zombie.Body.Left;
+            var zombieRight = zombieLeft + zombie.Body.Width;
+            if (MathF.Min(right, zombieRight) - MathF.Max(left, zombieLeft) < 0f)
+                continue;
+            targets.Add(zombie);
+            if (hit is { } h && zombie.Handle == h.Handle)
+                continue;
+            if (hit is not null)
+                others++;
+        }
+
+        var directDamage = projectile.Damage;
+        var splashDamage = FirePeaProjectile.ComputeSplashDamage(directDamage, definition.SplashDamage,
+            definition.MaxSplashDamage, others);
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            var damage = hit is { } main && target.Handle == main.Handle ? directDamage : splashDamage;
+            combat.ApplyDamageToActor(target.Handle, damage, DamageKind.Normal, FirePeaProjectile.FireballDamageFlags);
+        }
+
+        if (definition.ImpactReanim.Length > 0)
+        {
+            _fireImpacts.Add(new FireImpactEffect
+            {
+                Serial = ++_nextFireImpactSerial,
+                X = projectile.X + definition.ImpactReanimOffsetX,
+                Y = projectile.Y + definition.ImpactReanimOffsetY,
+                ZIndex = projectile.Row * 10 + 8,
+                Reanim = definition.ImpactReanim,
+                RateFps = definition.ImpactReanimRateFps > 0f ? definition.ImpactReanimRateFps : 24f,
+                ScaleX = definition.ImpactReanimScaleX,
+                ScaleY = definition.ImpactReanimScaleY,
+                AgeTicks = 0,
+                LifetimeTicks = 48,
+            });
+        }
+    }
+
+    private void AdvanceFireImpacts()
+    {
+        for (var i = _fireImpacts.Count - 1; i >= 0; i--)
+        {
+            var effect = _fireImpacts[i];
+            effect.AgeTicks++;
+            if (effect.AgeTicks >= effect.LifetimeTicks)
+                _fireImpacts.RemoveAt(i);
+        }
+    }
+
+    private void ClearFireImpacts() => _fireImpacts.Clear();
+}

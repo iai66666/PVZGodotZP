@@ -26,6 +26,8 @@ public enum ProjectileFamily
 {
     Pea = 0,
     Spore = 1,
+    /// <summary>r116 3-8 PROJECTILE_FIREBALL (FIRE_PEA): 30px wide collision rect, no static image, FirePea reanim.</summary>
+    Fireball = 2,
 }
 
 /// <summary>World-space top-left draw rectangle of one projectile cel.</summary>
@@ -87,6 +89,14 @@ public abstract class BattleProjectile
     public DamageRangeFlags RangeFlags { get; }
     public int AgeTicks { get; protected set; }
     public bool Dead { get; protected set; }
+    /// <summary>Original Projectile::mHitTorchwoodGridX (initialized -1): the torchwood plant column
+    /// that already converted this projectile; ConvertToFireball/ConvertToPea refuse a second
+    /// conversion at the same column (Projectile.cpp 1201-1202, 1225-1226).</summary>
+    public int HitTorchwoodGridX { get; set; } = -1;
+    /// <summary>r116 3-8: true for PROJECTILE_FIREBALL (FIRE_PEA).</summary>
+    public virtual bool IsFireball => false;
+    /// <summary>GetProjectileRect right edge relative to X: 40 for every projectile body, 30 for FIREBALL.</summary>
+    public virtual float CollisionRightExtend => ProjectileCollision.BodySize;
 
     public abstract ProjectileMotionKind Motion { get; }
     public abstract bool HasGroundShadow { get; }
@@ -128,7 +138,7 @@ public abstract class BattleProjectile
     public bool OverlapsZombieBody(float zombieX, ZombieBodySpan body)
     {
         var left = X - CollisionLeftExtend;
-        var right = X + ProjectileCollision.BodySize;
+        var right = X + CollisionRightExtend;
         return right >= zombieX + body.Left && left <= zombieX + body.Right;
     }
 
@@ -152,6 +162,22 @@ public abstract class BattleProjectile
 
     public void Die() => Dead = true;
 
+    /// <summary>Converts this live instance in place (same Id / Age / position / shadow) to the
+    /// projectile kind described by <paramref name="definition"/> at torchwood column
+    /// <paramref name="hitTorchwoodGridX"/>: PEA -> FIRE_PEA (ConvertToFireball 1199-1221) or
+    /// SNOW_PEA -> PEA (ConvertToPea 1223-1232).  The board order entry is replaced by the factory's
+    /// concrete class; trail/chill fields follow the new definition.  No RNG is drawn here.</summary>
+    public BattleProjectile ConvertTo(ProjectileDefinition definition, int hitTorchwoodGridX, float fireAnimRate = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var next = Create(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags);
+        next.AgeTicks = AgeTicks;
+        next.HitTorchwoodGridX = hitTorchwoodGridX;
+        if (next is FirePeaProjectile fire)
+            fire.FireAnimRate = fireAnimRate;
+        return next;
+    }
+
     /// <summary>
     /// Class factory: the projectile definition's Motion selects the motion family; a straight
     /// projectile with the Spore body becomes StraightSporeProjectile; a straight projectile
@@ -166,6 +192,8 @@ public abstract class BattleProjectile
         if (threepeaterMotion && velocityY != 0f)
             return new ThreepeaterPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
                 shadowOnHighGround, rangeFlags, velocityY, velocityYDecay);
+        if (definition.Family == ProjectileFamily.Fireball)
+            return new FirePeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Motion == ProjectileMotionKind.Puff)
             return new PuffProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Family == ProjectileFamily.Spore)

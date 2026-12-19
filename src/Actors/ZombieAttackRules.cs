@@ -69,6 +69,13 @@ public static class ZombieAttackRules
     {
         if (zombie.Definition.Vault is { } vault && !zombie.Vaulted)
             return (vault.PreVaultAttackLeft, vault.PreVaultAttackWidth, vault.PreVaultAttackHeight);
+        // r116 3-8 Zombie::GetZombieAttackRect 8328-8331: PHASE_DOLPHIN_IN_JUMP substitutes (-40,0,100,115).
+        if (zombie.Phase == ActorPhase.DolphinInJump)
+            return (-40f, 100f, DefaultAttackHeight);
+        // r116 3-8 Z_15: the dolphin rider rewrites mZombieAttackRect at runtime (RIDING -29/70,
+        // landing 30/30, Zombie.cpp 1847/1917). Per-instance override wins over static data.
+        if (zombie.HasAttackRectOverride)
+            return (zombie.AttackLeftOverride, zombie.AttackWidthOverride, DefaultAttackHeight);
         var melee = MeleeOf(zombie);
         return (melee.AttackLeft, melee.AttackWidth, DefaultAttackHeight);
     }

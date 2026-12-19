@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Presentation.Reanim;
+
+namespace PVZGodotZP.Level;
+
+public sealed class FirePeaVisualNode
+{
+    public ReanimPlayer Player = null!;
+    public int LastAge = -1;
+    public float LastRate = -1f;
+}
+
+public sealed class FireImpactVisualNode
+{
+    public ReanimPlayer Player = null!;
+    public int LastAge = -1;
+}
+
+public sealed partial class LevelScene
+{
+    private readonly Dictionary<int, FirePeaVisualNode> _firePeaNodes = new();
+    private readonly Dictionary<int, FireImpactVisualNode> _fireImpactNodes = new();
+    private readonly List<int> _firePeaDeadKeys = new();
+    private readonly List<int> _fireImpactDeadKeys = new();
+
+    /// <summary>
+    /// r116 3-8 FIRE_PEA rendering. Projectile.cpp 996-998: aImage=nullptr for PROJECTILE_FIREBALL;
+    /// ConvertToFireball 1208-1220 attaches REANIM_FIRE_PEA with offset (-25,-25) (backwards adds
+    /// an X mirror + another +80: not used by PEA), mLoopType=LOOP and mAnimRate=RandRangeFloat(50,80).
+    /// One ReanimPlayer per live FirePeaProjectile, explicitly seeked on the 100 Hz clock
+    /// (FireElapsedTicks * FireAnimRate / 100 frames, wrapped over the full 25-frame timeline).
+    /// </summary>
+    private void SyncFirePeaNodes()
+    {
+        if (_runtime is null) return;
+        var live = _firePeaNodes.Count == 0 ? new HashSet<int>() : new HashSet<int>();
+        foreach (var projectile in _runtime.Projectiles)
+        {
+            if (projectile is not FirePeaProjectile fire) continue;
+            live.Add(projectile.Id);
+            if (!_firePeaNodes.TryGetValue(projectile.Id, out var node))
+            {
+                var definition = _assets.Reanim(fire.Definition.Reanim);
+                if (definition is null) continue;
+                var player = new ReanimPlayer
+                {
+                    Name = $"FirePeaProjectile_{projectile.Id}",
+                    AutoAdvance = false,
+                    ZIndex = 44,
+                };
+                try { player.Configure(definition, definition.FirstAnimation?.Name ?? "anim_all", loop: true, speed: 1f); }
+                catch (Exception) { player.QueueFree(); continue; }
+                player.AutoAdvance = false;
+                node = new FirePeaVisualNode { Player = player };
+                _entityRoot.AddChild(player);
+                _firePeaNodes[projectile.Id] = node;
+            }
+            var body = node.Player;
+            body.Position = new Vector2(projectile.X + fire.Definition.FireReanimOffsetX,
+                projectile.Y + fire.Definition.FireReanimOffsetY);
+            var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+            var rate = fire.FireAnimRate > 0f ? fire.FireAnimRate : fire.Definition.FireReanimRateMin;
+            var frame = fire.FireElapsedTicks * rate / 100f;
+            var wrapped = ((frame % frames) + frames) % frames;
+            body.SeekFramePosition(wrapped);
+            node.LastAge = fire.FireElapsedTicks;
+            node.LastRate = rate;
+        }
+        if (_firePeaNodes.Count != live.Count)
+        {
+            _firePeaDeadKeys.Clear();
+            foreach (var key in _firePeaNodes.Keys)
+                if (!live.Contains(key)) _firePeaDeadKeys.Add(key);
+            foreach (var key in _firePeaDeadKeys)
+            {
+                if (_firePeaNodes.Remove(key, out var dead) && GodotObject.IsInstanceValid(dead.Player))
+                    dead.Player.QueueFree();
+            }
+        }
+    }
+
+    /// <summary>
+    /// r116 3-8 fireball impact REANIM_JALAPENO_FIRE (Projectile.cpp 874-884): added at
+    /// (mPosX+38, mPosY-20), mAnimTime=0.25, mAnimRate=24, OverrideScale(0.7,0.4). The 13-frame
+    /// timeline (anim_flame 0..2 + anim_done 3..12) is seeked from 0.25*13 + age*24/100.
+    /// </summary>
+    private void SyncFireImpactNodes()
+    {
+        if (_runtime is null) return;
+        var states = _runtime.FireImpacts;
+        if (states.Count == 0 && _fireImpactNodes.Count == 0) return;
+        var live = new HashSet<int>();
+        foreach (var state in states)
+        {
+            live.Add(state.Serial);
+            if (!_fireImpactNodes.TryGetValue(state.Serial, out var node))
+            {
+                var definition = _assets.Reanim(state.Reanim);
+                if (definition is null) continue;
+                var player = new ReanimPlayer
+                {
+                    Name = $"FireballImpact_{state.Serial}",
+                    AutoAdvance = false,
+                    ZIndex = state.ZIndex,
+                };
+                try { player.Configure(definition, definition.FirstAnimation?.Name ?? "anim_all", loop: false, speed: 1f); }
+                catch (Exception) { player.QueueFree(); continue; }
+                var fps = Math.Max(0.001f, definition.Fps);
+                player.PlayFrameRange("fireball_impact", 0, Math.Max(0, definition.TimelineFrames - 1),
+                    loop: false, speed: state.RateFps / fps);
+                player.AutoAdvance = false;
+                node = new FireImpactVisualNode { Player = player };
+                _entityRoot.AddChild(player);
+                _fireImpactNodes[state.Serial] = node;
+            }
+            var body = node.Player;
+            body.Position = new Vector2(state.X, state.Y);
+            body.Scale = new Vector2(state.ScaleX, state.ScaleY);
+            var frames = Math.Max(1, body.Definition?.TimelineFrames ?? 13);
+            var frame = state.StartFrame + state.FirstFrameTicks * state.RateFps / 100f
+                        + state.AgeTicks * state.RateFps / 100f;
+            body.SeekFramePosition(Math.Min(frames - 1f, Math.Max(0f, frame)));
+            node.LastAge = state.AgeTicks;
+        }
+        if (_fireImpactNodes.Count != live.Count)
+        {
+            _fireImpactDeadKeys.Clear();
+            foreach (var key in _fireImpactNodes.Keys)
+                if (!live.Contains(key)) _fireImpactDeadKeys.Add(key);
+            foreach (var key in _fireImpactDeadKeys)
+            {
+                if (_fireImpactNodes.Remove(key, out var dead) && GodotObject.IsInstanceValid(dead.Player))
+                    dead.Player.QueueFree();
+            }
+        }
+    }
+}

@@ -758,6 +758,14 @@ public partial class AudioDirector : Node
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
         ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),
+        // r116 3-8: new non-Foley sample cues for TORCHWOOD/FIRE_PEA (FOLEY_FIREPEA/FOLEY_IGNITE)
+        // and Z_15 DOLPHIN_RIDER (dolphin jump + pool splashes).  They use the plain single-sample
+        // PlaySample path (no shared board RNG draw); sound files travel in the 3-8 overlay.
+        ["firepea"] = new(new[] { "firepea.ogg" }, -3f),
+        ["ignite"] = new(new[] { "ignite.ogg" }, -3f),
+        ["dolphin_before_jumping"] = new(new[] { "dolphin_before_jumping.ogg" }, -3f),
+        ["plant_water"] = new(new[] { "plant_water.ogg" }, -3f),
+        ["zombie_entering_water"] = new(new[] { "zombie_entering_water.ogg" }, -3f),
         ["bowling"] = new(new[] { "bowling.ogg" }, -7f),
         ["bowlingimpact2"] = new(new[] { "bowlingimpact2.ogg" }, -4f),
         ["wave_started"] = new(new[] { "siren.ogg" }, -13f),

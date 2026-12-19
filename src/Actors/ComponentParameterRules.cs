@@ -151,6 +151,12 @@ public static class ComponentParameterRules
                 I("damageRangeFlags"), N("attackOffsetX"), N("attackWidth"), S("attackAnimation"),
                 N("attackRateFps"), I("attackAnimationFrames"), N("idleRateMinFps"),
                 N("idleRateMaxFps"), S("attackCue"), S("hitCue"), I("attackBlendTicks")),
+            // r116 3-8 P_23 TORCHWOOD (Plant.cpp UpdateTorchwood 1378-1403 / GetPlantAttackRect 5180)
+            ["torchwood"] = Specs(
+                N("attackOffsetX"), N("attackWidth"), N("attackHeight"), S("peaProjectile"),
+                S("snowPeaProjectile"), S("fireProjectile"), S("convertCue"), S("snowConvertCue")),
+            // r116 3-8 Z_15 DOLPHIN_RIDER: behaviour parameters live in ActorDefinition.DolphinRider.
+            ["dolphinrider"] = Specs(),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

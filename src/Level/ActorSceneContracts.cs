@@ -194,9 +194,21 @@ public readonly record struct ActorSnapshot(
         CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags);
 }
 
+/// <summary>r116 3-8 P_23 TORCHWOOD zone: one live torchwood plant's attack span, source row and
+/// conversion contract (Plant.cpp GetPlantAttackRect WEAPON_PRIMARY 5180: mX+50, mY, 30, mHeight).
+/// Column is the original mPlantCol used for Projectile::mHitTorchwoodGridX.</summary>
+public readonly record struct TorchwoodZone(int Column, int Row, float AttackLeft, float AttackRight,
+    string PeaProjectileId, string SnowPeaProjectileId, string FireProjectileId, string ConvertCue, string SnowConvertCue);
+
 /// <summary>LevelScene 投射物池需要的伤害/查询接口。</summary>
 public interface IActorCombatBridge
 {
+    /// <summary>r116 3-8: live TORCHWOOD attack zones in board order (empty for non-scene bridges).</summary>
+    IReadOnlyList<TorchwoodZone> TorchwoodZones() => Array.Empty<TorchwoodZone>();
+    /// <summary>r116 3-8: projectile definition lookup by id (PEA / FIRE_PEA conversion target).</summary>
+    bool TryGetProjectileDefinition(string projectileId, out ProjectileDefinition definition) { definition = null!; return false; }
+    /// <summary>r116 3-8: Zombie::RemoveColdEffects 8654-8666 on one actor handle (clears frozen trap + chill).</summary>
+    bool RemoveColdEffectsFromActor(int handle) => false;
     IReadOnlyList<ActorSnapshot> SnapshotActors();
     bool ApplyDamageToActor(int handle, int damage, DamageKind kind);
     /// <summary>

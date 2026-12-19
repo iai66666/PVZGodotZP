@@ -159,7 +159,7 @@ public class PlantMechanismsR24Tests
         // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
         // contract and the generic blink countdown block; clips may be empty (countdown parity).
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(23, bodyReanimPlants.Count); // r116 3-5: + P_21 JALAPENO award-only reanim metadata (still dataOnly)
+        Assert.Equal(24, bodyReanimPlants.Count); // r116 3-8: + P_24 TALL_NUT award-only reanim metadata (still dataOnly)
         foreach (var plant in bodyReanimPlants)
         {
             Assert.NotNull(plant.BodyRate);
@@ -196,7 +196,11 @@ public class PlantMechanismsR24Tests
         Assert.NotNull(Plant(catalog, "P_18").Blink);
         // Non-reanim plants have no PlantInitialize body-reanim rate or countdown.
         Assert.Null(Plant(catalog, "P_25").BodyRate);
-        Assert.Null(Plant(catalog, "P_24").BodyRate);
+        // r116 3-8: P_24 TALL_NUT now carries Award-card reanim metadata (BodyRate/Blink with no clips)
+        // while staying dataOnly; P_26 PLANTERN remains a non-reanim plant with no BodyRate.
+        Assert.NotNull(Plant(catalog, "P_24").BodyRate);
+        Assert.Empty(Plant(catalog, "P_24").Blink!.Clips);
+        Assert.Null(Plant(catalog, "P_26").BodyRate);
     }
 
     [Fact]

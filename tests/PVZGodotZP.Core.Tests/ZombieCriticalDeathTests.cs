@@ -116,7 +116,17 @@ public class ZombieCriticalDeathTests
         Assert.NotNull(catalog.Get("Z_14").Death);
         Assert.Equal(32, catalog.Get("Z_14").Death!.AnimationFrames);
         Assert.Equal(0.81f, catalog.Get("Z_14").Death!.FallingSoundTime);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14")), other =>
+        // r116 3-8 Z_15 DOLPHIN_RIDER: generic 24..30fps anim_death (39 frames), damageStates
+        // with the dolphin arm image override; only WALKING_IN_POOL reaches the death clip.
+        Assert.NotNull(catalog.Get("Z_15").DamageStates);
+        Assert.NotNull(catalog.Get("Z_15").Death);
+        Assert.Equal(39, catalog.Get("Z_15").Death!.AnimationFrames);
+        Assert.Equal(24f, catalog.Get("Z_15").Death!.RateMin);
+        Assert.Equal(30f, catalog.Get("Z_15").Death!.RateMax);
+        Assert.Equal("Zombie_dolphinrider", catalog.Get("Z_15").Reanim!.Body);
+        Assert.Equal("Zombie_dolphinrider_outerarm_upper", catalog.Get("Z_15").DamageStates!.ArmUpperTrack);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_DOLPHINRIDER_OUTERARM_UPPER2", catalog.Get("Z_15").DamageStates!.ArmUpperImage);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14" or "Z_15")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);
