@@ -377,8 +377,8 @@
     }
   },
   "music": {
-    "track": "mainmusic",
-    "loopOffsetSeconds": 50.050635
+    "track": "waterygraves_pool",
+    "loopOffsetSeconds": 0
   },
   "ui": {
     "label": "Level 3-5"

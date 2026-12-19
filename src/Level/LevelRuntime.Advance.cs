@@ -120,8 +120,12 @@ public sealed partial class LevelRuntime
         if (!_previewFadeTriggered && music != null && fadeStartTick >= 0 && TimelineTick >= fadeStartTick)
         {
             _previewFadeTriggered = true;
-            if (!ResumeAudioSilent) Audio.StopMusic(Math.Max(0.05f, music.FadeOutTicks / 1000f));
-            GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={music.FadeOutTicks / 1000f:F2}s");
+            // FadeOutTicks is a 100 Hz tick count, exactly like the original Music::FadeOut
+            // counter (CutScene.cpp:1293 FadeOut(150); Music.cpp:543-552 decrements it once per
+            // 100 Hz update).  r118 fixes the previous /1000 (10x too short) conversion.
+            var fadeSeconds = Math.Max(0.05f, music.FadeOutTicks / 100f);
+            if (!ResumeAudioSilent) Audio.StopMusic(fadeSeconds);
+            GD.Print($"LEVEL preview music fade-out tick={TimelineTick} fade={fadeSeconds:F2}s");
         }
 
         if (!_sodFoleyPlayed && HasSod && TimelineTick >= SodStartTick)

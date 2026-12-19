@@ -128,8 +128,12 @@ public abstract class BattleProjectile
     /// <summary>
     /// Projectile::CheckForCollision pre-checks executed after the motion update and BEFORE
     /// FindCollisionTarget: PUFF dies at age>=75; every projectile dies out of board bounds.
+    /// r118: the parameterless overload is the original 4:3 window (X&gt;800 || X+40&lt;0);
+    /// LevelRuntime passes the real-view window it got from LevelScene's widescreen sync.
     /// </summary>
-    public abstract bool ExpiredAfterMotion();
+    public bool ExpiredAfterMotion() => ExpiredAfterMotion(ProjectileDespawnWindow.Legacy);
+
+    public abstract bool ExpiredAfterMotion(in ProjectileDespawnWindow window);
 
     /// <summary>GetRectOverlap(GetProjectileRect(), GetZombieRect()) >= 0 against the ordinary body [zX+36,zX+78].</summary>
     public bool OverlapsZombieBody(float zombieX) => OverlapsZombieBody(zombieX, ZombieBodySpan.Default);
@@ -221,7 +225,7 @@ public class PeaProjectile : BattleProjectile
     public override bool CanConvertAtTorchwood => true;
     public override ProjectileSplatKind SplatKind => ProjectileSplatKind.Pea;
 
-    public override bool ExpiredAfterMotion() => ProjectileCollision.IsOutsideBoard(X);
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => ProjectileCollision.IsOutsideBoard(X, window);
 
     public override bool SuppressHitTest => ShadowY - Y > 90f;
 
@@ -357,11 +361,11 @@ public sealed class PuffProjectile : SporeProjectile
 
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Puff;
 
-    public override bool ExpiredAfterMotion()
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window)
     {
         if (AgeTicks >= MaxAgeTicks)
             return true;
-        return ProjectileCollision.IsOutsideBoard(X);
+        return ProjectileCollision.IsOutsideBoard(X, window);
     }
 }
 
@@ -383,7 +387,7 @@ public sealed class StraightSporeProjectile : SporeProjectile
 
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Straight;
 
-    public override bool ExpiredAfterMotion() => ProjectileCollision.IsOutsideBoard(X);
+    public override bool ExpiredAfterMotion(in ProjectileDespawnWindow window) => ProjectileCollision.IsOutsideBoard(X, window);
 }
 
 /// <summary>

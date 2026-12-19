@@ -81,6 +81,20 @@ public static class FoleyCueTable
     public const int Coin = 31;
     public const int Digger = 33;
     public const int ShieldHit = 46;
+    // r118 pool/world3 rows from the local 1.0.0.1051 table 0x69fad0 (same enum order as
+    // PvZ-Portable PvzpFoley.h; pitchRange/flags/candidate counts verified row-by-row):
+    // 19 ZOMBIESPLASH (pitch 10, plant_water + zombie_entering_water), 36 POOL_CLEANER (2),
+    // 38 IGNITE (5, ignite x3 + ignite2), 39 FIREPEA (10), 50 DOLPHIN_BEFORE_JUMPING (0),
+    // 52 PLANT_WATER (0), 53 ZOMBIE_ENTERING_WATER (0), 64 SHOOP (-5), 86 PAPER (0).
+    public const int ZombieSplash = 19;
+    public const int PoolCleaner = 36;
+    public const int Ignite = 38;
+    public const int FirePea = 39;
+    public const int DolphinBeforeJumping = 50;
+    public const int PlantWater = 52;
+    public const int ZombieEnteringWater = 53;
+    public const int Shoop = 64;
+    public const int Paper = 86;
     // r54 whack_a_zombie hammer: GOTY PvzpFoley.cpp rows SWING/BONK = pitchRange 2, one candidate.
     public const int Swing = 47;
     public const int Bonk = 48;
@@ -151,6 +165,9 @@ public static class FoleyCueTable
         // --- plant / shovel / cursor / drop Foley ---
         ["plant_placed"] = new(Plant, new[] { "plant.ogg", "plant2.ogg" }, 0f),          // 0x07 FOLEY_PLANT
         ["shoot"] = new(Throw, new[] { "throw.ogg", "throw.ogg", "throw.ogg", "throw2.ogg" }, 10f), // 0x03 FOLEY_THROW (4 candidates)
+        // r118: Projectile::ConvertToPea (Projectile.cpp:1231) calls PlayFoley(FOLEY_THROW).
+        // Torchwood's data names this conversion cue "throw"; keep it as a first-class Foley row.
+        ["throw"] = new(Throw, new[] { "throw.ogg", "throw.ogg", "throw.ogg", "throw2.ogg" }, 10f),
         ["spawn_sun"] = new(SpawnSun, new[] { "throw.ogg" }, 10f),                      // 0x04 FOLEY_SPAWN_SUN (drop/throw.ogg)
         ["drop"] = new(Drop, new[] { "tap2.ogg" }, 0f),                                 // 0x09 FOLEY_DROP (tap2.ogg)
         ["shovel"] = new(Shovel, new[] { "shovel.ogg" }, 5f),                           // 0x4B FOLEY_SHOVEL
@@ -161,6 +178,20 @@ public static class FoleyCueTable
         // PlayFoleyPitch after a caller RandFloat(pitchRange) and consume Rand(1) when accepted.
         ["grassstep"] = new(Grassstep, new[] { "grassstep.ogg" }, 2f),                  // 0x4A FOLEY_GRASSSTEP
         ["polevault"] = new(PoleVault, new[] { "polevault.ogg" }, 5f),                  // 0x4E FOLEY_POLEVAULT
+
+        // --- r118 pool / water / Torchwood Foley rows (all PlayFoley in the original) ---
+        // These five names were r116 non-Foley PlaySample stand-ins.  They are Foley rows in
+        // the local 1.0.0.1051 table: shared board RNG candidate draw, per-type 8-slot pool and
+        // 10-update guard now apply exactly as in PvZ-Portable / the local exe.
+        ["pool_cleaner"] = new(PoolCleaner, new[] { "pool_cleaner.ogg" }, 2f),           // 0x24 LawnMower::StartMower (pool)
+        ["ignite"] = new(Ignite, new[] { "ignite.ogg", "ignite.ogg", "ignite.ogg", "ignite2.ogg" }, 5f), // 0x26 Projectile::PlayImpactSound FIREBALL
+        ["firepea"] = new(FirePea, new[] { "firepea.ogg" }, 10f),                       // 0x27 Projectile::ConvertToFireball
+        ["dolphin_before_jumping"] = new(DolphinBeforeJumping, new[] { "dolphin_before_jumping.ogg" }, 0f), // 0x32 Zombie::UpdateZombieDolphinRider 1870
+        ["plant_water"] = new(PlantWater, new[] { "plant_water.ogg" }, 0f),             // 0x34 PoolSplash(false) / DoPlantingEffects(pool) / LawnMower exit
+        ["zombie_entering_water"] = new(ZombieEnteringWater, new[] { "zombie_entering_water.ogg" }, 0f), // 0x35 Snorkel/Dolphin into water
+        ["shoop"] = new(Shoop, new[] { "shoop.ogg" }, -5f),                             // 0x40 LawnMower::MowZombie pool cleaner suction
+        ["foley_zombiesplash"] = new(ZombieSplash, new[] { "plant_water.ogg", "zombie_entering_water.ogg" }, 10f), // 0x13 PoolSplash(true) / pool cleaner entering water
+        ["paper"] = new(Paper, new[] { "paper.ogg" }, 0f),                             // 0x56 AwardScreen paper note
 
         // --- zombie ambience / appear / death Foley ---
         ["zombie_groan"] = new(Groan, GroanFiles, 0f, pitchBeforeCore: false),           // 0x0B PlayFoleyPitch(GROAN,0)

@@ -1756,9 +1756,11 @@ public sealed class ProjectileDefinition
     public int Damage { get; set; }
     public float Speed { get; set; } = 3.33f;
     public float HitRadius { get; set; } = 30f;
-    /// <summary>Data mirror of the right-hand CheckForCollision bound (Projectile.cpp:274 / 0x46ce9d:
-    /// mPosX &gt; WIDE_BOARD_WIDTH=800). Every projectile expires at the hard-coded original bound in
-    /// ProjectileCollision.IsOutsideBoard; this catalog value stays 800 for data/debug consumers.</summary>
+    /// <summary>Data mirror of the original right-hand CheckForCollision bound (Projectile.cpp:274 /
+    /// 0x46ce9d: mPosX &gt; WIDE_BOARD_WIDTH=800). r118: the live gate is the host's real-view
+    /// ProjectileDespawnWindow (LevelRuntime.ProjectileWindow; 4:3 stays exactly 800, 16:9 is
+    /// visible world right + 50 = 983); this catalog value stays the original 800 mirror for
+    /// data/debug consumers and is not read by the runtime.</summary>
     public float MaxX { get; set; } = 800f;
 
     /// <summary>r60 original ProjectileMotion family selector. Straight (default) = MOTION_STRAIGHT;

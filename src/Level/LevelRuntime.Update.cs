@@ -444,7 +444,10 @@ public sealed partial class LevelRuntime
             // BEFORE FindCollisionTarget: MOTION_PUFF age>=75 -> Die(), then board bounds.
             var projectile = _projectiles[i];
             projectile.AdvanceMotion();
-            if (projectile.ExpiredAfterMotion())
+            // r118: Pre-check against the real-view window (4:3 = original 0..800; 16:9 = the
+            // visible world span + 50px right margin) so a projectile is not culled inside the
+            // wider view. Age/Puff and every hit/fire-impact removal path below are unchanged.
+            if (projectile.ExpiredAfterMotion(ProjectileWindow))
             {
                 DetachProjectileTrail(projectile.Id);
                 _projectiles.RemoveAt(i);

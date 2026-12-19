@@ -132,8 +132,8 @@ public partial class LevelScene
     }
 
     /// <summary>
-    /// r113: Wall-nut Bowling's despawn X follows the really visible stage right edge instead of
-    /// the fixed 800 content boundary. The visible span in content-local coords is [-O, 800+O]
+    /// r113/r118: Wall-nut Bowling's despawn X and the plant-projectile window follow the really
+    /// visible stage edges instead of the fixed 800 content boundary. The visible span is [-O, 800+O]
     /// (16:9 at 1280x720 / 1920x1080 measures visible=1066x600, O=133, right = 933; 4:3: 800).
     /// The stage entity root is drawn
     /// at -StageCameraX + StageShiftFor(BoardShiftX), so a stage-world X appears at content-local
@@ -150,12 +150,22 @@ public partial class LevelScene
         if (half <= 0.01f)
         {
             _runtime.BowlingVisibleWorldRight = BowlingRules.LegacyDespawnRight;
+            // r118: 4:3 keeps the exact original projectile window (0,800).
+            _runtime.ProjectileVisibleWorldLeft = 0f;
+            _runtime.ProjectileVisibleWorldRight = ProjectileCollision.WideBoardWidth;
             return;
         }
         var visible = GetViewport().GetVisibleRect().Size;
-        var contentRight = WidescreenLayout.VisibleSpanInContent(visible).End.X;
+        var span = WidescreenLayout.VisibleSpanInContent(visible);
+        var contentRight = span.End.X;
         var entityShift = -StageCameraX + StageShiftFor(_runtime.BoardShiftX);
         _runtime.BowlingVisibleWorldRight = contentRight - entityShift;
+        // r118: the same real-view derivation feeds the plant-projectile despawn window.
+        // In battle (camera 0, shift 0) the 16:9 visible world is [-133, 933]; the rule adds
+        // ProjectileDespawnWindow.VisibleRightMargin (50) on the right -> 983, exactly the
+        // same right boundary as r113's rolling nut. Left stays the real visible left edge.
+        _runtime.ProjectileVisibleWorldLeft = span.Position.X - entityShift;
+        _runtime.ProjectileVisibleWorldRight = contentRight - entityShift;
     }
 
     /// <summary>Widened full-view fades for the award/cutscene layers (content-local rect).</summary>

@@ -342,7 +342,7 @@ public class World3SnorkelR116Tests
         Assert.Equal(ActorPhase.Submerged, z.Phase);
         Assert.Equal(0.3f, z.Speed, 3);
         Assert.InRange(z.Altitude, 9.8f, 10.01f);
-        Assert.Contains("zombiesplash", host.Cues);
+        Assert.Contains("zombie_entering_water", host.Cues);
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "pool_splash");
         Assert.False(Hit(z, Ground));
         Assert.True(Hit(z, DamageRangeFlags.Submerged));

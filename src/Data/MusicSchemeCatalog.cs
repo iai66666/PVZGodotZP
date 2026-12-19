@@ -67,6 +67,8 @@ public sealed class MusicTuneScheme
     public string LayerDirectory { get; init; } = string.Empty;
     public string MainFile { get; init; } = "melody.ogg";
     public string MainLayer { get; init; } = "melody";
+    /// <summary>r118 scheme1 optional measured 32-row marks (seconds from tune start, last = loop length).</summary>
+    public double[]? BurstMarksSeconds { get; init; }
     public MusicOrderMap? MainOrder { get; init; }
     public List<MusicStemScheme> Stems { get; init; } = new();
     public MusicBurstSpec? Burst { get; init; }
@@ -151,6 +153,8 @@ public sealed class MusicSchemeCatalog
                 if (stem.OrderJump != null) ValidateOrderMap(errors, $"{p}/{stem.Name}.orderJump", stem.OrderJump);
             }
             if (tune.MainOrder != null) ValidateOrderMap(errors, $"{p}.mainOrder", tune.MainOrder);
+            if (tune.BurstMarksSeconds != null)
+                ValidateBurstMarks(errors, $"{p}.burstMarksSeconds", tune.BurstMarksSeconds);
             if (tune.Scheme == 2)
             {
                 if (tune.MainOrder == null) errors.Add($"{p}: scheme2 requires mainOrder");
@@ -173,6 +177,20 @@ public sealed class MusicSchemeCatalog
             }
         }
         return errors;
+    }
+
+    private static void ValidateBurstMarks(List<string> errors, string path, double[] marks)
+    {
+        if (marks.Length < 2) { errors.Add($"{path} needs at least two entries"); return; }
+        if (marks[0] != 0d) errors.Add($"{path}[0] must be 0");
+        for (var i = 1; i < marks.Length; i++)
+        {
+            if (!double.IsFinite(marks[i]) || marks[i] <= marks[i - 1])
+            {
+                errors.Add($"{path} must be strictly increasing and finite at [{i}]");
+                return;
+            }
+        }
     }
 
     private static void ValidateOrderMap(List<string> errors, string path, MusicOrderMap map)

@@ -23,7 +23,7 @@ namespace PVZGodotZP.Dev;
 ///      spending sun / starting cooldown; valid water planting, idle body + anim_waterline
 ///      whitewater; zombie FindPlantTarget ignores TangleKelp; real grab: floop + attached
 ///      anim_grab (ZombieActor.TangleKelpGrabPlayer) + PoolSplash, 50 DragUnder (StopEating,
-///      altitude--, waterline clip moves), 20 plant splash + zombiesplash, 0 Die+DieWithLoot,
+///      altitude--, waterline clip moves), 20 plant splash + zombie_entering_water, 0 Die+DieWithLoot,
 ///      both removed, cell released and replanted.
 ///   B. Boundary scene: X>=680 overlapping zombie not yet in pool is not targeted; X=679 is.
 ///      Two eligible targets -> leftmost zombieRect wins.
@@ -335,8 +335,8 @@ public partial class R116World3KelpProbe : Node2D
                 $"clip={F(zBodyClip)} expected={F(128f + altitude50)} spriteY={F(zSprite?.Position.Y ?? 0f)} alt={F(grabState.Altitude)}");
             await Shot("battle_tanglekelp_dragunder");
             guard = 0; while (kelpState.StateTimer > 20 && guard++ < 200) rt.Step();
-            Check("countdown 20 -> plant splash (pool_splash at mX-23,mY+7) + PLANTING_POOL at +31,+64 + zombiesplash",
-                kelpState.StateTimer == 20 && rt.Audio.CueLog.Count(c => c == "zombiesplash") == 1 && ParticleCount(scene, "ParticleEffect_pool_splash") >= 1 && ParticleCount(scene, "ParticleEffect_planting_pool") >= 1,
+            Check("countdown 20 -> plant splash (pool_splash at mX-23,mY+7) + PLANTING_POOL at +31,+64 + zombie_entering_water",
+                kelpState.StateTimer == 20 && rt.Audio.CueLog.Count(c => c == "zombie_entering_water") == 1 && ParticleCount(scene, "ParticleEffect_pool_splash") >= 1 && ParticleCount(scene, "ParticleEffect_planting_pool") >= 1,
                 $"timer={kelpState.StateTimer} cues=[{string.Join(",", rt.Audio.CueLog)}] nodes=[{ParticleNames(scene)}]");
             await Shot("battle_tanglekelp_splash20");
             guard = 0; while ((kelpState.IsAlive || grabState.IsAlive) && guard++ < 80) rt.Step();

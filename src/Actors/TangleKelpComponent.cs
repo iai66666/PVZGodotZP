@@ -72,7 +72,7 @@ public sealed class TangleKelpComponent : IActorComponent
         _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", 5);
         _grabCue = definition.GetString("grabCue", "floop");
         _splashCue = definition.GetString("splashCue", "plant_water");
-        _deathCue = definition.GetString("deathCue", "zombiesplash");
+        _deathCue = definition.GetString("deathCue", "zombie_entering_water");
         _splashParticle = definition.GetString("splashParticle", "pool_splash");
         _splashOffsetX = definition.GetFloat("splashOffsetX", 23f);
         _splashOffsetY = definition.GetFloat("splashOffsetY", 78f);

@@ -427,14 +427,33 @@ public partial class Intro10Scene : Control, IActorSceneHost
             _entityRoot.Position = new Vector2(DisplayPanXForMs((float)ms), 0f);
     }
 
+    /// <summary>
+    /// r118: the 1-0 diorama is also drawn in the wider visible span (its 1400px pool background
+    /// and actor root are panned to cover [-O,800+O]). Projectile despawn therefore uses the same
+    /// real-view rule as LevelRuntime: 4:3 stays the original (0,800); in widescreen the window is
+    /// the currently visible stage-world span (entity-root pan included), so a pea is no longer
+    /// culled at 800 inside the 16:9 view. No other lifetime rule is touched.
+    /// </summary>
+    private ProjectileDespawnWindow CurrentProjectileWindow()
+    {
+        var visible = GetViewport().GetVisibleRect().Size;
+        var half = WidescreenLayout.ContentOffset(visible).X;
+        if (half <= 0.01f)
+            return ProjectileDespawnWindow.Legacy;
+        var span = WidescreenLayout.VisibleSpanInContent(visible);
+        var shift = _entityRoot.Position.X;
+        return ProjectileDespawnWindow.ForVisibleStage(span.Position.X - shift, span.End.X - shift);
+    }
+
     private void UpdateProjectiles()
     {
+        var window = CurrentProjectileWindow();
         for (var i = _projectiles.Count - 1; i >= 0; i--)
         {
             var projectile = _projectiles[i];
             // r60: the diorama uses the same BattleProjectile class hierarchy as the battle.
             projectile.AdvanceMotion();
-            if (projectile.ExpiredAfterMotion())
+            if (projectile.ExpiredAfterMotion(window))
             {
                 _projectiles.RemoveAt(i);
                 continue;

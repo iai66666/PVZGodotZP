@@ -58,7 +58,7 @@ public partial class AudioDirector : Node
 
     private static readonly string[] MusicTracks =
     {
-        "menu", "title", "waterygraves", "chooseyourseeds", "chooseyourseeds_loop",
+        "menu", "title", "waterygraves", "waterygraves_pool", "chooseyourseeds", "chooseyourseeds_loop",
         "mainmusic", "nightmusic",
         // r40: original mainmusic.mo3 order segments rendered as loop-only OGGs.
         // loonboon = tune10 order 0xA6 (Wall-nut Bowling battle); conveyer = tune11
@@ -758,14 +758,11 @@ public partial class AudioDirector : Node
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
         ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),
-        // r116 3-8: new non-Foley sample cues for TORCHWOOD/FIRE_PEA (FOLEY_FIREPEA/FOLEY_IGNITE)
-        // and Z_15 DOLPHIN_RIDER (dolphin jump + pool splashes).  They use the plain single-sample
-        // PlaySample path (no shared board RNG draw); sound files travel in the 3-8 overlay.
-        ["firepea"] = new(new[] { "firepea.ogg" }, -3f),
-        ["ignite"] = new(new[] { "ignite.ogg" }, -3f),
-        ["dolphin_before_jumping"] = new(new[] { "dolphin_before_jumping.ogg" }, -3f),
-        ["plant_water"] = new(new[] { "plant_water.ogg" }, -3f),
-        ["zombie_entering_water"] = new(new[] { "zombie_entering_water.ogg" }, -3f),
+        // r118: "zombiesplash" is only Plant::UpdateSquash's PlaySample(SOUND_ZOMBIESSPLASH)
+        // (Plant.cpp:1558; a plain sample, not a Foley row).  The five r116 water/jump/torchwood
+        // names below it used to live here as non-Foley samples; they are original PlayFoley
+        // rows (50/52/53/38/39) and now live in FoleyCueTable so they share the board RNG,
+        // per-type 8-slot pool and 10-update guard (see the Foley section below).
         ["bowling"] = new(new[] { "bowling.ogg" }, -7f),
         ["bowlingimpact2"] = new(new[] { "bowlingimpact2.ogg" }, -4f),
         ["wave_started"] = new(new[] { "siren.ogg" }, -13f),
@@ -838,6 +835,26 @@ public partial class AudioDirector : Node
         ["mower"] = Foley("mower"),
         ["win"] = Foley("win"),
         ["finalfanfare"] = Foley("finalfanfare"),
+        // r118 pool / world3 audio: rows 3, 19, 36, 38, 39, 50, 52, 53, 64, 86 from the local
+        // 1.0.0.1051 Foley table (see FoleyCueTable).  Foley(...) keeps all of them at 0 dB with
+        // the original pitchRange/candidate list; PlayCue routes them through the shared board RNG.
+        ["throw"] = Foley("throw"),
+        ["pool_cleaner"] = Foley("pool_cleaner"),
+        ["ignite"] = Foley("ignite"),
+        ["firepea"] = Foley("firepea"),
+        ["dolphin_before_jumping"] = Foley("dolphin_before_jumping"),
+        ["plant_water"] = Foley("plant_water"),
+        ["zombie_entering_water"] = Foley("zombie_entering_water"),
+        ["shoop"] = Foley("shoop"),
+        ["foley_zombiesplash"] = Foley("foley_zombiesplash"),
+        ["paper"] = Foley("paper"),
+        // r118 audit: these four r116 FoleyCueTable rows were playable through PlayCue's direct
+        // FoleyCueTable lookup but were missing from the legacy Cues diagnostics map, which
+        // AudioRngR45Probe checks exhaustively.  Register them like every other Foley row.
+        ["jalapeno"] = Foley("jalapeno"),
+        ["explosion"] = Foley("explosion"),
+        ["tire_pop"] = Foley("tire_pop"),
+        ["squish"] = Foley("squish"),
     };
 
     public static AudioDirector? Instance { get; private set; }
@@ -1230,6 +1247,12 @@ public partial class AudioDirector : Node
                      $"pos={position:F2} mark={markIndex} drums={_burst.DrumsVolume:F2} hihats={_burst.HihatVolume:F2}");
         SetLayerVolume("drums", _burst.DrumsVolume, 0f);
         SetLayerVolume("hihats", _burst.HihatVolume, 0f);
+        // Pool Watery Graves channel split (Music::SetupVolumeForTune 117-121): channels 18-24
+        // belong to BOTH drums (18-28) and hi-hats (18-24,29), and their gain is
+        // max(drumsVolume, hihatsVolume).  The optional catalogued "shared" stem carries only
+        // those overlap channels: drums.ogg=25-28, hihats.ogg=29, melody.ogg=0-17.
+        if (_layers.ContainsKey("shared"))
+            SetLayerVolume("shared", Math.Max(_burst.DrumsVolume, _burst.HihatVolume), 0f);
     }
 
     /// <summary>
@@ -2196,6 +2219,25 @@ public partial class AudioDirector : Node
 
     private static int BurstMarkIndex(string? track, double position)
     {
+        // r118: the pool Watery Graves tune has its own measured 32-row / order-change mark
+        // table (catalog data, seconds from the 44.1 kHz order-94 render, last entry = loop
+        // length).  Playback positions past the loop are folded back exactly like mainmusic.
+        var tune = MusicSchemeCatalog.FindByTrack(track);
+        if (tune?.BurstMarksSeconds is { Length: > 0 } marks)
+        {
+            var seconds = double.IsFinite(position) && position > 0d ? position : 0d;
+            var loopLength = marks[^1];
+            if (loopLength > 0d && seconds >= loopLength) seconds %= loopLength;
+            var low = 0;
+            var high = marks.Length - 1;
+            while (low < high)
+            {
+                var mid = (low + high + 1) / 2;
+                if (marks[mid] <= seconds) low = mid;
+                else high = mid - 1;
+            }
+            return low;
+        }
         // Scheme1 (day mainmusic) only; scheme2 uses MusicOrderMap.ResolveOrder for the tracker order.
         if (track != null && track.StartsWith("mainmusic", StringComparison.OrdinalIgnoreCase))
         {

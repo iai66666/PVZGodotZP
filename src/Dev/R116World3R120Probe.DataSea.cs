@@ -36,7 +36,7 @@ public partial class R116World3R120Probe
             "pool=" + pool.Count + " last=" + pool[^1]);
         Check("3-10 allowedZombies = ZOMBIE, CONEHEAD, BUCKETHEAD, SNORKEL, ZOMBONI, BOBSLED_TEAM, DOLPHIN_RIDER; next 4-1; music/ui original",
             def.AllowedZombies.SequenceEqual(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "SNORKEL_ZOMBIE", "ZOMBONI", "ZOMBIE_BOBSLED_TEAM", "DOLPHIN_RIDER_ZOMBIE" }) &&
-            def.NextLevel == "4-1" && def.Music.Track == "mainmusic" && def.Ui.Label == "Level 3-10", "allowed=" + string.Join(",", def.AllowedZombies) + " next=" + def.NextLevel);
+            def.NextLevel == "4-1" && def.Music.Track == "waterygraves_pool" && def.Music.LoopOffsetSeconds == 0 && def.Ui.Label == "Level 3-10", "allowed=" + string.Join(",", def.AllowedZombies) + " next=" + def.NextLevel);
         var reward = def.Reward!;
         Check("3-10 reward original {seeds:[SEA_SHROOM], money 0, text 'You got a new plant!'}: kind seed, NEW_PLANT title, zen_garden, white fade, unlock SEA_SHROOM",
             reward.EffectiveKind == "seed" && reward.Seeds.SequenceEqual(new[] { "SEA_SHROOM" }) && reward.EffectiveSeedId == "SEA_SHROOM" && reward.Money == 0 &&

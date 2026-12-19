@@ -129,6 +129,8 @@ public sealed partial class LevelRuntime
         {
             case PoolMowerHeight.Land when inPoolRange:
                 SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
+                // LawnMower::UpdatePool 98-105: REANIM_SPLASH + PLANTING_POOL + FOLEY_ZOMBIESPLASH.
+                Audio.PlayCue("foley_zombiesplash");
                 mower.PoolHeight = PoolMowerHeight.DownToPool;
                 break;
             case PoolMowerHeight.DownToPool:
@@ -146,6 +148,8 @@ public sealed partial class LevelRuntime
                     mower.Altitude = -28f;
                     mower.PoolHeight = PoolMowerHeight.UpToLand;
                     SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
+                    // LawnMower::UpdatePool 116-127: exiting the pool plays FOLEY_PLANT_WATER.
+                    Audio.PlayCue("plant_water");
                     SetPoolMowerAnimation(mower, "anim_land", holds: false);
                 }
                 else if (mower.AnimationHolds && mower.AnimTime >= 1f)
@@ -307,7 +311,9 @@ public sealed partial class LevelRuntime
         _rowPicker.RecordMowerTriggered(mower.Row, _waveIndex);
         mower.Phase = MowerPhase.Running;
         mower.RunTicks = 0;
-        Audio.PlayCue("mower");
+        // LawnMower::StartMower 384-406: LAWNMOWER_POOL -> FOLEY_POOL_CLEANER (36, pitch 2);
+        // land rows keep FOLEY_LAWNMOWER (2, pitch 10).
+        Audio.PlayCue(mower.IsPoolCleaner ? "pool_cleaner" : "mower");
         GD.Print($"LEVEL mower triggered row={mower.Row} zombieX={zombieX:F1} " +
                  $"x={mower.X:F1} (LawnMower state 2, anim_normal)");
     }
@@ -318,6 +324,8 @@ public sealed partial class LevelRuntime
         {
             // LawnMower::MowZombie LAWNMOWER_POOL: anim_suck (in pool) / anim_landsuck
             // PLAY_ONCE_AND_HOLD at mAnimRate 35, then Zombie::DieWithLoot (no mower squash).
+            // Source 157-172 plays FOLEY_SHOOP (64, pitchRange -5) before choosing the clip.
+            Audio.PlayCue("shoop");
             var clip = mower.PoolHeight == PoolMowerHeight.InPool ? "anim_suck" : "anim_landsuck";
             SetPoolMowerAnimation(mower, clip, holds: true);
             var killed = combat.KillActorWithLoot(snapshot.Handle);

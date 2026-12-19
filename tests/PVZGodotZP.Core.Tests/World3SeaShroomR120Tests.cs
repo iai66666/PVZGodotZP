@@ -64,7 +64,8 @@ public class World3SeaShroomR120Tests
 
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "BUCKETHEAD_ZOMBIE", "SNORKEL_ZOMBIE", "ZOMBONI", "ZOMBIE_BOBSLED_TEAM", "DOLPHIN_RIDER_ZOMBIE" }, def.AllowedZombies.ToArray());
         Assert.Equal("4-1", def.NextLevel);
-        Assert.Equal("mainmusic", def.Music.Track);
+        Assert.Equal("waterygraves_pool", def.Music.Track);
+        Assert.Equal(0, def.Music.LoopOffsetSeconds);
         Assert.Equal("Level 3-10", def.Ui.Label);
 
         var reward = def.Reward!;

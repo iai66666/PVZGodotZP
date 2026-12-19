@@ -247,8 +247,8 @@ public sealed partial class LevelRuntime
         if (_winMusicStarted)
             return;
         _winMusicStarted = true;
-        // Board::FadeOutLevel: StopAllMusic then FOLEY_WINMUSIC.
-        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        // Board::FadeOutLevel 1856-1868: StopAllMusic (immediate, no fade) then FOLEY_WINMUSIC.
+        if (!ResumeAudioSilent) Audio.StopMusic(0f);
         // PlayCue("win") is the one persistent SOUND_WINMUSIC path. The old extra
         // PlaySfx("winmusic.ogg", -3f) started the same OGG a second time in the SFX pool.
         Audio.PlayCue("win");
@@ -279,7 +279,7 @@ public sealed partial class LevelRuntime
             else if (reward != null)
                 Audio.StopMusic(0f); // AwardScreen ctor: IsPaperNote() => StopAllMusic (no Zen Garden).
             if (reward?.IsPaperAward == true)
-                Audio.PlaySfx("paper.ogg", 0f); // AwardScreen ctor: PlayFoley(FOLEY_PAPER) -> SOUND_PAPER once.
+                Audio.PlayCue("paper"); // AwardScreen ctor: PlayFoley(FOLEY_PAPER 86, pitch 0) shared board RNG.
         }
         LogPhase(Phase, "all waves cleared");
     }
@@ -317,7 +317,7 @@ public sealed partial class LevelRuntime
     /// </summary>
     private void PlayStartZombiesWonMusic()
     {
-        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        if (!ResumeAudioSilent) Audio.StopMusic(0f);
         Audio.PlayCue("lose");
         GD.Print("LEVEL house entry t=0 StartZombiesWon -> StopAllMusic + SOUND_LOSEMUSIC (lose)");
     }
@@ -359,7 +359,7 @@ public sealed partial class LevelRuntime
             return;
         Phase = LevelPhase.Lost;
         LogPhase(Phase, "zombie reached the house");
-        if (!ResumeAudioSilent) Audio.StopMusic(0.5f);
+        if (!ResumeAudioSilent) Audio.StopMusic(0f);
         Audio.PlayCue("lose");
     }
 

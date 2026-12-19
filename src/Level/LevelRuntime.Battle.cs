@@ -391,6 +391,10 @@ public sealed partial class LevelRuntime
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
         // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
         var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
+        // Board::DoPlantingEffects (PvZ-Portable Board.cpp:2055-2096): a pool square plays
+        // FOLEY_PLANT_WATER (52) whether the top plant or a LilyPad base is placed; land and
+        // flying plants keep FOLEY_PLANT (7).  The check is terrain/grid based, never level id.
+        var plantedInPool = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
         var handle = Bridge.Spawn(new ActorSpawnRequest(card.ActorId, plantX, rowY, gridY,
             true, false, string.Empty, Array.Empty<string>()));
         if (handle.Id == 0)
@@ -401,12 +405,12 @@ public sealed partial class LevelRuntime
         card.CooldownTicks = card.RechargeTicks;
         _selectedCard = -1;
         _plantsPlaced++;
-        Audio.PlayCue("plant_placed");
+        Audio.PlayCue(plantedInPool ? "plant_water" : "plant_placed");
         LogResumeAction("plant", a: slot, b: gridX, c: gridY);
         // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
         // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
         // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
-        if (BoardGeometry.IsWaterRow(Plan.Terrain, gridY))
+        if (plantedInPool)
         {
             // Board::DoPlantingEffects pool branch: PARTICLE_PLANTING_POOL at grid+(41,74),
             // LilyPad payload +15 more (GOTY Board.cpp:2055-2096).

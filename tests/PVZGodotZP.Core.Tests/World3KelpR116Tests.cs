@@ -83,7 +83,7 @@ public class World3KelpR116Tests
         Assert.Equal(5, k.GetInt("damageRangeFlags", -1)); // Ground|Submerged
         Assert.Equal("floop", k.GetString("grabCue", ""));
         Assert.Equal("plant_water", k.GetString("splashCue", ""));
-        Assert.Equal("zombiesplash", k.GetString("deathCue", ""));
+        Assert.Equal("zombie_entering_water", k.GetString("deathCue", ""));
         Assert.Equal("anim_grab", k.GetString("grabAnimation", ""));
         Assert.Equal(24f, k.GetFloat("grabRateFps", 0f));
         Assert.Equal(5, k.GetInt("grabFrames", -1));
@@ -345,7 +345,7 @@ public class World3KelpR116Tests
         Assert.Equal(4, Particles(host).Count);
 
         // 30 further ticks: countdown 49..20. At 20 the plant-anchored splash, planting pool particle
-        // and FOLEY_ZOMBIE_ENTERING_WATER fire (zombiesplash).
+        // and FOLEY_ZOMBIE_ENTERING_WATER fire (zombie_entering_water).
         for (var i = 52; i <= 81; i++) Tick(host, plant, z);
         Assert.Equal(20, plant.StateTimer);
         Assert.Equal(-31f, z.Altitude, 4);
@@ -354,7 +354,7 @@ public class World3KelpR116Tests
         Assert.Equal(("pool_splash", plant.X - 23f, plant.Y + 7f, 21), (deathSplash.Text, deathSplash.X, deathSplash.Y, deathSplash.A));
         var deathPlanting = Particles(host)[5];
         Assert.Equal(("planting_pool", plant.X + 31f, plant.Y + 64f, 21), (deathPlanting.Text, deathPlanting.X, deathPlanting.Y, deathPlanting.A));
-        Assert.Equal(1, host.Cues.Count(c => c == "zombiesplash"));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_entering_water"));
         Assert.True(plant.IsAlive && z.IsAlive);
         Assert.Empty(host.LootRequests);
 
@@ -397,7 +397,7 @@ public class World3KelpR116Tests
         for (var i = 52; i <= 81; i++) Tick(host, plant);
         // The countdown-20 plant splash and cue are unconditional.
         Assert.Equal(4, Particles(host).Count);
-        Assert.Equal(1, host.Cues.Count(c => c == "zombiesplash"));
+        Assert.Equal(1, host.Cues.Count(c => c == "zombie_entering_water"));
         for (var i = 82; i <= 101; i++) Tick(host, plant);
         Assert.True(plant.RemoveRequested);
         Assert.Single(host.LootRequests); // never a second loot roll for the already dead target

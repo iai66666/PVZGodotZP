@@ -72,6 +72,19 @@ public sealed partial class LevelRuntime
     /// <summary>r113: effective rolling-nut cull X (4:3 -> 800; wide -> visible world right + NutRadius).</summary>
     public float BowlingDespawnRight => BowlingRules.DespawnRight(BowlingVisibleWorldRight);
 
+    /// <summary>
+    /// r118: real visible stage-world X window for the plant projectile despawn gate, pushed by
+    /// LevelScene.SyncWidescreenStageBounds() (same viewport + StageCamera + BoardShift derivation
+    /// as BowlingVisibleWorldRight). Defaults to the original 4:3 contract [0,800] for headless /
+    /// Core callers that never sync a viewport. Only LevelRuntime.UpdateProjectiles reads it.
+    /// </summary>
+    public float ProjectileVisibleWorldLeft { get; set; }
+    public float ProjectileVisibleWorldRight { get; set; } = ProjectileCollision.WideBoardWidth;
+
+    /// <summary>r118: effective window; 4:3 -> original (0,800); 16:9 @1066 logical -> (-133, 983).</summary>
+    public ProjectileDespawnWindow ProjectileWindow =>
+        ProjectileDespawnWindow.ForVisibleStage(ProjectileVisibleWorldLeft, ProjectileVisibleWorldRight);
+
     private void InitializeModes()
     {
         _cardCatalog = CardCatalog.LoadEmbedded(Data);

@@ -66,7 +66,7 @@ public sealed class SnorkelComponent : IActorComponent
         _enterSplashOffsetX = definition.GetFloat("enterSplashOffsetX", -10f);
         _enterSplashOffsetY = definition.GetFloat("enterSplashOffsetY", 115f);
         _enterSplashZOffset = definition.GetInt("enterSplashZOffset", 1);
-        _enterCue = definition.GetString("enterCue", "zombiesplash");
+        _enterCue = definition.GetString("enterCue", "zombie_entering_water");
         _exitMinX = definition.GetFloat("exitMinX", 25f);
         _exitShiftX = definition.GetFloat("exitShiftX", 15f);
         _backwardsExitX = definition.GetFloat("backwardsExitX", 640f);

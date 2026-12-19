@@ -492,7 +492,8 @@ public partial class R116World3PoolProbe : Node2D
                     $"level={level} hasSquash={unlocks.Contains("SQUASH")} path={_profilePath}");
             }
             catch (Exception ex) { Check("profile persisted SQUASH/Level22", false, ex.Message); }
-            Check("3-2 remains pending (legacy v2) after Award", !LevelSceneRoute.IsImplemented("3-2", GameDataLoader.LoadEmbedded()),
+            // r118: 3-2 was routed in r116 after this probe was written; check the current state.
+            Check("3-2 is implemented/routable after Award (30-level state)", LevelSceneRoute.IsImplemented("3-2", GameDataLoader.LoadEmbedded()),
                 LevelSceneRoute.GetUnsupportedReason(GameDataLoader.LoadEmbedded().GetLevel(22).Definition, GameDataLoader.LoadEmbedded()) ?? "null");
             GD.Print($"R116 POOL FINALSTATE {Describe(rt)}");
         }
