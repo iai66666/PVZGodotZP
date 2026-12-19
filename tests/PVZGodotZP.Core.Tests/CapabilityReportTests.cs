@@ -74,10 +74,10 @@ public class CapabilityReportTests
         }
 
         // Known baseline at r99 (already pinned by LevelRoutingTests): the report must not hide it.
-        // r116: 3-1..3-9 (pool) join the routed set; 3-10..5-9 stay legacy pending, 5-10 metadata-only.
-        Assert.Equal(29, expectedRouted.Length);
+        // r116: the whole pool world 3-1..3-10 joins the routed set; 4-1..5-9 stay legacy pending, 5-10 metadata-only.
+        Assert.Equal(30, expectedRouted.Length);
         Assert.Equal("1-1", expectedRouted[0]);
-        Assert.Equal("3-9", expectedRouted[^1]);
+        Assert.Equal("3-10", expectedRouted[^1]);
         Assert.Contains("3-1", expectedRouted);
         Assert.Contains("3-2", expectedRouted);
         Assert.Contains("3-3", expectedRouted);
@@ -87,7 +87,8 @@ public class CapabilityReportTests
         Assert.Contains("3-7", expectedRouted);
         Assert.Contains("3-8", expectedRouted);
         Assert.Contains("3-9", expectedRouted);
-        Assert.DoesNotContain("3-10", expectedRouted);
+        Assert.Contains("3-10", expectedRouted);
+        Assert.DoesNotContain("4-1", expectedRouted);
         Assert.DoesNotContain("5-10", expectedRouted);
 
         var final = rows.Single(row => row.GetProperty("id").GetString() == "5-10");

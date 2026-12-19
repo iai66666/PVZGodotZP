@@ -96,20 +96,22 @@ public class World3SpikeweedR117Tests
         Assert.Equal("3-8", def.NextLevel);
         Assert.Equal(new[] { "TORCHWOOD" }, def.Reward!.Seeds.ToArray());
         Assert.Equal(0, def.Reward.Money);
-        // r116 3-9: 3-9 is routed; 3-10 is still legacy v2 pending (3-9 is the 29th routed level).
+        // r116 3-10: the whole pool world 3-1..3-10 is routed; 4-1 is still legacy v2 pending.
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(28).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(29).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
+        Assert.True(LevelSceneRoute.IsImplemented(data.GetLevel(30).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
         {
-            var pending = data.GetLevel(30).Definition;
+            var pending = data.GetLevel(31).Definition;
             Assert.Equal(2, pending.SchemaVersion);
             Assert.False(LevelSceneRoute.IsImplemented(pending, data), pending.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(pending, data));
         }
         Assert.True(LevelSceneRoute.IsImplemented(def, data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.Equal(29, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(30, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
         var issues = DataCrossValidator.Validate(data, Catalog, AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(data));
         Assert.True(issues.Count == 0, string.Join("\n", issues.Select(i => i.ToString())));
     }

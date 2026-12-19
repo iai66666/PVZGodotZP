@@ -159,7 +159,7 @@ public class PlantMechanismsR24Tests
         // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
         // contract and the generic blink countdown block; clips may be empty (countdown parity).
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(24, bodyReanimPlants.Count); // r116 3-8: + P_24 TALL_NUT award-only reanim metadata (still dataOnly)
+        Assert.Equal(25, bodyReanimPlants.Count); // r116 3-10: + P_25 SEA_SHROOM award-only reanim metadata (still dataOnly)
         foreach (var plant in bodyReanimPlants)
         {
             Assert.NotNull(plant.BodyRate);
@@ -194,8 +194,19 @@ public class PlantMechanismsR24Tests
         // its behaviour/components are still dataOnly and remain 3-2 scope.
         Assert.NotNull(Plant(catalog, "P_18").BodyRate);
         Assert.NotNull(Plant(catalog, "P_18").Blink);
-        // Non-reanim plants have no PlantInitialize body-reanim rate or countdown.
-        Assert.Null(Plant(catalog, "P_25").BodyRate);
+        // r116 3-10: P_25 SEA_SHROOM gains Award-card reanim presentation data (BodyRate/Blink);
+        // its behaviour/components stay dataOnly and remain 4-x scope. P_26 PLANTERN is still a
+        // non-reanim plant with no PlantInitialize body-reanim rate or countdown.
+        Assert.Equal(ActorImplementationStatus.DataOnly, Plant(catalog, "P_25").Status);
+        Assert.NotNull(Plant(catalog, "P_25").BodyRate);
+        var seaBlink = Plant(catalog, "P_25").Blink!;
+        Assert.Equal("SeaShroom", Plant(catalog, "P_25").Reanim!.Body);
+        Assert.Equal("anim_idle", Plant(catalog, "P_25").Reanim!.BodyIdle);
+        Assert.Equal("anim_face", seaBlink.AttachTrack);
+        Assert.Equal(0, seaBlink.ClipRoll);
+        var seaClip = Assert.Single(seaBlink.Clips);
+        Assert.Equal("anim_blink", seaClip.Animation);
+        Assert.Equal(4, seaClip.Frames);
         // r116 3-9: P_24 TALL_NUT is implemented: nut-family blink contract with its real
         // anim_blink_twice/thrice clips (7/3 weight, 7/11 frames) on anim_idle; P_26 PLANTERN
         // remains a non-reanim plant with no BodyRate.

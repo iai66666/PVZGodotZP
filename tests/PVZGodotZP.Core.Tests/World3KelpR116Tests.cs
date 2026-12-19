@@ -191,9 +191,10 @@ public class World3KelpR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(30).Definition, data));
-        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(30).Definition, data));
-        Assert.Equal(29, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
+        Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(31).Definition, data));
+        Assert.Equal(30, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     // ------------------------------------------------------------------ target rules

@@ -105,12 +105,14 @@ public class World3VehiclesR116Tests
         Assert.Equal(0, budgets[19].SpendBudget);
         Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        // r116 3-9: 3-9 is routed now; 3-10 remains pending.
+        // r116 3-10: the whole pool world is routed; 4-1 remains legacy pending.
         Assert.True(LevelSceneRoute.IsImplemented("3-7", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-10", data));
-        Assert.Equal(29, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented("3-10", data));
+        Assert.False(LevelSceneRoute.IsImplemented("4-1", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(31).Definition, data));
+        Assert.Equal(30, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
     }
 
     [Fact]

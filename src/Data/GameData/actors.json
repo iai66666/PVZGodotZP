@@ -2803,7 +2803,25 @@
       "projectile": "PUFF",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "SeaShroom",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [
+          "anim_waterline"
+        ],
+        "visibleTracks": [],
+        "evidence": "r116 3-10 P_25 SEA_SHROOM award-card presentation metadata only (status stays dataOnly; no runtime behaviour). almanac.json SEA_SHROOM: reanim=SeaShroom cacheAnim=anim_idle cacheHiddenTracks=[anim_waterline]; startup_slice reanim/json/SeaShroom.json + 9 PNGs already installed (anim_idle frames 4..28, anim_face 4..92, anim_blink 0..3, anim_shooting, anim_sleep, anim_waterline). Gives the 3-10 Award screen a real SeaShroom anim_idle pose/card art; no shooter/water component is added."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
@@ -2812,7 +2830,29 @@
         }
       ],
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "r116 3-10 P_25 SEA_SHROOM: dataOnly (no behaviour added; 3-x pool has no SEA_SHROOM; reward 3-10). Presentation-only reanim/bodyRate/blink metadata added for the Award card & card art; health 300/damage 20/attackInterval 150/PUFF and plantSleep data unchanged. Original evidence: plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO",
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:837-844 / GOTY Plant.cpp:162-168): every in-play plant with a body reanim draws RandRangeFloat(10,15) for the body mAnimRate first."
+      },
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 4
+          }
+        ],
+        "evidence": "r116 3-10 P_25 SEA_SHROOM award-card presentation metadata only: PvZ-Portable Plant.cpp DoBlink 3015-3050 default branch (mBlinkCountdown=400+Rand(400), no nut-family override), AttachBlinkAnim 2891-3013 default aTrackToPlay=anim_blink, attached to the body anim_face when present (else anim_idle), 15 fps REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD, AssignRenderGroupToPrefix(anim_eye, HIDDEN). SeaShroom.json: anim_blink frames 0..3 = 4 frames; anim_face 4..92 exists. Data is declared for the generic blink contract while the plant stays dataOnly (not in any 3-x pool; 4-x behaviour TODO).",
+        "hideTrackPrefix": "anim_eye"
+      }
     },
     {
       "actorId": "P_26",

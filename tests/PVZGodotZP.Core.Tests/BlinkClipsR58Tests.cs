@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_21", "P_22", "P_23", "P_24"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25"
         }, visible);
         // Original reanims without an anim_blink layer have no overlay (and P_19 Three-peater is
         // the dataOnly three-head branch whose head sub-reanims are not modelled yet).
@@ -71,6 +71,9 @@ public class BlinkClipsR58Tests
             ("P_21", "anim_blink", 5, "body", "anim_idle"),
             ("P_22", "anim_blink", 3, "body", "anim_face"),
             ("P_23", "anim_blink", 4, "body", "anim_face"),
+            // r116 3-10: P_25 SEA_SHROOM award-card metadata only (still dataOnly): default anim_blink
+            // branch, SeaShroom.json anim_blink frames 0..3 = 4 frames, attached to body anim_face.
+            ("P_25", "anim_blink", 4, "body", "anim_face"),
         };
         foreach (var e in expected)
         {
@@ -174,7 +177,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(15, checkedCount); // all plain ClipRoll=0 single-clip species (incl. r116 P_20 TangleKelp + P_21 Jalapeno award data; P_04 nut + P_05 mine are separate)
+        Assert.Equal(16, checkedCount); // all plain ClipRoll=0 single-clip species (incl. r116 P_20 TangleKelp + P_21 Jalapeno + P_25 SeaShroom award data; P_04 nut + P_05 mine are separate)
     }
 
     [Fact]
