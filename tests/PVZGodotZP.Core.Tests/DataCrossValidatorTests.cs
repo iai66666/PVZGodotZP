@@ -103,7 +103,7 @@ public class DataCrossValidatorTests
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
         var dataOnlyZombies = baseline.Actors.Zombies.Where(a => a.Status == ActorImplementationStatus.DataOnly)
             .Select(a => a.LegacyId).ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(24, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
+        Assert.Equal(25, baseline.Data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, baseline.Data)));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
             level.Definition.SeedBank.Chooser is { } chooser && chooser.Pool.Any(dataOnlyPlants.Contains));
         Assert.Contains(baseline.Data.Levels, level => !LevelSceneRoute.IsImplemented(level.Definition, baseline.Data) &&
@@ -442,7 +442,7 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r116 3-4: P_20 TANGLE_KELP is implemented now; P_21 JALAPENO is the next dataOnly plant (seedIndex 20)
+        // r116 3-5: P_21 JALAPENO is still dataOnly (award-card metadata only; rewarded by 3-5 but not in its chooser); seedIndex 20
         level.Definition.SeedBank.Seeds.Add("JALAPENO");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);

@@ -2320,7 +2320,33 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Jalapeno",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "r116 3-5 award card metadata for P_21 JALAPENO (still dataOnly; behaviour 3-6). Jalapeno.json in startup_slice: anim_idle 5..11 = 7 frames (the cached/award pose), anim_blink 0..4 = 5 frames, anim_explode 12..24 = 13 frames; image tracks Jalapeno_stem/body/mouth/eye1/eye2/cheek/eyebrow1/eyebrow2 (ReanimPlayer draws every idle layer). Body scale 1, offset 0."
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "evidence": "r116 3-5: Plant::DrawShadow 3810-3936 generic template for SEED_JALAPENO (not in the no-shadow early-return list, no JALAPENO special case): raw (-3,51), scale 1, night plantshadow2.png. Declared with the award-card metadata; consumed only when 3-6 activates the plant."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
@@ -2328,8 +2354,29 @@
           "type": "health"
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "r116 3-5 P_21 JALAPENO award metadata only: generic PlantInitialize RandRangeFloat(10,15) body rate (Plant.cpp:162-168). The SEED_JALAPENO case only switches the in-play body to anim_explode and sets mDoSpecialCountdown=100 (3-6 behaviour, not declared here). No override."
+      },
+      "blink": {
+        "rateFps": 15,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_idle",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "evidence": "r116 3-5 P_21 JALAPENO award metadata: generic PlantInitialize mBlinkCountdown=400+Rand(400). Jalapeno.json has anim_blink 0..4 = 5 frames and no anim_face, so the original AttachBlinkAnim default branch (anim_blink; attach falls back to anim_idle) is declared; ClipRoll stays 0 (the default branch consumes no clip-selection draw). The blink tick wiring is 3-6."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "r116 3-5: Award-card presentation only — P_21 JALAPENO stays dataOnly (behaviour/residual 3-6). reanim=Jalapeno anim_idle (7 frames) + bodyRate/blink/shadow give the Award screen its real full-layer plant pose (LevelPlantPoseView; default SeedPacket layout: SeedPacket::DrawSeedPacket has no JALAPENO case -> aScale .5, offsets (5,8)+1, so no actorCardArt override is needed). Only the health component exists: no fuse/jalapeno burn or explode behaviour is added."
     },
     {
       "actorId": "P_22",

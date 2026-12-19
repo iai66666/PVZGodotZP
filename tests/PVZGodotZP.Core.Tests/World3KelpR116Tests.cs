@@ -183,11 +183,12 @@ public class World3KelpR116Tests
         Assert.Equal(5, plan.Waves.Points.Budgets[29].MissingZombieTypeIndices.Count);
         Assert.True(LevelSceneRoute.IsImplemented("3-4", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-5", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(25).Definition, data));
-        for (var index = 25; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-5", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-6", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(26).Definition, data));
+        for (var index = 26; index <= 30; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
-        Assert.Equal(24, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(25, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     // ------------------------------------------------------------------ target rules

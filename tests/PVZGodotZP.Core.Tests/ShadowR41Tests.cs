@@ -70,7 +70,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(16, shadowed.Count);
+        Assert.Equal(17, shadowed.Count);
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
