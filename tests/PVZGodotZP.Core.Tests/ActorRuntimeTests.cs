@@ -107,12 +107,26 @@ public class ActorRuntimeTests
         Assert.NotEmpty(shooters);
         foreach (var shooter in shooters)
         {
-            Assert.NotNull(shooter.Muzzle);
-            Assert.False(string.IsNullOrWhiteSpace(shooter.Muzzle!.Track));
-            Assert.Contains(shooter.Muzzle.Follow, new[] { "head", "body" });
+            var fixedOrigin = shooter.Shoot is { OriginX: not null, OriginY: not null };
+            if (shooter.Muzzle is null)
+            {
+                // r116 3-3 Threepeater: Plant::Fire's fixed (mX+45,mY+10) origin, never a muzzle track.
+                Assert.True(fixedOrigin, shooter.Id + " shooter without muzzle must declare a fixed shoot origin");
+            }
+            else
+            {
+                Assert.False(string.IsNullOrWhiteSpace(shooter.Muzzle.Track));
+                Assert.Contains(shooter.Muzzle.Follow, new[] { "head", "body" });
+            }
             Assert.True(catalog.TryGetProjectile(shooter.Projectile, out _));
             Assert.NotNull(shooter.Shoot);
         }
+        var threepeater = catalog.Get("P_19");
+        Assert.Null(threepeater.Muzzle);
+        Assert.Equal("multiHead", threepeater.Shoot!.Layer);
+        Assert.Equal(45f, threepeater.Shoot.OriginX);
+        Assert.Equal(10f, threepeater.Shoot.OriginY);
+        Assert.Equal(3, threepeater.Reanim!.AttachmentLayers.Count);
     }
 
     [Fact]

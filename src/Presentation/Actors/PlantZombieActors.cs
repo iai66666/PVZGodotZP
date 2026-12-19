@@ -1388,7 +1388,16 @@ public sealed partial class ZombieActor : Actor
         // body at world rowTop+80 (mClipHeight=-7; +7 more while eating -> rowTop+73). Only applies
         // on TerrainKind.Pool via host.Layout.IsWaterRow; the legacy 20 levels return false.
         float? bodyClip = State.IsAlive && State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null;
-        if (bodyClip is null && State.IsAlive && !State.IsPreview && Host.IsWaterRow(State.Row) && State.X < 680f)
+        // r116 3-3 Zombie::GetDrawPos 6095-6113 (SNORKEL): l'Snorkel mBodyY=-mAltitude, mClipHeight
+        // = CLIP_HEIGHT_OFF; INTO_POOL switches to -10 once animTime>=0.8; in pool
+        // clipHeight = -altitude -5 +20 -20*scale (local bottom = 121 - clipHeight, same
+        // waterline constant as the 3-1 normal-zombie in-pool formula). Land walking and the
+        // post-exit walk (mInPool false) are un-clipped: the generic water-row clip is skipped.
+        if (State.Definition.HasComponent("snorkel"))
+        {
+            bodyClip = SnorkelWaterlineClip();
+        }
+        else if (bodyClip is null && State.IsAlive && !State.IsPreview && Host.IsWaterRow(State.Row) && State.X < 680f)
         {
             var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
             var clipHeight = -7f + 10f - 10f * zombieScale;
@@ -1507,6 +1516,16 @@ public sealed partial class ZombieActor : Actor
             {
                 Sprite.PlayDeath();
             }
+            return;
+        }
+
+        // r116 3-3 SNORKEL pool clips: IntoPool anim_jumpinpool@16 one-shot, WalkingInPool
+        // anim_swim loop (full last frame notion, 7 frames @12), UpToEat anim_uptoeat@24 once,
+        // EatingInPool anim_eat loop @20, DownFromEat anim_uptoeat backwards at -24. The
+        // SnorkelComponent cursor is the ONLY clock (100 Hz ticks); render FPS only samples.
+        if (State.Definition.HasComponent("snorkel") && State.SnorkelPhase != SnorkelPhase.Walking)
+        {
+            ApplySnorkelPoolVisual(State.Definition.FindComponent("snorkel")!);
             return;
         }
 
@@ -1655,6 +1674,66 @@ public sealed partial class ZombieActor : Actor
                     Sprite.PlayWalk();
                 break;
         }
+    }
+
+    /// <summary>r116 3-3 Zombie::GetDrawPos SNORKEL clip rect (see ApplyVisualState).</summary>
+    private float? SnorkelWaterlineClip()
+    {
+        if (!State.IsAlive)
+            return null;
+        var scale = State.Definition.Reanim?.ScaleY ?? 1f;
+        if (State.SnorkelPhase == SnorkelPhase.IntoPool)
+            return State.SnorkelAnimTime >= 0.8f ? 131f : null; // mClipHeight=-10 → 121-(-10)
+        if (State.InPool)
+        {
+            var clipHeight = -State.Altitude - 5f + 20f - 20f * scale;
+            return 121f - clipHeight;
+        }
+        return null;
+    }
+
+    /// <summary>r116 3-3 SNORKEL state → body clip (names/rates from the snorkel component).</summary>
+    private void ApplySnorkelPoolVisual(ComponentDefinition snorkel)
+    {
+        if (Sprite is null)
+            return;
+        string clip;
+        float fps;
+        bool loop;
+        switch (State.SnorkelPhase)
+        {
+            case SnorkelPhase.IntoPool:
+                clip = snorkel.GetString("jumpInPoolAnimation", "anim_jumpinpool");
+                fps = snorkel.GetFloat("jumpInPoolRateFps", 16f);
+                loop = false;
+                break;
+            case SnorkelPhase.WalkingInPool:
+                clip = snorkel.GetString("swimAnimation", "anim_swim");
+                fps = snorkel.GetFloat("swimRateFps", 12f);
+                loop = true;
+                break;
+            case SnorkelPhase.UpToEat:
+                clip = snorkel.GetString("upToEatAnimation", "anim_uptoeat");
+                fps = snorkel.GetFloat("upToEatRateFps", 24f);
+                loop = false;
+                break;
+            case SnorkelPhase.EatingInPool:
+                clip = snorkel.GetString("eatAnimation", "anim_eat");
+                fps = snorkel.GetFloat("eatRateFps", 20f);
+                loop = true;
+                break;
+            case SnorkelPhase.DownFromEat:
+                clip = snorkel.GetString("upToEatAnimation", "anim_uptoeat");
+                fps = -snorkel.GetFloat("upToEatRateFps", 24f);
+                loop = false;
+                break;
+            default:
+                return;
+        }
+        // ApplyAnimRate halves the rate while chilled (UpdateAnimSpeed 6645): the stored
+        // SnorkelAnimTime already advances at the chilled rate inside the component, so the
+        // visual seek is time-driven and needs no extra rate change here.
+        Sprite.SeekSnorkelBodyFrame(clip, State.SnorkelAnimTime, fps, loop);
     }
 
     private void ApplyIdleVariant()

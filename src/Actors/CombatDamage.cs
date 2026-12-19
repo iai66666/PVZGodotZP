@@ -83,8 +83,13 @@ public static class CombatEligibility
         var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
         if (onlyMindControlled ? !mindControlled : mindControlled)
             return false;
-        if (phase == ActorPhase.Vaulting)
+        if (phase is ActorPhase.Vaulting or ActorPhase.EnteringPool)
             return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
+        // r116 3-3 Zombie::EffectedByDamage 8163-8180: a submerged Snorkel is reached only by
+        // sources carrying DAMAGES_SUBMERGED; GROUND-only (peas, fume 9, chomper 9), squash 13
+        // and potato-mine 77 include the bit, ordinary shooters 1 do not.
+        if (phase == ActorPhase.Submerged)
+            return rangeFlags.HasFlag(DamageRangeFlags.Submerged);
         return true;
     }
 }

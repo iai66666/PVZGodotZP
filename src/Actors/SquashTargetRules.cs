@@ -49,7 +49,7 @@ public static class SquashTargetRules
             speed *= zombie.ChillSpeedFactor;
         if (zombie.MindControlled)
             speed = -speed;
-        if (zombie.Phase == ActorPhase.Attacking || zombie.IceTrapTicks > 0 || zombie.WalkBlocked)
+        if (zombie.IsEating || zombie.IceTrapTicks > 0 || zombie.WalkBlocked)
             speed = 0f;
         var body = ZombieBodySpan.From(zombie);
         var currentCenter = ZombieIntegerX(zombie) + (int)MathF.Truncate(body.Left) +
@@ -80,6 +80,12 @@ public static class SquashTargetRules
                 continue;
             if (zombie.Row != plant.Row || zombie.HeadDropped)
                 continue;
+            // r116 3-3 Plant.cpp:1447 explicit SNORKEL_INTO_POOL exclusion (off-ground dive is
+            // not a squash target). Once submerged (WALKING_IN_POOL) the source uses
+            // EffectedByDamage(13) whose SUBMERGED bit DOES include the Snorkel; the damage
+            // pass below repeats that same test (Plant.cpp:1414).
+            if (zombie.Phase == ActorPhase.EnteringPool)
+                continue;
             if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags))
                 continue;
             var zombieLeft = ZombieRectLeft(zombie);
@@ -92,7 +98,7 @@ public static class SquashTargetRules
                 continue;
             var overlap = Math.Min(attackRight, zombieRight) - Math.Max(attackLeft, zombieLeft);
             var range = -overlap;
-            var maxRange = zombie.Phase == ActorPhase.Attacking ? eatingRange : nonEatingRange;
+            var maxRange = zombie.IsEating ? eatingRange : nonEatingRange;
             if (range > maxRange)
                 continue;
             // Source facing gate: walking backwards (mind-controlled, already excluded by

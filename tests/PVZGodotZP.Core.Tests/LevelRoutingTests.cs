@@ -14,9 +14,9 @@ public class LevelRoutingTests
     {
         var data = Data;
 
-        // r116: playable range 1-1..2-10 + 3-1 + 3-2 (ordinals 1..22). Each v3 level must explicitly
+        // r116: playable range 1-1..2-10 + 3-1 + 3-2 + 3-3 (ordinals 1..23). Each v3 level must explicitly
         // declare the generic capabilities.levelScene=true; schemaVersion alone is not enough.
-        for (var index = 1; index <= 22; index++)
+        for (var index = 1; index <= 23; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(3, level.Definition.SchemaVersion);
@@ -36,9 +36,9 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(22, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(23, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
 
-        // r116: 3-1 and 3-2 (pool) are the newly routed levels. 3-3..5-9 are still legacy v2 data
+        // r116: 3-1, 3-2 and 3-3 (pool) are the routed levels. 3-4..5-9 are still legacy v2 data
         // and remain pending for the schema-version reason.
         var pool = data.GetLevel(21);
         Assert.Equal("3-1", pool.Id);
@@ -50,7 +50,13 @@ public class LevelRoutingTests
         Assert.True(squash.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-2", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(squash.Definition, data));
-        for (var index = 23; index <= 49; index++)
+        var three = data.GetLevel(23);
+        Assert.Equal("3-3", three.Id);
+        Assert.Equal(3, three.Definition.SchemaVersion);
+        Assert.True(three.Definition.Capabilities?.LevelScene == true);
+        Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(three.Definition, data));
+        for (var index = 24; index <= 49; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -60,7 +66,7 @@ public class LevelRoutingTests
             Assert.NotNull(reason);
             Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
         }
-        Assert.False(LevelSceneRoute.IsImplemented("3-3", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-4", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime

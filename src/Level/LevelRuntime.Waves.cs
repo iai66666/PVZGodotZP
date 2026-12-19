@@ -195,7 +195,16 @@ public sealed partial class LevelRuntime
             // uniform draw. Each pick immediately advances last/second so the NEXT zombie of the
             // same wave already sees updated counters; recently mowered rows use 0.01/0.5/1.0.
             // One RandFloat draw per pick, the same 31-bit draw count as the replaced row pick.
-            var row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
+            // r116 3-3 Board::RowCanHaveZombieType + IsZombieTypePoolOnly (Board.cpp:2514-2554):
+            // pool-only zombie types (the data flag poolOnly, SNORKEL Z_12) can only spawn on
+            // water rows; every other zombie uses the unfiltered Pick as before. Both paths
+            // draw the same single RandFloat and update the shared smooth counters.
+            var poolOnly = Bridge.TryGetActorDefinition(actorId, out var zombieDefinition) &&
+                           zombieDefinition.PoolOnly;
+            var row = poolOnly
+                ? _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
+                    r => BoardGeometry.IsWaterRow(Plan.Terrain, r))
+                : _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);
             var ordinal = spawned.Count;
             var stage = stagedBridge != null && ordinal > 0;

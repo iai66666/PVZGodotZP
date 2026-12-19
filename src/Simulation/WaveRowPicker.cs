@@ -1,3 +1,4 @@
+using System;
 using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Simulation;
@@ -164,7 +165,27 @@ public sealed class WaveRowPicker
     /// Returns a board row index. If no row is eligible (malformed data), still consumes one
     /// draw and returns the legacy fallback row 0 instead of crashing.
     /// </summary>
-    public int Pick(Mt19937 rng, int currentWave, int totalWaves, bool continuousChallenge = false)
+    public int Pick(Mt19937 rng, int currentWave, int totalWaves, bool continuousChallenge = false) =>
+        PickCore(rng, currentWave, totalWaves, null, continuousChallenge);
+
+    /// <summary>
+    /// r116 3-3 Board::PickRowForNewZombie(theZombieType) → RowCanHaveZombieType row filter.
+    /// A type-restricted pick (SNORKEL = Board::IsZombieTypePoolOnly) zeroes the raw weight of
+    /// every row that fails the filter: it draws the same single RandFloat as Pick and shares
+    /// the same last/second smooth counters, so the row selection stays faithful to the
+    /// source (PoolOnly zombies only on water rows, every other zombie unchanged).
+    /// </summary>
+    public int PickWithRowFilter(Mt19937 rng, int currentWave, int totalWaves,
+        Func<int, bool> rowAllowed, bool continuousChallenge = false)
+    {
+        ArgumentNullException.ThrowIfNull(rowAllowed);
+        var allowed = new bool[MaxRows];
+        for (var row = 0; row < _boardRows; row++)
+            allowed[row] = _eligible[row] && rowAllowed(row);
+        return PickCore(rng, currentWave, totalWaves, allowed, continuousChallenge);
+    }
+
+    private int PickCore(Mt19937 rng, int currentWave, int totalWaves, bool[]? allowed, bool continuousChallenge)
     {
         ArgumentNullException.ThrowIfNull(rng);
         var bypassMowerProtection = continuousChallenge && currentWave == totalWaves - 1;
@@ -174,7 +195,8 @@ public sealed class WaveRowPicker
         var totalRawWeight = 0f;
         for (var row = 0; row < _boardRows; row++)
         {
-            var weight = _eligible[row]
+            var rowEligible = allowed is null ? _eligible[row] : allowed[row];
+            var weight = rowEligible
                 ? RawWeightForWave(currentWave, _mowerWave[row], bypassMowerProtection)
                 : 0f;
             _rawWeights[row] = weight;

@@ -407,7 +407,7 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && !RemoveRequested && !GraveRising && Phase != ActorPhase.Vaulting &&
+        IsZombie && !RemoveRequested && !GraveRising && Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool) &&
         (IsAlive || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
@@ -788,6 +788,19 @@ public sealed partial class ActorInstance
                 RemoveRequested = true;
                 ImmediateBodyRemoval = true;
             }
+            // r116 3-3 Zombie::PlayDeathAnim 8923-8927: a Snorkel killed on land
+            // (PHASE_SNORKEL_WALKING) or while diving (PHASE_SNORKEL_INTO_POOL) DieNoLoot()s
+            // at once — no death clip, no limb/armor particles, not a corpse.
+            if (Definition.HasComponent("snorkel") &&
+                SnorkelPhase is SnorkelPhase.Walking or SnorkelPhase.IntoPool)
+            {
+                ArmDropPending = false;
+                HeadDropPending = false;
+                _eatingWhenKilled = false;
+                Phase = ActorPhase.Dead;
+                RemoveRequested = true;
+                ImmediateBodyRemoval = true;
+            }
             return true;
         }
 
@@ -959,7 +972,9 @@ public sealed partial class ActorInstance
 
         var stoppedEating = _eatingWhenKilled;
         _eatingWhenKilled = false;
-        if (stoppedEating)
+        // r116 3-3 Zombie::StopEating 6811: Snorkel never calls StartWalkAnim (no speed / clip
+        // reroll) — its pool eating phases are owned by SnorkelComponent.
+        if (stoppedEating && !(Definition.HasComponent("snorkel") && ComponentOwnsWalk))
         {
             // StopEating -> StartWalkAnim(20) rerolls speed and walk clip even though this
             // death immediately replaces the clip. Keep the original RNG draw order for

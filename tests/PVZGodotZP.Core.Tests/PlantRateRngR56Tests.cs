@@ -48,7 +48,9 @@ public class PlantRateRngR56Tests
     {
         var catalog = Catalog;
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(21, bodyReanimPlants.Count);
+        // r116 3-3: P_20 TANGLE_KELP gains award-only reanim metadata (+bodyRate/blink data) while
+        // staying dataOnly -> the "reanim data complete" set grows 21 -> 22 plants.
+        Assert.Equal(22, bodyReanimPlants.Count);
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;

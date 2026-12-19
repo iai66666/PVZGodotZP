@@ -49,6 +49,7 @@ public sealed class ActorCatalog
         "rowAreaAttack",
         "threatHide",
         "squash",
+        "snorkel",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -510,8 +511,14 @@ public sealed class ActorCatalog
 
         if (actor.HasComponent("shooter"))
         {
+            // r116 3-3 Threepeater: Plant::Fire uses a fixed (mX+45,mY+10) origin for every
+            // head and never calls GetPeaHeadOffset, so Shoot.originX/originY replace muzzle.
+            var hasFixedOrigin = actor.Shoot is { OriginX: not null, OriginY: not null };
             if (actor.Muzzle is null)
-                errors.Add($"{actor.Id} shooter is missing muzzle config.");
+            {
+                if (!hasFixedOrigin)
+                    errors.Add($"{actor.Id} shooter is missing muzzle config.");
+            }
             else
             {
                 if (string.IsNullOrWhiteSpace(actor.Muzzle.Track))
@@ -619,6 +626,30 @@ public sealed class ActorCatalog
                         component.GetFloat("raiseRateMaxFps", 12f) < component.GetFloat("raiseRateMinFps", 7f) ||
                         component.GetInt("launchRate", 150) <= 0)
                         errors.Add($"{actor.Id} threatHide animation frames/rates/launchRate are invalid.");
+                    break;
+                case "snorkel":
+                    if (actor.Kind != ActorKind.Zombie)
+                        errors.Add($"{actor.Id} snorkel is zombie-only.");
+                    if (actor.Reanim is null || actor.Walk is null || !seen.Contains("walker"))
+                        errors.Add($"{actor.Id} snorkel requires a body reanim, walk data and the walker component.");
+                    if (component.GetFloat("splashTime", 0.83f) <= 0f || component.GetFloat("splashTime", 0.83f) >= 1f)
+                        errors.Add($"{actor.Id} snorkel.splashTime must be within (0,1).");
+                    if (component.GetFloat("swimSpeed", 0.3f) <= 0f || component.GetFloat("enterPoolSpeed", 0.2f) < 0f ||
+                        component.GetFloat("intoPoolAltitude", 10f) < 0f || component.GetFloat("exitAltitude", -90f) >= 0f ||
+                        component.GetFloat("outOfPoolAltitudeStep", 2f) <= 0f)
+                        errors.Add($"{actor.Id} snorkel movement/altitude parameters are invalid.");
+                    if (component.GetInt("jumpInPoolFrames", 19) <= 0 || component.GetInt("swimFrames", 7) <= 0 ||
+                        component.GetInt("upToEatFrames", 12) <= 0 || component.GetInt("eatFrames", 25) <= 0 ||
+                        component.GetFloat("jumpInPoolRateFps", 16f) <= 0f || component.GetFloat("swimRateFps", 12f) <= 0f ||
+                        component.GetFloat("upToEatRateFps", 24f) <= 0f || component.GetFloat("eatRateFps", 20f) <= 0f)
+                        errors.Add($"{actor.Id} snorkel animation frame/rate parameters are invalid.");
+                    foreach (var key in new[] { "jumpInPoolAnimation", "swimAnimation", "upToEatAnimation", "eatAnimation" })
+                        if (string.IsNullOrWhiteSpace(component.GetString(key, "")))
+                            errors.Add($"{actor.Id} snorkel.{key} must not be empty.");
+                    foreach (var key in new[] { "splashParticle", "exitSplashParticle" })
+                        if (component.GetString(key, "") is { Length: > 0 } snorkelParticle &&
+                            !ParticleCatalog.TryGet(snorkelParticle, out _))
+                            errors.Add($"{actor.Id} snorkel references unknown particle '{snorkelParticle}'.");
                     break;
                 case "squash":
                     if (actor.Kind != ActorKind.Plant)
@@ -736,10 +767,12 @@ public sealed class ActorCatalog
 
         if (actor.HasComponent("shooter") && !seen.Contains("health"))
             errors.Add($"{actor.Id} shooter must also declare health.");
+        // r116 3-3: the source mZombieAttackRect may start left of mX (Snorkel -5, 0, 55, 115
+        // Zombie.cpp:492); the body rect left stays non-negative.
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } melee &&
             (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.AttackWidth <= 0f ||
-             melee.BodyLeft < 0f || melee.AttackLeft < 0f))
-            errors.Add($"{actor.Id} melee rect dimensions must be positive and lefts >= 0.");
+             melee.BodyLeft < 0f || melee.AttackLeft < -20f))
+            errors.Add($"{actor.Id} melee rect dimensions must be positive and bodyLeft >= 0 / attackLeft >= -20.");
         if (actor.Kind == ActorKind.Zombie && actor.Melee is { } squashMelee &&
             (!float.IsFinite(squashMelee.SquashOverlapThreshold) || !float.IsFinite(squashMelee.SquashTargetShift)))
             errors.Add($"{actor.Id} melee squashOverlapThreshold/squashTargetShift must be finite.");
@@ -822,8 +855,22 @@ public sealed class ActorCatalog
     {
         if (actor.Shoot is { } shoot)
         {
-            if (shoot.Layer is not ("head" or "body"))
-                errors.Add($"{actor.Id} shoot.layer must be 'head' or 'body'.");
+            if (shoot.Layer is not ("head" or "body" or "multiHead"))
+                errors.Add($"{actor.Id} shoot.layer must be 'head', 'body' or 'multiHead'.");
+            if (shoot.Layer == "multiHead")
+            {
+                // r116 3-3 Threepeater: all three head clips live in reanim.attachmentLayers
+                // (anim_head_idleN / anim_shootingN attached to anim_headN).
+                if (actor.Reanim is null || actor.Reanim.AttachmentLayers.Count == 0)
+                    errors.Add($"{actor.Id} shoot.layer multiHead requires reanim.attachmentLayers.");
+                else
+                    foreach (var layer in actor.Reanim.AttachmentLayers)
+                    {
+                        if (string.IsNullOrWhiteSpace(layer.AttachTrack) || string.IsNullOrWhiteSpace(layer.IdleAnimation) ||
+                            string.IsNullOrWhiteSpace(layer.ShootAnimation))
+                            errors.Add($"{actor.Id} reanim.attachmentLayers entries need attachTrack/idleAnimation/shootAnimation.");
+                    }
+            }
             if (shoot.Rate <= 0f)
                 errors.Add($"{actor.Id} shoot.rate must be > 0.");
             if (shoot.Counter <= 1)

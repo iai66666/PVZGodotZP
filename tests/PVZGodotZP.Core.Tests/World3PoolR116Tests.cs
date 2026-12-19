@@ -168,14 +168,16 @@ public class World3PoolR116Tests
     }
 
     [Fact]
-    public void Only31And32_AreNewlyRouted_33Through310_StayPending()
+    public void Only31Through33_AreNewlyRouted_34Through310_StayPending()
     {
         var data = Data;
         Assert.True(LevelSceneRoute.IsImplemented("3-1", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(21).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-2", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(22).Definition, data));
-        for (var index = 23; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(23).Definition, data));
+        for (var index = 24; index <= 30; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -183,6 +185,6 @@ public class World3PoolR116Tests
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
-        Assert.Equal(22, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(23, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

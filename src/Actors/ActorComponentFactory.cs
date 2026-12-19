@@ -29,6 +29,7 @@ public static class ActorComponentFactory
             "rowareaattack" => new RowAreaAttackComponent(definition, actor),
             "threathide" => new ThreatHideComponent(definition, actor),
             "squash" => new SquashComponent(definition),
+            "snorkel" => new SnorkelComponent(definition),
             "graveconsume" => new GraveConsumeComponent(definition),
             "charmonbite" => new CharmOnBiteComponent(definition),
             "iceblast" => new IceBlastComponent(definition),

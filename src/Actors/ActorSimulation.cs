@@ -254,7 +254,10 @@ public static class ActorSimulation
             ReleaseShot(actor, host, actor.MuzzleLocalX, actor.MuzzleLocalY);
         }
 
-        if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying)
+        // r116 3-3: a component may already have killed its own actor in this tick through
+        // DieWithLoot (Snorkel head-drop while WALKING_IN_POOL, Zombie.cpp:3932-3935):
+        // that path already set RemoveRequested and reported Died; never re-enter death.
+        if (actor.Health <= 0 && actor.Phase != ActorPhase.Dying && !actor.RemoveRequested)
         {
             actor.MarkDying();
             actor.BeginDeath(host);

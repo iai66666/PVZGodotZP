@@ -108,6 +108,11 @@ public sealed class WalkerComponent : IActorComponent
     {
         if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead)
             return;
+        // r116 3-3 SNORKEL: while its pool phases own movement/eating (SnorkelComponent
+        // ComponentOwnsWalk) this generic walker must not poke the walking/eating branches;
+        // on land (SnorkelPhase.Walking) the ordinary walker remains in charge.
+        if (actor.ComponentOwnsWalk)
+            return;
         // r54 Ice-shroom: Zombie::IsImmobilizied() (mIceTrapCounter>0) skips UpdateActions, so a
         // frozen zombie does not move, vault, roll timers or chew. ActorSimulation.Step already
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).

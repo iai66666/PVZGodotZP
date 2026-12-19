@@ -225,7 +225,8 @@ public static class IceTrapRules
     /// <summary>GOTY Zombie::CanBeFrozen 8065-8086: CanBeChilled plus not vaulting/airborne.
     /// Phase components mark other freeze-immune transitional phases with FreezeImmune.</summary>
     public static bool CanBeFrozen(ActorInstance? zombie) =>
-        CanBeChilled(zombie) && !zombie!.FreezeImmune && zombie.Phase != ActorPhase.Vaulting && zombie.Altitude >= 0f;
+        CanBeChilled(zombie) && !zombie!.FreezeImmune &&
+        zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool) && zombie.Altitude >= 0f;
 }
 
 /// <summary>
@@ -533,7 +534,7 @@ public static class ZombieMeleeRules
             if (other.Row != actor.Row || other.MindControlled == actor.MindControlled)
                 continue;
             var overlap = HorizontalOverlap(actor, other);
-            if (overlap < 20f && !(overlap >= 0f && other.Phase == ActorPhase.Attacking))
+            if (overlap < 20f && !(overlap >= 0f && other.IsEating))
                 continue;
             target = new ActorTarget(other.Handle, other.ActorId, other.X, other.Y, other.Row, other.Health,
                 other.Definition, other.CanBeEaten, other.Sleeping);

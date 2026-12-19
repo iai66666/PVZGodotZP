@@ -2102,7 +2102,18 @@
       "attackInterval": 150,
       "projectile": "PEA",
       "muzzle": null,
-      "shoot": null,
+      "shoot": {
+        "layer": "multiHead",
+        "animation": "anim_shooting",
+        "startFrame": 29,
+        "endFrame": 41,
+        "frameCount": 13,
+        "rate": 20.0,
+        "counter": 35,
+        "originX": 45.0,
+        "originY": 10.0,
+        "evidence": "r116 3-3 Plant.cpp:821-857 LaunchThreepeater: all three heads play anim_shooting1/2/3 PLAY_ONCE_AND_HOLD at 20fps with StartBlend(10), mShootingCounter=35; UpdateShooting 3248-3270 fires every head when the counter reaches 1 (34 elapsed ticks); 4525-4629 Fire origin mX+45,mY+10; 4679-4738 AddProjectile(theRow=rowBelow/mRow/rowAbove) and MOTION_THREEPEATER for the off-row heads."
+      },
       "reanim": {
         "body": "ThreePeater",
         "head": "",
@@ -2117,13 +2128,55 @@
         "offsetX": 0.0,
         "offsetY": 0.0,
         "hiddenTracks": [],
-        "visibleTracks": []
+        "visibleTracks": [],
+        "attachmentLayers": [
+          {
+            "attachTrack": "anim_head1",
+            "idleAnimation": "anim_head_idle1",
+            "shootAnimation": "anim_shooting1",
+            "blinkAnimation": "anim_blink1",
+            "faceTrack": "anim_face1",
+            "rowOffset": 1
+          },
+          {
+            "attachTrack": "anim_head2",
+            "idleAnimation": "anim_head_idle2",
+            "shootAnimation": "anim_shooting2",
+            "blinkAnimation": "anim_blink2",
+            "faceTrack": "anim_face2",
+            "rowOffset": 0
+          },
+          {
+            "attachTrack": "anim_head3",
+            "idleAnimation": "anim_head_idle3",
+            "shootAnimation": "anim_shooting3",
+            "blinkAnimation": "anim_blink3",
+            "faceTrack": "anim_face3",
+            "rowOffset": -1
+          }
+        ]
       },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "shooter",
+          "params": {
+            "burstCount": 1,
+            "launchRate": 150,
+            "launchResetJitter": 15,
+            "multiRow": true,
+            "rowSpan": 1,
+            "offRowVelocityY": 3.0,
+            "offRowVelocityDecay": 0.97,
+            "offRowShadowOffsetY": 80.0,
+            "attackOffsetX": 60.0,
+            "attackWidth": 800.0,
+            "damageRangeFlags": 1
+          }
         }
       ],
       "bodyRate": {
@@ -2141,10 +2194,10 @@
         "preRollJitterTicks": 400,
         "clips": [
         ],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 RESIDUAL: ThreePeater.json does have anim_blink1/2/3 (3 frames each: ThreePeater_head1/2/3_blink BLINK1/BLINK2/BLINK1) but the original Three-peater branch (EN 0x463f30:4078-4097 / GOTY Plant.cpp:2912-2936) draws Rand(3) and attaches to three separate head reanims via anim_head1/2/3 then anim_face1/2/3. This actor is status=dataOnly, attachment=null and its three head layers are not modeled yet, so clips stay empty rather than showing a floating overlay; wiring it needs the head layers plus clipRoll=3."
+        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 RESIDUAL: ThreePeater.json does have anim_blink1/2/3 (3 frames each: ThreePeater_head1/2/3_blink BLINK1/BLINK2/BLINK1) but the original Three-peater branch (EN 0x463f30:4078-4097 / GOTY Plant.cpp:2912-2936) draws Rand(3) and attaches to three separate head reanims via anim_head1/2/3 then anim_face1/2/3. r116 3-3: the three head layers are now modeled as reanim.attachmentLayers (attached anim_head_idleN / anim_shootingN in the same ThreePeater reanim). Per-head blink (Rand(3) chooses anim_blinkN + anim_faceN of that head) is still a residual, so clips stay empty (countdown pre-roll parity only)."
       },
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "r116 3-3: P19 THREEPEATER implemented. Plant.cpp:821-857 LaunchThreepeater / 3248-3270 Fire all three heads at counter==1 / 4525-4738 Fire origins and MOTION_THREEPEATER off-row peas. Data: shooter multiRow (head rows from reanim.attachmentLayers), shoot multiHead (13 anim_shootingN frames @20fps, counter 35), 3 attached head reanims (anim_head1..3 / anim_head_idle1..3). Residual: per-head Rand(3) blink clip still not wired."
     },
     {
       "actorId": "P_20",
@@ -2162,7 +2215,23 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Tanglekelp",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": [],
+        "evidence": "r116 3-3 award face for P_20 TANGLE_KELP: reanim metadata only (Tanglekelp.json verified in startup_slice: anim_idle 5..26 = 22 frames, anim_grab 27..31, anim_blink; the cached idle frame renders the full kelp for the 3-3 reward card). Behaviour remains dataOnly for 3-4; no collision/components wired."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
@@ -2170,8 +2239,24 @@
           "type": "health"
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "evidence": "r116 3-3 P_20 award metadata only: generic PlantInitialize RandRangeFloat(10,15) body rate (Plant.cpp:162-168); no override for TANGLE_KELP. Behaviour remains dataOnly (3-4)."
+      },
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+        ],
+        "evidence": "r116 3-3 P_20 award metadata only. Tanglekelp.json has anim_blink/anim_face tracks; per-clip blink wiring is deferred with the P_20 behaviour (3-4), so clips stay empty (countdown pre-roll parity only)."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "r116 3-3: P_20 TANGLE_KELP remains dataOnly (behaviour 3-4) but gains award-card reanim metadata (body Tanglekelp, anim_idle 22f, scale 1, offset 0, plantDrawHeightOffsetY 24 already present) so the 3-3 reward packet/card is rendered from the cached original frame (cards.json actorCardArt TANGLE_KELP scale .8/offset 3,4) instead of an empty or blurry legacy sheet. No component/behaviour is attached."
     },
     {
       "actorId": "P_21",
@@ -6859,13 +6944,219 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "SNORKEL_ZOMBIE",
+      "poolOnly": true,
+      "melee": {
+        "bodyLeft": 12,
+        "bodyWidth": 62,
+        "attackLeft": -5,
+        "attackWidth": 55,
+        "width": 120,
+        "evidence": "r116 3-3 Zombie::ZombieInitialize Zombie.cpp:490-497: ZOMBIE_SNORKEL mZombieRect=Rect(12,0,62,115); mZombieAttackRect=Rect(-5,0,55,115); mWidth=120 default. Data drives ZombieBodySpan + ZombieAttackRules, no actor id switch."
+      },
       "legacyIndex": 11,
       "displayNameKey": "SNORKEL_ZOMBIE",
       "health": 270,
       "damage": 4,
-      "speed": 0.3,
-      "speedMin": 0.23,
-      "speedMax": 0.37,
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand"
+        ],
+        "armUpperTrack": "Zombie_snorkle_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_SNORKLE_OUTERARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
+        },
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "particles/ZombieHead.xml.compiled: systemDuration/particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4, systemAlpha 1->0 at t=0.95..1"
+        },
+        "evidence": "r116 3-3 Z_12 SNORKEL: Zombie::UpdateDamageStates 3911-3937 / DropArm default hides Zombie_outerarm_lower + Zombie_outerarm_hand, upper image override Zombie_snorkle_outerarm_upper=IMAGE_REANIM_ZOMBIE_SNORKLE_OUTERARM_UPPER2 (Zombie.cpp:3727-3728, 3778-3781); DropHead hides anim_head/anim_hair/anim_tongue, head particle image source IMAGE_REANIM_ZOMBIE_SNORKLE_HEAD (3624-3627). Thresholds 2/3 arm, 1/3 head; in WALKING_IN_POOL DropHead immediately DieNoLoot (3932-3935). Particle contract same as Z_01 (ZombieHead/ZombieArm.xml)."
+      },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 35,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 14,
+        "rateMax": 14,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.77,
+        "alternativeFallingSoundTime": 0.71,
+        "superLongFallingSoundTime": 0.788,
+        "evidence": "r116 3-3 Z_12 SNORKEL PlayDeathAnim (Zombie.cpp:8907-8994): death rate fixed 14.0f (8991-8994), single anim_death clip 35 frames (Zombie_snorkle.json 122..156); no anim_death2. PHASE_SNORKEL_INTO_POOL / PHASE_SNORKEL_WALKING → DieNoLoot immediately (8923-8927); pool phases play the 14fps death clip and the standard UpdateDeath fade. RateMin==RateMax=14 → fixed branch, no RandRangeFloat rate draw; Rand(100) still consumed before the missing anim_death2 check (BeginDeath generic)."
+      },
+      "mowerSquash": {
+        "rateFps": 8,
+        "updateTicks": 101,
+        "durationTicks": 51,
+        "frames": [
+          {
+            "x": 0,
+            "y": 0,
+            "kx": 0,
+            "ky": 0,
+            "sx": 1.0010000467300415,
+            "sy": 1
+          },
+          {
+            "x": 70.80000305175781,
+            "y": -7.900000095367432,
+            "kx": 32.599998474121094,
+            "ky": 32.599998474121094,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 134.89999389648438,
+            "y": 22.799999237060547,
+            "kx": 65.19999694824219,
+            "ky": 65.19999694824219,
+            "sx": 0.9990000128746033,
+            "sy": 0.9990000128746033
+          },
+          {
+            "x": 172.5,
+            "y": 82.9000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 1,
+            "sy": 1
+          },
+          {
+            "x": 175.5,
+            "y": 92.19999694824219,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.8149999976158142,
+            "sy": 1.0099999904632568
+          },
+          {
+            "x": 178.6999969482422,
+            "y": 101.4000015258789,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.6309999823570251,
+            "sy": 1.0199999809265137
+          },
+          {
+            "x": 181.8000030517578,
+            "y": 110.5999984741211,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.44699999690055847,
+            "sy": 1.031000018119812
+          },
+          {
+            "x": 184.89999389648438,
+            "y": 119.80000305175781,
+            "kx": 97.80000305175781,
+            "ky": 97.80000305175781,
+            "sx": 0.2630000114440918,
+            "sy": 1.0420000553131104
+          }
+        ],
+        "headParticle": {
+          "image": "particles/ZombieHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.3,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": 0,
+          "collisionSpinMax": 0,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieHead.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEHEAD, systemDuration/particleDuration 180, gravity y=17, groundConstraint y=0, launchSpeed 330, launchAngle 190..220, spinSpeed -720..720 -> 0 at t=0.3, scale 0.8, systemAlpha hold 0.95 -> 0 at 1, collisionReflect 0.3 (0.4..0.5 -> 0), collisionSpin default 0. Selected by DropHead when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropHead @0x529A30)."
+        },
+        "armParticle": {
+          "image": "particles/ZombieArm.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 0,
+          "launchSpeed": 3.4,
+          "launchAngleMin": 190,
+          "launchAngleMax": 220,
+          "spinAngleDegrees": -90,
+          "spinSpeedMin": -360,
+          "spinSpeedMax": -180,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 15,
+          "collisionSpinMax": 15,
+          "collisionSpinStopAt": 2,
+          "emitterOffsetX": 30,
+          "emitterOffsetY": 0,
+          "evidence": "EN 1.0.0.1051 particles/MoweredZombieArm.xml.compiled via tools/assetforge decode_particle: IMAGE_ZOMBIEARM (name MoweredArm), systemDuration 60, gravity y=15, groundConstraint y=0, launchSpeed 340, launchAngle 190..220, particleSpinAngle -90 constant (PvzpParticle::UpdateParticle: first update evaluates current -90 minus lastTime=-1 -> 0, so the arm is rotated -90 degrees when launched; subsequent deltas are 0), spinSpeed -360..-180 -> 0 at t=0.4, scale 0.8, systemAlpha hold 0.9, collisionReflect constant 0.5, collisionSpin constant 15, emitterOffsetX 30. Selected by DropArm when mZombiePhase==PHASE_ZOMBIE_MOWERED (Zombie::UpdateMowered @0x533F10 calls DropArm @0x529EF0)."
+        },
+        "evidence": "r116 3-3 Z_12: generic LawnMoweredZombie locator overlay contract copied from Z_01 (same reanim, no type-specific frames)."
+      },
+      "speed": 0.66,
+      "speedMin": 0.66,
+      "speedMax": 0.68,
       "attackInterval": 4,
       "projectile": "NONE",
       "muzzle": null,
@@ -6976,17 +7267,62 @@
         {
           "type": "walker",
           "params": {
-            "speedMin": 0.23,
-            "speedMax": 0.37,
+            "speedMin": 0.66,
+            "speedMax": 0.68,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
             "chilledEatIntervalFactor": 2.0,
             "chilledEatAnimationRateFactor": 0.5
           }
+        },
+        {
+          "type": "snorkel",
+          "params": {
+            "enterPoolMinX": 700,
+            "enterPoolMaxX": 720,
+            "enterPoolSpeed": 0.2,
+            "intoPoolAltitude": 10,
+            "splashTime": 0.83,
+            "splashParticle": "pool_splash",
+            "enterSplashOffsetX": -10,
+            "enterSplashOffsetY": 115,
+            "enterSplashZOffset": 1,
+            "enterCue": "zombiesplash",
+            "exitMinX": 25,
+            "exitShiftX": 15,
+            "backwardsExitX": 640,
+            "exitAltitude": -90,
+            "outOfPoolAltitudeStep": 2,
+            "exitSplashParticle": "pool_splash",
+            "exitSplashOffsetX": 23,
+            "exitSplashOffsetY": 78,
+            "exitSplashZOffset": 1,
+            "exitCue": "plant_water",
+            "swimSpeed": 0.3,
+            "walkAnimation": "anim_walk",
+            "walkSpeedMin": 0.66,
+            "walkSpeedMax": 0.68,
+            "jumpInPoolAnimation": "anim_jumpinpool",
+            "jumpInPoolFrames": 19,
+            "jumpInPoolRateFps": 16,
+            "swimAnimation": "anim_swim",
+            "swimFrames": 7,
+            "swimRateFps": 12,
+            "upToEatAnimation": "anim_uptoeat",
+            "upToEatFrames": 12,
+            "upToEatRateFps": 24,
+            "eatAnimation": "anim_eat",
+            "eatFrames": 25,
+            "eatRateFps": 20,
+            "eatDamage": 4,
+            "eatIntervalTicks": 4,
+            "chilledEatIntervalFactor": 2,
+            "chillAnimationRateFactor": 0.5
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); visual map from startup_slice manifest; data-only: special behaviour TODO"
+      "status": "implemented",
+      "evidence": "r116 3-3 Z_12 SNORKEL_ZOMBIE implemented: SnorkelComponent (Zombie.cpp:1938-2034) dive/enter/into-pool, swim, up-to-eat, eat-in-pool, down-from-eat; Zombie::EffectedByDamage 8142-8180 (INTO_POOL off-ground, submerged ground exclusion); UpdateZombiePool OUT_OF_POOL altitude rise; PlayDeathAnim 14fps / DieNoLoot walking+into-pool; PoolOnly row eligibility (Board.cpp:2514-2554); speed .66-.68 land (PickRandomSpeed 1205), .3 in pool (1172-1175); DrawPos waterline 6095-6113. Residuals: pool eat does not run Hypno charm; plant_water exit cue file absent (no-op)."
     },
     {
       "actorId": "Z_13",

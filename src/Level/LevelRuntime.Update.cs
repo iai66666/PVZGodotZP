@@ -443,6 +443,14 @@ public sealed partial class LevelRuntime
                 _projectiles.RemoveAt(i);
                 continue;
             }
+            // r116 3-3 Projectile.cpp:301 CheckForCollision early-out: a pea whose shadow is
+            // more than 90 px below its flight Y skips the zombie collision test this tick
+            // (Threepeater off-row peas). The shadow slope hand-off still runs after the tick.
+            if (projectile.SuppressHitTest)
+            {
+                projectile.AfterSurvivingTick(Plan.Terrain);
+                continue;
+            }
 
             ActorSnapshot? hit = null;
             foreach (var snapshot in combat.SnapshotActors())

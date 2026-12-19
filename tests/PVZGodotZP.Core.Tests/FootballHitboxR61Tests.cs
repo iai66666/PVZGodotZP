@@ -47,13 +47,25 @@ public class FootballHitboxR61Tests
                 Assert.Equal(50f, z.Melee!.BodyLeft);
                 Assert.Equal(57f, z.Melee.BodyWidth);
             }
+            else if (z.Id == "Z_12")
+            {
+                // r116 3-3 Z_12 SNORKEL: Zombie.cpp:491-492 Rect(12,0,62,115) body /
+                // Rect(-5,0,55,115) attack; only the body rect is used by body-span helpers.
+                Assert.Equal(12f, body.Left);
+                Assert.Equal(62f, body.Width);
+                Assert.Equal(74f, body.Right);
+                Assert.Equal(12f, z.Melee!.BodyLeft);
+                Assert.Equal(62f, z.Melee.BodyWidth);
+                Assert.Equal(-5f, z.Melee.AttackLeft);
+                Assert.Equal(55f, z.Melee.AttackWidth);
+            }
             else
             {
                 Assert.Equal(36f, body.Left);
                 Assert.Equal(42f, body.Width);
             }
         }
-        Assert.Equal(new[] { "Z_08" }, nonDefault.ToArray());
+        Assert.Equal(new[] { "Z_08", "Z_12" }, nonDefault.ToArray());
         // Explicit ordinary data (Z_01..Z_04, Z_06, Z_07) and null Melee (Z_05, Z_09+) agree.
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_01")));
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_05")));

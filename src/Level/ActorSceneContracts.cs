@@ -111,7 +111,14 @@ public readonly record struct ActorProjectileRequest(
     // UpdateProjectiles filters targets with CombatEligibility.EffectedByDamage.
     DamageRangeFlags RangeFlags = DamageRangeFlags.Ground,
     // r60: the full definition (Motion/TrailParticle/Image/...); null for legacy manual requests.
-    ProjectileDefinition? Definition = null);
+    ProjectileDefinition? Definition = null,
+    // r116 3-3 Threepeater MOTION_THREEPEATER (Plant::Fire 4725-4738 + Projectile::UpdateNormalMotion
+    // 711-717): target-row projectile with a vertical velocity that decays *0.97 per tick and a
+    // shadowY offset of +/-80 applied at spawn. Zero/false = ordinary straight projectile.
+    float VelocityY = 0f,
+    float ShadowOffsetY = 0f,
+    bool ThreepeaterMotion = false,
+    float VelocityYDecay = 0.97f);
 
 public readonly record struct ActorSceneEvent(string Kind, int ActorId, int Value, string Text);
 

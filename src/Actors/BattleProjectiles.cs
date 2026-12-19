@@ -10,6 +10,9 @@ public enum ProjectileMotionKind
     Straight = 0,
     /// <summary>MOTION_PUFF: constant horizontal velocity with an age-75 pre-collision death (Projectile.cpp:266-272).</summary>
     Puff = 1,
+    /// <summary>MOTION_THREEPEATER (Projectile.cpp:711-717): horizontal speed plus a vertical
+    /// velocity that decays *0.97 per tick while the shadow tracks the same motion.</summary>
+    Threepeater = 2,
 }
 
 /// <summary>
@@ -71,7 +74,7 @@ public abstract class BattleProjectile
     public ProjectileDefinition Definition { get; }
     public string ProjectileId { get; }
     public float X { get; set; }
-    public float Y { get; }
+    public float Y { get; protected set; }
     public int Row { get; }
     public float VelocityX { get; set; }
     public int Damage { get; }
@@ -96,13 +99,21 @@ public abstract class BattleProjectile
     public abstract ProjectileSplatKind SplatKind { get; }
 
     /// <summary>Projectile::Update: mProjectileAge++ then UpdateMotion adds mVelX.</summary>
-    public void AdvanceMotion()
+    public virtual void AdvanceMotion()
     {
         if (Dead)
             return;
         AgeTicks++;
         X += VelocityX;
     }
+
+    /// <summary>
+    /// r116 3-3 CheckForCollision pre-check Projectile.cpp:301: a PEA/STAR whose shadow is more
+    /// than 90 px below its flight position is not tested for a hit this tick. Straight peas
+    /// stay at their muzzle height (shadow delta ~57), while a Threepeater off-row pea starts
+    /// on another row and only becomes collidable once the delta is within 90 px.
+    /// </summary>
+    public virtual bool SuppressHitTest => false;
 
     /// <summary>
     /// Projectile::CheckForCollision pre-checks executed after the motion update and BEFORE
@@ -148,9 +159,13 @@ public abstract class BattleProjectile
     /// data (Motion / Family / ChillTicks); no caller switches on an id string.
     /// </summary>
     public static BattleProjectile Create(int id, ProjectileDefinition definition, float x, float y, int row,
-        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        float velocityY = 0f, bool threepeaterMotion = false, float velocityYDecay = 0.97f)
     {
         ArgumentNullException.ThrowIfNull(definition);
+        if (threepeaterMotion && velocityY != 0f)
+            return new ThreepeaterPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
+                shadowOnHighGround, rangeFlags, velocityY, velocityYDecay);
         if (definition.Motion == ProjectileMotionKind.Puff)
             return new PuffProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Family == ProjectileFamily.Spore)
@@ -180,11 +195,60 @@ public class PeaProjectile : BattleProjectile
 
     public override bool ExpiredAfterMotion() => ProjectileCollision.IsOutsideBoard(X);
 
+    public override bool SuppressHitTest => ShadowY - Y > 90f;
+
     public override bool TryGroundShadowAnchor(TerrainKind terrain, out ProjectileShadowAnchor anchor) =>
         ProjectileShadow.TryAnchor(PeaShadowStyle, X, ShadowY, Row, terrain, ShadowOnHighGround, out anchor);
 
     public override ProjectileDrawFrame ResolveDraw(float textureWidth, float textureHeight) =>
         new(X, Y, textureWidth, textureHeight);
+}
+
+/// <summary>
+/// r116 3-3 MOTION_THREEPEATER pea (Threepeater head1 rowBelow / head3 rowAbove).
+/// Original source: Plant::Fire (Plant.cpp:4725-4738) sets mMotionType=MOTION_THREEPEATER with
+/// mVelY=-3.0 for the row above, +3.0 for the row below, and moves the initial mShadowY by +80
+/// (above) / -80 (below). Projectile::UpdateNormalMotion (Projectile.cpp:711-717):
+///   mPosX += 3.33; mPosY += mVelY; mVelY *= 0.97; mShadowY += mVelY;
+/// The projectile's mRow is the target row (Fire is called with theRow=rowAbove/rowBelow), so
+/// collision uses that row; the shadow-delta gate (line 301) suppresses hits until the pea has
+/// descended/ascended within 90 px of its lane. PeaAboutToHitTorchwood (198-204) requires
+/// MOTION_STRAIGHT, so these off-row peas never convert at a Torchwood; the straight middle
+/// pea keeps the PeaProjectile behaviour. No z / mPosZ exists in this port: the original
+/// FindCollisionTarget "PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45" skip is expressed by
+/// the submerged reach gate on the zombie instead (see CombatEligibility).
+/// </summary>
+public sealed class ThreepeaterPeaProjectile : PeaProjectile
+{
+    public const float SourceDecay = 0.97f;
+    private float _velocityY;
+    private readonly float _velocityYDecay;
+
+    public ThreepeaterPeaProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        float velocityY, float velocityYDecay = SourceDecay)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        _velocityY = velocityY;
+        _velocityYDecay = velocityYDecay;
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Threepeater;
+    public float VelocityY => _velocityY;
+    /// <summary>PeaAboutToHitTorchwood requires MOTION_STRAIGHT: off-row Threepeater peas never convert.</summary>
+    public override bool CanConvertAtTorchwood => false;
+
+    public override void AdvanceMotion()
+    {
+        if (Dead)
+            return;
+        AgeTicks++;
+        // Projectile.cpp:713-716 order: posX, posY, decay velY, then shadowY by the new velY.
+        X += VelocityX;
+        Y += _velocityY;
+        _velocityY *= _velocityYDecay;
+        ShadowY += _velocityY;
+    }
 }
 
 /// <summary>MOTION_STRAIGHT snow pea: pea geometry + Zombie::ApplyChill payload (1000 ticks, speed x0.4).</summary>

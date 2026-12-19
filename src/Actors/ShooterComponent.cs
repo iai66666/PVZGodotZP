@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
@@ -35,6 +36,18 @@ public sealed class ShooterComponent : IActorComponent
     private readonly float _attackOffsetX;
     private readonly float _attackWidth;
     private readonly DamageRangeFlags _rangeFlags;
+    // r116 3-3 P19 THREEPEATER: one launch cycle fires at mRow and the adjacent rows served by
+    // the data-declared attached heads (Plant.cpp:821-857 LaunchThreepeater, 3248-3270 and
+    // 4525-4738 Fire). Each head is a ReanimAttachmentLayer with RowOffset (+1 head1 / 0 head2 /
+    // -1 head3). An in-bounds attachment is always fired once the cycle starts, whether or not
+    // that particular row has its own target (only the launch decision tests all three rows).
+    private readonly bool _multiRow;
+    private readonly int _rowSpan;
+    private readonly float _offRowVelocityY;
+    private readonly float _offRowVelocityDecay;
+    private readonly float _offRowShadowOffsetY;
+    private readonly int[] _headRowOffsets;
+    private bool _multiRowFired;
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -53,9 +66,20 @@ public sealed class ShooterComponent : IActorComponent
         _attackOffsetX = definition.GetFloat("attackOffsetX", 60f);
         _attackWidth = Math.Max(1f, definition.GetFloat("attackWidth", 800f));
         _rangeFlags = (DamageRangeFlags)definition.GetInt("damageRangeFlags", (int)DamageRangeFlags.Ground);
+        _multiRow = definition.GetBool("multiRow", false);
+        _rowSpan = Math.Max(0, definition.GetInt("rowSpan", 1));
+        _offRowVelocityY = definition.GetFloat("offRowVelocityY", 3.0f);
+        _offRowVelocityDecay = definition.GetFloat("offRowVelocityDecay", 0.97f);
+        _offRowShadowOffsetY = definition.GetFloat("offRowShadowOffsetY", 80.0f);
+        // The attached heads are the data source for which rows this shooter serves and in
+        // which order Fire runs (head1 rowBelow -> head2 mRow -> head3 rowAbove).
+        _headRowOffsets = _multiRow && actor.Reanim is { AttachmentLayers.Count: > 0 } visual
+            ? visual.AttachmentLayers.Select(layer => layer.RowOffset).ToArray()
+            : Array.Empty<int>();
     }
 
     public string Type => "shooter";
+    public bool IsMultiRow => _multiRow;
     /// <summary>True when this shooter's shot clip continues past ReleaseShot (Scaredy).</summary>
     internal bool HoldsShotUntilClipEnd => _holdShotAfterRelease;
     public float AttackOffsetX => _attackOffsetX;
@@ -84,6 +108,7 @@ public sealed class ShooterComponent : IActorComponent
         actor.PendingShotFrame = 0f;
         actor.PendingShotGeneration = 0;
         _releasedShotGeneration = 0;
+        _multiRowFired = false;
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -97,6 +122,24 @@ public sealed class ShooterComponent : IActorComponent
         if (_shoot is null)
         {
             TickLegacy(actor, context);
+            return;
+        }
+
+        if (_multiRow)
+        {
+            // Plant::Update: UpdateShooting (mShootingCounter-- → Fire at 1) runs before
+            // UpdateShooter (mLaunchCounter--). Same order as the generic path below, but
+            // the pending release is handled inline at FireTick for every served row.
+            if (actor.ShotActive)
+                AdvanceShot(actor, context);
+            actor.AttackCooldown--;
+            if (actor.AttackCooldown <= 0)
+            {
+                actor.AttackCooldown = _launchRate - context.Rng.NextBelow(_launchResetJitter);
+                actor.BurstRemaining = 0;
+                if (HasMultiRowTarget(actor, context))
+                    StartShot(actor, context);
+            }
             return;
         }
 
@@ -143,6 +186,39 @@ public sealed class ShooterComponent : IActorComponent
         }
     }
 
+    /// <summary>
+    /// r116 3-3 LaunchThreepeater gate: FindTargetZombie(mRow) OR (RowCanHaveZombies(rowAbove)
+    /// and FindTargetZombie(rowAbove)) OR (rowBelow ...). RowCanHaveZombies is the board's
+    /// [0, RowCount) bound; a target in ANY served row starts the one shared attack cycle.
+    /// Rows are served by the attached heads (their RowOffset), or +/-rowSpan when absent.
+    /// </summary>
+    private bool HasMultiRowTarget(ActorInstance actor, ActorContext context)
+    {
+        if (_headRowOffsets.Length > 0)
+        {
+            foreach (var offset in _headRowOffsets)
+            {
+                var row = actor.Row + offset;
+                if (row < 0 || row >= context.Host.RowCount)
+                    continue;
+                if (context.Host.TryGetZombieTargetInRow(row, actor.X + _attackOffsetX,
+                        actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _))
+                    return true;
+            }
+            return false;
+        }
+        for (var offset = -_rowSpan; offset <= _rowSpan; offset++)
+        {
+            var row = actor.Row + offset;
+            if (row < 0 || row >= context.Host.RowCount)
+                continue;
+            if (context.Host.TryGetZombieTargetInRow(row, actor.X + _attackOffsetX,
+                    actor.X + _attackOffsetX + _attackWidth, _rangeFlags, out _))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Legacy interval fallback for data-only shooters without a Shoot contract.</summary>
     private void TickLegacy(ActorInstance actor, ActorContext context)
     {
@@ -187,6 +263,27 @@ public sealed class ShooterComponent : IActorComponent
         if (_shoot is null)
             return;
 
+        if (_multiRow)
+        {
+            // mShootingCounter--; Fire happens exactly when the counter reaches 1
+            // (FireTick = Counter-1 elapsed ticks), then the head clips keep playing
+            // PLAY_ONCE_AND_HOLD for their full 13 frames @20fps (65 ticks).
+            actor.ShotTick++;
+            actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
+            if (!_multiRowFired && actor.ShotTick >= _shoot.FireTick)
+            {
+                _multiRowFired = true;
+                FireMultiRow(actor, context);
+            }
+            if (actor.ShotTick > _shotClipTicks)
+            {
+                actor.ShotActive = false;
+                actor.ShotReleasePending = false;
+                _multiRowFired = false;
+            }
+            return;
+        }
+
         actor.ShotTick++;
         actor.ShotFrame = actor.ShotTick * _shoot.Rate / 100f;
         if (actor.ShotFrame >= _shoot.FireFrame &&
@@ -218,6 +315,56 @@ public sealed class ShooterComponent : IActorComponent
             // UpdateShooting 3411-3414: the shooting clip finishing restores idle at the
             // reanim definition FPS (PlayIdleAnim(mDefinition->mFPS)) with NO fresh roll.
             PlantAnimationRates.OnShootingClipCompleted(actor);
+        }
+    }
+
+    /// <summary>
+    /// r116 3-3 Plant::Fire for Threepeater (Plant.cpp:4525-4543, 4589-4629, 4679-4680,
+    /// 4725-4738). Origin is mX+45, mY+10 for every row. In-bounds heads only (a head with an
+    /// out-of-range row is never started nor fired). Head1 is rowBelow and head3 rowAbove;
+    /// both use MOTION_THREEPEATER (initial velY +/-3.0, shadowY +/-80, falling-away veolcity
+    /// *=0.97 per tick) while the middle pea is the ordinary MOTION_STRAIGHT pea. Fire plays
+    /// FOLEY_THROW once per row — three cue requests in the source order.
+    /// </summary>
+    private void FireMultiRow(ActorInstance actor, ActorContext context)
+    {
+        var x = _shoot is { OriginX: { } ox } ? actor.X + ox : actor.X + 45f;
+        var y = _shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f;
+        var rows = new List<int>(3);
+        if (_headRowOffsets.Length > 0)
+        {
+            foreach (var offset in _headRowOffsets)
+            {
+                var row = actor.Row + offset;
+                if (row >= 0 && row < context.Host.RowCount)
+                    rows.Add(row);
+            }
+        }
+        else
+        {
+            for (var offset = -_rowSpan; offset <= _rowSpan; offset++)
+            {
+                var row = actor.Row + offset;
+                if (row >= 0 && row < context.Host.RowCount)
+                    rows.Add(row);
+            }
+        }
+        foreach (var row in rows)
+        {
+            if (row == actor.Row)
+            {
+                context.Host.SpawnProjectileRequest(actor, _projectile, x, y, row, 1);
+            }
+            else
+            {
+                var velocityY = row < actor.Row ? -_offRowVelocityY : _offRowVelocityY;
+                var shadowOffset = row < actor.Row ? _offRowShadowOffsetY : -_offRowShadowOffsetY;
+                context.Host.SpawnThreepeaterProjectileRequest(actor, _projectile, x, y, row,
+                    velocityY, shadowOffset, _offRowVelocityDecay);
+            }
+            context.Report(ActorEventType.Shot, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f), 0, x, y);
+            foreach (var cue in CuesFor(_projectile))
+                context.Cue(cue);
         }
     }
 

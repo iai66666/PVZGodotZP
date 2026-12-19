@@ -97,7 +97,20 @@ public class ZombieCriticalDeathTests
         Assert.NotNull(catalog.Get("Z_10").DamageStates);
         Assert.NotNull(catalog.Get("Z_10").Death);
         Assert.Equal(35, catalog.Get("Z_10").Death!.AnimationFrames);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10")), other =>
+        // r116 3-3 Z_12 SNORKEL: 35-frame anim_death at fixed 14fps (Zombie.cpp:8991-8994, no
+        // anim_death2); damageStates use the snorkel arm tracks/head particles. Walking and
+        // INTO_POOL deaths take the DieNoLoot branch before any clip (8923-8927).
+        Assert.NotNull(catalog.Get("Z_12").DamageStates);
+        Assert.NotNull(catalog.Get("Z_12").Death);
+        Assert.NotNull(catalog.Get("Z_12").MowerSquash);
+        Assert.Equal(35, catalog.Get("Z_12").Death!.AnimationFrames);
+        Assert.Equal(0, catalog.Get("Z_12").Death!.AlternativeAnimationFrames);
+        Assert.Equal(14f, catalog.Get("Z_12").Death!.RateMin);
+        Assert.Equal(14f, catalog.Get("Z_12").Death!.RateMax);
+        Assert.Equal("Zombie_snorkle", catalog.Get("Z_12").Reanim!.Body);
+        Assert.Equal("Zombie_snorkle_outerarm_upper", catalog.Get("Z_12").DamageStates!.ArmUpperTrack);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_SNORKLE_OUTERARM_UPPER2", catalog.Get("Z_12").DamageStates!.ArmUpperImage);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

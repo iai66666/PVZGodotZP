@@ -54,7 +54,14 @@ public abstract partial class ActorSprite : Node2D
     // GridToPixelY(plantCol,row)-mY+5 to the shadow parameter). Zero for every other actor.
     private Vector2 _shadowOffsetDelta;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
+    // r116 3-3: attached plant head layers (Threepeater's three head copies). One player per
+    // ReanimHeadLayerDefinition; they live on the same reanim definition as the body and are
+    // positioned every frame by the body's attach track (original AttachToAnotherReanimation).
+    private readonly List<ReanimPlayer> _extraHeads = new();
+    private readonly List<int> _extraHeadBaseFrames = new();
+    private float _idleSpeed = 1f;
 
+    public IReadOnlyList<ReanimPlayer> ExtraHeads => _extraHeads;
     public ReanimPlayer? Body { get; private set; }
     public ReanimPlayer? Head { get; private set; }
     public ReanimPlayer? Companion { get; private set; }
@@ -77,6 +84,8 @@ public abstract partial class ActorSprite : Node2D
         Body?.SetFrozen(frozen);
         Head?.SetFrozen(frozen);
         Companion?.SetFrozen(frozen);
+        foreach (var extraHead in _extraHeads)
+            extraHead.SetFrozen(frozen);
         SetProcess(!frozen);
     }
 
@@ -155,6 +164,24 @@ public abstract partial class ActorSprite : Node2D
             _headBaseFrame = headDefinition.FindAnimation(visual.HeadIdle)?.StartFrame
                              ?? Head.CurrentAnimation?.StartFrame
                              ?? 0;
+        }
+
+        // r116 3-3 Threepeater / generic attached head layers: data-declared head copies attached
+        // to body tracks. Each layer is the same reanim played with its own idle/shoot clips.
+        if (visual.AttachmentLayers.Count > 0)
+        {
+            var layerDefinition = string.IsNullOrWhiteSpace(visual.Head) ? BodyDefinition : library.LoadDefinition(visual.Head);
+            foreach (var layer in visual.AttachmentLayers)
+            {
+                if (string.IsNullOrWhiteSpace(layer.AttachTrack) || string.IsNullOrWhiteSpace(layer.IdleAnimation))
+                    continue;
+                var layerPlayer = CreatePlayer(layerDefinition, layer.IdleAnimation,
+                    $"HeadLayer{_extraHeads.Count}");
+                AddChild(layerPlayer);
+                _extraHeads.Add(layerPlayer);
+                _extraHeadBaseFrames.Add(layerDefinition.FindAnimation(layer.IdleAnimation)?.StartFrame
+                                         ?? layerPlayer.CurrentAnimation?.StartFrame ?? 0);
+            }
         }
 
         if (visual.Companion is { } companion && !string.IsNullOrWhiteSpace(companion.Reanim))
@@ -384,6 +411,16 @@ public abstract partial class ActorSprite : Node2D
                 ? Transform2D.Identity
                 : Body.GetAttachOverlayTransform(_attachmentTrack, _headBaseFrame);
         }
+        if (Body is not null && _visual is { } layeredVisual && _extraHeads.Count > 0)
+        {
+            for (var i = 0; i < _extraHeads.Count && i < layeredVisual.AttachmentLayers.Count; i++)
+            {
+                var attachTrack = layeredVisual.AttachmentLayers[i].AttachTrack;
+                if (!string.IsNullOrWhiteSpace(attachTrack) && Body.HasTrack(attachTrack))
+                    _extraHeads[i].OverlayTransform =
+                        Body.GetAttachOverlayTransform(attachTrack, _extraHeadBaseFrames[i]);
+            }
+        }
 
         UpdateCompanionAttachment();
 
@@ -402,6 +439,8 @@ public abstract partial class ActorSprite : Node2D
         Body?.QueueRedraw();
         Head?.QueueRedraw();
         Companion?.QueueRedraw();
+        foreach (var extraHead in _extraHeads)
+            extraHead.QueueRedraw();
     }
 
     public void SetAttachmentTrack(string track) => _attachmentTrack = track ?? string.Empty;
@@ -430,6 +469,8 @@ public abstract partial class ActorSprite : Node2D
         Body?.HiddenTracks.Add(track);
         Head?.HiddenTracks.Add(track);
         Companion?.HiddenTracks.Add(track);
+        foreach (var extraHead in _extraHeads)
+            extraHead.HiddenTracks.Add(track);
     }
 
     public void ShowTrack(string track)
@@ -441,6 +482,8 @@ public abstract partial class ActorSprite : Node2D
         Body?.HiddenTracks.Remove(track);
         Head?.HiddenTracks.Remove(track);
         Companion?.HiddenTracks.Remove(track);
+        foreach (var extraHead in _extraHeads)
+            extraHead.HiddenTracks.Remove(track);
     }
 
     public void HideTracks(IEnumerable<string>? tracks)
@@ -617,10 +660,46 @@ public abstract partial class ActorSprite : Node2D
             return;
         _headSeekControlled = false;
         _bodySeekControlled = false;
+        _idleSpeed = speed;
         if (Head is not null) Head.AutoAdvance = true;
         if (Body is not null) Body.AutoAdvance = true;
         PlayBody(_visual.BodyIdle, true, speed);
         PlayHead(_visual.HeadIdle, true, speed);
+        SyncExtraHeadsIdle();
+    }
+
+    /// <summary>
+    /// r116 3-3 Threepeater idle heads: every attached head loops anim_head_idleN at the body
+    /// animation rate with the body's normalized animation time (UpdateShooting 3321-3345:
+    /// after a shooting clip mLoopCount>0 sets anim_head_idleN, mAnimRate=body rate and
+    /// mAnimTime=body time; PlantInitialize 266-285 starts them locked to the body rate).
+    /// Called from PlayIdle only when no shooting clip currently owns the heads.
+    /// </summary>
+    private void SyncExtraHeadsIdle()
+    {
+        if (Body is null || _visual is null || _extraHeads.Count == 0)
+            return;
+        var layers = _visual.AttachmentLayers;
+        var bodyAnimation = Body.CurrentAnimation;
+        var bodySpan = Math.Max(1f, (bodyAnimation?.FrameCount ?? 1) - 1f);
+        var normalized = Mathf.Clamp(Body.Cursor / bodySpan, 0f, 0.9999f);
+        for (var i = 0; i < _extraHeads.Count && i < layers.Count; i++)
+        {
+            var player = _extraHeads[i];
+            if (!string.Equals(player.CurrentAnimation?.Name, layers[i].IdleAnimation,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                if (!player.TryPlay(layers[i].IdleAnimation, loop: true, _idleSpeed))
+                    continue;
+            }
+            else if (Math.Abs(player.Speed - _idleSpeed) > 0.0001f)
+            {
+                player.Speed = _idleSpeed;
+            }
+            player.AutoAdvance = true;
+            var headSpan = Math.Max(1f, (player.CurrentAnimation?.FrameCount ?? 1) - 1f);
+            player.SeekFramePosition(normalized * headSpan);
+        }
     }
 
     /// <summary>Drive the body walk cursor from the exact _ground animation-local frame.</summary>
@@ -709,6 +788,8 @@ public abstract partial class ActorSprite : Node2D
     /// </summary>
     public bool SeekShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration = 0)
     {
+        if (string.Equals(shoot.Layer, "multiHead", StringComparison.OrdinalIgnoreCase))
+            return SeekMultiHeadShootFrame(shoot, localFrame, shotGeneration);
         var player = string.Equals(shoot.Layer, "body", StringComparison.OrdinalIgnoreCase) ? Body : Head;
         player ??= Body;
         if (player is null)
@@ -752,9 +833,58 @@ public abstract partial class ActorSprite : Node2D
         return true;
     }
 
+    /// <summary>
+    /// r116 3-3 Threepeater: every attached head plays its own anim_shootingN synchronously
+    /// (LaunchThreepeater 834-853: PLAY_ONCE_AND_HOLD at 20 fps, StartBlend(10)). The shoot
+    /// cursor is the shared Plant::mShootingCounter frame localFrame = ShotTick*Rate/100; the
+    /// clips run all 13 frames (65 ticks) while the release happened at counter==1 (tick 34).
+    /// </summary>
+    private bool SeekMultiHeadShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration)
+    {
+        if (_visual is null || _extraHeads.Count == 0)
+            return false;
+        var layers = _visual.AttachmentLayers;
+        var any = false;
+        var newShot = shotGeneration != 0 && shotGeneration != _lastShootGeneration;
+        for (var i = 0; i < _extraHeads.Count && i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            if (string.IsNullOrWhiteSpace(layer.ShootAnimation))
+                continue;
+            var player = _extraHeads[i];
+            var fps = player.Definition?.Fps ?? 12f;
+            var speed = shoot.Rate / Math.Max(0.001f, fps);
+            var switched = !string.Equals(player.CurrentAnimation?.Name, layer.ShootAnimation,
+                StringComparison.OrdinalIgnoreCase);
+            if (switched || newShot)
+                player.StartBlend(10);
+            if (!player.TryPlay(layer.ShootAnimation, loop: false, speed))
+                continue;
+            player.AutoAdvance = false;
+            var count = Math.Max(1f, player.CurrentAnimation?.FrameCount ?? 1f);
+            player.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+            any = true;
+        }
+        if (!any)
+            return false;
+        _shootPlaying = true;
+        _lastShootFrame = localFrame;
+        _lastShootGeneration = shotGeneration;
+        return true;
+    }
+
     public void EndShootSeek(ShootDefinition? shoot)
     {
         var layer = shoot?.Layer ?? "head";
+        if (string.Equals(layer, "multiHead", StringComparison.OrdinalIgnoreCase))
+        {
+            // Shooting clip finished: restore all attached heads to anim_head_idleN with
+            // StartBlend(20), same rate/time as the body (UpdateShooting 3321-3345).
+            _shootPlaying = false;
+            _lastShootFrame = float.NaN;
+            SyncExtraHeadsIdle();
+            return;
+        }
         if (string.Equals(layer, "body", StringComparison.OrdinalIgnoreCase))
         {
             _bodySeekControlled = false;
@@ -866,6 +996,33 @@ public abstract partial class ActorSprite : Node2D
             (float.IsNaN(_lastDeathFrame) || Math.Abs(localFrame - _lastDeathFrame) > 0.0001f))
             Body.StepBlendTick();
         _lastDeathFrame = localFrame;
+        return true;
+    }
+
+    /// <summary>
+    /// r116 3-3 SNORKEL body clip seek from the SnorkelComponent 100 Hz cursor. The clip is
+    /// played once on the Body (same 100 Hz clock as Reanimation::Update mAnimTime += rate*.01/N);
+    /// only IntoPool blends (PlayZombieReanim blend 20), all other switches are hard cuts.
+    /// normalizedTime maps to the animation-local frame position (t * frameCount, clamped).
+    /// </summary>
+    public bool SeekSnorkelBodyFrame(string animation, float normalizedTime, float rateFps, bool loop)
+    {
+        if (Body is null || string.IsNullOrWhiteSpace(animation))
+            return false;
+        if (BodyDefinition?.FindAnimation(animation) is null)
+            return false;
+        var fps = Math.Max(0.001f, BodyDefinition?.Fps ?? 12f);
+        var speed = Math.Abs(rateFps) / fps;
+        var switched = !string.Equals(Body.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase);
+        if (switched && string.Equals(animation, "anim_jumpinpool", StringComparison.OrdinalIgnoreCase))
+            Body.StartBlend(20);
+        if (switched && !Body.TryPlay(animation, loop, speed))
+            return false;
+        Body.Speed = speed;
+        Body.AutoAdvance = false;
+        _bodySeekControlled = true;
+        var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
+        Body.SeekFramePosition(Mathf.Clamp(normalizedTime, 0f, 1f) * count);
         return true;
     }
 

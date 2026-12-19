@@ -51,6 +51,9 @@ public static class ComponentParameterRules
             ["shooter"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), B("holdShotAfterRelease"),
                 N("attackOffsetX"), N("attackWidth"), I("damageRangeFlags"),
+                // r116 3-3 P19 THREEPEATER multi-row fire (LaunchThreepeater/Fire).
+                B("multiRow"), I("rowSpan"), N("offRowVelocityY"), N("offRowVelocityDecay"),
+                N("offRowShadowOffsetY"),
                 LegacyBool("nocturnal")),
             ["sunProducer"] = Specs(
                 I("intervalMinTicks"), I("intervalMaxTicks"), I("initialMinTicks"), I("initialMaxTicks"),
@@ -100,6 +103,18 @@ public static class ComponentParameterRules
                 S("landParticle"), I("landParticleOffsetX"), I("landParticleOffsetY"), I("landParticleZOffset"),
                 S("waterLandParticle"), I("waterLandParticleOffsetX"), I("waterLandParticleOffsetY"),
                 I("waterLandParticleZOffset"), I("shakeX"), I("shakeY"), I("shakeTicks"), N("vaultTargetShift")),
+            ["snorkel"] = Specs(
+                N("enterPoolMinX"), N("enterPoolMaxX"), N("enterPoolSpeed"), N("intoPoolAltitude"),
+                N("splashTime"), S("splashParticle"), N("enterSplashOffsetX"), N("enterSplashOffsetY"),
+                I("enterSplashZOffset"), S("enterCue"), N("exitMinX"), N("exitShiftX"),
+                N("backwardsExitX"), N("exitAltitude"), N("outOfPoolAltitudeStep"),
+                S("exitSplashParticle"), N("exitSplashOffsetX"), N("exitSplashOffsetY"),
+                I("exitSplashZOffset"), S("exitCue"), N("swimSpeed"), S("walkAnimation"),
+                N("walkSpeedMin"), N("walkSpeedMax"), S("jumpInPoolAnimation"), I("jumpInPoolFrames"),
+                N("jumpInPoolRateFps"), S("swimAnimation"), I("swimFrames"), N("swimRateFps"),
+                S("upToEatAnimation"), I("upToEatFrames"), N("upToEatRateFps"), S("eatAnimation"),
+                I("eatFrames"), N("eatRateFps"), I("eatDamage"), I("eatIntervalTicks"),
+                N("chilledEatIntervalFactor"), N("chillAnimationRateFactor")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

@@ -28,6 +28,12 @@ public enum ActorPhase
     Vaulting,
     Dying,
     Dead,
+    /// <summary>r116 3-3 SNORKEL_ZOMBIE submerged: only DamageRangeFlags.Submerged reaches it
+    /// (Zombie::EffectedByDamage 8163-8180: submerged = snokel &amp;&amp; mInPool &amp;&amp; !mIsEating).</summary>
+    Submerged,
+    /// <summary>r116 3-3 SNORKEL INTO_POOL dive: off-ground class like Vaulting (only
+    /// DamageRangeFlags.OffGround reaches it; Zombie::EffectedByDamage 8142-8156).</summary>
+    EnteringPool,
 }
 
 public enum DamageKind
@@ -92,6 +98,15 @@ public sealed class ActorDefinition
     /// generically instead of branching on a zombie/actor id or level id.
     /// </summary>
     public bool ExcludeFromWaveHealth { get; set; }
+
+    /// <summary>
+    /// r116 3-3: source Board::IsZombieTypePoolOnly (Board.cpp:2514-2517: SNORKEL and DOLPHIN
+    /// RIDER). Board::RowCanHaveZombieType (2519-2554) allows these types ONLY on
+    /// PLANTROW_POOL rows and forbids every other type on a pool row early in a level. In this
+    /// port the same rule is data declared per zombie: the wave row picker filters the
+    /// eligible row set for a poolOnly zombie to water rows (never a row/actor-id switch).
+    /// </summary>
+    public bool PoolOnly { get; set; }
 
     // ---------------------------------------------------------------------------------
     // r44 / R43A-01: local 1.0.0.1051 Zombie::Initialize spawn placement and the
@@ -581,6 +596,29 @@ public sealed class ReanimVisualDefinition
     public string? PaperMadHeadImageFile { get; set; }
 
     public CompanionVisualDefinition? Companion { get; set; }
+
+    /// <summary>
+    /// r116 3-3: extra reanimation layers attached to body tracks (Threepeater: three independent
+    /// copies of the same ThreePeater reanim, each playing anim_head_idleN / anim_shootingN,
+    /// attached to the body anim_headN track — Plant.cpp:261-288, LaunchThreepeater 821-857).
+    /// Idle and shoot clips live inside the same reanim definition, so the layer needs no second
+    /// reanim file. RowOffset is the source row displacement this head serves: head1 fires
+    /// rowBelow (+1), head2 mRow (0), head3 rowAbove (-1) (LaunchThreepeater/Fire 4725-4738).
+    /// </summary>
+    public List<ReanimHeadLayerDefinition> AttachmentLayers { get; set; } = new();
+}
+
+/// <summary>r116 3-3: one attached plant layer (Threepeater head). All names come from data.</summary>
+public sealed class ReanimHeadLayerDefinition
+{
+    /// <summary>Body track the layer attaches to: anim_head1 / anim_head2 / anim_head3.</summary>
+    public string AttachTrack { get; set; } = string.Empty;
+    public string IdleAnimation { get; set; } = string.Empty;
+    public string ShootAnimation { get; set; } = string.Empty;
+    public string BlinkAnimation { get; set; } = string.Empty;
+    public string FaceTrack { get; set; } = string.Empty;
+    /// <summary>Row this head fires at relative to the plant row: +1 below, 0 same, -1 above.</summary>
+    public int RowOffset { get; set; }
 }
 
 /// <summary>

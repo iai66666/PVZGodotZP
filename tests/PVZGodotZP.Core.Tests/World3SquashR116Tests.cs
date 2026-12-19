@@ -481,14 +481,15 @@ public class World3SquashR116Tests
         Assert.Equal(6, plan.Rows);
         Assert.Equal("SQUASH", Catalog.Get("P_18").LegacyId);
         Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_18").Status);
-        Assert.Equal(ActorImplementationStatus.DataOnly, Catalog.Get("P_19").Status);
-        // Award-card cached actor frame must composite the three head idle clips; P19 behaviour stays dataOnly.
+        // r116 3-3: P_19 THREEPEATER is implemented (multi-head shooter); Award card keeps all three heads.
+        Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_19").Status);
         var threeCard = CardCatalog.LoadEmbedded(Data).Get("THREEPEATER");
         Assert.Equal(new[] { "anim_head_idle1", "anim_head_idle3", "anim_head_idle2" }, threeCard.ExtraAnimations.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-2", data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-3", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(23).Definition, data));
-        for (var index = 24; index <= 30; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
+        Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-4", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data));
+        for (var index = 25; index <= 30; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
     }
 }

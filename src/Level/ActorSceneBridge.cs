@@ -608,7 +608,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (other.Row != actor.Row || other.MindControlled == actor.MindControlled)
                 continue;
             var overlap = ZombieMeleeRules.HorizontalOverlap(actor, other);
-            if (overlap < 20f && !(overlap >= 0f && other.Phase == ActorPhase.Attacking))
+            if (overlap < 20f && !(overlap >= 0f && other.IsEating))
                 continue;
             target = new ActorTarget(other.Handle, other.ActorId, other.X, other.Y, other.Row, other.Health,
                 other.Definition, other.CanBeEaten, other.Sleeping);
@@ -900,7 +900,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             var (left, right) = ZombieAttackRules.GetPointBlankAttackSpan(other.State, attackLeft, attackRight);
             var overlap = ZombieAttackRules.PointBlankOverlap(other.State, left, right);
-            var extraRange = other.State.Phase == ActorPhase.Attacking ? MathF.Max(0f, eatingExtraRange) : 0f;
+            var extraRange = other.State.IsEating ? MathF.Max(0f, eatingExtraRange) : 0f;
             if (overlap < -extraRange)
                 continue;
             if (best == null || other.State.X < best.X)
@@ -943,7 +943,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
                     DamageRangeFlags.Ground | DamageRangeFlags.Dog))
                 continue;
-            var allowed = other.State.Phase == ActorPhase.Attacking
+            var allowed = other.State.IsEating
                 ? MathF.Max(extraRange, eatingExtraRange)
                 : extraRange;
             if (!MeleeTargetRules.IsInRange(attackLeft, attackRight, other.State.X, allowed,
@@ -1004,6 +1004,44 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             direction * projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
             projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
             projectile.RangeFlags, projectile));
+    }
+
+    /// <summary>r116 3-3: Threepeater off-row pea (MOTION_THREEPEATER) request with the source
+    /// initial velocityY, shadowY delta and per-tick decay; see ActorProjectileRequest.</summary>
+    public void SpawnThreepeaterProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+        float x, float y, int row, float velocityY, float shadowOffsetY, float velocityDecay)
+    {
+        _host?.SpawnProjectile(new ActorProjectileRequest((int)owner.Handle, projectile.Id, x, y, row,
+            projectile.Speed, projectile.Damage > 0 ? projectile.Damage : owner.Definition.Damage,
+            projectile.ChillTicks, projectile.ChillSpeedFactor, projectile.MaxAgeTicks, projectile.ChillCue,
+            projectile.RangeFlags, projectile, velocityY, shadowOffsetY, true, velocityDecay));
+    }
+
+    /// <summary>r116 3-3 IActorHost: row-explicit FindTargetZombie scan (Threepeater).</summary>
+    public bool TryGetZombieTargetInRow(int row, float attackLeft, float attackRight,
+        DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        var zombies = EnsureZombieInstances();
+        ActorInstance? best = null;
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var other = zombies[i];
+            if (!other.IsAlive || other.Row != row)
+                continue;
+            if (!CombatEligibility.EffectedByDamage(other.Phase, other.MindControlled, rangeFlags))
+                continue;
+            if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.X,
+                    ZombieBodySpan.From(other.Definition)))
+                continue;
+            if (best == null || other.X < best.X)
+                best = other;
+        }
+        if (best == null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
+            best.Definition, best.CanBeEaten, best.Sleeping);
+        return true;
     }
 
     public void DamageRequest(ActorInstance source, ActorTarget target, int damage, DamageKind kind)

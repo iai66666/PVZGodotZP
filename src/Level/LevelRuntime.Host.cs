@@ -28,8 +28,12 @@ public sealed partial class LevelRuntime
         // at spawn (GridToPixelY + 67), never to the muzzle/flight height mPosY.
         var shadowY = ProjectileShadow.InitialShadowY(request.X, request.Row, Plan.Terrain);
         var onHighGround = ProjectileShadow.IsHighGround(Plan.Terrain, request.X, request.Row);
+        // r116 3-3 Threepeater: Fire applies mShadowY += 80 (row above) / -= 80 (row below)
+        // after ProjectileInitialize's target-row anchor; the vertical velocity starts there.
+        shadowY += request.ShadowOffsetY;
         var projectile = BattleProjectile.Create(_nextProjectileId++, definition, request.X, request.Y,
-            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags);
+            request.Row, request.VelocityX, request.Damage, shadowY, onHighGround, request.RangeFlags,
+            request.VelocityY, request.ThreepeaterMotion, request.VelocityYDecay);
         _projectiles.Add(projectile);
         SpawnProjectileTrail(projectile);
     }

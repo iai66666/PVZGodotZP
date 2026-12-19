@@ -113,6 +113,51 @@ public interface IActorHost
     }
 
     /// <summary>
+    /// r116 3-3 Threepeater: same FindTargetZombie attack-span scan as
+    /// <see cref="TryGetZombieTargetInAttackSpan"/> but for an explicit board row (the plant's
+    /// own row, rowAbove and rowBelow). Bare hosts scan ZombieInstances with the exact source
+    /// predicate: living, same row, EffectedByDamage(rangeFlags), body-span overlap &gt;= 0,
+    /// leftmost wins. The scene bridge overrides it to read its live actor dictionary.
+    /// </summary>
+    bool TryGetZombieTargetInRow(int row, float attackLeft, float attackRight,
+        DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        ActorInstance? best = null;
+        var list = ZombieInstances;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var other = list[i];
+            if (other is null || !other.IsZombie || !other.IsAlive || other.Row != row)
+                continue;
+            if (!CombatEligibility.EffectedByDamage(other.Phase, other.MindControlled, rangeFlags))
+                continue;
+            if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.X, ZombieBodySpan.From(other)))
+                continue;
+            if (best is null || other.X < best.X)
+                best = other;
+        }
+        if (best is null)
+            return false;
+        target = new ActorTarget(best.Handle, best.ActorId, best.X, best.Y, best.Row, best.Health,
+            best.Definition, best.CanBeEaten, best.Sleeping);
+        return true;
+    }
+
+    /// <summary>
+    /// r116 3-3 Threepeater off-row pea spawn (Plant::Fire MOTION_THREEPEATER): the projectile is
+    /// created on the TARGET row with the same origin (mX+45,mY+10), initial vertical velocity
+    /// (+/-3.0), shadowY offset (+/-80) and the per-tick 0.97 velocity decay. Hosts without the
+    /// extended scene request inherit a plain straight spawn on that row (headless tests still
+    /// observe the right row/damage); ActorSceneBridge forwards the full motion to the runtime.
+    /// </summary>
+    void SpawnThreepeaterProjectileRequest(ActorInstance owner, ProjectileDefinition projectile,
+        float x, float y, int row, float velocityY, float shadowOffsetY, float velocityDecay)
+    {
+        SpawnProjectileRequest(owner, projectile, x, y, row, 1);
+    }
+
+    /// <summary>
     /// Fume-shroom generic row-area attack (Plant::DoRowAreaDamage called from Fire).
     /// Applies <paramref name="spec"/> to every living zombie of the source's row whose body
     /// rect overlaps [AttackLeft, AttackRight] with strict positive overlap and returns the
