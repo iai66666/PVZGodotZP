@@ -110,7 +110,13 @@ public class ZombieCriticalDeathTests
         Assert.Equal("Zombie_snorkle", catalog.Get("Z_12").Reanim!.Body);
         Assert.Equal("Zombie_snorkle_outerarm_upper", catalog.Get("Z_12").DamageStates!.ArmUpperTrack);
         Assert.Equal("IMAGE_REANIM_ZOMBIE_SNORKLE_OUTERARM_UPPER2", catalog.Get("Z_12").DamageStates!.ArmUpperImage);
-        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12")), other =>
+        // r116 3-6 Z_14: post-crash walkers use the generic 24..30fps anim_death (32 frames,
+        // Zombie_bobsled 102..133) with aFallTime .81; no damageStates block.
+        Assert.Null(catalog.Get("Z_14").DamageStates);
+        Assert.NotNull(catalog.Get("Z_14").Death);
+        Assert.Equal(32, catalog.Get("Z_14").Death!.AnimationFrames);
+        Assert.Equal(0.81f, catalog.Get("Z_14").Death!.FallingSoundTime);
+        Assert.All(catalog.Zombies.Where(other => other.Id is not ("Z_01" or "Z_02" or "Z_03" or "Z_04" or "Z_05" or "Z_06" or "Z_07" or "Z_08" or "Z_09" or "Z_10" or "Z_12" or "Z_14")), other =>
         {
             Assert.Null(other.DamageStates);
             Assert.Null(other.Death);

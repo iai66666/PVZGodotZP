@@ -136,3 +136,22 @@ public readonly record struct ProjectileRequest(
     float Y,
     int Row,
     int Direction);
+
+
+/// <summary>r116 3-6 Board::DoFwoosh (Zombie.cpp / Board.cpp 9281-9306): one REANIM_JALAPENO_FIRE
+/// flame placed at 750*i/11+10 along the row, y = rowY - 10, render layer particle row+1.
+/// RateMultiplier (+-0.7..1.3), Scale (0.9..1.1) and the X flip are already rolled on the
+/// shared RNG by the caller in source order (rate, scale, flip per flame).</summary>
+public readonly record struct FwooshFlame(float X, float Y, float RateMultiplier, float ScaleX, float ScaleY);
+
+/// <summary>r116 3-6 Board::DoFwoosh request payload (presentation only, no damage/RNG).</summary>
+public readonly record struct FwooshSpec(
+    int Row,
+    string Reanim,
+    string Animation,
+    string DoneAnimation,
+    float DoneRateFps,
+    int CountdownTicks,
+    int FadeTicks,
+    int ZIndex,
+    IReadOnlyList<FwooshFlame> Flames);

@@ -113,6 +113,13 @@ public static class FoleyCueTable
     // r116 3-2 Squash: original table rows 40/41 (PvzpFoley.cpp:73-74); 0 dB, pitch range 2.
     public const int Thump = 40;
     public const int SquashHmm = 41;
+    // r116 3-6: original PvzpFoley.h enum order ids 21/22/23/56. FOLEY_SQUISH uses the
+    // chomp.ogg/chomp2.ogg pool; TIRE_POP balloon_pop.ogg; EXPLOSION explosion.ogg;
+    // JALAPENO_IGNITE jalapeno.ogg. All pitchRange 0.
+    public const int Squish = 21;
+    public const int TirePop = 22;
+    public const int Explosion = 23;
+    public const int JalapenoIgnite = 56;
 
     private static readonly string[] GroanFiles =
         { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg" };
@@ -177,6 +184,11 @@ public static class FoleyCueTable
         ["gravebusterchomp"] = new(GraveBusterChomp, new[] { "gravebusterchomp.ogg" }, 0f),
         ["floop"] = new(Floop, new[] { "floop.ogg" }, 0f),
         ["juicy"] = new(Juicy, new[] { "juicy.ogg" }, 2f),                              // 0x41 FOLEY_JUICY
+        // r116 3-6 JALAPENO DoSpecial / Plant::Squish / Zamboni explosion + tire pop.
+        ["jalapeno"] = new(JalapenoIgnite, new[] { "jalapeno.ogg" }, 0f),              // 0x38 FOLEY_JALAPENO_IGNITE
+        ["explosion"] = new(Explosion, new[] { "explosion.ogg" }, 0f),                  // 0x17 FOLEY_EXPLOSION
+        ["tire_pop"] = new(TirePop, new[] { "balloon_pop.ogg" }, 0f),                  // 0x16 FOLEY_TIRE_POP
+        ["squish"] = new(Squish, new[] { "chomp.ogg", "chomp2.ogg" }, 0f),             // 0x15 FOLEY_SQUISH
         ["dirt_rise"] = new(DirtRise, new[] { "dirt_rise.ogg" }, 5f),                   // 0x50 FOLEY_DIRT_RISE
         ["gravestone_rumble"] = new(GravestoneRumble, new[] { "gravestone_rumble.ogg" }, 10f), // 0x4F FOLEY_GRAVESTONE_RUMBLE
         ["frozen"] = new(Frozen, new[] { "frozen.ogg" }, 0f),                           // 0x12 FOLEY_FROZEN

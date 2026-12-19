@@ -34,6 +34,26 @@ public sealed class FuseExplosionComponent : IActorComponent
     private readonly int _shakeX;
     private readonly int _shakeY;
     private bool _detonated;
+    // r116 3-6 P_21 JALAPENO DoSpecial (Plant.cpp 4337-4350): instead of the CherryBomb pixel
+    // circle it runs Board::DoFwoosh + Plant::BurnRow (whole same-row burn, no radius limit),
+    // sets mIceTimer[row]=20 and never emits a Powie particle or an explosion flash.
+    private readonly bool _rowWideBurn;
+    private readonly int _iceTimerTicks;
+    private readonly string _fwooshReanim;
+    private readonly string _fwooshAnimation;
+    private readonly string _fwooshDoneAnimation;
+    private readonly int _fwooshCount;
+    private readonly float _fwooshSpanX;
+    private readonly float _fwooshStartX;
+    private readonly float _fwooshYOffset;
+    private readonly float _fwooshRateMin;
+    private readonly float _fwooshRateMax;
+    private readonly float _fwooshScaleMin;
+    private readonly float _fwooshScaleMax;
+    private readonly float _fwooshDoneRateFps;
+    private readonly int _fwooshCountdownTicks;
+    private readonly int _fwooshFadeTicks;
+    private readonly int _fwooshZOffset;
 
     public FuseExplosionComponent(ComponentDefinition definition)
     {
@@ -56,6 +76,23 @@ public sealed class FuseExplosionComponent : IActorComponent
         _shakeTicks = Math.Max(0, definition.GetInt("shakeTicks", 0));
         _shakeX = definition.GetInt("shakeX", 0);
         _shakeY = definition.GetInt("shakeY", 0);
+        _rowWideBurn = definition.GetBool("rowWideBurn", false);
+        _iceTimerTicks = Math.Max(0, definition.GetInt("iceTimerTicks", 0));
+        _fwooshReanim = definition.GetString("fwooshReanim", string.Empty);
+        _fwooshAnimation = definition.GetString("fwooshAnimation", "anim_flame");
+        _fwooshDoneAnimation = definition.GetString("fwooshDoneAnimation", "anim_done");
+        _fwooshCount = Math.Max(0, definition.GetInt("fwooshCount", 12));
+        _fwooshSpanX = definition.GetFloat("fwooshSpanX", 750f);
+        _fwooshStartX = definition.GetFloat("fwooshStartX", 10f);
+        _fwooshYOffset = definition.GetFloat("fwooshYOffset", -10f);
+        _fwooshRateMin = definition.GetFloat("fwooshRateMin", 0.7f);
+        _fwooshRateMax = definition.GetFloat("fwooshRateMax", 1.3f);
+        _fwooshScaleMin = definition.GetFloat("fwooshScaleMin", 0.9f);
+        _fwooshScaleMax = definition.GetFloat("fwooshScaleMax", 1.1f);
+        _fwooshDoneRateFps = definition.GetFloat("fwooshDoneRateFps", 15f);
+        _fwooshCountdownTicks = Math.Max(0, definition.GetInt("fwooshCountdownTicks", 100));
+        _fwooshFadeTicks = Math.Max(1, definition.GetInt("fwooshFadeTicks", 50));
+        _fwooshZOffset = definition.GetInt("fwooshZOffset", 8);
     }
 
     public string Type => "fuseExplosion";
@@ -94,6 +131,41 @@ public sealed class FuseExplosionComponent : IActorComponent
         {
             if (cue.Length > 0)
                 context.Cue(cue);
+        }
+        if (_rowWideBurn)
+        {
+            // Plant::DoSpecial JALAPENO 4337-4350: DoFwoosh (consumes 3 shared RNG draws per
+            // flame: RandRangeFloat(.7,1.3), RandRangeFloat(.9,1.1), Rand(2)), ShakeBoard(3,-4),
+            // BurnRow(mRow), mIceTimer[mRow]=20, Die(). There is no ExplosionRequest/Powie:
+            // damage only reaches same-row zombies through ApplyBurn.
+            if (_fwooshCount > 0 && _fwooshReanim.Length > 0)
+            {
+                var flames = new List<FwooshFlame>(_fwooshCount);
+                var rowY = context.Host.GetRowY(actor.Row) + 40f;
+                var span = Math.Max(1, _fwooshCount - 1);
+                for (var i = 0; i < _fwooshCount; i++)
+                {
+                    var rateMultiplier = _fwooshRateMin +
+                        (float)context.Rng.NextFloatRange(_fwooshRateMax - _fwooshRateMin);
+                    var scale = _fwooshScaleMin +
+                        (float)context.Rng.NextFloatRange(_fwooshScaleMax - _fwooshScaleMin);
+                    var flip = context.Rng.NextBelow(2) == 0 ? -1f : 1f;
+                    var flameX = _fwooshSpanX * i / span + _fwooshStartX;
+                    flames.Add(new FwooshFlame(flameX, rowY + _fwooshYOffset, rateMultiplier,
+                        scale * flip, scale));
+                }
+                var fwoosh = new FwooshSpec(actor.Row, _fwooshReanim, _fwooshAnimation,
+                    _fwooshDoneAnimation, _fwooshDoneRateFps, _fwooshCountdownTicks, _fwooshFadeTicks,
+                    actor.Row * 10 + _fwooshZOffset, flames);
+                context.Host.FwooshRequest(actor, in fwoosh);
+            }
+            if (_shakeTicks > 0)
+                context.ScreenShake(_shakeX, _shakeY, _shakeTicks);
+            context.Host.RowBurnRequest(actor, actor.Row, _rangeFlags);
+            if (_iceTimerTicks > 0)
+                context.Host.SetIceTimerRequest(actor.Row, _iceTimerTicks);
+            actor.RequestRemove();
+            return;
         }
         var spec = new ExplosionSpec(actor.Handle, _damage, centerX, centerY, _radiusPixels, _rowSpan,
             actor.Row, _legacyRadiusColumns, _rowSpan, _burn ? DamageFlags.Burn : DamageFlags.None,

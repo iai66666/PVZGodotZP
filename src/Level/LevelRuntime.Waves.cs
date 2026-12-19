@@ -199,12 +199,47 @@ public sealed partial class LevelRuntime
             // pool-only zombie types (the data flag poolOnly, SNORKEL Z_12) can only spawn on
             // water rows; every other zombie uses the unfiltered Pick as before. Both paths
             // draw the same single RandFloat and update the shared smooth counters.
-            var poolOnly = Bridge.TryGetActorDefinition(actorId, out var zombieDefinition) &&
-                           zombieDefinition.PoolOnly;
-            var row = poolOnly
-                ? _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => BoardGeometry.IsWaterRow(Plan.Terrain, r))
-                : _rowPicker.Pick(_rng, waveIndex, WaveCount);
+            var hasDefinition = Bridge.TryGetActorDefinition(actorId, out var zombieDefinition);
+            var poolOnly = hasDefinition && zombieDefinition.PoolOnly;
+            // r116 3-6 Board::SpawnZombieWave 4955-4961: a composed ZOMBIE_BOBSLED without a
+            // usable ice trail (Board::CanAddBobSled 2625-2635: mIceTimer>0 && mIceMinX<700 on
+            // some row) is replaced by 4 ZOMBIE_NORMAL with the ordinary unfiltered row pick.
+            if (hasDefinition && zombieDefinition.RequiresIceRow && !CanAddBobSled())
+            {
+                var fallbackId = zombieDefinition.SpawnFallbackActorId;
+                var fallbackCount = zombieDefinition.SpawnFallbackCount > 0 ? zombieDefinition.SpawnFallbackCount : 4;
+                for (var fallbackIndex = 0; fallbackIndex < fallbackCount; fallbackIndex++)
+                {
+                    var fallbackRow = _rowPicker.Pick(_rng, waveIndex, WaveCount);
+                    spawnedRows.Add(fallbackRow);
+                    var fallbackOrdinal = spawned.Count;
+                    var fallbackStage = stagedBridge != null && fallbackOrdinal > 0;
+                    var fallbackHandle = Bridge.Spawn(new ActorSpawnRequest(fallbackId, 0f,
+                        GetRowYForRow(Plan, fallbackRow), fallbackRow, true, false, string.Empty,
+                        Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave,
+                        Staged: fallbackStage, WaveEntranceFade: true));
+                    if (fallbackHandle.Id != 0)
+                    {
+                        spawned.Add(fallbackHandle.Id);
+                        if (fallbackStage)
+                            _pendingWaveSpawns.Add(new PendingWaveSpawn(fallbackHandle.Id, waveIndex,
+                                BattleTick + fallbackOrdinal * _waveSpawnStaggerTicks, fallbackOrdinal));
+                    }
+                }
+                continue;
+            }
+            int row;
+            if (hasDefinition && zombieDefinition.RequiresIceRow)
+                row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
+                    r => !BoardGeometry.IsWaterRow(Plan.Terrain, r) && IceTimer(r) != 0);
+            else if (hasDefinition && zombieDefinition.LandOnly)
+                row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
+                    r => !BoardGeometry.IsWaterRow(Plan.Terrain, r));
+            else if (poolOnly)
+                row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
+                    r => BoardGeometry.IsWaterRow(Plan.Terrain, r));
+            else
+                row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);
             var ordinal = spawned.Count;
             var stage = stagedBridge != null && ordinal > 0;

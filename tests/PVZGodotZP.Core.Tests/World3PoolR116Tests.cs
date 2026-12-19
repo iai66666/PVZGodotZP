@@ -185,7 +185,9 @@ public class World3PoolR116Tests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-5", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(25).Definition, data));
-        for (var index = 26; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(26).Definition, data));
+        for (var index = 27; index <= 30; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -193,6 +195,6 @@ public class World3PoolR116Tests
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
-        Assert.Equal(25, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(26, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

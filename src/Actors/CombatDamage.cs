@@ -43,6 +43,10 @@ public enum DamageFlags
     /// otherwise it runs the original TakeDamage(1800, 0x12) without charred death.
     /// </summary>
     Burn = 1 << 7,
+    /// <summary>Original DAMAGE_SPIKE (bit 5, value 32): Spikeweed / Spikerock hits. Zamboni
+    /// flat-tires (wheelie death) and the bobsled helm breaks on it (ZamboniDeath 6507-6532,
+    /// TakeHelmDamage/_DropHelm 7710-7713).</summary>
+    Spike = 1 << 5,
 }
 
 /// <summary>
@@ -83,7 +87,9 @@ public static class CombatEligibility
         var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
         if (onlyMindControlled ? !mindControlled : mindControlled)
             return false;
-        if (phase is ActorPhase.Vaulting or ActorPhase.EnteringPool)
+        if (phase == ActorPhase.SledRiding)
+            return false; // Zombie::EffectedByDamage 8137-8140 (only the bobsled lead is hittable)
+        if (phase is ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.SledCrashing)
             return rangeFlags.HasFlag(DamageRangeFlags.OffGround);
         // r116 3-3 Zombie::EffectedByDamage 8163-8180: a submerged Snorkel is reached only by
         // sources carrying DAMAGES_SUBMERGED; GROUND-only (peas, fume 9, chomper 9), squash 13

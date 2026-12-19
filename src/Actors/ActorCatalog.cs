@@ -51,6 +51,8 @@ public sealed class ActorCatalog
         "squash",
         "snorkel",
         "tangleKelp",
+        "zamboni",
+        "bobsled",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -782,6 +784,20 @@ public sealed class ActorCatalog
                     if (component.GetString("detonationParticle", "doom") is { Length: > 0 } doomParticle &&
                         !ParticleCatalog.TryGet(doomParticle, out _))
                         errors.Add($"{actor.Id} doomBlast references unknown particle '{doomParticle}'.");
+                    break;
+                case "zamboni":
+                    if (actor.Kind != ActorKind.Zombie)
+                        errors.Add($"{actor.Id} zamboni component is zombie-only.");
+                    if (component.GetFloat("speedHigh", 0.25f) <= 0f || component.GetFloat("speedLow", 0.05f) <= 0f)
+                        errors.Add($"{actor.Id} zamboni speedHigh/speedLow must be > 0.");
+                    break;
+                case "bobsled":
+                    if (actor.Kind != ActorKind.Zombie)
+                        errors.Add($"{actor.Id} bobsled component is zombie-only.");
+                    if (component.GetFloat("slideSpeed", 0.6f) <= 0f || component.GetInt("slideTicks", 500) <= 0)
+                        errors.Add($"{actor.Id} bobsled slideSpeed/slideTicks must be > 0.");
+                    if (component.GetInt("followers", 3) < 0 || component.GetInt("followers", 3) > 3)
+                        errors.Add($"{actor.Id} bobsled followers must be 0..3.");
                     break;
             }
         }

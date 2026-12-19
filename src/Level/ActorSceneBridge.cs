@@ -761,7 +761,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, rangeFlags))
                 continue;
             if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.State.X,
-                    ZombieBodySpan.From(other.State.Definition)))
+                    ZombieBodySpan.From(other.State)))
                 continue;
             if (best == null || other.State.X < best.X)
                 best = other.State;
@@ -860,7 +860,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                     DamageRangeFlags.Ground))
                 continue;
             if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X,
-                    other.State.Y, ZombieBodySpan.From(other.State.Definition)))
+                    other.State.Y, ZombieBodySpan.From(other.State)))
                 continue;
             if (found == null || other.State.Handle < found.Handle)
                 found = other.State;
@@ -947,7 +947,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 ? MathF.Max(extraRange, eatingExtraRange)
                 : extraRange;
             if (!MeleeTargetRules.IsInRange(attackLeft, attackRight, other.State.X, allowed,
-                    ZombieBodySpan.From(other.State.Definition)))
+                    ZombieBodySpan.From(other.State)))
                 continue;
             if (best == null || other.State.X < best.X)
                 best = other.State;
@@ -1043,7 +1043,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             if (!CombatEligibility.EffectedByDamage(other.Phase, other.MindControlled, rangeFlags))
                 continue;
             if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.X,
-                    ZombieBodySpan.From(other.Definition)))
+                    ZombieBodySpan.From(other)))
                 continue;
             if (best == null || other.X < best.X)
                 best = other;
@@ -1287,7 +1287,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
 
     private static ActorSnapshot MakeActorSnapshot(ActorInstance state)
     {
-        var body = ZombieBodySpan.From(state.Definition);
+        var body = ZombieBodySpan.From(state);
         return new ActorSnapshot((int)state.Handle, state.ActorId.Value, state.IsZombie, state.IsPlant,
             state.X, state.Y, state.Row, state.Health, state.IsAlive, state.HeadDropped,
             state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
@@ -1332,7 +1332,7 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             s.Phase != state.Phase ||
             s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true))
             return false;
-        var body = ZombieBodySpan.From(state.Definition);
+        var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
     }
 
@@ -1459,5 +1459,96 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         // countdown on the live reanim now rather than waiting for the next render frame.
         actor.SyncVisualFrame();
         return newlyChilled;
+    }
+
+    // -------------------------------------------------------------------------------
+    // r116 3-6 JALAPENO / ZOMBONI / BOBSLED host requests (IActorHost)
+    // -------------------------------------------------------------------------------
+    /// <summary>Plant::BurnRow 4227-4257: every same-row zombie passing EffectedByDamage(rangeFlags)
+    /// gets RemoveColdEffects() then ApplyBurn(); whole row, no geometry limit.</summary>
+    public int RowBurnRequest(ActorInstance source, int row, DamageRangeFlags rangeFlags)
+    {
+        var handles = new List<long>();
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row) continue;
+            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, rangeFlags)) continue;
+            handles.Add(snapshot.Handle);
+        }
+        var hits = 0;
+        foreach (var handle in handles)
+        {
+            if (!_actors.TryGetValue(handle, out var node) || !GodotObject.IsInstanceValid(node)) continue;
+            var state = node.State;
+            if (!state.IsAlive) continue;
+            hits++;
+            state.ChilledTicks = 0; // Zombie::RemoveColdEffects: mChilledCounter=0 + UpdateAnimSpeed
+            ActorSimulation.ApplyBurn(state, this, DamageKind.Explosion);
+        }
+        _host?.Report(new ActorSceneEvent("rowburn", (int)source.Handle, hits, $"row={row}"));
+        return hits;
+    }
+
+    /// <summary>Board::DoFwoosh: presentation-only flame row owned by LevelRuntime.</summary>
+    public void FwooshRequest(ActorInstance source, in FwooshSpec spec)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.RequestFwoosh(in spec);
+    }
+
+    public void SetIceTimerRequest(int row, int ticks)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.SetIceTimer(row, ticks);
+    }
+
+    public void ZamboniIceRequest(ActorInstance source, int row, float iceX)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.ExtendIceTrail(row, iceX);
+    }
+
+    public bool HasIceAtRow(int row) => _host is LevelRuntime runtime && runtime.IceTimer(row) != 0;
+    public bool CanAddBobSled() => _host is LevelRuntime runtime && runtime.CanAddBobSled();
+    public int IceTimerAtRow(int row) => _host is LevelRuntime runtime ? runtime.IceTimer(row) : 0;
+    public float IceMinXAtRow(int row) => _host is LevelRuntime runtime ? runtime.IceMinX(row) : 800f;
+    public void EnsureIceTimerAtLeast(int row, int ticks)
+    {
+        if (_host is LevelRuntime runtime && runtime.IceTimer(row) < ticks)
+            runtime.SetIceTimer(row, Math.Max(0, ticks));
+    }
+
+    /// <summary>Zombie::CheckSquish/SquishAllInSquare: every plant in the overlapped cell is
+    /// squished. FOLEY_SQUISH shares the chomp.ogg/chomp2.ogg pool (pitch 0).</summary>
+    public int SquishRequest(ActorInstance source, int row)
+    {
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
+            if (!ZombieAttackRules.OverlapsPlantForTarget(source, snapshot.X)) continue;
+            var column = BoardGeometry.PixelToGridX((int)MathF.Floor(snapshot.X));
+            return SquishPlantsInCellRequest(source, column, row);
+        }
+        return 0;
+    }
+
+    public int SquishPlantsInCellRequest(ActorInstance source, int column, int row)
+    {
+        var gridPixelX = BoardGeometry.GridToPixelX(column);
+        var handles = new List<int>();
+        foreach (var snapshot in SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
+            if (MathF.Abs(snapshot.X - gridPixelX) >= 30f) continue;
+            handles.Add(snapshot.Handle);
+        }
+        var squished = 0;
+        foreach (var handle in handles)
+        {
+            if (ApplyDamageToActor(handle, 1_000_000, DamageKind.Explosion)) squished++;
+        }
+        if (squished > 0) PlayCue("squish");
+        _host?.Report(new ActorSceneEvent("squish", (int)source.Handle, squished, $"col={column} row={row}"));
+        return squished;
     }
 }

@@ -18,6 +18,8 @@ public sealed partial class LevelRuntime
         UpdateLevelAward();
         IncrementGraveCounters();
         AdvanceCraters();
+        AdvanceIce();
+        AdvanceFwoosh();
 
         foreach (var card in _battleCards)
         {

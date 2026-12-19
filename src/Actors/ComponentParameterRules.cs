@@ -64,7 +64,14 @@ public static class ComponentParameterRules
                 I("fuseTicks"), I("damage"), N("centerOffsetX"), N("centerOffsetY"),
                 N("radiusPixels"), I("rowSpan"), S("fuseCue"), StringL("detonationCues"),
                 B("burn"), I("damageRangeFlags"), S("detonationParticle"), I("detonationParticleZIndex"),
-                S("fuseAnimation"), LegacyI("shakeTicks"), LegacyI("shakeX"), LegacyI("shakeY")),
+                S("fuseAnimation"), LegacyI("shakeTicks"), LegacyI("shakeX"), LegacyI("shakeY"),
+                // r116 3-6 P_21 JALAPENO DoSpecial (rowWideBurn): Board::DoFwoosh flame params,
+                // ice timer, whole-row BurnRow. Same component, data-selected mode.
+                B("rowWideBurn"), I("iceTimerTicks"),
+                S("fwooshReanim"), S("fwooshAnimation"), S("fwooshDoneAnimation"), I("fwooshCount"),
+                N("fwooshSpanX"), N("fwooshStartX"), N("fwooshYOffset"), N("fwooshRateMin"),
+                N("fwooshRateMax"), N("fwooshScaleMin"), N("fwooshScaleMax"), N("fwooshDoneRateFps"),
+                I("fwooshCountdownTicks"), I("fwooshFadeTicks"), I("fwooshZOffset")),
             ["proximityMine"] = Specs(
                 I("armTicks"), I("riseTicks"), N("attackOffsetX"), N("attackOffsetY"), N("attackWidth"),
                 N("attackHeight"), N("eatingExtraRange"), I("damage"), I("damageFlagsRaw"),
@@ -83,7 +90,7 @@ public static class ComponentParameterRules
                 S("biteResistantCue")),
             ["walker"] = Specs(
                 N("speedMin"), N("speedMax"), I("eatIntervalTicks"), I("eatDamage"),
-                N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor")),
+                N("chilledEatIntervalFactor"), N("chilledEatAnimationRateFactor"), I("spawnSpeedRolls")),
             ["vault"] = Specs(I("durationTicks"), I("landOffsetX")),
             ["rowAreaAttack"] = Specs(
                 I("burstCount"), I("launchRate"), I("launchResetJitter"), N("attackOffsetX"),
@@ -125,6 +132,14 @@ public static class ComponentParameterRules
                 S("deathParticle"), N("deathParticleOffsetX"), N("deathParticleOffsetY"), I("deathParticleZOffset"),
                 S("grabReanim"), S("grabAnimation"), N("grabRateFps"), I("grabFrames"),
                 N("grabOffsetX"), N("grabOffsetY"), N("snorkelGrabOffsetX"), N("snorkelGrabOffsetY")),
+            ["zamboni"] = Specs(
+                N("speedHighX"), N("speedLowX"), N("speedHigh"), N("speedLow"), N("flatDecel"),
+                N("iceOffsetX"), N("iceMinXClamp"), I("lowHealthThreshold"), I("lowHealthDamage"),
+                I("lowHealthChance")),
+            ["bobsled"] = Specs(
+                N("slideSpeed"), I("slideTicks"), I("crashTicks"), N("boardingRateFps"),
+                I("boardingFrames"), I("followers"), N("crashSpeedMin"), N("crashSpeedMax"),
+                N("leaderBodyLeft"), N("leaderBodyWidth")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

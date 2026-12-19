@@ -14,6 +14,7 @@ public sealed class WalkerComponent : IActorComponent
     private readonly float _chilledEatAnimationRateFactor;
     private readonly float _speedMin;
     private readonly float _speedMax;
+    private readonly int _spawnSpeedRolls;
     private readonly WalkDefinition? _walk;
     private VaultComponent? _vault;
 
@@ -39,6 +40,10 @@ public sealed class WalkerComponent : IActorComponent
         if (!float.IsFinite(_chilledEatAnimationRateFactor) || _chilledEatAnimationRateFactor <= 0f)
             _chilledEatAnimationRateFactor = 0.5f;
         _walk = actorDefinition.Walk;
+        // r116 3-6: original ZombieInitialize calls PickRandomSpeed once at 0x52279d for every
+        // zombie; the second roll belongs to LoadReanim -> StartWalkAnim(0), which the Zamboni
+        // and Bobsled team do NOT run at spawn (they PlayZombieReanim their drive/push clip).
+        _spawnSpeedRolls = Math.Clamp(definition.GetInt("spawnSpeedRolls", 2), 1, 2);
     }
 
     public string Type => "walker";
@@ -55,7 +60,7 @@ public sealed class WalkerComponent : IActorComponent
         // this generic part. Off-board previews keep the single generic roll and never
         // enter the branch (LoadReanim takes the idle path for them).
         PickRandomSpeed(actor, context.Host);
-        if (!actor.IsPreview)
+        if (!actor.IsPreview && _spawnSpeedRolls >= 2)
             PickRandomSpeed(actor, context.Host);
 
         actor.GaitDriven = _walk is not null;

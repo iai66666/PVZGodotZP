@@ -238,7 +238,7 @@ public sealed partial class LevelRuntime
         var dropFactor = zombieDef.Value;
         if (dropFactor <= 0)
             return;
-        var body = ZombieBodySpan.From(actor.Definition);
+        var body = ZombieBodySpan.From(actor);
         var centerX = actor.X + body.Left + body.Width / 2f;
         var centerY = actor.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
         RequestLootPiece(centerX, centerY, dropFactor, reason);

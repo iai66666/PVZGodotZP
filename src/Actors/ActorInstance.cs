@@ -706,6 +706,11 @@ public sealed partial class ActorInstance
             // helmet/hair) flashes; helmet-only hits above already set the same counter.
             if (!suppressFlash)
                 JustGotShotCounter = 25;
+            // r116 3-6 ZOMBONI GetBodyDamageIndex: <1/3 max -> 2, <2/3 -> 1 (image override stage).
+            if (Definition.HasComponent("zamboni"))
+            {
+                ZamboniDamageStage = Health < MaxHealth / 3 ? 2 : Health < (MaxHealth * 2) / 3 ? 1 : 0;
+            }
         }
 
         // Eating feedback is applied even on the lethal chew (Zombie::EatPlant sets
@@ -759,6 +764,21 @@ public sealed partial class ActorInstance
 
         if (Health <= 0)
         {
+            // r116 3-6 ZOMBONI Zombie::TakeBodyDamage -> ZamboniDeath (6505-6539, non-spike):
+            // AddPvzpParticle(ZAMBONI_EXPLOSION at mPos+80,60) then DieWithLoot() then
+            // FOLEY_EXPLOSION. DieWithLoot is immediate (no anim_death); ActorSimulation reports
+            // the explosion particle/cue for this RemoveRequested zamboni.
+            if (Definition.HasComponent("zamboni"))
+            {
+                Health = 0;
+                ArmDropPending = false;
+                HeadDropPending = false;
+                _eatingWhenKilled = false;
+                Phase = ActorPhase.Dead;
+                RemoveRequested = true;
+                ImmediateBodyRemoval = true;
+                return true;
+            }
             Health = 0;
             var wasEating = Phase == ActorPhase.Attacking;
             if (wasEating)

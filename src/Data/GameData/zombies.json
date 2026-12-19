@@ -194,7 +194,8 @@
       "firstAllowedWave": 10,
       "pickWeight": 2000,
       "bodyHealth": 300,
-      "helmetHealth": 0,
+      "helmetHealth": 300,
+      "helmetType": 7,
       "shieldHealth": 0
     },
     {

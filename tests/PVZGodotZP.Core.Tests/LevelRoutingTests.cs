@@ -16,7 +16,7 @@ public class LevelRoutingTests
 
         // r116: playable range 1-1..2-10 + 3-1..3-5 (ordinals 1..25). Each v3 level must explicitly
         // declare the generic capabilities.levelScene=true; schemaVersion alone is not enough.
-        for (var index = 1; index <= 25; index++)
+        for (var index = 1; index <= 26; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(3, level.Definition.SchemaVersion);
@@ -36,7 +36,7 @@ public class LevelRoutingTests
         Assert.False(LevelSceneRoute.IsPendingMigration("1-3", data));
         Assert.False(LevelSceneRoute.IsPendingMigration("1-4", data));
         Assert.True(LevelSceneRoute.IsImplemented("2-10", data));
-        Assert.Equal(25, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
+        Assert.Equal(26, data.Levels.Count(level => LevelSceneRoute.IsImplemented(level.Definition, data)));
 
         // r116: 3-1..3-5 (pool) are the routed levels. 3-6..5-9 are still legacy v2 data
         // and remain pending for the schema-version reason.
@@ -68,7 +68,13 @@ public class LevelRoutingTests
         Assert.True(jalapeno.Definition.Capabilities?.LevelScene == true);
         Assert.True(LevelSceneRoute.IsImplemented("3-5", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(jalapeno.Definition, data));
-        for (var index = 26; index <= 49; index++)
+        var vehicle = data.GetLevel(26);
+        Assert.Equal("3-6", vehicle.Id);
+        Assert.Equal(3, vehicle.Definition.SchemaVersion);
+        Assert.True(vehicle.Definition.Capabilities?.LevelScene == true);
+        Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(vehicle.Definition, data));
+        for (var index = 27; index <= 49; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -78,7 +84,7 @@ public class LevelRoutingTests
             Assert.NotNull(reason);
             Assert.Contains("schemaVersion 2", reason, StringComparison.Ordinal);
         }
-        Assert.False(LevelSceneRoute.IsImplemented("3-6", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-7", data));
         Assert.False(LevelSceneRoute.IsImplemented("5-9", data));
 
         // 5-10 carries v3 completion.finishesAdventure metadata but NOT the LevelScene runtime

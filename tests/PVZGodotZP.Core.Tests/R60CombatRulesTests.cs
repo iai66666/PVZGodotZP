@@ -186,9 +186,9 @@ public class R60CombatRulesTests
     [Fact]
     public void AwakeChewImmune_DataAndDamageGate_DoesNotUseCanBeEaten_AndSleepingMushroomsAreEdible()
     {
-        foreach (var id in new[] { "P_03", "P_13", "P_15", "P_16" })
+        foreach (var id in new[] { "P_03", "P_13", "P_15", "P_16", "P_21" }) // r116 3-6: JALAPENO joins the awake-chew-immune list (EatPlant 7058)
             Assert.True(Catalog.Get(id).AwakeChewImmune, id);
-        foreach (var id in new[] { "P_04", "P_05", "P_14", "P_18", "P_21" })
+        foreach (var id in new[] { "P_04", "P_05", "P_14", "P_18", "P_22" })
             Assert.False(Catalog.Get(id).AwakeChewImmune, id);
         // Cherry on a day host: awake, immune, still targetable (CanBeEaten untouched).
         var day = new NullActorHost(6u) { IsNight = false };

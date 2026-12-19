@@ -121,9 +121,9 @@ public class AdventureCompletionR41Tests
 
         // r116: 3-1..3-5 (pool) are implemented too, so the natural chain continues five
         // levels and stops at the still-legacy 3-6. It never skips into 5-10.
-        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5" }, visited.ToArray());
-        Assert.Equal(26, ordinal);
-        Assert.Equal("3-6", data.GetLevel(ordinal).Id);
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1", "3-2", "3-3", "3-4", "3-5", "3-6" }, visited.ToArray());
+        Assert.Equal(27, ordinal);
+        Assert.Equal("3-7", data.GetLevel(ordinal).Id);
         Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));
         Assert.False(LevelSceneRoute.IsImplemented("5-10", data));
         Assert.NotEqual("5-10", data.GetLevel(ordinal).Id);

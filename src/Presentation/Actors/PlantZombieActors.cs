@@ -1333,6 +1333,7 @@ public sealed partial class ZombieActor : Actor
         _charmBaseScaleCaptured = false;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
+        ResetWorld3R116VisualState();
         _ashCorpse = null;
         _paperMad = false;
         _paperMadHeadApplied = false;
@@ -1543,6 +1544,12 @@ public sealed partial class ZombieActor : Actor
             ApplySnorkelPoolVisual(State.Definition.FindComponent("snorkel")!);
             return;
         }
+
+        // r116 3-6 Z_13 ZAMBONI / Z_14 ZOMBIE_BOBSLED_TEAM clip selection (data components).
+        if (State.Definition.HasComponent("zamboni") && ApplyZamboniVehicleVisual())
+            return;
+        if (State.Definition.HasComponent("bobsled") && ApplyBobsledTeamVisual())
+            return;
 
         // Newspaper DropShield phase chain: MADDENING plays anim_gasp PLAY_ONCE_AND_HOLD at
         // 8 fps from the fixed 100 Hz StateTimer cursor; when the gasp completes the

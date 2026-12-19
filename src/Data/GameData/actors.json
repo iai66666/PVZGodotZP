@@ -2306,6 +2306,7 @@
     },
     {
       "actorId": "P_21",
+      "awakeChewImmune": true,
       "plantDrawHeightOffsetY": 0.0,
       "kind": "plant",
       "legacyId": "JALAPENO",
@@ -2352,6 +2353,47 @@
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "fuseExplosion",
+          "params": {
+            "fuseTicks": 100,
+            "damage": 1800,
+            "damageRangeFlags": 127,
+            "centerOffsetX": 40,
+            "centerOffsetY": 40,
+            "radiusPixels": 115,
+            "rowSpan": 1,
+            "burn": true,
+            "fuseAnimation": "anim_explode",
+            "fuseCue": "reverse_explosion",
+            "detonationCues": [
+              "jalapeno",
+              "juicy"
+            ],
+            "detonationParticle": "",
+            "detonationParticleZIndex": 45,
+            "shakeTicks": 12,
+            "shakeX": 3,
+            "shakeY": -4,
+            "rowWideBurn": true,
+            "iceTimerTicks": 20,
+            "fwooshReanim": "JalapenoFire",
+            "fwooshAnimation": "anim_flame",
+            "fwooshDoneAnimation": "anim_done",
+            "fwooshCount": 12,
+            "fwooshSpanX": 750,
+            "fwooshStartX": 10,
+            "fwooshYOffset": -10,
+            "fwooshRateMin": 0.7,
+            "fwooshRateMax": 1.3,
+            "fwooshScaleMin": 0.9,
+            "fwooshScaleMax": 1.1,
+            "fwooshDoneRateFps": 15,
+            "fwooshCountdownTicks": 100,
+            "fwooshFadeTicks": 50,
+            "fwooshZOffset": 8
+          }
         }
       ],
       "bodyRate": {
@@ -2375,8 +2417,8 @@
         ],
         "evidence": "r116 3-5 P_21 JALAPENO award metadata: generic PlantInitialize mBlinkCountdown=400+Rand(400). Jalapeno.json has anim_blink 0..4 = 5 frames and no anim_face, so the original AttachBlinkAnim default branch (anim_blink; attach falls back to anim_idle) is declared; ClipRoll stays 0 (the default branch consumes no clip-selection draw). The blink tick wiring is 3-6."
       },
-      "status": "dataOnly",
-      "evidence": "r116 3-5: Award-card presentation only — P_21 JALAPENO stays dataOnly (behaviour/residual 3-6). reanim=Jalapeno anim_idle (7 frames) + bodyRate/blink/shadow give the Award screen its real full-layer plant pose (LevelPlantPoseView; default SeedPacket layout: SeedPacket::DrawSeedPacket has no JALAPENO case -> aScale .5, offsets (5,8)+1, so no actorCardArt override is needed). Only the health component exists: no fuse/jalapeno burn or explode behaviour is added."
+      "status": "implemented",
+      "evidence": "r116 3-6 P_21 JALAPENO implemented: PlantInitialize (Plant.cpp 321-337) mDoSpecialCountdown=100 + body anim_explode PLAY_ONCE_AND_HOLD + FOLEY_REVERSE_EXPLOSION (fuseExplosion fuseTicks/fuseAnimation/fuseCue; the generic 10..15 body rate is the fuse rate). DoSpecial JALAPENO 4337-4350: PlayFoley(JALAPENO_IGNITE)+PlayFoley(JUICY) -> detonationCues; Board::DoFwoosh (9281-9306) 12 REANIM_JALAPENO_FIRE anim_flame flames at 750*i/11+10, y=rowY-10 with RandRangeFloat(.7,1.3) rate, RandRangeFloat(.9,1.1) scale and Rand(2) flip, mFwooshCountDown=100 and UpdateFwoosh anim_done@15fps collapse (fwoosh* params); ShakeBoard(3,-4)=shakeTicks 12; Plant::BurnRow 4227-4257 burns EVERY same-row zombie passing EffectedByDamage(127) (RemoveColdEffects + ApplyBurn, no radius limit) -> rowWideBurn; mIceTimer[row]=20 -> iceTimerTicks; Die() same tick; no Powie particle and no full-screen flash (Jalapeno DoSpecial never calls AddPvzpParticle/ScreenFlash)."
     },
     {
       "actorId": "P_22",
@@ -7421,11 +7463,19 @@
       "actorId": "Z_13",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": 83,
+        "y": -31,
+        "evidence": "r116 3-6 Z_13 ZOMBONI: Zombie::GetDrawPos 5991-5994 adds mImageOffsetX+=68, mImageOffsetY-=23 to the generic (mPosX+15, mPosY-8) overlay origin => (mPosX+83, mPosY-31) at scale 1. State.X/Y stays raw mPos."
       },
       "legacyId": "ZOMBONI",
+      "landOnly": true,
+      "melee": {
+        "width": 153,
+        "bodyLeft": 0,
+        "bodyWidth": 153,
+        "attackLeft": 10,
+        "attackWidth": 133
+      },
       "legacyIndex": 12,
       "audio": {
         "appearCue": "zombie_appear_zamboni"
@@ -7433,7 +7483,7 @@
       "displayNameKey": "ZOMBONI",
       "health": 1350,
       "damage": 4,
-      "speed": 0.3,
+      "speed": 0.25,
       "speedMin": 0.23,
       "speedMax": 0.37,
       "attackInterval": 4,
@@ -7441,8 +7491,34 @@
       "muzzle": null,
       "walk": null,
       "idle": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Zombie_zamboni",
+        "head": "",
+        "bodyIdle": "anim_drive",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 8,
+        "backwardsOffsetX": -4,
+        "offsetY": 100,
+        "layer": "ground",
+        "scaleX": 1,
+        "scaleY": 1,
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+      },
       "appearance": {
         "variantChance": 0.2,
         "variantTracks": [
@@ -7452,6 +7528,13 @@
           "Zombie_mustache"
         ],
         "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
+      },
+      "burn": {
+        "reanim": "Zombie_charred_zamboni",
+        "animation": "anim_crumble",
+        "offsetX": 68,
+        "offsetY": -18,
+        "evidence": "r116 3-6 Zombie::ApplyBurn 8753-8758 ZAMBONI branch: charred reanim type REANIM_ZOMBIE_CHARRED_ZAMBONI at mPosX+83, mPosY-26 => actor-local offset from the (15,-8) visual root = (68,-18). BurnDefinition defaults threshold 1800 / damage 1800 / flags 0x12 kept; the 0.9..1.1 rate roll is the shared host RNG draw."
       },
       "components": [
         {
@@ -7471,23 +7554,45 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
-            "chilledEatAnimationRateFactor": 0.5
+            "chilledEatIntervalFactor": 2,
+            "chilledEatAnimationRateFactor": 0.5,
+            "spawnSpeedRolls": 1
+          }
+        },
+        {
+          "type": "zamboni",
+          "params": {
+            "speedHighX": 700,
+            "speedLowX": 300,
+            "speedHigh": 0.25,
+            "speedLow": 0.05,
+            "flatDecel": 0.0005,
+            "iceOffsetX": 118,
+            "iceMinXClamp": 25,
+            "lowHealthThreshold": 200,
+            "lowHealthDamage": 3,
+            "lowHealthChance": 5
           }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "postInitializeSpawnX": 800,
+      "postInitializeSpawnXRandomRange": 10,
+      "status": "implemented",
+      "evidence": "r116 3-6 Z_13 ZOMBONI implemented: ZombieInitialize 461-471 (1350 body, anim_drive loop 12fps, mPosX=WIDE_BOARD_WIDTH+Rand(10) after the generic roll, rects 153/133); UpdateZamboni 4030-4059 speed curve 700..300 -> .25...05, flatTires decel, ice trail mIceMinX=min(X+118,25) with mIceTimer=3000 while <800; UpdateZombieWalking 4129-4133 aSpeed=mVelX; CheckForZombieStep->CheckSquish(DRIVE_OVER) overlap>=20 -> SquishAllInSquare; CheckIfPreyCaught skips ZAMBONI (never eats); CanBeChilled false; TakeBodyDamage ZAMBONI body stages (<2/3 damage1, <1/3 damage2+smoke) + FOLEY_SHIELD_HIT; low-health (<200) Rand(5)==0 TakeDamage(3,9); death = PARTICLE_ZAMBONI_EXPLOSION at +(80,60) + FOLEY_EXPLOSION + DieWithLoot; ApplyBurn charred = Zombie_charred_zamboni. Residual: DAMAGE_SPIKE wheelie death path (3-7 Spikeweed) not wired; Squish of an armed instant plant does not call DoSpecial; body-damage image overrides presentation."
     },
     {
       "actorId": "Z_14",
       "kind": "zombie",
       "visualRootOffset": {
-        "x": 15.0,
-        "y": -8.0,
-        "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
+        "x": 15,
+        "y": -20,
+        "evidence": "r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM: Zombie::GetDrawPos 5999-6001 mImageOffsetY-=12 (bobsled branch) on the generic (15,-8) overlay origin => (15,-20), plus the member mAltitude (-10/9/-7). State.X/Y stays raw mPos."
       },
       "legacyId": "ZOMBIE_BOBSLED_TEAM",
+      "landOnly": true,
+      "requiresIceRow": true,
+      "spawnFallbackActorId": "Z_01",
+      "spawnFallbackCount": 4,
       "legacyIndex": 13,
       "displayNameKey": "ZOMBIE_BOBSLED_TEAM",
       "health": 300,
@@ -7500,8 +7605,35 @@
       "muzzle": null,
       "walk": null,
       "idle": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Zombie_bobsled",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "eatFrameCount": 42,
+        "death": "anim_death",
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
       "attachment": null,
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 8,
+        "backwardsOffsetX": -4,
+        "offsetY": 100,
+        "layer": "ground",
+        "scaleX": 1,
+        "scaleY": 1,
+        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+      },
       "appearance": {
         "variantChance": 0.2,
         "variantTracks": [
@@ -7512,6 +7644,23 @@
         ],
         "evidence": "Board::AddZombieInRow bool aVariant=!Rand(5) (20%); ZombieInitialize mVariant -> ReanimShowPrefix anim_tongue; SetupReanimLayers hides Zombie_mustache. No random hair rule."
       },
+      "death": {
+        "animation": "anim_death",
+        "animationFrames": 32,
+        "alternativeAnimation": "",
+        "alternativeAnimationFrames": 0,
+        "alternativeThreshold": 50,
+        "rateMin": 24,
+        "rateMax": 30,
+        "holdTicks": 100,
+        "poolHoldTicks": 10,
+        "fadeAlphaTicks": 10,
+        "fallingSoundCue": "zombie_falling",
+        "fallingSoundTime": 0.81,
+        "alternativeFallingSoundTime": 0.81,
+        "superLongFallingSoundTime": 0.788,
+        "evidence": "r116 3-6 Z_14: Zombie::PlayDeathAnim generic branch (rate RandRangeFloat(24,30), Rand(100) no anim_death2 exists -> anim_death 102..133 = 32 frames, PLAY_ONCE_AND_HOLD), UpdateDeath ZOMBIE_BOBSLED aFallTime=0.81 (Zombie.cpp:9159-9161). Corpse fade/pool hold generic 100/10."
+      },
       "components": [
         {
           "type": "health"
@@ -7519,7 +7668,8 @@
         {
           "type": "armor",
           "params": {
-            "helmetHealth": 0,
+            "helmetHealth": 300,
+            "helmetType": 7,
             "shieldHealth": 0
           }
         },
@@ -7530,13 +7680,31 @@
             "speedMax": 0.37,
             "eatDamage": 4,
             "eatIntervalTicks": 4,
-            "chilledEatIntervalFactor": 2.0,
-            "chilledEatAnimationRateFactor": 0.5
+            "chilledEatIntervalFactor": 2,
+            "chilledEatAnimationRateFactor": 0.5,
+            "spawnSpeedRolls": 1
+          }
+        },
+        {
+          "type": "bobsled",
+          "params": {
+            "slideSpeed": 0.6,
+            "slideTicks": 500,
+            "crashTicks": 150,
+            "boardingRateFps": 20,
+            "boardingFrames": 24,
+            "followers": 3,
+            "crashSpeedMin": 0.23,
+            "crashSpeedMax": 0.37,
+            "leaderBodyLeft": -50,
+            "leaderBodyWidth": 275
           }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "zombies.json; docs/PRESENTATION_FIDELITY_V2.md §2 (PickRandomSpeed); speed range TODO (using normal 0.23..0.37 as placeholder); data-only: special behaviour TODO"
+      "postInitializeSpawnX": 880,
+      "postInitializeSpawnXRandomRange": 0,
+      "status": "implemented",
+      "evidence": "r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM implemented: ZombieInitialize 524-582 (leader mPosX=880, sled helm 300 type HELMTYPE_BOBSLED(7), sled rect (-50,0,275,115), altitude -10; 3 followers at leader+50/100/150, altitude 9/-7/9, mVelX .6, phase SLIDING counter 500, anim_push 30fps); Board::AddZombieInRow spawns the 3 followers; UpdateZombieBobsled 2645-2698 (500 -> anim_jump BOARDING @20fps altitude curve; mIceTimer=max(500,...); leader past ice start TakeDamage(6,SPIKE)); EffectedByDamage 8137-8140 only leader while sled; DropHelm BOBSLED -> BobsledCrash 150 ticks -> 4 ordinary walkers; Board::SpawnZombieWave CanAddBobSled gate -> 4 ZOMBIE_NORMAL when no ice. Residual: post-crash walking uses the legacy walker fallback without _ground gait data (anim_walk at definition rate); Burn while sled uses the generic charred branch (source holds PHASE_ZOMBIE_BURNED 300 then BobsledDie); BobsledDie team propagation not modelled; damageStates/armor drop for crash walkers generic defaults."
     },
     {
       "actorId": "Z_15",

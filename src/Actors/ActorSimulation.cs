@@ -113,6 +113,18 @@ public static class ActorSimulation
         foreach (var component in created)
             component.OnSpawn(actor, context);
 
+        // r116 3-6 ZombieInitialize switch placement overwrite (ZAMBONI 800+Rand(10), BOBSLED
+        // leader 880): after the generic x/groan/walker speed rolls, before the appearance cue.
+        // The draw is consumed for every spawn; only an unpinned live actor takes the value.
+        if (definition.PostInitializeSpawnX is { } postInitializeX)
+        {
+            var postRoll = definition.PostInitializeSpawnXRandomRange > 0
+                ? host.Rng.NextBelow(definition.PostInitializeSpawnXRandomRange)
+                : 0;
+            if (!isPreview && !actor.SpawnXIsPinned)
+                actor.X = postInitializeX + postRoll;
+        }
+
         // PlantInitialize switch tail (after the launch-counter roll): pea-family body-rate
         // override RandRangeFloat(15,20) / Potato Mine fixed 12 / nut-family blink override
         // 1000 + Rand(1000). Data-driven from BodyRate + Blink; no generic draw here.
@@ -368,6 +380,11 @@ public static class ActorSimulation
                            !flags.HasFlag(DamageFlags.DoesntLeaveBody);
         var wasEatingBeforeShieldDrop = actor.Phase == ActorPhase.Attacking;
         var headBeforeDamage = actor.HeadDropped;
+        // r116 3-6 Zombie::TakeBodyDamage ZAMBONI branch 7844-7856: every body hit without
+        // DAMAGE_DOESNT_CAUSE_FLASH plays FOLEY_SHIELD_HIT (the vehicle clang).
+        if (actor.IsZombie && actor.IsAlive && actor.Definition.HasComponent("zamboni") && amount > 0 &&
+            !flags.HasFlag(DamageFlags.DoesntCauseFlash))
+            host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
         if (newspaperRip && actor.ShieldHealth <= 0)
         {
@@ -390,6 +407,27 @@ public static class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Damaged, actor.Handle, actor.ActorId, 0, amount, actor.Health, (int)kind, actor.X, actor.Y,
             (int)flags));
+
+        // r116 3-6 ZAMBONI ZamboniDeath (Zombie.cpp 6533-6539): AddPvzpParticle(ZAMBONI_EXPLOSION
+        // at mPos+80,mPos+60, mRenderOrder+1) -> DieWithLoot() -> FOLEY_EXPLOSION. ActorInstance
+        // already applied the immediate body removal; report the particle/cue and one loot roll.
+        if (died && actor.IsZombie && actor.Definition.FindComponent("zamboni") is { } zamboniProfile)
+        {
+            var explosionParticle = zamboniProfile.GetString("explosionParticle", "zamboni_explosion");
+            if (explosionParticle.Length > 0)
+            {
+                host.ReportActorEvent(new ActorEvent(ActorEventType.Particle, actor.Handle, actor.ActorId, 0,
+                    actor.Row * 10 + 2, 0, 0,
+                    actor.X + zamboniProfile.GetFloat("explosionOffsetX", 80f),
+                    actor.Y + zamboniProfile.GetFloat("explosionOffsetY", 60f), 0, explosionParticle));
+            }
+            host.PlayCue(zamboniProfile.GetString("explosionCue", "explosion"));
+            RequestZombieLoot(actor, host, ZombieLootReason.DieWithLoot);
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0,
+                actor.X, actor.Y));
+            return true;
+        }
 
         // Zombie::MowDown is selected by the damage source, not by health thresholds:
         // no DropArm/DropHead, no anim_death; the body plays the LawnMoweredZombie overlay

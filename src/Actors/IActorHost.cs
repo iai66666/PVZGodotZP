@@ -296,10 +296,55 @@ public interface IActorHost
     /// and Ice (blue) ask for it; the renderer derives duration/colour from ExplosionFlashRules
     /// and the MenuSettings.ExplosionFlashEnabled accessibility gate. Purely presentational.</summary>
     void ScreenFlashRequest(ExplosionFlashKind kind) { }
+
+    // ---------------------------------------------------------------------------------
+    // r116 3-6 JALAPENO / ZOMBONI / BOBSLED host requests
+    // ---------------------------------------------------------------------------------
+    /// <summary>Plant::BurnRow (Zombie.cpp 4227-4257): every same-row living zombie whose
+    /// EffectedByDamage(rangeFlags) passes gets RemoveColdEffects() then ApplyBurn().
+    /// Whole row, no geometry/radius limit (off-board exclusion is the caller's EffectedByDamage).
+    /// Returns the number of zombies that passed the reach gate.</summary>
+    int RowBurnRequest(ActorInstance source, int row, DamageRangeFlags rangeFlags) => 0;
+
+    /// <summary>Board::DoFwoosh (Board.cpp 9281-9306): presentation-only 12-flame dragon fire.
+    /// The caller already consumed the per-flame shared RNG draws.</summary>
+    void FwooshRequest(ActorInstance source, in FwooshSpec spec) { }
+
+    /// <summary>Jalapeno DoSpecial: Board::mIceTimer[mRow] = 20 (fast melt).</summary>
+    void SetIceTimerRequest(int row, int ticks) { }
+
+    /// <summary>Zombie::UpdateZamboni ice trail: mIceMinX[row]=min(mIceMinX[row], iceX) and when
+    /// iceX < 800 mIceTimer[row]=3000 (Board.cpp 4041-4058).</summary>
+    void ZamboniIceRequest(ActorInstance source, int row, float iceX) { }
+
+    /// <summary>Board::mIceTimer[row] != 0 row gate for ZOMBIE_BOBSLED (Board.cpp 2555).</summary>
+    bool HasIceAtRow(int row) => false;
+
+    /// <summary>Board::mIceTimer[row] read for the Bobsled ice refresh (max(500, current)).</summary>
+    int IceTimerAtRow(int row) => 0;
+    /// <summary>Board::mIceMinX[row] read for the Bobsled "past the ice end" damage gate.</summary>
+    float IceMinXAtRow(int row) => 800f;
+    /// <summary>mBoard-&gt;mIceTimer[row] = max(mIceTimer[row], ticks) (UpdateZombieBobsled 2693).</summary>
+    void EnsureIceTimerAtLeast(int row, int ticks) { }
+
+    /// <summary>Board::CanAddBobSled (Board.cpp 2625-2635): any row has mIceTimer &gt; 0 and
+    /// mIceMinX &lt; 700. When false a composed ZOMBIE_BOBSLED is replaced by 4 normal zombies
+    /// (Board::SpawnZombieWave 4955-4961).</summary>
+    bool CanAddBobSled() => false;
+
+    /// <summary>Zombie::CheckSquish / SquishAllInSquare: squish every plant of the cell the
+    /// rolling Zamboni's attack rectangle overlaps by &gt;= 20 (Plant::Squish). Returns the
+    /// number of squished plants.</summary>
+    int SquishPlantsInCellRequest(ActorInstance source, int column, int row) => 0;
+
+    /// <summary>Zombie::CheckSquish(DRIVE_OVER) row scan: the first same-row plant whose
+    /// Plant::GetPlantRect overlap with the zombie attack rect is &gt;= 20 gets its whole cell
+    /// squished (SquishAllInSquare). Returns the squished plant count.</summary>
+    int SquishRequest(ActorInstance source, int row) => 0;
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>
-public sealed class NullActorHost : IActorHost
+public class NullActorHost : IActorHost
 {
     public NullActorHost(uint seed = 1u)
     {
@@ -332,6 +377,13 @@ public sealed class NullActorHost : IActorHost
     /// <summary>r114 headless request recording: last-wins is the runtime's job.</summary>
     public List<(int AmountX, int AmountY, int Ticks)> ScreenShakeRequests { get; } = new();
     public List<ExplosionFlashKind> ScreenFlashRequests { get; } = new();
+    public List<(long Source, int Row, DamageRangeFlags Flags)> RowBurnRequests { get; } = new();
+    public List<FwooshSpec> FwooshRequests { get; } = new();
+    public List<(int Row, int Ticks)> IceTimerRequests { get; } = new();
+    public List<(long Source, int Row, float IceX)> ZamboniIceRequests { get; } = new();
+    public List<(long Source, int Column, int Row)> SquishRequests { get; } = new();
+    public HashSet<int> IceRows { get; } = new();
+    public bool CanAddBobSledFlag { get; set; }
 
     public void Advance() => Tick++;
 
@@ -412,4 +464,33 @@ public sealed class NullActorHost : IActorHost
     public void PlayCue(string cue) => Cues.Add(cue);
     public void ScreenShakeRequest(int amountX, int amountY, int ticks) => ScreenShakeRequests.Add((amountX, amountY, ticks));
     public void ScreenFlashRequest(ExplosionFlashKind kind) => ScreenFlashRequests.Add(kind);
+
+    public virtual int RowBurnRequest(ActorInstance source, int row, DamageRangeFlags rangeFlags)
+    {
+        RowBurnRequests.Add((source.Handle, row, rangeFlags));
+        return 0;
+    }
+
+    public virtual void FwooshRequest(ActorInstance source, in FwooshSpec spec) => FwooshRequests.Add(spec);
+    public virtual void SetIceTimerRequest(int row, int ticks) => IceTimerRequests.Add((row, ticks));
+    public virtual void ZamboniIceRequest(ActorInstance source, int row, float iceX) =>
+        ZamboniIceRequests.Add((source.Handle, row, iceX));
+
+    public virtual int IceTimerAtRow(int row) => 0;
+    public virtual float IceMinXAtRow(int row) => 800f;
+    public virtual void EnsureIceTimerAtLeast(int row, int ticks) { }
+
+    public bool HasIceAtRow(int row) => IceRows.Contains(row);
+    public bool CanAddBobSled() => CanAddBobSledFlag;
+    public virtual int SquishPlantsInCellRequest(ActorInstance source, int column, int row)
+    {
+        SquishRequests.Add((source.Handle, column, row));
+        return 0;
+    }
+
+    public virtual int SquishRequest(ActorInstance source, int row)
+    {
+        SquishRequests.Add((source.Handle, -1, row));
+        return 0;
+    }
 }

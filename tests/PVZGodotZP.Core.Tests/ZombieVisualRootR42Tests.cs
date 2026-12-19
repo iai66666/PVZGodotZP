@@ -34,6 +34,10 @@ public class ZombieVisualRootR42Tests
             {
                 "POLE_VAULTING_ZOMBIE" => (9f, -19f),
                 "FOOTBALL_ZOMBIE" => (15f, -24f),
+                // r116 3-6: Zombie::GetDrawPos 5991-5994 ZAMBONI imageOffset +=(68,-23).
+                "ZOMBONI" => (83f, -31f),
+                // r116 3-6: GetDrawPos 5999-6001 ZOMBIE_BOBSLED mImageOffsetY -= 12.
+                "ZOMBIE_BOBSLED_TEAM" => (15f, -20f),
                 _ => (15f, -8f),
             };
             Assert.Equal(expectedX, zombie.VisualRootOffset!.X);
@@ -80,7 +84,7 @@ public class ZombieVisualRootR42Tests
     {
         var shadowed = Catalog.Zombies.Where(z => z.Shadow is not null).ToList();
         // r60 F11 data completion: Z_06 newspaper, Z_07 screen door, Z_08 football now declare shadows.
-        Assert.Equal(10, shadowed.Count);
+        Assert.Equal(12, shadowed.Count);
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;

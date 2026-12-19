@@ -34,6 +34,13 @@ public enum ActorPhase
     /// <summary>r116 3-3 SNORKEL INTO_POOL dive: off-ground class like Vaulting (only
     /// DamageRangeFlags.OffGround reaches it; Zombie::EffectedByDamage 8142-8156).</summary>
     EnteringPool,
+    /// <summary>r116 3-6 ZOMBIE_BOBSLED_TEAM follower still on the sled (GetBobsledPosition &gt; 0):
+    /// Zombie::EffectedByDamage 8137-8140 returns false - only the lead zombie can be hit
+    /// while the sled exists.</summary>
+    SledRiding,
+    /// <summary>r116 3-6 BOBSLED_CRASHING (150 ticks): EffectedByDamage 8152 treats it like the
+    /// other off-ground phases, so only range flags carrying OffGround can reach it.</summary>
+    SledCrashing,
 }
 
 public enum DamageKind
@@ -149,6 +156,23 @@ public sealed class ActorDefinition
 
     /// <summary>Rand(N) range of the Initialize branch placement override (10 for Z_05).</summary>
     public int SpawnXRandomRange { get; set; }
+
+    /// <summary>r116 3-6: ZombieInitialize switch overwrite of mPosX after the generic 780+Rand(40)
+    /// roll + flag bonus (ZAMBONI: WIDE_BOARD_WIDTH+Rand(10)=800..809; BOBSLED leader: 880).
+    /// Read after the component OnSpawn speed rolls; consumes Rand(range) when range &gt; 0.</summary>
+    public float? PostInitializeSpawnX { get; set; }
+    public int PostInitializeSpawnXRandomRange { get; set; }
+
+    /// <summary>r116 3-6: Board::RowCanHaveZombieType - this type may not spawn on a pool water
+    /// row (Zamboni / Bobsled are not in Zombie::ZombieTypeCanGoInPool 8284-8298).</summary>
+    public bool LandOnly { get; set; }
+    /// <summary>r116 3-6: ZOMBIE_BOBSLED row gate - the row must have live ice (mIceTimer[row]!=0,
+    /// Board.cpp 2555) and a composed bobsled needs Board::CanAddBobSled (2625-2635).</summary>
+    public bool RequiresIceRow { get; set; }
+    /// <summary>Board::SpawnZombieWave 4955-4961: when RequiresIceRow and no usable ice, spawn
+    /// SpawnFallbackCount of this actor id instead (4 x ZOMBIE_NORMAL in the source).</summary>
+    public string SpawnFallbackActorId { get; set; } = string.Empty;
+    public int SpawnFallbackCount { get; set; }
 
     /// <summary>
     /// Initialize branch 0x522cd8: mVariant = 0. The original still consumes the earlier

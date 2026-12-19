@@ -59,13 +59,25 @@ public class FootballHitboxR61Tests
                 Assert.Equal(-5f, z.Melee.AttackLeft);
                 Assert.Equal(55f, z.Melee.AttackWidth);
             }
+            else if (z.Id == "Z_13")
+            {
+                // r116 3-6 Z_13 ZAMBONI: ZombieInitialize 468-469 mZombieRect Rect(0,-13,153,140),
+                // mZombieAttackRect Rect(10,-13,133,140).
+                Assert.Equal(0f, body.Left);
+                Assert.Equal(153f, body.Width);
+                Assert.Equal(153f, body.Right);
+                Assert.Equal(0f, z.Melee!.BodyLeft);
+                Assert.Equal(153f, z.Melee.BodyWidth);
+                Assert.Equal(10f, z.Melee.AttackLeft);
+                Assert.Equal(133f, z.Melee.AttackWidth);
+            }
             else
             {
                 Assert.Equal(36f, body.Left);
                 Assert.Equal(42f, body.Width);
             }
         }
-        Assert.Equal(new[] { "Z_08", "Z_12" }, nonDefault.ToArray());
+        Assert.Equal(new[] { "Z_08", "Z_12", "Z_13" }, nonDefault.ToArray());
         // Explicit ordinary data (Z_01..Z_04, Z_06, Z_07) and null Melee (Z_05, Z_09+) agree.
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_01")));
         Assert.Equal(Ordinary, ZombieBodySpan.From(Catalog.Get("Z_05")));

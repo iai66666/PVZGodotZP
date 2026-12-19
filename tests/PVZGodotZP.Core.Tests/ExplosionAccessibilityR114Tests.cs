@@ -167,8 +167,12 @@ public class ExplosionAccessibilityR114Tests
                     component.GetInt("shakeTicks", 0));
         }
         Assert.Equal(new[] { "P_15:ice", "P_16:doom" }, flash.OrderBy(x => x, StringComparer.Ordinal).ToArray());
-        Assert.Equal(4, shake.Count);
+        Assert.Equal(5, shake.Count);
         Assert.Equal((3, -4, 12), shake["P_03"]); // CherryBomb fuseExplosion
+        // r116 3-6: Plant::DoSpecial JALAPENO 4337-4350 calls ShakeBoard(3,-4) like CherryBomb;
+        // it never requests the full-screen explosion flash (Doom purple / Ice blue only).
+        Assert.Equal((3, -4, 12), shake["P_21"]); // Jalapeno fuseExplosion rowWideBurn
+        Assert.False(flash.Contains("P_21:doom") || flash.Contains("P_21:ice"));
         Assert.Equal((3, -4, 12), shake["P_05"]); // PotatoMine proximityMine
         Assert.Equal((3, -4, 12), shake["P_16"]); // DoomShroom doomBlast
         // r116 3-2: Plant::UpdateSquash land ShakeBoard(1,4); the host request ticks=12.

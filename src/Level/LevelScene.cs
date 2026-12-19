@@ -583,6 +583,7 @@ public partial class LevelScene : Control
             _entityLayer.AddChild(craterLayer);
             _craterLayers.Add(craterLayer);
         }
+        BuildIceLayers();
         // SetupDrawZombieWon (day/night): g->ClipRect(-123 - mX, -mY, BOARD_WIDTH, BOARDS_HEIGHT)
         // hides every zombie pixel with board x < -123. This Control is the CanvasItem
         // equivalent; the walk-in actor is reparented into it at cutscene start.
@@ -2546,6 +2547,9 @@ public partial class LevelScene : Control
             graveLayer.QueueRedraw();
         foreach (var craterLayer in _craterLayers)
             craterLayer.QueueRedraw();
+        foreach (var iceLayer in _iceLayers)
+            iceLayer.QueueRedraw();
+        SyncFwooshNodes();
         _mowerShadowLayer.QueueRedraw();
         _hudLayer.QueueRedraw();
         _waveWarningLayer.QueueRedraw();

@@ -25,7 +25,10 @@ public readonly record struct ZombieBodySpan(float Left, float Width)
         return new ZombieBodySpan(melee.BodyLeft, melee.BodyWidth);
     }
 
-    public static ZombieBodySpan From(ActorInstance zombie) => From(zombie.Definition);
+    public static ZombieBodySpan From(ActorInstance zombie) =>
+        zombie.HasBodySpanOverride
+            ? new ZombieBodySpan(zombie.BodySpanLeftOverride, zombie.BodySpanWidthOverride)
+            : From(zombie.Definition);
 }
 
 /// <summary>

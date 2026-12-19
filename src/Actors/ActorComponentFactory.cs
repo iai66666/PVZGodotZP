@@ -35,6 +35,8 @@ public static class ActorComponentFactory
             "charmonbite" => new CharmOnBiteComponent(definition),
             "iceblast" => new IceBlastComponent(definition),
             "doomblast" => new DoomBlastComponent(definition),
+            "zamboni" => new ZamboniComponent(definition),
+            "bobsled" => new BobsledComponent(definition),
             _ => null,
         };
     }

@@ -25,12 +25,12 @@ public class World3JalapenoR116Tests
     };
 
     [Fact]
-    public void P21_Jalapeno_IsAwardCardMetadataOnly_AndStaysDataOnly()
+    public void P21_Jalapeno_IsImplemented_WithRowWideBurnFuseData()
     {
         var p = Catalog.Get("P_21");
         Assert.Equal("JALAPENO", p.LegacyId);
         Assert.Equal(20, p.LegacyIndex);
-        Assert.Equal(ActorImplementationStatus.DataOnly, p.Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, p.Status);
         Assert.NotNull(p.Reanim);
         Assert.Equal("Jalapeno", p.Reanim!.Body);
         Assert.Equal("anim_idle", p.Reanim.BodyIdle);
@@ -65,10 +65,21 @@ public class World3JalapenoR116Tests
         Assert.Equal("anim_blink", clip.Animation);
         Assert.Equal(5, clip.Frames);
         Assert.Equal(1, clip.Weight);
-        // The award-card metadata is not behaviour: only health is attached. No fuseExplosion/burn.
-        var only = Assert.Single(p.Components);
-        Assert.Equal("health", only.Type);
-        Assert.False(p.HasComponent("fuseExplosion"));
+        // r116 3-6: JALAPENO is implemented with the rowWideBurn fuseExplosion contract:
+        // PlantInitialize 100-tick fuse/anim_explode, Board::DoFwoosh 12 flames, BurnRow(127),
+        // mIceTimer[row]=20, ShakeBoard(3,-4); no Powie and no full-screen flash.
+        var fuse = p.FindComponent("fuseExplosion");
+        Assert.NotNull(fuse);
+        Assert.Equal(100, fuse!.GetInt("fuseTicks", 0));
+        Assert.Equal(1800, fuse.GetInt("damage", 0));
+        Assert.Equal(127, fuse.GetInt("damageRangeFlags", 0));
+        Assert.True(fuse.GetBool("burn", false));
+        Assert.True(fuse.GetBool("rowWideBurn", false));
+        Assert.Equal(20, fuse.GetInt("iceTimerTicks", 0));
+        Assert.Equal("anim_explode", fuse.GetString("fuseAnimation", ""));
+        Assert.Equal("JalapenoFire", fuse.GetString("fwooshReanim", ""));
+        Assert.Equal(12, fuse.GetInt("fwooshCount", 0));
+        Assert.Equal(12, fuse.GetInt("shakeTicks", 0));
         Assert.False(p.HasComponent("shooter"));
         Assert.False(p.HasComponent("sunProducer"));
         // 3-5-level card layout: original SeedPacket::DrawSeedPacket has no JALAPENO case, so the
@@ -186,11 +197,11 @@ public class World3JalapenoR116Tests
         Assert.Equal(3, plan.Waves.Points.Budgets[19].MissingZombieTypeIndices.Count);
         Assert.True(LevelSceneRoute.IsImplemented("3-5", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(def, data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-6", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(26).Definition, data));
-        for (var index = 26; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-6", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(27).Definition, data));
+        for (var index = 27; index <= 30; index++)
             Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
-        Assert.Equal(25, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(26, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 
     [Fact]
@@ -205,13 +216,16 @@ public class World3JalapenoR116Tests
         // cards / chooser pool / conveyor / waves only): 3-5 routes with its P_21 dataOnly reward.
         var def = data.GetLevel(25).Definition;
         Assert.Equal("JALAPENO", Assert.Single(def.Reward!.Seeds));
-        Assert.Equal(ActorImplementationStatus.DataOnly, actors.Get("P_21").Status);
-        Assert.DoesNotContain(data.Plants.Single(p => p.Id == "JALAPENO").SeedIndex, data.GetLevel(25).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
+        Assert.Equal(ActorImplementationStatus.Implemented, actors.Get("P_21").Status);
+        // r116 3-6: P_21 is now implemented and joins the 3-6 chooser pool; P_22 SPIKEWEED
+        // is still dataOnly (award-card metadata only, behaviour 3-7).
+        Assert.Equal(ActorImplementationStatus.DataOnly, actors.Get("P_22").Status);
+        Assert.Contains(data.Plants.Single(p => p.Id == "JALAPENO").SeedIndex, data.GetLevel(26).Definition.SeedBank.Chooser!.Pool.Select(id => data.GetPlant(id).SeedIndex));
         // A dataOnly plant slipped into a routed chooser/card list is still rejected.
         var baseline = Data;
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("JALAPENO");
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("SPIKEWEED");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("JALAPENO", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("SPIKEWEED", StringComparison.Ordinal));
     }
 
     [Fact]

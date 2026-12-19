@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Presentation.Reanim;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>r116 3-6: one live DoFwoosh flame node (Board::DoFwoosh REANIM_JALAPENO_FIRE).</summary>
+public sealed class FwooshFlameNode
+{
+    public ReanimPlayer Player = null!;
+    public int LastDoneTick = -1;
+    public bool Done;
+}
+
+public partial class LevelScene
+{
+    private readonly List<LevelDrawLayer> _iceLayers = new();
+    private readonly Dictionary<long, FwooshFlameNode> _fwooshFlameNodes = new();
+    private readonly List<long> _fwooshDeadKeys = new();
+
+    /// <summary>r116 3-6: ground ice layers, z row*10-3 (Board::GetIceZPos: RENDER_LAYER_GROUND
+    /// row offset 2 -> under craters/plants/zombies of the same row, above the stage art).</summary>
+    private void BuildIceLayers()
+    {
+        for (var row = 0; row < BoardGeometry.MaxRows; row++)
+        {
+            var iceRow = row;
+            var iceLayer = new LevelDrawLayer
+            {
+                Name = $"IceLayer_{iceRow}",
+                MouseFilter = MouseFilterEnum.Ignore,
+                ZIndex = iceRow * 10 - 3,
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                DrawAction = canvas => DrawIceTrail(canvas, iceRow),
+            };
+            _entityLayer.AddChild(iceLayer);
+            _iceLayers.Add(iceLayer);
+        }
+    }
+
+    /// <summary>Board::DrawIce (Board.cpp 5849-5876): image ice.png tiled from mIceMinX[row]+13
+    /// to 800 at y=GridToPixelY(8,row)+20, ice_cap.png at mIceMinX[row]; alpha = clamp(255*
+    /// mIceTimer[row]/10,0,255) while the timer is below 10 (the melt fade).</summary>
+    private void DrawIceTrail(CanvasItem canvas, int row)
+    {
+        if (_runtime is null) return;
+        var timer = _runtime.IceTimer(row);
+        if (timer == 0) return;
+        var ice = _assets.Texture("ice.png");
+        var cap = _assets.Texture("ice_cap.png");
+        if (ice is null) return;
+        var posY = BoardGeometry.GridToPixelY(8, row, _plan.Terrain) + 20;
+        var color = new Color(1f, 1f, 1f, Mathf.Clamp(timer / 10f, 0f, 1f));
+        var width = ice.GetWidth();
+        var height = ice.GetHeight();
+        var minX = (int)_runtime.IceMinX(row);
+        var beginningX = minX + 13;
+        var deltaX = 0;
+        for (var posX = beginningX; posX < 800; posX += deltaX)
+        {
+            if (posX == beginningX)
+            {
+                deltaX = (800 - beginningX) % width;
+                if (deltaX == 0) deltaX = width;
+            }
+            else deltaX = width;
+            var src = new Rect2(width - deltaX, 0, deltaX, height);
+            var dst = new Rect2(posX, posY, deltaX, height);
+            canvas.DrawTextureRectRegion(ice, dst, src, color);
+        }
+        if (cap is not null)
+            canvas.DrawTextureRect(cap, new Rect2(minX, posY, cap.GetWidth(), cap.GetHeight()), false, color);
+    }
+
+    /// <summary>r116 3-6 Board::DoFwoosh/UpdateFwoosh presentation: the runtime owns the 100 Hz
+    /// countdown and done flags; this only creates/frees the 12 ReanimPlayer nodes and seeks
+    /// anim_flame (rate 12*RandRangeFloat(.7,1.3), loop) or anim_done (15 fps once-hold).</summary>
+    private void SyncFwooshNodes()
+    {
+        if (_runtime is null) return;
+        var states = _runtime.FwooshStates;
+        if (states.Count == 0 && _fwooshFlameNodes.Count == 0) return;
+        var live = new HashSet<long>();
+        foreach (var state in states)
+        {
+            if (state.Replaced) continue;
+            for (var i = 0; i < state.Flames.Length; i++)
+            {
+                var key = ((long)state.Serial << 8) | (uint)i;
+                live.Add(key);
+                if (!_fwooshFlameNodes.TryGetValue(key, out var node))
+                {
+                    var definition = _assets.Reanim(state.Reanim);
+                    if (definition is null) continue;
+                    var player = new ReanimPlayer
+                    {
+                        Name = $"FwooshFlame_{state.Serial}_{i}",
+                        AutoAdvance = false,
+                        ZIndex = state.ZIndex,
+                    };
+                    try { player.Configure(definition, state.Animation, loop: true, speed: 1f); }
+                    catch (Exception) { player.QueueFree(); continue; }
+                    player.AutoAdvance = false;
+                    node = new FwooshFlameNode { Player = player };
+                    _entityRoot.AddChild(player);
+                    _fwooshFlameNodes[key] = node;
+                }
+                var flame = state.Flames[i];
+                var done = state.DoneAtTick[i] >= 0;
+                var body = node.Player;
+                body.Position = new Vector2(flame.X, flame.Y);
+                body.Scale = new Vector2(flame.ScaleX, flame.ScaleY);
+                if (!done)
+                {
+                    if (node.Done)
+                    {
+                        node.Done = false;
+                        node.Player.Play(state.Animation, true, 1f);
+                        node.Player.AutoAdvance = false;
+                    }
+                    var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+                    var fps = (body.Definition?.Fps ?? state.BaseRateFps) * flame.RateMultiplier;
+                    var frame = state.ElapsedTicks * fps / 100f;
+                    var wrapped = ((frame % frames) + frames) % frames;
+                    body.SeekFramePosition(wrapped);
+                }
+                else
+                {
+                    if (!node.Done)
+                    {
+                        node.Done = true;
+                        node.LastDoneTick = state.DoneAtTick[i];
+                        node.Player.Play(state.DoneAnimation, false, 1f);
+                        node.Player.AutoAdvance = false;
+                    }
+                    var frames = Math.Max(1, body.CurrentAnimation?.FrameCount ?? 1);
+                    var frame = (state.ElapsedTicks - state.DoneAtTick[i]) * state.DoneRateFps / 100f;
+                    body.SeekFramePosition(Math.Min(frames - 1, Math.Max(0f, frame)));
+                }
+            }
+        }
+        if (_fwooshFlameNodes.Count != live.Count)
+        {
+            _fwooshDeadKeys.Clear();
+            foreach (var key in _fwooshFlameNodes.Keys)
+                if (!live.Contains(key)) _fwooshDeadKeys.Add(key);
+            foreach (var key in _fwooshDeadKeys)
+            {
+                if (_fwooshFlameNodes.Remove(key, out var dead) && GodotObject.IsInstanceValid(dead.Player))
+                    dead.Player.QueueFree();
+            }
+        }
+    }
+}

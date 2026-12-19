@@ -21,6 +21,8 @@ public sealed partial class LevelRuntime
         _projectileParticles.Clear();
         ResetGraveRiseRuntime();
         ClearCraters();
+        ClearIce();
+        ClearFwoosh();
         // r114: a new battle starts with no residual board shake / explosion flash (and a
         // deterministic first flip sequence for the fresh run).
         ResetScreenEffects();

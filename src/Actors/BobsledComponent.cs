@@ -1,0 +1,219 @@
+using System;
+using PVZGodotZP.Core;
+
+namespace PVZGodotZP.Actors;
+
+/// <summary>
+/// r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM. Source: PvZ-Portable Zombie.cpp 524-582 (Initialize:
+/// 4-member team; leader mPosX=880, sled helm 300, mZombieRect (-50,0,275,115), altitude -10;
+/// followers parent+50/100/150, altitude 9/-7/9), 2617-2698 (BobsledCrash/UpdateZombieBobsled:
+/// 500-tick slide -> anim_jump boarding altitude curve; Run max(500, iceTimer); past-ice-end
+/// TakeDamage(6, 8); crash 150 ticks), 4111-4255 walking, 6824-6902 (a sled team never eats),
+/// 7673-7743 + 8137-8152 (helm->crash; only the lead hittable while the sled exists).
+/// The generic walker is suspended while this component owns the team; it takes over again
+/// as four independent ordinary walkers after the crash countdown.
+/// </summary>
+public sealed class BobsledComponent : IActorComponent
+{
+    private readonly float _slideSpeed;
+    private readonly int _slideTicks;
+    private readonly int _crashTicks;
+    private readonly float _boardingRateFps;
+    private readonly int _boardingFrames;
+    private readonly int _followerCount;
+    private readonly float _crashSpeedMin;
+    private readonly float _crashSpeedMax;
+    private readonly float _leaderBodyLeft;
+    private readonly float _leaderBodyWidth;
+    private bool _teamSpawned;
+
+    public BobsledComponent(ComponentDefinition definition)
+    {
+        _slideSpeed = definition.GetFloat("slideSpeed", 0.6f);
+        _slideTicks = Math.Max(0, definition.GetInt("slideTicks", 500));
+        _crashTicks = Math.Max(0, definition.GetInt("crashTicks", 150));
+        _boardingRateFps = definition.GetFloat("boardingRateFps", 20f);
+        _boardingFrames = Math.Max(1, definition.GetInt("boardingFrames", 24));
+        _followerCount = Math.Clamp(definition.GetInt("followers", 3), 0, 3);
+        _crashSpeedMin = definition.GetFloat("crashSpeedMin", 0.23f);
+        _crashSpeedMax = definition.GetFloat("crashSpeedMax", 0.37f);
+        _leaderBodyLeft = definition.GetFloat("leaderBodyLeft", -50f);
+        _leaderBodyWidth = definition.GetFloat("leaderBodyWidth", 275f);
+    }
+
+    public string Type => "bobsled";
+    public bool TeamSpawned => _teamSpawned;
+
+    public void OnSpawn(ActorInstance actor, ActorContext context)
+    {
+        var follower = actor.RelatedLeaderHandle != 0;
+        actor.BobsledSlot = follower ? actor.SummonSlot + 1 : 0;
+        actor.BobsledLeaderHandle = follower ? actor.RelatedLeaderHandle : 0;
+        actor.BobsledState = (int)BobsledPhase.Sliding;
+        actor.BobsledPhaseCounter = _slideTicks;
+        actor.BobsledAnimTicks = 0;
+        actor.BobsledFollower0 = 0;
+        actor.BobsledFollower1 = 0;
+        actor.BobsledFollower2 = 0;
+        actor.ComponentOwnsWalk = true;
+        actor.Speed = _slideSpeed;
+        actor.WalkAnimation = string.Empty;
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
+        if (follower)
+        {
+            // Only the lead zombie owns the sled helm (mHelmType=HELM_BOBSLED, mHelmHealth=300);
+            // followers keep mHelmHealth 0 (ZombieInitialize 528-563). The data-declared armor
+            // block applies to every instance, so clear it for followers here.
+            actor.HelmetHealth = 0;
+            actor.HelmetMaxHealth = 0;
+            actor.HelmetType = 0;
+            actor.Phase = ActorPhase.SledRiding;
+            // Zombie.cpp 539-554: slot 1 -> +9, slot 2 -> -7, slot 3 -> +9.
+            actor.Altitude = actor.BobsledSlot switch { 1 => 9f, 2 => -7f, _ => 9f };
+        }
+        else
+        {
+            actor.Phase = ActorPhase.Walking;
+            actor.Altitude = -10f;
+            // Effective GetZombieRect while the sled exists is the wide lead rect.
+            actor.SetBodySpanOverride(_leaderBodyLeft, _leaderBodyWidth);
+        }
+    }
+
+    public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (!actor.IsAlive) return;
+        // TakeHelmDamage -> DropHelm(BOBSLED) -> BobsledCrash: HelmetHealth just reached 0.
+        if (actor.BobsledSlot == 0 && actor.BobsledOnSled && actor.HelmetHealth <= 0)
+        {
+            CrashTeam(actor, context);
+        }
+        switch ((BobsledPhase)actor.BobsledState)
+        {
+            case BobsledPhase.Sliding: TickSliding(actor, context); break;
+            case BobsledPhase.Boarding: TickBoarding(actor, context); break;
+            case BobsledPhase.Crashing: TickCrashing(actor, context); break;
+        }
+    }
+
+    private void TickSliding(ActorInstance actor, ActorContext context)
+    {
+        if (actor.BobsledSlot == 0) EnsureTeam(actor, context);
+        if (actor.BobsledPhaseCounter > 0) actor.BobsledPhaseCounter--;
+        if (actor.BobsledPhaseCounter == 0)
+        {
+            // UpdateZombieBobsled 2667-2674: PHASE_BOBSLED_BOARDING + anim_jump 20fps.
+            actor.BobsledState = (int)BobsledPhase.Boarding;
+            actor.BobsledAnimTicks = 0;
+        }
+        MoveAndIce(actor, context);
+    }
+
+    private void TickBoarding(ActorInstance actor, ActorContext context)
+    {
+        // UpdateZombieBobsled 2680-2691: aCounter = mAnimTime*50; altitude curves over 0..50.
+        actor.BobsledAnimTicks++;
+        var animTime = actor.BobsledAnimTicks * _boardingRateFps * 0.01f / _boardingFrames;
+        var aCounter = Math.Clamp(animTime * 50f, 0f, 50f);
+        var startAltitude = actor.BobsledSlot is 1 or 3 ? 8f : -9f;
+        actor.Altitude = startAltitude + (18f - startAltitude) * (aCounter / 50f);
+        MoveAndIce(actor, context);
+    }
+
+    private void MoveAndIce(ActorInstance actor, ActorContext context)
+    {
+        // UpdateZombieWalking 4119-4133: IsBobsledTeamWithSled() uses aSpeed=mVelX, no chill.
+        actor.X -= actor.Speed;
+        actor.WalkDeltaX = -actor.Speed;
+        // UpdateZombieBobsled 2693: mIceTimer[row] = max(500, mIceTimer[row]).
+        context.Host.EnsureIceTimerAtLeast(actor.Row, 500);
+        // 2694-2697: the lead takes TakeDamage(6, flags 8=SPIKE) once past the ice start.
+        if (actor.BobsledSlot == 0 && actor.X + 10f < context.Host.IceMinXAtRow(actor.Row))
+        {
+            ActorSimulation.ApplyDamage(actor, 6, DamageKind.Normal, context.Host, DamageFlags.Spike);
+        }
+    }
+
+    private void EnsureTeam(ActorInstance leader, ActorContext context)
+    {
+        if (_teamSpawned) return;
+        _teamSpawned = true;
+        var handles = new long[3];
+        for (var i = 0; i < _followerCount; i++)
+        {
+            var x = leader.X + (i + 1) * 50f;
+            handles[i] = context.Host.SpawnSummonedZombie(leader, leader.ActorId.Value, leader.Row, x, i);
+        }
+        leader.BobsledFollower0 = handles[0];
+        leader.BobsledFollower1 = handles[1];
+        leader.BobsledFollower2 = handles[2];
+        leader.BobsledLeaderHandle = 0;
+    }
+
+    /// <summary>Zombie::BobsledCrash (Zombie.cpp 2617-2643): every member becomes
+    /// PHASE_BOBSLED_CRASHING for 150 ticks, altitude 0, Y at the row baseline; StartWalkAnim(0)
+    /// rolls PickRandomSpeed + Rand(2) for the leader, then each follower in slot order.</summary>
+    private void CrashTeam(ActorInstance leader, ActorContext context)
+    {
+        leader.BobsledState = (int)BobsledPhase.Crashing;
+        // The same Tick falls through to TickCrashing and decrements once, so start at +1 to
+        // give the source 150 updates after the crash tick (Zombie.cpp 2622, 2647-2664).
+        leader.BobsledPhaseCounter = _crashTicks + 1;
+        leader.Altitude = 0f;
+        leader.Phase = ActorPhase.SledCrashing;
+        leader.Speed = RollSpeed(context.Host.Rng);
+        _ = context.Host.Rng.NextBelow(2);
+        var handles = new[] { leader.BobsledFollower0, leader.BobsledFollower1, leader.BobsledFollower2 };
+        foreach (var handle in handles)
+        {
+            if (handle == 0) continue;
+            var follower = context.Host.FindActor(handle);
+            if (follower is null) continue;
+            follower.BobsledState = (int)BobsledPhase.Crashing;
+            follower.BobsledPhaseCounter = _crashTicks + 1;
+            follower.Altitude = 0f;
+            follower.Y = context.Host.GetRowY(follower.Row);
+            follower.Phase = ActorPhase.SledCrashing;
+            follower.Speed = RollSpeed(context.Host.Rng);
+            _ = context.Host.Rng.NextBelow(2);
+        }
+        leader.ClearBodySpanOverride();
+    }
+
+    private void TickCrashing(ActorInstance actor, ActorContext context)
+    {
+        if (actor.BobsledPhaseCounter > 0) actor.BobsledPhaseCounter--;
+        if (actor.BobsledPhaseCounter > 0) return;
+        // UpdateZombieBobsled 2647-2664: counter 0 -> PHASE_ZOMBIE_NORMAL. Only the leader
+        // clears the relations; each follower then PickRandomSpeed() (the leader last).
+        if (actor.BobsledSlot == 0)
+        {
+            var handles = new[] { actor.BobsledFollower0, actor.BobsledFollower1, actor.BobsledFollower2 };
+            foreach (var handle in handles)
+            {
+                if (handle == 0) continue;
+                var follower = context.Host.FindActor(handle);
+                if (follower is null) continue;
+                follower.BobsledLeaderHandle = 0;
+                follower.BobsledSlot = -1;
+                follower.BobsledState = (int)BobsledPhase.Walkers;
+                follower.Phase = ActorPhase.Walking;
+                follower.ComponentOwnsWalk = false;
+                follower.Speed = RollSpeed(context.Host.Rng);
+            }
+            actor.BobsledFollower0 = 0;
+            actor.BobsledFollower1 = 0;
+            actor.BobsledFollower2 = 0;
+            actor.BobsledSlot = -1;
+            actor.BobsledState = (int)BobsledPhase.Walkers;
+            actor.Phase = ActorPhase.Walking;
+            actor.ComponentOwnsWalk = false;
+            actor.Speed = RollSpeed(context.Host.Rng);
+        }
+    }
+
+    private float RollSpeed(Mt19937 rng) =>
+        _crashSpeedMin + (float)rng.NextFloatRange(Math.Max(0f, _crashSpeedMax - _crashSpeedMin));
+}
