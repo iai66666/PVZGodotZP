@@ -1066,7 +1066,13 @@ public sealed partial class ActorInstance
         var deathAnimHit = host.Rng.NextBelow(100);
         var useAlternative = !string.IsNullOrWhiteSpace(death.AlternativeAnimation) &&
                              deathAnimHit > death.AlternativeThreshold;
-        DeathAnimation = useAlternative ? death.AlternativeAnimation : death.Animation;
+        // r120 Zombie::PlayDeathAnim 9019-9023: mInPool && TrackExists(anim_waterdeath)
+        // selects the water death clip. The rate and Rand(100) draws above are still
+        // consumed first exactly like the source; the superlongdeath/death2 branches are
+        // else-ifs and therefore never reached for an in-pool plain zombie.
+        var useWater = InPool && !string.IsNullOrWhiteSpace(death.WaterAnimation);
+        DeathAnimation = useWater ? death.WaterAnimation
+            : useAlternative ? death.AlternativeAnimation : death.Animation;
         var frames = death.FramesFor(DeathAnimation);
         DeathAnimationTicks = Math.Max(1, (int)MathF.Ceiling(frames / MathF.Max(1f, DeathRateFps) * 100f));
         DeathTicks = 0;
@@ -1100,7 +1106,10 @@ public sealed partial class ActorInstance
     public bool TryTakeDeathFallingCue(out string cue)
     {
         cue = string.Empty;
-        if (FallingSoundTriggered || !HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
+        // r120 Zombie::UpdateDeath 9101-9140 wraps the whole falling timed event in
+        // `if (!mInPool)`: an in-pool death fades immediately and never plays the land
+        // fall thud/falling cue.
+        if (InPool || FallingSoundTriggered || !HasOriginalDeathTimeline || !DeathStarted || RemoveRequested)
             return false;
         var death = Definition.Death!;
         if (string.IsNullOrWhiteSpace(death.FallingSoundCue) || DeathAnimLastTime <= 0f || DeathRateFps <= 0f)
@@ -1137,7 +1146,9 @@ public sealed partial class ActorInstance
 
         if (CorpseFade < 0)
         {
-            CorpseFade = Definition.Death!.HoldTicks;
+            // r120 Zombie::UpdateDeath 9287-9289: mZombieFade = mInPool ? 10 : 100.
+            // PoolHoldTicks already exists in data; it was never consumed before r120.
+            CorpseFade = InPool ? Definition.Death!.PoolHoldTicks : Definition.Death!.HoldTicks;
             // The original UpdateDeath sets the fade and the same Update tick decrements it.
         }
 

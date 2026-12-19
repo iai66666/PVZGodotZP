@@ -46,6 +46,26 @@ public sealed partial class ActorInstance
     }
 
     /// <summary>
+    /// r120 Zombie::RiseFromGrave pool branch 8204-8211 calls StartWalkAnim(0) AFTER setting
+    /// mInPool=true and HEIGHT_ZOMBIE_NORMAL; StartWalkAnim's mInPool branch then selects the
+    /// reanim's anim_swim walk (no Rand(2) variant roll). The r118 runtime already drew the
+    /// PickRandomSpeed value by hand; this applies the swim gait cursor from that speed once
+    /// Speed has been stored, so 3-10 pool risers walk with anim_swim (and its whitewater
+    /// track) instead of the pre-rise land walk variant.
+    /// </summary>
+    public void ApplyPoolSwimGait()
+    {
+        if (!InPool || Definition.SwimWalk is not { } swim || string.IsNullOrWhiteSpace(swim.Animation))
+            return;
+        WalkOverride = swim;
+        WalkAnimation = swim.Animation;
+        WalkRateFps = swim.AnimRateFps(Speed, swim.Animation);
+        WalkFrame = 0;
+        WalkFrameCursor = 0f;
+        WalkDeltaX = 0f;
+    }
+
+    /// <summary>
     /// One 100 Hz Zombie::Update step while rising. The original decrements mPhaseCounter in
     /// Zombie::Update before UpdateZombieRiseFromGrave interpolates altitude; counters above 50
     /// are clamped to the initial -200 altitude. At zero the zombie returns to normal walking.

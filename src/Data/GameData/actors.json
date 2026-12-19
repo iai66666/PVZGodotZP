@@ -3757,7 +3757,16 @@
           "anim_cone",
           "anim_bucket"
         ],
-        "visibleTracks": []
+        "visibleTracks": [],
+        "poolWaterAppearance": {
+          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
+          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
+          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
+          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        }
       },
       "attachment": null,
       "appearance": {
@@ -3838,6 +3847,8 @@
         "animationFrames": 39,
         "alternativeAnimation": "anim_death2",
         "alternativeAnimationFrames": 33,
+        "waterAnimation": "anim_waterdeath",
+        "waterAnimationFrames": 25,
         "alternativeThreshold": 50,
         "rateMin": 24,
         "rateMax": 30,
@@ -4144,7 +4155,16 @@
         ],
         "visibleTracks": [
           "anim_cone"
-        ]
+        ],
+        "poolWaterAppearance": {
+          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
+          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
+          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
+          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        }
       },
       "attachment": null,
       "appearance": {
@@ -4281,6 +4301,8 @@
         "animationFrames": 39,
         "alternativeAnimation": "anim_death2",
         "alternativeAnimationFrames": 33,
+        "waterAnimation": "anim_waterdeath",
+        "waterAnimationFrames": 25,
         "alternativeThreshold": 50,
         "rateMin": 24,
         "rateMax": 30,
@@ -4589,7 +4611,16 @@
         ],
         "visibleTracks": [
           "anim_bucket"
-        ]
+        ],
+        "poolWaterAppearance": {
+          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
+          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
+          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
+          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        }
       },
       "attachment": null,
       "appearance": {
@@ -4751,6 +4782,8 @@
         "animationFrames": 39,
         "alternativeAnimation": "anim_death2",
         "alternativeAnimationFrames": 33,
+        "waterAnimation": "anim_waterdeath",
+        "waterAnimationFrames": 25,
         "alternativeThreshold": 50,
         "rateMin": 24,
         "rateMax": 30,
@@ -5094,6 +5127,15 @@
           "Zombie_flaghand",
           "Zombie_innerarm_screendoor"
         ],
+        "poolWaterAppearance": {
+          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
+          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
+          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
+          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        },
         "companion": {
           "reanim": "Zombie_FlagPole",
           "animation": "anim_all",
@@ -5247,6 +5289,8 @@
         "animationFrames": 39,
         "alternativeAnimation": "anim_death2",
         "alternativeAnimationFrames": 33,
+        "waterAnimation": "anim_waterdeath",
+        "waterAnimationFrames": 25,
         "alternativeThreshold": 50,
         "rateMin": 24,
         "rateMax": 30,
@@ -6313,7 +6357,16 @@
           "Zombie_innerarm_screendoor",
           "Zombie_innerarm_screendoor_hand",
           "Zombie_outerarm_screendoor"
-        ]
+        ],
+        "poolWaterAppearance": {
+          "showTrackPrefixes": ["Zombie_duckytube", "Zombie_whitewater"],
+          "ignoreColorOverrideTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreExtraAdditiveTracks": ["Zombie_whitewater", "Zombie_whitewater2"],
+          "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
+          "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
+          "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        }
       },
       "attachment": null,
       "appearance": {

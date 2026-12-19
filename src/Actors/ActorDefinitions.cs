@@ -676,6 +676,17 @@ public sealed class ReanimVisualDefinition
     public List<string> HiddenTracks { get; set; } = new();
     public List<string> VisibleTracks { get; set; } = new();
 
+    /// <summary>
+    /// r120 original pool ducky-tube appearance. Zombie.cpp SetupReanimLayers hides
+    /// Zombie_duckytube at load; LoadPlainZombieReanim shows that prefix (and sets up the
+    /// whitewater track instances through SetupWaterTrack) when the zombie was initialized on
+    /// a pool row and the call is not the cutscene/preview wave, or for the DUCKY_TUBE almanac
+    /// type. This is a track-prefix show on the SAME zombie: type, health, armor, speed and
+    /// the RNG stream never change. Source: PvZ-Portable Zombie.cpp:932-971, 1014-1037,
+    /// 10690-10697 (local d8be0dc / upstream main).
+    /// </summary>
+    public PoolWaterAppearanceDefinition? PoolWaterAppearance { get; set; }
+
     /// <summary>Newspaper-only: hide/show Zombie_paper_paper and switch to the no-paper set.</summary>
     public string? PaperTrack { get; set; }
     public string? PaperGasp { get; set; }
@@ -697,6 +708,34 @@ public sealed class ReanimVisualDefinition
     /// rowBelow (+1), head2 mRow (0), head3 rowAbove (-1) (LaunchThreepeater/Fire 4725-4738).
     /// </summary>
     public List<ReanimHeadLayerDefinition> AttachmentLayers { get; set; } = new();
+}
+
+/// <summary>
+/// r120 data contract for the original pool ducky-tube overlay (plain Zombie reanim only).
+/// Source Zombie::LoadPlainZombieReanim 1028-1036: the row check is on the zombie's
+/// initialization row (mPlantRow[mRow] == PLANTROW_POOL), not on mInPool or X; the source
+/// never hides the track again when a zombie leaves the pool. Preview/cutscene spawns are
+/// excluded by mFromWave != ZOMBIE_WAVE_CUTSCENE (PvZ-Portable PR #19).
+/// SetupWaterTrack 10690-10697 makes whitewater tracks ignore color override, extra additive
+/// and clip rect. The clip ignores are observable: at the -40 in-pool depth the waterline is
+/// local 88 and cuts whitewater (y 80..95), the ducky ring bottom and outerarm_hand unless
+/// exempt; the tint/additive ignores are visible on chilled zombies.
+/// </summary>
+public sealed class PoolWaterAppearanceDefinition
+{
+    /// <summary>ReanimShowPrefix(x, RENDER_GROUP_NORMAL): Zombie_duckytube + Zombie_whitewater (covers 1 and 2).</summary>
+    public List<string> ShowTrackPrefixes { get; set; } = new();
+    /// <summary>SetupWaterTrack: mIgnoreColorOverride = true (whitewater stays white under chill/charm).</summary>
+    public List<string> IgnoreColorOverrideTracks { get; set; } = new();
+    /// <summary>SetupWaterTrack: mIgnoreExtraAdditiveColor = true (no blue/grey additive copy).</summary>
+    public List<string> IgnoreExtraAdditiveTracks { get; set; } = new();
+    /// <summary>ReanimIgnoreClipRect(name, true): the waterline clip shader must not cut these tracks</summary>
+    public List<string> IgnoreClipRectTracks { get; set; } = new();
+    /// <summary>Zombie::RiseFromGrave clears the clip ignore for these tracks while rising; UpdateZombieRiseFromGrave sets it back.</summary>
+    public List<string> RiseClippedTracks { get; set; } = new();
+    /// <summary>Zombie::PlayDeathAnim 9019-9023 clears the clip ignore for these before anim_waterdeath</summary>
+    public List<string> WaterDeathClippedTracks { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
 }
 
 /// <summary>r116 3-3: one attached plant layer (Threepeater head). All names come from data.</summary>
@@ -1085,6 +1124,15 @@ public sealed class DeathDefinition
     public int AlternativeAnimationFrames { get; set; } = 33;
 
     /// <summary>
+    /// r120 Zombie::PlayDeathAnim 9019-9023: an mInPool zombie whose body reanim has the
+    /// anim_waterdeath track plays it instead of anim_death/anim_death2 (after the ordinary
+    /// death rate and Rand(100) draws were already consumed). Empty = no water death clip.
+    /// Plain Zombie.reanim anim_waterdeath = frames 429..453, 25 frames at 12 fps.
+    /// </summary>
+    public string WaterAnimation { get; set; } = string.Empty;
+    public int WaterAnimationFrames { get; set; }
+
+    /// <summary>
     /// Rand(100) &gt; this chooses the alternative clip (original 50). The roll is consumed
     /// even when AlternativeAnimation is empty/absent because TrackExists is checked only
     /// after Rand(100) (PlayDeathAnim 9017/9029). Zombie_paper has no anim_death2.
@@ -1125,7 +1173,10 @@ public sealed class DeathDefinition
     public int FramesFor(string animation) =>
         string.Equals(animation, AlternativeAnimation, StringComparison.OrdinalIgnoreCase)
             ? AlternativeAnimationFrames
-            : AnimationFrames;
+            : !string.IsNullOrEmpty(WaterAnimation) &&
+              string.Equals(animation, WaterAnimation, StringComparison.OrdinalIgnoreCase)
+                ? WaterAnimationFrames
+                : AnimationFrames;
 
     public float FallingSoundTimeFor(string animation) =>
         string.Equals(animation, "anim_superlongdeath", StringComparison.OrdinalIgnoreCase)

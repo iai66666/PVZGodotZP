@@ -1308,6 +1308,13 @@ public sealed partial class ZombieActor : Actor
     private bool _headDropVisualApplied;
     private bool _flagDropVisualApplied;
     private bool _vaultPoleDropVisualApplied;
+    // r120 original pool ducky-tube appearance (Zombie::LoadPlainZombieReanim 1028-1036):
+    // decided once, from the zombie's INITIALIZATION row (mPlantRow[mRow] == PLANTROW_POOL)
+    // and never from the live mInPool flag. Source never hides the tube again on leaving
+    // water; land-row spawns keep the SetupReanimLayers default (Zombie_duckytube hidden).
+    private bool _poolWaterAppearanceActive;
+    /// <summary>True when this zombie was initialized on a water row and showed its pool appearance.</summary>
+    public bool PoolWaterAppearanceActive => _poolWaterAppearanceActive;
     // Companion clock hand-off: normal Actor.Tick steps advance the flag in OnSimulationTick.
     // House-entry (LevelScene.UpdateHouseEntryZombie) freezes Bridge.Tick and only updates
     // State.WalkLocalFrame then calls SyncVisualFrame; detecting that gait change here keeps
@@ -1365,6 +1372,7 @@ public sealed partial class ZombieActor : Actor
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
         ResetWorld3R116VisualState();
+        ApplyPoolWaterAppearance();
         _ashCorpse = null;
         _paperMad = false;
         _paperMadHeadApplied = false;
@@ -1383,6 +1391,79 @@ public sealed partial class ZombieActor : Actor
     public override void _Process(double delta)
     {
         base._Process(delta);
+    }
+
+    /// <summary>
+    /// r120 PvZ-Portable Zombie::LoadPlainZombieReanim (1014-1037): called once from
+    /// ZombieInitialize for the plain-Zombie reanim family (Z_01 normal, Z_02 cone, Z_03 pail,
+    /// Z_04 flag; Z_07 shares the reanim but cannot enter water). When the zombie is created
+    /// on a pool row and this is not the cutscene/preview wave (mFromWave !=
+    /// ZOMBIE_WAVE_CUTSCENE), ReanimShowPrefix("zombie_duckytube") plus the two
+    /// SetupWaterTrack calls. This only shows tracks already present in the SAME Zombie
+    /// reanim: no zombie type swap, no stat/behavior change, no RNG draw. The decision is
+    /// taken at Bind from the spawn row and kept for the actor's life (the source has no hide
+    /// on exit; keyframe ranges only draw the tube in idle/walk/eat/swim/waterdeath frames).
+    /// </summary>
+    private void ApplyPoolWaterAppearance()
+    {
+        _poolWaterAppearanceActive = false;
+        if (Sprite is null || State.IsPreview)
+            return;
+        if (State.Definition.Reanim?.PoolWaterAppearance is not { } appearance)
+            return;
+        if (!Host.IsWaterRow(State.Row))
+            return;
+        _poolWaterAppearanceActive = true;
+        Sprite.ShowTracksWithPrefix(appearance.ShowTrackPrefixes);
+        if (Sprite.Body is not { } body)
+            return;
+        foreach (var track in appearance.IgnoreColorOverrideTracks)
+            body.IgnoreColorOverrideTracks.Add(track);
+        foreach (var track in appearance.IgnoreExtraAdditiveTracks)
+            body.IgnoreExtraAdditiveTracks.Add(track);
+        foreach (var track in appearance.IgnoreClipRectTracks)
+            body.SetIgnoreClipRectTrack(track, true);
+    }
+
+    /// <summary>
+    /// r120 original ReanimIgnoreClipRect state while the pool appearance is active. Source:
+    /// SetupWaterTrack sets mIgnoreClipRect=true for Zombie_whitewater/whitewater2;
+    /// LoadPlainZombieReanim 1031-1033 sets it for Zombie_duckytube/Zombie_outerarm_hand/
+    /// Zombie_innerarm3. While PHASE_RISING_FROM_GRAVE RiseFromGrave 8212-8215 clears the
+    /// ignore on ducky/whitewater/outerarm_hand/innerarm3 and UpdateZombieRiseFromGrave
+    /// 3067-3073 restores it. PlayDeathAnim 9022 clears it for Zombie_duckytube before the
+    /// waterdeath clip. DragUnder -> ReanimReenableClipping clears every track's ignore.
+    /// </summary>
+    private void SyncPoolWaterClipExemptions()
+    {
+        if (Sprite?.Body is not { } body || !_poolWaterAppearanceActive ||
+            State.Definition.Reanim?.PoolWaterAppearance is not { } appearance)
+            return;
+        if (State.TangleKelpDraggedUnder)
+        {
+            foreach (var track in appearance.IgnoreClipRectTracks)
+                body.SetIgnoreClipRectTrack(track, false);
+            return;
+        }
+        var rising = State.GraveRising;
+        var waterClip = State.Definition.Death?.WaterAnimation ?? string.Empty;
+        var waterDeath = State.DeathStarted && waterClip.Length > 0 &&
+                         string.Equals(State.DeathAnimation, waterClip, StringComparison.OrdinalIgnoreCase);
+        foreach (var track in appearance.IgnoreClipRectTracks)
+        {
+            var ignore = true;
+            if (rising && ContainsTrack(appearance.RiseClippedTracks, track)) ignore = false;
+            if (waterDeath && ContainsTrack(appearance.WaterDeathClippedTracks, track)) ignore = false;
+            body.SetIgnoreClipRectTrack(track, ignore);
+        }
+    }
+
+    private static bool ContainsTrack(System.Collections.Generic.List<string> tracks, string name)
+    {
+        foreach (var t in tracks)
+            if (string.Equals(t, name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
     }
 
     /// <summary>House-entry freezes every non-winner actor. Apply the mGameScene ==
@@ -1445,13 +1526,15 @@ public sealed partial class ZombieActor : Actor
         {
             bodyClip = SnorkelWaterlineClip();
         }
-        else if (bodyClip is null && State.IsAlive && !State.IsPreview && State.Definition.CanGoInPool &&
-                 State.InPool && Host.IsWaterRow(State.Row))
+        else if (bodyClip is null && !State.IsPreview && State.Definition.CanGoInPool &&
+                 State.InPool && Host.IsWaterRow(State.Row) && (State.IsAlive || State.DeathStarted))
         {
             // r118 GOTY GetDrawPos 6114-6124 only takes the mInPool branch for types that can
             // enter the pool (ZombieTypeCanGoInPool / data canGoInPool). Pole vaulter, newspaper,
             // screen door, football, dancer, backup, Zamboni and bobsled walk over pool rows
             // with mInPool false: no waterline clip in the source.
+            // r120: GetDrawPos keeps the mInPool waterline for a zombie dying in the water too
+            // (mInPool is unchanged by PlayDeathAnim; anim_waterdeath is clipped at the line).
             var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
             // r116 3-4: Zombie::GetDrawPos in-pool branch (6114-6123) includes mAltitude:
             // mBodyY=-mAltitude and mClipHeight=-mAltitude-7+10-10*scale (+7 eating).
@@ -1464,6 +1547,7 @@ public sealed partial class ZombieActor : Actor
         }
         Sprite.SetDrawOffset(drawOffsetX, drawOffsetY);
         Sprite.SetGraveRiseClip(bodyClip);
+        SyncPoolWaterClipExemptions();
         // HEIGHT_DRAGGED_UNDER: HasShadow() 9332-9335 returns false.
         if (State.TangleKelpDraggedUnder)
             Sprite.SetShadowVisible(false);

@@ -179,10 +179,23 @@ public partial class ReanimPlayer : Node2D
                 return;
             _clipBottomLocal = value;
             RefreshClipMaterials();
+            SyncAdditivePass();
         }
     }
 
     public bool ClipMaterialActive => _clipBottomLocal.HasValue;
+
+    /// <summary>r120 ReanimIgnoreClipRect(name, bool): flip one track's waterline clip exemption.</summary>
+    public void SetIgnoreClipRectTrack(string trackName, bool ignore)
+    {
+        if (string.IsNullOrWhiteSpace(trackName))
+            return;
+        var changed = ignore ? IgnoreClipRectTracks.Add(trackName) : IgnoreClipRectTracks.Remove(trackName);
+        if (!changed)
+            return;
+        RefreshClipMaterials();
+        SyncAdditivePass();
+    }
 
     private void EnsureClipMaterials()
     {
@@ -231,7 +244,8 @@ public partial class ReanimPlayer : Node2D
         {
             if (!GodotObject.IsInstanceValid(layer))
                 continue;
-            if (_clipBottomLocal.HasValue)
+            var clipped = _clipBottomLocal.HasValue && !LayerIgnoresClip(layer);
+            if (clipped)
                 layer.Material = layer.AdditivePass ? _clipAddMaterial : _clipMixMaterial;
             else if (layer.AdditivePass)
                 layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
@@ -241,8 +255,39 @@ public partial class ReanimPlayer : Node2D
         QueueRedraw();
     }
 
+    /// <summary>True when this ordered layer's track is exempt from the waterline clip.</summary>
+    private static bool LayerIgnoresClip(ReanimTrackLayer layer)
+    {
+        var player = layer.AttachmentPlayer ?? layer.OwnerPlayer;
+        var definition = player?.Definition;
+        if (player is null || definition is null || layer.TrackIndex < 0 || layer.TrackIndex >= definition.Tracks.Count)
+            return false;
+        return player.IgnoreClipRectTracks.Contains(definition.Tracks[layer.TrackIndex].Name);
+    }
+
     /// <summary>Track names that are never drawn (e.g. zombie cone/bucket/screendoor parts).</summary>
     public HashSet<string> HiddenTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// r120 Reanimation track-instance flags used by Zombie::SetupWaterTrack (10690-10697):
+    /// the two pool whitewater tracks keep their authored colours even when the zombie is
+    /// chilled / mind-controlled / shot-flashing, and never receive the extra additive pass.
+    /// These are the source mIgnoreColorOverride / mIgnoreExtraAdditiveColor bits. They are
+    /// set only on a plain zombie's body player whose pool appearance is active; ordinary
+    /// tracks keep the existing EffectiveTintForTrack / EffectiveAdditiveForTrack results.
+    /// </summary>
+    public HashSet<string> IgnoreColorOverrideTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> IgnoreExtraAdditiveTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// r120 Zombie::ReanimIgnoreClipRect / SetupWaterTrack mIgnoreClipRect=true: while a
+    /// waterline clip shader is active these tracks keep their authored pixels below the line.
+    /// The source sets it for Zombie_duckytube, Zombie_outerarm_hand, (Zombie_innerarm3: no
+    /// such image track in the shipped Zombie.json) and both whitewater tracks on a pool-row
+    /// plain zombie. A clip-ignored track cannot share the single body-wide CanvasItem
+    /// material, so while such a track exists the player switches to its ordered per-track
+    /// layers (same render order) and gives the clip material only to the other tracks.
+    /// </summary>
+    public HashSet<string> IgnoreClipRectTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Optional original SetImageOverride: track name -&gt; reanim image symbol. Used by
@@ -678,11 +723,13 @@ public partial class ReanimPlayer : Node2D
 
     /// <summary>Effective normal-pass tint for a track (shield group override or body tint).</summary>
     public Color EffectiveTintForTrack(string trackName) =>
-        TrackRenderGroup(trackName) == RenderGroupShield ? _shieldTint : Tint;
+        IgnoreColorOverrideTracks.Contains(trackName) ? Colors.White
+        : TrackRenderGroup(trackName) == RenderGroupShield ? _shieldTint : Tint;
 
     /// <summary>Effective additive RGB for a track (shield white flash or body status additive).</summary>
     public Color EffectiveAdditiveForTrack(string trackName) =>
-        TrackRenderGroup(trackName) == RenderGroupShield ? _shieldAdditiveColor : _extraAdditiveColor;
+        IgnoreExtraAdditiveTracks.Contains(trackName) ? Colors.Black
+        : TrackRenderGroup(trackName) == RenderGroupShield ? _shieldAdditiveColor : _extraAdditiveColor;
 
     /// <summary>Effective X offset applied only to RENDER_GROUP_SHIELD tracks by the recoil.</summary>
     public float EffectiveOffsetXForTrack(string trackName) =>
@@ -988,7 +1035,10 @@ public partial class ReanimPlayer : Node2D
         }
         // r60-layers: inline attachments need ordered leaf layers even without any additive
         // flash, so the attached tracks can sit between host track 16 and host tracks 18..21.
-        if ((!HasAnyAdditiveColor && _inlineAttachments.Count == 0) || _definition == null || _animation == null)
+        // r120: a clip-exempt track also needs the ordered per-track layer path while the
+        // waterline clip shader is active (one body-wide material cannot exempt a single track).
+        var needLayersForClip = _clipBottomLocal.HasValue && IgnoreClipRectTracks.Count > 0;
+        if ((!HasAnyAdditiveColor && _inlineAttachments.Count == 0 && !needLayersForClip) || _definition == null || _animation == null)
         {
             SetTrackLayersActive(false);
             return;
