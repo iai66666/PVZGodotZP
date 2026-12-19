@@ -172,7 +172,10 @@ public readonly record struct ActorSnapshot(
     /// (ActorDefinition.Melee.bodyLeft/bodyWidth: ordinary 36/42, Football 50/57). Not part of
     /// positional equality semantics beyond the record's own fields; defaults are ordinary.</summary>
     float BodyLeft = ZombieBodySpan.DefaultLeft,
-    float BodyWidth = ZombieBodySpan.DefaultWidth)
+    float BodyWidth = ZombieBodySpan.DefaultWidth,
+    /// <summary>r116: true when this plant is an aquatic base-layer plant (actor placement
+    /// isAquaticBase: LilyPad). A water cell can hold one base + one ordinary top plant.</summary>
+    bool IsBasePlant = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;

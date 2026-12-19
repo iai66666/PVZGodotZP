@@ -23,6 +23,17 @@ public sealed partial class LevelRuntime
     public ProjectileParticleSystem ProjectileParticles => _projectileParticles;
     /// <summary>Original PARTICLE_PLANTING pool (Board::DoPlantingEffects at grid+(41,74)).</summary>
     public PlantingParticleSystem PlantingParticles => _plantingParticles;
+    // r116: original PARTICLE_PLANTING_POOL systems (Board::DoPlantingEffects on a pool square).
+    // Pure presentation state stepped on the 100 Hz battle clock; no board RNG draw is consumed.
+    private readonly List<ParticleEffectState> _poolPlantingParticles = new();
+    public IReadOnlyList<ParticleEffectState> PoolPlantingParticles => _poolPlantingParticles;
+    public int PoolPlantingSpawned { get; private set; }
+    public float PoolPlantingLastX { get; private set; }
+    public float PoolPlantingLastY { get; private set; }
+    public int PoolPlantingLastRow { get; private set; }
+    /// <summary>r116: Board::Update mPoolEffect->mPoolCounter, incremented once per 100 Hz tick
+    /// while a pool stage is active. Presentation-only; never part of saves/RNG/hashes.</summary>
+    public int PoolEffectCounter { get; private set; }
     /// <summary>Live PuffShroomTrail systems (attached, then FadeOut after the projectile dies).</summary>
     public IReadOnlyList<ParticleEffectState> ProjectileTrails => _trailStatesView;
     public int ProjectileTrailsSpawned { get; private set; }
@@ -69,6 +80,41 @@ public sealed partial class LevelRuntime
     {
         _projectileTrails.Clear();
         _trailStatesView.Clear();
+    }
+
+    /// <summary>r116: pool-square planting splash from the embedded ParticleCatalog
+    /// ('planting_pool', original compiled/particles/PlantingPool.xml decoded by r116).</summary>
+    private void SpawnPoolPlantingParticle(float x, float y, int row)
+    {
+        if (!ParticleCatalog.TryGet("planting_pool", out var definition))
+        {
+            GD.PushWarning("PARTICLE_PLANTING_POOL missing from ParticleCatalog (planting_pool)");
+            return;
+        }
+        // Deterministic presentation seed (does not touch the shared board Mt19937).
+        var seed = unchecked((uint)(BattleTick + 1) * 2654435761u ^
+            (uint)(row * 7919 + PoolPlantingSpawned) * 2246822519u ^ 0x504C4F4Fu);
+        var state = new ParticleEffectState(definition, x, y, seed);
+        _poolPlantingParticles.Add(state);
+        PoolPlantingSpawned++;
+        PoolPlantingLastX = x;
+        PoolPlantingLastY = y;
+        PoolPlantingLastRow = row;
+        GD.Print($"LEVEL pool planting particle name={state.Name} x={x:F1} y={y:F1} row={row} " +
+                 $"updates={state.Updates} spawned={state.TotalSpawned} live={state.LiveParticleCount}");
+    }
+
+    private void AdvancePoolPlantingParticles()
+    {
+        if (_poolPlantingParticles.Count == 0)
+            return;
+        for (var i = _poolPlantingParticles.Count - 1; i >= 0; i--)
+        {
+            var state = _poolPlantingParticles[i];
+            state.Step();
+            if (state.Finished)
+                _poolPlantingParticles.RemoveAt(i);
+        }
     }
 
     /// <summary>One 100 Hz update of every trail: attached systems follow the projectile centre

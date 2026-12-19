@@ -33,6 +33,14 @@ public static class BoardGeometry
     public static bool HasPool(TerrainKind terrain) => terrain is TerrainKind.Pool or TerrainKind.Fog;
 
     /// <summary>
+    /// r116: original Board::IsPoolSquare / mPlantRow == PLANTROW_POOL water rows: the two
+    /// middle rows of the six-row pool board (2,3). Only TerrainKind.Pool is water today:
+    /// the ten legacy Fog levels keep their old 6-row night-lawn semantics until migrated.
+    /// </summary>
+    public static bool IsWaterRow(TerrainKind terrain, int gridY) =>
+        terrain == TerrainKind.Pool && gridY is 2 or 3;
+
+    /// <summary>
     /// Original Board::StageIsNight() background set. The project models the two
     /// ordinary StageIsNight terrains (Night and Fog) that occur in its level slice;
     /// the remaining source backgrounds (Boss, Mushroom Garden, Zombiquarium) have
@@ -172,6 +180,7 @@ public readonly struct BoardLayout : IEquatable<BoardLayout>
 
     public bool InBounds(int gridX, int gridY) =>
         gridX >= 0 && gridX < BoardGeometry.Columns && gridY >= 0 && gridY < Rows;
+    public bool IsWaterRow(int gridY) => BoardGeometry.IsWaterRow(Terrain, gridY);
 
     public int GridToPixelX(int gridX) => BoardGeometry.GridToPixelX(gridX);
 

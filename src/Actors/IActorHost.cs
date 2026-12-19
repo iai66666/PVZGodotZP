@@ -53,6 +53,10 @@ public interface IActorHost
     /// <summary>Rows on the current board (5 for every night lawn). Used by row-bound actor relations.</summary>
     int RowCount => 5;
 
+    /// <summary>r116: true when the given board row is a pool water row (BoardGeometry.IsWaterRow).
+    /// Bare/headless hosts and the legacy 20 levels inherit false.</summary>
+    bool IsWaterRow(int row) => false;
+
     /// <summary>Board::CountZombiesOnScreen (on-board, living, non-preview zombies in the visible band). Defaults to the board list size.</summary>
     int ZombiesOnScreenCount => OnBoardZombieCount;
 

@@ -505,6 +505,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
     public bool IsNight => _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
+    /// <summary>r116: pool water rows for the zombie waterline clip (Pool rows 2,3 only).</summary>
+    public bool IsWaterRow(int row) => _host is { } host && host.Layout.IsWaterRow(row);
     /// <summary>r94: original mApp-&gt;mGameScene == SCENE_ZOMBIES_WON gate for DrawDancerReanim.</summary>
     public bool ZombiesWonScene =>
         _host is LevelRuntime { HouseEntryActive: true } ||
@@ -946,7 +948,12 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // (d in [-79,+11] / zX <= pX+79 while approaching from the right).
             if (!ZombieAttackRules.OverlapsPlantForTarget(actor, other.X))
                 continue;
-            if (best == null || other.X > best.X)
+            // r116: a water cell may hold a LilyPad base and a top plant at the same X. The
+            // original top-plant-first chew order picks the top plant; the base (LilyPad) is
+            // eaten only after the top layer is gone.
+            var otherIsBase = other.Definition.Placement?.IsAquaticBase == true;
+            var bestIsBase = best?.Definition.Placement?.IsAquaticBase == true;
+            if (best == null || other.X > best.X || (other.X == best.X && bestIsBase && !otherIsBase))
                 best = other;
         }
         if (best == null)
@@ -1105,6 +1112,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         }
         foreach (var handle in handles)
             ApplyDamageToActor(handle, 1_000_000, DamageKind.Explosion);
+        // r116: both layers of the water cell (top plant + LilyPad base) are in handles, as
+        // original KillAllPlantsNearDoom walks every plant in the cell.
     }
 
     public void CraterRequest(ActorInstance source, float worldX, int row, int durationTicks)
@@ -1201,7 +1210,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             state.MowerSquashStarted, state.HelmetHealth, state.HelmetMaxHealth,
             state.ShieldHealth, state.ShieldMaxHealth,
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
-            state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width);
+            state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
+            state.Definition.Placement?.IsAquaticBase == true);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1236,7 +1246,8 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             s.HelmetType != state.ActiveHelmetType || s.ShieldType != state.ActiveShieldType ||
             s.ExcludeFromWaveHealth != state.Definition.ExcludeFromWaveHealth ||
             s.MindControlled != state.MindControlled || s.IceTrapTicks != state.IceTrapTicks ||
-            s.Phase != state.Phase)
+            s.Phase != state.Phase ||
+            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true))
             return false;
         var body = ZombieBodySpan.From(state.Definition);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);

@@ -212,6 +212,8 @@ public partial class LevelScene : Control
     private LevelDrawLayer _awardScreenFadeLayer = null!;
     private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
+    private ParticleStateLayer? _poolPlantingParticleLayer;
+    private PoolWaterEffect? _poolWaterEffect;
     private ParticleStateLayer? _projectileTrailLayer;
     // r65 runtime-owned grave-rise particle systems, one row-aware layer per board row.
     private ParticleStateLayer[] _graveRiseParticleLayers = Array.Empty<ParticleStateLayer>();
@@ -630,6 +632,15 @@ public partial class LevelScene : Control
             Source = () => _runtime.PlantingParticles.RenderItems,
         };
         _entityRoot.AddChild(_plantingParticleLayer);
+        // r116: pool-square planting splash (PARTICLE_PLANTING_POOL -> ParticleCatalog 'planting_pool').
+        _poolPlantingParticleLayer = new ParticleStateLayer
+        {
+            Name = "PoolPlantingParticles",
+            ZIndex = 45,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.PoolPlantingParticles,
+        };
+        _entityRoot.AddChild(_poolPlantingParticleLayer);
         // r60 Puff projectile trail (PARTICLE_PUFFSHROOM_TRAIL): runtime-owned
         // ParticleEffectState systems, drawn at the original RENDER_LAYER_TOP board order.
         _projectileTrailLayer = new ParticleStateLayer
@@ -1143,19 +1154,27 @@ public partial class LevelScene : Control
 
     private void BuildMowerNodes()
     {
-        var definition = _assets.Reanim("LawnMower");
-        if (definition == null)
-        {
+        var lawnDefinition = _assets.Reanim("LawnMower");
+        if (lawnDefinition == null)
             _assets.Warnings.Add("LawnMower reanim missing; mower visuals disabled");
-            return;
-        }
         foreach (var row in _plan.PlayableRows)
         {
+            // r116: water rows use the original PoolCleaner reanim (LAWNMOWER_POOL, scale .8).
+            var isPoolCleaner = BoardGeometry.IsWaterRow(_plan.Terrain, row);
+            var definition = isPoolCleaner ? _assets.Reanim("PoolCleaner") : lawnDefinition;
+            if (isPoolCleaner && definition == null)
+            {
+                _assets.Warnings.Add($"PoolCleaner reanim missing; row {row} pool mower visual disabled");
+                continue;
+            }
+            if (definition == null)
+                continue;
+            var mowerScale = isPoolCleaner ? 0.8f : LevelSceneMath.MowerIdleScale;
             var player = new ReanimPlayer
             {
                 Name = $"Mower{row}",
                 AutoAdvance = false,
-                Scale = new Vector2(LevelSceneMath.MowerIdleScale, LevelSceneMath.MowerIdleScale),
+                Scale = new Vector2(mowerScale, mowerScale),
                 Visible = false,
                 // r83: same-row mower is above that row's zombie (row*10+1) and
                 // below the next row's actors (row*10+10), matching original row bands.
@@ -1164,10 +1183,12 @@ public partial class LevelScene : Control
             _mowerLayer.AddChild(player);
             try
             {
-                player.Configure(definition, "anim_normal", loop: true, speed: 1f);
+                player.Configure(definition, isPoolCleaner ? "anim_land" : "anim_normal", loop: true, speed: 1f);
                 player.Pause();
                 player.SeekNormalized(0f);
                 _mowerNodes[row] = player;
+                if (isPoolCleaner)
+                    GD.Print($"LEVEL pool cleaner node row={row} reanim=PoolCleaner anim=anim_land scale=0.8");
             }
             catch (Exception exception)
             {
@@ -1528,6 +1549,11 @@ public partial class LevelScene : Control
         TerrainKind.Night => new HouseGameOverArt(
             "background2_gameover_interior_overlay.png", new Vector2(-125f, 196f),
             "background2_gameover_mask.png", new Vector2(-128f, 207f)),
+        // r116 BACKGROUND_3_POOL: interior overlay (-171,241), mask (-172,234)
+        // (GOTY Board.cpp DrawHouseDoorBottom/DrawHouseDoorTop 6686-6709).
+        TerrainKind.Pool => new HouseGameOverArt(
+            "background3_gameover_interior_overlay.png", new Vector2(-171f, 241f),
+            "background3_gameover_mask.png", new Vector2(-172f, 234f)),
         _ => null,
     };
 
@@ -2661,12 +2687,28 @@ public partial class LevelScene : Control
                 continue;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
-            var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
-            // Reanim content extends right of the transform origin. With the reference
-            // row2 ink bbox (0..43,331..380) this offset is 14 px right and 1 px up from
-            // the previous -26/0 placement; the car bottom then sits on the turf bottom
-            // and the source shadow anchor (mPosX-7, mPosY+47) stays under the body.
-            player.Position = new Vector2(drawX - camera - MowerScreenOffsetX, drawY - MowerScreenOffsetY);
+            if (_runtime.MowerIsPoolCleaner(row))
+            {
+                // r116 LawnMower::Draw LAWNMOWER_POOL (PvZ-Portable LawnMower.cpp:277-369):
+                // AddReanimation at (0,18); Draw adds transX = mPosX+6 (-10 while triggered),
+                // transY = mPosY - altitude (-7 triggered / -33 idle) and the reanim origin +18.
+                var running = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
+                var poolX = _runtime.MowerX(row) + 6f - (running ? 10f : 0f);
+                var poolY = mowerY - _runtime.MowerAltitude(row) - (running ? 7f : 33f) + 18f;
+                player.Position = new Vector2(poolX - camera, poolY);
+                var animation = _runtime.MowerAnimation(row);
+                if (!string.Equals(player.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase))
+                    player.Play(animation, !_runtime.MowerAnimationHolds(row), 1f);
+            }
+            else
+            {
+                var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
+                // Reanim content extends right of the transform origin. With the reference
+                // row2 ink bbox (0..43,331..380) this offset is 14 px right and 1 px up from
+                // the previous -26/0 placement; the car bottom then sits on the turf bottom
+                // and the source shadow anchor (mPosX-7, mPosY+47) stays under the body.
+                player.Position = new Vector2(drawX - camera - MowerScreenOffsetX, drawY - MowerScreenOffsetY);
+            }
             // Source FUN_004586E0: idle holds the cached pose; triggered sets mAnimRate=70
             // and each 100Hz tick runs Reanimation::Update. anim_normal mFrameCount=17,
             // REANIM_LOOP GetFrameTime span=16 (mFrameCount-1): cursor=mAnimTime*16.
@@ -3590,6 +3632,7 @@ public partial class LevelScene : Control
         }
 
         DrawLawnSod(canvas, camera);
+        DrawPoolWater(canvas, camera);
         // Challenge::mShowBowlingLine (runtime state): a static Board-backdrop lane line.
         // It is shown from StartLevelIntro for the adventure entry (data showStripeFromIntro)
         // and from the first Battle frame for every bowling variant; it is not tied to card
@@ -3617,6 +3660,24 @@ public partial class LevelScene : Control
     }
 
     // r92 user request "墓碑应该在格子正中间": after LevelRuntime.Graves zeroes the original
+    /// <summary>
+    /// r116: original Board::DrawBackdrop -> mPoolEffect->PoolEffectDraw(g, StageIsNight())
+    /// runs right after the background (and before all actors/mowers/house overlay).
+    /// Only the real TerrainKind.Pool has water rows today; Fog keeps its legacy look.
+    /// </summary>
+    private void DrawPoolWater(CanvasItem canvas, float camera)
+    {
+        if (_runtime == null || _plan.Terrain != TerrainKind.Pool)
+            return;
+        _poolWaterEffect ??= new PoolWaterEffect(_assets);
+        if (!_poolWaterEffect.Ready)
+            return;
+        // Original caustic texture wraps (u,v run past 1.0). Godot needs texture repeat enabled
+        // on the CanvasItem that issues DrawPolygon; stage layer only, so other stage draws
+        // (background/sod) are unaffected by their own clamped rects.
+        canvas.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
+        _poolWaterEffect.Draw(canvas, _runtime.PoolEffectCounter, camera);
+    }
     // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
     // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08
     // bounding-box centre minus cel centre (atlas row x col, pixels):
@@ -3664,11 +3725,28 @@ public partial class LevelScene : Control
             if (!crater.IsAlive || crater.Row != row)
                 continue;
             var fading = crater.Counter < 9000;
-            var texture = _assets.Texture(fading ? "crater_fading.png" : "crater.png");
+            // r116 GridItem::DrawCrater pool branch (GOTY GridItem.cpp:241-313): on a water
+            // cell the day art is crater_water_day.png, cel column 1 while fading (<9000),
+            // and its Y sways +-2 px with a 200-tick period.
+            var waterRow = BoardGeometry.IsWaterRow(_plan.Terrain, crater.Row);
+            Texture2D? texture;
+            int celCol;
+            var swayY = 0f;
+            if (waterRow)
+            {
+                texture = _assets.Texture("crater_water_day.png");
+                celCol = fading ? 1 : 0;
+                var pos = crater.Row * MathF.PI + crater.Column * MathF.PI * 0.25f;
+                var time = (_runtime.BattleTick % 200) * (MathF.PI * 2f / 200f);
+                swayY = MathF.Sin(pos + time) * 2f;
+            }
+            else
+            {
+                texture = _assets.Texture(fading ? "crater_fading.png" : "crater.png");
+                celCol = _plan.Terrain is TerrainKind.Night or TerrainKind.Fog ? 1 : 0;
+            }
             if (texture is null)
                 continue;
-            var night = _plan.Terrain is TerrainKind.Night or TerrainKind.Fog;
-            var celCol = night ? 1 : 0;
             var celWidth = texture.GetWidth() / 2f;
             var celHeight = texture.GetHeight();
             var x = BoardGeometry.GridToPixelX(crater.Column) - 8f;
@@ -3676,7 +3754,7 @@ public partial class LevelScene : Control
             var drawWidth = celWidth * CraterVisualScale;
             var drawHeight = celHeight * CraterVisualScale;
             x += (celWidth - drawWidth) * 0.5f;
-            y += (celHeight - drawHeight) * 0.5f - CraterVisualLiftY;
+            y += (celHeight - drawHeight) * 0.5f - CraterVisualLiftY + swayY;
             var color = Colors.White;
             if (crater.Counter < 25)
                 color = new Color(1f, 1f, 1f, Mathf.Clamp(crater.Counter / 25f, 0f, 1f));
@@ -3871,7 +3949,15 @@ public partial class LevelScene : Control
                 continue;
             var y = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
             var mowerY = LevelSceneMath.MowerRowY(y);
-            var rect = MowerShadowRect(_runtime.MowerX(row), mowerY, StageCameraX);
+            var poolCleaner = _runtime.MowerIsPoolCleaner(row);
+            // original Draw skips the shadow while the pool cleaner is in the water.
+            if (poolCleaner && _runtime.MowerPoolHeight(row) != PoolMowerHeight.Land)
+                continue;
+            // r116 LawnMower::Draw LAWNMOWER_POOL shadow anchor: mPosX-7-17, mPosY-altitude+47-8.
+            var rect = poolCleaner
+                ? new Rect2(_runtime.MowerX(row) - 24f - StageCameraX,
+                    mowerY - _runtime.MowerAltitude(row) + 39f, MowerShadowWidth, MowerShadowHeight)
+                : MowerShadowRect(_runtime.MowerX(row), mowerY, StageCameraX);
             // Source FUN_00458a80@0x458a80 calls the cel-scaled draw helper with
             // (mPosX-7, mPosY-yOffset+47); that helper treats the pair as the cel's
             // TOP-LEFT, not its centre (PvzpDrawImageCelScaledF). Centring it here

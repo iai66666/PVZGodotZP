@@ -56,6 +56,8 @@ public sealed partial class LevelRuntime
         _skySunsFallen = 0;
         GD.Print($"LEVEL sky sun init n={_skySunsFallen} countdown={_skySunCountdown} seed={_seed}");
         _plantingParticles.Clear();
+        _poolPlantingParticles.Clear();
+        PoolPlantingSpawned = 0;
         _waveCountdown = Plan.Waves.FirstCountdownTicks;
         _waveCountdownStart = _waveCountdown;
         _waveIndex = 0;
@@ -262,16 +264,21 @@ public sealed partial class LevelRuntime
         if (gridX < 0 || gridY < 0)
             return null;
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        ActorSnapshot? best = null;
+        ActorSnapshot? bestTop = null;
+        ActorSnapshot? bestBase = null;
         foreach (var snapshot in combat.SnapshotActors())
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != gridY ||
                 Math.Abs(snapshot.X - plantX) >= 30f)
                 continue;
-            // TOPPLANT_DIGGING_ORDER: normal plant before under-plant; same cell has at most one here.
-            best ??= snapshot;
+            // r116 TOPPLANT_DIGGING_ORDER (original Board::MouseHitTestPlant / ToolHitTest):
+            // the top plant is dug before the under-plant (LilyPad) at the same cell/X.
+            if (snapshot.IsBasePlant)
+                bestBase ??= snapshot;
+            else
+                bestTop ??= snapshot;
         }
-        return best;
+        return bestTop ?? bestBase;
     }
 
     public bool TryPlantSelected(int gridX, int gridY) =>
@@ -353,7 +360,19 @@ public sealed partial class LevelRuntime
         if (HasCraterAt(gridX, gridY))
             return false;
         var plantX = BoardGeometry.GridToPixelX(gridX);
-        return FindPlantSnapshotAt(plantX, gridY) == null;
+        // r116 water-cell / two-layer occupancy. Placement flags are data (ActorPlacementDefinition):
+        //   isAquaticBase (LilyPad)      : water only, empty cell only, becomes the base layer;
+        //   requiresWater (TangleKelp...) : water only, empty cell only, occupies the top layer;
+        //   every other plant             : water row needs a live base-layer plant under it;
+        //                                   a land cell stays single-layer exactly as before.
+        // None of the old 20 levels is TerrainKind.Pool, so IsWaterRow is false there and the
+        // previous FindPlantSnapshotAt==null rule is unchanged: top == the only plant.
+        var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
+        var requiresWater = actorDefinition.Placement?.RequiresWater == true;
+        var isBase = actorDefinition.Placement?.IsAquaticBase == true;
+        FindPlantLayersAt(plantX, gridY, out var basePlant, out var topPlant);
+        return AquaticPlantingRules.CanOccupy(water, requiresWater, isBase, basePlant != null, topPlant != null,
+            actorDefinition.Placement?.OnlyOnGround == true);
     }
 
     public bool TryPlant(int slot, int gridX, int gridY)
@@ -363,6 +382,8 @@ public sealed partial class LevelRuntime
         var card = _battleCards[slot];
 
         var plantX = BoardGeometry.GridToPixelX(gridX);
+        Bridge.TryGetActorDefinition(card.ActorId, out var plantedDefinition);
+        var plantedIsBase = plantedDefinition?.Placement?.IsAquaticBase == true;
         // r60: original PlantInitialize mPos=(GridToPixelX, GridToPixelY) with mY=rowY.
         // PlantDrawHeightOffset is presentation-only (ActorSprite), not part of State.Y.
         var rowY = BoardGeometry.GridToPixelY(0, gridY, Plan.Terrain);
@@ -381,8 +402,18 @@ public sealed partial class LevelRuntime
         // Board::AddPlant -> DoPlantingEffects (GOTY reference Board.cpp L2055-2096;
         // decoded compiled/particles/Planting.xml). Day-land, non-flying plant:
         // GridToPixelX(grid)+41 / GridToPixelY(grid)+74 on RENDER_LAYER_TOP.
-        _plantingParticles.Spawn(BoardGeometry.GridToPixelX(gridX) + 41f,
-            BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f, gridY);
+        if (BoardGeometry.IsWaterRow(Plan.Terrain, gridY))
+        {
+            // Board::DoPlantingEffects pool branch: PARTICLE_PLANTING_POOL at grid+(41,74),
+            // LilyPad payload +15 more (GOTY Board.cpp:2055-2096).
+            SpawnPoolPlantingParticle(BoardGeometry.GridToPixelX(gridX) + 41f,
+                BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f + (plantedIsBase ? 15f : 0f), gridY);
+        }
+        else
+        {
+            _plantingParticles.Spawn(BoardGeometry.GridToPixelX(gridX) + 41f,
+                BoardGeometry.GridToPixelY(gridX, gridY, Plan.Terrain) + 74f, gridY);
+        }
         if (card.FromConveyor)
             _conveyor?.OnCardUsed(slot);
         if (_tutorialStage == LevelTutorialStage.PickUp)
@@ -397,13 +428,42 @@ public sealed partial class LevelRuntime
     {
         if (Bridge is not IActorCombatBridge combat)
             return null;
+        // r116: top plant first, then the base-layer plant (LilyPad). Single-layer cells behave
+        // exactly like the old "first matching plant" scan.
+        ActorSnapshot? top = null;
+        ActorSnapshot? bottom = null;
         foreach (var snapshot in combat.SnapshotActors())
         {
             if (snapshot.IsPlant && snapshot.IsAlive && snapshot.Row == row &&
                 Math.Abs(snapshot.X - plantX) < 30f)
-                return snapshot;
+            {
+                if (snapshot.IsBasePlant)
+                    bottom ??= snapshot;
+                else
+                    top ??= snapshot;
+            }
         }
-        return null;
+        return top ?? bottom;
+    }
+
+    /// <summary>r116: the two plant layers of one board cell. A water cell may hold one
+    /// base-layer plant (isAquaticBase: LilyPad) and one ordinary top plant at the same X/row.</summary>
+    private void FindPlantLayersAt(float plantX, int row, out ActorSnapshot? basePlant, out ActorSnapshot? topPlant)
+    {
+        basePlant = null;
+        topPlant = null;
+        if (Bridge is not IActorCombatBridge combat)
+            return;
+        foreach (var snapshot in combat.SnapshotActors())
+        {
+            if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row ||
+                MathF.Abs(snapshot.X - plantX) >= 30f)
+                continue;
+            if (snapshot.IsBasePlant)
+                basePlant ??= snapshot;
+            else
+                topPlant ??= snapshot;
+        }
     }
 
     private void OnPlantPlaced()

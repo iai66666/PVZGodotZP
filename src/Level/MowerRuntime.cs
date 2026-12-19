@@ -22,4 +22,12 @@ public sealed class MowerRuntime
     public float AnimFrame;
     /// <summary>Last tick's mower speed after the bounce-slow-middle curve (px/tick).</summary>
     public float Speed;
+    // r116 PoolCleaner (water-row mower): original LawnMower mMowerType LAWNMOWER_POOL state.
+    public bool IsPoolCleaner;
+    public PoolMowerHeight PoolHeight = PoolMowerHeight.Land;
+    public float Altitude;
+    /// <summary>Reanimation clip: anim_normal for LawnMower; anim_land/anim_water/anim_suck/anim_landsuck for PoolCleaner.</summary>
+    public string Animation = "anim_normal";
+    /// <summary>True while the PoolCleaner clip is PLAY_ONCE_AND_HOLD (anim_suck / anim_landsuck).</summary>
+    public bool AnimationHolds;
 }

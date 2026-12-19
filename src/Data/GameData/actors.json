@@ -531,6 +531,9 @@
       },
       "attachment": null,
       "appearance": null,
+      "placement": {
+        "onlyOnGround": true
+      },
       "components": [
         {
           "type": "health"
@@ -1929,6 +1932,10 @@
       },
       "attachment": null,
       "appearance": null,
+      "placement": {
+        "requiresWater": true,
+        "isAquaticBase": true
+      },
       "components": [
         {
           "type": "health"
@@ -1955,8 +1962,8 @@
         ],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Lilypad.json (3 frames; LilyPad_blink1/BLINK2/BLINK1) at 15 fps once-hold; Lilypad.json has no anim_face so it attaches to body anim_idle (data attachTrack) with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "r116 3-1: aquatics base-layer plant. Placement flags requiresWater+isAquaticBase (data-driven); Plant::CalcRenderOrder PLANT_ORDER_LILYPAD draws under the top plant; Plant::DrawShadow has no shadow for SEED_LILYPAD (DrawShadow early return) so shadow stays null by source; PlantDrawHeightOffsetY=25.0. Original 1.0.0.1051 Plant.cpp CanPlantAt: pool only, needs empty cell; a normal plant may then be planted on this lily pad via the top layer. In this project the plant id is P_17/LILY_PAD, placement comes only from actors.json."
     },
     {
       "actorId": "P_18",
@@ -1974,7 +1981,32 @@
       "projectile": "NONE",
       "muzzle": null,
       "shoot": null,
-      "reanim": null,
+      "reanim": {
+        "body": "Squash",
+        "head": "",
+        "bodyIdle": "anim_idle",
+        "headIdle": "anim_head_idle",
+        "shoot": "anim_shooting",
+        "walk": "anim_walk",
+        "eat": "anim_eat",
+        "death": "anim_death",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "offsetX": 0.0,
+        "offsetY": 0.0,
+        "hiddenTracks": [],
+        "visibleTracks": []
+      },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3.0,
+        "offsetY": 51.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "zIndex": 0,
+        "evidence": "r116: generic Plant::DrawShadow day template; Squash is not in the no-shadow switch. Only Award card art is wired in r116/3-1; battle behaviour is 3-2."
+      },
       "attachment": null,
       "appearance": null,
       "components": [
@@ -1982,8 +2014,29 @@
           "type": "health"
         }
       ],
+      "bodyRate": {
+        "initialMinFps": 10.0,
+        "initialMaxFps": 15.0,
+        "evidence": "r116: generic plants body-reanim roll PlantInitialize Plant.cpp:168 RandRangeFloat(10,15); Squash has no later override in the PlantInitialize switch. Declared for the Award card's ActorCatalog contract; the 3-2 behaviour is not implemented yet."
+      },
+      "blink": {
+        "rateFps": 15.0,
+        "initialDelayMinTicks": 400,
+        "initialDelayJitterTicks": 400,
+        "preRollMinTicks": 400,
+        "preRollJitterTicks": 400,
+        "attachTrack": "anim_face",
+        "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 5
+          }
+        ],
+        "evidence": "r116: generic PlantInitialize mBlinkCountdown=400+Rand(400). Squash.json has anim_blink (5 frames) and anim_face. Declared so ActorCatalog accepts the reanim; blink/gameplay tuning belongs to 3-2."
+      },
       "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "evidence": "r116 3-1: Award card presentation only -- reanim=body Squash anim_idle (+ generic bodyRate/blink/shadow contract) so the seed packet renders a crisp cached actor frame instead of a blank card. Plant behaviour/components are still TODO and status stays dataOnly (3-2 scope)."
     },
     {
       "actorId": "P_19",

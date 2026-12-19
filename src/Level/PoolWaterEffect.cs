@@ -1,0 +1,270 @@
+using System;
+using Godot;
+
+namespace PVZGodotZP.Level;
+
+/// <summary>
+/// r116: Godot port of the original pool water effect
+/// (PvZ-Portable src/Lawn/System/PoolEffect.cpp: PoolEffect::PoolEffectDraw /
+/// UpdateWaterEffect / BilinearLookupFixedPoint; original 1.0.0.1051 behaviour).
+/// Draws three 15x5 triangle grids at the ORIGINAL stage coordinates:
+///   layer 0: pool_base.jpg      warped water base      (35 + i*48, 279 + i*31.8)
+///   layer 1: pool_shading.jpg   warped shading layer
+///   layer 2: 128x64 RGBA caustic generated each tick from pool_caustic_effect.jpg
+///            (45 + i*704/15, 288 + i*30).
+/// It is painted by LevelScene.DrawStage immediately after the background/sod and before
+/// all actors (original Board::DrawBackdrop -> mPoolEffect->PoolEffectDraw): the same
+/// relative z as every other backdrop layer; actors/mowers stay above it via EntityRoot.
+/// </summary>
+public sealed class PoolWaterEffect
+{
+    public const int CellsX = 15;
+    public const int CellsY = 5;
+    public const int CausticWidth = 128;
+    public const int CausticHeight = 64;
+    public const int PoolPhasePeriod = 316800;
+
+    private static readonly int[] IndexOffsetX = { 0, 0, 1, 0, 1, 1 };
+    private static readonly int[] IndexOffsetY = { 0, 1, 1, 0, 1, 0 };
+
+    private readonly Texture2D? _base;
+    private readonly Texture2D? _shading;
+    private readonly byte[] _grayscale = new byte[256 * 256];
+    private bool _hasCausticSource;
+    private ImageTexture? _causticTexture;
+    private byte[]? _causticBytes;
+    private int _causticCounter = -1;
+
+    public PoolWaterEffect(LevelAssets assets)
+    {
+        _base = assets.Texture("pool_base.jpg");
+        _shading = assets.Texture("pool_shading.jpg");
+        var caustic = assets.Texture("pool_caustic_effect.jpg");
+        if (caustic != null)
+        {
+            var image = caustic.GetImage();
+            if (image != null)
+            {
+                if (image.IsCompressed())
+                    image.Decompress();
+                if (image.GetFormat() != Image.Format.Rgb8)
+                    image.Convert(Image.Format.Rgb8);
+                var bytes = image.GetData();
+                if (bytes.Length >= 256 * 256 * 3)
+                {
+                    for (var i = 0; i < 256 * 256; i++)
+                        _grayscale[i] = bytes[i * 3]; // grayscale jpg: R == G == B
+                    _hasCausticSource = true;
+                }
+            }
+        }
+        Ready = _base != null && _shading != null && _hasCausticSource;
+        if (Ready)
+            GD.Print($"LEVEL pool water ready base={_base!.GetWidth()}x{_base.GetHeight()} " +
+                     $"shading={_shading!.GetWidth()}x{_shading.GetHeight()} causticSource=256x256->128x64");
+        else
+            GD.PrintErr("LEVEL pool water missing pool_base/pool_shading/pool_caustic_effect; water layer disabled");
+    }
+
+    public bool Ready { get; }
+    public int FramesDrawn { get; private set; }
+    public int CausticUploads { get; private set; }
+    public int LastCounter { get; private set; } = -1;
+    public int LastDrawnTriangles { get; private set; }
+
+    /// <summary>One frame of the original three-layer mesh. cameraX is the stage camera
+    /// (background is drawn at offsetX - camera, actors at -camera), so the fixed original
+    /// stage coordinates shift by -camera as well.</summary>
+    public void Draw(CanvasItem canvas, int poolCounter, float cameraX)
+    {
+        if (!Ready)
+            return;
+        if (poolCounter < 0)
+            poolCounter = 0;
+        LastCounter = poolCounter;
+        var phase = (poolCounter % PoolPhasePeriod) * MathF.PI;
+        var waveTime1 = phase / 800f;
+        var waveTime2 = phase / 150f;
+        var waveTime3 = phase / 900f;
+        var waveTime4 = phase / 800f;
+        var waveTime5 = phase / 110f;
+
+        var waveU = new float[3, 6];
+        var waveV = new float[3, 16];
+        for (var y = 1; y < 5; y++)
+        {
+            var yPhase = y * 3f * 2f * MathF.PI / 5f;
+            waveU[0, y] = MathF.Sin(yPhase + waveTime2) * 0.002f + MathF.Sin(yPhase + waveTime1) * 0.005f;
+            waveU[1, y] = MathF.Sin(yPhase * 0.2f + waveTime2) * 0.015f + MathF.Sin(yPhase * 0.2f + waveTime1) * 0.012f;
+            waveU[2, y] = MathF.Sin(yPhase + waveTime1 * 1.5f) * 0.004f + MathF.Sin(yPhase + waveTime2 * 1.5f) * 0.005f;
+        }
+        for (var x = 1; x < 15; x++)
+        {
+            var xPhase = x * 3f * 2f * MathF.PI / 15f;
+            waveV[0, x] = MathF.Sin(xPhase + waveTime5) * 0.01f + MathF.Sin(xPhase + waveTime3) * 0.015f + MathF.Sin(xPhase + waveTime4) * 0.005f;
+            waveV[1, x] = MathF.Sin(xPhase * 0.2f + waveTime5) * 0.005f + MathF.Sin(xPhase * 0.2f + waveTime3) * 0.015f + MathF.Sin(xPhase * 0.2f + waveTime4) * 0.02f;
+            waveV[2, x] = MathF.Sin(xPhase * 4f + waveTime5 * 2.5f) * 0.005f + MathF.Sin(xPhase * 2f + waveTime3 * 2.5f) * 0.04f + MathF.Sin(xPhase * 3f + waveTime4 * 2.5f) * 0.02f;
+        }
+
+        // aOffsetArray[layer][x][y][u/v]
+        var offU = new float[3, 16, 6];
+        var offV = new float[3, 16, 6];
+        for (var x = 0; x <= 15; x++)
+        {
+            for (var y = 0; y <= 5; y++)
+            {
+                offU[2, x, y] = x / 15f;
+                offV[2, x, y] = y / 5f;
+                if (x != 0 && x != 15 && y != 0 && y != 5)
+                {
+                    offU[0, x, y] = waveU[0, y];
+                    offV[0, x, y] = waveV[0, x];
+                    offU[1, x, y] = waveU[1, y];
+                    offV[1, x, y] = waveV[1, x];
+                    offU[2, x, y] += waveU[2, y];
+                    offV[2, x, y] += waveV[2, x];
+                }
+                // The edges keep zero for layers 0/1 (float default) and their base uv for layer 2.
+            }
+        }
+
+        DrawMesh(canvas, _base!, 0, offU, offV, cameraX);
+        DrawMesh(canvas, _shading!, 1, offU, offV, cameraX);
+        EnsureCaustic(poolCounter);
+        if (_causticTexture != null)
+            DrawMesh(canvas, _causticTexture, 2, offU, offV, cameraX);
+        FramesDrawn++;
+    }
+
+    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float[,,] offU, float[,,] offV, float cameraX)
+    {
+        var points = new Vector2[3];
+        var colors = new Color[3];
+        var uvs = new Vector2[3];
+        const float gridSquareX = 720f / 15f;
+        const float gridSquareY = 159f / 5f;
+        var triangles = 0;
+        for (var x = 0; x < CellsX; x++)
+        {
+            for (var y = 0; y < CellsY; y++)
+            {
+                for (var tri = 0; tri < 2; tri++)
+                {
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var vi = tri * 3 + k;
+                        var ix = x + IndexOffsetX[vi];
+                        var iy = y + IndexOffsetY[vi];
+                        float px;
+                        float py;
+                        if (layer == 2)
+                        {
+                            px = (704f / 15f) * ix + 45f - cameraX;
+                            py = 30f * iy + 288f;
+                        }
+                        else
+                        {
+                            px = ix * gridSquareX + 35f - cameraX;
+                            py = iy * gridSquareY + 279f;
+                        }
+                        points[k] = new Vector2(px, py);
+                        uvs[k] = new Vector2(offU[layer, ix, iy] + ix / 15f, offV[layer, ix, iy] + iy / 5f);
+                        float alpha;
+                        var inside = px >= 0f && px < 800f && py >= 0f && py < 600f;
+                        if (!inside)
+                            alpha = 0f;
+                        else if (layer != 2)
+                            alpha = 1f;
+                        else if (ix == 0 || ix == 15 || iy == 0)
+                            alpha = 0x20 / 255f;
+                        else
+                            alpha = ix <= 7 ? 0xC0 / 255f : 0x80 / 255f;
+                        colors[k] = new Color(1f, 1f, 1f, alpha);
+                    }
+                    if (colors[0].A <= 0f && colors[1].A <= 0f && colors[2].A <= 0f)
+                        continue;
+                    canvas.DrawPolygon(points, colors, uvs, texture);
+                    triangles++;
+                }
+            }
+        }
+        if (layer == 2)
+            LastDrawnTriangles = triangles;
+    }
+
+    private void EnsureCaustic(int counter)
+    {
+        if (counter == _causticCounter && _causticTexture != null)
+            return;
+        _causticBytes ??= new byte[CausticWidth * CausticHeight * 4];
+        ComputeCaustic(counter, _causticBytes);
+        var image = Image.CreateFromData(CausticWidth, CausticHeight, false, Image.Format.Rgba8, _causticBytes);
+        if (_causticTexture == null)
+            _causticTexture = ImageTexture.CreateFromImage(image);
+        else
+            _causticTexture.Update(image);
+        _causticCounter = counter;
+        CausticUploads++;
+    }
+
+    /// <summary>PoolEffect::UpdateWaterEffect: fixed point bilinear caustic + alpha curve.
+    /// Output is opaque white RGB with alpha = alpha/3; the caustic mesh vertex alpha then
+    /// modulates it (0x20 / 0x80 / 0xC0).</summary>
+    private void ComputeCaustic(int counter, byte[] dst)
+    {
+        unchecked
+        {
+            uint aTimePool0 = (uint)counter << 16;
+            uint aTimePool1 = ((uint)(counter & 65535) + 1u) << 16;
+            uint aTimePool1Over6 = aTimePool1 / 6;
+            uint aTimePool0Over8 = aTimePool0 / 8;
+            uint aTimePool0Over10 = aTimePool0 / 10;
+            var idx = 0;
+            for (var y = 0; y < CausticHeight; y++)
+            {
+                uint timeV1 = (uint)(256 - y) << 17;
+                uint timeV0 = (uint)y << 17;
+                for (var x = 0; x < CausticWidth; x++)
+                {
+                    uint timeU = (uint)x << 17;
+                    var a1 = (int)BilinearLookupFixedPoint(timeU - aTimePool1Over6, timeV1 + aTimePool0Over8);
+                    var a0 = (int)BilinearLookupFixedPoint(timeU + aTimePool0Over10, timeV0);
+                    var a = (a0 + a1) / 2;
+                    int alpha;
+                    if (a >= 160)
+                        alpha = 255 - 2 * (a - 160);
+                    else if (a >= 128)
+                        alpha = 5 * (a - 128);
+                    else
+                        alpha = 0;
+                    dst[idx++] = 255;
+                    dst[idx++] = 255;
+                    dst[idx++] = 255;
+                    dst[idx++] = (byte)(alpha / 3);
+                }
+            }
+        }
+    }
+
+    private uint BilinearLookupFixedPoint(uint u, uint v)
+    {
+        unchecked
+        {
+            uint timeU = u & 0xFFFF0000;
+            uint timeV = v & 0xFFFF0000;
+            uint factorU1 = ((u - timeU) & 0x0000FFFE) + 1;
+            uint factorV1 = ((v - timeV) & 0x0000FFFE) + 1;
+            uint factorU0 = 65536 - factorU1;
+            uint factorV0 = 65536 - factorV1;
+            uint indexU0 = (timeU >> 16) % 256;
+            uint indexU1 = ((timeU >> 16) + 1) % 256;
+            uint indexV0 = (timeV >> 16) % 256;
+            uint indexV1 = ((timeV >> 16) + 1) % 256;
+            return
+                ((((factorU0 * factorV1) / 65536) * _grayscale[indexV1 * 256 + indexU0]) / 65536) +
+                ((((factorU1 * factorV1) / 65536) * _grayscale[indexV1 * 256 + indexU1]) / 65536) +
+                ((((factorU0 * factorV0) / 65536) * _grayscale[indexV0 * 256 + indexU0]) / 65536) +
+                ((((factorU1 * factorV0) / 65536) * _grayscale[indexV0 * 256 + indexU1]) / 65536);
+        }
+    }
+}

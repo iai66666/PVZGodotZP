@@ -1488,6 +1488,14 @@ public sealed class ActorPlacementDefinition
 {
     /// <summary>true = plant only on a cell with a live gravestone (and no ordinary plant there).</summary>
     public bool RequiresGrave { get; set; }
+    /// <summary>r116: true = only a water cell (BoardGeometry.IsWaterRow). Original Board::CanPlantAt
+    /// SEED_LILYPAD/TANGLEKELP/SEASHROOM only-in-pool rule.</summary>
+    public bool RequiresWater { get; set; }
+    /// <summary>r116: true = this plant occupies the base layer of a water cell and hosts one
+    /// ordinary top-layer plant (original PLANT_ORDER_LILYPAD / aUnderPlant = LilyPad).</summary>
+    public bool IsAquaticBase { get; set; }
+    /// <summary>r116: original CanPlantAt PLANTING_ONLY_ON_GROUND (SEED_POTATOMINE) — never on a water cell even on a LilyPad.</summary>
+    public bool OnlyOnGround { get; set; }
 }
 
 /// <summary>r54 generic zombie melee geometry: original Zombie mWidth + mZombieRect (body target) +

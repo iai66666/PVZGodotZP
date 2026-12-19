@@ -10,8 +10,8 @@
   },
   "levels": {
     "total": 50,
-    "routedCount": 20,
-    "pendingCount": 30,
+    "routedCount": 21,
+    "pendingCount": 29,
     "routedIds": [
       "1-1",
       "1-2",
@@ -32,10 +32,10 @@
       "2-7",
       "2-8",
       "2-9",
-      "2-10"
+      "2-10",
+      "3-1"
     ],
     "pendingIds": [
-      "3-1",
       "3-2",
       "3-3",
       "3-4",
@@ -67,13 +67,13 @@
       "5-10"
     ],
     "schemaVersionCounts": {
-      "2": 29,
-      "3": 21
+      "2": 28,
+      "3": 22
     },
     "levelSceneDeclarations": {
-      "true": 20,
+      "true": 21,
       "false": 1,
-      "unspecified": 29
+      "unspecified": 28
     },
     "byArea": [
       {
@@ -116,17 +116,18 @@
           "pool"
         ],
         "total": 10,
-        "routed": 0,
+        "routed": 1,
         "schemaVersionCounts": {
-          "2": 10
+          "2": 9,
+          "3": 1
         },
         "levelSceneDeclarations": {
-          "true": 0,
+          "true": 1,
           "false": 0,
-          "unspecified": 10
+          "unspecified": 9
         },
         "unsupportedReasons": {
-          "schemaVersion 2 is legacy; LevelScene needs v3+": 10
+          "schemaVersion 2 is legacy; LevelScene needs v3+": 9
         }
       },
       {
@@ -456,14 +457,14 @@
         "id": "3-1",
         "area": 3,
         "terrain": "pool",
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "handler": "adventure",
         "minigameMode": "",
         "conveyorMode": "",
-        "declaresLevelScene": null,
+        "declaresLevelScene": true,
         "finishesAdventure": false,
-        "routable": false,
-        "unsupportedReason": "schemaVersion 2 is legacy; LevelScene needs v3+"
+        "routable": true,
+        "unsupportedReason": null
       },
       {
         "index": 22,
@@ -876,8 +877,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 16,
-      "dataOnly": 33,
+      "implemented": 17,
+      "dataOnly": 32,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -894,10 +895,10 @@
         "P_13",
         "P_14",
         "P_15",
-        "P_16"
+        "P_16",
+        "P_17"
       ],
       "dataOnlyIds": [
-        "P_17",
         "P_18",
         "P_19",
         "P_20",

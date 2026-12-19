@@ -32,6 +32,9 @@ public sealed partial class LevelRuntime
             return;
         }
         Tick++;
+        // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
+        if (BoardGeometry.HasPool(Plan.Terrain))
+            PoolEffectCounter++;
         if (_houseEntryActive)
         {
             // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the

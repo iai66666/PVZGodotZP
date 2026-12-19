@@ -119,9 +119,11 @@ public class AdventureCompletionR41Tests
             Assert.Equal(data.GetLevel(ordinal - 1).Definition.NextLevel, data.GetLevel(ordinal).Id);
         }
 
-        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10" }, visited.ToArray());
-        Assert.Equal(21, ordinal);
-        Assert.Equal("3-1", data.GetLevel(ordinal).Id);
+        // r116: 3-1 (pool) is implemented too, so the natural chain continues one level and
+        // stops at the still-legacy 3-2. It never skips into 5-10.
+        Assert.Equal(new[] { "2-1", "2-2", "2-3", "2-4", "2-5", "2-6", "2-7", "2-8", "2-9", "2-10", "3-1" }, visited.ToArray());
+        Assert.Equal(22, ordinal);
+        Assert.Equal("3-2", data.GetLevel(ordinal).Id);
         Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(ordinal).Definition, data));
         Assert.False(LevelSceneRoute.IsImplemented("5-10", data));
         Assert.NotEqual("5-10", data.GetLevel(ordinal).Id);

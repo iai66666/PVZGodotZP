@@ -48,7 +48,7 @@ public class PlantRateRngR56Tests
     {
         var catalog = Catalog;
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(20, bodyReanimPlants.Count);
+        Assert.Equal(21, bodyReanimPlants.Count);
         foreach (var def in bodyReanimPlants)
         {
             uint seed = 0x5700u + (uint)def.LegacyIndex;

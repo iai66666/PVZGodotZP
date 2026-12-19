@@ -21,6 +21,12 @@ public sealed partial class LevelRuntime
     public int MowerChompTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.ChompTicks : 0;
     public int MowerRunTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.RunTicks : 0;
     public float MowerLastSpeed(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Speed : 0f;
+    // r116 PoolCleaner accessors (presentation + probes).
+    public bool MowerIsPoolCleaner(int row) => _mowers.TryGetValue(row, out var mower) && mower.IsPoolCleaner;
+    public float MowerAltitude(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Altitude : 0f;
+    public PoolMowerHeight MowerPoolHeight(int row) => _mowers.TryGetValue(row, out var mower) ? mower.PoolHeight : PoolMowerHeight.Land;
+    public string MowerAnimation(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Animation : "anim_normal";
+    public bool MowerAnimationHolds(int row) => _mowers.TryGetValue(row, out var mower) && mower.AnimationHolds;
 
     /// <summary>
     /// 原版 FUN_004586E0：状态 2/3 每 tick 调用 FUN_00471BC0 推进 reanim；车轮在
@@ -51,6 +57,26 @@ public sealed partial class LevelRuntime
     /// </summary>
     private static void AdvanceMowerAnimation(MowerRuntime mower)
     {
+        if (mower.IsPoolCleaner)
+        {
+            // Reanimation::Update: mAnimTime += mAnimRate*0.01/mFrameCount at mAnimRate 35.
+            // anim_land/anim_water loop (span FrameCount-1); anim_suck/anim_landsuck hold at 1.
+            var frames = PoolCleanerFrameCount(mower.Animation);
+            mower.AnimTime += MowerPoolAnimRateFps * 0.01f / frames;
+            if (mower.AnimationHolds)
+            {
+                if (mower.AnimTime > 1f)
+                    mower.AnimTime = 1f;
+                mower.AnimFrame = mower.AnimTime * frames;
+            }
+            else
+            {
+                while (mower.AnimTime >= 1f)
+                    mower.AnimTime -= 1f;
+                mower.AnimFrame = mower.AnimTime * (frames - 1);
+            }
+            return;
+        }
         mower.AnimTime += MowerAnimRateFps * 0.01f / MowerAnimFrameCount;
         while (mower.AnimTime >= 1f)
             mower.AnimTime -= 1f;
@@ -64,12 +90,78 @@ public sealed partial class LevelRuntime
             return;
         foreach (var row in Plan.PlayableRows)
         {
+            var pool = BoardGeometry.IsWaterRow(Plan.Terrain, row);
             _mowers[row] = new MowerRuntime
             {
                 Row = row,
                 Phase = MowerPhase.Hidden,
                 X = MowerIntroFrom,
+                IsPoolCleaner = pool,
+                Animation = pool ? "anim_land" : "anim_normal",
             };
+        }
+    }
+
+    private static int PoolCleanerFrameCount(string animation) => animation switch
+    {
+        "anim_land" => 11,
+        "anim_water" => 12,
+        "anim_suck" => 24,
+        "anim_landsuck" => 23,
+        _ => 11,
+    };
+
+    private static void SetPoolMowerAnimation(MowerRuntime mower, string animation, bool holds)
+    {
+        mower.Animation = animation;
+        mower.AnimationHolds = holds;
+        mower.AnimTime = 0f;
+        mower.AnimFrame = 0f;
+    }
+
+    /// <summary>r116: original LawnMower::UpdatePool (PvZ-Portable LawnMower.cpp:89-143).</summary>
+    private void UpdatePoolMower(MowerRuntime mower)
+    {
+        var rowY = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
+        var mowerY = rowY + MowerYOffset;
+        var inPoolRange = mower.X > 26f && mower.X < 660f;
+        switch (mower.PoolHeight)
+        {
+            case PoolMowerHeight.Land when inPoolRange:
+                SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
+                mower.PoolHeight = PoolMowerHeight.DownToPool;
+                break;
+            case PoolMowerHeight.DownToPool:
+                mower.Altitude -= 2f;
+                if (mower.Altitude <= -28f)
+                {
+                    mower.Altitude = 0f;
+                    mower.PoolHeight = PoolMowerHeight.InPool;
+                    SetPoolMowerAnimation(mower, "anim_water", holds: false);
+                }
+                break;
+            case PoolMowerHeight.InPool:
+                if (!inPoolRange)
+                {
+                    mower.Altitude = -28f;
+                    mower.PoolHeight = PoolMowerHeight.UpToLand;
+                    SpawnPoolPlantingParticle(mower.X + 50f, mowerY + 42f, mower.Row);
+                    SetPoolMowerAnimation(mower, "anim_land", holds: false);
+                }
+                else if (mower.AnimationHolds && mower.AnimTime >= 1f)
+                {
+                    // original: PLAY_ONCE_AND_HOLD anim_suck completes -> anim_water loop.
+                    SetPoolMowerAnimation(mower, "anim_water", holds: false);
+                }
+                break;
+            case PoolMowerHeight.UpToLand:
+                mower.Altitude += 2f;
+                if (mower.Altitude >= 0f)
+                {
+                    mower.Altitude = 0f;
+                    mower.PoolHeight = PoolMowerHeight.Land;
+                }
+                break;
         }
     }
 
@@ -164,14 +256,18 @@ public sealed partial class LevelRuntime
             // crawl: with chomp=25 the hit tick is already ~1.00 px, then it eases back to
             // 3.33 px/tick; a re-trigger (chomp=50) starts fast and decelerates through 1.0.
             var speed = MowerSpeed;
+            var baseSpeed = mower.IsPoolCleaner ? MowerPoolSpeed : MowerSpeed;
+            speed = baseSpeed;
             if (mower.ChompTicks > 0)
             {
                 mower.ChompTicks--;
-                speed = MowerBounceSlowMiddleSpeed(mower.ChompTicks);
+                speed = MowerBounceSlowMiddleSpeed(mower.ChompTicks, baseSpeed);
             }
             mower.Speed = speed;
             mower.X += speed;
             AdvanceMowerAnimation(mower);
+            if (mower.IsPoolCleaner)
+                UpdatePoolMower(mower);
             if (mower.X > MowerRightBoundary)
             {
                 mower.Phase = MowerPhase.Finished;
@@ -218,6 +314,19 @@ public sealed partial class LevelRuntime
 
     private void MowZombie(MowerRuntime mower, ActorSnapshot snapshot, IActorCombatBridge combat)
     {
+        if (mower.IsPoolCleaner)
+        {
+            // LawnMower::MowZombie LAWNMOWER_POOL: anim_suck (in pool) / anim_landsuck
+            // PLAY_ONCE_AND_HOLD at mAnimRate 35, then Zombie::DieWithLoot (no mower squash).
+            var clip = mower.PoolHeight == PoolMowerHeight.InPool ? "anim_suck" : "anim_landsuck";
+            SetPoolMowerAnimation(mower, clip, holds: true);
+            var killed = combat.KillActorWithLoot(snapshot.Handle);
+            if (killed)
+                mower.Kills++;
+            GD.Print($"LEVEL pool cleaner kill row={mower.Row} zombieX={snapshot.X:F1} mowerX={mower.X:F1} " +
+                     $"chomp={mower.ChompTicks} clip={clip} killed={killed}");
+            return;
+        }
         // LawnMower::MowZombie (FUN_00458540): FOLEY_SPLAT + Zombie::MowDown. The Mower
         // damage starts the LawnMoweredZombie locator overlay (mIsAttachment=false): each
         // tick EffectSystem::Update + Zombie::UpdateReanim update it twice. T+1..T+50 give
@@ -234,12 +343,12 @@ public sealed partial class LevelRuntime
     /// PvzpAnimateCurveFloat(50, 0, chompCounter, 3.33f, 1.0f, CURVE_BOUNCE_SLOW_MIDDLE):
     /// t=(chomp-50)/(0-50); bounce=1-|2t-1|; warped=2*bounce-bounce^2; lerp from 3.33 to 1.
     /// </summary>
-    public static float MowerBounceSlowMiddleSpeed(int chompCounter)
+    public static float MowerBounceSlowMiddleSpeed(int chompCounter, float baseSpeed = MowerSpeed)
     {
         var t = Math.Clamp((chompCounter - 50f) / (0f - 50f), 0f, 1f);
         var bounce = 1f - MathF.Abs(2f * t - 1f);
         var warped = 2f * bounce - bounce * bounce;
-        return (1f - MowerSpeed) * warped + MowerSpeed;
+        return (1f - baseSpeed) * warped + baseSpeed;
     }
 
     public float MowerStartTick(int row)

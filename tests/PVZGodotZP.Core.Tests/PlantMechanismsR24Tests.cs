@@ -159,7 +159,7 @@ public class PlantMechanismsR24Tests
         // r57 / R56-A01-A02: every body-reanim plant declares both the PlantInitialize body-rate
         // contract and the generic blink countdown block; clips may be empty (countdown parity).
         var bodyReanimPlants = catalog.Plants.Where(p => p.Reanim is not null).ToList();
-        Assert.Equal(20, bodyReanimPlants.Count);
+        Assert.Equal(21, bodyReanimPlants.Count);
         foreach (var plant in bodyReanimPlants)
         {
             Assert.NotNull(plant.BodyRate);
@@ -190,9 +190,12 @@ public class PlantMechanismsR24Tests
         Assert.Equal(20f, Plant(catalog, "P_01").BodyRate!.OverrideMaxFps);
         Assert.Equal(12f, Plant(catalog, "P_05").BodyRate!.FixedFps);
         Assert.Equal(4000, Plant(catalog, "P_05").Blink!.ArmedDelayJitterTicks);
+        // r116: P_18 Squash now carries Award-card reanim presentation data (BodyRate/Blink);
+        // its behaviour/components are still dataOnly and remain 3-2 scope.
+        Assert.NotNull(Plant(catalog, "P_18").BodyRate);
+        Assert.NotNull(Plant(catalog, "P_18").Blink);
         // Non-reanim plants have no PlantInitialize body-reanim rate or countdown.
-        Assert.Null(Plant(catalog, "P_18").BodyRate);
-        Assert.Null(Plant(catalog, "P_18").Blink);
+        Assert.Null(Plant(catalog, "P_25").BodyRate);
         Assert.Null(Plant(catalog, "P_24").BodyRate);
     }
 

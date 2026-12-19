@@ -1277,7 +1277,20 @@ public sealed partial class ZombieActor : Actor
         Sprite.SetAltitude(State.Altitude);
         // r90: original DrawReanim only clips during the rising phase itself (not Dying); an actor
         // killed while rising also drops the clip so the death reanim is shown whole.
-        Sprite.SetGraveRiseClip(State.IsAlive && State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null);
+        // r116: pool waterline (Zombie::GetDrawPos in-pool branch). A normal zombie standing in a
+        // water row (CheckForPool: both forward points on a pool square and mX < 680) clips its
+        // body at world rowTop+80 (mClipHeight=-7; +7 more while eating -> rowTop+73). Only applies
+        // on TerrainKind.Pool via host.Layout.IsWaterRow; the legacy 20 levels return false.
+        float? bodyClip = State.IsAlive && State.GraveRising ? State.GraveRiseClipBottomLocal : (float?)null;
+        if (bodyClip is null && State.IsAlive && !State.IsPreview && Host.IsWaterRow(State.Row) && State.X < 680f)
+        {
+            var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
+            var clipHeight = -7f + 10f - 10f * zombieScale;
+            if (State.Phase == ActorPhase.Attacking)
+                clipHeight += 7f;
+            bodyClip = 121f - clipHeight; // bottom local: 128 at scale 1 (121 while eating)
+        }
+        Sprite.SetGraveRiseClip(bodyClip);
         ApplyMindControlPose();
         ApplyDancerSpotlight();
         ApplyChillColor();

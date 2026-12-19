@@ -31,6 +31,15 @@ public enum MowerPhase
     Finished,
 }
 
+/// <summary>r116: original LawnMower::MowerHeight for the pool cleaner (LAWNMOWER_POOL).</summary>
+public enum PoolMowerHeight
+{
+    Land = 0,
+    DownToPool = 1,
+    InPool = 2,
+    UpToLand = 3,
+}
+
 /// <summary>
 /// LevelScene 的唯一时间线/阶段机。Intro(街道相机) → 可选选卡(等待) → LawnLay(铺草+推车/卡槽入场)
 /// → 可选 ReadySetPlant → Battle。相机/铺草/音乐/音效全部由 LevelDefinition v3 驱动，不按关卡 id 分支。
@@ -358,6 +367,9 @@ public sealed partial class LevelRuntime : IActorSceneHost
     // 每行一辆；入场 -160 → -21，待机静止，触发后 3.33 px/tick 向右并辗压同行僵尸。
     private readonly Dictionary<int, MowerRuntime> _mowers = new();
     private const float MowerSpeed = 3.33f;
+    // r116 original LawnMower.cpp: LAWNMOWER_POOL moves 2.5 px/tick; StartMower sets mAnimRate=35.
+    private const float MowerPoolSpeed = 2.5f;
+    private const float MowerPoolAnimRateFps = 35f;
     // Source CutScene: each mower rolls in for 250 ms = 25 x 100 Hz Steps (not 1000 ms);
     // start ticks 8150/8200/8250 for 1-2 rows3/2/1 -> Idle 8400/8450/8500 before Battle8550.
     private const int MowerIntroTicks = 25;

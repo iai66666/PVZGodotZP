@@ -40,6 +40,7 @@ public sealed partial class LevelRuntime
         // planting particles are spawned in the click handler and already had one
         // constructor Update, so this advances existing effects once per 100 Hz tick.
         _plantingParticles.Advance();
+        AdvancePoolPlantingParticles();
         // Original Board::Update calls mEffectSystem->Update() before projectiles, so this
         // advances existing impact particles first; a projectile hit then spawns a new
         // system already advanced once by its constructor (first draw = t=0).

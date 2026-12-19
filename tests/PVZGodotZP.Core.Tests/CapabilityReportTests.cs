@@ -74,10 +74,12 @@ public class CapabilityReportTests
         }
 
         // Known baseline at r99 (already pinned by LevelRoutingTests): the report must not hide it.
-        Assert.Equal(20, expectedRouted.Length);
+        // r116: 3-1 (pool) joins the routed set; 3-2..5-9 stay legacy pending and 5-10 metadata-only.
+        Assert.Equal(21, expectedRouted.Length);
         Assert.Equal("1-1", expectedRouted[0]);
-        Assert.Equal("2-10", expectedRouted[^1]);
-        Assert.DoesNotContain("3-1", expectedRouted);
+        Assert.Equal("3-1", expectedRouted[^1]);
+        Assert.Contains("3-1", expectedRouted);
+        Assert.DoesNotContain("3-2", expectedRouted);
         Assert.DoesNotContain("5-10", expectedRouted);
 
         var final = rows.Single(row => row.GetProperty("id").GetString() == "5-10");
@@ -102,7 +104,7 @@ public class CapabilityReportTests
             Path.Combine(FindRepoRoot(), CapabilityReportBuilder.SnapshotRelativePath)));
         var committed = document.RootElement.GetProperty("actors");
 
-        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 16, expectedTotal: 49);
+        AssertActorSet(actors.Plants, committed.GetProperty("plants"), expectedImplemented: 17, expectedTotal: 49);
         AssertActorSet(actors.Zombies, committed.GetProperty("zombies"), expectedImplemented: 10, expectedTotal: 33);
     }
 
