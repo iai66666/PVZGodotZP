@@ -389,6 +389,12 @@ public sealed class ParticleEffectState
     /// <summary>Number of 100 Hz system updates applied after construction.</summary>
     public int Updates { get; private set; }
     public bool Finished { get; private set; }
+    /// <summary>r115: true once the presentation layer has actually painted at least one live
+    /// particle from this system. Whack-a-zombie holds its new PARTICLE_POW at the constructor's
+    /// age-0 state until then, so a cold-cache/frame hitch cannot spend its 50-tick lifetime
+    /// before the first picture is shown. State/presentation only; never touches RNG or damage.</summary>
+    public bool HasPresentedFirstFrame { get; private set; }
+    public void MarkFirstFramePresented() => HasPresentedFirstFrame = true;
     public int LiveParticleCount
     {
         get

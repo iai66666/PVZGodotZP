@@ -103,30 +103,29 @@ assets_local/generated/hd_texture_pack/     (gitignored, .gdignore; 1492 PNG = 3
 | 商店/F9 等通过绝对路径的图 | `StoreScreenOverlay.ItemTexture("reanim:...") → TextureAbsolute` | 走 HD（reanim 图标） |
 | 字体 | `MenuFont.Load → TextureAbsolute(fonts/*_page.png)` | 排除 fonts/，原页（HD data 字体页相同/转换源，不映射） |
 | 16:9 专属 | `WidescreenArt` 3 张宽图 | 永不被 HD 覆盖，优先级最高 |
-| 种子卡包 | `RuntimeSeedPacketRenderer.DrawCore`（§4） | HD 开时 3 张预烘焙 Actor 卡用 HD reanim 缓存帧；HD 关保留 r95 原 cel |
+| 种子卡包 | `RuntimeSeedPacketRenderer.DrawCore`（§4） | r115 起有 reanim 的卡在 HD 开/关都用缓存 reanim 首帧（HD 开为 HD 贴图光栅化）；sheet 仅无 reanim 时兜底 |
 
 本地化 overlay 的 `TextureAbsolute(locale/...)` 因前缀排除不受 HD 影响。
 
 ### 3.2 种子卡包：魅惑菇 / 大嘴花 / 土豆雷
 
-- r95 的结论不变：原版 ≤1× 用 `packet_plants.png` 的 13 个 50×70 预烘焙 cel（Chomper cel1、Hypno cel2、
-  PotatoMine cel0）；这三张是**与 reanim 首帧不同的画**。
-- 本 HD pak 的 `images/packet_plants.png` 与原版 **字节完全相同**（`seeds.png` 也相同）；HD pak 没有更好的
-  卡面 sheet。真正被 HD 修复的是这三株的 reanim 贴图（`HypnoShroom_*` / `Chomper_*` / `PotatoMine_*`）。
-- 因此 **HD 关闭**：完全保留 r95/R97 的原版预烘焙 cel 路径（HD 镜像不存在/未开启时 `RuntimeSeedPacketRenderer` 走原分支）。
-  **HD 开启**（`_assets.Menu.HdTexturesEnabled` == true，实时开关；切换后派生帧缓存会失效重建）：`DrawCore` 对
-  "Actor && HasSheetArt && scale<=SheetMaxScale" 不再先画原 cel，而是走 r65 的缓存 reanim 帧路径
-  （`HighResolutionFrame` 240×240，几何由原 `ResolveActorArtLayout`/actorCardArt 数据决定），此时它由
-  **HD reanim 贴图**光栅化（同一 Key 包含 texture instance id，切 HD 后会重建缓存）。这 3 张在 HD 下变清，
-  但画面从"预烘焙 cel 的构图"变成 HD reanim 首帧的构图——这是原版 pak 素材能提供的高清上限；
-  只影响 HD 模式，HD 关逐像素保留原版 cel。
-- HD 开但某 Actor 无 reanim 缓存（10 张 sheet-only 卡，如 TALL_NUT；或缓存失败）→ 仍画原 cel 兜底（不空白）。
-  非 Actor 的 Reanim/Image 卡不受影响；`SUNFLOWER` 等本来就走 reanim 缓存的卡在 HD 下帧也来自 HD 贴图（digest 改变）。
-- 探针 `R107HdTexturesProbe --case=cards` 记录每张卡的 `LastIllustrationSource` 与 240×240 帧 digest：
-  - HD OFF：HYPNO_SHROOM/CHOMPER/POTATO_MINE = `sheet`（原 cel），SUNFLOWER = `reanim`，TALL_NUT = `sheet`。
+- **r115 用户规则（现行）**：有 reanim 的卡在选卡/图鉴/战斗 bank/传送带/掉落等所有卡包位置、所有 scale、HD 开/关，
+  都优先使用缓存 reanim 首帧 `HighResolutionFrame`（240×240，图鉴里卡包同源；几何仍由
+  `ResolveActorArtLayout` 与原 actorCardArt 数据决定，不重排/不缩放公式改动）。因此
+  CHOMPER / HYPNO_SHROOM / POTATO_MINE 在 HD 关闭的 1-8 选卡里不再走旧的 50×70 `packet_plants.png` cel，
+  与图鉴/其他 reanim 卡包一样清晰；其余原本就走 reanim 的卡不变。
+- 历史背景：r95/r97 曾按原版 ≤1× 分支让 `packet_plants.png` 的 13 个预烘焙 cel（Chomper cel1、Hypno cel2、
+  PotatoMine cel0）优先，r107 只把 HD ON 的三张改回 reanim；用户确认 r95 的“复古 cel”方向不是本作想要的，r115 统一撤销该优先。
+  本 HD pak 的 `images/packet_plants.png` 与原版字节相同；真正被 HD 修复的是三株的 reanim 贴图
+  （`HypnoShroom_*` / `Chomper_*` / `PotatoMine_*`）。HD ON 时同一缓存帧由 HD reanim 贴图光栅化（切 HD 后纹理实例 id 变，帧缓存自动失效重建）；
+  HD OFF 时用原版 reanim 贴图光栅化，两者都比 50×70 预烘焙 cel 清晰。
+- `packet_plants.png` 只做最后兜底：无可用缓存 reanim 的 sheet-only Actor（如 TALL_NUT）或 reanim 缓存构建失败时仍画原 cel（不空白）；
+  非 Actor 的 Image 卡继续走图片路径。`TALL_NUT` 无 reanim，HD 开/关仍为 `sheet`。
+- 探针 `R107HdTexturesProbe --case=cards` 记录每张卡的 `LastIllustrationSource` 与 240×240 帧 digest（r115 更新断言）：
+  - HD OFF：HYPNO_SHROOM/CHOMPER/POTATO_MINE = `reanim`，SUNFLOWER = `reanim`，TALL_NUT = `sheet`。
   - HD ON：三张 = `reanim`，SUNFLOWER = `reanim`，TALL_NUT = `sheet`；4 张 reanim 帧 digest 全部随 HD 改变（240×240）。
-  - 真实 1-7 选卡 1600×1200（R65CardsHdProbe，29/0 both）：HD ON 时 HYPNO_SHROOM/CHOMPER/POTATOMINE 的
-    卡面/卡槽/选卡格切到 HD reanim 帧，右侧 HD 对比图明显更锐利；其余 46 卡在 HD OFF 的 R95/R97 行为不动。
+  - `R115SeedPacketVisualProbe` 真窗矩阵（4:3 800×600 / 16:9 1280×720 × HD off/on）：1-8 选卡 enters Chooser、pool=49、
+    三张 + SUNFLOWER=`reanim`、TALL_NUT=`sheet`，4×7 checks/7 pass；真实 1-8 选卡截图见工作目录。r95/r97 旧截图与旧“HD OFF 期望 sheet”的记录为历史，不再作为当前验收期望。
 
 ## 4. 失败/边界
 

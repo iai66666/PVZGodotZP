@@ -1238,7 +1238,7 @@
       "group": "玩法模块",
       "name": "高清贴图模式",
       "status": "implemented",
-      "summary": "更多设置普通页第 2 行 HD Textures/高清模式（第 1 行 16:9 与原 Options 四项不动；默认关，video/hd_textures 持久化）。用户提供的原版替换式高清修复 PAK（PopCap PAK v0）由 tools/prepare_hd_texture_pack.py 只映射 1492 张贴图到 gitignored 的 assets_local/generated/hd_texture_pack（1492 PNG；不写 startup_slice/widescreen_16x9）；优先级 16:9 专属宽图 > locale > HD 镜像 > 原版。MenuAssets/LevelAssets/ReanimAssetLibrary/粒子/阴影/金币银行等按原相对路径取 HD；HD pak 贴图尺寸与原版相同，不改坐标/布局。主菜单 Back 即时重建；r108 修复发布包根路径（PVZ_HD_TEXTURE_ROOT/实际 startup_slice 的 sibling/res://assets_local/generated/hd_texture_pack/exe 旁 assets/hd_texture_pack 等候选，仅接受有效 manifest），关卡内切换即时原地重传同一批 Texture2D 并失效种子卡帧缓存（不重开、Tick/RNG 不前进，同关可来回切）。HD 开时魅惑菇/大嘴花/土豆雷种子卡改用 HD reanim 缓存帧，HD 关保留 r95 原版 packet_plants cel。",
+      "summary": "更多设置普通页第 2 行 HD Textures/高清模式（第 1 行 16:9 与原 Options 四项不动；默认关，video/hd_textures 持久化）。用户提供的原版替换式高清修复 PAK（PopCap PAK v0）由 tools/prepare_hd_texture_pack.py 只映射 1492 张贴图到 gitignored 的 assets_local/generated/hd_texture_pack（1492 PNG；不写 startup_slice/widescreen_16x9）；优先级 16:9 专属宽图 > locale > HD 镜像 > 原版。MenuAssets/LevelAssets/ReanimAssetLibrary/粒子/阴影/金币银行等按原相对路径取 HD；HD pak 贴图尺寸与原版相同，不改坐标/布局。主菜单 Back 即时重建；r108 修复发布包根路径（PVZ_HD_TEXTURE_ROOT/实际 startup_slice 的 sibling/res://assets_local/generated/hd_texture_pack/exe 旁 assets/hd_texture_pack 等候选，仅接受有效 manifest），关卡内切换即时原地重传同一批 Texture2D 并失效种子卡帧缓存（不重开、Tick/RNG 不前进，同关可来回切）。r115 起所有有 reanim 的种子卡包（含魅惑菇/大嘴花/土豆雷）在 HD 开/关都统一优先缓存 reanim 首帧 HighResolutionFrame（图鉴/其他卡包同源），旧 packet_plants.png 预烘焙 cel 仅作无 reanim 时最后兜底，选卡/战斗/奖励的几何与 HD 贴图映射不变。",
       "evidence": [
         "src/UI/Menus/HdTexturePack.cs",
         "src/UI/Menus/MenuSettings.cs",

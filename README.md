@@ -43,7 +43,7 @@ python -X utf8 tools/prepare_hd_texture_pack.py --pak "<植物大战僵尸高清
 主菜单在 Back 关页时即时重建；**暂停中的当前关卡也在点选时立即生效**（r108：同一批 `Texture2D` 对象原地重传 + 种子卡帧缓存失效，不重开、不推进模拟/RNG）。
 发布包把 HD 镜像放在 `assets/hd_texture_pack/`（与 `assets/startup_slice/` 同级）或 r107 的 `assets_local/generated/hd_texture_pack/` 都能识别；开发树默认用后者；`PVZ_HD_TEXTURE_ROOT` 可显式覆盖。运行时按候选目录顺序探测，只接受带 `kind=hd_texture_pack`、含 `files{...mirror}` 的有效 `manifest.json`；找不到时安全回退原版。
 优先级固定为 **16:9 专属宽图 > 本地化覆盖 > HD 镜像 > 原版**：HD 不改坐标/裁切/逻辑，也不会覆盖 16:9 主菜单 3 张宽图。
-HD 开时魅惑菇/大嘴花/土豆雷的种子卡包改用 HD reanim 缓存帧（HD 关仍保留 r95 原版预烘焙 cel）。
+r115 起所有有 reanim 的种子卡包（含魅惑菇/大嘴花/土豆雷）在 HD 开/关时都统一用缓存 reanim 首帧（HighResolutionFrame，图鉴/其他卡包同源），不再让旧 packet_plants.png 预烘焙 cel 优先；sheet 仅作卡无可用 reanim 时的最后兜底。
 细节与证据见 [docs/HD_TEXTURES.md](docs/HD_TEXTURES.md)；HD pk 的来源/许可提示见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 技术基线

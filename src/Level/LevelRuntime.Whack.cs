@@ -463,6 +463,14 @@ public sealed partial class LevelRuntime
         for (var i = _whackPows.Count - 1; i >= 0; i--)
         {
             var state = _whackPows[i];
+            // r115 render-safe lifetime: hold a newly spawned POW at the constructor's first
+            // Update (age 0) until a real frame has drawn it. A 200ms first-hit asset load/
+            // main-thread hitch advances 20+ of its 50 ticks with no new frame; on a slower
+            // hitch the whole burst expired before it was ever presented. The layer marks the
+            // state from _Draw; only then does it age at the original 100 Hz cadence. Pure
+            // presentation state: hammer damage, loot/RNG and saves are untouched.
+            if (!state.HasPresentedFirstFrame)
+                continue;
             state.Step();
             if (state.Finished)
                 _whackPows.RemoveAt(i);

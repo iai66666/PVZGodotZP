@@ -942,6 +942,25 @@ public partial class LevelScene : Control
         _finalWaveBanner.SeekFramePosition(_runtime.FinalWaveBannerAge * fps / 100f);
     }
 
+    /// <summary>
+    /// r115: the first unhelmeted whack hit used to synchronously spawn loot, parse
+    /// Coin_silver + Diamond/Coin reanim JSON and load coin textures inside HammerAt. That
+    /// 200ms-class cold main-thread hitch consumed PARTICLE_POW ticks before a new frame could
+    /// be presented. Warm these view-only assets once during level construction (before any
+    /// battle/timeline tick), so a hit never pays first-use disk I/O. No RNG, actor, damage,
+    /// input or profile/save state is touched; generic to every whack_a_zombie plan.
+    /// </summary>
+    private void PrewarmWhackHitPresentationAssets()
+    {
+        if (_plan.WhackAZombie is not { Enabled: true })
+            return;
+        EnsureCoinTextures();
+        _ = _assets.Reanim("Coin_silver");
+        _ = _assets.Reanim("Coin_gold");
+        _ = _assets.Reanim("Diamond");
+        _ = _assets.Reanim("Sun");
+    }
+
     private void RebuildActorsAndRuntime()
     {
         foreach (var view in _sunViews.Values)
@@ -1027,6 +1046,7 @@ public partial class LevelScene : Control
         _sodParticles.ResetSimulation();
         _sodParticles.Texture = _assets.Texture("dirtsmall.png");
         _sodParticles.Active = false;
+        PrewarmWhackHitPresentationAssets();
 
         // A pending resume owns the saved timeline: debug --start-tick/--start-phase
         // overrides must not move the fresh runtime before ReplayMidlevelSnapshot.

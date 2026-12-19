@@ -37,6 +37,7 @@ public sealed partial class ParticleStateLayer : Node2D
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         foreach (var state in Source())
         {
+            var drawnBefore = LastDrawnCount;
             state.FillRenderItems(_items);
             foreach (var item in _items)
             {
@@ -72,6 +73,11 @@ public sealed partial class ParticleStateLayer : Node2D
                     new Rect2(frame * celW + trimL, row * celH + trimT, drawW, drawH), color);
                 LastDrawnCount++;
             }
+            // r115: only a frame that really issued a draw call counts as presented. A cold
+            // first hit can block the main thread for hundreds of ms; the runtime uses this
+            // acknowledgement to keep a new PARTICLE_POW alive until its first visible frame.
+            if (LastDrawnCount > drawnBefore)
+                state.MarkFirstFramePresented();
         }
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }

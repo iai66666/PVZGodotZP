@@ -468,12 +468,14 @@ public partial class R107HdTexturesProbe : Node2D
         var srcMap = canvas.Sources.Select(s => s.Split(':', 2)).ToDictionary(p => p[0], p => p[1]);
         foreach (var id in new[] { "HYPNO_SHROOM", "CHOMPER", "POTATO_MINE" })
         {
-            if (hd)
-                Check($"cards: HD ON {id} uses the cached HD reanim frame (not the non-HD packet_plants cel)", srcMap.GetValueOrDefault(id) == "reanim", srcMap.GetValueOrDefault(id, "?"));
-            else
-                Check($"cards: HD OFF {id} keeps the r95 original pre-baked packet_plants cel", srcMap.GetValueOrDefault(id) == "sheet", srcMap.GetValueOrDefault(id, "?"));
+            // r115 user rule: all cards with a reanim use the same cached reanim illustration as
+            // the Almanac/other packets in BOTH HD modes; packet_plants.png is fallback-only.
+            Check($"cards: {id} uses the cached reanim frame (r115 unified; not the pre-baked packet_plants cel) hd={hd}",
+                srcMap.GetValueOrDefault(id) == "reanim", srcMap.GetValueOrDefault(id, "?"));
         }
         Check("cards: non-sheet actor SUNFLOWER uses the cached reanim frame in both modes", srcMap.GetValueOrDefault("SUNFLOWER") == "reanim", srcMap.GetValueOrDefault("SUNFLOWER", "?"));
+        Check("cards: sheet-only TALL_NUT (no reanim cache) still falls back to the original packet_plants cel",
+            srcMap.GetValueOrDefault("TALL_NUT") == "sheet", srcMap.GetValueOrDefault("TALL_NUT", "?"));
         GD.Print($"R107 CARDS summary tag={_tag} hd={hd}");
         await Frames(2);
     }

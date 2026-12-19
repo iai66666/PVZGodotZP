@@ -111,9 +111,9 @@ public sealed class RuntimeSeedPacketRenderer
     public int ArtCacheMisses { get; private set; }
     public string LastRebuildReason { get; private set; } = string.Empty;
     public IReadOnlyDictionary<string, SeedPacketPlantArt> CachedArt => _art;
-    /// <summary>r107 diagnostic: illustration source chosen by the last DrawCore call: "sheet"
-    /// (pre-baked packet_plants.png cel), "reanim" (cached HighResolutionFrame), "image", "none".
-    /// HD OFF keeps r95's sheet choice for sheet-art Actors; HD ON switches those to "reanim".</summary>
+    /// <summary>r107/r115 diagnostic: illustration source chosen by the last DrawCore call: "reanim"
+    /// (cached HighResolutionFrame), "image", "sheet" (fallback pre-baked packet_plants.png cel
+    /// only when no cached reanim exists), or "none". Reanimated cards use "reanim" in both HD modes.</summary>
     public string LastIllustrationSource { get; private set; } = string.Empty;
 
     /// <summary>
@@ -380,8 +380,9 @@ public sealed class RuntimeSeedPacketRenderer
         }
         var unitScale = MathF.Abs(baseScaleX - 1f) < 1e-4f && MathF.Abs(baseScaleY - 1f) < 1e-4f;
         // Legacy r21/r60 diagnostic: true when this original layout would have bypassed the
-        // 60x60 half mip. r65/r95 DrawCore samples HighResolutionFrame (or NativeFrame for
-        // hand-built probe art) for every non-sheet card; it no longer selects a half-mip path.
+        // 60x60 half mip. r115 DrawCore samples HighResolutionFrame (or NativeFrame for
+        // hand-built probe art) for every card with cached reanim art; the sheet fallback
+        // below is used only when that cache is unavailable.
         return new SeedPacketArtLayout(frameLeft, frameTop, frameWidth, frameHeight, fitted, fitScale,
             UseNativeFrame: fitted || !unitScale);
     }
@@ -453,34 +454,17 @@ public sealed class RuntimeSeedPacketRenderer
         }
         else if (identity.ArtKind is CardArtKind.Actor or CardArtKind.Reanim)
         {
-            // r95: SeedPacketDrawSeed (SeedPacket.cpp:228-279) gives these original Actor
-            // cards a pre-baked IMAGE_PACKET_PLANTS cel at g.scale<=1. That cel is a different
-            // illustration from ReanimatorCache's idle frame (Chomper/Hypno/PotatoMine visibly
-            // differ), so the original pre-baked sheet must win at <= SheetMaxScale exactly like
-            // the original game. >1x (big award packet) still takes the cached reanim frame.
-            // r107 HD mode: the user-provided HD PAK leaves packet_plants.png byte-identical to
-            // the original (only the plant reanim textures are repaired), so drawing that 50x70
-            // cel would keep Hypno-shroom / Chomper / PotatoMine blurry. When the HD layer is
-            // active for this LevelAssets snapshot, prefer the cached reanim frame
-            // (HighResolutionFrame, rasterized from the HD textures) for sheet-art Actors too.
-            // HD OFF keeps the r95 original cel path unchanged (R95/R97/R65 regressions).
+            // r115 user rule: packet art follows the Almanac/other packets, not r95's pre-baked
+            // packet_plants.png cel. All reanimated cards use the cached reanim frame
+            // (HighResolutionFrame: exact reanim first frame at 2x cache density, mapped to the
+            // original layout rectangle) at every packet scale and in both HD modes. The old
+            // <=1x sheet-first branch bypassed it for Chomper/Hypno/PotatoMine when HD was OFF,
+            // so those three 50x70 cels became blurry next to the other reanim-rendered cards.
+            // A sheet is now only the last-resort fallback for an Actor with no usable reanim
+            // cache (for example the original sheet-only cards). It never outranks a cached frame.
             var allowOriginalSheet = identity.ArtKind == CardArtKind.Actor && identity.HasSheetArt &&
                                      scale <= identity.SheetMaxScale + 1e-6f;
-            if (allowOriginalSheet && !_assets.Menu.HdTexturesEnabled &&
-                TryResolveSheetArt(identity, out var sheet, out var sheetRect))
-            {
-                artTexture = sheet;
-                sheetSource = sheetRect;
-                artIsSheet = true;
-                artRect = new Rect2(x, y, w, h);
-                LastIllustrationSource = "sheet";
-                DrawTextureRegionClipped(canvas, artTexture, artRect, sheetRect, tint, clipRect);
-            }
-            // r65: for every other Actor/Reanim card, and for the original >1x cached path,
-            // the reanim cache is the single high-quality source at every packet scale. The
-            // old <=1x half-size mip was the low-resolution path (blurred when the window
-            // renders the 800x600 canvas at 1600x1200); it is no longer used when this succeeds.
-            else if (TryGetCardArt(identity, out var art) && art.HasPlant)
+            if (TryGetCardArt(identity, out var art) && art.HasPlant)
             {
                 // DrawCachedPlant: the 120x120 original cache has -20,-20 padding → at 1x
                 // default 60x60 at card-local (-5,-1), reanim origin (5,9). Actor card data
@@ -503,9 +487,9 @@ public sealed class RuntimeSeedPacketRenderer
             else if (allowOriginalSheet &&
                      TryResolveSheetArt(identity, out var sheetFallback, out var sheetFallbackRect))
             {
-                // HD requested but this Actor has no reanim cache at all (10 sheet-only cards, or
-                // the cache could not be built): keep the original pre-baked cel visible rather
-                // than showing a blank illustration. packet_plants.png is identical in both paks.
+                // Last-resort only: this Actor has no reanim cache at all (sheet-only cards, or
+                // the cache could not be built). Keep the original pre-baked cel visible rather
+                // than showing a blank illustration; packet_plants.png is identical in both paks.
                 artTexture = sheetFallback;
                 sheetSource = sheetFallbackRect;
                 artIsSheet = true;
