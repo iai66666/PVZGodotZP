@@ -12,7 +12,7 @@ namespace PVZGodotZP.Level;
 /// 预览与战斗都走 Actor.Spawn 的同一条路径；预览只是 aiEnabled=false + isPreview=true。
 /// 场景只管 entityLayer 挂点、每 tick 推进、伤害/投射物请求转发；Actor 自己持世界坐标与状态。
 /// </summary>
-public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge, IActorStagedSpawnBridge
+public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge, IActorStagedSpawnBridge
 {
     private readonly Dictionary<long, Actor> _actors = new();
     private readonly Dictionary<long, int> _dyingTicks = new();
@@ -371,6 +371,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 if (!remove)
                 {
                     var limit = actor.State.HasOriginalDeathTimeline ? 600 : 200;
+                    // r116 3-7: ZOMBONI DAMAGE_SPIKE dying keeps Phase=Dying for the source 280-tick
+                    // wheelie countdown (Zombie.cpp 9258-9276) before RemoveRequested is set; do not
+                    // let the legacy 200-tick fallback drop it at tick 201.
+                    if (actor.State.ZamboniSpikeDeathActive)
+                        limit = 600;
                     remove = ticks > limit;
                 }
                 if (remove)
@@ -977,6 +982,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             // for TANGLE_KELP (an underwater, non-chewable, non-vaultable plant).
             if (other.Definition.HasComponent("tangleKelp"))
                 continue;
+            // r116 3-7 Zombie::CanTargetPlant 6366-6374: a spiky plant is only targetable by a
+            // Gargantuar/Zomboni or when growing in water or a FlowerPot. 3-7 plants it on land
+            // only (onlyOnGround), so ordinary walkers never stop or chew it.
+            if (other.Definition.HasComponent("spikeweed"))
+                continue;
             if (other.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(other.State))
                 continue;
             // r116 3-4: CanTargetPlant 6358-6359: !mInPool && IsPoolSquare(plantCol, plantRow)
@@ -1525,6 +1535,11 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         foreach (var snapshot in SnapshotActors())
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
+            // r116 3-7 Zombie::CheckSquish 6573: && !aPlant->IsSpiky(). A spiky plant is never
+            // smashed by a driving Zomboni; its own attack tick destroys the Zomboni instead.
+            if (_actors.TryGetValue(snapshot.Handle, out var plantActor) &&
+                GodotObject.IsInstanceValid(plantActor) && plantActor.State.Definition.HasComponent("spikeweed"))
+                continue;
             if (!ZombieAttackRules.OverlapsPlantForTarget(source, snapshot.X)) continue;
             var column = BoardGeometry.PixelToGridX((int)MathF.Floor(snapshot.X));
             return SquishPlantsInCellRequest(source, column, row);
@@ -1540,6 +1555,10 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         {
             if (!snapshot.IsPlant || !snapshot.IsAlive || snapshot.Row != row) continue;
             if (MathF.Abs(snapshot.X - gridPixelX) >= 30f) continue;
+            // SquishAllInSquare 6491-6494: DRIVE_OVER skips IsSpiky plants in the cell.
+            if (_actors.TryGetValue(snapshot.Handle, out var cellActor) &&
+                GodotObject.IsInstanceValid(cellActor) && cellActor.State.Definition.HasComponent("spikeweed"))
+                continue;
             handles.Add(snapshot.Handle);
         }
         var squished = 0;

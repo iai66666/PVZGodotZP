@@ -17,7 +17,7 @@ public delegate (float X, float Y) ActorPreviewPositionResolver(IActorHost host)
 /// Steps one actor instance. The scene bridge can call this from Actor.Tick; the
 /// headless tests call it directly. No entity pool or scene object is referenced.
 /// </summary>
-public static class ActorSimulation
+public static partial class ActorSimulation
 {
     public static ActorInstance Spawn(
         ActorCatalog catalog,
@@ -300,6 +300,14 @@ public static class ActorSimulation
     {
         if (actor is null || host is null)
             return;
+        // r116 3-7 Zombie::UpdateDeath 9258-9276: ZAMBONI spike death (PHASE_ZOMBIE_DYING)
+        // counts its 280 ticks down, then emits Explosion2 (anim_wheelie2) or Explosion,
+        // DieWithLoot (loot request + Died event) and removes the actor.
+        if (actor.IsZombie && actor.ZamboniSpikeDeathActive)
+        {
+            StepZamboniSpikeDeath(actor, host);
+            return;
+        }
         if (actor.IsPlant)
         {
             // Plant::Die (GOTY Plant.cpp:4932-4965) has no animation/fade; the board drops
@@ -413,6 +421,11 @@ public static class ActorSimulation
         // already applied the immediate body removal; report the particle/cue and one loot roll.
         if (died && actor.IsZombie && actor.Definition.FindComponent("zamboni") is { } zamboniProfile)
         {
+            if (flags.HasFlag(DamageFlags.Spike))
+            {
+                BeginZamboniSpikeDeath(actor, host, zamboniProfile);
+                return true;
+            }
             var explosionParticle = zamboniProfile.GetString("explosionParticle", "zamboni_explosion");
             if (explosionParticle.Length > 0)
             {

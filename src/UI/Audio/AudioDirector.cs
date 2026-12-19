@@ -752,6 +752,9 @@ public partial class AudioDirector : Node
         // r54 PlaySample rows (not Foley): Doom-shroom SOUND_DOOMSHROOM, Hypno SOUND_MINDCONTROLLED.
         ["doomshroom"] = new(new[] { "doomshroom.ogg" }, -3f),
         ["mindcontrolled"] = new(new[] { "mindcontrolled.ogg" }, -4f),
+        // r116 3-7 SpikeweedAttack: Plant.cpp PlaySample(SOUND_THROW) is a PlaySample row, not a
+        // PlayFoley(FOLEY_THROW): no shared board RNG draw, single throw.ogg sample.
+        ["spikeweed_throw"] = new(new[] { "throw.ogg" }, -3f),
         // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
         // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
         ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),

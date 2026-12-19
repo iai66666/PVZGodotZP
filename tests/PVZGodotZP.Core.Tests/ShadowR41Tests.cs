@@ -29,13 +29,14 @@ public class ShadowR41Tests
     };
 
     // GOTY Plant.cpp:3538-3671 static PlantDrawHeightOffset(board=null,plant=null,seed,-1,-1).
-    // Puff +5, Scaredy -14, Grave Buster -40 are the implemented non-zero cases (r60 source
-    // verified; Spikeweed/Spikerock are row-dependent in source and are DataOnly/no reanim).
+    // Puff +5, Scaredy -14, Grave Buster -40, LilyPad +25, TangleKelp +24 and Spikeweed's
+    // static board=null default +15 (per-cell overrides in plantRowDrawOffsets) are the
+    // implemented non-zero cases; Spikerock (P_47) stays DataOnly.
     [Fact]
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(21, implemented.Count);
+        Assert.Equal(22, implemented.Count);
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -47,6 +48,8 @@ public class ShadowR41Tests
                 "LILY_PAD" => 25f,
                 // r116 3-4: TangleKelp has PlantDrawHeightOffset 24 (source 3595-3598).
                 "TANGLE_KELP" => 24f,
+                // r116 3-7: Spikeweed static board=null PlantDrawHeightOffset 15 (source 3664-3667).
+                "SPIKEWEED" => 15f,
                 // r116 3-3: Threepeater uses the generic PlantDrawHeightOffset 0 (no override).
                 _ => 0f,
             };
@@ -61,8 +64,12 @@ public class ShadowR41Tests
         Assert.Equal(15f, Catalog.Get("P_31").PlantDrawHeightOffset); // PUMPKIN
         Assert.Equal(26f, Catalog.Get("P_34").PlantDrawHeightOffset); // FLOWER_POT
         Assert.Equal(-20f, Catalog.Get("P_36").PlantDrawHeightOffset); // COFFEE_BEAN
-        // Row-dependent Spikeweed/Spikerock are deliberately not assigned a static value.
-        Assert.Null(Catalog.Get("P_22").PlantDrawHeightOffsetY);
+        // r116 3-7: Spikeweed declares the static board=null value 15 plus the 6-row pool
+        // bottom-row overrides (row 5 col<7 = 12, col>=7 = 1); Spikerock stays DataOnly/no static value.
+        Assert.Equal(15f, Catalog.Get("P_22").PlantDrawHeightOffsetY);
+        Assert.Equal(12f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(5, 3));
+        Assert.Equal(1f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(5, 7));
+        Assert.Equal(15f, Catalog.Get("P_22").PlantDrawHeightOffsetAt(4, 3));
         Assert.Null(Catalog.Get("P_47").PlantDrawHeightOffsetY);
     }
 

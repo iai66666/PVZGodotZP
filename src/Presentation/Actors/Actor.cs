@@ -113,7 +113,8 @@ public abstract partial class Actor : Node2D
                 state.Definition.ArmorAppearance,
                 new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY),
                 host.IsNight,
-                state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffset);
+                state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffsetAt(state.Row,
+                    BoardGeometry.PixelToGridX((int)MathF.Floor(state.X))));
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();

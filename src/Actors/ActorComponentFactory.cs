@@ -37,6 +37,7 @@ public static class ActorComponentFactory
             "doomblast" => new DoomBlastComponent(definition),
             "zamboni" => new ZamboniComponent(definition),
             "bobsled" => new BobsledComponent(definition),
+            "spikeweed" => new SpikeweedComponent(definition),
             _ => null,
         };
     }

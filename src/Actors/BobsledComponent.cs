@@ -129,10 +129,12 @@ public sealed class BobsledComponent : IActorComponent
         actor.WalkDeltaX = -actor.Speed;
         // UpdateZombieBobsled 2693: mIceTimer[row] = max(500, mIceTimer[row]).
         context.Host.EnsureIceTimerAtLeast(actor.Row, 500);
-        // 2694-2697: the lead takes TakeDamage(6, flags 8=SPIKE) once past the ice start.
+        // 2694-2697: the lead takes TakeDamage(6, 8U) once past the ice start. 8 is
+        // DAMAGE_DOESNT_CAUSE_FLASH (bit 3), NOT the Spikeweed DAMAGE_SPIKE bit (32). r116 3-6
+        // passed Spike here; corrected in 3-7 so Spike flags exist only on Spikeweed hits.
         if (actor.BobsledSlot == 0 && actor.X + 10f < context.Host.IceMinXAtRow(actor.Row))
         {
-            ActorSimulation.ApplyDamage(actor, 6, DamageKind.Normal, context.Host, DamageFlags.Spike);
+            ActorSimulation.ApplyDamage(actor, 6, DamageKind.Normal, context.Host, DamageFlags.DoesntCauseFlash);
         }
     }
 

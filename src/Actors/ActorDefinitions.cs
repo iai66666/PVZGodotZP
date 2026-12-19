@@ -254,6 +254,27 @@ public sealed class ActorDefinition
     public float PlantDrawHeightOffset => PlantDrawHeightOffsetY ?? 0f;
 
     /// <summary>
+    /// r116 3-7: optional per-cell PlantDrawHeightOffset overrides (first matching rule wins;
+    /// no match = plantDrawHeightOffsetY). Spikeweed has a 6-row pool branch: bottom row
+    /// col &lt; 7 = 12, bottom row col &gt;= 7 = 1, all other rows = 15 (Plant.cpp:3631-3668).
+    /// Used for the live actor only; the cursor/almanac use the board=null static value.
+    /// </summary>
+    public List<PlantRowDrawOffsetRule>? PlantRowDrawOffsets { get; set; }
+
+    public float PlantDrawHeightOffsetAt(int row, int column)
+    {
+        if (PlantRowDrawOffsets is { Count: > 0 } rules)
+        {
+            foreach (var rule in rules)
+            {
+                if ((rule.Row < 0 || rule.Row == row) && column >= rule.FromColumn && column <= rule.ToColumn)
+                    return rule.OffsetY;
+            }
+        }
+        return PlantDrawHeightOffset;
+    }
+
+    /// <summary>
     /// Original zombie armor damage-stage appearance (helmet then shield). Null keeps the
     /// legacy static armor art. Thresholds, track image overrides and the depleted drop
     /// contract are data; presentation only reads HelmetHealth/ShieldHealth from the state.
@@ -277,6 +298,14 @@ public sealed class ActorDefinition
     /// The threshold never looks at shield/helmet health.
     /// </summary>
     public BurnDefinition? Burn { get; set; }
+
+    /// <summary>
+    /// r116 3-7: data-only DAMAGE_SPIKE reaction (Plant.cpp DoRowAreaDamage 698-711). ZOMBONI /
+    /// CATAPULT carry { damage: 1800, destroysPlant: true }: a Spikeweed hit uses 1800 instead of
+    /// 20 and the Spikeweed Die()s. Other zombies (including the Bobsled lead) omit it and take
+    /// the ordinary 20 through the shared damage pipeline.
+    /// </summary>
+    public SpikeReactionDefinition? SpikeReaction { get; set; }
 
     /// <summary>
     /// Original mower kill contract (Zombie::MowDown: REANIM_LAWN_MOWERED_ZOMBIE, mAnimRate 8,
@@ -401,6 +430,15 @@ public sealed class ActorDefinition
 
     /// <summary>World y of the source DrawShadow parameter for an actor whose logical state is at actorY.</summary>
     public float GroundShadowWorldY(float actorY) => actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f);
+}
+
+/// <summary>r116 3-7: one PlantDrawHeightOffset cell override: row (-1 = any) and inclusive column range.</summary>
+public sealed class PlantRowDrawOffsetRule
+{
+    public int Row { get; set; } = -1;
+    public int FromColumn { get; set; } = 0;
+    public int ToColumn { get; set; } = 99;
+    public float OffsetY { get; set; }
 }
 
 public sealed class MuzzleDefinition

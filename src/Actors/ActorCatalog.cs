@@ -53,6 +53,7 @@ public sealed class ActorCatalog
         "tangleKelp",
         "zamboni",
         "bobsled",
+        "spikeweed",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

@@ -135,11 +135,22 @@ public static class ComponentParameterRules
             ["zamboni"] = Specs(
                 N("speedHighX"), N("speedLowX"), N("speedHigh"), N("speedLow"), N("flatDecel"),
                 N("iceOffsetX"), N("iceMinXClamp"), I("lowHealthThreshold"), I("lowHealthDamage"),
-                I("lowHealthChance")),
+                I("lowHealthChance"),
+                // r116 3-7 DAMAGE_SPIKE death (ZamboniDeath 6505-6532, UpdateDeath 9258-9276).
+                I("spikeDeathTicks"), S("spikeDeathCue"), S("spikeTireParticle"), N("spikeTireOffsetX"),
+                N("spikeTireOffsetY"), I("spikeTireZOffset"), I("spikeWheelieChance"), N("spikeWheelie2MaxX"),
+                S("spikeExplosion2Particle"), I("spikeExplosionZOffset"), S("spikeWheelie1Animation"),
+                N("spikeWheelie1RateFps"), S("spikeWheelie2Animation"), N("spikeWheelie2RateFps"),
+                S("spikeSmokeParticle"), S("spikeSmokeTrack"), N("spikeSmokeOffsetX"), N("spikeSmokeOffsetY")),
             ["bobsled"] = Specs(
                 N("slideSpeed"), I("slideTicks"), I("crashTicks"), N("boardingRateFps"),
                 I("boardingFrames"), I("followers"), N("crashSpeedMin"), N("crashSpeedMax"),
                 N("leaderBodyLeft"), N("leaderBodyWidth")),
+            ["spikeweed"] = Specs(
+                I("attackTicks"), I("damageAtCountdown"), I("damage"), I("damageFlagsRaw"),
+                I("damageRangeFlags"), N("attackOffsetX"), N("attackWidth"), S("attackAnimation"),
+                N("attackRateFps"), I("attackAnimationFrames"), N("idleRateMinFps"),
+                N("idleRateMaxFps"), S("attackCue"), S("hitCue"), I("attackBlendTicks")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

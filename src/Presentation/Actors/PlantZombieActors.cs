@@ -228,6 +228,9 @@ public sealed partial class PlantActor : Actor
         // idle (state 0) falls through to the ordinary randomized-rate idle + shared blink.
         if (State.Definition.FindComponent("squash") is { } squash && ApplySquashVisual(squash))
             return;
+        // r116 3-7 P_22 SPIKEWEED: tick-driven anim_attack, then the rolled idle rate.
+        if (State.Definition.FindComponent("spikeweed") is { } spikeweed && ApplySpikeweedVisual(spikeweed))
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
@@ -1502,6 +1505,14 @@ public sealed partial class ZombieActor : Actor
         if (State.IsPreview || !State.AiEnabled)
         {
             ApplyIdleVariant();
+            return;
+        }
+
+        // r116 3-7 Z_13 ZOMBONI DAMAGE_SPIKE death (ZamboniDeath 6505-6532): stays
+        // PHASE_ZOMBIE_DYING for 280 ticks playing anim_wheelie1/anim_wheelie2, not anim_death.
+        if (State.Definition.HasComponent("zamboni") && State.ZamboniSpikeDeathActive)
+        {
+            ApplyZamboniSpikeDeathVisual();
             return;
         }
 

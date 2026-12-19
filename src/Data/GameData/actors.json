@@ -2422,6 +2422,11 @@
     },
     {
       "actorId": "P_22",
+      "plantDrawHeightOffsetY": 15.0,
+      "plantRowDrawOffsets": [
+        { "row": 5, "fromColumn": 0, "toColumn": 6, "offsetY": 12.0 },
+        { "row": 5, "fromColumn": 7, "toColumn": 8, "offsetY": 1.0 }
+      ],
       "kind": "plant",
       "legacyId": "SPIKEWEED",
       "legacyIndex": 21,
@@ -2453,9 +2458,31 @@
       },
       "attachment": null,
       "appearance": null,
+      "placement": {
+        "onlyOnGround": true
+      },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "spikeweed",
+          "params": {
+            "attackTicks": 100,
+            "damageAtCountdown": 75,
+            "damage": 20,
+            "damageFlagsRaw": 33,
+            "damageRangeFlags": 1,
+            "attackOffsetX": 20,
+            "attackWidth": 30,
+            "attackAnimation": "anim_attack",
+            "attackRateFps": 18,
+            "attackAnimationFrames": 10,
+            "idleRateMinFps": 12,
+            "idleRateMaxFps": 15,
+            "attackCue": "spikeweed_throw",
+            "hitCue": "splat"
+          }
         }
       ],
       "bodyRate": {
@@ -2478,8 +2505,8 @@
         ],
         "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 visible blink: AttachBlinkAnim default branch plays body anim_blink 1..3 from Caltrop.json (3 frames; Caltrop_blink1/BLINK2/BLINK1) at 15 fps once-hold attached to body anim_face with NO clip-selection RNG draw (clipRoll 0). Clips play at 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD (loop type 5); attachment overlay base frame is the host current animation start (Reanimator.cpp GetAttachmentOverlayMatrix mFrameBasePose=-1 -> mFrameStart)."
       },
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "r116 3-7 P_22 SPIKEWEED implemented: Plant.cpp 1268-1312 UpdateSpikeweed (NOTREADY -> anim_attack 18fps/PLAY_ONCE_AND_HOLD blend20 + throw sample, state ATTACKING countdown 100; countdown 75 -> DoRowAreaDamage(20,33), countdown 0 -> NOTREADY and no immediate re-attack; anim loopCount>0 -> PlayIdleAnim(RandRangeFloat(12,15))). Attack rect 5177-5178 [X+20,X+50]x80, damage range flags 1, flags 33=BYPASSES_SHIELD|SPIKE (TakeDamage 7977-8004: shields bypassed, helmet then body). DoRowAreaDamage 674-718 scans every living same-row EffectedByDamage(1) zombie with strictly positive body overlap; ZOMBONI/CATAPULT (Z_13 spikeReaction 1800/destroysPlant) lose 1800 and plain Spikeweed Die()s (component self-removes). Spikeweed is low-profile: CanTargetPlant 6366-6374, CheckSquish 6573, SquishAllInSquare 6491 skip IsSpiky; TryGetPlantTarget/SquishRequest bridge skip the spikeweed component. onlyOnGround matches Board::CanPlantAt 2814-2820 (no pool/roof/under-plant: needs ground; pool rows 2/3 and LilyPad rejected). PlantDrawHeightOffset 3631-3668: pool 6 rows default 15, bottom row col<7 12, bottom row col>=7 1 (plantDrawHeightOffsetY + plantRowDrawOffsets, live actor only). Cost 100 / recharge 750 / health 300 from plants.json; Caltrop anim_idle/anim_attack 10 frames, blink anim_blink 3 frames. Bobsled: 20 per hit on the leader 300 helm (no DAMAGE_SPIKE special in source) -> 15 hits -> helm 0 -> existing DropHelm/BobsledCrash -> 4 riders; no instant pop exists in the source."
     },
     {
       "actorId": "P_23",
@@ -7469,6 +7496,10 @@
       },
       "legacyId": "ZOMBONI",
       "landOnly": true,
+      "spikeReaction": {
+        "damage": 1800,
+        "destroysPlant": true
+      },
       "melee": {
         "width": 153,
         "bodyLeft": 0,
@@ -7571,14 +7602,32 @@
             "iceMinXClamp": 25,
             "lowHealthThreshold": 200,
             "lowHealthDamage": 3,
-            "lowHealthChance": 5
+            "lowHealthChance": 5,
+            "spikeDeathTicks": 280,
+            "spikeDeathCue": "tire_pop",
+            "spikeTireParticle": "zamboni_tire",
+            "spikeTireOffsetX": 29,
+            "spikeTireOffsetY": 114,
+            "spikeTireZOffset": 2,
+            "spikeWheelieChance": 4,
+            "spikeWheelie2MaxX": 600,
+            "spikeExplosion2Particle": "zamboni_explosion2",
+            "spikeExplosionZOffset": 2,
+            "spikeWheelie1Animation": "anim_wheelie1",
+            "spikeWheelie1RateFps": 12,
+            "spikeWheelie2Animation": "anim_wheelie2",
+            "spikeWheelie2RateFps": 10,
+            "spikeSmokeParticle": "zamboni_smoke",
+            "spikeSmokeTrack": "Zombie_zamboni_1",
+            "spikeSmokeOffsetX": 35,
+            "spikeSmokeOffsetY": 85
           }
         }
       ],
       "postInitializeSpawnX": 800,
       "postInitializeSpawnXRandomRange": 10,
       "status": "implemented",
-      "evidence": "r116 3-6 Z_13 ZOMBONI implemented: ZombieInitialize 461-471 (1350 body, anim_drive loop 12fps, mPosX=WIDE_BOARD_WIDTH+Rand(10) after the generic roll, rects 153/133); UpdateZamboni 4030-4059 speed curve 700..300 -> .25...05, flatTires decel, ice trail mIceMinX=min(X+118,25) with mIceTimer=3000 while <800; UpdateZombieWalking 4129-4133 aSpeed=mVelX; CheckForZombieStep->CheckSquish(DRIVE_OVER) overlap>=20 -> SquishAllInSquare; CheckIfPreyCaught skips ZAMBONI (never eats); CanBeChilled false; TakeBodyDamage ZAMBONI body stages (<2/3 damage1, <1/3 damage2+smoke) + FOLEY_SHIELD_HIT; low-health (<200) Rand(5)==0 TakeDamage(3,9); death = PARTICLE_ZAMBONI_EXPLOSION at +(80,60) + FOLEY_EXPLOSION + DieWithLoot; ApplyBurn charred = Zombie_charred_zamboni. Residual: DAMAGE_SPIKE wheelie death path (3-7 Spikeweed) not wired; Squish of an armed instant plant does not call DoSpecial; body-damage image overrides presentation."
+      "evidence": "r116 3-6 Z_13 ZOMBONI implemented: ZombieInitialize 461-471 (1350 body, anim_drive loop 12fps, mPosX=WIDE_BOARD_WIDTH+Rand(10) after the generic roll, rects 153/133); UpdateZamboni 4030-4059 speed curve 700..300 -> .25...05, flatTires decel, ice trail mIceMinX=min(X+118,25) with mIceTimer=3000 while <800; UpdateZombieWalking 4129-4133 aSpeed=mVelX; CheckForZombieStep->CheckSquish(DRIVE_OVER) overlap>=20 -> SquishAllInSquare; CheckIfPreyCaught skips ZAMBONI (never eats); CanBeChilled false; TakeBodyDamage ZAMBONI body stages (<2/3 damage1, <1/3 damage2+smoke) + FOLEY_SHIELD_HIT; low-health (<200) Rand(5)==0 TakeDamage(3,9); death = PARTICLE_ZAMBONI_EXPLOSION at +(80,60) + FOLEY_EXPLOSION + DieWithLoot; ApplyBurn charred = Zombie_charred_zamboni. r116 3-7: DAMAGE_SPIKE death wired from TakeBodyDamage 7852-7856 + ZamboniDeath 6505-6532 + UpdateDeath 9258-9276: damage2 image stage, TIRE_POP cue, ZAMBONI_TIRE at +(29,114) renderOrder+1, flatTires, mVelX=0, Rand(4)==0&&X<600 -> anim_wheelie2@10fps else attached ZAMBONI_SMOKE track Zombie_zamboni_1 +(35,85) + anim_wheelie1@12fps, mPhaseCounter=280; at 0 ZAMBONI_EXPLOSION2 (wheelie2) or ZAMBONI_EXPLOSION at +(80,60) renderOrder+1 + EXPLOSION cue + DieWithLoot. Residual: Squish of an armed instant plant does not call DoSpecial."
     },
     {
       "actorId": "Z_14",

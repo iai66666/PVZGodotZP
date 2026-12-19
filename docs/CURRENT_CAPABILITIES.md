@@ -16,11 +16,11 @@
 
 ## 1. 关卡路由（实测）
 
-- 总计 **50** 关；**可路由 26**，待迁移 24。
-- 可路由：`1-1`–`3-6`（26 关）。
-- 待迁移：`3-7`–`5-10`（24 关）。
-- schema 分布：v2 × 23、v3 × 27。
-- `capabilities.levelScene` 声明：true × 26、false × 1、缺省 × 23。
+- 总计 **50** 关；**可路由 27**，待迁移 23。
+- 可路由：`1-1`–`3-7`（27 关）。
+- 待迁移：`3-8`–`5-10`（23 关）。
+- schema 分布：v2 × 22、v3 × 28。
+- `capabilities.levelScene` 声明：true × 27、false × 1、缺省 × 22。
 - 特别说明：`5-10` 是 v3 且带 `completion.finishesAdventure` 元数据，但未通过路由（原因见逐关表）；元数据不等于可执行。
 
 ### 分区路由概览
@@ -29,7 +29,7 @@
 | --- | --- | ---: | ---: | --- | --- | --- |
 | 1 | day | 10 | 10 | v3 × 10 | true × 10 | — |
 | 2 | night | 10 | 10 | v3 × 10 | true × 10 | — |
-| 3 | pool | 10 | 6 | v2 × 4、v3 × 6 | true × 6、缺省 × 4 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 4 |
+| 3 | pool | 10 | 7 | v2 × 3、v3 × 7 | true × 7、缺省 × 3 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 3 |
 | 4 | fog | 10 | 0 | v2 × 10 | 缺省 × 10 | `schemaVersion 2 is legacy; LevelScene needs v3+` × 10 |
 | 5 | roof | 10 | 0 | v2 × 9、v3 × 1 | false × 1、缺省 × 9 | `capabilities.levelScene is not enabled; level data is loadable but has no executable LevelScene capability` × 1<br>`schemaVersion 2 is legacy; LevelScene needs v3+` × 9 |
 
@@ -63,7 +63,7 @@
 | 24 | `3-4` | pool | v3 | `adventure` | — | true | 是 | — |
 | 25 | `3-5` | pool | v3 | `adventure` | — | true | 是 | — |
 | 26 | `3-6` | pool | v3 | `adventure` | — | true | 是 | — |
-| 27 | `3-7` | pool | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
+| 27 | `3-7` | pool | v3 | `adventure` | — | true | 是 | — |
 | 28 | `3-8` | pool | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 29 | `3-9` | pool | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
 | 30 | `3-10` | pool | v2 | `adventure` | — | — | 否 | `schemaVersion 2 is legacy; LevelScene needs v3+` |
@@ -94,14 +94,14 @@
 
 | 类别 | 定义总数 | implemented | dataOnly |
 | --- | ---: | ---: | ---: |
-| 植物 | 49 | 21 | 28 |
+| 植物 | 49 | 22 | 27 |
 | 僵尸 | 33 | 13 | 20 |
 
-**植物 implemented（21）**：`P_01` PEASHOOTER、`P_02` SUNFLOWER、`P_03` CHERRY_BOMB、`P_04` WALL_NUT、`P_05` POTATO_MINE、`P_06` SNOW_PEA、`P_07` CHOMPER、`P_08` REPEATER、`P_09` PUFF_SHROOM、`P_10` SUN_SHROOM、`P_11` FUME_SHROOM、`P_12` GRAVE_BUSTER、`P_13` HYPNO_SHROOM、`P_14` SCAREDY_SHROOM、`P_15` ICE_SHROOM、`P_16` DOOM_SHROOM、`P_17` LILY_PAD、`P_18` SQUASH、`P_19` THREEPEATER、`P_20` TANGLE_KELP、`P_21` JALAPENO
+**植物 implemented（22）**：`P_01` PEASHOOTER、`P_02` SUNFLOWER、`P_03` CHERRY_BOMB、`P_04` WALL_NUT、`P_05` POTATO_MINE、`P_06` SNOW_PEA、`P_07` CHOMPER、`P_08` REPEATER、`P_09` PUFF_SHROOM、`P_10` SUN_SHROOM、`P_11` FUME_SHROOM、`P_12` GRAVE_BUSTER、`P_13` HYPNO_SHROOM、`P_14` SCAREDY_SHROOM、`P_15` ICE_SHROOM、`P_16` DOOM_SHROOM、`P_17` LILY_PAD、`P_18` SQUASH、`P_19` THREEPEATER、`P_20` TANGLE_KELP、`P_21` JALAPENO、`P_22` SPIKEWEED
 
 **僵尸 implemented（13）**：`Z_01` ZOMBIE、`Z_02` CONEHEAD_ZOMBIE、`Z_03` BUCKETHEAD_ZOMBIE、`Z_04` FLAG_ZOMBIE、`Z_05` POLE_VAULTING_ZOMBIE、`Z_06` NEWSPAPER_ZOMBIE、`Z_07` SCREEN_DOOR_ZOMBIE、`Z_08` FOOTBALL_ZOMBIE、`Z_09` DANCING_ZOMBIE、`Z_10` BACKUP_DANCER、`Z_12` SNORKEL_ZOMBIE、`Z_13` ZOMBONI、`Z_14` ZOMBIE_BOBSLED_TEAM
 
-**dataOnly（不是可玩）**：植物 28 个：`P_22`、`P_23`、`P_24`、`P_25`、`P_26`、`P_27`、`P_28`、`P_29`、`P_30`、`P_31`、`P_32`、`P_33`、`P_34`、`P_35`、`P_36`、`P_37`、`P_38`、`P_39`、`P_40`、`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 20 个：`Z_11`、`Z_15`、`Z_16`、`Z_17`、`Z_18`、`Z_19`、`Z_20`、`Z_21`、`Z_22`、`Z_23`、`Z_24`、`Z_25`、`Z_26`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
+**dataOnly（不是可玩）**：植物 27 个：`P_23`、`P_24`、`P_25`、`P_26`、`P_27`、`P_28`、`P_29`、`P_30`、`P_31`、`P_32`、`P_33`、`P_34`、`P_35`、`P_36`、`P_37`、`P_38`、`P_39`、`P_40`、`P_41`、`P_42`、`P_43`、`P_44`、`P_45`、`P_46`、`P_47`、`P_48`、`P_49`；僵尸 20 个：`Z_11`、`Z_15`、`Z_16`、`Z_17`、`Z_18`、`Z_19`、`Z_20`、`Z_21`、`Z_22`、`Z_23`、`Z_24`、`Z_25`、`Z_26`、`Z_27`、`Z_28`、`Z_29`、`Z_30`、`Z_31`、`Z_32`、`Z_33`。
 
 > `implemented` 是角色数据的实现状态，表示有数值/视觉/行为证据；不等于“已路由关卡的逐帧验收”，也不代表 `dataOnly` 可用。本表不推导每个已路由关卡实际出现哪些角色。
 

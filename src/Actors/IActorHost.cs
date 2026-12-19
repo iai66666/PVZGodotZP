@@ -341,6 +341,17 @@ public interface IActorHost
     /// Plant::GetPlantRect overlap with the zombie attack rect is &gt;= 20 gets its whole cell
     /// squished (SquishAllInSquare). Returns the squished plant count.</summary>
     int SquishRequest(ActorInstance source, int row) => 0;
+
+    // ---------------------------------------------------------------------------------
+    // r116 3-7 P_22 SPIKEWEED / ZAMBONI DAMAGE_SPIKE host requests
+    // ---------------------------------------------------------------------------------
+    /// <summary>Plant::DoRowAreaDamage for Spikeweed: one board-order scan of the same-row
+    /// living zombies passing EffectedByDamage(rangeFlags) with STRICTLY positive body overlap
+    /// against [AttackLeft, AttackRight]; each hit applies spec.Damage with spec.Flags (33 =
+    /// BypassShield|Spike) and plays the splat foley. A victim whose ActorDefinition declares
+    /// SpikeReaction takes the override damage and reports DestroysPlant (plain Spikeweed Die).
+    /// Bare/test hosts inherit zero.</summary>
+    SpikeweedAttackResult SpikeweedAttackRequest(ActorInstance source, in SpikeweedAttackSpec spec) => SpikeweedAttackResult.None;
 }
 
 /// <summary>Headless/default host: deterministic tick + RNG, records requests, no targets.</summary>
@@ -382,6 +393,9 @@ public class NullActorHost : IActorHost
     public List<(int Row, int Ticks)> IceTimerRequests { get; } = new();
     public List<(long Source, int Row, float IceX)> ZamboniIceRequests { get; } = new();
     public List<(long Source, int Column, int Row)> SquishRequests { get; } = new();
+    /// <summary>r116 3-7 headless request recording: Spikeweed DoRowAreaDamage calls.</summary>
+    public List<SpikeweedAttackSpec> SpikeweedAttackRequests { get; } = new();
+    public SpikeweedAttackResult NextSpikeweedResult { get; set; } = SpikeweedAttackResult.None;
     public HashSet<int> IceRows { get; } = new();
     public bool CanAddBobSledFlag { get; set; }
 
@@ -400,10 +414,24 @@ public class NullActorHost : IActorHost
     public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
     public int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, Terrain);
 
-    public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
+    public virtual bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;
         return false;
+    }
+
+    /// <summary>r116 3-7: class-level copy of the IActorHost default so a pure headless host
+    /// (SpikeHost in the spikeweed tests) can override it with a synthetic target.</summary>
+    public virtual bool TryGetZombieTargetInAttackSpan(ActorInstance actor, float attackLeft, float attackRight,
+        DamageRangeFlags rangeFlags, out ActorTarget target)
+    {
+        target = default;
+        if (!TryGetZombieTarget(actor, out target))
+            return false;
+        if (target.Row != actor.Row)
+            return false;
+        return RangedAttackTargetRules.Qualifies(attackLeft, attackRight, target.X,
+            ZombieBodySpan.From(target.Definition));
     }
 
     public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target)
@@ -492,5 +520,11 @@ public class NullActorHost : IActorHost
     {
         SquishRequests.Add((source.Handle, -1, row));
         return 0;
+    }
+
+    public virtual SpikeweedAttackResult SpikeweedAttackRequest(ActorInstance source, in SpikeweedAttackSpec spec)
+    {
+        SpikeweedAttackRequests.Add(spec);
+        return NextSpikeweedResult;
     }
 }

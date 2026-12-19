@@ -713,6 +713,20 @@ public sealed partial class ActorInstance
             }
         }
 
+        // r116 3-7 Zombie::TakeBodyDamage 7844-7857: a ZOMBONI body hit carrying DAMAGE_SPIKE
+        // sets both damage2 overrides and calls ZamboniDeath(flags) at once, even when the body
+        // health is still positive. ActorSimulation.ApplyDamage sees this transition and starts
+        // the spike death (tire pop / wheelie / 280 tick countdown); normal deaths are unchanged.
+        if (remaining > 0 && Definition.HasComponent("zamboni") && flags.HasFlag(DamageFlags.Spike))
+        {
+            if (Health < 0) Health = 0;
+            ArmDropPending = false;
+            HeadDropPending = false;
+            _eatingWhenKilled = false;
+            Phase = ActorPhase.Dying;
+            return true;
+        }
+
         // Eating feedback is applied even on the lethal chew (Zombie::EatPlant sets
         // mRecentlyEatenCountdown=50 before the health<=0 -> SOUND_GULP + Die branch).
         if (kind == DamageKind.Eaten && IsPlant)

@@ -18,6 +18,28 @@ public sealed partial class ZombieActor
         _zamboniDamageStageApplied = -2;
         _bobsledSled = null;
         _bobsledSledKind = -1;
+        _zamboniSmokeNode = null;
+        _zamboniSmokeAnchorValid = false;
+    }
+
+    /// <summary>r116 3-7: GetBodyDamageIndex image overrides shared by the live anim_drive and
+    /// the DAMAGE_SPIKE dying wheelie clips (source TakeBodyDamage 7852-7856 sets DAMAGE2
+    /// before calling ZamboniDeath, so the wheelie death shows the broken vehicle art).</summary>
+    private void ApplyZamboniDamageStageImages()
+    {
+        if (Sprite is null)
+            return;
+        var stage = State.ZamboniDamageStage;
+        if (stage == _zamboniDamageStageApplied || stage < 1 || Sprite.BodyDefinition is not { } body)
+            return;
+        _zamboniDamageStageApplied = stage;
+        var suffix = stage == 1 ? "1" : "2";
+        var symbol1 = "IMAGE_REANIM_ZOMBIE_ZAMBONI_1_DAMAGE" + suffix;
+        var symbol2 = "IMAGE_REANIM_ZOMBIE_ZAMBONI_2_DAMAGE" + suffix;
+        Assets.RegisterImageAlias(body, symbol1, "reanim/Zombie_zamboni_1_damage" + suffix + ".png");
+        Assets.RegisterImageAlias(body, symbol2, "reanim/Zombie_zamboni_2_damage" + suffix + ".png");
+        Sprite.SetTrackImageOverride("Zombie_zamboni_1", symbol1);
+        Sprite.SetTrackImageOverride("Zombie_zamboni_2", symbol2);
     }
 
     /// <summary>Zamboni: GetDrawPos already puts the overlay at (83,-31); the body plays
@@ -28,18 +50,7 @@ public sealed partial class ZombieActor
     {
         if (Sprite is null)
             return false;
-        var stage = State.ZamboniDamageStage;
-        if (stage != _zamboniDamageStageApplied && stage >= 1 && Sprite.BodyDefinition is { } body)
-        {
-            _zamboniDamageStageApplied = stage;
-            var suffix = stage == 1 ? "1" : "2";
-            var symbol1 = "IMAGE_REANIM_ZOMBIE_ZAMBONI_1_DAMAGE" + suffix;
-            var symbol2 = "IMAGE_REANIM_ZOMBIE_ZAMBONI_2_DAMAGE" + suffix;
-            Assets.RegisterImageAlias(body, symbol1, "reanim/Zombie_zamboni_1_damage" + suffix + ".png");
-            Assets.RegisterImageAlias(body, symbol2, "reanim/Zombie_zamboni_2_damage" + suffix + ".png");
-            Sprite.SetTrackImageOverride("Zombie_zamboni_1", symbol1);
-            Sprite.SetTrackImageOverride("Zombie_zamboni_2", symbol2);
-        }
+        ApplyZamboniDamageStageImages();
         var fps = Sprite.BodyDefinition?.Fps ?? 12f;
         var current = Sprite.Body?.CurrentAnimation?.Name;
         if (!string.Equals(current, "anim_drive", StringComparison.OrdinalIgnoreCase))
