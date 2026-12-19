@@ -52,6 +52,8 @@ public sealed class BobsledComponent : IActorComponent
         actor.BobsledState = (int)BobsledPhase.Sliding;
         actor.BobsledPhaseCounter = _slideTicks;
         actor.BobsledAnimTicks = 0;
+        actor.BobsledCrashAnimTime = 0f;
+        actor.BobsledReleaseWalkPending = false;
         actor.BobsledFollower0 = 0;
         actor.BobsledFollower1 = 0;
         actor.BobsledFollower2 = 0;
@@ -173,6 +175,10 @@ public sealed class BobsledComponent : IActorComponent
         leader.Phase = ActorPhase.SledCrashing;
         leader.Speed = RollSpeed(context.Host.Rng);
         _ = context.Host.Rng.NextBelow(2);
+        leader.WalkAnimation = leader.Definition.CrashWalk?.Animation ?? "anim_walk";
+        leader.WalkFrame = 0;
+        leader.WalkFrameCursor = 0f;
+        leader.WalkDeltaX = 0f;
         var handles = new[] { leader.BobsledFollower0, leader.BobsledFollower1, leader.BobsledFollower2 };
         foreach (var handle in handles)
         {
@@ -184,8 +190,17 @@ public sealed class BobsledComponent : IActorComponent
             follower.Altitude = 0f;
             follower.Y = context.Host.GetRowY(follower.Row);
             follower.Phase = ActorPhase.SledCrashing;
-            follower.Speed = RollSpeed(context.Host.Rng);
+            // StartWalkAnim(0): PickRandomSpeed then Rand(2) for every follower, then
+            // mVelX = leader.mVelX (the drawn follower speed is overwritten),
+            // mAnimTime = RandRangeFloat(0,1), mAnimRate = leader mAnimRate.
+            _ = RollSpeed(context.Host.Rng);
             _ = context.Host.Rng.NextBelow(2);
+            follower.Speed = leader.Speed;
+            follower.BobsledCrashAnimTime = (float)context.Host.Rng.NextFloatRange(1f);
+            follower.WalkAnimation = follower.Definition.CrashWalk?.Animation ?? "anim_walk";
+            follower.WalkFrame = 0;
+            follower.WalkFrameCursor = 0f;
+            follower.WalkDeltaX = 0f;
         }
         leader.ClearBodySpanOverride();
     }
@@ -193,7 +208,14 @@ public sealed class BobsledComponent : IActorComponent
     private void TickCrashing(ActorInstance actor, ActorContext context)
     {
         if (actor.BobsledPhaseCounter > 0) actor.BobsledPhaseCounter--;
-        if (actor.BobsledPhaseCounter > 0) return;
+        if (actor.BobsledPhaseCounter > 0)
+        {
+            // UpdateZombieWalking runs later in the same source tick while the sled still
+            // exists: IsBobsledTeamWithSled() selects mVelX (leader speed shared by the team).
+            actor.X -= actor.Speed;
+            actor.WalkDeltaX = -actor.Speed;
+            return;
+        }
         // UpdateZombieBobsled 2647-2664: counter 0 -> PHASE_ZOMBIE_NORMAL. Only the leader
         // clears the relations; each follower then PickRandomSpeed() (the leader last).
         if (actor.BobsledSlot == 0)
@@ -210,6 +232,7 @@ public sealed class BobsledComponent : IActorComponent
                 follower.Phase = ActorPhase.Walking;
                 follower.ComponentOwnsWalk = false;
                 follower.Speed = RollSpeed(context.Host.Rng);
+                InstallCrashWalk(follower, context);
             }
             actor.BobsledFollower0 = 0;
             actor.BobsledFollower1 = 0;
@@ -219,7 +242,35 @@ public sealed class BobsledComponent : IActorComponent
             actor.Phase = ActorPhase.Walking;
             actor.ComponentOwnsWalk = false;
             actor.Speed = RollSpeed(context.Host.Rng);
+            InstallCrashWalk(actor, context);
+            actor.BobsledReleaseWalkPending = true;
         }
+    }
+
+    /// <summary>A-10 Zombie_bobsled anim_walk _ground gait after the crash: install the data-
+    /// declared CrashWalk as the Walker override, seed each follower's mAnimTime from the
+    /// BobsledCrash RandRangeFloat(0,1), and derive the normal UpdateAnimSpeed rate from
+    /// speed/distance. The initial walk clip choice still consumed Rand(2) at crash start.</summary>
+    private static void InstallCrashWalk(ActorInstance actor, ActorContext context)
+    {
+        if (actor.Definition.CrashWalk is not { } walk)
+            return;
+        actor.WalkOverride = walk;
+        actor.GaitDriven = true;
+        actor.WalkAnimation = walk.Animation;
+        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, walk.Animation);
+        if (actor.BobsledSlot == 0 || actor.BobsledCrashAnimTime <= 0f)
+        {
+            actor.WalkFrame = 0;
+            actor.WalkFrameCursor = 0f;
+            return;
+        }
+        var span = Math.Max(1, walk.FrameCount - 1);
+        var position = Math.Clamp(actor.BobsledCrashAnimTime, 0f, 0.999999f) * span;
+        var frame = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        actor.WalkFrame = frame;
+        actor.WalkFrameCursor = position - frame;
+        _ = context;
     }
 
     private float RollSpeed(Mt19937 rng) =>

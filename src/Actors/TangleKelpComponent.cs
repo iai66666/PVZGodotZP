@@ -208,6 +208,10 @@ public sealed class TangleKelpComponent : IActorComponent
     private static void DragUnder(ActorInstance target, IActorHost host)
     {
         target.TangleKelpDraggedUnder = true;
+        // Zombie::DragUnder 3077-3082 assigns mZombieHeight = HEIGHT_DRAGGED_UNDER, which
+        // replaces an in-progress IN_TO_POOL/OUT_OF_POOL height. Without clearing our parallel
+        // pool-height enum both UpdateZombiePool (IN/OUT) and the DragUnder branch sink altitude.
+        target.PoolHeight = PoolHeight.Normal;
         var snorkel = target.GetComponent<SnorkelComponent>();
         if (snorkel is not null && snorkel.ForceStopEating(target))
             return;

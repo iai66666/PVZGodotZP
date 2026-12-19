@@ -220,6 +220,14 @@ public sealed class ActorDefinition
     public ShootDefinition? Shoot { get; set; }
     /// <summary>Zombie _ground gait contract (original UpdateAnimSpeed / UpdateWalking).</summary>
     public WalkDefinition? Walk { get; set; }
+    /// <summary>r118 A-10: Bobsled's post-crash normal-walker gait from Zombie_bobsled's anim_walk
+    /// _ground track. Kept separate from Walk so initialization does not run StartWalkAnim's
+    /// extra speed/Rand(2) rolls; installed as WalkOverride when PHASE_BOBSLED_CRASHING ends.</summary>
+    public WalkDefinition? CrashWalk { get; set; }
+    /// <summary>r118 A-02: Zombie.json anim_swim 250..291 _ground samples (ordinary pool-capable
+    /// zombies). StartWalkAnim(0) after HEIGHT_IN_TO_POOL selects this without Rand(2); leaving
+    /// the pool restores the land Walk.</summary>
+    public WalkDefinition? SwimWalk { get; set; }
     /// <summary>Pole-vault contract (Zombie::UpdateZombiePolevaulter); null = no vaulting.</summary>
     public VaultDefinition? Vault { get; set; }
     /// <summary>r116 3-8 Dolphin rider contract (Zombie::UpdateZombieDolphinRider 1817-1936); null = not a dolphin rider.</summary>

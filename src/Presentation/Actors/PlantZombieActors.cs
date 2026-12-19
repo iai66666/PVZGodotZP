@@ -51,6 +51,8 @@ public sealed partial class PlantActor : Actor
     private string _blinkLayerAnimation = string.Empty;
     private string _blinkAttachTrack = string.Empty;
     private bool _blinkAttachToHead;
+    // r118 A-15: Threepeater per-head blink overlay host (ExtraHeads index) and face track.
+    private int _blinkInlineLayerIndex = -1;
     private readonly List<string> _blinkHiddenTracks = new();
     // Plant::mHighlighted (EN 1.0.0.1051 Plant::UpdateReanimColor 0x4635C0): shovel-hovered
     // plants get a white additive pass at alpha 0xC4=196 until mHighlighted is cleared.
@@ -819,6 +821,7 @@ public sealed partial class PlantActor : Actor
         _blinkDefinition = null;
         _blinkAttachTrack = string.Empty;
         _blinkAttachToHead = false;
+        _blinkInlineLayerIndex = -1;
         var definition = State.Definition.Blink;
         var sprite = Sprite;
         var bodyDefinition = sprite?.BodyDefinition;
@@ -933,10 +936,32 @@ public sealed partial class PlantActor : Actor
         sprite.AddChild(player);
         _blinkPlayer = player;
         _blinkLayerAnimation = animation;
+        // r118 A-15 Threepeater: each blinkAnimation belongs to one attachment layer and is
+        // attached to that head reanim's faceTrack (source anim_face1/2/3). Fall back to the
+        // existing body/head host for every other blink definition.
+        _blinkInlineLayerIndex = -1;
+        var layerIndex = -1;
+        if (State.Definition.Reanim is { AttachmentLayers.Count: > 0 } layered)
+        {
+            for (var i = 0; i < layered.AttachmentLayers.Count && i < sprite.ExtraHeads.Count; i++)
+            {
+                if (!string.Equals(layered.AttachmentLayers[i].BlinkAnimation, animation,
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+                layerIndex = i;
+                _blinkAttachTrack = string.IsNullOrWhiteSpace(layered.AttachmentLayers[i].FaceTrack)
+                    ? "anim_face"
+                    : layered.AttachmentLayers[i].FaceTrack;
+                break;
+            }
+        }
+        _blinkInlineLayerIndex = layerIndex;
         // AttachBlinkAnim targets the body anim_face by default (anim_idle for Sunflower/Lilypad)
         // or the head reanim's anim_face for the pea family. Draw the overlay inline at that
         // host track; the host's ordered leaf layers then place it below every later track.
-        var host = _blinkAttachToHead ? sprite.Head : sprite.Body;
+        var host = _blinkInlineLayerIndex >= 0 && _blinkInlineLayerIndex < sprite.ExtraHeads.Count
+            ? sprite.ExtraHeads[_blinkInlineLayerIndex]
+            : (_blinkAttachToHead ? sprite.Head : sprite.Body);
         if (host is not null && host.HasTrack(_blinkAttachTrack) && host.AttachInline(player, _blinkAttachTrack))
             _blinkInlineHost = host;
         HideBlinkPrefix(definition.HideTrackPrefix);
@@ -972,7 +997,9 @@ public sealed partial class PlantActor : Actor
         // anim_face is then mapped through the head layer's already-composed body overlay.
         // Reanimation::GetAttachmentOverlayMatrix (Reanimator.cpp:1000-1038) inverts the host
         // base pose: explicit mFrameBasePose when set, else the CURRENT animation start.
-        var host = _blinkAttachToHead ? Sprite.Head : body;
+        var host = _blinkInlineLayerIndex >= 0 && _blinkInlineLayerIndex < Sprite.ExtraHeads.Count
+            ? Sprite.ExtraHeads[_blinkInlineLayerIndex]
+            : (_blinkAttachToHead ? Sprite.Head : body);
         if (host is null || !host.HasTrack(_blinkAttachTrack))
         {
             _blinkPlayer.OverlayTransform = Transform2D.Identity;
@@ -994,7 +1021,7 @@ public sealed partial class PlantActor : Actor
         // An inline child is drawn by the host's leaf layers, which already prepend the host's
         // OverlayTransform (host-local space). A standalone (fallback) head child still needs
         // the old composed head overlay. Body inline: host overlay is identity for plants.
-        if (_blinkAttachToHead && !_blinkPlayer.InlineAttached)
+        if ((_blinkAttachToHead || _blinkInlineLayerIndex >= 0) && !_blinkPlayer.InlineAttached)
             overlay = host.OverlayTransform * overlay;
         _blinkPlayer.OverlayTransform = overlay;
         // Plant::Draw adds mShakeOffsetX/Y to the body's graphics translation before drawing
@@ -1028,6 +1055,7 @@ public sealed partial class PlantActor : Actor
         if (_blinkInlineHost is not null && _blinkPlayer is not null && GodotObject.IsInstanceValid(_blinkInlineHost))
             _blinkInlineHost.DetachInline(_blinkPlayer);
         _blinkInlineHost = null;
+        _blinkInlineLayerIndex = -1;
         if (_blinkPlayer is not null)
         {
             if (GodotObject.IsInstanceValid(_blinkPlayer))
@@ -1418,7 +1446,7 @@ public sealed partial class ZombieActor : Actor
             bodyClip = SnorkelWaterlineClip();
         }
         else if (bodyClip is null && State.IsAlive && !State.IsPreview && State.Definition.CanGoInPool &&
-                 State.InPool && Host.IsWaterRow(State.Row) && State.X < 680f)
+                 State.InPool && Host.IsWaterRow(State.Row))
         {
             // r118 GOTY GetDrawPos 6114-6124 only takes the mInPool branch for types that can
             // enter the pool (ZombieTypeCanGoInPool / data canGoInPool). Pole vaulter, newspaper,

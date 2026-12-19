@@ -38,6 +38,11 @@ public sealed class FirePeaProjectile : PeaProjectile
     /// <summary>Projectile::GetDamageFlags 403-426: IsSplashDamage(FIREBALL) always sets
     /// DAMAGE_HITS_SHIELD_AND_BODY(2); no FREEZE bit for a fireball.</summary>
     public static DamageFlags FireballDamageFlags => DamageFlags.HitsShieldAndBody;
+    /// <summary>Projectile.cpp 392-401/407-410: a fire-resistant target turns fireball
+    /// splash off (IsSplashDamage false), so GetDamageFlags returns 0 instead of bit 1.</summary>
+    public static bool IsSplashDamageFor(bool fireResistant) => !fireResistant;
+    public static DamageFlags DamageFlagsFor(bool fireResistant) =>
+        IsSplashDamageFor(fireResistant) ? FireballDamageFlags : DamageFlags.None;
 
     /// <summary>Projectile::DoSplashDamage 477-490 integer arithmetic: aSplashDamage=13,
     /// aSplashDamageAmount=13*others; if &gt; max (40 for fireball):

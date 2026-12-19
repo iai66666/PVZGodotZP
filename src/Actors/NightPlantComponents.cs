@@ -385,6 +385,16 @@ public sealed class IceBlastComponent : IActorComponent
     }
 
     /// <summary>GOTY Zombie::HitIceTrap for one zombie (also used directly by probes/tests).</summary>
+    public bool TriggerSpecial(ActorInstance actor, ActorContext context)
+    {
+        if (_done || actor.Sleeping)
+            return false;
+        actor.State = StateDoingSpecial;
+        actor.StateTimer = 0;
+        Tick(actor, context);
+        return _done;
+    }
+
     public void HitIceTrap(ActorInstance zombie, IActorHost host)
     {
         if (!IceTrapRules.CanBeChilled(zombie))
@@ -505,6 +515,18 @@ public sealed class DoomBlastComponent : IActorComponent
         if (actor.StateTimer > 0)
             return;
         Detonate(actor, context);
+    }
+
+    /// <summary>Plant::Squish -> DoSpecial for an awake Doom-shroom: detonate immediately
+    /// through the normal Tick path (same RNG/damage/crater order as countdown 0).</summary>
+    public bool TriggerSpecial(ActorInstance actor, ActorContext context)
+    {
+        if (_detonated || actor.Sleeping)
+            return false;
+        actor.State = StateDoingSpecial;
+        actor.StateTimer = 0;
+        Tick(actor, context);
+        return _detonated;
     }
 
     private void Detonate(ActorInstance actor, ActorContext context)

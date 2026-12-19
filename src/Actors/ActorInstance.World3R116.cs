@@ -14,6 +14,8 @@ public enum BobsledPhase
     Crashing = 3,
     /// <summary>After the crash countdown: independent ordinary walkers (component releases ownership).</summary>
     Walkers = 4,
+    /// <summary>PHASE_ZOMBIE_BURNED for a sled team: 300 ticks at anim rate 0, then DieWithLoot.</summary>
+    Burned = 5,
 }
 
 public sealed partial class ActorInstance
@@ -37,10 +39,24 @@ public sealed partial class ActorInstance
     public int BobsledPhaseCounter { get; set; }
     /// <summary>100 Hz ticks since the anim_jump clip started (boarding altitude curve clock).</summary>
     public int BobsledAnimTicks { get; set; }
+    /// <summary>mAnimTime from BobsledCrash's RandRangeFloat(0,1) for each follower.</summary>
+    public float BobsledCrashAnimTime { get; set; }
+    /// <summary>r118 A-10: release tick runs one Walker pass after BobsledCrash clears ownership.</summary>
+    public bool BobsledReleaseWalkPending { get; set; }
     /// <summary>GetBobsledPosition() != -1: the sled exists for this member (sliding/boarding/crashing).</summary>
     public bool IsBobsledTeamWithSled => BobsledSlot >= 0 &&
-        (BobsledState == (int)BobsledPhase.Sliding || BobsledState == (int)BobsledPhase.Boarding ||
-         BobsledState == (int)BobsledPhase.Crashing);
+    (BobsledState == (int)BobsledPhase.Sliding || BobsledState == (int)BobsledPhase.Boarding ||
+         BobsledState == (int)BobsledPhase.Crashing || BobsledState == (int)BobsledPhase.Burned);
+    /// <summary>Live PHASE_ZOMBIE_BURNED sled-team member (body still present until 300 ticks).</summary>
+    public bool IsBobsledBurned => Definition.HasComponent("bobsled") &&
+        BobsledState == (int)BobsledPhase.Burned && !RemoveRequested;
+    public void BeginBobsledBurned(int ticks = 300)
+    {
+        BobsledState = (int)BobsledPhase.Burned;
+        BobsledPhaseCounter = ticks;
+        ComponentOwnsWalk = true;
+        WalkDeltaX = 0f;
+    }
     /// <summary>True while the member rides the intact sled (fill phase).</summary>
     public bool BobsledOnSled => BobsledSlot >= 0 &&
         (BobsledState == (int)BobsledPhase.Sliding || BobsledState == (int)BobsledPhase.Boarding);

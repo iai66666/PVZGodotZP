@@ -180,8 +180,11 @@ public class PlantMechanismsR24Tests
         Assert.Equal("anim_idle", Plant(catalog, "P_17").Blink!.AttachTrack); // Lilypad.json has no anim_face
         Assert.Equal(3, Assert.Single(Plant(catalog, "P_05").Blink!.Clips).Frames); // PotatoMine anim_blink 32..34
         Assert.Equal(4, Assert.Single(Plant(catalog, "P_23").Blink!.Clips).Frames); // Torchwood anim_blink 0..3
-        foreach (var noBlink in new[] { "P_03", "P_07", "P_12", "P_13", "P_16", "P_19" })
+        foreach (var noBlink in new[] { "P_03", "P_07", "P_12", "P_13", "P_16" })
             Assert.Empty(Plant(catalog, noBlink).Blink!.Clips); // no anim_blink layer / deferred multi-head Three-peater
+        var threeBlink = Plant(catalog, "P_19").Blink!;
+        Assert.Equal(3, threeBlink.ClipRoll);
+        Assert.Equal(new[] { "anim_blink1", "anim_blink2", "anim_blink3" }, threeBlink.Clips.Select(c => c.Animation));
         Assert.Equal(400, peaBlink.InitialDelayMinTicks);
         Assert.Equal(400, peaBlink.InitialDelayJitterTicks);
         Assert.Equal(0, peaBlink.InitialOverrideJitterTicks);

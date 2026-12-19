@@ -15,6 +15,8 @@ public enum ZombieLootReason
     AshDeath = 4,
     /// <summary>r87 Plant::UpdateGraveBuster completion: unconditional DropLootPiece at its data point.</summary>
     GraveConsume = 5,
+    /// <summary>Bobsled team PHASE_ZOMBIE_BURNED branch: each member calls DropLoot at burn start.</summary>
+    BobsledBurn = 6,
 }
 
 /// <summary>
@@ -70,6 +72,8 @@ public interface IActorHost
 
     /// <summary>Generic relation lookup by handle (dancer followers / summoned backup validation); null when absent or dead/removed.</summary>
     ActorInstance? FindActor(long handle) => null;
+    /// <summary>r118 A-09: look up a Bobsled team member even while PHASE_ZOMBIE_BURNED</summary>
+    ActorInstance? FindTeamActor(long handle) => FindActor(handle);
 
     /// <summary>
     /// r94: original Zombie::DrawDancerReanim tests mApp-&gt;mGameScene != SCENE_ZOMBIES_WON.
@@ -133,7 +137,7 @@ public interface IActorHost
             var other = list[i];
             if (other is null || !other.IsZombie || !other.IsAlive || other.Row != row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(other.Phase, other.MindControlled, rangeFlags))
+            if (!CombatEligibility.EffectedByDamage(other, rangeFlags))
                 continue;
             if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.X, ZombieBodySpan.From(other)))
                 continue;
@@ -431,6 +435,13 @@ public class NullActorHost : IActorHost
     {
         for (var i = 0; i < Zombies.Count; i++)
             if (Zombies[i] is { IsZombie: true, IsAlive: true } zombie && zombie.Handle == handle)
+                return zombie;
+        return null;
+    }
+    public ActorInstance? FindTeamActor(long handle)
+    {
+        for (var i = 0; i < Zombies.Count; i++)
+            if (Zombies[i] is { IsZombie: true } zombie && !zombie.RemoveRequested && zombie.Handle == handle)
                 return zombie;
         return null;
     }

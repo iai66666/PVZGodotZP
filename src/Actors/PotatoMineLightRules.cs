@@ -67,7 +67,7 @@ public static class PotatoMineLightRules
             if (zombie is null || !zombie.IsZombie || !zombie.IsAlive)
                 continue;
             if (zombie.Row != plant.Row ||
-                !CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, PrimaryRangeFlags))
+                !CombatEligibility.EffectedByDamage(zombie, PrimaryRangeFlags))
                 continue;
             var (zombieLeft, zombieRight) = ZombieAttackRules.GetWorldBodySpan(zombie);
             var overlap = MathF.Min(right, zombieRight) - MathF.Max(left, zombieLeft);

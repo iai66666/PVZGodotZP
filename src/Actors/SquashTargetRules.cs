@@ -59,8 +59,8 @@ public static class SquashTargetRules
 
     /// <summary>
     /// Plant::FindSquashTarget (Plant.cpp:1425-1482), including target-handle persistence.
-    /// The two later-level special-phase exclusions that have no component in the port yet
-    /// (snorkel into pool, dolphin ride/jump, bobsled team) are intentionally not guessed.
+    /// Excludes TangleKelp-held zombies and every still-sledding Bobsled team member
+    /// (Plant.cpp 1438/1451); Snorkel/Dolphin pool states use their live phases.
     /// Vaulting is already excluded by DamageRangeFlags=13 (no OffGround bit).
     /// </summary>
     public static ActorInstance? FindTarget(
@@ -80,6 +80,11 @@ public static class SquashTargetRules
                 continue;
             if (zombie.Row != plant.Row || zombie.HeadDropped)
                 continue;
+            // Plant.cpp 1438/1451: !IsTangleKelpTarget() and !IsBobsledTeamWithSled().
+            // These apply before the cached TargetHandle priority, so a target grabbed after
+            // lock is no longer kept.
+            if (TangleKelpTargetRules.IsTangleKelpTarget(zombie) || zombie.IsBobsledTeamWithSled)
+                continue;
             // r116 3-3 Plant.cpp:1447 explicit SNORKEL_INTO_POOL exclusion (off-ground dive is
             // not a squash target). Once submerged (WALKING_IN_POOL) the source uses
             // EffectedByDamage(13) whose SUBMERGED bit DOES include the Snorkel; the damage
@@ -89,7 +94,7 @@ public static class SquashTargetRules
             if (zombie.Phase is ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
                 or ActorPhase.DolphinRiding or ActorPhase.DolphinInJump)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags))
+            if (!CombatEligibility.EffectedByDamage(zombie, rangeFlags))
                 continue;
             var zombieLeft = ZombieRectLeft(zombie);
             var zombieRight = ZombieRectRight(zombie);
@@ -134,7 +139,7 @@ public static class SquashTargetRules
     {
         if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != spec.Row || spec.Damage <= 0)
             return false;
-        if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, spec.RangeFlags))
+        if (!CombatEligibility.EffectedByDamage(zombie, spec.RangeFlags))
             return false;
         var overlap = HorizontalOverlap((int)spec.AttackLeft, (int)spec.AttackRight, zombie);
         var threshold = zombie.Definition.Melee?.SquashOverlapThreshold ?? 0f;

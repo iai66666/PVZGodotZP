@@ -33,6 +33,8 @@ public sealed partial class ActorInstance
     /// <summary>previous update mAnimTime (mLastFrameTime, -1 right after a clip starts).</summary>
     public float SnorkelAnimLastTime { get; set; } = -1f;
     public float SnorkelAnimRateFps { get; set; }
+    /// <summary>Original mOriginalAnimRate before ApplyAnimRate's chilled ×0.5.</summary>
+    public float SnorkelBaseAnimRateFps { get; set; }
     public int SnorkelAnimFrameCount { get; set; }
     public bool SnorkelAnimLoop { get; set; }
     /// <summary>mLoopCount &gt; 0 for the current clip (one-shot finished / loop wrapped).</summary>
@@ -44,4 +46,6 @@ public sealed partial class ActorInstance
     /// <summary>source mIsEating: Phase.Attacking for ordinary zombies, or the pool eat phases.</summary>
     public bool IsEating => Phase == ActorPhase.Attacking ||
         (SnorkelPhase is SnorkelPhase.UpToEat or SnorkelPhase.EatingInPool);
+    /// <summary>Zombie.cpp 8163: submerged = ZOMBIE_SNORKEL &amp;&amp; mInPool &amp;&amp; !mIsEating.</summary>
+    public bool IsSubmergedForDamage => Definition.HasComponent("snorkel") && InPool && !IsEating;
 }

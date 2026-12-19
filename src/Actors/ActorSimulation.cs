@@ -55,7 +55,11 @@ public static partial class ActorSimulation
 
         // Original order: Board::AddZombieInRow rolls !Rand(5) before ZombieInitialize;
         // PickRandomSpeed (walker OnSpawn) happens inside ZombieInitialize afterwards.
-        if (definition.Appearance is { VariantChance: > 0f } && actor.IsZombie)
+        // Board::AddZombieInRow rolls !Rand(5) only for the lead being added. Bobsled's three
+        // followers are created inside ZombieInitialize(theParentZombie), which passes
+        // theVariant=false (Zombie.cpp 524-568); they must not consume another Rand(5).
+        var isBobsledFollower = definition.HasComponent("bobsled") && relatedLeaderHandle != 0;
+        if (!isBobsledFollower && definition.Appearance is { VariantChance: > 0f } && actor.IsZombie)
         {
             actor.Variant = host.Rng.NextBelow(5) == 0;
         }
@@ -187,6 +191,13 @@ public static partial class ActorSimulation
         // Zombie::Update tail: the 25-tick hit flash / shield flash and the 12-tick shield
         // recoil are all 100 Hz countdowns independent of render FPS.
         actor.TickHitFlashCountdowns();
+        // Zombie::Update -> UpdateBurn for a burned sled team: mPhaseCounter 300..0, then
+        // DieWithLoot -> DieNoLoot -> BobsledDie kills the whole team without loot.
+        if (actor.IsBobsledBurned)
+        {
+            StepBobsledBurn(actor, host);
+            return;
+        }
         // Dying actors still have an original 100 Hz corpse timeline (mZombieFade).
         if (!actor.IsAlive)
         {
@@ -197,6 +208,21 @@ public static partial class ActorSimulation
             return;
 
         actor.AgeTicks++;
+        // Plant::Update -> UpdateAbilities 2519-2527/2542: a squished plant decrements its
+        // disappear countdown, dies below zero, otherwise skips all plant abilities.
+        // Plant::Animate 3420-3445 still runs the two cherry/jalapeno shake draws and stops.
+        if (actor.IsPlant && actor.Squished)
+        {
+            PlantAnimateRng.TickAnimate(actor, host.Rng);
+            actor.SquishDisappearCountdown--;
+            if (actor.SquishDisappearCountdown < 0)
+            {
+                actor.RequestRemove();
+                host.ReportActorEvent(new ActorEvent(
+                    ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
+            }
+            return;
+        }
         // Zombie::UpdatePlaying 0x52b340 top: ambient groan timer runs every 100 Hz tick
         // before any phase work (walking, eating, vaulting), using the shared board RNG.
         if (actor.IsZombie)
@@ -243,6 +269,15 @@ public static partial class ActorSimulation
             StepFalling(actor);
         for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
             components[componentIndex].Tick(actor, context);
+
+        // r118 A-10: UpdateZombieBobsled clears the sled on the crash-terminal tick, then
+        // UpdateZombiePosition/UpdateZombieWalking runs in that SAME source tick. Walker was
+        // earlier in the component order and saw ComponentOwnsWalk=true, so run its one pass now.
+        if (actor.BobsledReleaseWalkPending)
+        {
+            actor.BobsledReleaseWalkPending = false;
+            actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
+        }
 
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
         // ZombieHeight::HEIGHT_DRAGGED_UNDER branch of UpdateZombiePool (altitude-- every
@@ -358,6 +393,8 @@ public static partial class ActorSimulation
             host.PlayCue(fallingCue);
         if (!actor.AdvanceDeathTimeline())
             return;
+        // Death timeline finished (DieWithLoot): BobsledDie removes any surviving team.
+        KillBobsledTeamNoLoot(actor, host);
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Removed, actor.Handle, actor.ActorId, 0, 0, actor.Row, 0, actor.X, actor.Y));
     }
@@ -401,6 +438,9 @@ public static partial class ActorSimulation
             !flags.HasFlag(DamageFlags.DoesntCauseFlash))
             host.PlayCue("shield_hit");
         var died = actor.ApplyDamage(amount, kind, flags);
+        // DieNoLoot (DAMAGE_DOESNT_LEAVE_BODY/normal immediate path) calls BobsledDie.
+        if (died && actor.ImmediateBodyRemoval)
+            KillBobsledTeamNoLoot(actor, host);
         if (newspaperRip && actor.ShieldHealth <= 0)
         {
             // DropShield NEWSPAPER calls StopEating BEFORE setting phase MADDENING and playing
@@ -530,6 +570,40 @@ public static partial class ActorSimulation
         return died;
     }
 
+    /// <summary>Plant::Squish 2321-2359 (Zamboni/Zombie::CheckSquish DRIVE_OVER):
+    /// - awake CherryBomb/Jalapeno/DoomShroom/IceShroom call DoSpecial now;
+    /// - awake PotatoMine not STATE_NOTREADY calls DoSpecial now;
+    /// - Squash not STATE_NOTREADY is never squished (source returns);
+    /// - otherwise mSquished=true, mDisappearCountdown=500, FOLEY_SQUISH, clear eaten feedback.
+    /// The squish host bridge calls this per plant instead of dealing 1e6 damage. Returns true
+    /// when the plant either ran DoSpecial or entered the 500-tick squished state.</summary>
+    public static bool SquishPlant(ActorInstance plant, ActorContext context)
+    {
+        if (plant is null || !plant.IsPlant || !plant.IsAlive || plant.IsPreview || plant.Squished)
+            return false;
+        if (!plant.Sleeping)
+        {
+            if (plant.GetComponent<FuseExplosionComponent>() is { } fuse)
+                return fuse.TriggerSpecial(plant, context);
+            if (plant.GetComponent<DoomBlastComponent>() is { } doom)
+                return doom.TriggerSpecial(plant, context);
+            if (plant.GetComponent<IceBlastComponent>() is { } ice)
+                return ice.TriggerSpecial(plant, context);
+            if (plant.GetComponent<ProximityMineComponent>() is { } mine &&
+                plant.State != ProximityMineComponent.StateBuried)
+                return mine.TriggerSpecial(plant, context);
+        }
+        if (plant.GetComponent<SquashComponent>() is not null &&
+            plant.State != SquashComponent.StateNotReady)
+            return false;
+        plant.Squished = true;
+        plant.SquishDisappearCountdown = 500;
+        plant.RecentlyEatenCountdown = 0;
+        plant.EatenFlashCountdown = 0;
+        context.Cue("squish");
+        return true;
+    }
+
     /// <summary>
     /// Zombie::ApplyBurn bridge (local 1.0.0.1051 FUN_00532b70; Board::KillAllZombiesInRadius
     /// burn=true at 0x41d8a0). Uses BurnDefinition (optional per-actor "burn" data, defaults
@@ -550,6 +624,11 @@ public static partial class ActorSimulation
         if (!actor.IsAlive || !actor.IsZombie)
             return false;
         var profile = actor.Definition.Burn ?? BurnDefinition.Default;
+        // Zombie::ApplyBurn 8712-8724/8812-8815: a team that still owns its sled does not
+        // spawn a charred corpse. Each member enters PHASE_ZOMBIE_BURNED (300 ticks), calls
+        // DropLoot at that transition, and BobsledDie kills all members when the counter ends.
+        if (actor.IsBobsledTeamWithSled)
+            return ApplyBobsledTeamBurn(actor, host, kind, profile);
         if (actor.BodyHealth >= profile.Threshold || actor.Definition.LegacyIndex == 0x19)
             return ApplyDamage(actor, profile.Damage, kind, host, profile.Flags);
         if (actor.AshDeathStarted)
@@ -572,6 +651,81 @@ public static partial class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
+    }
+
+    /// <summary>BobsledBurn 7362-7382 / ApplyBurn 8712-8724: leader first then followers 0..2, each once, each transitions to burned and raises its single DropLoot request.</summary>
+    private static bool ApplyBobsledTeamBurn(ActorInstance actor, IActorHost host, DamageKind kind,
+        BurnDefinition profile)
+    {
+        var team = BobsledTeamMembers(actor, host);
+        var any = false;
+        foreach (var member in team)
+        {
+            if (!member.IsAlive || member.IsBobsledBurned)
+                continue;
+            if (member.BodyHealth >= profile.Threshold || member.Definition.LegacyIndex == 0x19)
+            {
+                any |= ApplyDamage(member, profile.Damage, kind, host, profile.Flags);
+                continue;
+            }
+            member.BeginBobsledBurned(300);
+            RequestZombieLoot(member, host, ZombieLootReason.BobsledBurn);
+            any = true;
+        }
+        return any;
+    }
+
+    /// <summary>UpdateBurn 4302-4308: decrement then DieWithLoot at zero.</summary>
+    private static void StepBobsledBurn(ActorInstance actor, IActorHost host)
+    {
+        if (actor.BobsledPhaseCounter > 0)
+            actor.BobsledPhaseCounter--;
+        if (actor.BobsledPhaseCounter <= 0)
+            DieWithLoot(actor, host);
+    }
+
+    /// <summary>Bobsled team in source order: leader then follower slots 0..2. Called before
+    /// clearing relations; FindActor supplies the live actors.</summary>
+    private static List<ActorInstance> BobsledTeamMembers(ActorInstance actor, IActorHost host)
+    {
+        var team = new List<ActorInstance>(4);
+        if (!actor.IsZombie || !actor.Definition.HasComponent("bobsled"))
+            return team;
+        var leader = actor.BobsledLeaderHandle != 0 ? host.FindTeamActor(actor.BobsledLeaderHandle) : actor;
+        if (leader is null)
+            leader = actor;
+        var seen = new HashSet<long>();
+        void Add(ActorInstance? member)
+        {
+            if (member is null || !member.Definition.HasComponent("bobsled")) return;
+            if (seen.Add(member.Handle)) team.Add(member);
+        }
+        Add(leader);
+        Add(host.FindTeamActor(leader.BobsledFollower0));
+        Add(host.FindTeamActor(leader.BobsledFollower1));
+        Add(host.FindTeamActor(leader.BobsledFollower2));
+        return team;
+    }
+
+    /// <summary>DieNoLoot 7426-7440 -> BobsledDie 7333-7360. actor already called DieWithLoot;
+    /// kill every other still-alive team member with no loot/RNG and report each Died. The
+    /// leader's follower IDs remain intact until the actor is removed, mirroring the source
+    /// recursion guard (mDead set before BobsledDie).</summary>
+    private static void KillBobsledTeamNoLoot(ActorInstance actor, IActorHost host)
+    {
+        if (!actor.IsZombie || !actor.Definition.HasComponent("bobsled") || !actor.IsBobsledTeamWithSled)
+            return;
+        var team = BobsledTeamMembers(actor, host);
+        foreach (var member in team)
+        {
+            if (ReferenceEquals(member, actor) || member.RemoveRequested)
+                continue;
+            if (!member.DieWithLoot())
+                continue;
+            host.ReportActorEvent(new ActorEvent(
+                ActorEventType.Died, member.Handle, member.ActorId, 0, member.Definition.LegacyIndex,
+                member.Row, 0, member.X, member.Y));
+        }
     }
 
     /// <summary>
@@ -666,7 +820,10 @@ public static partial class ActorSimulation
         actor.IdleChosen = true;
     }
 
-    public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) => actor.ApplyChill(ticks, speedFactor);
+    /// <summary>Zombie::ApplyChill 7526-7544: CanBeChilled() gate first, then max(ticks) and
+    /// speed factor. Returns true only on the 0→positive FOLEY_FROZEN transition.</summary>
+    public static bool ApplyChill(ActorInstance actor, int ticks, float speedFactor) =>
+        IceTrapRules.CanBeChilled(actor) && actor.ApplyChill(ticks, speedFactor);
 
     /// <summary>GOTY Zombie::CheckForBoardEdge 4546: IsWalkingBackwards() &amp;&amp; mPosX &gt; 850 → DieNoLoot.</summary>
     public const float MindControlledBoardExitX = 850f;
@@ -732,6 +889,9 @@ public static partial class ActorSimulation
         ArgumentNullException.ThrowIfNull(host);
         if (actor is null || !actor.DieWithLoot())
             return false;
+        // DieNoLoot 7437-7440 -> BobsledDie 7333-7360: a sled-team member removed by
+        // DieWithLoot kills the leader and all three followers too, without individual loot.
+        KillBobsledTeamNoLoot(actor, host);
         // r66 Zombie::DieWithLoot = DieNoLoot(); DropLoot(); Chomper, hammer and board-edge
         // mind-control exits all land here and now get the one real drop roll.
         RequestZombieLoot(actor, host, ZombieLootReason.DieWithLoot);

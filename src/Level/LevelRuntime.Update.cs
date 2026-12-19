@@ -478,7 +478,7 @@ public sealed partial class LevelRuntime
                     continue;
                 // r60 Zombie::EffectedByDamage(mDamageRangeFlags): Ground flags cannot reach a
                 // mid-vault zombie; mind-controlled zombies only for OnlyMindControlled sources.
-                if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, projectile.RangeFlags))
+                if (!snapshot.EffectedByDamage(projectile.RangeFlags))
                     continue;
                 // GetProjectileRect() vs GetZombieRect(): the subclass owns the collision rect
                 // (pea family extends 15 px left; Puff is a plain 40x40 rect, no left extend).

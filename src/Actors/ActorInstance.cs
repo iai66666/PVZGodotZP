@@ -139,6 +139,10 @@ public sealed partial class ActorInstance
     /// <summary>Original Plant::mIsAsleep. Set only by PlantSleepRules.SetSleeping: day PlantInitialize
     /// sleeps a nocturnal plant; night never; an explicit wake clears it. Damage/eating/shovel do not.</summary>
     public bool Sleeping { get; set; }
+    /// <summary>Plant::mSquished (Zamboni DRIVE_OVER Squish); plants remain on the board for
+    /// mDisappearCountdown 500 ticks and skip UpdateAbilities while this is true.</summary>
+    public bool Squished { get; set; }
+    public int SquishDisappearCountdown { get; set; }
     public bool Variant { get; set; }
     public bool Vaulted { get; set; }
     /// <summary>
@@ -399,7 +403,13 @@ public sealed partial class ActorInstance
     public float SleepReanimY { get; set; }
 
     public IReadOnlyList<IActorComponent> Components => _components;
-    public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead);
+    public bool IsAlive => !RemoveRequested && Health > 0 && Phase is not (ActorPhase.Dying or ActorPhase.Dead) && !IsBobsledBurned;
+    /// <summary>Zombie.cpp 8466-8473 IsFireResistant: CATAPULT/ZAMBONI/Door/Ladder.
+    /// Component/shield class only; no actor id or level id. Ladder and door keep the
+    /// resistance while that shield layer is actually present.</summary>
+    public bool IsFireResistant => IsZombie &&
+        (Definition.HasComponent("zamboni") || Definition.HasComponent("catapult") ||
+         ActiveShieldType is 1 or 3);
     /// <summary>r92: original Zombie::HasShadow (PvZ-Portable Zombie.cpp:9304-9340) gates the
     /// ground shadow. Ordinary dying/burned/dead zombies have none; PHASE_POLEVAULTER_IN_VAULT
     /// (Phase=Vaulting) and PHASE_RISING_FROM_GRAVE / PHASE_DANCER_RISING (GraveRising) hide it,
@@ -454,6 +464,8 @@ public sealed partial class ActorInstance
         SquashRemovedOnWaterLanding = false;
         SquashHitCount = 0;
         Sleeping = false;
+        Squished = false;
+        SquishDisappearCountdown = 0;
         Variant = false;
         Vaulted = false;
         Falling = false;
@@ -470,6 +482,8 @@ public sealed partial class ActorInstance
         TargetHandle = 0;
         ChilledTicks = 0;
         MindControlled = false;
+        InPool = false;
+        PoolHeight = PoolHeight.Normal;
         IceTrapTicks = 0;
         FreezeImmune = false;
         MindControlAnimTicksPerFrame = 18;
@@ -901,7 +915,7 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool DieWithLoot()
     {
-        if (!IsAlive || !IsZombie)
+        if ((!IsAlive && !IsBobsledBurned) || !IsZombie)
             return false;
         Health = 0;
         ArmDropPending = false;

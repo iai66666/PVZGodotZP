@@ -178,6 +178,16 @@ public sealed class ProximityMineComponent : IActorComponent
         }
     }
 
+    /// <summary>Plant::Squish -> DoSpecial for an armed/rising Potato Mine: explode now
+    /// regardless of whether a zombie is currently in range.</summary>
+    public bool TriggerSpecial(ActorInstance actor, ActorContext context)
+    {
+        if (_exploded)
+            return false;
+        Explode(actor, context);
+        return true;
+    }
+
     private void Explode(ActorInstance actor, ActorContext context)
     {
         _exploded = true;

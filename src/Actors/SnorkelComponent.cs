@@ -109,6 +109,7 @@ public sealed class SnorkelComponent : IActorComponent
         actor.SnorkelAnimTime = 0f;
         actor.SnorkelAnimLastTime = -1f;
         actor.SnorkelAnimRateFps = 0f;
+        actor.SnorkelBaseAnimRateFps = 0f;
         actor.SnorkelAnimFrameCount = 0;
         actor.SnorkelAnimLoop = false;
         actor.SnorkelAnimFinished = false;
@@ -124,6 +125,12 @@ public sealed class SnorkelComponent : IActorComponent
         // Zombie::UpdatePlaying skips UpdateActions while immobilized (Ice-shroom).
         if (actor.IceTrapTicks > 0)
             return;
+        // Zombie::UpdateAnimSpeed/ApplyAnimRate 6640-6646: IsMovingAtChilledSpeed() halves
+        // the active clip rate (including negative DOWN_FROM_EAT and eating 20fps). The
+        // counter was already decremented in ActorSimulation.Step, like UpdatePlaying 4626.
+        actor.SnorkelAnimRateFps = actor.ChilledTicks > 0
+            ? actor.SnorkelBaseAnimRateFps * _chillAnimationRateFactor
+            : actor.SnorkelBaseAnimRateFps;
         switch (actor.SnorkelPhase)
         {
             case SnorkelPhase.Walking: TickWalking(actor, context); break;
@@ -224,7 +231,7 @@ public sealed class SnorkelComponent : IActorComponent
         // 1996-2000: mIsEating (plant in reach) → PHASE_SNORKEL_UP_TO_EAT, anim_uptoeat @24fps.
         // r116 3-4: CheckIfPreyCaught is skipped while IsTangleKelpTarget() (Zombie.cpp:6860),
         // so a grabbed swimming Snorkel never starts rising to eat.
-        if (!actor.IsTangleKelpTarget && context.Host.TryGetPlantTarget(actor, out _))
+        if (!actor.IsTangleKelpTarget && !actor.MindControlled && context.Host.TryGetPlantTarget(actor, out _))
         {
             actor.SnorkelPhase = SnorkelPhase.UpToEat;
             actor.Phase = ActorPhase.Attacking;
@@ -269,7 +276,7 @@ public sealed class SnorkelComponent : IActorComponent
     {
         // 2002-2015: !mIsEating → DOWN_FROM_EAT (-24fps reversed anim_uptoeat); loopCount>0 →
         // EATING_IN_POOL anim_eat REANIM_LOOP. CheckIfPreyCaught keeps eating during the rise.
-        if (!context.Host.TryGetPlantTarget(actor, out var food))
+        if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
         {
             BeginDownFromEat(actor);
             Advance(actor);
@@ -286,7 +293,7 @@ public sealed class SnorkelComponent : IActorComponent
 
     private void TickEatingInPool(ActorInstance actor, ActorContext context)
     {
-        if (!context.Host.TryGetPlantTarget(actor, out var food))
+        if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
         {
             BeginDownFromEat(actor);
             Advance(actor);
@@ -358,7 +365,9 @@ public sealed class SnorkelComponent : IActorComponent
     }
 
     /// <summary>AnimateChewSound at the eat clip timed events .14/.68 (half-open [last,current)).
-    /// Snorkel anim_eat loop; chomp cue only (no target-specific chew feedback here).</summary>
+    /// Snorkel anim_eat uses the shared Walker AnimateChewSound+AnimateChewEffect path: awake
+    /// Hypno charm/FLOOP, target ChewFeedback cue (soft chomp) and ChewEffect/particle. UpToEat
+    /// never calls this (source AnimateChewSound 4832 early return).</summary>
     private void EmitEatChew(ActorInstance actor, ActorContext context)
     {
         if (actor.IsTangleKelpTarget)
@@ -377,7 +386,7 @@ public sealed class SnorkelComponent : IActorComponent
             fired = 0.14f >= last || 0.14f < current || 0.68f >= last || 0.68f < current;
         }
         if (fired)
-            context.Cue("chomp");
+            WalkerComponent.EmitChewFeedback(actor, context);
     }
 
     /// <summary>Reanimation::Update (0x471bc0): mLastFrameTime=mAnimTime; mAnimTime += rate*.01/frameCount.
@@ -412,10 +421,11 @@ public sealed class SnorkelComponent : IActorComponent
         }
     }
 
-    private static void BeginClip(ActorInstance actor, string animation, int frames, float rateFps, bool loop)
+    private void BeginClip(ActorInstance actor, string animation, int frames, float rateFps, bool loop)
     {
         _ = animation;
-        actor.SnorkelAnimRateFps = rateFps;
+        actor.SnorkelBaseAnimRateFps = rateFps;
+        actor.SnorkelAnimRateFps = actor.ChilledTicks > 0 ? rateFps * _chillAnimationRateFactor : rateFps;
         actor.SnorkelAnimFrameCount = frames;
         actor.SnorkelAnimLoop = loop;
         actor.SnorkelAnimTime = rateFps < 0f ? 0.9999999f : 0f;

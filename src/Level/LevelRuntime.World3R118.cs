@@ -145,43 +145,65 @@ public sealed partial class LevelRuntime
     private void ApplyFireballImpact(IActorCombatBridge combat, FirePeaProjectile projectile, ActorSnapshot? hit)
     {
         var definition = projectile.Definition;
-        if (definition.ImpactCue.Length > 0)
-            Audio.PlayCue(definition.ImpactCue);
-        if (hit is { } direct && definition.ClearColdOnHit)
-            combat.RemoveColdEffectsFromActor(direct.Handle);
-
-        var targets = new List<ActorSnapshot>();
-        var others = 0;
-        var snapshots = combat.SnapshotActors();
-        for (var i = 0; i < snapshots.Count; i++)
+        // Projectile.cpp 392-401/403-426/428-460/825-842: a fire-resistant direct target
+        // makes IsSplashDamage(FIREBALL) false. DoImpact then takes the NON-splash branch:
+        // no ignite cue, no RemoveColdEffects, no DoSplashDamage (so nearby zombies are not
+        // splashed either), direct TakeDamage(40) with GetDamageFlags=0.
+        var directResistant = hit is { FireResistant: true };
+        if (!directResistant)
         {
-            var zombie = snapshots[i];
-            if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != projectile.Row)
-                continue;
-            if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, projectile.RangeFlags))
-                continue;
-            // GetProjectileRect() for FIREBALL = (X, Y, 30, 40); IsZombieHitBySplash widens to 100.
-            var left = projectile.X;
-            var right = projectile.X + (definition.SplashRadiusX > 0f ? definition.SplashRadiusX : 100f);
-            var zombieLeft = zombie.X + zombie.Body.Left;
-            var zombieRight = zombieLeft + zombie.Body.Width;
-            if (MathF.Min(right, zombieRight) - MathF.Max(left, zombieLeft) < 0f)
-                continue;
-            targets.Add(zombie);
-            if (hit is { } h && zombie.Handle == h.Handle)
-                continue;
-            if (hit is not null)
-                others++;
+            if (definition.ImpactCue.Length > 0)
+                Audio.PlayCue(definition.ImpactCue);
+            if (hit is { } direct && definition.ClearColdOnHit)
+                combat.RemoveColdEffectsFromActor(direct.Handle);
+
+            var targets = new List<ActorSnapshot>();
+            var others = 0;
+            var snapshots = combat.SnapshotActors();
+            for (var i = 0; i < snapshots.Count; i++)
+            {
+                var zombie = snapshots[i];
+                if (!zombie.IsZombie || !zombie.IsAlive || zombie.Row != projectile.Row)
+                    continue;
+                // IsZombieHitBySplash 438-441: fire-resistant candidates never enter the
+                // splash list; the direct target was already classified above.
+                if (zombie.FireResistant)
+                    continue;
+                if (!zombie.EffectedByDamage(projectile.RangeFlags))
+                    continue;
+                // GetProjectileRect() for FIREBALL = (X, Y, 30, 40); IsZombieHitBySplash widens to 100.
+                var left = projectile.X;
+                var right = projectile.X + (definition.SplashRadiusX > 0f ? definition.SplashRadiusX : 100f);
+                var zombieLeft = zombie.X + zombie.Body.Left;
+                var zombieRight = zombieLeft + zombie.Body.Width;
+                if (MathF.Min(right, zombieRight) - MathF.Max(left, zombieLeft) < 0f)
+                    continue;
+                targets.Add(zombie);
+                if (hit is { } h && zombie.Handle == h.Handle)
+                    continue;
+                if (hit is not null)
+                    others++;
+            }
+
+            var directDamage = projectile.Damage;
+            var splashDamage = FirePeaProjectile.ComputeSplashDamage(directDamage, definition.SplashDamage,
+                definition.MaxSplashDamage, others);
+            for (var i = 0; i < targets.Count; i++)
+            {
+                var target = targets[i];
+                var damage = hit is { } main && target.Handle == main.Handle ? directDamage : splashDamage;
+                combat.ApplyDamageToActor(target.Handle, damage, DamageKind.Normal, FirePeaProjectile.DamageFlagsFor(target.FireResistant));
+            }
         }
-
-        var directDamage = projectile.Damage;
-        var splashDamage = FirePeaProjectile.ComputeSplashDamage(directDamage, definition.SplashDamage,
-            definition.MaxSplashDamage, others);
-        for (var i = 0; i < targets.Count; i++)
+        else if (hit is { } directTarget)
         {
-            var target = targets[i];
-            var damage = hit is { } main && target.Handle == main.Handle ? directDamage : splashDamage;
-            combat.ApplyDamageToActor(target.Handle, damage, DamageKind.Normal, FirePeaProjectile.FireballDamageFlags);
+            // PlayImpactSound 794-823: ignite is skipped; the ordinary helmet/splat cue runs.
+            var impactCues = new List<string>(2);
+            ArmorFoley.AppendProjectileImpactCues(impactCues, directTarget.HelmetType);
+            foreach (var impactCue in impactCues)
+                Audio.PlayCue(impactCue);
+            combat.ApplyDamageToActor(directTarget.Handle, projectile.Damage, DamageKind.Normal,
+                FirePeaProjectile.DamageFlagsFor(true));
         }
 
         if (definition.ImpactReanim.Length > 0)

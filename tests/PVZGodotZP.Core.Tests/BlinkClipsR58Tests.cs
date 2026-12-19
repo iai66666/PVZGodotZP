@@ -39,11 +39,11 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_19", "P_20", "P_21", "P_22", "P_23", "P_24", "P_25"
         }, visible);
-        // Original reanims without an anim_blink layer have no overlay (and P_19 Three-peater is
-        // the dataOnly three-head branch whose head sub-reanims are not modelled yet).
-        foreach (var id in new[] { "P_03", "P_07", "P_12", "P_13", "P_16", "P_19" })
+        // Original reanims without an anim_blink layer have no overlay. P_19 is now in the list:
+        // r118 A-15 wires its three per-head anim_blink1/2/3 clips and Rand(3).
+        foreach (var id in new[] { "P_03", "P_07", "P_12", "P_13", "P_16" })
         {
             var noClips = catalog.Get(id).Blink!;
             Assert.Empty(noClips.Clips);
@@ -94,6 +94,11 @@ public class BlinkClipsR58Tests
         }
 
         var nut = catalog.Get("P_04").Blink!;
+        var three = catalog.Get("P_19").Blink!;
+        Assert.Equal(3, three.ClipRoll);
+        Assert.Equal(new[] { "anim_blink1", "anim_blink2", "anim_blink3" }, three.Clips.Select(c => c.Animation));
+        Assert.Equal(new[] { 3, 3, 3 }, three.Clips.Select(c => c.Frames));
+        Assert.Equal(new[] { 1, 1, 1 }, three.Clips.Select(c => c.Weight));
         Assert.Equal(10, nut.ClipRoll); // original nut-family Rand(10) bucket draw
         Assert.Equal("body", nut.AttachTo);
         Assert.Equal(new[] { 1, 6, 3 }, nut.Clips.Select(c => c.Weight));

@@ -40,7 +40,13 @@ public class World3KelpR116Tests
     private static ActorInstance SpawnZombieOn(IActorHost host, string id, float x, int row, long handle)
     {
         var catalog = Catalog;
-        return ActorSimulation.Spawn(catalog, catalog.Get(id), handle, x, host.GetRowY(row), row, 0, true, host);
+        var zombie = ActorSimulation.Spawn(catalog, catalog.Get(id), handle, x, host.GetRowY(row), row, 0, true, host);
+        // r118 A-02: ordinary pool-capable zombies keep mInPool; tests that need the
+        // post-CheckForPool state at spawn set the stored flag exactly as a live walker does.
+        if (zombie.Definition.CanGoInPool && host.IsWaterRow(row) &&
+            TangleKelpTargetRules.IsPoolSquareForCheck(zombie, host))
+            zombie.InPool = true;
+        return zombie;
     }
 
     private static ActorInstance? Find(ActorInstance plant, NullActorHost host) =>
@@ -242,6 +248,7 @@ public class World3KelpR116Tests
         Assert.False(CombatEligibility.EffectedByDamage(vaulting.Phase, false, KelpFlags));
         Assert.Null(Find(plant, host));
         vaulting.Phase = ActorPhase.Walking; // PRE/POST vault walking can be grabbed (same row, in pool)
+        vaulting.InPool = true; // synthetic pool placement: source mInPool gates TANGLEKELP 4876
         Assert.Same(vaulting, Find(plant, host));
         // Mind-controlled zombies are excluded by EffectedByDamage's ONLY_MINDCONTROLLED branch.
         Assert.True(ActorSimulation.StartMindControlled(vaulting, host));
@@ -287,6 +294,7 @@ public class World3KelpR116Tests
         z.X = 680f;
         Assert.Null(Find(plant, host));
         z.X = 679f; // CheckForPool mX < 680
+        z.InPool = true; // r118 A-02: CheckForPool has set stored mInPool at this square
         Assert.Same(z, Find(plant, host));
         // Same overlap geometry on a land row: no water row => never in pool (not a TangleKelp target).
         var landHost = new NullActorHost(7u) { Terrain = TerrainKind.Pool };

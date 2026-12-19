@@ -109,7 +109,20 @@ public sealed class WalkerComponent : IActorComponent
         actor.Phase = ActorPhase.Walking;
     }
 
+    /// <summary>Source UpdatePlaying/UpdateActions/UpdateZombiePosition/CheckForPool order:
+    /// UpdateZombiePool advances the current height first, the phase action runs, then
+    /// CheckForPool tests the post-move square and may start the next transition.</summary>
     public void Tick(ActorInstance actor, ActorContext context)
+    {
+        if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead || actor.ComponentOwnsWalk || actor.IceTrapTicks > 0)
+            return;
+        AdvancePoolHeight(actor, context);
+        TickActions(actor, context);
+        if (actor.IsAlive && !actor.ComponentOwnsWalk && actor.IceTrapTicks <= 0)
+            CheckForPool(actor, context);
+    }
+
+    private void TickActions(ActorInstance actor, ActorContext context)
     {
         if (actor.Phase is ActorPhase.Dying or ActorPhase.Dead)
             return;
@@ -123,12 +136,6 @@ public sealed class WalkerComponent : IActorComponent
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).
         if (actor.IceTrapTicks > 0)
             return;
-        // r118 GOTY Zombie::CheckForPool 6942-6967 for the pool-capable ordinary walkers
-        // (NORMAL/CONE/PAIL/FLAG data canGoInPool): the source calls it after UpdateZombiePosition
-        // for every non-immobilized zombie, so the pool state is also refreshed for eaters.
-        if (StepPoolMembership(actor, context))
-            return;
-
         if (actor.Phase == ActorPhase.Vaulting)
         {
             if (_vault?.Spec is { } vaultSpec)
@@ -333,11 +340,6 @@ public sealed class WalkerComponent : IActorComponent
 
         actor.Y = context.Host.GetRowY(actor.Row);
 
-        // GOTY CheckForPool runs after UpdateZombiePosition: the zombie that just crossed onto
-        // a pool square is frozen at once while the board Ice-shroom counter is > 0.
-        if (StepPoolMembership(actor, context))
-            return;
-
         // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
         // never acquires plants (it walks right, back towards the zombie spawn).
         // r116 3-8 Zombie::CheckIfPreyCaught 6848-6852: every dolphin phase except
@@ -453,6 +455,15 @@ public sealed class WalkerComponent : IActorComponent
         }
         if (!fired)
             return;
+        EmitChewFeedback(actor, context);
+    }
+
+    /// <summary>AnimateChewSound + AnimateChewEffect at an eat-reanim timed event. Shared by
+    /// the ordinary Walker and Snorkel pool eating (Zombie.cpp CheckIfPreyCaught is the same
+    /// EatPlant path; Snorkel UpToEat is excluded by the caller because AnimateChewSound 4832
+    /// returns there). Awake Hypno charm, target ChewFeedback cue and flash/particle are data driven.</summary>
+    public static void EmitChewFeedback(ActorInstance actor, ActorContext context)
+    {
         // r54 Hypno-shroom: Zombie::AnimateChewSound 4838-4849 — a chewing zombie whose
         // FindPlantTarget is an awake charm plant triggers floop + plant Die + StartMindControlled
         // instead of the normal chew cue/effect. Awake-only: sleeping Hypno is eaten normally.
@@ -642,42 +653,106 @@ public sealed class WalkerComponent : IActorComponent
     }
 
     /// <summary>
-    /// r118 GOTY Zombie::CheckForPool 6927-6967 (ice-relevant branches). ZombieTypeCanGoInPool is
-    /// the data flag canGoInPool (NORMAL/CONE/PAIL/FLAG only; Snorkel/Dolphin Rider own their
-    /// mInPool in their own components and never reach this walker branch's flag).
-    ///   aIsPoolSquare: both forward points on a pool square and mX < 680
-    ///   !mInPool && aIsPoolSquare && board mIceTrapCounter > 0
-    ///       -> mIceTrapCounter = board counter; ApplyChill(true) (no movement, no mInPool)
-    ///   !mInPool && aIsPoolSquare -> mInPool = true (water-entry transition r116 residual)
-    ///   mInPool && !aIsPoolSquare -> mInPool = false (exit)
-    /// Returns true when the zombie was frozen by the frozen water this tick.
+    /// Zombie::UpdateZombiePool 3267-3298 for the ordinary pool-capable walkers:
+    ///   IN_TO_POOL: altitude-- each 100Hz tick to -40*mScaleZombie, then height NORMAL and
+    ///                StartWalkAnim(0) (PickRandomSpeed + Rand(2)); mInPool stays true.
+    ///   OUT_OF_POOL: altitude++ until 0, then height NORMAL and mInPool=false.
+    /// CheckForPool enters/leaves the water and owns the mInPool membership transition.
     /// </summary>
-    private static bool StepPoolMembership(ActorInstance actor, ActorContext context)
+    private void AdvancePoolHeight(ActorInstance actor, ActorContext context)
     {
         if (!actor.Definition.CanGoInPool)
-            return false;
-        var inPoolSquare = TangleKelpTargetRules.IsInPool(actor, context.Host);
-        if (inPoolSquare)
+            return;
+        switch (actor.PoolHeight)
         {
-            if (!actor.InPool)
-            {
-                var boardTicks = context.Host.BoardIceTrapTicks;
-                if (boardTicks > 0)
+            case PoolHeight.OutOfPool:
+                actor.Altitude++;
+                if (actor.Altitude >= 0f)
                 {
-                    actor.IceTrapTicks = boardTicks;
-                    if (IceTrapRules.CanBeChilled(actor) &&
-                        actor.ApplyChill(IceTrapRules.TrapChillTicks, IceTrapRules.ChilledSpeedFactor))
-                        context.Cue("frozen");
-                    return true;
+                    actor.Altitude = 0f;
+                    actor.PoolHeight = PoolHeight.Normal;
+                    actor.InPool = false;
                 }
-                actor.InPool = true;
-            }
+                break;
+            case PoolHeight.InToPool:
+                actor.Altitude--;
+                var depth = -40f * Math.Max(0.0001f, actor.Definition.Walk?.Scale ?? actor.Definition.Reanim?.ScaleY ?? 1f);
+                if (actor.Altitude <= depth)
+                {
+                    actor.Altitude = depth;
+                    actor.PoolHeight = PoolHeight.Normal;
+                    StartWalkAnim(actor, context.Host);
+                }
+                break;
         }
-        else if (actor.InPool)
+    }
+
+    /// <summary>Zombie::CheckForPool 6927-6967 (after UpdateZombiePosition/CheckIfPreyCaught).
+    /// Frozen pool water at the edge applies chill + ice trap without setting mInPool. Otherwise
+    /// entering sets IN_TO_POOL/mInPool and PoolSplash(true); leaving sets OUT_OF_POOL,
+    /// StartWalkAnim(0), then PoolSplash(false); mInPool clears only when OUT_OF_POOL reaches 0.</summary>
+    private void CheckForPool(ActorInstance actor, ActorContext context)
+    {
+        if (!actor.Definition.CanGoInPool || actor.PoolHeight != PoolHeight.Normal)
+            return;
+        var onPoolSquare = TangleKelpTargetRules.IsPoolSquareForCheck(actor, context.Host);
+        if (!actor.InPool && onPoolSquare)
         {
-            actor.InPool = false;
+            var boardTicks = context.Host.BoardIceTrapTicks;
+            if (boardTicks > 0)
+            {
+                actor.IceTrapTicks = boardTicks;
+                if (IceTrapRules.CanBeChilled(actor) &&
+                    actor.ApplyChill(IceTrapRules.TrapChillTicks, IceTrapRules.ChilledSpeedFactor))
+                    context.Cue("frozen");
+                return;
+            }
+            actor.PoolHeight = PoolHeight.InToPool;
+            actor.InPool = true;
+            PoolSplash(actor, context, true);
         }
-        return false;
+        else if (actor.InPool && !onPoolSquare)
+        {
+            actor.PoolHeight = PoolHeight.OutOfPool;
+            StartWalkAnim(actor, context.Host);
+            PoolSplash(actor, context, false);
+        }
+    }
+
+    /// <summary>Zombie::PoolSplash 6904-6925 for ordinary walkers. REANIM_SPLASH is not shipped
+    /// yet (r118 B-01), so the established pool_splash data stand-in emits at the same origin;
+    /// PLANTING_POOL is the source particle at the same origin +(37,42). The cue order is source:
+    /// REANIM/particle then FOLEY_ZOMBIESPLASH (in) / FOLEY_PLANT_WATER (out).</summary>
+    private static void PoolSplash(ActorInstance actor, ActorContext context, bool intoPool)
+    {
+        var z = actor.Row * 10 + 1;
+        context.ReportParticle("pool_splash", actor.X + 23f, actor.Y + 78f, z);
+        context.ReportParticle("planting_pool", actor.X + 60f, actor.Y + 120f, z);
+        context.Cue(intoPool ? "foley_zombiesplash" : "plant_water");
+    }
+
+    private void StartWalkAnim(ActorInstance actor, IActorHost host)
+    {
+        PickRandomSpeed(actor, host);
+        // Zombie::StartWalkAnim 6769-6771: mInPool && height != IN/OUT && TrackExists(anim_swim)
+        // selects the swim loop before the default Rand(2) branch (so no Rand(2) is drawn).
+        if (actor.InPool && actor.PoolHeight == PoolHeight.Normal &&
+            actor.Definition.SwimWalk is { } swim && !string.IsNullOrWhiteSpace(swim.Animation))
+        {
+            actor.WalkOverride = swim;
+            actor.WalkAnimation = swim.Animation;
+            actor.WalkRateFps = swim.AnimRateFps(actor.Speed, swim.Animation);
+            actor.WalkFrame = 0;
+            actor.WalkFrameCursor = 0f;
+            actor.WalkDeltaX = 0f;
+            return;
+        }
+        actor.WalkOverride = null;
+        RollWalkAnimation(actor, host);
+        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkDeltaX = 0f;
     }
 
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>

@@ -30,7 +30,7 @@ public sealed partial class ActorSceneBridge
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != spec.Row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
+            if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
             if (!RowAreaDamageFilter.Hits(in rowSpec, snapshot.X, snapshot.Row, snapshot.Body))
                 continue;
@@ -46,7 +46,7 @@ public sealed partial class ActorSceneBridge
             var state = node.State;
             if (!state.IsZombie || !state.IsAlive || state.Row != spec.Row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(state.Phase, state.MindControlled, spec.RangeFlags))
+            if (!CombatEligibility.EffectedByDamage(state, spec.RangeFlags))
                 continue;
             if (!RowAreaDamageFilter.Hits(in rowSpec, state.X, state.Row, ZombieBodySpan.From(state)))
                 continue;

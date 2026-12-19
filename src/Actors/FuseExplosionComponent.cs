@@ -180,4 +180,15 @@ public sealed class FuseExplosionComponent : IActorComponent
             context.ScreenShake(_shakeX, _shakeY, _shakeTicks);
         actor.RequestRemove();
     }
+
+    /// <summary>Plant::Squish -> DoSpecial for an awake host: same detonation path/order/RNG
+    /// as the fuse reaching zero, without waiting for the remaining fuse countdown.</summary>
+    public bool TriggerSpecial(ActorInstance actor, ActorContext context)
+    {
+        if (_detonated || actor.Sleeping)
+            return false;
+        actor.StateTimer = 0;
+        Tick(actor, context);
+        return _detonated;
+    }
 }

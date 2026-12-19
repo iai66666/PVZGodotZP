@@ -182,7 +182,11 @@ public readonly record struct ActorSnapshot(
     float BodyWidth = ZombieBodySpan.DefaultWidth,
     /// <summary>r116: true when this plant is an aquatic base-layer plant (actor placement
     /// isAquaticBase: LilyPad). A water cell can hold one base + one ordinary top plant.</summary>
-    bool IsBasePlant = false)
+    bool IsBasePlant = false,
+    /// <summary>Zombie.cpp 8163 live Snorkel mInPool &amp;&amp; !mIsEating eligibility input.</summary>
+    bool SourceSubmerged = false,
+    /// <summary>Zombie.cpp 8466-8473 IsFireResistant (Zamboni/Catapult/Door/Ladder).</summary>
+    bool FireResistant = false)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;
@@ -191,7 +195,7 @@ public readonly record struct ActorSnapshot(
     public ZombieBodySpan Body => new(BodyLeft, BodyWidth);
     /// <summary>Original Zombie::EffectedByDamage reach gate against this snapshot.</summary>
     public bool EffectedByDamage(DamageRangeFlags rangeFlags) =>
-        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags);
+        CombatEligibility.EffectedByDamage(Phase, MindControlled, rangeFlags, SourceSubmerged);
 }
 
 /// <summary>r116 3-8 P_23 TORCHWOOD zone: one live torchwood plant's attack span, source row and

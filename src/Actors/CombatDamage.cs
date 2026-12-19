@@ -82,7 +82,7 @@ public enum DamageRangeFlags
 /// </summary>
 public static class CombatEligibility
 {
-    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags)
+    public static bool EffectedByDamage(ActorPhase phase, bool mindControlled, DamageRangeFlags rangeFlags, bool sourceSubmerged = false)
     {
         var onlyMindControlled = rangeFlags.HasFlag(DamageRangeFlags.OnlyMindControlled);
         if (onlyMindControlled ? !mindControlled : mindControlled)
@@ -97,8 +97,17 @@ public static class CombatEligibility
         // and potato-mine 77 include the bit, ordinary shooters 1 do not.
         if (phase == ActorPhase.Submerged)
             return rangeFlags.HasFlag(DamageRangeFlags.Submerged);
+        // r118 A-03: source submerged = ZOMBIE_SNORKEL && mInPool && !mIsEating (8163).
+        // A Snorkel that has begun OUT_OF_POOL is PHASE_SNORKEL_WALKING while mInPool is still
+        // true for the 45-tick rise; it must remain reachable only by SUBMERGED-capable weapons.
+        if (sourceSubmerged)
+            return rangeFlags.HasFlag(DamageRangeFlags.Submerged);
         return true;
     }
+
+    /// <summary>Original EffectedByDamage against a live actor, including Snorkel mInPool.</summary>
+    public static bool EffectedByDamage(ActorInstance zombie, DamageRangeFlags rangeFlags) =>
+        EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags, zombie.IsSubmergedForDamage);
 }
 /// <summary>
 /// Generic pixel-geometry area damage (original Board::KillAllZombiesInRadius): an inclusive

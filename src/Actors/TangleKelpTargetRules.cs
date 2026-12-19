@@ -9,31 +9,32 @@ namespace PVZGodotZP.Actors;
 /// FindTargetZombie + Zombie.cpp:8088-8181 EffectedByDamage + Zombie.cpp:6927-6967
 /// CheckForPool + Zombie.cpp:8431-8447 IsTangleKelpTarget.
 /// The caller passes every value from the actor's tangleKelp component; nothing here
-/// inspects a level id or a seed/actor id. The single capability check
-/// HasComponent("snorkel") selects the source's mInPool state machine rather than the
-/// positional CheckForPool approximation used for ordinary zombies (the Snorkel owns
-/// mInPool itself from INTO_POOL completion until OUT_OF_POOL finishes).
+/// inspects a level id or a seed/actor id. Every pool-capable family owns mInPool: ordinary
+/// walkers set it in CheckForPool, Snorkel/Dolphin in their phase machines.
 /// </summary>
 public static class TangleKelpTargetRules
 {
-    /// <summary>Zombie::CheckForPool (6927-6967): both forward points on a pool square and
-    /// mX &lt; 680. On a pool row every column 0..8 is a pool square, so the two
-    /// PixelToGridX checks reduce to the left lawn edge. Ordinary zombies do not keep an
-    /// mInPool flag in this runtime; their positional predicate matches the source value
-    /// whenever CheckForPool has run (the same X&lt;680 boundary already drives the 3-1
-    /// waterline clip).</summary>
+    /// <summary>Zombie::CheckForPool's aIsPoolSquare predicate (6927-6967): both forward
+    /// points land on a pool square and mX &lt; 680. On a pool row every column 0..8 is a pool
+    /// square, so the two PixelToGridX checks reduce to the left lawn edge. This predicate is
+    /// only the transition trigger; all live consumers read the stored mInPool flag.</summary>
     public const float PoolEntryMaxX = 680f;
     public const float PoolLeftMinX = -5f; // mX + 45 >= LawnXMin(40)
 
-    public static bool IsInPool(ActorInstance zombie, IActorHost host)
+    public static bool IsPoolSquareForCheck(ActorInstance zombie, IActorHost host)
     {
         if (!host.IsWaterRow(zombie.Row))
             return false;
-        // r116 3-8: the dolphin rider owns mInPool from the end of INTO_POOL until OUT_OF_POOL
-        // finishes (Zombie.cpp 1846/1931, UpdateZombiePool 3277-3281): same as Snorkel.
-        if (zombie.Definition.HasComponent("snorkel") || zombie.Definition.HasComponent("dolphinrider"))
-            return zombie.InPool;
         return zombie.X < PoolEntryMaxX && zombie.X >= PoolLeftMinX;
+    }
+
+    /// <summary>Original mInPool flag (Zombie.cpp CheckForPool/UpdateZombiePool and the
+    /// Snorkel/Dolphin pools). No positional substitute: a zombie frozen at the water edge has
+    /// not entered (InPool=false), a rising OUT_OF_POOL zombie remains in pool until altitude 0.</summary>
+    public static bool IsInPool(ActorInstance zombie, IActorHost host)
+    {
+        _ = host;
+        return zombie.InPool;
     }
 
     /// <summary>Zombie::IsTangleKelpTarget (8431-8447): HEIGHT_DRAGGED_UNDER or a live
@@ -41,6 +42,14 @@ public static class TangleKelpTargetRules
     /// the plant locks/releases it (TangleKelpGrabberHandle / TangleKelpDraggedUnder).</summary>
     public static bool IsTangleKelpTarget(ActorInstance zombie) =>
         zombie.TangleKelpDraggedUnder || zombie.TangleKelpGrabberHandle != 0;
+
+    /// <summary>Plant::FindTargetZombie 4771-4794: only POTATOMINE, CHOMPER and TANGLEKELP
+    /// skip candidates that are already a TangleKelp target. Shooters/fume/squash keep the
+    /// original rules (Squash has its own unconditional Plant.cpp 1438 exclusion).</summary>
+    public static bool PlantSkipsTangleKelpTarget(ActorInstance plant) =>
+        plant.Definition.HasComponent("proximityMine") ||
+        plant.Definition.HasComponent("meleeConsume") ||
+        plant.Definition.HasComponent("tangleKelp");
 
     /// <summary>Plant::FindTargetZombie(mRow, WEAPON_PRIMARY) for SEED_TANGLEKELP:
     /// GetDamageRangeFlags = 5 (Ground|Submerged); GetPlantAttackRect = [mX, mX+mWidth].
@@ -66,7 +75,7 @@ public static class TangleKelpTargetRules
             // aZombie->mDead + !aZombie->mHasHead; TangleKelpTarget is skipped for TANGLEKELP.
             if (zombie.HeadDropped || IsTangleKelpTarget(zombie))
                 continue;
-            if (!CombatEligibility.EffectedByDamage(zombie.Phase, zombie.MindControlled, rangeFlags))
+            if (!CombatEligibility.EffectedByDamage(zombie, rangeFlags))
                 continue;
             // Source 4876: (mSeedType == SEED_TANGLEKELP && !aZombie->mInPool) continue.
             if (!IsInPool(zombie, host))

@@ -2222,9 +2222,13 @@
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
+        "clipRoll": 3,
         "clips": [
+          { "animation": "anim_blink1", "frames": 3, "weight": 1 },
+          { "animation": "anim_blink2", "frames": 3, "weight": 1 },
+          { "animation": "anim_blink3", "frames": 3, "weight": 1 }
         ],
-        "evidence": "EN 1.0.0.1051 PlantInitialize 0x45db60 (ghidra_r21_plantall.txt:865-866 / GOTY Plant.cpp:184): every body-reanim plant draws mBlinkCountdown=400+Rand(400) before the launch-counter roll. UpdateBlink 0x464410 decrements each awake 100Hz tick; at 0 DoBlink 0x464230 first draws 400+Rand(400) unconditionally (ghidra_r21_plantall.txt:4875-4916 / GOTY Plant.cpp:3015-3050). r58 RESIDUAL: ThreePeater.json does have anim_blink1/2/3 (3 frames each: ThreePeater_head1/2/3_blink BLINK1/BLINK2/BLINK1) but the original Three-peater branch (EN 0x463f30:4078-4097 / GOTY Plant.cpp:2912-2936) draws Rand(3) and attaches to three separate head reanims via anim_head1/2/3 then anim_face1/2/3. r116 3-3: the three head layers are now modeled as reanim.attachmentLayers (attached anim_head_idleN / anim_shootingN in the same ThreePeater reanim). Per-head blink (Rand(3) chooses anim_blinkN + anim_faceN of that head) is still a residual, so clips stay empty (countdown pre-roll parity only)."
+        "evidence": "r118 A-15 GOTY Plant.cpp 2912-2936 Three-peater: DoBlink unconditionally draws 400+Rand(400), then AttachBlinkAnim's aHit=Rand(3) chooses anim_blink1/2/3 (each 3 frames) attached to head anim_face1/2/3 (head layer blinkAnimation/faceTrack in reanim.attachmentLayers); 15fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD. No second clip draw."
       },
       "status": "implemented",
       "evidence": "r116 3-3: P19 THREEPEATER implemented. Plant.cpp:821-857 LaunchThreepeater / 3248-3270 Fire all three heads at counter==1 / 4525-4738 Fire origins and MOTION_THREEPEATER off-row peas. Data: shooter multiRow (head rows from reanim.attachmentLayers), shoot multiHead (13 anim_shootingN frames @20fps, counter 35), 3 attached head reanims (anim_head1..3 / anim_head_idle1..3). Residual: per-head Rand(3) blink clip still not wired."
@@ -3580,6 +3584,19 @@
         "scaleY": 1.0,
         "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
       },
+      "swimWalk": {
+        "animation": "anim_swim",
+        "alternativeAnimation": "",
+        "variantChance": 0.0,
+        "startFrame": 250,
+        "endFrame": 291,
+        "frameCount": 42,
+        "distance": 49.80000019073486,
+        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "scale": 1.0,
+        "pixelsPerUnit": 1.0,
+        "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
+      },
       "walk": {
         "animation": "anim_walk",
         "alternativeAnimation": "anim_walk2",
@@ -3951,6 +3968,19 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+      },
+      "swimWalk": {
+        "animation": "anim_swim",
+        "alternativeAnimation": "",
+        "variantChance": 0.0,
+        "startFrame": 250,
+        "endFrame": 291,
+        "frameCount": 42,
+        "distance": 49.80000019073486,
+        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "scale": 1.0,
+        "pixelsPerUnit": 1.0,
+        "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
       },
       "walk": {
         "animation": "anim_walk",
@@ -4383,6 +4413,19 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+      },
+      "swimWalk": {
+        "animation": "anim_swim",
+        "alternativeAnimation": "",
+        "variantChance": 0.0,
+        "startFrame": 250,
+        "endFrame": 291,
+        "frameCount": 42,
+        "distance": 49.80000019073486,
+        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "scale": 1.0,
+        "pixelsPerUnit": 1.0,
+        "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
       },
       "walk": {
         "animation": "anim_walk",
@@ -4871,6 +4914,19 @@
         "scaleX": 1.0,
         "scaleY": 1.0,
         "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+      },
+      "swimWalk": {
+        "animation": "anim_swim",
+        "alternativeAnimation": "",
+        "variantChance": 0.0,
+        "startFrame": 250,
+        "endFrame": 291,
+        "frameCount": 42,
+        "distance": 49.80000019073486,
+        "groundX": [-9.800000190734863, -8.399999618530273, -7, -5.599999904632568, -4.099999904632568, -2.700000047683716, -1.2999999523162842, 0, 1.399999976158142, 2.799999952316284, 4.199999809265137, 5.699999809265137, 7.099999904632568, 7.900000095367432, 8.800000190734863, 9.699999809265137, 10.5, 10.600000381469727, 10.800000190734863, 10.899999618530273, 11, 11, 11, 11, 11, 13.399999618530273, 15.800000190734863, 18.100000381469727, 20.5, 22.799999237060547, 25.200000762939453, 27.600000381469727, 29.899999618530273, 31.100000381469727, 32.29999923706055, 33.5, 34.599998474121094, 35.900001525878906, 37, 38.20000076293945, 39.400001525878906, 40],
+        "scale": 1.0,
+        "pixelsPerUnit": 1.0,
+        "evidence": "r118 A-02: Zombie.json anim_swim frames 250..291, _ground x per global frame from the same Zombie body used by canGoInPool NORMAL/CONE/PAIL/FLAG. StartWalkAnim 6769-6771 selects this before the Rand(2) branch."
       },
       "walk": {
         "animation": "anim_walk",
@@ -7876,6 +7932,19 @@
       "projectile": "NONE",
       "muzzle": null,
       "walk": null,
+      "crashWalk": {
+        "animation": "anim_walk",
+        "alternativeAnimation": "",
+        "variantChance": 0.0,
+        "startFrame": 15,
+        "endFrame": 53,
+        "frameCount": 39,
+        "distance": 61.3,
+        "groundX": [-59.79999923706055, -58.70000076293945, -57.599998474121094, -56.599998474121094, -55.5, -52.70000076293945, -49.900001525878906, -47.20000076293945, -45.900001525878906, -44.599998474121094, -43.29999923706055, -42.099998474121094, -40.900001525878906, -39.70000076293945, -38.5, -37.29999923706055, -36.099998474121094, -35.0, -33.79999923706055, -32.599998474121094, -31.200000762939453, -29.799999237060547, -28.399999618530273, -27.0, -25.600000381469727, -23.600000381469727, -21.5, -19.5, -17.399999618530273, -15.399999618530273, -13.300000190734863, -11.300000190734863, -9.199999809265137, -7.400000095367432, -5.599999904632568, -3.799999952316284, -2.0, -0.20000000298023224, 1.5],
+        "scale": 1.0,
+        "pixelsPerUnit": 1.0,
+        "evidence": "r118 A-10: Zombie_bobsled.json anim_walk frames 15..53, _ground x per global frame; [last]-[first]=61.3. Source UpdateZombieWalking 4134-4136 after crash uses _ground velocity because related/follower IDs have been cleared."
+      },
       "idle": null,
       "reanim": {
         "body": "Zombie_bobsled",

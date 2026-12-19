@@ -551,6 +551,19 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return null;
     }
 
+    /// <summary>r118 A-09: BobsledBurn/BobsledDie must find team members while burned, when
+    /// IsAlive is false (PHASE_ZOMBIE_BURNED counts as dead/dying in the source).</summary>
+    public ActorInstance? FindTeamActor(long handle)
+    {
+        if (_actors.TryGetValue(handle, out var actor) && GodotObject.IsInstanceValid(actor) &&
+            !actor.State.RemoveRequested)
+            return actor.State;
+        foreach (var pending in _pendingSummons)
+            if (pending.Handle == handle && GodotObject.IsInstanceValid(pending) && !pending.State.RemoveRequested)
+                return pending.State;
+        return null;
+    }
+
     /// <summary>r54 ice-shroom IceZombies: all on-board zombies in board (spawn) order, including
     /// pending summoned backup dancers that were appended to the original mZombies list.</summary>
     public IReadOnlyList<ActorInstance> ZombieInstances => EnsureZombieInstances();
@@ -732,7 +745,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             // r60: legacy nearest-target query uses default ground reach; production shooters/
             // fume now call TryGetZombieTargetInAttackSpan with their own data flags.
-            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, DamageRangeFlags.Ground))
+            if (!CombatEligibility.EffectedByDamage(other.State, DamageRangeFlags.Ground))
                 continue; // EffectedByDamage: no Vaulting, no Hypno-charmed zombie
             if (best == null || other.State.X < best.X)
                 best = other.State;
@@ -764,7 +777,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             if (other.State.Row != actor.Row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled, rangeFlags))
+            if (!CombatEligibility.EffectedByDamage(other.State, rangeFlags))
                 continue;
             if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.State.X,
                     ZombieBodySpan.From(other.State)))
@@ -807,7 +820,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
+            if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
             if (!RowAreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Row, snapshot.Body))
                 continue;
@@ -862,8 +875,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // r60: Scaredy threat scan = default ground weapon reach; CombatEligibility
             // excludes Vaulting (IN_VAULT) and mind-controlled zombies exactly like
             // Zombie::EffectedByDamage(1).
-            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
-                    DamageRangeFlags.Ground))
+            if (!CombatEligibility.EffectedByDamage(other.State, DamageRangeFlags.Ground))
                 continue;
             if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X,
                     other.State.Y, ZombieBodySpan.From(other.State)))
@@ -899,6 +911,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!GodotObject.IsInstanceValid(other) || !other.State.IsZombie || !other.State.IsAlive)
                 continue;
             if (other.State.Row != actor.Row || other.State.HeadDropped)
+                continue;
+            if (TangleKelpTargetRules.PlantSkipsTangleKelpTarget(actor) &&
+                TangleKelpTargetRules.IsTangleKelpTarget(other.State))
                 continue;
             if (other.State.MindControlled)
                 continue;
@@ -942,12 +957,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             if (other.State.Row != actor.Row || other.State.HeadDropped)
                 continue;
+            if (TangleKelpTargetRules.PlantSkipsTangleKelpTarget(actor) &&
+                TangleKelpTargetRules.IsTangleKelpTarget(other.State))
+                continue;
             if (other.State.MindControlled)
                 continue;
             // r60: Chomper's original FindTargetZombie checks EffectedByDamage(9): a mid-jump
             // Vaulting zombie is not a chomp/melee subject.
-            if (!CombatEligibility.EffectedByDamage(other.State.Phase, other.State.MindControlled,
-                    DamageRangeFlags.Ground | DamageRangeFlags.Dog))
+            if (!CombatEligibility.EffectedByDamage(other.State, DamageRangeFlags.Ground | DamageRangeFlags.Dog))
                 continue;
             var allowed = other.State.IsEating
                 ? MathF.Max(extraRange, eatingExtraRange)
@@ -1051,7 +1068,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             var other = zombies[i];
             if (!other.IsAlive || other.Row != row)
                 continue;
-            if (!CombatEligibility.EffectedByDamage(other.Phase, other.MindControlled, rangeFlags))
+            if (!CombatEligibility.EffectedByDamage(other, rangeFlags))
                 continue;
             if (!RangedAttackTargetRules.Qualifies(attackLeft, attackRight, other.X,
                     ZombieBodySpan.From(other)))
@@ -1305,7 +1322,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.ShieldHealth, state.ShieldMaxHealth,
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
-            state.Definition.Placement?.IsAquaticBase == true);
+            state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1341,7 +1358,9 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.ExcludeFromWaveHealth != state.Definition.ExcludeFromWaveHealth ||
             s.MindControlled != state.MindControlled || s.IceTrapTicks != state.IceTrapTicks ||
             s.Phase != state.Phase ||
-            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true))
+            s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true) ||
+            s.SourceSubmerged != state.IsSubmergedForDamage ||
+            s.FireResistant != state.IsFireResistant)
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
@@ -1411,7 +1430,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             // r60: Zombie::EffectedByDamage(theDamageRangeFlags) reach gate (Vaulting only
             // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
-            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, spec.RangeFlags))
+            if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
             if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body))
                 continue;
@@ -1483,7 +1502,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         foreach (var snapshot in SnapshotActors())
         {
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.Row != row) continue;
-            if (!CombatEligibility.EffectedByDamage(snapshot.Phase, snapshot.MindControlled, rangeFlags)) continue;
+            if (!snapshot.EffectedByDamage(rangeFlags)) continue;
             handles.Add(snapshot.Handle);
         }
         var hits = 0;
@@ -1576,9 +1595,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         var squished = 0;
         foreach (var handle in handles)
         {
-            if (ApplyDamageToActor(handle, 1_000_000, DamageKind.Explosion)) squished++;
+            if (!_actors.TryGetValue(handle, out var plantActor) || !GodotObject.IsInstanceValid(plantActor))
+                continue;
+            var plant = plantActor.State;
+            if (!plant.IsPlant || !plant.IsAlive)
+                continue;
+            // Plant::Squish: DoSpecial instant plants, don't squish an active Squash, otherwise
+            // enter the 500-tick mSquished state. Ordinary plants stay alive/targetable in the
+            // plant slot until the source countdown expires in ActorSimulation.Step.
+            if (ActorSimulation.SquishPlant(plant, new ActorContext(plant, this)))
+                squished++;
         }
-        if (squished > 0) PlayCue("squish");
         _host?.Report(new ActorSceneEvent("squish", (int)source.Handle, squished, $"col={column} row={row}"));
         return squished;
     }
@@ -1645,4 +1672,3 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 }
-
