@@ -60,6 +60,10 @@ public sealed partial class LevelRuntime
         if (AutoDemo)
             UpdateAutoDemo();
         UpdateWaves();
+        // Board::UpdateGame 5686-5697: after UpdateZombieSpawning (and UpdateIce) the board
+        // Ice-shroom pool-freeze counter is decremented once per 100 Hz tick. IceZombies set
+        // it during UpdateGameObjects (earlier this same Step), so 300 becomes 299 now.
+        AdvanceBoardIceTrapCounter();
         // Board::UpdateGame calls UpdateProgressMeter() after UpdateZombieSpawning() in
         // the same 100Hz tick. Board::mMainCounter maps to BattleTick (both increment once
         // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).

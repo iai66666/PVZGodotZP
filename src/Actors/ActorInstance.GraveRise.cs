@@ -16,13 +16,33 @@ public sealed partial class ActorInstance
     /// </summary>
     public bool GraveRising { get; private set; }
 
+    /// <summary>r118: the rising zombie came out of the pool (Zombie::RiseFromGrave pool branch:
+    /// mInPool=true, altitude -150..-40 over 50 ticks). Set by BeginPoolGraveRise.</summary>
+    public bool PoolGraveRise { get; private set; }
+
     /// <summary>Zombie::RiseFromGrave: altitude -200, then the caller's phase counter (150 normal, 50 Whack).</summary>
     public void BeginGraveRise(int phaseCounter)
     {
         GraveRising = true;
+        PoolGraveRise = false;
         StateTimer = Math.Max(0, phaseCounter);
         Altitude = GraveRiseRules.StartAltitude;
         WalkBlocked = true;
+    }
+
+    /// <summary>Zombie::RiseFromGrave pool branch 8204-8249: altitude -150, phaseCounter 50,
+    /// mInPool=true, mZombieHeight normal, StartWalkAnim(0) (anim_swim frozen at rate 0 while
+    /// the phase is RISING_FROM_GRAVE: ZombieNotWalking -> ApplyAnimRate(mOriginalAnimRate)).
+    /// The altitude curve is -150..-40*mScaleZombie and the zombie stays at -40 (mInPool).</summary>
+    public void BeginPoolGraveRise(int phaseCounter)
+    {
+        GraveRising = true;
+        PoolGraveRise = true;
+        StateTimer = Math.Max(0, phaseCounter);
+        Altitude = GraveRiseRules.PoolRiseStartAltitude;
+        WalkBlocked = true;
+        InPool = true;
+        WalkDeltaX = 0f;
     }
 
     /// <summary>
@@ -36,6 +56,22 @@ public sealed partial class ActorInstance
             return false;
         if (StateTimer > 0)
             StateTimer--;
+        if (PoolGraveRise)
+        {
+            // UpdateZombieRiseFromGrave pool branch: -150 -> -40 * scale; phase -> NORMAL at 0
+            // with the zombie still mInPool (altitude stays at the pool depth -40).
+            Altitude = GraveRiseRules.PoolAltitudeForCounter(StateTimer, Definition.Reanim?.ScaleY ?? 1f);
+            if (StateTimer <= 0)
+            {
+                GraveRising = false;
+                PoolGraveRise = false;
+                StateTimer = 0;
+                WalkBlocked = false;
+                return false;
+            }
+            WalkBlocked = true;
+            return true;
+        }
         Altitude = GraveRiseRules.AltitudeForCounter(StateTimer);
         if (StateTimer <= 0)
         {
@@ -58,9 +94,11 @@ public sealed partial class ActorInstance
     /// product visual override displays it at .9 and the formula stays scale-generic.
     /// </summary>
     public float GraveRiseClipBottomLocal =>
-        Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising
-            ? GraveRiseRules.DancerClipBottomLocal(Altitude, Definition.Reanim?.ScaleY ?? 1f)
-            : GraveRiseRules.ClipBottomLocal(Altitude, StateTimer);
+        PoolGraveRise
+            ? GraveRiseRules.PoolRiseClipBottomLocal(Altitude)
+            : Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising
+                ? GraveRiseRules.DancerClipBottomLocal(Altitude, Definition.Reanim?.ScaleY ?? 1f)
+                : GraveRiseRules.ClipBottomLocal(Altitude, StateTimer);
 
     /// <summary>
     /// r90: leave a clip-carrying rising state owned by another component (backup dancer does not
@@ -71,5 +109,6 @@ public sealed partial class ActorInstance
     internal void ResetGraveRiseState()
     {
         GraveRising = false;
+        PoolGraveRise = false;
     }
 }

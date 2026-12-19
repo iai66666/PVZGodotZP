@@ -1417,8 +1417,13 @@ public sealed partial class ZombieActor : Actor
         {
             bodyClip = SnorkelWaterlineClip();
         }
-        else if (bodyClip is null && State.IsAlive && !State.IsPreview && Host.IsWaterRow(State.Row) && State.X < 680f)
+        else if (bodyClip is null && State.IsAlive && !State.IsPreview && State.Definition.CanGoInPool &&
+                 State.InPool && Host.IsWaterRow(State.Row) && State.X < 680f)
         {
+            // r118 GOTY GetDrawPos 6114-6124 only takes the mInPool branch for types that can
+            // enter the pool (ZombieTypeCanGoInPool / data canGoInPool). Pole vaulter, newspaper,
+            // screen door, football, dancer, backup, Zamboni and bobsled walk over pool rows
+            // with mInPool false: no waterline clip in the source.
             var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
             // r116 3-4: Zombie::GetDrawPos in-pool branch (6114-6123) includes mAltitude:
             // mBodyY=-mAltitude and mClipHeight=-mAltitude-7+10-10*scale (+7 eating).
@@ -1553,6 +1558,21 @@ public sealed partial class ZombieActor : Actor
             {
                 Sprite.PlayDeath();
             }
+            return;
+        }
+
+        // r118 Ice-shroom freeze: GOTY Zombie::IsImmobilizied() (mIceTrapCounter > 0) skips
+        // UpdateActions (no clip selection runs: the dancer/backup never switch between
+        // anim_walk and anim_armraise, Snorkel/Dolphin/Zamboni/Bobsled state machines never
+        // advance) and Animate() returns before mAnimCounter++. UpdateAnimSpeed sets the body
+        // reanim rate to 0, so mAnimTime stays where it was frozen. Hold the current body clip
+        // and cursor: auto-advanced clips (dancer/backup armraise, anim_drive, anim_push and
+        // the crashing bobsled's anim_walk) switch to manual hold so _Process cannot advance
+        // them. Tint, ice overlay, spotlight, waterline clip and altitude above keep updating
+        // from the frozen state exactly as Zombie::DrawReanim / Draw still run every tick.
+        if (State.IceTrapTicks > 0)
+        {
+            HoldBodyForIceTrap();
             return;
         }
 
@@ -1724,6 +1744,16 @@ public sealed partial class ZombieActor : Actor
                     Sprite.PlayWalk();
                 break;
         }
+    }
+
+    /// <summary>r118: stop the body reanim cursor for the whole Ice-shroom freeze. The cursor
+    /// stays on the clip/frame that was displayed when the trap hit; no clip switch happens.
+    /// A later thaw runs the ordinary ApplyVisualState branches, which restore seek control
+    /// (or PlayBody's AutoAdvance for the dancer armraise clip).</summary>
+    private void HoldBodyForIceTrap()
+    {
+        if (Sprite?.Body is { } body)
+            body.AutoAdvance = false;
     }
 
     /// <summary>r116 3-3 Zombie::GetDrawPos SNORKEL clip rect (see ApplyVisualState).</summary>
@@ -2134,7 +2164,11 @@ public sealed partial class ZombieActor : Actor
     /// removal/ash, which hide the body entirely. Tick-driven counter lives in ActorSimulation.Step.</summary>
     private void ApplyIceTrapOverlay()
     {
-        var show = State.IceTrapTicks > 0 && State.IsAlive && !State.ImmediateBodyRemoval && !State.AshDeathStarted;
+        // GOTY Zombie::DrawIceTrap 6205-6208: returns immediately for mInPool zombies (and
+        // bosses): an in-pool frozen zombie is only chilled-tinted, the ice block is drawn for
+        // land / dry zombies (including the water-edge CheckForPool frozen ones, mInPool false).
+        var show = State.IceTrapTicks > 0 && State.IsAlive && !State.ImmediateBodyRemoval &&
+                   !State.AshDeathStarted && !IceTrapRules.IsInPool(State, Host);
         if (!show)
         {
             if (_iceBack is not null) _iceBack.Visible = false;
@@ -2144,8 +2178,11 @@ public sealed partial class ZombieActor : Actor
         }
         if (_iceBack is null || !GodotObject.IsInstanceValid(_iceBack))
         {
-            var backTexture = LimbParticleTextures.Load("images/icetrap.png");
-            var frontTexture = LimbParticleTextures.Load("images/icetrap2.png");
+            // GOTY DrawIceTrap 6244: theFront ? IMAGE_ICETRAP : IMAGE_ICETRAP2. The back layer
+            // behind the body is the thin icetrap2.png jagged edge; the big ice block
+            // icetrap.png is the front layer drawn over the body. (r54 had the two swapped.)
+            var backTexture = LimbParticleTextures.Load("images/icetrap2.png");
+            var frontTexture = LimbParticleTextures.Load("images/icetrap.png");
             if (backTexture is null || frontTexture is null)
                 return;
             // r60-layers: original Zombie::Draw paints both ice layers inside this zombie's own

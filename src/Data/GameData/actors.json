@@ -3546,6 +3546,7 @@
         {
       "actorId": "Z_01",
       "kind": "zombie",
+      "canGoInPool": true,
       "visualRootOffset": {
         "x": 15.0,
         "y": -8.0,
@@ -3916,6 +3917,7 @@
     {
       "actorId": "Z_02",
       "kind": "zombie",
+      "canGoInPool": true,
       "visualRootOffset": {
         "x": 15.0,
         "y": -8.0,
@@ -4346,6 +4348,7 @@
     {
       "actorId": "Z_03",
       "kind": "zombie",
+      "canGoInPool": true,
       "visualRootOffset": {
         "x": 15.0,
         "y": -8.0,
@@ -4832,6 +4835,7 @@
     {
       "actorId": "Z_04",
       "kind": "zombie",
+      "canGoInPool": true,
       "visualRootOffset": {
         "x": 15.0,
         "y": -8.0,

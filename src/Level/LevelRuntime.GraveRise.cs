@@ -223,6 +223,14 @@ public sealed partial class LevelRuntime
         // Whack-a-Zombie overrides the spawner completely; normal night / fog boards only.
         if (WhackAZombieActive || _levelAwardActive)
             return;
+        // Board::SpawnZombiesFromGraves 4869-4873: StageHasPool -> SpawnZombiesFromPool and
+        // return. The pool pass is the source's final-wave three-zombie group and the one the
+        // frozen pool water cancels (board IceTrapCounter > 0).
+        if (BoardGeometry.HasPool(Plan.Terrain))
+        {
+            SpawnZombiesFromPool();
+            return;
+        }
         var candidates = Plan.GraveRisingZombies;
         var weights = new int[candidates.Count];
         var spawnedThisCall = 0;

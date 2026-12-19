@@ -20,6 +20,7 @@ public sealed partial class LevelRuntime
         ClearProjectileTrails();
         _projectileParticles.Clear();
         ResetGraveRiseRuntime();
+        ResetIceTrapRuntime();
         ClearCraters();
         ClearIce();
         ClearFwoosh();

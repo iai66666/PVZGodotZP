@@ -159,6 +159,15 @@ public sealed class LevelPlan
     public IReadOnlyList<GraveRisingZombieCandidate> GraveRisingZombies { get; init; } =
         Array.Empty<GraveRisingZombieCandidate>();
 
+    /// <summary>r118: source Board::SpawnZombiesFromPool aCount (data PoolRise.Count; 0 = none).</summary>
+    public int PoolRiseCount { get; init; }
+
+    /// <summary>r118: Zombie::PickGraveRisingZombieType candidate pool for pool stages:
+    /// NORMAL, CONE and (StageHasGraveStones false on pool) PAIL; weight = pickWeight, zeroed for
+    /// a type not in AllowedZombies (NORMAL always kept) and for StartingLevel &gt; level index.</summary>
+    public IReadOnlyList<GraveRisingZombieCandidate> PoolRiseZombies { get; init; } =
+        Array.Empty<GraveRisingZombieCandidate>();
+
     /// <summary>入场墓碑升起阶段时长（tick）；无 graves 时为 0。</summary>
     public int GraveRevealTicks { get; init; }
 
@@ -366,6 +375,8 @@ public static class LevelInterpreter
             PlayableRows = playableRows,
             Graves = ResolveGraves(definition),
             GraveRisingZombies = ResolveGraveRisingZombies(definition, data),
+            PoolRiseCount = definition.PoolRise?.Count ?? 0,
+            PoolRiseZombies = ResolvePoolRisingZombies(definition, data),
             GraveRevealTicks = definition.Graves is { } graves ? Math.Max(0, graves.RevealTicks) : 0,
             StartingSun = definition.StartingSun,
             SkySunEnabled = skySunEnabled,
@@ -959,6 +970,27 @@ public static class LevelInterpreter
         {
             var zombie = data.Zombies.FirstOrDefault(item => item.TypeIndex == typeIndex);
             if (zombie is null || zombie.PickWeight <= 0 || zombie.StartingLevel > definition.Index)
+                continue;
+            result.Add(new GraveRisingZombieCandidate(zombie.TypeIndex, zombie.PickWeight));
+        }
+        return result;
+    }
+
+    /// <summary>r118: Zombie::PickGraveRisingZombieType for a pool stage (StageHasGraveStones
+    /// false): array NORMAL, CONE, PAIL with each generic pickWeight; weight 0 when the type is
+    /// not allowed (NORMAL exempt) or StartingLevel > level index. Order NORMAL, CONE, PAIL;
+    /// PvzpPickFromWeightedArray walks this order with one Rand(totalWeight) draw.</summary>
+    private static IReadOnlyList<GraveRisingZombieCandidate> ResolvePoolRisingZombies(
+        LevelDefinition definition, GameData data)
+    {
+        var allowed = new HashSet<string>(definition.AllowedZombies, StringComparer.OrdinalIgnoreCase);
+        var result = new List<GraveRisingZombieCandidate>(3);
+        foreach (var typeIndex in new[] { SimCombat.ZombieNormal, SimCombat.ZombieCone, SimCombat.ZombieBucket })
+        {
+            var zombie = data.Zombies.FirstOrDefault(item => item.TypeIndex == typeIndex);
+            if (zombie is null || zombie.PickWeight <= 0 || zombie.StartingLevel > definition.Index)
+                continue;
+            if (typeIndex != SimCombat.ZombieNormal && !allowed.Contains(zombie.Id))
                 continue;
             result.Add(new GraveRisingZombieCandidate(zombie.TypeIndex, zombie.PickWeight));
         }

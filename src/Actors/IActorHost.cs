@@ -313,6 +313,14 @@ public interface IActorHost
     /// <summary>Jalapeno DoSpecial: Board::mIceTimer[mRow] = 20 (fast melt).</summary>
     void SetIceTimerRequest(int row, int ticks) { }
 
+    /// <summary>GOTY Plant::IceZombies 4213: mBoard->mIceTrapCounter = ticks (300). The board
+    /// counter is the pool-ice gate: PoolEffect mPoolCounter stops, CheckForPool freezes a
+    /// zombie reaching the water edge with this countdown, SpawnZombiesFromPool is cancelled.</summary>
+    void BoardIceTrapRequest(int ticks) { }
+
+    /// <summary>Board::mIceTrapCounter read (0 = water not frozen). Bare hosts inherit 0.</summary>
+    int BoardIceTrapTicks => 0;
+
     /// <summary>Zombie::UpdateZamboni ice trail: mIceMinX[row]=min(mIceMinX[row], iceX) and when
     /// iceX < 800 mIceTimer[row]=3000 (Board.cpp 4041-4058).</summary>
     void ZamboniIceRequest(ActorInstance source, int row, float iceX) { }

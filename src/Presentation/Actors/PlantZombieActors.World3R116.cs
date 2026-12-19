@@ -55,6 +55,8 @@ public sealed partial class ZombieActor
         var current = Sprite.Body?.CurrentAnimation?.Name;
         if (!string.Equals(current, "anim_drive", StringComparison.OrdinalIgnoreCase))
             Sprite.PlayBody("anim_drive", true, 12f / MathF.Max(0.001f, fps));
+        else if (Sprite.Body is not null)
+            Sprite.Body.AutoAdvance = true; // r118: resume after an (impossible-for-Zamboni) freeze hold
         return true;
     }
 
@@ -79,6 +81,8 @@ public sealed partial class ZombieActor
             var current = Sprite.Body?.CurrentAnimation?.Name;
             if (!string.Equals(current, "anim_push", StringComparison.OrdinalIgnoreCase))
                 Sprite.PlayBody("anim_push", true, 30f / MathF.Max(0.001f, fps));
+            else if (Sprite.Body is not null)
+                Sprite.Body.AutoAdvance = true; // r118: resume after a freeze hold
         }
         else if (phase == BobsledPhase.Boarding)
         {
@@ -90,6 +94,8 @@ public sealed partial class ZombieActor
             var current = Sprite.Body?.CurrentAnimation?.Name;
             if (!string.Equals(current, "anim_walk", StringComparison.OrdinalIgnoreCase))
                 Sprite.PlayBody("anim_walk", true, 1f);
+            else if (Sprite.Body is not null)
+                Sprite.Body.AutoAdvance = true; // r118: resume after a freeze hold
         }
         UpdateBobsledSled(phase);
         return true;

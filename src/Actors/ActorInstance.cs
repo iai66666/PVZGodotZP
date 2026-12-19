@@ -407,7 +407,7 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && !RemoveRequested && !GraveRising &&
+        IsZombie && !RemoveRequested && !GraveRising && !InPool &&
         Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
         (IsAlive || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;

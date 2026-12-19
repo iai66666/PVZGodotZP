@@ -121,6 +121,13 @@ public sealed class ActorDefinition
     /// </summary>
     public bool PoolOnly { get; set; }
 
+    /// <summary>r118: Zombie::ZombieTypeCanGoInPool 8284-8298 - only NORMAL, CONE, PAIL and FLAG
+    /// (plus SNORKEL / DOLPHIN_RIDER, which own their pool state machine) ever enter mInPool
+    /// through CheckForPool. Other zombies walk over pool rows without immersion: no 300-tick
+    /// in-pool IceTrap countdown, no CheckForPool frozen-water gate, no in-pool draw clip.
+    /// Data: actors.json Z_01..Z_04 declare canGoInPool=true (no actor/type-id branch in code).</summary>
+    public bool CanGoInPool { get; set; }
+
     // ---------------------------------------------------------------------------------
     // r44 / R43A-01: local 1.0.0.1051 Zombie::Initialize spawn placement and the
     // pole-vaulter Initialize branch (0x522cb4..0x522d0f). All numbers are data; the

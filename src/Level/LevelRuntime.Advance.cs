@@ -33,7 +33,9 @@ public sealed partial class LevelRuntime
         }
         Tick++;
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
-        if (BoardGeometry.HasPool(Plan.Terrain))
+        // r118: Board::Update 5800 only advances it while mIceTrapCounter == 0 (the Ice-shroom
+        // pool freeze stops the water mesh/caustic animation for the 300-tick board countdown).
+        if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0)
             PoolEffectCounter++;
         if (_houseEntryActive)
         {

@@ -57,6 +57,13 @@ public sealed class LevelDefinition
     /// <summary>Gravestone spawn sites; null/empty = no gravestones (night levels use this).</summary>
     public LevelGravesDefinition? Graves { get; set; }
 
+    /// <summary>r118: source Board::SpawnZombiesFromPool count for the final-wave pool-rising
+    /// group (SpawnZombieWave sets mRiseFromGraveCounter=200 on the last wave; at zero
+    /// SpawnZombiesFromGraves -> SpawnZombiesFromPool). Source aCount is 2 for pool levels
+    /// 21,22,31,32 and 3 for every other pool level; kept as per-level data instead of a
+    /// level-id branch. null / Count 0 = no pool-rising group.</summary>
+    public LevelPoolRiseDefinition? PoolRise { get; set; }
+
     [JsonRequired] public int StartingSun { get; set; }
 
     /// <summary>
@@ -200,9 +207,17 @@ public sealed class LevelGravesDefinition
     public int RevealTicks { get; set; }
 }
 
+/// <summary>r118: final-wave pool-rising zombie group (Board::SpawnZombiesFromPool aCount).</summary>
+public sealed class LevelPoolRiseDefinition
+{
+    /// <summary>Source aCount: 2 for levels 21/22/31/32, 3 for every other pool level.</summary>
+    public int Count { get; set; }
+}
+
 /// <summary>Gravestones for one board column.</summary>
 public sealed class LevelGraveColumnDefinition
 {
+
     /// <summary>Board column (0..8).</summary>
     public int Column { get; set; }
 

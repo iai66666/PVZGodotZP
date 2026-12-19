@@ -22,6 +22,23 @@ public static class GraveRiseRules
     /// <summary>Board::UpdateZombieSpawning / SpawnZombieWave: last wave sets mRiseFromGraveCounter=200.</summary>
     public const int FinalWaveDelayTicks = 200;
 
+    /// <summary>r118 Zombie::RiseFromGrave pool branch: mAltitude=-150, mPhaseCounter=50.</summary>
+    public const int PoolRiseTicks = 50;
+    public const float PoolRiseStartAltitude = -150f;
+    /// <summary>UpdateZombiePool HEIGHT_IN_TO_POOL depth = -40 * mScaleZombie; the pool curve's end.</summary>
+    public const float PoolDepthAltitude = -40f;
+
+    /// <summary>UpdateZombieRiseFromGrave pool branch: PvzpAnimateCurve(50,0,counter,-150,-40,LINEAR) * scale.</summary>
+    public static float PoolAltitudeForCounter(int phaseCounter, float scale = 1f)
+    {
+        var t = Math.Clamp(phaseCounter / (float)PoolRiseTicks, 0f, 1f);
+        return (PoolDepthAltitude + (PoolRiseStartAltitude - PoolDepthAltitude) * t) * Math.Max(0.0001f, scale);
+    }
+
+    /// <summary>GetDrawPos PHASE_RISING_FROM_GRAVE + mInPool: clipHeight = bodyY = -mAltitude
+    /// (no min(phaseCounter,40) cap). Bottom local = 121 - (-altitude) = 121 + altitude.</summary>
+    public static float PoolRiseClipBottomLocal(float altitude) => ClipBottomLocalBase + altitude;
+
     /// <summary>GetDrawPos rising branch: min(mPhaseCounter, 40) is added to the clip height.</summary>
     public const int ClipCounterCap = 40;
 

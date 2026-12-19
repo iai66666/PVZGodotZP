@@ -123,6 +123,11 @@ public sealed class WalkerComponent : IActorComponent
         // decremented IceTrapTicks before components run (thaw tick acts again like the source).
         if (actor.IceTrapTicks > 0)
             return;
+        // r118 GOTY Zombie::CheckForPool 6942-6967 for the pool-capable ordinary walkers
+        // (NORMAL/CONE/PAIL/FLAG data canGoInPool): the source calls it after UpdateZombiePosition
+        // for every non-immobilized zombie, so the pool state is also refreshed for eaters.
+        if (StepPoolMembership(actor, context))
+            return;
 
         if (actor.Phase == ActorPhase.Vaulting)
         {
@@ -327,6 +332,11 @@ public sealed class WalkerComponent : IActorComponent
         }
 
         actor.Y = context.Host.GetRowY(actor.Row);
+
+        // GOTY CheckForPool runs after UpdateZombiePosition: the zombie that just crossed onto
+        // a pool square is frozen at once while the board Ice-shroom counter is > 0.
+        if (StepPoolMembership(actor, context))
+            return;
 
         // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
         // never acquires plants (it walks right, back towards the zombie spawn).
@@ -629,6 +639,45 @@ public sealed class WalkerComponent : IActorComponent
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
+    }
+
+    /// <summary>
+    /// r118 GOTY Zombie::CheckForPool 6927-6967 (ice-relevant branches). ZombieTypeCanGoInPool is
+    /// the data flag canGoInPool (NORMAL/CONE/PAIL/FLAG only; Snorkel/Dolphin Rider own their
+    /// mInPool in their own components and never reach this walker branch's flag).
+    ///   aIsPoolSquare: both forward points on a pool square and mX < 680
+    ///   !mInPool && aIsPoolSquare && board mIceTrapCounter > 0
+    ///       -> mIceTrapCounter = board counter; ApplyChill(true) (no movement, no mInPool)
+    ///   !mInPool && aIsPoolSquare -> mInPool = true (water-entry transition r116 residual)
+    ///   mInPool && !aIsPoolSquare -> mInPool = false (exit)
+    /// Returns true when the zombie was frozen by the frozen water this tick.
+    /// </summary>
+    private static bool StepPoolMembership(ActorInstance actor, ActorContext context)
+    {
+        if (!actor.Definition.CanGoInPool)
+            return false;
+        var inPoolSquare = TangleKelpTargetRules.IsInPool(actor, context.Host);
+        if (inPoolSquare)
+        {
+            if (!actor.InPool)
+            {
+                var boardTicks = context.Host.BoardIceTrapTicks;
+                if (boardTicks > 0)
+                {
+                    actor.IceTrapTicks = boardTicks;
+                    if (IceTrapRules.CanBeChilled(actor) &&
+                        actor.ApplyChill(IceTrapRules.TrapChillTicks, IceTrapRules.ChilledSpeedFactor))
+                        context.Cue("frozen");
+                    return true;
+                }
+                actor.InPool = true;
+            }
+        }
+        else if (actor.InPool)
+        {
+            actor.InPool = false;
+        }
+        return false;
     }
 
     /// <summary>Zombie::PickRandomSpeed: RandRangeFloat(speedMin, speedMax), also called by StartWalkAnim.</summary>

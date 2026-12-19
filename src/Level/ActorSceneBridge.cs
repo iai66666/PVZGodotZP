@@ -1512,6 +1512,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             runtime.SetIceTimer(row, ticks);
     }
 
+    // r118 GOTY Plant::IceZombies board pool freeze (mBoard->mIceTrapCounter = 300): the
+    // IceBlastComponent Detonate call lands on the same LevelRuntime that owns the pool
+    // counter, the CheckForPool gate (BoardIceTrapTicks) and SpawnZombiesFromPool.
+    public void BoardIceTrapRequest(int ticks)
+    {
+        if (_host is LevelRuntime runtime)
+            runtime.RequestBoardIceTrap(ticks);
+    }
+
+    public int BoardIceTrapTicks => _host is LevelRuntime runtime ? runtime.IceTrapCounter : 0;
+
     public void ZamboniIceRequest(ActorInstance source, int row, float iceX)
     {
         if (_host is LevelRuntime runtime)

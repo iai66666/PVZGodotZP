@@ -216,18 +216,51 @@ public static class IceTrapRules
     public const string ReleaseParticle = "ice_trap_release";
     public const float ReleaseParticleOffsetX = 75f;
     public const float ReleaseParticleOffsetY = 106f;
+    /// <summary>GOTY Plant::IceZombies: mBoard->mIceTrapCounter = 300; an in-pool zombie hit by
+    /// HitIceTrap also gets exactly this countdown (Zombie.cpp 8404-8407), no RNG draw.</summary>
+    public const int PoolFreezeTicks = 300;
+    /// <summary>Zombie::ApplyChill(true): aChillTime=2000, CHILLED_SPEED_FACTOR .4 (the
+    /// CheckForPool frozen-water gate also calls ApplyChill(true)).</summary>
+    public const int TrapChillTicks = 2000;
+    public const float ChilledSpeedFactor = 0.4f;
 
-    /// <summary>GOTY Zombie::CanBeChilled 8039-8063 (2-x subset): alive zombie, not mind controlled.
-    /// (Zamboni/bobsled/digger/boss/flying do not exist in the 2-x boards.)</summary>
+    /// <summary>GOTY Zombie::CanBeChilled 8039-8063 (all implemented zombie families):
+    /// false for the Zamboni, a bobsled team that still owns its sled (GetBobsledPosition != -1),
+    /// dead/dying, the grave/dancer-rising phases, and mind-controlled zombies. Altitude is not a
+    /// criterion: a dolphin rider rising OUT_OF_POOL (altitude -40..0) and a TallNut-bonked
+    /// pole vaulter (altitude 30) are still chilleable in the source.</summary>
     public static bool CanBeChilled(ActorInstance? zombie) =>
-        zombie is not null && zombie.IsZombie && zombie.IsAlive && !zombie.MindControlled && zombie.Altitude >= 0f;
+        zombie is not null && zombie.IsZombie && zombie.IsAlive && !zombie.MindControlled &&
+        !zombie.GraveRising &&
+        !zombie.Definition.HasComponent("zamboni") &&
+        !zombie.IsBobsledTeamWithSled;
 
-    /// <summary>GOTY Zombie::CanBeFrozen 8065-8086: CanBeChilled plus not vaulting/airborne.
-    /// Phase components mark other freeze-immune transitional phases with FreezeImmune.</summary>
+    /// <summary>GOTY Zombie::HitIceTrap 8404: mInPool. SNORKEL / DOLPHIN_RIDER keep their own
+    /// component flag; an ordinary zombie can only be mInPool when ZombieTypeCanGoInPool is
+    /// true (data canGoInPool) and it is on a water row inside the CheckForPool range.</summary>
+    public static bool IsInPool(ActorInstance? zombie, IActorHost host)
+    {
+        if (zombie is null || !zombie.IsZombie)
+            return false;
+        if (zombie.Definition.HasComponent("snorkel") || zombie.Definition.HasComponent("dolphinrider"))
+            return zombie.InPool;
+        if (!zombie.Definition.CanGoInPool)
+            return false;
+        // r118: ordinary zombies now keep the source mInPool flag (WalkerComponent.StepPoolMembership:
+        // set on reaching a pool square, cleared on leaving; a zombie frozen at the water edge is
+        // NOT mInPool). Using the flag (not the raw position) keeps a gate-frozen zombie out of
+        // the in-pool 300-tick branch and lets its ice block draw like the source.
+        _ = host;
+        return zombie.InPool;
+    }
+
+    /// <summary>GOTY Zombie::CanBeFrozen 8065-8086: CanBeChilled plus the phase exclusions
+    /// (pole vaulter IN_VAULT, dolphin INTO_POOL / IN_JUMP, snorkel INTO_POOL, bobsled crashing).
+    /// </summary>
     public static bool CanBeFrozen(ActorInstance? zombie) =>
         CanBeChilled(zombie) && !zombie!.FreezeImmune &&
-        zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinInJump) &&
-        zombie.Altitude >= 0f;
+        zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
+            or ActorPhase.DolphinInJump or ActorPhase.SledCrashing);
 }
 
 /// <summary>
@@ -337,6 +370,10 @@ public sealed class IceBlastComponent : IActorComponent
         var zombies = context.Host.ZombieInstances;
         for (var i = 0; i < zombies.Count; i++)
             HitIceTrap(zombies[i], context.Host);
+        // GOTY Plant::IceZombies 4213: the board-level pool freeze. While > 0 the pool water
+        // animation stops (Board::Update 5800), CheckForPool freezes zombies at the water edge
+        // (6947-6953) and SpawnZombiesFromPool returns without spawning its three risers (4740).
+        context.Host.BoardIceTrapRequest(IceTrapRules.PoolFreezeTicks);
         if (_blastParticle.Length > 0)
             context.ReportParticle(_blastParticle, actor.X + _blastOffsetX, actor.Y + _blastOffsetY, _blastParticleZ);
         // Original IceTrap system IceFlash: 30 tick blue full-screen flash; no board shake in
@@ -358,9 +395,16 @@ public sealed class IceBlastComponent : IActorComponent
             host.PlayCue(_chillCue);
         if (!IceTrapRules.CanBeFrozen(zombie))
             return;
-        zombie.IceTrapTicks = cold
-            ? host.Rng.NextRange(_coldMinTicks, _coldMaxExclusive)
-            : host.Rng.NextRange(_firstMinTicks, _firstMaxExclusive);
+        // Zombie::HitIceTrap 8404-8415: an in-pool zombie (mInPool: Snorkel/Dolphin own flag,
+        // ordinary zombies the CheckForPool water-square predicate) always gets 300 ticks and
+        // consumes no RandRangeInt draw. Otherwise cold (chilled or already trapped) 300..399,
+        // fresh 400..599.
+        if (IceTrapRules.IsInPool(zombie, host))
+            zombie.IceTrapTicks = IceTrapRules.PoolFreezeTicks;
+        else if (cold)
+            zombie.IceTrapTicks = host.Rng.NextRange(_coldMinTicks, _coldMaxExclusive);
+        else
+            zombie.IceTrapTicks = host.Rng.NextRange(_firstMinTicks, _firstMaxExclusive);
         if (_damage > 0)
             ActorSimulation.ApplyDamage(zombie, _damage, DamageKind.Normal, host, _damageFlags);
     }

@@ -85,6 +85,12 @@ public sealed class BobsledComponent : IActorComponent
     public void Tick(ActorInstance actor, ActorContext context)
     {
         if (!actor.IsAlive) return;
+        // r118 GOTY Zombie::UpdatePlaying 4649: IsImmobilizied() skips UpdateActions, so the
+        // whole bobsled state machine (phase counter, boarding curve, crash countdown, ice
+        // refresh and past-ice-end damage) is skipped while an ice trap is active. (A sled team
+        // with its sled cannot be chilled by CanBeChilled; this is the frozen-phase guard for
+        // the post-crash / defensive states.)
+        if (actor.IceTrapTicks > 0) return;
         // TakeHelmDamage -> DropHelm(BOBSLED) -> BobsledCrash: HelmetHealth just reached 0.
         if (actor.BobsledSlot == 0 && actor.BobsledOnSled && actor.HelmetHealth <= 0)
         {
