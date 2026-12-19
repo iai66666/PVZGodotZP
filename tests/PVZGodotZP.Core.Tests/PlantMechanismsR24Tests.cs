@@ -196,10 +196,17 @@ public class PlantMechanismsR24Tests
         Assert.NotNull(Plant(catalog, "P_18").Blink);
         // Non-reanim plants have no PlantInitialize body-reanim rate or countdown.
         Assert.Null(Plant(catalog, "P_25").BodyRate);
-        // r116 3-8: P_24 TALL_NUT now carries Award-card reanim metadata (BodyRate/Blink with no clips)
-        // while staying dataOnly; P_26 PLANTERN remains a non-reanim plant with no BodyRate.
+        // r116 3-9: P_24 TALL_NUT is implemented: nut-family blink contract with its real
+        // anim_blink_twice/thrice clips (7/3 weight, 7/11 frames) on anim_idle; P_26 PLANTERN
+        // remains a non-reanim plant with no BodyRate.
         Assert.NotNull(Plant(catalog, "P_24").BodyRate);
-        Assert.Empty(Plant(catalog, "P_24").Blink!.Clips);
+        var tallBlink = Plant(catalog, "P_24").Blink!;
+        Assert.Equal(new[] { "anim_blink_twice", "anim_blink_thrice" }, tallBlink.Clips.Select(c => c.Animation));
+        Assert.Equal(new[] { 7, 3 }, tallBlink.Clips.Select(c => c.Weight));
+        Assert.Equal(new[] { 7, 11 }, tallBlink.Clips.Select(c => c.Frames));
+        Assert.Equal("anim_idle", tallBlink.AttachTrack);
+        Assert.Equal(10, tallBlink.ClipRoll);
+        Assert.True(Plant(catalog, "P_24").HealthStages!.BlockBlinkInLastStage);
         Assert.Null(Plant(catalog, "P_26").BodyRate);
     }
 

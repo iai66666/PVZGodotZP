@@ -56,6 +56,7 @@ public sealed class ActorCatalog
         "spikeweed",
         "torchwood",
         "dolphinrider",
+        "tallNut",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

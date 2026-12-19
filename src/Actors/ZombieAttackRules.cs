@@ -67,9 +67,15 @@ public static class ZombieAttackRules
     /// </summary>
     public static (float Left, float Width, float Height) GetAttackRect(ActorInstance zombie)
     {
+        // r116 3-9 PvZ-Portable Zombie::GetZombieAttackRect 8328-8331: PHASE_POLEVAULTER_IN_VAULT
+        // (0xc) and PHASE_DOLPHIN_IN_JUMP (0x36) both substitute (-40,0,100,115). This must be
+        // tested before the !Vaulted PRE_VAULT rect: the 0.6..0.7 TallNut re-find in
+        // UpdateZombiePolevaulter 1757 calls FindPlantTarget(ATTACKTYPE_VAULT) through this
+        // rect. PRE_VAULT (0xb) keeps VaultDefinition.PreVaultAttackLeft/Width (-29,70).
+        if (zombie.Phase == ActorPhase.Vaulting)
+            return (-40f, 100f, DefaultAttackHeight);
         if (zombie.Definition.Vault is { } vault && !zombie.Vaulted)
             return (vault.PreVaultAttackLeft, vault.PreVaultAttackWidth, vault.PreVaultAttackHeight);
-        // r116 3-8 Zombie::GetZombieAttackRect 8328-8331: PHASE_DOLPHIN_IN_JUMP substitutes (-40,0,100,115).
         if (zombie.Phase == ActorPhase.DolphinInJump)
             return (-40f, 100f, DefaultAttackHeight);
         // r116 3-8 Z_15: the dolphin rider rewrites mZombieAttackRect at runtime (RIDING -29/70,

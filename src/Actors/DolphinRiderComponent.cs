@@ -230,15 +230,28 @@ public sealed class DolphinRiderComponent : IActorComponent
         var t = _spec.JumpTicks <= 0 ? 1f : (float)(_spec.JumpTicks - actor.DolphinJumpCounter) / _spec.JumpTicks;
         actor.Altitude = Math.Clamp(t, 0f, 1f) * _spec.JumpAltitudeMax;
 
-        var hit03 = ShouldTrigger(actor, 0.30f);
         var hit049 = false;
         var jumpEnds = false;
-        if (hit03)
+        // r116 3-9: Zombie.cpp 1886-1899. At ShouldTriggerTimedEvent(0.30) the vault target is
+        // re-found: a TallNut ends the jump with FOLEY_BONK + PARTICLE_TALL_NUT_BLOCK at
+        // plant+(60,-20) z+1, mPosX = plant.mX + 25, mAltitude = 30 and HEIGHT_FALLING; the
+        // common aJumpEnds tail is the ordinary landing rects + WALKING_IN_POOL +
+        // StartWalkAnim(0) (speed .23...37, Rand(2), anim_swim). Falling is cleared by the
+        // simulation's UpdateZombieFalling step after 30 ticks; the walker cannot eat while it runs.
+        if (context.Host.TryGetPlantTarget(actor, out var blockTarget) &&
+            TallNutComponent.From(blockTarget.Definition) is { } blocker &&
+            ShouldTrigger(actor, blocker.DolphinBlockTime))
         {
-            // 1888-1899: a TallNut target ends the jump with the bonk/fall.  TallNut is dataOnly
-            // until 3-9; 3-8 has no plantable TallNut, so the source base branch is identical
-            // to the plan (no TallNut check is reachable). 3-9 adds the block here.
-            _ = context;
+            if (blocker.BonkCue.Length > 0)
+                context.Cue(blocker.BonkCue);
+            if (blocker.BlockParticle.Length > 0)
+                context.ReportParticle(blocker.BlockParticle, blockTarget.X + blocker.BlockParticleOffsetX,
+                    blockTarget.Y + blocker.BlockParticleOffsetY, actor.Row * 10 + blocker.BlockParticleZOffset);
+            Land(actor, context);
+            actor.X = blockTarget.X + blocker.DolphinBlockOffsetX;
+            actor.Altitude = blocker.DolphinBlockAltitude;
+            actor.Falling = true;
+            return;
         }
         else if (ShouldTrigger(actor, _spec.JumpSplashTime))
         {

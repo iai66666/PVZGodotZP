@@ -2667,18 +2667,105 @@
         "rateFps": 15.0,
         "initialDelayMinTicks": 400,
         "initialDelayJitterTicks": 400,
+        "initialOverrideMinTicks": 1000,
+        "initialOverrideJitterTicks": 1000,
         "preRollMinTicks": 400,
         "preRollJitterTicks": 400,
-        "clips": [],
-        "evidence": "r116 3-8 P_24 TALL_NUT award-only metadata: Tallnut.json has no anim_blink layer (only anim_blink_twice 7f / anim_blink_thrice 11f; nut clip-roll branch is not modelled in this dataOnly row), so clips=[] (countdown parity only, no visible overlay). Generic PlantInitialize 400+Rand(400) countdown and 15fps icon-almanac rate kept for validation."
+        "repeatDelayMinTicks": 1000,
+        "repeatDelayJitterTicks": 1000,
+        "attachTrack": "anim_idle",
+        "hideTrackPrefix": "anim_eye",
+        "clipRoll": 10,
+        "clips": [
+          {
+            "animation": "anim_blink_twice",
+            "weight": 7,
+            "frames": 7
+          },
+          {
+            "animation": "anim_blink_thrice",
+            "weight": 3,
+            "frames": 11
+          }
+        ],
+        "evidence": "r116 3-9 P_24 TALLNUT: PvZ-Portable Plant.cpp PlantInitialize nut-family override (1000+Rand(1000)), DoBlink 3015-3050 (first 400+Rand(400) unconditional, nut family sets 1000+Rand(1000); TALLNUT with anim_idle override CRACKED2 returns BEFORE the second roll/clip), AttachBlinkAnim 2899-2911 (TALLNUT: Rand(10), twitch only if TrackExists(anim_blink_twitch); Tallnut.json has no twitch -> hit 0..6 anim_blink_twice, hit 7..9 anim_blink_thrice), 15 fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD attached to anim_idle (no anim_face), hides anim_eye prefix. Tallnut.json: anim_blink_twice 7 frames (1..7), anim_blink_thrice 11 frames (9..19); anim_idle 17 frames (20..36). clipRoll=10 consumes the shared board RNG clip draw. blockBlinkInLastStage (healthStages) suppresses the 1000+Rand(1000) repeat and clip after the pre-roll exactly as source 3034-3036."
       },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "tallNut",
+          "params": {
+            "vaultBlockStartTime": 0.6,
+            "vaultBlockEndTime": 0.7,
+            "dolphinBlockTime": 0.3,
+            "bonkCue": "bonk",
+            "blockParticle": "tall_nut_block",
+            "blockParticleOffsetX": 60.0,
+            "blockParticleOffsetY": -20.0,
+            "blockParticleZOffset": 1,
+            "vaultBlockFallHeight": 30.0,
+            "dolphinBlockOffsetX": 25.0,
+            "dolphinBlockAltitude": 30.0
+          }
         }
       ],
-      "status": "dataOnly",
-      "evidence": "plants.json; docs/TECH_BASELINE_1.0.0.1051.md §5/§10; data-only: visual/behaviour TODO"
+      "status": "implemented",
+      "evidence": "r116 3-9 P_24 TALL_NUT implemented: health 8000 (Plant.cpp 302-303); Plant::AnimateNuts 3091-3156 -> healthStages (cracked1/cracked2 on anim_idle, WALLNUT_EAT_LARGE at +40,-22 z+4, eaten rate 0.1, resume 10..15), Tallnut.json anim_idle (17 frames) + anim_blink_twice(7f) + anim_blink_thrice(11f) with nut-family blink countdown/clip roll; DoBlink 3034-3036 suppresses blinking while CRACKED2; chewFeedback chomp_soft + wallnut_eat_small (Zombie.cpp 4863-4866, 4904-4931); Plant::DrawShadow 3889-3893 generic plant shadow (-3,54) scale 1.3; tallNut component = high blocker for pole vault (Zombie.cpp 1755-1768: 0.6<t<=0.7 FOLEY_BONK + PARTICLE_TALL_NUT_BLOCK at plant+ (60,-20) z+1, mPosX=plant.mX, mPosY-=30 falling) and dolphin jump (1886-1899: t=.30 same bonk/particle, mPosX=plant.mX+25, mAltitude=30, walking-in-pool landing). Placement: ordinary land plant or LilyPad-top on pool rows via data placement (no requiresWater); occupies only the top slot via the r116 3-4 cell model; Squash/target ordering unchanged. TallNutBlock particle decoded verbatim from EN 1.0.0.1051 TallNutBlock.xml.compiled (1 IMAGE_STAR40 emitter). Award reanim/card metadata preserved from 3-8.",
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3.0,
+        "offsetY": 54.0,
+        "scaleX": 1.3,
+        "scaleY": 1.3,
+        "zIndex": 0,
+        "evidence": "r116 3-9 P_24 TALL_NUT: Plant::DrawShadow (PvZ-Portable Plant.cpp 3889-3893 / GOTY Plant.cpp 3810-3935) default aShadowOffsetX=-3, aShadowOffsetY=51, then TALLNUT branch aShadowOffsetY=54, aScale=1.3; StageIsNight -> plantshadow2.png. Raw actor-local (-3.0,54.0) scale 1.3 (P_01 generic contract)."
+      },
+      "healthStages": {
+        "stages": [
+          {
+            "id": "cracked2",
+            "healthBelowNumerator": 1,
+            "healthBelowDenominator": 3,
+            "track": "anim_idle",
+            "imageSymbol": "IMAGE_REANIM_TALLNUT_CRACKED2",
+            "imageFile": "reanim/Tallnut_cracked2.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": -22,
+            "particleZOffset": 4,
+            "evidence": "r116 3-9 P_24 TALLNUT: PvZ-Portable Plant.cpp AnimateNuts 3106-3111/3122-3128: aTrackToOverride=anim_idle; sCracked1/2=IMAGE_REANIM_TALLNUT_CRACKED1/2; threshold mPlantHealth < mPlantMaxHealth/3 (8000/3=2666 -> hp 0..2665) sets CRACKED2 and emits PARTICLE_WALLNUT_EAT_LARGE at (mX+40, mY+10-32 = mY-22, mRenderOrder+4). Original Tallnut_cracked2.png supplied in overlay (r6_en/en/reanim/Tallnut_cracked2.png)."
+          },
+          {
+            "id": "cracked1",
+            "healthBelowNumerator": 2,
+            "healthBelowDenominator": 3,
+            "track": "anim_idle",
+            "imageSymbol": "IMAGE_REANIM_TALLNUT_CRACKED1",
+            "imageFile": "reanim/Tallnut_cracked1.png",
+            "particle": "wallnut_eat_large",
+            "particleOffsetX": 40,
+            "particleOffsetY": -22,
+            "particleZOffset": 4,
+            "evidence": "r116 3-9 P_24 TALLNUT: Plant.cpp AnimateNuts 3106-3111/3130-3136: else if mPlantHealth < mPlantMaxHealth*2/3 (8000*2/3=5333 -> hp 2666..5332) sets anim_idle -> IMAGE_REANIM_TALLNUT_CRACKED1 and emits WALLNUT_EAT_LARGE at (mX+40, mY-22, mRenderOrder+4) on override change; hp>=5333 clears. Original Tallnut_cracked1.png supplied in overlay."
+          }
+        ],
+        "eatenAnimationRateFps": 0.1,
+        "resumeAnimationRateMin": 10,
+        "resumeAnimationRateMax": 15,
+        "evidence": "r116 3-9 P_24 TALLNUT: PvZ-Portable Plant.cpp AnimateNuts 3091-3156 (TALLNUT branch 3106-3111, particle position 3114-3119, thresholds 3122-3141, eaten 0.1 fps / resume RandRangeFloat(10,15) 3143-3154); DoBlink 3034-3036 returns after the unconditional 400+Rand(400) pre-roll whenever anim_idle shows CRACKED2 -> data blockBlinkInLastStage=true. Cracked textures copied from r6_en/en/reanim (original EN 1.0.0.1051 extracted).",
+        "blockBlinkInLastStage": true
+      },
+      "chewFeedback": {
+        "soundCue": "chomp_soft",
+        "particle": "wallnut_eat_small",
+        "emitterOffsetX": 37,
+        "emitterOffsetY": 40,
+        "particleZIndex": 44,
+        "evidence": "r116 3-9 P_24 TALLNUT: PvZ-Portable Zombie.cpp AnimateChewSound 4863-4866 (WALLNUT || TALLNUT || PUMPKINSHELL -> FOLEY_CHOMP_SOFT) and AnimateChewEffect 4904-4931 (WALLNUT || TALLNUT -> PARTICLE_WALLNUT_EAT_SMALL at mPosX+37, mPosY+40+bodyY, RENDER_LAYER_PROJECTILE row z44). Same generic feedback contract as P_04 WALL_NUT."
+      }
     },
     {
       "actorId": "P_25",

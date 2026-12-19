@@ -25,6 +25,8 @@ public class ShadowR41Tests
         "SCAREDY_SHROOM" => (-9f, 55f),
         // r116 3-2: raw DrawShadow 51 + the SEED_SQUASH +5 ground compensation = 56 at rest.
         "SQUASH" => (-3f, 56f),
+        // r116 3-9: raw DrawShadow TALLNUT branch aShadowOffsetY=54, aScale=1.3.
+        "TALL_NUT" => (-3f, 54f),
         _ => (-3f, 51f),
     };
 
@@ -36,7 +38,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(23, implemented.Count);
+        Assert.Equal(24, implemented.Count); // r116 3-9: + P_24 TALL_NUT implemented
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -77,7 +79,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(18, shadowed.Count);
+        Assert.Equal(19, shadowed.Count); // r116 3-9: + P_24 TALL_NUT shadow (-3,54) scale 1.3
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;
@@ -88,6 +90,7 @@ public class ShadowR41Tests
             {
                 "PUFF_SHROOM" => 0.5f,
                 "FUME_SHROOM" => 1.3f,
+                "TALL_NUT" => 1.3f,
                 _ => 1f,
             };
             Assert.Equal(expectedBaseScale, shadow.ScaleX);
@@ -136,6 +139,15 @@ public class ShadowR41Tests
                 // The runtime (groundY-mY) part is added by PlantActor while rising/falling.
                 Assert.Equal(-3f, shadow.OffsetX);
                 Assert.Equal(56f, shadow.OffsetY);
+                Assert.Equal(0f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "TALL_NUT")
+            {
+                // r116 3-9: PvZ-Portable Plant.cpp DrawShadow TALLNUT branch: offsetY 54, scale 1.3.
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(54f, shadow.OffsetY);
+                Assert.Equal(1.3f, shadow.ScaleX);
+                Assert.Equal(1.3f, shadow.ScaleY);
                 Assert.Equal(0f, plant.PlantDrawHeightOffset);
             }
             else

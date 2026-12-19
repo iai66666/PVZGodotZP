@@ -236,8 +236,20 @@ public static class PlantBlinkRules
             // r116 3-2 Plant::DoBlink: NotOnGround() returns true for Squash RISING/FALLING/
             // DONE_FALLING. The unconditional 400+Rand(400) pre-roll still happens before
             // the guard in PlantBlinkState.Step, so only clip attachment is blocked.
-            (actor.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(actor.State));
+            (actor.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(actor.State)) ||
+            // r116 3-9 TallNut DoBlink 3034-3036: after the unconditional 400+Rand(400) pre-roll,
+            // DoBlink returns early while anim_idle shows the most-damaged stage override
+            // (CRACKED2): skip the 1000+Rand(1000) repeat re-roll and the weighted clip draw.
+            BlinkBlockedByLastHealthStage(actor);
         state.Step(host.Rng, actor.Sleeping, blocked);
+    }
+
+    private static bool BlinkBlockedByLastHealthStage(ActorInstance actor)
+    {
+        if (actor.Definition.HealthStages is not { BlockBlinkInLastStage: true, Stages.Count: > 0 } stages)
+            return false;
+        // Stages are validated most-damaged first: Stages[0] is the last (CRACKED2) stage.
+        return ReferenceEquals(stages.StageFor(actor.Health, actor.MaxHealth), stages.Stages[0]);
     }
 
     private static int DrawDelay(int minTicks, int jitterTicks, Mt19937 rng)

@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_21", "P_22", "P_23"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_21", "P_22", "P_23", "P_24"
         }, visible);
         // Original reanims without an anim_blink layer have no overlay (and P_19 Three-peater is
         // the dataOnly three-head branch whose head sub-reanims are not modelled yet).
@@ -99,6 +99,20 @@ public class BlinkClipsR58Tests
         Assert.Equal(1000, nut.InitialOverrideJitterTicks);
         Assert.Equal(1000, nut.RepeatDelayMinTicks);
         Assert.Equal(1000, nut.RepeatDelayJitterTicks);
+        // r116 3-9 P_24 TALL_NUT: nut-family countdown + Rand(10) clip roll; Tallnut.json has
+        // no anim_blink_twitch/anim_face, so hits 0..6 -> anim_blink_twice (7f), 7..9 ->
+        // anim_blink_thrice (11f), attached to body anim_idle 7/3 weights.
+        var tallnut = catalog.Get("P_24").Blink!;
+        Assert.Equal(10, tallnut.ClipRoll);
+        Assert.Equal("body", tallnut.AttachTo);
+        Assert.Equal("anim_idle", tallnut.AttachTrack);
+        Assert.Equal(new[] { "anim_blink_twice", "anim_blink_thrice" }, tallnut.Clips.Select(c => c.Animation));
+        Assert.Equal(new[] { 7, 3 }, tallnut.Clips.Select(c => c.Weight));
+        Assert.Equal(new[] { 7, 11 }, tallnut.Clips.Select(c => c.Frames));
+        Assert.Equal(1000, tallnut.InitialOverrideMinTicks);
+        Assert.Equal(1000, tallnut.InitialOverrideJitterTicks);
+        Assert.Equal(1000, tallnut.RepeatDelayMinTicks);
+        Assert.Equal(1000, tallnut.RepeatDelayJitterTicks);
         foreach (var plant in catalog.Plants.Where(p => p.Reanim is not null))
         {
             Assert.Equal(15f, plant.Blink!.RateFps);

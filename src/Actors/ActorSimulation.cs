@@ -234,6 +234,13 @@ public static partial class ActorSimulation
             if (components[componentIndex] is IPreTickActorComponent preTick)
                 preTick.PreTick(actor, context);
         }
+        // r116 3-9: Zombie::UpdateActions -> UpdateZombieFalling 3327-3345, before the phase
+        // components in the same tick. A TallNut-bonked pole-vaulter/dolphin rider has
+        // Altitude 30 and height FALLING: -1 per awake tick until 0 (IceTrapTicks skips
+        // UpdateActions in UpdatePlaying 4649). While Falling, CheckIfPreyCaught 6861 blocks
+        // target acquisition (WalkerComponent gates on !Falling); movement still runs.
+        if (actor.IsZombie && actor.IsAlive && actor.Falling && actor.IceTrapTicks <= 0)
+            StepFalling(actor);
         for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
             components[componentIndex].Tick(actor, context);
 
@@ -745,6 +752,18 @@ public static partial class ActorSimulation
             actor.TangleKelpGrabTicks++;
         if (actor.TangleKelpDraggedUnder && actor.IceTrapTicks <= 0)
             actor.Altitude -= 1f;
+    }
+
+    /// <summary>Zombie::UpdateZombieFalling (Zombie.cpp 3327-3345): mAltitude-- until &lt;= 0,
+    /// then clamp to 0 and return to HEIGHT_ZOMBIE_NORMAL (Falling=false).</summary>
+    private static void StepFalling(ActorInstance actor)
+    {
+        actor.Altitude -= 1f;
+        if (actor.Altitude <= 0f)
+        {
+            actor.Altitude = 0f;
+            actor.Falling = false;
+        }
     }
 
     /// <summary>Plant::Die 4934-4941: if an on-board TANGLE_KELP dies while holding a

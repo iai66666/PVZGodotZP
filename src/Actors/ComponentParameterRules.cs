@@ -157,6 +157,14 @@ public static class ComponentParameterRules
                 S("snowPeaProjectile"), S("fireProjectile"), S("convertCue"), S("snowConvertCue")),
             // r116 3-8 Z_15 DOLPHIN_RIDER: behaviour parameters live in ActorDefinition.DolphinRider.
             ["dolphinrider"] = Specs(),
+            // r116 3-9 P_24 TALL_NUT high blocker: pole-vault / dolphin-jump bonk contract.
+            // Timings are source timed events (Zombie.cpp 1755/1886), offsets are the original
+            // TALL_NUT_BLOCK particle position (plant+60,-20, renderOrder+1).
+            ["tallNut"] = Specs(
+                N("vaultBlockStartTime"), N("vaultBlockEndTime"), N("dolphinBlockTime"),
+                S("bonkCue"), S("blockParticle"), N("blockParticleOffsetX"), N("blockParticleOffsetY"),
+                I("blockParticleZOffset"), N("vaultBlockFallHeight"), N("dolphinBlockOffsetX"),
+                N("dolphinBlockAltitude")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

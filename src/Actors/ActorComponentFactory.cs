@@ -40,6 +40,7 @@ public static class ActorComponentFactory
             "spikeweed" => new SpikeweedComponent(definition),
             "torchwood" => new TorchwoodComponent(definition),
             "dolphinrider" => new DolphinRiderComponent(definition, actor),
+            "tallnut" => new TallNutComponent(definition),
             _ => null,
         };
     }

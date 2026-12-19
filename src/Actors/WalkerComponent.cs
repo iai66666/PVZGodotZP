@@ -135,6 +135,24 @@ public sealed class WalkerComponent : IActorComponent
                 // reach the host synchronously, so their wrapper pitch + accepted variant draws
                 // precede the loop-end StartWalkAnim rolls in the shared board RNG stream.
                 AdvanceJumpReanim(actor, vaultSpec);
+                // r116 3-9: Zombie::UpdateZombiePolevaulter (PvZ-Portable 1755-1768). While the
+                // anim_jump normalized cursor is in (0.6, 0.7], re-find the vault target: a
+                // TallNut ends the jump with FOLEY_BONK + PARTICLE_TALL_NUT_BLOCK at
+                // plant+(60,-20) renderOrder+1; mPosX=plant.mX, mPosY-=30 (falling). The common
+                // aJumpEnds tail restores the ordinary attack rect and StartWalkAnim(0).
+                if (actor.VaultAnimTime > 0.5f && !actor.Vaulted &&
+                    context.Host.TryGetPlantTarget(actor, out var tallTarget) &&
+                    TallNutComponent.From(tallTarget.Definition) is { } tall &&
+                    actor.VaultAnimTime > tall.VaultBlockStartTime && actor.VaultAnimTime <= tall.VaultBlockEndTime)
+                {
+                    EmitTallNutBonk(actor, tallTarget, tall, context);
+                    CompleteVault(actor, vaultSpec, context.Host);
+                    actor.X = tallTarget.X;
+                    actor.Y = context.Host.GetRowY(actor.Row);
+                    actor.Altitude = tall.VaultBlockFallHeight;
+                    actor.Falling = true;
+                    return;
+                }
                 EmitJumpTimedCues(actor, vaultSpec, context);
                 // Zombie::UpdateZombieWalking uses aSpeed=mVelX and mPosX -= aSpeed during IN_VAULT.
                 actor.X -= actor.VaultSpeed;
@@ -314,10 +332,13 @@ public sealed class WalkerComponent : IActorComponent
         // never acquires plants (it walks right, back towards the zombie spawn).
         // r116 3-8 Zombie::CheckIfPreyCaught 6848-6852: every dolphin phase except
         // WALKING_IN_POOL returns before target acquisition. ChewBlocked carries that state.
-        var hasRivalTarget = !actor.ChewBlocked && context.Host.TryGetZombieFoodTarget(actor, out _);
+        // r116 3-9: Zombie::CheckIfPreyCaught 6861 returns early for HEIGHT_FALLING; a TallNut-
+        // bonked zombie (actor.Falling, Altitude 30 -> 0) cannot acquire either rival or plant
+        // targets until UpdateZombieFalling sets altitude 0 / normal height. Movement continues.
+        var hasRivalTarget = !actor.Falling && !actor.ChewBlocked && context.Host.TryGetZombieFoodTarget(actor, out _);
         ActorTarget plant = default;
-        var hasPlantTarget = !actor.ChewBlocked && !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
-                            context.Host.TryGetPlantTarget(actor, out plant);
+        var hasPlantTarget = !actor.Falling && !actor.ChewBlocked && !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
+                             context.Host.TryGetPlantTarget(actor, out plant);
         if (!hasRivalTarget && !hasPlantTarget)
         {
             actor.Phase = ActorPhase.Walking;
@@ -529,6 +550,19 @@ public sealed class WalkerComponent : IActorComponent
             if (fired)
                 context.Cue(timed.Cue);
         }
+    }
+
+    /// <summary>Zombie.cpp 1760-1762 / 1891-1893: FOLEY_BONK then PARTICLE_TALL_NUT_BLOCK at
+    /// the target plant's (mX+60, mY-20, mRenderOrder+1). Cue/particle/offsets come from the
+    /// target's tallNut component params (never an actor/seed/level id).</summary>
+    private static void EmitTallNutBonk(ActorInstance actor, in ActorTarget target,
+        TallNutComponent tall, ActorContext context)
+    {
+        if (tall.BonkCue.Length > 0)
+            context.Cue(tall.BonkCue);
+        if (tall.BlockParticle.Length > 0)
+            context.ReportParticle(tall.BlockParticle, target.X + tall.BlockParticleOffsetX,
+                target.Y + tall.BlockParticleOffsetY, actor.Row * 10 + tall.BlockParticleZOffset);
     }
 
     /// <summary>

@@ -191,6 +191,15 @@ public class ZombieR6Tests
                 Assert.Equal(56f, plant.Shadow.OffsetY, 3);
                 continue;
             }
+            if (plant.LegacyId == "TALL_NUT")
+            {
+                // r116 3-9: TALLNUT DrawShadow branch (-3,54) scale 1.3.
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(54f, plant.Shadow.OffsetY, 3);
+                Assert.Equal(1.3f, plant.Shadow.ScaleX, 3);
+                Assert.Equal(1.3f, plant.Shadow.ScaleY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }

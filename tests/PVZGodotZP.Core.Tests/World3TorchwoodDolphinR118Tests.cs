@@ -156,10 +156,11 @@ public class World3TorchwoodDolphinR118Tests
         Assert.Equal(dolphin, budgets[19].ForcedZombieTypeIndices[^1]);
         Assert.Equal(new[] { cone }, budgets[19].MissingZombieTypeIndices.ToArray());
         Assert.True(LevelSceneRoute.IsImplemented("3-8", data));
-        Assert.Equal(28, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
-        Assert.False(LevelSceneRoute.IsImplemented("3-9", data));
-        Assert.Equal(2, data.GetLevel(29).Definition.SchemaVersion);
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(29).Definition, data));
+        Assert.Equal(29, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.True(LevelSceneRoute.IsImplemented("3-9", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-10", data));
+        Assert.Equal(2, data.GetLevel(30).Definition.SchemaVersion);
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(30).Definition, data));
     }
 
     [Fact]
@@ -199,9 +200,9 @@ public class World3TorchwoodDolphinR118Tests
         Assert.True(fire.ClearColdOnHit);
         Assert.Equal(DamageRangeFlags.Ground, fire.RangeFlags);
         Assert.Equal(5, cat.ProjectileDefinitions.Count);
-        // P_24 TALL_NUT stays dataOnly; only the award-card Tallnut anim_idle metadata is declared.
+        // r116 3-9: P_24 TALL_NUT is implemented now (reanim/award-card metadata kept).
         var tall = cat.Get("P_24");
-        Assert.Equal(ActorImplementationStatus.DataOnly, tall.Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, tall.Status);
         Assert.Equal("Tallnut", tall.Reanim!.Body);
         Assert.Equal("anim_idle", tall.Reanim.BodyIdle);
         Assert.Null(tall.DolphinRider);

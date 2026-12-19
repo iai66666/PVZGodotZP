@@ -1847,6 +1847,14 @@ public sealed class HealthStagesDefinition
     public float ResumeAnimationRateMin { get; set; }
     public float ResumeAnimationRateMax { get; set; }
 
+    /// <summary>
+    /// r116 3-9 (PvZ-Portable Plant.cpp DoBlink 3034-3036): while the body currently shows the
+    /// most-damaged (first, lowest-threshold) stage override, DoBlink returns right after its
+    /// unconditional 400 + Rand(400) pre-roll: no nut-family 1000 + Rand(1000) repeat re-roll
+    /// and no blink clip/roll. TALL_NUT declares this for anim_idle == CRACKED2. False = off.
+    /// </summary>
+    public bool BlockBlinkInLastStage { get; set; }
+
     public string Evidence { get; set; } = string.Empty;
 
     public HealthStageDefinition? StageFor(int health, int maxHealth)
