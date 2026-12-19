@@ -141,7 +141,9 @@ public sealed class FuseExplosionComponent : IActorComponent
             if (_fwooshCount > 0 && _fwooshReanim.Length > 0)
             {
                 var flames = new List<FwooshFlame>(_fwooshCount);
-                var rowY = context.Host.GetRowY(actor.Row) + 40f;
+                // r119: DoFwoosh flames use the board row cell origin, not the zombie mPosY. Keep the
+        // existing flat row top (GridToPixelY(0,row)); GetRowY now returns Zombie mPosY.
+        var rowY = (float)context.Host.GetGridPixelY(0, actor.Row);
                 var span = Math.Max(1, _fwooshCount - 1);
                 for (var i = 0; i < _fwooshCount; i++)
                 {

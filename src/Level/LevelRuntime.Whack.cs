@@ -332,7 +332,7 @@ public sealed partial class LevelRuntime
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId))
                 break;
             var graveX = BoardGeometry.GridToPixelX(grave.Column) - 25;
-            var graveY = GetRowYForRow(Plan, grave.Row);
+            var graveY = GetRowYForRow(Plan, grave.Row, graveX);
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, graveX, graveY, grave.Row, true, false,
                 string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0)
@@ -514,7 +514,7 @@ public sealed partial class LevelRuntime
             if (!snapshot.IsZombie || !snapshot.IsAlive || snapshot.MindControlled)
                 continue;
             if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, cfg.Hammer.Radius, snapshot.X, snapshot.Y,
-                    snapshot.Body))
+                    snapshot.Body, snapshot.Altitude))
                 continue;
             // Zombie render order = row * 10000 + RENDER_LAYER_ZOMBIE + 4; ties keep the later
             // board-list entry (>= in the source), i.e. the larger spawn handle.

@@ -22,7 +22,8 @@ public class AshDamageR40Tests
         var definition = catalog.Get(id);
         if (health > 0)
             definition.Health = health;
-        return ActorSimulation.Spawn(catalog, definition, handle, 640f, 240f, 2, 0, true, host);
+        // Row 2 mPosY is now the source value 250; stage-1 spawn overwrites explicit Y by contract.
+        return ActorSimulation.Spawn(catalog, definition, handle, 640f, host.GetZombieRowY(640f, 2), 2, 0, true, host);
     }
 
     [Fact]
@@ -82,7 +83,8 @@ public class AshDamageR40Tests
         Assert.Equal((int)MathF.Round(actor.AshRateFactor * 1000f), ash.A);
         // r42: AshDeath carries the charred world anchor = State + visualRootOffset(15,-8) + burn(7,-2).
         Assert.Equal(640f + 15f + 7f, ash.X, 3);
-        Assert.Equal(240f - 8f - 2f, ash.Y, 3);
+        // r119: mPosY=Zombie::GetPosYBasedOnRow at day row2 = 250 (not the old rowTop-40=240).
+        Assert.Equal(250f - 8f - 2f, ash.Y, 3);
         Assert.Equal((int)DamageFlags.Burn, ash.Flags);
         Assert.Single(added, e => e.Type == ActorEventType.Damaged);
         Assert.Single(added, e => e.Type == ActorEventType.Died);

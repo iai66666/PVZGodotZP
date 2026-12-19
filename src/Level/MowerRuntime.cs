@@ -12,6 +12,9 @@ public sealed class MowerRuntime
     public int Row;
     public MowerPhase Phase = MowerPhase.Hidden;
     public float X = -160f;
+    /// <summary>r119: source LawnMower::mPosY. Initialized from Board::GetPosYBasedOnRow(-120,row)+23;
+    /// during ROLLING_IN it stays at that value, and each triggered move re-samples the live X.</summary>
+    public float Y;
     public int IntroTicks;
     public int RunTicks;
     public int ChompTicks;

@@ -188,7 +188,8 @@ public sealed class BobsledComponent : IActorComponent
             follower.BobsledState = (int)BobsledPhase.Crashing;
             follower.BobsledPhaseCounter = _crashTicks + 1;
             follower.Altitude = 0f;
-            follower.Y = context.Host.GetRowY(follower.Row);
+            // Zombie.cpp:2631: follower mPosY = follower->GetPosYBasedOnRow(mRow), using its own X.
+            follower.Y = context.Host.GetZombieRowY(follower.X, follower.Row);
             follower.Phase = ActorPhase.SledCrashing;
             // StartWalkAnim(0): PickRandomSpeed then Rand(2) for every follower, then
             // mVelX = leader.mVelX (the drawn follower speed is overwritten),

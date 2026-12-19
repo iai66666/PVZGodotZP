@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using PVZGodotZP.Core;
 
 namespace PVZGodotZP.Actors;
 
@@ -76,6 +77,11 @@ public static partial class ActorSimulation
             if (!isPreview)
                 actor.X = rolledX;
         }
+        // r119 Zombie::Initialize: mPosX is final before mPosY = Zombie::GetPosYBasedOnRow(row).
+        // This is the one spawn authority for every on-board zombie, including pinned/test
+        // spawns and X rolls. Previews use CutScene street-slot coordinates instead.
+        if (actor.IsZombie && !isPreview && row >= 0)
+            actor.Y = host.GetZombieRowY(actor.X, row);
 
         // Local Zombie::Initialize 0x5225dd..0x52265b: mGroanCounter = Rand(101) + 400.
         // One shared board/global RNG draw for every zombie (off-board previews draw it
@@ -278,6 +284,14 @@ public static partial class ActorSimulation
             actor.BobsledReleaseWalkPending = false;
             actor.GetComponent<WalkerComponent>()?.Tick(actor, context);
         }
+
+        // r119 Zombie::UpdatePlaying 4649-4653 -> UpdateZombiePosition 4277-4287. After the
+        // component phase movements changed mPosX, every awake normal-height zombie moves its
+        // logical mPosY (State.Y) toward Zombie::GetPosYBasedOnRow(mRow) by at most 1 px/tick.
+        // Flat rows keep a constant Y; the roof is a real slope and must not snap or be ignored.
+        // Frozen / falling / grave-rising heights skip UpdateZombiePosition in the original.
+        if (actor.IsZombie && actor.IsAlive && actor.IceTrapTicks <= 0 && !actor.Falling && !actor.GraveRising)
+            StepZombieRowPosition(actor, host);
 
         // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
         // ZombieHeight::HEIGHT_DRAGGED_UNDER branch of UpdateZombiePool (altitude-- every
@@ -914,10 +928,28 @@ public static partial class ActorSimulation
             actor.Altitude -= 1f;
     }
 
+    /// <summary>r119: the mPosY half of Zombie::UpdateZombiePosition, shared by walkers and
+    /// phase-driven zombies. The desired Y is sampled from the current mPosX; the source moves
+    /// by at most 1 px per tick, so a roof walker trails the slope without a visible snap.</summary>
+    private static void StepZombieRowPosition(ActorInstance actor, IActorHost host)
+    {
+        var desiredY = host.GetZombieRowY(actor.X, actor.Row);
+        actor.Y = BoardGeometry.StepZombiePosY(actor.Y, desiredY);
+    }
+
     /// <summary>Zombie::UpdateZombieFalling (Zombie.cpp 3327-3345): mAltitude-- until &lt;= 0,
     /// then clamp to 0 and return to HEIGHT_ZOMBIE_NORMAL (Falling=false).</summary>
     private static void StepFalling(ActorInstance actor)
     {
+        // r119: pole-vaulter TallNut bonk lowers mPosY by 30 (not mAltitude). Its source
+        // HEIGHT_FALLING lasts only this next UpdateZombieFalling call (mAltitude 0 -> -1 -> 0);
+        // the walker is unblocked immediately and UpdateZombiePosition restores mPosY by 1/tick.
+        if (actor.VaultBonkFalling)
+        {
+            actor.VaultBonkFalling = false;
+            actor.Falling = false;
+            return;
+        }
         actor.Altitude -= 1f;
         if (actor.Altitude <= 0f)
         {

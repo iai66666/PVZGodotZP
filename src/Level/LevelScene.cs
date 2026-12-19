@@ -5405,7 +5405,7 @@ public partial class LevelScene : Control
 
     private void UpdateAwardParticles()
     {
-        if (_runtime.LevelAwardCollecting && !_awardEffectStarted)
+        if (_runtime.LevelAwardActive && _runtime.LevelAwardCollecting && !_awardEffectStarted)
         {
             _awardEffectStarted = true;
             _awardParticles = new LevelAwardParticles();

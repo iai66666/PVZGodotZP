@@ -251,7 +251,7 @@ public sealed partial class LevelRuntime
             // the row/position afterwards (the row pick draw is still required for RNG parity).
             var pickedRow = _rowPicker.Pick(_rng, _waveIndex, WaveCount);
             var graveX = BoardGeometry.GridToPixelX(grave.Column) - 25f;
-            var graveY = GetRowYForRow(Plan, grave.Row);
+            var graveY = GetRowYForRow(Plan, grave.Row, graveX);
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, graveX, GetRowYForRow(Plan, pickedRow),
                 pickedRow, true, false, string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0)

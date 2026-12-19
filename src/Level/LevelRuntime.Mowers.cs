@@ -16,6 +16,9 @@ public sealed partial class LevelRuntime
 
     public float MowerX(int row) =>
         _mowers.TryGetValue(row, out var mower) ? mower.X : MowerIntroFrom;
+    /// <summary>r119: live source mPosY of the mower (flat rows = rowTop+23; roof follows its init/run rules).</summary>
+    public float MowerY(int row) =>
+        _mowers.TryGetValue(row, out var mower) ? mower.Y : 0f;
 
     public int MowerKills(int row) => _mowers.TryGetValue(row, out var mower) ? mower.Kills : 0;
     public int MowerChompTicks(int row) => _mowers.TryGetValue(row, out var mower) ? mower.ChompTicks : 0;
@@ -101,6 +104,7 @@ public sealed partial class LevelRuntime
                 Row = row,
                 Phase = MowerPhase.Hidden,
                 X = MowerIntroFrom,
+                Y = BoardGeometry.GetPosYBasedOnRow(MowerIntroFrom + 40f, row, Plan.Terrain) + MowerYOffset,
                 IsPoolCleaner = poolCleaner,
                 Animation = poolCleaner ? "anim_land" : "anim_normal",
             };
@@ -127,8 +131,7 @@ public sealed partial class LevelRuntime
     /// <summary>r116: original LawnMower::UpdatePool (PvZ-Portable LawnMower.cpp:89-143).</summary>
     private void UpdatePoolMower(MowerRuntime mower)
     {
-        var rowY = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
-        var mowerY = rowY + MowerYOffset;
+        var mowerY = mower.Y;
         var inPoolRange = mower.X > 26f && mower.X < 660f;
         switch (mower.PoolHeight)
         {
@@ -278,6 +281,8 @@ public sealed partial class LevelRuntime
             }
             mower.Speed = speed;
             mower.X += speed;
+            // LawnMower::Update 253-254: mPosY follows the live mPosX after each triggered move.
+            mower.Y = BoardGeometry.GetPosYBasedOnRow(mower.X + 40f, mower.Row, Plan.Terrain) + MowerYOffset;
             AdvanceMowerAnimation(mower);
             if (mower.IsPoolCleaner)
                 UpdatePoolMower(mower);
@@ -286,8 +291,7 @@ public sealed partial class LevelRuntime
             // SOUND_ZOMBIE_ENTERING_WATER and Die()s - it cannot keep clearing that row.
             if (!mower.IsPoolCleaner && BoardGeometry.IsWaterRow(Plan.Terrain, mower.Row) && mower.X > 50f)
             {
-                var waterRowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
-                var waterMowerY = waterRowTop + MowerYOffset;
+                var waterMowerY = mower.Y;
                 // r118 residual-b B-01: LawnMower.cpp 262-264 REANIM_SPLASH(x,y+25) 1.2x0.8.
                 RequestSplash(mower.X, waterMowerY + 25f, mower.Row * 10 + 2, 1.2f, 0.8f);
                 SpawnPoolPlantingParticle(mower.X + 50f, waterMowerY + 67f, mower.Row);
@@ -309,19 +313,21 @@ public sealed partial class LevelRuntime
     /// <summary>
     /// LawnMower::Update per-zombie gate: !dead, same row, not already MOWERED and
     /// Rect(mPosX, mPosY, 50, 80) vs Zombie::GetZombieRect overlapping by > 0 pixels.
-    /// Zombie::mZombieRect = (mX+bodyLeft, rowY, bodyWidth, 115) from the actor data
-    /// (ordinary 36/42, Football 50/57; bodyY 0); mower mPosY = GetPosYBasedOnRow(row) + 23.
-    /// ActorSnapshot.X is the zombie mX.
+    /// r119: both rectangles use the source mPosY anchors, never the row-top surrogate:
+    /// mowerY = Board::GetPosYBasedOnRow(mower.X+40,row)+23; zombie top = State.Y - Altitude
+    /// (GetZombieRect mBodyY = -mAltitude) with the live data body span. ActorSnapshot.X is mX.
     /// </summary>
     private bool MowerOverlapsZombie(MowerRuntime mower, in ActorSnapshot zombie)
     {
         if (!zombie.IsZombie || !zombie.IsAlive || zombie.MowerSquashStarted ||
             zombie.Row != mower.Row)
             return false;
-        var rowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
-        var mowerY = rowTop + MowerYOffset;
+        // r119: use the mower state mPosY. On flat rows it is rowTop+23 (and r118 PoolCleaner
+        // idle/running draw anchors are unchanged); on roof READY keeps its initialized mPosY
+        // while TRIGGERED updates it from live mPosX in AdvanceMowerCombat.
+        var mowerY = mower.Y;
         var zombieLeft = zombie.X + zombie.BodyLeft;
-        var zombieTop = rowTop;
+        var zombieTop = zombie.Y - zombie.Altitude;
         var overlapX = MathF.Min(mower.X + MowerAttackWidth, zombieLeft + zombie.BodyWidth) -
                        MathF.Max(mower.X, zombieLeft);
         var overlapY = MathF.Min(mowerY + MowerAttackHeight, zombieTop + ProjectileCollision.ZombieBodyHeight) -

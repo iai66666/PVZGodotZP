@@ -517,22 +517,22 @@ public class PlantMechanismsR24Tests
     [Fact]
     public void ExplosionGeometry_IsInclusiveCircleAgainstZombieBodyRect()
     {
-        // centre (240,340), radius 115; zombie actor Y = rowTop-40 -> rect top = actorY+40.
-        const float cx = 240f, cy = 340f, r = 115f, zy = cy - 40f;
+        // r119 centre (240,340), radius 115; zombie actor Y is original mPosY -> rect top = actorY.
+        const float cx = 240f, cy = 340f, r = 115f, zy = cy;
         // Rect x = [zx+36, zx+78]: touches circle at zx+78 == cx-r (zx=47) / zx+36 == cx+r (zx=319).
         Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 46f, zy));
         Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 47f, zy));
         Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 200f, zy));
         Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 319f, zy));
         Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 320f, zy));
-        // Vertical: top = zy+40; a rect starting 115 below the centre still touches, 116 does not
+        // Vertical: top = zy (mPosY); a rect starting 115 below the centre still touches, 116 does not
         // (zombie x=200 puts the circle centre inside the body's x range, dx=0).
-        Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 200f, cy + 115f - 40f));
-        Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 200f, cy + 116f - 40f));
+        Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 200f, cy + 115f));
+        Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, 200f, cy + 116f));
         // Diagonal corner distance: rect left = cx+dx, top = cy+60 -> sqrt(dx^2+60^2) vs 115.
         // dx=98 -> 114.93 (hit); dx=99 -> 115.76 (miss).
-        Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, cx + 98f - 36f, cy + 60f - 40f));
-        Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, cx + 99f - 36f, cy + 60f - 40f));
+        Assert.True(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, cx + 98f - 36f, cy + 60f));
+        Assert.False(ExplosionGeometry.OverlapsZombieBody(cx, cy, r, cx + 99f - 36f, cy + 60f));
     }
 
     [Fact]

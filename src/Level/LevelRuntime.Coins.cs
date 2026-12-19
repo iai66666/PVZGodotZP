@@ -240,7 +240,9 @@ public sealed partial class LevelRuntime
             return;
         var body = ZombieBodySpan.From(actor);
         var centerX = actor.X + body.Left + body.Width / 2f;
-        var centerY = actor.Y + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
+        // r119: Zombie::DropLoot gets GetZombieRect().mY = mPosY + mBodyY (=-mAltitude) before
+        // taking the body quarter-height point; the old +40 surrogate was the rowTop-40 actor origin.
+        var centerY = actor.Y - actor.Altitude + ExplosionGeometry.ZombieBodyTop + ExplosionGeometry.ZombieBodyHeight / 4f;
         RequestLootPiece(centerX, centerY, dropFactor, reason);
     }
 
@@ -388,8 +390,10 @@ public sealed partial class LevelRuntime
         float velocityX;
         float velocityY;
         float groundY;
-        if (motion == CoinSpawnMotion.FromPresent)
+        if (motion is CoinSpawnMotion.FromPresent or CoinSpawnMotion.LawnmowerCoin)
         {
+            // COIN_MOTION_FROM_PRESENT / COIN_MOTION_LAWNMOWER_COIN: mVelX=mVelY=0, mGroundY=600,
+            // no motion RNG draws (Coin.cpp:325-368). The mower variant then calls Collect().
             velocityX = 0f;
             velocityY = 0f;
             groundY = 600f;
@@ -417,6 +421,14 @@ public sealed partial class LevelRuntime
         // this asset slice (no chime Foley cue id); play it without adding an unknown RNG draw.
         if (kind == CoinKind.Diamond && motion != CoinSpawnMotion.FromPresent && !ResumeAudioSilent)
             Audio.PlaySfx("chime.ogg", -4f);
+        if (motion == CoinSpawnMotion.LawnmowerCoin)
+        {
+            // Coin.cpp:363-368: mGroundY=600 then Collect(): mIsBeingCollected=true and
+            // ShowCoinBank() sets mCoinBankFadeCount=1000. Unlike Coin::MouseDown this path does
+            // NOT call PlayCollectSound; Board.cpp:1790-1796 plays SOUND_POINTS (points.ogg)
+            // with the per-mower pitch instead (AdvancedLevelEndSequenceMowerCoins).
+            coin = BeginCoinCollection(coin, playCollectSound: false);
+        }
         // r109 Auto Collect: start the original Coin::Collect flight right at creation. The
         // launch sound above stays first; scoring still happens only when the flight arrives.
         _coins.Add(AutoCollectCoinIfEnabled(coin));

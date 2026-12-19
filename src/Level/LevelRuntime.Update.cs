@@ -72,6 +72,10 @@ public sealed partial class LevelRuntime
         // per step; only the %5/%20 cadence is used, so the phase offset is irrelevant).
         UpdateProgressMeter();
         UpdateLoseCheck();
+        // r119 Board::UpdateLevelEndSequence (PvZ-Portable Board.cpp:1757-1799) runs after
+        // UpdateGame: during the award fade this pays one untriggered mower every 40 ticks
+        // (first at collect tick 200) as a collected GOLD coin worth 5, bottom row first.
+        AdvanceLevelEndSequenceMowerCoins();
     }
 
     /// <summary>

@@ -163,15 +163,23 @@ public sealed class WalkerComponent : IActorComponent
                     EmitTallNutBonk(actor, tallTarget, tall, context);
                     CompleteVault(actor, vaultSpec, context.Host);
                     actor.X = tallTarget.X;
-                    actor.Y = context.Host.GetRowY(actor.Row);
-                    actor.Altitude = tall.VaultBlockFallHeight;
+                    // PvZ-Portable Zombie.cpp:1764-1766: pole-vaulter TallNut bonk sets
+                    // HEIGHT_FALLING and mPosY -= 30 directly. It does NOT raise mAltitude;
+                    // the draw offset is the logical mPosY itself. The next awake tick clears
+                    // Falling (one source HEIGHT_FALLING tick), then UpdateZombiePosition
+                    // restores mPosY at 1 px/tick while the walker can already act again.
+                    actor.Y -= tall.VaultBlockFallHeight;
+                    actor.Altitude = 0f;
+                    actor.VaultBonkFalling = true;
                     actor.Falling = true;
                     return;
                 }
                 EmitJumpTimedCues(actor, vaultSpec, context);
                 // Zombie::UpdateZombieWalking uses aSpeed=mVelX and mPosX -= aSpeed during IN_VAULT.
                 actor.X -= actor.VaultSpeed;
-                actor.Y = context.Host.GetRowY(actor.Row);
+                // Zombie.cpp:1796: during IN_VAULT the original re-samples GetPosYBasedOnRow
+                // directly (not the 1 px/tick normal-height UpdateZombiePosition stepper).
+                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
                 actor.VaultElapsedTicks++;
                 actor.VaultTicks = Math.Max(0, actor.VaultDurationTicks - actor.VaultElapsedTicks);
                 if (actor.VaultElapsedTicks >= actor.VaultDurationTicks)
@@ -181,7 +189,7 @@ public sealed class WalkerComponent : IActorComponent
             {
                 // Legacy component-params fallback when no typed VaultDefinition is present.
                 actor.X += actor.VaultSpeed;
-                actor.Y = context.Host.GetRowY(actor.Row);
+                actor.Y = context.Host.GetZombieRowY(actor.X, actor.Row);
                 actor.VaultTicks--;
                 if (actor.VaultTicks <= 0)
                 {
@@ -296,7 +304,7 @@ public sealed class WalkerComponent : IActorComponent
         if (actor.WalkBlocked)
         {
             actor.WalkDeltaX = 0f;
-            actor.Y = context.Host.GetRowY(actor.Row);
+            // r119: Y is owned by ActorSimulation.StepZombieRowPosition (UpdateZombiePosition).
             // r90: a summoned Z_10 backup dancer also carries GraveRising while
             // BackupDancerComponent.StateRising so the presentation can clip it, but original
             // SummonBackupDancer sets SetAnimRate(0): its anim_walk stays frozen and must NOT run
@@ -341,7 +349,8 @@ public sealed class WalkerComponent : IActorComponent
             actor.WalkDeltaX = -actor.Speed * factor * direction;
         }
 
-        actor.Y = context.Host.GetRowY(actor.Row);
+        // r119: mPosY is updated centrally after all phase movement (UpdateZombiePosition,
+        // max 1 px/tick toward Zombie::GetPosYBasedOnRow at the post-move X), never snapped here.
 
         // r54: stop for an opposite-state zombie in reach first; a mind-controlled walker
         // never acquires plants (it walks right, back towards the zombie spawn).

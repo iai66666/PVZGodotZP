@@ -47,7 +47,15 @@ public interface IActorHost
     /// </summary>
     bool HasLevelAwardDropped => false;
 
+    /// <summary>Legacy row helper: logical zombie mPosY for this row at X=0 (original
+    /// Zombie::GetPosYBasedOnRow). Flat terrains ignore X; real x-dependent roof slope callers
+    /// use <see cref="GetZombieRowY"/> with the live zombie mPosX.</summary>
     float GetRowY(int row);
+
+    /// <summary>r119: original Zombie::GetPosYBasedOnRow — logical mPosY for a zombie whose
+    /// mPosX is <paramref name="zombiePosX"/>. The default preserves hand-written probe hosts
+    /// that encode a fixed actor Y in GetRowY; real hosts override with the Board formula.</summary>
+    float GetZombieRowY(float zombiePosX, int row) => GetRowY(row);
 
     /// <summary>GridItem query for plant components: is there a live gravestone in (column,row)?</summary>
     bool HasGraveStoneAt(int column, int row) => false;
@@ -435,7 +443,11 @@ public class NullActorHost : IActorHost
 
     public void Advance() => Tick++;
 
-    public float GetRowY(int row) => BoardGeometry.GridToPixelY(0, row, Terrain) - 40f;
+    // r119: original Zombie::Initialize/PickRandomSpeed mPosY anchor = Board row Y - 30
+    // (never Board::GridToPixelY without the zombie-specific offset).
+    public float GetRowY(int row) => BoardGeometry.GetZombiePosYBasedOnRow(0f, row, Terrain);
+    public float GetZombieRowY(float zombiePosX, int row) =>
+        BoardGeometry.GetZombiePosYBasedOnRow(zombiePosX, row, Terrain);
     public bool IsWaterRow(int row) => BoardGeometry.IsWaterRow(Terrain, row);
     /// <summary>r116 3-4: bare-host relation lookup for TangleKelp's DieWithLoot / DragUnder.</summary>
     public ActorInstance? FindActor(long handle)

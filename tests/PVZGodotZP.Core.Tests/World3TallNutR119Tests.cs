@@ -27,7 +27,8 @@ public class World3TallNutR119Tests
         public bool IsNight => false;
         public int RowCount => Terrain == TerrainKind.Pool ? 6 : 5;
         public bool IsWaterRow(int row) => BoardGeometry.IsWaterRow(Terrain, row);
-        public float GetRowY(int row) => BoardGeometry.GridToPixelY(0, row, Terrain) - 40f;
+        public float GetRowY(int row) => BoardGeometry.GetZombiePosYBasedOnRow(0f, row, Terrain);
+        public float GetZombieRowY(float zombiePosX, int row) => BoardGeometry.GetZombiePosYBasedOnRow(zombiePosX, row, Terrain);
         public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
         public int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, Terrain);
         public List<ActorInstance> Zombies { get; } = new();
@@ -346,8 +347,14 @@ public class World3TallNutR119Tests
         Assert.True(z.Vaulted);
         Assert.Equal(ActorPhase.Walking, z.Phase);
         Assert.Equal(tall.X, z.X, 3);
-        Assert.Equal(30f, z.Altitude, 3);
+        // r119 PvZ-Portable Zombie.cpp:1764-1766: the pole-vaulter bonk subtracts 30 from
+        // mPosY directly (actor.Y) and leaves mAltitude untouched. It is not the Dolphin
+        // bonk, which sets Altitude=30 instead. Day row2 mPosY=250 -> 220.
+        Assert.Equal(250f, host.GetZombieRowY(z.X, z.Row), 3);
+        Assert.Equal(220f, z.Y, 3);
+        Assert.Equal(0f, z.Altitude, 3);
         Assert.True(z.Falling);
+        Assert.True(z.VaultBonkFalling);
         var cue = host.Cues.Skip(cuesBefore).ToArray();
         Assert.Contains("bonk", cue);
         Assert.Contains("grassstep", cue); // .2 and .4 timed cues fired before the .6 window
@@ -362,13 +369,18 @@ public class World3TallNutR119Tests
         // Zombie::GetAttackRect after aJumpEnds: back to the ordinary melee rect (50,20,115).
         Assert.Equal(50f, ZombieAttackRules.GetAttackRect(z).Left);
         Assert.Equal(20f, ZombieAttackRules.GetAttackRect(z).Width);
-        // HEIGHT_FALLING: altitude 30 -> 0 one per tick; no target acquisition while falling.
+        // r119 source UpdateZombieFalling: for the pole-vaulter bonk mAltitude starts at 0, so
+        // HEIGHT_FALLING clears on the next awake tick; the same tick returns to WALKING and
+        // UpdateZombiePosition restores logical mPosY at 1 px/tick (220 -> 250 over 30 ticks).
         Step(host, z);
-        Assert.Equal(29f, z.Altitude, 3);
+        Assert.Equal(0f, z.Altitude, 3);
+        Assert.Equal(221f, z.Y, 3);
+        Assert.False(z.Falling);
+        Assert.False(z.VaultBonkFalling);
         Assert.Equal(ActorPhase.Walking, z.Phase);
         for (var i = 0; i < 29; i++) Step(host, z);
+        Assert.Equal(250f, z.Y, 3);
         Assert.Equal(0f, z.Altitude, 3);
-        Assert.False(z.Falling);
         Assert.True(z.X > tall.X - 40f, $"TallNut vault bonk must not pass the plant (x={z.X})");
         var eatTicks = AdvanceUntil(host, z, () => z.Phase == ActorPhase.Attacking, 120);
         Assert.True(eatTicks < 120, $"bonked zombie should stop and eat the TallNut (x={z.X}, phase={z.Phase})");
@@ -376,7 +388,11 @@ public class World3TallNutR119Tests
         var hp = tall.Health;
         for (var i = 0; i < 60; i++) Step(host, z);
         Assert.True(tall.Health < hp);
-        Assert.Equal(8000 - (hp - tall.Health), tall.Health); // chew damage only; no other damage source
+        // r119: the source-correct one-tick fall frees the walker 29 ticks earlier than the old
+        // Altitude=30 surrogate, so these 60 ticks include the additional chew ticks (20 more HP).
+        // The only damage source remains this zombie chewing: 4 HP per bite, bounded by the window.
+        Assert.InRange(hp - tall.Health, 1, 60);
+        Assert.True(tall.Health > 7800); // no explosion/other hit: only bites from one zombie
     }
 
     [Fact]

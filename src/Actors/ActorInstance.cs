@@ -469,6 +469,7 @@ public sealed partial class ActorInstance
         Variant = false;
         Vaulted = false;
         Falling = false;
+        VaultBonkFalling = false;
         InPreVaultPhase = false;
         SpawnXIsPinned = true;
         GroanCounter = 0;

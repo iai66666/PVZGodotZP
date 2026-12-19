@@ -136,8 +136,12 @@ public static class AreaDamageFilter
 
     /// <summary>Row + circle/body test with the zombie's data body span (Football 50/57).</summary>
     public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body) =>
+        Hits(in spec, zombieX, zombieY, zombieRow, body, 0f);
+
+    /// <summary>r119: counterpart with the target zombie's live altitude (GetZombieRect mBodyY=-mAltitude).</summary>
+    public static bool Hits(in AreaDamageSpec spec, float zombieX, float zombieY, int zombieRow, ZombieBodySpan body, float altitude) =>
         Math.Abs(zombieRow - spec.Row) <= Math.Max(0, spec.RowSpan) &&
-        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY, body);
+        ExplosionGeometry.OverlapsZombieBody(spec.CenterX, spec.CenterY, spec.RadiusPixels, zombieX, zombieY, body, altitude);
 }
 
 /// <summary>

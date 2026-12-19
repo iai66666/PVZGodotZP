@@ -226,11 +226,14 @@ public partial class R67AlmanacProbe : Node
         else
         {
             // No reward packet on this level: WinLevel() -> CompleteLevel() directly once every
-            // wave is done and no zombie is alive (LevelRuntime.cs WinLevel 2689-2697).
+            // wave is done and no zombie is alive. r119: reward-less levels now run the original
+            // Board::FadeOutLevel 600-tick fade before Phase.Won (mower coins paid during it).
             SetField(rt, "_waveIndex", rt.WaveCount);
-            rt.Step();
-            Check(label + " reaches Phase.Won via all-waves-cleared path (no reward)", rt.Phase == LevelPhase.Won,
-                $"phase={rt.Phase} waveIndex={rt.WaveCount} alive={rt.AliveEnemyZombieCount}");
+            var noRewardFadeSteps = 0;
+            while (rt.Phase == LevelPhase.Battle && noRewardFadeSteps++ < 5000) rt.Step();
+            Check(label + " reaches Phase.Won via all-waves-cleared path (no reward: 600-tick FadeOutLevel, r119)",
+                rt.Phase == LevelPhase.Won && noRewardFadeSteps is >= 600 and <= 620,
+                $"phase={rt.Phase} steps={noRewardFadeSteps} waveIndex={rt.WaveCount} alive={rt.AliveEnemyZombieCount}");
         }
         await Frames(4);
     }

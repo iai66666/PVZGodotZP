@@ -340,7 +340,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
         }
         foreach (var zombie in _data.Zombies)
         {
-            var y = BoardGeometry.GridToPixelY(0, zombie.Row, _terrainKind) - 40f;
+            var y = BoardGeometry.GetZombiePosYBasedOnRow(zombie.X, zombie.Row, _terrainKind);
             var handle = _bridge.Spawn(new ActorSpawnRequest(zombie.ActorId, zombie.X, y, zombie.Row, true, false,
                 string.Empty, Array.Empty<string>()));
             if (handle.Id == 0)
@@ -730,7 +730,7 @@ public partial class Intro10Scene : Control, IActorSceneHost
             Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, p.GridY, _terrainKind))));
         var zombieRequestsOk = _data.Zombies.All(z => _bridge.SpawnRequests.Any(r =>
             r.ActorId == "Z_01" && r.Row == z.Row && Mathf.IsEqualApprox(r.WorldX, z.X) &&
-            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GridToPixelY(0, z.Row, _terrainKind) - 40f)));
+            Mathf.IsEqualApprox(r.WorldY, BoardGeometry.GetZombiePosYBasedOnRow(z.X, z.Row, _terrainKind))));
         Check("fixed actors spawned at original LoadIntroBoard coordinates", plantRequestsOk && zombieRequestsOk,
             string.Join(";", _bridge.SpawnRequests.Select(r => $"{r.ActorId}:{r.WorldX:F0}/{r.WorldY:F0}:r{r.Row}")));
         Check("exactly 100 Board::Update pre-updates ran inside LoadIntroBoard",

@@ -33,6 +33,10 @@ public enum CoinSpawnMotion
     Coin = 0,
     /// <summary>COIN_MOTION_FROM_PRESENT: FanOutCoins sub-coin; friction 0.95 and auto Collect at age 80.</summary>
     FromPresent = 1,
+    /// <summary>r119 COIN_MOTION_LAWNMOWER_COIN (Board::UpdateLevelEndSequence): no velocity
+    /// and no fall; CoinInitialize calls Collect() immediately (mIsBeingCollected, ShowCoinBank).
+    /// The 200/40-tick cadence and pitch are in MowerCoinSchedule / MowerCoinRules.</summary>
+    LawnmowerCoin = 2,
 }
 
 /// <summary>

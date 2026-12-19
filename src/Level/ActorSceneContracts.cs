@@ -186,7 +186,9 @@ public readonly record struct ActorSnapshot(
     /// <summary>Zombie.cpp 8163 live Snorkel mInPool &amp;&amp; !mIsEating eligibility input.</summary>
     bool SourceSubmerged = false,
     /// <summary>Zombie.cpp 8466-8473 IsFireResistant (Zamboni/Catapult/Door/Ladder).</summary>
-    bool FireResistant = false)
+    bool FireResistant = false,
+    /// <summary>r119: live mAltitude; Zombie::GetZombieRect top is State.Y - Altitude (mBodyY=-mAltitude).</summary>
+    float Altitude = 0f)
 {
     public bool HasHelmet => HelmetHealth > 0;
     public bool HasShield => ShieldHealth > 0;

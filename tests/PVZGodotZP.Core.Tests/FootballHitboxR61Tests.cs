@@ -225,7 +225,7 @@ public class FootballHitboxR61Tests
     {
         var football = FootballBody;
         var spec = new AreaDamageSpec(300f, 200f, 90f, 2, 1, 100, DamageKind.Explosion, DamageFlags.DoesntLeaveBody, DamageRangeFlags.All);
-        const float zombieY = 160f; // body top = Y+40 = 200 == centerY -> dy = 0
+        const float zombieY = 200f; // r119: body top = mPosY = zombieY = 200 == centerY -> dy = 0
         // Right side: nearest body point zX+50; dx==90 at zX=340.
         Assert.True(AreaDamageFilter.Hits(in spec, 340f, zombieY, 2, football));
         Assert.False(AreaDamageFilter.Hits(in spec, 340.01f, zombieY, 2, football));
@@ -244,10 +244,10 @@ public class FootballHitboxR61Tests
         Assert.False(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 340.01f, zombieY, football));
         Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 103f, zombieY, football));
         Assert.False(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 102.99f, zombieY, football));
-        // Vertical: body top = zombieY+40; with centerY=200/r=90 the top may be at most 290 (zombieY 250).
-        Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 160f, football)); // top==centerY
-        Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 250f, football)); // top==290
-        Assert.False(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 250.01f, football));
+        // Vertical: body top = mPosY (State.Y - Altitude); with centerY=200/r=90 the top may be at most 290 (zombieY 290).
+        Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 200f, football)); // top==centerY
+        Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 290f, football)); // top==290
+        Assert.False(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 200f, 290.01f, football));
         // Ordinary overload stays the default 36/42 body.
         Assert.True(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 354f, zombieY));
         Assert.False(ExplosionGeometry.OverlapsZombieBody(300f, 200f, 90f, 354.01f, zombieY));

@@ -101,7 +101,7 @@ public sealed partial class LevelRuntime
             if (!Bridge.TryGetActorIdForZombie(typeIndex, out var actorId)) break;
             var row = gridY[g];
             var worldX = BoardGeometry.GridToPixelX(gridX[g]) - 25f;
-            var worldY = GetRowYForRow(Plan, row);
+            var worldY = GetRowYForRow(Plan, row, worldX);
             var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, worldX, worldY, row, true, false,
                 string.Empty, System.Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0) break;

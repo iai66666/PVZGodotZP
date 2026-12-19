@@ -653,7 +653,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             return 0;
         try
         {
-            var y = GetRowY(row);
+            // r119: source SummonBackupDancer/sled follower writes mPosX before GetPosYBasedOnRow(mRow).
+            var y = GetZombieRowY(x, row);
             var actor = Actor.Spawn(id, _catalog, _assets.ReanimLibrary, x, y, row, column: 0,
                 aiEnabled: true, isPreview: false, host: this, handle: 0, idleAnimation: null,
                 hideTracks: null, parent: _entityLayer, rollInitializeSpawnX: true,
@@ -715,12 +716,17 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             runtime.RequestDancerRiseParticle(backup);
     }
 
-    public float GetRowY(int row)
+    /// <summary>r119: original Zombie::GetPosYBasedOnRow at mPosX=0. The old rowTop-40</summary>
+    public float GetRowY(int row) => GetZombieRowY(0f, row);
+
+    /// <summary>r119: original Zombie::GetPosYBasedOnRow(theRow) samples Board::GetPosYBasedOnRow</summary>
+    public float GetZombieRowY(float zombiePosX, int row)
     {
         var layout = _host?.Layout ?? new BoardLayout(TerrainKind.Day, 5);
         var clamped = Math.Clamp(row, 0, layout.Rows - 1);
-        // Zombie reanim origin sits 40 px above the row baseline in the original view.
-        return BoardGeometry.GridToPixelY(0, clamped, layout.Terrain) - 40f;
+        // r119: mPosY = Board::GetPosYBasedOnRow(mPosX + 40, row) - 30. The old rowTop-40
+        // constant was 10 px too high on every flat row and ignored the roof slope entirely.
+        return BoardGeometry.GetZombiePosYBasedOnRow(zombiePosX, clamped, layout.Terrain);
     }
 
     /// <summary>r116 3-2: real board cell origin for Plant::UpdateSquash GridToPixelX/Y.</summary>
@@ -878,7 +884,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             if (!CombatEligibility.EffectedByDamage(other.State, DamageRangeFlags.Ground))
                 continue;
             if (!ExplosionGeometry.OverlapsZombieBody(centerX, centerY, radiusPixels, other.State.X,
-                    other.State.Y, ZombieBodySpan.From(other.State)))
+                    other.State.Y, ZombieBodySpan.From(other.State), other.State.Altitude))
                 continue;
             if (found == null || other.State.Handle < found.Handle)
                 found = other.State;
@@ -1327,7 +1333,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             state.ShieldHealth, state.ShieldMaxHealth,
             state.ActiveHelmetType, state.ActiveShieldType, state.Definition.ExcludeFromWaveHealth,
             state.MindControlled, state.IceTrapTicks, state.Phase, body.Left, body.Width,
-            state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant);
+            state.Definition.Placement?.IsAquaticBase == true, state.IsSubmergedForDamage, state.IsFireResistant,
+            state.Altitude);
     }
 
     private bool SnapshotMatchesCache(List<ActorSnapshot> cached)
@@ -1365,7 +1372,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             s.Phase != state.Phase ||
             s.IsBasePlant != (state.Definition.Placement?.IsAquaticBase == true) ||
             s.SourceSubmerged != state.IsSubmergedForDamage ||
-            s.FireResistant != state.IsFireResistant)
+            s.FireResistant != state.IsFireResistant ||
+            !s.Altitude.Equals(state.Altitude))
             return false;
         var body = ZombieBodySpan.From(state);
         return s.BodyLeft.Equals(body.Left) && s.BodyWidth.Equals(body.Width);
@@ -1437,7 +1445,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // accepts OffGround bit4, mind-controlled only ONLY_MINDCONTROLLED 128).
             if (!snapshot.EffectedByDamage(spec.RangeFlags))
                 continue;
-            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body))
+            if (!AreaDamageFilter.Hits(in spec, snapshot.X, snapshot.Y, snapshot.Row, snapshot.Body, snapshot.Altitude))
                 continue;
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;

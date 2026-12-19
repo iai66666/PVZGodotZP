@@ -99,17 +99,48 @@ public sealed partial class LevelRuntime
 
     private void WinLevel()
     {
-        if (Phase != LevelPhase.Battle || _levelAwardActive)
+        if (Phase != LevelPhase.Battle || _levelAwardActive || _levelAwardCollecting)
             return;
         var reward = Definition.Reward;
         if (reward is null || !reward.HasDrop)
         {
-            CompleteLevel();
+            // r119: original 3-4 still has a level-award coin and runs Board::FadeOutLevel
+            // after it is collected. The port has no reward data for 3-4 (r115/r116), so
+            // there is no packet to drop or click - never fabricate an award plant - but
+            // the FadeOutLevel timing (600-tick white fade, mower payout, lightfill) runs
+            // exactly as on the packet-collect path, then completes into Phase.Won.
+            BeginNoRewardFadeOut();
             return;
         }
         // Zombie::TrySpawnLevelAward: coin at the defeated zombie's rect centre;
         // CoinMotion::COIN_MOTION_COIN throws it up, it then falls with gravity.
         BeginLevelAward(reward, _lastZombieX + 40f, _lastZombieY + 20f);
+    }
+
+    /// <summary>
+    /// r119: Board::FadeOutLevel for a level whose data has no reward packet (3-4).
+    /// _levelAwardActive stays false (no packet, no award particles/text/music): this is
+    /// the same 600-tick white fade, the same mower->gold payout, the same SOUND_LIGHTFILL
+    /// at fade tick 300 and the same Phase.Won transition as CollectLevelAward.
+    /// </summary>
+    private void BeginNoRewardFadeOut()
+    {
+        if (_levelAwardCollecting)
+            return;
+        _levelAwardCollecting = true;
+        _levelAwardCollectTicks = 0;
+        _levelAwardFadeTotal = 600;
+        _levelAwardReward = null;
+        _levelAwardSeedId = string.Empty;
+        _levelAwardLanded = false;
+        _levelAwardAge = 0;
+        // Board::FadeOutLevel Board.cpp:1918-1928: arm the mower payout and auto-collect money.
+        ArmMowerCoinsForLevelFadeOut();
+        AutoCollectMoneyAfterLevelAward();
+        _selectedCard = -1;
+        _shovelSelected = false;
+        StartWinMusic();
+        GD.Print("LEVEL no-reward fade-out start ticks=600 (Board::FadeOutLevel; reward=null, no award plant fabricated)");
     }
 
     private void TrackLastAliveZombie()
@@ -158,7 +189,11 @@ public sealed partial class LevelRuntime
     private void UpdateLevelAward()
     {
         if (!_levelAwardActive)
+        {
+            if (_levelAwardCollecting)
+                AdvanceNoRewardFadeOut();
             return;
+        }
         _levelAwardAge++;
         if (_levelAwardCollecting)
         {
@@ -216,6 +251,19 @@ public sealed partial class LevelRuntime
             CollectLevelAward();
     }
 
+    /// <summary>r119: one 100 Hz tick of the reward-less Board::FadeOutLevel counter (600->0).</summary>
+    private void AdvanceNoRewardFadeOut()
+    {
+        _levelAwardCollectTicks++;
+        if (_levelAwardCollectTicks == 300 && !ResumeAudioSilent)
+            Audio.PlaySfx("lightfill.ogg", -5f);
+        if (_levelAwardCollectTicks >= _levelAwardFadeTotal)
+        {
+            _levelAwardCollecting = false;
+            CompleteLevel();
+        }
+    }
+
     /// <summary>Coin::MouseDown for the level award: SeedLift + Tap2, start board fade.</summary>
     public bool CollectLevelAward()
     {
@@ -224,6 +272,10 @@ public sealed partial class LevelRuntime
         _levelAwardCollecting = true;
         _levelAwardCollectTicks = 0;
         _levelAwardFadeTotal = _levelAwardReward?.IsBlackFade == true ? 500 : 600;
+        // r119 Board::FadeOutLevel (PvZ-Portable Board.cpp:1918-1921): arm the mower -> gold
+        // coin payout when Board::CanDropLoot() (Definition.CoinDropEnabled, the r66/r77 proxy).
+        // 200 ticks after this collect the first untriggered mower is paid, then one every 40.
+        ArmMowerCoinsForLevelFadeOut();
         // r66 Coin::TryAutoCollectAfterLevelAward: FadeOutLevel auto-collects every standing
         // money coin (FROM_PRESENT sub-coins keep their own age-80 auto-collect).
         AutoCollectMoneyAfterLevelAward();
@@ -337,7 +389,7 @@ public sealed partial class LevelRuntime
     {
         if (Phase != LevelPhase.Battle)
             return false;
-        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row), row,
+        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row, x), row,
             true, false, string.Empty, Array.Empty<string>()));
         return handle.Id != 0;
     }
@@ -363,6 +415,7 @@ public sealed partial class LevelRuntime
         Audio.PlayCue("lose");
     }
 
-    private static float GetRowYForRow(LevelPlan plan, int row) =>
-        BoardGeometry.GridToPixelY(0, row, plan.Terrain) - 40f;
+    /// <summary>r119: original Zombie::GetPosYBasedOnRow for an on-board spawn at mPosX=x.</summary>
+    private static float GetRowYForRow(LevelPlan plan, int row, float zombiePosX = 0f) =>
+        BoardGeometry.GetZombiePosYBasedOnRow(zombiePosX, row, plan.Terrain);
 }

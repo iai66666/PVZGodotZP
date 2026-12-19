@@ -80,7 +80,8 @@ public sealed class ZamboniComponent : IActorComponent
         // UpdateZombieWalking 4129-4133: ZAMBONI aSpeed=mVelX (chill never applies:
         // CanBeChilled returns false for ZOMBONI - SnowPea cannot call ApplyChill).
         actor.X -= actor.Speed;
-        actor.Y = context.Host.GetRowY(actor.Row);
+        // r119: mPosY follows in UpdateZombiePosition (ActorSimulation.StepZombieRowPosition),
+        // using the post-move X and the original 1 px/tick slope step; no constant row snap.
         actor.WalkDeltaX = -actor.Speed;
         actor.Phase = ActorPhase.Walking;
         // UpdateZombiePosition -> CheckForZombieStep -> CheckSquish(ATTACKTYPE_DRIVE_OVER).

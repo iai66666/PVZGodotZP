@@ -136,14 +136,32 @@ public static class BoardGeometry
         return GridToPixelY(0, row, terrain);
     }
 
+    /// <summary>Zombie::GetPosYBasedOnRow's fixed mPosY offset from Board::GetPosYBasedOnRow.</summary>
+    public const float ZombiePosYOffset = -30f;
+
+    /// <summary>UpdateZombiePosition moves a normal-height zombie by at most one pixel per tick.</summary>
+    public const float ZombiePosYMaxStep = 1f;
+
     /// <summary>
-    /// r87 Zombie::GetPosYBasedOnRow (PvZ-Portable Zombie.cpp:8006-8030): the board row Y is
-    /// sampled at the zombie body centre (mPosX + 40, so the roof slope matches the sprite) and
-    /// then offset by -30. <paramref name="zombiePosX"/> is the zombie mPosX / ActorInstance.X.
-    /// Kept separate from GetPosYBasedOnRow: mower/projectile-shadow callers need the raw board Y.
+    /// r119 — the single production source for a zombie's logical mPosY / ActorInstance.Y.
+    /// PvZ-Portable Zombie.cpp:8006-8030: GetPosYBasedOnRow(row) samples
+    /// Board::GetPosYBasedOnRow(mPosX + 40, row) - 30. The +40 is the zombie body centre;
+    /// on the roof it makes mPosY follow the slope (slope = (440-(mPosX+40))*0.25 for mPosX+40 &lt; 440).
+    /// On flat Day/Night rows this is row*100+50; on Pool/Fog rows row*85+50. All zombie
+    /// consumers (spawn, walk, shadow, ice, body/attack rects, deaths, squash, pool clip,
+    /// particles and drops) use this mPosY, never Board::GridToPixelY directly.
+    /// <paramref name="zombiePosX"/> is the zombie mPosX / ActorInstance.X.
     /// </summary>
     public static float GetZombiePosYBasedOnRow(float zombiePosX, int row, TerrainKind terrain) =>
-        GetPosYBasedOnRow(zombiePosX + 40f, row, terrain) - 30f;
+        GetPosYBasedOnRow(zombiePosX + 40f, row, terrain) + ZombiePosYOffset;
+
+    /// <summary>
+    /// PvZ-Portable Zombie::UpdateZombiePosition (Zombie.cpp:4277-4287): after movement an
+    /// ordinary-height zombie moves mPosY toward GetPosYBasedOnRow by at most 1 px per 100 Hz
+    /// tick. Flat rows do not move; the roof slope is followed without a per-tick snap.
+    /// </summary>
+    public static float StepZombiePosY(float currentY, float desiredY) =>
+        currentY + Math.Clamp(desiredY - currentY, -ZombiePosYMaxStep, ZombiePosYMaxStep);
 
     /// <summary>Zombie::IsOnHighGround grid predicate: roof square at (int(mX)+75, row).</summary>
     public static bool IsZombieOnHighGround(float zombiePosX, int row, TerrainKind terrain) =>
