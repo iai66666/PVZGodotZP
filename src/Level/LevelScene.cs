@@ -537,18 +537,17 @@ public partial class LevelScene : Control
         _mowerShadowLayer.DrawAction = DrawMowerShadows;
         AddChild(_mowerShadowLayer);
 
-        // r107: CursorPreview is a GameObject with the default RENDER_LAYER_TOP order, i.e.
-        // above graves/plants/zombies and below the HUD. The old root z3 put every planting
-        // ghost under every EntityRoot row. The top-of-board z is chosen in
-        // UpdatePlantCursorPreview because a 6-row pool board reaches a higher effective row z.
-        _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = PlantPreviewTopZ };
+        // r120: CursorPreview (source RENDER_LAYER_TOP-1) is one band for every row:
+        // LevelLayerZ.CursorPreview = HighestBoardZ + 1 (64 for the 6-row pool board), i.e.
+        // above graves/plants/zombies/row-5 particles and below the unified TopUi stack (65).
+        _plantPreviewLayer = new Node2D { Name = "PlantPreviewLayer", ZIndex = LevelLayerZ.CursorPreview };
         AddChild(_plantPreviewLayer);
 
         _decorLayer = new Node2D { Name = "DecorLayer", ZIndex = 4 };
         _decorLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_decorLayer);
 
-        _entityRoot = new Node2D { Name = "EntityRoot", ZIndex = 5 };
+        _entityRoot = new Node2D { Name = "EntityRoot", ZIndex = LevelLayerZ.EntityRoot };
         // Explicit Pausable (not Inherit) because LevelScene itself is Always so the
         // pause MENU stays live; every gameplay/reanim node under here must stop.
         _entityRoot.ProcessMode = ProcessModeEnum.Pausable;
@@ -620,7 +619,7 @@ public partial class LevelScene : Control
         AddChild(_mowerLayer);
         // Original render order: projectile 305000 > zombie 303000 > plant 302000.
         // EntityRoot Z=5, actor battle Z=row*10+kind, so 44 keeps projectiles above
-        // actors and below HUD (50).
+        // actors and below HUD (LevelLayerZ.Hud = 65).
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
         // Mode-owned rolling nuts draw above zombies/plants like projectiles (same layer order).
@@ -638,8 +637,8 @@ public partial class LevelScene : Control
         ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
         // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
         // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
-        // tie-broken after the projectile particles; HudLayer (root z50) is added later
-        // in tree order, so it still draws on top of the dirt.
+        // 15 below the r120 TopUi HUD band (LevelLayerZ.Hud = 65); tie-broken after the
+        // projectile particles, the HUD still draws on top of the dirt.
         _plantingParticleLayer = new ProjectileParticleLayer
         {
             Name = "PlantingParticles",
@@ -690,10 +689,11 @@ public partial class LevelScene : Control
         // of them initialize the same render order. Draw both sprite families as direct
         // children of ONE layer so child index (sorted by shared DrawOrder below) is the
         // visible top order, exactly what CollectTopCoinAt selects on a real click.
-        // EntityRoot z=5 + 52 = effective 57: above HudLayer (50, seed bank/packets/counter),
-        // below TooltipLayer (58) and OverlayLayer (60, Ready/pause/chooser). Covers falling
-        // suns and collected flight too. _sunLayer/_coinLayer remain aliases of this layer.
-        var punctuationLayer = new Node2D { Name = "PunctuationLayer", ZIndex = 52 };
+        // EntityRoot z=5 + LevelLayerZ.PunctuationRelative = effective TopUi+7 = 72: above the
+        // HUD band (65, seed bank/packets/counter: user rule), below TooltipLayer (73) and
+        // OverlayLayer (75, Ready/pause/chooser). Covers falling suns and collected flight too.
+        // _sunLayer/_coinLayer remain aliases of this layer.
+        var punctuationLayer = new Node2D { Name = "PunctuationLayer", ZIndex = LevelLayerZ.PunctuationRelative };
         _entityRoot.AddChild(punctuationLayer);
         _sunLayer = punctuationLayer;
         _coinLayer = punctuationLayer;
@@ -718,7 +718,7 @@ public partial class LevelScene : Control
         // 25x25 zombie-head cel, baked text) pixel-crisp when the 800x600 canvas is scaled
         // to the 1600x1200 window instead of linear-filtering the tiny sprites.
         _hudLayer.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-        _hudLayer.ZIndex = 50;
+        _hudLayer.ZIndex = LevelLayerZ.Hud;
         _hudLayer.DrawAction = DrawHud;
         AddChild(_hudLayer);
 
@@ -726,28 +726,28 @@ public partial class LevelScene : Control
         // linear-filtered layer above the pixel-crisp HUD and below tooltips/overlays.
         _waveWarningLayer = new LevelDrawLayer
         {
-            Name = "WaveWarningLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 50,
+            Name = "WaveWarningLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.WaveWarning,
             Size = new Vector2(ReferenceWidth, ReferenceHeight),
             TextureFilter = CanvasItem.TextureFilterEnum.Linear, DrawAction = DrawHugeWaveWarning,
         };
         AddChild(_waveWarningLayer);
 
-        // Board::Draw paints mToolTip last, above suns/UI. Keep it above SunLayer's
-        // effective z=56 but below the pause/Ready overlay (z=60).
+        // Board::Draw paints mToolTip last, above suns/UI. Keep it above the suns/coins
+        // layer (effective TopUi+7) and the HUD, below the pause/Ready overlay (TopUi+10).
         _tooltipLayer = new LevelDrawLayer { Name = "TooltipLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _tooltipLayer.ZIndex = 58;
+        _tooltipLayer.ZIndex = LevelLayerZ.Tooltip;
         _tooltipLayer.DrawAction = DrawTooltipWide;
         AddChild(_tooltipLayer);
 
         _overlayLayer = new LevelDrawLayer { Name = "OverlayLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _overlayLayer.ZIndex = 60;
+        _overlayLayer.ZIndex = LevelLayerZ.Overlay;
         _overlayLayer.DrawAction = DrawOverlay;
         AddChild(_overlayLayer);
 
         // Source CursorObject::Draw is the last thing Board::Draw paints: above the
-        // tooltip/overlays, below the pause dialogs (z70+). The ghost is a frozen
-        // first-frame plant pose that follows the mouse while a seed is lifted.
-        _plantCursorLayer = new Node2D { Name = "PlantCursorLayer", ZIndex = 65, ProcessMode = ProcessModeEnum.Always };
+        // tooltip/overlays, below the pause dialogs (LevelLayerZ.Pause..PauseText). The ghost
+        // is a frozen first-frame plant pose that follows the mouse while a seed is lifted.
+        _plantCursorLayer = new Node2D { Name = "PlantCursorLayer", ZIndex = LevelLayerZ.PlantCursor, ProcessMode = ProcessModeEnum.Always };
         AddChild(_plantCursorLayer);
         _shovelCursorSprite = new Sprite2D
         {
@@ -765,7 +765,7 @@ public partial class LevelScene : Control
         _whackPowLayer = new ParticleStateLayer
         {
             Name = "WhackPowParticles",
-            ZIndex = 66,
+            ZIndex = LevelLayerZ.WhackPow,
             TextureResolver = _assets.Texture,
             Source = () => _runtime.WhackPows,
         };
@@ -779,7 +779,7 @@ public partial class LevelScene : Control
         {
             Name = "AwardRaysLayer",
             MouseFilter = MouseFilterEnum.Ignore,
-            ZIndex = 61,
+            ZIndex = LevelLayerZ.AwardRays,
             Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardRays,
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
@@ -787,7 +787,7 @@ public partial class LevelScene : Control
         AddChild(_awardRaysLayer);
 
         _awardLayer = new LevelDrawLayer { Name = "AwardLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
-        _awardLayer.ZIndex = 62;
+        _awardLayer.ZIndex = LevelLayerZ.Award;
         _awardLayer.DrawAction = DrawAward;
         AddChild(_awardLayer);
 
@@ -795,7 +795,7 @@ public partial class LevelScene : Control
         {
             Name = "AwardStarsLayer",
             MouseFilter = MouseFilterEnum.Ignore,
-            ZIndex = 63,
+            ZIndex = LevelLayerZ.AwardStars,
             Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardStars,
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
@@ -807,83 +807,83 @@ public partial class LevelScene : Control
         // native AwardScreen page that replaces the board at collect tick 600 (r12).
         _awardFadeLayer = new LevelDrawLayer
         {
-            Name = "AwardFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 63,
+            Name = "AwardFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.AwardFade,
             Size = new Vector2(ReferenceWidth, ReferenceHeight),
             DrawAction = DrawAwardFade,
         };
         AddChild(_awardFadeLayer);
 
         // Native AwardScreen page: drawn only in LevelPhase.Won (screen space, no board
-        // shift). Background/text/button normal layer z64, 2x packet's real plant pose
-        // z64 (added after -> above packet bg), additive hover glow z65, and the native
-        // fullscreen white fade z66 on top of everything (incl. buttons).
+        // shift). Background/text/button normal layer LevelLayerZ.AwardScreen, 2x packet's
+        // real plant pose AwardScreenPlant (added after -> above packet bg), additive hover
+        // glow AwardButtonGlow, and the native fullscreen white fade AwardScreenFade on top.
         _awardScreenLayer = new LevelDrawLayer
         {
-            Name = "AwardScreenLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 64,
+            Name = "AwardScreenLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.AwardScreen,
             DrawAction = DrawAwardScreen, Visible = false,
         };
         AddChild(_awardScreenLayer);
         _awardScreenPlantLayer = new Node2D
         {
-            Name = "AwardScreenPlantLayer", ZIndex = 64, Visible = false,
+            Name = "AwardScreenPlantLayer", ZIndex = LevelLayerZ.AwardScreenPlant, Visible = false,
             ProcessMode = ProcessModeEnum.Always,
         };
         AddChild(_awardScreenPlantLayer);
         _awardButtonGlowLayer = new LevelDrawLayer
         {
-            Name = "AwardButtonGlowLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 65,
+            Name = "AwardButtonGlowLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.AwardButtonGlow,
             DrawAction = DrawAwardScreenGlow, Visible = false,
             Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
         };
         AddChild(_awardButtonGlowLayer);
         _awardScreenFadeLayer = new LevelDrawLayer
         {
-            Name = "AwardScreenFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 66,
+            Name = "AwardScreenFadeLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.AwardScreenFade,
             DrawAction = DrawAwardScreenFade, Visible = false,
         };
         AddChild(_awardScreenFadeLayer);
 
         // source-r6 §6: ZombiesWon reanim render order = RENDER_LAYER_SCREEN_FADE (above UI,
-        // below dialogs). z66 dark fullscreen fade → z67 reanim at (-220,0) → z68 GameOverDialog.
+        // below dialogs): CutsceneDark → ZombiesWon reanim at (-220,0) → GameOverLayer.
         _cutsceneDarkLayer = new LevelDrawLayer
         {
-            Name = "CutsceneDarkLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 66,
+            Name = "CutsceneDarkLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.CutsceneDark,
             DrawAction = DrawZombiesWonDark, Visible = false,
         };
         AddChild(_cutsceneDarkLayer);
-        _zombiesWonLayer = new Node2D { Name = "ZombiesWonLayer", ZIndex = 67, Visible = false };
+        _zombiesWonLayer = new Node2D { Name = "ZombiesWonLayer", ZIndex = LevelLayerZ.ZombiesWon, Visible = false };
         AddChild(_zombiesWonLayer);
         _gameOverLayer = new LevelDrawLayer
         {
-            Name = "GameOverLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 68,
+            Name = "GameOverLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.GameOver,
             DrawAction = DrawGameOverDialog, Visible = false,
         };
         AddChild(_gameOverLayer);
 
         // Space GAME PAUSED widget order (source): panel -> title/body -> zombie -> button.
         // Keep the zombie in its own Node2D between the panel and the text/button layers.
-        _pauseZombieLayer = new Node2D { Name = "PauseZombieLayer", ZIndex = 71 };
+        _pauseZombieLayer = new Node2D { Name = "PauseZombieLayer", ZIndex = LevelLayerZ.PauseZombie };
         AddChild(_pauseZombieLayer);
 
         _pauseLayer = new LevelDrawLayer { Name = "PauseLayer", MouseFilter = MouseFilterEnum.Ignore };
-        _pauseLayer.ZIndex = 70;
+        _pauseLayer.ZIndex = LevelLayerZ.Pause;
         _pauseLayer.DrawAction = DrawPauseBack;
         AddChild(_pauseLayer);
 
         _pauseTextLayer = new LevelDrawLayer { Name = "PauseTextLayer", MouseFilter = MouseFilterEnum.Ignore };
-        _pauseTextLayer.ZIndex = 72;
+        _pauseTextLayer.ZIndex = LevelLayerZ.PauseText;
         _pauseTextLayer.DrawAction = DrawPauseFront;
         AddChild(_pauseTextLayer);
 
         // r114: the original DoomFlash/IceFlash PARTICLE_FULLSCREEN emitters are painted here
-        // as a true full-viewport flash (not a 1600px world quad). Z=69 is above every board /
-        // HUD / cutscene layer and below the app-level pause layers (70/71/72) and the
-        // MoreSettingsPage (3000), mirroring original RENDER_LAYER_TOP = 400000 < dialogs.
+        // as a true full-viewport flash (not a 1600px world quad). LevelLayerZ.ExplosionFlash
+        // is above every board / HUD / cutscene layer and below the pause layers (Pause..)
+        // and the MoreSettingsPage (3000), mirroring original RENDER_LAYER_TOP = 400000 < dialogs.
         // The draw reads MenuSettings.ExplosionFlashEnabled and the runtime's tick ages every
         // repaint, so toggling the FPS & Display checkbox applies on the very next frame.
         _explosionFlashLayer = new LevelDrawLayer
         {
-            Name = "ExplosionFlashLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 69,
+            Name = "ExplosionFlashLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.ExplosionFlash,
             DrawAction = DrawExplosionFlash,
         };
         AddChild(_explosionFlashLayer);
@@ -903,10 +903,10 @@ public partial class LevelScene : Control
         _zombiesWonLayer.ProcessMode = ProcessModeEnum.Always;
         _awardScreenPlantLayer.ProcessMode = ProcessModeEnum.Always;
         // Source AddReanimation(0,30,ABOVE_UI,order0,FinalWave): screen-space one-shot
-        // banner above HUD (50) / overlay (60) / tooltip (58), below pause dialogs (70+).
+        // banner above HUD / overlay / tooltip, below pause dialogs (LevelLayerZ.Pause..).
         _finalWaveBanner = new ReanimPlayer
         {
-            Name = "FinalWaveBanner", Position = new Vector2(0f, 30f), ZIndex = 63,
+            Name = "FinalWaveBanner", Position = new Vector2(0f, 30f), ZIndex = LevelLayerZ.FinalWaveBanner,
             AutoAdvance = false, Visible = false, ProcessMode = ProcessModeEnum.Always,
         };
         AddChild(_finalWaveBanner);
@@ -2255,7 +2255,7 @@ public partial class LevelScene : Control
         // Ordinary levels never load the hammer reanim or allocate the cursor layer.
         if (_plan.WhackAZombie is not { Enabled: true })
             return;
-        _hammerCursorLayer = new Node2D { Name = "HammerCursorLayer", ZIndex = 65, ProcessMode = ProcessModeEnum.Always };
+        _hammerCursorLayer = new Node2D { Name = "HammerCursorLayer", ZIndex = LevelLayerZ.HammerCursor, ProcessMode = ProcessModeEnum.Always };
         AddChild(_hammerCursorLayer);
         var definition = _assets.Reanim("Hammer");
         if (definition?.FindAnimation("anim_whack_zombie") == null)
@@ -3756,14 +3756,11 @@ public partial class LevelScene : Control
         { 0, -2, 4, -3, -5 },
     };
 
-    // r107: CursorPreview is RENDER_LAYER_TOP in the source (above the row layers, below
-    // the HUD). This project's HUD is root z50 and its top normal row actors top out at 46
-    // (mowers 47); z49 sits above the entire normal board and below HUD/tooltip/dialog.
-    // A 6-row pool/fog board reaches effective z58 for row-5 actors/mowers, so that row
-    // uses the next free top band (tooltip is 58 but is added later and still draws above).
-    private const int PlantPreviewTopZ = 49;
-    private const int PlantPreviewTopRowZ = 58;
-    private static int PlantPreviewZForRow(int gridY) => gridY >= 5 ? PlantPreviewTopRowZ : PlantPreviewTopZ;
+    // r120: CursorPreview (source RENDER_LAYER_TOP - 1) is ONE band for every row: it sits
+    // exactly above the highest possible board item (LevelLayerZ.HighestBoardZ = 63 for the
+    // 6-row pool board) and below the unified TopUi stack (Hud = 65). The old per-row 49/58
+    // split duplicated the row band and let row-5 particle layers (row*10+8) tie the preview.
+    private static int PlantPreviewZForRow(int gridY) => LevelLayerZ.CursorPreview;
 
     /// <summary>
     /// Original GridItem::DrawGraveStone (GOTY GridItem.cpp L158-200), per-row draw layer.

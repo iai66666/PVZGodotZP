@@ -305,9 +305,10 @@ public partial class HugeWaveR40Probe : Node
             $"{tag}: dedicated _waveWarningLayer exists beside _hudLayer");
         if (warningLayer == null || hudLayer == null)
             throw new InvalidOperationException("warning layer missing");
-        Check(warningLayer.TextureFilter == CanvasItem.TextureFilterEnum.Linear && warningLayer.ZIndex == 50 &&
+        Check(warningLayer.TextureFilter == CanvasItem.TextureFilterEnum.Linear && warningLayer.ZIndex == hudLayer.ZIndex &&
+              warningLayer.ZIndex == LevelLayerZ.WaveWarning &&
               warningLayer.DrawAction != null && hudLayer.DrawAction != warningLayer.DrawAction,
-            $"{tag}: warning layer is linear-filtered z50 draw callback (hud untouched)");
+            $"{tag}: warning layer is linear-filtered on the HudLayer TopUi band (r120 LevelLayerZ.WaveWarning) draw callback (hud untouched)");
         Check(hudLayer.TextureFilter == CanvasItem.TextureFilterEnum.Nearest,
             $"{tag}: existing HUD stays pixel-crisp Nearest-filtered");
 

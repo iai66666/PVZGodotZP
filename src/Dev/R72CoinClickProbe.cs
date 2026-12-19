@@ -532,13 +532,13 @@ public partial class R72CoinClickProbe : Node
             var overlay = Raw(lv, "_overlayLayer") as CanvasItem;
             var sharedOk = shared != null && sunAlias != null && ReferenceEquals(shared, sunAlias) &&
                            shared.Name.ToString() == "PunctuationLayer" && shared.GetParent() == entityRoot &&
-                           shared.ZIndex == 52 && shared.ZAsRelative && entityRoot != null &&
-                           entityRoot.ZIndex == 5 && entityRoot.GetParent() == lv &&
-                           hud != null && hud.ZIndex == 50 && tooltip != null && tooltip.ZIndex == 58 &&
-                           overlay != null && overlay.ZIndex == 60 &&
+                           shared.ZIndex == LevelLayerZ.PunctuationRelative && shared.ZAsRelative && entityRoot != null &&
+                           entityRoot.ZIndex == LevelLayerZ.EntityRoot && entityRoot.GetParent() == lv &&
+                           hud != null && hud.ZIndex == LevelLayerZ.Hud && tooltip != null && tooltip.ZIndex == LevelLayerZ.Tooltip &&
+                           overlay != null && overlay.ZIndex == LevelLayerZ.Overlay &&
                            entityRoot.ZIndex + shared.ZIndex > hud.ZIndex &&
                            entityRoot.ZIndex + shared.ZIndex < tooltip.ZIndex;
-            Check(tag + ": _sunLayer/_coinLayer both alias the single PunctuationLayer under EntityRoot(z5) at z52 (effective57); HUD z50/Tooltip z58/Overlay z60 stay untouched",
+            Check(tag + ": _sunLayer/_coinLayer both alias the single PunctuationLayer under EntityRoot at LevelLayerZ.PunctuationRelative (r120 TopUi+7); HUD/Tooltip/Overlay use LevelLayerZ", 
                 sharedOk,
                 $"sameFieldRef={ReferenceEquals(shared, sunAlias)} name={shared?.Name} parent={(shared?.GetParent() == entityRoot ? "EntityRoot" : shared?.GetParent()?.Name.ToString())} layerZ={shared?.ZIndex} entityZ={entityRoot?.ZIndex} hudZ={hud?.ZIndex} tooltipZ={tooltip?.ZIndex} overlayZ={overlay?.ZIndex}");
             var sunsBefore = rt.Suns.Count;

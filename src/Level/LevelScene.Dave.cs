@@ -68,13 +68,13 @@ public partial class LevelScene
         _davePromptFont = _assets.Font("Pico129") ?? _fontPrice;
         _daveLayer = new LevelDrawLayer
         {
-            Name = "DaveBubbleLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 59,
+            Name = "DaveBubbleLayer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = LevelLayerZ.Dave,
             DrawAction = DrawDaveBubble, ProcessMode = ProcessModeEnum.Always,
         };
         AddChild(_daveLayer);
         _daveActorLayer = new Node2D
         {
-            Name = "DaveActorLayer", ZIndex = 59, ProcessMode = ProcessModeEnum.Always,
+            Name = "DaveActorLayer", ZIndex = LevelLayerZ.Dave, ProcessMode = ProcessModeEnum.Always,
         };
         AddChild(_daveActorLayer);
         if (def == null)

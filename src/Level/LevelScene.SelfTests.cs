@@ -309,12 +309,12 @@ public partial class LevelScene
             _audio.CueLog.Count(cue => cue == "sfx:siren.ogg") == 1 &&
             _audio.CueLog.Count(cue => cue == "sfx:finalwave.ogg") == 1 &&
             !_audio.CueLog.Contains("wave_started"));
-        Check("12 FinalWave ABOVE_UI banner: 0,30 z63 one-shot 23f@12fps for 192t, age96 -> frame11.52, hidden after",
+        Check("12 FinalWave ABOVE_UI banner: 0,30 z78 (LevelLayerZ.FinalWaveBanner) one-shot 23f@12fps for 192t, age96 -> frame11.52, hidden after",
             sawFinalWaveBanner && finalWaveBannerPeakAge >= 185 &&
             finalWaveBannerPeakAge < LevelRuntime.FinalWaveBannerDurationTicks &&
             finalWaveBannerFrameAt96 && !_runtime.FinalWaveBannerActive && _runtime.FinalWaveBannerAge > 192 &&
             _finalWaveBanner != null && _finalWaveBanner.Definition != null &&
-            _finalWaveBanner.Position == new Vector2(0f, 30f) && _finalWaveBanner.ZIndex == 63 &&
+            _finalWaveBanner.Position == new Vector2(0f, 30f) && _finalWaveBanner.ZIndex == LevelLayerZ.FinalWaveBanner &&
             _finalWaveBanner.CurrentAnimation?.Name == "anim_all" &&
             _finalWaveBanner.CurrentAnimation?.FrameCount == 23 &&
             Math.Abs((_finalWaveBanner.Definition.Fps) - 12f) < 0.01f && !_finalWaveBanner.Visible);

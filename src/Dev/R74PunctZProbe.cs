@@ -496,8 +496,8 @@ public partial class R74PunctZProbe : Node
                 "phase=" + rt.Phase + " coins=" + rt.Coins.Count + " suns=" + rt.Suns.Count + " wallet=" + rt.WalletCoins + " sun=" + rt.Sun);
             var layer = Raw(lv, "_coinLayer") as Node2D;
             var sunAlias = Raw(lv, "_sunLayer") as Node2D;
-            Check(tag + "/layer: one shared PunctuationLayer (z52) under Pausable EntityRoot (z5), effective z57",
-                layer != null && ReferenceEquals(layer, sunAlias) && layer.Name.ToString() == "PunctuationLayer" && layer.GetParent() == Raw(lv, "_entityRoot") && layer.ZIndex == 52 && layer.ZAsRelative,
+            Check(tag + "/layer: one shared PunctuationLayer at LevelLayerZ.PunctuationRelative under Pausable EntityRoot (LevelLayerZ.EntityRoot), effective TopUi+7",
+                layer != null && ReferenceEquals(layer, sunAlias) && layer.Name.ToString() == "PunctuationLayer" && layer.GetParent() == Raw(lv, "_entityRoot") && layer.ZIndex == LevelLayerZ.PunctuationRelative && layer.ZAsRelative,
                 "sameRef=" + ReferenceEquals(layer, sunAlias) + " layer=" + layer?.Name + " z=" + layer?.ZIndex);
 
             var earlyId = SpawnToken(rt, sc.Early, sc.EarlyValue, sc.EarlyX, sc.EarlyY);
