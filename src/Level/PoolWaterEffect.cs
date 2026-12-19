@@ -132,16 +132,26 @@ public sealed class PoolWaterEffect
     public int LastCounter { get; private set; } = -1;
     public int LastDrawnTriangles { get; private set; }
 
+    /// <summary>r119: the viewport clip used for this frame's per-vertex alpha, in the same
+    /// content-root local coordinates as the mesh vertices. 4:3 = (0,0,800,600);
+    /// 16:9 = (-O,0,800+2O,600), the actual visible span.</summary>
+    public Rect2 LastClipRect { get; private set; }
+
     /// <summary>One frame of the original three-layer mesh. cameraX is the stage camera
     /// (background is drawn at offsetX - camera, actors at -camera), so the fixed original
-    /// stage coordinates shift by -camera as well.</summary>
-    public void Draw(CanvasItem canvas, int poolCounter, float cameraX)
+    /// stage coordinates shift by -camera as well. visibleClip is the real viewport rect in
+    /// content-root local coordinates (g->mClipRect in PoolEffect.cpp:227/252), NOT the old
+    /// 800x600 content width: during the 16:9 intro/chooser preview pan the water moves into
+    /// the extra visible columns [-O,800+O], and culling those vertices to 0 produced a white
+    /// pool placeholder there.</summary>
+    public void Draw(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
     {
         if (!Ready)
             return;
         if (poolCounter < 0)
             poolCounter = 0;
         LastCounter = poolCounter;
+        LastClipRect = visibleClip;
         var phase = (poolCounter % PoolPhasePeriod) * MathF.PI;
         var waveTime1 = phase / 800f;
         var waveTime2 = phase / 150f;
@@ -188,15 +198,15 @@ public sealed class PoolWaterEffect
             }
         }
 
-        DrawMesh(canvas, _base!, 0, offU, offV, cameraX);
-        DrawMesh(canvas, _shading!, 1, offU, offV, cameraX);
+        DrawMesh(canvas, _base!, 0, offU, offV, cameraX, visibleClip);
+        DrawMesh(canvas, _shading!, 1, offU, offV, cameraX, visibleClip);
         EnsureCaustic(poolCounter);
         if (_causticTexture != null)
-            DrawMesh(canvas, _causticTexture, 2, offU, offV, cameraX);
+            DrawMesh(canvas, _causticTexture, 2, offU, offV, cameraX, visibleClip);
         FramesDrawn++;
     }
 
-    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float[,,] offU, float[,,] offV, float cameraX)
+    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float[,,] offU, float[,,] offV, float cameraX, Rect2 visibleClip)
     {
         var points = new Vector2[3];
         var colors = new Color[3];
@@ -230,7 +240,13 @@ public sealed class PoolWaterEffect
                         points[k] = new Vector2(px, py);
                         uvs[k] = new Vector2(offU[layer, ix, iy] + ix / 15f, offV[layer, ix, iy] + iy / 5f);
                         float alpha;
-                        var inside = px >= 0f && px < 800f && py >= 0f && py < 600f;
+                        // PoolEffect.cpp:227/252 tests g->mClipRect in the actual (untransformed)
+                        // viewport. px/py here are in content-root local coordinates after the
+                        // -camera shift, so the equivalent clip is the real visible span. A
+                        // literal 0..800 check is the 4:3 reference frame and wrongly zeros the
+                        // alpha of every water vertex that pans into the 16:9 extra columns.
+                        var inside = px >= visibleClip.Position.X && px < visibleClip.End.X &&
+                                     py >= visibleClip.Position.Y && py < visibleClip.End.Y;
                         if (!inside)
                             alpha = 0f;
                         else if (layer != 2)

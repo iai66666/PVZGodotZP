@@ -522,6 +522,7 @@ public partial class LevelScene
     }
 
     internal Rect2 BoardAdviceLastTextRect { get; private set; }
+    internal Rect2 BoardAdviceLastBandRect { get; private set; }
 
     /// <summary>r118: original Board::DisplayAdvice plain text (MESSAGE_STYLE_HINT_FAST,
     /// MessageWidget::Draw 409-417 / 467-487): the same y527 h55 black-128 band, HouseofTerror28
@@ -531,6 +532,7 @@ public partial class LevelScene
     private void DrawBoardAdvice(CanvasItem canvas)
     {
         BoardAdviceLastTextRect = default;
+        BoardAdviceLastBandRect = default;
         if (_runtime == null)
             return;
         var key = _runtime.BoardAdviceKey;
@@ -542,14 +544,24 @@ public partial class LevelScene
         var font = _fontAdvice ?? _fontHint;
         const int bandY = 527;
         const int bandHeight = 55;
-        var daveShiftX = -WsOffsetX;
-        canvas.DrawRect(new Rect2(-WsOffsetX, bandY, ReferenceWidth + 2f * WsOffsetX, bandHeight),
-            new Color(0f, 0f, 0f, 128f / 255f));
+        // r119: Board::DisplayAdvice is a plain message widget centred on the player's whole
+        // screen, unlike Crazy Dave's r113 left-anchored portrait/bubble/tutorial copy. In the
+        // content-root coordinate system the real visible span is symmetric around x=400 at
+        // both 4:3 [0,800] and 16:9 [-O,800+O] (O=133 at 1280x720/1920x1080 wide), so its
+        // centre is span.GetCenter().X, never 400-O. BoardAdvice used to inherit Dave's
+        // daveShiftX=-WsOffsetX and moved every localized HINT_FAST label O pixels left while
+        // the black band (already drawn over WsSpan) stayed full-screen. Keep the band, wrap
+        // width and per-line ink centring on the same visible span for all advice keys,
+        // languages and both live/paused states.
+        var visibleSpan = WsSpan();
+        var centreX = visibleSpan.GetCenter().X;
+        BoardAdviceLastBandRect = new Rect2(visibleSpan.Position.X, bandY, visibleSpan.Size.X, bandHeight);
+        canvas.DrawRect(BoardAdviceLastBandRect, new Color(0f, 0f, 0f, 128f / 255f));
         if (font == null)
             return;
         var cnV2 = _loc.IsChinese;
         var scale = cnV2 ? CnV2FontText.AdviceScale : 1f;
-        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth / scale)
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), visibleSpan.Size.X / scale)
             .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
         if (lines.Count == 0)
             return;
@@ -575,9 +587,9 @@ public partial class LevelScene
         for (var i = 0; i < lines.Count; i++)
         {
             var bounds = font.InkBounds(lines[i], scale);
-            var inkLeft = (cnV2
-                ? ReferenceWidth * 0.5f - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
-                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f) + daveShiftX;
+            var inkLeft = cnV2
+                ? centreX - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
+                : centreX - (bounds.Right - bounds.Left) * 0.5f;
             var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
             inkMinX = MathF.Min(inkMinX, inkLeft);
             inkMaxX = MathF.Max(inkMaxX, inkLeft + (bounds.Right - bounds.Left));

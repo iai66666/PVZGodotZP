@@ -3732,7 +3732,12 @@ public partial class LevelScene : Control
         // on the CanvasItem that issues DrawPolygon; stage layer only, so other stage draws
         // (background/sod) are unaffected by their own clamped rects.
         canvas.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
-        _poolWaterEffect.Draw(canvas, _runtime.PoolEffectCounter, camera);
+        // r119: PoolEffect.cpp keeps vertices whose coordinates are inside g->mClipRect. The
+        // equivalent Godot clip is the complete actually-visible content-root span
+        // (4:3 800x600, 16:9 [-O,800+O]), not the old 800px reference rectangle. Passing the
+        // reference width discarded caustic/base/shading triangles while the intro/chooser
+        // preview camera panned the pool into the extra 16:9 columns (white background3 hole).
+        _poolWaterEffect.Draw(canvas, _runtime.PoolEffectCounter, camera, WsSpan());
     }
     // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
     // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08

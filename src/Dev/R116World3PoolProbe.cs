@@ -65,6 +65,12 @@ public partial class R116World3PoolProbe : Node2D
         {
             ["Name"] = name, ["Language"] = "zh-Hans", ["Level"] = 21, ["Unlocks"] = unlocks,
             ["AdventureFinished"] = false, ["Purchases"] = 0,
+            // r119 regression update: r118 restored the original rule that the PoolCleaner
+            // exists on pool rows only after STORE_ITEM_POOL_CLEANER is purchased. This r116
+            // scenario explicitly exercises the PoolCleaner path; without this it now correctly
+            // gets six ordinary LawnMowers. Default/no-poolcleaner behavior is covered by
+            // R118PoolVisualProbe (6 LawnMowers) and the purchased path here.
+            ["StorePurchases"] = new Dictionary<string, int> { ["POOL_CLEANER"] = 1 },
         };
         var dir = Path.Combine(_outDir, "profiles");
         Directory.CreateDirectory(dir);
