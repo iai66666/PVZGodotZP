@@ -161,6 +161,7 @@ public abstract partial class Actor : Node2D
         Sprite?.SetVariant(State.Variant);
         Sprite?.SetShadowVisible(State.IsAlive);
 
+        ApplyPoolFloatingOffset();
         ApplyVisualState();
         ApplyArmorAppearance();
         // r113: reassert the composed whole-sprite alpha after every visual sync (also after a
@@ -199,6 +200,24 @@ public abstract partial class Actor : Node2D
             if (State.ShotReleasePending)
                 ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
         }
+    }
+
+    /// <summary>r118: original PlantDrawHeightOffset doFloating (Plant.cpp:3543-3572): every
+    /// non-flying plant standing on a pool square (LilyPad itself and the plant on top of it)
+    /// floats +-2px by sin(row*PI + col*PI*.25 + (mMainCounter%200)*2PI/200). Presentation-only.</summary>
+    private void ApplyPoolFloatingOffset()
+    {
+        if (Sprite is null) return;
+        if (State.IsZombie || State.IsPreview || !Host.IsWaterRow(State.Row))
+        {
+            Sprite.SetFloatingOffsetY(0f);
+            return;
+        }
+        var column = BoardGeometry.PixelToGridX((int)MathF.Floor(State.X));
+        var counter = Host.MainCounter;
+        var phase = State.Row * MathF.PI + column * 0.25f * MathF.PI +
+                    (counter % 200) * (2f * MathF.PI / 200f);
+        Sprite.SetFloatingOffsetY(MathF.Sin(phase) * 2f);
     }
 
     /// <summary>

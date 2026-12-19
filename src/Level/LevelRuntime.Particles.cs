@@ -25,6 +25,14 @@ public sealed partial class LevelRuntime
     public PlantingParticleSystem PlantingParticles => _plantingParticles;
     // r116: original PARTICLE_PLANTING_POOL systems (Board::DoPlantingEffects on a pool square).
     // Pure presentation state stepped on the 100 Hz battle clock; no board RNG draw is consumed.
+    // r118: original Board::Update (Board.cpp:5804-5809): when Background == BACKGROUND_3_POOL
+    // and mPoolSparklyParticleID == NULL, AddPvzpParticle(450, 295, MakeRenderOrder(GROUND, 2, 0),
+    // PARTICLE_POOL_SPARKLY). The system's lifetime is short (SystemDuration unset -> the
+    // ParticleDuration roll), so the original re-adds it on the next tick after it dies.
+    private readonly List<ParticleEffectState> _poolSparklyParticles = new();
+    public IReadOnlyList<ParticleEffectState> PoolSparklyParticles => _poolSparklyParticles;
+    public int PoolSparklySpawns { get; private set; }
+
     private readonly List<ParticleEffectState> _poolPlantingParticles = new();
     public IReadOnlyList<ParticleEffectState> PoolPlantingParticles => _poolPlantingParticles;
     public int PoolPlantingSpawned { get; private set; }
@@ -102,6 +110,33 @@ public sealed partial class LevelRuntime
         PoolPlantingLastRow = row;
         GD.Print($"LEVEL pool planting particle name={state.Name} x={x:F1} y={y:F1} row={row} " +
                  $"updates={state.Updates} spawned={state.TotalSpawned} live={state.LiveParticleCount}");
+    }
+
+    /// <summary>r118: the original perpetual pool sparkle system (PARTICLE_POOL_SPARKLY).
+    /// Presentation-only deterministic seed; no shared board RNG draw is consumed.
+    /// Position/render order are the source values: (450,295), GROUND row 2 offset 0.</summary>
+    private void AdvancePoolSparkly()
+    {
+        if (Plan.Terrain != TerrainKind.Pool)
+            return;
+        // r118: Board::Update only steps pool mPoolEffect/mPoolSparkly while mIceTrapCounter == 0.
+        // The freeze must stop the water animation AND the sparkle particles for the same window.
+        if (_boardIceTrapCounter > 0)
+            return;
+        for (var i = _poolSparklyParticles.Count - 1; i >= 0; i--)
+        {
+            var state = _poolSparklyParticles[i];
+            state.Step();
+            if (state.Finished)
+                _poolSparklyParticles.RemoveAt(i);
+        }
+        if (_poolSparklyParticles.Count == 0 &&
+            ParticleCatalog.TryGet("pool_sparkly", out var definition))
+        {
+            var seed = unchecked(0x504F4F4Cu ^ (uint)(PoolSparklySpawns + 1) * 2654435761u);
+            _poolSparklyParticles.Add(new ParticleEffectState(definition, 450f, 295f, seed));
+            PoolSparklySpawns++;
+        }
     }
 
     private void AdvancePoolPlantingParticles()

@@ -164,6 +164,31 @@ public sealed partial class LevelRuntime
         }
     }
 
+    /// <summary>r118 Board::RowCanHaveZombieType (Board.cpp:2519-2572, adventure path).
+    /// RowCanHaveZombies = playable row; pool rows restrict types and are empty for ordinary
+    /// zombies during mCurrentWave 0..4; pool-only types never use land rows; bobsled needs ice.
+    /// Reads only data flags (PoolCapable/PoolOnly/RequiresIceRow), never an actor id.</summary>
+    private bool RowCanHaveZombieType(ActorDefinition zombieDefinition, int row, int currentWave)
+    {
+        if (row < 0 || row >= Plan.Rows || !Plan.PlayableRows.Contains(row))
+            return false;
+        var water = BoardGeometry.IsWaterRow(Plan.Terrain, row);
+        if (water)
+        {
+            if (!zombieDefinition.PoolCapable)
+                return false;
+            if (currentWave < 5 && !zombieDefinition.PoolOnly)
+                return false;
+        }
+        else if (zombieDefinition.PoolOnly)
+        {
+            return false;
+        }
+        if (zombieDefinition.RequiresIceRow && IceTimer(row) == 0)
+            return false;
+        return true;
+    }
+
     private void SpawnWave(int waveIndex)
     {
         // r41/B17: use the table precomposed at init (original PickZombieWaves / mZombiesInWave).
@@ -229,15 +254,17 @@ public sealed partial class LevelRuntime
                 continue;
             }
             int row;
-            if (hasDefinition && zombieDefinition.RequiresIceRow)
+            // r118: Board::PickRowForNewZombie(theZombieType) always applies
+            // Board::RowCanHaveZombieType (Board.cpp:2519-2572) for EVERY zombie:
+            //   * PLANTROW_POOL: !ZombieTypeCanGoInPool(type) -> no; and mCurrentWave < 5 only
+            //     pool-only types (SNORKEL/DOLPHIN) may spawn there - ordinary zombies walk
+            //     in the pool only from wave 6 (index >= 5);
+            //   * non-pool rows: pool-only types never spawn;
+            //   * ZOMBIE_BOBSLED additionally needs mIceTimer[row] != 0.
+            // This is the original early-wave "water rows stay quiet" rule, not a bug.
+            if (hasDefinition)
                 row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => !BoardGeometry.IsWaterRow(Plan.Terrain, r) && IceTimer(r) != 0);
-            else if (hasDefinition && zombieDefinition.LandOnly)
-                row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => !BoardGeometry.IsWaterRow(Plan.Terrain, r));
-            else if (poolOnly)
-                row = _rowPicker.PickWithRowFilter(_rng, waveIndex, WaveCount,
-                    r => BoardGeometry.IsWaterRow(Plan.Terrain, r));
+                    r => RowCanHaveZombieType(zombieDefinition, r, waveIndex));
             else
                 row = _rowPicker.Pick(_rng, waveIndex, WaveCount);
             spawnedRows.Add(row);

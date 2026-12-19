@@ -509,6 +509,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     // IActorHost -----------------------------------------------------------------
     public int TickValue => _host?.Tick ?? 0;
     int IActorHost.Tick => _host?.Tick ?? 0;
+    int IActorHost.MainCounter => _host is LevelRuntime runtime ? runtime.BattleTick : 0;
     public bool IsNight => _host is { } host && BoardGeometry.StageIsNight(host.Layout.Terrain);
     /// <summary>r116: pool water rows for the zombie waterline clip (Pool rows 2,3 only).</summary>
     public bool IsWaterRow(int row) => _host is { } host && host.Layout.IsWaterRow(row);

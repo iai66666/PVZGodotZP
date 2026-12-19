@@ -100,8 +100,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
         int walletCoins = 0,
         int purchases = 0,
         long coinsEarnedTotal = 0,
-        LevelDaveResumeBinding? daveResume = null)
+        LevelDaveResumeBinding? daveResume = null,
+        bool poolCleanerOwned = false)
     {
+        PoolCleanerOwned = poolCleanerOwned;
         _deferResumeAudio = deferStartupAudio;
         Data = data;
         Definition = definition;
@@ -264,6 +266,11 @@ public sealed partial class LevelRuntime : IActorSceneHost
     public LevelAudioBridge Audio { get; }
     public IActorSceneBridge Bridge { get; }
     public LevelPhase Phase { get; private set; }
+    /// <summary>r118: original PlayerInfo::mPurchases[STORE_ITEM_POOL_CLEANER] != 0.
+    /// LawnMowerInitialize uses LAWNMOWER_POOL only when this is true; otherwise the water
+    /// rows get an ordinary LawnMower (which falls into the water and dies at mPosX > 50).</summary>
+    public bool PoolCleanerOwned { get; }
+
     public int Tick { get; private set; }
     public int TimelineTick { get; private set; }
     public int BattleTick { get; private set; }

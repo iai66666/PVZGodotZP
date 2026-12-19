@@ -521,6 +521,75 @@ public partial class LevelScene
             DrawDaveShovelArrow(canvas);
     }
 
+    internal Rect2 BoardAdviceLastTextRect { get; private set; }
+
+    /// <summary>r118: original Board::DisplayAdvice plain text (MESSAGE_STYLE_HINT_FAST,
+    /// MessageWidget::Draw 409-417 / 467-487): the same y527 h55 black-128 band, HouseofTerror28
+    /// font, (253,245,173) fill with the 75-tick pulse, centred wrapped text with textOffsetY -4.
+    /// The key is translated through the normal game localization channel (cn_shared strings
+    /// already contain the five water advice keys; English comes from EnglishDefaults).</summary>
+    private void DrawBoardAdvice(CanvasItem canvas)
+    {
+        BoardAdviceLastTextRect = default;
+        if (_runtime == null)
+            return;
+        var key = _runtime.BoardAdviceKey;
+        if (key.Length == 0 || _runtime.BoardAdviceTicksRemaining <= 0)
+            return;
+        var text = _loc.Text(key, string.Empty);
+        if (string.IsNullOrEmpty(text))
+            return;
+        var font = _fontAdvice ?? _fontHint;
+        const int bandY = 527;
+        const int bandHeight = 55;
+        var daveShiftX = -WsOffsetX;
+        canvas.DrawRect(new Rect2(-WsOffsetX, bandY, ReferenceWidth + 2f * WsOffsetX, bandHeight),
+            new Color(0f, 0f, 0f, 128f / 255f));
+        if (font == null)
+            return;
+        var cnV2 = _loc.IsChinese;
+        var scale = cnV2 ? CnV2FontText.AdviceScale : 1f;
+        var lines = WrapDaveLines(font, text.Replace("\r", string.Empty).Trim(), ReferenceWidth / scale)
+            .Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+        if (lines.Count == 0)
+            return;
+        var lineSpacing = font.LineHeight * scale;
+        var glyphHeight = DaveAdviceGlyphHeight(font) * scale;
+        var inkBlock = glyphHeight + (lines.Count - 1) * lineSpacing;
+        var bounds0 = font.InkBounds(lines[0], scale);
+        float firstInkTop;
+        if (cnV2)
+        {
+            firstInkTop = bandY + MathF.Floor((bandHeight - inkBlock) * 0.5f + CnV2FontText.AdviceYAdjust);
+        }
+        else
+        {
+            var blockHeight = inkBlock - DaveAdviceAscentPadding;
+            var shift = (int)((bandHeight - blockHeight) / 2f);
+            var firstOriginY = bandY + DaveAdviceTextOffsetY + shift + (font.Base - DaveAdviceAscentPadding);
+            firstInkTop = firstOriginY + bounds0.Top;
+        }
+        var color = DaveAdviceTextColorAt(_runtime.BattleTick);
+        var inkMinX = float.MaxValue;
+        var inkMaxX = float.MinValue;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var bounds = font.InkBounds(lines[i], scale);
+            var inkLeft = (cnV2
+                ? ReferenceWidth * 0.5f - CnV2FontText.Measure(font, lines[i], scale) * 0.5f + bounds.Left + CnV2FontText.AdviceXAdjust
+                : ReferenceWidth * 0.5f - (bounds.Right - bounds.Left) * 0.5f) + daveShiftX;
+            var inkTop = firstInkTop + i * lineSpacing + (bounds.Top - bounds0.Top);
+            inkMinX = MathF.Min(inkMinX, inkLeft);
+            inkMaxX = MathF.Max(inkMaxX, inkLeft + (bounds.Right - bounds.Left));
+            if (cnV2)
+                CnV2FontText.DrawWithOutline(canvas, font, lines[i], new Vector2(inkLeft, inkTop), scale, color, Colors.Black, 1);
+            else
+                font.Draw(canvas, lines[i], new Vector2(inkLeft, inkTop), scale, color);
+        }
+        if (inkMinX < float.MaxValue)
+            BoardAdviceLastTextRect = new Rect2(inkMinX, firstInkTop, Math.Max(0f, inkMaxX - inkMinX), inkBlock);
+    }
+
     /// <summary>Original ImageFont mHeight for the advice face: max glyph cell height (HouseofTerror28
     /// = 54, cn24b = 24), distinct from the BMFont line box (LineHeight 57 / 24).</summary>
     internal static float DaveAdviceGlyphHeight(MenuFont font)

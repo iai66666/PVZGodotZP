@@ -24,6 +24,9 @@ public enum ZombieLootReason
 public interface IActorHost
 {
     int Tick { get; }
+    /// <summary>r118: Board::mMainCounter - 0 before the battle, +1 per 100 Hz Battle tick.
+    /// Read only by presentation phases (PlantDrawHeightOffset pool floating sine); never RNG/logic.</summary>
+    int MainCounter => Tick;
     bool IsNight { get; }
     Mt19937 Rng { get; }
 

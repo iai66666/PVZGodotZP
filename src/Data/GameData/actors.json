@@ -560,7 +560,8 @@
       "attachment": null,
       "appearance": null,
       "placement": {
-        "onlyOnGround": true
+        "onlyOnGround": true,
+        "onlyOnGroundAdviceKey": "ADVICE_POTATO_MINE_ON_LILY"
       },
       "components": [
         {
@@ -1962,7 +1963,8 @@
       "appearance": null,
       "placement": {
         "requiresWater": true,
-        "isAquaticBase": true
+        "isAquaticBase": true,
+        "notInWaterAdviceKey": "ADVICE_LILYPAD_ON_WATER"
       },
       "components": [
         {
@@ -2263,7 +2265,8 @@
       "attachment": null,
       "appearance": null,
       "placement": {
-        "requiresWater": true
+        "requiresWater": true,
+        "notInWaterAdviceKey": "ADVICE_TANGLEKELP_ON_WATER"
       },
       "components": [
         {
@@ -2487,7 +2490,8 @@
       "attachment": null,
       "appearance": null,
       "placement": {
-        "onlyOnGround": true
+        "onlyOnGround": true,
+        "onlyOnGroundAdviceKey": "ADVICE_PLANTING_NEEDS_GROUND"
       },
       "components": [
         {
@@ -3553,6 +3557,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE",
+      "poolCapable": true,
       "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 0,
       "displayNameKey": "ZOMBIE",
@@ -3924,6 +3929,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "CONEHEAD_ZOMBIE",
+      "poolCapable": true,
       "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 2,
       "displayNameKey": "CONEHEAD_ZOMBIE",
@@ -4355,6 +4361,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "BUCKETHEAD_ZOMBIE",
+      "poolCapable": true,
       "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 4,
       "displayNameKey": "BUCKETHEAD_ZOMBIE",
@@ -4842,6 +4849,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "FLAG_ZOMBIE",
+      "poolCapable": true,
       "melee": { "bodyLeft": 36.0, "bodyWidth": 42.0, "attackLeft": 20.0, "attackWidth": 50.0, "width": 120.0 },
       "legacyIndex": 1,
       "displayNameKey": "FLAG_ZOMBIE",
@@ -7320,6 +7328,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "SNORKEL_ZOMBIE",
+      "poolCapable": true,
       "poolOnly": true,
       "melee": {
         "bodyLeft": 12,
@@ -7978,6 +7987,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "DOLPHIN_RIDER_ZOMBIE",
+      "poolCapable": true,
       "legacyIndex": 14,
       "poolOnly": true,
       "melee": {
@@ -9188,6 +9198,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_PEA_HEAD",
+      "poolCapable": true,
       "legacyIndex": 26,
       "displayNameKey": "ZOMBIE_PEA_HEAD",
       "health": 270,
@@ -9247,6 +9258,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_WALLNUT_HEAD",
+      "poolCapable": true,
       "legacyIndex": 27,
       "displayNameKey": "ZOMBIE_WALLNUT_HEAD",
       "health": 270,
@@ -9308,6 +9320,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_JALAPENO_HEAD",
+      "poolCapable": true,
       "legacyIndex": 28,
       "displayNameKey": "ZOMBIE_JALAPENO_HEAD",
       "health": 500,
@@ -9367,6 +9380,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_GATLING_HEAD",
+      "poolCapable": true,
       "legacyIndex": 29,
       "displayNameKey": "ZOMBIE_GATLING_HEAD",
       "health": 270,
@@ -9426,6 +9440,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_SQUASH_HEAD",
+      "poolCapable": true,
       "legacyIndex": 30,
       "displayNameKey": "ZOMBIE_SQUASH_HEAD",
       "health": 270,
@@ -9485,6 +9500,7 @@
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
       "legacyId": "ZOMBIE_TALLNUT_HEAD",
+      "poolCapable": true,
       "legacyIndex": 31,
       "displayNameKey": "ZOMBIE_TALLNUT_HEAD",
       "health": 270,

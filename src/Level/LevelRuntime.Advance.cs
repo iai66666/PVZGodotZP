@@ -32,11 +32,21 @@ public sealed partial class LevelRuntime
             return;
         }
         Tick++;
+        // r118: MessageWidget::Update decrements a plain HINT_FAST label once per Board::Update.
+        if (BoardAdviceTicksRemaining > 0)
+        {
+            BoardAdviceTicksRemaining--;
+            if (BoardAdviceTicksRemaining == 0)
+                BoardAdviceKey = string.Empty;
+        }
         // r116: Board::Update mPoolEffect->mPoolCounter++ for pool stages (visual water phase).
         // r118: Board::Update 5800 only advances it while mIceTrapCounter == 0 (the Ice-shroom
         // pool freeze stops the water mesh/caustic animation for the 300-tick board countdown).
         if (BoardGeometry.HasPool(Plan.Terrain) && _boardIceTrapCounter == 0)
             PoolEffectCounter++;
+        // r118: Board::Update creates the perpetual PARTICLE_POOL_SPARKLY whenever its id is NULL
+        // (and UpdateGameObjects steps the effect system in every scene before SCENE_PLAYING).
+        AdvancePoolSparkly();
         if (_houseEntryActive)
         {
             // CutScene::UpdateZombiesWon: the board/actor bridge is frozen; only the

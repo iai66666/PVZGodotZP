@@ -128,6 +128,12 @@ public sealed class ActorDefinition
     /// Data: actors.json Z_01..Z_04 declare canGoInPool=true (no actor/type-id branch in code).</summary>
     public bool CanGoInPool { get; set; }
 
+    /// <summary>r118: Zombie::ZombieTypeCanGoInPool (Zombie.cpp:8284-8298): this type may ever
+    /// stand on a PLANTROW_POOL row (normal/cone/pail/flag/snorkel/dolphin and the hypnotised
+    /// pea-heads). Board::RowCanHaveZombieType forbids every other type on water rows.
+    /// Data declared in actors.json; the row picker never switches on an actor id.</summary>
+    public bool PoolCapable { get; set; }
+
     // ---------------------------------------------------------------------------------
     // r44 / R43A-01: local 1.0.0.1051 Zombie::Initialize spawn placement and the
     // pole-vaulter Initialize branch (0x522cb4..0x522d0f). All numbers are data; the
@@ -1611,6 +1617,13 @@ public sealed class ActorPlacementDefinition
     public bool IsAquaticBase { get; set; }
     /// <summary>r116: original CanPlantAt PLANTING_ONLY_ON_GROUND (SEED_POTATOMINE) — never on a water cell even on a LilyPad.</summary>
     public bool OnlyOnGround { get; set; }
+    /// <summary>r118: original DisplayAdvice key when this aquatic plant is placed on a
+    /// non-pool cell (PLANTING_ONLY_IN_POOL): e.g. ADVICE_LILYPAD_ON_WATER. Data only.</summary>
+    public string NotInWaterAdviceKey { get; set; } = string.Empty;
+    /// <summary>r118: original DisplayAdvice key when an OnlyOnGround plant is placed on a
+    /// water cell (PLANTING_ONLY_ON_GROUND / PLANTING_NEEDS_GROUND): potato mine on lily pad
+    /// (ADVICE_POTATO_MINE_ON_LILY) / spikeweed in pool (ADVICE_PLANTING_NEEDS_GROUND).</summary>
+    public string OnlyOnGroundAdviceKey { get; set; } = string.Empty;
 }
 
 /// <summary>r54 generic zombie melee geometry: original Zombie mWidth + mZombieRect (body target) +

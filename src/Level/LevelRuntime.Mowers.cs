@@ -90,14 +90,19 @@ public sealed partial class LevelRuntime
             return;
         foreach (var row in Plan.PlayableRows)
         {
-            var pool = BoardGeometry.IsWaterRow(Plan.Terrain, row);
+            var waterRow = BoardGeometry.IsWaterRow(Plan.Terrain, row);
+            // r118 LawnMowerInitialize (LawnMower.cpp:48-63): LAWNMOWER_POOL only when the row is
+            // PLANTROW_POOL AND mPurchases[STORE_ITEM_POOL_CLEANER] is set. Otherwise the water
+            // row gets an ordinary LAWNMOWER_LAWN; LawnMower::Update 260-268 makes that land
+            // mower splash and Die() when it reaches mPosX > 50, so it cannot clear the pool.
+            var poolCleaner = waterRow && PoolCleanerOwned;
             _mowers[row] = new MowerRuntime
             {
                 Row = row,
                 Phase = MowerPhase.Hidden,
                 X = MowerIntroFrom,
-                IsPoolCleaner = pool,
-                Animation = pool ? "anim_land" : "anim_normal",
+                IsPoolCleaner = poolCleaner,
+                Animation = poolCleaner ? "anim_land" : "anim_normal",
             };
         }
     }
@@ -272,6 +277,20 @@ public sealed partial class LevelRuntime
             AdvanceMowerAnimation(mower);
             if (mower.IsPoolCleaner)
                 UpdatePoolMower(mower);
+            // r118 LawnMower::Update (LawnMower.cpp:260-268): an ordinary LAWNMOWER_LAWN on a
+            // pool row splashes at mPosX > 50 (planting_pool at mPosX+50, mPosY+67), plays
+            // SOUND_ZOMBIE_ENTERING_WATER and Die()s - it cannot keep clearing that row.
+            if (!mower.IsPoolCleaner && BoardGeometry.IsWaterRow(Plan.Terrain, mower.Row) && mower.X > 50f)
+            {
+                var waterRowTop = BoardGeometry.GridToPixelY(0, mower.Row, Plan.Terrain);
+                var waterMowerY = waterRowTop + MowerYOffset;
+                SpawnPoolPlantingParticle(mower.X + 50f, waterMowerY + 67f, mower.Row);
+                Audio.PlayCue("zombie_entering_water");
+                mower.Phase = MowerPhase.Finished;
+                mower.X = 50f;
+                GD.Print($"LEVEL lawn mower fell into pool row={mower.Row} x={mower.X:F1} tick={BattleTick}");
+                continue;
+            }
             if (mower.X > MowerRightBoundary)
             {
                 mower.Phase = MowerPhase.Finished;

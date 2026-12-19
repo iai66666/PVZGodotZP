@@ -339,6 +339,74 @@ public sealed partial class LevelRuntime
             reveal.Y <= top && reveal.Y + reveal.SourceHeight >= bottom);
     }
 
+    /// <summary>r118: Board::DisplayAdvice plain-text MessageWidget (MESSAGE_STYLE_HINT_FAST):
+    /// SetLabel sets mDuration=500; Update decrements once per Board::Update. The one
+    /// Board-wide widget is what the original MouseDownWithPlant (Board.cpp 3640-3760) uses
+    /// for the localized water planting hints. Presentation-only; no RNG / save state.</summary>
+    public string BoardAdviceKey { get; private set; } = string.Empty;
+    public int BoardAdviceTicksRemaining { get; private set; }
+    public int BoardAdviceShownCount { get; private set; }
+    public const int BoardAdviceDurationTicks = 500; // MessageWidget.cpp:135-142 HINT_FAST
+
+    public void ShowBoardAdvice(string key)
+    {
+        if (string.IsNullOrEmpty(key))
+            return;
+        BoardAdviceKey = key;
+        BoardAdviceTicksRemaining = BoardAdviceDurationTicks;
+        BoardAdviceShownCount++;
+        GD.Print($"LEVEL board advice key={key} ticks={BoardAdviceDurationTicks} shown={BoardAdviceShownCount}");
+    }
+
+    public void ClearBoardAdvice()
+    {
+        BoardAdviceKey = string.Empty;
+        BoardAdviceTicksRemaining = 0;
+    }
+
+    /// <summary>r118: original Board::MouseDownWithPlant advice branch (Board.cpp:3639-3768)
+    /// restricted to the terrain/occupancy reasons that exist in this port. Returns the
+    /// localized advice key for a failed planting attempt, or "" when the failure is an
+    /// ordinary occupied/recharging/affordability miss (no advice in source).
+    /// All decisions come from ActorPlacementDefinition data (requiresWater/isAquaticBase/
+    /// onlyOnGround + the per-plant advice keys), never from a seed or actor id switch.</summary>
+    public string PlantingAdviceKeyForSelected(int gridX, int gridY)
+    {
+        if (Phase != LevelPhase.Battle || _selectedCard < 0 || _selectedCard >= _battleCards.Count)
+            return string.Empty;
+        var card = _battleCards[_selectedCard];
+        if (string.IsNullOrEmpty(card.ActorId) ||
+            !Bridge.TryGetActorDefinition(card.ActorId, out var definition))
+            return string.Empty;
+        if (gridX < 0 || gridX >= BoardGeometry.Columns || gridY < 0 || gridY >= Plan.Rows)
+            return string.Empty;
+        if (!IsPlantableTerrain(gridX, gridY) || HasCraterAt(gridX, gridY))
+            return string.Empty;
+        var placement = definition.Placement;
+        var requiresWater = placement?.RequiresWater == true;
+        var isBase = placement?.IsAquaticBase == true;
+        var onlyGround = placement?.OnlyOnGround == true;
+        var water = BoardGeometry.IsWaterRow(Plan.Terrain, gridY);
+        var plantX = BoardGeometry.GridToPixelX(gridX);
+        FindPlantLayersAt(plantX, gridY, out var basePlant, out var topPlant);
+        if (water)
+        {
+            if (requiresWater || isBase)
+                return string.Empty; // valid empty cell, or occupied -> PLANTING_NOT_HERE
+            if (onlyGround)
+                return string.IsNullOrEmpty(placement?.OnlyOnGroundAdviceKey)
+                    ? "ADVICE_PLANT_NOT_ON_WATER" : placement!.OnlyOnGroundAdviceKey;
+            // PLANTING_NOT_ON_WATER: non-aquatic on pool square without a LilyPad beneath.
+            if (basePlant == null)
+                return "ADVICE_PLANT_NOT_ON_WATER";
+            return string.Empty;
+        }
+        if (requiresWater || isBase)
+            return string.IsNullOrEmpty(placement?.NotInWaterAdviceKey)
+                ? "ADVICE_PLANT_NOT_ON_WATER" : placement!.NotInWaterAdviceKey;
+        return string.Empty;
+    }
+
     private bool CanPlant(int slot, int gridX, int gridY)
     {
         if (Phase != LevelPhase.Battle || slot < 0 || slot >= _battleCards.Count)
@@ -427,6 +495,8 @@ public sealed partial class LevelRuntime
         if (_tutorialStage == LevelTutorialStage.PickUp)
             _tutorialStage = LevelTutorialStage.Plant;
         OnPlantPlaced();
+        // r118 Board::MouseDownWithPlant success branch: ClearAdvice for every water hint.
+        ClearBoardAdvice();
         GD.Print($"LEVEL plant id={card.ActorId} slot={slot} grid=({gridX},{gridY}) sunLeft={_battleSun} " +
                  $"plantsPlaced={_plantsPlaced}");
         return true;

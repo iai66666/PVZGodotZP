@@ -49,6 +49,9 @@ public abstract partial class ActorSprite : Node2D
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
     private float _drawHeightOffsetY;
+    // r118: live PlantDrawHeightOffset doFloating sine component (non-flying plants on pool squares).
+    // Added to the draw translation AND the DrawShadow offset parameter, never to State.Y.
+    private float _floatingOffsetY;
     // r116 3-2: dynamic shadow offset delta relative to ShadowDefinition.Offset. Squash uses
     // it to keep Plant::DrawShadow's ground anchor while mY rises/falls (original adds
     // GridToPixelY(plantCol,row)-mY+5 to the shadow parameter). Zero for every other actor.
@@ -117,6 +120,7 @@ public abstract partial class ActorSprite : Node2D
         // others (15,-8) = Zombie::UpdateReanim's body-overlay origin). The reanim
         // OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
         _drawHeightOffsetY = drawHeightOffsetY;
+        _floatingOffsetY = 0f;
         _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X,
             visual.OffsetY + visualRootOffset.Y + drawHeightOffsetY);
         // r92: Zombie::UpdateReanim (PvZ-Portable Zombie.cpp:5364-5365; local FUN_0052c310)
@@ -304,11 +308,28 @@ public abstract partial class ActorSprite : Node2D
         var sourceScale = new Vector2(spec.ScaleX * _shadowStageFactor, spec.ScaleY * _shadowStageFactor);
         var textureSize = new Vector2(_shadow.Texture.GetWidth(), _shadow.Texture.GetHeight());
         var topLeft = ActorShadow.CenterScaledTopLeft(
-            new Vector2(spec.OffsetX + _shadowOffsetDelta.X, spec.OffsetY + _shadowOffsetDelta.Y),
+            new Vector2(spec.OffsetX + _shadowOffsetDelta.X, spec.OffsetY + _shadowOffsetDelta.Y + _floatingOffsetY),
             textureSize, sourceScale);
         _shadow.Position = new Vector2((topLeft.X - Position.X) / parentScaleX,
             (topLeft.Y - Position.Y) / parentScaleY);
     }
+
+    /// <summary>r118: PlantDrawHeightOffset live doFloating component. Plant.cpp:3564-3572:
+    /// sin(row*PI + col*PI*.25 + (mMainCounter % 200)*2PI/200)*2. The same value shifts
+    /// the body and the DrawShadow parameter aOffsetY (Plant::Draw 4005 / 3941).</summary>
+    public void SetFloatingOffsetY(float offset)
+    {
+        if (!float.IsFinite(offset)) offset = 0f;
+        if (MathF.Abs(_floatingOffsetY - offset) < 0.0001f) return;
+        _floatingOffsetY = offset;
+        ApplyDrawPosition();
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        UpdateShadowTransform(parentScaleX, parentScaleY);
+        Body?.RefreshClipWorldAnchor();
+    }
+
+    public float FloatingOffsetY => _floatingOffsetY;
 
     /// <summary>r116 3-2: add a runtime delta to the data shadow offset without mutating the shared
     /// ShadowDefinition. Used by PlantActor to anchor a jumping Squash's shadow to its original cell.</summary>
@@ -1116,7 +1137,7 @@ public abstract partial class ActorSprite : Node2D
 
     private void ApplyDrawPosition()
     {
-        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY);
+        Position = _basePosition + new Vector2(_drawOffsetX, -_altitude + _drawOffsetY + _floatingOffsetY);
     }
 
     /// <summary>

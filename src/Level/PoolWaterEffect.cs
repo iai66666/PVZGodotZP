@@ -37,8 +37,18 @@ public sealed class PoolWaterEffect
 
     public PoolWaterEffect(LevelAssets assets)
     {
-        _base = assets.Texture("pool_base.jpg");
-        _shading = assets.Texture("pool_shading.jpg");
+        // r118: the original IMAGE_POOL_BASE / IMAGE_POOL_SHADING are 32-bit images whose
+        // RGB comes from the .jpg and whose ALPHA comes from the paired underscore mask
+        // (pool_base_.png / pool_shading_.jpg, PopCap's <name> + <name>_ alpha convention).
+        // r116 drew the raw .jpg as opaque textures: the opaque blue shading layer covered
+        // the whole base layer, so the water was a flat blue rectangle without the
+        // original caustic/light patterns. Compose the RGBA pair exactly like the original
+        // resource loader does (RGB * alpha mask); without the masks the flat fallback is
+        // kept and a warning is printed so a partial overlay install cannot silently pass.
+        _base = ComposeWithAlphaMask(assets, "pool_base.jpg", "pool_base_.png");
+        _shading = ComposeWithAlphaMask(assets, "pool_shading.jpg", "pool_shading_.jpg");
+        if (_base != null && _shading != null)
+            GD.Print("LEVEL pool water alpha masks composed: pool_base.jpg+pool_base_.png, pool_shading.jpg+pool_shading_.jpg");
         var caustic = assets.Texture("pool_caustic_effect.jpg");
         if (caustic != null)
         {
@@ -64,6 +74,56 @@ public sealed class PoolWaterEffect
                      $"shading={_shading!.GetWidth()}x{_shading.GetHeight()} causticSource=256x256->128x64");
         else
             GD.PrintErr("LEVEL pool water missing pool_base/pool_shading/pool_caustic_effect; water layer disabled");
+    }
+
+    /// <summary>r118: PopCap image pair loader. The original texture has the .jpg RGB and the
+    /// paired underscore file as its alpha channel (luminance). Godot imported the .jpg as
+    /// opaque, which made IMAGE_POOL_SHADING a solid blue cover. Compose RGBA8 once.</summary>
+    private static ImageTexture? ComposeWithAlphaMask(LevelAssets assets, string rgbName, string alphaName)
+    {
+        var rgbTexture = assets.Texture(rgbName);
+        if (rgbTexture == null)
+            return null;
+        var alphaTexture = assets.Texture(alphaName);
+        var rgbImage = rgbTexture.GetImage();
+        if (rgbImage == null)
+            return ImageTexture.CreateFromImage(rgbTexture.GetImage()!);
+        if (rgbImage.IsCompressed())
+            rgbImage.Decompress();
+        if (rgbImage.GetFormat() != Image.Format.Rgb8)
+            rgbImage.Convert(Image.Format.Rgb8);
+        if (alphaTexture == null)
+        {
+            GD.PushWarning($"pool water: alpha mask '{alphaName}' missing; '{rgbName}' stays opaque (flat water)");
+            return ImageTexture.CreateFromImage(rgbImage);
+        }
+        var alphaImage = alphaTexture.GetImage();
+        if (alphaImage == null)
+            return ImageTexture.CreateFromImage(rgbImage);
+        if (alphaImage.IsCompressed())
+            alphaImage.Decompress();
+        if (alphaImage.GetFormat() != Image.Format.Rgb8)
+            alphaImage.Convert(Image.Format.Rgb8);
+        var width = rgbImage.GetWidth();
+        var height = rgbImage.GetHeight();
+        if (alphaImage.GetWidth() != width || alphaImage.GetHeight() != height)
+        {
+            GD.PushWarning($"pool water: alpha mask '{alphaName}' size {alphaImage.GetWidth()}x{alphaImage.GetHeight()} != {width}x{height}");
+            return ImageTexture.CreateFromImage(rgbImage);
+        }
+        var rgb = rgbImage.GetData();
+        var alpha = alphaImage.GetData();
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4 + 0] = rgb[i * 3 + 0];
+            rgba[i * 4 + 1] = rgb[i * 3 + 1];
+            rgba[i * 4 + 2] = rgb[i * 3 + 2];
+            // The mask files are neutral gray; Sexy uses the red/luminance channel as alpha.
+            rgba[i * 4 + 3] = alpha[i * 3 + 0];
+        }
+        var composed = Image.CreateFromData(width, height, false, Image.Format.Rgba8, rgba);
+        return ImageTexture.CreateFromImage(composed);
     }
 
     public bool Ready { get; }

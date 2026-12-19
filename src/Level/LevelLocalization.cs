@@ -31,6 +31,13 @@ public sealed class LevelLocalization
         ["WIN"] = "LEVEL COMPLETE!",
         ["LOSE"] = "ZOMBIES ATE YOUR BRAINS!",
         ["SHOVEL_TOOLTIP"] = "remove a plant",
+        // r118: original LawnStrings water-planting advice (Board::MouseDownWithPlant 3640-3760).
+        ["ADVICE_PLANT_NOT_ON_WATER"] = "Plant a lily pad first",
+        ["ADVICE_LILYPAD_ON_WATER"] = "Lily pads can only be planted in water",
+        ["ADVICE_TANGLEKELP_ON_WATER"] = "Tangle kelp can only be planted in water",
+        ["ADVICE_SEASHROOM_ON_WATER"] = "Sea-shrooms can only be planted in water",
+        ["ADVICE_POTATO_MINE_ON_LILY"] = "Potato mines can't be planted on lily pads",
+        ["ADVICE_PLANTING_NEEDS_GROUND"] = "Spikeweeds can only be planted on solid ground",
     };
 
     private static readonly Dictionary<string, string> ChineseDefaults = new(StringComparer.OrdinalIgnoreCase)
@@ -53,6 +60,12 @@ public sealed class LevelLocalization
         ["WIN"] = "关卡完成！",
         ["LOSE"] = "僵尸吃掉了你的脑子！",
         ["SHOVEL_TOOLTIP"] = "挪走植物",
+        ["ADVICE_PLANT_NOT_ON_WATER"] = "请先种睡莲",
+        ["ADVICE_LILYPAD_ON_WATER"] = "睡莲只能种在水里",
+        ["ADVICE_TANGLEKELP_ON_WATER"] = "缠绕水草只能种在水里",
+        ["ADVICE_SEASHROOM_ON_WATER"] = "海蘑菇只能种在水里",
+        ["ADVICE_POTATO_MINE_ON_LILY"] = "土豆类不能种在睡莲上",
+        ["ADVICE_PLANTING_NEEDS_GROUND"] = "地刺只能种在坚固的地面上",
     };
 
     private readonly Dictionary<string, string> _lawnStrings = new(StringComparer.OrdinalIgnoreCase);

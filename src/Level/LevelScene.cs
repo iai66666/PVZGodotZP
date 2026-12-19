@@ -213,6 +213,7 @@ public partial class LevelScene : Control
     private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
     private ParticleStateLayer? _poolPlantingParticleLayer;
+    private ParticleStateLayer? _poolSparklyLayer;
     private PoolWaterEffect? _poolWaterEffect;
     private ParticleStateLayer? _projectileTrailLayer;
     // r65 runtime-owned grave-rise particle systems, one row-aware layer per board row.
@@ -550,6 +551,16 @@ public partial class LevelScene : Control
         AddChild(_entityRoot);
         _entityLayer = new Node2D { Name = "EntityLayer" };
         _entityRoot.AddChild(_entityLayer);
+        // r118: original PoolSparkly draws at MakeRenderOrder(GROUND, 2, 0) = 220000, i.e. above
+        // the water/backdrop and below every actor (row0 plant 302000). entityRoot z=5 -> -3.
+        _poolSparklyLayer = new ParticleStateLayer
+        {
+            Name = "PoolSparklyParticles",
+            ZIndex = -3,
+            TextureResolver = _assets.Texture,
+            Source = () => _runtime.PoolSparklyParticles,
+        };
+        _entityRoot.AddChild(_poolSparklyLayer);
         for (var row = 0; row < BoardGeometry.MaxRows; row++)
         {
             var graveRow = row;
@@ -1024,7 +1035,12 @@ public partial class LevelScene : Control
             coinsEarnedTotal: chooserProfile.CoinsEarnedTotal,
             // r69: a production resume is constructed with the snapshot's immutable Dave
             // decision so a profile changed by the live upsell answer cannot reselect the script.
-            daveResume: _pendingResume?.Dave);
+            daveResume: _pendingResume?.Dave,
+            // r118: original LawnMowerInitialize gate StoreItem::STORE_ITEM_POOL_CLEANER. The
+            // shop (r67) persists mPurchases[] in UserProfile.StorePurchases; the water rows
+            // only get PoolCleaners after that purchase. Without it they get ordinary mowers.
+            poolCleanerOwned: chooserProfile.StorePurchases.TryGetValue("POOL_CLEANER", out var poolCleanerCount) &&
+                               poolCleanerCount > 0);
         // Source evidence (source-r2): the visible sun center lands at (45,30) in
         // screen space, not the seed-bank top-left (15,0). Coin.cpp's board-local
         // (15,0) gets the board/UI origin offset; using icon-local coordinates here
@@ -1160,8 +1176,9 @@ public partial class LevelScene : Control
             _assets.Warnings.Add("LawnMower reanim missing; mower visuals disabled");
         foreach (var row in _plan.PlayableRows)
         {
-            // r116: water rows use the original PoolCleaner reanim (LAWNMOWER_POOL, scale .8).
-            var isPoolCleaner = BoardGeometry.IsWaterRow(_plan.Terrain, row);
+            // r118: the runtime (LawnMowerInitialize gate: water row AND purchased PoolCleaner)
+            // decides the mower type. An unpurchased water row is an ordinary LawnMower.
+            var isPoolCleaner = _runtime.MowerIsPoolCleaner(row);
             var definition = isPoolCleaner ? _assets.Reanim("PoolCleaner") : lawnDefinition;
             if (isPoolCleaner && definition == null)
             {
@@ -2698,16 +2715,34 @@ public partial class LevelScene : Control
                 // r116 LawnMower::Draw LAWNMOWER_POOL (PvZ-Portable LawnMower.cpp:277-369):
                 // AddReanimation at (0,18); Draw adds transX = mPosX+6 (-10 while triggered),
                 // transY = mPosY - altitude (-7 triggered / -33 idle) and the reanim origin +18.
-                var running = _runtime.MowerPhaseFor(row) == MowerPhase.Running;
-                var poolX = _runtime.MowerX(row) + 6f - (running ? 10f : 0f);
-                var poolY = mowerY - _runtime.MowerAltitude(row) - (running ? 7f : 33f) + 18f;
+                // r118 EXACT 1.0.0.1051 anchor. READY (not triggered) does NOT draw the
+                // live reanim: LawnMower::Draw 356-368 calls ReanimatorCache::DrawCachedMower
+                // (pool cache = DrawReanimatorFrame(10,25, scale .8) inside a 90x100 image,
+                // drawn at posX-20, posY=19) under the idle graphics translation
+                // (mPosX+6, mPosY-33) -> effective origin (mPosX-4, mPosY+11).
+                // TRIGGERED/SQUISHED draws the live reanim: (mPosX+6-10, mPosY-altitude-7)
+                // plus its AddReanimation origin (0,18) = (mPosX-4, mPosY-altitude+11).
+                // Both states share the same anchor, which is why r116's idle-only +18
+                // formula (mPosX+6, mPosY-15) was 10px right / 26px too high and the
+                // source-correct shadow looked misaligned under it.
+                var poolX = _runtime.MowerX(row) - 4f;
+                var poolY = mowerY - _runtime.MowerAltitude(row) + 11f;
                 player.Position = new Vector2(poolX - camera, poolY);
                 var animation = _runtime.MowerAnimation(row);
                 if (!string.Equals(player.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase))
                     player.Play(animation, !_runtime.MowerAnimationHolds(row), 1f);
+                // r118 LawnMower::Draw (LawnMower.cpp:338-341): during UP_TO_LAND / DOWN_TO_POOL
+                // the pool cleaner graphics are clipped to SetClipRect(-50,-50,150,132+mAltitude).
+                // In the reanim's local space the bottom line is (64 + mAltitude)/0.8. The
+                // ClipBottomLocal world line uses the existing world-Y clip shader.
+                var poolHeight = _runtime.MowerPoolHeight(row);
+                player.ClipBottomLocal = poolHeight is PoolMowerHeight.DownToPool or PoolMowerHeight.UpToLand
+                    ? 80f + 1.25f * _runtime.MowerAltitude(row)
+                    : null;
             }
             else
             {
+                player.ClipBottomLocal = null;
                 var (drawX, drawY) = LevelSceneMath.MowerIdleDrawAnchor(_runtime.MowerX(row), mowerY);
                 // Reanim content extends right of the transform origin. With the reference
                 // row2 ink bbox (0..43,331..380) this offset is 14 px right and 1 px up from
@@ -3378,7 +3413,14 @@ public partial class LevelScene : Control
                 _runtime.CancelBattleSelection();
                 return;
             }
-            _runtime.TryPlantSelected(selectedX, selectedY);
+            if (!_runtime.TryPlantSelected(selectedX, selectedY))
+            {
+                // r118 Board::MouseDownWithPlant (Board.cpp:3639-3760): failed planting on a
+                // pool square shows the localized MessageWidget advice (HINT_FAST, 500 ticks).
+                var adviceKey = _runtime.PlantingAdviceKeyForSelected(selectedX, selectedY);
+                if (adviceKey.Length > 0)
+                    _runtime.ShowBoardAdvice(adviceKey);
+            }
             return;
         }
 
@@ -3638,6 +3680,21 @@ public partial class LevelScene : Control
         }
 
         DrawLawnSod(canvas, camera);
+        // r118: original Board::DrawBackdrop draws the SCENE_ZOMBIES_WON house interior
+        // (DrawHouseDoorBottom) BEFORE mPoolEffect->PoolEffectDraw. The pool water is
+        // therefore composited OVER the house-door-bottom image, exactly as source.
+        // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
+        // the background/sod. The interior overlay is chosen by background type (day at
+        // (-126,225), night at (-125,196)); zombies then draw over it and the top mask
+        // (RENDER_ITEM_DOOR_MASK, z=34) covers their exit.
+        if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
+            HouseGameOverArtFor(_plan.Terrain) is { } houseArt)
+        {
+            var doorBottom = _assets.Texture(houseArt.InteriorOverlay);
+            if (doorBottom != null)
+                canvas.DrawTexture(doorBottom,
+                    new Vector2(houseArt.InteriorPosition.X - camera, houseArt.InteriorPosition.Y));
+        }
         DrawPoolWater(canvas, camera);
         // Challenge::mShowBowlingLine (runtime state): a static Board-backdrop lane line.
         // It is shown from StartLevelIntro for the adventure entry (data showStripeFromIntro)
@@ -3651,18 +3708,6 @@ public partial class LevelScene : Control
                 canvas.DrawTexture(stripe, new Vector2(bowling.StripeX - camera, bowling.StripeY));
         }
 
-        // Board::Draw: if (gameScene == SCENE_ZOMBIES_WON) DrawHouseDoorBottom(g) after
-        // the background/sod. The interior overlay is chosen by background type (day at
-        // (-126,225), night at (-125,196)); zombies then draw over it and the top mask
-        // (RENDER_ITEM_DOOR_MASK, z=34) covers their exit.
-        if ((_runtime.HouseEntryActive || _runtime.Phase == LevelPhase.Lost) &&
-            HouseGameOverArtFor(_plan.Terrain) is { } houseArt)
-        {
-            var doorBottom = _assets.Texture(houseArt.InteriorOverlay);
-            if (doorBottom != null)
-                canvas.DrawTexture(doorBottom,
-                    new Vector2(houseArt.InteriorPosition.X - camera, houseArt.InteriorPosition.Y));
-        }
     }
 
     // r92 user request "墓碑应该在格子正中间": after LevelRuntime.Graves zeroes the original
@@ -6392,6 +6437,8 @@ public partial class LevelScene : Control
     private void DrawOverlay(CanvasItem canvas)
     {
         DrawDaveAdvice(canvas);
+        // r118: Board::DisplayAdvice plain MessageWidget (water planting hints).
+        DrawBoardAdvice(canvas);
         if (_runtime.HouseLabelAlpha > 0f && _fontHouse != null && !string.IsNullOrEmpty(_runtime.HouseLabel))
         {
             // Fade the outline together with the fill; an opaque outline turns the label into
