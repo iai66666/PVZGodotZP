@@ -232,7 +232,11 @@ public static class PlantBlinkRules
         if (actor.PlantBlink is not { } state)
             return;
         var blocked = actor.ShotActive ||
-            (actor.GetComponent<ProximityMineComponent>() is not null && actor.State != ProximityMineComponent.StateArmed);
+            (actor.GetComponent<ProximityMineComponent>() is not null && actor.State != ProximityMineComponent.StateArmed) ||
+            // r116 3-2 Plant::DoBlink: NotOnGround() returns true for Squash RISING/FALLING/
+            // DONE_FALLING. The unconditional 400+Rand(400) pre-roll still happens before
+            // the guard in PlantBlinkState.Step, so only clip attachment is blocked.
+            (actor.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(actor.State));
         state.Step(host.Rng, actor.Sleeping, blocked);
     }
 

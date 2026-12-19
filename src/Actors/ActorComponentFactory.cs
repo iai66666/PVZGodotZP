@@ -28,6 +28,7 @@ public static class ActorComponentFactory
             "backupdancer" => new BackupDancerComponent(definition, actor),
             "rowareaattack" => new RowAreaAttackComponent(definition, actor),
             "threathide" => new ThreatHideComponent(definition, actor),
+            "squash" => new SquashComponent(definition),
             "graveconsume" => new GraveConsumeComponent(definition),
             "charmonbite" => new CharmOnBiteComponent(definition),
             "iceblast" => new IceBlastComponent(definition),

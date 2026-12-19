@@ -56,6 +56,11 @@ public interface IActorHost
     /// <summary>r116: true when the given board row is a pool water row (BoardGeometry.IsWaterRow).
     /// Bare/headless hosts and the legacy 20 levels inherit false.</summary>
     bool IsWaterRow(int row) => false;
+    /// <summary>r116 3-2: board cell origin X used by Squash trajectory math (Plant::mStartRow/mPlantCol).
+    /// Bare hosts use the Day board's 40+80*column; LevelRuntime's bridge supplies its actual terrain.</summary>
+    int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
+    /// <summary>r116 3-2: board cell origin Y used by Squash trajectory math (GridToPixelY).</summary>
+    int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, TerrainKind.Day);
 
     /// <summary>Board::CountZombiesOnScreen (on-board, living, non-preview zombies in the visible band). Defaults to the board list size.</summary>
     int ZombiesOnScreenCount => OnBoardZombieCount;
@@ -115,6 +120,13 @@ public interface IActorHost
     /// Bare hosts inherit a no-op; the scene bridge applies the real damage pipeline.
     /// </summary>
     int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec) => 0;
+
+    /// <summary>
+    /// r116 3-2 P18 SQUASH: apply SquashDamageSpec to every same-row living zombie passing
+    /// effcted-by-damage reach and the source per-victim overlap threshold (football -20).
+    /// Returns the number of zombie hits applied in board order. Bare hosts inherit 0.
+    /// </summary>
+    int SquashDamageRequest(ActorInstance source, in SquashDamageSpec spec) => 0;
 
     /// <summary>
     /// r60 per-victim ordering: Plant::DoRowAreaDamage calls TakeDamage then PlayFoley(FOLEY_SPLAT)
@@ -251,6 +263,8 @@ public sealed class NullActorHost : IActorHost
 
     public int Tick { get; private set; }
     public bool IsNight { get; set; }
+    /// <summary>r116: optional terrain for headless presence/geometry probes; legacy Day default is unchanged.</summary>
+    public TerrainKind Terrain { get; set; } = TerrainKind.Day;
     public Mt19937 Rng { get; }
     public List<ProjectileRequest> Projectiles { get; } = new();
     public List<ActorEvent> Events { get; } = new();
@@ -259,6 +273,7 @@ public sealed class NullActorHost : IActorHost
     public List<ExplosionSpec> ExplosionSpecs { get; } = new();
     public List<ChompRequest> Chomps { get; } = new();
     public List<RowAreaDamageSpec> RowAreaDamageRequests { get; } = new();
+    public List<SquashDamageSpec> SquashDamageRequests { get; } = new();
     public List<(ActorInstance Source, ActorTarget Target, int Damage)> DamageRequests { get; } = new();
     public List<string> Cues { get; } = new();
     public List<ActorInstance> Zombies { get; } = new();
@@ -275,7 +290,10 @@ public sealed class NullActorHost : IActorHost
 
     public void Advance() => Tick++;
 
-    public float GetRowY(int row) => 80f + row * 100f;
+    public float GetRowY(int row) => BoardGeometry.GridToPixelY(0, row, Terrain) - 40f;
+    public bool IsWaterRow(int row) => BoardGeometry.IsWaterRow(Terrain, row);
+    public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
+    public int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, Terrain);
 
     public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
     {
@@ -327,6 +345,12 @@ public sealed class NullActorHost : IActorHost
     public int RowAreaDamageRequest(ActorInstance source, in RowAreaDamageSpec spec)
     {
         RowAreaDamageRequests.Add(spec);
+        return 0;
+    }
+
+    public int SquashDamageRequest(ActorInstance source, in SquashDamageSpec spec)
+    {
+        SquashDamageRequests.Add(spec);
         return 0;
     }
 

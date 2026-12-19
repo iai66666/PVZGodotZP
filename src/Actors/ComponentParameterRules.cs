@@ -88,6 +88,18 @@ public static class ComponentParameterRules
                 S("hitCue"), S("attackCue"), I("damageRangeFlags"), S("cloudParticle"), I("cloudTick"),
                 N("cloudOffsetX"), N("cloudOffsetY"), I("cloudParticleZIndex"),
                 LegacyBool("nocturnal")),
+            ["squash"] = Specs(
+                I("lookTicks"), I("preLaunchTicks"), I("risingTicks"), I("fallingTicks"),
+                I("impactAtTimer"), I("doneFallingTicks"), I("risingStartTimer"), I("risingEndTimer"),
+                I("jumpHeight"), I("landingOffsetY"), I("plantWidth"), I("plantHeight"),
+                I("attackOffsetX"), I("attackWidth"), I("attackHeight"), I("damage"),
+                I("damageFlagsRaw"), I("damageRangeFlags"), I("nonEatingRange"), I("eatingRange"),
+                I("leadTicks"), N("lookRateFps"), N("jumpUpRateFps"), N("jumpDownRateFps"),
+                S("lookLeftAnimation"), S("lookRightAnimation"), S("jumpUpAnimation"), S("jumpDownAnimation"),
+                S("lookCue"), S("landCue"), S("waterLandCue"), S("waterSplashCue"),
+                S("landParticle"), I("landParticleOffsetX"), I("landParticleOffsetY"), I("landParticleZOffset"),
+                S("waterLandParticle"), I("waterLandParticleOffsetX"), I("waterLandParticleOffsetY"),
+                I("waterLandParticleZOffset"), I("shakeX"), I("shakeY"), I("shakeTicks"), N("vaultTargetShift")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

@@ -704,6 +704,16 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
         return BoardGeometry.GridToPixelY(0, clamped, layout.Terrain) - 40f;
     }
 
+    /// <summary>r116 3-2: real board cell origin for Plant::UpdateSquash GridToPixelX/Y.</summary>
+    public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
+
+    public int GetGridPixelY(int column, int row)
+    {
+        var layout = _host?.Layout ?? new BoardLayout(TerrainKind.Day, 5);
+        var clamped = Math.Clamp(row, 0, layout.Rows - 1);
+        return BoardGeometry.GridToPixelY(column, clamped, layout.Terrain);
+    }
+
     public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;
@@ -798,6 +808,30 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
             ApplyDamageToActor(snapshot.Handle, spec.Damage, spec.Kind, spec.Flags);
             hits++;
             onHit?.Invoke();
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// r116 3-2 Plant::DoSquashDamage (Plant.cpp:1405-1423): one pass over the board zombie
+    /// list in spawn order, same row, EffectedByDamage(rangeFlags=13), signed overlap against
+    /// the current attack rect strictly greater than the per-victim threshold (football -20,
+    /// others 0), then TakeDamage(1800, flags 0x12) through the ordinary flags-aware pipeline.
+    /// Returns the number of victims that matched and were sent through ApplyDamageToActor.
+    /// </summary>
+    public int SquashDamageRequest(ActorInstance source, in SquashDamageSpec spec)
+    {
+        if (source is null || spec.Damage <= 0 || spec.AttackRight <= spec.AttackLeft)
+            return 0;
+        var hits = 0;
+        var zombies = EnsureZombieInstances();
+        for (var i = 0; i < zombies.Count; i++)
+        {
+            var zombie = zombies[i];
+            if (!SquashTargetRules.HitsForDamage(in spec, zombie))
+                continue;
+            ApplyDamageToActor((int)zombie.Handle, spec.Damage, DamageKind.Normal, spec.Flags);
+            hits++;
         }
         return hits;
     }

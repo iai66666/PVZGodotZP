@@ -110,6 +110,9 @@ public static class FoleyCueTable
     public const int Scream = 85;
     public const int Dancer = 100;
     public const int FinalFanfare = 101;
+    // r116 3-2 Squash: original table rows 40/41 (PvzpFoley.cpp:73-74); 0 dB, pitch range 2.
+    public const int Thump = 40;
+    public const int SquashHmm = 41;
 
     private static readonly string[] GroanFiles =
         { "groan.ogg", "groan2.ogg", "groan3.ogg", "groan4.ogg", "groan5.ogg", "groan6.ogg" };
@@ -183,6 +186,10 @@ public static class FoleyCueTable
         // UpdateSunShroom -> FOLEY_PLANTGROW (both 0 flags, normal 8-voice pool).
         ["fume"] = new(Fume, new[] { "fume.ogg" }, 10f),                                // 0x1E FOLEY_FUME
         ["plantgrow"] = new(PlantGrow, new[] { "plantgrow.ogg" }, -2f),                 // 0x3F FOLEY_PLANTGROW
+        // r116 3-2 P18 SQUASH: UpdateSquash FOLEY_SQUASH_HMM on target acquire; FOLEY_THUMP on land.
+        // SquashHmm keeps the duplicate first candidate: original [hmm, hmm, hmm2] => 2/3 hmm.
+        ["squash_hmm"] = new(SquashHmm, new[] { "squash_hmm.ogg", "squash_hmm.ogg", "squash_hmm2.ogg" }, 2f),
+        ["thump"] = new(Thump, new[] { "gargantuar_thump.ogg" }, 2f),                       // 0x28 FOLEY_THUMP
         ["snow_pea_sparkles"] = new(SnowPeaSparkles, new[] { "snow_pea_sparkles.ogg" }, 10f), // 0x1B
         ["sun_collected"] = new(Sun, new[] { "points.ogg" }, 10f),                      // 0x00 FOLEY_SUN
         ["coin_collected"] = new(Coin, new[] { "coin.ogg" }, 10f),                      // 0x1F FOLEY_COIN

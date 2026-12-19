@@ -34,6 +34,11 @@
     {
       "id": "THREEPEATER",
       "offsetY": 2.0,
+      "extraAnimations": [
+        "anim_head_idle1",
+        "anim_head_idle3",
+        "anim_head_idle2"
+      ],
       "evidence": "SeedPacket::DrawSeedPacket 0x4876F0 case SEED_THREEPEATER: aScale stays 0.5, aOffsetX stays 5, aOffsetY=10 (then +1 y) instead of default 8 (+1). Anchor y 11 vs default 9 -> card-local deltaY 2 only."
     },
     {

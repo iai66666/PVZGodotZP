@@ -184,6 +184,13 @@ public class ZombieR6Tests
                 Assert.Equal(expectedY, plant.Shadow.OffsetY, 3);
                 continue;
             }
+            if (plant.LegacyId == "SQUASH")
+            {
+                // r116 3-2: source generic shadow y 51 + squash runtime ground compensation +5.
+                Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
+                Assert.Equal(56f, plant.Shadow.OffsetY, 3);
+                continue;
+            }
             Assert.Equal(-3f, plant.Shadow!.OffsetX, 3);
             Assert.Equal(51f, plant.Shadow.OffsetY, 3);
         }

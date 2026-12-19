@@ -1508,6 +1508,12 @@ public sealed class ZombieMeleeRectDefinition
     public float BodyWidth { get; set; } = 42f;
     public float AttackLeft { get; set; } = 50f;
     public float AttackWidth { get; set; } = 20f;
+    /// <summary>r116 3-2 Squash damage threshold vs this zombie's body rect: source Plant::DoSquashDamage
+    /// uses -20 for ZOMBIE_FOOTBALL and 0 for every other type. Declared as data, never by id.</summary>
+    public float SquashOverlapThreshold { get; set; }
+    /// <summary>r116 3-2 Squash target-facing inset from Plant::FindSquashTarget. Source uses 60 px for
+    /// FOOTBALL (also for the vault/dolphin cases handled by SquashComponent.vaultTargetShift).</summary>
+    public float SquashTargetShift { get; set; }
 }
 
 public sealed class ComponentDefinition

@@ -49,6 +49,10 @@ public abstract partial class ActorSprite : Node2D
     private float _headSpeed = 1f;
     private Vector2 _basePosition;
     private float _drawHeightOffsetY;
+    // r116 3-2: dynamic shadow offset delta relative to ShadowDefinition.Offset. Squash uses
+    // it to keep Plant::DrawShadow's ground anchor while mY rises/falls (original adds
+    // GridToPixelY(plantCol,row)-mY+5 to the shadow parameter). Zero for every other actor.
+    private Vector2 _shadowOffsetDelta;
     private readonly HashSet<string> _lockedHidden = new(StringComparer.OrdinalIgnoreCase);
 
     public ReanimPlayer? Body { get; private set; }
@@ -94,6 +98,7 @@ public abstract partial class ActorSprite : Node2D
         _armorAppearance = armorAppearance;
         _muzzle = muzzle;
         _shadowSpec = shadow;
+        _shadowOffsetDelta = Vector2.Zero;
         _stageIsNight = stageIsNight;
         _attachmentTrack = attachment?.Track ?? string.Empty;
         // The actor root is the logical mPos (State.X/Y). Plants live at original mY=rowY
@@ -271,9 +276,25 @@ public abstract partial class ActorSprite : Node2D
             return;
         var sourceScale = new Vector2(spec.ScaleX * _shadowStageFactor, spec.ScaleY * _shadowStageFactor);
         var textureSize = new Vector2(_shadow.Texture.GetWidth(), _shadow.Texture.GetHeight());
-        var topLeft = ActorShadow.CenterScaledTopLeft(new Vector2(spec.OffsetX, spec.OffsetY), textureSize, sourceScale);
+        var topLeft = ActorShadow.CenterScaledTopLeft(
+            new Vector2(spec.OffsetX + _shadowOffsetDelta.X, spec.OffsetY + _shadowOffsetDelta.Y),
+            textureSize, sourceScale);
         _shadow.Position = new Vector2((topLeft.X - Position.X) / parentScaleX,
             (topLeft.Y - Position.Y) / parentScaleY);
+    }
+
+    /// <summary>r116 3-2: add a runtime delta to the data shadow offset without mutating the shared
+    /// ShadowDefinition. Used by PlantActor to anchor a jumping Squash's shadow to its original cell.</summary>
+    public void SetShadowOffsetDelta(Vector2 delta)
+    {
+        if (_shadowOffsetDelta == delta)
+            return;
+        _shadowOffsetDelta = delta;
+        if (_shadow is null)
+            return;
+        var parentScaleX = MathF.Abs(Scale.X) > 1e-6f ? Scale.X : 1f;
+        var parentScaleY = MathF.Abs(Scale.Y) > 1e-6f ? Scale.Y : 1f;
+        UpdateShadowTransform(parentScaleX, parentScaleY);
     }
 
     /// <summary>True when this actor built its shadow with the data-declared NightTexture.</summary>

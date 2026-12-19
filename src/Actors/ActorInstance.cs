@@ -80,6 +80,22 @@ public sealed partial class ActorInstance
     public int State { get; set; }
     public int StateTimer { get; set; }
 
+    // r116 3-2 P18 SQUASH live simulation state (SquashComponent owns transitions).
+    // Integer source mX/mY trajectory values are mirrored into X/Y; these fields keep
+    // the immutable cell ground anchor, target, look side and the one-shot hit marker
+    // so presentation and deterministic probes can read the source geometry without
+    // consulting a seed or level id.
+    public int SquashStartX { get; set; }
+    public int SquashStartY { get; set; }
+    public int SquashGroundY { get; set; }
+    public int SquashTargetX { get; set; }
+    public int SquashTargetColumn { get; set; }
+    public int SquashLandingY { get; set; }
+    public bool SquashLookLeft { get; set; }
+    public bool SquashDamageApplied { get; set; }
+    public bool SquashRemovedOnWaterLanding { get; set; }
+    public int SquashHitCount { get; set; }
+
     // Zombie::EatPlant (GOTY Zombie.cpp:7105-7120) sets mRecentlyEatenCountdown=50 on every
     // chew and the plant's AnimateChewEffect refreshes mEatenFlashCountdown=max(...,25).
     // Plant::Animate decrements both once per 100 Hz tick; Plant::UpdateReanimColor draws
@@ -426,6 +442,16 @@ public sealed partial class ActorInstance
         EatAnimLastTime = -1f;
         State = 0;
         StateTimer = 0;
+        SquashStartX = 0;
+        SquashStartY = 0;
+        SquashGroundY = 0;
+        SquashTargetX = 0;
+        SquashTargetColumn = 0;
+        SquashLandingY = 0;
+        SquashLookLeft = false;
+        SquashDamageApplied = false;
+        SquashRemovedOnWaterLanding = false;
+        SquashHitCount = 0;
         Sleeping = false;
         Variant = false;
         Vaulted = false;

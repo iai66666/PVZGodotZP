@@ -74,6 +74,9 @@ public static class BoardGeometry
     public static int PixelToGridX(int x) =>
         x < LawnXMin ? -1 : Math.Clamp((x - LawnXMin) / ColumnWidth, 0, Columns - 1);
 
+    /// <summary>Original Board::PixelToGridXKeepOnBoard: PixelToGridX clamped to column 0 minimum.</summary>
+    public static int PixelToGridXKeepOnBoard(int x) => System.Math.Max(PixelToGridX(x), 0);
+
     public static int PixelToGridY(int x, int y, TerrainKind terrain, int rows)
     {
         var gridX = PixelToGridX(x);

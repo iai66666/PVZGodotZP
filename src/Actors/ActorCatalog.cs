@@ -48,6 +48,7 @@ public sealed class ActorCatalog
         "doomBlast",
         "rowAreaAttack",
         "threatHide",
+        "squash",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -619,6 +620,38 @@ public sealed class ActorCatalog
                         component.GetInt("launchRate", 150) <= 0)
                         errors.Add($"{actor.Id} threatHide animation frames/rates/launchRate are invalid.");
                     break;
+                case "squash":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} squash is plant-only.");
+                    if (actor.Reanim is null)
+                        errors.Add($"{actor.Id} squash needs a body reanim.");
+                    foreach (var key in new[] { "lookTicks", "preLaunchTicks", "risingTicks", "fallingTicks", "doneFallingTicks" })
+                        if (component.GetInt(key, 1) <= 0)
+                            errors.Add($"{actor.Id} squash.{key} must be > 0.");
+                    if (component.GetInt("impactAtTimer", 5) < 0 || component.GetInt("impactAtTimer", 5) > component.GetInt("fallingTicks", 10))
+                        errors.Add($"{actor.Id} squash.impactAtTimer must be within 0..fallingTicks.");
+                    if (component.GetInt("risingStartTimer", 50) <= component.GetInt("risingEndTimer", 20) || component.GetInt("risingEndTimer", 20) < 0)
+                        errors.Add($"{actor.Id} squash rising curve timers must satisfy start > end >= 0.");
+                    if (component.GetInt("plantWidth", 80) <= 0 || component.GetInt("plantHeight", 80) <= 0 ||
+                        component.GetInt("attackWidth", 45) <= 0 || component.GetInt("attackHeight", 80) <= 0 ||
+                        component.GetInt("damage", 1800) <= 0)
+                        errors.Add($"{actor.Id} squash dimensions and damage must be positive.");
+                    if (component.GetInt("attackOffsetX", 20) < -component.GetInt("plantWidth", 80) ||
+                        component.GetInt("attackOffsetX", 20) + component.GetInt("attackWidth", 45) > component.GetInt("plantWidth", 80) ||
+                        component.GetInt("damageFlagsRaw", 18) < 0 || component.GetInt("damageRangeFlags", 13) < 0)
+                        errors.Add($"{actor.Id} squash attack rect/flags are invalid.");
+                    if (component.GetInt("nonEatingRange", 70) < 0 || component.GetInt("eatingRange", 110) < component.GetInt("nonEatingRange", 70) ||
+                        component.GetInt("leadTicks", 30) < 0 || component.GetInt("jumpHeight", 120) < 0 ||
+                        component.GetFloat("lookRateFps", 24f) <= 0f || component.GetFloat("jumpUpRateFps", 24f) <= 0f ||
+                        component.GetFloat("jumpDownRateFps", 60f) <= 0f || component.GetInt("shakeTicks", 12) < 0)
+                        errors.Add($"{actor.Id} squash timing/rate/range parameters are invalid.");
+                    foreach (var key in new[] { "lookLeftAnimation", "lookRightAnimation", "jumpUpAnimation", "jumpDownAnimation" })
+                        if (string.IsNullOrWhiteSpace(component.GetString(key, "")))
+                            errors.Add($"{actor.Id} squash.{key} must not be empty.");
+                    foreach (var key in new[] { "landParticle", "waterLandParticle" })
+                        if (component.GetString(key, "") is { Length: > 0 } particle && !ParticleCatalog.TryGet(particle, out _))
+                            errors.Add($"{actor.Id} squash references unknown particle '{particle}'.");
+                    break;
                 case "fuseExplosion":
                     if (component.GetInt("fuseTicks", 0) <= 0)
                         errors.Add($"{actor.Id} fuseExplosion needs fuseTicks > 0.");
@@ -707,8 +740,13 @@ public sealed class ActorCatalog
             (melee.Width <= 0f || melee.BodyWidth <= 0f || melee.AttackWidth <= 0f ||
              melee.BodyLeft < 0f || melee.AttackLeft < 0f))
             errors.Add($"{actor.Id} melee rect dimensions must be positive and lefts >= 0.");
+        if (actor.Kind == ActorKind.Zombie && actor.Melee is { } squashMelee &&
+            (!float.IsFinite(squashMelee.SquashOverlapThreshold) || !float.IsFinite(squashMelee.SquashTargetShift)))
+            errors.Add($"{actor.Id} melee squashOverlapThreshold/squashTargetShift must be finite.");
         if (actor.HasComponent("rowAreaAttack") && !seen.Contains("health"))
             errors.Add($"{actor.Id} rowAreaAttack must also declare health.");
+        if (actor.HasComponent("squash") && !seen.Contains("health"))
+            errors.Add($"{actor.Id} squash must also declare health.");
         if (actor.Newspaper is not null && !seen.Contains("newspaper"))
             errors.Add($"{actor.Id} newspaper data requires the newspaper component.");
         if (actor.Dancer is not null && !seen.Contains("dancer"))

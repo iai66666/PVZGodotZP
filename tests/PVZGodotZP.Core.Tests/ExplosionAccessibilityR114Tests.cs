@@ -167,10 +167,12 @@ public class ExplosionAccessibilityR114Tests
                     component.GetInt("shakeTicks", 0));
         }
         Assert.Equal(new[] { "P_15:ice", "P_16:doom" }, flash.OrderBy(x => x, StringComparer.Ordinal).ToArray());
-        Assert.Equal(3, shake.Count);
+        Assert.Equal(4, shake.Count);
         Assert.Equal((3, -4, 12), shake["P_03"]); // CherryBomb fuseExplosion
         Assert.Equal((3, -4, 12), shake["P_05"]); // PotatoMine proximityMine
         Assert.Equal((3, -4, 12), shake["P_16"]); // DoomShroom doomBlast
+        // r116 3-2: Plant::UpdateSquash land ShakeBoard(1,4); the host request ticks=12.
+        Assert.Equal((1, 4, 12), shake["P_18"]); // Squash component
         Assert.False(shake.ContainsKey("P_15")); // Ice-shroom has no Board::ShakeBoard call in source
     }
 

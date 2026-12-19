@@ -23,6 +23,11 @@ public sealed partial class PlantActor : Actor
     private ReanimPlayer? _glowPlayer;
     private int _glowBaseFrame;
     private float _mineArmedRate;
+    // r116 3-2 Squash: one-shot body clips (look left/right, jumpup, jumpdown) are tick-driven
+    // on the 100Hz clock and must survive repeated visual syncs without restarting.
+    private int _squashVisualState = -1;
+    private string _squashClipName = string.Empty;
+    private float _squashShadowDeltaY = float.NaN;
     // r41 Chomper stateAnimations: clip is selected on state change and advanced once per
     // 100Hz simulation tick (Reanimation::Update 0x471BC0 = rate*0.01/frameCount per tick).
     // Never re-Play on every SyncVisualFrame: REANIM_LOOP restarted to frame 0 each frame.
@@ -79,6 +84,9 @@ public sealed partial class PlantActor : Actor
         EndMineGlow();
         _mineVisualState = -1;
         _mineArmedRate = 0f;
+        _squashVisualState = -1;
+        _squashClipName = string.Empty;
+        _squashShadowDeltaY = float.NaN;
         _stateAnimationActive = false;
         _stateAnimationState = -1;
         _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
@@ -143,6 +151,7 @@ public sealed partial class PlantActor : Actor
             return;
         ApplyPlantBodyOffset();
         ApplyPlantShakeOffset();
+        ApplySquashShadowOffset();
 
         // Plant::Die (GOTY Plant.cpp:4932-4965): mDead=true and RemoveEffects(); there is
         // no death animation, no corpse clip and no fade. ActorSimulation sets
@@ -157,6 +166,8 @@ public sealed partial class PlantActor : Actor
             _restoreIdleNormalized = -1f;
             EndMineGlow();
             _mineVisualState = -1;
+            _squashVisualState = -1;
+            _squashClipName = string.Empty;
             Sprite.SetShadowVisible(false);
             Sprite.Visible = false;
             return;
@@ -213,9 +224,96 @@ public sealed partial class PlantActor : Actor
             ApplyProximityMineVisual(mine);
             return;
         }
+        // r116 3-2: SQUASH state-driven clips come from its squash component and State fields;
+        // idle (state 0) falls through to the ordinary randomized-rate idle + shared blink.
+        if (State.Definition.FindComponent("squash") is { } squash && ApplySquashVisual(squash))
+            return;
         if (ApplyStateAnimation())
             return;
         PlayPlantIdle();
+    }
+
+    /// <summary>
+    /// r116 3-2 Plant::UpdateSquash presentation. State NOTREADY keeps the normal idle
+    /// loop/blink. LOOK selects anim_lookleft/right at 24fps once-hold; PRE_LAUNCH starts
+    /// anim_jumpup at 24fps; RISING continues the same clip without restarting; FALLING
+    /// switches once to anim_jumpdown at 60fps; DONE_FALLING holds it. Clips advance exactly
+    /// once per 100Hz tick via ReanimPlayer.Advance(0.01f), never by render delta, and the
+    /// generic blink layer remains eligible on the ground (blocked by PlantBlinkRules when
+    /// SquashComponent.IsNotOnGround). All clip names/rates come from actors.json.
+    /// </summary>
+    private bool ApplySquashVisual(ComponentDefinition squash)
+    {
+        if (State.IsPreview || !State.AiEnabled || State.State == SquashComponent.StateNotReady)
+        {
+            _squashVisualState = -1;
+            _squashClipName = string.Empty;
+            return false;
+        }
+        if (Sprite?.Body is not { } body || Sprite.BodyDefinition is null)
+            return false;
+        var baseFps = MathF.Max(0.001f, Sprite.BodyDefinition.Fps);
+        string clip;
+        float fps;
+        switch (State.State)
+        {
+            case SquashComponent.StateLook:
+                clip = State.SquashLookLeft
+                    ? squash.GetString("lookLeftAnimation", "anim_lookleft")
+                    : squash.GetString("lookRightAnimation", "anim_lookright");
+                fps = squash.GetFloat("lookRateFps", 24f);
+                break;
+            case SquashComponent.StatePreLaunch:
+            case SquashComponent.StateRising:
+                clip = squash.GetString("jumpUpAnimation", "anim_jumpup");
+                fps = squash.GetFloat("jumpUpRateFps", 24f);
+                break;
+            case SquashComponent.StateFalling:
+            case SquashComponent.StateDoneFalling:
+                clip = squash.GetString("jumpDownAnimation", "anim_jumpdown");
+                fps = squash.GetFloat("jumpDownRateFps", 60f);
+                break;
+            default:
+                _squashVisualState = -1;
+                _squashClipName = string.Empty;
+                return false;
+        }
+        if (!string.Equals(_squashClipName, clip, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Sprite.PlayBody(clip, loop: false, speed: fps / baseFps, force: true))
+            {
+                _squashClipName = string.Empty;
+                _squashVisualState = -1;
+                Sprite.PlayIdle();
+                return false;
+            }
+            _squashClipName = clip;
+            _squashVisualState = State.State;
+        }
+        // PlayBody re-enables the render-delta clock; the one-shot clips are tick-driven instead.
+        body.AutoAdvance = false;
+        return true;
+    }
+
+    /// <summary>
+    /// r116 3-2 Plant::DrawShadow SEED_SQUASH offset: aShadowOffsetY = 51 +
+    /// (GridToPixelY(plantCol,row) - mY) + 5 = groundY + 56 - mY. ShadowDefinition.OffsetY
+    /// already stores the ground-state 56 (51+5); while the squash's logical Y changes, add
+    /// (groundY - State.Y) as a runtime delta so the shadow stays anchored to its original
+    /// cell during the jump. The shared shadow data is never mutated.
+    /// </summary>
+    private void ApplySquashShadowOffset()
+    {
+        if (Sprite is null)
+            return;
+        var squash = State.Definition.FindComponent("squash");
+        var deltaY = 0f;
+        if (squash is not null && !State.IsPreview && State.State != SquashComponent.StateNotReady)
+            deltaY = State.SquashGroundY - State.Y;
+        if (!float.IsNaN(_squashShadowDeltaY) && MathF.Abs(deltaY - _squashShadowDeltaY) < 0.0001f)
+            return;
+        _squashShadowDeltaY = deltaY;
+        Sprite.SetShadowOffsetDelta(new Vector2(0f, deltaY));
     }
 
     /// <summary>r54 graveConsume: body sinks 0..eatingSinkOffsetY px while eating (GOTY Plant::Animate
@@ -771,6 +869,14 @@ public sealed partial class PlantActor : Actor
             // Keep the tick-driven shadow multiplier in step with the just-advanced body
             // so a headless Tick and a rendered frame observe the same mAnimTime.
             sprite.ApplyShadowStage(State.State, stateBody.SourceAnimTime);
+        }
+        // r116 3-2 Squash: one-shot look/jumpup/jumpdown reanim advances once at the end of
+        // each 100Hz plant tick (Plant::UpdateReanim), independent of wall/render delta.
+        if (_squashVisualState > SquashComponent.StateNotReady && !State.IsPreview && State.AiEnabled &&
+            State.IsAlive && Sprite is { Body: { } squashBody } squashSprite)
+        {
+            squashBody.Advance(0.01f);
+            squashSprite.ApplyShadowStage(State.State, squashBody.SourceAnimTime);
         }
         if (_blink is null || State.IsPreview || !State.AiEnabled || !State.IsAlive)
             return;

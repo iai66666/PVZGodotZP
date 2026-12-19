@@ -43,6 +43,9 @@ public sealed class ActorCardArtEntry
     public int SheetColumn { get; set; }
     public int SheetRow { get; set; }
     public float SheetMaxScale { get; set; } = 1f;
+    /// <summary>r116 3-2: extra cached body-definition layers drawn after the actor card pose. THREEPEATER</summary>
+    /// <summary>needs the three original ReanimatorCache head-idle clips; empty changes no existing card.</summary>
+    public List<string> ExtraAnimations { get; set; } = new();
     public string Evidence { get; set; } = string.Empty;
 }
 
@@ -252,6 +255,7 @@ public sealed class CardCatalog
                 ArtKind = CardArtKind.Actor,
                 Source = "plants.json",
                 ActorArtAnimation = art?.Animation?.Trim() ?? string.Empty,
+                ExtraAnimations = art?.ExtraAnimations?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).ToArray() ?? Array.Empty<string>(),
                 ActorArtAnimTime = art?.AnimTime,
                 ActorArtCacheScaleX = art?.CacheScaleX ?? 1f,
                 ActorArtCacheScaleY = art?.CacheScaleY ?? 1f,
@@ -388,6 +392,7 @@ public sealed class CardCatalog
             ArtOffsetX = raw.ArtOffsetX,
             ArtOffsetY = raw.ArtOffsetY,
             ActorArtAnimation = raw.ActorArtAnimation,
+            ExtraAnimations = raw.ExtraAnimations,
             ActorArtAnimTime = raw.ActorArtAnimTime,
             ActorArtCacheScaleX = raw.ActorArtCacheScaleX,
             ActorArtCacheScaleY = raw.ActorArtCacheScaleY,

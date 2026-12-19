@@ -752,6 +752,9 @@ public partial class AudioDirector : Node
         // r54 PlaySample rows (not Foley): Doom-shroom SOUND_DOOMSHROOM, Hypno SOUND_MINDCONTROLLED.
         ["doomshroom"] = new(new[] { "doomshroom.ogg" }, -3f),
         ["mindcontrolled"] = new(new[] { "mindcontrolled.ogg" }, -4f),
+        // r116 3-2 Plant::UpdateSquash water landing: PlayFoley(FOLEY_SPLAT) is the shared-RNG
+        // `splat` row above; PlaySample(SOUND_ZOMBIESPLASH) stays on the non-Foley sample path.
+        ["zombiesplash"] = new(new[] { "zombiesplash.ogg" }, -4f),
         ["bowling"] = new(new[] { "bowling.ogg" }, -7f),
         ["bowlingimpact2"] = new(new[] { "bowlingimpact2.ogg" }, -4f),
         ["wave_started"] = new(new[] { "siren.ogg" }, -13f),
@@ -812,6 +815,9 @@ public partial class AudioDirector : Node
         ["puff"] = Foley("puff"),
         ["fume"] = Foley("fume"),
         ["plantgrow"] = Foley("plantgrow"),
+        // r116 3-2 P18 SQUASH original shared-RNG Foley rows 40 and 41.
+        ["squash_hmm"] = Foley("squash_hmm"),
+        ["thump"] = Foley("thump"),
         ["snow_pea_sparkles"] = Foley("snow_pea_sparkles"),
         ["sun_collected"] = Foley("sun_collected"),
         ["coin_collected"] = Foley("coin_collected"),

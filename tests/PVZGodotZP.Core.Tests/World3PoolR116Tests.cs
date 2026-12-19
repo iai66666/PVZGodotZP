@@ -42,16 +42,21 @@ public class World3PoolR116Tests
         // Source Plant::DrawShadow returns early for SEED_LILYPAD: never add a shadow to data.
         Assert.Null(lily.Shadow);
 
-        // SQUASH is still dataOnly (behaviour = 3-2) but its Award card reanim is wired.
+        // r116 3-2: SQUASH is now implemented with its data-driven squash component.
         var squash = Catalog.Get("P_18");
-        Assert.Equal(ActorImplementationStatus.DataOnly, squash.Status);
+        Assert.Equal(ActorImplementationStatus.Implemented, squash.Status);
         Assert.Equal("Squash", squash.Reanim?.Body);
         Assert.Equal("anim_idle", squash.Reanim?.BodyIdle);
         Assert.NotNull(squash.BodyRate);
         Assert.NotNull(squash.Blink);
         Assert.Equal("anim_face", squash.Blink!.AttachTrack);
         Assert.NotNull(squash.Shadow);
-        Assert.DoesNotContain(squash.Components, c => c.Type != "health");
+        Assert.Equal(56f, squash.Shadow!.OffsetY);
+        Assert.Single(squash.Components, c => c.Type == "health");
+        var squashComponent = Assert.Single(squash.Components, c => c.Type == "squash");
+        Assert.Equal(80, squashComponent.GetInt("lookTicks", 0));
+        Assert.Equal(1800, squashComponent.GetInt("damage", 0));
+        Assert.Equal(18, squashComponent.GetInt("damageFlagsRaw", 0));
 
         // No other actor/seed carries the pool placement flags by accident.
         Assert.Single(Catalog.Plants.Where(p => p.Placement?.RequiresWater == true));
@@ -163,12 +168,14 @@ public class World3PoolR116Tests
     }
 
     [Fact]
-    public void Only31_IsNewlyRouted_32Through310_StayPending()
+    public void Only31And32_AreNewlyRouted_33Through310_StayPending()
     {
         var data = Data;
         Assert.True(LevelSceneRoute.IsImplemented("3-1", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(21).Definition, data));
-        for (var index = 22; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-2", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(22).Definition, data));
+        for (var index = 23; index <= 30; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -176,6 +183,6 @@ public class World3PoolR116Tests
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
-        Assert.Equal(21, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(22, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

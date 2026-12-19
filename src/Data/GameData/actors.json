@@ -1967,16 +1967,16 @@
     },
     {
       "actorId": "P_18",
-      "plantDrawHeightOffsetY": 0.0,
+      "plantDrawHeightOffsetY": 0,
       "kind": "plant",
       "legacyId": "SQUASH",
       "legacyIndex": 17,
       "displayNameKey": "SQUASH",
       "health": 300,
       "damage": 0,
-      "speed": 0.0,
-      "speedMin": 0.0,
-      "speedMax": 0.0,
+      "speed": 0,
+      "speedMin": 0,
+      "speedMax": 0,
       "attackInterval": 0,
       "projectile": "NONE",
       "muzzle": null,
@@ -1990,37 +1990,86 @@
         "walk": "anim_walk",
         "eat": "anim_eat",
         "death": "anim_death",
-        "scaleX": 1.0,
-        "scaleY": 1.0,
-        "offsetX": 0.0,
-        "offsetY": 0.0,
+        "scaleX": 1,
+        "scaleY": 1,
+        "offsetX": 0,
+        "offsetY": 0,
         "hiddenTracks": [],
         "visibleTracks": []
       },
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
-        "offsetX": -3.0,
-        "offsetY": 51.0,
-        "scaleX": 1.0,
-        "scaleY": 1.0,
+        "offsetX": -3,
+        "offsetY": 56,
+        "scaleX": 1,
+        "scaleY": 1,
         "zIndex": 0,
-        "evidence": "r116: generic Plant::DrawShadow day template; Squash is not in the no-shadow switch. Only Award card art is wired in r116/3-1; battle behaviour is 3-2."
+        "evidence": "r116 3-2: Plant::DrawShadow SEED_SQUASH (GOTY Plant.cpp:3830-3837): generic aShadowOffsetY=51 + (GridToPixelY(plantCol,row)-mY) + 5. At rest mY=grid row Y so actor-local data offset is -3,56; PlantActor adds the runtime (groundY-mY) delta while the squash jumps and anchors the shadow to its original cell."
       },
       "attachment": null,
       "appearance": null,
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "squash",
+          "params": {
+            "lookTicks": 80,
+            "preLaunchTicks": 45,
+            "risingTicks": 50,
+            "fallingTicks": 10,
+            "impactAtTimer": 5,
+            "doneFallingTicks": 100,
+            "risingStartTimer": 50,
+            "risingEndTimer": 20,
+            "jumpHeight": 120,
+            "landingOffsetY": 8,
+            "plantWidth": 80,
+            "plantHeight": 80,
+            "attackOffsetX": 20,
+            "attackWidth": 45,
+            "attackHeight": 80,
+            "damage": 1800,
+            "damageFlagsRaw": 18,
+            "damageRangeFlags": 13,
+            "nonEatingRange": 70,
+            "eatingRange": 110,
+            "leadTicks": 30,
+            "lookRateFps": 24,
+            "jumpUpRateFps": 24,
+            "jumpDownRateFps": 60,
+            "lookLeftAnimation": "anim_lookleft",
+            "lookRightAnimation": "anim_lookright",
+            "jumpUpAnimation": "anim_jumpup",
+            "jumpDownAnimation": "anim_jumpdown",
+            "lookCue": "squash_hmm",
+            "landCue": "thump",
+            "waterLandCue": "splat",
+            "waterSplashCue": "zombiesplash",
+            "landParticle": "dust_squash",
+            "landParticleOffsetX": 40,
+            "landParticleOffsetY": 80,
+            "landParticleZOffset": 4,
+            "waterLandParticle": "pool_splash",
+            "waterLandParticleOffsetX": -11,
+            "waterLandParticleOffsetY": 20,
+            "waterLandParticleZOffset": 1,
+            "shakeX": 1,
+            "shakeY": 4,
+            "shakeTicks": 12,
+            "vaultTargetShift": 60
+          }
         }
       ],
       "bodyRate": {
-        "initialMinFps": 10.0,
-        "initialMaxFps": 15.0,
-        "evidence": "r116: generic plants body-reanim roll PlantInitialize Plant.cpp:168 RandRangeFloat(10,15); Squash has no later override in the PlantInitialize switch. Declared for the Award card's ActorCatalog contract; the 3-2 behaviour is not implemented yet."
+        "initialMinFps": 10,
+        "initialMaxFps": 15,
+        "evidence": "r116 3-2: generic PlantInitialize body rate RandRangeFloat(10,15) (GOTY Plant.cpp:162-168); Squash has no later override in the PlantInitialize switch. Runtime uses the rolled idle rate and the fixed look@24 / jumpup@24 / jumpdown@60 state clip rates from the squash component."
       },
       "blink": {
-        "rateFps": 15.0,
+        "rateFps": 15,
         "initialDelayMinTicks": 400,
         "initialDelayJitterTicks": 400,
         "preRollMinTicks": 400,
@@ -2033,10 +2082,10 @@
             "frames": 5
           }
         ],
-        "evidence": "r116: generic PlantInitialize mBlinkCountdown=400+Rand(400). Squash.json has anim_blink (5 frames) and anim_face. Declared so ActorCatalog accepts the reanim; blink/gameplay tuning belongs to 3-2."
+        "evidence": "r116 3-2: generic PlantInitialize mBlinkCountdown=400+Rand(400); Squash.json anim_blink 5 frames attaches at anim_face after hiding prefix anim_eye (default blink.hideTrackPrefix). Plant::DoBlink NotOnGround guard is wired through SquashComponent.IsNotOnGround; blink remains active in NOTREADY/LOOK/PRE_LAUNCH."
       },
-      "status": "dataOnly",
-      "evidence": "r116 3-1: Award card presentation only -- reanim=body Squash anim_idle (+ generic bodyRate/blink/shadow contract) so the seed packet renders a crisp cached actor frame instead of a blank card. Plant behaviour/components are still TODO and status stays dataOnly (3-2 scope)."
+      "status": "implemented",
+      "evidence": "r116 3-2 P18 SQUASH implemented from PvZ-Portable Plant.cpp:1405-1582/GetPlantAttackRect 5172-5176, Zombie.cpp:8305-8323,3939-4028. Component=squash (all timing/range/anim/FX data above): closest eligible headed target within 70px (110 eating), target-handle lock, look@24fps 80t -> jumpup@24fps 45t prelaunch -> eased rise 50t to apex -120 -> jumpdown@60fps/fall 10t -> damage 1800 flags0x12 range13 at countdown5 -> land thump/dust or pool splash+Die -> 100t hold then remove. No level-id/seed switch; ordinary top-layer planting (land free; water requires LilyPad)."
     },
     {
       "actorId": "P_19",
@@ -5961,7 +6010,7 @@
       "speedMax": 0.68,
       "attackInterval": 4,
       "projectile": "NONE",
-      "melee": { "bodyLeft": 50.0, "bodyWidth": 57.0, "attackLeft": 50.0, "attackWidth": 20.0, "width": 120.0 },
+      "melee": { "bodyLeft": 50.0, "bodyWidth": 57.0, "attackLeft": 50.0, "attackWidth": 20.0, "width": 120.0, "squashOverlapThreshold": -20.0, "squashTargetShift": 60.0 },
       "muzzle": null,
       "shadow": {
         "texture": "plantshadow.png",

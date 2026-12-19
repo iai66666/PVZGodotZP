@@ -155,3 +155,18 @@ public static class RowAreaDamageFilter
         return overlap > 0f;
     }
 }
+
+/// <summary>
+/// r116 3-2 P18 SQUASH impact request (Plant::DoSquashDamage, Plant.cpp:1405-1423).
+/// One horizontal attack rect [AttackLeft,AttackRight] in the source row; the host applies
+/// Damage with Flags=18 (HitsShieldAndBody|DoesntLeaveBody) and RangeFlags=13 (ground + dog)
+/// to every living same-row zombie passing the per-victim threshold rule.
+/// </summary>
+public readonly record struct SquashDamageSpec(
+    long SourceHandle,
+    int Row,
+    float AttackLeft,
+    float AttackRight,
+    int Damage,
+    DamageFlags Flags = DamageFlags.HitsShieldAndBody | DamageFlags.DoesntLeaveBody,
+    DamageRangeFlags RangeFlags = (DamageRangeFlags)13);

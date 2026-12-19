@@ -901,6 +901,24 @@ public sealed class RuntimeSeedPacketRenderer
                 AppendParts(parts, headDef, headAnim, 0f, overlay, hidden);
             }
         }
+        // r116 3-2 Award card: ActorCardArt.extraAnimations mirrors ReanimatorCache's
+        // extra head-idle layers. ThreePeater's body anim_idle contains only stems/leaves;
+        // the three original head layers are separate same-definition clips (almanac.json
+        // extraAnims anim_head_idle1/3/2). Append each at its first frame after the body.
+        if (identity.ExtraAnimations is { Count: > 0 })
+        {
+            foreach (var extraName in identity.ExtraAnimations)
+            {
+                if (string.IsNullOrWhiteSpace(extraName)) continue;
+                var extraAnim = bodyDef.FindAnimation(extraName);
+                if (extraAnim == null)
+                {
+                    WarnOnce($"extraanim:{cardId}:{extraName}", $"SEEDPACKET r116: actor cached layer '{extraName}' missing for card={cardId} reanim={visual.Body}");
+                    continue;
+                }
+                AppendParts(parts, bodyDef, extraAnim, 0f, Transform2D.Identity, hidden);
+            }
+        }
 
         // MakeCachedPlantFrame graphics transform: scale about the reanim position inside the
         // 120x120 cache (PotatoMine source data: scale 0.8 at origin 32,32).

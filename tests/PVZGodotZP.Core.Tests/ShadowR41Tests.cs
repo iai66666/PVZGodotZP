@@ -23,6 +23,8 @@ public class ShadowR41Tests
         "PUFF_SHROOM" => (-3f, 42f),
         "FUME_SHROOM" => (-3f, 47f),
         "SCAREDY_SHROOM" => (-9f, 55f),
+        // r116 3-2: raw DrawShadow 51 + the SEED_SQUASH +5 ground compensation = 56 at rest.
+        "SQUASH" => (-3f, 56f),
         _ => (-3f, 51f),
     };
 
@@ -33,7 +35,7 @@ public class ShadowR41Tests
     public void ImplementedPlantDrawHeightOffset_IsDeclaredData_NotASeedSwitch()
     {
         var implemented = Catalog.Plants.Where(p => p.Status == ActorImplementationStatus.Implemented).ToList();
-        Assert.Equal(17, implemented.Count);
+        Assert.Equal(18, implemented.Count);
         foreach (var plant in implemented)
         {
             Assert.True(plant.PlantDrawHeightOffsetY.HasValue, plant.Id + " must declare plantDrawHeightOffsetY");
@@ -117,6 +119,14 @@ public class ShadowR41Tests
                 Assert.Equal(-9f, shadow.OffsetX);
                 Assert.Equal(41f, shadow.OffsetY);
                 Assert.Equal(-14f, plant.PlantDrawHeightOffset);
+            }
+            else if (plant.LegacyId == "SQUASH")
+            {
+                // r116 3-2: generic (-3,51) + SEED_SQUASH ground compensation (+5 at rest).
+                // The runtime (groundY-mY) part is added by PlantActor while rising/falling.
+                Assert.Equal(-3f, shadow.OffsetX);
+                Assert.Equal(56f, shadow.OffsetY);
+                Assert.Equal(0f, plant.PlantDrawHeightOffset);
             }
             else
             {
