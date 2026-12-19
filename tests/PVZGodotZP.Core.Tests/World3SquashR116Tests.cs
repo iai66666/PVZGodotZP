@@ -488,8 +488,10 @@ public class World3SquashR116Tests
         Assert.True(LevelSceneRoute.IsImplemented("3-1", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-2", data));
         Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
-        Assert.False(LevelSceneRoute.IsImplemented("3-4", data));
-        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data));
+        // r116 3-4: 3-4 is now routed; 3-5..3-10 remain legacy pending.
+        Assert.True(LevelSceneRoute.IsImplemented("3-4", data));
+        Assert.False(LevelSceneRoute.IsImplemented("3-5", data));
+        Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(data.GetLevel(25).Definition, data));
         for (var index = 25; index <= 30; index++) Assert.False(LevelSceneRoute.IsImplemented(data.GetLevel(index).Definition, data));
     }
 }

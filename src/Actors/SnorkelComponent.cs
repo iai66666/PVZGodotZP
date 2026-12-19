@@ -222,7 +222,9 @@ public sealed class SnorkelComponent : IActorComponent
             return;
         }
         // 1996-2000: mIsEating (plant in reach) → PHASE_SNORKEL_UP_TO_EAT, anim_uptoeat @24fps.
-        if (context.Host.TryGetPlantTarget(actor, out _))
+        // r116 3-4: CheckIfPreyCaught is skipped while IsTangleKelpTarget() (Zombie.cpp:6860),
+        // so a grabbed swimming Snorkel never starts rising to eat.
+        if (!actor.IsTangleKelpTarget && context.Host.TryGetPlantTarget(actor, out _))
         {
             actor.SnorkelPhase = SnorkelPhase.UpToEat;
             actor.Phase = ActorPhase.Attacking;
@@ -310,6 +312,20 @@ public sealed class SnorkelComponent : IActorComponent
         Advance(actor);
     }
 
+    /// <summary>r116 3-4: Zombie::StopEating for a pool-eating Snorkel (Zombie.cpp:6800-6822):
+    /// clears mIsEating; the next UpdateZombieSnorkel sees !mIsEating and plays anim_uptoeat
+    /// backwards. Our IsEating is derived from the phase, so DragUnder calls this directly
+    /// to reach the same state in the same tick (mIsEating=false → DOWN_FROM_EAT).</summary>
+    public bool ForceStopEating(ActorInstance actor)
+    {
+        if (actor.SnorkelPhase is SnorkelPhase.UpToEat or SnorkelPhase.EatingInPool)
+        {
+            BeginDownFromEat(actor);
+            return true;
+        }
+        return false;
+    }
+
     private void BeginDownFromEat(ActorInstance actor)
     {
         actor.SnorkelPhase = SnorkelPhase.DownFromEat;
@@ -323,6 +339,9 @@ public sealed class SnorkelComponent : IActorComponent
     /// aligned to mZombieAge; EatPlant bite damage 4 with the walker Eaten feedback.</summary>
     private void Eat(ActorInstance actor, ActorContext context, ActorTarget food)
     {
+        // r116 3-4: Zombie::CheckIfPreyCaught early-returns for IsTangleKelpTarget (6860).
+        if (actor.IsTangleKelpTarget)
+            return;
         var period = _eatIntervalTicks;
         if (actor.ChilledTicks > 0)
             period = Math.Max(1, (int)MathF.Ceiling(_eatIntervalTicks * _chilledEatIntervalFactor));
@@ -342,6 +361,8 @@ public sealed class SnorkelComponent : IActorComponent
     /// Snorkel anim_eat loop; chomp cue only (no target-specific chew feedback here).</summary>
     private void EmitEatChew(ActorInstance actor, ActorContext context)
     {
+        if (actor.IsTangleKelpTarget)
+            return;
         var last = actor.SnorkelAnimLastTime;
         var current = actor.SnorkelAnimTime;
         if (last < 0f)

@@ -225,6 +225,12 @@ public static class ActorSimulation
         for (var componentIndex = 0; componentIndex < components.Count; componentIndex++)
             components[componentIndex].Tick(actor, context);
 
+        // r116 3-4 P_20 TANGLE_KELP target: attached anim_grab 100 Hz cursor and the source
+        // ZombieHeight::HEIGHT_DRAGGED_UNDER branch of UpdateZombiePool (altitude-- every
+        // update while not ice-immobilized, Zombie.cpp:3295-3298).
+        if (actor.IsZombie && actor.IsAlive)
+            StepTangleKelpTarget(actor);
+
         // Plant::Animate (after UpdateAbilities -> component ticks): AnimateNuts' eaten
         // slowdown and its shared-RNG resume roll (GOTY Plant.cpp:3143-3154 / 0x464480),
         // then UpdateBlink 0x464410 / DoBlink 0x464230 on the same shared board RNG
@@ -407,6 +413,9 @@ public static class ActorSimulation
             // for the 200-tick legacy expiry.
             if (kind == DamageKind.Eaten)
                 host.PlayCue("gulp");
+            // Plant::Die (Plant.cpp:4932-4941) TangleKelp branch: a live target is
+            // DieWithLoot()ed when the plant dies from any other source (shovel, Doom...).
+            ReleaseTangleKelpTargetOnPlantDeath(actor, host);
             actor.RequestRemove();
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
@@ -671,6 +680,37 @@ public static class ActorSimulation
         host.ReportActorEvent(new ActorEvent(
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
+    }
+
+    /// <summary>r116 3-4: one 100 Hz zombie tick for a TangleKelp target. The attached
+    /// anim_grab reanimation advances on the grab tick clock; after DragUnder the source
+    /// ZombieHeight::HEIGHT_DRAGGED_UNDER path subtracts 1 from mAltitude each tick
+    /// (Zombie::UpdateZombiePool 3295-3298) while UpdateActions still runs (not frozen).
+    /// Drawing uses -mAltitude for bodyY and includes it in the waterline clip formula.
+    /// </summary>
+    private static void StepTangleKelpTarget(ActorInstance actor)
+    {
+        if (actor.TangleKelpGrabberHandle != 0)
+            actor.TangleKelpGrabTicks++;
+        if (actor.TangleKelpDraggedUnder && actor.IceTrapTicks <= 0)
+            actor.Altitude -= 1f;
+    }
+
+    /// <summary>Plant::Die 4934-4941: if an on-board TANGLE_KELP dies while holding a
+    /// target, the target is DieWithLoot()ed. Any damage path that kills the plant
+    /// (shovel, Doom-shroom's same-cell kill, explosion) reaches this once; the normal
+    /// countdown-0 path has already removed the target itself.</summary>
+    public static void ReleaseTangleKelpTargetOnPlantDeath(ActorInstance plant, IActorHost host)
+    {
+        if (plant is null || !plant.Definition.HasComponent("tangleKelp") || plant.TargetHandle == 0)
+            return;
+        var target = host.FindActor(plant.TargetHandle);
+        plant.TargetHandle = 0;
+        if (target is null || !target.IsZombie || !target.IsAlive)
+            return;
+        if (target.TangleKelpGrabberHandle == plant.Handle)
+            target.TangleKelpGrabberHandle = 0;
+        DieWithLoot(target, host);
     }
 
     /// <summary>

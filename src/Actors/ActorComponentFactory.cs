@@ -30,6 +30,7 @@ public static class ActorComponentFactory
             "threathide" => new ThreatHideComponent(definition, actor),
             "squash" => new SquashComponent(definition),
             "snorkel" => new SnorkelComponent(definition),
+            "tanglekelp" => new TangleKelpComponent(definition),
             "graveconsume" => new GraveConsumeComponent(definition),
             "charmonbite" => new CharmOnBiteComponent(definition),
             "iceblast" => new IceBlastComponent(definition),

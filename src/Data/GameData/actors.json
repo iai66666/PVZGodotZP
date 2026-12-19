@@ -2230,19 +2230,60 @@
         "offsetY": 0.0,
         "hiddenTracks": [],
         "visibleTracks": [],
-        "evidence": "r116 3-3 award face for P_20 TANGLE_KELP: reanim metadata only (Tanglekelp.json verified in startup_slice: anim_idle 5..26 = 22 frames, anim_grab 27..31, anim_blink; the cached idle frame renders the full kelp for the 3-3 reward card). Behaviour remains dataOnly for 3-4; no collision/components wired."
+        "evidence": "r116 3-4 P_20 TANGLE_KELP implemented: Tanglekelp.json body in startup_slice. anim_idle 5..26 (22f) at the rolled body rate; anim_waterline is a secondary global-timeline track in the same 5..26 range (whitewater1-3) and is drawn by ReanimPlayer PlayBody/unlike the cached card, no track hidden. anim_grab 27..31 (5f @24 PLAY_ONCE_AND_HOLD) is the attached copy on the grabbed zombie (see tangleKelp.grabReanim); anim_blink 1..3 is the blink clip. No shadow: Plant::DrawShadow 3812 returns early for SEED_TANGLEKELP; plantDrawHeightOffsetY=24 (Plant.cpp:3595-3598, plus the generic in-pool floating sin offset is not modelled by any plant)."
       },
       "attachment": null,
       "appearance": null,
+      "placement": {
+        "requiresWater": true
+      },
       "components": [
         {
           "type": "health"
+        },
+        {
+          "type": "tangleKelp",
+          "params": {
+              "grabTicks": 100,
+              "dragUnderAtTimer": 50,
+              "splashAtTimer": 20,
+              "attackOffsetX": 0,
+              "plantWidth": 80,
+              "damageRangeFlags": 5,
+              "grabCue": "floop",
+              "splashCue": "plant_water",
+              "deathCue": "zombiesplash",
+              "splashParticle": "pool_splash",
+              "splashOffsetX": 23,
+              "splashOffsetY": 78,
+              "splashZOffset": 1,
+              "plantingParticle": "planting_pool",
+              "plantingOffsetX": 60,
+              "plantingOffsetY": 120,
+              "plantingZOffset": 1,
+              "deathSplashParticle": "pool_splash",
+              "deathSplashOffsetX": -23,
+              "deathSplashOffsetY": 7,
+              "deathSplashZOffset": 1,
+              "deathParticle": "planting_pool",
+              "deathParticleOffsetX": 31,
+              "deathParticleOffsetY": 64,
+              "deathParticleZOffset": 1,
+              "grabReanim": "Tanglekelp",
+              "grabAnimation": "anim_grab",
+              "grabRateFps": 24,
+              "grabFrames": 5,
+              "grabOffsetX": -13,
+              "grabOffsetY": 15,
+              "snorkelGrabOffsetX": -43,
+              "snorkelGrabOffsetY": 55
+          }
         }
       ],
       "bodyRate": {
         "initialMinFps": 10.0,
         "initialMaxFps": 15.0,
-        "evidence": "r116 3-3 P_20 award metadata only: generic PlantInitialize RandRangeFloat(10,15) body rate (Plant.cpp:162-168); no override for TANGLE_KELP. Behaviour remains dataOnly (3-4)."
+        "evidence": "r116 3-4 P_20 TANGLE_KELP: generic PlantInitialize RandRangeFloat(10,15) body rate (Plant.cpp:162-168); no override in the PlantInitialize switch for TANGLE_KELP (only SetTruncateDisappearingFrames)."
       },
       "blink": {
         "rateFps": 15.0,
@@ -2252,11 +2293,16 @@
         "preRollJitterTicks": 400,
         "attachTrack": "anim_face",
         "clips": [
+          {
+            "animation": "anim_blink",
+            "weight": 1,
+            "frames": 3
+          }
         ],
-        "evidence": "r116 3-3 P_20 award metadata only. Tanglekelp.json has anim_blink/anim_face tracks; per-clip blink wiring is deferred with the P_20 behaviour (3-4), so clips stay empty (countdown pre-roll parity only)."
+        "evidence": "r116 3-4 P_20 TANGLE_KELP: generic PlantInitialize mBlinkCountdown=400+Rand(400); AttachBlinkAnim default branch plays anim_blink once-hold @15fps attached to anim_face (Tanglekelp.json has anim_blink 1..3 = 3 frames and anim_face) and hides prefix anim_eye while active. ClipRoll stays 0 (no Rand for the default branch)."
       },
-      "status": "dataOnly",
-      "evidence": "r116 3-3: P_20 TANGLE_KELP remains dataOnly (behaviour 3-4) but gains award-card reanim metadata (body Tanglekelp, anim_idle 22f, scale 1, offset 0, plantDrawHeightOffsetY 24 already present) so the 3-3 reward packet/card is rendered from the cached original frame (cards.json actorCardArt TANGLE_KELP scale .8/offset 3,4) instead of an empty or blurry legacy sheet. No component/behaviour is attached."
+      "status": "implemented",
+      "evidence": "r116 3-4 P_20 TANGLE_KELP implemented (PvZ-Portable Plant.cpp:1198-1266 UpdateTanglekelp, 4771-4906 FindTargetZombie, 4932-4941 Die, 5185 attack rect = mX,mWidth; 633-634 damage range flags 5=Ground|Submerged; 5111-5118 IsAquatic; 2801-2809 CanPlantAt pool-only empty cell; Zombie.cpp:3077-3082 DragUnder, 3295-3298 altitude--, 6860/8431-8447 IsTangleKelpTarget, 6927-6967 CheckForPool, 8088-8181 EffectedByDamage). Component tangleKelp: same-row living headed in-pool target only (leftmost zombie rect) -> floop, lock handle, PoolSplash, attached anim_grab@24; countdown 100 -> 50 DragUnder (StopEating, altitude-- 1/tick, PoolSplash) -> 20 plant splash + PLANTING_POOL + zombiesplash -> 0 Die + target DieWithLoot. Does not target: dead/dying, headless, already held by another TangleKelp, Vaulting/EnteringPool (flags 5 has no OffGround), not-in-pool (all land rows; water rows before x<680; Snorkel mInPool false on land/dive), out of the [mX,mX+80] overlap. Plant is excluded from zombie FindPlantTarget/CanTargetPlant (6355 TangleKelp) so it is never eaten or vaulted; a plant killed by shovel/Doom still DieWithLoot()s its target (Plant::Die 4934). placement.requiresWater=true = only empty water cells (not on LilyPad: source CanPlantAt returns NOT_HERE when aNormalPlant or aUnderPlant exists)."
     },
     {
       "actorId": "P_21",

@@ -1265,6 +1265,10 @@ public sealed partial class ZombieActor : Actor
     private bool _ashCorpseSpawned;
     private AshCorpseNode? _ashCorpse;
     public AshCorpseNode? AshCorpse => _ashCorpse;
+    // r116 3-4 TangleKelp attached anim_grab reanimation (child of Sprite so it sinks with
+    // the dragged-under body and is hidden by ImmediateBodyRemoval).
+    private ReanimPlayer? _tangleKelpGrabPlayer;
+    public ReanimPlayer? TangleKelpGrabPlayer => _tangleKelpGrabPlayer;
     // Newspaper phase presentation state (driven by NewspaperComponent.State, never by an actor id).
     private bool _paperMad;
     private bool _paperMadHeadApplied;
@@ -1381,6 +1385,9 @@ public sealed partial class ZombieActor : Actor
         if (Sprite is null)
             return;
         Sprite.SetAltitude(State.Altitude);
+        // r116 3-4: TangleKelp's attached anim_grab player lives on the grabbed zombie.
+        if (!State.IsAlive || State.TangleKelpGrabberHandle == 0)
+            EndTangleKelpGrabReanim();
         // r90: original DrawReanim only clips during the rising phase itself (not Dying); an actor
         // killed while rising also drops the clip so the death reanim is shown whole.
         // r116: pool waterline (Zombie::GetDrawPos in-pool branch). A normal zombie standing in a
@@ -1400,12 +1407,20 @@ public sealed partial class ZombieActor : Actor
         else if (bodyClip is null && State.IsAlive && !State.IsPreview && Host.IsWaterRow(State.Row) && State.X < 680f)
         {
             var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
-            var clipHeight = -7f + 10f - 10f * zombieScale;
+            // r116 3-4: Zombie::GetDrawPos in-pool branch (6114-6123) includes mAltitude:
+            // mBodyY=-mAltitude and mClipHeight=-mAltitude-7+10-10*scale (+7 eating).
+            // Altitude is 0 for an ordinary pool zombie; HEIGHT_DRAGGED_UNDER steps it -1 per
+            // tick, so the body sinks while the waterline stays fixed in world space.
+            var clipHeight = -State.Altitude - 7f + 10f - 10f * zombieScale;
             if (State.Phase == ActorPhase.Attacking)
                 clipHeight += 7f;
             bodyClip = 121f - clipHeight; // bottom local: 128 at scale 1 (121 while eating)
         }
         Sprite.SetGraveRiseClip(bodyClip);
+        // HEIGHT_DRAGGED_UNDER: HasShadow() 9332-9335 returns false.
+        if (State.TangleKelpDraggedUnder)
+            Sprite.SetShadowVisible(false);
+        UpdateTangleKelpGrabReanim(bodyClip);
         ApplyMindControlPose();
         ApplyDancerSpotlight();
         ApplyChillColor();
@@ -1692,6 +1707,64 @@ public sealed partial class ZombieActor : Actor
         return null;
     }
 
+
+    /// <summary>r116 3-4 TANGLE_KELP grab attachment (Plant.cpp:1210-1228 AddAttachedReanim):
+    /// a second copy of the grabbing plant's reanim on the ZOMBIE, anim_grab at 24 fps
+    /// PLAY_ONCE_AND_HOLD, world origin zombie.mPos+(grabOffsetX,grabOffsetY). Data is copied
+    /// to the target when the plant locks it; the 100 Hz cursor is TangleKelpGrabTicks.
+    /// The player is parented under Sprite (same transform space as Body) and clipped at the
+    /// same world waterline as the zombie body.</summary>
+    private void UpdateTangleKelpGrabReanim(float? bodyClip)
+    {
+        if (Sprite is null || !State.IsAlive || State.TangleKelpGrabberHandle == 0 ||
+            string.IsNullOrWhiteSpace(State.TangleKelpGrabReanim) || string.IsNullOrWhiteSpace(State.TangleKelpGrabAnimation))
+            return;
+        if (_tangleKelpGrabPlayer is null)
+        {
+            ReanimDefinition? definition = null;
+            try { definition = Assets.LoadDefinition(State.TangleKelpGrabReanim); }
+            catch (Exception exception) { GD.PushWarning($"TANGLEKELP grab reanim '{State.TangleKelpGrabReanim}' unavailable: {exception.Message}"); return; }
+            if (definition is null || definition.FindAnimation(State.TangleKelpGrabAnimation) is null)
+            {
+                GD.PushWarning($"TANGLEKELP grab animation '{State.TangleKelpGrabAnimation}' missing in '{State.TangleKelpGrabReanim}'");
+                return;
+            }
+            var player = new ReanimPlayer { Name = "TangleKelpGrab", AutoAdvance = false, ZIndex = 0 };
+            player.Configure(definition, State.TangleKelpGrabAnimation, loop: false, speed: 1f);
+            player.AutoAdvance = false;
+            Sprite.AddChild(player);
+            _tangleKelpGrabPlayer = player;
+        }
+        var scaleX = MathF.Max(0.0001f, Sprite.Scale.X);
+        var scaleY = MathF.Max(0.0001f, Sprite.Scale.Y);
+        var rvx = State.Definition.VisualRootOffsetX;
+        var rvy = State.Definition.VisualRootOffsetY;
+        // World origin = State.X + grabOffsetX, State.Y + grabOffsetY - mAltitude.
+        _tangleKelpGrabPlayer.Position = new Vector2(
+            (State.TangleKelpGrabOffsetX - rvx) / scaleX,
+            (State.TangleKelpGrabOffsetY - rvy) / scaleY);
+        var frames = Math.Max(1, State.TangleKelpGrabFrames);
+        var framePos = Math.Clamp(State.TangleKelpGrabTicks * State.TangleKelpGrabRateFps * 0.01f, 0f, frames - 0.0001f);
+        _tangleKelpGrabPlayer.SeekFramePosition(framePos);
+        // Source at scale 1: the waterline world line is actor.Y+120 (Sprite.Body clip bottom
+        // 128 at actor.Y-8). The attachment's own local line must be converted to Sprite space.
+        if (bodyClip.HasValue)
+            _tangleKelpGrabPlayer.ClipBottomLocal = (120f - State.TangleKelpGrabOffsetY + State.Altitude) / scaleY;
+        else
+            _tangleKelpGrabPlayer.ClipBottomLocal = null;
+    }
+
+    private void EndTangleKelpGrabReanim()
+    {
+        if (_tangleKelpGrabPlayer is null)
+            return;
+        if (GodotObject.IsInstanceValid(_tangleKelpGrabPlayer))
+        {
+            _tangleKelpGrabPlayer.GetParent()?.RemoveChild(_tangleKelpGrabPlayer);
+            _tangleKelpGrabPlayer.QueueFree();
+        }
+        _tangleKelpGrabPlayer = null;
+    }
     /// <summary>r116 3-3 SNORKEL state → body clip (names/rates from the snorkel component).</summary>
     private void ApplySnorkelPoolVisual(ComponentDefinition snorkel)
     {

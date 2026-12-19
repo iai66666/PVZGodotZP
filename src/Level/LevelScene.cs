@@ -6491,6 +6491,28 @@ public partial class LevelScene : Control
     }
 
     /// <summary>
+    /// r116 3-4: a level whose JSON has no reward block completes through
+    /// CompleteLevel() without any award drop/unlock (Definition.Reward is null). The
+    /// runtime Phase.Won layers still exist so the completion save and the NEXT LEVEL
+    /// route keep their usual path, but there is no award to show: draw the neutral
+    /// completion page (backdrop + completion title + NEXT LEVEL button) with NO seed
+    /// packet, plant name, tooltip or unlock. Never fabricate a reward for the UI.
+    /// </summary>
+    private void DrawAwardNoRewardScreen(CanvasItem canvas)
+    {
+        // Plain level-complete panel: no seed-packet frame, no plant name/tooltip and no
+        // unlock, because there is no Reward data for this completion at all.
+        canvas.DrawRect(WsSpan(), new Color(0.16f, 0.23f, 0.16f));
+        var panel = new Rect2(150f, 190f, 500f, 180f);
+        canvas.DrawRect(panel, new Color(0.10f, 0.15f, 0.10f));
+        canvas.DrawRect(panel, new Color(0.67f, 0.53f, 0.28f), false, 4f);
+        var titleFont = _loc.IsChinese
+            ? _assets.Font("cn36") ?? _loc.HintFont ?? _fontHint
+            : _assets.Font("DwarvenTodcraft24") ?? _fontHint;
+        DrawFontBaselineCentered(canvas, titleFont, _loc.IsChinese ? "关卡完成！" : "LEVEL COMPLETE!", 400f, 300f, 1.35f, AwardGold);
+        DrawAwardPrimaryButton(canvas, null);
+    }
+    /// <summary>
     /// AwardScreen::DrawAwardSeed / DrawBottom (GOTY ref AwardScreen.cpp L264-286) with
     /// assets-r6 measurements: full native background, three live localized strings, and
     /// the 2x seed packet drawn with SeedPacket_Larger + real SunFlower reanim (z64 sibling)
@@ -6501,6 +6523,11 @@ public partial class LevelScene : Control
         if (_runtime.Phase != LevelPhase.Won)
             return;
         var reward = _definition.Reward;
+        if (reward is null)
+        {
+            DrawAwardNoRewardScreen(canvas);
+            return;
+        }
         if (reward is { EffectiveKind: "note" })
         {
             // Paper-note AwardScreen (AwardScreen::Draw note branches, retail 0x4068d0):

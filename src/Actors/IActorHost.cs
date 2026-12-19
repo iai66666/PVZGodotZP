@@ -337,6 +337,14 @@ public sealed class NullActorHost : IActorHost
 
     public float GetRowY(int row) => BoardGeometry.GridToPixelY(0, row, Terrain) - 40f;
     public bool IsWaterRow(int row) => BoardGeometry.IsWaterRow(Terrain, row);
+    /// <summary>r116 3-4: bare-host relation lookup for TangleKelp's DieWithLoot / DragUnder.</summary>
+    public ActorInstance? FindActor(long handle)
+    {
+        for (var i = 0; i < Zombies.Count; i++)
+            if (Zombies[i] is { IsZombie: true, IsAlive: true } zombie && zombie.Handle == handle)
+                return zombie;
+        return null;
+    }
     public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
     public int GetGridPixelY(int column, int row) => BoardGeometry.GridToPixelY(column, row, Terrain);
 

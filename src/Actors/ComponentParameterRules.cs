@@ -115,6 +115,16 @@ public static class ComponentParameterRules
                 S("upToEatAnimation"), I("upToEatFrames"), N("upToEatRateFps"), S("eatAnimation"),
                 I("eatFrames"), N("eatRateFps"), I("eatDamage"), I("eatIntervalTicks"),
                 N("chilledEatIntervalFactor"), N("chillAnimationRateFactor")),
+            ["tangleKelp"] = Specs(
+                I("grabTicks"), I("dragUnderAtTimer"), I("splashAtTimer"),
+                I("attackOffsetX"), I("plantWidth"), I("damageRangeFlags"),
+                S("grabCue"), S("splashCue"), S("deathCue"),
+                S("splashParticle"), N("splashOffsetX"), N("splashOffsetY"), I("splashZOffset"),
+                S("plantingParticle"), N("plantingOffsetX"), N("plantingOffsetY"), I("plantingZOffset"),
+                S("deathSplashParticle"), N("deathSplashOffsetX"), N("deathSplashOffsetY"), I("deathSplashZOffset"),
+                S("deathParticle"), N("deathParticleOffsetX"), N("deathParticleOffsetY"), I("deathParticleZOffset"),
+                S("grabReanim"), S("grabAnimation"), N("grabRateFps"), I("grabFrames"),
+                N("grabOffsetX"), N("grabOffsetY"), N("snorkelGrabOffsetX"), N("snorkelGrabOffsetY")),
             ["threatHide"] = Specs(
                 N("centerOffsetX"), N("centerOffsetY"), N("radiusPixels"), I("rowSpan"),
                 I("hideAnimationFrames"), N("hideAnimationFps"), I("raiseAnimationFrames"),

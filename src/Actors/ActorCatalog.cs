@@ -50,6 +50,7 @@ public sealed class ActorCatalog
         "threatHide",
         "squash",
         "snorkel",
+        "tangleKelp",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -682,6 +683,26 @@ public sealed class ActorCatalog
                     foreach (var key in new[] { "landParticle", "waterLandParticle" })
                         if (component.GetString(key, "") is { Length: > 0 } particle && !ParticleCatalog.TryGet(particle, out _))
                             errors.Add($"{actor.Id} squash references unknown particle '{particle}'.");
+                    break;
+                case "tanglekelp":
+                    if (actor.Kind != ActorKind.Plant)
+                        errors.Add($"{actor.Id} tangleKelp is plant-only.");
+                    if (actor.Reanim is null)
+                        errors.Add($"{actor.Id} tangleKelp needs a body reanim.");
+                    if (component.GetInt("grabTicks", 100) <= 0 || component.GetInt("dragUnderAtTimer", 50) < 0 ||
+                        component.GetInt("dragUnderAtTimer", 50) > component.GetInt("grabTicks", 100) ||
+                        component.GetInt("splashAtTimer", 20) < 0 || component.GetInt("splashAtTimer", 20) > component.GetInt("grabTicks", 100))
+                        errors.Add($"{actor.Id} tangleKelp grabTicks/dragUnderAtTimer/splashAtTimer are invalid.");
+                    if (component.GetInt("plantWidth", 80) <= 0 || component.GetInt("damageRangeFlags", 5) <= 0)
+                        errors.Add($"{actor.Id} tangleKelp plantWidth/damageRangeFlags must be positive.");
+                    if (component.GetFloat("grabRateFps", 24f) <= 0f || component.GetInt("grabFrames", 5) <= 0)
+                        errors.Add($"{actor.Id} tangleKelp grabRateFps/grabFrames must be positive.");
+                    foreach (var key in new[] { "grabReanim", "grabAnimation" })
+                        if (string.IsNullOrWhiteSpace(component.GetString(key, "")))
+                            errors.Add($"{actor.Id} tangleKelp.{key} must not be empty.");
+                    foreach (var key in new[] { "splashParticle", "plantingParticle", "deathSplashParticle", "deathParticle" })
+                        if (component.GetString(key, "") is { Length: > 0 } tangleParticle && !ParticleCatalog.TryGet(tangleParticle, out _))
+                            errors.Add($"{actor.Id} tangleKelp references unknown particle '{tangleParticle}'.");
                     break;
                 case "fuseExplosion":
                     if (component.GetInt("fuseTicks", 0) <= 0)

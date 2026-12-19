@@ -39,7 +39,7 @@ public class BlinkClipsR58Tests
             .Select(p => p.Id).OrderBy(id => id).ToArray();
         Assert.Equal(new[]
         {
-            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_22", "P_23"
+            "P_01", "P_02", "P_04", "P_05", "P_06", "P_08", "P_09", "P_10", "P_11", "P_14", "P_15", "P_17", "P_18", "P_20", "P_22", "P_23"
         }, visible);
         // Original reanims without an anim_blink layer have no overlay (and P_19 Three-peater is
         // the dataOnly three-head branch whose head sub-reanims are not modelled yet).
@@ -65,6 +65,8 @@ public class BlinkClipsR58Tests
             ("P_17", "anim_blink", 3, "body", "anim_idle"),
             // r116: Squash reanim/Blink data is wired for the 3-1 Award card (still dataOnly for behaviour).
             ("P_18", "anim_blink", 5, "body", "anim_face"),
+            // r116 3-4: TangleKelp default anim_blink branch, 3 frames attached to anim_face.
+            ("P_20", "anim_blink", 3, "body", "anim_face"),
             ("P_22", "anim_blink", 3, "body", "anim_face"),
             ("P_23", "anim_blink", 4, "body", "anim_face"),
         };
@@ -156,7 +158,7 @@ public class BlinkClipsR58Tests
             Assert.Equal(1, blink.CompletedBlinks);
             Assert.Equal(quietHash, host.Rng.StateHash()); // clip progress / EndBlink never draw
         }
-        Assert.Equal(13, checkedCount); // all plain ClipRoll=0 single-clip species (incl. r116 P_18 Squash card-art data; P_04 nut + P_05 mine are separate)
+        Assert.Equal(14, checkedCount); // all plain ClipRoll=0 single-clip species (incl. r116 P_20 TangleKelp; P_04 nut + P_05 mine are separate)
     }
 
     [Fact]

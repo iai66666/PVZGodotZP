@@ -158,6 +158,16 @@ public sealed class WalkerComponent : IActorComponent
         if (actor.Phase == ActorPhase.Attacking)
         {
             actor.WalkDeltaX = 0f;
+            // r116 3-4: Zombie::CheckIfPreyCaught returns immediately while IsTangleKelpTarget()
+            // (Zombie.cpp:6860): no bite, rival or charm interaction and no plant-target query.
+            // The eating pose and animation keep advancing until DragUnder's StopEating.
+            if (actor.IsTangleKelpTarget)
+            {
+                var heldPeriod = EatIntervalTicks(actor);
+                actor.AttackCooldown = actor.AgeTicks > 0 ? heldPeriod - actor.AgeTicks % heldPeriod : heldPeriod;
+                AdvanceEatReanim(actor);
+                return;
+            }
             // r54: Zombie::UpdateEating calls FindZombieTarget first for both normal and
             // mind-controlled zombies (opposite mind-controlled state, same row, attack rect
             // overlap >=20 or >=0 while the target is eating). Charmed zombies eat other zombies.
@@ -299,7 +309,7 @@ public sealed class WalkerComponent : IActorComponent
         // never acquires plants (it walks right, back towards the zombie spawn).
         var hasRivalTarget = context.Host.TryGetZombieFoodTarget(actor, out _);
         ActorTarget plant = default;
-        var hasPlantTarget = !hasRivalTarget && !actor.MindControlled &&
+        var hasPlantTarget = !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
                             context.Host.TryGetPlantTarget(actor, out plant);
         if (!hasRivalTarget && !hasPlantTarget)
         {

@@ -58,9 +58,13 @@ public class World3PoolR116Tests
         Assert.Equal(1800, squashComponent.GetInt("damage", 0));
         Assert.Equal(18, squashComponent.GetInt("damageFlagsRaw", 0));
 
-        // No other actor/seed carries the pool placement flags by accident.
-        Assert.Single(Catalog.Plants.Where(p => p.Placement?.RequiresWater == true));
+        // r116 3-4: TANGLE_KELP joins the water-only placement set but is NOT a base layer:
+        // source CanPlantAt returns NOT_HERE on any cell that already has a normal or under plant.
+        Assert.Equal(new[] { "P_17", "P_20" },
+            Catalog.Plants.Where(p => p.Placement?.RequiresWater == true).Select(p => p.Id).OrderBy(id => id));
         Assert.Single(Catalog.Plants.Where(p => p.Placement?.IsAquaticBase == true));
+        Assert.True(Catalog.Get("P_20").Placement?.RequiresWater == true);
+        Assert.False(Catalog.Get("P_20").Placement?.IsAquaticBase == true);
         // r116 source-faithful extra placements: Potato Mine only on the ground (never on a LilyPad);
         // Grave Buster already had requiresGrave and stays unplantable in the graveless pool.
         Assert.True(Catalog.Get("P_05").Placement?.OnlyOnGround == true);
@@ -168,7 +172,7 @@ public class World3PoolR116Tests
     }
 
     [Fact]
-    public void Only31Through33_AreNewlyRouted_34Through310_StayPending()
+    public void Only31Through34_AreNewlyRouted_35Through310_StayPending()
     {
         var data = Data;
         Assert.True(LevelSceneRoute.IsImplemented("3-1", data));
@@ -177,7 +181,9 @@ public class World3PoolR116Tests
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(22).Definition, data));
         Assert.True(LevelSceneRoute.IsImplemented("3-3", data));
         Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(23).Definition, data));
-        for (var index = 24; index <= 30; index++)
+        Assert.True(LevelSceneRoute.IsImplemented("3-4", data));
+        Assert.Null(LevelSceneRoute.GetUnsupportedReason(data.GetLevel(24).Definition, data));
+        for (var index = 25; index <= 30; index++)
         {
             var level = data.GetLevel(index);
             Assert.Equal(2, level.Definition.SchemaVersion);
@@ -185,6 +191,6 @@ public class World3PoolR116Tests
             Assert.False(LevelSceneRoute.IsImplemented(level.Definition, data), level.Id);
             Assert.Contains("schemaVersion 2", LevelSceneRoute.GetUnsupportedReason(level.Definition, data));
         }
-        Assert.Equal(23, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
+        Assert.Equal(24, data.Levels.Count(l => LevelSceneRoute.IsImplemented(l.Definition, data)));
     }
 }

@@ -973,6 +973,17 @@ public sealed class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorComb
                 continue;
             if (other.Row != actor.Row)
                 continue;
+            // r116 3-4: Zombie::CanTargetPlant 6355 returns false for NotOnGround() plants and
+            // for TANGLE_KELP (an underwater, non-chewable, non-vaultable plant).
+            if (other.Definition.HasComponent("tangleKelp"))
+                continue;
+            if (other.GetComponent<SquashComponent>() is not null && SquashComponent.IsNotOnGround(other.State))
+                continue;
+            // r116 3-4: CanTargetPlant 6358-6359: !mInPool && IsPoolSquare(plantCol, plantRow)
+            // → false. On a pool row a zombie outside the pool (ordinary X gate / Snorkel
+            // mInPool) cannot acquire any plant in the water; on land rows this is unchanged.
+            if (IsWaterRow(other.Row) && !TangleKelpTargetRules.IsInPool(actor, this))
+                continue;
             // r60: original Zombie::FindPlantTarget (local EN 0x52e780..0x52e838):
             // GetZombieAttackRect 0x532140 vs Plant::GetPlantRect 0x467ef0 with
             // GetRectOverlap >= 20 (0x52e80f cmp eax,0x14; jl). One geometry for every
