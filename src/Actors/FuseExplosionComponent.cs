@@ -153,8 +153,11 @@ public sealed class FuseExplosionComponent : IActorComponent
                         (float)context.Rng.NextFloatRange(_fwooshScaleMax - _fwooshScaleMin);
                     var flip = context.Rng.NextBelow(2) == 0 ? -1f : 1f;
                     var flameX = _fwooshSpanX * i / span + _fwooshStartX;
+                    // r122: Board::DoFwoosh (Board.cpp:9299-9301) calls OverrideScale(aScale * aFlip, 1):
+                    // the flame is stretched horizontally only; Y stays 1.0 (the old code passed the
+                    // 0.9..1.1 random horizontal scale as Y as well, shrinking/growing the whole flame).
                     flames.Add(new FwooshFlame(flameX, rowY + _fwooshYOffset, rateMultiplier,
-                        scale * flip, scale));
+                        scale * flip, 1f));
                 }
                 var fwoosh = new FwooshSpec(actor.Row, _fwooshReanim, _fwooshAnimation,
                     _fwooshDoneAnimation, _fwooshDoneRateFps, _fwooshCountdownTicks, _fwooshFadeTicks,

@@ -79,7 +79,7 @@ public class ShadowR41Tests
     public void EveryPlantShadow_UsesSourceDrawParameterRelativeToOriginalRowY()
     {
         var shadowed = Catalog.Plants.Where(p => p.Shadow is not null).ToList();
-        Assert.Equal(19, shadowed.Count); // r116 3-9: + P_24 TALL_NUT shadow (-3,54) scale 1.3
+        Assert.Equal(20, shadowed.Count); // r122: + P_19 THREEPEATER generic shadow (-3,51) scale 1 (source DrawShadow 3810-3936 has no THREEPEATER exception)
         foreach (var plant in shadowed)
         {
             var shadow = plant.Shadow!;

@@ -2187,6 +2187,16 @@
           }
         ]
       },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": -3,
+        "offsetY": 51,
+        "scaleX": 1,
+        "scaleY": 1,
+        "zIndex": 0,
+        "evidence": "r122: PvZ-Portable Plant::DrawShadow (src/Lawn/Plant.cpp:3810-3936). The early-return list (LILYPAD, STARFRUIT, TANGLEKELP, SEASHROOM, COBCANNON, SPIKEWEED, SPIKEROCK, GRAVEBUSTER, CATTAIL) does not contain SEED_THREEPEATER and there is no SEED_THREEPEATER special case, so it falls through to the generic day/night defaults: aShadowOffsetX=-3, aShadowOffsetY=51, aScale=1 with IMAGE_PLANTSHADOW (night IMAGE_PLANTSHADOW2). P_19 previously had no shadow block, so ActorSprite.BuildShadow returned early and the real-window sprite had no shadow (r122 probe: shadow=MISSING before this field)."
+      },
       "attachment": null,
       "appearance": null,
       "components": [

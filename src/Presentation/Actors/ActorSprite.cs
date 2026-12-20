@@ -158,6 +158,22 @@ public abstract partial class ActorSprite : Node2D
         Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
         AddChild(Body);
 
+        // r122: Reanimation::AttachToAnotherReanimation (PvZ-Portable Reanimator.cpp:983-991)
+        // sets the PARENT body's mFrameBasePose = body.mFrameStart at the moment a head/blink
+        // is attached, and GetAttachmentOverlayMatrix (1025-1038) inverts that body base pose:
+        //   overlay = bodyAttachTrack(current) * inverse(bodyAttachTrack(body base frame)).
+        // The base frame is the body's own bound animation start (Threepeater anim_idle=124),
+        // never the attached head clip's first frame (head_idle1/2/3 start 4/86/45 are inside
+        // the body anim_head* track's blank prefix, so inverting them yielded an identity base
+        // and applied the whole absolute neck translation a second time). The same body base
+        // also holds for single-head pea-family attachments (anim_stem at body start 4 equals
+        // the transform at anim_head_idle start 29 there, so this is not a behaviour change
+        // for them). Keep both fields on the body base pose so future plants inherit the rule.
+        var bodyBaseFrame = Body.CurrentAnimation?.StartFrame
+                            ?? BodyDefinition.FindAnimation(visual.BodyIdle)?.StartFrame
+                            ?? 0;
+        _headBaseFrame = bodyBaseFrame;
+
         if (attachment is not null && !string.IsNullOrWhiteSpace(attachment.Track))
         {
             var headDefinition = string.IsNullOrWhiteSpace(visual.Head)
@@ -165,9 +181,6 @@ public abstract partial class ActorSprite : Node2D
                 : library.LoadDefinition(visual.Head);
             Head = CreatePlayer(headDefinition, visual.HeadIdle, "Head");
             AddChild(Head);
-            _headBaseFrame = headDefinition.FindAnimation(visual.HeadIdle)?.StartFrame
-                             ?? Head.CurrentAnimation?.StartFrame
-                             ?? 0;
         }
 
         // r116 3-3 Threepeater / generic attached head layers: data-declared head copies attached
@@ -183,8 +196,25 @@ public abstract partial class ActorSprite : Node2D
                     $"HeadLayer{_extraHeads.Count}");
                 AddChild(layerPlayer);
                 _extraHeads.Add(layerPlayer);
-                _extraHeadBaseFrames.Add(layerDefinition.FindAnimation(layer.IdleAnimation)?.StartFrame
-                                         ?? layerPlayer.CurrentAnimation?.StartFrame ?? 0);
+                _extraHeadBaseFrames.Add(bodyBaseFrame);
+            }
+            // r122: Reanimation::DrawRenderGroup paints an attachment inline right after its host
+            // track. Threepeater's body host tracks are anim_head1 (index 18), anim_head3 (23),
+            // anim_head2 (30); the data layer order head1/head2/head3 is the FIRE order, not the
+            // draw order. Re-order the sibling ReanimPlayers by host track index so overlapping
+            // head cels paint in the original order (head1 below, head3, head2 on top).
+            if (_extraHeads.Count > 1)
+            {
+                var drawOrdered = new List<(int TrackIndex, ReanimPlayer Player)>();
+                for (var li = 0; li < _extraHeads.Count && li < visual.AttachmentLayers.Count; li++)
+                {
+                    var hostTrack = BodyDefinition.FindTrack(visual.AttachmentLayers[li].AttachTrack);
+                    drawOrdered.Add((hostTrack?.Index ?? int.MaxValue, _extraHeads[li]));
+                }
+                drawOrdered.Sort((a, b) => a.TrackIndex.CompareTo(b.TrackIndex));
+                var firstSlot = Body.GetIndex() + 1;
+                for (var k = 0; k < drawOrdered.Count; k++)
+                    MoveChild(drawOrdered[k].Player, firstSlot + k);
             }
         }
 
@@ -381,6 +411,7 @@ public abstract partial class ActorSprite : Node2D
         Body?.SetExtraAdditive(strength);
         Head?.SetExtraAdditive(strength);
         Companion?.SetExtraAdditive(strength);
+        foreach (var extraHead in _extraHeads) extraHead.SetExtraAdditive(strength);
     }
 
     /// <summary>Explicit Reanimation::mExtraAdditiveColor for every attached layer (white + alpha 196 for Plant::mHighlighted).</summary>
@@ -389,6 +420,10 @@ public abstract partial class ActorSprite : Node2D
         Body?.SetExtraAdditiveColor(color);
         Head?.SetExtraAdditiveColor(color);
         Companion?.SetExtraAdditiveColor(color);
+        // r122: Reanimation::PropogateColorToAttachments / UpdateAttacherTrack copies the body's
+        // mColorOverride + additive to every attached reanimation. Threepeater's three attached
+        // heads must flash with the body while being eaten (before this they stayed unflashed).
+        foreach (var extraHead in _extraHeads) extraHead.SetExtraAdditiveColor(color);
     }
 
     /// <summary>
@@ -402,6 +437,7 @@ public abstract partial class ActorSprite : Node2D
         Body?.SetColorOverride(tint, extraAdditiveColor);
         Head?.SetColorOverride(tint, extraAdditiveColor);
         Companion?.SetColorOverride(tint, extraAdditiveColor);
+        foreach (var extraHead in _extraHeads) extraHead.SetColorOverride(tint, extraAdditiveColor);
     }
 
     /// <summary>
@@ -807,10 +843,10 @@ public abstract partial class ActorSprite : Node2D
     /// local FindTargetAndFire calls StartBlend(20)+PlayReanim again when the Repeater's
     /// second shot fires on the same tick that the next primary launch restarts the animation.
     /// </summary>
-    public bool SeekShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration = 0)
+    public bool SeekShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration = 0, bool[]? headRowAllowed = null)
     {
         if (string.Equals(shoot.Layer, "multiHead", StringComparison.OrdinalIgnoreCase))
-            return SeekMultiHeadShootFrame(shoot, localFrame, shotGeneration);
+            return SeekMultiHeadShootFrame(shoot, localFrame, shotGeneration, headRowAllowed);
         var player = string.Equals(shoot.Layer, "body", StringComparison.OrdinalIgnoreCase) ? Body : Head;
         player ??= Body;
         if (player is null)
@@ -860,17 +896,23 @@ public abstract partial class ActorSprite : Node2D
     /// cursor is the shared Plant::mShootingCounter frame localFrame = ShotTick*Rate/100; the
     /// clips run all 13 frames (65 ticks) while the release happened at counter==1 (tick 34).
     /// </summary>
-    private bool SeekMultiHeadShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration)
+    private bool SeekMultiHeadShootFrame(ShootDefinition shoot, float localFrame, int shotGeneration, bool[]? headRowAllowed)
     {
         if (_visual is null || _extraHeads.Count == 0)
             return false;
         var layers = _visual.AttachmentLayers;
         var any = false;
         var newShot = shotGeneration != 0 && shotGeneration != _lastShootGeneration;
+        var cursorChanged = float.IsNaN(_lastShootFrame) || Math.Abs(localFrame - _lastShootFrame) > 0.0001f;
         for (var i = 0; i < _extraHeads.Count && i < layers.Count; i++)
         {
             var layer = layers[i];
             if (string.IsNullOrWhiteSpace(layer.ShootAnimation))
+                continue;
+            // r122: LaunchThreepeater (Plant.cpp:834-853) only starts anim_shooting1 when
+            // RowCanHaveZombies(rowBelow) and anim_shooting3 when RowCanHaveZombies(rowAbove).
+            // row0/row5 heads keep their looping idle clip: no StartBlend, no shooting pose.
+            if (headRowAllowed is not null && i < headRowAllowed.Length && !headRowAllowed[i])
                 continue;
             var player = _extraHeads[i];
             var fps = player.Definition?.Fps ?? 12f;
@@ -884,14 +926,21 @@ public abstract partial class ActorSprite : Node2D
             player.AutoAdvance = false;
             var count = Math.Max(1f, player.CurrentAnimation?.FrameCount ?? 1f);
             player.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+            // r122: one 100 Hz blend tick per new shooting cursor (same as the single-head path
+            // below). Without it the StartBlend(10) counter stayed frozen at 10, blend factor
+            // remained 1.0 and the drawn heads stayed on the pre-shot idle snapshot for the
+            // whole clip (r122 probe: blend=10,10,10 through ShotTick 64, anim_face1 constant).
+            if (!switched && !newShot && cursorChanged)
+                player.StepBlendTick();
             any = true;
         }
-        if (!any)
-            return false;
-        _shootPlaying = true;
-        _lastShootFrame = localFrame;
-        _lastShootGeneration = shotGeneration;
-        return true;
+        if (any)
+        {
+            _shootPlaying = true;
+            _lastShootFrame = localFrame;
+            _lastShootGeneration = shotGeneration;
+        }
+        return any;
     }
 
     public void EndShootSeek(ShootDefinition? shoot)
@@ -901,8 +950,21 @@ public abstract partial class ActorSprite : Node2D
         {
             // Shooting clip finished: restore all attached heads to anim_head_idleN with
             // StartBlend(20), same rate/time as the body (UpdateShooting 3321-3345).
+            // r122: StartBlend(20) was documented here but never called; snapshot the last
+            // shooting pose BEFORE SyncExtraHeadsIdle switches the clip (the original starts the
+            // blend first, then SetFramesForLayer + mAnimTime = body mAnimTime). Only heads
+            // that actually played a shooting clip blend back: an out-of-bounds head kept
+            // looping idle and the source leaves it untouched (guarded by mLoopType).
             _shootPlaying = false;
             _lastShootFrame = float.NaN;
+            var layers = _visual?.AttachmentLayers;
+            for (var i = 0; i < _extraHeads.Count; i++)
+            {
+                var shootName = layers is not null && i < layers.Count ? layers[i].ShootAnimation : string.Empty;
+                if (!string.IsNullOrWhiteSpace(shootName) &&
+                    string.Equals(_extraHeads[i].CurrentAnimation?.Name, shootName, StringComparison.OrdinalIgnoreCase))
+                    _extraHeads[i].StartBlend(20);
+            }
             SyncExtraHeadsIdle();
             return;
         }

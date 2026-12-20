@@ -179,8 +179,9 @@ public abstract partial class Actor : Node2D
         // runs and a Repeater's next FindTargetAndFire restarts anim_shooting (to counter 26).
         // Step() already produced both state changes, so sample the owed release FIRST at
         // its own pending frame/generation, then seek the newly started animation below.
+        var headRowAllowed = MultiHeadRowAllowed(shoot);
         if (Sprite is not null && shoot is not null && State.ShotReleasePending &&
-            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration) &&
+            Sprite.SeekShootFrame(shoot, State.PendingShotFrame, State.PendingShotGeneration, headRowAllowed) &&
             Sprite.TryGetMuzzleLocal(out var releaseMuzzle))
         {
             State.SetVisualMuzzle(releaseMuzzle.X, releaseMuzzle.Y);
@@ -189,7 +190,7 @@ public abstract partial class Actor : Node2D
 
         var shotActive = State.ShotActive && shoot is not null;
         if (shotActive && Sprite is not null)
-            Sprite.SeekShootFrame(shoot!, State.ShotFrame, State.ShotGeneration);
+            Sprite.SeekShootFrame(shoot!, State.ShotFrame, State.ShotGeneration, headRowAllowed);
         else if (_wasShotActive && Sprite is not null)
             Sprite.EndShootSeek(shoot);
         _wasShotActive = shotActive;
@@ -200,6 +201,27 @@ public abstract partial class Actor : Node2D
             if (State.ShotReleasePending)
                 ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
         }
+    }
+
+    /// <summary>r122: per-head RowCanHaveZombies bound for a multiHead shooter. The original
+    /// LaunchThreepeater only restarts anim_shooting1/3 when the adjacent row exists on the
+    /// board (row0 has no rowAbove, row5 has no rowBelow); the shared head clips must not play
+    /// for those out-of-bounds heads. Data-driven from the attachment layer RowOffset and the
+    /// live host RowCount (null for any non-multiHead shooter).</summary>
+    private bool[]? MultiHeadRowAllowed(ShootDefinition? shoot)
+    {
+        if (shoot is null || !string.Equals(shoot.Layer, "multiHead", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var layers = State.Definition.Reanim?.AttachmentLayers;
+        if (layers is null || layers.Count == 0)
+            return null;
+        var allowed = new bool[layers.Count];
+        for (var i = 0; i < layers.Count; i++)
+        {
+            var row = State.Row + layers[i].RowOffset;
+            allowed[i] = row >= 0 && row < Host.RowCount;
+        }
+        return allowed;
     }
 
     /// <summary>r118: original PlantDrawHeightOffset doFloating (Plant.cpp:3543-3572): every
