@@ -14,7 +14,15 @@ namespace PVZGodotZP.Actors;
 ///   still passes every condition; damage rect accepts overlap &gt; 0, or &gt; -20 for
 ///   the data-declared football body (Melee.squashOverlapThreshold).
 /// All coordinates mirror the source integer Rect arithmetic. No actor, seed or level id
-/// is consulted: football threshold/shift and the vault shift are data/component values.
+/// is consulted: football threshold/shift and the vault/dolphin shift are data/component values.
+/// r124: the facing gate now carries the full Plant.cpp:1458-1463 aPlantX -= 60 list:
+///   POLEVAULTER_POST_VAULT (Vaulted), POLEVAULTER_PRE_VAULT (InPreVaultPhase),
+///   DOLPHIN_WALKING_IN_POOL (DolphinPhase==WalkingInPool), ZOMBIE_IMP, ZOMBIE_FOOTBALL
+///   (Melee.squashTargetShift) and IsScaryPotterLevel(); plus the IsWalkingBackwards() OR.
+///   Z_15 WalkingInPool was the missing branch: a dolphin rider that has jumped over the
+///   Squash sits to its LEFT with body [X+20,X+62]; the 60 px inset lets the Squash lock it
+///   and choose anim_lookleft. The inset is NOT an extended scan range: overlap/range stays
+///   the source -GetRectOverlap &lt;= 70/110 on the unchanged [mX+20,mX+65] attack rect.
 /// </summary>
 public static class SquashTargetRules
 {
@@ -58,6 +66,41 @@ public static class SquashTargetRules
     }
 
     /// <summary>
+    /// Zombie::IsWalkingBackwards (Zombie.cpp:5081-5109) as far as this runtime models it.
+    /// Source cases: mZombieType/mMindControlled; HEIGHT_ZOMBIQUARIUM with mVelZ outside
+    /// (pi/2, 3pi/2); ZOMBIE_DIGGER RISING/STUNNED/WALKING (and dying phases with mHasObject);
+    /// ZOMBIE_YETI with !mHasObject. The Zombiquarium height, Z_18 DIGGER and Z_20 YETI are
+    /// dataOnly / not modelled by any component here, so MindControlled is the only live
+    /// cause in this runtime. NOTE: IsWalkingBackwards does NOT by itself make a zombie a
+    /// Squash target: FindSquashTarget first calls EffectedByDamage(13) and flags 13 has no
+    /// DAMAGES_ONLY_MINDCONTROLLED bit, so a mind-controlled zombie is rejected there. The
+    /// OR-clause is still reproduced (and unit-tested with an ONLY_MINDCONTROLLED mask).
+    /// </summary>
+    public static bool IsWalkingBackwards(ActorInstance zombie) => zombie.MindControlled;
+
+    /// <summary>
+    /// Plant.cpp:1457-1463: aPlantX = attackRect.mX; then -= 60 when mZombiePhase is
+    /// PHASE_POLEVAULTER_POST_VAULT, PHASE_POLEVAULTER_PRE_VAULT or
+    /// PHASE_DOLPHIN_WALKING_IN_POOL, or mZombieType is ZOMBIE_IMP / ZOMBIE_FOOTBALL, or
+    /// mApp-&gt;IsScaryPotterLevel(). The port keeps FOOTBALL's value in Melee.squashTargetShift
+    /// (Z_08=60); the vault phases and DOLPHIN_WALKING_IN_POOL use the Squash component's
+    /// vaultTargetShift data value (60). Z_25 IMP and the vasebreaker/Scary Potter mode are
+    /// not implemented in this runtime; scaryPotterLevel exists for the pure rule/tests.
+    /// PRE_VAULT and POST_VAULT are InPreVaultPhase and Vaulted respectively (IN_VAULT is
+    /// already excluded by rangeFlags=13 before this gate).
+    /// </summary>
+    public static int FacingPlantX(int attackLeft, ActorInstance zombie, bool preVault, int specialTargetShift,
+        bool scaryPotterLevel = false)
+    {
+        if (zombie.Definition.Melee is { } melee && melee.SquashTargetShift != 0f)
+            return attackLeft - (int)MathF.Truncate(melee.SquashTargetShift);
+        var shifted = scaryPotterLevel
+            || (zombie.Definition.Vault is not null && (preVault || zombie.Vaulted))
+            || (zombie.Definition.DolphinRider is not null && zombie.DolphinPhase == DolphinRiderPhase.WalkingInPool);
+        return shifted ? attackLeft - specialTargetShift : attackLeft;
+    }
+
+    /// <summary>
     /// Plant::FindSquashTarget (Plant.cpp:1425-1482), including target-handle persistence.
     /// Excludes TangleKelp-held zombies and every still-sledding Bobsled team member
     /// (Plant.cpp 1438/1451); Snorkel/Dolphin pool states use their live phases.
@@ -66,7 +109,7 @@ public static class SquashTargetRules
     public static ActorInstance? FindTarget(
         ActorInstance plant, IReadOnlyList<ActorInstance> zombies, DamageRangeFlags rangeFlags,
         float attackOffsetX, float attackWidth, float nonEatingRange, float eatingRange,
-        float vaultTargetShift)
+        float vaultTargetShift, bool scaryPotterLevel = false)
     {
         var plantX = (int)MathF.Truncate(plant.X);
         var attackLeft = plantX + (int)MathF.Truncate(attackOffsetX);
@@ -109,15 +152,12 @@ public static class SquashTargetRules
             var maxRange = zombie.IsEating ? eatingRange : nonEatingRange;
             if (range > maxRange)
                 continue;
-            // Source facing gate: walking backwards (mind-controlled, already excluded by
-            // rangeFlags=13) or the zombie's right edge touching its plant-side anchor.
-            var facingPlantX = attackLeft;
-            var zombieData = zombie.Definition.Melee;
-            if (zombieData is not null && zombieData.SquashTargetShift != 0f)
-                facingPlantX -= (int)MathF.Truncate(zombieData.SquashTargetShift);
-            else if (zombie.Definition.Vault is not null && (preVault || zombie.Vaulted))
-                facingPlantX -= (int)MathF.Truncate(vaultTargetShift);
-            if (!zombie.MindControlled && zombieRight < facingPlantX)
+            // Source facing gate (Plant.cpp:1457-1465): aPlantX = attackRect.mX minus 60
+            // for the listed phases/types (r124 adds DOLPHIN_WALKING_IN_POOL); a zombie is
+            // acceptable when IsWalkingBackwards() or its right edge reaches aPlantX.
+            var facingPlantX = FacingPlantX(attackLeft, zombie, preVault,
+                (int)MathF.Truncate(vaultTargetShift), scaryPotterLevel);
+            if (!IsWalkingBackwards(zombie) && zombieRight < facingPlantX)
                 continue;
             if (zombie.Handle == plant.TargetHandle)
                 return zombie;

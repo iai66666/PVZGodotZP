@@ -155,8 +155,11 @@ public abstract partial class Actor : Node2D
         Position = new Vector2(State.X, State.Y);
         if (!State.IsPreview)
         {
-            // Original layers: plant 302000 < zombie 303000; projectile layer lives above both.
-            ZIndex = State.Row * 10 + (State.IsZombie ? 1 : 0);
+            // Original layers: plant 302000 < zombie 303000 < particle 307000. r124: a Squash
+            // whose state is RISING/FALLING/DONE_FALLING has mRenderOrder
+            // MakeRenderOrder(RENDER_LAYER_PARTICLE,mRow,0) (Plant.cpp:1521-1523) -> the
+            // compressed row*10+3 slot; every other actor/state keeps the old slot.
+            ZIndex = ActorRenderOrderRules.BattleZIndex(State);
         }
         Sprite?.SetVariant(State.Variant);
         Sprite?.SetShadowVisible(State.IsAlive);
