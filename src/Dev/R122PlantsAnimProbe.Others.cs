@@ -243,8 +243,10 @@ public partial class R122PlantsAnimProbe
             }
             if (transitionedToIdle && t > 70) break;
         }
-        Check("spikeweed attack clip anim_attack seeked at 18fps (cursor 1.8 at tick 10), returns to anim_idle at rolled 12..15fps at tick 56", attackCursor10 >= 1.79f && attackCursor10 <= 1.81f && transitionedToIdle && idleRate >= 11.99f && idleRate <= 15.01f,
-            "cursorAtTick10=" + F(attackCursor10) + " (expected 1.8 = 10*18/100) returned=" + transitionedToIdle + " idleRate=" + F(idleRate));
+        // r122: source PLAY_ONCE_AND_HOLD maps mAnimTime over (count-1) intervals: 10 frames -> 9,
+        // so tick 10 at 18fps is 10*18/100*9/10 = 1.62 (old elapsed*rate/100=1.8 was premature).
+        Check("spikeweed attack clip anim_attack seeked at 18fps (source cursor 1.62 at tick 10 over 10-frame clip), returns to anim_idle at rolled 12..15fps at tick 56", attackCursor10 >= 1.61f && attackCursor10 <= 1.63f && transitionedToIdle && idleRate >= 11.99f && idleRate <= 15.01f,
+            "cursorAtTick10=" + F(attackCursor10) + " (expected 1.62 = 10*18/100*(10-1)/10) returned=" + transitionedToIdle + " idleRate=" + F(idleRate));
         scene.QueueFree(); await Frames(3);
     }
 
