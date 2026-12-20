@@ -23,6 +23,12 @@ public static class SeedChooserLayout
     public const int SlideTicks = 25;
     public const int FlightTicks = 25;
     public const int BankShiftTicks = 15;
+    // r123 "重选上次卡牌" (reselect last cards): 1.0.0.1051 / PvZ-Portable have no such
+    // button. Every re-picked card still uses the exact original ClickedSeedInChooser
+    // flight (FlightTicks=25, double-smoothstep EASE_IN_OUT, SOUND_TAP). 10 ticks (100 ms)
+    // between launches gives overlapping flights like a quick manual multi-pick while
+    // staying readable: 6 cards finish in 5*10+25=75 ticks, 10 cards in 9*10+25=115 ticks.
+    public const int ReselectStaggerTicks = 10;
     public const int GridColumns = 8;
     public const int GridStepX = 53;
     public const int GridOriginX = 22;
@@ -89,7 +95,14 @@ public static class SeedChooserLayout
     // Widget-local rects (ctor 0x483380). The chooser widget is offset by CurrentOffsetY.
     public static readonly ChooserRect StartButton = new(154, 545, 156, 42);
     public static readonly ChooserRect MenuButton = new(681, -10, 117, 46);
-    public static readonly ChooserRect AlmanacButton = new(560, 572, 111, 26);
+    // r123 user-requested bottom bar (reference screenshot 706x104): Almanac moves from its
+    // retail right slot (560,572) to the left of Let's Rock; the new “重选上次卡牌” button
+    // mirrors it on the right. Both are vertically centered on Start (y=553..579) and 21 px
+    // from its edge: 22..133 | 154..310 | 331..442 — symmetric around x=232 (Start center).
+    // StoreButton keeps its unchanged retail rect (680,572,111x26); in 16:9 every widget
+    // rides the same -O content shift, so the geometry is identical in screen space.
+    public static readonly ChooserRect AlmanacButton = new(22, 553, 111, 26);
+    public static readonly ChooserRect ReselectLastButton = new(331, 553, 111, 26);
     public static readonly ChooserRect StoreButton = new(680, 572, 111, 26);
     // IMAGE_IMITATERSEED is 50x70 at (464, 515); IMAGE_SEEDCHOOSER_IMITATERADDON 66x93 at (459, 503).
     public static readonly ChooserRect ImitaterButton = new(464, 515, 50, 70);

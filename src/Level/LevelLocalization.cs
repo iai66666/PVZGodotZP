@@ -25,6 +25,9 @@ public sealed class LevelLocalization
         ["ADVICE_CANT_AFFORD_PLANT"] = "You need more sun to plant this!",
         ["CHOOSE_YOUR_PLANTS"] = "CHOOSE YOUR PLANTS!",
         ["LETS_ROCK"] = "LET'S ROCK!",
+        // r123 bottom bar: moved Almanac button label (user screenshot: 查看图鉴) + new reselect button.
+        ["VIEW_ALMANAC_BUTTON"] = "VIEW ALMANAC",
+        ["RESELECT_LAST_BUTTON"] = "RESELECT",
         ["READY_SET_PLANT"] = "READY! SET! PLANT!",
         ["CHOOSER_HELP"] = "Select {COUNT} more plant(s) for Level {LEVEL}",
         ["LEVEL"] = "Level",
@@ -54,6 +57,8 @@ public sealed class LevelLocalization
         ["ADVICE_CANT_AFFORD_PLANT"] = "需要更多阳光才能种下它！",
         ["CHOOSE_YOUR_PLANTS"] = "选择你的植物！",
         ["LETS_ROCK"] = "开始吧！",
+        ["VIEW_ALMANAC_BUTTON"] = "查看图鉴",
+        ["RESELECT_LAST_BUTTON"] = "重选上次卡牌",
         ["READY_SET_PLANT"] = "准备！安放！种植！",
         ["CHOOSER_HELP"] = "请为第 {LEVEL} 关再选 {COUNT} 株植物",
         ["LEVEL"] = "关卡",

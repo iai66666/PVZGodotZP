@@ -766,6 +766,130 @@ public partial class LevelScene
             SeedChooserPolicy.ResolvePolicy("first-time", null, "unlock-count") == SeedChooserPolicyKind.FirstTime &&
             SeedChooserPolicy.ResolvePolicy("first-time", "unlock-count", "first-time") == SeedChooserPolicyKind.UnlockCount);
 
+        // ================= r123 “重选上次卡牌”: profile persistence + animated replay =================
+        var r123Profile = SeedProfile(firstSix); // 7 valid unlocks -> chooser pool 7, required 6
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        var r123Fresh = _chooserUiPhase == ChooserUiPhase.Interactive && _chooserLastPicks.Count == 0 &&
+            !ChooserReselectEnabled && _chooserSelection.Count == 0;
+        var r123NoHistoryClick = HandleChooserClick(ChooserReselectRectForTest().GetCenter());
+        Check("r123 no history: Reselect is disabled, click is consumed, nothing is picked, no crash",
+            r123Fresh && r123NoHistoryClick && _chooserSelection.Count == 0 && _chooserSeedsInBank == 0 &&
+            _runtime.Phase == LevelPhase.Chooser && !_chooserReselectActive);
+
+        // Manually bank 3 cards (indices 5,1,3): the exact bank order must be saved by Let's Rock.
+        foreach (var seedIndex in new[] { 5, 1, 3 })
+            HandleChooserClick(ChooserSlotCenterForTest(seedIndex));
+        AdvanceChooserForTest(SeedChooserLayout.FlightTicks);
+        var r123ExpectedManual = new[] { "SNOW_PEA", "SUNFLOWER", "WALL_NUT" };
+        var r123ManualOk = _chooserSelection.SequenceEqual(r123ExpectedManual) && _chooserSeedsInBank == 3 &&
+            _chooserSeedsInFlight == 0 && ChooserStartEnabled && !ChooserReselectEnabled; // no history yet
+        var r123Confirmed = HandleChooserClick(ChooserStartCenterForTest());
+        var r123Stored = UserProfileStore.LoadOrCreate().LastSeedChoice ?? new List<string>();
+        Check("r123 Let's Rock persists the exact bank order to the profile JSON on disk",
+            r123ManualOk && r123Confirmed && _runtime.Phase == LevelPhase.LawnLay &&
+            r123Stored.SequenceEqual(r123ExpectedManual) && _chooserLastPicks.SequenceEqual(r123ExpectedManual) &&
+            File.ReadAllText(r123Profile).Contains("LastSeedChoice"));
+
+        // Reopen the same profile/level with an empty bank: history is loaded from disk.
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        Check("r123 reopened chooser loads saved history and enables Reselect (fresh empty bank)",
+            _chooserUiPhase == ChooserUiPhase.Interactive && _chooserLastPicks.SequenceEqual(r123ExpectedManual) &&
+            ChooserReselectEnabled && _chooserSelection.Count == 0 && _chooserSeedsInBank == 0);
+
+        var r123Age = _chooserAgeTicks;
+        var r123Taps = _audio.CueLog.Count(cue => cue == "sfx:tap.ogg");
+        var r123Click = HandleChooserClick(ChooserReselectRectForTest().GetCenter());
+        var r123First = ChooserFindSeedById("SNOW_PEA")!;
+        var r123Second = ChooserFindSeedById("SUNFLOWER")!;
+        Check("r123 click launches the first saved card through the ordinary flying ChooserPickSeed state",
+            r123Click && _chooserReselectActive && r123First.State == ChooserSeedState.FlyingToBank &&
+            r123First.SeedIndexInBank == 0 && r123First.EndX == SeedChooserLayout.BankPacketX(0, 6) &&
+            r123First.EndY == 8 && r123First.TimeStartMotion == r123Age &&
+            r123First.TimeEndMotion == r123Age + SeedChooserLayout.FlightTicks &&
+            _chooserSeedsInBank == 1 && _chooserSeedsInFlight == 1 &&
+            _chooserSelection.SequenceEqual(new[] { "SNOW_PEA" }) && r123Second.State == ChooserSeedState.InChooser &&
+            _audio.CueLog.Count(cue => cue == "sfx:tap.ogg") == r123Taps + 2);
+
+        AdvanceChooserForTest(5);
+        var r123MidX = SeedChooserLayout.AnimateCurveInt(r123Age, r123Age + 25, r123Age + 5, r123First.StartX, 85);
+        var r123MidY = SeedChooserLayout.AnimateCurveInt(r123Age, r123Age + 25, r123Age + 5, r123First.StartY, 8);
+        Check("r123 tick+5: first card is mid EASE_IN_OUT flight; second not launched before the 10-tick stagger",
+            r123First.State == ChooserSeedState.FlyingToBank && r123First.X == r123MidX && r123First.Y == r123MidY &&
+            r123MidX != r123First.StartX && r123MidX != 85 && r123Second.State == ChooserSeedState.InChooser &&
+            _chooserSeedsInFlight == 1 && _chooserSeedsInBank == 1);
+
+        var r123BeforeReentry = _chooserSelection.Count;
+        var r123StartBlocked = HandleChooserClick(ChooserStartCenterForTest());
+        var r123SeedBlocked = HandleChooserClick(ChooserSlotCenterForTest(0));
+        var r123ReselectBlocked = HandleChooserClick(ChooserReselectRectForTest().GetCenter());
+        var r123MenuBlocked = HandleChooserClick(ChooserMenuCenterForTest());
+        var r123KeyBlocked = !OpenChooserMenuFromKey();
+        Check("r123 during flight: Start, seed toggle, repeated Reselect, Menu click and Esc are all swallowed",
+            r123StartBlocked && r123SeedBlocked && r123ReselectBlocked && r123MenuBlocked && r123KeyBlocked &&
+            !_paused && _runtime.Phase == LevelPhase.Chooser && _chooserUiPhase == ChooserUiPhase.Interactive &&
+            _chooserReselectActive && _chooserReselectPlanned == 3 && _chooserReselectLaunched == 1 &&
+            _chooserSelection.Count == r123BeforeReentry && _chooserSeedsInFlight == 1 && _chooserSeedsInBank == 1 &&
+            r123First.State == ChooserSeedState.FlyingToBank && r123Second.State == ChooserSeedState.InChooser);
+
+        AdvanceChooserForTest(5);
+        Check("r123 tick+10: second saved card launches in its own 25-tick flight; slots/bank increment",
+            r123Second.State == ChooserSeedState.FlyingToBank && r123Second.SeedIndexInBank == 1 &&
+            r123Second.TimeStartMotion == r123Age + 10 && r123Second.TimeEndMotion == r123Age + 35 &&
+            r123Second.EndX == SeedChooserLayout.BankPacketX(1, 6) && r123First.State == ChooserSeedState.FlyingToBank &&
+            _chooserSeedsInFlight == 2 && _chooserSeedsInBank == 2 && _chooserReselectActive);
+
+        AdvanceChooserForTest(55);
+        var r123BankOk = true;
+        for (var slot = 0; slot < 3; slot++)
+        {
+            var seed = ChooserFindSeedById(r123ExpectedManual[slot])!;
+            r123BankOk &= seed.State == ChooserSeedState.InBank && seed.SeedIndexInBank == slot &&
+                seed.X == SeedChooserLayout.BankPacketX(slot, 6) && seed.Y == 8;
+        }
+        Check("r123 all three saved cards land in bank order; sequencer ends; Start on, Reselect off",
+            r123BankOk && _chooserSelection.SequenceEqual(r123ExpectedManual) && _chooserSeedsInBank == 3 &&
+            _chooserSeedsInFlight == 0 && !_chooserReselectActive && ChooserStartEnabled && !ChooserReselectEnabled &&
+            _chooserUiPhase == ChooserUiPhase.Interactive);
+
+        var r123Confirm2 = HandleChooserClick(ChooserStartCenterForTest());
+        var r123Stored2 = UserProfileStore.LoadOrCreate().LastSeedChoice ?? new List<string>();
+        Check("r123 after animated replay Let's Rock confirms the replayed picks and keeps them saved",
+            r123Confirm2 && _runtime.Phase == LevelPhase.LawnLay &&
+            _runtime.ChooserSelected.SequenceEqual(r123ExpectedManual) && r123Stored2.SequenceEqual(r123ExpectedManual));
+
+        // An auto-carried level (no chooser, no Let's Rock) must never write or erase the memory.
+        var r123AutoProfile = SeedProfile(new[] { "SUNFLOWER" });
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        Check("r123 auto-carried level without a chooser leaves LastSeedChoice absent/untouched",
+            _runtime.Phase != LevelPhase.Chooser && _runtime.AutoCardSeedIds.Count == 2 &&
+            UserProfileStore.LoadOrCreate().LastSeedChoice == null &&
+            !File.ReadAllText(r123AutoProfile).Contains("LastSeedChoice"));
+
+        // r123 resume interaction: restored chooser picks are already chosen; Reselect tops up only the missing saved cards.
+        SeedProfile(firstSix);
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        foreach (var seedIndex in new[] { 5, 1, 3 }) HandleChooserClick(ChooserSlotCenterForTest(seedIndex));
+        AdvanceChooserForTest(SeedChooserLayout.FlightTicks);
+        HandleChooserClick(ChooserStartCenterForTest()); // saves [SNOW_PEA,SUNFLOWER,WALL_NUT]
+        Rebuild();
+        _runtime.SeekTo(_runtime.IntroEndTick);
+        SettleChooserForTest();
+        RestoreChooserSelection(new[] { "WALL_NUT", "PEASHOOTER" }); // what a chooser-phase mid-level resume restores
+        var r123ResumeBefore = _chooserSeedsInBank == 2 && _chooserSelection.SequenceEqual(new[] { "WALL_NUT", "PEASHOOTER" }) &&
+            ChooserReselectEnabled;
+        HandleChooserClick(ChooserReselectRectForTest().GetCenter());
+        AdvanceChooserForTest(200);
+        Check("r123 resumed chooser: restored picks stay; Reselect only tops up missing saved cards in saved order",
+            r123ResumeBefore && _chooserSelection.SequenceEqual(new[] { "WALL_NUT", "PEASHOOTER", "SNOW_PEA", "SUNFLOWER" }) &&
+            _chooserSeedsInBank == 4 && _chooserSeedsInFlight == 0 && !_chooserReselectActive && !ChooserReselectEnabled);
+
         GD.Print($"LEVEL CHOOSER SELFTEST done passes={_selftestPasses} failures={_selftestFailures}");
         System.Environment.SetEnvironmentVariable("PVZ_PROFILE_PATH", previousProfile);
         _chooserPolicyOverride = previousPolicyOverride;

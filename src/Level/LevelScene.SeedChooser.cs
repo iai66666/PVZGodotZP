@@ -26,7 +26,7 @@ public partial class LevelScene
 {
     private enum ChooserSeedState { InChooser, FlyingToBank, InBank, FlyingToChooser }
     private enum ChooserUiPhase { None, SlidingIn, Interactive, SlidingOut }
-    private enum ChooserButton { None, Start, Menu, Almanac }
+    private enum ChooserButton { None, Start, Menu, Almanac, Reselect }
 
     private sealed class ChooserSeed
     {
@@ -64,6 +64,14 @@ public partial class LevelScene
     // Last tooltip rectangle painted by DrawChooserTooltip (empty = hidden); read by the
     // real-input probe/selftests to assert original width and preview-area clamping.
     private Rect2 _chooserLastTooltipRect = new();
+    // r123 “重选上次卡牌”: saved Let's Rock history loaded when the chooser opens, and the
+    // staggered playback queue that re-picks legal saved cards with the native flight.
+    private List<string> _chooserLastPicks = new();
+    private readonly Queue<ChooserSeed> _chooserReselectQueue = new();
+    private bool _chooserReselectActive;
+    private int _chooserReselectNextTick;
+    private int _chooserReselectLaunched;
+    private int _chooserReselectPlanned;
 
     private bool IsChooserUiVisible => _chooserUiPhase != ChooserUiPhase.None;
     private bool IsChooserInteractive => _chooserUiPhase == ChooserUiPhase.Interactive;
@@ -71,6 +79,12 @@ public partial class LevelScene
     // (a full bank still works). 0 stays disabled: an empty ChooserSelected is also the
     // runtime's sentinel for the auto-card path, so an empty manual selection is not a start.
     private bool ChooserStartEnabled => SeedChooserLayout.CanStartChooser(_chooserSeedsInBank, RequiredChooserCount());
+
+    // r123 “重选上次卡牌”: only an interactive, unpaused chooser whose persisted history
+    // still yields at least one addable card from the CURRENT pool shows the button as usable.
+    private bool ChooserReselectEnabled =>
+        _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen &&
+        !_chooserReselectActive && ChooserReselectPlan().Count > 0;
 
     // ---------------------------------------------------------------------
     // State / lifecycle
@@ -90,6 +104,12 @@ public partial class LevelScene
         _chooserSeedsInFlight = 0;
         _chooserAnchorShift = ChooserShiftX;
         _chooserLastTooltipRect = new Rect2();
+        _chooserLastPicks.Clear();
+        _chooserReselectQueue.Clear();
+        _chooserReselectActive = false;
+        _chooserReselectNextTick = 0;
+        _chooserReselectLaunched = 0;
+        _chooserReselectPlanned = 0;
     }
 
     private void EnsureChooserState()
@@ -145,12 +165,14 @@ public partial class LevelScene
         _chooserUiPhase = ChooserUiPhase.SlidingIn;
         _chooserAgeTicks = 0;
         _chooserTickAccumulator = 0;
+        LoadChooserLastPicks();
         if (_runtime.Phase == LevelPhase.Chooser && _runtime.RestoredChooserSelection.Count > 0)
             RestoreChooserSelection(_runtime.RestoredChooserSelection);
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
-                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked}");
+                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked} " +
+                 $"lastPicks={_chooserLastPicks.Count} reselectPlan={ChooserReselectPlan().Count}");
     }
 
     /// <summary>r90: re-apply the picks saved with a Chooser-phase midlevel snapshot.
@@ -193,6 +215,132 @@ public partial class LevelScene
                  $"bank={_chooserSeedsInBank}/{required} start={ChooserStartEnabled}");
     }
 
+    /// <summary>r123: load this profile's saved Let's Rock bank order. The roster is read from
+    /// disk on every chooser open, so closing/reopening the scene or moving to another level
+    /// sees the latest save; any IO problem only logs a warning and leaves an empty history.</summary>
+    private void LoadChooserLastPicks()
+    {
+        _chooserLastPicks = new List<string>();
+        try
+        {
+            var profile = UserProfileStore.LoadOrCreate();
+            _chooserLastPicks = UserProfileStore.LoadLastSeedChoice(profile);
+            GD.Print($"LEVEL chooser last-picks loaded count={_chooserLastPicks.Count} " +
+                     $"saved=[{string.Join(",", _chooserLastPicks)}]");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL chooser last-pick history load failed: {exception.Message}");
+        }
+    }
+
+    private ChooserSeed? ChooserFindSeedById(string seedId)
+    {
+        foreach (var seed in _chooserSeeds)
+        {
+            if (string.Equals(seed.SeedId, seedId, StringComparison.OrdinalIgnoreCase))
+                return seed;
+        }
+        return null;
+    }
+
+    /// <summary>r123: saved ids that are still legal + addable for the current chooser, in
+    /// saved bank order. Intersects with the live chooser pool (policy-filtered unlocks), skips
+    /// cards already banked/in flight and caps at the current required count. No card that was
+    /// not saved is invented, so a changed pool simply leaves the missing slots for the player.</summary>
+    private List<ChooserSeed> ChooserReselectPlan()
+    {
+        var plan = new List<ChooserSeed>();
+        if (_chooserLastPicks.Count == 0 || _chooserSeeds.Count == 0)
+            return plan;
+        var pool = new List<string>(_chooserSeeds.Count);
+        foreach (var seed in _chooserSeeds)
+            pool.Add(seed.SeedId);
+        var ids = SeedChooserMemory.PlanReselect(_chooserLastPicks, pool, _chooserSelection, RequiredChooserCount());
+        foreach (var id in ids)
+        {
+            var seed = ChooserFindSeedById(id);
+            if (seed != null && seed.State == ChooserSeedState.InChooser)
+                plan.Add(seed);
+        }
+        return plan;
+    }
+
+    /// <summary>r123: “重选上次卡牌”. Enqueues the legal saved cards and launches them one by
+    /// one through the ordinary ChooserPickSeed flow (25-tick EASE_IN_OUT flight, tap.ogg).
+    /// Until the last packet lands every chooser pointer/key input is swallowed: no early
+    /// landing, no Start/Almanac/Menu/seed toggle and no reselect re-entry.</summary>
+    private void BeginChooserReselect()
+    {
+        if (!ChooserReselectEnabled)
+            return;
+        var plan = ChooserReselectPlan();
+        if (plan.Count == 0)
+            return;
+        _chooserReselectQueue.Clear();
+        foreach (var seed in plan)
+            _chooserReselectQueue.Enqueue(seed);
+        _chooserReselectActive = true;
+        _chooserReselectPlanned = plan.Count;
+        _chooserReselectLaunched = 0;
+        GD.Print($"LEVEL chooser RESELECT start saved=[{string.Join(",", _chooserLastPicks)}] " +
+                 $"plan=[{string.Join(",", plan.Select(seed => seed.SeedId))}] " +
+                 $"bank={_chooserSeedsInBank}/{RequiredChooserCount()} age={_chooserAgeTicks} " +
+                 $"stagger={SeedChooserLayout.ReselectStaggerTicks} flight={SeedChooserLayout.FlightTicks}");
+        LaunchChooserReselectPick();
+        _chooserReselectNextTick = _chooserAgeTicks + SeedChooserLayout.ReselectStaggerTicks;
+        FinishChooserReselectIfDone();
+    }
+
+    private void LaunchChooserReselectPick()
+    {
+        while (_chooserReselectQueue.Count > 0)
+        {
+            var seed = _chooserReselectQueue.Dequeue();
+            if (seed.State != ChooserSeedState.InChooser)
+                continue;
+            if (_chooserSeedsInBank >= RequiredChooserCount())
+            {
+                _chooserReselectQueue.Clear();
+                return;
+            }
+            ChooserPickSeed(seed);
+            _chooserReselectLaunched++;
+            return;
+        }
+    }
+
+    private void FinishChooserReselectIfDone()
+    {
+        if (!_chooserReselectActive)
+            return;
+        if (_chooserReselectQueue.Count > 0 || _chooserSeedsInFlight > 0)
+            return;
+        var planned = _chooserReselectPlanned;
+        var launched = _chooserReselectLaunched;
+        _chooserReselectActive = false;
+        _chooserReselectLaunched = 0;
+        _chooserReselectPlanned = 0;
+        _chooserReselectNextTick = 0;
+        GD.Print($"LEVEL chooser RESELECT done launched={launched}/{planned} " +
+                 $"bank={_chooserSeedsInBank}/{RequiredChooserCount()} selection=[{string.Join(",", _chooserSelection)}] " +
+                 $"start={ChooserStartEnabled} reselect={ChooserReselectEnabled} age={_chooserAgeTicks}");
+    }
+
+    private void AbortChooserReselect(string reason)
+    {
+        if (!_chooserReselectActive && _chooserReselectQueue.Count == 0)
+            return;
+        _chooserReselectQueue.Clear();
+        var launched = _chooserReselectLaunched;
+        _chooserReselectActive = false;
+        _chooserReselectLaunched = 0;
+        _chooserReselectPlanned = 0;
+        _chooserReselectNextTick = 0;
+        GD.Print($"LEVEL chooser RESELECT aborted reason={reason} launched={launched} " +
+                 $"bank={_chooserSeedsInBank}/{RequiredChooserCount()}");
+    }
+
     /// <summary>Advance the scene-local 100 Hz chooser clock (SeedChooserScreen::Update).</summary>
     private void UpdateChooserClock(double delta)
     {
@@ -205,6 +353,7 @@ public partial class LevelScene
         // still play the panel slide-out instead of leaving a frozen interactive overlay.
         if (_chooserUiPhase == ChooserUiPhase.Interactive && _runtime.Phase != LevelPhase.Chooser)
         {
+            AbortChooserReselect("runtime-left-chooser");
             _chooserUiPhase = ChooserUiPhase.SlidingOut;
             _chooserCloseStartTick = _chooserAgeTicks;
             _chooserPressedButton = ChooserButton.None;
@@ -225,6 +374,12 @@ public partial class LevelScene
     private void AdvanceChooserTick()
     {
         _chooserAgeTicks++;
+        if (_chooserReselectActive && _chooserReselectQueue.Count > 0 &&
+            _chooserAgeTicks >= _chooserReselectNextTick)
+        {
+            LaunchChooserReselectPick();
+            _chooserReselectNextTick = _chooserAgeTicks + SeedChooserLayout.ReselectStaggerTicks;
+        }
         foreach (var seed in _chooserSeeds)
         {
             if (seed.State is not (ChooserSeedState.FlyingToBank or ChooserSeedState.FlyingToChooser))
@@ -248,6 +403,7 @@ public partial class LevelScene
             _chooserPressedButton = ChooserButton.None;
             GD.Print($"LEVEL chooser UI closed age={_chooserAgeTicks} phase={_runtime.Phase}");
         }
+        FinishChooserReselectIfDone();
     }
 
     /// <summary>Selftest / probe helper: run the deterministic 100 Hz chooser clock without wall time.</summary>
@@ -361,6 +517,7 @@ public partial class LevelScene
             return;
         _chooserAnchorShift = shift;
         LandAllChooserFlights();
+        AbortChooserReselect("anchor-sync");
         var required = RequiredChooserCount();
         foreach (var seed in _chooserSeeds)
         {
@@ -414,8 +571,8 @@ public partial class LevelScene
 
     private Rect2 ChooserStartRect() => ChooserRectToScene(SeedChooserLayout.StartButton, ChooserPanelOffsetY());
 
-    /// <summary>r86 SeedChooserScreen_Almanac: original GameButton rect (560,572,111x26), riding
-    /// the chooser panel slide exactly like Start/Menu widgets.</summary>
+    /// <summary>r86 SeedChooserScreen_Almanac button; r123 moved to the left of Let's Rock
+    /// (layout (22,553,111x26)) riding the chooser panel slide exactly like Start/Menu widgets.</summary>
     private Rect2 ChooserAlmanacRect() => ChooserRectToScene(SeedChooserLayout.AlmanacButton, ChooserPanelOffsetY());
 
     /// <summary>CanShowAlmanac(finished || Level &gt;= 15) via AlmanacRules + live profile.</summary>
@@ -423,6 +580,13 @@ public partial class LevelScene
 
     public bool IsChooserAlmanacUnlocked => _chooserAlmanacUnlocked;
     public Rect2 ChooserAlmanacRectForTest() => ChooserAlmanacRect();
+
+    /// <summary>r123 “重选上次卡牌” button rect (331,553,111x26), same -O anchor + panel slide.</summary>
+    private Rect2 ChooserReselectRect() => ChooserRectToScene(SeedChooserLayout.ReselectLastButton, ChooserPanelOffsetY());
+    public Rect2 ChooserReselectRectForTest() => ChooserReselectRect();
+    public bool ChooserReselectEnabledForTest() => ChooserReselectEnabled;
+    public bool ChooserReselectActiveForTest() => _chooserReselectActive;
+    public IReadOnlyList<string> ChooserLastSavedPicksForTest() => _chooserLastPicks;
 
     private Rect2 ChooserMenuRect()
     {
@@ -553,6 +717,10 @@ public partial class LevelScene
         _chooserPointer = position;
         if (_chooserUiPhase != ChooserUiPhase.Interactive)
             return false;
+        // r123: while the reselect convoy is in flight every chooser input is swallowed:
+        // no early landing, no button re-entry and no seed toggling.
+        if (_chooserReselectActive)
+            return true;
         if (_chooserPressedButton != ChooserButton.None)
             return false;
         if (_chooserSeedsInFlight > 0)
@@ -578,6 +746,18 @@ public partial class LevelScene
             // GameButton: MouseDown plays SOUND_TAP, ButtonDepress fires on MouseUp.
             _chooserPressedButton = ChooserButton.Almanac;
             _audio.PlaySfx("tap.ogg", -8f);
+            return true;
+        }
+        // r123 “重选上次卡牌” GameButton: press on MouseDown, ButtonDepress on MouseUp.
+        // A disabled (no history / nothing legal / busy) button still owns its rect so the
+        // click cannot fall through to a preview zombie (Hybrid 2.0.88 fixed that bug).
+        if (ChooserReselectRect().HasPoint(position))
+        {
+            if (ChooserReselectEnabled)
+            {
+                _chooserPressedButton = ChooserButton.Reselect;
+                _audio.PlaySfx("tap.ogg", -8f);
+            }
             return true;
         }
         // r92 SeedChooserScreen::MouseDown 1024-1033: after the chooser widgets, a click on a
@@ -613,6 +793,9 @@ public partial class LevelScene
     /// <summary>Left mouse button up: Start / Menu trigger here (source MouseUp/ButtonDepress).</summary>
     private bool HandleChooserPointerUp(Vector2 position)
     {
+        // r123: swallow releases during the reselect convoy too (no re-entry).
+        if (_chooserReselectActive)
+            return true;
         if (_chooserPressedButton == ChooserButton.None)
             return false;
         var pressed = _chooserPressedButton;
@@ -637,13 +820,20 @@ public partial class LevelScene
                 OpenChooserAlmanac();
             return true;
         }
+        if (pressed == ChooserButton.Reselect)
+        {
+            if (ChooserReselectRect().HasPoint(position))
+                BeginChooserReselect();
+            return true;
+        }
         return true;
     }
 
     /// <summary>Esc / the Menu stone button: Board::DoNewOptions(false), the in-game Options page.</summary>
     private void OpenChooserMenu()
     {
-        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused)
+        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused ||
+            _chooserReselectActive)
             return;
         GD.Print($"LEVEL chooser MENU open age={_chooserAgeTicks} bank={_chooserSeedsInBank}");
         SetPaused(true, dialog: false);
@@ -651,7 +841,8 @@ public partial class LevelScene
 
     private bool OpenChooserMenuFromKey()
     {
-        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused)
+        if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused ||
+            _chooserReselectActive)
             return false;
         OpenChooserMenu();
         return true;
@@ -663,7 +854,7 @@ public partial class LevelScene
     private void OpenChooserAlmanac()
     {
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive ||
-            _paused || _inLevelAlmanacOpen || !_chooserAlmanacUnlocked)
+            _paused || _inLevelAlmanacOpen || !_chooserAlmanacUnlocked || _chooserReselectActive)
             return;
         GD.Print($"LEVEL chooser ALMANAC open age={_chooserAgeTicks} bank={_chooserSeedsInBank} " +
                  $"level={_chooserSeeds.Count} pool={ChooserPool().Count}");
@@ -679,6 +870,8 @@ public partial class LevelScene
         EnsureChooserState();
         var interactive = _chooserUiPhase == ChooserUiPhase.Interactive;
         _runtime.ConfirmChooser(selection);
+        if (interactive)
+            PersistChooserLastPicks(selection);
         _chooserPressedButton = ChooserButton.None;
         if (interactive)
         {
@@ -700,6 +893,39 @@ public partial class LevelScene
             // there is no panel to slide out yet.
             _chooserUiPhase = ChooserUiPhase.None;
             GD.Print($"LEVEL chooser confirmed [{string.Join(",", selection)}] -> phase={_runtime.Phase}");
+        }
+    }
+
+    /// <summary>r123: persist the exact bank order accepted by Let's Rock (interactive UI path
+    /// only) into the active profile before the panel slides out. Auto-carried seeds (no
+    /// chooser), snapshot replay and debug start-phase seeks never call this. Only ids that
+    /// are in the live chooser are stored; an empty selection never erases the old history.
+    /// A persistence failure is logged and never blocks the game.</summary>
+    private void PersistChooserLastPicks(IReadOnlyList<string> selection)
+    {
+        if (selection.Count == 0)
+            return;
+        try
+        {
+            var live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var seed in _chooserSeeds)
+                live.Add(seed.SeedId);
+            var accepted = new List<string>();
+            foreach (var id in selection)
+            {
+                if (!string.IsNullOrWhiteSpace(id) && live.Contains(id.Trim()))
+                    accepted.Add(id.Trim());
+            }
+            if (accepted.Count == 0)
+                return;
+            var profile = UserProfileStore.LoadOrCreate();
+            var stored = UserProfileStore.SaveLastSeedChoice(profile, accepted);
+            _chooserLastPicks = new List<string>(stored);
+            GD.Print($"LEVEL chooser last-picks saved [{string.Join(",", stored)}]");
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL chooser last-pick save failed: {exception.Message}");
         }
     }
 
@@ -845,6 +1071,7 @@ public partial class LevelScene
         if (_chooserUiPhase != ChooserUiPhase.SlidingOut)
             DrawChooserMenuButton(canvas);
         DrawChooserAlmanacButton(canvas, offsetY);
+        DrawChooserReselectButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
     }
 
@@ -912,7 +1139,8 @@ public partial class LevelScene
         var rect = ChooserRectToScene(SeedChooserLayout.StartButton, offsetY);
         var enabled = ChooserStartEnabled;
         var pointerInside = rect.HasPoint(_chooserPointer);
-        var hover = enabled && pointerInside && _chooserUiPhase == ChooserUiPhase.Interactive && !_paused;
+        var hover = enabled && pointerInside && _chooserUiPhase == ChooserUiPhase.Interactive && !_paused &&
+                    !_chooserReselectActive;
         var down = hover && _chooserPressedButton == ChooserButton.Start;
         var image = !enabled
             ? _assets.Texture("SeedChooser_Button_Disabled.png") ?? _assets.Texture("SeedChooser_Button.png")
@@ -953,33 +1181,67 @@ public partial class LevelScene
         var rect = ChooserMenuRect();
         var label = _loc.Text("MENU_BUTTON", _loc.IsChinese ? "菜单" : "Menu") ?? string.Empty;
         var pointerInside = rect.HasPoint(_chooserPointer);
-        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused;
+        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_chooserReselectActive;
         var hover = enabled && pointerInside;
         var down = hover && _chooserPressedButton == ChooserButton.Menu;
         DrawStoneButton(canvas, rect, label.Trim(), down, hover);
     }
 
     /// <summary>SeedChooserScreen_Almanac GameButton: IMAGE_SEEDCHOOSER_BUTTON2 / _GLOW
-    /// (both 111x26) at (560,572), FONT_BRIANNETOD12 label color (42,42,90), textOffsetY=1.
-    /// Unlocked profiles only (finished adventure or Level&gt;=15); locked draws nothing.</summary>
+    /// (both 111x26), FONT_BRIANNETOD12 label color (42,42,90), textOffsetY=1. Unlocked
+    /// profiles only (finished adventure or Level&gt;=15); locked draws nothing. r123: moved
+    /// to the left of Let's Rock (layout 22,553) and labelled 查看图鉴 / VIEW ALMANAC per the
+    /// user's reference screenshot; the original right slot is now the reselect button.</summary>
     private void DrawChooserAlmanacButton(CanvasItem canvas, float offsetY)
     {
         if (!_chooserAlmanacUnlocked)
             return;
         var rect = ChooserRectToScene(SeedChooserLayout.AlmanacButton, offsetY);
-        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen;
+        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen &&
+                      !_chooserReselectActive;
         var pointerInside = rect.HasPoint(_chooserPointer);
         var hover = enabled && pointerInside;
         var down = enabled && pointerInside && _chooserPressedButton == ChooserButton.Almanac;
+        var label = _loc.Text("VIEW_ALMANAC_BUTTON", _loc.IsChinese ? "查看图鉴" : "View Almanac") ?? string.Empty;
+        if (!_loc.IsChinese)
+            label = label.ToUpperInvariant();
+        // Unlocked Almanac always keeps the original bright Button2 look (also while sliding in);
+        // only its hover/down feedback requires an interactive, non-busy chooser.
+        DrawChooserSmallButton(canvas, rect, label.Trim(), true, hover, down);
+    }
+
+    /// <summary>r123 new right button “重选上次卡牌”: same IMAGE_SEEDCHOOSER_BUTTON2 / _GLOW
+    /// (111x26), FONT_BRIANNETOD12 / cn12, label color (42,42,90), textOffsetY=1 as Almanac,
+    /// mirrored around Start at (331,553). Without history / with nothing legal left to add /
+    /// while the convoy is in flight it draws the same art dimmed gray with a gray label and
+    /// never glows; its rect still consumes the click.</summary>
+    private void DrawChooserReselectButton(CanvasItem canvas, float offsetY)
+    {
+        var rect = ChooserRectToScene(SeedChooserLayout.ReselectLastButton, offsetY);
+        // Bright Button2 art while the saved history still has a legal card to add (also during
+        // the slide-in, like the original buttons); gray no-history / fully-used / busy state.
+        var lookEnabled = !_chooserReselectActive && ChooserReselectPlan().Count > 0;
+        var enabled = ChooserReselectEnabled;
+        var pointerInside = rect.HasPoint(_chooserPointer);
+        var hover = enabled && pointerInside;
+        var down = hover && _chooserPressedButton == ChooserButton.Reselect;
+        var label = _loc.Text("RESELECT_LAST_BUTTON", _loc.IsChinese ? "重选上次卡牌" : "RESELECT") ?? string.Empty;
+        DrawChooserSmallButton(canvas, rect, label.Trim(), lookEnabled, hover, down);
+    }
+
+    /// <summary>Shared Button2 painter for Almanac / r123 Reselect (same geometry, font,
+    /// baseline and label colour as the accepted Almanac button). Disabled = gray modulate;
+    /// the original Button2 has no dedicated disabled texture, so the gray state is explicit.</summary>
+    private void DrawChooserSmallButton(CanvasItem canvas, Rect2 rect, string label, bool enabled, bool hover, bool down)
+    {
         var normal = _assets.Texture("SeedChooser_Button2.png");
         var glow = _assets.Texture("SeedChooser_Button2_Glow.png");
         var image = hover && glow != null ? glow : normal ?? glow;
+        var shade = enabled ? Colors.White : new Color(0.62f, 0.62f, 0.62f, 1f);
         if (image != null)
-            canvas.DrawTextureRect(image, rect, false, Colors.White);
+            canvas.DrawTextureRect(image, rect, false, shade);
         else
-            canvas.DrawRect(rect, new Color(0.62f, 0.48f, 0.28f));
-        var label = _loc.Text("ALMANAC_BUTTON", _loc.IsChinese ? "图鉴" : "ALMANAC") ?? string.Empty;
-        label = label.Trim();
+            canvas.DrawRect(rect, enabled ? new Color(0.62f, 0.48f, 0.28f) : new Color(0.38f, 0.38f, 0.38f));
         var font = _loc.IsChinese
             ? _assets.Font("cn12") ?? _loc.SmallFont ?? _assets.Font("DwarvenTodcraft15")
             : _assets.Font("BrianneTod12") ?? _assets.Font("DwarvenTodcraft15");
@@ -988,8 +1250,11 @@ public partial class LevelScene
             // GameButton::Draw: aFontY = mTextOffsetY + (mHeight - ascent/6 + ascent - 1)/2.
             var ascent = font.Base > 0 ? font.Base : font.LineHeight;
             var baseline = rect.Position.Y + 1f + (rect.Size.Y - ascent / 6f + ascent - 1f) / 2f + (down ? 1f : 0f);
+            var color = enabled
+                ? new Color(42f / 255f, 42f / 255f, 90f / 255f)
+                : new Color(64f / 255f, 64f / 255f, 64f / 255f);
             DrawFontBaselineCentered(canvas, font, label, rect.Position.X + rect.Size.X * 0.5f + (down ? 1f : 0f),
-                baseline, 1f, new Color(42f / 255f, 42f / 255f, 90f / 255f));
+                baseline, 1f, color);
         }
     }
 
@@ -1043,7 +1308,7 @@ public partial class LevelScene
     private void DrawChooserTooltip(CanvasItem canvas, float offsetY)
     {
         _chooserLastTooltipRect = new Rect2();
-        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused)
+        if (_chooserUiPhase != ChooserUiPhase.Interactive || _paused || _chooserReselectActive)
             return;
         var pointer = _chooserPointer;
         // r107: the 16:9 visible span includes the left bank band (content x -O..0).

@@ -267,9 +267,17 @@ public partial class R108ChooserPanelHarness : Node
             MathF.Abs(_offset.X + menu.End.X - (_visible.X - 2f)) < 0.05f,
             $"chooserMenu={menu} menuScreenX={chooserScreenLeft:F2}..{_offset.X + menu.End.X:F2} battleMenuScreenX={battleScreenLeft:F2}..{_offset.X + _half + battleMenu.End.X:F2} visible={_visible}");
         var almanac = (Rect2)Call(level, "ChooserAlmanacRect")!;
-        Check($"{stage}: unlocked Almanac button moves with the panel (560-O,572,111x26)",
-            Flag(level, "_chooserAlmanacUnlocked") && NearRect(almanac, new Rect2(560f - _half, 572f, 111f, 26f)),
+        // r123 bottom bar: Almanac moved to the left of Let's Rock (22,553,111x26); the new
+        // reselect button mirrors it at (331,553,111x26). StoreButton's rect is unchanged.
+        Check($"{stage}: unlocked Almanac button moved left with the panel (22-O,553,111x26)",
+            Flag(level, "_chooserAlmanacUnlocked") && NearRect(almanac, new Rect2(22f - _half, 553f, 111f, 26f)),
             $"unlocked={Flag(level, "_chooserAlmanacUnlocked")} almanac={almanac}");
+        var reselect = (Rect2)Call(level, "ChooserReselectRect")!;
+        Check($"{stage}: r123 Reselect button mirrors Almanac around Start (331-O,553,111x26)",
+            NearRect(reselect, new Rect2(331f - _half, 553f, 111f, 26f)) &&
+            MathF.Abs((almanac.GetCenter().X + reselect.GetCenter().X) * 0.5f - (232f - _half)) < 0.02f &&
+            MathF.Abs(SeedChooserLayout.StartButton.X - SeedChooserLayout.AlmanacButton.Right - 21) < 0.01f,
+            $"reselect={reselect} almanac={almanac}");
         var hasImitater = Flag(level, "_chooserHasImitater");
         var imitater = (Rect2)Call(level, "ChooserImitaterRect")!;
         Check($"{stage}: Imitater button follows the panel anchor",

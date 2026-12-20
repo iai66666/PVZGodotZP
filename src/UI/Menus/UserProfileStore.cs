@@ -132,6 +132,16 @@ public sealed class UserProfile
     /// </summary>
     public MidlevelResume? MidlevelResume { get; set; }
 
+    /// <summary>
+    /// r123 “重选上次卡牌”: the exact ordered seed ids of the last bank confirmed with
+    /// Let's Rock. Null/empty = no history (a new or legacy profile). Like MidlevelResume it
+    /// is owned by its dedicated store API (UserProfileStore.SaveLastSeedChoice /
+    /// LoadLastSeedChoice); Save(profile) preserves the on-disk value and copies it back so a
+    /// stale profile snapshot can never roll back or erase the memory. Deleting the profile
+    /// removes it with the record.
+    /// </summary>
+    public List<string>? LastSeedChoice { get; set; }
+
     internal UserProfile Clone() => new()
     {
         Name = Name,
@@ -150,6 +160,7 @@ public sealed class UserProfile
         Id = Id,
         UseSeq = UseSeq,
         MidlevelResume = MidlevelResume?.Clone(),
+        LastSeedChoice = LastSeedChoice == null ? null : new List<string>(LastSeedChoice),
     };
 }
 
@@ -418,14 +429,17 @@ public static class UserProfileStore
         var incoming = profile.Clone();
         var index = FindRecordIndex(database, profile);
         MidlevelResume? preservedResume;
+        List<string>? preservedLastSeedChoice;
         if (index >= 0)
         {
             var existing = database.Profiles[index];
             var oldName = existing.Name;
             preservedResume = existing.MidlevelResume;
+            preservedLastSeedChoice = existing.LastSeedChoice == null ? null : new List<string>(existing.LastSeedChoice);
             incoming.Id = existing.Id;
             incoming.UseSeq = existing.UseSeq;
             incoming.MidlevelResume = preservedResume;
+            incoming.LastSeedChoice = preservedLastSeedChoice;
             // Save() is not the rename API: never let a duplicate name replace another profile.
             if (database.Profiles.Any(other => !ReferenceEquals(other, existing) &&
                     other.Name.Equals(incoming.Name, StringComparison.OrdinalIgnoreCase)))
@@ -440,9 +454,11 @@ public static class UserProfileStore
         else
         {
             preservedResume = null;
+            preservedLastSeedChoice = null;
             incoming.Id = database.NextProfileId++;
             incoming.UseSeq = database.NextUseSeq++;
             incoming.MidlevelResume = null;
+            incoming.LastSeedChoice = null;
             database.Profiles.Add(incoming);
             if (database.Profiles.Count == 1 ||
                 !database.Profiles.Any(candidate => candidate.Name.Equals(database.Current, StringComparison.OrdinalIgnoreCase)))
@@ -470,6 +486,7 @@ public static class UserProfileStore
         profile.Id = record.Id;
         profile.UseSeq = record.UseSeq;
         profile.MidlevelResume = record.MidlevelResume?.Clone();
+        profile.LastSeedChoice = record.LastSeedChoice == null ? null : new List<string>(record.LastSeedChoice);
         GD.Print($"PROFILE saved name={profile.Name} language={profile.Language} level={profile.Level} " +
                  $"unlocks={profile.Unlocks.Count} path={path} profiles={database.Profiles.Count}");
     }
@@ -739,6 +756,54 @@ public static class UserProfileStore
         record.MidlevelResume = null;
         WriteDatabase(path, database);
         GD.Print($"PROFILE resume cleared name={record.Name} path={path}");
+    }
+
+    // ------------------------------------------------------------------ r123 last seed choice API
+
+    /// <summary>
+    /// r123 “重选上次卡牌”: the saved confirmed bank order for this profile (new list;
+    /// empty when nothing was saved yet). Reads the normalized roster from disk, so a fresh
+    /// LevelScene/profile reopen sees the last Let's Rock of any earlier scene.
+    /// </summary>
+    public static List<string> LoadLastSeedChoice(UserProfile profile)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        if (dirty && database.Profiles.Count > 0)
+            WriteDatabase(path, database);
+        var record = FindRecord(database, profile);
+        return record?.LastSeedChoice is { Count: > 0 } picks
+            ? new List<string>(picks)
+            : new List<string>();
+    }
+
+    /// <summary>
+    /// Persists the exact ordered cards confirmed by Let's Rock as this profile's last seed
+    /// choice and returns the normalized copy now on disk. Empty selections are rejected:
+    /// Let's Rock cannot be confirmed with an empty bank, and a no-op confirm must never
+    /// erase a valid history. Unknown/duplicate ids are trimmed + de-duped in Core.
+    /// </summary>
+    public static List<string> SaveLastSeedChoice(UserProfile profile, IReadOnlyList<string> picks)
+    {
+        if (profile == null)
+            throw new ArgumentNullException(nameof(profile));
+        if (picks == null)
+            throw new ArgumentNullException(nameof(picks));
+        var cleaned = SeedChooserMemory.Normalize(picks);
+        if (cleaned.Count == 0)
+            throw new ArgumentException("last seed choice must not be empty", nameof(picks));
+        var path = ProjectSettings.GlobalizePath(ProfilePath);
+        var database = ReadNormalizedDatabase(path, out var dirty);
+        var record = FindRecord(database, profile);
+        if (record == null)
+            throw new InvalidOperationException($"PROFILE last seed choice save: profile '{profile.Name}' is not in the roster");
+        record.LastSeedChoice = cleaned;
+        WriteDatabase(path, database);
+        profile.LastSeedChoice = new List<string>(cleaned);
+        GD.Print($"PROFILE lastSeedChoice saved name={record.Name} picks=[{string.Join(",", cleaned)}] path={path}");
+        return new List<string>(cleaned);
     }
 
     // ------------------------------------------------------------------ names
@@ -1079,6 +1144,22 @@ public static class UserProfileStore
             if (!string.Equals(trimmed, profile.MidlevelResume.LevelId, StringComparison.Ordinal))
             {
                 profile.MidlevelResume.LevelId = trimmed;
+                changed = true;
+            }
+        }
+        // r123 “重选上次卡牌”: optional list; empty/whitespace-only is the same as no history.
+        if (profile.LastSeedChoice != null)
+        {
+            var normalizedLast = SeedChooserMemory.Normalize(profile.LastSeedChoice);
+            if (normalizedLast.Count == 0)
+            {
+                profile.LastSeedChoice = null;
+                changed = true;
+            }
+            else if (profile.LastSeedChoice.Count != normalizedLast.Count ||
+                     !profile.LastSeedChoice.SequenceEqual(normalizedLast, StringComparer.Ordinal))
+            {
+                profile.LastSeedChoice = normalizedLast;
                 changed = true;
             }
         }

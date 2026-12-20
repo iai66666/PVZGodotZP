@@ -14,7 +14,10 @@ public class SeedChooserLayoutTests
         Assert.Equal(516, SeedChooserLayout.SlideOffsetY);
         Assert.Equal(new ChooserRect(154, 545, 156, 42), SeedChooserLayout.StartButton);
         Assert.Equal(new ChooserRect(681, -10, 117, 46), SeedChooserLayout.MenuButton);
-        Assert.Equal(new ChooserRect(560, 572, 111, 26), SeedChooserLayout.AlmanacButton);
+        // r123 bottom bar from the user's 706x104 reference: Almanac moved to the left of
+        // Let's Rock, the new reselect button mirrors it; StoreButton stays at its retail rect.
+        Assert.Equal(new ChooserRect(22, 553, 111, 26), SeedChooserLayout.AlmanacButton);
+        Assert.Equal(new ChooserRect(331, 553, 111, 26), SeedChooserLayout.ReselectLastButton);
         Assert.Equal(new ChooserRect(680, 572, 111, 26), SeedChooserLayout.StoreButton);
         Assert.Equal(new ChooserRect(464, 515, 50, 70), SeedChooserLayout.ImitaterButton);
         Assert.Equal(new ChooserRect(459, 503, 66, 93), SeedChooserLayout.ImitaterAddOnRect);
@@ -312,5 +315,66 @@ public class SeedChooserLayoutTests
         // Tracks without a hold/pan still report their only keyframe.
         var flat = new LevelSceneMath.CameraTrack(new[] { (0, 0f) }, "easeInOut");
         Assert.Equal((0, 0f, 0), (flat.ChooserPreviewTick, flat.ChooserPreviewX, flat.ChooserPanTicks));
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(133f)]
+    [InlineData(133.33333f)]
+    public void R123_Bottom_Bar_Is_Symmetric_Around_Lets_Rock_And_Never_Overlaps(float half)
+    {
+        var start = SeedChooserLayout.StartButton;
+        var almanac = SeedChooserLayout.AlmanacButton;
+        var reselect = SeedChooserLayout.ReselectLastButton;
+        var store = SeedChooserLayout.StoreButton;
+        // Start keeps its exact retail rect: center (232, 566).
+        Assert.Equal(new ChooserRect(154, 545, 156, 42), start);
+        Assert.Equal((111, 26), (almanac.Width, almanac.Height));
+        Assert.Equal((111, 26), (reselect.Width, reselect.Height));
+        // Side buttons sit on Start's row, mirrored around its centre, equal 21 px gaps.
+        Assert.True(MathF.Abs(almanac.Center.Y - start.Center.Y) < 0.001f);
+        Assert.True(MathF.Abs(reselect.Center.Y - start.Center.Y) < 0.001f);
+        Assert.True(MathF.Abs((almanac.Center.X + reselect.Center.X) * 0.5f - start.Center.X) < 0.001f);
+        Assert.Equal(21, start.X - almanac.Right);
+        Assert.Equal(21, reselect.X - start.Right);
+        // The StoreButton stays at its untouched retail rect; it is not shifted with the bar.
+        Assert.Equal(new ChooserRect(680, 572, 111, 26), store);
+        // Reselect uses the original 25-tick flight and a 10-tick (100 ms) stagger.
+        Assert.Equal(25, SeedChooserLayout.FlightTicks);
+        Assert.Equal(10, SeedChooserLayout.ReselectStaggerTicks);
+        // 4:3 (half=0) and 16:9 (half=133.33 in the 1066.67x600 logical span): the whole
+        // bottom bar is inside the visible span and its buttons never intersect each other,
+        // the Imitater or its add-on. They also clear the 6-row grid's last row (bottom 543).
+        (string Name, float X, float Y, float W, float H) Shift(string name, ChooserRect r) =>
+            (name, r.X - half, r.Y, r.Width, r.Height);
+        var rects = new[]
+        {
+            Shift("start", start), Shift("almanac", almanac), Shift("reselect", reselect),
+            Shift("store", store), Shift("imitater", SeedChooserLayout.ImitaterButton),
+        };
+        for (var i = 0; i < rects.Length; i++)
+        {
+            var r = rects[i];
+            Assert.True(r.X >= -half - 0.01f && r.X + r.W <= 800f + half + 0.01f &&
+                        r.Y >= 0f && r.Y + r.H <= 600f + 0.01f, $"{r.Name} outside visible span half={half}");
+            for (var j = i + 1; j < rects.Length; j++)
+            {
+                var o = rects[j];
+                var intersects = r.X < o.X + o.W && o.X < r.X + r.W && r.Y < o.Y + o.H && o.Y < r.Y + r.H;
+                Assert.False(intersects, $"{r.Name} overlaps {o.Name} at half={half}");
+            }
+        }
+        Assert.True(543f < almanac.Y && 543f < reselect.Y, "bottom bar must clear the 6-row grid bottom");
+        // Mouse hit boxes are the drawn rects: half-open Contains (centre inside, top/left
+        // edge inside, right/bottom edge and 1px outside excluded).
+        foreach (var r in new[] { start, almanac, reselect, store })
+        {
+            Assert.True(r.Contains(r.Center.X, r.Center.Y));
+            Assert.True(r.Contains(r.X, r.Y));
+            Assert.False(r.Contains(r.X - 0.01f, r.Center.Y));
+            Assert.False(r.Contains(r.Right, r.Center.Y));
+            Assert.False(r.Contains(r.Center.X, r.Bottom));
+            Assert.True(r.Contains(r.Right - 0.01f, r.Bottom - 0.01f));
+        }
     }
 }
