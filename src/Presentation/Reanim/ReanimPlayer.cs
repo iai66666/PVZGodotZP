@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using PVZGodotZP.Actors;
+using PVZGodotZP.Presentation.Actors;
 
 namespace PVZGodotZP.Presentation.Reanim;
 
@@ -244,7 +246,10 @@ public partial class ReanimPlayer : Node2D
         {
             if (!GodotObject.IsInstanceValid(layer))
                 continue;
-            var clipped = _clipBottomLocal.HasValue && !LayerIgnoresClip(layer);
+            // r123: source RenderParticle always uses g->mClipRect; only a reanim track quad
+            // consults mIgnoreClipRect. A particle layer is therefore clipped even when its
+            // host track is clip-exempt (ducky tube during a normal in-pool walk).
+            var clipped = _clipBottomLocal.HasValue && (layer.ParticleAttachmentIndex >= 0 || !LayerIgnoresClip(layer));
             if (clipped)
                 layer.Material = layer.AdditivePass ? _clipAddMaterial : _clipMixMaterial;
             else if (layer.AdditivePass)
@@ -294,6 +299,25 @@ public partial class ReanimPlayer : Node2D
     /// Zombie::SetupReanimForLostArm (Zombie_outerarm_upper -&gt; IMAGE_..._UPPER2).
     /// </summary>
     public Dictionary<string, string> TrackImageOverrides { get; } = new(StringComparer.OrdinalIgnoreCase);
+    // r123 Reanimation::AttachParticleToTrack (PvZ-Portable Reanimator.cpp:1015-1023;
+    // Attachment.cpp:709-725/403-422; DrawRenderGroup 931-955). Each attached 100 Hz particle
+    // system is owned by the ReanimPlayer it was attached to, drawn inline right after its
+    // host track normal+additive passes, and only while the host track render group is
+    // drawn (i.e. not in HiddenTracks). A blank cel on the host track does NOT hide it:
+    // AttachParticle effects have mDontDrawIfParentHidden=false. See ReanimTrackParticleAttachment.
+    private readonly List<ReanimTrackParticleAttachment> _trackParticles = new();
+    private readonly List<ParticleRenderItem> _trackParticleItems = new();
+    private readonly Dictionary<string, Texture2D?> _trackParticleTextures = new(StringComparer.OrdinalIgnoreCase);
+    private ReanimAssetLibrary? _trackParticleLibrary;
+    /// <summary>Particle systems attached to this reanim (source AttachParticleToTrack).</summary>
+    public IReadOnlyList<ReanimTrackParticleAttachment> TrackParticles => _trackParticles;
+    public int TrackParticleCount => _trackParticles.Count;
+    /// <summary>Normal passes are always drawn; the additive pass follows HasExtraAdditiveColor.</summary>
+    public bool HasTrackParticleAdditivePass => HasExtraAdditiveColor && _trackParticles.Count > 0;
+    /// <summary>Diagnostic / pixel-oracle switch: suppress only the inline track-particle quads.</summary>
+    public bool ShowTrackParticles { get; set; } = true;
+    /// <summary>Actor library used to resolve particles.json image files (HD mirror aware).</summary>
+    public ReanimAssetLibrary? ParticleTextureLibrary { get => _trackParticleLibrary; set => _trackParticleLibrary = value; }
 
     /// <summary>Engine flag for skipping the blend into a disappearing cel.</summary>
     public bool TruncateDisappearingFrames { get; set; }
@@ -977,6 +1001,33 @@ public partial class ReanimPlayer : Node2D
                     if (attachment.HostTrackIndex == trackIndex)
                         AppendInlineAttachmentLayers(attachment);
                 }
+                // r123 Reanimation::DrawRenderGroup: after DrawTrack (normal + additive) and
+                // its attachment flush, AttachmentDraw paints the attached particles. Two
+                // ordered leaf layers keep that position and let the particle get its own
+                // clip material independently from the host track clip exemption.
+                for (var p = 0; p < _trackParticles.Count; p++)
+                {
+                    if (_trackParticles[p].TrackIndex != trackIndex)
+                        continue;
+                    for (var pass = 0; pass < 2; pass++)
+                    {
+                        var additive = pass == 1;
+                        var layer = new ReanimTrackLayer
+                        {
+                            Name = "TrackParticle_" + trackIndex.ToString("00") + "_" + p.ToString("00") + (additive ? "_Add" : "_Norm"),
+                            OwnerPlayer = this,
+                            TrackIndex = trackIndex,
+                            ParticleAttachmentIndex = p,
+                            AdditivePass = additive,
+                            Visible = false,
+                        };
+                        if (additive)
+                            layer.Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+                        AddChild(layer);
+                        layer.SetProcess(false);
+                        _trackLayers.Add(layer);
+                    }
+                }
             }
         }
         RefreshClipMaterials();
@@ -1067,6 +1118,169 @@ public partial class ReanimPlayer : Node2D
             if (GodotObject.IsInstanceValid(layer))
                 layer.QueueRedraw();
         }
+    }
+
+    // ------------------------------------------------------------------------------
+    // r123 AttachParticleToTrack: a particle system bound to the current transform of one
+    // reanimation track. Source PvZ-Portable: Reanimation::AttachParticleToTrack 1015-1023,
+    // GetAttachmentOverlayMatrix 1025-1038, AttachmentUpdateAndSetMatrix 709-725,
+    // Attachment::SetMatrix 403-422 (EFFECT_PARTICLE -> SystemMove), Reanimation::DrawRenderGroup
+    // 931-955 (AttachmentDraw right after the host track, even when the track itself did
+    // not draw because its cel is blank).
+    // ------------------------------------------------------------------------------
+
+    /// <summary>Attach a live ParticleEffectState to a track. Its centre is set to the current
+    /// track point (track transform * OverlayTransform * offset).</summary>
+    public bool AttachParticleToTrack(string trackName, Vector2 trackOffset, ParticleEffectState state)
+    {
+        if (state is null || _definition?.FindTrack(trackName) is not { } track)
+            return false;
+        var trackIndex = IndexOfTrack(track);
+        if (trackIndex < 0)
+            return false;
+        var attachment = new ReanimTrackParticleAttachment
+        {
+            TrackName = track.Name,
+            TrackIndex = trackIndex,
+            Offset = trackOffset,
+            State = state,
+        };
+        _trackParticles.Add(attachment);
+        SyncTrackParticlePosition(attachment);
+        if (_trackLayers.Count > 0)
+            RebuildTrackLayers();
+        SyncAdditivePass();
+        QueueRedraw();
+        return true;
+    }
+
+    public void ClearTrackParticles()
+    {
+        if (_trackParticles.Count == 0)
+            return;
+        _trackParticles.Clear();
+        if (_trackLayers.Count > 0)
+            RebuildTrackLayers();
+        SyncAdditivePass();
+        QueueRedraw();
+    }
+
+    private void SyncTrackParticlePosition(ReanimTrackParticleAttachment attachment)
+    {
+        var anchor = GetTrackPointLocal(attachment.TrackName, attachment.Offset);
+        attachment.State.Translate(anchor.X - attachment.State.CenterX, anchor.Y - attachment.State.CenterY);
+    }
+
+    /// <summary>Source reanimation Update: step the attached particle systems once at 100 Hz,
+    /// then move every emitter to its track anchor (Attachment::SetMatrix -> SystemMove). The
+    /// PvzpParticleEmitter::SystemMove delta also moves the live particle, so the seaweed
+    /// keeps its small random orbit offset while staying glued to the host part.</summary>
+    public void StepTrackParticles()
+    {
+        for (var i = 0; i < _trackParticles.Count; i++)
+        {
+            var attachment = _trackParticles[i];
+            attachment.State.Step();
+            SyncTrackParticlePosition(attachment);
+        }
+    }
+
+    /// <summary>AttachmentUpdateAndSetMatrix position-only sync for visual frames (no 100 Hz Step).</summary>
+    public void SyncTrackParticlePositions()
+    {
+        for (var i = 0; i < _trackParticles.Count; i++)
+            SyncTrackParticlePosition(_trackParticles[i]);
+    }
+
+    private Texture2D? ResolveTrackParticleTexture(string relative)
+    {
+        if (_trackParticleTextures.TryGetValue(relative, out var cached))
+            return cached;
+        var texture = LimbParticleTextures.Load(relative, _trackParticleLibrary);
+        if (texture is null)
+            GD.PushWarning($"REANIM track particle texture missing: {relative}");
+        _trackParticleTextures[relative] = texture;
+        return texture;
+    }
+
+    /// <summary>Single-pass host draw: particles attached at this track index, after its quad.</summary>
+    private int DrawTrackParticlesOn(CanvasItem canvas, int trackIndex)
+    {
+        if (!ShowTrackParticles || _definition is null || _trackParticles.Count == 0)
+            return 0;
+        if (HiddenTracks.Contains(_definition.Tracks[trackIndex].Name))
+            return 0;
+        var drawn = 0;
+        for (var i = 0; i < _trackParticles.Count; i++)
+            if (_trackParticles[i].TrackIndex == trackIndex)
+                drawn += DrawTrackParticleItems(canvas, _trackParticles[i], additive: false);
+        return drawn;
+    }
+
+    /// <summary>Ordered particle leaf layer: normal or additive pass of one attached system.</summary>
+    internal int RenderTrackParticleLayer(ReanimTrackLayer layer, int trackIndex, int attachmentIndex, bool additive)
+    {
+        if (!ShowTrackParticles || _definition is null || attachmentIndex < 0 || attachmentIndex >= _trackParticles.Count)
+            return 0;
+        if (HiddenTracks.Contains(_definition.Tracks[trackIndex].Name))
+            return 0;
+        if (additive && !HasExtraAdditiveColor)
+            return 0;
+        return DrawTrackParticleItems(layer, _trackParticles[attachmentIndex], additive);
+    }
+
+    /// <summary>Draw one ParticleEffectState in this player's local space (same maths as
+    /// ParticleEffectNode / ParticleStateLayer). Normal colour is the particle colour * the
+    /// reanim mColorOverride (Tint) * Opacity; the additive pass uses the same colour
+    /// (source Attachment::PropogateColor copies mColorOverride and the additive-enable bit
+    /// to attached particle systems; RenderParticle passes that same colour to DRAWMODE_ADDITIVE).</summary>
+    private int DrawTrackParticleItems(CanvasItem canvas, ReanimTrackParticleAttachment attachment, bool additive)
+    {
+        _trackParticleItems.Clear();
+        attachment.State.FillRenderItems(_trackParticleItems);
+        if (_trackParticleItems.Count == 0)
+            return 0;
+        var catalog = ParticleCatalog.Default;
+        var tint = Tint;
+        var globalAlpha = Mathf.Clamp(tint.A, 0f, 1f) * Mathf.Clamp(Opacity, 0f, 1f);
+        var drawn = 0;
+        foreach (var item in _trackParticleItems)
+        {
+            if (!catalog.Images.TryGetValue(item.ImageSymbol, out var image))
+                continue;
+            var texture = ResolveTrackParticleTexture(image.File);
+            if (texture is null)
+                continue;
+            var columns = Math.Max(1, image.Columns);
+            var rows = Math.Max(1, image.Rows);
+            var celW = texture.GetWidth() / (float)columns;
+            var celH = texture.GetHeight() / (float)rows;
+            var frame = Math.Clamp(item.Frame + item.ImageCol, 0, columns - 1);
+            var row = Math.Clamp(item.ImageRow, 0, rows - 1);
+            var alpha = Mathf.Clamp(item.Alpha, 0f, 1f) * globalAlpha;
+            if (alpha <= 0.001f)
+                continue;
+            var color = new Color(Mathf.Clamp(item.Red * tint.R, 0f, 1f), Mathf.Clamp(item.Green * tint.G, 0f, 1f),
+                Mathf.Clamp(item.Blue * tint.B, 0f, 1f), alpha);
+            var clipL = Mathf.Clamp(item.ClipLeft, 0f, 1f);
+            var clipT = Mathf.Clamp(item.ClipTop, 0f, 1f);
+            var trimL = Mathf.RoundToInt(celW * clipL);
+            var trimT = Mathf.RoundToInt(celH * clipT);
+            var drawW = celW - Mathf.RoundToInt(celW * Mathf.Clamp(clipL + Mathf.Clamp(item.ClipRight, 0f, 1f), 0f, 1f));
+            var drawH = celH - Mathf.RoundToInt(celH * Mathf.Clamp(clipT + Mathf.Clamp(item.ClipBottom, 0f, 1f), 0f, 1f));
+            if (drawW <= 0f || drawH <= 0f)
+                continue;
+            // PvzpScaleRotateTransformMatrix rotates by +spin in y-down coordinates; Godot's
+            // Node2D/CanvasItem rotation is the opposite sign (same as ParticleEffectNode).
+            canvas.DrawSetTransform(new Vector2(item.X + trimL, item.Y + trimT), -item.SpinRadians,
+                new Vector2(Mathf.Max(0.0001f, item.ScaleX), Mathf.Max(0.0001f, item.ScaleY)));
+            canvas.DrawTextureRectRegion(texture,
+                new Rect2(-drawW * 0.5f, -drawH * 0.5f, drawW, drawH),
+                new Rect2(frame * celW + trimL, row * celH + trimT, drawW, drawH), color);
+            drawn++;
+        }
+        canvas.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        return drawn;
     }
 
     /// <summary>True while any track has an active StartBlend interpolation.</summary>
@@ -1275,6 +1489,8 @@ public partial class ReanimPlayer : Node2D
                 if (DrawTrackOn(this, trackIndex, additive: false))
                     drawn++;
                 drawn += DrawInlineAttachmentsOn(this, trackIndex);
+                // r123 single-pass (no additive pass, no clip exemption): particles inline.
+                drawn += DrawTrackParticlesOn(this, trackIndex);
             }
         }
         DrawSetTransformMatrix(Transform2D.Identity);
@@ -1440,6 +1656,8 @@ internal partial class ReanimTrackLayer : Node2D
     public ReanimPlayer? AttachmentPlayer;
     public int TrackIndex;
     public bool AdditivePass;
+    /// <summary>r123: index into ReanimPlayer.TrackParticles when this leaf draws an attached particle system (not a reanim track).</summary>
+    public int ParticleAttachmentIndex = -1;
 
     public override void _Process(double delta)
     {
@@ -1451,6 +1669,8 @@ internal partial class ReanimTrackLayer : Node2D
     {
         if (AttachmentPlayer != null)
             AttachmentPlayer.RenderAttachmentTrackLayer(this, TrackIndex, AdditivePass);
+        else if (ParticleAttachmentIndex >= 0)
+            OwnerPlayer?.RenderTrackParticleLayer(this, TrackIndex, ParticleAttachmentIndex, AdditivePass);
         else
             OwnerPlayer?.RenderTrackLayer(this, TrackIndex, AdditivePass);
     }

@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png).",
+ "source": "EN 1.0.0.1051 main.pak compiled/particles/{Powie,WallnutEatLarge,WallnutEatSmall}.xml.compiled, decoded by assetforge to work/pvz_research/rebuild/r24-assets-evidence/extracted_en/particles/*.json (unresolvedImages=[]); track/field schema = PvZ-Portable PvzpLib FloatParameterTrack/ParticleField. Texture grids: images.r24-extraction-manifest. PotatoMine(id30)/PotatoMineRise(id49) decoded from EN main.pak (particles_decoded, source-13-14 evidence); textures ExplosionSpudow/PotatoMine_particles/PotatoMineFlash copied from r6_en/en/particles, dirtsmall.png existing, reanim mashed existing. r60: FumeCloud/PuffShroomMuzzle/PuffShroomTrail added from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); puff1 32x27, puff2 21x21. r65: ZombieRise(id23) and WhackAZombieRise(id53) merged verbatim from local EN 1.0.0.1051 main.pak decoded JSON assets_local/generated/startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_ZOMBIEARM particles/ZombieArm.png 1x1 and IMAGE_DIRTBIG images/dirtbig.png 4x2 (320x160 / 80x80 cels). r116: PoolSplash/PoolSparkly/PlantingPool/ZamboniSmoke/ZamboniTire/ZombieHeadPool merged verbatim from EN 1.0.0.1051 main.pak compiled/particles/*.xml.compiled, decoded by tools/assetforge particle to startup_slice/particles/json (sourceEntrySha256 preserved); added IMAGE_WATERPARTICLE images/waterparticle.png 6x1, IMAGE_POOLSPARKLY particles/PoolSparkly.png 1x1, IMAGE_ZAMBONISMOKE particles/ZamboniSmoke.png 3x1, IMAGE_ZOMBIEHEAD particles/ZombieHead.png 1x1. r116 3-2: Dust_Squash merged verbatim from EN 1.0.0.1051 compiled/particles/Dust_Squash.xml.compiled (decoded by assetforge, sourceEntrySha256 preserved); added IMAGE_DUST_PUFFS particles/Dust_puffs.png 3x1. r116 3-6: ZamboniExplosion/ZamboniExplosion2 merged verbatim from EN 1.0.0.1051 compiled/particles/*.xml.compiled (assetforge decode); added IMAGE_ZOMBOSS_PARTICLES particles/Zomboss_particles.png 5x1 and reanim image symbols for the 4 zamboni damage stages, wheel and brush. r116 3-9: TallNutBlock (PARTICLE_TALL_NUT_BLOCK) merged verbatim from EN 1.0.0.1051 compiled/particles/TallNutBlock.xml.compiled decoded by assetforge to work/pvz_research/rebuild/r6_en/particles/TallNutBlock.json; 1 IMAGE_STAR40 emitter; added IMAGE_STAR40 images/Star40.png 1x1 (existing startup_slice image, sha256 matches EN r6_en/en/particles/Star40.png). r123: zombie_seaweed (PARTICLE_ZOMBIE_SEAWEED id95) merged verbatim from EN r6_en/particles/Zombie_seaweed.json (compiled/particles/Zombie_seaweed.xml.compiled, sourceEntrySha256 preserved); texture IMAGE_ZOMBIE_SEAWEED particles/Zombie_seaweed.png 4x1 (232x58, overlay, original EN bytes sha256 daa2db2785ba2732917bf812f5987aa6ab475a9d3543fb1eab30de4c65352fd8); PARTICLE_PARTICLE_LOOPS (flag bit4) + PvzpParticleSystem::OverrideScale support added in ParticleEffectState for it (name only used by pool-rise data reanim.poolRiseAppearance).",
  "images": {
   "IMAGE_EXPLOSIONCLOUD": {
    "file": "particles/ExplosionCloud.png",
@@ -170,6 +170,11 @@
   "IMAGE_STAR40": {
    "file": "images/Star40.png",
    "columns": 1,
+   "rows": 1
+  },
+  "IMAGE_ZOMBIE_SEAWEED": {
+   "file": "particles/Zombie_seaweed.png",
+   "columns": 4,
    "rows": 1
   }
  },
@@ -20092,6 +20097,223 @@
       "default": 0.0
      },
      "imageFile": "particles/Star40.png"
+    }
+   ]
+  },
+  "zombie_seaweed": {
+   "name": "zombie_seaweed",
+   "sourceName": "Zombie_seaweed",
+   "effectId": 95,
+   "sourceEntry": "compiled/particles/Zombie_seaweed.xml.compiled",
+   "sourceEntrySha256": "bce2114e3722726c0c62404ca5352665092ddb3ba2f77f88ea5051aea436b0a8",
+   "emitterCount": 1,
+   "emitters": [
+    {
+     "index": 0,
+     "imageCol": 0,
+     "imageRow": 0,
+     "imageFrames": 4,
+     "animated": 0,
+     "particleFlags": 25,
+     "emitterType": "EMITTER_CIRCLE",
+     "emitterTypeId": 0,
+     "image": "IMAGE_ZOMBIE_SEAWEED",
+     "name": "SeaweedHead",
+     "systemDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "onDuration": "",
+     "crossFadeDuration": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "spawnRate": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "spawnMinActive": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "spawnMaxActive": {
+      "nodes": [],
+      "default": -1.0
+     },
+     "spawnMaxLaunched": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 1.0,
+        "hi": 1.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterRadius": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.0,
+        "hi": 5.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "emitterOffsetX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterOffsetY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterBoxX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterBoxY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterPath": {
+      "nodes": []
+     },
+     "emitterSkewX": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "emitterSkewY": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleDuration": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 60.0,
+        "hi": 60.0,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "systemRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemAlpha": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "systemBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "launchSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "launchAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleFields": [],
+     "systemFields": [],
+     "particleRed": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleGreen": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleBlue": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleAlpha": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleBrightness": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "particleSpinAngle": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleSpinSpeed": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "particleScale": {
+      "nodes": [
+       {
+        "t": 0.0,
+        "lo": 0.6000000238418579,
+        "hi": 0.800000011920929,
+        "curve": "CURVE_LINEAR",
+        "curve_id": 1,
+        "dist": 1
+       }
+      ]
+     },
+     "particleStretch": {
+      "nodes": [],
+      "default": 1.0
+     },
+     "collisionReflect": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "collisionSpin": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipTop": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipBottom": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipLeft": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "clipRight": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "animationRate": {
+      "nodes": [],
+      "default": 0.0
+     },
+     "imageFile": "particles/Zombie_seaweed.png"
     }
    ]
   }

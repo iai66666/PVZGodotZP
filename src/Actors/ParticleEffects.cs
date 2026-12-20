@@ -355,6 +355,16 @@ public sealed class ParticleEffectState
     public ParticleSystemDefinition Definition => _definition;
     public float CenterX { get; private set; }
     public float CenterY { get; private set; }
+    /// <summary>r123 source PvzpParticleEmitter::mScaleOverride (default 1). GetRenderParams
+    /// multiplies the particleScale track by it: Zombie::OverrideParticleScale sets mScaleZombie.
+    /// Does not change the emitter radius / random orbit offset, which is in track-local pixels.</summary>
+    public float ScaleOverride { get; set; } = 1f;
+    public void OverrideScale(float scale) => ScaleOverride = float.IsFinite(scale) ? scale : 1f;
+    public int LiveParticlesInEmitter(int index) =>
+        index >= 0 && index < _emitters.Count ? _emitters[index].Particles.Count : 0;
+    public int ParticleAgeInEmitter(int index) =>
+        index >= 0 && index < _emitters.Count && _emitters[index].Particles.Count > 0 ? _emitters[index].Particles[0].Age : -1;
+    public int EmitterAge(int index) => index >= 0 && index < _emitters.Count ? _emitters[index].Age : -1;
 
     /// <summary>r60: move the whole system by (dx,dy) - original AttachmentUpdateAndMove sets
     /// the attached system centre to the parent position each tick. Existing particles move
@@ -602,7 +612,15 @@ public sealed class ParticleEffectState
             return true;
         }
         if (p.Age >= p.Duration)
-            return false; // no PARTICLE_PARTICLE_LOOPS / crossfade / onDuration in these systems
+        {
+            // r123 PvzpParticleEmitter::UpdateParticle 637-645: PARTICLE_PARTICLE_LOOPS (bit 4)
+            // restarts the particle at age 0 instead of deleting it. Zombie_seaweed (flags 25 =
+            // RANDOM_LAUNCH_SPIN | SYSTEM_LOOPS | PARTICLE_LOOPS) has one such forever particle.
+            if (Bit(e.Def.ParticleFlags, 4))
+                p.Age = 0;
+            else
+                return false; // no crossfade / onDuration in these systems
+        }
         p.TimeValue = p.Duration > 1 ? p.Age / (float)(p.Duration - 1) : 0f;
         var def = e.Def;
         for (var i = 0; i < def.ParticleFields.Count && i < 8; i++)
@@ -871,7 +889,7 @@ public sealed class ParticleEffectState
                     frame = Math.Clamp((int)(p.TimeValue * def.ImageFrames), 0, Math.Max(0, def.ImageFrames - 1));
                 else
                     frame = p.ImageFrame;
-                var scale = ReadParticleTrack(e, p, ParticleSlot.Scale);
+                var scale = ReadParticleTrack(e, p, ParticleSlot.Scale) * ScaleOverride;
                 items.Add(new ParticleRenderItem
                 {
                     ImageSymbol = def.Image,

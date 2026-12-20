@@ -161,6 +161,9 @@ public abstract partial class ActorSprite : Node2D
             GD.PushWarning($"ActorSprite: paper madhead alias '{visual.PaperMadHeadImageSymbol}' was not registered for {Name}");
         RegisterArmorImageAliases(library);
         Body = CreatePlayer(BodyDefinition, visual.BodyIdle, "Body");
+        // r123: track-attached particle systems (pool-rise seaweed) resolve particles.json images
+        // through the same actor library as every other texture (HD mirror aware).
+        Body.ParticleTextureLibrary = library;
         AddChild(Body);
 
         // r122: Reanimation::AttachToAnotherReanimation (PvZ-Portable Reanimator.cpp:983-991)

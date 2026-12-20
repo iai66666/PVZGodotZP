@@ -697,6 +697,16 @@ public sealed class ReanimVisualDefinition
     public PoolWaterAppearanceDefinition? PoolWaterAppearance { get; set; }
 
     /// <summary>
+    /// r123 Original pool-rise seaweed decoration (Zombie::RiseFromGrave pool branch
+    /// 8204-8249, PvZ-Portable). Only the pool-rise entry point consumes it; the decoration
+    /// is not a new zombie type and does not alter stats, speed or RNG. Track names and
+    /// pixel offsets are the source literals, stored per zombie definition like every other
+    /// appearance table (the source picks them by ZombieType: cone -> anim_cone, pail ->
+    /// anim_bucket, otherwise anim_head1; plus outer arm upper and ducky tube for all).
+    /// </summary>
+    public PoolRiseAppearanceDefinition? PoolRiseAppearance { get; set; }
+
+    /// <summary>
     /// r122 Zombie::SetupWaterTrack calls made unconditionally in ZombieInitialize:
     /// DOLPHIN_RIDER lines 412-413 (zombie_dolphinrider_whitewater, zombie_dolphinrider_dolphininwater)
     /// and SNORKEL lines 493-494 (Zombie_snorkle_whitewater, Zombie_snorkle_whitewater2). Each
@@ -756,6 +766,39 @@ public sealed class PoolWaterAppearanceDefinition
     /// <summary>Zombie::PlayDeathAnim 9019-9023 clears the clip ignore for these before anim_waterdeath</summary>
     public List<string> WaterDeathClippedTracks { get; set; } = new();
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// r123 data contract for the original pool-rise seaweed particles (Zombie::RiseFromGrave pool
+/// branch, PvZ-Portable Zombie.cpp:8204-8249). PARTICLE_ZOMBIE_SEAWEED is the original particle
+/// system particles/Zombie_seaweed.xml (decoded in particles.json as zombie_seaweed); it is NOT
+/// a reanimation file and does not add a zombie type. Three systems per riser:
+///  1) anim_cone(37,20) for cone / anim_bucket(37,20) for pail / anim_head1(30,20) otherwise,
+///  2) Zombie_outerarm_upper(5,5),
+///  3) Zombie_duckytube(77,20).
+/// Each AddPvzpParticle(0,0,0) is followed by OverrideParticleScale(mScaleZombie). The systems
+/// are attached in that order and follow their host tracks for the rest of the reanim life;
+/// there is no per-phase show/hide. HideTracks (render group hidden, e.g. DropHead for
+/// anim_head*, DropHelm for anim_cone/anim_bucket) is the only thing that stops the inline draw.
+/// </summary>
+public sealed class PoolRiseAppearanceDefinition
+{
+    /// <summary>ParticleCatalog system name (source PARTICLE_ZOMBIE_SEAWEED).</summary>
+    public string Particle { get; set; } = string.Empty;
+    /// <summary>Zombie::OverrideParticleScale -> PvzpParticleSystem::OverrideScale(nullptr, mScaleZombie).</summary>
+    public float ParticleScale { get; set; } = 1f;
+    public List<PoolRiseAttachmentDefinition> Attachments { get; set; } = new();
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>r123 one source AttachParticleToTrack(trackName, particle, posX, posY) call.</summary>
+public sealed class PoolRiseAttachmentDefinition
+{
+    public string Track { get; set; } = string.Empty;
+    /// <summary>Track-space X passed to AttachParticleToTrack (before the track matrix).</summary>
+    public float X { get; set; }
+    /// <summary>Track-space Y passed to AttachParticleToTrack.</summary>
+    public float Y { get; set; }
 }
 
 /// <summary>r116 3-3: one attached plant layer (Threepeater head). All names come from data.</summary>

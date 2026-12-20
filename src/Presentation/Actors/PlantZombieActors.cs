@@ -1317,6 +1317,18 @@ public sealed partial class ZombieActor : Actor
     private readonly List<string> _staticWaterTracks = new();
     /// <summary>True when this zombie was initialized on a water row and showed its pool appearance.</summary>
     public bool PoolWaterAppearanceActive => _poolWaterAppearanceActive;
+    // r123 original pool-rise seaweed (Zombie::RiseFromGrave pool branch 8217-8246): created
+    // once, lazily on the first visual sync after BeginPoolGraveRise armed the state flag.
+    private bool _poolRiseParticlesCreated;
+    public bool PoolRiseParticlesCreated => _poolRiseParticlesCreated;
+    /// <summary>The systems attached to the body reanim (source AttachParticleToTrack).</summary>
+    public IReadOnlyList<ReanimTrackParticleAttachment> PoolRiseParticles =>
+        Sprite?.Body?.TrackParticles ?? (IReadOnlyList<ReanimTrackParticleAttachment>)Array.Empty<ReanimTrackParticleAttachment>();
+    /// <summary>Source draw rule for a track attachment: its host track render group is shown
+    /// (not in HiddenTracks). A blank cel does not hide it (mDontDrawIfParentHidden=false).</summary>
+    public bool PoolRiseParticleShown(int index) =>
+        Sprite?.Body is { } body && index >= 0 && index < body.TrackParticles.Count &&
+        !body.HiddenTracks.Contains(body.TrackParticles[index].TrackName);
     // Companion clock hand-off: normal Actor.Tick steps advance the flag in OnSimulationTick.
     // House-entry (LevelScene.UpdateHouseEntryZombie) freezes Bridge.Tick and only updates
     // State.WalkLocalFrame then calls SyncVisualFrame; detecting that gait change here keeps
@@ -1365,6 +1377,7 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnBound()
     {
+        _poolRiseParticlesCreated = false;
         _statusColorMode = -1;
         _shieldArmPose = -1;
         _shieldArmMissingApplied = false;
@@ -1496,6 +1509,63 @@ public sealed partial class ZombieActor : Actor
             if (string.Equals(t, name, StringComparison.OrdinalIgnoreCase))
                 return true;
         return false;
+    }
+
+    /// <summary>r123 Called by Actor.SyncVisualFrame after every pose/cursor/clip of this frame
+    /// is final: lazily create the original seaweed systems once (only when the pool-rise
+    /// entry point armed them), then keep their centres at the current track points.</summary>
+    protected override void AfterVisualState()
+    {
+        EnsurePoolRiseParticles();
+        if (_poolRiseParticlesCreated)
+            Sprite?.Body?.SyncTrackParticlePositions();
+    }
+
+    /// <summary>
+    /// r123 Zombie::RiseFromGrave pool branch (PvZ-Portable Zombie.cpp:8204-8249): after
+    /// StartWalkAnim(0) and the ReanimIgnoreClipRect resets the source adds three
+    /// PARTICLE_ZOMBIE_SEAWEED systems, calls OverrideParticleScale on each (mScaleZombie) and
+    /// attaches them with AttachParticleToTrack. Nothing here reads a level id or actor id:
+    /// the data block reanim.poolRiseAppearance decides particle, scale and the 3 (track, x, y)
+    /// pairs, and State.PoolRiseAppearanceArmed is set only by BeginPoolGraveRise (ice-cancel
+    /// spawns nothing; ordinary wave / preview / regular pool-row zombies never arm it).
+    /// Seeds are a local presentation hash: the original AddPvzpParticle uses the Sexy::Rand
+    /// visual stream, never the board Mt19937, so no simulation RNG draw is added here.
+    /// Initial centre = the first track point (avoids the source AddPvzpParticle(0,0) interim
+    /// before its first AttachmentUpdateAndSetMatrix).</summary>
+    private void EnsurePoolRiseParticles()
+    {
+        if (_poolRiseParticlesCreated || !State.PoolRiseAppearanceArmed)
+            return;
+        _poolRiseParticlesCreated = true;
+        if (Sprite?.Body is not { } body)
+            return;
+        var appearance = State.Definition.Reanim?.PoolRiseAppearance;
+        if (appearance is null || string.IsNullOrWhiteSpace(appearance.Particle) || appearance.Attachments.Count == 0)
+            return;
+        if (!ParticleCatalog.TryGet(appearance.Particle, out var definition))
+        {
+            GD.PushWarning($"ZOMBIE pool rise particle system '{appearance.Particle}' missing from ParticleCatalog");
+            return;
+        }
+        for (var i = 0; i < appearance.Attachments.Count; i++)
+        {
+            var attachment = appearance.Attachments[i];
+            if (string.IsNullOrWhiteSpace(attachment.Track) || !body.HasTrack(attachment.Track))
+            {
+                GD.PushWarning($"ZOMBIE pool rise attachment track '{attachment.Track}' missing in '{body.Definition?.Name}'");
+                continue;
+            }
+            var offset = new Vector2(attachment.X, attachment.Y);
+            var anchor = body.GetTrackPointLocal(attachment.Track, offset);
+            var seed = unchecked((uint)State.Handle * 2654435761u ^ (uint)(Host.Tick + 1) * 2246822519u ^
+                                 (uint)(i + 1) * 3266489917u ^ 0x53454157u);
+            var state = new ParticleEffectState(definition, anchor.X, anchor.Y, seed)
+            {
+                ScaleOverride = appearance.ParticleScale,
+            };
+            body.AttachParticleToTrack(attachment.Track, offset, state);
+        }
     }
 
     /// <summary>House-entry freezes every non-winner actor. Apply the mGameScene ==
@@ -2450,6 +2520,10 @@ public sealed partial class ZombieActor : Actor
                 continue; // mower drop particles follow Host.Tick on their own
             particle.StepTick();
         }
+        // r123 Reanimation::Update -> AttachmentUpdateAndSetMatrix: each attached particle
+        // system steps once per 100 Hz tick, then its centre follows the host track point.
+        if (_poolRiseParticlesCreated)
+            Sprite?.Body?.StepTrackParticles();
     }
 
     private void ApplyArmDrop(bool spawnParticle)

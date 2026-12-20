@@ -20,11 +20,19 @@ public sealed partial class ActorInstance
     /// mInPool=true, altitude -150..-40 over 50 ticks). Set by BeginPoolGraveRise.</summary>
     public bool PoolGraveRise { get; private set; }
 
+    /// <summary>r123: this actor entered the world through the pool RiseFromGrave branch, so its
+    /// presentation binds the original three PARTICLE_ZOMBIE_SEAWEED track attachments once
+    /// (Zombie.cpp:8217-8246). Unlike PoolGraveRise (true only during the 50-tick rise) this
+    /// stays armed for the actor lifetime: the source never removes the attachments until the
+    /// body reanimation itself dies, and never adds them to any other pool zombie.</summary>
+    public bool PoolRiseAppearanceArmed { get; private set; }
+
     /// <summary>Zombie::RiseFromGrave: altitude -200, then the caller's phase counter (150 normal, 50 Whack).</summary>
     public void BeginGraveRise(int phaseCounter)
     {
         GraveRising = true;
         PoolGraveRise = false;
+        PoolRiseAppearanceArmed = false;
         StateTimer = Math.Max(0, phaseCounter);
         Altitude = GraveRiseRules.StartAltitude;
         WalkBlocked = true;
@@ -38,6 +46,7 @@ public sealed partial class ActorInstance
     {
         GraveRising = true;
         PoolGraveRise = true;
+        PoolRiseAppearanceArmed = true;
         StateTimer = Math.Max(0, phaseCounter);
         Altitude = GraveRiseRules.PoolRiseStartAltitude;
         WalkBlocked = true;
@@ -130,5 +139,6 @@ public sealed partial class ActorInstance
     {
         GraveRising = false;
         PoolGraveRise = false;
+        PoolRiseAppearanceArmed = false;
     }
 }

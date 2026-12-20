@@ -3776,6 +3776,16 @@
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        },
+        "poolRiseAppearance": {
+          "particle": "zombie_seaweed",
+          "particleScale": 1.0,
+          "attachments": [
+            {"track": "anim_head1", "x": 30, "y": 20},
+            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
+            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+          ],
+          "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
       },
       "attachment": null,
@@ -4174,6 +4184,16 @@
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        },
+        "poolRiseAppearance": {
+          "particle": "zombie_seaweed",
+          "particleScale": 1.0,
+          "attachments": [
+            {"track": "anim_cone", "x": 37, "y": 20},
+            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
+            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+          ],
+          "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
       },
       "attachment": null,
@@ -4630,6 +4650,16 @@
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
+        },
+        "poolRiseAppearance": {
+          "particle": "zombie_seaweed",
+          "particleScale": 1.0,
+          "attachments": [
+            {"track": "anim_bucket", "x": 37, "y": 20},
+            {"track": "Zombie_outerarm_upper", "x": 5, "y": 5},
+            {"track": "Zombie_duckytube", "x": 77, "y": 20}
+          ],
+          "evidence": "r123 PvZ-Portable Zombie.cpp RiseFromGrave pool branch 8204-8249 (local _src/PvZ-Portable): after the ReanimIgnoreClipRect resets the source creates 3 PARTICLE_ZOMBIE_SEAWEED systems (particles/Zombie_seaweed.xml), calls OverrideParticleScale(aParticle) -> OverrideScale(nullptr, mScaleZombie)=1 for these types, and attaches: anim_cone(37,20) for ZOMBIE_TRAFFIC_CONE, anim_bucket(37,20) for ZOMBIE_PAIL, else anim_head1(30,20); Zombie_outerarm_upper(5,5); Zombie_duckytube(77,20). AttachParticleToTrack stores the offset in track space; Reanimation::Update moves the system to UpdateAndSetMatrix -> Attachment::SetMatrix -> SystemMove each 100Hz tick (the particle follows because flag bit PARTICLE_PARTICLES_DONT_FOLLOW is not set). RenderGroup draws it right after its host track, even if the host track has no cel (mDontDrawIfParentHidden=false), but the host track render group must not be HIDDEN: DropHead hides anim_head1, DropHelm hides anim_cone/anim_bucket. Source attaches only here; no phase show/hide; ice-cancelled pool rise spawns nothing. This is a particle, not a reanim file; no zombie type is added, no stat/RNG changes."
         }
       },
       "attachment": null,

@@ -201,7 +201,13 @@ public abstract partial class Actor : Node2D
             if (State.ShotReleasePending)
                 ActorSimulation.ReleaseShot(State, Host, muzzle.X, muzzle.Y);
         }
+        AfterVisualState();
     }
+
+    /// <summary>r123: called at the very end of SyncVisualFrame after every sprite cursor, pose,
+    /// overlay, tint and clip for this frame is final. ZombieActor uses it to keep the attached
+    /// pool-rise seaweed particle systems on their host track points (in local draw space).</summary>
+    protected virtual void AfterVisualState() { }
 
     /// <summary>r122: per-head RowCanHaveZombies bound for a multiHead shooter. The original
     /// LaunchThreepeater only restarts anim_shooting1/3 when the adjacent row exists on the
