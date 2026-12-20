@@ -169,6 +169,10 @@ public partial class LevelScene : Control
     private LevelLocalization _loc = null!;
 
     private LevelDrawLayer _stageLayer = null!;
+    // r123: original mCausticImage alone is RenderImageFlag_Repeat (PoolEffect.cpp:50);
+    // the base/shading images are GL_CLAMP_TO_EDGE. CanvasItem.TextureRepeat is per-item,
+    // so the caustic gets its own z0 layer directly after StageLayer.
+    private LevelDrawLayer _poolCausticLayer = null!;
     private LevelDrawLayer _mowerShadowLayer = null!;
     // Board::DrawGridItems gravestones: one draw layer per row, local z=row*10-1 inside
     // EntityLayer so they sit behind that row's plants (z=row*10) but above every earlier row.
@@ -529,8 +533,22 @@ public partial class LevelScene : Control
         // and changes no drawing coordinates (all DrawActions draw in local 800x600 space).
         _stageLayer = new LevelDrawLayer { Name = "StageLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _stageLayer.ZIndex = 0;
+        // r123: PoolEffect.cpp:50 sets Repeat on mCausticImage only. GLInterface.cpp:559 uses
+        // GL_CLAMP_TO_EDGE for every other image (and :1659 clamps their UVs to the half-texel
+        // inset), so the stage's base/shading DrawPolygon calls must stay clamp-sampled.
+        _stageLayer.TextureRepeat = CanvasItem.TextureRepeatEnum.Disabled;
         _stageLayer.DrawAction = DrawStage;
         AddChild(_stageLayer);
+
+        // r123: this layer is inserted after StageLayer at the same ZIndex 0 and before all
+        // actors/mower layers. Only the caustic passes are issued here (original draw order is
+        // base -> shading -> caustic); the Repeat flag must not leak onto base/shading because
+        // at v=0 it wraps the last texel row (non-zero alpha) into the top pool rim seam.
+        _poolCausticLayer = new LevelDrawLayer { Name = "PoolCausticLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
+        _poolCausticLayer.ZIndex = 0;
+        _poolCausticLayer.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
+        _poolCausticLayer.DrawAction = DrawPoolCaustic;
+        AddChild(_poolCausticLayer);
 
         _mowerShadowLayer = new LevelDrawLayer { Name = "MowerShadowLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(ReferenceWidth, ReferenceHeight) };
         _mowerShadowLayer.ZIndex = 1;
@@ -892,7 +910,7 @@ public partial class LevelScene : Control
         // itself and the frozen frame behind it). Gameplay nodes stay Pausable.
         foreach (var layer in new[]
                  {
-                     _stageLayer, _mowerShadowLayer, _hudLayer, _waveWarningLayer, _tooltipLayer, _overlayLayer,
+                     _stageLayer, _poolCausticLayer, _mowerShadowLayer, _hudLayer, _waveWarningLayer, _tooltipLayer, _overlayLayer,
                      _awardRaysLayer, _awardLayer, _awardStarsLayer, _awardFadeLayer, _pauseLayer, _pauseTextLayer,
                      _cutsceneDarkLayer, _gameOverLayer, _houseDoorTopLayer,
                      _awardScreenLayer, _awardButtonGlowLayer, _awardScreenFadeLayer,
@@ -2567,6 +2585,7 @@ public partial class LevelScene : Control
         _bowlingShadowLayer.QueueRedraw();
         _projectileLayer.QueueRedraw();
         _stageLayer.QueueRedraw();
+        _poolCausticLayer.QueueRedraw();
         foreach (var graveLayer in _graveLayers)
             graveLayer.QueueRedraw();
         foreach (var craterLayer in _craterLayers)
@@ -2636,6 +2655,7 @@ public partial class LevelScene : Control
         var shake = new Vector2(_runtime.ScreenShakeOffsetX, _runtime.ScreenShakeOffsetY);
         var offset = new Vector2(visualShift, 0f) + shake;
         _stageLayer.Position = offset;
+        _poolCausticLayer.Position = offset;
         _mowerShadowLayer.Position = offset;
         _mowerLayer.Position = offset;
         // CutScene::UpdateZombiesWon adds REANIM_ZOMBIES_WON at board x=-220 while the
@@ -3739,16 +3759,32 @@ public partial class LevelScene : Control
         _poolWaterEffect ??= new PoolWaterEffect(_assets);
         if (!_poolWaterEffect.Ready)
             return;
-        // Original caustic texture wraps (u,v run past 1.0). Godot needs texture repeat enabled
-        // on the CanvasItem that issues DrawPolygon; stage layer only, so other stage draws
-        // (background/sod) are unaffected by their own clamped rects.
-        canvas.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
+        // r123: base/shading are GL_CLAMP_TO_EDGE in the original; only mCausticImage has
+        // RenderImageFlag_Repeat. Keep this CanvasItem Disabled (set in EnsureLayers) and draw
+        // the two clamped layers here; DrawPoolCaustic owns the separate Repeat-enabled layer.
         // r119: PoolEffect.cpp keeps vertices whose coordinates are inside g->mClipRect. The
         // equivalent Godot clip is the complete actually-visible content-root span
         // (4:3 800x600, 16:9 [-O,800+O]), not the old 800px reference rectangle. Passing the
         // reference width discarded caustic/base/shading triangles while the intro/chooser
         // preview camera panned the pool into the extra 16:9 columns (white background3 hole).
-        _poolWaterEffect.Draw(canvas, _runtime.PoolEffectCounter, camera, WsSpan());
+        _poolWaterEffect.DrawBaseAndShading(canvas, _runtime.PoolEffectCounter, camera, WsSpan());
+    }
+
+    /// <summary>r123: the caustic-only pass of the original three-layer PoolEffectDraw.
+    /// mCausticImage is the only pool texture flagged RenderImageFlag_Repeat in source
+    /// (PoolEffect.cpp:50). It runs on its own CanvasItem at ZIndex 0 directly after
+    /// StageLayer and before MowerShadowLayer, preserving base -> shading -> caustic order.
+    /// The Repeat-enabled item is restricted to this layer so the bilinear fetch at the
+    /// base/shading top edge v=0 clamps instead of wrapping the bottom texel row (which
+    /// painted a thin alpha seam along the pool rim at high-resolution scaling).</summary>
+    private void DrawPoolCaustic(CanvasItem canvas)
+    {
+        if (_runtime == null || _plan.Terrain != TerrainKind.Pool)
+            return;
+        _poolWaterEffect ??= new PoolWaterEffect(_assets);
+        if (!_poolWaterEffect.Ready)
+            return;
+        _poolWaterEffect.DrawCaustic(canvas, _runtime.PoolEffectCounter, StageCameraX, WsSpan());
     }
     // Board.cpp:123-124 random X/Y jitter, some atlas looks STILL sit off-centre because the
     // artwork itself is not horizontally centred in its 86px cel. Measured alpha>0.08

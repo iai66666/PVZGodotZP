@@ -12,9 +12,10 @@ namespace PVZGodotZP.Level;
 ///   layer 1: pool_shading.jpg   warped shading layer
 ///   layer 2: 128x64 RGBA caustic generated each tick from pool_caustic_effect.jpg
 ///            (45 + i*704/15, 288 + i*30).
-/// It is painted by LevelScene.DrawStage immediately after the background/sod and before
-/// all actors (original Board::DrawBackdrop -> mPoolEffect->PoolEffectDraw): the same
-/// relative z as every other backdrop layer; actors/mowers stay above it via EntityRoot.
+/// r123: LevelScene.DrawStage paints the clamped base+shading pair immediately after the
+/// background/sod (DrawBaseAndShading), and its separate PoolCausticLayer paints the
+/// Repeat-enabled caustic (DrawCaustic) at the same z0 before all actors/mower layers
+/// (original Board::DrawBackdrop -> mPoolEffect->PoolEffectDraw / PoolEffect.cpp:50,269-276).
 /// </summary>
 public sealed class PoolWaterEffect
 {
@@ -34,6 +35,11 @@ public sealed class PoolWaterEffect
     private ImageTexture? _causticTexture;
     private byte[]? _causticBytes;
     private int _causticCounter = -1;
+    // r123: wave offsets are shared by the clamp-sampled base/shading layer and the
+    // repeat-sampled caustic layer, which now live on separate CanvasItems.
+    private int _waveCounter = -1;
+    private float[,,]? _waveOffsetsU;
+    private float[,,]? _waveOffsetsV;
 
     public PoolWaterEffect(LevelAssets assets)
     {
@@ -137,7 +143,10 @@ public sealed class PoolWaterEffect
     /// 16:9 = (-O,0,800+2O,600), the actual visible span.</summary>
     public Rect2 LastClipRect { get; private set; }
 
-    /// <summary>One frame of the original three-layer mesh. cameraX is the stage camera
+    /// <summary>Legacy/probe single-CanvasItem convenience: one frame of the original three-layer
+    /// mesh (draw base, shading, caustic on the supplied item). LevelScene production uses
+    /// DrawBaseAndShading on the Disabled stage item and DrawCaustic on the Enabled caustic item.
+    /// cameraX is the stage camera
     /// (background is drawn at offsetX - camera, actors at -camera), so the fixed original
     /// stage coordinates shift by -camera as well. visibleClip is the real viewport rect in
     /// content-root local coordinates (g->mClipRect in PoolEffect.cpp:227/252), NOT the old
@@ -152,6 +161,54 @@ public sealed class PoolWaterEffect
             poolCounter = 0;
         LastCounter = poolCounter;
         LastClipRect = visibleClip;
+        DrawBaseAndShading(canvas, poolCounter, cameraX, visibleClip);
+        DrawCaustic(canvas, poolCounter, cameraX, visibleClip);
+    }
+
+    /// <summary>r123: original IMAGE_POOL_BASE / IMAGE_POOL_SHADING are CLAMP_TO_EDGE
+    /// sampler inputs. Only mCausticImage carries RenderImageFlag_Repeat (PoolEffect.cpp:50);
+    /// GLInterface.cpp:559 selects GL_CLAMP_TO_EDGE for every other image and :1659 keeps
+    /// their UVs clamped to the half-texel inset. Godot's CanvasItem.texture_repeat is
+    /// per-CanvasItem, not per-texture, so these two layers must never share the caustic
+    /// item's Enabled setting: with repeat on, the bilinear fetch at the top edge v=0 wraps
+    /// to the bottom texel row, whose non-zero alpha paints a thin seam along the pool rim.
+    /// The stage layer calls this method and stays Disabled (clamped).</summary>
+    public void DrawBaseAndShading(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
+    {
+        if (!Ready)
+            return;
+        if (poolCounter < 0)
+            poolCounter = 0;
+        LastCounter = poolCounter;
+        LastClipRect = visibleClip;
+        EnsureWaveOffsets(poolCounter);
+        DrawMesh(canvas, _base!, 0, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
+        DrawMesh(canvas, _shading!, 1, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
+    }
+
+    /// <summary>r123: mCausticImage is the only pool texture with RenderImageFlag_Repeat
+    /// (PoolEffect.cpp:50), so it alone is drawn by the dedicated Repeat-enabled layer
+    /// directly above StageLayer. Everything else is bit-identical to the old Draw order.
+    /// FramesDrawn/LastDrawnTriangles remain the end-of-frame counters of the full port.</summary>
+    public void DrawCaustic(CanvasItem canvas, int poolCounter, float cameraX, Rect2 visibleClip)
+    {
+        if (!Ready)
+            return;
+        if (poolCounter < 0)
+            poolCounter = 0;
+        LastCounter = poolCounter;
+        LastClipRect = visibleClip;
+        EnsureWaveOffsets(poolCounter);
+        EnsureCaustic(poolCounter);
+        if (_causticTexture != null)
+            DrawMesh(canvas, _causticTexture, 2, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
+        FramesDrawn++;
+    }
+
+    private void EnsureWaveOffsets(int poolCounter)
+    {
+        if (_waveCounter == poolCounter && _waveOffsetsU != null && _waveOffsetsV != null)
+            return;
         var phase = (poolCounter % PoolPhasePeriod) * MathF.PI;
         var waveTime1 = phase / 800f;
         var waveTime2 = phase / 150f;
@@ -197,13 +254,9 @@ public sealed class PoolWaterEffect
                 // The edges keep zero for layers 0/1 (float default) and their base uv for layer 2.
             }
         }
-
-        DrawMesh(canvas, _base!, 0, offU, offV, cameraX, visibleClip);
-        DrawMesh(canvas, _shading!, 1, offU, offV, cameraX, visibleClip);
-        EnsureCaustic(poolCounter);
-        if (_causticTexture != null)
-            DrawMesh(canvas, _causticTexture, 2, offU, offV, cameraX, visibleClip);
-        FramesDrawn++;
+        _waveOffsetsU = offU;
+        _waveOffsetsV = offV;
+        _waveCounter = poolCounter;
     }
 
     private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float[,,] offU, float[,,] offV, float cameraX, Rect2 visibleClip)
