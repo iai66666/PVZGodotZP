@@ -30,8 +30,8 @@ public enum GroundShadowKind
     /// + actor-local spec offset (Z_01..04 (8,100), Z_06 (14,104), Z_07 (8,100), Z_08 (26,116),
     /// Z_05 (21,111), dancers (4,100) at scale .8). Scale 1: parameter is the drawn top-left.
     /// Other scales: the unscaled 86x36 cel centre stays at parameter+(43,18) and the drawn
-    /// top-left is parameter + (43,18)*(1-scale). This kind stays in the r92 row*10 proxy below
-    /// every actor/plant (only the r125 projectile kinds moved to their dedicated row*10+1 proxy).
+    /// top-left is parameter + (43,18)*(1-scale). The ground layer draws below every actor
+    /// and is never parented to the moving Sprite.
     /// </summary>
     Zombie,
     /// <summary>
@@ -43,33 +43,11 @@ public enum GroundShadowKind
     SnowPea,
 }
 
-/// <summary>Which ground-shadow items a GroundShadowRowLayer is allowed to draw.</summary>
-public enum GroundShadowRowFilter
-{
-    /// <summary>Everything (legacy non-row-ordered layer; also the default of a hand-made proxy).</summary>
-    All = 0,
-    /// <summary>r92 zombie shadows only: the row*10 proxy below every actor/plant.</summary>
-    Zombie = 1,
-    /// <summary>r125 projectile shadows only (Pea/SnowPea): the dedicated row*10+1 proxy.</summary>
-    Projectile = 2,
-}
-
 /// <summary>
 /// Board::Draw's RENDER_LAYER_GROUND+3 items: zombie and projectile shadows are drawn
-/// independently of the moving actor. The scene bridge installs this controller under
-/// EntityRoot (z below EntityLayer) and feeds it world-space anchors; it never uses the
-/// projectile's flight height.
-///
-/// r125 USER-REQUESTED LAYER ORDER (deliberate deviation from the reference):
-/// the projectile shadows (PEA / ZOMBIE_PEA, SNOW_PEA and converted FIRE_PEA) must be visible
-/// on top of LilyPad. They are therefore drawn by their own GroundShadowRowLayer per row at
-/// ZIndex = row*10+1 (ProjectileShadowLayerRules.RowLayerZ), a child of EntityLayer installed
-/// before any actor: strictly above every plant slot (row*10), tied in z with same-row zombies
-/// and the +1 pool splashes which were all added later to the tree and therefore still paint
-/// AFTER (on top of) the shadow. The r92 zombie-shadow RowLayers stay at row*10 and draw only
-/// GroundShadowKind.Zombie items, so their order relative to graves (row*10-1), plants and
-/// zombies is unchanged. Source PvZ-Portable Board.cpp:6232 places the projectile shadow below
-/// plants; the user explicitly wants the opposite here - do not 'restore' the reference order.
+/// before every plant/zombie, not as children of the moving actor. The scene bridge
+/// installs this node under EntityRoot (z below EntityLayer) and feeds it world-space
+/// anchors; it never uses the projectile's flight height.
 /// </summary>
 public partial class GroundShadowLayer : Node2D
 {
@@ -99,19 +77,9 @@ public partial class GroundShadowLayer : Node2D
     // any actor exists, so the equal-z tree order puts them after the graves (r*10-1) and
     // before the same-row plants (r*10) and zombies (r*10+1). Row=-1 items draw in every row
     // only for non-row-ordered legacy callers (Intro10's isolated pea shadow layer).
-    //
-    // ---- r125 user-requested projectile shadow order ------------------------------------
-    // The RowLayers above keep drawing ONLY zombie shadows. Projectile shadows (Pea/SnowPea
-    // items; every projectile with a ground shadow) get their own ProjectileRowLayers at
-    // ZIndex = row*10+1, still in EntityLayer: above LilyPad / top plants / ordinary plants
-    // (row*10), below the already-later same-z zombies and +1 splashes, below mower/armor/
-    // raised Squash/particles, below preview and HUD. Source() and GroundShadowItem are
-    // unchanged (both kinds are still listed there) so existing source-reading probes keep
-    // their data; only the canvas that draws which kind changed.
     public bool RowOrdered { get; set; }
     public Node2D? RowLayerParent { get; set; }
     private GroundShadowRowLayer[]? _rowLayers;
-    private GroundShadowRowLayer[]? _projectileRowLayers;
     /// <summary>r108: ActorState.Row of the off-board SeedChooser street preview zombies
     /// (LevelRuntime SpawnPreviewActors passes row -2). Their shadow items used to be filtered
     /// out by every board-row proxy (item.Row != row), so the previews drew no shadow at all.
@@ -121,12 +89,9 @@ public partial class GroundShadowLayer : Node2D
     /// (row == PreviewRow), below every preview actor. Not part of RowLayers, which stays one
     /// proxy per board row (R92GraveCoinProbe asserts RowLayers.Count == BoardGeometry.MaxRows).</summary>
     public GroundShadowRowLayer? PreviewLayer { get; private set; }
-    /// <summary>r92 per-row zombie-shadow draw proxies (empty until _Ready / for legacy non-row-ordered callers).</summary>
+    /// <summary>r92 per-row draw proxies (empty until _Ready / for legacy non-row-ordered callers).</summary>
     public IReadOnlyList<GroundShadowRowLayer> RowLayers =>
         _rowLayers is null ? Array.Empty<GroundShadowRowLayer>() : _rowLayers;
-    /// <summary>r125 per-row projectile-shadow draw proxies at row*10+1 (empty until _Ready / for legacy callers).</summary>
-    public IReadOnlyList<GroundShadowRowLayer> ProjectileRowLayers =>
-        _projectileRowLayers is null ? Array.Empty<GroundShadowRowLayer>() : _projectileRowLayers;
 
     public override void _Ready()
     {
@@ -139,7 +104,6 @@ public partial class GroundShadowLayer : Node2D
         if (_rowLayers is not null || RowLayerParent is null)
             return;
         var layers = new GroundShadowRowLayer[BoardGeometry.MaxRows];
-        var projectileLayers = new GroundShadowRowLayer[BoardGeometry.MaxRows];
         for (var row = 0; row < layers.Length; row++)
         {
             var layer = new GroundShadowRowLayer
@@ -147,27 +111,12 @@ public partial class GroundShadowLayer : Node2D
                 Name = $"GroundShadowRow_{row}",
                 Row = row,
                 Owner = this,
-                Filter = GroundShadowRowFilter.Zombie,
                 ZIndex = row * 10,
             };
             RowLayerParent.AddChild(layer);
             layers[row] = layer;
-            // r125: dedicated projectile shadow proxy. Inserted here, together with the zombie
-            // proxy and before any actor spawns: at z=row*10+1 its equal-z tie with same-row
-            // zombies and +1 pool splashes resolves to shadow first (below them).
-            var projectileLayer = new GroundShadowRowLayer
-            {
-                Name = $"ProjectileShadowRow_{row}",
-                Row = row,
-                Owner = this,
-                Filter = GroundShadowRowFilter.Projectile,
-                ZIndex = ProjectileShadowLayerRules.RowLayerZ(row),
-            };
-            RowLayerParent.AddChild(projectileLayer);
-            projectileLayers[row] = projectileLayer;
         }
         _rowLayers = layers;
-        _projectileRowLayers = projectileLayers;
         // r108: preview/street shadows. Preview actors use ZIndex = 5 + clamp(y/20, 0, 40) under
         // EntityLayer, so ZIndex 4 keeps every preview shadow below every preview actor (the same
         // original ground-layer-below-body relationship as in-level shadows).
@@ -176,7 +125,6 @@ public partial class GroundShadowLayer : Node2D
             Name = "GroundShadowPreviewLayer",
             Row = PreviewRow,
             Owner = this,
-            Filter = GroundShadowRowFilter.Zombie,
             ZIndex = 4,
         };
         RowLayerParent.AddChild(PreviewLayer);
@@ -184,21 +132,15 @@ public partial class GroundShadowLayer : Node2D
 
     public override void _ExitTree()
     {
-        if (_rowLayers is null && _projectileRowLayers is null)
+        if (_rowLayers is null)
             return;
-        if (_rowLayers is not null)
-            foreach (var layer in _rowLayers)
-                if (layer is not null && GodotObject.IsInstanceValid(layer))
-                    layer.QueueFree();
-        if (_projectileRowLayers is not null)
-            foreach (var layer in _projectileRowLayers)
-                if (layer is not null && GodotObject.IsInstanceValid(layer))
-                    layer.QueueFree();
+        foreach (var layer in _rowLayers)
+            if (layer is not null && GodotObject.IsInstanceValid(layer))
+                layer.QueueFree();
         if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
             PreviewLayer.QueueFree();
         PreviewLayer = null;
         _rowLayers = null;
-        _projectileRowLayers = null;
     }
 
     public override void _Process(double delta)
@@ -211,10 +153,6 @@ public partial class GroundShadowLayer : Node2D
             foreach (var layer in _rowLayers)
                 if (layer is not null && GodotObject.IsInstanceValid(layer))
                     layer.QueueRedraw();
-            if (_projectileRowLayers is not null)
-                foreach (var layer in _projectileRowLayers)
-                    if (layer is not null && GodotObject.IsInstanceValid(layer))
-                        layer.QueueRedraw();
             if (PreviewLayer is not null && GodotObject.IsInstanceValid(PreviewLayer))
                 PreviewLayer.QueueRedraw();
             return;
@@ -226,16 +164,13 @@ public partial class GroundShadowLayer : Node2D
     {
         if (RowOrdered)
             return; // the row-ordered proxies under RowLayerParent perform the visible draw
-        DrawSource(this, -1, GroundShadowRowFilter.All);
+        DrawSource(this, -1);
     }
 
-    /// <summary>Called by GroundShadowRowLayer._Draw for its board row and filter.</summary>
-    public void DrawRow(CanvasItem canvas, int row, GroundShadowRowFilter filter) => DrawSource(canvas, row, filter);
+    /// <summary>Called by GroundShadowRowLayer._Draw for one board row.</summary>
+    public void DrawRow(CanvasItem canvas, int row) => DrawSource(canvas, row);
 
-    private static bool IsProjectileKind(GroundShadowKind kind) =>
-        kind is GroundShadowKind.Pea or GroundShadowKind.SnowPea;
-
-    private void DrawSource(CanvasItem canvas, int row, GroundShadowRowFilter filter)
+    private void DrawSource(CanvasItem canvas, int row)
     {
         if (Source is null)
             return;
@@ -246,11 +181,6 @@ public partial class GroundShadowLayer : Node2D
             // items; the legacy non-row-ordered -1 call keeps drawing every item.
             if (row >= 0) { if (item.Row != row) continue; }
             else if (row == PreviewRow) { if (item.Row != PreviewRow) continue; }
-            // r125: the row*10 zombie proxies and the row*10+1 projectile proxies each draw
-            // exactly one kind family; the legacy layer-wide call keeps All.
-            var projectileItem = IsProjectileKind(item.Kind);
-            if (filter == GroundShadowRowFilter.Zombie && projectileItem) continue;
-            if (filter == GroundShadowRowFilter.Projectile && !projectileItem) continue;
             switch (item.Kind)
             {
                 case GroundShadowKind.Zombie:
@@ -303,15 +233,14 @@ public partial class GroundShadowLayer : Node2D
     }
 }
 
-/// <summary>r92 per-row draw proxy for GroundShadowLayer. r125: Filter picks zombie (row*10) or projectile (row*10+1).</summary>
+/// <summary>r92 per-row draw proxy for GroundShadowLayer (same parent/z slot as the actors).</summary>
 public partial class GroundShadowRowLayer : Node2D
 {
     public GroundShadowLayer? Owner { get; set; }
     public int Row { get; set; } = -1;
-    public GroundShadowRowFilter Filter { get; set; } = GroundShadowRowFilter.All;
 
     public override void _Draw()
     {
-        Owner?.DrawRow(this, Row, Filter);
+        Owner?.DrawRow(this, Row);
     }
 }
