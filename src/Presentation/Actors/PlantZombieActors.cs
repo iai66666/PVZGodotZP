@@ -1456,6 +1456,11 @@ public sealed partial class ZombieActor : Actor
             body.IgnoreExtraAdditiveTracks.Add(track);
         foreach (var track in appearance.IgnoreClipRectTracks)
             body.SetIgnoreClipRectTrack(track, true);
+        // r128 USER-REQUESTED DEVIATION: pool-activated (and only those, never preview/land/
+        // unactivated) zombies keep the ducky ring on anim_death/anim_death2, where the
+        // original reanim has f=-1 for Zombie_duckytube. The ring rides the live body track.
+        if (appearance.LandDeathKeep is { Enabled: true } landDeathKeep)
+            body.LandDeathKeep = landDeathKeep;
     }
 
     /// <summary>

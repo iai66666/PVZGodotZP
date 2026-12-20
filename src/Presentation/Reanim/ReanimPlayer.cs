@@ -295,6 +295,15 @@ public partial class ReanimPlayer : Node2D
     public HashSet<string> IgnoreClipRectTracks { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// r128 USER-REQUESTED DEVIATION (see LandDeathKeepDefinition): when set, the named
+    /// accessory track (Zombie_duckytube) is kept visible on the listed land death clips
+    /// even though the original reanim has f=-1/no cel on those frames. Its pose is the last
+    /// visible rest frame carried rigidly by the live anchor body track. Only pool-activated
+    /// zombies configure this; it never applies to anim_waterdeath, land spawns or previews.
+    /// </summary>
+    public LandDeathKeepDefinition? LandDeathKeep { get; set; }
+
+    /// <summary>
     /// Optional original SetImageOverride: track name -&gt; reanim image symbol. Used by
     /// Zombie::SetupReanimForLostArm (Zombie_outerarm_upper -&gt; IMAGE_..._UPPER2).
     /// </summary>
@@ -603,9 +612,77 @@ public partial class ReanimPlayer : Node2D
         var f = frame.F;
         if (TruncateDisappearingFrames && frame.F >= 0f && track.Frames[after].F < 0f && fraction > 0f)
             f = -1f;
-        return Mathf.RoundToInt(f) >= 0 &&
-               !string.IsNullOrEmpty(frame.Image) &&
-               _definition.GetTexture(frame.Image) != null;
+        if (Mathf.RoundToInt(f) >= 0 && !string.IsNullOrEmpty(frame.Image) &&
+            _definition.GetTexture(frame.Image) != null)
+            return true;
+        // r128: a land-death-kept accessory track has no cel on the original death frames but
+        // is still drawn by DrawTrackOn's rigid body-anchor overlay.
+        return TryResolveLandDeathKeepPose(track, before, after, fraction, out _, out var keepImage, out _, out var keepAlpha) &&
+               keepAlpha > 0.001f && _definition.GetTexture(keepImage) != null;
+    }
+
+    /// <summary>
+    /// r128 USER-REQUESTED DEVIATION: keep an already-visible accessory track (ducky tube)
+    /// on the land death clips. The original reanim has f=-1/no cel on those frames; here the
+    /// track takes its last visible rest frame (ReferenceFrame) and is carried rigidly by the
+    /// live (StartBlend-included) transform of the anchor body track:
+    ///   quad = T_anchor(current) * inverse(T_anchor(ref)) * T_track(ref).
+    /// Returns false for every clip not listed in LandDeathKeep.Clips (anim_waterdeath etc.),
+    /// for any other track, and when the anchor/reference data is missing.
+    /// </summary>
+    private bool TryResolveLandDeathKeepPose(ReanimTrack track, int before, int after, float fraction,
+        out Transform2D quad, out string image, out int cel, out float alpha)
+    {
+        quad = default; image = string.Empty; cel = 0; alpha = 1f;
+        if (LandDeathKeep is not { Enabled: true } keep || _definition is null || _animation is null)
+            return false;
+        if (!string.Equals(track.Name, keep.Track, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var clipAllowed = false;
+        for (var i = 0; i < keep.Clips.Count; i++)
+            if (string.Equals(keep.Clips[i], _animation.Name, StringComparison.OrdinalIgnoreCase)) { clipAllowed = true; break; }
+        if (!clipAllowed)
+            return false;
+        var anchor = _definition.FindTrack(keep.AnchorTrack);
+        if (anchor is null)
+            return false;
+        var refIndex = Math.Clamp(keep.ReferenceFrame, 0, _definition.TimelineFrames - 1);
+        if (refIndex >= anchor.Frames.Length || refIndex >= track.Frames.Length)
+            return false;
+        var trackRef = track.Frames[refIndex];
+        var anchorRef = anchor.Frames[refIndex];
+        var refCel = Mathf.RoundToInt(trackRef.F);
+        if (refCel < 0 || string.IsNullOrEmpty(trackRef.Image) || _definition.GetTexture(trackRef.Image) is null)
+            return false;
+        var ab = anchor.Frames[Mathf.Clamp(before, 0, anchor.Frames.Length - 1)];
+        var aa = anchor.Frames[Mathf.Clamp(after, 0, anchor.Frames.Length - 1)];
+        var ax = Mathf.Lerp(ab.X, aa.X, fraction);
+        var ay = Mathf.Lerp(ab.Y, aa.Y, fraction);
+        var akx = Mathf.Lerp(ab.Kx, aa.Kx, fraction);
+        var aky = Mathf.Lerp(ab.Ky, aa.Ky, fraction);
+        var asx = Mathf.Lerp(ab.Sx, aa.Sx, fraction);
+        var asy = Mathf.Lerp(ab.Sy, aa.Sy, fraction);
+        var aAlpha = Mathf.Lerp(ab.A, aa.A, fraction);
+        // The visible body track is itself in StartBlend on the death switch; the ring must
+        // ride the blended body, not the raw keyframe.
+        if (HasActiveBlend)
+            TryApplyBlend(IndexOfTrack(anchor), 0, ref ax, ref ay, ref akx, ref aky, ref asx, ref asy, ref aAlpha);
+        quad = BuildMatrix(ax, ay, akx, aky, asx, asy) *
+               BuildMatrix(anchorRef.X, anchorRef.Y, anchorRef.Kx, anchorRef.Ky, anchorRef.Sx, anchorRef.Sy).AffineInverse() *
+               BuildMatrix(trackRef.X, trackRef.Y, trackRef.Kx, trackRef.Ky, trackRef.Sx, trackRef.Sy);
+        image = trackRef.Image;
+        cel = refCel;
+        alpha = trackRef.A;
+        return true;
+    }
+
+    /// <summary>Probe hook: the rigid body-anchor overlay matrix for the kept track, if active.</summary>
+    public bool TryGetLandDeathKeepMatrix(string trackName, out Transform2D quad)
+    {
+        quad = default;
+        if (_definition?.FindTrack(trackName) is not { } track) return false;
+        var (before, after, fraction) = CurrentPair();
+        return TryResolveLandDeathKeepPose(track, before, after, fraction, out quad, out _, out _, out _);
     }
 
     /// <summary>Pure reanim-space matrix for a track at the current playback time (or its base pose).</summary>
@@ -721,6 +798,9 @@ public partial class ReanimPlayer : Node2D
                 f = -1f;
             if (Mathf.RoundToInt(f) >= 0 && !string.IsNullOrEmpty(frame.Image) &&
                 _definition.GetTexture(frame.Image) != null)
+                names.Add(track.Name);
+            else if (TryResolveLandDeathKeepPose(track, before, after, fraction, out _, out var keepImage, out _, out var keepAlpha) &&
+                     keepAlpha > 0.001f && _definition.GetTexture(keepImage) != null)
                 names.Add(track.Name);
         }
         return names;
@@ -1566,8 +1646,19 @@ public partial class ReanimPlayer : Node2D
         if (TruncateDisappearingFrames && frameBefore.F >= 0f && frameAfter.F < 0f && fraction > 0f)
             f = -1f;
         var cel = Mathf.RoundToInt(f);
-        if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image))
-            return false;
+        var missingCel = cel < 0 || string.IsNullOrEmpty(frameBefore.Image);
+        Transform2D keepQuad = default;
+        float keepAlpha = 1f;
+        if (missingCel)
+        {
+            // r128 USER-REQUESTED DEVIATION: the original reanim has f=-1/no cel for the ducky
+            // track on anim_death/anim_death2. A pool-activated zombie keeps it via the rigid
+            // body-anchor overlay (same Sprite alpha/tint/order); every other state returns false.
+            if (!TryResolveLandDeathKeepPose(track, before, after, fraction, out var kq, out var keepImage, out var kc, out var ka))
+                return false;
+            keepQuad = kq; keepAlpha = ka; cel = kc;
+            frameBefore = new ReanimFrame { A = ka, Image = keepImage };
+        }
 
         var info = _definition.GetTexture(frameBefore.Image);
         if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
@@ -1576,33 +1667,47 @@ public partial class ReanimPlayer : Node2D
         if (info == null)
             return false;
 
-        var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction) * tint.A * Mathf.Clamp(Opacity, 0f, 1f);
-        var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
-        // Zombie::DrawReanim: g->mTransX += recoil only around RENDER_GROUP_SHIELD.
-        x += EffectiveOffsetXForTrack(track.Name);
-        var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
-        var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
-        var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
-        var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
-        var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
-        // StartBlend: blend the new clip's pose toward the recorded old transform.
-        if (HasActiveBlend)
-            TryApplyBlend(trackIndex, cel, ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
-        if (alpha <= 0.001f)
-            return false;
+        var alpha = missingCel ? keepAlpha : Mathf.Lerp(frameBefore.A, frameAfter.A, fraction);
+        alpha *= tint.A * Mathf.Clamp(Opacity, 0f, 1f);
+        Transform2D quad;
+        if (missingCel)
+        {
+            if (alpha <= 0.001f)
+                return false;
+            cel %= info.Columns;
+            if (cel < 0)
+                cel += info.Columns;
+            quad = keepQuad;
+        }
+        else
+        {
+            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction);
+            // Zombie::DrawReanim: g->mTransX += recoil only around RENDER_GROUP_SHIELD.
+            x += EffectiveOffsetXForTrack(track.Name);
+            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
+            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
+            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
+            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
+            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
+            // StartBlend: blend the new clip's pose toward the recorded old transform.
+            if (HasActiveBlend)
+                TryApplyBlend(trackIndex, cel, ref x, ref y, ref kx, ref ky, ref sx, ref sy, ref alpha);
+            if (alpha <= 0.001f)
+                return false;
 
-        cel %= info.Columns;
-        if (cel < 0)
-            cel += info.Columns;
+            cel %= info.Columns;
+            if (cel < 0)
+                cel += info.Columns;
 
-        var rx = -Mathf.DegToRad(kx);
-        var ry = -Mathf.DegToRad(ky);
-        var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
-        var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
-        // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
-        // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
-        // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
-        var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+            var rx = -Mathf.DegToRad(kx);
+            var ry = -Mathf.DegToRad(ky);
+            var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
+            var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
+            // Original 0x4723B0 builds Overlay*A*T(halfCel) and 0x512650 draws centred
+            // vertices ±halfCel: local q -> A*(q+half) = A*(0..celW,0..celH), so track
+            // (x,y) is the image top-left and Rect2(0,0,celW,celH) is the equivalent quad.
+            quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+        }
         var destination = new Rect2(Vector2.Zero, new Vector2(info.CelWidth, info.CelHeight));
         var source = new Rect2(cel * info.CelWidth, 0f, info.CelWidth, info.CelHeight);
         canvas.DrawSetTransformMatrix((parentOverlay ?? Transform2D.Identity) * OverlayTransform * quad);

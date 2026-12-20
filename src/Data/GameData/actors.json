@@ -3776,6 +3776,14 @@
           "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "landDeathKeep": {
+            "enabled": true,
+            "track": "Zombie_duckytube",
+            "anchorTrack": "Zombie_body",
+            "referenceFrame": 177,
+            "clips": ["anim_death", "anim_death2"],
+            "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
+          },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
         },
         "poolRiseAppearance": {
@@ -4184,6 +4192,14 @@
           "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "landDeathKeep": {
+            "enabled": true,
+            "track": "Zombie_duckytube",
+            "anchorTrack": "Zombie_body",
+            "referenceFrame": 177,
+            "clips": ["anim_death", "anim_death2"],
+            "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
+          },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
         },
         "poolRiseAppearance": {
@@ -4650,6 +4666,14 @@
           "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "landDeathKeep": {
+            "enabled": true,
+            "track": "Zombie_duckytube",
+            "anchorTrack": "Zombie_body",
+            "referenceFrame": 177,
+            "clips": ["anim_death", "anim_death2"],
+            "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
+          },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
         },
         "poolRiseAppearance": {
@@ -5175,6 +5199,14 @@
           "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "landDeathKeep": {
+            "enabled": true,
+            "track": "Zombie_duckytube",
+            "anchorTrack": "Zombie_body",
+            "referenceFrame": 177,
+            "clips": ["anim_death", "anim_death2"],
+            "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
+          },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
         },
         "companion": {
@@ -6406,6 +6438,14 @@
           "ignoreClipRectTracks": ["Zombie_duckytube", "Zombie_outerarm_hand", "Zombie_innerarm3", "Zombie_whitewater", "Zombie_whitewater2"],
           "riseClippedTracks": ["Zombie_duckytube", "Zombie_whitewater", "Zombie_outerarm_hand", "Zombie_innerarm3"],
           "waterDeathClippedTracks": ["Zombie_duckytube"],
+          "landDeathKeep": {
+            "enabled": true,
+            "track": "Zombie_duckytube",
+            "anchorTrack": "Zombie_body",
+            "referenceFrame": 177,
+            "clips": ["anim_death", "anim_death2"],
+            "evidence": "r128 USER REQUEST (deliberate deviation from original reanim data): original Zombie.json Zombie_duckytube track has f=-1 on 178..216 (anim_death) and 217..249 (anim_death2); PvZ-Portable PlayDeathAnim/SetupReanimLayers never re-shows it on land death, so the original game drops the ring while dying on land. Per user feedback the ring must stay visible through those two existing land death clips for a zombie whose PoolWaterAppearance was activated at spawn on a pool row. It is rigidly carried by the Zombie_body track: ring(frame)=Body(frame)*inverse(Body(177))*Ducky(177) (177=last visible rest frame); same Sprite death alpha/tint/additive/order. Waterdeath unchanged (its data still hides the ring after 450 and clips ducky); land-spawned/preview/unactivated actors never configure this block."
+          },
           "evidence": "PvZ-Portable Zombie.cpp (local d8be0dc; upstream main same): SetupReanimLayers 932-971 hides Zombie_duckytube by default; LoadPlainZombieReanim 1014-1037 shows prefix zombie_duckytube and calls SetupWaterTrack(\"Zombie_whitewater\")/SetupWaterTrack(\"Zombie_whitewater2\") when (mBoard && mPlantRow[mRow]==PLANTROW_POOL && mFromWave!=ZOMBIE_WAVE_CUTSCENE) || mZombieType==ZOMBIE_DUCKY_TUBE. Row check is at ZombieInitialize and the source never hides the track on pool exit. SetupWaterTrack 10690-10697 sets mIgnoreExtraAdditiveColor/mIgnoreColorOverride/mIgnoreClipRect=true for the whitewater track instances. Original Zombie.json: ducky frames cover idle/idle2/walk/walk2/eat/swim/waterdeath(429..451)/dance; death/death2/superlongdeath ranges have no ducky frames; whitewater draws only at 250..290 (anim_swim) and whitewater2 only 429..453 (anim_waterdeath). PR #19 adds the CUTSCENE guard (no ducky on pool-row previews)."
         }
       },

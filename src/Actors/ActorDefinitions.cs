@@ -765,6 +765,38 @@ public sealed class PoolWaterAppearanceDefinition
     public List<string> RiseClippedTracks { get; set; } = new();
     /// <summary>Zombie::PlayDeathAnim 9019-9023 clears the clip ignore for these before anim_waterdeath</summary>
     public List<string> WaterDeathClippedTracks { get; set; } = new();
+    /// <summary>
+    /// r128 USER-REQUESTED DEVIATION from the original reanim data. Original Zombie.json has
+    /// Zombie_duckytube f=-1 on every frame of anim_death (178..216) and anim_death2
+    /// (217..249), and PvZ-Portable has no code re-showing it in PlayDeathAnim: the original
+    /// game drops the ring during land death. Per the user's explicit complaint ("陆地死亡动画
+    /// 里的游泳圈不见了") a pool-activated plain zombie keeps the ring through those two death
+    /// clips. Only this block opts in; land-spawned/未激活/preview zombies never set it.
+    /// </summary>
+    public LandDeathKeepDefinition? LandDeathKeep { get; set; }
+    public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// r128 data contract for keeping the already-shown ducky tube on the land death clips.
+/// This is intentionally NOT claimed to be original behaviour: the original ducky track has
+/// no visible cels in anim_death/anim_death2. The track keeps its reference pose (the last
+/// visible rest frame before death) and is rigidly carried by the live death trajectory of
+/// the anchor body track:  ring = Body(frame) * inverse(Body(referenceFrame)) * Ducky(referenceFrame).
+/// The same ReanimPlayer/Sprite draws it, so death start-blend, whole-sprite corpse alpha, chill
+/// tint/additive and the layer order remain exactly those of the body.
+/// </summary>
+public sealed class LandDeathKeepDefinition
+{
+    public bool Enabled { get; set; }
+    /// <summary>Track re-shown when its own death frames have f&lt;0 / no image (Zombie_duckytube).</summary>
+    public string Track { get; set; } = "Zombie_duckytube";
+    /// <summary>Track whose live death transform carries the ring (Zombie_body).</summary>
+    public string AnchorTrack { get; set; } = "Zombie_body";
+    /// <summary>Rest frame whose track+anchor transforms define the rigid attach offset (177 = anim_eat last frame).</summary>
+    public int ReferenceFrame { get; set; } = 177;
+    /// <summary>Only these land-death clips get the kept ring; anim_waterdeath never does.</summary>
+    public List<string> Clips { get; set; } = new();
     public string Evidence { get; set; } = string.Empty;
 }
 

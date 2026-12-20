@@ -136,7 +136,11 @@ public partial class R120DuckyTubeProbe : Node2D
                 {
                     body.SeekFramePosition(i);
                     var f = start + i;
-                    var expected = poolActive && Oracle(t, f);
+                    // r128 USER-REQUESTED DEVIATION: pool-activated zombies keep the ducky ring
+                    // on the two land death clips (anim_death/anim_death2), where the original
+                    // data still has f=-1. Effective expected = original oracle OR that keep.
+                    var keepOnLandDeath = poolActive && t == 0 && (an is "anim_death" or "anim_death2") && body.LandDeathKeep is not null;
+                    var expected = poolActive && (Oracle(t, f) || keepOnLandDeath);
                     var vis = body.IsTrackVisibleNow(trackName);
                     var listed = body.GetVisibleTrackNames().Contains(trackName);
                     if (vis != expected || listed != expected)
@@ -651,8 +655,8 @@ public partial class R120DuckyTubeProbe : Node2D
                     $"inPool={st.InPool} alt={F(st.Altitude)} active={a.PoolWaterAppearanceActive} anim={a.Sprite!.Body!.CurrentAnimation?.Name} ducky={DuckyVisible(a)}");
                 await Capture("I_after_pool_exit_walk_ducky_kept");
                 bridge.ApplyDamageToActor(s.Handle, 900, DamageKind.Normal); a.SyncVisualFrame(); await Frames(1);
-                Check("ex-pool zombie dying on land: anim_death/anim_death2, ducky not drawn (land death keyframe range has no ducky cels)",
-                    st.DeathAnimation is "anim_death" or "anim_death2" && !DuckyVisible(a), $"anim={st.DeathAnimation} ducky={DuckyVisible(a)}");
+                Check("r128 ex-pool activated zombie dying on land: anim_death/anim_death2 + ducky ring kept (activation-based land-death deviation)",
+                    st.DeathStarted && st.DeathAnimation is "anim_death" or "anim_death2" && DuckyVisible(a), $"anim={st.DeathAnimation} ducky={DuckyVisible(a)}");
                 await ClearZombies(rt);
             }
 
