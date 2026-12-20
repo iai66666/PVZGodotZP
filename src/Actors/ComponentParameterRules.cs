@@ -54,6 +54,9 @@ public static class ComponentParameterRules
                 // r116 3-3 P19 THREEPEATER multi-row fire (LaunchThreepeater/Fire).
                 B("multiRow"), I("rowSpan"), N("offRowVelocityY"), N("offRowVelocityDecay"),
                 N("offRowShadowOffsetY"),
+                // r127b: port-only delayed release (100 Hz ticks) of the compensated
+                // same-row straight pea only; 0/absent = same-tick compensation.
+                I("edgeCompensationDelayTicks"),
                 LegacyBool("nocturnal")),
             ["sunProducer"] = Specs(
                 I("intervalMinTicks"), I("intervalMaxTicks"), I("initialMinTicks"), I("initialMaxTicks"),

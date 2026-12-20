@@ -51,25 +51,58 @@ public static class MultiRowFireRules
         ProjectileRow(actorRow, rowOffset, rowCount) != NoRow;
 
     /// <summary>
-    /// Resolve one projectile row per head offset in fire order. The default interface
-    /// fallback (no attached head layers, only rowSpan) is the symmetric -span..+span list.
-    /// Returns an empty list when the shooter row itself is invalid.
+    /// True for the port-only edge-lane compensation pea: the head's own served lane is off
+    /// the board and its projectile is mapped onto the shooter's own row. r127b fires this pea
+    /// a few 100 Hz ticks after the immediate volley (ShooterComponent's pending queue); the
+    /// flag is what the shooter uses to pick the delayed path.
     /// </summary>
-    public static int[] ProjectileRows(int actorRow, IReadOnlyList<int>? headRowOffsets, int rowSpan, int rowCount)
+    public static bool IsCompensatedLane(int actorRow, int rowOffset, int rowCount) =>
+        IsRowOnBoard(actorRow, rowCount) && !IsRowOnBoard(actorRow + rowOffset, rowCount);
+
+    /// <summary>One planned projectile of a multi-row volley: its board row and whether it is
+    /// the compensated same-row straight pea (delayed by the shooter's data delay).</summary>
+    public readonly record struct MultiRowShot(int Row, bool Compensated);
+
+    /// <summary>
+    /// Resolve the volley in head fire order: one shot per head offset. The default interface
+    /// fallback (no attached head layers, only rowSpan) is the symmetric -span..+span list.
+    /// Returns an empty list when the shooter row itself is invalid. Interior rows keep the
+    /// original in-bounds rows with Compensated=false; an off-board head maps to actorRow and
+    /// is flagged Compensated=true.
+    /// </summary>
+    public static MultiRowShot[] PlanVolley(int actorRow, IReadOnlyList<int>? headRowOffsets, int rowSpan, int rowCount)
     {
         if (!IsRowOnBoard(actorRow, rowCount))
-            return Array.Empty<int>();
+            return Array.Empty<MultiRowShot>();
         if (headRowOffsets is { Count: > 0 })
         {
-            var rows = new int[headRowOffsets.Count];
-            for (var i = 0; i < rows.Length; i++)
-                rows[i] = ProjectileRow(actorRow, headRowOffsets[i], rowCount);
-            return rows;
+            var shots = new MultiRowShot[headRowOffsets.Count];
+            for (var i = 0; i < shots.Length; i++)
+            {
+                var offset = headRowOffsets[i];
+                shots[i] = new MultiRowShot(ProjectileRow(actorRow, offset, rowCount),
+                    IsCompensatedLane(actorRow, offset, rowCount));
+            }
+            return shots;
         }
         var span = Math.Max(0, rowSpan);
-        var fallback = new int[span * 2 + 1];
+        var fallback = new MultiRowShot[span * 2 + 1];
         for (var offset = -span; offset <= span; offset++)
-            fallback[offset + span] = ProjectileRow(actorRow, offset, rowCount);
+            fallback[offset + span] = new MultiRowShot(ProjectileRow(actorRow, offset, rowCount),
+                IsCompensatedLane(actorRow, offset, rowCount));
         return fallback;
+    }
+
+    /// <summary>Row-only projection of <see cref="PlanVolley"/> (kept for callers/tests that
+    /// only need the resolved board rows).</summary>
+    public static int[] ProjectileRows(int actorRow, IReadOnlyList<int>? headRowOffsets, int rowSpan, int rowCount)
+    {
+        var plan = PlanVolley(actorRow, headRowOffsets, rowSpan, rowCount);
+        if (plan.Length == 0)
+            return Array.Empty<int>();
+        var rows = new int[plan.Length];
+        for (var i = 0; i < rows.Length; i++)
+            rows[i] = plan[i].Row;
+        return rows;
     }
 }

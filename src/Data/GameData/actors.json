@@ -2216,7 +2216,8 @@
             "offRowShadowOffsetY": 80.0,
             "attackOffsetX": 60.0,
             "attackWidth": 800.0,
-            "damageRangeFlags": 1
+            "damageRangeFlags": 1,
+            "edgeCompensationDelayTicks": 6
           }
         }
       ],
@@ -2242,7 +2243,7 @@
         "evidence": "r118 A-15 GOTY Plant.cpp 2912-2936 Three-peater: DoBlink unconditionally draws 400+Rand(400), then AttachBlinkAnim's aHit=Rand(3) chooses anim_blink1/2/3 (each 3 frames) attached to head anim_face1/2/3 (head layer blinkAnimation/faceTrack in reanim.attachmentLayers); 15fps PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD. No second clip draw."
       },
       "status": "implemented",
-      "evidence": "r116 3-3: P19 THREEPEATER implemented. Plant.cpp:821-857 LaunchThreepeater / 3248-3270 Fire all three heads at counter==1 / 4525-4738 Fire origins and MOTION_THREEPEATER off-row peas. Data: shooter multiRow (head rows from reanim.attachmentLayers), shoot multiHead (13 anim_shootingN frames @20fps, counter 35), 3 attached head reanims (anim_head1..3 / anim_head_idle1..3). Residual: per-head Rand(3) blink clip still not wired."
+      "evidence": "r116 3-3: P19 THREEPEATER implemented. Plant.cpp:821-857 LaunchThreepeater / 3248-3270 Fire all three heads at counter==1 / 4525-4738 Fire origins and MOTION_THREEPEATER off-row peas. Data: shooter multiRow (head rows from reanim.attachmentLayers), shoot multiHead (13 anim_shootingN frames @20fps, counter 35), 3 attached head reanims (anim_head1..3 / anim_head_idle1..3). Residual: per-head Rand(3) blink clip still not wired. r127b port-only: shooter.edgeCompensationDelayTicks=6 (100 Hz ticks = 60 ms) delays ONLY the edge-lane compensation straight pea (the off-board head mapped onto actor.Row: row0 head3 / row5 head1); centre straight and off-row MOTION_THREEPEATER heads still fire on the original release tick (ShotTick 34). 0/absent = r127 same-tick; no RNG; pending state is derived from the 100 Hz tick stream (no snapshot schema)."
     },
     {
       "actorId": "P_20",
