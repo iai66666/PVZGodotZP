@@ -1013,6 +1013,8 @@ public sealed class LevelStreetZombiesDefinition
     /// <summary>
     /// 可选的混合街景预览类型列表（Actor 目录 id，如 ["Z_01","Z_02"]）。非空时按生成波表的
     /// 各类型候选数应用原版 floor(c*10/total) 比例（每类至少 1，至多候选数）；为空时保持单 Type 兼容路径。
+    /// 池景（terrain.kind=pool）的列表应覆盖 allowedZombies；解释器按原版跳过 Bobsled、将 Zamboni
+    /// 作为先手大型预览只放一次（详见 StreetPreviewRules）。
     /// </summary>
     public List<string> Types { get; set; } = new();
 

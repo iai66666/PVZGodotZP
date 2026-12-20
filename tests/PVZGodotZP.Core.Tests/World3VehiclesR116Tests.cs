@@ -78,7 +78,7 @@ public class World3VehiclesR116Tests
         Assert.Equal(new[] { "SPIKEWEED" }, def.Reward!.Seeds.ToArray());
         Assert.Equal(0, def.Reward.Money);
         Assert.Equal(8380, def.Intro!.DurationTicks);
-        Assert.Equal(new[] { "Z_01", "Z_02" }, def.Intro.StreetZombies!.Types.ToArray());
+        Assert.Equal(new[] { "Z_01", "Z_02", "Z_13", "Z_14" }, def.Intro.StreetZombies!.Types.ToArray());
         Assert.Equal(550, def.Lawn!.MowerEntryTicks);
         Assert.Equal(1830, def.ReadySetPlant!.DurationTicks);
         var plan = LevelInterpreter.Interpret(def, data);

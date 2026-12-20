@@ -230,6 +230,36 @@ public static class LevelSceneMath
         return new StreetZombieCell(gridX, gridY);
     }
 
+    /// <summary>
+    /// r129 type-aware variant of PickStreetZombieCell: within the same x-major candidate
+    /// order, first remove the cells that CutScene::CanZombieGoInGridSpot rejects for this
+    /// zombie type (pool rules). The chosen cell is then removed from <paramref name="available"/>
+    /// exactly like the generic pick. Non-pool callers keep the legacy rule above.
+    /// </summary>
+    public static StreetZombieCell PickStreetZombieCell(
+        List<(int X, int Y)> available,
+        Mt19937 rng,
+        int actorTypeIndex,
+        int gridColumns,
+        int gridRows,
+        bool poolStage)
+    {
+        ArgumentNullException.ThrowIfNull(available);
+        ArgumentNullException.ThrowIfNull(rng);
+        var candidates = new List<(int X, int Y)>(available.Count);
+        foreach (var cell in available)
+        {
+            if (StreetPreviewRules.CanUseGridCell(actorTypeIndex, gridColumns, gridRows,
+                    cell.X, cell.Y, poolStage))
+                candidates.Add(cell);
+        }
+        if (candidates.Count == 0)
+            throw new InvalidOperationException($"street preview has no available cell for type {actorTypeIndex}");
+        var pick = candidates[rng.NextBelow(candidates.Count)];
+        available.Remove(pick);
+        return new StreetZombieCell(pick.X, pick.Y);
+    }
+
     /// <summary>抽格后、抖动前的基础落点：x = originX + col*stepX, y = originY + row*stepY (+奇数列偏移)。</summary>
     public static (float X, float Y) StreetZombieBasePosition(
         StreetZombieCell cell, int originX, int originY, int stepX, int stepY, int oddColumnYOffset) =>
@@ -250,12 +280,19 @@ public static class LevelSceneMath
         int oddColumnYOffset,
         int jitterX,
         int jitterY,
-        Mt19937 rng)
+        Mt19937 rng,
+        int actorTypeIndex = -1,
+        bool poolStage = false)
     {
         ArgumentNullException.ThrowIfNull(rng);
+        var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
+        // r129 CutScene::PlaceAZombie's ZOMBONI branch adjusts the raw slot and skips the
+        // Rand(15) Y/X jitter entirely. Only the original pool path opts into this; the
+        // legacy generic method/default arguments keep their existing RNG sequence.
+        if (StreetPreviewRules.TryGetSpecialSlotOffset(actorTypeIndex, poolStage, out var offsetX, out var offsetY))
+            return new StreetZombieSlot(cell.Column, cell.Row, x + offsetX, y + offsetY);
         var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
         var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
-        var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
         return new StreetZombieSlot(cell.Column, cell.Row, x + jitterOffsetX, y + jitterOffsetY);
     }
 

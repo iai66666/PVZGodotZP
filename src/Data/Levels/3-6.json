@@ -430,7 +430,9 @@
       "type": "Z_01",
       "types": [
         "Z_01",
-        "Z_02"
+        "Z_02",
+        "Z_13",
+        "Z_14"
       ],
       "gridColumns": 5,
       "gridRows": 5,

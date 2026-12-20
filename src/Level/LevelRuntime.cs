@@ -225,7 +225,10 @@ public sealed partial class LevelRuntime : IActorSceneHost
             // CutScene::PlaceStreetZombies counts the already composed mZombiesInWave table.
             // Reuse the runtime's real PickZombieWaves schedule (after grave RNG draws) instead
             // of recomposing from the raw seed, which would differ on night levels with graves.
-            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed, _waveZombiePlan);
+            // r129: pool previews use the original type-aware placement / large-pass rules
+            // (terrain comes from data; no level-id branch).
+            var poolStage = string.Equals(Definition.Terrain.Kind, "pool", StringComparison.OrdinalIgnoreCase);
+            StreetPreview = StreetPreviewInterpreter.Interpret(street, Plan.Waves, Data, _seed, _waveZombiePlan, poolStage);
             if (StreetPreview.Count > 0)
             {
                 // r45 / critic preview RNG: local CutScene::PlaceStreetZombies calls

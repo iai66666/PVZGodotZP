@@ -245,20 +245,26 @@ public sealed partial class LevelRuntime
     {
         _previewSpawned = true;
         var actorIds = StreetPreview?.ActorIds ?? Array.Empty<string>();
+        var poolStage = string.Equals(Definition.Terrain.Kind, "pool", StringComparison.OrdinalIgnoreCase);
         var available = LevelSceneMath.CreateStreetZombieCells(street.GridColumns, street.GridRows);
         var count = Math.Clamp(StreetPreview?.Count ?? 0, 0, available.Count);
         var slots = new List<LevelSceneMath.StreetZombieSlot>(count);
         for (var i = 0; i < count; i++)
         {
-            // 0x43a625..0x43a66c: one 0x439590 per preview, in ascending legacy type order.
-            // Its 0x4394a0 slot pick (0x511570 -> Rand(available.Count)) is the FIRST draw
-            // of this preview and must happen before the actor's Initialize draws.
-            var cell = LevelSceneMath.PickStreetZombieCell(available, _rng);
-            var (baseX, baseY) = LevelSceneMath.StreetZombieBasePosition(cell,
-                street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
+            // 0x43a625..0x43a66c: one 0x439590 per preview, in ascending legacy type order
+            // (large Zamboni first on r129 pool previews). Its 0x4394a0 slot pick is the FIRST
+            // draw of this preview and must happen before the actor's Initialize draws.
             var actorId = i < actorIds.Count && !string.IsNullOrWhiteSpace(actorIds[i])
                 ? actorIds[i]
                 : street.Type;
+            var actorTypeIndex = Data.Zombies.FirstOrDefault(zombie =>
+                string.Equals(zombie.ActorId, actorId, StringComparison.OrdinalIgnoreCase))?.TypeIndex ?? -1;
+            // r129 pool: CanZombieGoInGridSpot filters the x-major remaining grid per type
+            // (Zamboni right column, Pole Vaulter never col0/col1 in the pool, etc.).
+            var cell = LevelSceneMath.PickStreetZombieCell(available, _rng, actorTypeIndex,
+                street.GridColumns, street.GridRows, poolStage);
+            var (baseX, baseY) = LevelSceneMath.StreetZombieBasePosition(cell,
+                street.OriginX, street.OriginY, street.StepX, street.StepY, street.OddColumnYOffset);
             // 0x439140: AddZombieInRow/Zombie::Initialize (variant/x/groan/speed/idle/branch)
             // returns first, THEN the jitter Y/X Rand(15) draws and the slot coordinates are
             // written. ActorSimulation resolves that final position at this exact point so
@@ -280,9 +286,11 @@ public sealed partial class LevelRuntime
                 RollInitializeSpawnX: true,
                 PreviewPosition: host =>
                 {
+                    // r129: pool type offset/no-jitter for Zamboni is applied here, inside the
+                    // Spawn callback after Initialize RNG and before the Spawned event.
                     resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
                         street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                        host.Rng);
+                        host.Rng, actorTypeIndex, poolStage);
                     hasResolvedSlot = true;
                     return (resolvedSlot.X, resolvedSlot.Y);
                 });

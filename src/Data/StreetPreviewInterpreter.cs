@@ -18,7 +18,7 @@ public sealed class StreetPreviewPlan
     /// <summary>实际生成的预览数量；显式 Count 优先，否则等于 DerivedCount。</summary>
     public int Count { get; init; }
 
-    /// <summary>按原版比例公式算出的数量（无显式 override 时的基准）。</summary>
+    /// <summary>按原版比例公式算出的数量（无显式 override 时的基准；池景 Zamboni 固定为大型一次）。</summary>
     public int DerivedCount { get; init; }
 
     /// <summary>数据里显式给出了 intro.streetZombies.count。</summary>
@@ -72,7 +72,8 @@ public static class StreetPreviewInterpreter
         LevelWaveSchedule waves,
         GameData data,
         uint seed = 0,
-        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null)
+        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan = null,
+        bool poolStage = false)
     {
         ArgumentNullException.ThrowIfNull(street);
         ArgumentNullException.ThrowIfNull(waves);
@@ -106,27 +107,45 @@ public static class StreetPreviewInterpreter
             }
             resolvedTypes.Sort((left, right) => left.TypeIndex.CompareTo(right.TypeIndex));
 
-            var composedCandidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan);
+            var composedCandidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage);
             var countsByType = new Dictionary<int, int>();
             foreach (var candidateType in composedCandidates)
                 countsByType[candidateType] = countsByType.GetValueOrDefault(candidateType) + 1;
             var totalCandidates = composedCandidates.Count;
-            var entries = new List<StreetPreviewEntry>(resolvedTypes.Count);
+            // r129: original PlaceStreetZombies first runs the large pass (one Zamboni if its
+            // type is present, never its floor(c*capacity/total) share), then the small pass
+            // in ascending ZombieType order. BOBSLED is skipped
+            // from candidate totals/counts on the pool path (adventure rule; see rules).
+            var largeEntries = new List<StreetPreviewEntry>();
+            var smallEntries = new List<StreetPreviewEntry>(resolvedTypes.Count);
             foreach (var entryZombie in resolvedTypes)
             {
                 var entryCandidateCount = countsByType.GetValueOrDefault(entryZombie.TypeIndex);
-                var entryDerivedCount = entryCandidateCount == 0
-                    ? 0
-                    : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * capacity / totalCandidates));
-                entries.Add(new StreetPreviewEntry
+                int entryCount;
+                if (StreetPreviewRules.IsLargeStreetPreviewZombie(entryZombie.TypeIndex))
+                {
+                    entryCount = entryCandidateCount > 0 ? 1 : 0;
+                }
+                else
+                {
+                    entryCount = entryCandidateCount == 0
+                        ? 0
+                        : Math.Min(entryCandidateCount, Math.Max(1, entryCandidateCount * capacity / totalCandidates));
+                }
+                var entry = new StreetPreviewEntry
                 {
                     ActorId = EffectiveActorId(entryZombie),
                     TypeIndex = entryZombie.TypeIndex,
-                    Count = entryDerivedCount,
-                    DerivedCount = entryDerivedCount,
+                    Count = entryCount,
+                    DerivedCount = entryCount,
                     CandidateCount = entryCandidateCount,
-                });
+                };
+                if (StreetPreviewRules.IsLargeStreetPreviewZombie(entryZombie.TypeIndex))
+                    largeEntries.Add(entry);
+                else
+                    smallEntries.Add(entry);
             }
+            var entries = largeEntries.Concat(smallEntries).ToList();
             var previewActorIds = entries.SelectMany(entry => Enumerable.Repeat(entry.ActorId, entry.Count)).ToArray();
             return new StreetPreviewPlan
             {
@@ -174,7 +193,7 @@ public static class StreetPreviewInterpreter
             };
         }
 
-        var candidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan);
+        var candidates = CollectPreviewableCandidates(waves, data, seed, composedWavePlan, poolStage);
         var counts = new Dictionary<int, int>();
         foreach (var typeIndex in candidates)
             counts[typeIndex] = counts.GetValueOrDefault(typeIndex) + 1;
@@ -209,7 +228,7 @@ public static class StreetPreviewInterpreter
     }
 
     private static List<int> CollectPreviewableCandidates(LevelWaveSchedule waves, GameData data, uint seed,
-        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan)
+        IReadOnlyList<IReadOnlyList<int>>? composedWavePlan, bool poolStage)
     {
         var candidates = new List<int>();
         if (waves.Mode == WaveMode.Script)
@@ -218,14 +237,14 @@ public static class StreetPreviewInterpreter
             {
                 foreach (var wave in composedWavePlan)
                     foreach (var typeIndex in wave)
-                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: false);
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage);
                 return candidates;
             }
 
             foreach (var wave in waves.ScriptWaves)
             {
                 foreach (var typeIndex in wave.ZombieTypeIndices)
-                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: false);
+                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: false, poolStage);
             }
             return candidates;
         }
@@ -240,7 +259,7 @@ public static class StreetPreviewInterpreter
             {
                 foreach (var wave in composedWavePlan)
                     foreach (var typeIndex in wave)
-                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: true);
+                        AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage);
                 return candidates;
             }
 
@@ -252,7 +271,7 @@ public static class StreetPreviewInterpreter
             {
                 var composed = WaveBudgetComposer.ComposeWave(waves, data, previewRng, waveIndex);
                 foreach (var typeIndex in composed)
-                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: true);
+                    AddCandidate(typeIndex, waves, data, candidates, fromPoints: true, poolStage);
             }
             return candidates;
         }
@@ -265,7 +284,8 @@ public static class StreetPreviewInterpreter
         LevelWaveSchedule waves,
         GameData data,
         List<int> candidates,
-        bool fromPoints)
+        bool fromPoints,
+        bool poolStage)
     {
         _ = data.GetZombie(typeIndex);
         // CutScene::PlaceStreetZombies skips ZOMBIE_FLAG entirely. Points rules may name
@@ -275,6 +295,10 @@ public static class StreetPreviewInterpreter
         {
             return;
         }
+        // r129: original PlaceStreetZombies skips BOBSLED before incrementing either the
+        // per-type candidate count or the shared total on the adventure pool path.
+        if (poolStage && StreetPreviewRules.IsSkippedPoolCandidate(typeIndex))
+            return;
 
         candidates.Add(typeIndex);
     }

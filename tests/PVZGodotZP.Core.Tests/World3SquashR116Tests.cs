@@ -437,7 +437,7 @@ public class World3SquashR116Tests
         Assert.Equal(8380, def.Intro!.DurationTicks);
         Assert.Equal(new[] { -220f, -220f, 380f, 380f, 0f }, def.Intro.Camera.Keyframes.Select(k => k.X).ToArray());
         Assert.Equal("easeInOut", def.Intro.Camera.Easing);
-        Assert.Equal(new[] { "Z_01", "Z_02" }, def.Intro.StreetZombies!.Types.ToArray());
+        Assert.Equal(new[] { "Z_01", "Z_02", "Z_03", "Z_06", "Z_08" }, def.Intro.StreetZombies!.Types.ToArray());
         Assert.All(def.Intro.StreetZombies!.Types, id => Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get(id).Status));
         Assert.Equal(550, def.Lawn!.MowerEntryTicks);
         Assert.Empty(def.Lawn.SodRows);
