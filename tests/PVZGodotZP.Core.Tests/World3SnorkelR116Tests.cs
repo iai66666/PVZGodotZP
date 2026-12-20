@@ -188,20 +188,32 @@ public class World3SnorkelR116Tests
     }
 
     [Fact]
-    public void Threepeater_OutOfBoundsRowsAreNotFired_AndNonAdjacentTargetsDoNotLaunch()
+    public void Threepeater_EdgeRowsCompensateOutOfBoundsLanes_AndNonAdjacentTargetsDoNotLaunch()
     {
+        // r127 port-only edge-lane compensation: the original dropped an out-of-bounds head's
+        // pea (row0: rows 1,0; row5: rows 5,4). Now that head's pea is mapped onto the
+        // shooter's own row as a second independent straight pea, so every volley is 3 peas.
+        // Rows remain in-bounds: row0 -> [1,0,0], row5 -> [5,5,4]. The neighbour pea is still
+        // the only launch trigger here; the uncompensated rows/types/RNG are covered by
+        // ThreepeaterEdgeR127Tests.
         var host = new SimHost(0x34u);
         var top = SpawnPlant(host, "P_19", 4, 0, 101);
         AddStaticZombie(host, "Z_01", 600f, 1, 12);
         top.AttackCooldown = 1;
         AdvanceUntil(host, top, () => host.Projectiles.Count > 0, 260);
-        Assert.Equal(new[] { 1, 0 }, host.Projectiles.Select(p => p.Row).ToArray());
+        Assert.Equal(new[] { 1, 0, 0 }, host.Projectiles.Select(p => p.Row).ToArray());
+        Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
+        Assert.All(host.Projectiles, p => Assert.Equal(3.33f, p.VelocityX, 2));
+        Assert.All(host.Projectiles, p => Assert.Equal(top.X + 45f, p.X, 3));
+        Assert.All(host.Projectiles, p => Assert.Equal(top.Y + 10f, p.Y, 3));
         host.Projectiles.Clear();
+        host.Events.Clear();
         var bottom = SpawnPlant(host, "P_19", 4, 5, 102);
         AddStaticZombie(host, "Z_01", 600f, 4, 13);
         bottom.AttackCooldown = 1;
         AdvanceUntil(host, bottom, () => host.Projectiles.Count > 0, 260);
-        Assert.Equal(new[] { 5, 4 }, host.Projectiles.Select(p => p.Row).ToArray());
+        Assert.Equal(new[] { 5, 5, 4 }, host.Projectiles.Select(p => p.Row).ToArray());
+        Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         host.Projectiles.Clear();
         // A target two rows away is not served by any head: nothing launches (LaunchThreepeater gate).
         var far = SpawnPlant(host, "P_19", 2, 2, 103);

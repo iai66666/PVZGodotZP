@@ -461,14 +461,23 @@ public partial class R122PlantsAnimProbe : Node2D
         guard = 0; while (guard++ < 400 && !t0.ShotActive) rt.Step();
         await Frames(2);
         L("3p row0 shot active=" + t0.ShotActive + " tick=" + t0.ShotTick + " heads=" + (s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => h.CurrentAnimation?.Name))));
-        Check("3p row0: head3 (rowOffset -1 -> row -1 out of bounds) stays anim_head_idle3; head1/head2 play anim_shooting1/2",
-            t0.ShotActive && s0 != null && s0.ExtraHeads[2].CurrentAnimation?.Name == "anim_head_idle3" && s0.ExtraHeads[0].CurrentAnimation?.Name == "anim_shooting1" && s0.ExtraHeads[1].CurrentAnimation?.Name == "anim_shooting2",
+        // r127 edge-lane compensation: the out-of-bounds head3 now really fires (its pea is
+        // mapped onto row0 as a second straight pea), so ALL THREE heads play their shooting
+        // clip on the same tick and at the same rate.
+        Check("3p row0 r127: compensated head3 (rowOffset -1 -> mapped to row0) plays anim_shooting3 with head1/head2",
+            t0.ShotActive && s0 != null && s0.ExtraHeads[2].CurrentAnimation?.Name == "anim_shooting3" && s0.ExtraHeads[0].CurrentAnimation?.Name == "anim_shooting1" && s0.ExtraHeads[1].CurrentAnimation?.Name == "anim_shooting2",
             s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => h.CurrentAnimation?.Name)));
+        Check("3p row0 r127: all three head shooting clips start together on the same tick/rate (ShotTick=0, same cursor, equal speed)",
+            t0.ShotTick == 0 && s0 != null && s0.ExtraHeads.All(h => h.CurrentAnimation?.Name?.StartsWith("anim_shooting", StringComparison.Ordinal) == true) &&
+            MathF.Abs(s0.ExtraHeads[0].Cursor - s0.ExtraHeads[1].Cursor) < 1e-4f && MathF.Abs(s0.ExtraHeads[0].Cursor - s0.ExtraHeads[2].Cursor) < 1e-4f &&
+            MathF.Abs(s0.ExtraHeads[0].Speed - s0.ExtraHeads[1].Speed) < 1e-4f && MathF.Abs(s0.ExtraHeads[0].Speed - s0.ExtraHeads[2].Speed) < 1e-4f,
+            "tick=" + t0.ShotTick + " cursors=" + (s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => F(h.Cursor)))) + " speeds=" + (s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => F(h.Speed)))));
         await Shot("threepeater_row0_oob_head");
         guard = 0; while (guard++ < 200 && t0.ShotActive) rt.Step();
         L("3p row0 after shot: active=" + t0.ShotActive + " heads=" + (s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => h.CurrentAnimation?.Name + "/blend" + h.MaxBlendCounter))));
-        Check("3p row0 after shot: OOB head3 never got StartBlend(20) (blend 0), shooting heads blend 20",
-            s0 != null && s0.ExtraHeads[2].MaxBlendCounter == 0 && s0.ExtraHeads[0].MaxBlendCounter == 20 && s0.ExtraHeads[1].MaxBlendCounter == 20,
+        Check("3p row0 r127 after shot: all three shooting heads return to idle with StartBlend(20) (including compensated head3)",
+            s0 != null && s0.ExtraHeads[2].CurrentAnimation?.Name == "anim_head_idle3" && s0.ExtraHeads[2].MaxBlendCounter == 20 &&
+            s0.ExtraHeads[0].MaxBlendCounter == 20 && s0.ExtraHeads[1].MaxBlendCounter == 20,
             s0 == null ? "null" : string.Join(",", s0.ExtraHeads.Select(h => h.CurrentAnimation?.Name + "/blend" + h.MaxBlendCounter)));
 
         KillAliveZombies(rt);
@@ -482,11 +491,20 @@ public partial class R122PlantsAnimProbe : Node2D
         guard = 0; while (guard++ < 400 && !t5.ShotActive) rt.Step();
         await Frames(2);
         L("3p row5 shot active=" + t5.ShotActive + " tick=" + t5.ShotTick + " heads=" + (s5 == null ? "null" : string.Join(",", s5.ExtraHeads.Select(h => h.CurrentAnimation?.Name))));
-        Check("3p row5: head1 (rowOffset +1 -> row 6 out of bounds) stays anim_head_idle1; head2/head3 play anim_shooting2/3",
-            t5.ShotActive && s5 != null && s5.ExtraHeads[0].CurrentAnimation?.Name == "anim_head_idle1" && s5.ExtraHeads[2].CurrentAnimation?.Name == "anim_shooting3" && s5.ExtraHeads[1].CurrentAnimation?.Name == "anim_shooting2",
+        // r127 edge-lane compensation: the out-of-bounds head1 (rowOffset +1 -> row 6) is
+        // mapped onto row5, really fires, and plays anim_shooting1 with the other two heads.
+        Check("3p row5 r127: compensated head1 (rowOffset +1 -> mapped to row5) plays anim_shooting1 with head2/head3",
+            t5.ShotActive && s5 != null && s5.ExtraHeads[0].CurrentAnimation?.Name == "anim_shooting1" && s5.ExtraHeads[2].CurrentAnimation?.Name == "anim_shooting3" && s5.ExtraHeads[1].CurrentAnimation?.Name == "anim_shooting2",
             s5 == null ? "null" : string.Join(",", s5.ExtraHeads.Select(h => h.CurrentAnimation?.Name)));
+        Check("3p row5 r127: all three head shooting clips start together on the same tick/rate",
+            t5.ShotTick == 0 && s5 != null && s5.ExtraHeads.All(h => h.CurrentAnimation?.Name?.StartsWith("anim_shooting", StringComparison.Ordinal) == true) &&
+            MathF.Abs(s5.ExtraHeads[0].Cursor - s5.ExtraHeads[1].Cursor) < 1e-4f && MathF.Abs(s5.ExtraHeads[0].Cursor - s5.ExtraHeads[2].Cursor) < 1e-4f,
+            "tick=" + t5.ShotTick + " cursors=" + (s5 == null ? "null" : string.Join(",", s5.ExtraHeads.Select(h => F(h.Cursor)))));
         await Shot("threepeater_row5_oob_head");
         guard = 0; while (guard++ < 200 && t5.ShotActive) rt.Step();
+        Check("3p row5 r127 after shot: all three heads returned to idle with StartBlend(20)",
+            s5 != null && s5.ExtraHeads[0].CurrentAnimation?.Name == "anim_head_idle1" && s5.ExtraHeads.All(h => h.MaxBlendCounter == 20),
+            s5 == null ? "null" : string.Join(",", s5.ExtraHeads.Select(h => h.CurrentAnimation?.Name + "/blend" + h.MaxBlendCounter)));
 
         KillAliveZombies(rt);
         scene.QueueFree(); await Frames(3);

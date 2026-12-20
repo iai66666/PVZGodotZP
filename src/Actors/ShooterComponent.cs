@@ -39,8 +39,12 @@ public sealed class ShooterComponent : IActorComponent
     // r116 3-3 P19 THREEPEATER: one launch cycle fires at mRow and the adjacent rows served by
     // the data-declared attached heads (Plant.cpp:821-857 LaunchThreepeater, 3248-3270 and
     // 4525-4738 Fire). Each head is a ReanimAttachmentLayer with RowOffset (+1 head1 / 0 head2 /
-    // -1 head3). An in-bounds attachment is always fired once the cycle starts, whether or not
-    // that particular row has its own target (only the launch decision tests all three rows).
+    // -1 head3). Every attachment is always fired once the cycle starts, whether or not that
+    // particular row has its own target (only the launch decision tests the in-bounds rows).
+    // r127 edge-lane compensation: on the top/bottom row the outward head's lane is outside the
+    // board; its projectile is mapped onto the shooter's own row as a second STRAIGHT pea
+    // (MultiRowFireRules.ProjectileRow) instead of being dropped, so a volley is always three
+    // independent projectiles.
     private readonly bool _multiRow;
     private readonly int _rowSpan;
     private readonly float _offRowVelocityY;
@@ -320,35 +324,28 @@ public sealed class ShooterComponent : IActorComponent
 
     /// <summary>
     /// r116 3-3 Plant::Fire for Threepeater (Plant.cpp:4525-4543, 4589-4629, 4679-4680,
-    /// 4725-4738). Origin is mX+45, mY+10 for every row. In-bounds heads only (a head with an
-    /// out-of-range row is never started nor fired). Head1 is rowBelow and head3 rowAbove;
-    /// both use MOTION_THREEPEATER (initial velY +/-3.0, shadowY +/-80, falling-away veolcity
+    /// 4725-4738). Origin is mX+45, mY+10 for every row. Head1 is rowBelow and head3 rowAbove;
+    /// both use MOTION_THREEPEATER (initial velY +/-3.0, shadowY +/-80, falling-away velocity
     /// *=0.97 per tick) while the middle pea is the ordinary MOTION_STRAIGHT pea. Fire plays
-    /// FOLEY_THROW once per row — three cue requests in the source order.
+    /// FOLEY_THROW once per head — three cue requests in the source order.
+    ///
+    /// r127 edge-lane compensation (port-only; original skipped out-of-range heads): every head
+    /// fires. A head whose lane is outside [0, RowCount) (top row's above head, bottom row's
+    /// below head) is mapped to actor.Row by MultiRowFireRules.ProjectileRow and therefore takes
+    /// this method's existing row == actor.Row branch: SpawnProjectileRequest -> an ordinary
+    /// MOTION_STRAIGHT pea with the same origin (mX+45,mY+10), speed, damage and hit rect as
+    /// the centre pea, Torchwood-convertible like any straight pea. It is a separate projectile
+    /// (own id, own hit) — never one pea with doubled damage. A flat mapping keeps the head fire
+    /// order (head1, head2, head3) and the 3 Shot events / 3 cues. No RNG is consumed here.
     /// </summary>
     private void FireMultiRow(ActorInstance actor, ActorContext context)
     {
         var x = _shoot is { OriginX: { } ox } ? actor.X + ox : actor.X + 45f;
         var y = _shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f;
-        var rows = new List<int>(3);
-        if (_headRowOffsets.Length > 0)
-        {
-            foreach (var offset in _headRowOffsets)
-            {
-                var row = actor.Row + offset;
-                if (row >= 0 && row < context.Host.RowCount)
-                    rows.Add(row);
-            }
-        }
-        else
-        {
-            for (var offset = -_rowSpan; offset <= _rowSpan; offset++)
-            {
-                var row = actor.Row + offset;
-                if (row >= 0 && row < context.Host.RowCount)
-                    rows.Add(row);
-            }
-        }
+        // r127: every attached head contributes one projectile; out-of-bounds lanes are
+        // compensated on the shooter's own row (same row -> straight pea branch below).
+        var rows = MultiRowFireRules.ProjectileRows(actor.Row, _headRowOffsets, _rowSpan,
+            context.Host.RowCount);
         foreach (var row in rows)
         {
             if (row == actor.Row)

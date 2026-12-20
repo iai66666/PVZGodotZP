@@ -212,11 +212,13 @@ public abstract partial class Actor : Node2D
     /// pool-rise seaweed particle systems on their host track points (in local draw space).</summary>
     protected virtual void AfterVisualState() { }
 
-    /// <summary>r122: per-head RowCanHaveZombies bound for a multiHead shooter. The original
-    /// LaunchThreepeater only restarts anim_shooting1/3 when the adjacent row exists on the
-    /// board (row0 has no rowAbove, row5 has no rowBelow); the shared head clips must not play
-    /// for those out-of-bounds heads. Data-driven from the attachment layer RowOffset and the
-    /// live host RowCount (null for any non-multiHead shooter).</summary>
+    /// <summary>r122/r127: which attached heads of a multiHead shooter really fire in this
+    /// volley. Original LaunchThreepeater only restarted anim_shooting1/3 when the adjacent
+    /// row existed (row0 had no rowAbove, row5 no rowBelow); r127 edge-lane compensation maps
+    /// that outward head's projectile onto the shooter's own row instead of dropping it, so
+    /// the head really fires and must play its anim_shootingN clip on the same tick and at the
+    /// same rate as the other two (same data offsets + live RowCount for 5/6-row boards). Only
+    /// an invalid shooter row leaves a head silent. Null for any non-multiHead shooter.</summary>
     private bool[]? MultiHeadRowAllowed(ShootDefinition? shoot)
     {
         if (shoot is null || !string.Equals(shoot.Layer, "multiHead", StringComparison.OrdinalIgnoreCase))
@@ -226,10 +228,7 @@ public abstract partial class Actor : Node2D
             return null;
         var allowed = new bool[layers.Count];
         for (var i = 0; i < layers.Count; i++)
-        {
-            var row = State.Row + layers[i].RowOffset;
-            allowed[i] = row >= 0 && row < Host.RowCount;
-        }
+            allowed[i] = MultiRowFireRules.HeadFires(State.Row, layers[i].RowOffset, Host.RowCount);
         return allowed;
     }
 

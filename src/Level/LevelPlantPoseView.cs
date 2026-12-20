@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using PVZGodotZP.Actors;
@@ -18,15 +19,34 @@ namespace PVZGodotZP.Level;
 /// default actor bodyIdle; e.g. PotatoMine uses anim_armed at animTime 0 with cache
 /// graphics scale .8 around cache origin 32,32) and, for two-layer plants (Peashooter ...),
 /// the head layer plays <c>anim_head_idle</c> over the body's attachment track (anim_stem).
+/// r127: ReanimatorCache::MakeCachedPlantFrame (ReanimationLawn.cpp:253-258) draws Threepeater
+/// as the body anim_idle pass followed by three FRESH cached reanimation passes, in this
+/// order: anim_head_idle1 (frame 4), anim_head_idle3 (frame 45), anim_head_idle2 (frame 86).
+/// Each pass is sampled at its own clip's first frame (its cel coordinates are already
+/// absolute) and overlaid with the body attach track normalised on the body cached clip's
+/// start (identity at the cached body cursor 0 -> identical to the original fresh pass); the
+/// body's own anim_idle is frame 124. The general
+/// form is Reanim.attachmentLayers ordered by the host attach-track index in the body
+/// definition (anim_head1 idx18 < anim_head3 idx23 < anim_head2 idx30), so no actor id or
+/// level id is inspected here. ExtraHeads keeps the data (fire) order; the child order of the
+/// players is the original cache draw order.
 /// The cache pixel mapping is cacheOrigin + cacheScale * track; DrawCachedPlant draws the
 /// 120x120 cache at (-20,-20), hence SetPosePosition adds (cacheOrigin - padding, scaled
-/// as the node transform) exactly like the planted ActorSprite.Position/Scale.
+/// as the node transform) exactly like the planted ActorSprite.Position/Scale. Every layer
+/// is a child of this node, so the same cache scale/origin and Tint/alpha apply to all heads.
 /// </summary>
 public partial class LevelPlantPoseView : Node2D
 {
     private Vector2 _visualOffset;
+    // ReanimationLawn.cpp:102: DrawReanimatorFrame always hides the waterline track in a
+    // cached frame (live plants do not). It is a cache-only rule, not a per-seed switch.
+    private static readonly string[] CacheOnlyHiddenTracks = { "anim_waterline" };
+    private readonly List<ReanimPlayer> _extraHeads = new();
     public ReanimPlayer? Body { get; private set; }
     public ReanimPlayer? Head { get; private set; }
+    /// <summary>r127: attached head layers drawn over the body in the cached frame, in data
+    /// (attachmentLayers) order. Empty for every single-head / headless plant.</summary>
+    public IReadOnlyList<ReanimPlayer> ExtraHeads => _extraHeads;
     public bool IsConfigured => Body != null;
 
     private Color _tint = Colors.White;
@@ -38,6 +58,7 @@ public partial class LevelPlantPoseView : Node2D
             _tint = value;
             if (Body != null) Body.Tint = value;
             if (Head != null) Head.Tint = value;
+            foreach (var extraHead in _extraHeads) extraHead.Tint = value;
         }
     }
 
@@ -45,6 +66,8 @@ public partial class LevelPlantPoseView : Node2D
     {
         if (Body != null) { Body.QueueFree(); Body = null; }
         if (Head != null) { Head.QueueFree(); Head = null; }
+        foreach (var extraHead in _extraHeads) extraHead.QueueFree();
+        _extraHeads.Clear();
         _visualOffset = Vector2.Zero;
         Visible = false;
     }
@@ -116,8 +139,16 @@ public partial class LevelPlantPoseView : Node2D
         Body.Configure(bodyDefinition, bodyAnimation, true, 1f);
         Body.Pause();
         SeekCachedPose(Body, animationTime ?? visual.CacheAnimTime);
-        foreach (var track in visual.HiddenTracks)
-            Body.HiddenTracks.Add(track);
+        ApplyCachedHiddenTracks(Body, visual);
+        // r122: the attachment base is the BODY cached clip's start frame (original
+        // mFrameBasePose = body.mFrameStart; Threepeater anim_idle start 124), never the
+        // attached head clip's own start (head_idle1/2/3 = 4/86/45 are blank-prefix frames of
+        // the body anim_head* tracks, so inverting them produced an identity base and applied
+        // the absolute neck translation twice). For the single-head pea family the anim_stem
+        // transform at body start 4 equals the one at head clip start 29, so nothing changes.
+        var bodyBaseFrame = Body.CurrentAnimation?.StartFrame
+                            ?? bodyDefinition.FindAnimation(bodyAnimation)?.StartFrame
+                            ?? 0;
 
         // ActorSprite creates the Head layer only when the actor has an attachment
         // (Peashooter: Attachment.Track = anim_stem). Head shares the body definition
@@ -143,11 +174,72 @@ public partial class LevelPlantPoseView : Node2D
                 Head.Configure(headDefinition, headAnimation.Name, true, 1f);
                 Head.Pause();
                 Head.SeekNormalized(0f);
-                foreach (var track in visual.HiddenTracks)
-                    Head.HiddenTracks.Add(track);
+                ApplyCachedHiddenTracks(Head, visual);
                 if (Body.HasTrack(attachment.Track))
-                    Head.OverlayTransform = Body.GetAttachOverlayTransform(attachment.Track, headAnimation.StartFrame);
+                    Head.OverlayTransform = Body.GetAttachOverlayTransform(attachment.Track, bodyBaseFrame);
             }
+        }
+
+        // r127: ReanimatorCache::MakeCachedPlantFrame (ReanimationLawn.cpp:253-258) draws
+        // Threepeater's three attached head layers as three fresh cached passes after the body:
+        // anim_head_idle1 (start 4), anim_head_idle3 (start 45), anim_head_idle2 (start 86),
+        // each sampled at its own clip's first frame. They are NOT attached to the cached body
+        // (the cache creates a new Reanimation per pass), so each pass carries its own absolute
+        // neck coordinates. Ordered by the host attach track index (anim_head1 idx18 ->
+        // anim_head3 idx23 -> anim_head2 idx30 = the original paint order); ExtraHeads keeps
+        // the data order. Data-driven from Reanim.attachmentLayers for any actor.
+        if (visual.AttachmentLayers.Count > 0)
+        {
+            var layerDefinition = bodyDefinition;
+            if (!string.IsNullOrWhiteSpace(visual.Head))
+            {
+                try { layerDefinition = library.LoadDefinition(visual.Head); }
+                catch (Exception) { layerDefinition = bodyDefinition; }
+            }
+            var ordered = new List<(int TrackIndex, int Order, ReanimHeadLayerDefinition Layer)>();
+            for (var i = 0; i < visual.AttachmentLayers.Count; i++)
+            {
+                var layer = visual.AttachmentLayers[i];
+                if (string.IsNullOrWhiteSpace(layer.AttachTrack) || string.IsNullOrWhiteSpace(layer.IdleAnimation))
+                    continue;
+                var host = bodyDefinition.FindTrack(layer.AttachTrack);
+                ordered.Add((host?.Index ?? int.MaxValue, i, layer));
+            }
+            ordered.Sort((a, b) => a.TrackIndex != b.TrackIndex
+                ? a.TrackIndex.CompareTo(b.TrackIndex) : a.Order.CompareTo(b.Order));
+            // Children are added in painted-cache order (host track index). ExtraHeads is
+            // filled in attachmentLayers data order (fire order) so callers can pair a player
+            // with its layer definition by index.
+            var layerPlayers = new ReanimPlayer?[visual.AttachmentLayers.Count];
+            foreach (var entry in ordered)
+            {
+                var layer = entry.Layer;
+                var layerAnimation = layerDefinition.FindAnimation(layer.IdleAnimation);
+                if (layerAnimation == null)
+                    continue;
+                var layerPlayer = new ReanimPlayer
+                {
+                    Name = "HeadLayer" + entry.Order, AutoAdvance = false,
+                };
+                AddChild(layerPlayer);
+                layerPlayer.Configure(layerDefinition, layerAnimation.Name, true, 1f);
+                layerPlayer.Pause();
+                // Original DrawReanimatorFrame mAnimTime = 0 -> the clip's own start frame
+                // (4 / 45 / 86 for Threepeater; each different, never a shared timeline 0).
+                layerPlayer.SeekFramePosition(0f);
+                ApplyCachedHiddenTracks(layerPlayer, visual);
+                // Overlay normalised on the BODY cached clip's start (124). At the cached pose
+                // (body cursor 0, animTime 0) this is exactly identity -> identical to a fresh
+                // ReanimatorCache pass drawn at the head's own absolute neck coordinates. It
+                // must never use the head clip's start frame as base (r122 bug).
+                layerPlayer.OverlayTransform = Body.HasTrack(layer.AttachTrack)
+                    ? Body.GetAttachOverlayTransform(layer.AttachTrack, bodyBaseFrame)
+                    : Transform2D.Identity;
+                layerPlayers[entry.Order] = layerPlayer;
+            }
+            foreach (var player in layerPlayers)
+                if (player != null)
+                    _extraHeads.Add(player);
         }
 
         // MakeCachedPlantFrame graphics transform: cache pixel = cacheOrigin + cacheScale*track.
@@ -167,4 +259,17 @@ public partial class LevelPlantPoseView : Node2D
 
     /// <summary>Place the pose at its logical board origin (actor OriginX/Y before visual offsets).</summary>
     public void SetPosePosition(Vector2 origin) => Position = origin + _visualOffset;
+
+    /// <summary>
+    /// ReanimatorCache::DrawReanimatorFrame hides anim_waterline on every cached pass
+    /// (ReanimationLawn.cpp:102) and then the actor's own hiddenTracks. Every composed layer
+    /// (body, single head, attached head layers) gets the same list.
+    /// </summary>
+    private static void ApplyCachedHiddenTracks(ReanimPlayer player, ReanimVisualDefinition visual)
+    {
+        foreach (var track in CacheOnlyHiddenTracks)
+            player.HiddenTracks.Add(track);
+        foreach (var track in visual.HiddenTracks)
+            player.HiddenTracks.Add(track);
+    }
 }
