@@ -188,8 +188,11 @@ public partial class AshR40Probe : Node2D
                     else
                     {
                         if (MathF.Abs(node.AnimTime - expected) > 1e-6f) timeMismatches++;
-                        if (MathF.Abs(node.NormalizedCursor - expected) > 0.001f) cursorMismatches++;
-                        if (MathF.Abs(node.Player!.Cursor / Math.Max(1f, node.Player.CurrentAnimation!.FrameCount) - expected) > 0.001f) cursorMismatches++;
+                        // r122 Reanimation::GetFrameTime for PLAY_ONCE maps mAnimTime over (frameCount-1)
+                        // intervals, not frameCount: cursor == mAnimTime*(count-1) (the old check encoded t*N).
+                        var corpseFrames = Math.Max(1f, node.AnimationFrameCount);
+                        var expectedCursor = expected * (corpseFrames - 1f);
+                        if (MathF.Abs(node.Player!.Cursor - expectedCursor) > 0.03f) cursorMismatches++;
                     }
                 }
                 else if (updates == t.Total)

@@ -1313,6 +1313,8 @@ public sealed partial class ZombieActor : Actor
     // and never from the live mInPool flag. Source never hides the tube again on leaving
     // water; land-row spawns keep the SetupReanimLayers default (Zombie_duckytube hidden).
     private bool _poolWaterAppearanceActive;
+    // r122 unconditional SetupWaterTrack track names (Snorkel / Dolphin Rider water & wake).
+    private readonly List<string> _staticWaterTracks = new();
     /// <summary>True when this zombie was initialized on a water row and showed its pool appearance.</summary>
     public bool PoolWaterAppearanceActive => _poolWaterAppearanceActive;
     // Companion clock hand-off: normal Actor.Tick steps advance the flag in OnSimulationTick.
@@ -1407,7 +1409,25 @@ public sealed partial class ZombieActor : Actor
     private void ApplyPoolWaterAppearance()
     {
         _poolWaterAppearanceActive = false;
-        if (Sprite is null || State.IsPreview)
+        _staticWaterTracks.Clear();
+        if (Sprite is null)
+            return;
+        // r122 ZombieInitialize SetupWaterTrack calls for Snorkel (Zombie.cpp:493-494) and
+        // Dolphin Rider (412-413): unconditional, also for preview/pool deck walking. The
+        // water/wake tracks ignore colour override, extra additive and the clip rect.
+        if (State.Definition.Reanim?.WaterTracks is { Count: > 0 } waterTracks && Sprite.Body is { } waterBody)
+        {
+            foreach (var track in waterTracks)
+            {
+                if (string.IsNullOrWhiteSpace(track))
+                    continue;
+                _staticWaterTracks.Add(track);
+                waterBody.IgnoreColorOverrideTracks.Add(track);
+                waterBody.IgnoreExtraAdditiveTracks.Add(track);
+                waterBody.SetIgnoreClipRectTrack(track, true);
+            }
+        }
+        if (State.IsPreview)
             return;
         if (State.Definition.Reanim?.PoolWaterAppearance is not { } appearance)
             return;
@@ -1436,15 +1456,27 @@ public sealed partial class ZombieActor : Actor
     /// </summary>
     private void SyncPoolWaterClipExemptions()
     {
-        if (Sprite?.Body is not { } body || !_poolWaterAppearanceActive ||
-            State.Definition.Reanim?.PoolWaterAppearance is not { } appearance)
+        if (Sprite?.Body is not { } body)
+            return;
+        var hasPoolAppearance = _poolWaterAppearanceActive && State.Definition.Reanim?.PoolWaterAppearance is not null;
+        if (!hasPoolAppearance && _staticWaterTracks.Count == 0)
             return;
         if (State.TangleKelpDraggedUnder)
         {
-            foreach (var track in appearance.IgnoreClipRectTracks)
+            // DragUnder -> ReanimReenableClipping clears mIgnoreClipRect on every track (the
+            // colour/additive ignores from SetupWaterTrack stay set in the source).
+            if (hasPoolAppearance)
+                foreach (var track in State.Definition.Reanim!.PoolWaterAppearance!.IgnoreClipRectTracks)
+                    body.SetIgnoreClipRectTrack(track, false);
+            foreach (var track in _staticWaterTracks)
                 body.SetIgnoreClipRectTrack(track, false);
             return;
         }
+        foreach (var track in _staticWaterTracks)
+            body.SetIgnoreClipRectTrack(track, true);
+        if (!hasPoolAppearance)
+            return;
+        var appearance = State.Definition.Reanim!.PoolWaterAppearance!;
         var rising = State.GraveRising;
         var waterClip = State.Definition.Death?.WaterAnimation ?? string.Empty;
         var waterDeath = State.DeathStarted && waterClip.Length > 0 &&
@@ -1545,6 +1577,10 @@ public sealed partial class ZombieActor : Actor
                 clipHeight += 7f;
             bodyClip = 121f - clipHeight; // bottom local: 128 at scale 1 (121 while eating)
         }
+        // r122 Zombie::UpdateReanim 5310-5327: the Zamboni body overlay origin includes the
+        // per-tick ±1 (low health) / easing wheelie-death shake delta; zero for every other type.
+        drawOffsetX += State.ZamboniShakeX;
+        drawOffsetY += State.ZamboniShakeY;
         Sprite.SetDrawOffset(drawOffsetX, drawOffsetY);
         Sprite.SetGraveRiseClip(bodyClip);
         SyncPoolWaterClipExemptions();
@@ -1663,7 +1699,8 @@ public sealed partial class ZombieActor : Actor
                 // PLAY_ONCE_AND_HOLD, driven by the 100 Hz DeathTicks cursor: the same
                 // source frame at 30/60/144 render FPS. DeathRateFps sets mAnimRate and
                 // SeekDeathFrame does the 20-tick eating -> death StartBlend transition.
-                Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame, State.DeathRateFps);
+                Sprite.SeekDeathFrame(State.DeathAnimation, State.DeathAnimationFrame, State.DeathRateFps,
+                    State.DeathAnimTime);
                 Sprite.SetDeathAlpha(State.CorpseAlpha);
             }
             else
@@ -1871,10 +1908,11 @@ public sealed partial class ZombieActor : Actor
     /// <summary>r116 3-3 Zombie::GetDrawPos SNORKEL clip rect (see ApplyVisualState).</summary>
     private float? SnorkelWaterlineClip()
     {
-        if (!State.IsAlive)
-            return null;
         var scale = State.Definition.Reanim?.ScaleY ?? 1f;
-        if (State.SnorkelPhase == SnorkelPhase.IntoPool)
+        // r122: GetDrawPos 6095-6113 keeps the SNORKEL branch while PHASE_ZOMBIE_DYING. A
+        // Snorkel killed in the water (mInPool stays true) is still clipped to the waterline
+        // during its anim_death fade; the old !IsAlive gate un-clipped the whole submerged body.
+        if (State.SnorkelPhase == SnorkelPhase.IntoPool && State.IsAlive)
             return State.SnorkelAnimTime >= 0.8f ? 131f : null; // mClipHeight=-10 → 121-(-10)
         if (State.InPool)
         {
@@ -1950,13 +1988,13 @@ public sealed partial class ZombieActor : Actor
         {
             case DolphinRiderPhase.IntoPool:
                 return Sprite.SeekSnorkelBodyFrame(spec.JumpInPoolAnimation, State.DolphinAnimTime,
-                    spec.JumpInPoolRateFps, loop: false);
+                    spec.JumpInPoolRateFps, loop: false, fullLastFrame: false);
             case DolphinRiderPhase.Riding:
                 return Sprite.SeekSnorkelBodyFrame(spec.RideAnimation, State.DolphinAnimTime,
-                    spec.RideRateFps, loop: true);
+                    spec.RideRateFps, loop: true, fullLastFrame: true);
             case DolphinRiderPhase.InJump:
                 return Sprite.SeekSnorkelBodyFrame(spec.JumpAnimation, State.DolphinAnimTime,
-                    spec.JumpRateFps, loop: false);
+                    spec.JumpRateFps, loop: false, fullLastFrame: false);
             default:
                 return false;
         }
@@ -2027,6 +2065,7 @@ public sealed partial class ZombieActor : Actor
         string clip;
         float fps;
         bool loop;
+        bool fullLastFrame = false;
         switch (State.SnorkelPhase)
         {
             case SnorkelPhase.IntoPool:
@@ -2038,6 +2077,7 @@ public sealed partial class ZombieActor : Actor
                 clip = snorkel.GetString("swimAnimation", "anim_swim");
                 fps = snorkel.GetFloat("swimRateFps", 12f);
                 loop = true;
+                fullLastFrame = true; // PlayZombieReanim(anim_swim, REANIM_LOOP_FULL_LAST_FRAME)
                 break;
             case SnorkelPhase.UpToEat:
                 clip = snorkel.GetString("upToEatAnimation", "anim_uptoeat");
@@ -2060,7 +2100,7 @@ public sealed partial class ZombieActor : Actor
         // ApplyAnimRate halves the rate while chilled (UpdateAnimSpeed 6645): the stored
         // SnorkelAnimTime already advances at the chilled rate inside the component, so the
         // visual seek is time-driven and needs no extra rate change here.
-        Sprite.SeekSnorkelBodyFrame(clip, State.SnorkelAnimTime, fps, loop);
+        Sprite.SeekSnorkelBodyFrame(clip, State.SnorkelAnimTime, fps, loop, fullLastFrame);
     }
 
     private void ApplyIdleVariant()
@@ -2104,7 +2144,10 @@ public sealed partial class ZombieActor : Actor
         // Zombie::DrawReanim 5725-5731: the 25-tick hit flash is ColorAdd(gray,gray,gray)
         // layered on top of the status additive - never a replacement for charm/chill.
         // (GOTY priority: BURNED > boss pulse > mind-control > chill > plain white.)
-        if (State.JustGotShotCounter > 0)
+        // r122 Zombie::DrawReanim 5725-5731: the body flash additive is suppressed while a
+        // bobsled team still owns its sled (!IsBobsledTeamWithSled); DrawBobsledReanim flashes
+        // the sled pieces instead (see World3R116.UpdateBobsledSledNode).
+        if (State.JustGotShotCounter > 0 && !State.IsBobsledTeamWithSled)
         {
             var gray = Mathf.Clamp(State.JustGotShotCounter * 10, 0, 250) / 255f;
             additive = new Color(Mathf.Min(1f, additive.R + gray), Mathf.Min(1f, additive.G + gray),

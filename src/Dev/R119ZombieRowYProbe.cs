@@ -217,7 +217,9 @@ public partial class R119ZombieRowYProbe : Node2D
                 if (st.Definition.Shadow is { } shadow && string.Equals(shadow.Layer, "ground", StringComparison.OrdinalIgnoreCase))
                 {
                     var items = shadowLayer.Source!();
-                    var expShadowY = st.Y + st.Definition.VisualRootOffsetY + shadow.OffsetY;
+                    // r122 Zombie::DrawShadow 9383-9384 uses aDrawPos.mBodyY=-mAltitude; Z_14's
+                    // sliding leader spawns with altitude -10 so its shadow parameter is 10px lower.
+                    var expShadowY = st.Y + st.Definition.VisualRootOffsetY + shadow.OffsetY - st.Altitude;
                     var expShadowX = st.Definition.GroundShadowWorldX(st.X, st.MindControlled);
                     var found = items.Any(it => it.Kind == GroundShadowKind.Zombie && it.Row == row && MathF.Abs(it.X - expShadowX) < 0.05f && MathF.Abs(it.Y - expShadowY) < 0.05f);
                     Check($"{terrain} {id} ground shadow world Y=mPosY+visualRoot+offset", found, $"shadowYExpected={F(expShadowY)} shadowX={F(expShadowX)} baselineShift={F(SourceZombieY(terrain, st.X, row) - (staleY))}");

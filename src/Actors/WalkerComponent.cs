@@ -735,12 +735,13 @@ public sealed class WalkerComponent : IActorComponent
         }
     }
 
-    /// <summary>Zombie::PoolSplash 6904-6925 for ordinary walkers: REANIM_SPLASH at the
-    /// zombie's (23,78) offset with OverrideScale(.8,.8), PLANTING_POOL at the same origin
-    /// +(37,42) = +(60,120), then FOLEY_ZOMBIESPLASH (in) / FOLEY_PLANT_WATER (out). r122:
-    /// the r118-b Splash reanimation now covers this remaining CheckForPool site too; the
-    /// old pool_splash particle stand-in is gone. (The source's SNORKEL_WALKING_IN_POOL
-    /// offset adjustment cannot occur here: CheckForPool rejects that type before walking.)</summary>
+    /// <summary>Zombie::PoolSplash 6904-6925 for ordinary walkers. r122: the real REANIM_SPLASH
+    /// (requested through the r118 host Splash port) is spawned at (mX+23, mY+78) with
+    /// OverrideScale(0.8,0.8); PLANTING_POOL is the source particle at the same origin +(37,42).
+    /// The old pool_splash particle was only the pre-r118 stand-in for this missing reanim and
+    /// is no longer emitted here (the source creates exactly one reanim and one particle). The
+    /// cue order is source: REANIM + particle then FOLEY_ZOMBIESPLASH (in) / FOLEY_PLANT_WATER (out).</summary>
+
     private static void PoolSplash(ActorInstance actor, ActorContext context, bool intoPool)
     {
         var z = actor.Row * 10 + 1;

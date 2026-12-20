@@ -326,6 +326,16 @@ public partial class ReanimPlayer : Node2D
         set => _speed = value;
     }
 
+    /// <summary>
+    /// r122 ReanimLoopType::REANIM_LOOP_FULL_LAST_FRAME: GetFrameTime uses aFrameCount = mFrameCount
+    /// (instead of mFrameCount-1), so the last authored cel is a real displayed frame for one
+    /// full interval at the end of every loop. Without this flag SeekFramePosition clamps a
+    /// loop cursor to count-1 and the last frame can never become the before-frame (its image is
+    /// never drawn). Set only by the Snorkel anim_swim / Dolphin anim_ride seek path; Play()
+    /// clears it so every other clip keeps the ordinary REANIM_LOOP behaviour.
+    /// </summary>
+    public bool FullLastFrameLoop { get; set; }
+
     public void Configure(ReanimDefinition definition, string initialAnimation, bool loop = true, float speed = 1f)
     {
         _definition = definition;
@@ -355,6 +365,7 @@ public partial class ReanimPlayer : Node2D
         _loop = loop;
         _speed = speed;
         _cursor = 0f;
+        FullLastFrameLoop = false;
         PlaySerial++;
         _paused = false;
         IsFinished = false;
@@ -407,6 +418,7 @@ public partial class ReanimPlayer : Node2D
         _loop = loop;
         _speed = speed;
         _cursor = 0f;
+        FullLastFrameLoop = false;
         PlaySerial++;
         _paused = false;
         IsFinished = false;
@@ -444,7 +456,9 @@ public partial class ReanimPlayer : Node2D
     {
         if (_animation == null)
             return;
-        var limit = _loop ? Mathf.Max(0f, EffectiveFrameCount - 1f) : EffectiveFrameCount;
+        var limit = _loop
+            ? (FullLastFrameLoop ? Mathf.Max(1f, EffectiveFrameCount) : Mathf.Max(0f, EffectiveFrameCount - 1f))
+            : EffectiveFrameCount;
         _cursor = Mathf.Clamp(framePosition, 0f, Mathf.Max(0f, limit - 0.0001f));
         QueueRedraw();
         SyncAdditivePass();
@@ -485,7 +499,7 @@ public partial class ReanimPlayer : Node2D
                 SyncAdditivePass();
                 return;
             }
-            var span = count - 1f;
+            var span = FullLastFrameLoop ? (float)count : count - 1f;
             _cursor += rate * (span / count);
             _cursor %= span;
             if (_cursor < 0f)

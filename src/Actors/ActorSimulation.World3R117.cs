@@ -51,7 +51,11 @@ public static partial class ActorSimulation
         if (actor.ZamboniSpikeDeathTicks > 0)
             actor.ZamboniSpikeDeathTicks--;
         if (actor.ZamboniSpikeDeathTicks > 0)
+        {
+            // r122 UpdateDeath tail still calls UpdateReanim for the live wheelie (shake).
+            ZamboniShakeRules.Tick(actor, host.Rng);
             return;
+        }
         var profile = actor.Definition.FindComponent("zamboni");
         var wheelie2 = actor.ZamboniWheelieKind == 2;
         var particle = wheelie2

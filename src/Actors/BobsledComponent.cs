@@ -179,6 +179,10 @@ public sealed class BobsledComponent : IActorComponent
         leader.WalkFrame = 0;
         leader.WalkFrameCursor = 0f;
         leader.WalkDeltaX = 0f;
+        // r122 BobsledCrash 2621-2642: StartWalkAnim(0) gives the leader anim_walk with the
+        // current speed's _ground rate; each follower copies that mAnimRate and replaces its
+        // mAnimTime with RandRangeFloat(0,1) AT CRASH START (not after the crash countdown).
+        leader.WalkRateFps = leader.Definition.CrashWalk?.AnimRateFps(leader.Speed, leader.WalkAnimation) ?? 0f;
         var handles = new[] { leader.BobsledFollower0, leader.BobsledFollower1, leader.BobsledFollower2 };
         foreach (var handle in handles)
         {
@@ -199,11 +203,40 @@ public sealed class BobsledComponent : IActorComponent
             follower.Speed = leader.Speed;
             follower.BobsledCrashAnimTime = (float)context.Host.Rng.NextFloatRange(1f);
             follower.WalkAnimation = follower.Definition.CrashWalk?.Animation ?? "anim_walk";
-            follower.WalkFrame = 0;
-            follower.WalkFrameCursor = 0f;
+            SeedCrashCursor(follower, follower.BobsledCrashAnimTime);
             follower.WalkDeltaX = 0f;
+            follower.WalkRateFps = leader.WalkRateFps;
         }
         leader.ClearBodySpanOverride();
+    }
+
+    /// <summary>r122 BobsledCrash follower mAnimTime=RandRangeFloat(0,1): REANIM_LOOP frame time
+    /// position = mAnimTime*(FrameCount-1), stored as WalkFrame/WalkFrameCursor.</summary>
+    private static void SeedCrashCursor(ActorInstance actor, float animTime)
+    {
+        if (actor.Definition.CrashWalk is not { } walk)
+            return;
+        var span = Math.Max(1, walk.FrameCount - 1);
+        var position = Math.Clamp(animTime, 0f, 0.999999f) * span;
+        var frame = Math.Clamp((int)MathF.Floor(position), 0, Math.Max(0, walk.FrameCount - 2));
+        actor.WalkFrame = frame;
+        actor.WalkFrameCursor = position - frame;
+    }
+
+    /// <summary>r122 Reanimation::Update for the crashing member: mAnimTime += rate*.01/frameCount,
+    /// loop over (frameCount-1) intervals. World X movement stays the IsBobsledTeamWithSled
+    /// mVelX branch (TickCrashing), so only the reanim cursor is advanced here.</summary>
+    private static void AdvanceCrashCursor(ActorInstance actor)
+    {
+        if (actor.Definition.CrashWalk is not { } walk || actor.WalkRateFps <= 0f)
+            return;
+        var span = Math.Max(1, walk.FrameCount - 1);
+        var position = actor.WalkLocalFrame + actor.WalkRateFps / 100f * (span / (float)walk.FrameCount);
+        while (position >= span) position -= span;
+        while (position < 0f) position += span;
+        var before = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
+        actor.WalkFrame = before;
+        actor.WalkFrameCursor = position - before;
     }
 
     private void TickCrashing(ActorInstance actor, ActorContext context)
@@ -215,6 +248,8 @@ public sealed class BobsledComponent : IActorComponent
             // exists: IsBobsledTeamWithSled() selects mVelX (leader speed shared by the team).
             actor.X -= actor.Speed;
             actor.WalkDeltaX = -actor.Speed;
+            // r122: end-of-tick UpdateReanim for anim_walk (crash tick and every crashing tick).
+            AdvanceCrashCursor(actor);
             return;
         }
         // UpdateZombieBobsled 2647-2664: counter 0 -> PHASE_ZOMBIE_NORMAL. Only the leader
@@ -248,10 +283,9 @@ public sealed class BobsledComponent : IActorComponent
         }
     }
 
-    /// <summary>A-10 Zombie_bobsled anim_walk _ground gait after the crash: install the data-
-    /// declared CrashWalk as the Walker override, seed each follower's mAnimTime from the
-    /// BobsledCrash RandRangeFloat(0,1), and derive the normal UpdateAnimSpeed rate from
-    /// speed/distance. The initial walk clip choice still consumed Rand(2) at crash start.</summary>
+    /// <summary>r122 A-10: after the crash countdown the Walker continues the SAME anim_walk
+    /// cursor that already ran during the 150 crashing ticks (seeded at crash start). Only
+    /// the data-declared CrashWalk override, GaitDriven and the new speed's rate are installed;</summary>
     private static void InstallCrashWalk(ActorInstance actor, ActorContext context)
     {
         if (actor.Definition.CrashWalk is not { } walk)
@@ -260,17 +294,6 @@ public sealed class BobsledComponent : IActorComponent
         actor.GaitDriven = true;
         actor.WalkAnimation = walk.Animation;
         actor.WalkRateFps = walk.AnimRateFps(actor.Speed, walk.Animation);
-        if (actor.BobsledSlot == 0 || actor.BobsledCrashAnimTime <= 0f)
-        {
-            actor.WalkFrame = 0;
-            actor.WalkFrameCursor = 0f;
-            return;
-        }
-        var span = Math.Max(1, walk.FrameCount - 1);
-        var position = Math.Clamp(actor.BobsledCrashAnimTime, 0f, 0.999999f) * span;
-        var frame = Math.Clamp((int)MathF.Floor(position), 0, walk.FrameCount - 2);
-        actor.WalkFrame = frame;
-        actor.WalkFrameCursor = position - frame;
         _ = context;
     }
 

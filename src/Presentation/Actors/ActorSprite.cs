@@ -38,6 +38,11 @@ public abstract partial class ActorSprite : Node2D
     private float _lastVaultFrame = float.NaN;
     private float _lastTimedClipFrame = float.NaN;
     private string _lastTimedClip = string.Empty;
+    // r122 pool-phase seek hand-off: per-clip normalized cursor last sampled by SeekSnorkelBodyFrame.
+    // The anim_jumpinpool StartBlend(20) needs one StepBlendTick per new 100 Hz sample (source
+    // Reanimation::Update runs once per board tick), never per repeated render sync.
+    private string _lastSnorkelSeekClip = string.Empty;
+    private float _lastSnorkelSeekTime = float.NaN;
     private bool _bodySeekControlled;
     private bool _headSeekControlled;
     // r113: the two independent whole-sprite alpha layers. Death/corpse fade stays the source
@@ -1054,7 +1059,7 @@ public abstract partial class ActorSprite : Node2D
     /// with StartBlend(20) and sets mAnimRate to the absolute death FPS. Because this clip
     /// is seek-driven, each new 100 Hz death cursor consumes one blend tick explicitly.
     /// </summary>
-    public bool SeekDeathFrame(string animation, float localFrame, float rateFps = 0f)
+    public bool SeekDeathFrame(string animation, float localFrame, float rateFps = 0f, float sourceAnimTime = -1f)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
@@ -1071,7 +1076,13 @@ public abstract partial class ActorSprite : Node2D
         Body.AutoAdvance = false;
         _bodySeekControlled = true;
         var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
-        Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
+        // r122: the visible frame is Reanimation::GetFrameTime(mAnimTime) = mAnimTime*(count-1)
+        // for PLAY_ONCE_AND_HOLD, not the raw ticks*rate/100 frame cursor. DeathAnimTime is the
+        // exact normalized mAnimTime advanced once per 100 Hz tick (float32 same as source).
+        if (sourceAnimTime >= 0f)
+            Body.SeekFramePosition(Mathf.Clamp(sourceAnimTime, 0f, 1f) * Math.Max(0f, count - 1f));
+        else
+            Body.SeekNormalized(Mathf.Clamp(localFrame / count, 0f, 0.9999f));
         // The switch tick is the StartBlend snapshot (counter=20, matching SeekEatFrame).
         // Later ticks consume exactly one blend tick per new death frame cursor, never per
         // repeated SyncVisualFrame call at an unchanged DeathTicks value.
@@ -1086,9 +1097,14 @@ public abstract partial class ActorSprite : Node2D
     /// r116 3-3 SNORKEL body clip seek from the SnorkelComponent 100 Hz cursor. The clip is
     /// played once on the Body (same 100 Hz clock as Reanimation::Update mAnimTime += rate*.01/N);
     /// only IntoPool blends (PlayZombieReanim blend 20), all other switches are hard cuts.
-    /// normalizedTime maps to the animation-local frame position (t * frameCount, clamped).
+    /// r122: GetFrameTime maps mAnimTime over (frameCount-1) intervals for REANIM_LOOP and
+    /// PLAY_ONCE_AND_HOLD, and over frameCount only for REANIM_LOOP_FULL_LAST_FRAME (Snorkel
+    /// anim_swim, Dolphin anim_ride). The caller passes fullLastFrame for exactly those two
+    /// clips. Each new cursor sample also consumes one blend tick so the StartBlend(20)
+    /// snapshot does not stay frozen at factor 1 for the whole jump.
     /// </summary>
-    public bool SeekSnorkelBodyFrame(string animation, float normalizedTime, float rateFps, bool loop)
+    public bool SeekSnorkelBodyFrame(string animation, float normalizedTime, float rateFps, bool loop,
+        bool fullLastFrame = false)
     {
         if (Body is null || string.IsNullOrWhiteSpace(animation))
             return false;
@@ -1110,7 +1126,20 @@ public abstract partial class ActorSprite : Node2D
         _bodyAnimation = animation;
         _bodySpeed = speed;
         var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
-        Body.SeekFramePosition(Mathf.Clamp(normalizedTime, 0f, 1f) * count);
+        Body.FullLastFrameLoop = fullLastFrame && loop;
+        var sourceFrameCount = fullLastFrame ? count : Math.Max(0f, count - 1f);
+        var clampedTime = Mathf.Clamp(normalizedTime, 0f, 1f);
+        Body.SeekFramePosition(clampedTime * sourceFrameCount);
+        if (switched || !string.Equals(_lastSnorkelSeekClip, animation, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastSnorkelSeekClip = animation;
+            _lastSnorkelSeekTime = normalizedTime;
+        }
+        else if (float.IsNaN(_lastSnorkelSeekTime) || Math.Abs(normalizedTime - _lastSnorkelSeekTime) > 1e-6f)
+        {
+            Body.StepBlendTick();
+            _lastSnorkelSeekTime = normalizedTime;
+        }
         return true;
     }
 
@@ -1233,7 +1262,12 @@ public abstract partial class ActorSprite : Node2D
         Body.AutoAdvance = false;
         _bodySeekControlled = true;
         var count = Math.Max(1f, Body.CurrentAnimation?.FrameCount ?? 1f);
-        var localFrame = Math.Min(count - 1f, Math.Max(0, elapsedTicks) * MathF.Max(0f, rateFps) / 100f);
+        // r122: Reanimation::Update adds rate*.01/count per tick to mAnimTime, and
+        // GetFrameTime for PLAY_ONCE_AND_HOLD maps mAnimTime over (count-1) intervals:
+        // framePosition = elapsedTicks * rate/100 * (count-1)/count. The old elapsed*rate/100
+        // reached the last frame early (e.g. Bobsled anim_jump 24f reached at tick 115 not 120).
+        var localFrame = Math.Min(count - 1f, Math.Max(0, elapsedTicks) * MathF.Max(0f, rateFps) / 100f
+            * (Math.Max(0f, count - 1f) / count));
         Body.SeekFramePosition(localFrame);
         if (!switched && Math.Abs(localFrame - _lastTimedClipFrame) > 0.0001f)
             Body.StepBlendTick();

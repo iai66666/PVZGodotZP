@@ -84,7 +84,9 @@ public class ZombieVisualRootR42Tests
     {
         var shadowed = Catalog.Zombies.Where(z => z.Shadow is not null).ToList();
         // r60 F11 data completion: Z_06 newspaper, Z_07 screen door, Z_08 football now declare shadows.
-        Assert.Equal(12, shadowed.Count);
+        // r122: +Snorkel, +Dolphin Rider (source type-specific DrawShadow branches), -Zamboni
+        // (HasShadow false for ZOMBIE_ZAMBONI) => 13 declared zombie ground shadows.
+        Assert.Equal(13, shadowed.Count);
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;

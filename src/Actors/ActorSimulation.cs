@@ -350,6 +350,11 @@ public static partial class ActorSimulation
         // passes x=850 leaves the board with DieNoLoot (no corpse, no normal death clip).
         if (actor.IsZombie && actor.IsAlive && actor.MindControlled && actor.X > MindControlledBoardExitX)
             DieWithLoot(actor, host);
+        // r122 Zombie::UpdateReanim tail (5310-5327): the ZOMBIE_ZAMBONI body overlay shake
+        // draws two RandRangeFloat values from the shared board RNG on every tick where it
+        // applies (dying wheelie animTime 0.7..1 ease-out, or live body health < 200).
+        if (actor.IsZombie && actor.Definition.HasComponent("zamboni"))
+            ZamboniShakeRules.Tick(actor, host.Rng);
     }
 
     public static void StepDeath(ActorInstance actor, IActorHost host)

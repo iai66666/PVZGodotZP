@@ -170,8 +170,13 @@ public class World3VehiclesR116Tests
         Assert.True(z13.LandOnly);
         Assert.False(z13.RequiresIceRow);
         Assert.Equal("Zombie_charred_zamboni", z13.Burn!.Reanim);
-        Assert.Equal(68f, z13.Burn.OffsetX);
-        Assert.Equal(-18f, z13.Burn.OffsetY);
+        // r122: BurnDefinition offsets are added to the zombie's ACTUAL VisualRootOffset (83,-31).
+        // Source ApplyBurn zamboni places charred at mPos+(83,-26); (0,+5) completes that exactly.
+        // The old (68,-18) was a (15,-8)-relative offset and double-counted the Zamboni image offset.
+        Assert.Equal(0f, z13.Burn.OffsetX);
+        Assert.Equal(5f, z13.Burn.OffsetY);
+        Assert.Equal(83f, z13.VisualRootOffsetX + z13.Burn.OffsetX);
+        Assert.Equal(-26f, z13.VisualRootOffsetY + z13.Burn.OffsetY);
         Assert.Equal(1, z13.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
         var zamboni = z13.FindComponent("zamboni")!;
         Assert.Equal(0.25f, zamboni.GetFloat("speedHigh", 0));

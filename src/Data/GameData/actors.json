@@ -7447,6 +7447,17 @@
         "y": -8.0,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 20.0,
+        "backwardsOffsetX": -17.0,
+        "offsetY": 105.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "r122 Zombie::DrawShadow (PvZ-Portable Zombie.cpp:9383-9486,9559): aShadowOffset = mPos + mImageOffset + mBodyY + type; SNORKEL: Y += 5, X += 35 (forward) / -2 (backwards IsWalkingBackwards = mMindControlled). World shadow top-left = mPos+(35,97) forward / (-2,97) backwards at altitude 0. visualRootOffset(15,-8) => local offset (20,105), backwards -17. Hidden by HasShadow in INTO_POOL / mInPool / DYING."
+      },
       "legacyId": "SNORKEL_ZOMBIE",
       "poolCapable": true,
       "poolOnly": true,
@@ -7503,7 +7514,7 @@
           "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
         },
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "reanim/Zombie_snorkle_head.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 90,
@@ -7745,7 +7756,8 @@
         "hiddenTracks": [
           "Zombie_mustache"
         ],
-        "visibleTracks": []
+        "visibleTracks": [],
+        "waterTracks": ["Zombie_snorkle_whitewater", "Zombie_snorkle_whitewater2"]
       },
       "attachment": null,
       "appearance": {
@@ -7890,17 +7902,6 @@
         "visibleTracks": []
       },
       "attachment": null,
-      "shadow": {
-        "texture": "plantshadow.png",
-        "nightTexture": "plantshadow2.png",
-        "offsetX": 8,
-        "backwardsOffsetX": -4,
-        "offsetY": 100,
-        "layer": "ground",
-        "scaleX": 1,
-        "scaleY": 1,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
-      },
       "appearance": {
         "variantChance": 0.2,
         "variantTracks": [
@@ -7914,9 +7915,9 @@
       "burn": {
         "reanim": "Zombie_charred_zamboni",
         "animation": "anim_crumble",
-        "offsetX": 68,
-        "offsetY": -18,
-        "evidence": "r116 3-6 Zombie::ApplyBurn 8753-8758 ZAMBONI branch: charred reanim type REANIM_ZOMBIE_CHARRED_ZAMBONI at mPosX+83, mPosY-26 => actor-local offset from the (15,-8) visual root = (68,-18). BurnDefinition defaults threshold 1800 / damage 1800 / flags 0x12 kept; the 0.9..1.1 rate roll is the shared host RNG draw."
+        "offsetX": 0,
+        "offsetY": 5,
+        "evidence": "r116 3-6/r122 Zombie::ApplyBurn 8753-8758 ZAMBONI branch: charred reanim type REANIM_ZOMBIE_CHARRED_ZAMBONI at world mPos+(83,-26). r122: BurnDefinition offset is added to the actor's ACTUAL VisualRootOffset (83,-31), so offset=(0,5) yields mPos+(83,-26); the old (68,-18) was relative to the generic (15,-8) root and double-counted the Zamboni image offset. BurnDefinition defaults threshold 1800 / damage 1800 / flags 0x12 kept; the 0.9..1.1 rate roll is the shared host RNG draw."
       },
       "components": [
         {
@@ -7953,7 +7954,12 @@
             "iceMinXClamp": 25,
             "lowHealthThreshold": 200,
             "lowHealthDamage": 3,
-            "lowHealthChance": 5,
+        "lowHealthChance": 5,
+        "lowHealthShakeAmplitude": 1.0,
+        "dyingShakeStart": 0.7,
+        "dyingShakeEnd": 1.0,
+        "spikeWheelie1Frames": 16,
+        "spikeWheelie2Frames": 33,
             "spikeDeathTicks": 280,
             "spikeDeathCue": "tire_pop",
             "spikeTireParticle": "zamboni_tire",
@@ -8039,13 +8045,13 @@
       "shadow": {
         "texture": "plantshadow.png",
         "nightTexture": "plantshadow2.png",
-        "offsetX": 8,
-        "backwardsOffsetX": -4,
-        "offsetY": 100,
+        "offsetX": 5,
+        "backwardsOffsetX": -2,
+        "offsetY": 113,
         "layer": "ground",
         "scaleX": 1,
         "scaleY": 1,
-        "evidence": "Zombie::DrawShadow normal branch (FUN_005340C0): IMAGE_PLANTSHADOW TOP-LEFT at world (mPosX+23, mPosY+92) [scale 1, altitude 0, normal body reanim, not walking backwards] on RENDER_LAYER_GROUND+3; (x,y) passed to FUN_005127C0 is the image top-left because the helper adds half a cel and SexyApp BltMatrix vertices are +/-cel/2. r42: actor-local shadow top-left is relative to the zombie visual root; state.X/state.Y stays logical raw mPos, and Zombie::UpdateReanim (FUN_0052C310, GetDrawPos FUN_0052D9E0) puts the body reanim overlay at (mPosX+15, mPosY-8) at scale 1 via data visualRootOffset=(15,-8). Actor-local shadow top-left = (23-15, 92+8) = (+8, +100); GroundShadowLayer draws state + visualRootOffset + shadow offset = (mPosX+23, mPosY+92)."
+        "evidence": "r122 Zombie::DrawShadow (PvZ-Portable Zombie.cpp:9427-9438,9383-9384): BOBSLED adds Y += 13, X += 20 forward / +13 backwards; imageOffsetY=-12 => world top-left Y=mPosY-12+13+92=mPosY+93 at altitude 0 (altitude contributes -alt via mBodyY). visualRootOffset(15,-20) => local (5,113), backwards -2. HasShadow false in PHASE_BOBSLED_BOARDING, true while SLIDING / CRASHING / ZOMBIE_BURNED."
       },
       "appearance": {
         "variantChance": 0.2,
@@ -8073,6 +8079,72 @@
         "alternativeFallingSoundTime": 0.81,
         "superLongFallingSoundTime": 0.788,
         "evidence": "r116 3-6 Z_14: Zombie::PlayDeathAnim generic branch (rate RandRangeFloat(24,30), Rand(100) no anim_death2 exists -> anim_death 102..133 = 32 frames, PLAY_ONCE_AND_HOLD), UpdateDeath ZOMBIE_BOBSLED aFallTime=0.81 (Zombie.cpp:9159-9161). Corpse fade/pool hold generic 100/10."
+      },
+      "damageStates": {
+        "armNumerator": 2,
+        "armDenominator": 3,
+        "headNumerator": 1,
+        "headDenominator": 3,
+        "armTrack": "Zombie_outerarm_lower",
+        "armHideTracks": [
+          "Zombie_outerarm_lower",
+          "Zombie_outerarm_hand",
+          "Zombie_outerarm_lowereating",
+          "Zombie_outerarm_handeating"
+        ],
+        "armUpperTrack": "Zombie_dolphinrider_outerarm_upper",
+        "armUpperImage": "IMAGE_REANIM_ZOMBIE_BOBSLED_OUTERARM_UPPER2",
+        "headTrack": "anim_head1",
+        "headHidePrefixes": [
+          "anim_head",
+          "anim_hair",
+          "anim_tongue"
+        ],
+        "soundCue": "zombie_died",
+        "armParticle": {
+          "image": "reanim/Zombie_bobsled_outerarm_hand.png",
+          "durationTicks": 60,
+          "gravityPerTick": 0.15,
+          "groundOffsetY": 60,
+          "launchSpeed": 0.4,
+          "launchAngleMin": 90,
+          "launchAngleMax": 185,
+          "spinSpeedMin": 0,
+          "spinSpeedMax": 360,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.9,
+          "collisionReflect": 0.5,
+          "collisionReflectFadeStart": 2,
+          "collisionReflectStopAt": 3,
+          "collisionSpinMin": 3,
+          "collisionSpinMax": 6,
+          "collisionSpinStopAt": 2,
+          "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6 r122: BOBSLED DropArm overrides the image to IMAGE_REANIM_ZOMBIE_BOBSLED_OUTERARM_HAND (Zombie.cpp:3856-3858) -> reanim/Zombie_bobsled_outerarm_hand.png; SetupReanimForLostArm 3770-3773 uses track Zombie_dolphinrider_outerarm_upper with IMAGE_REANIM_ZOMBIE_BOBSLED_OUTERARM_UPPER2; default prefix hides all four Zombie_outerarm_lower*/hand* tracks (3726-3729)."
+        },
+        "headParticle": {
+          "image": "particles/ZombieBobsledHead.png",
+          "durationTicks": 180,
+          "gravityPerTick": 0.17,
+          "groundOffsetY": 90,
+          "launchSpeed": 3.3,
+          "launchAngleMin": 150,
+          "launchAngleMax": 185,
+          "spinSpeedMin": -720,
+          "spinSpeedMax": 720,
+          "spinSpeedStopAt": 0.4,
+          "scale": 0.8,
+          "alphaHoldUntil": 0.95,
+          "collisionReflect": 0.3,
+          "collisionReflectFadeStart": 0.4,
+          "collisionReflectStopAt": 0.5,
+          "collisionSpinMin": -3,
+          "collisionSpinMax": -6,
+          "collisionSpinStopAt": 0.4,
+          "evidence": "particles/ZombieHead.xml.compiled: systemDuration/particleDuration 180, FIELD_ACCELERATION y=17, FIELD_GROUND_CONSTRAINT y=90, launchSpeed 330*0.01, angle 150..185, spinSpeed -720..720 ->0 at t=0.4, scale 0.8, collisionReflect 0.3->0 by t=0.5, collisionSpin -3..-6 ->0 at t=0.4, systemAlpha 1->0 at t=0.95..1 r122: BOBSLED DropHead overrides the image to IMAGE_ZOMBIEBOBSLEDHEAD (Zombie.cpp:3604-3607) -> particles/ZombieBobsledHead.png (original pak image, overlay)."
+        },
+        "evidence": "r122 Zombie::UpdateDamageStates 3911-3937 thresholds 2/3 arm, 1/3 head for the crashed ordinary walkers (CanLoseBodyParts 3493-3505 excludes IsBobsledTeamWithSled only). DropArm/DropHead switches 3770-3773, 3856-3858, 3604-3607; tracks named as in shipped Zombie_bobsled.json.",
+        "armUpperImageFile": "reanim/Zombie_bobsled_outerarm_upper2.png"
       },
       "components": [
         {
@@ -8127,6 +8199,17 @@
         "y": -8.0,
         "evidence": "Zombie::UpdateReanim FUN_0052C310 / GetDrawPos FUN_0052D9E0: body reanim overlay world origin=(mPosX+15,mPosY-8) at scale 1, altitude 0. Actor state stays raw mPos; Sprite + ground shadow + charred corpse + limb particles follow state+this offset (shadow offset (8,100) actor-local => world mPos+(23,92)). r42."
       },
+      "shadow": {
+        "texture": "plantshadow.png",
+        "nightTexture": "plantshadow2.png",
+        "offsetX": 4.0,
+        "backwardsOffsetX": 0.0,
+        "offsetY": 111.0,
+        "layer": "ground",
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "evidence": "r122 Zombie::DrawShadow (PvZ-Portable Zombie.cpp:9476-9486): DOLPHIN_RIDER adds Y += 11, X += 19 forward / +15 backwards (IsWalkingBackwards = mMindControlled). World top-left = mPos+(19,103)/(15,103) at altitude 0. visualRootOffset(15,-8) => local (4,111), backwards 0. HasShadow false in DOLPHIN_INTO_POOL / mInPool / DYING."
+      },
       "legacyId": "DOLPHIN_RIDER_ZOMBIE",
       "poolCapable": true,
       "legacyIndex": 14,
@@ -8165,7 +8248,7 @@
         ],
         "soundCue": "zombie_died",
         "armParticle": {
-          "image": "particles/ZombieArm.png",
+          "image": "reanim/Zombie_outerarm_hand.png",
           "durationTicks": 60,
           "gravityPerTick": 0.15,
           "groundOffsetY": 60,
@@ -8186,7 +8269,7 @@
           "evidence": "particles/ZombieArm.xml.compiled: systemDuration/particleDuration 60, FIELD_ACCELERATION y=15, FIELD_GROUND_CONSTRAINT y=60, launchSpeed 40*0.01, angle 90..185, spinSpeed 0..360 ->0 at t=0.4, scale 0.8, collisionReflect 0.5, collisionSpin 3..6"
         },
         "headParticle": {
-          "image": "particles/ZombieHead.png",
+          "image": "particles/ZombieDolphinRiderHead.png",
           "durationTicks": 180,
           "gravityPerTick": 0.17,
           "groundOffsetY": 90,
@@ -8597,7 +8680,8 @@
         "hiddenTracks": [
           "Zombie_mustache"
         ],
-        "visibleTracks": []
+        "visibleTracks": [],
+        "waterTracks": ["Zombie_dolphinrider_whitewater", "Zombie_dolphinrider_dolphininwater"]
       },
       "attachment": null,
       "appearance": {

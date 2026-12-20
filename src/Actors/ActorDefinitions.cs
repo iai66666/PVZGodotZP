@@ -457,8 +457,17 @@ public sealed class ActorDefinition
         actorX + VisualRootOffsetX +
         (mindControlled && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
 
-    /// <summary>World y of the source DrawShadow parameter for an actor whose logical state is at actorY.</summary>
-    public float GroundShadowWorldY(float actorY) => actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f);
+    /// <summary>
+    /// World y of the source DrawShadow parameter for an actor whose logical state is at actorY.
+    /// Zombie::DrawShadow (PvZ-Portable Zombie.cpp:9383-9384) starts from
+    /// aDrawPos.mImageOffsetY + aDrawPos.mBodyY; GetDrawPos sets mBodyY=-mAltitude for the
+    /// ordinary/vehicle phases (only falling/flying/pogo/bungee add mAltitude back). A Bobsled
+    /// rider's sliding altitude is part of the shadow anchor, so the live altitude is subtracted
+    /// here. Callers without an altitude (pure data assertions, altitude 0 actors) keep the old
+    /// value.
+    /// </summary>
+    public float GroundShadowWorldY(float actorY, float altitude = 0f) =>
+        actorY + VisualRootOffsetY + (Shadow?.OffsetY ?? 0f) - altitude;
 }
 
 /// <summary>r116 3-7: one PlantDrawHeightOffset cell override: row (-1 = any) and inclusive column range.</summary>
@@ -686,6 +695,17 @@ public sealed class ReanimVisualDefinition
     /// 10690-10697 (local d8be0dc / upstream main).
     /// </summary>
     public PoolWaterAppearanceDefinition? PoolWaterAppearance { get; set; }
+
+    /// <summary>
+    /// r122 Zombie::SetupWaterTrack calls made unconditionally in ZombieInitialize:
+    /// DOLPHIN_RIDER lines 412-413 (zombie_dolphinrider_whitewater, zombie_dolphinrider_dolphininwater)
+    /// and SNORKEL lines 493-494 (Zombie_snorkle_whitewater, Zombie_snorkle_whitewater2). Each
+    /// track gets mIgnoreExtraAdditiveColor / mIgnoreColorOverride / mIgnoreClipRect = true
+    /// (SetupWaterTrack 10690-10697). Without the clip exemption the waterline shader erases the
+    /// wake while swimming/riding; without the colour/additive ignores chill tints the white water.
+    /// ReanimReenableClipping clears only the clip flag (TangleKelp drag); the other two persist.
+    /// </summary>
+    public List<string> WaterTracks { get; set; } = new();
 
     /// <summary>Newspaper-only: hide/show Zombie_paper_paper and switch to the no-paper set.</summary>
     public string? PaperTrack { get; set; }

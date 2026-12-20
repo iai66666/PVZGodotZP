@@ -152,7 +152,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // from data. The body sprite mirror/+90 stays on ActorSprite and never touches this item.
             _groundShadowItems.Add(new GroundShadowItem(
                 state.Definition.GroundShadowWorldX(state.X, state.MindControlled),
-                state.Definition.GroundShadowWorldY(state.Y),
+                state.Definition.GroundShadowWorldY(state.Y, state.Altitude),
                 shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie, 0, state.Row,
                 actor.WaveSpawnFadeAlpha));
         }

@@ -92,8 +92,11 @@ public class ResidualAR118Tests
         Step(host, z);
         Assert.True(z.InPool); Assert.Equal(PoolHeight.InToPool, z.PoolHeight); Assert.Equal(0f, z.Altitude);
         Assert.Contains("foley_zombiesplash", host.Cues);
-        // r122: CheckForPool's PoolSplash now uses the real Splash reanim (not the old pool_splash particle).
-        Assert.Contains(host.SplashRequests, s => Math.Abs(s.X - (z.X + 23f)) < 0.01f && Math.Abs(s.Y - (z.Y + 78f)) < 0.01f && s.ZIndex == 21 && MathF.Abs(s.ScaleX - 0.8f) < 1e-4f && MathF.Abs(s.ScaleY - 0.8f) < 1e-4f);
+        // r122 Zombie::PoolSplash 6904-6925: ordinary zombie entry emits the real REANIM_SPLASH
+        // (mX+23,mY+78, mRenderOrder+1, OverrideScale .8/.8) through the r118 SplashRequest host
+        // hook instead of the old pre-r118 pool_splash particle stand-in.
+        Assert.Contains((z.X + 23f, z.Y + 78f, 21, 0.8f, 0.8f), host.SplashRequests);
+
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "pool_splash");
         Assert.Contains(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "planting_pool" && Math.Abs(e.X - (z.X + 60f)) < 0.01f && Math.Abs(e.Y - (z.Y + 120f)) < 0.01f && e.A == 21);
         for (var i = 1; i <= 39; i++)
@@ -121,8 +124,8 @@ public class ResidualAR118Tests
         Step(host, z);
         Assert.Equal(PoolHeight.OutOfPool, z.PoolHeight); Assert.True(z.InPool); Assert.Equal(-40f, z.Altitude);
         Assert.Contains("plant_water", host.Cues);
-        Assert.Contains(host.SplashRequests, s => s.ZIndex == 21);
-        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Particle && e.Text == "pool_splash");
+        Assert.Contains((z.X + 23f, z.Y + 78f, 21, 0.8f, 0.8f), host.SplashRequests);
+
         Assert.Null(z.WalkOverride);
         Assert.StartsWith("anim_walk", z.WalkAnimation);
         for (var i = 1; i <= 39; i++)

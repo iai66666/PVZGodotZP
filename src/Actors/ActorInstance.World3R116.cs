@@ -26,6 +26,9 @@ public sealed partial class ActorInstance
     public int ZamboniWheelieKind { get; set; }
     /// <summary>GetBodyDamageIndex for the ZAMBONI body image overrides: 0, 1 (&lt;2/3) or 2 (&lt;1/3).</summary>
     public int ZamboniDamageStage { get; set; }
+    // r122 Zombie::UpdateReanim 5310-5327 shake delta (body overlay offset only).
+    public float ZamboniShakeX { get; set; }
+    public float ZamboniShakeY { get; set; }
 
     // r116 3-6 Z_14 ZOMBIE_BOBSLED_TEAM live state.
     public int BobsledState { get; set; }

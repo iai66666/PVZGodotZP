@@ -417,9 +417,14 @@ public sealed partial class ActorInstance
     /// DieWithLoot removes the actor at removeRequested. The implemented game has no
     /// digger/dolphin/snorkel/pool states (all absent from the source phase list used here).</summary>
     public bool ShowsGroundShadow =>
-        IsZombie && !RemoveRequested && !GraveRising && !InPool &&
+        IsZombie && Definition.Shadow is not null && !RemoveRequested && !GraveRising && !InPool &&
         Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool) &&
-        (IsAlive || (MowerSquashStarted && Phase == ActorPhase.Dying));
+        // r122 HasShadow 9306-9317: PHASE_BOBSLED_BOARDING never draws a ground shadow for any
+        // of the four members (leader Phase stays Walking, followers SledRiding).
+        !(Definition.HasComponent("bobsled") && BobsledState == (int)BobsledPhase.Boarding) &&
+        // r122 HasShadow does NOT exclude PHASE_ZOMBIE_BURNED: the 300-tick sled-team burn keeps
+        // the (black) members and their ground shadows until BobsledDie/DieWithLoot.
+        (IsAlive || IsBobsledBurned || (MowerSquashStarted && Phase == ActorPhase.Dying));
     public bool IsZombie => Definition.Kind == ActorKind.Zombie;
     public bool IsPlant => Definition.Kind == ActorKind.Plant;
 

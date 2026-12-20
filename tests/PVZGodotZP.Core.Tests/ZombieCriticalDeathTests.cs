@@ -111,8 +111,14 @@ public class ZombieCriticalDeathTests
         Assert.Equal("Zombie_snorkle_outerarm_upper", catalog.Get("Z_12").DamageStates!.ArmUpperTrack);
         Assert.Equal("IMAGE_REANIM_ZOMBIE_SNORKLE_OUTERARM_UPPER2", catalog.Get("Z_12").DamageStates!.ArmUpperImage);
         // r116 3-6 Z_14: post-crash walkers use the generic 24..30fps anim_death (32 frames,
-        // Zombie_bobsled 102..133) with aFallTime .81; no damageStates block.
-        Assert.Null(catalog.Get("Z_14").DamageStates);
+        // r122: crashed Bobsled walkers DO use the generic critical-damage contract; DropArm/
+        // DropHead have bobsled-specific image overrides (Zombie.cpp:3604-3607, 3770-3773,
+        // 3856-3858). The damageStates block is data on Z_14 now.
+        var bobsledDamage = Assert.IsType<DamageStateDefinition>(catalog.Get("Z_14").DamageStates);
+        Assert.Equal("Zombie_dolphinrider_outerarm_upper", bobsledDamage.ArmUpperTrack);
+        Assert.Equal("IMAGE_REANIM_ZOMBIE_BOBSLED_OUTERARM_UPPER2", bobsledDamage.ArmUpperImage);
+        Assert.Equal("particles/ZombieBobsledHead.png", bobsledDamage.HeadParticle!.Image);
+        Assert.Equal("reanim/Zombie_bobsled_outerarm_hand.png", bobsledDamage.ArmParticle!.Image);
         Assert.NotNull(catalog.Get("Z_14").Death);
         Assert.Equal(32, catalog.Get("Z_14").Death!.AnimationFrames);
         Assert.Equal(0.81f, catalog.Get("Z_14").Death!.FallingSoundTime);

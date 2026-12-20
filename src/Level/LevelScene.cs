@@ -1401,7 +1401,7 @@ public partial class LevelScene : Control
             return source;
         // r42: GroundShadowLayer anchors are state + visual-root offset + shadow offset.
         var shadowX = state.Definition.GroundShadowWorldX(state.X);
-        var shadowY = state.Definition.GroundShadowWorldY(state.Y);
+        var shadowY = state.Definition.GroundShadowWorldY(state.Y, state.Altitude);
         List<GroundShadowItem>? filtered = null;
         for (var i = 0; i < source.Count; i++)
         {

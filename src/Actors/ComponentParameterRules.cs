@@ -147,7 +147,10 @@ public static class ComponentParameterRules
                 N("spikeTireOffsetY"), I("spikeTireZOffset"), I("spikeWheelieChance"), N("spikeWheelie2MaxX"),
                 S("spikeExplosion2Particle"), I("spikeExplosionZOffset"), S("spikeWheelie1Animation"),
                 N("spikeWheelie1RateFps"), S("spikeWheelie2Animation"), N("spikeWheelie2RateFps"),
-                S("spikeSmokeParticle"), S("spikeSmokeTrack"), N("spikeSmokeOffsetX"), N("spikeSmokeOffsetY")),
+                S("spikeSmokeParticle"), S("spikeSmokeTrack"), N("spikeSmokeOffsetX"), N("spikeSmokeOffsetY"),
+                // r122 Zombie::UpdateReanim 5310-5327 shake deltas and wheelie clip frame counts.
+                N("lowHealthShakeAmplitude"), N("dyingShakeStart"), N("dyingShakeEnd"),
+                I("spikeWheelie1Frames"), I("spikeWheelie2Frames")),
             ["bobsled"] = Specs(
                 N("slideSpeed"), I("slideTicks"), I("crashTicks"), N("boardingRateFps"),
                 I("boardingFrames"), I("followers"), N("crashSpeedMin"), N("crashSpeedMax"),

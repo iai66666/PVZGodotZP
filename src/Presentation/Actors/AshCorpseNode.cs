@@ -31,6 +31,11 @@ public partial class AshCorpseNode : Node2D
     private bool _finished;
     private string _reanimName = string.Empty;
     private string _animationName = string.Empty;
+    // r122: the corpse timeline length is the SELECTED ANIMATION's frame count, not the whole
+    // reanim file timeline. Zombie_charred_zamboni has 54 timeline frames but anim_crumble is
+    // frames 22..53 = 32 frames; SetFramesForLayer('anim_crumble') sets mFrameCount=32 so the
+    // source corpse lives 32/(15*rateFactor) seconds and its displayed pose is mAnimTime*(32-1).
+    private int _animationFrameCount = 1;
 
     public ReanimPlayer? Player => _player;
     public ReanimDefinition? Definition => _definition;
@@ -41,6 +46,8 @@ public partial class AshCorpseNode : Node2D
     public float AnimTime => _animTime;
     public float StepPerTick => _stepPerTick;
     public int FrameCount => _definition?.TimelineFrames ?? 0;
+    /// <summary>Selected animation's frame count (original Reanimation::mFrameCount).</summary>
+    public int AnimationFrameCount => _animationFrameCount;
     public int StartTick => _startTick;
     public int UpdatesApplied => _updatesApplied;
     /// <summary>Number of 100 Hz Reanimation::Update calls needed to reach mAnimTime &gt;= 1.0.</summary>
@@ -74,7 +81,8 @@ public partial class AshCorpseNode : Node2D
         _reanimName = burn.Reanim;
         _animationName = animation.Name;
         _rateFps = definition.Fps * _rateFactor;
-        var frameCount = Math.Max(1, definition.TimelineFrames);
+        var frameCount = Math.Max(1, animation.FrameCount);
+        _animationFrameCount = frameCount;
         _stepPerTick = 0.01f * _rateFps / frameCount;
         // Pre-compute the exact float32 tick count (Reanimation::Update clamps at >= 1.0).
         var time = 0f;
@@ -123,7 +131,10 @@ public partial class AshCorpseNode : Node2D
             QueueFree();
             return;
         }
-        _player.SeekNormalized(Mathf.Clamp(_animTime, 0f, 0.999999f));
+        // r122: Reanimation::GetFrameTime for REANIM_PLAY_ONCE uses aFrameCount=mFrameCount-1.
+        // The old SeekNormalized(mAnimTime) sampled mAnimTime*frameCount (one cel ahead and, for
+        // sub-range animations such as charred zamboni, over the wrong total frame count).
+        _player.SeekFramePosition(Mathf.Clamp(_animTime, 0f, 1f) * Math.Max(0, _animationFrameCount - 1));
         QueueRedraw();
     }
 
