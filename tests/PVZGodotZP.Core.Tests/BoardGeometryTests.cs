@@ -27,6 +27,22 @@ public class BoardGeometryTests
     }
 
     [Theory]
+    [InlineData(40, 80, 0)]
+    [InlineData(40, 164, 0)]
+    [InlineData(40, 165, 1)]
+    [InlineData(40, 249, 1)]
+    [InlineData(40, 250, 2)]
+    [InlineData(40, 334, 2)]
+    [InlineData(40, 335, 3)]
+    [InlineData(40, 419, 3)]
+    [InlineData(40, 420, 4)]
+    [InlineData(40, 504, 4)]
+    [InlineData(40, 505, 5)]
+    [InlineData(40, 589, 5)]
+    public void PoolPixelToGrid_UsesEightyFivePixelRowsForWholeCell(int x, int y, int expectedRow)
+        => Assert.Equal(expectedRow, BoardGeometry.PixelToGridY(x, y, TerrainKind.Pool, 6));
+
+    [Theory]
     [InlineData(0, 0, 170)]
     [InlineData(4, 0, 60)]
     [InlineData(5, 0, 40)]

@@ -2145,8 +2145,11 @@ public partial class LevelScene : Control
         // Board::CanPlantAt(gridX, gridY, seed) == PLANTING_OK.
         var gridX = -1;
         var gridY = -1;
+        var pointerBoardBottom = _plan.Terrain is TerrainKind.Pool or TerrainKind.Fog
+            ? BoardY + _plan.Rows * BoardGeometry.RowHeightPool
+            : BoardY + _plan.Rows * CellHeight;
         if (mouse.X >= BoardX && mouse.X < BoardX + BoardGeometry.Columns * CellWidth &&
-            mouse.Y >= BoardY && mouse.Y < BoardY + _plan.Rows * CellHeight)
+            mouse.Y >= BoardY && mouse.Y < pointerBoardBottom)
         {
             gridX = BoardGeometry.PixelToGridX((int)MathF.Floor(mouse.X));
             gridY = BoardGeometry.PixelToGridY((int)mouse.X, (int)MathF.Floor(mouse.Y), _plan.Terrain, _plan.Rows);
@@ -3405,10 +3408,18 @@ public partial class LevelScene : Control
                     return;
                 }
             }
-            var selectedX = (int)((position.X - BoardX) / CellWidth);
-            var selectedY = (int)((position.Y - BoardY) / CellHeight);
-            if (position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
-                position.Y < BoardY || position.Y >= BoardY + _plan.Rows * CellHeight)
+            // r121: use the same PixelToGrid inverse as the planted cursor preview,
+            // shovel hit-test and BoardGeometry.  In a 6-row pool board the row height is
+            // 85, not the 4:3 lawn CellHeight=100; using 100 here moved the hit-test one
+            // row down by 75 px at the bottom (row 5 upper half clicked row 4).
+            var selectedX = BoardGeometry.PixelToGridX((int)MathF.Floor(position.X));
+            var selectedY = BoardGeometry.PixelToGridY((int)MathF.Floor(position.X), (int)MathF.Floor(position.Y), _plan.Terrain, _plan.Rows);
+            var clickBoardBottom = _plan.Terrain is TerrainKind.Pool or TerrainKind.Fog
+                ? BoardY + _plan.Rows * BoardGeometry.RowHeightPool
+                : BoardY + _plan.Rows * CellHeight;
+            if (selectedX < 0 || selectedY < 0 ||
+                position.X < BoardX || position.X >= BoardX + BoardGeometry.Columns * CellWidth ||
+                position.Y < BoardY || position.Y >= clickBoardBottom)
             {
                 _runtime.CancelBattleSelection();
                 return;
