@@ -225,7 +225,7 @@ public sealed partial class LevelRuntime
             return;
         if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
             return;
-        if (!Definition.CoinDropEnabled)
+        if (!CanDropLoot)
             return;
         // Original DropLoot calls TrySpawnLevelAward BEFORE the regular roll. This runtime
         // spawns the award in UpdateWaves after the final enemy dies; suppress the final
@@ -259,7 +259,7 @@ public sealed partial class LevelRuntime
     {
         if (Phase != LevelPhase.Battle || _levelAwardActive || _houseEntryActive)
             return;
-        if (!Definition.CoinDropEnabled || dropFactor <= 0)
+        if (!CanDropLoot || dropFactor <= 0)
             return;
         var rule = Definition.CoinDropRule;
         var guaranteeActive = rule?.FirstCoinGuaranteeAfterWave is { } guaranteeWave &&

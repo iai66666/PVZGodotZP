@@ -116,8 +116,8 @@ public sealed partial class LevelRuntime
     /// <summary>Zombie::RiseFromGrave pool branch 8204-8249 + StartWalkAnim(0): mInPool,
     /// phaseCounter 50, altitude -150. StartWalkAnim's mInPool branch calls PickRandomSpeed
     /// (range .23...37 for PHASE_RISING_FROM_GRAVE) and skips the Rand(2) walk variant roll.
-    /// PoolSplash(false) = REANIM_SPLASH at +23,+78 (pool_splash stand-in) and
-    /// PARTICLE_PLANTING_POOL at +60,+120 (pool_splash data is the installed stand-in).</summary>
+    /// PoolSplash(false) = REANIM_SPLASH at +23,+78 (OverrideScale .8,.8) and
+    /// PARTICLE_PLANTING_POOL at +60,+120 (r122: stand-in pool_splash particle removed).</summary>
     private void BeginPoolGraveRise(int handle, float worldX, float worldY, int row)
     {
         if (Bridge is ActorSceneBridge scene && scene.TryGetActorState(handle) is { } state)
@@ -134,7 +134,7 @@ public sealed partial class LevelRuntime
         // r118 residual-b B-01: Zombie::RiseFromGrave pool branch 8248 calls PoolSplash(false):
         // REANIM_SPLASH at (mX+23,mY+78) OverrideScale(.8,.8) + PLANTING_POOL at (mX+60,mY+120).
         RequestSplash(worldX + 23f, worldY + 78f, row * 10 + 3, 0.8f, 0.8f);
-        SpawnGraveRiseParticles("pool_splash", worldX + 23f, worldY + 78f, row, handle);
+        // r122: the r118-b Splash reanimation replaces the old pool_splash particle stand-in.
         SpawnGraveRiseParticles("planting_pool", worldX + 60f, worldY + 120f, row, handle);
     }
 }

@@ -37,8 +37,11 @@ public sealed partial class LevelRuntime
     public int LastMowerCoinPitchSteps => _lastMowerCoinPitchSteps;
     public float LastMowerCoinPitchScale => _lastMowerCoinPitchScale;
 
-    /// <summary>Board::CanDropLoot() proxy: the one coin-loot data gate (r66/r77).</summary>
-    public bool CanDropLoot => Definition.CoinDropEnabled;
+    /// <summary>Board::CanDropLoot() (Board.cpp:9234-9237; r122): the r66/r77 data gate
+    /// (CoinDropEnabled, false for first-time 1-1..1-10) OR the profile has finished the
+    /// adventure once (AdventureFinished = HasFinishedAdventure, IsFirstTimeAdventureMode
+    /// false → 1-x replays drop coins again). Single gate for zombie loot + mower coins.</summary>
+    public bool CanDropLoot => CoinLootRules.CanDropLoot(Definition.CoinDropEnabled, _daveAdventureFinished);
 
     /// <summary>Board::CountUntriggerLawnMowers: !mDead && state != MOWER_TRIGGERED &&
     /// state != MOWER_SQUISHED. MowerPhase.Running is MOWER_TRIGGERED and Finished is the

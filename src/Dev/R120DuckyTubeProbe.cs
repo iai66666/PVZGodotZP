@@ -400,6 +400,13 @@ public partial class R120DuckyTubeProbe : Node2D
                 foreach (var oth in poolActors.Skip(1)) oth.Actor.Visible = false;
                 foreach (var oth in landActors) oth.Actor.Visible = false;
                 var z = poolActors[0].Actor;
+                // r122: CheckForPool now spawns real Splash visuals at each pool zombie (the old
+                // pool_splash particle is gone). Hide those unrelated overlay nodes for the track
+                // pixel diff so a white Splash frame cannot mask the whitewater measurement.
+                // (SplashVisualNode is a plain holder; the scene-tree child is its ReanimPlayer
+                // named Splash_<serial> under _entityRoot.)
+                var splashNodeList = scene.FindChildren("Splash_*", "", true, false).OfType<ReanimPlayer>().ToList();
+                foreach (var sv in splashNodeList) sv.Visible = false;
                 var dDuck = await MeasureTrackPixels(z, "B_Z01_ducky_pixels", "Zombie_duckytube");
                 Check("pool Z_01 swimming: painted pixels with ducky minus without ducky > 500 (real viewport diff)", dDuck.Count > 500,
                     $"count={dDuck.Count} bbox=({dDuck.MinX},{dDuck.MinY})-({dDuck.MaxX},{dDuck.MaxY})");
@@ -410,6 +417,7 @@ public partial class R120DuckyTubeProbe : Node2D
                 var dLand = await MeasureTrackPixels(zl, "B_land_Z01_ducky_should_be_zero", "Zombie_duckytube");
                 Check("land Z_01: pixels with vs without ducky un-hidden = 0 (HiddenTracks still suppresses it)", dLand.Count == 0,
                     $"count={dLand.Count}");
+                foreach (var sv in splashNodeList) if (GodotObject.IsInstanceValid(sv)) sv.Visible = true;
             }
             // r120 clip exemption assertions on the live player already exercised above
             {

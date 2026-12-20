@@ -638,13 +638,20 @@ public static partial class ActorSimulation
         if (!actor.IsAlive || !actor.IsZombie)
             return false;
         var profile = actor.Definition.Burn ?? BurnDefinition.Default;
+        // Zombie::ApplyBurn 8673-8677: the BODY-health threshold / boss check is the FIRST
+        // branch in the source; it TakeDamage()s and returns before any phase check.
+        if (actor.BodyHealth >= profile.Threshold || actor.Definition.LegacyIndex == 0x19)
+            return ApplyDamage(actor, profile.Damage, kind, host, profile.Flags);
         // Zombie::ApplyBurn 8712-8724/8812-8815: a team that still owns its sled does not
         // spawn a charred corpse. Each member enters PHASE_ZOMBIE_BURNED (300 ticks), calls
         // DropLoot at that transition, and BobsledDie kills all members when the counter ends.
         if (actor.IsBobsledTeamWithSled)
             return ApplyBobsledTeamBurn(actor, host, kind, profile);
-        if (actor.BodyHealth >= profile.Threshold || actor.Definition.LegacyIndex == 0x19)
-            return ApplyDamage(actor, profile.Damage, kind, host, profile.Flags);
+        // r122 Zombie::ApplyBurn 8694-8711: a zombie in one of those phases (or mInPool) calls
+        // DieWithLoot() immediately: no charred reanimation, no RandRangeFloat(0.9,1.1) shared
+        // RNG draw and no AshDeath event. DieWithLoot's regular DropLoot still runs.
+        if (ApplyBurnDiesImmediately(actor))
+            return DieWithLoot(actor, host);
         if (actor.AshDeathStarted)
             return false;
         if (!actor.ApplyBurn())
@@ -666,6 +673,17 @@ public static partial class ActorSimulation
             ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         return true;
     }
+
+    /// <summary>r122 Zombie::ApplyBurn 8694-8711 immediate-DieWithLoot conditions. All are
+    /// phase/state predicates of this port's actor model (never an actor/level id):
+    /// PHASE_ZOMBIE_DYING, PHASE_POLEVAULTER_IN_VAULT, PHASE_RISING_FROM_GRAVE,
+    /// PHASE_DANCER_RISING, PHASE_DOLPHIN_INTO_POOL, PHASE_DOLPHIN_IN_JUMP,
+    /// PHASE_DOLPHIN_RIDING, PHASE_SNORKEL_INTO_POOL, PHASE_ZOMBIE_MOWERED, or mInPool.
+    /// (Unimplemented digger/imp/bungee phases have no actor in the roster.)</summary>
+    private static bool ApplyBurnDiesImmediately(ActorInstance actor) =>
+        actor.InPool || actor.GraveRising || actor.Phase is ActorPhase.Vaulting or ActorPhase.Dying
+            or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool or ActorPhase.DolphinRiding
+            or ActorPhase.DolphinInJump;
 
     /// <summary>BobsledBurn 7362-7382 / ApplyBurn 8712-8724: leader first then followers 0..2, each once, each transitions to burned and raises its single DropLoot request.</summary>
     private static bool ApplyBobsledTeamBurn(ActorInstance actor, IActorHost host, DamageKind kind,

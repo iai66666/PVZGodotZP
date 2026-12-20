@@ -210,12 +210,23 @@ public sealed class TangleKelpComponent : IActorComponent
     /// pool_splash particle), PLANTING_POOL particle at zombie+(60,120), FOLEY_PLANT_WATER.</summary>
     private void SplashOnZombie(ActorInstance target, ActorContext context)
     {
+        // r122: Zombie::PoolSplash 6904-6912 tests the TARGET's phase:
+        //   if (mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL) { aOffsetX -= 37; aOffsetY -= -8; }
+        // Both the REANIM_SPLASH origin and PLANTING_POOL (aOffset + (37,42)) shift by (-37,+8)
+        // when a TangleKelp grabs a Snorkel that is still swimming in the pool.
+        var dx = 0f;
+        var dy = 0f;
+        if (target.Definition.HasComponent("snorkel") && target.SnorkelPhase == SnorkelPhase.WalkingInPool)
+        {
+            dx = -37f;
+            dy = 8f;
+        }
         // r118 residual-b B-01: Zombie::PoolSplash(false) 6914 REANIM_SPLASH, OverrideScale(.8,.8).
-        context.Splash(target.X + _splashOffsetX, target.Y + _splashOffsetY, target.Row * 10 + _splashZOffset,
-            _splashScaleX, _splashScaleY);
+        context.Splash(target.X + _splashOffsetX + dx, target.Y + _splashOffsetY + dy,
+            target.Row * 10 + _splashZOffset, _splashScaleX, _splashScaleY);
         if (_plantingParticle.Length > 0)
-            context.ReportParticle(_plantingParticle, target.X + _plantingOffsetX,
-                target.Y + _plantingOffsetY, target.Row * 10 + _plantingZOffset);
+            context.ReportParticle(_plantingParticle, target.X + _plantingOffsetX + dx,
+                target.Y + _plantingOffsetY + dy, target.Row * 10 + _plantingZOffset);
         if (_splashCue.Length > 0)
             context.Cue(_splashCue);
     }

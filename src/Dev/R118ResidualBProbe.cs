@@ -160,8 +160,11 @@ public partial class R118ResidualBProbe : Node2D
             var splashBefore = rt.SplashSpawned;
             rt.Step();
             await Frames(2);
-            Check("B-01 TANGLE_KELP grab PoolSplash emits REANIM_SPLASH request (SplashSpawned+1), not a 2nd pool_splash particle",
-                rt.SplashSpawned == splashBefore + 1 && rt.SplashEffects.Count >= 1,
+            // r122: this single Step now raises TWO legitimate REANIM_SPLASH requests: the spawned
+            // pool Z_01's CheckForPool PoolSplash(true) (Walker now uses the real Splash) plus
+            // TANGLE_KELP's grab PoolSplash(false) on the same zombie. No pool_splash particle remains.
+            Check("B-01 TANGLE_KELP grab PoolSplash emits REANIM_SPLASH request (r122: + CheckForPool Splash = +2)",
+                rt.SplashSpawned == splashBefore + 2 && rt.SplashEffects.Count >= 2,
                 $"before={splashBefore} after={rt.SplashSpawned} live={rt.SplashEffects.Count} last=({F(rt.SplashLastX)},{F(rt.SplashLastY)}) z={rt.SplashLastZIndex}");
             var nodes = (IDictionary)typeof(LevelScene).GetField("_splashNodes", Flags)!.GetValue(scene)!;
             Check("LevelScene has live Splash ReanimPlayer node(s) for runtime effects", nodes.Count == rt.SplashEffects.Count && nodes.Count >= 1, $"nodes={nodes.Count} live={rt.SplashEffects.Count}");

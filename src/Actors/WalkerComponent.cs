@@ -359,7 +359,10 @@ public sealed class WalkerComponent : IActorComponent
         // r116 3-9: Zombie::CheckIfPreyCaught 6861 returns early for HEIGHT_FALLING; a TallNut-
         // bonked zombie (actor.Falling, Altitude 30 -> 0) cannot acquire either rival or plant
         // targets until UpdateZombieFalling sets altitude 0 / normal height. Movement continues.
-        var hasRivalTarget = !actor.Falling && !actor.ChewBlocked && context.Host.TryGetZombieFoodTarget(actor, out _);
+        // r122 Zombie::CheckIfPreyCaught 6860 returns for IsTangleKelpTarget() before BOTH
+        // FindZombieTarget and FindPlantTarget; the rival query must be gated the same way.
+        var hasRivalTarget = !actor.Falling && !actor.ChewBlocked && !actor.IsTangleKelpTarget &&
+                             context.Host.TryGetZombieFoodTarget(actor, out _);
         ActorTarget plant = default;
         var hasPlantTarget = !actor.Falling && !actor.ChewBlocked && !hasRivalTarget && !actor.MindControlled && !actor.IsTangleKelpTarget &&
                              context.Host.TryGetPlantTarget(actor, out plant);
@@ -732,14 +735,16 @@ public sealed class WalkerComponent : IActorComponent
         }
     }
 
-    /// <summary>Zombie::PoolSplash 6904-6925 for ordinary walkers. REANIM_SPLASH is not shipped
-    /// yet (r118 B-01), so the established pool_splash data stand-in emits at the same origin;
-    /// PLANTING_POOL is the source particle at the same origin +(37,42). The cue order is source:
-    /// REANIM/particle then FOLEY_ZOMBIESPLASH (in) / FOLEY_PLANT_WATER (out).</summary>
+    /// <summary>Zombie::PoolSplash 6904-6925 for ordinary walkers: REANIM_SPLASH at the
+    /// zombie's (23,78) offset with OverrideScale(.8,.8), PLANTING_POOL at the same origin
+    /// +(37,42) = +(60,120), then FOLEY_ZOMBIESPLASH (in) / FOLEY_PLANT_WATER (out). r122:
+    /// the r118-b Splash reanimation now covers this remaining CheckForPool site too; the
+    /// old pool_splash particle stand-in is gone. (The source's SNORKEL_WALKING_IN_POOL
+    /// offset adjustment cannot occur here: CheckForPool rejects that type before walking.)</summary>
     private static void PoolSplash(ActorInstance actor, ActorContext context, bool intoPool)
     {
         var z = actor.Row * 10 + 1;
-        context.ReportParticle("pool_splash", actor.X + 23f, actor.Y + 78f, z);
+        context.Splash(actor.X + 23f, actor.Y + 78f, z, 0.8f, 0.8f);
         context.ReportParticle("planting_pool", actor.X + 60f, actor.Y + 120f, z);
         context.Cue(intoPool ? "foley_zombiesplash" : "plant_water");
     }

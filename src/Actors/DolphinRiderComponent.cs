@@ -85,11 +85,26 @@ public sealed class DolphinRiderComponent : IActorComponent
             }
         }
 
-        // r118 residual-b B-09: Zombie.cpp 1819-1820 UpdateZombieDolphinRider returns at once
-        // while IsTangleKelpTarget() (the generic UpdateZombiePool height step above still runs,
-        // exactly like UpdateActions 4445-4472). Stops movement/jump/eat acquisition.
+        // r118 residual-b B-09 / r122: Zombie.cpp 1819-1820 UpdateZombieDolphinRider returns at
+        // once while IsTangleKelpTarget(). That early return skips only the DOLPHIN phase logic
+        // (exit/jump transitions). Source UpdateZombiePosition -> UpdateZombieWalking and the
+        // unconditional UpdateReanim run in the same tick, so the grabbed dolphin keeps its
+        // current clipping/movement: RIDING uses aSpeed=mVelX (chill-scaled), WALKING (with
+        // dolphin, e.g. grabbed during OUT_OF_POOL rise) advances the anim_walkdolphin _ground
+        // gait. WalkingInPool/WalkingWithoutDolphin are moved by the generic WalkerComponent.
         if (actor.IsTangleKelpTarget)
+        {
+            if (phase == DolphinRiderPhase.Riding)
+            {
+                AdvanceClip(actor);
+                MoveRiding(actor);
+            }
+            else if (phase == DolphinRiderPhase.Walking)
+            {
+                AdvanceGait(actor, _spec.WalkDolphin);
+            }
             return;
+        }
 
         switch (phase)
         {

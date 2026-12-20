@@ -249,10 +249,14 @@ public sealed class SnorkelComponent : IActorComponent
             BeginExit(actor, context, _exitShiftX);
             return;
         }
-        // 1996-2000: mIsEating (plant in reach) → PHASE_SNORKEL_UP_TO_EAT, anim_uptoeat @24fps.
+        // 1996-2000: mIsEating (prey in reach) → PHASE_SNORKEL_UP_TO_EAT, anim_uptoeat @24fps.
         // r116 3-4: CheckIfPreyCaught is skipped while IsTangleKelpTarget() (Zombie.cpp:6860),
         // so a grabbed swimming Snorkel never starts rising to eat.
-        if (!actor.IsTangleKelpTarget && !actor.MindControlled && context.Host.TryGetPlantTarget(actor, out _))
+        // r122: CheckIfPreyCaught 6876-6891 evaluates FindZombieTarget() BEFORE the plant query.
+        // A charmed Snorkel with an opposing zombie in melee reach sets mIsEating and rises too.
+        if (!actor.IsTangleKelpTarget &&
+            (context.Host.TryGetZombieFoodTarget(actor, out _) ||
+             (!actor.MindControlled && context.Host.TryGetPlantTarget(actor, out _))))
         {
             actor.SnorkelPhase = SnorkelPhase.UpToEat;
             actor.Phase = ActorPhase.Attacking;
@@ -299,13 +303,14 @@ public sealed class SnorkelComponent : IActorComponent
     {
         // 2002-2015: !mIsEating → DOWN_FROM_EAT (-24fps reversed anim_uptoeat); loopCount>0 →
         // EATING_IN_POOL anim_eat REANIM_LOOP. CheckIfPreyCaught keeps eating during the rise.
-        if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
+        if (!TryGetChewTarget(actor, context, out var rival, out var food))
         {
             BeginDownFromEat(actor);
             Advance(actor);
             return;
         }
-        Eat(actor, context, food);
+        if (rival) EatZombie(actor, context, food);
+        else Eat(actor, context, food);
         if (actor.SnorkelAnimFinished)
         {
             actor.SnorkelPhase = SnorkelPhase.EatingInPool;
@@ -316,15 +321,45 @@ public sealed class SnorkelComponent : IActorComponent
 
     private void TickEatingInPool(ActorInstance actor, ActorContext context)
     {
-        if (actor.MindControlled || !context.Host.TryGetPlantTarget(actor, out var food))
+        if (!TryGetChewTarget(actor, context, out var rival, out var food))
         {
             BeginDownFromEat(actor);
             Advance(actor);
             return;
         }
-        Eat(actor, context, food);
+        if (rival) EatZombie(actor, context, food);
+        else Eat(actor, context, food);
         EmitEatChew(actor, context);
         Advance(actor);
+    }
+
+    /// <summary>r122 Zombie::CheckIfPreyCaught 6876-6891 target order for a pool-eating
+    /// Snorkel: FindZombieTarget() first (any opposite mind-control state; returns false for
+    /// an ordinary Snorkel), then FindPlantTarget only while !mMindControlled.</summary>
+    private bool TryGetChewTarget(ActorInstance actor, ActorContext context, out bool rival, out ActorTarget food)
+    {
+        rival = context.Host.TryGetZombieFoodTarget(actor, out food);
+        if (rival) return true;
+        return !actor.MindControlled && context.Host.TryGetPlantTarget(actor, out food);
+    }
+
+    /// <summary>r122 Zombie::EatZombie 7134-7142: same 4-tick / chilled-8 tick beat as Eat,
+    /// 4 damage BypassShield|DoesntCauseFlash — identical to WalkerComponent.ChewZombieTarget.
+    /// Without this, a Hypno-charmed Snorkel in the pool could never bite an opposing zombie
+    /// (CheckIfPreyCaught 6876-6881 runs FindZombieTarget before the plant query).</summary>
+    private void EatZombie(ActorInstance actor, ActorContext context, ActorTarget rival)
+    {
+        if (actor.IsTangleKelpTarget)
+            return;
+        var period = _eatIntervalTicks;
+        if (actor.ChilledTicks > 0)
+            period = Math.Max(1, (int)MathF.Ceiling(_eatIntervalTicks * _chilledEatIntervalFactor));
+        if (actor.AgeTicks <= 0 || actor.AgeTicks % period != 0)
+            return;
+        var rivalState = context.Host.FindActor(rival.Handle);
+        if (rivalState is not null)
+            ActorSimulation.ApplyDamage(rivalState, _eatDamage, DamageKind.Normal, context.Host,
+                DamageFlags.BypassShield | DamageFlags.DoesntCauseFlash);
     }
 
     private void TickDownFromEat(ActorInstance actor, ActorContext context)
