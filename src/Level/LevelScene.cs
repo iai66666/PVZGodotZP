@@ -306,6 +306,18 @@ public partial class LevelScene : Control
     // Main lawn.sodRoll plus optional lawn.extraSodRolls; all seek the same SodProgress.
     private readonly List<ReanimPlayer> _sodRollNodes = new();
     private readonly Dictionary<int, ReanimPlayer> _mowerNodes = new();
+    // r128: per-frame sync scratch memory reused by SyncSunViews/SyncCoinViews/
+    // SyncBowlingNutNodes/SortPunctuationViews (these used to allocate every frame).
+    private readonly HashSet<int> _aliveViewIds = new();
+    private readonly List<(long Order, Node2D View)> _punctuationOrder = new();
+    // r128: last seeked mower cursor per row (idle mowers seek the same frame every frame).
+    private readonly Dictionary<int, float> _mowerSeekFrames = new();
+    // r128: cached DrawLawnSod layer list (was rebuilt with List+LINQ closures every frame).
+    private LevelLawnDefinition? _sodLayerCacheLawn;
+    private List<SodLayerItem>? _sodLayerCache;
+    // r128: last board/entity offsets applied by ApplyBoardShift (skip identical rewrites).
+    private Vector2 _lastBoardOffset = new(float.NaN, float.NaN);
+    private Vector2 _lastEntityOffset = new(float.NaN, float.NaN);
 
     private int _frames;
     private bool _notified;
@@ -1017,6 +1029,7 @@ public partial class LevelScene : Control
         foreach (var player in _mowerNodes.Values)
             player.QueueFree();
         _mowerNodes.Clear();
+        _mowerSeekFrames.Clear();
         foreach (var sodRollNode in _sodRollNodes)
             sodRollNode.QueueFree();
         _sodRollNodes.Clear();
@@ -2362,7 +2375,10 @@ public partial class LevelScene : Control
         if (_bowlingNutLayer == null || _runtime == null)
             return;
         var nuts = _runtime.BowlingNuts;
-        var alive = new HashSet<int>();
+        if (nuts.Count == 0 && _bowlingNutNodes.Count == 0)
+            return;
+        var alive = _aliveViewIds;
+        alive.Clear();
         foreach (var nut in nuts)
         {
             alive.Add(nut.Id);
@@ -2654,6 +2670,14 @@ public partial class LevelScene : Control
         // pointer conversions relative to the layer) follow the drawn board, as in original.
         var shake = new Vector2(_runtime.ScreenShakeOffsetX, _runtime.ScreenShakeOffsetY);
         var offset = new Vector2(visualShift, 0f) + shake;
+        var entityOffset = new Vector2(-StageCameraX + visualShift + shake.X, shake.Y);
+        // r128: at rest (normal Battle: camera 0, shift 0, no shake) every layer is already
+        // at this offset. Re-assigning ~25 native Position properties per rendered frame was
+        // pure marshalling churn, so skip the whole block when both offsets are unchanged.
+        if (offset == _lastBoardOffset && entityOffset == _lastEntityOffset)
+            return;
+        _lastBoardOffset = offset;
+        _lastEntityOffset = entityOffset;
         _stageLayer.Position = offset;
         _poolCausticLayer.Position = offset;
         _mowerShadowLayer.Position = offset;
@@ -2666,7 +2690,7 @@ public partial class LevelScene : Control
         _sodParticles.Position = offset;
         _plantPreviewLayer.Position = offset;
         _decorLayer.Position = offset;
-        _entityRoot.Position = new Vector2(-StageCameraX + visualShift + shake.X, shake.Y);
+        _entityRoot.Position = entityOffset;
         _hudLayer.Position = offset;
         _tooltipLayer.Position = offset;
         _overlayLayer.Position = offset;
@@ -2758,7 +2782,11 @@ public partial class LevelScene : Control
                 player.Position = new Vector2(poolX - camera, poolY);
                 var animation = _runtime.MowerAnimation(row);
                 if (!string.Equals(player.CurrentAnimation?.Name, animation, StringComparison.OrdinalIgnoreCase))
+                {
                     player.Play(animation, !_runtime.MowerAnimationHolds(row), 1f);
+                    // Play resets the cursor; the cached last-seeked frame belongs to the old clip.
+                    _mowerSeekFrames.Remove(row);
+                }
                 // r118 LawnMower::Draw (LawnMower.cpp:338-341): during UP_TO_LAND / DOWN_TO_POOL
                 // the pool cleaner graphics are clipped to SetClipRect(-50,-50,150,132+mAltitude).
                 // In the reanim's local space the bottom line is (64 + mAltitude)/0.8. The
@@ -2783,7 +2811,15 @@ public partial class LevelScene : Control
             // REANIM_LOOP GetFrameTime span=16 (mFrameCount-1): cursor=mAnimTime*16.
             // SeekFramePosition takes that cursor directly; SeekNormalized would multiply
             // by FrameCount=17 and make the wheel spin 17/16 too fast inside the cycle.
-            player.SeekFramePosition(_runtime.MowerAnimFrame(row));
+            // r128: idle mowers report the same frame every rendered frame; a repeated Seek
+            // re-queued the whole 17-part redraw. Seek only when the frame really changed
+            // (Play-clear above covers a clip switch whose cursor reset to frame 0).
+            var mowerFrame = _runtime.MowerAnimFrame(row);
+            if (!_mowerSeekFrames.TryGetValue(row, out var lastMowerFrame) || lastMowerFrame != mowerFrame)
+            {
+                _mowerSeekFrames[row] = mowerFrame;
+                player.SeekFramePosition(mowerFrame);
+            }
         }
 
         foreach (var sodRollNode in _sodRollNodes)
@@ -2816,7 +2852,8 @@ public partial class LevelScene : Control
     /// </summary>
     private void SyncSunViews()
     {
-        var alive = new HashSet<int>();
+        var alive = _aliveViewIds;
+        alive.Clear();
         foreach (var sun in _runtime.Suns)
         {
             alive.Add(sun.Id);
@@ -2864,7 +2901,8 @@ public partial class LevelScene : Control
     {
         if (_coinLayer == null)
             return;
-        var alive = new HashSet<int>();
+        var alive = _aliveViewIds;
+        alive.Clear();
         foreach (var coin in _runtime.Coins)
         {
             alive.Add(coin.Id);
@@ -2919,7 +2957,10 @@ public partial class LevelScene : Control
         var layer = _coinLayer;
         if (layer == null)
             return;
-        var ordered = new List<(long Order, Node2D View)>(_coinViews.Count + _sunViews.Count);
+        if (_coinViews.Count == 0 && _sunViews.Count == 0)
+            return;
+        var ordered = _punctuationOrder;
+        ordered.Clear();
         foreach (var view in _coinViews.Values)
             ordered.Add((view.DrawOrder, view));
         foreach (var view in _sunViews.Values)
@@ -3957,45 +3998,17 @@ public partial class LevelScene : Control
         var lawn = _definition.Lawn;
         if (lawn == null)
             return;
-        var items = new List<SodLayerItem>();
-        foreach (var row in lawn.SodRows)
+        // r128: the merged-strip list only depends on the level's lawn definition. It used
+        // to be rebuilt with a new List/SodLayerItem objects and LINQ/closure predicates on
+        // every rendered frame; cache it once per lawn definition instead.
+        if (!ReferenceEquals(_sodLayerCacheLawn, lawn) || _sodLayerCache is null)
         {
-            var sodTexture = _assets.Texture(row.Texture);
-            if (sodTexture == null)
-                continue;
-            var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
-            var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
-            var item = items.FirstOrDefault(candidate =>
-                string.Equals(candidate.TexturePath, row.Texture, StringComparison.OrdinalIgnoreCase) &&
-                candidate.X == row.X && candidate.Y == row.Y &&
-                candidate.Width == width && candidate.Height == height);
-            if (item == null)
-            {
-                item = new SodLayerItem
-                {
-                    TexturePath = row.Texture, Texture = sodTexture, X = row.X, Y = row.Y,
-                    Width = width, Height = height,
-                };
-                items.Add(item);
-            }
-            if (!item.Rows.Contains(row.Row))
-                item.Rows.Add(row.Row);
-            if (row.Static)
-                item.ForceStatic = true;
+            _sodLayerCacheLawn = lawn;
+            _sodLayerCache = BuildSodLayerCache(lawn);
         }
-
-        foreach (var item in items)
-        {
-            item.Static = item.ForceStatic || item.Rows.Any(row =>
-            {
-                var top = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
-                var bottom = top + CellHeight;
-                return items.Any(other => !ReferenceEquals(other, item) &&
-                    other.Width * other.Height > item.Width * item.Height &&
-                    other.X <= item.X + 8 && other.X + other.Width >= item.X + item.Width - 8 &&
-                    other.Y <= top && other.Y + other.Height >= bottom);
-            });
-        }
+        var items = _sodLayerCache;
+        if (items.Count == 0 && lawn.Reveals.Count == 0)
+            return;
 
         // Pre-drawn strips first: sod1row remains visible under the advancing sod3row.
         foreach (var item in items)
@@ -4038,6 +4051,51 @@ public partial class LevelScene : Control
                 new Rect2(reveal.X - camera, reveal.Y, revealWidth, reveal.SourceHeight),
                 new Rect2(reveal.SourceX, reveal.SourceY, revealWidth, reveal.SourceHeight), Colors.White);
         }
+    }
+
+    private List<SodLayerItem> BuildSodLayerCache(LevelLawnDefinition lawn)
+    {
+        var items = new List<SodLayerItem>();
+        foreach (var row in lawn.SodRows)
+        {
+            var sodTexture = _assets.Texture(row.Texture);
+            if (sodTexture == null)
+                continue;
+            var width = row.Width > 0 ? row.Width : sodTexture.GetWidth();
+            var height = row.Height > 0 ? row.Height : sodTexture.GetHeight();
+            var item = items.FirstOrDefault(candidate =>
+                string.Equals(candidate.TexturePath, row.Texture, StringComparison.OrdinalIgnoreCase) &&
+                candidate.X == row.X && candidate.Y == row.Y &&
+                candidate.Width == width && candidate.Height == height);
+            if (item == null)
+            {
+                item = new SodLayerItem
+                {
+                    TexturePath = row.Texture, Texture = sodTexture, X = row.X, Y = row.Y,
+                    Width = width, Height = height,
+                };
+                items.Add(item);
+            }
+            if (!item.Rows.Contains(row.Row))
+                item.Rows.Add(row.Row);
+            if (row.Static)
+                item.ForceStatic = true;
+        }
+
+        foreach (var item in items)
+        {
+            item.Static = item.ForceStatic || item.Rows.Any(row =>
+            {
+                var top = BoardGeometry.GridToPixelY(0, row, _plan.Terrain);
+                var bottom = top + CellHeight;
+                return items.Any(other => !ReferenceEquals(other, item) &&
+                    other.Width * other.Height > item.Width * item.Height &&
+                    other.X <= item.X + 8 && other.X + other.Width >= item.X + item.Width - 8 &&
+                    other.Y <= top && other.Y + other.Height >= bottom);
+            });
+        }
+
+        return items;
     }
 
     private void DrawMowerShadows(CanvasItem canvas)

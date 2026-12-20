@@ -185,28 +185,49 @@ public partial class R118FreezeIceProbe : Node2D
         var dbody = dn?.Sprite?.Body; var bbody = bn?.Sprite?.Body;
         GD.Print("R118 NOTE pre-freeze clips: dancer=" + (dbody?.CurrentAnimation?.Name ?? "<null>") + " backup=" + (bbody?.CurrentAnimation?.Name ?? "<null>") + " tick=" + rt.Tick + " frame=" + NightZombieRules.DanceFrame(rt.Tick, 20, 23));
         Check("plant ice for dancers", PlantIce(scene, rt, 0, 0));
+        // r130: never pin the frozen clip to one rhythm phase. r129's fuller pool street
+        // lineup consumes more shared-RNG draws before battle (and changes actor iteration
+        // order), so on the detonation tick the Ice-shroom may update the troupe before its
+        // normal walk/armraise clip switch. The DANCING_LEFT contract is the global 23x20
+        // rhythm: anim_walk (frames 0..11) and anim_armraise (frames 12..22) are both legal.
+        // The freeze contract is instead: the clip/render cursor present in the first frozen
+        // snapshot must survive the entire IceTrapTicks interval (HoldBodyForIceTrap).
         guard = 0;
         while (dancer.IceTrapTicks == 0 && guard++ < 200) rt.Step();
+        var dFrozenTick = rt.Tick;
+        var dFrozenClip = dbody!.CurrentAnimation?.Name ?? "";
+        var bFrozenClip = bbody!.CurrentAnimation?.Name ?? "";
+        var dcur = dbody.Cursor; var bcur = bbody.Cursor;
+        GD.Print("R118 NOTE freeze snapshot: tick=" + dFrozenTick + " dancer=" + dFrozenClip +
+                 " backup=" + bFrozenClip + " cursor=" + F(dcur) + "/" + F(bcur) +
+                 " phaseFrame=" + NightZombieRules.DanceFrame(dFrozenTick, 20, 23));
         Check("dancer frozen by real Ice-shroom detonation", dancer.IceTrapTicks > 0, "waitTicks=" + guard + " ice=" + dancer.IceTrapTicks);
         Check("backup frozen too", backup!.IceTrapTicks > 0, "ice=" + backup.IceTrapTicks);
         rt.Step(); // next tick: SyncVisualFrame runs with IceTrapTicks>0 -> HoldBodyForIceTrap
-        var dclip = dbody!.CurrentAnimation?.Name ?? "";
-        var bclip = bbody!.CurrentAnimation?.Name ?? "";
-        var dcur = dbody.Cursor; var bcur = bbody.Cursor;
-        Check("dancer frozen clip still anim_armraise", dclip == "anim_armraise", dclip);
-        Check("backup frozen clip still anim_armraise", bclip == "anim_armraise", bclip);
+        var dclip = dbody.CurrentAnimation?.Name ?? "";
+        var bclip = bbody.CurrentAnimation?.Name ?? "";
+        GD.Print("R118 NOTE freeze hold: tick=" + dFrozenTick + "->" + rt.Tick +
+                 " snapshot=" + dFrozenClip + "/" + bFrozenClip + " held=" + dclip + "/" + bclip +
+                 " cursor=" + F(dcur) + "/" + F(bcur) + " nowCursor=" + F(dbody.Cursor) + "/" + F(bbody.Cursor));
+        bool dLegal = dFrozenClip is "anim_walk" or "anim_armraise";
+        bool bLegal = bFrozenClip is "anim_walk" or "anim_armraise";
+        Check("dancer frozen clip equals pre-hold snapshot", dclip == dFrozenClip && dLegal && Math.Abs(dbody.Cursor - dcur) < 1e-6,
+            "snapshot=" + dFrozenClip + " held=" + dclip + " tick=" + dFrozenTick + " cursor=" + F(dcur) + " now=" + F(dbody.Cursor));
+        Check("backup frozen clip equals pre-hold snapshot", bclip == bFrozenClip && bLegal && Math.Abs(bbody.Cursor - bcur) < 1e-6,
+            "snapshot=" + bFrozenClip + " held=" + bclip + " tick=" + dFrozenTick + " cursor=" + F(bcur) + " now=" + F(bbody.Cursor));
         Check("dancer AutoAdvance false while frozen", !dbody.AutoAdvance);
         Check("backup AutoAdvance false while frozen", !bbody.AutoAdvance);
         var dx0 = dancer.X; var dtimer0 = dancer.StateTimer;
         for (var i = 0; i < 40; i++) rt.Step();
-        Check("dancer frozen 40 ticks: clip still anim_armraise across dance-frame boundary",
-            (dbody.CurrentAnimation?.Name ?? "") == dclip && dclip == "anim_armraise",
-            "frame=" + NightZombieRules.DanceFrame(rt.Tick, 20, 23) + " clip=" + dbody.CurrentAnimation?.Name);
-        Check("backup frozen 40 ticks: clip unchanged", (bbody.CurrentAnimation?.Name ?? "") == bclip);
-        Check("dancer cursor unchanged while frozen", Math.Abs(dbody.Cursor - dcur) < 1e-6, F(dbody.Cursor) + " vs " + F(dcur));
-        Check("backup cursor unchanged while frozen", Math.Abs(bbody.Cursor - bcur) < 1e-6);
-        Check("dancer X unchanged while frozen", Math.Abs(dancer.X - dx0) < 1e-6);
+        Check("dancer frozen 40 ticks: clip unchanged across dance-frame boundary",
+            (dbody.CurrentAnimation?.Name ?? "") == dclip && dclip == dFrozenClip,
+            "snapshotTick=" + dFrozenTick + " frame=" + NightZombieRules.DanceFrame(rt.Tick, 20, 23) +
+            " clip=" + dbody.CurrentAnimation?.Name + " was=" + dclip);
+        Check("backup frozen 40 ticks: clip unchanged", (bbody.CurrentAnimation?.Name ?? "") == bclip && bclip == bFrozenClip);
+        Check("dancer cursor unchanged over 40 frozen ticks", Math.Abs(dbody.Cursor - dcur) < 1e-6, F(dbody.Cursor) + " vs " + F(dcur));
+        Check("backup cursor unchanged over 40 frozen ticks", Math.Abs(bbody.Cursor - bcur) < 1e-6, F(bbody.Cursor) + " vs " + F(bcur));
         Check("dancer StateTimer unchanged while frozen", dancer.StateTimer == dtimer0);
+        Check("dancer X unchanged while frozen", Math.Abs(dancer.X - dx0) < 1e-6);
         for (var i = 0; i < 10; i++) { dbody._Process(0.05); bbody._Process(0.05); }
         Check("dancer cursor holds against 10x render _Process(0.05)", Math.Abs(dbody.Cursor - dcur) < 1e-6, F(dbody.Cursor));
         Check("backup cursor holds against 10x render _Process(0.05)", Math.Abs(bbody.Cursor - bcur) < 1e-6, F(bbody.Cursor));

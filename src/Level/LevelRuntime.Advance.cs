@@ -8,11 +8,15 @@ namespace PVZGodotZP.Level;
 
 public sealed partial class LevelRuntime
 {
+    // r128: cache the clock callback so Advance does not allocate a closure (64 B, measured)
+    // on every rendered frame. The delegate only captures this runtime and Step is stable.
+    private Action<int>? _stepCallback;
+
     public void Advance(double deltaSeconds)
     {
         if (Phase is LevelPhase.Chooser or LevelPhase.Lost)
             return;
-        var ticks = _clock.Advance(deltaSeconds, _ => Step());
+        var ticks = _clock.Advance(deltaSeconds, _stepCallback ??= _ => Step());
         // r111: report the real fixed-step ticks produced by production advancement. The
         // persistent stats overlay uses this instead of estimating TPS from wall-clock time.
         if (ticks > 0)

@@ -33,13 +33,29 @@ public sealed class PoolWaterEffect
     private readonly byte[] _grayscale = new byte[256 * 256];
     private bool _hasCausticSource;
     private ImageTexture? _causticTexture;
+    private Image? _causticImage;
     private byte[]? _causticBytes;
     private int _causticCounter = -1;
     // r123: wave offsets are shared by the clamp-sampled base/shading layer and the
     // repeat-sampled caustic layer, which now live on separate CanvasItems.
     private int _waveCounter = -1;
-    private float[,,]? _waveOffsetsU;
-    private float[,,]? _waveOffsetsV;
+    // r130: the wave tables are refilled in place (no per-tick float[] allocations).
+    private readonly float[,,] _waveOffsetsU = new float[3, 16, 6];
+    private readonly float[,,] _waveOffsetsV = new float[3, 16, 6];
+    private readonly float[,] _waveRowsU = new float[3, 6];
+    private readonly float[,] _waveColumnsV = new float[3, 16];
+
+    // r130: batched triangle submission scratch, reused by all three layers. The 15x5 cell
+    // grid has 16x6 shared corner vertices (identical position/uv/colour for every triangle
+    // that touches a corner, exactly the values the old per-triangle DrawPolygon calls used),
+    // so one indexed RenderServer triangle-array command replaces up to 150 DrawPolygon calls.
+    private const int GridStride = CellsX + 1;
+    private const int GridVertexCount = (CellsX + 1) * (CellsY + 1);
+    private const int MaxTriangleIndexCount = CellsX * CellsY * 2 * 3;
+    private readonly Vector2[] _batchPoints = new Vector2[GridVertexCount];
+    private readonly Vector2[] _batchUvs = new Vector2[GridVertexCount];
+    private readonly Color[] _batchColors = new Color[GridVertexCount];
+    private readonly int[] _batchIndices = new int[MaxTriangleIndexCount];
 
     public PoolWaterEffect(LevelAssets assets)
     {
@@ -182,8 +198,8 @@ public sealed class PoolWaterEffect
         LastCounter = poolCounter;
         LastClipRect = visibleClip;
         EnsureWaveOffsets(poolCounter);
-        DrawMesh(canvas, _base!, 0, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
-        DrawMesh(canvas, _shading!, 1, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
+        DrawMesh(canvas, _base!, 0, cameraX, visibleClip);
+        DrawMesh(canvas, _shading!, 1, cameraX, visibleClip);
     }
 
     /// <summary>r123: mCausticImage is the only pool texture with RenderImageFlag_Repeat
@@ -201,13 +217,13 @@ public sealed class PoolWaterEffect
         EnsureWaveOffsets(poolCounter);
         EnsureCaustic(poolCounter);
         if (_causticTexture != null)
-            DrawMesh(canvas, _causticTexture, 2, _waveOffsetsU!, _waveOffsetsV!, cameraX, visibleClip);
+            DrawMesh(canvas, _causticTexture, 2, cameraX, visibleClip);
         FramesDrawn++;
     }
 
     private void EnsureWaveOffsets(int poolCounter)
     {
-        if (_waveCounter == poolCounter && _waveOffsetsU != null && _waveOffsetsV != null)
+        if (_waveCounter == poolCounter)
             return;
         var phase = (poolCounter % PoolPhasePeriod) * MathF.PI;
         var waveTime1 = phase / 800f;
@@ -216,8 +232,10 @@ public sealed class PoolWaterEffect
         var waveTime4 = phase / 800f;
         var waveTime5 = phase / 110f;
 
-        var waveU = new float[3, 6];
-        var waveV = new float[3, 16];
+        // r130: reuse the scratch tables; the expressions below are unchanged, so every
+        // stored float is bit-for-bit what the previous per-tick allocations produced.
+        var waveU = _waveRowsU;
+        var waveV = _waveColumnsV;
         for (var y = 1; y < 5; y++)
         {
             var yPhase = y * 3f * 2f * MathF.PI / 5f;
@@ -234,8 +252,8 @@ public sealed class PoolWaterEffect
         }
 
         // aOffsetArray[layer][x][y][u/v]
-        var offU = new float[3, 16, 6];
-        var offV = new float[3, 16, 6];
+        var offU = _waveOffsetsU;
+        var offV = _waveOffsetsV;
         for (var x = 0; x <= 15; x++)
         {
             for (var y = 0; y <= 5; y++)
@@ -251,71 +269,100 @@ public sealed class PoolWaterEffect
                     offU[2, x, y] += waveU[2, y];
                     offV[2, x, y] += waveV[2, x];
                 }
-                // The edges keep zero for layers 0/1 (float default) and their base uv for layer 2.
+                // The edges keep zero for layers 0/1 (never written) and their base uv for layer 2.
             }
         }
-        _waveOffsetsU = offU;
-        _waveOffsetsV = offV;
         _waveCounter = poolCounter;
     }
 
-    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float[,,] offU, float[,,] offV, float cameraX, Rect2 visibleClip)
+    /// <summary>r130: submit one whole layer as a single indexed triangle-array canvas command.
+    /// Same per-vertex position/UV/colour and the same triangle order as the old loop of
+    /// DrawPolygon calls (each of which became its own Item::CommandPolygon); the engine's
+    /// CanvasItemAddTriangleArray ends in that very same command type, so blending, texture
+    /// clamp/repeat (per-CanvasItem state), z order and clip alpha are untouched.</summary>
+    private void DrawMesh(CanvasItem canvas, Texture2D texture, int layer, float cameraX, Rect2 visibleClip)
     {
-        var points = new Vector2[3];
-        var colors = new Color[3];
-        var uvs = new Vector2[3];
         const float gridSquareX = 720f / 15f;
         const float gridSquareY = 159f / 5f;
-        var triangles = 0;
+        var points = _batchPoints;
+        var uvs = _batchUvs;
+        var colors = _batchColors;
+        var offU = _waveOffsetsU;
+        var offV = _waveOffsetsV;
+
+        for (var iy = 0; iy <= CellsY; iy++)
+        {
+            var row = iy * GridStride;
+            for (var ix = 0; ix <= CellsX; ix++)
+            {
+                float px;
+                float py;
+                if (layer == 2)
+                {
+                    px = (704f / 15f) * ix + 45f - cameraX;
+                    py = 30f * iy + 288f;
+                }
+                else
+                {
+                    px = ix * gridSquareX + 35f - cameraX;
+                    py = iy * gridSquareY + 279f;
+                }
+                var v = row + ix;
+                points[v] = new Vector2(px, py);
+                uvs[v] = new Vector2(offU[layer, ix, iy] + ix / 15f, offV[layer, ix, iy] + iy / 5f);
+                float alpha;
+                // PoolEffect.cpp:227/252 tests g->mClipRect in the actual (untransformed)
+                // viewport. px/py here are in content-root local coordinates after the
+                // -camera shift, so the equivalent clip is the real visible span. A literal
+                // 0..800 check is the 4:3 reference frame and wrongly zeros the alpha of every
+                // water vertex that pans into the 16:9 extra columns.
+                var inside = px >= visibleClip.Position.X && px < visibleClip.End.X &&
+                             py >= visibleClip.Position.Y && py < visibleClip.End.Y;
+                if (!inside)
+                    alpha = 0f;
+                else if (layer != 2)
+                    alpha = 1f;
+                else if (ix == 0 || ix == 15 || iy == 0)
+                    alpha = 0x20 / 255f;
+                else
+                    alpha = ix <= 7 ? 0xC0 / 255f : 0x80 / 255f;
+                colors[v] = new Color(1f, 1f, 1f, alpha);
+            }
+        }
+
+        var indices = _batchIndices;
+        var indexCount = 0;
         for (var x = 0; x < CellsX; x++)
         {
             for (var y = 0; y < CellsY; y++)
             {
                 for (var tri = 0; tri < 2; tri++)
                 {
-                    for (var k = 0; k < 3; k++)
-                    {
-                        var vi = tri * 3 + k;
-                        var ix = x + IndexOffsetX[vi];
-                        var iy = y + IndexOffsetY[vi];
-                        float px;
-                        float py;
-                        if (layer == 2)
-                        {
-                            px = (704f / 15f) * ix + 45f - cameraX;
-                            py = 30f * iy + 288f;
-                        }
-                        else
-                        {
-                            px = ix * gridSquareX + 35f - cameraX;
-                            py = iy * gridSquareY + 279f;
-                        }
-                        points[k] = new Vector2(px, py);
-                        uvs[k] = new Vector2(offU[layer, ix, iy] + ix / 15f, offV[layer, ix, iy] + iy / 5f);
-                        float alpha;
-                        // PoolEffect.cpp:227/252 tests g->mClipRect in the actual (untransformed)
-                        // viewport. px/py here are in content-root local coordinates after the
-                        // -camera shift, so the equivalent clip is the real visible span. A
-                        // literal 0..800 check is the 4:3 reference frame and wrongly zeros the
-                        // alpha of every water vertex that pans into the 16:9 extra columns.
-                        var inside = px >= visibleClip.Position.X && px < visibleClip.End.X &&
-                                     py >= visibleClip.Position.Y && py < visibleClip.End.Y;
-                        if (!inside)
-                            alpha = 0f;
-                        else if (layer != 2)
-                            alpha = 1f;
-                        else if (ix == 0 || ix == 15 || iy == 0)
-                            alpha = 0x20 / 255f;
-                        else
-                            alpha = ix <= 7 ? 0xC0 / 255f : 0x80 / 255f;
-                        colors[k] = new Color(1f, 1f, 1f, alpha);
-                    }
-                    if (colors[0].A <= 0f && colors[1].A <= 0f && colors[2].A <= 0f)
+                    var vi = tri * 3;
+                    var i0 = (y + IndexOffsetY[vi]) * GridStride + x + IndexOffsetX[vi];
+                    var i1 = (y + IndexOffsetY[vi + 1]) * GridStride + x + IndexOffsetX[vi + 1];
+                    var i2 = (y + IndexOffsetY[vi + 2]) * GridStride + x + IndexOffsetX[vi + 2];
+                    if (colors[i0].A <= 0f && colors[i1].A <= 0f && colors[i2].A <= 0f)
                         continue;
-                    canvas.DrawPolygon(points, colors, uvs, texture);
-                    triangles++;
+                    indices[indexCount++] = i0;
+                    indices[indexCount++] = i1;
+                    indices[indexCount++] = i2;
                 }
             }
+        }
+        var triangles = indexCount / 3;
+        if (triangles > 0)
+        {
+            RenderingServer.CanvasItemAddTriangleArray(
+                canvas.GetCanvasItem(),
+                new ReadOnlySpan<int>(indices, 0, indexCount),
+                new ReadOnlySpan<Vector2>(points, 0, GridVertexCount),
+                new ReadOnlySpan<Color>(colors, 0, GridVertexCount),
+                new ReadOnlySpan<Vector2>(uvs, 0, GridVertexCount),
+                ReadOnlySpan<int>.Empty,
+                ReadOnlySpan<float>.Empty,
+                texture.GetRid(),
+                triangles);
         }
         if (layer == 2)
             LastDrawnTriangles = triangles;
@@ -327,11 +374,16 @@ public sealed class PoolWaterEffect
             return;
         _causticBytes ??= new byte[CausticWidth * CausticHeight * 4];
         ComputeCaustic(counter, _causticBytes);
-        var image = Image.CreateFromData(CausticWidth, CausticHeight, false, Image.Format.Rgba8, _causticBytes);
+        // r130: refill one persistent Image (Image.SetData replaces its pixel buffer) instead
+        // of constructing a new Image object every tick. The 128x64 RGBA8 bytes and the
+        // ImageTexture.Update call (upload / animation freeze keyed on _causticCounter) are
+        // unchanged.
+        _causticImage ??= Image.CreateFromData(CausticWidth, CausticHeight, false, Image.Format.Rgba8, _causticBytes);
+        _causticImage.SetData(CausticWidth, CausticHeight, false, Image.Format.Rgba8, _causticBytes);
         if (_causticTexture == null)
-            _causticTexture = ImageTexture.CreateFromImage(image);
+            _causticTexture = ImageTexture.CreateFromImage(_causticImage);
         else
-            _causticTexture.Update(image);
+            _causticTexture.Update(_causticImage);
         _causticCounter = counter;
         CausticUploads++;
     }

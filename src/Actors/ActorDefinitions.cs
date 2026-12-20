@@ -435,7 +435,18 @@ public sealed class ActorDefinition
         LegacyIndex is 3 or 0x10 or 0x18 or 0x11 or 0xf or 0xb or 0x13 ? 20f : 36f;
 
     public ComponentDefinition? FindComponent(string type) =>
-        Components.Find(c => string.Equals(c.Type, type, StringComparison.OrdinalIgnoreCase));
+        FindComponentByIndex(type);
+
+    // r128: List<T>.Find with a capturing predicate allocated a closure + delegate on every
+    // call (88 B/call measured). These lookups run several times per actor per rendered
+    // frame in the visual sync, so scan by index instead (identical first-match result).
+    private ComponentDefinition? FindComponentByIndex(string type)
+    {
+        for (var i = 0; i < Components.Count; i++)
+            if (string.Equals(Components[i].Type, type, StringComparison.OrdinalIgnoreCase))
+                return Components[i];
+        return null;
+    }
 
     public bool HasComponent(string type) => FindComponent(type) is not null;
 

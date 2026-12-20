@@ -61,6 +61,12 @@ public partial class GroundShadowLayer : Node2D
     public Texture2D? ActiveZombieShadow => StageIsNight && NightPlantShadow is not null ? NightPlantShadow : PlantShadow;
     public Texture2D? PeaShadow { get; set; }
     public Func<IReadOnlyList<GroundShadowItem>>? Source { get; set; }
+    // r128: one source snapshot per rendered frame. With RowOrdered, all row proxies plus
+    // the preview proxy call DrawSource in the same frame; previously each call re-entered
+    // BuildGroundShadowItems and rebuilt the full actor+projectile list (6-8x per frame).
+    private Func<IReadOnlyList<GroundShadowItem>>? _cachedSource;
+    private IReadOnlyList<GroundShadowItem>? _cachedItems;
+    private ulong _cachedFrame = ulong.MaxValue;
 
     // ---- r92 user-requested layer order -------------------------------------------------
     // PvZ-Portable draws zombie/projectile ground shadows at RENDER_LAYER_GROUND (200000) and
@@ -174,8 +180,15 @@ public partial class GroundShadowLayer : Node2D
     {
         if (Source is null)
             return;
+        var frame = Engine.GetProcessFrames();
+        if (_cachedFrame != frame || _cachedItems is null || !ReferenceEquals(_cachedSource, Source))
+        {
+            _cachedFrame = frame;
+            _cachedSource = Source;
+            _cachedItems = Source();
+        }
         var zombieShadow = ActiveZombieShadow;
-        foreach (var item in Source())
+        foreach (var item in _cachedItems)
         {
             // r108: row = board row (>=0) -> only that row; PreviewRow -> only off-board preview
             // items; the legacy non-row-ordered -1 call keeps drawing every item.

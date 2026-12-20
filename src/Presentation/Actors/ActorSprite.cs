@@ -501,11 +501,10 @@ public abstract partial class ActorSprite : Node2D
         }
 
         UpdateMuzzle();
-        Body?.QueueRedraw();
-        Head?.QueueRedraw();
-        Companion?.QueueRedraw();
-        foreach (var extraHead in _extraHeads)
-            extraHead.QueueRedraw();
+        // r128: the ReanimPlayers run their own _Process redraw (including attached heads
+        // and companions), and OverlayTransform now queues a redraw only when it really
+        // changed. The old unconditional QueueRedraw list here duplicated that work for
+        // every layer on every rendered frame.
     }
 
     public void SetAttachmentTrack(string track) => _attachmentTrack = track ?? string.Empty;

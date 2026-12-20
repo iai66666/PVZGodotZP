@@ -36,11 +36,13 @@ public sealed partial class LevelScene
     private void SyncFirePeaNodes()
     {
         if (_runtime is null) return;
-        var live = _firePeaNodes.Count == 0 ? new HashSet<int>() : new HashSet<int>();
+        // r128: only allocate the removal-check set when a fireball is actually present;
+        // ordinary levels have none but this used to allocate a HashSet every frame.
+        HashSet<int>? live = null;
         foreach (var projectile in _runtime.Projectiles)
         {
             if (projectile is not FirePeaProjectile fire) continue;
-            live.Add(projectile.Id);
+            (live ??= new HashSet<int>()).Add(projectile.Id);
             if (!_firePeaNodes.TryGetValue(projectile.Id, out var node))
             {
                 var definition = _assets.Reanim(fire.Definition.Reanim);
@@ -74,11 +76,11 @@ public sealed partial class LevelScene
             node.LastAge = fire.FireElapsedTicks;
             node.LastRate = rate;
         }
-        if (_firePeaNodes.Count != live.Count)
+        if (_firePeaNodes.Count != (live?.Count ?? 0))
         {
             _firePeaDeadKeys.Clear();
             foreach (var key in _firePeaNodes.Keys)
-                if (!live.Contains(key)) _firePeaDeadKeys.Add(key);
+                if (live is null || !live.Contains(key)) _firePeaDeadKeys.Add(key);
             foreach (var key in _firePeaDeadKeys)
             {
                 if (_firePeaNodes.Remove(key, out var dead) && GodotObject.IsInstanceValid(dead.Player))

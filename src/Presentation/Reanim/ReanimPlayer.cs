@@ -61,6 +61,10 @@ public partial class ReanimPlayer : Node2D
     private Color _shieldAdditiveColor = Colors.Black;
     private float _shieldOffsetX;
     private TrackBlendState[]? _trackBlends;
+    // r128: cached "any blend counter > 0". HasActiveBlend used to scan the whole
+    // per-track array from DrawTrackOn for EVERY track: O(tracks^2) per _Draw once any
+    // StartBlend had allocated the array (e.g. 42 tracks of Zombie = 1764 checks/body/frame).
+    private bool _hasActiveBlend;
     private float _blendTickAccumulator;
     private bool _frozen;
     // r65/r87 grave-rise clipping: Zombie::DrawReanim sets a screen-space clip rect at the grave
@@ -156,7 +160,13 @@ public partial class ReanimPlayer : Node2D
         get => _overlayTransform;
         set
         {
+            if (_overlayTransform == value)
+                return;
             _overlayTransform = value;
+            // r128: an attach-track overlay can move a head/companion without changing the
+            // child's own cursor; QueueRedraw here so the player no longer depends on the
+            // unconditional every-render-frame redraw that _Process used to issue.
+            QueueRedraw();
             SyncAdditivePass();
         }
     }
@@ -563,6 +573,12 @@ public partial class ReanimPlayer : Node2D
             Advance((float)delta);
         else
             SyncAdditivePass();
+        // r128: a hidden player cannot show _Draw output, and a paused/finished one keeps a
+        // fixed cursor here. Keep Advance()/SyncAdditivePass() above (clocks and layer state
+        // stay identical) but do not queue a full per-track redraw for an unchanged picture.
+        // Explicit Play/Seek/color/visibility changes already queue their own redraws.
+        if (!Visible || _paused || IsFinished)
+            return;
         QueueRedraw();
     }
 
@@ -1364,18 +1380,7 @@ public partial class ReanimPlayer : Node2D
     }
 
     /// <summary>True while any track has an active StartBlend interpolation.</summary>
-    public bool HasActiveBlend
-    {
-        get
-        {
-            if (_trackBlends is null)
-                return false;
-            foreach (var state in _trackBlends)
-                if (state.Counter > 0)
-                    return true;
-            return false;
-        }
-    }
+    public bool HasActiveBlend => _hasActiveBlend;
 
     /// <summary>Remaining source ticks of the longest active track blend (0 = none).</summary>
     public int MaxBlendCounter
@@ -1459,6 +1464,13 @@ public partial class ReanimPlayer : Node2D
             state.Time = blendTicks;
             state.Counter = blendTicks;
         }
+        _hasActiveBlend = false;
+        for (var i = 0; i < count; i++)
+            if (_trackBlends[i].Counter > 0)
+            {
+                _hasActiveBlend = true;
+                break;
+            }
         _blendTickAccumulator = 0f;
         QueueRedraw();
         SyncAdditivePass();
@@ -1495,6 +1507,13 @@ public partial class ReanimPlayer : Node2D
         foreach (var state in _trackBlends)
             if (state.Counter > 0)
                 state.Counter = Math.Max(0, state.Counter - ticks);
+        _hasActiveBlend = false;
+        foreach (var state in _trackBlends)
+            if (state.Counter > 0)
+            {
+                _hasActiveBlend = true;
+                break;
+            }
     }
 
     private bool TryApplyBlend(int trackIndex, int cel, ref float x, ref float y, ref float kx,
