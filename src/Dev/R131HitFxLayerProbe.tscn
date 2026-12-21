@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Dev/R131HitFxLayerProbe.cs" id="1_r131"]
+
+[node name="R131HitFxLayerProbe" type="Node2D"]
+script = ExtResource("1_r131")

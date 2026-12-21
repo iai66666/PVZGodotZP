@@ -220,6 +220,8 @@ public partial class LevelScene : Control
     private LevelDrawLayer _awardScreenFadeLayer = null!;
     private ReanimPlayer? _finalWaveBanner;
     private ProjectileParticleLayer? _plantingParticleLayer;
+    // r131: hit-particle draw layers ProjectileParticlesRow_0..5, one per row (row*10+2, RowFilter=row).
+    private ProjectileParticleLayer[] _hitParticleRowLayers = Array.Empty<ProjectileParticleLayer>();
     private ParticleStateLayer? _poolPlantingParticleLayer;
     private ParticleStateLayer? _poolSparklyLayer;
     private PoolWaterEffect? _poolWaterEffect;
@@ -664,7 +666,16 @@ public partial class LevelScene : Control
             DrawAction = DrawBowlingNutShadows,
         };
         _bowlingNutLayer.AddChild(_bowlingShadowLayer);
-        ProjectileParticleLayerInstaller.Install(_entityRoot, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
+        // r131: hit particles are row-banded instead of one global Z=45 layer (effective 50, which
+        // is BELOW row5's plant 50/eff55 and zombie 51/eff56). ProjectileParticlesRow_0..5 are
+        // direct children of _entityLayer, added here in EnsureLayers BEFORE RebuildActorsAndRuntime
+        // creates the runtime/bridge and any actor. Each has ZIndex=row*10+2 (eff 7..57) and draws
+        // only sprites whose Row is its own row: above that row's plant (+0) and zombie (+1), below
+        // the next row's first slot (+10-3) and next-row actors; row5 eff57 < CursorPreview64 < HUD65.
+        // Same-z (+2) mower (later root sibling MowerLayer), PoolSplash (appended to EntityRoot)
+        // and armor-drop/limb particles (appended to EntityLayer after this) stay on top by tree order.
+        _hitParticleRowLayers = ProjectileParticleLayerInstaller.InstallRowLayers(
+            _entityLayer, _assets.Texture, () => _runtime.ProjectileParticles.RenderItems);
         // PARTICLE_PLANTING is RENDER_LAYER_TOP (400000): above actors/mower/projectiles
         // and below HUD/seed bank. Under EntityRoot(z5) a ZIndex of 45 gives effective 50,
         // 15 below the r120 TopUi HUD band (LevelLayerZ.Hud = 65); tie-broken after the
