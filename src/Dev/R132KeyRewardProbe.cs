@@ -590,13 +590,50 @@ public partial class R132KeyRewardProbe : Node2D
             if (overlay != null)
             {
                 await Capture("07_award_continue_store_opening");
+                // r137: AwardScreen aLevel==25 -> ShowStoreScreen(); SetupForIntro(301). The store
+                // opens with hatch closed / buttons locked and Dave's 301..304 first-entry dialogue.
+                Check("r137: Award store opens with SetupForIntro(301): hatch closed, buttons locked, Dave entering",
+                    overlay.IntroMode && !overlay.HatchOpen && overlay.StoreDaveButtonsLocked && !overlay.IsInteractive &&
+                    overlay.StoreDavePhase == "Entering" && overlay.StoreDaveAnimation == "anim_enter" &&
+                    overlay.DaveMessageIndex == -1 && !overlay.BubbleClickToContinue,
+                    $"intro={overlay.IntroMode} hatchOpen={overlay.HatchOpen} locked={overlay.StoreDaveButtonsLocked} phase={overlay.StoreDavePhase} anim={overlay.StoreDaveAnimation}");
                 Engine.TimeScale = 1.0;
                 Engine.MaxFps = 60;
                 var framesWait = 0;
-                while (!overlay.IsInteractive && framesWait++ < 900) await Frames(1);
-                Check("store opened from AwardScreen reaches real interactive state (120 ticks, hatch open)",
+                while (overlay.DaveMessageIndex != 301 && framesWait++ < 900) await Frames(1);
+                Engine.TimeScale = 0.0;
+                await Frames(2);
+                Check("r137: after anim_enter the Award store shows CRAZY_DAVE_301 click-to-continue bubble (not yet interactive)",
+                    overlay.DaveMessageIndex == 301 && overlay.BubbleClickToContinue && overlay.StoreDavePhase == "Talking" &&
+                    !overlay.HatchOpen && overlay.StoreDaveButtonsLocked && !overlay.IsInteractive &&
+                    overlay.DaveMessageRaw.Length > 5 && overlay.StoreDaveBubbleLastDrawRect.Size.X >= 279f,
+                    $"frames={framesWait} msg={overlay.DaveMessageIndex} raw='{overlay.DaveMessageRaw}' phase={overlay.StoreDavePhase} rect={overlay.StoreDaveBubbleLastDrawRect}");
+                await Capture("08_award_store_intro_301");
+                var introTrace = new System.Collections.Generic.List<int> { overlay.DaveMessageIndex };
+                for (var step = 1; step <= 3; step++)
+                {
+                    await Click(new Vector2(400f, 450f));
+                    await Frames(1);
+                    introTrace.Add(overlay.DaveMessageIndex);
+                }
+                Check("r137: real clicks advance the Award intro 301 -> 302 -> 303 -> 304 (hatch hook at 303)",
+                    introTrace.SequenceEqual(new[] { 301, 302, 303, 304 }) && overlay.HatchTicks > 0 && overlay.HatchOpen &&
+                    overlay.StoreDaveButtonsLocked && overlay.BubbleClickToContinue,
+                    $"trace=[{string.Join(",", introTrace)}] hatchTicks={overlay.HatchTicks} locked={overlay.StoreDaveButtonsLocked}");
+                await Capture("08b_award_store_intro_304_hatch_timer");
+                overlay.DevAdvanceTicks(Math.Max(0, overlay.HatchTicks));
+                Check("r137: after the 303 hatch timer reaches 0 buttons unlock while 304 bubble is still clickable",
+                    overlay.HatchTicks == 0 && overlay.HatchOpen && !overlay.StoreDaveButtonsLocked && overlay.BubbleClickToContinue &&
+                    overlay.DaveMessageIndex == 304 && !overlay.IsInteractive,
+                    $"hatch={overlay.HatchTicks}/{overlay.HatchOpen} locked={overlay.StoreDaveButtonsLocked} bubble={overlay.BubbleClickToContinue} msg={overlay.DaveMessageIndex}");
+                await Click(new Vector2(400f, 450f));
+                await Frames(1);
+                overlay.DevAdvanceTicks(Math.Max(0, 160 - overlay.StoreTimeTicks));
+                Check("r137: click after 304 ends the intro; store reaches interactive state (>=120 ticks, hatch open, idle)",
+                    overlay.DaveMessageIndex == -1 && !overlay.BubbleClickToContinue && overlay.HatchOpen && !overlay.StoreDaveButtonsLocked &&
+                    overlay.StoreDavePhase == "Idling" && overlay.StoreDaveMouthSymbol.Length == 0 &&
                     overlay.IsInteractive && overlay.StoreTimeTicks >= 120 && !overlay.HasDialog,
-                    $"frames={framesWait} ticks={overlay.StoreTimeTicks} hatch={overlay.HatchTicks} dialog={overlay.HasDialog}");
+                    $"msg={overlay.DaveMessageIndex} phase={overlay.StoreDavePhase} mouth='{overlay.StoreDaveMouthSymbol}' ticks={overlay.StoreTimeTicks} hatch={overlay.HatchTicks} dialog={overlay.HasDialog}");
                 await Capture("08_award_store_interactive");
                 // Real Back button closes the store and then resumes the pending next-level route.
                 Engine.TimeScale = 0.0;

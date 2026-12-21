@@ -33,6 +33,35 @@ public static class WidescreenArt
     public const float ChallengeSliceCap = 180f;
     public const string ChallengeWideKind = "original_challenge_9slice_1066";
     public const string TitleWideKind = "pack_titlescreen_1066x600";
+    // r137: optional 16:9 StoreScreen layer from the same user-provided widescreen pack's
+    // extended/store/ audit set (6 files). The pack ships no Store layout code/data: these
+    // are the native wide day/night backdrops plus a 788x495 car whose closed hatch is a
+    // separate overlay layer; StoreScreenOverlay places them (WideStoreCar* constants).
+    public const string StoreWideKind = "pack_store_wide_1066x600_788x495";
+    public const int StoreWideWidth = 1066;
+    public const int StoreWideHeight = 600;
+    public const int StoreWideCarWidth = 788;
+    public const int StoreWideCarHeight = 495;
+
+    /// <summary>Day/night Store backdrop (1066x600, opaque) from widescreen_16x9/store/.</summary>
+    public static Texture2D? StoreBackground(bool night) => Load(
+        night ? "store/store_backgroundnight.png" : "store/store_background.png",
+        StoreWideWidth, StoreWideHeight);
+
+    /// <summary>Wide open hatchback (day). Includes the raised hatch; no 4:3 overlay is drawn on top.</summary>
+    public static Texture2D? StoreCarDay() => Load("store/store_car.png", StoreWideCarWidth, StoreWideCarHeight);
+    /// <summary>Wide open hatchback at night (full night-tinted car, replaces the 4:3 night patches).</summary>
+    public static Texture2D? StoreCarNight() => Load("store/store_car_night.png", StoreWideCarWidth, StoreWideCarHeight);
+    /// <summary>Closed-hatch covering layer drawn over the wide open car (day).</summary>
+    public static Texture2D? StoreCarClosedDay() => Load("store/store_carclosed.png", StoreWideCarWidth, StoreWideCarHeight);
+    /// <summary>Night glass / hatch detail drawn over day-closed + night-car layers.</summary>
+    public static Texture2D? StoreCarClosedNight() => Load("store/store_carclosed_night.png", StoreWideCarWidth, StoreWideCarHeight);
+
+    /// <summary>True only when all six validated wide store textures loaded.</summary>
+    public static bool StoreWideArtAvailable() =>
+        StoreBackground(false) != null && StoreBackground(true) != null &&
+        StoreCarDay() != null && StoreCarNight() != null &&
+        StoreCarClosedDay() != null && StoreCarClosedNight() != null;
 
     private const string SelectorBgSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG";
     private const string SelectorLeftSymbol = "IMAGE_REANIM_SELECTORSCREEN_BG_LEFT";

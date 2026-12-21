@@ -1,0 +1,673 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using Godot;
+using PVZGodotZP.Core;
+using PVZGodotZP.Level;
+using PVZGodotZP.Presentation.Reanim;
+using PVZGodotZP.UI.Audio;
+
+namespace PVZGodotZP.UI.Menus;
+
+/// <summary>
+/// r137: StoreScreen intro dialogue. Source: StoreScreen.cpp SetupForIntro(301) / Update /
+/// AdvanceCrazyDaveDialog / SetBubbleText + LawnApp.cpp CrazyDaveEnter / CrazyDaveTalkMessage /
+/// AdvanceCrazyDaveText / CrazyDaveStopTalking / UpdateCrazyDave / DrawCrazyDave + AwardScreen.cpp
+/// StartButtonPressed (aLevel==25 Continue -> ShowStoreScreen()->SetupForIntro(301)).
+///
+/// Flow restored only when the store is opened by the AwardScreen:
+///   hatch closed, buttons disabled, back label STORE_NEXT_LEVEL_BUTTON, Dave plays anim_enter @24fps;
+///   entering done -> idle, store clock starts, first tick sets bubble 301 (click-to-continue);
+///   any click/Space/Return advances 301 -> 302 -> 303 -> 304; reaching 303 opens the hatch
+///   (mHatchTimer=150, mHatchOpen=true, hatchback_open.ogg); while the timer runs buttons stay
+///   disabled, at 0 EnableButtons(true); after 304 there is no CRAZY_DAVE_305, so Dave stops
+///   talking (idle anim, mouth closed), bubble closes, and buttons unlock when the timer is done.
+/// Main-menu openings never call SetupForIntro and keep the original no-dialogue store.
+/// </summary>
+public partial class StoreScreenOverlay
+{
+    /// <summary>Set by the AwardScreen store entry (LevelScene.TriggerAwardStore) before AddChild.</summary>
+    public bool IntroDialogue { get; set; }
+    public bool IntroMode => _introMode;
+    public bool HatchOpen => _hatchOpen;
+    public bool IntroHatchClosed => _introMode && !_hatchOpen && _hatchTicks == 0;
+    public bool BubbleClickToContinue => _bubbleClickToContinue;
+    public bool DaveBubbleVisible => _introMode && _bubbleClickToContinue && _daveMessageIndex >= 0 && !string.IsNullOrEmpty(_daveMessageRaw);
+    public int DaveMessageIndex => _daveMessageIndex;
+    public string DaveMessageRaw => _daveMessageRaw;
+    public string StoreDavePhase => _davePhase.ToString();
+    public string StoreDaveAnimation => _daveAnim;
+    public bool StoreDaveAnimationLoop => _daveAnimLoop;
+    public string StoreDaveMouthSymbol => _daveMouthCurrent;
+    public bool StoreDaveBlinkActive => _daveBlinkAttached;
+    public bool StoreDaveButtonsLocked => _buttonsLocked;
+    public int StoreDaveVoiceSerial => _daveVoiceSerial;
+    public string StoreDaveVoiceFile => _daveVoiceFile;
+    public bool StoreDaveVoicePlaying => _daveVoicePlayer is { Playing: true };
+    public IReadOnlyList<string> StoreDaveDialogueTrace => _dialogueTrace;
+    internal Rect2 StoreDaveBubbleLastDrawRect { get; private set; }
+
+    private const float StoreDaveOffsetX = -42f;
+    private const float StoreDaveOffsetY = 68f;
+    // DrawCrazyDave uses IMAGE_STORE_SPEECHBUBBLE at (285-180, 20-78) = (105,-58) inside the
+    // StoreScreen graphics that translates Dave by (-42,+68): overlay-local origin (63,10).
+    private const float StoreBubbleX = 105f + StoreDaveOffsetX;
+    private const float StoreBubbleY = -58f + StoreDaveOffsetY;
+
+    private bool _introMode;
+    private bool _buttonsLocked;
+    private int _startDialog = -1;
+    private bool _startDialogIssued;
+    private DavePhase _davePhase = DavePhase.Off;
+    private string _daveAnim = string.Empty;
+    private bool _daveAnimLoop;
+    private int _daveMessageIndex = -1;
+    private string _daveMessageRaw = string.Empty;
+    private DaveLineStyle? _daveStyle;
+    private bool _bubbleClickToContinue;
+    private int _bubbleCountDown;
+    private bool _hatchOpenSoundPlayed;
+    private float _daveOnlyAccumulator;
+    private ReanimDefinition? _storeDaveDefinition;
+    private int _daveBaseFrameIdleHanding;
+    private ReanimPlayer? _daveBlink;
+    private bool _daveBlinkAttached;
+    private int _daveBlinkTicks = -1;
+    private int _daveBlinkCounter = 400;
+    private uint _daveRngState = 0x1357C0DEu;
+    private string _daveMouthCurrent = string.Empty;
+    private DaveVoicePicker? _daveVoicePicker;
+    private string _daveVoiceFile = string.Empty;
+    private int _daveVoiceSerial;
+    private AudioStreamPlayer? _daveVoicePlayer;
+    private MenuFont? _storeDaveBubbleFont;
+    private MenuFont? _storeDavePromptFont;
+    private Dictionary<string, string>? _storeLore;
+    private readonly List<string> _dialogueTrace = new();
+    private readonly List<string> _daveVoiceTrace = new();
+    public IReadOnlyList<string> StoreDaveVoiceTrace => _daveVoiceTrace;
+
+    private static readonly Dictionary<string, string> StoreDaveEnglishFallback = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["CRAZY_DAVE_301"] = "Hey, you found my car key!",
+        ["CRAZY_DAVE_302"] = "You know what that means...",
+        ["CRAZY_DAVE_303"] = "Crazy Dave's Twiddydinkies is open for business! {MOUTH_SMALL_SMILE}",
+        ["CRAZY_DAVE_304"] = "Have a look! See if you can't find something you like! {MOUTH_SMALL_SMILE}",
+        ["STORE_NEXT_LEVEL_BUTTON"] = "NEXT LEVEL",
+    };
+
+    /// <summary>Replacement for the old TryCreateDave body: original StoreScreen always has
+    /// Crazy Dave on screen. The intro path is fully state driven; ordinary openings keep the
+    /// previous idle_handing animation (main-menu compatibility).</summary>
+    private void InitializeStoreDaveView()
+    {
+        try
+        {
+            var library = Assets.ReanimLibrary;
+            if (library == null || _backdrop == null)
+                return;
+            var definition = library.LoadDefinition("CrazyDave");
+            if (definition == null || definition.FindAnimation("anim_idle_handing") == null)
+                return;
+            _storeDaveDefinition = definition;
+            _daveBaseFrameIdleHanding = definition.FindAnimation("anim_idle_handing")?.StartFrame ?? 0;
+            _daveVoicePicker = new DaveVoicePicker(0x137D0A7Eu);
+            _daveBlinkCounter = 400 + (int)(NextStoreDaveRandom() % 401u);
+            var dave = new ReanimPlayer
+            {
+                Name = "StoreDave", Position = new Vector2(StoreDaveOffsetX, StoreDaveOffsetY), ZIndex = 0, AutoAdvance = false,
+            };
+            _backdrop.AddChild(dave);
+            _dave = dave;
+            if (_introMode)
+            {
+                _davePhase = DavePhase.Entering;
+                // ReanimPlayer requires Configure() (definition) before Play(); Configure starts
+                // with speed 1 and StartStoreDaveClip immediately re-plays at 24fps/def.Fps.
+                dave.Configure(definition, "anim_enter", loop: false, speed: 1f);
+                dave.AutoAdvance = false;
+                StartStoreDaveClip("anim_enter", loop: false, rateFps: 24f, blendTicks: 0);
+                _storeDaveBubbleFont = _chinese ? Font(CnV2FontText.DialogFontName) : Font("BrianneTod16");
+                _storeDavePromptFont = _chinese ? Font(CnV2FontText.PromptFontName) : Font("Pico129");
+                GD.Print($"SHOP Dave intro enter reanim=CrazyDave anim={_daveAnim} rate=24fps at=({StoreDaveOffsetX},{StoreDaveOffsetY}) " +
+                         $"bubble=Store_SpeechBubble.png at=({StoreBubbleX},{StoreBubbleY}) bubbleFont={_storeDaveBubbleFont?.Name ?? "-"} promptFont={_storeDavePromptFont?.Name ?? "-"}");
+            }
+            else
+            {
+                // Unchanged pre-r137 main-menu presentation (looping handing idle).
+                dave.Configure(definition, "anim_idle_handing", loop: true, speed: 1f);
+                dave.AutoAdvance = true;
+                dave.Play("anim_idle_handing", loop: true, speed: 1f);
+                _davePhase = DavePhase.Idling;
+                _daveAnim = "anim_idle_handing";
+                _daveAnimLoop = true;
+                GD.Print("SHOP Dave idle reanim at (-42,68) over hatchback");
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning("SHOP optional CrazyDave reanim unavailable: " + exception.Message);
+            _dave = null;
+        }
+    }
+
+    private uint NextStoreDaveRandom()
+    {
+        _daveRngState = unchecked(_daveRngState * 1664525u + 1013904223u);
+        return _daveRngState >> 8;
+    }
+
+    /// <summary>StoreScreen::SetupForIntro(301): dialog queued, hatch closed, back label NEXT LEVEL, buttons off.</summary>
+    private void SetupForIntro(int dialogIndex)
+    {
+        _startDialog = dialogIndex;
+        _hatchOpen = false;
+        _buttonsLocked = true;
+        _startDialogIssued = false;
+        _hatchOpenSoundPlayed = false;
+        GD.Print($"SHOP intro setup dialog={dialogIndex} hatchOpen=false hatchTicks={_hatchTicks} buttonsLocked={_buttonsLocked} " +
+                 $"backLabel=STORE_NEXT_LEVEL_BUTTON({GetStoreLore("STORE_NEXT_LEVEL_BUTTON", "NEXT LEVEL")})");
+    }
+
+    private static string StoreDaveClipName(string animation) => animation;
+
+    private void StartStoreDaveClip(string animation, bool loop, float rateFps, int blendTicks)
+    {
+        if (_dave == null || _storeDaveDefinition == null)
+            return;
+        if (_storeDaveDefinition.FindAnimation(animation) == null)
+        {
+            GD.PushWarning($"SHOP dave animation '{animation}' missing in CrazyDave reanim");
+            return;
+        }
+        if (blendTicks > 0)
+            _dave.StartBlend(blendTicks);
+        var fps = MathF.Max(1f, _storeDaveDefinition.Fps);
+        _dave.Play(animation, loop, rateFps / fps);
+        _daveAnim = animation;
+        _daveAnimLoop = loop;
+    }
+
+    /// <summary>One 100 Hz tick of LawnApp::UpdateCrazyDave for the store Dave (animations, mouth, blink).</summary>
+    private void AdvanceStoreDaveTick()
+    {
+        if (!_introMode || _dave == null)
+            return;
+        _dave.Advance(0.01f);
+        if (_dave.IsFinished)
+        {
+            if (_davePhase == DavePhase.Entering)
+            {
+                _davePhase = DavePhase.Idling;
+                StartStoreDaveClip("anim_idle", loop: true, rateFps: 12f, blendTicks: 20);
+                GD.Print($"SHOP dave entering -> idle tick={_storeTimeTicks}");
+            }
+            else if (_davePhase == DavePhase.Talking)
+            {
+                _davePhase = DavePhase.Idling;
+                StartStoreDaveClip("anim_idle", loop: true, rateFps: 12f, blendTicks: 20);
+                GD.Print($"SHOP dave talk clip finished -> idle msg={_daveMessageIndex} tick={_storeTimeTicks}");
+            }
+        }
+        UpdateStoreDaveMouth();
+        UpdateStoreDaveBlink();
+    }
+
+    private void UpdateStoreDaveMouth()
+    {
+        if (_dave == null)
+            return;
+        // UpdateCrazyDave: mouth override only while IDLING (the store has no handing variant).
+        var mouth = _introMode && _davePhase == DavePhase.Idling && _daveStyle != null
+            ? DaveRules.MouthSymbol(_daveMessageRaw)
+            : string.Empty;
+        if (string.Equals(mouth, _daveMouthCurrent, StringComparison.Ordinal))
+            return;
+        _daveMouthCurrent = mouth;
+        if (mouth.Length == 0)
+        {
+            _dave.ClearTrackImageOverride("Dave_mouths");
+        }
+        else if (!_dave.SetTrackImageOverride("Dave_mouths", mouth))
+        {
+            GD.Print($"SHOP dave mouth override failed symbol={mouth}");
+        }
+        else
+        {
+            GD.Print($"SHOP dave mouth override symbol={mouth}");
+        }
+    }
+
+    private void UpdateStoreDaveBlink()
+    {
+        if (_dave == null || _storeDaveDefinition == null)
+            return;
+        var canBlink = _davePhase is DavePhase.Idling or DavePhase.Talking;
+        if (canBlink && !_daveBlinkAttached)
+        {
+            _daveBlinkCounter--;
+            if (_daveBlinkCounter <= 0)
+            {
+                _daveBlinkCounter = 400 + (int)(NextStoreDaveRandom() % 401u);
+                BeginStoreDaveBlink();
+            }
+        }
+        if (!_daveBlinkAttached || _daveBlink == null)
+            return;
+        _daveBlinkTicks++;
+        var frames = _daveBlink.CurrentAnimation?.FrameCount ?? 6;
+        _daveBlink.OverlayTransform = _dave.GetAttachOverlayTransform("Dave_head", _daveBaseFrameIdleHanding);
+        _daveBlink.SeekFramePosition(Mathf.Min(_daveBlinkTicks * 0.01f * 15f, frames - 0.0001f));
+        if (_daveBlinkTicks >= 40) // 6 frames @15 fps = 0.40s
+            EndStoreDaveBlink();
+    }
+
+    private void BeginStoreDaveBlink()
+    {
+        if (_dave == null || _storeDaveDefinition == null)
+            return;
+        if (_daveBlink == null)
+        {
+            _daveBlink = new ReanimPlayer { Name = "StoreDaveBlink", AutoAdvance = false, Visible = false, Position = Vector2.Zero };
+            _backdrop?.AddChild(_daveBlink);
+            _daveBlink.Configure(_storeDaveDefinition, "anim_blink", loop: false, speed: 15f / MathF.Max(1f, _storeDaveDefinition.Fps));
+            _daveBlink.AutoAdvance = false;
+        }
+        _daveBlinkAttached = true;
+        _daveBlinkTicks = 0;
+        _dave.HiddenTracks.Add("Dave_eye");
+        if (!_dave.AttachInline(_daveBlink, "Dave_head"))
+        {
+            GD.Print("SHOP dave blink attach failed");
+            _daveBlinkAttached = false;
+            _dave.HiddenTracks.Remove("Dave_eye");
+            return;
+        }
+        _daveBlink.Visible = true;
+        _daveBlink.Play("anim_blink", loop: false, speed: 15f / MathF.Max(1f, _storeDaveDefinition.Fps));
+        _daveBlink.OverlayTransform = _dave.GetAttachOverlayTransform("Dave_head", _daveBaseFrameIdleHanding);
+    }
+
+    private void EndStoreDaveBlink()
+    {
+        if (!_daveBlinkAttached)
+            return;
+        _daveBlinkAttached = false;
+        _daveBlinkTicks = -1;
+        if (_dave != null && _daveBlink != null)
+        {
+            _dave.DetachInline(_daveBlink);
+            _daveBlink.Visible = false;
+            _dave.HiddenTracks.Remove("Dave_eye");
+        }
+    }
+
+    // ---------------------------------------------------------------- lore strings
+    private void EnsureStoreLore()
+    {
+        if (_storeLore != null)
+            return;
+        _storeLore = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (_chinese)
+        {
+            LoadStoreLoreFile(Path.Combine(Assets.RootPath, "locale", "cn_shared", "strings", "LawnStrings.json"));
+        }
+        if (!_chinese || !_storeLore.ContainsKey("CRAZY_DAVE_301"))
+        {
+            LoadStoreLoreFile(Path.Combine(Assets.RootPath, "text", "LawnStrings_en.json"));
+            LoadStoreLoreFile(Path.Combine(Assets.RootPath, "text", "LawnStrings_almanac_en.json"));
+        }
+        GD.Print($"SHOP lore strings loaded chinese={_chinese} count={_storeLore.Count} " +
+                 $"has301={_storeLore.ContainsKey("CRAZY_DAVE_301")} has304={_storeLore.ContainsKey("CRAZY_DAVE_304")} " +
+                 $"hasNextLevel={_storeLore.ContainsKey("STORE_NEXT_LEVEL_BUTTON")}");
+    }
+
+    private void LoadStoreLoreFile(string path)
+    {
+        if (_storeLore == null || !File.Exists(path))
+            return;
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return;
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Value.ValueKind == JsonValueKind.String)
+                    _storeLore[property.Name] = property.Value.GetString() ?? string.Empty;
+            }
+        }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"SHOP lore file failed {path}: {exception.Message}");
+        }
+    }
+
+    private string GetStoreLore(string key, string fallback)
+    {
+        EnsureStoreLore();
+        if (_storeLore != null && _storeLore.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+            return value;
+        if (StoreDaveEnglishFallback.TryGetValue(key, out var english))
+            return english;
+        return fallback;
+    }
+
+    private bool TryGetStoreDaveText(int index, out string template)
+    {
+        var key = "CRAZY_DAVE_" + index.ToString(CultureInfo.InvariantCulture);
+        EnsureStoreLore();
+        template = string.Empty;
+        if (_storeLore != null && _storeLore.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+        {
+            template = value;
+            return true;
+        }
+        if (!_chinese && StoreDaveEnglishFallback.TryGetValue(key, out var english))
+        {
+            template = english;
+            return true;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- dialogue state machine
+    /// <summary>StoreScreen::SetBubbleText -> CrazyDaveTalkIndex: select + display CRAZY_DAVE_n.</summary>
+    private void SetStoreDaveBubble(int messageIndex, int time, bool clickToContinue)
+    {
+        if (!TryGetStoreDaveText(messageIndex, out var template))
+        {
+            GD.PushWarning($"SHOP dave text missing key=CRAZY_DAVE_{messageIndex}");
+            return;
+        }
+        var raw = DaveRules.ResolveTokens(template, _profile?.Name ?? "Player", _state.Coins, _state.PacketUpgrades);
+        _daveMessageIndex = messageIndex;
+        _daveMessageRaw = raw;
+        _daveStyle = DaveRules.Classify(raw, _chinese);
+        _bubbleClickToContinue = clickToContinue;
+        _bubbleCountDown = time;
+        _davePhase = DavePhase.Talking;
+        // CrazyDaveTalkMessage: new line clears the previous idle mouth override and plays the
+        // classified clip at 12 fps with the original 50-tick blend; voice family follows selection.
+        if (_dave != null)
+            _dave.ClearTrackImageOverride("Dave_mouths");
+        _daveMouthCurrent = string.Empty;
+        var loop = string.Equals(_daveStyle.Animation, "anim_talk_handing", StringComparison.Ordinal);
+        StartStoreDaveClip(_daveStyle.Animation, loop, rateFps: 12f, blendTicks: 50);
+        var voice = string.Empty;
+        if (_daveStyle.Voice is { } family && _daveVoicePicker != null)
+        {
+            voice = _daveVoicePicker.Pick(family);
+            _daveVoiceFile = voice;
+            _daveVoiceSerial++;
+            PlayStoreDaveVoice(voice);
+        }
+        else
+        {
+            _daveVoiceFile = string.Empty;
+            _daveVoiceSerial++;
+            StopStoreDaveVoice();
+        }
+        _dialogueTrace.Add(messageIndex.ToString(CultureInfo.InvariantCulture));
+        GD.Print($"SHOP dave msg={messageIndex} text=\"{DaveRules.DisplayText(raw)}\" anim={_daveStyle.Animation} loop={loop} " +
+                 $"voice={voice} mouth={DaveRules.MouthSymbol(raw)} click={clickToContinue} phase={_davePhase}");
+        RunStoreDaveMessageHook(messageIndex);
+    }
+
+    /// <summary>Post-line hooks from StoreScreen::AdvanceCrazyDaveDialog (aMessage==303 opens the hatch).</summary>
+    private void RunStoreDaveMessageHook(int messageIndex)
+    {
+        if (messageIndex == 303)
+        {
+            // "Crazy Dave's Twiddydinkies is open for business!"
+            _hatchTicks = 150;
+            _hatchOpen = true;
+            _hatchOpenSoundPlayed = true;
+            PlaySfx(_sndHatchOpen);
+            GD.Print($"SHOP dave hook msg=303 hatchTicks={_hatchTicks} hatchOpen=true sound=hatchback_open buttonsLocked={_buttonsLocked}");
+        }
+        // 3100 (Upsell), 603/902/1002 (magic taco/money) are outside the 301..304 intro path.
+    }
+
+    /// <summary>Player click / Space / Return: StoreScreen::AdvanceCrazyDaveDialog().</summary>
+    public void AdvanceStoreDaveDialogue()
+    {
+        if (!_introMode || !_bubbleClickToContinue)
+            return;
+        if (_daveMessageIndex < 0)
+            return;
+        var next = _daveMessageIndex + 1;
+        if (TryGetStoreDaveText(next, out _))
+        {
+            SetStoreDaveBubble(next, 0, true);
+            return;
+        }
+        // No CRAZY_DAVE_{n+1}: CrazyDaveStopTalking, clear click-to-continue, countdown 500;
+        // EnableButtons(true) only when the hatch timer is already 0.
+        StopStoreDaveTalking();
+        _bubbleClickToContinue = false;
+        _bubbleCountDown = 500;
+        if (_hatchTicks == 0)
+            _buttonsLocked = false;
+        GD.Print($"SHOP dave intro complete last={_daveMessageIndex} hatchTicks={_hatchTicks} hatchOpen={_hatchOpen} " +
+                 $"buttonsLocked={_buttonsLocked} phase={_davePhase} mouth='{_daveMouthCurrent}'");
+    }
+
+    /// <summary>LawnApp::CrazyDaveStopTalking for the store (no failure/leave animation).</summary>
+    private void StopStoreDaveTalking()
+    {
+        _daveMessageIndex = -1;
+        _daveMessageRaw = string.Empty;
+        _daveStyle = null;
+        _daveVoiceFile = string.Empty;
+        _daveVoiceSerial++;
+        StopStoreDaveVoice();
+        if (_dave != null)
+            _dave.ClearTrackImageOverride("Dave_mouths");
+        _daveMouthCurrent = string.Empty;
+        if (_introMode && _davePhase == DavePhase.Talking)
+        {
+            _davePhase = DavePhase.Idling;
+            StartStoreDaveClip("anim_idle", loop: true, rateFps: 12f, blendTicks: 20);
+        }
+    }
+
+    // ---------------------------------------------------------------- voice + music
+    private void PlayStoreDaveVoice(string file)
+    {
+        if (string.IsNullOrEmpty(file))
+            return;
+        var stream = Assets.Sound(file);
+        if (stream == null)
+        {
+            GD.PushWarning($"SHOP dave voice missing {file}");
+            return;
+        }
+        if (_daveVoicePlayer == null || !GodotObject.IsInstanceValid(_daveVoicePlayer))
+        {
+            _daveVoicePlayer = new AudioStreamPlayer { Name = "StoreDaveVoice", Bus = "Sfx", ProcessMode = ProcessModeEnum.Always };
+            AddChild(_daveVoicePlayer);
+        }
+        _daveVoicePlayer.Stream = stream;
+        _daveVoicePlayer.VolumeDb = -1f;
+        _daveVoicePlayer.PitchScale = 1f;
+        _daveVoicePlayer.Play();
+        _daveVoiceTrace.Add(file);
+        GD.Print($"SHOP dave voice play={file} serial={_daveVoiceSerial}");
+    }
+
+    private void StopStoreDaveVoice()
+    {
+        if (_daveVoicePlayer != null && GodotObject.IsInstanceValid(_daveVoicePlayer) && _daveVoicePlayer.Playing)
+            _daveVoicePlayer.Stop();
+    }
+
+    /// <summary>StoreScreen::Update's MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME).
+    /// Only the Award entry owns the AudioDirector here: main-menu store keeps the selector's
+    /// own menu_bgm player (same original tune, no restart). Original tune7 = order 0x98 = the
+    /// rendered crazy_dave.ogg loop from its start (loop point 0).</summary>
+    private void EnsureStoreMusic()
+    {
+        if (!_introMode)
+            return;
+        var director = AudioDirector.Instance;
+        if (director == null)
+            return;
+        var current = director.CurrentMusic?.Track ?? string.Empty;
+        if (string.Equals(current, "crazy_dave", StringComparison.OrdinalIgnoreCase))
+            return;
+        director.PlayMusic("crazy_dave", 0.0, 0f, 0.15f, 0.0);
+        GD.Print($"SHOP music make-sure tune=crazy_dave order=0x98 loopOffset=0 fromStart=true previous='{current}'");
+    }
+
+    // ---------------------------------------------------------------- bubble drawing
+    /// <summary>LawnApp::DrawCrazyDave in its DIALOG_STORE branch: Store_SpeechBubble.png at
+    /// (285-180,20-78) inside the store's (-42,+68) Dave graphics; black wrapped BrianneTod16
+    /// (or CN V2 cn36 at half size) in the 233x144 rect; Pico129 "click to continue" at (139,140).</summary>
+    private void DrawStoreDaveBubble(CanvasItem canvas)
+    {
+        StoreDaveBubbleLastDrawRect = default;
+        if (!_introMode || !_bubbleClickToContinue || _daveMessageIndex < 0 || string.IsNullOrEmpty(_daveMessageRaw))
+            return;
+        var bx = StoreBubbleX;
+        var by = StoreBubbleY;
+        var bubble = BaseTexture("images/Store_SpeechBubble.png");
+        if (bubble != null)
+            canvas.DrawTexture(bubble, new Vector2(bx, by));
+        else
+            canvas.DrawRect(new Rect2(bx, by, 280f, 183f), new Color(1f, 1f, 0.9f, 0.9f));
+        StoreDaveBubbleLastDrawRect = new Rect2(bx, by, bubble?.GetWidth() ?? 280, bubble?.GetHeight() ?? 183);
+        var raw = _daveMessageRaw;
+        var display = DaveRules.DisplayText(raw);
+        var rectX = bx + DaveRules.BubbleTextRelX;
+        var rectY = by + DaveRules.BubbleTextRelY;
+        if (raw.Contains("{SHAKE}", StringComparison.Ordinal))
+        {
+            rectX += _storeTimeTicks & 1;
+            rectY += (_storeTimeTicks >> 1) & 1;
+        }
+        DrawStoreDaveBubbleText(canvas, display, new Rect2(rectX, rectY, DaveRules.BubbleTextWidth, DaveRules.BubbleTextHeight));
+        if (!_bubbleClickToContinue || raw.Contains("{NO_CLICK}", StringComparison.Ordinal))
+            return;
+        if (_chinese)
+        {
+            const string prompt = "点击继续";
+            var promptFont = _storeDavePromptFont ?? Font(CnV2FontText.PromptFontName);
+            if (promptFont != null)
+            {
+                var pscale = CnV2FontText.PromptScale;
+                var pbounds = promptFont.InkBounds(prompt, pscale);
+                var pwidth = CnV2FontText.Measure(promptFont, prompt, pscale);
+                var pcenter = bx + DaveRules.ClickPromptRelX + CnV2FontText.PromptXAdjust;
+                CnV2FontText.Draw(canvas, promptFont, prompt,
+                    new Vector2(pcenter - pwidth * 0.5f + pbounds.Left, by + DaveRules.ClickPromptRelY + pbounds.Top),
+                    pscale, Colors.Black);
+            }
+        }
+        else
+        {
+            var promptFont = _storeDavePromptFont ?? _storeDaveBubbleFont;
+            DrawStoreFontBaselineCentered(canvas, promptFont, "click to continue",
+                bx + DaveRules.ClickPromptRelX, by + DaveRules.ClickPromptRelY, 1f, Colors.Black);
+        }
+    }
+
+    private void DrawStoreDaveBubbleText(CanvasItem canvas, string display, Rect2 rect)
+    {
+        if (_storeDaveBubbleFont == null || display.Length == 0)
+            return;
+        // Same CN V2 gdi42 style 2 typography the accepted in-level Dave bubble uses:
+        // font3 (cn36) at 1/2 scale, cell_w advance, x-3; EN keeps BrianneTod16 at 1.0.
+        var cnV2 = _chinese;
+        var scale = cnV2 ? CnV2FontText.DialogScale : 1f;
+        var lines = WrapStoreDaveLines(_storeDaveBubbleFont, display, rect.Size.X / scale);
+        var lineHeight = Math.Max(10f, _storeDaveBubbleFont.LineHeight * scale);
+        var total = lines.Count * lineHeight;
+        var top = rect.Position.Y + Math.Max(0f, (rect.Size.Y - total) * 0.5f);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            if (line.Length == 0)
+                continue;
+            var width = cnV2 ? CnV2FontText.Measure(_storeDaveBubbleFont, line, scale) : _storeDaveBubbleFont.Measure(line, scale);
+            var x = rect.Position.X + (rect.Size.X - width) * 0.5f + (cnV2 ? CnV2FontText.DialogXAdjust : 0f);
+            if (cnV2)
+                CnV2FontText.Draw(canvas, _storeDaveBubbleFont, line, new Vector2(x, top + i * lineHeight), scale, Colors.Black);
+            else
+                _storeDaveBubbleFont.Draw(canvas, line, new Vector2(x, top + i * lineHeight), scale, Colors.Black);
+        }
+    }
+
+    /// <summary>PvzpDrawStringWrapped: manual newlines kept; EN breaks on spaces, CJK per char.</summary>
+    private static List<string> WrapStoreDaveLines(MenuFont font, string text, float maxWidth)
+    {
+        var lines = new List<string>();
+        foreach (var paragraph in text.Replace("\r", string.Empty).Split('\n'))
+        {
+            if (paragraph.Length == 0 || font.Measure(paragraph, 1f) <= maxWidth)
+            {
+                lines.Add(paragraph);
+                continue;
+            }
+            var current = string.Empty;
+            var words = paragraph.Split(' ');
+            var hasCjk = false;
+            foreach (var ch in paragraph)
+                if (ch >= 0x2E80) { hasCjk = true; break; }
+            if (words.Length > 1 && !hasCjk)
+            {
+                foreach (var word in words)
+                {
+                    var candidate = current.Length == 0 ? word : current + " " + word;
+                    if (current.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+                    {
+                        lines.Add(current);
+                        current = word;
+                    }
+                    else
+                    {
+                        current = candidate;
+                    }
+                }
+                if (current.Length > 0)
+                    lines.Add(current);
+                continue;
+            }
+            foreach (var ch in paragraph)
+            {
+                var candidate = current + ch;
+                if (current.Length > 0 && font.Measure(candidate, 1f) > maxWidth)
+                {
+                    lines.Add(current);
+                    current = ch.ToString();
+                }
+                else
+                {
+                    current = candidate;
+                }
+            }
+            if (current.Length > 0)
+                lines.Add(current);
+        }
+        return lines;
+    }
+
+    private static void DrawStoreFontBaselineCentered(CanvasItem canvas, MenuFont? font, string text, float centerX,
+        float baselineY, float scale, Color color)
+    {
+        if (font == null)
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(canvas, text, new Vector2(centerX - font.Measure(text, scale) * 0.5f + bounds.Left, baselineY + bounds.Top), scale, color);
+    }
+
+    /// <summary>Teardown helper used by CloseStore/ForceCloseStore/_ExitTree.</summary>
+    private void ShutdownStoreDave()
+    {
+        StopStoreDaveVoice();
+        EndStoreDaveBlink();
+        _bubbleClickToContinue = false;
+    }
+}

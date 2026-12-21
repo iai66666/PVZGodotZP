@@ -3383,6 +3383,9 @@ public partial class LevelScene : Control
             Assets = bundle,
             Localization = startupLoc,
             Profile = profile,
+            // r137: AwardScreen::StartButtonPressed aLevel==25 -> ShowStoreScreen(); SetupForIntro(301).
+            // Only this Award entry runs the Dave introduction; the main-menu store does not.
+            IntroDialogue = true,
         };
         overlay.Closed = () =>
         {

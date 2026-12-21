@@ -33,6 +33,8 @@ public partial class StoreScreenOverlay : Control
     public Action? Closed;
     /// <summary>Original Opens on Store_BackgroundNight when a night board opened it; main-menu entry is day.</summary>
     public bool Night;
+    // r137: IntroDialogue (partial StoreScreenOverlay.Dave.cs) is set by the AwardScreen store entry.
+
     /// <summary>Probe/test clock overrides; production leaves them null (local time).</summary>
     public Func<int>? UnixSecondsOverride;
     public Func<int>? DayNumberOverride;
@@ -53,7 +55,8 @@ public partial class StoreScreenOverlay : Control
 
     public int Page => _page;
     public int StoreTimeTicks => _storeTimeTicks;
-    public bool IsInteractive => _dialog == null && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0;
+    public bool IsInteractive => _dialog == null && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0 &&
+                                 !_buttonsLocked && !_bubbleClickToContinue;
     public StoreCatalog Catalog => _catalog;
     public StoreState State => _state;
     public UserProfile OwnedProfile => _profile;
@@ -148,6 +151,7 @@ public partial class StoreScreenOverlay : Control
         Profile = _profile;
         _state = BuildState(_profile);
         _chinese = Localization?.IsChinese == true;
+        _introMode = IntroDialogue; // r137: only the car-key Award entry sets this before AddChild
         LoadFonts();
         LoadStrings();
         LoadTextures();
@@ -155,15 +159,25 @@ public partial class StoreScreenOverlay : Control
         LoadPacketRenderer();
         _backdrop = new StoreBackdropLayer { Name = "Backdrop", DrawAction = DrawBackdrop };
         AddChild(_backdrop);
+        TrySetupWide(); // r137: 16:9 backdrop + wide hatchback when the wide store overlay is installed
+        CreateAdditiveHighlightLayer(); // r137: GOTY additive hover pass
         TryCreateDave();
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         _page = pages.Count > 0 ? pages[0] : 0;
+        if (_introMode)
+        {
+            // AwardScreen.cpp StartButtonPressed aLevel==25: ShowStoreScreen()->SetupForIntro(301).
+            SetupForIntro(301);
+            EnsureStoreMusic();
+        }
         GD.Print($"SHOP overlay ready profile={_profile.Name} level={_profile.Level} finished={_profile.AdventureFinished} " +
-                 $"coins={_profile.Coins} pages=[{string.Join(",", pages)}] chinese={_chinese} packets={_packets != null}");
+                 $"coins={_profile.Coins} pages=[{string.Join(",", pages)}] chinese={_chinese} packets={_packets != null} " +
+                 $"intro={_introMode} wide={IsWideStore} art={WideArtKind} size={Size.X:0.###}x{Size.Y:0.###}");
     }
 
     public override void _ExitTree()
     {
+        ShutdownStoreDave();
         if (!_closed)
         {
             _closed = true;
@@ -370,40 +384,45 @@ public partial class StoreScreenOverlay : Control
                 Tick();
             }
         }
+        else if (_introMode)
+        {
+            // Original StoreScreen::Update calls UpdateCrazyDave() before its mWaitForDialog
+            // early return: Dave keeps breathing/blinking under a purchase confirmation.
+            _daveOnlyAccumulator += (float)(delta * 100.0);
+            var daveGuard = 0;
+            while (_daveOnlyAccumulator >= 1f && daveGuard++ < 20)
+            {
+                _daveOnlyAccumulator -= 1f;
+                AdvanceStoreDaveTick();
+            }
+        }
+        if (_introMode)
+            EnsureStoreMusic(); // MakeSureMusicIsPlaying(CRAZY_DAVE_MAIN_THEME) once per update
         _backdrop?.QueueRedraw();
+        _additiveLayer?.QueueRedraw();
         QueueRedraw();
     }
 
-    private void TryCreateDave()
+    private void TryCreateDave() => InitializeStoreDaveView();
+
+    /// <summary>Probe helper: run N deterministic 100 Hz store ticks without wall-clock waiting.</summary>
+    public void DevAdvanceTicks(int count)
     {
-        try
-        {
-            var library = Assets.ReanimLibrary;
-            if (library == null || _backdrop == null)
-                return;
-            var definition = library.LoadDefinition("CrazyDave");
-            if (definition == null || definition.FindAnimation("anim_idle_handing") == null)
-                return;
-            var dave = new ReanimPlayer
-            {
-                Name = "StoreDave",
-                Position = new Vector2(-42f, 68f),
-                ZIndex = 0,
-            };
-            _backdrop.AddChild(dave);
-            dave.Configure(definition, "anim_idle_handing", loop: true, speed: 1f);
-            dave.Play("anim_idle_handing", loop: true, speed: 1f);
-            _dave = dave;
-            GD.Print("SHOP Dave idle reanim at (-42,68) over hatchback");
-        }
-        catch (Exception exception)
-        {
-            GD.PushWarning("SHOP optional CrazyDave reanim unavailable: " + exception.Message);
-        }
+        for (var i = 0; i < count; i++)
+            Tick();
+        _backdrop?.QueueRedraw();
+        _additiveLayer?.QueueRedraw();
+        QueueRedraw();
     }
 
     private void Tick()
     {
+        // Original StoreScreen::Update: UpdateCrazyDave() first; while Dave is still OFF or
+        // ENTERING the store clock does not advance (mStoreTime stays 0).
+        if (_introMode)
+            AdvanceStoreDaveTick();
+        if (_introMode && (_davePhase == DavePhase.Off || _davePhase == DavePhase.Entering))
+            return;
         _storeTimeTicks++;
         if (_hatchTicks > 0)
         {
@@ -411,8 +430,26 @@ public partial class StoreScreenOverlay : Control
             if (_hatchTicks == 0)
             {
                 _hatchOpen = true;
-                PlaySfx(_sndHatchOpen);
+                _buttonsLocked = false; // EnableButtons(true) at mHatchTimer == 0
+                if (!_hatchOpenSoundPlayed)
+                    PlaySfx(_sndHatchOpen);
+                _hatchOpenSoundPlayed = false;
+                GD.Print($"SHOP hatch timer 0 -> open=true buttonsLocked={_buttonsLocked} tick={_storeTimeTicks}");
             }
+        }
+        else if (_introMode && _startDialog != -1 && !_startDialogIssued)
+        {
+            // else if (mStartDialog != -1) { SetBubbleText(mStartDialog, 0, true); mStartDialog = -1; }
+            var dialogIndex = _startDialog;
+            _startDialog = -1;
+            _startDialogIssued = true;
+            SetStoreDaveBubble(dialogIndex, 0, true);
+        }
+        else if (_introMode && !_bubbleClickToContinue && _bubbleCountDown > 0)
+        {
+            _bubbleCountDown--;
+            if (_bubbleCountDown == 0)
+                StopStoreDaveVoice();
         }
     }
 
@@ -431,19 +468,34 @@ public partial class StoreScreenOverlay : Control
         if (@event is InputEventMouseMotion motion)
         {
             // r108: click-only store again — no drag branch, hover is read at the plain pointer.
-            UpdateHover(motion.Position);
+            HandleStorePointer(@event, motion.Position);
+            return;
+        }
+        if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
+        {
+            HandleStorePointer(@event, mouse.Position);
+            AcceptEvent();
+        }
+    }
+
+    /// <summary>r137: shared pointer pipeline for the root and the wide left side-band forwarder.
+    /// 'point' is always in this overlay's original 800-stage logical coordinates.</summary>
+    internal void HandleStorePointer(InputEvent @event, Vector2 point)
+    {
+        if (@event is InputEventMouseMotion)
+        {
+            UpdateHover(point);
             QueueRedraw();
             return;
         }
         if (@event is InputEventMouseButton mouse && mouse.ButtonIndex == MouseButton.Left)
         {
             if (mouse.Pressed)
-                OnPointerDown(mouse.Position);
+                OnPointerDown(point);
             else
-                OnPointerUp(mouse.Position);
-            UpdateHover(mouse.Position);
+                OnPointerUp(point);
+            UpdateHover(point);
             QueueRedraw();
-            AcceptEvent();
         }
     }
 
@@ -455,8 +507,15 @@ public partial class StoreScreenOverlay : Control
         {
             if (_dialog != null)
                 ResolveDialog(_dialog.CancelIndex);
-            else if (_hatchTicks <= 0)
-                CloseStore();
+            else if (_hatchTicks <= 0 || _introMode)
+                CloseStore(); // StoreScreen::KeyDown: ESC = ButtonDepress(Back) even while click-to-continue
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (_introMode && _bubbleClickToContinue && key.Keycode is Key.Space or Key.Enter or Key.KpEnter)
+        {
+            // StoreScreen::KeyDown: mBubbleClickToContinue && (SPACE || RETURN) -> AdvanceCrazyDaveDialog()
+            AdvanceStoreDaveDialogue();
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -469,6 +528,8 @@ public partial class StoreScreenOverlay : Control
 
     private int HitChromeButton(Vector2 point)
     {
+        if (_buttonsLocked || _bubbleClickToContinue)
+            return -1;
         if (BackButtonRect.HasPoint(point) && _hatchTicks <= 0)
             return 0;
         if (_hatchTicks <= 0 && StoreRules.GetVisiblePages(_catalog, _state).Count > 1)
@@ -483,7 +544,7 @@ public partial class StoreScreenOverlay : Control
 
     private int HitItemSlot(Vector2 point)
     {
-        if (_storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+        if (_buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
             return -1;
         for (var slot = 0; slot < 8; slot++)
         {
@@ -517,6 +578,12 @@ public partial class StoreScreenOverlay : Control
             return;
         }
         _dialogHover = -1;
+        if (_buttonsLocked || _bubbleClickToContinue)
+        {
+            _hoverChrome = -1; // StoreScreen::UpdateMouse returns early while click-to-continue
+            _hoverItemSlot = -1;
+            return;
+        }
         _hoverChrome = _storeTimeTicks >= StoreOpenTicks ? HitChromeButton(point) : -1;
         _hoverItemSlot = _hoverChrome >= 0 ? -1 : HitItemSlot(point);
     }
@@ -528,7 +595,13 @@ public partial class StoreScreenOverlay : Control
             _dialogPressed = HitDialogButton(point);
             return;
         }
-        if (_storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+        if (_introMode && _bubbleClickToContinue)
+        {
+            // StoreScreen::MouseDown: any click advances Dave while a click-to-continue bubble is up.
+            AdvanceStoreDaveDialogue();
+            return;
+        }
+        if (_buttonsLocked || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
             return;
         _pressedChrome = HitChromeButton(point);
         if (_pressedChrome >= 0)
@@ -550,7 +623,7 @@ public partial class StoreScreenOverlay : Control
         }
         var chrome = _pressedChrome;
         _pressedChrome = -1;
-        if (chrome >= 0 && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0 && chrome == HitChromeButton(point))
+        if (chrome >= 0 && !_buttonsLocked && !_bubbleClickToContinue && _storeTimeTicks >= StoreOpenTicks && _hatchTicks <= 0 && chrome == HitChromeButton(point))
             OnChromePressed(chrome);
     }
 
@@ -569,7 +642,7 @@ public partial class StoreScreenOverlay : Control
 
     private void ChangePage(bool forward)
     {
-        if (_dialog != null || _hatchTicks > 0)
+        if (_dialog != null || _hatchTicks > 0 || _buttonsLocked || _bubbleClickToContinue)
             return;
         var next = StoreRules.StepVisiblePage(_catalog, _state, _page, forward);
         _page = next;
@@ -582,7 +655,7 @@ public partial class StoreScreenOverlay : Control
 
     private void OnItemClicked(int slot)
     {
-        if (_dialog != null || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
+        if (_dialog != null || _buttonsLocked || _bubbleClickToContinue || _storeTimeTicks < StoreOpenTicks || _hatchTicks > 0)
             return;
         var item = _catalog.ItemAt(_page, slot);
         if (item == null)
@@ -716,6 +789,7 @@ public partial class StoreScreenOverlay : Control
             return;
         }
         _closed = true;
+        ShutdownStoreDave();
         Closed?.Invoke();
         QueueFree();
     }
@@ -727,6 +801,7 @@ public partial class StoreScreenOverlay : Control
             return;
         _closed = true;
         _dialog = null;
+        ShutdownStoreDave();
         Closed?.Invoke();
         QueueFree();
     }
@@ -738,11 +813,19 @@ public partial class StoreScreenOverlay : Control
         if (_catalog == null)
             return;
         var screen = new Rect2(0f, 0f, StoreScreenWidth, StoreScreenHeight);
-        var background = Night ? _texBackgroundNight : _texBackground;
-        if (background != null)
-            canvas.DrawTextureRect(background, screen, false, Colors.White);
+        if (IsWideStore)
+        {
+            // r137: validated 1066x600 wide backdrop over the full visible span (-offsetX..800+offsetX).
+            DrawWideStoreBackground(canvas);
+        }
         else
-            canvas.DrawRect(screen, new Color(0.24f, 0.45f, 0.55f));
+        {
+            var background = Night ? _texBackgroundNight : _texBackground;
+            if (background != null)
+                canvas.DrawTextureRect(background, screen, false, Colors.White);
+            else
+                canvas.DrawRect(screen, new Color(0.24f, 0.45f, 0.55f));
+        }
 
         DrawCar(canvas);
 
@@ -752,6 +835,10 @@ public partial class StoreScreenOverlay : Control
         var signY = Mathf.Lerp(-150f, 0f, signEase);
         if (_texSign != null)
             canvas.DrawTexture(_texSign, new Vector2(285f, signY), Colors.White);
+
+        // r137: DrawCrazyDave draws the speech bubble before the Dave reanim (which is the
+        // _backdrop child StoreDave, drawn after this method).
+        DrawStoreDaveBubble(canvas);
     }
 
     public override void _Draw()
@@ -770,14 +857,17 @@ public partial class StoreScreenOverlay : Control
         DrawChrome();
         if (_dialog != null)
         {
-            // r108: fixed full-screen dim + fixed stone dialog (no drag offset).
-            DrawRect(StoreScreenRect, new Color(0f, 0f, 0f, 0.35f));
+            // r108: fixed full-screen dim + fixed stone dialog (no drag offset). r137: the dim
+            // covers the whole 16:9 visible span in wide mode, the dialog stays on the 800 stage.
+            DrawRect(VisibleStoreRect, new Color(0f, 0f, 0f, 0.35f));
             DrawDialog(_dialog);
         }
     }
 
     private void DrawCar(CanvasItem canvas)
     {
+        if (DrawWideCar(canvas))
+            return; // r137: 16:9 hatchback (day/night, open/closed overlay layers)
         var open = _hatchTicks == 0 && _hatchOpen;
         if (open)
         {
@@ -813,7 +903,7 @@ public partial class StoreScreenOverlay : Control
     {
         var pages = StoreRules.GetVisiblePages(_catalog, _state);
         var multi = pages.Count > 1;
-        var enabled = _hatchTicks <= 0 && _dialog == null && _storeTimeTicks >= StoreOpenTicks;
+        var enabled = _hatchTicks <= 0 && _dialog == null && _storeTimeTicks >= StoreOpenTicks && !_buttonsLocked;
         // Prev / Next (NewLawnButton: disabled texture while one page or during hatch flip).
         if (!multi || !enabled || _hatchTicks > 0)
         {
@@ -854,7 +944,10 @@ public partial class StoreScreenOverlay : Control
             ? new Color(167f / 255f, 192f / 255f, 235f / 255f)
             : new Color(98f / 255f, 153f / 255f, 235f / 255f);
         var center = BackButtonRect.Position + BackButtonRect.Size * 0.5f + new Vector2(-7f + (pressed ? 2f : 0f), 1f);
-        _fontButton?.DrawCentered(this, T("STORE_MAIN_MENU_BUTTON", "MAIN MENU"), center, _labelScale, labelColor);
+        var backLabel = _introMode
+            ? GetStoreLore("STORE_NEXT_LEVEL_BUTTON", "NEXT LEVEL")
+            : T("STORE_MAIN_MENU_BUTTON", "MAIN MENU");
+        _fontButton?.DrawCentered(this, backLabel, center, _labelScale, labelColor);
     }
 
     private void DrawChromeButton(int id, Rect2 rect, string normalBase, string highlightBase)
@@ -891,24 +984,28 @@ public partial class StoreScreenOverlay : Control
         }
         else if (_hoverItemSlot == slot && _dialog == null)
         {
-            // Seed packets use the original SeedPacketFlash overlay; other item icons are brightened.
+            // Seed packets use the original SeedPacketFlash overlay (DrawItem: item type 0..8).
+            // Every other icon's hover is the original additive pass (StoreScreenOverlay.Highlight.cs)
+            // and must NOT be drawn again here as a second normal-alpha copy.
             if (item.Icon.StartsWith("seed:", StringComparison.OrdinalIgnoreCase) && _texFlash != null)
                 DrawTexture(_texFlash, pos, new Color(1f, 1f, 1f, 0.85f));
-            else
-                DrawItemIcon(item, pos, highlight: true);
         }
     }
 
-    private void DrawItemIcon(StoreItemDefinition item, Vector2 pos, bool highlight = false)
+    private void DrawItemIcon(StoreItemDefinition item, Vector2 pos)
     {
         var x = pos.X;
         var y = pos.Y;
         var icon = item.Icon;
         if (icon == "packetUpgrade")
         {
+            // r137 GOTY alpha fix: StoreScreen::DrawItemIcon sets Color(255,255,255,32) before
+            // DrawImage, but Graphics::DrawImage only forwards mColor when ColorizeImages is on
+            // (the additive highlight pass). The normal pass passes Color::White, so the stack of
+            // seed packets is fully opaque; the old 32/255 here made it a 12.5% ghost.
             var tex = ItemTexture("Store_PacketUpgrade.png");
             if (tex != null)
-                DrawTexture(tex, new Vector2(x - 7f, y + 7f), new Color(1f, 1f, 1f, highlight ? 0.5f : 32f / 255f));
+                DrawTexture(tex, new Vector2(x - 7f, y + 7f), new Color(1f, 1f, 1f, PacketUpgradeNormalAlpha));
             else
                 DrawRect(new Rect2(x - 7f, y + 7f, 65f, 65f), new Color(0.5f, 0.5f, 0.55f, 0.25f));
             var label = T("STORE_UPGRADE_SLOTS", "{SLOTS}\nslots")
@@ -925,40 +1022,36 @@ public partial class StoreScreenOverlay : Control
                 if (card != null)
                 {
                     _packets.Draw(this, card, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
-                    if (highlight)
-                        DrawRect(new Rect2(x, y, 50f, 70f), new Color(1f, 1f, 1f, 0.12f));
                     return;
                 }
                 _packets.Draw(this, plantId, pos, 1f, new SeedPacketStyle(0f, 255, false), _fontPrice);
-                if (highlight)
-                    DrawRect(new Rect2(x, y, 50f, 70f), new Color(1f, 1f, 1f, 0.12f));
                 return;
             }
         }
         switch (icon)
         {
-            case "poolCleaner": DrawIcon("icon_poolcleaner.png", x + 1f, y + 7f, highlight); break;
-            case "rake": DrawIcon("icon_rake.png", x - 5f, y + 10f, highlight); break;
-            case "roofCleaner": DrawIcon("icon_roofcleaner.png", x, y + 28f, highlight); break;
-            case "imitaterSeed": DrawIcon("ImitaterSeed.png", x, y, highlight); break;
-            case "firstAid": DrawIcon("Store_FirstAidWallnutIcon.png", x - 1f, y + 13f, highlight); break;
-            case "mushroomGarden": DrawIcon("Store_MushroomGardenIcon.png", x - 8f, y + 2f, highlight); break;
-            case "aquariumGarden": DrawIcon("Store_AquariumGardenIcon.png", x - 8f, y + 2f, highlight); break;
-            case "treeOfWisdom": DrawIcon("Store_TreeOfWisdomIcon.png", x - 8f, y + 2f, highlight); break;
-            case "treeFood": DrawIcon("TreeFood.png", x - 8f, y - 2f, highlight); break;
-            case "stinky": DrawIconAt("reanim:Stinky_turn3.png", x - 24f, y + 14f, highlight); break;
-            case "goldWateringCan": DrawIcon("WateringCanGold.png", x - 14f, y - 4f, highlight); break;
+            case "poolCleaner": DrawIcon("icon_poolcleaner.png", x + 1f, y + 7f); break;
+            case "rake": DrawIcon("icon_rake.png", x - 5f, y + 10f); break;
+            case "roofCleaner": DrawIcon("icon_roofcleaner.png", x, y + 28f); break;
+            case "imitaterSeed": DrawIcon("ImitaterSeed.png", x, y); break;
+            case "firstAid": DrawIcon("Store_FirstAidWallnutIcon.png", x - 1f, y + 13f); break;
+            case "mushroomGarden": DrawIcon("Store_MushroomGardenIcon.png", x - 8f, y + 2f); break;
+            case "aquariumGarden": DrawIcon("Store_AquariumGardenIcon.png", x - 8f, y + 2f); break;
+            case "treeOfWisdom": DrawIcon("Store_TreeOfWisdomIcon.png", x - 8f, y + 2f); break;
+            case "treeFood": DrawIcon("TreeFood.png", x - 8f, y - 2f); break;
+            case "stinky": DrawIconAt("reanim:Stinky_turn3.png", x - 24f, y + 14f); break;
+            case "goldWateringCan": DrawIcon("WateringCanGold.png", x - 14f, y - 4f); break;
             case "fertilizer":
-                DrawIcon("Fertilizer.png", x - 11f, y - 2f, highlight);
+                DrawIcon("Fertilizer.png", x - 11f, y - 2f);
                 _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
                 break;
-            case "phonograph": DrawIcon("Phonograph.png", x - 12f, y + 3f, highlight); break;
+            case "phonograph": DrawIcon("Phonograph.png", x - 12f, y + 3f); break;
             case "bugSpray":
-                DrawIcon("bug_spray.png", x - 12f, y + 3f, highlight);
+                DrawIcon("bug_spray.png", x - 12f, y + 3f);
                 _fontX5?.DrawRightTop(this, "x5", new Vector2(x + 56f, y + 48f), 1f, Colors.White);
                 break;
-            case "gardenGlove": DrawIcon("Zen_GardenGlove.png", x - 12f, y + 3f, highlight); break;
-            case "wheelBarrow": DrawIcon("Zen_WheelBarrow.png", x - 12f, y + 3f, highlight); break;
+            case "gardenGlove": DrawIcon("Zen_GardenGlove.png", x - 12f, y + 3f); break;
+            case "wheelBarrow": DrawIcon("Zen_WheelBarrow.png", x - 12f, y + 3f); break;
             default:
                 GD.PushWarning("SHOP unknown item icon token: " + icon);
                 DrawRect(new Rect2(x, y, 50f, 70f), new Color(0.3f, 0.3f, 0.35f, 0.5f));
@@ -966,64 +1059,71 @@ public partial class StoreScreenOverlay : Control
         }
     }
 
-    // Store plants are dataOnly in actors.json (no board reanim), so the generic packet renderer
-    // cannot resolve them as Actor cards. Their original idle reanimations + original actorCardArt
-    // layout values are supplied here as explicit Reanim card faces for the store shelf only.
-    private static readonly Dictionary<string, (string Reanim, float ScaleX, float ScaleY, float OffsetX, float OffsetY)> StoreSeedFaces =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["GATLING_PEA"] = ("GatlingPea", 1f, 1f, -3f, 0f),
-            ["TWIN_SUNFLOWER"] = ("TwinSunFlower", 0.9f, 0.9f, 2f, 6f),
-            ["GLOOM_SHROOM"] = ("GloomShroom", 0.9f, 0.9f, 2f, 6f),
-            ["CATTAIL"] = ("Cattail", 0.9f, 0.9f, 3f, 5f),
-            ["SPIKEROCK"] = ("SpikeRock", 0.8f, 0.8f, 3f, 4f),
-            ["WINTER_MELON"] = ("WinterMelon", 1f, 1f, 0f, 0f),
-            ["GOLD_MAGNET"] = ("GoldMagnet", 1f, 1f, 0f, 0f),
-            ["COB_CANNON"] = ("CobCannon", 1f, 1f, 0f, 0f),
-            ["IMITATER"] = ("Imitater", 1f, 1f, 0f, 0f),
-            ["MARIGOLD"] = ("Marigold", 1f, 1f, 0f, 0f),
-        };
+    // r137: store plant cards come from the SAME cached-frame data the Suburban Almanac uses
+    // (almanac.json: reanim, cacheAnim, ExtraAnims, hidden tracks, cache transform and the
+    // per-seed SeedPacket::DrawSeedPacket placement). The previous hand-written StoreSeedFaces
+    // omitted ExtraAnimations and used stale scale/offset for some plants.
+    //   * GATLING_PEA: ReanimatorCache::MakeCachedPlantFrame draws anim_idle and then a second
+    //     copy with anim_head_idle (ReanimationLawn.cpp L241-247). Without that extra layer the
+    //     body-only anim_idle shows the stem/leaves but no Gatling head or gun barrel.
+    //   * WINTER_MELON / COB_CANNON: cardScale .7/.52 and deltas (13,11)/(1,14), not 1/0.
+    //   * Packet background cel (plants.json packetBackgroundCel): 1 = purple upgrade packet
+    //     for GATLING_PEA..COB_CANNON, 0 = Imitater. SeedPacket.cpp L308-316 / Plant::IsUpgrade.
     private readonly Dictionary<string, CardIdentity> _storeSeedCards = new(StringComparer.OrdinalIgnoreCase);
 
     private CardIdentity? StoreSeedCard(string plantId)
     {
         if (_storeSeedCards.TryGetValue(plantId, out var existing))
             return existing;
-        if (!StoreSeedFaces.TryGetValue(plantId, out var face))
+        var plant = AlmanacCatalog.Embedded.FindPlant(plantId);
+        if (plant == null || string.IsNullOrWhiteSpace(plant.Reanim))
             return null;
+        var packetCel = SeedPacketLayout.NormalDayPacketCel;
+        if (_packets != null && _packets.CardCatalog.TryGet(plantId, out var liveCard))
+            packetCel = liveCard.PacketBackgroundCel;
         var card = new CardIdentity
         {
             Id = plantId,
             ArtKind = CardArtKind.Reanim,
-            Reanim = face.Reanim,
-            Animation = "anim_idle",
-            AnimTime = 0f,
-            ArtScaleX = face.ScaleX,
-            ArtScaleY = face.ScaleY,
-            ArtOffsetX = face.OffsetX,
-            ArtOffsetY = face.OffsetY,
+            Reanim = plant.Reanim,
+            Animation = string.IsNullOrWhiteSpace(plant.CacheAnim) ? "anim_idle" : plant.CacheAnim,
+            AnimTime = plant.CacheAnimTime,
+            ExtraAnimations = plant.ExtraAnims ?? new List<string>(),
+            HiddenAnimTracks = plant.CacheHiddenTracks ?? new List<string>(),
+            PacketBackgroundCel = packetCel,
+            ActorArtScaleX = plant.CardScaleX,
+            ActorArtScaleY = plant.CardScaleY,
+            ActorArtOffsetX = plant.CardOffsetX,
+            ActorArtOffsetY = plant.CardOffsetY,
+            ActorArtCacheOriginX = plant.CacheOriginX,
+            ActorArtCacheOriginY = plant.CacheOriginY,
+            ActorArtCacheScaleX = plant.CacheScaleX,
+            ActorArtCacheScaleY = plant.CacheScaleY,
             ShowPrice = false,
             Cost = null,
             IsPlant = false,
+            Source = "r137-store/almanac",
         };
         _storeSeedCards[plantId] = card;
+        GD.Print($"SHOP seed card id={plantId} reanim={plant.Reanim} anim={card.Animation} extra=[{string.Join(",", card.ExtraAnimations)}] " +
+                 $"hidden=[{string.Join(",", card.HiddenAnimTracks)}] cel={packetCel} scale={plant.CardScaleX:0.###} offset=({plant.CardOffsetX:0.###},{plant.CardOffsetY:0.###})");
         return card;
     }
 
-    private void DrawIcon(string file, float x, float y, bool highlight)
+    private void DrawIcon(string file, float x, float y)
     {
         var tex = ItemTexture(file);
         if (tex == null)
             return;
-        DrawTexture(tex, new Vector2(x, y), highlight ? new Color(1.35f, 1.35f, 1.35f, 1f) : Colors.White);
+        DrawTexture(tex, new Vector2(x, y), Colors.White);
     }
 
-    private void DrawIconAt(string token, float x, float y, bool highlight)
+    private void DrawIconAt(string token, float x, float y)
     {
         var tex = ItemTexture(token);
         if (tex == null)
             return;
-        DrawTexture(tex, new Vector2(x, y), highlight ? new Color(1.35f, 1.35f, 1.35f, 1f) : Colors.White);
+        DrawTexture(tex, new Vector2(x, y), Colors.White);
     }
 
     private void DrawDialog(StoreDialog dialog)
