@@ -345,9 +345,16 @@ public sealed class ShooterComponent : IActorComponent
     /// bottom row5 = head1 / ThreePeater_mouth1). The host reads that head's live shoot-pose
     /// point (ReanimPlayer mouth track centre + body attach overlay, scaled to actor-local),
     /// i.e. the pose the player is actually drawing. The centre straight pea and the off-row
-    /// MOTION_THREEPEATER pea keep the original mX+45,mY+10 origin. If no visual mouth point is
-    /// available (headless hosts, no mouthTrack, rowSpan fallback) the compensated pea keeps
-    /// the original origin, so bare simulation hosts still observe three in-bounds shots.
+    /// MOTION_THREEPEATER pea keep the original mX+45,mY+10 origin.
+    ///
+    /// r136: that mouth point is the centre of the mouth cel, while a pea's logical (X,Y) is
+    /// the top-left of its 28x28 drawn cel. Subtract the projectile's drawn-sprite centre
+    /// offset (host -> BattleProjectile.ResolveDraw on the resolved texture: PEA (14,14)) so the
+    /// pea BODY centre (not its top-left) starts at the mouth opening. Only this compensated
+    /// straight pea is shifted; its Shot event uses the same top-left origin. If either the
+    /// live mouth or the draw-centre offset is unavailable (headless hosts, no mouthTrack,
+    /// no renderer, rowSpan fallback) the compensated pea keeps the original origin, so bare
+    /// simulation hosts still observe three in-bounds shots at mX+45,mY+10.
     /// </summary>
     private void FireMultiRow(ActorInstance actor, ActorContext context)
     {
@@ -355,7 +362,8 @@ public sealed class ShooterComponent : IActorComponent
         var y = _shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f;
         // r127: every attached head contributes one projectile; out-of-bounds lanes are
         // compensated on the shooter's own row (same row -> straight pea branch below).
-        // r135: only the Compensated shot asks the host for its attached head's mouth origin.
+        // r136: only the Compensated shot asks the host for its mouth AND the projectile draw
+        // centre offset; origin = mouth - drawCentre so the drawn pea body is centred on the mouth.
         var plan = MultiRowFireRules.PlanVolley(actor.Row, _headRowOffsets, _rowSpan,
             context.Host.RowCount);
         foreach (var shot in plan)
@@ -363,10 +371,11 @@ public sealed class ShooterComponent : IActorComponent
             var shotX = x;
             var shotY = y;
             if (shot.Compensated && shot.HeadIndex >= 0 &&
-                context.Host.TryGetHeadMouthPoint(actor, shot.HeadIndex, out var mouth))
+                context.Host.TryGetHeadMouthPoint(actor, shot.HeadIndex, out var mouth) &&
+                context.Host.TryGetProjectileDrawCenterOffset(_projectile, out var drawCentre))
             {
-                shotX = actor.X + mouth.X;
-                shotY = actor.Y + mouth.Y;
+                shotX = actor.X + mouth.X - drawCentre.X;
+                shotY = actor.Y + mouth.Y - drawCentre.Y;
             }
             FireMultiRowShot(actor, context, shot.Row, shotX, shotY);
         }

@@ -18,7 +18,7 @@ public partial class R127ThreepeaterPreviewEdgeProbe
 
     private async Task PartEdgeAsync()
     {
-        L("=== PART B (r135): 3-3 real-window edge-lane compensation, same-tick 3 peas, compensated straight from the corresponding head mouth (top row0=head3 / bottom row5=head1) ===");
+        L("=== PART B (r136): 3-3 real-window edge-lane compensation, same-tick 3 peas, compensated straight body CENTRED on the corresponding head mouth (top row0=head3 / bottom row5=head1): origin = mouth cel centre - projectile draw centre ===");
         var data = GameDataLoader.LoadEmbedded();
         var pool = data.GetLevel(23).Definition.SeedBank.Chooser!.Pool;
         await RunEdgeVolleyAsync("top_row0", "3-3", 23, pool, Picks33, 1, 0, new[] { 1, 0 },
@@ -115,15 +115,45 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             string.Join(";", reqs.Select(q => "r" + q.Row + ":" + (q.ThreepeaterMotion ? "TP vy" + F(q.VelocityY) + " sh" + F(q.ShadowOffsetY) + " decay" + FF(q.VelocityYDecay) : "STRAIGHT"))));
         Check(name + ": all 3 requests keep vx 3.33 / dmg 20 / PEA", reqs.All(q => MathF.Abs(q.VelocityX - 3.33f) < 0.0001f && q.Damage == 20 && q.ProjectileId == "PEA" && q.OwnerActorId == (int)handle));
 
-        // Origins: ONLY the compensated straight pea uses the head mouth.
+        // --- runtime projectiles right after the release Step (UpdateProjectiles advanced one motion tick).
+        var fresh = rt.Projectiles.Where(p => !beforeIds.Contains(p.Id)).ToList();
+        var types = string.Join(",", fresh.Select(p => "r" + p.Row + ":" + PType(p) + ":id" + p.Id));
+        Check(name + ": real runtime holds exactly 3 fresh BattleProjectile objects with distinct ids (" + types + ")",
+            fresh.Count == 3 && fresh.Select(p => p.Id).Distinct().Count() == 3 && fresh.Select(p => p.Row).SequenceEqual(expectedRows), "ids=" + string.Join(",", fresh.Select(p => p.Id)));
+        Check(name + ": projectile types match requests: in-row shots are exact PeaProjectile, off-row shots ThreepeaterPeaProjectile; damage 20 each",
+            Enumerable.Range(0, 3).All(i => (fresh[i].GetType() == typeof(ThreepeaterPeaProjectile)) == isTp[i]) && fresh.All(p => p.Damage == 20),
+            "types=" + string.Join(",", fresh.Select(p => p.GetType().Name)));
+
+        // r136: the compensated straight pea's logical (X,Y) is the TOP-LEFT of its drawn cel.
+        // Derive the centre offset from the real texture + this projectile's ResolveDraw
+        // (never a hardcoded 14): the PEA texture is 28x28 -> frame (X..X+28,Y..Y+28) -> (14,14).
+        var projLayerForDraw = Fld<LevelProjectileLayer>(lv, "_projectileLayer");
+        var peaTexture = projLayerForDraw.Visuals!.Resolve("PEA").Texture!;
+        var compProjForDraw = hasComp ? fresh[compensatedIndex] : null;
+        var compDrawFrame = hasComp ? compProjForDraw!.ResolveDraw(peaTexture.GetWidth(), peaTexture.GetHeight()) : default;
+        var compDrawCentre = hasComp
+            ? new Vector2(compDrawFrame.X - compProjForDraw!.X + compDrawFrame.Width * 0.5f,
+                          compDrawFrame.Y - compProjForDraw.Y + compDrawFrame.Height * 0.5f)
+            : Vector2.Zero;
+        if (hasComp)
+            Check(name + " r136: projectile draw-centre offset comes from the real texture + ResolveDraw: texture=" + peaTexture.GetWidth() + "x" + peaTexture.GetHeight() +
+                  " frameOffset=(" + F(compDrawFrame.X - compProjForDraw!.X) + "," + F(compDrawFrame.Y - compProjForDraw.Y) + ") size=" + F(compDrawFrame.Width) + "x" + F(compDrawFrame.Height) +
+                  " -> centre offset=(" + F(compDrawCentre.X) + "," + F(compDrawCentre.Y) + "), PEA 28x28 -> (14,14), not a product literal",
+                MathF.Abs(compDrawCentre.X - 14f) < 0.001f && MathF.Abs(compDrawCentre.Y - 14f) < 0.001f &&
+                peaTexture.GetWidth() == 28 && peaTexture.GetHeight() == 28 && compDrawFrame.Width == 28 && compDrawFrame.Height == 28,
+                "tex=" + peaTexture.GetWidth() + "x" + peaTexture.GetHeight() + " frameOff=(" + F(compDrawFrame.X - compProjForDraw!.X) + "," + F(compDrawFrame.Y - compProjForDraw.Y) + ") size=" + F(compDrawFrame.Width) + "x" + F(compDrawFrame.Height) + " centre=(" + F(compDrawCentre.X) + "," + F(compDrawCentre.Y) + ")");
+
+        // Origins (r136): ONLY the compensated shot = actor.XY + mouth cel centre - projectile draw centre.
         var originParts = new List<string>();
         var originsOk = true;
         for (var i = 0; i < 3; i++)
         {
             if (i == compensatedIndex)
             {
-                originParts.Add("r" + reqs[i].Row + "@mouth(" + F(reqs[i].X) + "," + F(reqs[i].Y) + ")");
-                originsOk &= mouthOkBefore && MathF.Abs(reqs[i].X - (state.X + mouthBefore.X)) < 0.01f && MathF.Abs(reqs[i].Y - (state.Y + mouthBefore.Y)) < 0.01f;
+                originParts.Add("r" + reqs[i].Row + "@mouthCentreMinusDrawCentre(" + F(reqs[i].X) + "," + F(reqs[i].Y) + ")");
+                originsOk &= mouthOkBefore &&
+                    MathF.Abs(reqs[i].X - (state.X + mouthBefore.X - compDrawCentre.X)) < 0.01f &&
+                    MathF.Abs(reqs[i].Y - (state.Y + mouthBefore.Y - compDrawCentre.Y)) < 0.01f;
             }
             else
             {
@@ -131,15 +161,15 @@ public partial class R127ThreepeaterPreviewEdgeProbe
                 originsOk &= MathF.Abs(reqs[i].X - (state.X + 45f)) < 0.001f && MathF.Abs(reqs[i].Y - (state.Y + 10f)) < 0.001f;
             }
         }
-        Check(name + " r135: ONLY the compensated shot (index " + compensatedIndex + ") uses the head mouth actor-local point: request == actor.XY + mouthBefore exactly; the other two keep mX+45,mY+10 unchanged",
-            originsOk, string.Join(" ", originParts) + " actor=(" + F(state.X) + "," + F(state.Y) + ")");
+        Check(name + " r136: ONLY the compensated shot (index " + compensatedIndex + ") uses the head mouth: request == actor.XY + mouthBefore - drawCentre (body centre at mouth, logical top-left origin); the other two keep mX+45,mY+10 unchanged",
+            originsOk, string.Join(" ", originParts) + " actor=(" + F(state.X) + "," + F(state.Y) + ") drawCentre=(" + F(compDrawCentre.X) + "," + F(compDrawCentre.Y) + ") mouth=(" + F(mouthBefore.X) + "," + F(mouthBefore.Y) + ")");
         if (hasComp)
         {
             var comp = reqs[compensatedIndex];
             var oldX = state.X + 45f; var oldY = state.Y + 10f;
-            Check(name + " r135: compensated request is NOT at the old fixed origin (45,10): moved (" + F(comp.X - oldX) + "," + F(comp.Y - oldY) + ") = mouth delta",
+            Check(name + " r136: compensated request is NOT at the old fixed origin (45,10): moved (" + F(comp.X - oldX) + "," + F(comp.Y - oldY) + ") = (mouth - drawCentre) delta from old origin",
                 MathF.Abs(comp.X - oldX) + MathF.Abs(comp.Y - oldY) > 2f &&
-                MathF.Abs((comp.X - oldX) - (mouthBefore.X - 45f)) < 0.01f && MathF.Abs((comp.Y - oldY) - (mouthBefore.Y - 10f)) < 0.01f,
+                MathF.Abs((comp.X - oldX) - (mouthBefore.X - 45f - compDrawCentre.X)) < 0.01f && MathF.Abs((comp.Y - oldY) - (mouthBefore.Y - 10f - compDrawCentre.Y)) < 0.01f,
                 "oldOrigin=(" + F(oldX) + "," + F(oldY) + ") compReq=(" + F(comp.X) + "," + F(comp.Y) + ") delta=(" + F(comp.X - oldX) + "," + F(comp.Y - oldY) + ")");
             // Post-SyncVisualFrame pose (ShotTick 34) vs the pose the projectile was sampled from (ShotTick 33):
             var mouthAfterOk = sprite.TryGetHeadMouthLocal(mouthLayer, out var mouthAfter);
@@ -153,14 +183,6 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             Check(name + " r135 control: interior row never queries a mouth — all three requests are at the original mX+45,mY+10", originsOk, string.Join(" ", originParts));
         }
 
-        // --- runtime projectiles right after the release Step (UpdateProjectiles advanced one motion tick).
-        var fresh = rt.Projectiles.Where(p => !beforeIds.Contains(p.Id)).ToList();
-        var types = string.Join(",", fresh.Select(p => "r" + p.Row + ":" + PType(p) + ":id" + p.Id));
-        Check(name + ": real runtime holds exactly 3 fresh BattleProjectile objects with distinct ids (" + types + ")",
-            fresh.Count == 3 && fresh.Select(p => p.Id).Distinct().Count() == 3 && fresh.Select(p => p.Row).SequenceEqual(expectedRows), "ids=" + string.Join(",", fresh.Select(p => p.Id)));
-        Check(name + ": projectile types match requests: in-row shots are exact PeaProjectile, off-row shots ThreepeaterPeaProjectile; damage 20 each",
-            Enumerable.Range(0, 3).All(i => (fresh[i].GetType() == typeof(ThreepeaterPeaProjectile)) == isTp[i]) && fresh.All(p => p.Damage == 20),
-            "types=" + string.Join(",", fresh.Select(p => p.GetType().Name)));
         var firstTickOk = true;
         for (var i = 0; i < 3; i++)
         {
@@ -170,14 +192,16 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             else
                 firstTickOk &= MathF.Abs(fresh[i].Y - reqs[i].Y) < 0.001f;
         }
-        Check(name + ": first motion tick: X=requestX+3.33 for all 3; straight Y stays at its origin Y (compensated straight at mouth Y) and TP Y moves ±3.0 from the old origin",
+        Check(name + ": first motion tick: X=requestX+3.33 for all 3; straight Y stays at its request Y (r136 compensated straight: mouth Y - draw-centre offset) and TP Y moves ±3.0 from the old origin",
             firstTickOk, string.Join(";", fresh.Select((p, i) => "r" + p.Row + " req(" + F(reqs[i].X) + "," + F(reqs[i].Y) + ") -> (" + F(p.X) + "," + F(p.Y) + ")")));
         if (hasComp)
         {
             var compProj = fresh[compensatedIndex];
-            Check(name + " r135: the compensated PeaProjectile (id " + compProj.Id + ") is at the mouth-derived position after its first motion tick: (" + F(compProj.X) + "," + F(compProj.Y) + ") == (actor.X+mouthBefore.X+3.33, actor.Y+mouthBefore.Y)",
-                MathF.Abs(compProj.X - (state.X + mouthBefore.X + 3.33f)) < 0.02f && MathF.Abs(compProj.Y - (state.Y + mouthBefore.Y)) < 0.001f,
-                "expected=(" + F(state.X + mouthBefore.X + 3.33f) + "," + F(state.Y + mouthBefore.Y) + ")");
+            var expCompX = state.X + mouthBefore.X - compDrawCentre.X + 3.33f;
+            var expCompY = state.Y + mouthBefore.Y - compDrawCentre.Y;
+            Check(name + " r136: the compensated PeaProjectile (id " + compProj.Id + ") after its first motion tick: (" + F(compProj.X) + "," + F(compProj.Y) + ") == (actor.X + mouth.x - drawCentre.x + 3.33, actor.Y + mouth.y - drawCentre.y)",
+                MathF.Abs(compProj.X - expCompX) < 0.02f && MathF.Abs(compProj.Y - expCompY) < 0.001f,
+                "expected=(" + F(expCompX) + "," + F(expCompY) + ") drawCentre=(" + F(compDrawCentre.X) + "," + F(compDrawCentre.Y) + ")");
         }
 
         int ShotCount(int mark) => rt.ActorEvents.Skip(mark).Count(e => e.Kind == "Shot" && e.ActorId == (int)handle);
@@ -204,17 +228,25 @@ public partial class R127ThreepeaterPreviewEdgeProbe
         L("VOL " + name + " tick=" + volleyTick + " reqs=[" + string.Join(";", reqs.Select(q => "r" + q.Row + ":" + (q.ThreepeaterMotion ? "TP" : "S") + "@(" + F(q.X) + "," + F(q.Y) + ")")) + "] headAnims=" + headAnims);
         await CaptureAsync("edge_" + name + "_volley");
 
-        // ---- r135 pixel proof: isolate ONLY the compensated pea via the projectile layer Source,
+        // ---- r136 pixel proof: isolate ONLY the compensated pea via the projectile layer Source,
         // then diff against the same frame with no projectiles. The pose/board is identical in all
         // three captures (no Step between them; Engine.TimeScale=0). The diff bbox must be the
-        // drawn PEA rect at (origin+3.33, originY) — i.e. just out of the mouth — not the old origin.
+        // drawn PEA rect at (origin+3.33, originY) AND its opaque bbox centre must be the mouth
+        // point after removing that one 3.33px first-tick motion (r135 was +14,+14 down-right).
         if (hasComp)
         {
             var projLayer = Fld<LevelProjectileLayer>(lv, "_projectileLayer");
             var origSource = projLayer.Source!;
             var compProj = fresh[compensatedIndex];
-            var peaTex = projLayer.Visuals!.Resolve("PEA").Texture!;
-            var draw = compProj.ResolveDraw(peaTex.GetWidth(), peaTex.GetHeight());
+            var draw = compProj.ResolveDraw(peaTexture.GetWidth(), peaTexture.GetHeight());
+            // r136: the top-row pea is now centred on the upper head mouth (y~79..107), whose top
+            // is covered by the HUD's seed bank (z65) in the normal frame. For the pure pixel
+            // CENTRE measurement only, hide the HUD for the two isolation captures and restore
+            // it immediately after; game state/pose/projectiles are untouched.
+            var hudLayer = Fld<CanvasItem>(lv, "_hudLayer");
+            var hudWasVisible = hudLayer.Visible;
+            hudLayer.Visible = false;
+            hudLayer.QueueRedraw();
             projLayer.Source = () => new[] { compProj };
             projLayer.QueueRedraw();
             var imgCompOnly = await CaptureAsync("edge_" + name + "_only_compensated_pea");
@@ -223,10 +255,12 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             var imgNoBullets = await CaptureAsync("edge_" + name + "_no_projectile_layer");
             projLayer.Source = origSource;
             projLayer.QueueRedraw();
+            hudLayer.Visible = hudWasVisible;
+            hudLayer.QueueRedraw();
             await Frames(1);
             var peaBox = DiffBox(imgNoBullets, imgCompOnly);
-            // Map the reanim/world-local drawn PEA rect (DrawTextureRectRegion top-left at X,Y)
-            // to screenshot pixels: content x = frame.X + entityRoot.Position.X + lv.Position.X, then * shotScale.
+            // Map the world-local drawn PEA rect (DrawTextureRectRegion top-left at X,Y) to
+            // screenshot pixels: content x = frame.X + entityRoot.Position.X + lv.Position.X, then * shotScale.
             var entityRoot = Fld<Node2D>(lv, "_entityRoot");
             var visible = GetViewport().GetVisibleRect().Size;
             var shotScale = imgCompOnly.GetWidth() / visible.X;
@@ -237,21 +271,31 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             L("PEA_PIXEL " + name + " frame=(" + F(draw.X) + "," + F(draw.Y) + "," + F(draw.Width) + "," + F(draw.Height) + ") expectedShotRect=(" + F(expX0) + "," + F(expY0) + "," + F(expX1) + "," + F(expY1) + ") diffBox=" + peaBox + " shotScale=" + F(shotScale) + " entityRoot=" + entityRoot.Position + " lvPos=" + lv.Position);
             var inside = !peaBox.Empty && peaBox.MinX >= expX0 - 3f && peaBox.MinY >= expY0 - 3f && peaBox.MaxX <= expX1 + 3f && peaBox.MaxY <= expY1 + 3f;
             var fills = !peaBox.Empty && (peaBox.MaxX - peaBox.MinX) >= (expX1 - expX0) * 0.6f && (peaBox.MaxY - peaBox.MinY) >= (expY1 - expY0) * 0.6f && peaBox.Count > 250;
-            Check(name + " r135 PIXEL: isolating only the compensated pea via LevelProjectileLayer.Source yields a non-empty sprite diff bbox inside the drawn PEA rect (ResolveDraw top-left at its mouth-derived projectile X/Y) and filling most of it",
+            Check(name + " r136 PIXEL: isolating only the compensated pea via LevelProjectileLayer.Source yields a non-empty sprite diff bbox inside the drawn PEA rect (ResolveDraw top-left = its mouth-minus-centre projectile origin + this tick) and filling most of it",
                 inside && fills, "bbox=" + peaBox + " exp=" + F(expX0) + "," + F(expY0) + "," + F(expX1) + "," + F(expY1) + " count=" + peaBox.Count);
-            // The same pixel bbox vs the OLD fixed origin (45,10) rect: must be clearly different for bottom (lower head); top mouth3 is only a few px from the old origin but still differs.
+
+            // r136 centre proof: opaque bbox centre vs the mouth point (screenshot pixels).
+            var bboxCx = (peaBox.MinX + peaBox.MaxX) * 0.5f;
+            var bboxCy = (peaBox.MinY + peaBox.MaxY) * 0.5f;
+            var mouthShotX = SX(state.X + mouthBefore.X);
+            var mouthShotY = SY(state.Y + mouthBefore.Y);
+            var motionPx = (compProj.X - reqs[compensatedIndex].X) * shotScale; // exactly one 3.33 first-tick motion in shot px
+            var centreDx = bboxCx - mouthShotX;
+            var centreDy = bboxCy - mouthShotY;
+            L("PEA_CENTRE " + name + " bboxCentre=(" + F(bboxCx) + "," + F(bboxCy) + ") mouthShot=(" + F(mouthShotX) + "," + F(mouthShotY) + ") bboxCentre-minus-mouth=(" + F(centreDx) + "," + F(centreDy) + ") motionThisTick=" + F(motionPx) + " preMotionCentreOffset=(" + F(centreDx - motionPx) + "," + F(centreDy) + ") oldR135CentreOffsetFromMouth=(17.33,14)");
+            Check(name + " r136 PIXEL: opaque compensated-pea bbox centre, after removing this tick's 3.33px horizontal motion, is the mouth point within ±1px: centre-minus-mouth == (motionThisTick, 0) — NOT the r135 14px down-right bias",
+                !peaBox.Empty && MathF.Abs(centreDx - motionPx) <= 1f && MathF.Abs(centreDy) <= 1f,
+                "bboxCentre=(" + F(bboxCx) + "," + F(bboxCy) + ") mouthShot=(" + F(mouthShotX) + "," + F(mouthShotY) + ") delta=(" + F(centreDx) + "," + F(centreDy) + ") expected=(+" + F(motionPx) + ",0)");
+            Check(name + " r136 PIXEL: no down-right 14px bias remains: |bboxCentre.y - mouth.y| <= 1px (old r135 was +14px) and |bboxCentre.x - mouth.x - firstTick3.33| <= 1px (old r135 was +17.33px)",
+                !peaBox.Empty && MathF.Abs(centreDy) <= 1f && MathF.Abs(centreDx - motionPx) <= 1f,
+                "bboxCentre-minus-mouth=(" + F(centreDx) + "," + F(centreDy) + ") expected=(" + F(motionPx) + ",0)");
+
+            // The same pixel bbox vs the OLD fixed origin (45,10) rect must still be clearly different.
             var oldRectX = SX(state.X + 45f + 3.33f); var oldRectY = SY(state.Y + 10f);
             L("PEA_PIXEL " + name + " oldOriginDrawRect=(" + F(oldRectX) + "," + F(oldRectY) + "," + F(oldRectX + draw.Width * shotScale) + "," + F(oldRectY + draw.Height * shotScale) + ")");
-            if (name == "bottom_row5")
-            {
-                Check(name + " r135 PIXEL: the compensated pea pixels are NOT at the old fixed (45,10) origin: pixel bbox vs old-origin drawn rect differs by > 15 px (the lower head1 mouth is visibly elsewhere)",
-                    MathF.Abs(peaBox.MinX - oldRectX) > 15f || MathF.Abs(peaBox.MinY - oldRectY) > 15f, "pixelMin=(" + peaBox.MinX + "," + peaBox.MinY + ") oldRectTL=(" + F(oldRectX) + "," + F(oldRectY) + ")");
-            }
-            else
-            {
-                Check(name + " r135 PIXEL: pixel bbox is shifted relative to the old fixed (45,10) rect by more than 2 px (head3 mouth centre differs from the old origin)",
-                    MathF.Abs(peaBox.MinX - oldRectX) > 2f || MathF.Abs(peaBox.MinY - oldRectY) > 2f, "pixelMin=(" + peaBox.MinX + "," + peaBox.MinY + ") oldRectTL=(" + F(oldRectX) + "," + F(oldRectY) + ")");
-            }
+            Check(name + " r136 PIXEL: the compensated pea pixels are NOT at the old fixed (45,10) origin: pixel bbox differs by > 2 px",
+                !peaBox.Empty && (MathF.Abs(peaBox.MinX - oldRectX) > 2f || MathF.Abs(peaBox.MinY - oldRectY) > 2f),
+                "pixelMin=(" + peaBox.MinX + "," + peaBox.MinY + ") oldRectTL=(" + F(oldRectX) + "," + F(oldRectY) + ")");
         }
 
         // ---- wait for the real collision pipeline: HP must fall exactly 20 per projectile
@@ -345,7 +389,7 @@ public partial class R127ThreepeaterPreviewEdgeProbe
 
     private async Task PartTorchwoodAsync()
     {
-        L("=== PART C (r135): 3-10 TORCHWOOD conversion of the centre straight pea and the compensated head-mouth straight pea ===");
+        L("=== PART C (r136): 3-10 TORCHWOOD conversion of the centre straight pea and the compensated head-mouth-centred (top-left origin) straight pea ===");
         var data = GameDataLoader.LoadEmbedded();
         var pool = data.GetLevel(30).Definition.SeedBank.Chooser!.Pool;
         var (scene, rt) = await BootBattleAsync("3-10", 30, pool, Picks310, "r127_torchwood");
@@ -382,14 +426,22 @@ public partial class R127ThreepeaterPreviewEdgeProbe
         rt.Step();
         var reqs = rt.ProjectileRequests.Skip(reqMark).ToList();
         var fresh = rt.Projectiles.ToList();
-        var centreId = fresh.Count == 3 ? fresh.Single(p => p.GetType() == typeof(PeaProjectile) && MathF.Abs(p.Y - (p3.Y + 10f)) < 0.01f).Id : -1;
-        Check("C6 r135 top-row release tick: 3 requests rows [1,0,0] at once — row1 TP@old, row0 centre straight@old(45,10), row0 compensated straight@head3 mouth; no delay",
+        var projLayerC = Fld<LevelProjectileLayer>(scene, "_projectileLayer");
+        var peaTexC = projLayerC.Visuals!.Resolve("PEA").Texture!;
+        var compHalfC = Vector2.Zero;
+        if (fresh.Count == 3)
+        {
+            var cf = fresh[2];
+            var cfr = cf.ResolveDraw(peaTexC.GetWidth(), peaTexC.GetHeight());
+            compHalfC = new Vector2(cfr.X - cf.X + cfr.Width * 0.5f, cfr.Y - cf.Y + cfr.Height * 0.5f);
+        }
+        Check("C6 r136 top-row release tick: 3 requests rows [1,0,0] at once — row1 TP@old, row0 centre straight@old(45,10), row0 compensated straight@(head3 mouth centre − ResolveDraw draw-centre offset " + F(compHalfC.X) + "," + F(compHalfC.Y) + "); no delay",
             reqs.Count == 3 && reqs.Select(q => q.Row).SequenceEqual(new[] { 1, 0, 0 }) && reqs.Count(q => !q.ThreepeaterMotion) == 2 &&
             MathF.Abs(reqs[1].X - (p3.X + 45f)) < 0.001f && MathF.Abs(reqs[1].Y - (p3.Y + 10f)) < 0.001f &&
-            MathF.Abs(reqs[2].X - (p3.X + mouth3.X)) < 0.01f && MathF.Abs(reqs[2].Y - (p3.Y + mouth3.Y)) < 0.01f &&
+            MathF.Abs(reqs[2].X - (p3.X + mouth3.X - compHalfC.X)) < 0.01f && MathF.Abs(reqs[2].Y - (p3.Y + mouth3.Y - compHalfC.Y)) < 0.01f &&
             MathF.Abs(reqs[0].X - (p3.X + 45f)) < 0.001f && MathF.Abs(reqs[0].Y - (p3.Y + 10f)) < 0.001f,
-            "reqs=[" + string.Join(";", reqs.Select(q => "r" + q.Row + ":tp" + q.ThreepeaterMotion + "@(" + F(q.X) + "," + F(q.Y) + ")")) + "] mouth3=(" + F(mouth3.X) + "," + F(mouth3.Y) + ")");
-        Check("C7 release tick: 2 plain PeaProjectiles on row0 (centre@old origin and compensated@head3 mouth) + 1 ThreepeaterPeaProjectile row1; 3 distinct ids; positions show the two row0 peas start from different origins",
+            "reqs=[" + string.Join(";", reqs.Select(q => "r" + q.Row + ":tp" + q.ThreepeaterMotion + "@(" + F(q.X) + "," + F(q.Y) + ")")) + "] mouth3=(" + F(mouth3.X) + "," + F(mouth3.Y) + ") drawCentre=(" + F(compHalfC.X) + "," + F(compHalfC.Y) + ")");
+        Check("C7 release tick: 2 plain PeaProjectiles on row0 (centre@old origin and compensated@head3 mouth centre minus draw centre) + 1 ThreepeaterPeaProjectile row1; 3 distinct ids; positions show the two row0 peas start from different origins",
             fresh.Count == 3 && fresh.Count(p => p.GetType() == typeof(PeaProjectile)) == 2 && fresh.Count(p => p is ThreepeaterPeaProjectile) == 1 &&
             fresh.Select(p => p.Id).Distinct().Count() == 3 && fresh.Where(p => p.Row == 0).Select(p => p.X).Distinct().Count() == 2 &&
             fresh.Single(p => p is ThreepeaterPeaProjectile).Row == 1,
@@ -424,7 +476,7 @@ public partial class R127ThreepeaterPreviewEdgeProbe
         var fire = afterConvert.Where(p => p is FirePeaProjectile).ToList();
         var three = afterConvert.Where(p => p is ThreepeaterPeaProjectile).ToList();
         var convList = convStep.OrderBy(kv => kv.Value).ThenBy(kv => kv.Key).Select(kv => kv.Key + "@step" + kv.Value).ToList();
-        Check("C8 r135: TORCHWOOD converts BOTH row0 straight peas (centre + compensated head-mouth one) to FirePeaProjectile; no plain straight pea remains",
+        Check("C8 r136: TORCHWOOD converts BOTH row0 straight peas (centre + compensated head-mouth-centred one) to FirePeaProjectile; no plain straight pea remains",
             convertedBoth && fire.Count == 2, "steps=" + convertSteps + " conversions=[" + string.Join(",", convList) + "] types=" + string.Join(",", afterConvert.Select(p => "r" + p.Row + ":" + PType(p))));
         Check("C9 converted fireballs keep the two original straight-pea ids (same Id/position/velocity: each converts independently, from its own origin)",
             fire.Count == 2 && fire.Select(p => p.Id).OrderBy(v => v).SequenceEqual(straightIdsBefore) && fire.Select(p => p.X).Distinct().Count() == 2,

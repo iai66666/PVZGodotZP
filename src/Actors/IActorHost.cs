@@ -329,6 +329,22 @@ public interface IActorHost
         return false;
     }
 
+    /// <summary>
+    /// r136: centre of the projectile's drawn sprite relative to its logical (X,Y) position.
+    /// Must come from the real presentation draw frame: the resolved projectile texture size
+    /// plus BattleProjectile.ResolveDraw(width,height) (PEA's 28x28 texture -> (14,14)); never a
+    /// hardcoded pixel constant. ShooterComponent subtracts this only from the port-only
+    /// compensated straight pea's head-mouth origin so the pea BODY centre starts at the mouth
+    /// opening (r135 used the mouth cel centre as top-left, leaving the body 14x14 down-right).
+    /// Bare hosts inherit false; both this and TryGetHeadMouthPoint must succeed before the
+    /// mouth origin is used, otherwise the compensated pea keeps its original mX+45,mY+10.
+    /// </summary>
+    bool TryGetProjectileDrawCenterOffset(ProjectileDefinition projectile, out ActorPoint offset)
+    {
+        offset = default;
+        return false;
+    }
+
     /// <summary>r118 residual-b B-01: original AddReanimation(x, y, renderOrder, REANIM_SPLASH)
     /// with optional OverrideScale. Presentation-only: consumes no board RNG and changes no
     /// logical position/hit box.</summary>

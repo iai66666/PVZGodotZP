@@ -768,6 +768,30 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
+    /// <summary>
+    /// r136: centre of the projectile sprite relative to its logical (X,Y). Uses the same
+    /// resolved texture as LevelProjectileLayer (ProjectileDefinition.Image, falling back to
+    /// ProjectilePea.png) and the exact BattleProjectile subclass the spawn request produces,
+    /// calling BattleProjectile.ResolveDraw(textureWidth, textureHeight) at the origin. For the
+    /// PEA 28x28 straight cel the frame is (0,0,28,28) -> (14,14); nothing is hardcoded, so any
+    /// future straight projectile size/placement follows its own definition + ResolveDraw.
+    /// </summary>
+    public bool TryGetProjectileDrawCenterOffset(ProjectileDefinition projectile, out ActorPoint offset)
+    {
+        offset = default;
+        if (projectile is null)
+            return false;
+        var texture = string.IsNullOrWhiteSpace(projectile.Image) ? null : _assets.Texture(projectile.Image);
+        texture ??= _assets.Texture("ProjectilePea.png");
+        if (texture is null)
+            return false;
+        var sample = BattleProjectile.Create(0, projectile, 0f, 0f, 0,
+            0f, projectile.Damage > 0 ? projectile.Damage : 1, 0f, false, projectile.RangeFlags);
+        var frame = sample.ResolveDraw(texture.GetWidth(), texture.GetHeight());
+        offset = new ActorPoint(frame.X + frame.Width * 0.5f, frame.Y + frame.Height * 0.5f);
+        return true;
+    }
+
     public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;

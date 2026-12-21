@@ -9,13 +9,15 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r127/r135 port-only edge-lane compensation for multi-row shooters (P_19 THREEPEATER).
+/// r127/r135/r136 port-only edge-lane compensation for multi-row shooters (P_19 THREEPEATER).
 /// On the top/bottom board row the outward head's out-of-bounds lane is mapped onto the
 /// shooter's own row as a second independent straight pea. r127b's 6-tick delay was removed
 /// in r135: all three peas are released on the same original release tick (34). Only the
 /// COMPENSATED same-row straight pea changes its origin: it is spawned from the corresponding
-/// attached head's live mouth point supplied by the host (row0 -> head3, row5 -> head1). The
-/// centre straight pea and the off-row MOTION_THREEPEATER pea keep mX+45,mY+10. Targeting,
+/// attached head's live mouth point supplied by the host (row0 -> head3, row5 -> head1) MINUS
+/// that projectile's drawn-sprite centre offset (r136: BattleProjectile.ResolveDraw on the
+/// resolved texture, PEA 28x28 -> (14,14)) so the pea BODY centre starts at the mouth opening.
+/// The centre straight pea and the off-row MOTION_THREEPEATER pea keep mX+45,mY+10. Targeting,
 /// cadence, RNG and interior rows stay exactly the r116 rules.
 /// </summary>
 public class ThreepeaterEdgeR127Tests
@@ -66,6 +68,10 @@ public class ThreepeaterEdgeR127Tests
         public Dictionary<int, ActorPoint> MouthPoints { get; } = new();
         public bool AutoMouths { get; set; } = true;
         public List<int> MouthQueries { get; } = new();
+        /// <summary>r136: projectile drawn-sprite centre offset (PEA 28x28 ResolveDraw -> (14,14)); tests may override it.</summary>
+        public ActorPoint ProjectileCenterOffset { get; set; } = new(14f, 14f);
+        public bool AutoCenterOffset { get; set; } = true;
+        public List<string> CenterQueries { get; } = new();
         public void Advance() => Tick++;
         public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
         public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
@@ -74,6 +80,13 @@ public class ThreepeaterEdgeR127Tests
         {
             MouthQueries.Add(headLayerIndex);
             return MouthPoints.TryGetValue(headLayerIndex, out point);
+        }
+
+        public bool TryGetProjectileDrawCenterOffset(ProjectileDefinition projectile, out ActorPoint offset)
+        {
+            CenterQueries.Add(projectile.Id);
+            offset = ProjectileCenterOffset;
+            return AutoCenterOffset;
         }
 
         public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
@@ -151,10 +164,11 @@ public class ThreepeaterEdgeR127Tests
         Assert.Equal(plant.Y + 10f, shot.Y, 3);
     }
 
+    /// <summary>r136: compensated origin = actor.XY + mouth cel centre - projectile draw centre (14,14).</summary>
     private static void AssertMouthOrigin(Shot shot, ActorInstance plant, int layer)
     {
-        Assert.Equal(plant.X + Mouths[layer].X, shot.X, 3);
-        Assert.Equal(plant.Y + Mouths[layer].Y, shot.Y, 3);
+        Assert.Equal(plant.X + Mouths[layer].X - 14f, shot.X, 3);
+        Assert.Equal(plant.Y + Mouths[layer].Y - 14f, shot.Y, 3);
         Assert.NotEqual(plant.X + 45f, shot.X, 3);
         Assert.NotEqual(plant.Y + 10f, shot.Y, 3);
     }
@@ -296,10 +310,11 @@ public class ThreepeaterEdgeR127Tests
         Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
         // the other two shots never asked for a mouth; the compensated one asked exactly once for head3.
         Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
-        // Shot events carry the same per-shot origin as the spawn requests.
+        Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
+        // Shot events carry the same per-shot origin as the spawn requests (mouth - draw centre).
         var shotEvents = host.Events.Where(e => e.Type == ActorEventType.Shot).ToList();
-        Assert.Equal(plant.X + Mouths[2].X, shotEvents[2].X, 3);
-        Assert.Equal(plant.Y + Mouths[2].Y, shotEvents[2].Y, 3);
+        Assert.Equal(plant.X + Mouths[2].X - 14f, shotEvents[2].X, 3);
+        Assert.Equal(plant.Y + Mouths[2].Y - 14f, shotEvents[2].Y, 3);
         Assert.Equal(plant.X + 45f, shotEvents[0].X, 3);
         Assert.Equal(plant.Y + 10f, shotEvents[0].Y, 3);
         Assert.Equal(plant.X + 45f, shotEvents[1].X, 3);
@@ -341,12 +356,13 @@ public class ThreepeaterEdgeR127Tests
         Assert.Equal(-3.0f, host.Shots[2].VelocityY, 3);
         Assert.Equal(80f, host.Shots[2].ShadowOffsetY, 3);
         Assert.Equal(new[] { 0 }, host.MouthQueries.ToArray());
+        Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
         Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
         // the top-row mouth (head3) and bottom-row mouth (head1) differ: different rows use different heads.
         var hostTop = new R135Host(0x1272u);
         AddStaticZombie(hostTop, 600f, 1, 12);
         var (topPlant, _) = FireFirstVolley(hostTop, 4, 0);
-        Assert.Equal(hostTop.Shots[2].X - topPlant.X, Mouths[2].X, 3);
+        Assert.Equal(Mouths[2].X - 14f, hostTop.Shots[2].X - topPlant.X, 3);
         Assert.NotEqual(hostTop.Shots[2].X - topPlant.X, host.Shots[0].X - plant.X, 3);
         Advance(host, plant, 10);
         Assert.Equal(3, host.Shots.Count);
@@ -368,6 +384,7 @@ public class ThreepeaterEdgeR127Tests
         // Interior rows never touch the mouth path: all three keep the original origin.
         Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
         Assert.Empty(host.MouthQueries);
+        Assert.Empty(host.CenterQueries);
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
         Assert.Equal(new[] { fireTick, fireTick, fireTick }, host.CueTicks.ToArray());
@@ -407,11 +424,13 @@ public class ThreepeaterEdgeR127Tests
                     else AssertOriginalOrigin(host.Shots[i], plant);
                 }
                 Assert.Equal(new[] { headIndex }, host.MouthQueries.ToArray());
+                Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
             }
             else
             {
                 Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
                 Assert.Empty(host.MouthQueries);
+                Assert.Empty(host.CenterQueries);
             }
         }
     }
@@ -545,8 +564,9 @@ public class ThreepeaterEdgeR127Tests
         while (host.Shots.Count == 0 && guard++ < 100) Step(host, plant);
         Assert.Equal(3, host.Shots.Count);
         Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
-        Assert.Equal(plant.X + 77f, host.Shots[2].X, 3);
-        Assert.Equal(plant.Y + 88f, host.Shots[2].Y, 3);
+        Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
+        Assert.Equal(plant.X + 77f - 14f, host.Shots[2].X, 3);
+        Assert.Equal(plant.Y + 88f - 14f, host.Shots[2].Y, 3);
         AssertOriginalOrigin(host.Shots[1], plant);
     }
 
@@ -559,8 +579,10 @@ public class ThreepeaterEdgeR127Tests
         var (plant, _) = FireFirstVolley(host, 4, 0);
         Assert.Equal(3, host.Shots.Count);
         Assert.Equal(new[] { 1, 0, 0 }, host.Shots.Select(s => s.Row).ToArray());
-        // Host was queried only for the compensated head layer, answered false -> original origin kept.
+        // Host was queried only for the compensated head layer, answered false -> original origin kept;
+        // the draw-centre query is short-circuited (not asked) when the mouth is unavailable.
         Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
+        Assert.Empty(host.CenterQueries);
         Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
@@ -609,5 +631,74 @@ public class ThreepeaterEdgeR127Tests
         Advance(host3, plant3, 60);
         Assert.Empty(host3.Shots);
         Assert.Empty(host3.Cues);
+    }
+
+    // ------------------------------------------------------------------ r136: body centre = mouth cel centre
+
+    [Fact]
+    public void ProjectileDrawCenterOffset_IsDerivedFromResolveDraw_WithRealTextureSize_NotHardcoded()
+    {
+        var pea = Catalog.GetProjectile("PEA");
+        var sample = BattleProjectile.Create(0, pea, 0f, 0f, 0, 0f, 20, 0f, false, Ground);
+        Assert.IsType<PeaProjectile>(sample);
+        // The real PEA texture is 28x28 (probe PEA_PIXEL frame=...,28,28); ResolveDraw returns the
+        // top-left placement + real cel size, so the drawn-sprite centre offset is (14,14).
+        var f28 = sample.ResolveDraw(28f, 28f);
+        Assert.Equal(0f, f28.X);
+        Assert.Equal(0f, f28.Y);
+        Assert.Equal(28f, f28.Width);
+        Assert.Equal(28f, f28.Height);
+        var centre28 = new ActorPoint(f28.X + f28.Width * 0.5f, f28.Y + f28.Height * 0.5f);
+        Assert.Equal(14f, centre28.X, 4);
+        Assert.Equal(14f, centre28.Y, 4);
+        // Same class/method with another texture size -> the centre follows ResolveDraw/actual
+        // dimensions, proving the shooter path is not subtracting a literal (14,14).
+        var f40 = sample.ResolveDraw(40f, 60f);
+        Assert.Equal(20f, f40.X + f40.Width * 0.5f, 4);
+        Assert.Equal(30f, f40.Y + f40.Height * 0.5f, 4);
+        Assert.NotEqual(centre28, new ActorPoint(f40.X + f40.Width * 0.5f, f40.Y + f40.Height * 0.5f));
+    }
+
+    [Fact]
+    public void Threepeater_CompensatedOrigin_SubtractsTheHostProvidedProjectileDrawCenterOffset()
+    {
+        // Arbitrary host offset: the origin must equal mouth - this offset (not a hardcoded 14).
+        var host = new R135Host(0x1361u) { ProjectileCenterOffset = new ActorPoint(7.25f, 9.5f) };
+        AddStaticZombie(host, 600f, 1, 18);
+        var (plant, _) = FireFirstVolley(host, 4, 0);
+        Assert.Equal(3, host.Shots.Count);
+        Assert.Equal(plant.X + Mouths[2].X - 7.25f, host.Shots[2].X, 3);
+        Assert.Equal(plant.Y + Mouths[2].Y - 9.5f, host.Shots[2].Y, 3);
+        Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
+        AssertOriginalOrigin(host.Shots[0], plant);
+        AssertOriginalOrigin(host.Shots[1], plant);
+
+        // bottom row: same rule with the head1 mouth layer (index 0).
+        var hostB = new R135Host(0x1362u) { ProjectileCenterOffset = new ActorPoint(7.25f, 9.5f) };
+        AddStaticZombie(hostB, 600f, 4, 19);
+        var (plantB, _) = FireFirstVolley(hostB, 4, 5);
+        Assert.Equal(3, hostB.Shots.Count);
+        Assert.Equal(plantB.X + Mouths[0].X - 7.25f, hostB.Shots[0].X, 3);
+        Assert.Equal(plantB.Y + Mouths[0].Y - 9.5f, hostB.Shots[0].Y, 3);
+        Assert.Equal(new[] { "PEA" }, hostB.CenterQueries.ToArray());
+        AssertOriginalOrigin(hostB.Shots[1], plantB);
+        AssertOriginalOrigin(hostB.Shots[2], plantB);
+    }
+
+    [Fact]
+    public void Threepeater_MouthOrigin_FallsBackToOriginalOrigin_WhenHostCannotProvideDrawCenterOffset()
+    {
+        var host = new R135Host(0x1363u) { AutoCenterOffset = false };
+        AddStaticZombie(host, 600f, 1, 20);
+        var (plant, _) = FireFirstVolley(host, 4, 0);
+        Assert.Equal(3, host.Shots.Count);
+        // Both host queries are required: mouth = head3 layer 2 was read, draw-centre query
+        // returned false -> origin is NOT left at the raw mouth top-left (r135 bug); old origin kept.
+        Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
+        Assert.Equal(new[] { "PEA" }, host.CenterQueries.ToArray());
+        Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
+        Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
+        Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
+        Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
     }
 }
