@@ -123,6 +123,20 @@ public static class ReanimDefinitionLoader
                     continue;
                 var start = Math.Clamp(span.Start, 0, timelineFrames - 1);
                 var end = Math.Clamp(span.End, 0, timelineFrames - 1);
+                // r133: the asset-pipeline animations map was folded with last-wins dictionary
+                // semantics, but original Reanimation::SetFramesForLayer("anim_sleep") calls
+                // FindTrackIndex/GetFramesForLayer, which use the FIRST same-named track. Only
+                // anim_sleep is resolved that way by Plant::SetSleeping. SunShroom has two
+                // anim_sleep tracks: #3 (small sleep 17..26) and #6 (sleep/grow/bigidle/bigsleep
+                // 17..62). Reading the map span made a sleeping small Sun-shroom grow instead of
+                // taking its tiny nap. Other duplicate names (Magnetshroom anim_eyes2, Tanglekelp
+                // anim_blink) are not sleep layers and keep their existing spans.
+                if (string.Equals(animName, "anim_sleep", StringComparison.OrdinalIgnoreCase) &&
+                    TryGetFirstTrackVisibleSpan(tracks, animName, timelineFrames, out var firstStart, out var firstEnd))
+                {
+                    start = firstStart;
+                    end = firstEnd;
+                }
                 if (end < start)
                 {
                     GD.PushWarning($"reanim '{name}': animation '{animName}' has invalid span {span.Start}..{span.End}");
@@ -172,6 +186,31 @@ public static class ReanimDefinitionLoader
         }
 
         return new ReanimDefinition(name, sourcePath, fps, timelineFrames, tracks, animations, images);
+    }
+
+    /// <summary>r133: original Reanimation::GetFramesForLayer on the FIRST matching track.
+    /// Source span from its first non-blank frame through its last non-blank frame; an entirely
+    /// blank first track yields the source's default one-frame window (0,1) and is ignored here.
+    /// </summary>
+    private static bool TryGetFirstTrackVisibleSpan(
+        IReadOnlyList<ReanimTrack> tracks, string name, int timelineFrames, out int start, out int end)
+    {
+        start = -1;
+        end = -1;
+        foreach (var track in tracks)
+        {
+            if (!string.Equals(track.Name, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var limit = Math.Min(track.Frames.Length, timelineFrames);
+            for (var i = 0; i < limit; i++)
+                if (track.Frames[i].F >= 0f) { start = i; break; }
+            if (start < 0)
+                return false;
+            for (var j = start; j < limit; j++)
+                if (track.Frames[j].F >= 0f) end = j;
+            return true;
+        }
+        return false;
     }
 
     private sealed class ReanimJsonDoc

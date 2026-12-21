@@ -96,9 +96,12 @@ public sealed class ReanimDefinition
         Animations = animations;
         ImageFiles = imageFiles;
 
+        // r133: original Reanimation::FindTrackIndex returns the FIRST same-named track
+        // (case-insensitive). Several shipped reanims contain duplicate track names; keeping
+        // the last one silently changed PlayLayer / attachment / lookup semantics.
         _trackByName = new Dictionary<string, ReanimTrack>(StringComparer.OrdinalIgnoreCase);
         foreach (var track in tracks)
-            _trackByName[track.Name] = track;
+            _trackByName.TryAdd(track.Name, track);
 
         _animationByName = new Dictionary<string, ReanimAnimation>(StringComparer.OrdinalIgnoreCase);
         foreach (var animation in animations)
