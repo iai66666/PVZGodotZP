@@ -52,22 +52,6 @@ public sealed class ShooterComponent : IActorComponent
     private readonly float _offRowShadowOffsetY;
     private readonly int[] _headRowOffsets;
     private bool _multiRowFired;
-    // r127b: only the port-only edge-lane compensation pea (the off-board head mapped onto the
-    // shooter's own row) is released a few 100 Hz ticks after the immediate volley. Data:
-    // shooter.edgeCompensationDelayTicks (P_19 = 6 ticks = 60 ms at the fixed 100 Hz step).
-    // 0/absent = the r127 same-tick behaviour. The delay is counted down in Tick() only, so
-    // pause / Engine.TimeScale / frame rate cannot change when the pea appears, and scheduling
-    // it never consumes RNG. The queue lives on this per-actor component instance (derived
-    // state rebuilt by the deterministic action replay; mid-level snapshots store seed+actions).
-    private readonly int _edgeCompensationDelayTicks;
-    private readonly List<PendingEdgeShot> _pendingEdgeShots = new();
-    private struct PendingEdgeShot
-    {
-        public int Row;
-        public float X;
-        public float Y;
-        public int TicksRemaining;
-    }
 
     public ShooterComponent(ComponentDefinition definition, ActorDefinition actor, ActorCatalog catalog)
     {
@@ -91,7 +75,6 @@ public sealed class ShooterComponent : IActorComponent
         _offRowVelocityY = definition.GetFloat("offRowVelocityY", 3.0f);
         _offRowVelocityDecay = definition.GetFloat("offRowVelocityDecay", 0.97f);
         _offRowShadowOffsetY = definition.GetFloat("offRowShadowOffsetY", 80.0f);
-        _edgeCompensationDelayTicks = Math.Max(0, definition.GetInt("edgeCompensationDelayTicks", 0));
         // The attached heads are the data source for which rows this shooter serves and in
         // which order Fire runs (head1 rowBelow -> head2 mRow -> head3 rowAbove).
         _headRowOffsets = _multiRow && actor.Reanim is { AttachmentLayers.Count: > 0 } visual
@@ -106,12 +89,6 @@ public sealed class ShooterComponent : IActorComponent
     public float AttackOffsetX => _attackOffsetX;
     public float AttackWidth => _attackWidth;
     public DamageRangeFlags RangeFlags => _rangeFlags;
-    /// <summary>r127b: delay (100 Hz ticks) applied only to the edge-lane compensation straight pea.</summary>
-    public int EdgeCompensationDelayTicks => _edgeCompensationDelayTicks;
-    /// <summary>r127b: delayed compensated peas waiting to be released by future Tick()s.</summary>
-    public int PendingEdgeShotCount => _pendingEdgeShots.Count;
-    /// <summary>r127b: remaining 100 Hz ticks of the first pending compensated pea (0 if none).</summary>
-    public int PendingEdgeShotTicksRemaining => _pendingEdgeShots.Count > 0 ? _pendingEdgeShots[0].TicksRemaining : 0;
 
     /// <summary>Original FindTargetZombie against GetPlantAttackRect [actor.X+offset, +width], range flags gate included.</summary>
     internal bool HasTargetInAttackRect(ActorInstance actor, ActorContext context) =>
@@ -136,7 +113,6 @@ public sealed class ShooterComponent : IActorComponent
         actor.PendingShotGeneration = 0;
         _releasedShotGeneration = 0;
         _multiRowFired = false;
-        _pendingEdgeShots.Clear();
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -160,10 +136,6 @@ public sealed class ShooterComponent : IActorComponent
             // the pending release is handled inline at FireTick for every served row.
             if (actor.ShotActive)
                 AdvanceShot(actor, context);
-            // r127b: pending compensated peas count down on the fixed 100 Hz simulation tick.
-            // AdvanceShot ran first, so at the release tick ShotTick/ShotFrame already equal the
-            // frame of the tick the delayed pea appears on (34+delay at the standard 20 fps clip).
-            AdvancePendingEdgeShots(actor, context);
             actor.AttackCooldown--;
             if (actor.AttackCooldown <= 0)
             {
@@ -366,10 +338,16 @@ public sealed class ShooterComponent : IActorComponent
     /// (own id, own hit) — never one pea with doubled damage. A flat mapping keeps the head fire
     /// order (head1, head2, head3) and the 3 Shot events / 3 cues. No RNG is consumed here.
     ///
-    /// r127b: the compensated same-row straight pea alone is scheduled into the per-actor
-    /// pending queue and released _edgeCompensationDelayTicks (data: 6) 100 Hz ticks later.
-    /// The off-row MOTION_THREEPEATER pea and the centre straight pea still leave on the
-    /// original release tick. A delay of 0 keeps the r127 same-tick path exactly.
+    /// r135: the r127b 6-tick delay is removed again: all three peas leave on the original
+    /// release tick. Only the COMPENSATED same-row straight pea changes its origin: it is
+    /// spawned from the centre of the corresponding attached head's mouth cel
+    /// (reanim.attachmentLayers[HeadIndex].mouthTrack; top row0 = head3 / ThreePeater_mouth3,
+    /// bottom row5 = head1 / ThreePeater_mouth1). The host reads that head's live shoot-pose
+    /// point (ReanimPlayer mouth track centre + body attach overlay, scaled to actor-local),
+    /// i.e. the pose the player is actually drawing. The centre straight pea and the off-row
+    /// MOTION_THREEPEATER pea keep the original mX+45,mY+10 origin. If no visual mouth point is
+    /// available (headless hosts, no mouthTrack, rowSpan fallback) the compensated pea keeps
+    /// the original origin, so bare simulation hosts still observe three in-bounds shots.
     /// </summary>
     private void FireMultiRow(ActorInstance actor, ActorContext context)
     {
@@ -377,23 +355,20 @@ public sealed class ShooterComponent : IActorComponent
         var y = _shoot is { OriginY: { } oy } ? actor.Y + oy : actor.Y + 10f;
         // r127: every attached head contributes one projectile; out-of-bounds lanes are
         // compensated on the shooter's own row (same row -> straight pea branch below).
-        // r127b: only the Compensated (mapped out-of-board head) shot takes the delayed path.
+        // r135: only the Compensated shot asks the host for its attached head's mouth origin.
         var plan = MultiRowFireRules.PlanVolley(actor.Row, _headRowOffsets, _rowSpan,
             context.Host.RowCount);
         foreach (var shot in plan)
         {
-            if (shot.Compensated && _edgeCompensationDelayTicks > 0)
+            var shotX = x;
+            var shotY = y;
+            if (shot.Compensated && shot.HeadIndex >= 0 &&
+                context.Host.TryGetHeadMouthPoint(actor, shot.HeadIndex, out var mouth))
             {
-                // +1 because AdvancePendingEdgeShots runs later in this same Tick: the volley
-                // tick consumes one and the pea appears exactly delay ticks after this tick.
-                _pendingEdgeShots.Add(new PendingEdgeShot
-                {
-                    Row = shot.Row, X = x, Y = y,
-                    TicksRemaining = _edgeCompensationDelayTicks + 1,
-                });
-                continue;
+                shotX = actor.X + mouth.X;
+                shotY = actor.Y + mouth.Y;
             }
-            FireMultiRowShot(actor, context, shot.Row, x, y);
+            FireMultiRowShot(actor, context, shot.Row, shotX, shotY);
         }
     }
 
@@ -416,41 +391,6 @@ public sealed class ShooterComponent : IActorComponent
         context.Report(ActorEventType.Shot, 0, actor.ShotTick, (int)(actor.ShotFrame * 100f), 0, x, y);
         foreach (var cue in CuesFor(_projectile))
             context.Cue(cue);
-    }
-
-    /// <summary>
-    /// r127b: release pending edge-compensation straight peas once their 100 Hz tick countdown
-    /// reaches zero. Called once per multi-row simulation Tick after AdvanceShot. The origin
-    /// (mX+45,mY+10) is the one captured at the volley, so the delayed pea has exactly the same
-    /// projectile definition, speed, damage, hit rect and Torchwood eligibility as the centre
-    /// straight pea; it reports its own Shot event at the current ShotTick/ShotFrame and its own
-    /// cue. If the owner is no longer alive / already requested removal the queue is dropped
-    /// (plant removed before the delay = no shot). No RNG is consumed.
-    /// </summary>
-    private void AdvancePendingEdgeShots(ActorInstance actor, ActorContext context)
-    {
-        if (_pendingEdgeShots.Count == 0)
-            return;
-        if (!actor.IsAlive || actor.RemoveRequested)
-        {
-            _pendingEdgeShots.Clear();
-            return;
-        }
-        for (var i = 0; i < _pendingEdgeShots.Count; )
-        {
-            var pending = _pendingEdgeShots[i];
-            pending.TicksRemaining--;
-            if (pending.TicksRemaining <= 0)
-            {
-                _pendingEdgeShots.RemoveAt(i);
-                FireMultiRowShot(actor, context, pending.Row, pending.X, pending.Y);
-            }
-            else
-            {
-                _pendingEdgeShots[i] = pending;
-                i++;
-            }
-        }
     }
 
     private void FireImmediate(ActorInstance actor, ActorContext context)

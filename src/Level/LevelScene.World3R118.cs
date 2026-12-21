@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using PVZGodotZP.Actors;
+using PVZGodotZP.Core;
 using PVZGodotZP.Presentation.Reanim;
 
 namespace PVZGodotZP.Level;
@@ -51,7 +52,13 @@ public sealed partial class LevelScene
                 {
                     Name = $"FirePeaProjectile_{projectile.Id}",
                     AutoAdvance = false,
-                    ZIndex = 44,
+                    // r134: REANIM_FIRE_PEA is the whole FIRE_PEA projectile body. It is a direct
+                    // child of EntityRoot, so ZIndex is the EntityRoot-relative row band value
+                    // row*10+2 (eff 7..57): above that row's plant/zombie/hit particles, below
+                    // the next row's first slot and below the mower/splash by same-z tree order.
+                    // It shares the row cel layer's effective z and, appended later to EntityRoot,
+                    // paints just above that layer. Row is fixed for the projectile's lifetime.
+                    ZIndex = ProjectileRowLayerRules.FireReanimZ(fire.Row),
                 };
                 try { player.Configure(definition, definition.FirstAnimation?.Name ?? "anim_all", loop: true, speed: 1f); }
                 catch (Exception) { player.QueueFree(); continue; }

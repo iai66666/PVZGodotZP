@@ -274,12 +274,31 @@ public partial class R131HitFxLayerProbe : Node2D
         await Frames(3);
         var rt = Runtime(scene);
         var guard = 0;
-        while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
+        // r134 test-harness compatibility: r132 added the original Dave intro/dialogue/upsell flow to
+        // 3-1..3-5, which freezes the timeline in Intro waiting for input (this probe never advanced it
+        // and got stuck at tick 100000). Probe-only skip: when a Step made no progress in the same
+        // phase, consume the pending Dave dialogue/upsell locally (declines without persisting) and
+        // keep pumping - same pattern as R122ApproxFollowupProbe. No r131 product assertion changes.
+        while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000)
+        {
+            var beforeTick = rt.TimelineTick;
+            var beforePhase = rt.Phase;
+            rt.Step();
+            if (rt.TimelineTick == beforeTick && rt.Phase == beforePhase && rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle)
+                rt.DevSkipDaveToIdle();
+        }
         if (rt.Phase == LevelPhase.Chooser)
         {
             ConfirmThroughScene(scene, Picks);
             guard = 0;
-            while (rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
+            while (rt.Phase != LevelPhase.Battle && guard++ < 100000)
+            {
+                var beforeTick = rt.TimelineTick;
+                var beforePhase = rt.Phase;
+                rt.Step();
+                if (rt.TimelineTick == beforeTick && rt.Phase == beforePhase && rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle)
+                    rt.DevSkipDaveToIdle();
+            }
         }
         FreezeWaves(rt);
         SetFld(rt, "_battleSun", 999999);
@@ -408,7 +427,7 @@ public partial class R131HitFxLayerProbe : Node2D
             var projLayer = Fld<CanvasItem>(scene, "_projectileLayer");
             var hud = Fld<CanvasItem>(scene, "_hudLayer");
             var preview = Fld<CanvasItem>(scene, "_plantPreviewLayer");
-            Check("T: foreign layers untouched: PARTICLE_PLANTING PlantingParticles z=45 RowFilter=null under EntityRoot, ProjectileTrail z=45, ProjectileLayer z=44/eff49, HUD z65, preview z64",
+            Check("T: foreign layers untouched: PARTICLE_PLANTING PlantingParticles z=45 RowFilter=null under EntityRoot, ProjectileTrail z=45, ProjectileLayer controller z=44/eff49 (r134: non-drawing controller, row children draw), HUD z65, preview z64",
                 planting.ZIndex == 45 && planting.GetParent() == entityRoot && FilterOf(planting) == null && planting.Source != null &&
                 trail.ZIndex == 45 && projLayer.ZIndex == 44 && EffectiveZ(projLayer) == 49 && hud.ZIndex == 65 && preview.ZIndex == 64,
                 "planting=z" + planting.ZIndex + "/filter=" + (FilterOf(planting)?.ToString() ?? "null") + " trail=" + trail.ZIndex + " proj=" + projLayer.ZIndex +

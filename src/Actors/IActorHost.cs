@@ -314,6 +314,21 @@ public interface IActorHost
     /// and the MenuSettings.ExplosionFlashEnabled accessibility gate. Purely presentational.</summary>
     void ScreenFlashRequest(ExplosionFlashKind kind) { }
 
+    /// <summary>
+    /// r135: actor-root-local mouth centre of one attached head layer (index into
+    /// Reanim.AttachmentLayers / ActorSprite.ExtraHeads data order) in the head's CURRENT
+    /// visual shoot pose: the layer's mouthTrack cel centre transformed by that head player's
+    /// reanim track matrix + the body attach overlay, scaled by the actor sprite and offset by
+    /// its draw position (same basis as the Peashooter muzzle). Presentation hosts implement
+    /// this from the live ActorSprite; bare/headless hosts inherit false, in which case the
+    /// port-only edge-lane compensation pea keeps the original mX+45,mY+10 origin.
+    /// </summary>
+    bool TryGetHeadMouthPoint(ActorInstance actor, int headLayerIndex, out ActorPoint point)
+    {
+        point = default;
+        return false;
+    }
+
     /// <summary>r118 residual-b B-01: original AddReanimation(x, y, renderOrder, REANIM_SPLASH)
     /// with optional OverrideScale. Presentation-only: consumes no board RNG and changes no
     /// logical position/hit box.</summary>

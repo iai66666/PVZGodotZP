@@ -193,20 +193,17 @@ public class World3SnorkelR116Tests
         // r127 port-only edge-lane compensation: the original dropped an out-of-bounds head's
         // pea (row0: rows 1,0; row5: rows 5,4). Now that head's pea is mapped onto the
         // shooter's own row as a second independent straight pea, so every volley is 3 peas.
-        // r127b: that compensated straight pea is delayed 6 ticks (P19 data
-        // shooter.edgeCompensationDelayTicks=6). The release tick still has only the two
-        // immediate peas; the third one appears 6 ticks later with its own Shot event/cue.
-        // Rows remain in-bounds: row0 release [1,0] -> delayed [0] => [1,0,0];
-        // row5 release [5,4] -> delayed [5] => [5,4,5]. The neighbour pea is still the only
-        // launch trigger here; types/RNG/detailed timing are covered by ThreepeaterEdgeR127Tests.
+        // r135: r127b's 6-tick delay is removed again -> all three fire on the release tick:
+        // row0 [1,0,0] (head1 TP, head2 straight, compensated head3 straight) and
+        // row5 [5,5,4] (head1 compensated straight, head2 straight, head3 TP). The neighbour
+        // pea is still the only launch trigger here. This bare SimHost has no presentation
+        // mouth, so all origins keep the simulation fallback mX+45,mY+10; types/RNG/mouth
+        // origins and detailed timing are covered by ThreepeaterEdgeR127Tests.
         var host = new SimHost(0x34u);
         var top = SpawnPlant(host, "P_19", 4, 0, 101);
         AddStaticZombie(host, "Z_01", 600f, 1, 12);
         top.AttackCooldown = 1;
         AdvanceUntil(host, top, () => host.Projectiles.Count > 0, 260);
-        Assert.Equal(new[] { 1, 0 }, host.Projectiles.Select(p => p.Row).ToArray());
-        Assert.Equal(2, host.Events.Count(e => e.Type == ActorEventType.Shot));
-        AdvanceUntil(host, top, () => host.Projectiles.Count >= 3, 30);
         Assert.Equal(new[] { 1, 0, 0 }, host.Projectiles.Select(p => p.Row).ToArray());
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         Assert.All(host.Projectiles, p => Assert.Equal(3.33f, p.VelocityX, 2));
@@ -218,9 +215,7 @@ public class World3SnorkelR116Tests
         AddStaticZombie(host, "Z_01", 600f, 4, 13);
         bottom.AttackCooldown = 1;
         AdvanceUntil(host, bottom, () => host.Projectiles.Count > 0, 260);
-        Assert.Equal(new[] { 5, 4 }, host.Projectiles.Select(p => p.Row).ToArray());
-        AdvanceUntil(host, bottom, () => host.Projectiles.Count >= 3, 30);
-        Assert.Equal(new[] { 5, 4, 5 }, host.Projectiles.Select(p => p.Row).ToArray());
+        Assert.Equal(new[] { 5, 5, 4 }, host.Projectiles.Select(p => p.Row).ToArray());
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         host.Projectiles.Clear();
         // A target two rows away is not served by any head: nothing launches (LaunchThreepeater gate).

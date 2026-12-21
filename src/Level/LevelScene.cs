@@ -653,11 +653,17 @@ public partial class LevelScene : Control
         _mowerLayer = new Node2D { Name = "MowerLayer", ZIndex = 5 };
         _mowerLayer.ProcessMode = ProcessModeEnum.Pausable;
         AddChild(_mowerLayer);
-        // Original render order: projectile 305000 > zombie 303000 > plant 302000.
-        // EntityRoot Z=5, actor battle Z=row*10+kind, so 44 keeps projectiles above
-        // actors and below HUD (LevelLayerZ.Hud = 65).
+        // Original render order: projectile 305000 > zombie 303000 > plant 302000, below the
+        // row's mower 306000 / particles 307000. r134: the legacy single layer at Z=44 (eff49)
+        // was BELOW row5 plant 50/eff55 and zombie 51/eff56. It is now a non-drawing controller
+        // (name/Z44/Source/Visible kept for old probes) whose children ProjectileLayerRow_0..5
+        // each draw one projectile.Row at effective row*10+2 = 7,17,27,37,47,57: above that
+        // row's plant/zombie and r131 hit particles, below next-row first slot (row+1)*10-3,
+        // below +3/+4/+8 row effects, below mower/splash by same-z tree order, and below
+        // CursorPreview 64 / HUD 65 even on row5 (57 < 63 HighestBoardZ). See ProjectileRowLayerRules.
         _projectileLayer = new LevelProjectileLayer { Name = "ProjectileLayer", ZIndex = 44 };
         _entityRoot.AddChild(_projectileLayer);
+        _projectileLayer.EnableRowLayers(BoardGeometry.MaxRows);
         // Mode-owned rolling nuts draw above zombies/plants like projectiles (same layer order).
         _bowlingNutLayer = new Node2D { Name = "BowlingNutLayer", ZIndex = 44 };
         _entityRoot.AddChild(_bowlingNutLayer);

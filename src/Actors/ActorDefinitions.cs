@@ -876,6 +876,11 @@ public sealed class ReanimHeadLayerDefinition
     public string ShootAnimation { get; set; } = string.Empty;
     public string BlinkAnimation { get; set; } = string.Empty;
     public string FaceTrack { get; set; } = string.Empty;
+    /// <summary>r135: reanim track whose cel centre is this attached head's mouth (ThreePeater_mouth1/2/3).
+    /// The port-only edge-lane compensation pea spawns from the corresponding head's live mouth point
+    /// (track centre in the head player's current shoot pose + body attach overlay). Optional: empty
+    /// keeps the generic rowSpan fallback / non-presentation hosts on the original mX+45,mY+10 origin.</summary>
+    public string MouthTrack { get; set; } = string.Empty;
     /// <summary>Row this head fires at relative to the plant row: +1 below, 0 same, -1 above.</summary>
     public int RowOffset { get; set; }
 }

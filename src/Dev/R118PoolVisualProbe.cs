@@ -123,10 +123,29 @@ public partial class R118PoolVisualProbe : Node2D
         await Frames(3);
         var rt = Runtime(scene);
         var guard = 0;
-        while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
+        // r134 test-harness compatibility: r132 added the Dave intro/dialogue/upsell flow to 3-1..3-5.
+        // It freezes the timeline in Intro waiting for input, so this probe got stuck at phase=Intro.
+        // Probe-only skip (same pattern as R122ApproxFollowupProbe): when a Step made no progress in
+        // the same phase, consume the pending Dave dialogue/upsell locally and keep pumping. No
+        // assertion about the pool visuals was changed.
+        while (rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle && guard++ < 100000)
+        {
+            var beforeTick = rt.TimelineTick;
+            var beforePhase = rt.Phase;
+            rt.Step();
+            if (rt.TimelineTick == beforeTick && rt.Phase == beforePhase && rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle)
+                rt.DevSkipDaveToIdle();
+        }
         if (rt.Phase == LevelPhase.Chooser) ConfirmThroughScene(scene, picks);
         guard = 0;
-        while (rt.Phase != LevelPhase.Battle && guard++ < 100000) rt.Step();
+        while (rt.Phase != LevelPhase.Battle && guard++ < 100000)
+        {
+            var beforeTick = rt.TimelineTick;
+            var beforePhase = rt.Phase;
+            rt.Step();
+            if (rt.TimelineTick == beforeTick && rt.Phase == beforePhase && rt.Phase != LevelPhase.Chooser && rt.Phase != LevelPhase.Battle)
+                rt.DevSkipDaveToIdle();
+        }
         return (scene, rt);
     }
 

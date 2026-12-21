@@ -9,29 +9,34 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r127/r127b port-only edge-lane compensation for multi-row shooters (P_19 THREEPEATER): on
-/// the top/bottom board row the outward head's out-of-bounds lane is mapped onto the shooter's
-/// own row as a second independent straight pea instead of being dropped. r127b delays ONLY
-/// that compensated straight pea by the data parameter shooter.edgeCompensationDelayTicks
-/// (P_19 = 6 ticks = 60 ms at 100 Hz): the centre straight pea and the off-row
-/// MOTION_THREEPEATER pea still leave on the original release tick; the delayed pea has its
-/// own Shot event / cue / projectile and keeps the same origin, speed, damage and hit rect.
-/// Targeting, cadence and RNG stay exactly the r116 rules; interior rows are unchanged.
+/// r127/r135 port-only edge-lane compensation for multi-row shooters (P_19 THREEPEATER).
+/// On the top/bottom board row the outward head's out-of-bounds lane is mapped onto the
+/// shooter's own row as a second independent straight pea. r127b's 6-tick delay was removed
+/// in r135: all three peas are released on the same original release tick (34). Only the
+/// COMPENSATED same-row straight pea changes its origin: it is spawned from the corresponding
+/// attached head's live mouth point supplied by the host (row0 -> head3, row5 -> head1). The
+/// centre straight pea and the off-row MOTION_THREEPEATER pea keep mX+45,mY+10. Targeting,
+/// cadence, RNG and interior rows stay exactly the r116 rules.
 /// </summary>
 public class ThreepeaterEdgeR127Tests
 {
-    private const int Delay = 6;
     private static GameData Data => GameDataLoader.LoadEmbedded();
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
     private static readonly DamageRangeFlags Ground = DamageRangeFlags.Ground;
+    private static readonly ActorPoint[] Mouths =
+    {
+        new ActorPoint(111.5f, 222.5f), // head1 (rowOffset +1) -> ThreePeater_mouth1
+        new ActorPoint(333.25f, 444.5f), // head2 (rowOffset 0)  -> ThreePeater_mouth2
+        new ActorPoint(555.75f, 666.25f), // head3 (rowOffset -1) -> ThreePeater_mouth3
+    };
 
     private sealed record Shot(int Id, string ProjectileId, float X, float Y, int Row, float VelocityX,
         float VelocityY, float ShadowOffsetY, float VelocityDecay, bool ThreepeaterMotion, int Damage,
         ProjectileDefinition Definition, long OwnerHandle);
 
-    private sealed class R127Host : IActorHost
+    private sealed class R135Host : IActorHost
     {
-        public R127Host(uint seed, int rowCount = 6, TerrainKind terrain = TerrainKind.Day)
+        public R135Host(uint seed, int rowCount = 6, TerrainKind terrain = TerrainKind.Day)
         {
             Rng = new Mt19937(seed);
             RowCount = rowCount;
@@ -43,6 +48,7 @@ public class ThreepeaterEdgeR127Tests
         public TerrainKind Terrain { get; }
         public int Tick { get; private set; }
         public bool IsNight => false;
+        public int RowCountForMouth => RowCount;
         public bool IsWaterRow(int row) => BoardGeometry.IsWaterRow(Terrain, row);
         public float GetRowY(int row) => BoardGeometry.GridToPixelY(0, row, Terrain) - 40f;
         public int GetGridPixelX(int column) => BoardGeometry.GridToPixelX(column);
@@ -56,9 +62,19 @@ public class ThreepeaterEdgeR127Tests
         public List<ActorEvent> Events { get; } = new();
         public List<string> Cues { get; } = new();
         public List<int> CueTicks { get; } = new();
+        /// <summary>r135: actor-local mouth centre per Reanim.AttachmentLayers index. Empty = host has no visual.</summary>
+        public Dictionary<int, ActorPoint> MouthPoints { get; } = new();
+        public bool AutoMouths { get; set; } = true;
+        public List<int> MouthQueries { get; } = new();
         public void Advance() => Tick++;
         public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
         public bool TryGetPlantTarget(ActorInstance actor, out ActorTarget target) { target = default; return false; }
+
+        public bool TryGetHeadMouthPoint(ActorInstance actor, int headLayerIndex, out ActorPoint point)
+        {
+            MouthQueries.Add(headLayerIndex);
+            return MouthPoints.TryGetValue(headLayerIndex, out point);
+        }
 
         public void SpawnProjectileRequest(ActorInstance owner, ProjectileDefinition projectile, float x, float y,
             int row, int direction)
@@ -84,7 +100,7 @@ public class ThreepeaterEdgeR127Tests
         public void PlayCue(string cue) { Cues.Add(cue); CueTicks.Add(Tick); }
     }
 
-    private static ActorInstance SpawnPlant(R127Host host, int column, int row, long handle = 100)
+    private static ActorInstance SpawnPlant(R135Host host, int column, int row, long handle = 100)
     {
         var p = ActorSimulation.Spawn(Catalog, Catalog.Get("P_19"), handle, host.GetGridPixelX(column),
             host.GetGridPixelY(column, row), row, column, true, host);
@@ -92,29 +108,31 @@ public class ThreepeaterEdgeR127Tests
         return p;
     }
 
-    private static void AddStaticZombie(R127Host host, float x, int row, long handle)
+    private static void AddStaticZombie(R135Host host, float x, int row, long handle)
     {
         var z = ActorSimulation.Spawn(Catalog, Catalog.Get("Z_01"), handle, x, host.GetRowY(row), row, 0, false, host);
         z.Phase = ActorPhase.Walking;
         host.Zombies.Add(z);
     }
 
-    private static void Step(R127Host host, ActorInstance actor)
+    private static void Step(R135Host host, ActorInstance actor)
     {
         host.Advance();
         ActorSimulation.Step(actor, host);
     }
 
-    private static void Advance(R127Host host, ActorInstance actor, int ticks)
+    private static void Advance(R135Host host, ActorInstance actor, int ticks)
     {
         for (var i = 0; i < ticks; i++) Step(host, actor);
     }
 
-    /// <summary>Run a fresh shooter until its first volley. With the data delay an edge-row
-    /// volley shows only the two immediate peas here; the compensated straight pea is pending.</summary>
-    private static (ActorInstance Plant, int Steps) FireFirstVolley(R127Host host, int column, int row, long handle = 100)
+    /// <summary>Run a fresh shooter until its first volley. r135: all three peas (when in a
+    /// multi-head row) appear on that single tick.</summary>
+    private static (ActorInstance Plant, int Steps) FireFirstVolley(R135Host host, int column, int row, long handle = 100)
     {
         var plant = SpawnPlant(host, column, row, handle);
+        if (host.AutoMouths && host.MouthPoints.Count == 0)
+            for (var i = 0; i < Mouths.Length; i++) host.MouthPoints[i] = Mouths[i];
         plant.AttackCooldown = 1;
         var steps = 0;
         while (host.Shots.Count == 0 && steps < 200)
@@ -127,6 +145,20 @@ public class ThreepeaterEdgeR127Tests
 
     private static ShooterComponent Shooter(ActorInstance plant) => plant.GetComponent<ShooterComponent>()!;
 
+    private static void AssertOriginalOrigin(Shot shot, ActorInstance plant)
+    {
+        Assert.Equal(plant.X + 45f, shot.X, 3);
+        Assert.Equal(plant.Y + 10f, shot.Y, 3);
+    }
+
+    private static void AssertMouthOrigin(Shot shot, ActorInstance plant, int layer)
+    {
+        Assert.Equal(plant.X + Mouths[layer].X, shot.X, 3);
+        Assert.Equal(plant.Y + Mouths[layer].Y, shot.Y, 3);
+        Assert.NotEqual(plant.X + 45f, shot.X, 3);
+        Assert.NotEqual(plant.Y + 10f, shot.Y, 3);
+    }
+
     // ------------------------------------------------------------------ pure rules
 
     [Theory]
@@ -135,14 +167,10 @@ public class ThreepeaterEdgeR127Tests
     public void ProjectileRow_MapsOutOfBoundsLaneToShooterRow_AllRowsAndBothRowCounts(int rowCount)
     {
         var last = rowCount - 1;
-        // Top row: the above head (-1) is compensated on the shooter row; below/centre stay.
         Assert.Equal(new[] { 0, 0, 1 }, new[] { -1, 0, 1 }.Select(o => MultiRowFireRules.ProjectileRow(0, o, rowCount)));
-        // Bottom row: the below head (+1) is compensated on the shooter row; centre/above stay.
         Assert.Equal(new[] { last, last, last - 1 }, new[] { 1, 0, -1 }.Select(o => MultiRowFireRules.ProjectileRow(last, o, rowCount)));
-        // Every interior row follows the original three-lane rule unchanged.
         for (var row = 1; row < last; row++)
             Assert.Equal(new[] { row + 1, row, row - 1 }, new[] { 1, 0, -1 }.Select(o => MultiRowFireRules.ProjectileRow(row, o, rowCount)));
-        // Every row available on the board produces three in-bounds rows (no out-of-range row ever).
         for (var row = 0; row < rowCount; row++)
         {
             var rows = MultiRowFireRules.ProjectileRows(row, new[] { 1, 0, -1 }, 1, rowCount);
@@ -160,33 +188,40 @@ public class ThreepeaterEdgeR127Tests
     [Theory]
     [InlineData(5)]
     [InlineData(6)]
-    public void PlanVolley_FlagsOnlyCompensatedOutOfBoardHeads(int rowCount)
+    public void PlanVolley_FlagsOnlyCompensatedOutOfBoardHeads_AndKeepsHeadIndex(int rowCount)
     {
         var last = rowCount - 1;
-        // Data head order is +1, 0, -1 (rowBelow, centre, rowAbove).
+        // Data head order is +1, 0, -1 (head1 rowBelow, head2 centre, head3 rowAbove).
         var top = MultiRowFireRules.PlanVolley(0, new[] { 1, 0, -1 }, 1, rowCount);
         Assert.Equal(new[] { 1, 0, 0 }, top.Select(s => s.Row).ToArray());
         Assert.Equal(new[] { false, false, true }, top.Select(s => s.Compensated).ToArray());
+        Assert.Equal(new[] { 0, 1, 2 }, top.Select(s => s.HeadIndex).ToArray());
+        // Top row's compensated shot belongs to head3 (index 2, rowOffset -1).
+        Assert.Equal(2, top.Single(s => s.Compensated).HeadIndex);
         var bottom = MultiRowFireRules.PlanVolley(last, new[] { 1, 0, -1 }, 1, rowCount);
         Assert.Equal(new[] { last, last, last - 1 }, bottom.Select(s => s.Row).ToArray());
         Assert.Equal(new[] { true, false, false }, bottom.Select(s => s.Compensated).ToArray());
+        Assert.Equal(new[] { 0, 1, 2 }, bottom.Select(s => s.HeadIndex).ToArray());
+        // Bottom row's compensated shot belongs to head1 (index 0, rowOffset +1).
+        Assert.Equal(0, bottom.Single(s => s.Compensated).HeadIndex);
         for (var row = 1; row < last; row++)
         {
             var interior = MultiRowFireRules.PlanVolley(row, new[] { 1, 0, -1 }, 1, rowCount);
             Assert.Equal(new[] { row + 1, row, row - 1 }, interior.Select(s => s.Row).ToArray());
             Assert.All(interior, s => Assert.False(s.Compensated));
+            Assert.Equal(new[] { 0, 1, 2 }, interior.Select(s => s.HeadIndex).ToArray());
         }
         Assert.True(MultiRowFireRules.IsCompensatedLane(0, -1, rowCount));
         Assert.False(MultiRowFireRules.IsCompensatedLane(0, 0, rowCount));
         Assert.False(MultiRowFireRules.IsCompensatedLane(0, 1, rowCount));
-        Assert.True(MultiRowFireRules.IsCompensatedLane(0, -1, 1)); // single-row board: the only other lane is off-board -> compensated
+        Assert.True(MultiRowFireRules.IsCompensatedLane(0, -1, 1));
         Assert.Empty(MultiRowFireRules.PlanVolley(-1, new[] { 1, 0, -1 }, 1, rowCount));
     }
 
     [Fact]
     public void ProjectileRows_FallbackWithoutAttachedHeads_UsesSameCompensation_AndInvalidActorRowFiresNothing()
     {
-        // The fallback has no head order: symmetric -span..+span ascending offsets.
+        // The fallback has no head order: symmetric -span..+span ascending offsets, no head layer (HeadIndex -1).
         Assert.Equal(new[] { 0, 0, 1 }, MultiRowFireRules.ProjectileRows(0, null, 1, 6));
         Assert.Equal(new[] { 4, 5, 5 }, MultiRowFireRules.ProjectileRows(5, null, 1, 6));
         Assert.Equal(new[] { 3, 4, 4 }, MultiRowFireRules.ProjectileRows(4, null, 1, 5));
@@ -199,198 +234,184 @@ public class ThreepeaterEdgeR127Tests
         var plan = MultiRowFireRules.PlanVolley(0, null, 1, 6);
         Assert.Equal(new[] { 0, 0, 1 }, plan.Select(s => s.Row).ToArray());
         Assert.Equal(new[] { true, false, false }, plan.Select(s => s.Compensated).ToArray());
+        Assert.All(plan, s => Assert.Equal(-1, s.HeadIndex)); // no attached head -> no mouth layer
     }
 
-    // ------------------------------------------------------------------ P19 data / delay parameter
+    // ------------------------------------------------------------------ P19 data: delay gone, mouth tracks data-driven
 
     [Fact]
-    public void P19_ShooterData_DeclaresEdgeCompensationDelaySixTicks()
+    public void P19_ShooterData_HasNoDelayParameter_AndAttachmentLayersDeclareMouthTracks()
     {
-        var shooter = Catalog.Get("P_19").Components.Single(c => c.Type == "shooter");
-        Assert.Equal(Delay, shooter.GetInt("edgeCompensationDelayTicks", -1));
-        var host = new R127Host(0x1270u);
-        var plant = SpawnPlant(host, 4, 0);
-        Assert.Equal(Delay, Shooter(plant).EdgeCompensationDelayTicks);
-        // The generic default stays 0 for a component definition that omits the parameter.
-        var generic = new ComponentDefinition { Type = "shooter" };
-        var component = new ShooterComponent(generic, Catalog.Get("P_01"), Catalog);
-        Assert.Equal(0, component.EdgeCompensationDelayTicks);
-        // The whitelist accepts the new key (otherwise ActorCatalog.LoadEmbedded above would fail).
-        Assert.True(ComponentParameterRules.TryGetSpec("shooter", "edgeCompensationDelayTicks", out var spec));
-        Assert.Equal(ComponentParameterKind.Int, spec.Kind);
+        var p19 = Catalog.Get("P_19");
+        var shooter = p19.Components.Single(c => c.Type == "shooter");
+        // r127b's data parameter and whitelist entry are completely removed.
+        Assert.False(shooter.TryGet("edgeCompensationDelayTicks", out _));
+        Assert.False(ComponentParameterRules.TryGetSpec("shooter", "edgeCompensationDelayTicks", out _));
+        Assert.Null(typeof(ShooterComponent).GetProperty("EdgeCompensationDelayTicks"));
+        Assert.Null(typeof(ShooterComponent).GetProperty("PendingEdgeShotCount"));
+        Assert.Null(typeof(ShooterComponent).GetProperty("PendingEdgeShotTicksRemaining"));
+        // r135 data: each attached head names its mouth track; the three rows use three mouths.
+        var layers = p19.Reanim!.AttachmentLayers;
+        Assert.Equal(3, layers.Count);
+        Assert.Equal(new[] { "ThreePeater_mouth1", "ThreePeater_mouth2", "ThreePeater_mouth3" }, layers.Select(l => l.MouthTrack).ToArray());
+        Assert.Equal(new[] { 1, 0, -1 }, layers.Select(l => l.RowOffset).ToArray());
+        // The original centre/off-row origin stays the data shoot origin; only the compensated shot uses a mouth.
+        Assert.Equal(45f, p19.Shoot!.OriginX);
+        Assert.Equal(10f, p19.Shoot!.OriginY);
     }
 
-    // ------------------------------------------------------------------ top row: immediate 2, delayed compensated at +6
+    // ------------------------------------------------------------------ top row: head3 (index 2) mouth
 
     [Fact]
-    public void Threepeater_TopRow_FirstVolleyIsTwoPeas_ThenDelayedCompensatedStraightPeaAtTickPlusSix()
+    public void Threepeater_TopRow_AllThreeFireOnReleaseTick_OnlyCompensatedUsesHead3Mouth()
     {
-        var host = new R127Host(0x1271u);
+        var host = new R135Host(0x1271u);
         AddStaticZombie(host, 600f, 1, 11); // only the in-bounds rowBelow neighbour triggers the launch
         var (plant, steps) = FireFirstVolley(host, 4, 0);
         Assert.True(steps <= 200, "the shot must start and release");
-        var shooter = Shooter(plant);
         var fireTick = host.Tick;
-        // --- original release tick: head1 (rowBelow TP) + head2 (centre straight) only.
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(new[] { 1, 0 }, host.Shots.Select(s => s.Row).ToArray());
-        Assert.Equal(new[] { true, false }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
-        Assert.Equal(1, shooter.PendingEdgeShotCount);
-        Assert.Equal(Delay, shooter.PendingEdgeShotTicksRemaining);
-        Assert.Equal(2, host.Events.Count(e => e.Type == ActorEventType.Shot));
-        Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
-        Assert.Equal(new[] { fireTick, fireTick }, host.CueTicks.ToArray());
-        Assert.Equal(34, plant.ShotTick);
-        // --- the delayed pea must NOT exist before delay elapsed: 5 ticks later still two shots.
-        Advance(host, plant, Delay - 1);
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(1, shooter.PendingEdgeShotCount);
-        Assert.Equal(1, shooter.PendingEdgeShotTicksRemaining);
-        Assert.Equal(34 + Delay - 1, plant.ShotTick);
-        // --- exactly +6 ticks after the release tick: the compensated straight pea appears.
-        Step(host, plant);
-        Assert.Equal(fireTick + Delay, host.Tick);
+        // r127b delay removed: three shots, three Shot events, three cues on the SAME release tick.
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
-        Assert.Equal(40, plant.ShotTick);
         Assert.Equal(new[] { 1, 0, 0 }, host.Shots.Select(s => s.Row).ToArray());
         Assert.Equal(new[] { true, false, false }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
-        var centre = host.Shots[1];
-        var delayed = host.Shots[2];
-        Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
-        // Same origin, speed, damage, definition as the centre straight pea, but its own projectile id.
-        Assert.Equal(plant.X + 45f, delayed.X, 3);
-        Assert.Equal(plant.Y + 10f, delayed.Y, 3);
-        Assert.Equal(3.33f, delayed.VelocityX, 3);
-        Assert.Equal(20, delayed.Damage);
-        Assert.Equal(0f, delayed.VelocityY, 5);
-        Assert.Equal(0f, delayed.ShadowOffsetY, 5);
-        Assert.Equal("PEA", delayed.ProjectileId);
-        Assert.Equal(centre with { Id = 0 }, delayed with { Id = 0 });
-        Assert.NotEqual(centre.Id, delayed.Id);
+        Assert.Equal(34, plant.ShotTick);
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
-        Assert.Equal(new[] { 34, 34, 40 }, host.Events.Where(e => e.Type == ActorEventType.Shot).Select(e => e.A).ToArray());
-        // The delayed pea has its own cue on its own tick; the two immediate cues stayed on the release tick.
+        Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
         Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
-        Assert.Equal(new[] { fireTick, fireTick, fireTick + Delay }, host.CueTicks.ToArray());
-        // The off-row TP pea carries the original motion parameters; all three request origins equal.
+        Assert.Equal(new[] { fireTick, fireTick, fireTick }, host.CueTicks.ToArray());
+        // head1's rowBelow TP pea and head2's centre straight pea keep the original mX+45,mY+10 origin.
+        AssertOriginalOrigin(host.Shots[0], plant);
+        AssertOriginalOrigin(host.Shots[1], plant);
         Assert.Equal(3.0f, host.Shots[0].VelocityY, 3);
         Assert.Equal(-80f, host.Shots[0].ShadowOffsetY, 3);
         Assert.Equal(0.97f, host.Shots[0].VelocityDecay, 5);
-        Assert.All(host.Shots, s => Assert.Equal(plant.X + 45f, s.X, 3));
-        Assert.All(host.Shots, s => Assert.Equal(plant.Y + 10f, s.Y, 3));
-        Assert.All(host.Shots, s => Assert.InRange(s.Row, 0, host.RowCount - 1));
-        // --- finish the 65-tick clip: no fourth pea, pending stays empty, idle returns.
-        while (plant.ShotActive && host.Tick < 500) Step(host, plant);
-        Assert.False(plant.ShotActive);
+        // ONLY the compensated straight pea uses the head3 mouth (data layer index 2) as its origin.
+        AssertMouthOrigin(host.Shots[2], plant, 2);
+        Assert.False(host.Shots[2].ThreepeaterMotion);
+        Assert.Equal(3.33f, host.Shots[2].VelocityX, 3);
+        Assert.Equal(0f, host.Shots[2].VelocityY, 5);
+        Assert.Equal(0f, host.Shots[2].ShadowOffsetY, 5);
+        Assert.Equal(20, host.Shots[2].Damage);
+        Assert.Equal("PEA", host.Shots[2].ProjectileId);
+        Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
+        // the other two shots never asked for a mouth; the compensated one asked exactly once for head3.
+        Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
+        // Shot events carry the same per-shot origin as the spawn requests.
+        var shotEvents = host.Events.Where(e => e.Type == ActorEventType.Shot).ToList();
+        Assert.Equal(plant.X + Mouths[2].X, shotEvents[2].X, 3);
+        Assert.Equal(plant.Y + Mouths[2].Y, shotEvents[2].Y, 3);
+        Assert.Equal(plant.X + 45f, shotEvents[0].X, 3);
+        Assert.Equal(plant.Y + 10f, shotEvents[0].Y, 3);
+        Assert.Equal(plant.X + 45f, shotEvents[1].X, 3);
+        Assert.Equal(plant.Y + 10f, shotEvents[1].Y, 3);
+        // No pending/delayed fourth pea arrives later.
+        Advance(host, plant, 12);
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
+        Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
     }
 
+    // ------------------------------------------------------------------ bottom row: head1 (index 0) mouth
+
     [Fact]
-    public void Threepeater_BottomRow_FirstVolleyIsCentrePlusUpPea_ThenDelayedStraightOnRow5AtTickPlusSix()
+    public void Threepeater_BottomRow_AllThreeFireOnReleaseTick_OnlyCompensatedUsesHead1Mouth()
     {
-        var host = new R127Host(0x1272u);
+        var host = new R135Host(0x1272u);
         AddStaticZombie(host, 600f, 4, 12); // only the in-bounds rowAbove neighbour has a target
         var (plant, steps) = FireFirstVolley(host, 4, 5);
         Assert.True(steps <= 200);
-        var shooter = Shooter(plant);
         var fireTick = host.Tick;
-        // head1 (+1) is the compensated out-of-bounds head -> delayed; head2 centre + head3 row4 fire now.
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(new[] { 5, 4 }, host.Shots.Select(s => s.Row).ToArray());
-        Assert.Equal(new[] { false, true }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
-        Assert.Equal(1, shooter.PendingEdgeShotCount);
-        Assert.Equal(Delay, shooter.PendingEdgeShotTicksRemaining);
-        Advance(host, plant, Delay);
-        Assert.Equal(fireTick + Delay, host.Tick);
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(new[] { 5, 4, 5 }, host.Shots.Select(s => s.Row).ToArray());
-        Assert.Equal(new[] { false, true, false }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
+        // fire order is still head1 (compensated row5), head2 (centre row5 straight), head3 (row4 TP).
+        Assert.Equal(new[] { 5, 5, 4 }, host.Shots.Select(s => s.Row).ToArray());
+        Assert.Equal(new[] { false, false, true }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
+        Assert.Equal(34, plant.ShotTick);
+        Assert.Equal(new[] { 34, 34, 34 }, host.Events.Where(e => e.Type == ActorEventType.Shot).Select(e => e.A).ToArray());
+        Assert.Equal(new[] { fireTick, fireTick, fireTick }, host.CueTicks.ToArray());
+        // ONLY the compensated head1 straight pea uses the head1 mouth (data layer index 0).
+        AssertMouthOrigin(host.Shots[0], plant, 0);
+        Assert.False(host.Shots[0].ThreepeaterMotion);
+        Assert.Equal(20, host.Shots[0].Damage);
+        Assert.Equal(3.33f, host.Shots[0].VelocityX, 3);
+        // centre straight and head3's rowAbove TP stay on the original origin; TP motion unchanged.
+        AssertOriginalOrigin(host.Shots[1], plant);
+        Assert.False(host.Shots[1].ThreepeaterMotion);
+        AssertOriginalOrigin(host.Shots[2], plant);
+        Assert.True(host.Shots[2].ThreepeaterMotion);
+        Assert.Equal(-3.0f, host.Shots[2].VelocityY, 3);
+        Assert.Equal(80f, host.Shots[2].ShadowOffsetY, 3);
+        Assert.Equal(new[] { 0 }, host.MouthQueries.ToArray());
         Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
-        var centre = host.Shots[0];
-        var delayed = host.Shots[2];
-        Assert.Equal(centre with { Id = 0 }, delayed with { Id = 0 });
-        Assert.Equal(plant.X + 45f, delayed.X, 3);
-        Assert.Equal(plant.Y + 10f, delayed.Y, 3);
-        Assert.Equal(3.33f, delayed.VelocityX, 3);
-        Assert.Equal(20, delayed.Damage);
-        // head3's rowAbove pea keeps the original MOTION_THREEPEATER motion (velY -3, shadow +80).
-        Assert.Equal(4, host.Shots[1].Row);
-        Assert.Equal(-3.0f, host.Shots[1].VelocityY, 3);
-        Assert.Equal(80f, host.Shots[1].ShadowOffsetY, 3);
-        Assert.Equal(new[] { 34, 34, 40 }, host.Events.Where(e => e.Type == ActorEventType.Shot).Select(e => e.A).ToArray());
-        Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
-        Assert.Equal(new[] { fireTick, fireTick, fireTick + Delay }, host.CueTicks.ToArray());
-        Assert.All(host.Shots, s => Assert.InRange(s.Row, 0, host.RowCount - 1));
+        // the top-row mouth (head3) and bottom-row mouth (head1) differ: different rows use different heads.
+        var hostTop = new R135Host(0x1272u);
+        AddStaticZombie(hostTop, 600f, 1, 12);
+        var (topPlant, _) = FireFirstVolley(hostTop, 4, 0);
+        Assert.Equal(hostTop.Shots[2].X - topPlant.X, Mouths[2].X, 3);
+        Assert.NotEqual(hostTop.Shots[2].X - topPlant.X, host.Shots[0].X - plant.X, 3);
+        Advance(host, plant, 10);
+        Assert.Equal(3, host.Shots.Count);
     }
 
     [Fact]
-    public void Threepeater_InteriorRow_OriginalThreeLaneVolleyUnchanged_AllThreeImmediate()
+    public void Threepeater_InteriorRow_OriginalThreeLaneVolleyUnchanged_AllImmediate_OriginalOrigin_NoMouthQuery()
     {
-        var host = new R127Host(0x1273u);
-        AddStaticZombie(host, 600f, 3, 13); // only the row below is needed to launch all three lanes
+        var host = new R135Host(0x1273u);
+        AddStaticZombie(host, 600f, 3, 13);
         var (plant, steps) = FireFirstVolley(host, 4, 2);
         Assert.True(steps <= 200);
-        var shooter = Shooter(plant);
         var fireTick = host.Tick;
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
         Assert.Equal(new[] { 3, 2, 1 }, host.Shots.Select(s => s.Row).ToArray());
         Assert.Equal(new[] { true, false, true }, host.Shots.Select(s => s.ThreepeaterMotion).ToArray());
         Assert.Equal(new[] { 3.0f, 0f, -3.0f }, host.Shots.Select(s => s.VelocityY).ToArray());
         Assert.Equal(new[] { -80f, 0f, 80f }, host.Shots.Select(s => s.ShadowOffsetY).ToArray());
-        Assert.All(host.Shots, s => Assert.Equal(plant.X + 45f, s.X, 3));
-        Assert.All(host.Shots, s => Assert.Equal(plant.Y + 10f, s.Y, 3));
+        // Interior rows never touch the mouth path: all three keep the original origin.
+        Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
+        Assert.Empty(host.MouthQueries);
         Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
         Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
         Assert.Equal(new[] { fireTick, fireTick, fireTick }, host.CueTicks.ToArray());
         Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
-        // No timer is pending, so later steps never add a fourth pea.
-        Advance(host, plant, Delay + 4);
+        Advance(host, plant, 8);
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
+        Assert.Empty(host.MouthQueries);
     }
 
     [Fact]
-    public void Threepeater_FiveRowBoard_UsesLiveRowCount_ForBothEdgesAndInterior()
+    public void Threepeater_FiveRowBoard_UsesLiveRowCount_EdgesUseTheirOwnHeadMouth_InteriorUnchanged()
     {
-        // (row, targetRow, immediateRows, delayedRow-or--1, finalRows)
-        foreach (var (row, targetRow, immediateRows, delayedRow) in new[]
+        // (row, targetRow, expectedRows, compensatedShotIndex, compensatedHeadIndex)
+        foreach (var (row, targetRow, expectedRows, compensatedShotIndex, headIndex) in new[]
                  {
-                     (0, 1, new[] { 1, 0 }, 0),
-                     (2, 3, new[] { 3, 2, 1 }, -1),
-                     (4, 3, new[] { 4, 3 }, 4),
+                     (0, 1, new[] { 1, 0, 0 }, 2, 2),  // top: head3 (rowOffset -1)
+                     (2, 3, new[] { 3, 2, 1 }, -1, -1), // interior: no compensated shot
+                     (4, 3, new[] { 4, 4, 3 }, 0, 0),  // bottom: head1 (rowOffset +1)
                  })
         {
-            var host = new R127Host(0x1274u, rowCount: 5);
+            var host = new R135Host(0x1274u, rowCount: 5);
             Assert.Equal(5, host.RowCount);
             AddStaticZombie(host, 600f, targetRow, 14);
             var (plant, steps) = FireFirstVolley(host, 4, row, handle: 100 + row);
-            var shooter = Shooter(plant);
             Assert.True(steps <= 200);
-            Assert.Equal(immediateRows, host.Shots.Select(s => s.Row).ToArray());
-            Assert.Equal(delayedRow >= 0 ? 1 : 0, shooter.PendingEdgeShotCount);
-            if (delayedRow >= 0)
-                Assert.Equal(Delay, shooter.PendingEdgeShotTicksRemaining);
-            Advance(host, plant, Delay);
-            var expected = immediateRows.Concat(delayedRow >= 0 ? new[] { delayedRow } : Array.Empty<int>()).ToArray();
-            Assert.Equal(expected, host.Shots.Select(s => s.Row).ToArray());
+            Assert.Equal(expectedRows, host.Shots.Select(s => s.Row).ToArray());
             Assert.Equal(3, host.Shots.Count);
             Assert.All(host.Shots, s => Assert.InRange(s.Row, 0, 4));
             Assert.Equal(3, host.Shots.Select(s => s.Id).Distinct().Count());
             Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
             Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
-            if (delayedRow >= 0)
+            if (headIndex >= 0)
             {
-                Assert.Equal(40, plant.ShotTick); // delayed releases on the tick ShotTick reaches 40
-                Assert.Equal(new[] { 34, 34, 40 }, host.Events.Where(e => e.Type == ActorEventType.Shot).Select(e => e.A).ToArray());
+                for (var i = 0; i < 3; i++)
+                {
+                    if (i == compensatedShotIndex) AssertMouthOrigin(host.Shots[i], plant, headIndex);
+                    else AssertOriginalOrigin(host.Shots[i], plant);
+                }
+                Assert.Equal(new[] { headIndex }, host.MouthQueries.ToArray());
             }
             else
             {
-                Assert.Equal(new[] { 34, 34, 34 }, host.Events.Where(e => e.Type == ActorEventType.Shot).Select(e => e.A).ToArray());
+                Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
+                Assert.Empty(host.MouthQueries);
             }
         }
     }
@@ -398,36 +419,34 @@ public class ThreepeaterEdgeR127Tests
     [Fact]
     public void Threepeater_EdgeRow_NonAdjacentTargetOnly_StillDoesNotLaunch()
     {
-        // HasMultiRowTarget keeps the original in-bounds gate: a zombie two rows away is not
-        // served by any head, so neither the launch nor the compensation branch runs.
-        var host = new R127Host(0x1275u);
-        AddStaticZombie(host, 600f, 2, 15); // row0 shooter: row2 is outside head1 (+1) / head2 (0) / head3 (-1)
+        var host = new R135Host(0x1275u);
+        AddStaticZombie(host, 600f, 2, 15);
         var plant = SpawnPlant(host, 4, 0);
         plant.AttackCooldown = 1;
         for (var i = 0; i < 400; i++) Step(host, plant);
         Assert.Empty(host.Shots);
         Assert.False(plant.ShotActive);
-        Assert.Equal(0, Shooter(plant).PendingEdgeShotCount);
+        Assert.Empty(host.MouthQueries);
         Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Shot);
         Assert.Empty(host.Cues);
     }
 
     [Fact]
-    public void Threepeater_EdgeRow_DelayedStraightPea_IsTorchwoodConvertible_LikeCentreStraightPea()
+    public void Threepeater_CompensatedStraightPea_AtMouthOrigin_IsTorchwoodConvertible_LikeCentreStraightPea()
     {
-        var host = new R127Host(0x1276u);
+        var host = new R135Host(0x1276u);
         AddStaticZombie(host, 600f, 1, 16);
-        var (plant, steps) = FireFirstVolley(host, 4, 0);
-        Assert.True(steps <= 200);
-        Advance(host, plant, Delay);
+        var (plant, _) = FireFirstVolley(host, 4, 0);
         Assert.Equal(3, host.Shots.Count);
         var peaDefinition = Catalog.GetProjectile("PEA");
         var fireDefinition = Catalog.GetProjectile("FIRE_PEA");
-        // Row 0 has TWO straight peas with the same definition/motion/damage/hit rect. The
-        // delayed one only differs in the tick it is released on.
+        // The centre (row0, original origin) and the compensated (row0, head3 mouth) straight peas
+        // share the straight PeaProjectile definition; both are Torchwood-convertible with their own ids.
         var straight = host.Shots.Where(s => s.Row == 0).ToList();
         Assert.Equal(2, straight.Count);
         Assert.All(straight, s => Assert.False(s.ThreepeaterMotion));
+        AssertOriginalOrigin(straight[0], plant);
+        AssertMouthOrigin(straight[1], plant, 2);
         foreach (var shot in straight)
         {
             var projectile = BattleProjectile.Create(shot.Id, peaDefinition, shot.X, shot.Y, shot.Row,
@@ -437,147 +456,158 @@ public class ThreepeaterEdgeR127Tests
             Assert.True(projectile.CanConvertAtTorchwood);
             Assert.Equal(55f, projectile.CollisionRightExtend + projectile.CollisionLeftExtend);
             Assert.Equal(20, projectile.Damage);
-            // ConvertTo keeps same Id / pos / velocity: both straight peas convert independently.
             var fire = projectile.ConvertTo(fireDefinition, hitTorchwoodGridX: 5, fireAnimRate: 60f);
             Assert.IsType<FirePeaProjectile>(fire);
-            Assert.NotSame(projectile, fire);
             Assert.Equal(shot.Id, fire.Id);
             Assert.Equal(shot.X, fire.X, 3);
             Assert.Equal(shot.Y, fire.Y, 3);
             Assert.Equal(shot.VelocityX, fire.VelocityX, 3);
         }
-        // The off-row head stays MOTION_THREEPEATER and is the only non-convertible pea.
+        // Off-row pea stays MOTION_THREEPEATER at the original origin and is not convertible.
         var offRow = host.Shots.Single(s => s.ThreepeaterMotion);
+        AssertOriginalOrigin(offRow, plant);
         var three = Assert.IsType<ThreepeaterPeaProjectile>(BattleProjectile.Create(offRow.Id, peaDefinition,
             offRow.X, offRow.Y, offRow.Row, offRow.VelocityX, offRow.Damage, 0f, false, Ground, offRow.VelocityY,
             threepeaterMotion: true));
         Assert.False(three.CanConvertAtTorchwood);
         Assert.Equal(ProjectileMotionKind.Threepeater, three.Motion);
-        // The delayed pea is the SECOND row0 straight one (id 3 at +6), the centre is id 2 at release.
-        Assert.NotEqual(host.Shots[1].Id, host.Shots[2].Id);
+        Assert.NotEqual(straight[0].Id, straight[1].Id);
     }
 
     [Fact]
     public void Threepeater_EdgeCompensation_ConsumesNoExtraRng_SameStateAsInteriorLegalRowVolley()
     {
-        // Twin hosts, same seed and the same number of steps. Interior row 2 uses the unchanged
-        // r116 three-lane code; top row 0 goes through the r127 compensation + r127b delay.
-        // Spawn, cooldown reset, release and scheduling must consume exactly the same shared-RNG draws.
-        var interior = new R127Host(0x1277u);
+        // Twin hosts, same seed, same number of steps. Interior row 2 uses the unchanged r116
+        // three-lane code; top row 0 goes through r127 compensation + r135 mouth origin (host
+        // only reads a point, no RNG). Spawn/cooldown/release must consume exactly the same draws.
+        var interior = new R135Host(0x1277u);
         AddStaticZombie(interior, 600f, 3, 21);
         var (pInterior, stepsInterior) = FireFirstVolley(interior, 4, 2, handle: 201);
-        var edge = new R127Host(0x1277u);
+        var edge = new R135Host(0x1277u);
         AddStaticZombie(edge, 600f, 1, 21);
         var (pEdge, stepsEdge) = FireFirstVolley(edge, 4, 0, handle: 201);
         Assert.Equal(stepsInterior, stepsEdge);
-        Assert.Equal(3, interior.Shots.Count); // interior: all three on the release tick
-        Assert.Equal(2, edge.Shots.Count);     // edge: two immediate, one pending
-        // At the release tick the shared RNG stream is exactly identical.
-        Assert.Equal(interior.Rng.StateHash(), edge.Rng.StateHash());
-        // Advance both through the 6-tick delay: the edge delayed pea is scheduled without any draw.
-        Advance(interior, pInterior, Delay);
-        Advance(edge, pEdge, Delay);
         Assert.Equal(3, interior.Shots.Count);
         Assert.Equal(3, edge.Shots.Count);
         Assert.Equal(interior.Tick, edge.Tick);
+        Assert.Equal(interior.Rng.StateHash(), edge.Rng.StateHash());
         Assert.Equal(interior.Events.Count, edge.Events.Count);
         Assert.Equal(interior.Cues.Count, edge.Cues.Count);
         Assert.Equal(pInterior.AttackCooldown, pEdge.AttackCooldown);
         Assert.Equal(pInterior.ShotTick, pEdge.ShotTick);
-        // Exact shared RNG state after the delayed release + the next 16 raw draws agree.
-        Assert.Equal(interior.Rng.StateHash(), edge.Rng.StateHash());
         var a = interior.Rng.Clone();
         var b = edge.Rng.Clone();
         for (var i = 0; i < 16; i++)
             Assert.Equal(a.NextBelow(1_000_000), b.NextBelow(1_000_000));
-        // Keep stepping through the rest of the 65-tick shot clip: still identical.
         for (var i = 0; i < 40; i++) { Step(interior, pInterior); Step(edge, pEdge); }
         Assert.Equal(interior.Rng.StateHash(), edge.Rng.StateHash());
         Assert.Equal(interior.Events.Count, edge.Events.Count);
         Assert.Equal(3, edge.Shots.Count);
         Assert.Equal(3, interior.Shots.Count);
-        Assert.Equal(0, Shooter(pEdge).PendingEdgeShotCount);
     }
 
     [Fact]
     public void Threepeater_EdgeCompensation_KeepsCadenceCounterAndCooldownWindow()
     {
-        var host = new R127Host(0x1278u);
+        var host = new R135Host(0x1278u);
         AddStaticZombie(host, 600f, 1, 17);
         var (plant, _) = FireFirstVolley(host, 4, 0);
-        var shooter = Shooter(plant);
-        // StartShot does not touch AttackCooldown; the UpdateShooter reset happened when the
-        // cycle started (150 - Rand(15) -> 135..150), and keeps decrementing during the clip.
         Assert.InRange(plant.AttackCooldown, 101, 150);
         var cooldownAfterVolley = plant.AttackCooldown;
         for (var i = 0; i < 10; i++) Step(host, plant);
         Assert.Equal(cooldownAfterVolley - 10, plant.AttackCooldown);
-        Assert.Equal(3, host.Shots.Count); // delayed pea arrived; no additional volley inside the 65-tick clip
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
+        Assert.Equal(3, host.Shots.Count); // no additional volley inside the 65-tick clip
         for (var i = 0; i < 80 && plant.ShotActive; i++) Step(host, plant);
         Assert.False(plant.ShotActive);
         Assert.Equal(3, host.Shots.Count);
+        Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
     }
 
     [Fact]
-    public void Threepeater_DelayedPea_CountsDownOnlyInSimulationTick_NotOnHostClockOrIdleFrames()
+    public void Threepeater_MouthOrigin_IsReadOnTheFireTick_NotCachedAtShotStart()
     {
-        // Mirrors pause / render frames / a scaled Engine.TimeScale: the host clock and idle
-        // frame ticks alone must never advance the pending compensation shot. Only calling the
-        // 100 Hz simulation Tick (ActorSimulation.Step) decrements the countdown.
-        var host = new R127Host(0x1279u);
+        // The host point stands in for the live shoot-pose mouth: changing it before the
+        // release tick must change the release origin, i.e. the shooter reads the mouth when
+        // it fires instead of caching it when the shot starts.
+        var host = new R135Host(0x1279u);
         AddStaticZombie(host, 600f, 1, 18);
-        var (plant, _) = FireFirstVolley(host, 4, 0);
-        var shooter = Shooter(plant);
-        Assert.Equal(2, host.Shots.Count);
-        for (var i = 0; i < 200; i++) host.Advance(); // wall-clock / idle frames: no simulation tick
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(1, shooter.PendingEdgeShotCount);
-        Assert.Equal(Delay, shooter.PendingEdgeShotTicksRemaining);
-        // Five explicit 100 Hz ticks: still pending with one tick left.
-        for (var i = 0; i < Delay - 1; i++) ActorSimulation.Step(plant, host);
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(1, shooter.PendingEdgeShotTicksRemaining);
-        // The sixth simulation tick releases the delayed pea exactly once.
-        ActorSimulation.Step(plant, host);
+        var plant = SpawnPlant(host, 4, 0);
+        host.MouthPoints[0] = new ActorPoint(1f, 2f);
+        host.MouthPoints[1] = new ActorPoint(3f, 4f);
+        host.MouthPoints[2] = new ActorPoint(5f, 6f);
+        plant.AttackCooldown = 1;
+        Step(host, plant);
+        Assert.True(plant.ShotActive);
+        Assert.Empty(host.MouthQueries);
+        // New mouth point before the release tick (e.g. the head animation moved in shoot pose).
+        host.MouthPoints[2] = new ActorPoint(77f, 88f);
+        var guard = 0;
+        while (host.Shots.Count == 0 && guard++ < 100) Step(host, plant);
         Assert.Equal(3, host.Shots.Count);
-        Assert.Equal(0, shooter.PendingEdgeShotCount);
-        for (var i = 0; i < 20; i++) ActorSimulation.Step(plant, host);
-        Assert.Equal(3, host.Shots.Count);
+        Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
+        Assert.Equal(plant.X + 77f, host.Shots[2].X, 3);
+        Assert.Equal(plant.Y + 88f, host.Shots[2].Y, 3);
+        AssertOriginalOrigin(host.Shots[1], plant);
     }
 
     [Fact]
-    public void Threepeater_DelayedPea_CancelledWhenOwnerDiesOrIsRemovedBeforeDelay()
+    public void Threepeater_MouthOrigin_FallsBackToOriginalOrigin_WhenHostCannotProvideMouth()
     {
-        // (a) lethal damage before the delay -> no third pea, no delayed Shot event or cue.
-        var host = new R127Host(0x127Au);
+        var host = new R135Host(0x127Au) { AutoMouths = false };
+        host.MouthPoints.Clear(); // bare host: no presentation mouth point available
         AddStaticZombie(host, 600f, 1, 19);
         var (plant, _) = FireFirstVolley(host, 4, 0);
-        Assert.Equal(2, host.Shots.Count);
+        Assert.Equal(3, host.Shots.Count);
+        Assert.Equal(new[] { 1, 0, 0 }, host.Shots.Select(s => s.Row).ToArray());
+        // Host was queried only for the compensated head layer, answered false -> original origin kept.
+        Assert.Equal(new[] { 2 }, host.MouthQueries.ToArray());
+        Assert.All(host.Shots, s => AssertOriginalOrigin(s, plant));
+        Assert.Equal(3, host.Events.Count(e => e.Type == ActorEventType.Shot));
+        Assert.All(host.Events.Where(e => e.Type == ActorEventType.Shot), e => Assert.Equal(34, e.A));
+        Assert.Equal(3, host.Cues.Count(c => c == "shoot"));
+    }
+
+    [Fact]
+    public void Threepeater_DeathBeforeReleaseTick_CancelsTheWholeVolley_AndNothingIsQueuedAfterwards()
+    {
+        // (a) death before the release tick: no projectile, no Shot event, no cue, no mouth query.
+        var host = new R135Host(0x127Bu);
+        AddStaticZombie(host, 600f, 1, 20);
+        var plant = SpawnPlant(host, 4, 0);
+        for (var i = 0; i < Mouths.Length; i++) host.MouthPoints[i] = Mouths[i];
+        plant.AttackCooldown = 1;
+        Step(host, plant);
+        Assert.True(plant.ShotActive && plant.ShotTick == 0);
+        Advance(host, plant, 10);
+        Assert.True(plant.ShotActive && plant.ShotTick == 10);
         Assert.True(ActorSimulation.ApplyDamage(plant, 1_000_000, DamageKind.Normal, host));
         Assert.False(plant.IsAlive);
-        for (var i = 0; i < Delay + 10; i++) Step(host, plant);
-        Assert.Equal(2, host.Shots.Count);
-        Assert.Equal(2, host.Events.Count(e => e.Type == ActorEventType.Shot));
-        Assert.Equal(2, host.Cues.Count(c => c == "shoot"));
-        Assert.DoesNotContain(host.Events.Where(e => e.Type == ActorEventType.Shot), e => e.A == 40);
+        for (var i = 0; i < 50; i++) Step(host, plant);
+        Assert.Empty(host.Shots);
+        Assert.DoesNotContain(host.Events, e => e.Type == ActorEventType.Shot);
+        Assert.Empty(host.Cues);
+        Assert.Empty(host.MouthQueries);
 
-        // (b) explicit removal request before the delay -> the actor is no longer alive, Step
-        // never ticks its components again and nothing is released even though the actor object
-        // still exists in the bare-host test.
-        var host2 = new R127Host(0x127Bu);
-        AddStaticZombie(host2, 600f, 1, 20);
+        // (b) death after the volley: exactly the three released peas exist; nothing is deferred.
+        var host2 = new R135Host(0x127Cu);
+        AddStaticZombie(host2, 600f, 1, 21);
         var (plant2, _) = FireFirstVolley(host2, 4, 0);
-        var shooter2 = Shooter(plant2);
-        Assert.Equal(2, host2.Shots.Count);
-        Assert.Equal(1, shooter2.PendingEdgeShotCount);
-        plant2.RequestRemove();
-        Assert.False(plant2.IsAlive);
-        // Step() routes non-alive actors to the death timeline and never calls component Tick,
-        // so the pending queue is inert (it is dropped with the component/ActorInstance).
-        for (var i = 0; i < Delay + 10; i++) Step(host2, plant2);
-        Assert.Equal(2, host2.Shots.Count);
-        Assert.Equal(2, host2.Events.Count(e => e.Type == ActorEventType.Shot));
-        Assert.Equal(2, host2.Cues.Count(c => c == "shoot"));
+        Assert.Equal(3, host2.Shots.Count);
+        Assert.True(ActorSimulation.ApplyDamage(plant2, 1_000_000, DamageKind.Normal, host2));
+        Advance(host2, plant2, 80);
+        Assert.Equal(3, host2.Shots.Count);
+        Assert.Equal(3, host2.Events.Count(e => e.Type == ActorEventType.Shot));
+        Assert.Equal(3, host2.Cues.Count(c => c == "shoot"));
+
+        // (c) explicit removal before the release tick: no volley either.
+        var host3 = new R135Host(0x127Du);
+        AddStaticZombie(host3, 600f, 1, 22);
+        var plant3 = SpawnPlant(host3, 4, 0);
+        plant3.AttackCooldown = 1;
+        Advance(host3, plant3, 5);
+        plant3.RequestRemove();
+        Advance(host3, plant3, 60);
+        Assert.Empty(host3.Shots);
+        Assert.Empty(host3.Cues);
     }
 }

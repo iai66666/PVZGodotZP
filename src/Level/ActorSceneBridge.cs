@@ -747,6 +747,27 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return BoardGeometry.GridToPixelY(column, clamped, layout.Terrain);
     }
 
+    /// <summary>
+    /// r135: live head-mouth query for ShooterComponent's edge-lane compensation pea. Reads
+    /// the actual ActorSprite: the attached head ReanimPlayer's current shoot pose track centre
+    /// (mouthTrack of that reanim.attachmentLayers entry) under the body attach overlay,
+    /// scaled/offset to actor-root-local exactly like the Peashooter muzzle. False for actors
+    /// without a visual or without a mouthTrack so bare/headless hosts keep the original origin.
+    /// </summary>
+    public bool TryGetHeadMouthPoint(ActorInstance actor, int headLayerIndex, out ActorPoint point)
+    {
+        point = default;
+        if (!_actors.TryGetValue(actor.Handle, out var node) || !GodotObject.IsInstanceValid(node))
+            return false;
+        var sprite = node.Sprite;
+        if (sprite is null || !GodotObject.IsInstanceValid(sprite))
+            return false;
+        if (!sprite.TryGetHeadMouthLocal(headLayerIndex, out var mouth))
+            return false;
+        point = new ActorPoint(mouth.X, mouth.Y);
+        return true;
+    }
+
     public bool TryGetZombieTarget(ActorInstance actor, out ActorTarget target)
     {
         target = default;

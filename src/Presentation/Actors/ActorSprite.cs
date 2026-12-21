@@ -1324,6 +1324,37 @@ public abstract partial class ActorSprite : Node2D
         return _hasMuzzle;
     }
 
+    /// <summary>
+    /// r135: actor-root-local mouth centre of one attached head layer in its CURRENT visual
+    /// shoot pose. The mouth point is the layer's data mouthTrack cel centre
+    /// (ReanimPlayer.GetTrackCenterLocal) under that head player's attach overlay, scaled by
+    /// the sprite and offset by its draw position - the same basis as PlayerTrackSpace / the
+    /// Peashooter muzzle. The overlay is refreshed here from the body's current attach track
+    /// relative to the layer's body-base frame (124 for Threepeater), so the reading does not
+    /// depend on ActorSprite._Process having run after the latest visual sync. False when the
+    /// layer / mouthTrack / track is missing (callers keep the original origin).
+    /// </summary>
+    public bool TryGetHeadMouthLocal(int layerIndex, out Vector2 mouth)
+    {
+        mouth = default;
+        if (_visual?.AttachmentLayers is not { } layers || layerIndex < 0 || layerIndex >= layers.Count)
+            return false;
+        if (layerIndex >= _extraHeads.Count || layerIndex >= _extraHeadBaseFrames.Count)
+            return false;
+        var layer = layers[layerIndex];
+        if (string.IsNullOrWhiteSpace(layer.MouthTrack))
+            return false;
+        var player = _extraHeads[layerIndex];
+        if (player.Definition?.FindTrack(layer.MouthTrack) is null)
+            return false;
+        if (Body is not null && !string.IsNullOrWhiteSpace(layer.AttachTrack) && Body.HasTrack(layer.AttachTrack))
+            player.OverlayTransform = Body.GetAttachOverlayTransform(layer.AttachTrack, _extraHeadBaseFrames[layerIndex]);
+        var local = player.GetTrackCenterLocal(layer.MouthTrack);
+        var scaled = new Vector2(local.X * Scale.X, local.Y * Scale.Y);
+        mouth = new Vector2(Position.X + scaled.X, Position.Y - _drawHeightOffsetY + scaled.Y);
+        return true;
+    }
+
     private void UpdateAttachments()
     {
         if (Head is not null && Body is not null)

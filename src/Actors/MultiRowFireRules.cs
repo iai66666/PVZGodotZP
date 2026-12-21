@@ -52,16 +52,18 @@ public static class MultiRowFireRules
 
     /// <summary>
     /// True for the port-only edge-lane compensation pea: the head's own served lane is off
-    /// the board and its projectile is mapped onto the shooter's own row. r127b fires this pea
-    /// a few 100 Hz ticks after the immediate volley (ShooterComponent's pending queue); the
-    /// flag is what the shooter uses to pick the delayed path.
+    /// the board and its projectile is mapped onto the shooter's own row. r135 fires this pea
+    /// on the normal release tick from the corresponding head's mouth; the flag is what the
+    /// shooter uses to pick that mouth origin.
     /// </summary>
     public static bool IsCompensatedLane(int actorRow, int rowOffset, int rowCount) =>
         IsRowOnBoard(actorRow, rowCount) && !IsRowOnBoard(actorRow + rowOffset, rowCount);
 
-    /// <summary>One planned projectile of a multi-row volley: its board row and whether it is
-    /// the compensated same-row straight pea (delayed by the shooter's data delay).</summary>
-    public readonly record struct MultiRowShot(int Row, bool Compensated);
+    /// <summary>One planned projectile of a multi-row volley: its board row, whether it is the
+    /// compensated same-row straight pea, and which attached head layer (index into the data
+    /// headRowOffsets / Reanim.AttachmentLayers order) serves it. HeadIndex = -1 for the
+    /// rowSpan fallback which has no attached head layers (and therefore no head mouth).</summary>
+    public readonly record struct MultiRowShot(int HeadIndex, int Row, bool Compensated);
 
     /// <summary>
     /// Resolve the volley in head fire order: one shot per head offset. The default interface
@@ -80,7 +82,7 @@ public static class MultiRowFireRules
             for (var i = 0; i < shots.Length; i++)
             {
                 var offset = headRowOffsets[i];
-                shots[i] = new MultiRowShot(ProjectileRow(actorRow, offset, rowCount),
+                shots[i] = new MultiRowShot(i, ProjectileRow(actorRow, offset, rowCount),
                     IsCompensatedLane(actorRow, offset, rowCount));
             }
             return shots;
@@ -88,7 +90,7 @@ public static class MultiRowFireRules
         var span = Math.Max(0, rowSpan);
         var fallback = new MultiRowShot[span * 2 + 1];
         for (var offset = -span; offset <= span; offset++)
-            fallback[offset + span] = new MultiRowShot(ProjectileRow(actorRow, offset, rowCount),
+            fallback[offset + span] = new MultiRowShot(-1, ProjectileRow(actorRow, offset, rowCount),
                 IsCompensatedLane(actorRow, offset, rowCount));
         return fallback;
     }

@@ -81,9 +81,11 @@ public partial class R131HitFxLayerProbe
                 "type=" + fire.GetType().Name + " row=" + fire.Row + " splat=" + fire.SplatKind);
             await Frames(3);
             var firePlayer = scene.FindChildren("FirePeaProjectile_*", "", true, false).OfType<ReanimPlayer>().FirstOrDefault();
-            Check(name + ": FirePea looping reanim exists before the hit at r116 body layer z=44 (not touched)",
-                firePlayer != null && firePlayer.Definition?.Name == "FirePea" && firePlayer.ZIndex == 44,
-                firePlayer == null ? "no ReanimPlayer" : "def=" + firePlayer.Definition?.Name + " z=" + firePlayer.ZIndex);
+            // r134: FIRE_PEA's REANIM_FIRE_PEA ReanimPlayer is now row-banded at row*10+2 (row5 => 52/eff57)
+            // instead of the old global z=44. The hit-FX assertions below are unaffected (row5 z52 is above the zombie).
+            Check(name + ": FirePea looping reanim exists before the hit in the r134 row5 band ZIndex 52 = row*10+2 (eff57; was global z44/eff49 before r134)",
+                firePlayer != null && firePlayer.Definition?.Name == "FirePea" && firePlayer.ZIndex == 52 && EffectiveZ(firePlayer) == 57,
+                firePlayer == null ? "no ReanimPlayer" : "def=" + firePlayer.Definition?.Name + " z=" + firePlayer.ZIndex + "/eff" + EffectiveZ(firePlayer));
             var guard = 0;
             while (rt.FireImpacts.Count == 0 && guard++ < 60) rt.Step();
             Check(name + ": FIRE_PEA hit created exactly one FireImpactEffect; no ProjectileParticles splat item at all (splat pool empty)",
