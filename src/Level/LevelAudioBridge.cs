@@ -289,7 +289,12 @@ public sealed class LevelAudioBridge
     }
 
     /// <summary>hugewave/siren 等 cutscene 音效：autoload 持久槽，跨阶段不截断。</summary>
-    public void PlayCue(string cue)
+    public void PlayCue(string cue) => PlayCue(cue, 0f);
+
+    /// <summary>r132: PlayFoleyPitch-style explicit semitone pitch (LittleTrouble groans).
+    /// The caller has already consumed the original shared-RNG pitch draw; this only forwards
+    /// the pitch to the audio voice/lifetime. Ordinary callers pass 0 = unchanged.</summary>
+    public void PlayCue(string cue, float pitchSemitones)
     {
         // r45: during silent resume replay every cue request still reaches the AudioDirector.
         // Foley rows run the original pitch/guard/slot/Rand(candidate count) plan on the
@@ -309,7 +314,7 @@ public sealed class LevelAudioBridge
         if (_boardRng is not null && _director is AudioDirector audio)
         {
             audio.PlayCueWithBoardRandom(cue, _boardRng, _boardUpdateCount?.Invoke() ?? 0,
-                audible: !_silentOutput, bank: _foleyBank);
+                audible: !_silentOutput, bank: _foleyBank, explicitPitchSemitones: pitchSemitones);
             return;
         }
         if (!_silentOutput)

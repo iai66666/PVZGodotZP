@@ -282,7 +282,9 @@ public static class LevelSceneMath
         int jitterY,
         Mt19937 rng,
         int actorTypeIndex = -1,
-        bool poolStage = false)
+        bool poolStage = false,
+        int jitterMinX = 0,
+        int jitterMinY = 0)
     {
         ArgumentNullException.ThrowIfNull(rng);
         var (x, y) = StreetZombieBasePosition(cell, originX, originY, stepX, stepY, oddColumnYOffset);
@@ -291,9 +293,13 @@ public static class LevelSceneMath
         // legacy generic method/default arguments keep their existing RNG sequence.
         if (StreetPreviewRules.TryGetSpecialSlotOffset(actorTypeIndex, poolStage, out var offsetX, out var offsetY))
             return new StreetZombieSlot(cell.Column, cell.Row, x + offsetX, y + offsetY);
+        // r132 LittleTrouble: CutScene.cpp:163-167 adds Rand(50)-25 to Y then X (jitterMin = -25)
+        // instead of the ordinary Rand(15) non-negative jitter. The draw order (Y then X) and
+        // draw count (2) stay identical; only the offsets differ (data-driven, default 0).
         var jitterOffsetY = jitterY > 0 ? rng.NextBelow(jitterY) : 0;
         var jitterOffsetX = jitterX > 0 ? rng.NextBelow(jitterX) : 0;
-        return new StreetZombieSlot(cell.Column, cell.Row, x + jitterOffsetX, y + jitterOffsetY);
+        return new StreetZombieSlot(cell.Column, cell.Row,
+            x + jitterMinX + jitterOffsetX, y + jitterMinY + jitterOffsetY);
     }
 
     /// <summary>

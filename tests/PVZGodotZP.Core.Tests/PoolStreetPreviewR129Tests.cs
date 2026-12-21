@@ -53,7 +53,8 @@ public class PoolStreetPreviewR129Tests
             Assert.Equal(allowedActorIds, street.Types.ToArray());
             Assert.Equal("Z_01", street.Type);
             Assert.Null(street.Count);
-            Assert.Equal(10, street.Capacity);
+            // r132: LittleTrouble 3-5 previews with original capacity 15 (CutScene.cpp:562-565).
+            Assert.Equal(level.Id == "3-5" ? 15 : 10, street.Capacity);
             Assert.Equal(5, street.GridColumns);
             Assert.Equal(5, street.GridRows);
             Assert.All(street.Types, id => Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get(id).Status));
@@ -98,7 +99,7 @@ public class PoolStreetPreviewR129Tests
             Assert.Equal(plan.Entries.Sum(entry => entry.CandidateCount), plan.CandidateCount);
             Assert.Equal(plan.Count, plan.DerivedCount);
             Assert.False(plan.IsDataOverride);
-            Assert.Equal(10, plan.Capacity);
+            Assert.Equal(level.Id == "3-5" ? 15 : 10, plan.Capacity);
 
             var allowed = level.AllowedZombies.Select(id => data.GetZombie(id)).ToArray();
             var activeEntries = plan.Entries.Where(entry => entry.Count > 0).ToArray();
@@ -143,7 +144,7 @@ public class PoolStreetPreviewR129Tests
             ["3-2"] = (11, "Z_01x6,Z_02x2,Z_03x1,Z_06x1,Z_08x1", 63, 0),
             ["3-3"] = (8, "Z_01x5,Z_02x2,Z_12x1", 58, 0),
             ["3-4"] = (11, "Z_01x5,Z_02x2,Z_05x1,Z_03x1,Z_06x1,Z_12x1", 114, 0),
-            ["3-5"] = (9, "Z_01x4,Z_02x3,Z_08x1,Z_12x1", 160, 0),
+            ["3-5"] = (13, "Z_01x6,Z_02x4,Z_08x1,Z_12x2", 160, 0), // r132: 20-wave first-play LittleTrouble budgets, capacity 15
             ["3-6"] = (10, "Z_13x1,Z_01x6,Z_02x3", 51, 6),
             ["3-7"] = (10, "Z_13x1,Z_01x6,Z_02x1,Z_03x1,Z_12x1", 93, 8),
             ["3-8"] = (8, "Z_01x5,Z_02x2,Z_15x1", 59, 0),

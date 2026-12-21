@@ -339,5 +339,17 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "first-501",
+        "when": {
+          "firstAdventure": true
+        },
+        "startKey": 501,
+        "hooks": []
+      }
+    ]
   }
 }

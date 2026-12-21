@@ -36,8 +36,28 @@ public static class GraveRiseRules
     }
 
     /// <summary>GetDrawPos PHASE_RISING_FROM_GRAVE + mInPool: clipHeight = bodyY = -mAltitude
-    /// (no min(phaseCounter,40) cap). Bottom local = 121 - (-altitude) = 121 + altitude.</summary>
-    public static float PoolRiseClipBottomLocal(float altitude) => ClipBottomLocalBase + altitude;
+    /// (no min(phaseCounter,40) cap). At scale 1 bottom local = 121 + altitude. r132: with an
+    /// original mScaleZombie s != 1 the reanim is scaled around the (30,120) pivot, so the
+    /// Body-local bottom that puts the world line at the source waterline is
+    /// (121 - 120*(1-s) + altitude) / s (derivation identical to DancerClipBottomLocal).</summary>
+    public static float PoolRiseClipBottomLocal(float altitude, float scale = 1f)
+    {
+        var s = MathF.Abs(scale) > 0.0001f ? MathF.Abs(scale) : 1f;
+        return MathF.Abs(s - 1f) < 1e-6f ? ClipBottomLocalBase + altitude
+            : (ClipBottomLocalBase - 120f * (1f - s) + altitude) / s;
+    }
+
+    /// <summary>r132 LittleTrouble ordinary PHASE_RISING_FROM_GRAVE clip at runtime scale s.
+    /// clipHeight = -altitude + min(phaseCounter,40); the screen-space source clip is scaled
+    /// around the zombie pivot, so local = (121 - 120*(1-s) + altitude - min(counter,40)) / s.</summary>
+    public static float RisingClipBottomLocal(float altitude, int phaseCounter, float scale = 1f)
+    {
+        var s = MathF.Abs(scale) > 0.0001f ? MathF.Abs(scale) : 1f;
+        if (MathF.Abs(s - 1f) < 1e-6f)
+            return ClipBottomLocal(altitude, phaseCounter);
+        var cap = Math.Min(phaseCounter, ClipCounterCap);
+        return (ClipBottomLocalBase - 120f * (1f - s) + altitude - cap) / s;
+    }
 
     /// <summary>GetDrawPos rising branch: min(mPhaseCounter, 40) is added to the clip height.</summary>
     public const int ClipCounterCap = 40;

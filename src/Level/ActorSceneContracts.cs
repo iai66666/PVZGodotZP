@@ -83,7 +83,13 @@ public readonly record struct ActorSpawnRequest(
     // that rolls the right-entrance X). The scene bridge starts the 30-sim-tick alpha fade only
     // for these actors and only while the 16:9 wide stage is actually active. Preview, tutorial,
     // whack, grave-rise, summoned and explicit spawns leave this false and never fade.
-    bool WaveEntranceFade = false);
+    bool WaveEntranceFade = false,
+    // LittleTrouble runtime Zombie::Initialize mScaleZombie / health divisor / groan pitch data.
+    // Defaults are the ordinary zombie (scale 1, no division, no extra pitch draws).
+    float ZombieScale = 1f,
+    int ZombieHealthDivisor = 1,
+    float GroanPitchMin = 0f,
+    float GroanPitchMax = 0f);
 
 public readonly record struct ActorSceneHandle(
     int Id,
@@ -131,6 +137,8 @@ public interface IActorSceneHost
     void SpawnProjectile(ActorProjectileRequest request);
     void Report(ActorSceneEvent sceneEvent);
     void PlayCue(string cue);
+    /// <summary>r132: explicit caller semitone pitch (original PlayFoleyPitch). Default ignores.</summary>
+    void PlayCue(string cue, float pitchSemitones) => PlayCue(cue);
     int NextRandom(int maxExclusive);
     void SpawnSun(int value, float worldX, float worldY);
     /// <summary>Coin::COIN_MOTION_FROM_PLANT sun: centre/velocity/ground target after the host's Rand draws.

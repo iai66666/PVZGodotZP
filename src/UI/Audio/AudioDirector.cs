@@ -1575,12 +1575,12 @@ public partial class AudioDirector : Node
     /// the process-wide DefaultBank for direct probe/tool calls.
     /// </summary>
     public void PlayCueWithBoardRandom(string cue, Mt19937 boardRng, int updateCount,
-        bool audible = true, FoleyBank? bank = null)
+        bool audible = true, FoleyBank? bank = null, float explicitPitchSemitones = 0f)
     {
         ArgumentNullException.ThrowIfNull(boardRng);
         if (FoleyCueTable.TryGet(cue, out var spec))
         {
-            PlayFoleyCue(cue, spec, boardRng, updateCount, audible, bank ?? DefaultBank);
+            PlayFoleyCue(cue, spec, boardRng, updateCount, audible, bank ?? DefaultBank, explicitPitchSemitones);
             return;
         }
         if (!Cues.TryGetValue(cue, out var def) || def.Files.Length == 0) return;
@@ -1637,7 +1637,7 @@ public partial class AudioDirector : Node
     /// recorded FoleyReleaseEvent journal / pending mask, never wall-clock audio.
     /// </summary>
     private void PlayFoleyCue(string cue, FoleyCueSpec spec, Mt19937 rng, int updateCount,
-        bool audible, FoleyBank bank)
+        bool audible, FoleyBank bank, float explicitPitchSemitones = 0f)
     {
         // r48: catch pause/unpause even when a probe (or UI) requests audio in the same
         // frame it clears the tree pause, before the next _Process runs.
@@ -1673,7 +1673,7 @@ public partial class AudioDirector : Node
 
         var rngHashBefore = rng.StateHash();
         var attempt = FoleyRules.Plan(rng, updateCount, states, spec.Candidates.Length, spec.PitchRange,
-            spec.PitchBeforeCore, spec.Loop, spec.OneAtATime);
+            spec.PitchBeforeCore, spec.Loop, spec.OneAtATime, explicitPitchSemitones);
         LastFoleyRngHashBefore = rngHashBefore;
         LastFoleyRngHashAfter = rng.StateHash();
         LastFoleyCue = cue;

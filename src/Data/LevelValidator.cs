@@ -1540,6 +1540,12 @@ public static class LevelValidator
                     "stepX/stepY outside 0..1000"));
             }
 
+            if (street.JitterOffsetX is < -1000 or > 1000 || street.JitterOffsetY is < -1000 or > 1000)
+            {
+                problems.Add(new LevelProblem(source, "$.intro.streetZombies.jitterOffset",
+                    "jitterOffsetX/jitterOffsetY outside -1000..1000"));
+            }
+
             if (street.JitterX is < 0 or > 1000 || street.JitterY is < 0 or > 1000)
             {
                 problems.Add(new LevelProblem(source, "$.intro.streetZombies.jitter",
@@ -1795,6 +1801,19 @@ public static class LevelValidator
             problems.Add(new LevelProblem(source, "$.whackAZombie", "only valid when minigameMode=whack_a_zombie"));
         }
 
+        var little = definition.LittleTrouble;
+        if (minigameMode == "little_trouble")
+        {
+            if (little is null)
+                problems.Add(new LevelProblem(source, "$.littleTrouble", "required when minigameMode=little_trouble"));
+            else
+                ValidateLittleTrouble(definition, little, source, problems);
+        }
+        else if (little is not null)
+        {
+            problems.Add(new LevelProblem(source, "$.littleTrouble", "only valid when minigameMode=little_trouble"));
+        }
+
         var conveyorMode = (definition.ConveyorMode ?? string.Empty).Trim().ToLowerInvariant();
         if (conveyorMode.Length == 0)
         {
@@ -1859,6 +1878,15 @@ public static class LevelValidator
                 if (entry.RequiresUncoveredGraves && (definition.Graves is null || definition.Graves.Columns.Count == 0))
                     problems.Add(new LevelProblem(source, path + ".requiresUncoveredGraves",
                         "requiresUncoveredGraves needs a non-empty graves block"));
+                if (entry.CountWeightRamp is { } ramp)
+                {
+                    if (ramp.MaxCount <= ramp.MinCount || ramp.MinCount < 0 || ramp.MaxCount > 1_000_000)
+                        problems.Add(new LevelProblem(source, path + ".countWeightRamp",
+                            "expected 0 <= minCount < maxCount <= 1000000"));
+                    if (ramp.EndWeight < 1 || ramp.EndWeight > entry.Weight)
+                        problems.Add(new LevelProblem(source, path + ".countWeightRamp.endWeight",
+                            "endWeight must be in 1..weight"));
+                }
                 totalWeight += Math.Max(0, entry.Weight);
             }
             if (totalWeight <= 0)
@@ -1878,6 +1906,35 @@ public static class LevelValidator
                 problems.Add(new LevelProblem(source, "$.conveyor.crowdWeightRule",
                     "expected 1 <= minCountFor5 <= minCountFor1"));
         }
+    }
+
+    private static void ValidateLittleTrouble(
+        LevelDefinition definition,
+        LevelLittleTroubleDefinition lt,
+        string source,
+        List<LevelProblem> problems)
+    {
+        if (!lt.Enabled)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.enabled", "must be true when minigameMode=little_trouble"));
+        if (!float.IsFinite(lt.ZombieScale) || lt.ZombieScale <= 0f || lt.ZombieScale > 1f)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.zombieScale", "zombieScale must be finite and in (0, 1]"));
+        if (lt.HealthDivisor is < 1 or > 1000)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.healthDivisor", "healthDivisor outside 1..1000"));
+        if (lt.InterWaveCountdownTicks is < 1 or > MaxTickValue)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.interWaveCountdownTicks", "interWaveCountdownTicks outside 1..MaxTickValue"));
+        if (lt.LootSkipDenominator is < 0 or > 1000)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.lootSkipDenominator", "lootSkipDenominator outside 0..1000"));
+        if (!float.IsFinite(lt.GroanPitchMin) || !float.IsFinite(lt.GroanPitchMax) ||
+            lt.GroanPitchMin < 0f || lt.GroanPitchMax < lt.GroanPitchMin || lt.GroanPitchMax > 200f)
+            problems.Add(new LevelProblem(source, "$.littleTrouble.groanPitchMin/groanPitchMax",
+                "expected finite 0 <= groanPitchMin <= groanPitchMax <= 200"));
+        // Original LittleTrouble is always a conveyor-belt level (Board::HasConveyorBeltSeedBank 8634).
+        if (definition.SeedBank is null || !string.Equals(definition.SeedBank.Mode, "conveyor", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.seedBank.mode", "little_trouble requires seedBank.mode=conveyor"));
+        if (!string.Equals(definition.ConveyorMode, "weighted_pool", StringComparison.Ordinal))
+            problems.Add(new LevelProblem(source, "$.conveyorMode", "little_trouble requires conveyorMode=weighted_pool"));
+        if (definition.Waves is { } waves && (waves.Mode != "points" || waves.Points is null))
+            problems.Add(new LevelProblem(source, "$.waves.mode", "little_trouble requires waves.mode=points"));
     }
 
     private static void ValidateWhackAZombie(

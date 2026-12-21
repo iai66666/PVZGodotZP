@@ -43,6 +43,8 @@ public partial class AshCorpseNode : Node2D
     public string AnimationName => _animationName;
     public float RateFps => _rateFps;
     public float RateFactor => _rateFactor;
+    /// <summary>r132 LittleTrouble: original charred reanim OverrideScale(mScaleZombie).</summary>
+    public float CorpseScale { get; private set; } = 1f;
     public float AnimTime => _animTime;
     public float StepPerTick => _stepPerTick;
     public int FrameCount => _definition?.TimelineFrames ?? 0;
@@ -58,7 +60,8 @@ public partial class AshCorpseNode : Node2D
     /// Configures the one-shot charred timeline from BurnDefinition. Returns false when the
     /// reanim JSON or animation cannot be loaded (caller then leaves the actor harmlessly hidden).
     /// </summary>
-    public bool Configure(ReanimAssetLibrary? library, BurnDefinition burn, float rateFactor, int startTick)
+    public bool Configure(ReanimAssetLibrary? library, BurnDefinition burn, float rateFactor, int startTick,
+        float zombieScale = 1f)
     {
         if (library is null || burn is null)
             return false;
@@ -96,8 +99,10 @@ public partial class AshCorpseNode : Node2D
         _animTime = 0f;
         _updatesApplied = 0;
         _finished = false;
+        CorpseScale = float.IsFinite(zombieScale) && zombieScale > 0f ? zombieScale : 1f;
         _player = new ReanimPlayer { Name = "CharredReanim", AutoAdvance = false };
         _player.Configure(definition, animation.Name, loop: false, speed: 1f);
+        _player.Scale = new Vector2(CorpseScale, CorpseScale);
         AddChild(_player);
         _player.SeekNormalized(0f);
         QueueRedraw();

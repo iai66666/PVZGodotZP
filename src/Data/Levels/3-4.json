@@ -648,5 +648,86 @@
     "bannerSet": "StartSet.png",
     "bannerPlant": "StartPlant.png"
   },
-  "nextLevel": "3-5"
+  "reward": {
+    "kind": "carKeys",
+    "seeds": [],
+    "money": 0,
+    "dropTexture": "CarKeys.png",
+    "dropScale": 1,
+    "dropOffsetX": 40,
+    "dropOffsetY": 40,
+    "dropPickupEffect": "award_pickup_arrow",
+    "dropPickupOffsetX": 40,
+    "dropPickupOffsetY": -20,
+    "dropCollectCenterX": 40,
+    "dropCollectCenterY": 40,
+    "fade": "white",
+    "awardMusic": "zen_garden",
+    "awardTitleKey": "FOUND_KEYS",
+    "awardNameKey": "KEYS",
+    "awardDescriptionKey": "KEYS_DESCRIPTION",
+    "awardArt": "CarKeys.png",
+    "awardArtY": 160,
+    "awardArtScale": 1,
+    "awardButtonLabelKey": "CONTINUE_BUTTON",
+    "awardAction": "openStore",
+    "unlockIds": []
+  },
+  "nextLevel": "3-5",
+  "dave": {
+    "variants": [
+      {
+        "id": "upsell-tier7",
+        "when": {
+          "firstAdventure": true,
+          "purchasesEquals": 0,
+          "minCoins": 75,
+          "maxDeclines": 1
+        },
+        "startKey": 1501,
+        "hooks": [
+          {
+            "key": 1503,
+            "trigger": "enter",
+            "actions": [
+              "offerUpgrade:tier7"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "upsell-tier8",
+        "when": {
+          "firstAdventure": true,
+          "purchasesEquals": 1,
+          "minCoins": 500,
+          "maxDeclines": 1
+        },
+        "startKey": 1551,
+        "hooks": [
+          {
+            "key": 1553,
+            "trigger": "enter",
+            "actions": [
+              "offerUpgrade:tier8"
+            ]
+          }
+        ]
+      }
+    ],
+    "upgradeOffers": [
+      {
+        "id": "tier7",
+        "costTier": 0,
+        "yesKey": 1510,
+        "noKey": 1520
+      },
+      {
+        "id": "tier8",
+        "costTier": 1,
+        "yesKey": 1560,
+        "noKey": 1570
+      }
+    ]
+  }
 }

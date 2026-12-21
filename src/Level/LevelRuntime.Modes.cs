@@ -41,6 +41,30 @@ public sealed partial class LevelRuntime
 
     public bool IsConveyorActive => _conveyor != null;
     public bool WallnutBowlingActive => _boardMode is WallnutBowlingMode;
+    /// <summary>Little Trouble rules are active (JSON minigameMode=little_trouble).</summary>
+    public bool LittleTroubleActive => _boardMode is LittleTroubleMode;
+    /// <summary>Runtime mScaleZombie every on-board/preview zombie gets in this level (1 = none).</summary>
+    public float ActiveZombieScale => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.ZombieScale : 1f;
+    /// <summary>Runtime integer health divisor (body/helmet/shield; 1 = none).</summary>
+    public int ActiveZombieHealthDivisor => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.HealthDivisor : 1;
+    public int LittleTroubleInterWaveCountdownTicks => LittleTroubleActive && Plan.LittleTrouble is { } lt ? lt.InterWaveCountdownTicks : 0;
+
+    /// <summary>Single spawn choke point for every on-board/preview zombie request: applies the
+    /// data-resolved LittleTrouble runtime scale/health/pitch options. Plants never pass here.</summary>
+    private ActorSceneHandle SpawnZombieActor(ActorSpawnRequest request)
+    {
+        if (LittleTroubleActive && Plan.LittleTrouble is { } lt)
+        {
+            request = request with
+            {
+                ZombieScale = lt.ZombieScale,
+                ZombieHealthDivisor = lt.HealthDivisor,
+                GroanPitchMin = lt.GroanPitchMin,
+                GroanPitchMax = lt.GroanPitchMax,
+            };
+        }
+        return Bridge.Spawn(request);
+    }
     /// <summary>
     /// 原版 Challenge::mShowBowlingLine：背景红线是静态车道界线，不是种植预览。
     /// 冒险入口（data showStripeFromIntro）在 StartLevelIntro 即置 true；任何 bowling 进入 Battle 时置 true。
@@ -95,6 +119,7 @@ public sealed partial class LevelRuntime
         {
             "wallnut_bowling" => new WallnutBowlingMode(this),
             "whack_a_zombie" => new WhackAZombieMode(this),
+            "little_trouble" => new LittleTroubleMode(this),
             _ => new AdventureMode(this),
         };
         GD.Print($"LEVEL mode board={_boardMode.Id} isMinigame={Plan.IsMinigame} " +
@@ -149,6 +174,32 @@ public sealed partial class LevelRuntime
         public bool UsesSkySun => _host.Plan.SkySunEnabled;
         public bool UsesMowers => true;
         public bool UsesSeedChooser => true;
+        public void InitializeBattle() { }
+        public void Tick() { }
+        public bool IsCellAllowed(int gridX, int gridY) => true;
+        public bool CanUseCard(int slot, int gridX, int gridY) => _host.CanPlant(slot, gridX, gridY);
+        public bool TryUseCard(int slot, int gridX, int gridY) => _host.TryPlant(slot, gridX, gridY);
+    }
+
+    /// <summary>
+    /// Little Trouble board (3-5 and any JSON level selecting isMinigame + minigameMode=little_trouble
+    /// + littleTrouble.enabled). Plant/card semantics are the ordinary conveyor-plant rules
+    /// (generic AdventureMode.CanPlant/TryPlant); the mode owns no new art/HUD. Its original
+    /// differences are data: conveyor seed bank (no chooser/sky sun), zombie mScaleZombie=.5 +
+    /// health/4 on every spawn (LevelRuntime.ZombieSpawnScale/HealthDivisor), fixed 750-tick
+    /// inter-wave countdown (LevelRuntime.Waves), 30-wave x4 budgets, preview capacity 15 /
+    /// ±25 jitter and 1/4 loot chance.
+    /// </summary>
+    private sealed class LittleTroubleMode : IBoardMode
+    {
+        private readonly LevelRuntime _host;
+        public LittleTroubleMode(LevelRuntime host) => _host = host;
+        public string Id => "little_trouble";
+        public bool UsesStandardSeedBankHud => false;
+        public bool UsesSunCounter => false;
+        public bool UsesSkySun => false;
+        public bool UsesMowers => true;
+        public bool UsesSeedChooser => false;
         public void InitializeBattle() { }
         public void Tick() { }
         public bool IsCellAllowed(int gridX, int gridY) => true;
@@ -582,6 +633,26 @@ public sealed partial class LevelRuntime
                     }
                     if (_host.GraveCount <= plantedSame + sameOnBelt)
                         weight = 0;
+                }
+                // Original Challenge::UpdateConveyorBelt 1631-1634 (SEED_LILYPAD):
+                // weight = PvzpAnimateCurve(0,18,CountPlantByType(seed)+CountOnBelt(seed),weight,1,LINEAR).
+                // This pass runs BEFORE the crowd rule below and uses the total (planted + belt)
+                // count, unlike the crowd rule which uses the belt count only.
+                if (entry.CountWeightRamp is { } ramp && weight > 0)
+                {
+                    var totalSame = sameOnBelt;
+                    if (_host._cardCatalog.TryGet(canonical, out var rampIdentity) &&
+                        !string.IsNullOrEmpty(rampIdentity.ActorId) &&
+                        _host.Bridge is IActorCombatBridge rampCombat)
+                    {
+                        foreach (var snapshot in rampCombat.SnapshotActors())
+                        {
+                            if (snapshot.IsPlant && snapshot.IsAlive &&
+                                string.Equals(snapshot.ActorId, rampIdentity.ActorId, StringComparison.OrdinalIgnoreCase))
+                                totalSame++;
+                        }
+                    }
+                    weight = ConveyorWeightRules.Ramp(weight, ramp.MinCount, ramp.MaxCount, ramp.EndWeight, totalSame);
                 }
                 // Original Challenge.cpp: this protection only runs when the pool has >2 entries.
                 if (pool.Count > 2 && weight > 0)

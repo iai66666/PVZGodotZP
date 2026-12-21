@@ -119,7 +119,7 @@ public class World3KelpR116Tests
     }
 
     [Fact]
-    public void Level34_V3Migration_KeepsOriginalPoolValuesWithoutReward_Only35PlusPending()
+    public void Level34_V3Migration_KeepsOriginalPoolValuesWithCarKeysReward()
     {
         var data = Data;
         var def = data.GetLevel(24).Definition;
@@ -159,8 +159,11 @@ public class World3KelpR116Tests
         Assert.Equal(1830, def.ReadySetPlant.DurationTicks);
         Assert.Equal("readysetplant.ogg", def.ReadySetPlant.Cue);
         Assert.Equal("3-5", def.NextLevel);
-        // 3-4 is the no-reward level: do not fabricate a reward block just for UI.
-        Assert.Null(def.Reward);
+        // r132: 3-4 carries the original COIN_CARKEYS level award (no new plant; store unlock via profile.Level=25).
+        Assert.NotNull(def.Reward);
+        Assert.Equal("carkeys", def.Reward!.EffectiveKind);
+        Assert.Equal("CarKeys.png", def.Reward.EffectiveDropTexture);
+        Assert.Equal("FOUND_KEYS", def.Reward.EffectiveAwardTitleKey);
         Assert.Null(def.Graves);
         Assert.Null(def.CoinDropRule);
         Assert.Equal(30, def.Waves.Count);

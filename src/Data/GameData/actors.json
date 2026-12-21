@@ -6681,6 +6681,8 @@
         "layer": "ground",
         "scaleX": 1.0,
         "scaleY": 1.0,
+        "scaleZombieSlopeX": 21.0,
+        "backwardsScaleZombieSlopeX": -11.0,
         "evidence": "r60: Zombie::DrawShadow ZOMBIE_FOOTBALL branch (GOTY Zombie.cpp:9392-9403, 9559): forward aShadowOffsetX +=20+21*mScaleZombie=41, aShadowOffsetY +=16; with GetDrawPos type offset -16Y the source draw parameter is world (mPosX+41, mPosY+92), scale=mScaleZombie=1, night plantshadow2.png. Actor-local = world - visualRootOffset(15,-24) = (26,116). PvzpDrawImageCenterScaledF at scale 1 draws from the parameter as top-left."
       },
       "walk": {
@@ -6751,6 +6753,7 @@
         "death": "anim_death",
         "scaleX": 1,
         "scaleY": 1,
+        "zombieScaleOffsetY": 20.0,
         "offsetX": 0,
         "offsetY": 0,
         "hiddenTracks": [

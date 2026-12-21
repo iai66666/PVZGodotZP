@@ -35,7 +35,11 @@ public static partial class ActorSimulation
         bool isFlagWave = false,
         ActorPreviewPositionResolver? previewPosition = null,
         long relatedLeaderHandle = 0,
-        int summonSlot = -1)
+        int summonSlot = -1,
+        float zombieScale = 1f,
+        int zombieHealthDivisor = 1,
+        float groanPitchMin = 0f,
+        float groanPitchMax = 0f)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(definition);
@@ -122,6 +126,20 @@ public static partial class ActorSimulation
 
         foreach (var component in created)
             component.OnSpawn(actor, context);
+
+        // Original Zombie::Initialize 876-883 (LittleTrouble): after every type/component
+        // OnSpawn has filled health and armor pools, apply mScaleZombie=.5 and divide the four
+        // health pools by 4. Health division is integer truncation; MaxHealth becomes health.
+        // Groan pitch window is the original UpdatePlaying 4592-4595 RandRangeFloat(40,50).
+        if (actor.IsZombie && (!float.IsFinite(zombieScale) || zombieScale <= 0f))
+            throw new ArgumentOutOfRangeException(nameof(zombieScale));
+        if (actor.IsZombie && (MathF.Abs(zombieScale - 1f) > 1e-6f || zombieHealthDivisor > 1))
+            actor.ApplyRuntimeZombieScale(zombieScale, zombieHealthDivisor);
+        if (actor.IsZombie)
+        {
+            actor.GroanPitchMin = groanPitchMin;
+            actor.GroanPitchMax = groanPitchMax;
+        }
 
         // r116 3-6 ZombieInitialize switch placement overwrite (ZAMBONI 800+Rand(10), BOBSLED
         // leader 880): after the generic x/groan/walker speed rolls, before the appearance cue.

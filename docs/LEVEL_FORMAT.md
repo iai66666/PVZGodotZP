@@ -63,7 +63,7 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 | `displayName` | string | 空 | 显示名；空 = 使用 `id` |
 | `terrain` | object | 必填 | 地形与行（§5） |
 | `startingSun` | int | 必填 | 初始阳光（0..9999） |
-| `coinDropEnabled` | bool | `true` | 通用掉币数据开关（`LevelDefinition.CoinDropEnabled`，`LevelRuntime.RequestZombieLoot` 入口读取）。`false` 时本关所有 `Zombie::DropLoot` 请求在抽共享随机数之前直接返回：不抽 `Rand(30000)`、不掉银/金币/钻石、不触发 Whack 太阳窗，钱包不变；奖励包掉落不受影响。现数据：`1-1`..`1-10` 为 `false`（原版首轮 1-x 不掉币门槛以数据表达，不按关卡 id 分支），`2-1`..`2-10` 为 `true`，未实装 `3-1`..`5-10` 保持原值 `true`。r119：同一开关也是 `Board::CanDropLoot()` 的通用数据代理，控制关卡结束时未触发小推车→金币（`Board::UpdateLevelEndSequence`，正常奖励关从奖励包收取后的 FadeOutLevel 起算；`reward=null` 的 3-4 由 `WinLevel` 起同一 600 tick white fade，不伪造 Award 植物）：自 fade 第 200 tick 起每 40 tick 取最下方未触发 mower（`Running`/`Finished` 不算；PoolCleaner 同规则），在 `(mowerX+40, rowY+23+40)` 生成 `COIN_GOLD`(内部值 5，Collected 立即飞向钱袋、<12px 到账 +5)，`points.ogg` pitch = `1.059463^clamp(6-未触发数,0,6)`，随后该 mower `Finished` 消失；全流程先于 Phase.Won/AwardScreen |
+| `coinDropEnabled` | bool | `true` | 通用掉币数据开关（`LevelDefinition.CoinDropEnabled`，`LevelRuntime.RequestZombieLoot` 入口读取）。`false` 时本关所有 `Zombie::DropLoot` 请求在抽共享随机数之前直接返回：不抽 `Rand(30000)`、不掉银/金币/钻石、不触发 Whack 太阳窗，钱包不变；奖励包掉落不受影响。现数据：`1-1`..`1-10` 为 `false`（原版首轮 1-x 不掉币门槛以数据表达，不按关卡 id 分支），`2-1`..`2-10` 为 `true`，未实装 `3-1`..`5-10` 保持原值 `true`。r119：同一开关也是 `Board::CanDropLoot()` 的通用数据代理，控制关卡结束时未触发小推车→金币（`Board::UpdateLevelEndSequence`，正常奖励关从奖励包收取后的 FadeOutLevel 起算；无奖励数据的关卡仍由 `WinLevel` 起同一 600 tick white fade；3-4 自 r132 起按原版走车钥匙奖励）：自 fade 第 200 tick 起每 40 tick 取最下方未触发 mower（`Running`/`Finished` 不算；PoolCleaner 同规则），在 `(mowerX+40, rowY+23+40)` 生成 `COIN_GOLD`(内部值 5，Collected 立即飞向钱袋、<12px 到账 +5)，`points.ogg` pitch = `1.059463^clamp(6-未触发数,0,6)`，随后该 mower `Finished` 消失；全流程先于 Phase.Won/AwardScreen |
 | `coinDropRule` | object? | `null` | 可选掉币变体（仅 `2-1` 配置）：`firstCoinGuaranteeAfterWave`（int?，当前波次大于该值且尚未出首个币时强制命中）、`firstCoinForcedHit`（int，默认 1000）、`firstCoinUpgradeCostCap`（bool，默认 `false`）、`firstCoinBouncyArrow`（bool，默认 `true`） |
 | `skySunEnabled` | bool? | 由地形 | 是否实际倒计时并生成天降阳光；`null` = `StageIsNight`（night/fog）关闭，day/pool/roof 开启。传送带/保龄球/Whack 模式即使为 `true` 也不生成天降；不决定初始化是否抽 RNG |
 | `rollInitialSkySun` | bool? | 由地形 | `Board::Initialize` 是否抽一次初始天降倒计时 `425+Rand(276)`；`null` = day/pool/roof 抽、night/fog 不抽（显式 `skySunEnabled:true` 时也抽）。与实际是否生成天降独立，非夜 conveyor/bowling 仍抽 |
@@ -251,33 +251,36 @@ D:/mods/6-1.json#$.waves.points.zombiePool: pool strategy allowedZombies require
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden）/ `shovel` 铁铲道具（zen_garden、白场） |
+| `kind` | string | `seed` | `seed` 新植物卡包 / `trophy` 奖杯 / `note` 便条（paper，黑场、无 Zen Garden）/ `shovel` 铁铲道具（zen_garden、白场）/ `almanac` 郊区图鉴 / `carkeys` 3-4 疯狂戴夫车钥匙（AwardScreen 三行道具页） |
 | `seedId` | string | `seeds[0]` | 掉落卡包与 AwardScreen 展示的主 SeedId；若填写必须也在 `seeds` 里 |
 | `seeds` | string[] | `[]` | 结算写入存档 Unlocks 的全部 SEED id（必须存在且不重复；seed 类至少一个） |
 | `unlockIds` | string[] | `[]` | 额外写入 `profile.Unlocks` 的非植物奖励 token / profile 能力（去空白、大写、大小写不敏感去重）；`shovel` 默认补 `SHOVEL`，与显式写出的 `SHOVEL` 不重复 |
 | `money` | int | `0` | 0..999999 |
 | `text` | string | 空 | 旧非 seed 通用页的 Award 描述原文；命名道具页的本地化 key 缺失时也回退到它 |
-| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`；`note` 必须显式给出 |
-| `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 | 落物绘制缩放，>0 且 <=4 |
-| `dropOffsetX` / `dropOffsetY` | number? | shovel 38/42.5，其余 25/35 | 非 seed 最终绘制贴图的**视觉中心**相对 coin 原点（mPos）的偏移。原版 COIN_SHOVEL 用 `Shovel_hi_res.png` 116×125 ×0.5，未缩放锚点 `coin+(−20,−20)`（`PvzpDrawImageCelCenterScaledF` 的 pos 是未缩放左上锚点，可见 rect=coin+(9,11.25)..(67,73.75)），故可见中心为 coin+(38,42.5)，而非 +20,+20；glow 中心 coin+(40,42) 与其对齐（仅 +2,−0.5） |
-| `dropPickupEffect` | string | seed→`seed_packet`；shovel→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
-| `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
+| `dropTexture` | string | 空 | 非 seed 落物贴图（相对 `images/` 目录）；`trophy` 默认 `trophy_hi_res.png`、`shovel` 默认 `Shovel_hi_res.png`、`carkeys` 默认 `CarKeys.png`；`note` 必须显式给出 |
+| `dropScale` | number | seed 1 / trophy 0.5 / shovel 0.5 / almanac、carkeys 1 | 落物绘制缩放，>0 且 <=4 |
+| `dropOffsetX` / `dropOffsetY` | number? | shovel 38/42.5；almanac、carkeys 40/40；其余 25/35 | 非 seed 最终绘制贴图的**视觉中心**相对 coin 原点（mPos）的偏移。原版 COIN_SHOVEL 用 `Shovel_hi_res.png` 116×125 ×0.5，未缩放锚点 `coin+(−20,−20)`（`PvzpDrawImageCelCenterScaledF` 的 pos 是未缩放左上锚点，可见 rect=coin+(9,11.25)..(67,73.75)），故可见中心为 coin+(38,42.5)，而非 +20,+20；glow 中心 coin+(40,42) 与其对齐（仅 +2,−0.5） |
+| `dropPickupEffect` | string | seed→`seed_packet`；shovel、note、almanac、carkeys→`award_pickup_arrow`；其余无 | 落地后附着在掉落物上的原版 pickup 粒子系统：`seed_packet` = `SeedPacket.xml`（DownArrow + SeedPacketGlow 120×145）；`award_pickup_arrow` = `AwardPickupArrow.xml`（AwardPickupGlow 176×176 + DownArrow）；`none` 可显式禁用 |
+| `dropPickupOffsetX` / `dropPickupOffsetY` | number? | seed 25/−25；shovel、almanac、carkeys 40/−20 | pickup 粒子系统中心相对掉落原点的偏移；原版 Coin_Update 用 `(mWidth/2, mHeight/2−60)`：COIN_SHOVEL 的 mWidth/mHeight=80 → `(40,−20)`（glow emitter 再 +62） |
 | `fade` | string | note→`black`，其余 `white` | 拾取后 Board 淡出填充色（原版便条关卡为黑） |
 | `awardMusic` | string? | paper→静音，其余 `zen_garden` | AwardScreen 入场循环音乐 track id；空串可显式静音 |
-| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` | AwardScreen 标题本地化 key（baseline 58） |
-| `awardNameKey` | string | shovel→`SHOVEL`，其余空 | DrawBottom 第二行道具名本地化 key（baseline 326）；非 seed 且非空时启用三行命名道具页 |
-| `awardDescriptionKey` | string | shovel→`SHOVEL_DESCRIPTION`，其余空 | DrawBottom 第三行说明本地化 key（矩形 285,360,230×90）；空/缺失时回退 `text` |
+| `awardTitleKey` | string | seed→`NEW_PLANT` / trophy→`GOT_TROPHY` / note→`FOUND_NOTE` / shovel→`GOT_SHOVEL` / carkeys→`FOUND_KEYS` | AwardScreen 标题本地化 key（baseline 58） |
+| `awardNameKey` | string | shovel→`SHOVEL` / almanac→`SUBURBAN_ALMANAC` / carkeys→`KEYS`，其余空 | DrawBottom 第二行道具名本地化 key（baseline 326）；非 seed 且非空时启用三行命名道具页 |
+| `awardDescriptionKey` | string | shovel→`SHOVEL_DESCRIPTION` / almanac→`SUBURBAN_ALMANAC_DESCRIPTION` / carkeys→`KEYS_DESCRIPTION`，其余空 | DrawBottom 第三行说明本地化 key（矩形 285,360,230×90）；空/缺失时回退 `text` |
 | `awardArt` | string | shovel→`Shovel_hi_res.png`，其余回退 `dropTexture` | AwardScreen 展示图（相对 `images/`；优先 CN overlay） |
-| `awardArtX` / `awardArtY` | number? | X 缺省居中；Y 缺省 137 | 展示图左上角（800×600 画布）；shovel 原版 116×125 图左上角 `(342,137)` |
+| `awardArtX` / `awardArtY` | number? | X 缺省居中；Y 缺省 137（almanac、carkeys 160） | 展示图左上角（800×600 画布）；shovel 原版 116×125 图左上角 `(342,137)`；carkeys 80×80 图 x 居中、y 160 |
 | `awardArtScale` | number? | 1 | 展示图缩放，>0 且 <=4 |
+| `awardButtonLabelKey` | string | carkeys→`CONTINUE_BUTTON`，其余 `NEXT_LEVEL_BUTTON` | AwardScreen 主按钮本地化 key（如 almanac 用 `VIEW_ALMANAC_BUTTON`） |
+| `awardAction` | string | 空 | 空=直接下一关；`openAlmanac`=先开图鉴；`openStore`（carkeys 默认）=先开商店，关闭后下一关 |
 
 - `seed`：最后一只僵尸在死亡点掉落 `SeedId` 对应的卡包（SeedPacketRenderer 与场上/选卡同一合成器），点击后飞向 (375,165)、600 tick 后进入 AwardScreen；Award 显示标题、植物名（`[<SEED>]`）、说明（`[<SEED>_TOOLTIP]`）与 2× 卡包/植物姿态。英文名/说明数据在 `assets_local/generated/startup_slice/text/LawnStrings_en.json`，中文在 CN `LawnStrings.json`，代码无 seed 分支。
 - `shovel`：通用铁铲道具奖励（不是植物，不写 `seedId`，`seeds` 为空）。逻辑 coin 尺寸取 `Shovel.png` 80×80（mWidth/mHeight 只用于运动与 pickup anchor）；**实际绘制**按本地原版为 0.5× `Shovel_hi_res.png`，可见 rect=coin+(9,11.25)..(67,73.75)、视觉中心 +38,+42.5。Award 仍为 116×125 `Shovel_hi_res.png` @ `(342,137)`、`GOT_SHOVEL` / `SHOVEL` / `SHOVEL_DESCRIPTION` 三行，Zen Garden、白淡出，结算写 `profile.Unlocks` 的 `SHOVEL` profile 能力 token（`GetUnlockIds()`），不会解锁 `POTATO_MINE` 或任何植物。示例字段见下；`tests/.../RewardR24Tests.cs` 覆盖默认值/几何对齐、加载与文本/图片资产。
 - 落地 pickup（本地 1.0.0.1051 `Coin::Update 0x430ac0`）：非钱非 COIN_FINAL_SEED_PACKET 的奖励在落地 tick 发 `PARTICLE_AWARD_PICKUP_ARROW (0x5c)`，所以 shovel(type 9) 用 `AwardPickupArrow.xml` 而不是 seed 的 `SeedPacket.xml`。该 XML 两个 emitter 都 flags=24 循环、spawnMinActive=1：emitter 0 `AwardPickupGlow.png` 176×176 在系统原点 +(0,62)、白色 alpha1、100 tick 循环且无脉动/淡出；emitter 1 `DownArrow.png` 32×26 在系统原点、tint(1,.9,.4)、40 tick 内 y 0→10→0。系统建在 `coin+(40,−20)`（shovel mWidth/mHeight=80），即 glow 中心 `coin+(40,+42)`；`AttachParticle` 后随落物移动，`Coin::Draw` 先画 attachment 再画落物，故 glow 在铲子后景，arrow 画在 glow 之上（emitter 顺序 0→1）但仍在铲子后景。`Coin::Collect` 一开始 detach 0x5c，收集飞行/AwardScreen 不画。`Reward.DropPickupEffect` / `EffectiveDropPickupOffsetX/Y` 对所有 kind 通用，无 level-id 分支。
+- `carkeys`：3-4（mLevel 24）原版 `COIN_CARKEYS`。`CarKeys.png` 80×80 不缩放，掉物顶左在 coin 原点（视觉/逻辑中心 +40,+40）；落地 pickup 为 `AwardPickupArrow.xml` @ coin+(40,−20)，收集飞行目标 top-left (360,160)（center 固定到 400,200，即 AwardScreen 图左上 360,160 的 80×80 图），拾取只播 `tap2.ogg`；AwardScreen 白场/Zen Garden，`FOUND_KEYS`/`KEYS`/`KEYS_DESCRIPTION` 与 `CONTINUE_BUTTON`；Continue 打开真实商店，关闭后进入 nextLevel 3-5，并已写 profile.Level=25。
 - `trophy`：落物画 `dropTexture`（默认原版 `trophy_hi_res.png` 0.5×），AwardScreen 显示 `GOT_TROPHY` 标题、奖杯图与 `text`。原版仅非冒险模式掉 COIN_TROPHY；本定义供未来 challenge 内容直接使用，1-1/1-2 不使用。
 - `note`：黑场、无 Zen Garden；`dropTexture` 必填，标题默认 `FOUND_NOTE`。
 - 解锁统一来自 `Reward.GetUnlockIds()`：`seeds`（`GetUnlockSeedIds` 去空白/大写/去重）+ `unlockIds` + shovel 默认 `SHOVEL`；该 token 是非植物项，选卡策略会忽略它。下一关统一来自 `nextLevel`，LevelScene 写存档 Level 时取下一关定义在数据集中的 `index`（不再从字符串截数字/clamp；`UserProfileStore.Normalize` 的 1..50 夹取属后续存量逻辑）。
-- `nextLevel` 链覆盖 50 关；1-1..1-4 已升 v3 并由上面的通用 Reward 定义驱动（1-1 `SUNFLOWER` / 1-2 `CHERRY_BOMB` / 1-3 `WALL_NUT` / 1-4 `shovel`）。其余关的旧 `seeds` 列表仍是 v2 兼容输入，待逐关迁移。
+- `nextLevel` 链覆盖 50 关；1-1..1-4 以及 3-4 已升 v3/奖励数据并由上面的通用 Reward 定义驱动（1-1 `SUNFLOWER` / 1-2 `CHERRY_BOMB` / 1-3 `WALL_NUT` / 1-4 `shovel` / 3-4 `carkeys`）。其余关的旧 `seeds` 列表仍是 v2 兼容输入，待逐关迁移。
 
 ### 10.1 `completion`（schema v3）
 
@@ -389,6 +392,25 @@ v2 字段全部继续有效；v3 只增加可选的开局描述。加载器接�
 音乐 `music.track` / `intro.music.track` 是 AudioDirector 曲目 id。r40 从 `mainmusic.mo3` 渲染并安装到 `assets_local/generated/startup_slice/sounds/bgm/`：`loonboon.ogg`（tune10，order 0xA6，loop-only，1-5 Battle）、`crazy_dave.ogg`（tune7，order 0x98，loop-only，1-5 入场）、`conveyer.ogg`（tune11，order 0xD4 起，0..15.998549 s 为 intro、其后循环，1-10 Battle 用 `loopOffsetSeconds: 15.998549`）。单流曲目不参与 MusicBurst 白天鼓点分层。1-5 的 `readySetPlant.enabled` 依产品规则保留 `true`（不随原版无 Ready 改数据）。
 
 > **r52 无教学产品覆盖（仅数据，无关卡 id 代码）**：1-5 入场不再使用只在 Dave 教学场景选用的主题，`intro.music.track` 改为普通关的 `chooseyourseeds`、`fromStart:true`、`loopOffsetSeconds:3.598844`（与 1-6 相同；`crazy_dave.ogg` 仍可解析）；战斗 `music.track` 仍为 `loonboon`。1-1/1-2 保留首通铺草/推车/Ready 的全部原时序（BattleStart=10380ms 过场单位），将 `waves.firstCountdown` 调为 `1600`（16s），让从开局起的首波实际进场都为 1038+1600=2638 个 100Hz tick=26.38s，与普通关 1-6 的 838+1800=2638 一致；`firstCountdownReplay` 仍为 1800。
+
+### 11.3 r132：LittleTrouble（3-5）数据块与通用传送带权重曲线
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `isMinigame` / `minigameMode` | bool / string | `false` / 空 | 3-5：`true` + `little_trouble`（`LevelVocab.MinigameModes` 白名单；与 `wallnut_bowling`/`whack_a_zombie` 并列，仍按 adventure 结算与存档） |
+| `littleTrouble.enabled` | bool | `true` | `minigameMode=little_trouble` 时必须为 true；其他模式不得带该块 |
+| `littleTrouble.zombieScale` | float | `0.5` | 原版 `Zombie::Initialize 876-883 mScaleZombie`：所有上板/预览僵尸的视觉总缩放、walk 动画速率 ÷ s（`UpdateAnimSpeed 6697`）且 `_ground` 位移 × s（`UpdateZombieWalking 4136`，世界速度不变）；阴影/charred/水线 clip 按原版 DrawShadow/GetDrawPos |
+| `littleTrouble.healthDivisor` | int | `4` | 同一分支对 body/helmet/shield(/flying) 的整数除法；Allowed 四类：Z_01/Z_02/Z_08/Z_12 的 body 67、cone helm 92、football helm 350。**命中/啃食矩形按原版不缩放**（GetZombieRect/GetZombieAttackRect 不引用 mScaleZombie） |
+| `littleTrouble.interWaveCountdownTicks` | int | `750` | 原版 `Board.cpp 5396-5399`：非“下一波为旗”的普通出怪后固定 750 tick，不抽 `Rand(600)`（血量阈值 RandRangeFloat 仍抽）；旗后下一波仍用 `waves.points.countdown.afterFlag`(4500) |
+| `littleTrouble.lootSkipDenominator` | int | `4` | 原版 `Zombie::DropLoot 7301`：普通掉落抽前先 `Rand(4)`，非 0 跳过（1/4 概率可掉）；0 = 关闭该抽签 |
+| `littleTrouble.groanPitchMin` / `groanPitchMax` | float | `40` / `50` | 原版 `Zombie::UpdatePlaying 4592-4595`：LittleTrouble 小僵尸 groan 的 `RandRangeFloat(40,50)` 显式音高（共享 RNG 抽一次；`PlayFoleyPitch` 带 caller pitch） |
+| `conveyor.pool[].countWeightRamp` | object? | `null` | `minCount`/`maxCount`/`endWeight`：原版 `Challenge::UpdateConveyorBelt 1631-1634` 的 `PvzpAnimateCurve(0,18,total,weight,1,LINEAR)`；`total = 带上同卡 + 已种同卡`。3-5 LILY_PAD: weight25→1 over 0..18。先算曲线，再套 crowdWeightRule/lastCardHalfWeight（两者仍只看带上同卡数） |
+| `conveyor.startCountdownTicks` / `initialCards` | int / string[] | `200` / `[]` | 3-5：belt 空开局、200 tick 后首张；`slotCapacity=10`、`free=true`、间隔 `byOnBeltCount` 400/425/500/1000（按**加卡前**在带张数选间隔）；池 LILY_PAD25、WALL_NUT15、PEASHOOTER25、CHERRY_BOMB35；`crowdWeightRule{minCountFor5:3,minCountFor1:4}`、`lastCardHalfWeight:true` |
+| `intro.streetZombies.capacity` | int | `10` | 3-5 = 15（原版 `CutScene.cpp 562-565`）：按冒险首通 20 波预算候选 74/49/12/25=160 → 预览 6/4/1/2=13 只，全部 scale .5/HP67 |
+| `intro.streetZombies.jitterOffsetX` / `jitterOffsetY` | int | `0` | 3-5：`jitterX=jitterY=50`、offset -25 → `Rand(50)-25`，仍先 Y 后 X（`CutScene.cpp 163-167`）；其余关默认 0 保持旧 `Rand(15)` |
+| `music.track` | string | — | 3-5 battle = `loonboon`（原版 `Music::StartGameMusic 578-580` 小游戏曲）；`intro.music` 保持 chooseyourseeds，Dave 701 生效时由既有 Dave 主题覆盖管线播 crazy_dave |
+
+校验：`LevelValidator.ValidateModes` 对 `littleTrouble` 存在/启用、scale/divisor/countdown/loot/pitch 范围、seedBank.mode=conveyor、conveyorMode=weighted_pool、waves.mode=points 与 `countWeightRamp` 边界报 `LevelProblem`；`LevelInterpreter` 解析成 `LevelPlan.LittleTrouble`（`LittleTroublePlan`）。运行时由 `LevelRuntime.LittleTroubleMode` + `SpawnZombieActor` 统一注入，无 level-id 分支。证据：`LittleTroubleR132Tests` / `R132LittleTroubleProbe`。
 
 ## 12. `type` / `handler` 扩展点
 

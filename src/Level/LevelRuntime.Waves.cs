@@ -239,7 +239,7 @@ public sealed partial class LevelRuntime
                     spawnedRows.Add(fallbackRow);
                     var fallbackOrdinal = spawned.Count;
                     var fallbackStage = stagedBridge != null && fallbackOrdinal > 0;
-                    var fallbackHandle = Bridge.Spawn(new ActorSpawnRequest(fallbackId, 0f,
+                    var fallbackHandle = SpawnZombieActor(new ActorSpawnRequest(fallbackId, 0f,
                         GetRowYForRow(Plan, fallbackRow), fallbackRow, true, false, string.Empty,
                         Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave,
                         Staged: fallbackStage, WaveEntranceFade: true));
@@ -270,7 +270,7 @@ public sealed partial class LevelRuntime
             spawnedRows.Add(row);
             var ordinal = spawned.Count;
             var stage = stagedBridge != null && ordinal > 0;
-            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
+            var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, 0f, GetRowYForRow(Plan, row), row, true, false,
                 string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true, IsFlagWave: isFlagWave,
                 Staged: stage, WaveEntranceFade: true));
             if (handle.Id != 0)
@@ -326,8 +326,18 @@ public sealed partial class LevelRuntime
         else
         {
             _zombieHealthToNextWave = RollHealthThreshold(_zombieHealthWaveStart);
-            var range = Math.Max(1, points?.CountdownRandomRange ?? 600);
-            countdown = Math.Max(1, (points?.NormalCountdown ?? 2500) + _rng.NextBelow(range));
+            if (LittleTroubleInterWaveCountdownTicks > 0)
+            {
+                // Original Board.cpp:5396-5399 (LittleTrouble/Column/LastStand): after the
+                // 50-65% health threshold roll, countdown is the fixed 750 with NO Rand(600)
+                // draw. The threshold draw above is still consumed exactly like the source.
+                countdown = Math.Max(1, LittleTroubleInterWaveCountdownTicks);
+            }
+            else
+            {
+                var range = Math.Max(1, points?.CountdownRandomRange ?? 600);
+                countdown = Math.Max(1, (points?.NormalCountdown ?? 2500) + _rng.NextBelow(range));
+            }
         }
         _waveCountdown = countdown;
         _waveCountdownStart = countdown;

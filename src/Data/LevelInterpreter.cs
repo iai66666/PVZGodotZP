@@ -193,6 +193,9 @@ public sealed class LevelPlan
     /// <summary>whack_a_zombie 模式的已解析配置（僵尸 id 已解析为类型索引）；其余模式为 null。</summary>
     public WhackAZombiePlan? WhackAZombie { get; init; }
 
+    /// <summary>little_trouble 模式的已解析规则（缩放/生命/间隔/掉落/音高）；其余模式为 null。</summary>
+    public LittleTroublePlan? LittleTrouble { get; init; }
+
     public int ChooserRequired { get; init; }
     public IReadOnlyList<int> ChooserPoolSeedIndices { get; init; } = Array.Empty<int>();
     public LevelWaveSchedule Waves { get; init; } = new();
@@ -236,6 +239,18 @@ public sealed class WhackAZombiePlan
     public IReadOnlyList<int> SpawnCounterStart { get; init; } = Array.Empty<int>();
     public IReadOnlyList<int> SpawnCounterEnd { get; init; } = Array.Empty<int>();
     public IReadOnlyList<double> MaxSpeedCurve { get; init; } = Array.Empty<double>();
+}
+
+/// <summary>Little Trouble 已解析规则（纯数据；运行时/阶段逻辑只读这里）。</summary>
+public sealed class LittleTroublePlan
+{
+    public bool Enabled { get; init; }
+    public float ZombieScale { get; init; } = 0.5f;
+    public int HealthDivisor { get; init; } = 4;
+    public int InterWaveCountdownTicks { get; init; } = 750;
+    public int LootSkipDenominator { get; init; } = 4;
+    public float GroanPitchMin { get; init; } = 40f;
+    public float GroanPitchMax { get; init; } = 50f;
 }
 
 public sealed class WhackHammerPlan
@@ -353,6 +368,18 @@ public static class LevelInterpreter
                 "whackAZombie is only valid when minigameMode=whack_a_zombie");
         }
 
+        if (minigameMode == "little_trouble")
+        {
+            if (definition.LittleTrouble is not { Enabled: true })
+                throw new LevelInterpretationException(id,
+                    "minigameMode little_trouble requires littleTrouble with enabled=true");
+        }
+        else if (definition.LittleTrouble is not null)
+        {
+            throw new LevelInterpretationException(id,
+                "littleTrouble is only valid when minigameMode=little_trouble");
+        }
+
         // Original Board::Initialize only skips the initial 425 + Rand(276) draw on
         // StageIsNight backgrounds (local asm skips background ids {1,3,5,6,8} =
         // night, fog, boss, mushroom garden, zombiquarium). Conveyor/bowling modes
@@ -387,6 +414,7 @@ public static class LevelInterpreter
             MinigameMode = minigameMode,
             ConveyorMode = conveyorMode,
             WhackAZombie = ResolveWhackAZombie(definition, data, minigameMode),
+            LittleTrouble = ResolveLittleTrouble(definition, minigameMode),
             ChooserRequired = chooserRequired,
             ChooserPoolSeedIndices = chooserPool,
             Waves = ResolveWaves(definition, data),
@@ -844,6 +872,22 @@ public static class LevelInterpreter
         }
 
         return budgets;
+    }
+
+    private static LittleTroublePlan? ResolveLittleTrouble(LevelDefinition definition, string minigameMode)
+    {
+        if (minigameMode != "little_trouble" || definition.LittleTrouble is not { } cfg)
+            return null;
+        return new LittleTroublePlan
+        {
+            Enabled = cfg.Enabled,
+            ZombieScale = cfg.ZombieScale,
+            HealthDivisor = cfg.HealthDivisor,
+            InterWaveCountdownTicks = cfg.InterWaveCountdownTicks,
+            LootSkipDenominator = cfg.LootSkipDenominator,
+            GroanPitchMin = cfg.GroanPitchMin,
+            GroanPitchMax = cfg.GroanPitchMax,
+        };
     }
 
     private static WhackAZombiePlan? ResolveWhackAZombie(LevelDefinition definition, GameData data, string minigameMode)

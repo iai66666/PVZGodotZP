@@ -10,20 +10,14 @@ using Xunit;
 
 namespace PVZGodotZP.Core.Tests;
 
-/// <summary>r116 world-3 step 5 (3-5): v3 data migration (spendBudget x4 kept verbatim), P_21
-/// JALAPENO award-card metadata only (still dataOnly; no burn component), the FOOTBALL/Snorkel
-/// pool combo data and the 20-wave budget composition. Real-window evidence: R116World3JalapenoProbe.</summary>
+/// <summary>r116 world-3 step 5 (3-5): JALAPENO award-card metadata, FOOTBALL/Snorkel pool
+/// combo data. r132: 3-5 is now the original LittleTrouble mini-game (conveyor, 30 waves x4,
+/// flags 9/19/29, tiny zombies, preview capacity 15) — the old 20-wave chooser assertions were
+/// updated accordingly; real-window evidence: R132LittleTroubleProbe.</summary>
 public class World3JalapenoR116Tests
 {
     private static GameData Data => GameDataLoader.LoadEmbedded();
     private static ActorCatalog Catalog => ActorCatalog.LoadEmbedded();
-    private static readonly string[] Pool35 =
-    {
-        "PEASHOOTER", "SUNFLOWER", "CHERRY_BOMB", "WALL_NUT", "POTATO_MINE", "SNOW_PEA", "CHOMPER", "REPEATER",
-        "PUFF_SHROOM", "SUN_SHROOM", "FUME_SHROOM", "GRAVE_BUSTER", "HYPNO_SHROOM", "SCAREDY_SHROOM", "ICE_SHROOM",
-        "DOOM_SHROOM", "LILY_PAD", "SQUASH", "THREEPEATER", "TANGLE_KELP",
-    };
-
     [Fact]
     public void P21_Jalapeno_IsImplemented_WithRowWideBurnFuseData()
     {
@@ -94,7 +88,7 @@ public class World3JalapenoR116Tests
     }
 
     [Fact]
-    public void Level35_V3Migration_KeepsOriginalChooserAllowedBudgetsFlagMissingAndJalapenoReward()
+    public void Level35_LittleTrouble_KeepsAllowedBudgetsFlagsPreviewAndJalapenoReward()
     {
         var data = Data;
         var def = data.GetLevel(25).Definition;
@@ -106,12 +100,45 @@ public class World3JalapenoR116Tests
         Assert.Equal(new[] { 0, 1, 2, 3, 4, 5 }, def.Terrain.PlayableRows.ToArray());
         Assert.Equal(50, def.StartingSun);
         Assert.True(def.CoinDropEnabled);
-        Assert.Equal(1800, def.FirstCountdownReplay);
-        Assert.Equal("chooser", def.SeedBank.Mode);
+        // r132: 3-5 is the original LittleTrouble mini-game now (conveyor, 30 x4 waves, tiny zombies).
+        Assert.Equal(200, def.FirstCountdownReplay);
+        Assert.Equal("conveyor", def.SeedBank.Mode);
         Assert.Equal(10, def.SeedBank.Capacity);
-        Assert.Equal(6, def.SeedBank.Chooser!.Required);
-        Assert.Equal(Pool35, def.SeedBank.Chooser.Pool.ToArray());
-        Assert.DoesNotContain("JALAPENO", def.SeedBank.Chooser.Pool);
+        Assert.Null(def.SeedBank.Chooser);
+        Assert.Empty(def.SeedBank.Seeds);
+        Assert.True(def.IsMinigame);
+        Assert.Equal("little_trouble", def.MinigameMode);
+        Assert.Equal("weighted_pool", def.ConveyorMode);
+        var conveyor = def.Conveyor!;
+        Assert.True(conveyor.Enabled);
+        Assert.True(conveyor.Free);
+        Assert.Equal(10, conveyor.SlotCapacity);
+        Assert.Empty(conveyor.InitialCards);
+        Assert.Equal(200, conveyor.StartCountdownTicks);
+        Assert.Equal(1, conveyor.SpeedMultiplier);
+        Assert.Equal(new[] { 4, 6, 8, 10 }, conveyor.SpawnIntervalTicks.ByOnBeltCount.Select(r => r.Max).ToArray());
+        Assert.Equal(new[] { 400, 425, 500, 1000 }, conveyor.SpawnIntervalTicks.ByOnBeltCount.Select(r => r.Ticks).ToArray());
+        Assert.Equal(new[] { "LILY_PAD", "WALL_NUT", "PEASHOOTER", "CHERRY_BOMB" }, conveyor.Pool.Select(e => e.CardId).ToArray());
+        Assert.Equal(new[] { 25, 15, 25, 35 }, conveyor.Pool.Select(e => e.Weight).ToArray());
+        var lilyRamp = conveyor.Pool[0].CountWeightRamp!;
+        Assert.Equal(0, lilyRamp.MinCount);
+        Assert.Equal(18, lilyRamp.MaxCount);
+        Assert.Equal(1, lilyRamp.EndWeight);
+        Assert.All(conveyor.Pool.Skip(1), e => Assert.Null(e.CountWeightRamp));
+        Assert.Equal(3, conveyor.CrowdWeightRule!.MinCountFor5);
+        Assert.Equal(4, conveyor.CrowdWeightRule.MinCountFor1);
+        Assert.True(conveyor.LastCardHalfWeight);
+        Assert.Equal(515, conveyor.EntryOffsetX);
+        Assert.Equal(51, conveyor.SpacingPx);
+        Assert.Equal(4, conveyor.SlideTicksPerPixel);
+        var little = def.LittleTrouble!;
+        Assert.True(little.Enabled);
+        Assert.Equal(0.5f, little.ZombieScale);
+        Assert.Equal(4, little.HealthDivisor);
+        Assert.Equal(750, little.InterWaveCountdownTicks);
+        Assert.Equal(4, little.LootSkipDenominator);
+        Assert.Equal(40f, little.GroanPitchMin);
+        Assert.Equal(50f, little.GroanPitchMax);
         Assert.Equal(new[] { "ZOMBIE", "CONEHEAD_ZOMBIE", "FOOTBALL_ZOMBIE", "SNORKEL_ZOMBIE" },
             def.AllowedZombies.ToArray());
         Assert.Equal("background3.jpg", def.Background!.Texture);
@@ -120,13 +147,21 @@ public class World3JalapenoR116Tests
         Assert.Equal(0, def.Background.CameraX);
         Assert.Equal("background3.jpg", def.Presentation.Background);
         Assert.Equal(-220, def.Presentation.BackgroundOffsetX);
-        Assert.Equal(6, def.Presentation.SeedBankSlots);
+        Assert.Equal(10, def.Presentation.SeedBankSlots);
         Assert.True(def.Presentation.ShowShovel);
         Assert.Equal("gameover_1_2.png", def.Presentation.GameOverArt);
         Assert.Equal(8380, def.Intro!.DurationTicks);
         Assert.Equal(new[] { -220f, -220f, 380f, 380f, 0f }, def.Intro.Camera.Keyframes.Select(k => k.X).ToArray());
         Assert.Equal(new[] { "Z_01", "Z_02", "Z_08", "Z_12" }, def.Intro.StreetZombies!.Types.ToArray());
         Assert.All(def.Intro.StreetZombies.Types, id => Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get(id).Status));
+        // r132 original LittleTrouble preview capacity 15 and Rand(50)-25 jitter on both axes.
+        Assert.Equal(15, def.Intro.StreetZombies.Capacity);
+        Assert.Equal(50, def.Intro.StreetZombies.JitterX);
+        Assert.Equal(50, def.Intro.StreetZombies.JitterY);
+        Assert.Equal(-25, def.Intro.StreetZombies.JitterOffsetX);
+        Assert.Equal(-25, def.Intro.StreetZombies.JitterOffsetY);
+        Assert.Equal("loonboon", def.Music.Track);
+        Assert.Equal(0d, def.Music.LoopOffsetSeconds);
         Assert.Equal(550, def.Lawn!.MowerEntryTicks);
         Assert.Empty(def.Lawn.SodRows);
         Assert.True(def.ReadySetPlant!.Enabled);
@@ -140,14 +175,19 @@ public class World3JalapenoR116Tests
         Assert.Equal("JALAPENO", def.Reward.EffectiveSeedId);
         Assert.Equal(0, def.Reward.Money);
         Assert.Equal("You got a new plant!", def.Reward.Text);
+        // r132 LittleTrouble: original adventure first-play 3-5 = 20 waves (Board.cpp 600-616
+        // gZombieWaves[24]=20), x4 point multiplier, flags 9/19 (wave 20 is final with missing).
         Assert.Equal(20, def.Waves.Count);
-        Assert.Equal(1800, def.Waves.FirstCountdown);
+        Assert.Equal(200, def.Waves.FirstCountdown);
         var points = def.Waves.Points!;
         Assert.Equal(20, points.Budgets.Count);
         Assert.Equal(4, points.PointMultiplier);
         Assert.Equal(new[] { 9, 19 }, points.FlagWaves.ToArray());
         Assert.Equal(0, points.FlagWaveEvery);
         Assert.Equal("allowedZombies", points.ZombiePool);
+        Assert.Equal(750, points.Countdown.Normal);
+        Assert.Equal(0, points.Countdown.RandomRange);
+        Assert.Equal(4500, points.Countdown.AfterFlag);
         Assert.Equal(new[] { 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7 },
             points.Budgets.Select(b => b.BasePoints).ToArray());
         Assert.Equal(new[] { 4, 4, 4, 8, 8, 8, 12, 12, 12, 20, 16, 16, 20, 20, 20, 24, 24, 24, 28, 24 },
@@ -180,15 +220,24 @@ public class World3JalapenoR116Tests
         Assert.Equal(new[] { "ZOMBIE", "ZOMBIE", "ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE" }, points.Budgets[9].ForcedZombies.ToArray());
         Assert.Empty(points.Budgets[9].MissingZombies);
         Assert.Equal(20, points.Budgets[9].SpendBudget);
-        // w19 (budget index 19): forced 7xZOMBIE + FLAG_ZOMBIE + missing CONEHEAD/FOOTBALL/SNORKEL, spend 24.
+        // w19 (budget index 19, final wave of first-play 3-5): forced 7xZOMBIE + FLAG_ZOMBIE,
+        // missing CONEHEAD/FOOTBALL/SNORKEL appended, spend 24 (36 after x4 minus missing value 12).
         Assert.True(points.Budgets[19].IsFlag);
         Assert.Equal(new[] { "ZOMBIE", "ZOMBIE", "ZOMBIE", "ZOMBIE", "ZOMBIE", "ZOMBIE", "ZOMBIE", "FLAG_ZOMBIE" },
             points.Budgets[19].ForcedZombies.ToArray());
         Assert.Equal(new[] { "CONEHEAD_ZOMBIE", "FOOTBALL_ZOMBIE", "SNORKEL_ZOMBIE" }, points.Budgets[19].MissingZombies.ToArray());
+        Assert.Equal(36, points.Budgets[19].PointsAfterMultiplier);
         Assert.Equal(24, points.Budgets[19].SpendBudget);
         var plan = LevelInterpreter.Interpret(def, data);
-        Assert.Equal(20, plan.ChooserPoolSeedIndices.Count);
-        Assert.Equal(6, plan.ChooserRequired);
+        Assert.Empty(plan.ChooserPoolSeedIndices);
+        Assert.Equal(0, plan.ChooserRequired);
+        Assert.Equal(CardSelectionMode.Conveyor, plan.CardSelection);
+        Assert.Empty(plan.Cards);
+        Assert.Equal("little_trouble", plan.MinigameMode);
+        Assert.True(plan.IsMinigame);
+        Assert.NotNull(plan.LittleTrouble);
+        Assert.Equal(0.5f, plan.LittleTrouble!.ZombieScale);
+        Assert.Equal(4, plan.LittleTrouble.HealthDivisor);
         Assert.Equal(20, plan.Waves.WaveCount);
         Assert.Equal(new[] { 9, 19 }, plan.Waves.Points!.FlagWaveIndices.ToArray());
         Assert.Equal(5, plan.Waves.Points.Budgets[9].ForcedZombieTypeIndices.Count);
@@ -269,7 +318,8 @@ public class World3JalapenoR116Tests
             Assert.All(w, type => Assert.True(Catalog.TryGetByLegacyId(data.GetZombie(type).Id, out var zombieActor) && zombieActor.Status == ActorImplementationStatus.Implemented,
                 $"wave {i}: type {data.GetZombie(type).Id} is not an implemented actor"));
         }
-        // w9 / w19 (1-based 10 / 20): forced spawn really composed in front, missing really appended.
+        // w9 / w19 (1-based 10 / 20): forced spawn really composed in front at every flag
+        // wave; the final wave appends its three missing types after the forced 8.
         var w9 = waves[9];
         Assert.Equal(4, w9.Take(5).Count(t => t == zombieById["ZOMBIE"]));
         Assert.Equal(zombieById["FLAG_ZOMBIE"], w9[4]);
@@ -294,5 +344,11 @@ public class World3JalapenoR116Tests
         Assert.Equal(8, waves[9].Count(t => t == zombieById["ZOMBIE"])); // 4 forced + 4 random spend picks
         Assert.Equal(15, waves[9].Count);
         Assert.Equal(16, waves[19].Count);
+        var w19Kinds = w19.GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
+        Assert.Equal(8, w19Kinds[zombieById["ZOMBIE"]]);
+        Assert.Equal(1, w19Kinds[zombieById["FLAG_ZOMBIE"]]);
+        Assert.Equal(2, w19Kinds[zombieById["CONEHEAD_ZOMBIE"]]);
+        Assert.Equal(4, w19Kinds[zombieById["FOOTBALL_ZOMBIE"]]);
+        Assert.Equal(1, w19Kinds[zombieById["SNORKEL_ZOMBIE"]]);
     }
 }

@@ -1642,7 +1642,10 @@ public sealed partial class ZombieActor : Actor
             // with mInPool false: no waterline clip in the source.
             // r120: GetDrawPos keeps the mInPool waterline for a zombie dying in the water too
             // (mInPool is unchanged by PlayDeathAnim; anim_waterdeath is clipped at the line).
-            var zombieScale = State.Definition.Reanim?.ScaleY ?? 1f;
+            // r132: the source mScaleZombie in the in-pool clip formula is the static visual
+            // scale times the runtime ZombieScale (.5 in LittleTrouble).
+            var staticScale = State.Definition.Reanim?.ScaleY ?? 1f;
+            var zombieScale = staticScale * State.ZombieScale;
             // r116 3-4: Zombie::GetDrawPos in-pool branch (6114-6123) includes mAltitude:
             // mBodyY=-mAltitude and mClipHeight=-mAltitude-7+10-10*scale (+7 eating).
             // Altitude is 0 for an ordinary pool zombie; HEIGHT_DRAGGED_UNDER steps it -1 per
@@ -1650,7 +1653,10 @@ public sealed partial class ZombieActor : Actor
             var clipHeight = -State.Altitude - 7f + 10f - 10f * zombieScale;
             if (State.Phase == ActorPhase.Attacking)
                 clipHeight += 7f;
-            bodyClip = 121f - clipHeight; // bottom local: 128 at scale 1 (121 while eating)
+            // Body-local bottom passed to the shader. The source clip rect is screen-space; the
+            // scaled sprite maps local points via total scale s around the pivot-corrected root,
+            // so the local line is 120 + (1 - clipHeight)/s for s != 1 (at s=1: 121-clipHeight).
+            bodyClip = MathF.Abs(zombieScale - 1f) < 1e-6f ? 121f - clipHeight : 120f + (1f - clipHeight) / zombieScale; // bottom local: 128 at scale 1 (121 while eating)
         }
         // r122 Zombie::UpdateReanim 5310-5327: the Zamboni body overlay origin includes the
         // per-tick ±1 (low health) / easing wheelie-death shake delta; zero for every other type.
@@ -1983,16 +1989,19 @@ public sealed partial class ZombieActor : Actor
     /// <summary>r116 3-3 Zombie::GetDrawPos SNORKEL clip rect (see ApplyVisualState).</summary>
     private float? SnorkelWaterlineClip()
     {
-        var scale = State.Definition.Reanim?.ScaleY ?? 1f;
+        // r132: static visual scale * runtime mScaleZombie (LittleTrouble .5).
+        var scale = (State.Definition.Reanim?.ScaleY ?? 1f) * State.ZombieScale;
+        bool scaled = MathF.Abs(scale - 1f) >= 1e-6f;
+        float LocalBottom(float clipHeight) => scaled ? 120f + (1f - clipHeight) / scale : 121f - clipHeight;
         // r122: GetDrawPos 6095-6113 keeps the SNORKEL branch while PHASE_ZOMBIE_DYING. A
         // Snorkel killed in the water (mInPool stays true) is still clipped to the waterline
         // during its anim_death fade; the old !IsAlive gate un-clipped the whole submerged body.
         if (State.SnorkelPhase == SnorkelPhase.IntoPool && State.IsAlive)
-            return State.SnorkelAnimTime >= 0.8f ? 131f : null; // mClipHeight=-10 → 121-(-10)
+            return State.SnorkelAnimTime >= 0.8f ? LocalBottom(-10f) : null; // mClipHeight=-10
         if (State.InPool)
         {
             var clipHeight = -State.Altitude - 5f + 20f - 20f * scale;
-            return 121f - clipHeight;
+            return LocalBottom(clipHeight);
         }
         return null;
     }
@@ -2467,14 +2476,19 @@ public sealed partial class ZombieActor : Actor
             // SceneBridge spawn z=5+row*10 is replaced on the first sync).
             ZIndex = State.Row * 10 + 1,
         };
-        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick))
+        // r132 LittleTrouble: Zombie::ApplyBurn 8788-8801 scales the charred reanim by
+        // mScaleZombie and shifts the overlay origin by (20*(1-s), 120*(1-s)) around its pivot.
+        var corpseScale = State.ZombieScale;
+        if (!node.Configure(Assets, burn, State.AshRateFactor, Host.Tick, corpseScale))
         {
             node.QueueFree();
             return;
         }
         var rootX = State.Definition.VisualRootOffsetX;
         var rootY = State.Definition.VisualRootOffsetY;
-        var world = new Vector2(State.X + rootX + burn.OffsetX, State.Y + rootY + burn.OffsetY);
+        var pivotX = 20f * (1f - corpseScale);
+        var pivotY = 120f * (1f - corpseScale);
+        var world = new Vector2(State.X + rootX + burn.OffsetX + pivotX, State.Y + rootY + burn.OffsetY + pivotY);
         var parent = GetParent();
         if (parent is not null)
         {
@@ -2484,7 +2498,7 @@ public sealed partial class ZombieActor : Actor
         else
         {
             AddChild(node);
-            node.Position = new Vector2(rootX + burn.OffsetX, rootY + burn.OffsetY);
+            node.Position = new Vector2(rootX + burn.OffsetX + pivotX, rootY + burn.OffsetY + pivotY);
         }
         _ashCorpse = node;
     }

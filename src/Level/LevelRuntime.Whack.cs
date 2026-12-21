@@ -333,7 +333,7 @@ public sealed partial class LevelRuntime
                 break;
             var graveX = BoardGeometry.GridToPixelX(grave.Column) - 25;
             var graveY = GetRowYForRow(Plan, grave.Row, graveX);
-            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, graveX, graveY, grave.Row, true, false,
+            var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, graveX, graveY, grave.Row, true, false,
                 string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0)
                 break;

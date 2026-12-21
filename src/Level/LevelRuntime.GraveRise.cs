@@ -252,7 +252,7 @@ public sealed partial class LevelRuntime
             var pickedRow = _rowPicker.Pick(_rng, _waveIndex, WaveCount);
             var graveX = BoardGeometry.GridToPixelX(grave.Column) - 25f;
             var graveY = GetRowYForRow(Plan, grave.Row, graveX);
-            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, graveX, GetRowYForRow(Plan, pickedRow),
+            var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, graveX, GetRowYForRow(Plan, pickedRow),
                 pickedRow, true, false, string.Empty, Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0)
                 break;

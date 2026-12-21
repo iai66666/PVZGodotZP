@@ -150,10 +150,14 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // zombie that is state+(23,92) = original (mPosX+23,mPosY+92).
             // r87: charm makes source IsWalkingBackwards() true, selecting the shadow X branch
             // from data. The body sprite mirror/+90 stays on ActorSprite and never touches this item.
+            // r132 LittleTrouble: Zombie::DrawShadow 9383-9403 scales the cel by mScaleZombie and
+            // shifts the anchor by (s*20-20) plus the type slope (Football forward 21*s).
+            // GroundShadowWorldY is unchanged by mScaleZombie (all branches add constants).
             _groundShadowItems.Add(new GroundShadowItem(
-                state.Definition.GroundShadowWorldX(state.X, state.MindControlled),
+                state.Definition.GroundShadowWorldX(state.X, state.MindControlled, state.ZombieScale),
                 state.Definition.GroundShadowWorldY(state.Y, state.Altitude),
-                shadow.ScaleX, shadow.ScaleY, GroundShadowKind.Zombie, 0, state.Row,
+                shadow.ScaleX * state.ZombieScale, shadow.ScaleY * state.ZombieScale,
+                GroundShadowKind.Zombie, 0, state.Row,
                 actor.WaveSpawnFadeAlpha));
         }
 
@@ -207,7 +211,11 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 parent: _entityLayer,
                 rollInitializeSpawnX: request.RollInitializeSpawnX,
                 isFlagWave: request.IsFlagWave,
-                previewPosition: request.PreviewPosition);
+                previewPosition: request.PreviewPosition,
+                zombieScale: request.ZombieScale,
+                zombieHealthDivisor: request.ZombieHealthDivisor,
+                groanPitchMin: request.GroanPitchMin,
+                groanPitchMax: request.GroanPitchMax);
             var stagedEvents = _stagingEventsSink;
             _stagingEventsSink = null;
             actor.State.IsPreview = request.IsPreview;
@@ -1204,6 +1212,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     }
 
     public void PlayCue(string cue) => _host?.PlayCue(cue);
+    public void PlayCue(string cue, float pitchSemitones) => _host?.PlayCue(cue, pitchSemitones);
 
     // r114 presentation-only accessibility effects: neither request is an ActorSceneEvent, so
     // the golden save event list/digest and every gameplay record stay byte-identical.

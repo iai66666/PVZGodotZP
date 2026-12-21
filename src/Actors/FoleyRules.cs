@@ -176,7 +176,8 @@ public static class FoleyRules
         float pitchRange,
         bool pitchBeforeCore,
         bool loop = false,
-        bool oneAtATime = false)
+        bool oneAtATime = false,
+        float explicitPitchSemitones = 0f)
     {
         ArgumentNullException.ThrowIfNull(rng);
         ArgumentNullException.ThrowIfNull(voices);
@@ -190,6 +191,14 @@ public static class FoleyRules
         if (pitchBeforeCore && pitchRange != 0f)
         {
             pitch = (float)(rng.NextUInt31() / 2147483647.0 * pitchRange);
+            pitchDrawn = true;
+        }
+        // r132: original PlayFoleyPitch(foley, thePitch) passes an explicit caller pitch
+        // (LittleTrouble groans: RandRangeFloat(40,50) already drawn by Zombie::UpdatePlaying).
+        // No extra RNG draw here; the caller pitch is the semitone value used by the voice.
+        if (explicitPitchSemitones != 0f)
+        {
+            pitch += explicitPitchSemitones;
             pitchDrawn = true;
         }
 

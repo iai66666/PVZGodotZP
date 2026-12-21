@@ -24,6 +24,15 @@ public sealed partial class ActorInstance
     public int MaxHealth { get; private set; }
     public int Health { get; private set; }
 
+    /// <summary>Runtime original Zombie::mScaleZombie for this life (1 = ordinary; LittleTrouble .5).
+    /// Set once at Spawn after every component OnSpawn, mirroring Zombie::Initialize 876-883.</summary>
+    public float ZombieScale { get; private set; } = 1f;
+    public bool HasRuntimeZombieScale => IsZombie && MathF.Abs(ZombieScale - 1f) > 1e-6f;
+    /// <summary>Original Zombie::UpdatePlaying 4592-4595 LittleTrouble groan pitch window
+    /// (RandRangeFloat(40,50)); both zero = no extra pitch draw/cue pitch.</summary>
+    public float GroanPitchMin { get; set; }
+    public float GroanPitchMax { get; set; }
+
     /// <summary>Original Zombie::mBodyMaxHealth / mBodyHealth aliases (shield/helmet excluded).</summary>
     public int BodyMaxHealth => MaxHealth;
     public int BodyHealth => Health;
@@ -494,6 +503,9 @@ public sealed partial class ActorInstance
         FreezeImmune = false;
         MindControlAnimTicksPerFrame = 18;
         Speed = definition.Speed;
+        ZombieScale = 1f;
+        GroanPitchMin = 0f;
+        GroanPitchMax = 0f;
         MaxHealth = definition.Health;
         Health = definition.Health;
         HelmetMaxHealth = 0;
@@ -571,6 +583,40 @@ public sealed partial class ActorInstance
         ResetNightZombieState();
         ResetGraveRiseState();
         _components.Clear();
+    }
+
+    /// <summary>
+    /// Original Zombie::Initialize 876-883: after all per-type initialization (and after the
+    /// port's ArmorComponent OnSpawn has filled the armor pools) LittleTrouble sets
+    /// mScaleZombie=.5 and divides body/helmet/shield(/flying) health by 4 with integer
+    /// truncation. Max health is the already-divided value (source assigns max=health here).
+    /// </summary>
+    public void ApplyRuntimeZombieScale(float scale, int healthDivisor)
+    {
+        if (!IsZombie)
+            return;
+        if (!float.IsFinite(scale) || scale <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(scale));
+        ZombieScale = scale;
+        // Zombie::Initialize calls UpdateAnimSpeed after the scale block: the _ground walk
+        // playback rate is divided by mScaleZombie (WalkerComponent.ScaleAwareRate repeats
+        // this every tick). Components have just computed the scale-1 rate in OnSpawn.
+        if (scale != 1f && GaitDriven && WalkRateFps > 0f)
+            WalkRateFps /= scale;
+        if (healthDivisor <= 1)
+            return;
+        MaxHealth /= healthDivisor;
+        Health = MaxHealth;
+        if (HelmetMaxHealth > 0)
+        {
+            HelmetMaxHealth /= healthDivisor;
+            HelmetHealth /= healthDivisor;
+        }
+        if (ShieldMaxHealth > 0)
+        {
+            ShieldMaxHealth /= healthDivisor;
+            ShieldHealth /= healthDivisor;
+        }
     }
 
     public void AddComponent(IActorComponent component) => _components.Add(component);

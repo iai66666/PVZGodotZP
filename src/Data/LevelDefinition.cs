@@ -120,6 +120,10 @@ public sealed class LevelDefinition
     /// <summary>Whack-a-Zombie 通用 minigame 参数（minigameMode=whack_a_zombie 时必填且 enabled=true）。</summary>
     public LevelWhackAZombieDefinition? WhackAZombie { get; set; }
 
+    /// <summary>Little Trouble 规则参数（minigameMode=little_trouble 时必填且 enabled=true）。
+    /// 原版 LawnApp::IsLittleTroubleLevel / Zombie.cpp:876 / Board.cpp:5396。</summary>
+    public LevelLittleTroubleDefinition? LittleTrouble { get; set; }
+
     [JsonRequired] public LevelWavesDefinition Waves { get; set; } = new();
 
     /// <summary>显式教学脚本；null 表示没有额外教学。</summary>
@@ -585,37 +589,37 @@ public sealed class LevelRewardDefinition
     /// <summary>奖励展示文本。</summary>
     public string Text { get; set; } = string.Empty;
 
-    /// <summary>奖励类型：seed = 新植物卡包（默认）/ trophy = 奖杯 / note = 便条（黑场且默认不播 Award 音乐）/ shovel = 铁铲道具 / almanac = 郊区图鉴（AwardScreen 三行道具页）。</summary>
+    /// <summary>奖励类型：seed = 新植物卡包（默认）/ trophy = 奖杯 / note = 便条（黑场且默认不播 Award 音乐）/ shovel = 铁铲道具 / almanac = 郊区图鉴 / carkeys = 3-4 的疯狂戴夫车钥匙（AwardScreen 三行道具页，Continue 后打开商店）。</summary>
     public string Kind { get; set; } = "seed";
 
     /// <summary>奖励主 SeedId：掉落卡包与 AwardScreen 展示它；空 = Seeds 第一项。seed 类奖励使用。</summary>
     public string SeedId { get; set; } = string.Empty;
 
-    /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png、shovel 用 Shovel_hi_res.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
+    /// <summary>掉落实物贴图（非 seed 类）：空 = trophy 用 trophy_hi_res.png、shovel 用 Shovel_hi_res.png、carkeys 用 CarKeys.png；seed 由 SeedPacketRenderer 按 SeedId 合成卡包。</summary>
     public string DropTexture { get; set; } = string.Empty;
 
     /// <summary>掉落绘制缩放；null = seed 1.0 / trophy 0.5 / shovel 0.5（原版 hi-res 图按 0.5 倍画）。</summary>
     public float? DropScale { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38：hi_res 116 宽×0.5 以 coin+(−20,−20) 为未缩放锚点，rect x=+9..+67；note=39：78 宽 COIN_NOTE_SMALL 顶左在 coin 原点；其余沿用包中心 25）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 X 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=38：hi_res 116 宽×0.5 以 coin+(−20,−20) 为未缩放锚点，rect x=+9..+67；note=39：78 宽 COIN_NOTE_SMALL 顶左在 coin 原点；almanac/carkeys=40：80 宽贴图顶左在 coin 原点；其余沿用包中心 25）。</summary>
     public float? DropOffsetX { get; set; }
 
-    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=42.5：hi_res 125 高×0.5，rect y=+11.25..+73.75；note=26：52 高 COIN_NOTE_SMALL 顶左在 coin 原点；其余沿用包中心 35）。</summary>
+    /// <summary>非 seed 掉落绘制贴图的最终视觉中心相对掉落原点的 Y 偏移；null = 按 Kind 的原版 Coin::Draw 几何（shovel=42.5：hi_res 125 高×0.5，rect y=+11.25..+73.75；note=26：52 高 COIN_NOTE_SMALL 顶左在 coin 原点；almanac/carkeys=40：80 高贴图顶左在 coin 原点；其余沿用包中心 35）。</summary>
     public float? DropOffsetY { get; set; }
 
-    /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认（seed=seed_packet / shovel、note=award_pickup_arrow / 其余 none）；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
+    /// <summary>落物落地后附着的 pickup 粒子系统（原版 Coin_Update→AddTodParticle）：空 = 按 Kind 默认（seed=seed_packet / shovel、note、almanac、carkeys=award_pickup_arrow / 其余 none）；none 可禁用；seed_packet=SeedPacket.xml；award_pickup_arrow=AwardPickupArrow.xml（AwardPickupGlow + DownArrow）。</summary>
     public string DropPickupEffect { get; set; } = string.Empty;
 
-    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 X 偏移；null = 按 Kind 的原版公式（seed=25；shovel=40 = COIN_SHOVEL mWidth 80/2；note=39 = COIN_NOTE_SMALL mWidth 78/2）。</summary>
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 X 偏移；null = 按 Kind 的原版公式（seed=25；shovel=40 = COIN_SHOVEL mWidth 80/2；note=39 = COIN_NOTE_SMALL mWidth 78/2；almanac/carkeys=40 = 80/2）。</summary>
     public float? DropPickupOffsetX { get; set; }
 
-    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel=-20 = mHeight 80/2−60；note=-34 = mHeight 52/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
+    /// <summary>落地 pickup 粒子系统中心相对掉落原点的 Y 偏移；null = seed=-25；shovel/almanac/carkeys=-20 = mHeight 80/2−60；note=-34 = mHeight 52/2−60（AwardPickupArrow glow emitter 再 +62）。</summary>
     public float? DropPickupOffsetY { get; set; }
 
-    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 X 偏移（原版 Coin::Collect 用 mWidth/2,mHeight/2）；null = shovel 40（COIN_SHOVEL mWidth=80），其余 25（保持原种子包中心，其它奖励卡种不动）。</summary>
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 X 偏移（原版 Coin::Collect 用 mWidth/2,mHeight/2）；null = shovel/almanac/carkeys 40（mWidth=80），其余 25（保持原种子包中心，其它奖励卡种不动）。</summary>
     public float? DropCollectCenterX { get; set; }
 
-    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 Y 偏移；null = shovel 40（COIN_SHOVEL mHeight=80），其余 35。</summary>
+    /// <summary>收集飞行阶段 Award.xml 光束/光晕的逻辑中心相对掉落原点的 Y 偏移；null = shovel/almanac/carkeys 40（mHeight=80），其余 35。</summary>
     public float? DropCollectCenterY { get; set; }
 
     /// <summary>关卡淡出填充色：null = 按 Kind 默认（note→black，其余→white）；white / black 可显式覆盖。</summary>
@@ -648,10 +652,10 @@ public sealed class LevelRewardDefinition
     /// <summary>AwardScreen 主按钮的 Y 偏移；null = paper note(AwardScreen::ctor &lt;IsPaperNote&gt; y+=20) 为 20，其余为 0。</summary>
     public float? AwardButtonOffsetY { get; set; }
 
-    /// <summary>AwardScreen 主按钮的本地化 key；空 = NEXT_LEVEL_BUTTON（数据驱动，如 almanac 用 VIEW_ALMANAC_BUTTON）。</summary>
+    /// <summary>AwardScreen 主按钮的本地化 key；空 = carkeys 用 CONTINUE_BUTTON（原版 aLevel==25），其余 NEXT_LEVEL_BUTTON（数据驱动，如 almanac 用 VIEW_ALMANAC_BUTTON）。</summary>
     public string AwardButtonLabelKey { get; set; } = string.Empty;
 
-    /// <summary>AwardScreen 主按钮的通用动作：空 = 直接进入下一关；"openAlmanac" = 先打开局内图鉴，关闭后继续下一关。</summary>
+    /// <summary>AwardScreen 主按钮的通用动作：空 = 直接进入下一关；"openAlmanac" = 先打开局内图鉴，关闭后继续下一关；"openStore" = 原版 3-4 的 Continue 先打开商店，关闭后继续下一关。</summary>
     public string AwardAction { get; set; } = string.Empty;
 
     /// <summary>纸便条的逻辑 id（note1..note4/finalNote）；仅作数据/诊断标识，代码绝不按它选择关卡或分支。</summary>
@@ -680,13 +684,13 @@ public sealed class LevelRewardDefinition
     [JsonIgnore] public string EffectiveKind => string.IsNullOrWhiteSpace(Kind) ? "seed" : Kind.Trim().ToLowerInvariant();
     [JsonIgnore] public string EffectiveSeedId => !string.IsNullOrWhiteSpace(SeedId) ? SeedId.Trim() : Seeds.FirstOrDefault()?.Trim() ?? string.Empty;
     [JsonIgnore] public string EffectiveDropTexture => !string.IsNullOrWhiteSpace(DropTexture) ? DropTexture.Trim()
-        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", _ => string.Empty };
+        : EffectiveKind switch { "trophy" => "trophy_hi_res.png", "shovel" => "Shovel_hi_res.png", "carkeys" => "CarKeys.png", _ => string.Empty };
     [JsonIgnore] public float EffectiveDropScale => DropScale ?? (EffectiveKind is "trophy" or "shovel" ? 0.5f : 1.0f);
     // 非 seed 绘制以贴图中心相对 coin 原点定位。原版 COIN_NOTE_SMALL 78x52 以 coin+(0,0) 为左上角、scale=1，
     // 故可见中心 = coin+(39,26)；其 AwardPickupArrow 附着原点 = coin+(mWidth/2, mHeight/2-60) = coin+(39,-34)。
     // almanac: original COIN_ALMANAC draws IMAGE_ALMANAC (80x80) at the coin origin with no offset/scale.
-    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 0f, _ => 25f });
-    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 0f, _ => 35f });
+    [JsonIgnore] public float EffectiveDropOffsetX => DropOffsetX ?? (EffectiveKind switch { "shovel" => 38f, "note" => 39f, "almanac" => 0f, "carkeys" => 40f, _ => 25f });
+    [JsonIgnore] public float EffectiveDropOffsetY => DropOffsetY ?? (EffectiveKind switch { "shovel" => 42.5f, "note" => 26f, "almanac" => 0f, "carkeys" => 40f, _ => 35f });
     [JsonIgnore] public string EffectiveDropPickupEffect
     {
         get
@@ -696,17 +700,17 @@ public sealed class LevelRewardDefinition
                 var effect = DropPickupEffect.Trim().ToLowerInvariant();
                 return effect == "none" ? string.Empty : effect;
             }
-            return EffectiveKind switch { "seed" => "seed_packet", "shovel" or "note" or "almanac" => "award_pickup_arrow", _ => string.Empty };
+            return EffectiveKind switch { "seed" => "seed_packet", "shovel" or "note" or "almanac" or "carkeys" => "award_pickup_arrow", _ => string.Empty };
         }
     }
     // almanac: Coin::AddPickupParticle uses mWidth/2=40, mHeight/2-60=-20 for the 80x80 IMAGE_ALMANAC.
-    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "almanac" => 40f, _ => EffectiveDropOffsetX });
-    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "almanac" => -20f, _ => EffectiveDropOffsetY - 60f });
+    [JsonIgnore] public float EffectiveDropPickupOffsetX => DropPickupOffsetX ?? (EffectiveKind switch { "seed" => 25f, "shovel" => 40f, "almanac" => 40f, "carkeys" => 40f, _ => EffectiveDropOffsetX });
+    [JsonIgnore] public float EffectiveDropPickupOffsetY => DropPickupOffsetY ?? (EffectiveKind switch { "seed" => -25f, "shovel" => -20f, "almanac" => -20f, "carkeys" => -20f, _ => EffectiveDropOffsetY - 60f });
     // Coin::Collect: AddPvzpParticle(mPosX+mWidth/2, mPosY+mHeight/2, ..., PARTICLE_SEED_PACKET_PICKUP).
     // The collect-flight Award.xml system uses the coin's logical size: COIN_SHOVEL is 80x80 →
     // coin+(40,40). Seed packets and the other unchanged reward kinds keep coin+(25,35).
-    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind is "shovel" or "almanac" ? 40f : 25f);
-    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind is "shovel" or "almanac" ? 40f : 35f);
+    [JsonIgnore] public float EffectiveDropCollectCenterX => DropCollectCenterX ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" ? 40f : 25f);
+    [JsonIgnore] public float EffectiveDropCollectCenterY => DropCollectCenterY ?? (EffectiveKind is "shovel" or "almanac" or "carkeys" ? 40f : 35f);
     [JsonIgnore] public string EffectiveFade =>
         string.Equals(Fade?.Trim(), "black", StringComparison.OrdinalIgnoreCase) ||
         (string.IsNullOrWhiteSpace(Fade) && EffectiveKind == "note") ? "black" : "white";
@@ -716,18 +720,19 @@ public sealed class LevelRewardDefinition
     /// <summary>原版非纸便条的新植物/特殊道具/奖杯 AwardScreen 都循环 Zen Garden；paper note 静音。空串可显式静音。</summary>
     [JsonIgnore] public string EffectiveAwardMusic => AwardMusic ?? (IsPaperAward ? string.Empty : "zen_garden");
     [JsonIgnore] public string EffectiveAwardTitleKey => !string.IsNullOrWhiteSpace(AwardTitleKey) ? AwardTitleKey.Trim()
-        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", "shovel" => "GOT_SHOVEL", "almanac" => "FOUND_SUBURBAN_ALMANAC", _ => "NEW_PLANT" };
+        : EffectiveKind switch { "trophy" => "GOT_TROPHY", "note" => "FOUND_NOTE", "shovel" => "GOT_SHOVEL", "almanac" => "FOUND_SUBURBAN_ALMANAC", "carkeys" => "FOUND_KEYS", _ => "NEW_PLANT" };
     [JsonIgnore] public string EffectiveAwardNameKey => !string.IsNullOrWhiteSpace(AwardNameKey) ? AwardNameKey.Trim()
-        : EffectiveKind switch { "shovel" => "SHOVEL", "almanac" => "SUBURBAN_ALMANAC", _ => string.Empty };
+        : EffectiveKind switch { "shovel" => "SHOVEL", "almanac" => "SUBURBAN_ALMANAC", "carkeys" => "KEYS", _ => string.Empty };
     [JsonIgnore] public string EffectiveAwardDescriptionKey => !string.IsNullOrWhiteSpace(AwardDescriptionKey) ? AwardDescriptionKey.Trim()
-        : EffectiveKind switch { "shovel" => "SHOVEL_DESCRIPTION", "almanac" => "SUBURBAN_ALMANAC_DESCRIPTION", _ => string.Empty };
+        : EffectiveKind switch { "shovel" => "SHOVEL_DESCRIPTION", "almanac" => "SUBURBAN_ALMANAC_DESCRIPTION", "carkeys" => "KEYS_DESCRIPTION", _ => string.Empty };
     [JsonIgnore] public string EffectiveAwardArt => !string.IsNullOrWhiteSpace(AwardArt) ? AwardArt.Trim()
         : EffectiveKind == "shovel" ? "Shovel_hi_res.png" : EffectiveDropTexture;
     // AwardScreen.cpp:355-359 draws IMAGE_ALMANAC at (BOARD_WIDTH/2-width/2, 160).
-    [JsonIgnore] public string EffectiveAwardButtonLabelKey => string.IsNullOrWhiteSpace(AwardButtonLabelKey) ? string.Empty
-        : AwardButtonLabelKey.Trim();
-    [JsonIgnore] public string EffectiveAwardAction => string.IsNullOrWhiteSpace(AwardAction) ? string.Empty : AwardAction.Trim();
-    [JsonIgnore] public float EffectiveAwardArtY => AwardArtY ?? (EffectiveKind == "almanac" ? 160f : 137f);
+    [JsonIgnore] public string EffectiveAwardButtonLabelKey => !string.IsNullOrWhiteSpace(AwardButtonLabelKey) ? AwardButtonLabelKey.Trim()
+        : EffectiveKind == "carkeys" ? "CONTINUE_BUTTON" : string.Empty;
+    [JsonIgnore] public string EffectiveAwardAction => !string.IsNullOrWhiteSpace(AwardAction) ? AwardAction.Trim()
+        : EffectiveKind == "carkeys" ? "openStore" : string.Empty;
+    [JsonIgnore] public float EffectiveAwardArtY => AwardArtY ?? (EffectiveKind is "almanac" or "carkeys" ? 160f : 137f);
     [JsonIgnore] public float EffectiveAwardArtScale => AwardArtScale ?? 1f;
     [JsonIgnore] public bool HasDrop => EffectiveKind == "seed" ? !string.IsNullOrWhiteSpace(EffectiveSeedId) : !string.IsNullOrWhiteSpace(EffectiveDropTexture);
     [JsonIgnore] public float EffectiveAwardButtonOffsetY => AwardButtonOffsetY ?? (IsPaperAward ? 20f : 0f);
@@ -1057,6 +1062,12 @@ public sealed class LevelStreetZombiesDefinition
     /// <summary>Y 抖动上限（原版 Rand(15)，含 0..14）。</summary>
     public int JitterY { get; set; } = 15;
 
+    /// <summary>X 抖动下限偏移（原版 LittleTrouble: Rand(50)-25 = 0..49 + (-25)）。</summary>
+    public int JitterOffsetX { get; set; }
+
+    /// <summary>Y 抖动下限偏移（原版 LittleTrouble: Rand(50)-25 = 0..49 + (-25)）。</summary>
+    public int JitterOffsetY { get; set; }
+
     /// <summary>预览 idle 动画名。</summary>
     public string IdleAnimation { get; set; } = "anim_idle";
 
@@ -1327,6 +1338,21 @@ public sealed class LevelConveyorPoolEntryDefinition
     /// <summary>true = 仅在还有未被覆盖的墓碑时可抽（墓数 &gt; 已种同卡 + 带上同卡数），否则该项权重归零。
     /// 目前用于 GRAVE_BUSTER（通用条件，不按关卡 id）。</summary>
     public bool RequiresUncoveredGraves { get; set; }
+
+    /// <summary>按「带上同卡 + 已种同卡」总数线性衰减权重（原版 Challenge::UpdateConveyorBelt
+    /// 的 SEED_LILYPAD 分支：PvzpAnimateCurve(0,18,total,weight,1,CURVE_LINEAR)）。null = 不衰减。</summary>
+    public LevelConveyorCountWeightRampDefinition? CountWeightRamp { get; set; }
+}
+
+/// <summary>传送带卡池项的「总数 → 权重」线性曲线（起点权重取池项的 weight，终点为 endWeight）。</summary>
+public sealed class LevelConveyorCountWeightRampDefinition
+{
+    /// <summary>曲线起点计数（原版 LilyPad: 0）。</summary>
+    public int MinCount { get; set; }
+    /// <summary>曲线终点计数（原版 LilyPad: 18）。</summary>
+    public int MaxCount { get; set; } = 18;
+    /// <summary>到达 MaxCount 时的整数权重（原版 LilyPad: 1）。</summary>
+    public int EndWeight { get; set; } = 1;
 }
 
 public sealed class LevelConveyorCrowdRuleDefinition
@@ -1441,6 +1467,30 @@ public sealed class LevelWhackHammerDefinition
     public int HelmetDamage { get; set; } = 900;
 }
 
+/// <summary>Little Trouble 规则参数（3-5 小游戏；数据驱动，运行时不读关卡 id）。</summary>
+public sealed class LevelLittleTroubleDefinition
+{
+    /// <summary>minigameMode=little_trouble 时必须为 true。</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>原版 Zombie::Initialize 876-883 mScaleZombie（0.5）；0 &lt; scale &lt;= 1。</summary>
+    public float ZombieScale { get; set; } = 0.5f;
+
+    /// <summary>原版 mBodyHealth/mHelmHealth/mShieldHealth/mFlyingHealth 的整数除数（4）。</summary>
+    public int HealthDivisor { get; set; } = 4;
+
+    /// <summary>原版 Board.cpp:5396-5399：非旗帜波后固定倒计时 750 tick（不抽 Rand(600)）。</summary>
+    public int InterWaveCountdownTicks { get; set; } = 750;
+
+    /// <summary>原版 Zombie::DropLoot 7301: Rand(4)!=0 跳过掉落；0 = 不启用（原版 4）。</summary>
+    public int LootSkipDenominator { get; set; } = 4;
+
+    /// <summary>原版 Zombie::UpdatePlaying 4592-4595: 小僵尸 groans 的 RandRangeFloat(40,50) pitch。
+    /// 两者相等 = 不启用该额外抽签。</summary>
+    public float GroanPitchMin { get; set; } = 40f;
+    public float GroanPitchMax { get; set; } = 50f;
+}
+
 /// <summary>schema 中受控词的常量集合；新增取值时同步 docs/LEVEL_FORMAT.md。</summary>
 public static class LevelVocab
 {
@@ -1451,7 +1501,7 @@ public static class LevelVocab
     public static readonly string[] SeedBankModes = { "locked", "auto", "chooser", "conveyor" };
 
     /// <summary>isMinigame/minigameMode 已实现的棋盘规则 id。</summary>
-    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie" };
+    public static readonly string[] MinigameModes = { "wallnut_bowling", "whack_a_zombie", "little_trouble" };
 
     /// <summary>conveyorMode 已实现的传送带算法 id（不是关卡名）。</summary>
     public static readonly string[] ConveyorModes = { "weighted_pool" };
@@ -1459,11 +1509,11 @@ public static class LevelVocab
     /// <summary>选卡策略名：产品默认 unlock-count / 零售原版 first-time。见 <see cref="SeedChooserPolicy"/>。</summary>
     public static readonly string[] ChooserPolicies = SeedChooserPolicy.PolicyNames;
 
-    /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条 / 铁铲道具 / 郊区图鉴。</summary>
-    public static readonly string[] RewardKinds = { "seed", "trophy", "note", "shovel", "almanac" };
+    /// <summary>Reward.Kind：新植物卡包 / 奖杯 / 便条 / 铁铲道具 / 郊区图鉴 / 疯狂戴夫车钥匙。</summary>
+    public static readonly string[] RewardKinds = { "seed", "trophy", "note", "shovel", "almanac", "carkeys" };
 
-    /// <summary>Reward.AwardAction：空=下一关；openAlmanac=先打开局内图鉴再下一关。</summary>
-    public static readonly string[] RewardActions = { "openAlmanac" };
+    /// <summary>Reward.AwardAction：空=下一关；openAlmanac=先打开局内图鉴再下一关；openStore=先打开商店再下一关。</summary>
+    public static readonly string[] RewardActions = { "openAlmanac", "openStore" };
 
     /// <summary>Reward.Fade：White 关卡淡出 / Black 原版便条关卡淡出。</summary>
     public static readonly string[] RewardFades = { "white", "black" };

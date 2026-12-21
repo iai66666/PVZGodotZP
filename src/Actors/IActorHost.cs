@@ -303,6 +303,8 @@ public interface IActorHost
     void RequestLootPiece(float posX, float posY, int dropFactor, ZombieLootReason reason) { }
     void ReportActorEvent(in ActorEvent evt);
     void PlayCue(string cue);
+    /// <summary>r132: explicit caller semitone pitch (original PlayFoleyPitch). Default ignores.</summary>
+    void PlayCue(string cue, float pitchSemitones) => PlayCue(cue);
     /// <summary>r114 original Board::ShakeBoard(amountX, amountY) for a deterministic 100 Hz
     /// tick count (12 on every shipped call site). Presentation-only: must never consume RNG,
     /// change hit boxes/logical X/Y or enter saves. Bare hosts inherit the no-op.</summary>

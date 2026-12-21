@@ -512,8 +512,8 @@
         "terrain": "pool",
         "schemaVersion": 3,
         "handler": "adventure",
-        "minigameMode": "",
-        "conveyorMode": "",
+        "minigameMode": "little_trouble",
+        "conveyorMode": "weighted_pool",
         "declaresLevelScene": true,
         "finishesAdventure": false,
         "routable": true,
@@ -974,7 +974,7 @@
     }
   },
   "featureStatusCounts": {
-    "implemented": 23,
+    "implemented": 24,
     "partial": 1,
     "pending": 1,
     "outOfScope": 2
@@ -1126,6 +1126,24 @@
       "tests": [
         "tests/PVZGodotZP.Core.Tests/WhackR54Tests.cs",
         "tests/PVZGodotZP.Core.Tests/CoinRulesR66Tests.cs"
+      ]
+    },
+    {
+      "id": "little_trouble",
+      "group": "玩法模块",
+      "name": "小小麻烦（冒险内变体）",
+      "status": "implemented",
+      "summary": "由关卡数据 minigameMode=little_trouble + littleTrouble/conveyor 块选择 LittleTroubleMode：3-5 无选卡/无天降，通用加权传送带（LILY_PAD 权重随总株数线性衰减），20 波 x4（冒险首通 gZombieWaves[24]=20）、旗波 9/19、非旗后固定 750；所有僵尸上板/预览 mScaleZombie=.5、body/helmet/shield 整数÷4；walk 动画速率÷scale 而世界速度不变；阴影/足球 pivot/池水线 clip/charred 按原版缩放；预览 capacity15、Rand(50)-25、tiny；掉落 1/4、groan pitch 40..50；奖励 JALAPENO。仅冒险内变体，不是独立 Mini-Games 入口。",
+      "evidence": [
+        "src/Data/Levels/3-5.json",
+        "src/Level/LevelRuntime.Modes.cs",
+        "src/Actors/ActorInstance.cs",
+        "src/Actors/WalkerComponent.cs",
+        "src/Core/ConveyorWeightRules.cs"
+      ],
+      "tests": [
+        "tests/PVZGodotZP.Core.Tests/LittleTroubleR132Tests.cs",
+        "src/Dev/R132LittleTroubleProbe.cs"
       ]
     },
     {

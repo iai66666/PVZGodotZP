@@ -70,7 +70,9 @@ public sealed partial class LevelRuntime
             _headDroppedHandles.Add(sceneEvent.ActorId);
     }
 
-    public void PlayCue(string cue)
+    public void PlayCue(string cue) => PlayCue(cue, 0f);
+
+    public void PlayCue(string cue, float pitchSemitones)
     {
         // Actor 组件的 cue 名是原型名；AudioDirector 的验收 cue 表用 shoot。
         cue = cue switch
@@ -81,7 +83,7 @@ public sealed partial class LevelRuntime
         };
         // r45: always reach the bridge; a silent replay runs Foley RNG plans muted and drops
         // non-Foley cues without sound/CueLog/private RNG.
-        Audio.PlayCue(cue);
+        Audio.PlayCue(cue, pitchSemitones);
     }
 
     public int NextRandom(int maxExclusive) => _rng.NextBelow(maxExclusive);

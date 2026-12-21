@@ -33,6 +33,10 @@ public sealed class LevelLocalization
         ["LEVEL"] = "Level",
         ["WIN"] = "LEVEL COMPLETE!",
         ["LOSE"] = "ZOMBIES ATE YOUR BRAINS!",
+        ["FOUND_KEYS"] = "You found Crazy Dave's car key!",
+        ["KEYS"] = "Crazy Dave's Car Key",
+        ["KEYS_DESCRIPTION"] = "Now you can visit\nCrazy Dave's shop!",
+        ["CONTINUE_BUTTON"] = "Continue",
         ["SHOVEL_TOOLTIP"] = "remove a plant",
         // r118: original LawnStrings water-planting advice (Board::MouseDownWithPlant 3640-3760).
         ["ADVICE_PLANT_NOT_ON_WATER"] = "Plant a lily pad first",
@@ -64,6 +68,10 @@ public sealed class LevelLocalization
         ["LEVEL"] = "关卡",
         ["WIN"] = "关卡完成！",
         ["LOSE"] = "僵尸吃掉了你的脑子！",
+        ["FOUND_KEYS"] = "你发现了疯狂戴夫的车钥匙！",
+        ["KEYS"] = "疯狂戴夫的车钥匙",
+        ["KEYS_DESCRIPTION"] = "现在你可以访问疯狂戴夫的商店！",
+        ["CONTINUE_BUTTON"] = "继续",
         ["SHOVEL_TOOLTIP"] = "挪走植物",
         ["ADVICE_PLANT_NOT_ON_WATER"] = "请先种睡莲",
         ["ADVICE_LILYPAD_ON_WATER"] = "睡莲只能种在水里",
@@ -85,10 +93,13 @@ public sealed class LevelLocalization
         // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
         "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
         "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",
+        // r132: 3-4 COIN_CARKEYS AwardScreen (DrawBottom title/name/description + CONTINUE).
+        "FOUND_KEYS", "KEYS", "KEYS_DESCRIPTION", "CONTINUE_BUTTON",
         // r92: preview-zombie tooltip label (Board::UpdateToolTip SetLabel("[CLICK_TO_VIEW]")).
         "CLICK_TO_VIEW",
     };
     private readonly StartupLocalization? _startup;
+    private readonly StartupAssets? _startupBundle;
     private readonly string _assetsRoot;
 
     public LevelLocalization(LevelAssets assets)
@@ -111,6 +122,7 @@ public sealed class LevelLocalization
         try
         {
             var startup = new StartupAssets();
+            _startupBundle = startup;
             // Load localized reanim/art and strings exactly like the accepted menus; this
             // validates the same startup_slice root but does not modify any menu file.
             startup.Validate();
@@ -156,6 +168,8 @@ public sealed class LevelLocalization
 
     /// <summary>r106: shared startup localization instance, reused by the in-level MoreSettings page.</summary>
     public StartupLocalization? Startup => _startup;
+    /// <summary>r132: same validated menu bundle, reused by the AwardScreen in-level store overlay.</summary>
+    public StartupAssets? StartupBundle => _startupBundle;
 
     public MenuFont? HintFont => _startup?.HintFont ?? null;
 

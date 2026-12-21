@@ -200,8 +200,15 @@ public sealed partial class LevelRuntime
             _levelAwardCollectTicks++;
             var moveT = Math.Clamp(_levelAwardCollectTicks / 350f, 0f, 1f);
             var moveEase = 1f - (1f - moveT) * (1f - moveT); // CURVE_EASE_OUT
-            _levelAwardX = _levelAwardCollectStartX + (400f - 25f - _levelAwardCollectStartX) * moveEase;
-            _levelAwardY = _levelAwardCollectStartY + (200f - 35f - _levelAwardCollectStartY) * moveEase;
+            // Coin::UpdateCollected: aDestX=400-mWidth/2, aDestY=200-mHeight/2. The port has
+            // no single mWidth/mHeight token for award drops, so the data-derived logical
+            // centre (collectCenter = mWidth/2,mHeight/2) is used: seed 25/35 -> (375,165),
+            // shovel/almanac/carkeys 40/40 -> (360,160) = the original AwardScreen art top-left.
+            var collectReward = _levelAwardReward ?? Definition.Reward;
+            var collectDestX = 400f - (collectReward?.EffectiveDropCollectCenterX ?? 25f);
+            var collectDestY = 200f - (collectReward?.EffectiveDropCollectCenterY ?? 35f);
+            _levelAwardX = _levelAwardCollectStartX + (collectDestX - _levelAwardCollectStartX) * moveEase;
+            _levelAwardY = _levelAwardCollectStartY + (collectDestY - _levelAwardCollectStartY) * moveEase;
             var growT = Math.Clamp(_levelAwardCollectTicks / 400f, 0f, 1f);
             var growEase = growT * growT * (3f - 2f * growT); // CURVE_EASE_IN_OUT
             _levelAwardScale = 1.01f + (2.0f - 1.01f) * growEase;
@@ -264,7 +271,7 @@ public sealed partial class LevelRuntime
         }
     }
 
-    /// <summary>Coin::MouseDown for the level award: SeedLift + Tap2, start board fade.</summary>
+    /// <summary>Coin::MouseDown for the level award: collect sounds, start board fade.</summary>
     public bool CollectLevelAward()
     {
         if (!_levelAwardActive || _levelAwardCollecting || Phase != LevelPhase.Battle)
@@ -285,12 +292,18 @@ public sealed partial class LevelRuntime
         _shovelSelected = false;
         _levelAwardCollectStartX = _levelAwardX;
         _levelAwardCollectStartY = _levelAwardY;
-        if (!ResumeAudioSilent) Audio.PlaySfx("seedlift.ogg", -3f);
+        // Coin::Collect: first-time 3-4 (like 3-8/4-8) plays SOUND_TAP2 only; the default
+        // seed-lift path is unchanged for every other reward. Carkeys is the sole 3-4 token.
+        var collectingKind = _levelAwardReward?.EffectiveKind ?? "seed";
+        if (!ResumeAudioSilent && collectingKind != "carkeys") Audio.PlaySfx("seedlift.ogg", -3f);
         if (!ResumeAudioSilent) Audio.PlaySfx("tap2.ogg", -6f);
         StartWinMusic();
         LogResumeAction("award");
-        GD.Print($"LEVEL level award collected seed={_levelAwardSeedId} " +
-                 $"from=({_levelAwardCollectStartX:F1},{_levelAwardCollectStartY:F1}) -> (375,165)");
+        var collectReward = _levelAwardReward ?? Definition.Reward;
+        var logDestX = 400f - (collectReward?.EffectiveDropCollectCenterX ?? 25f);
+        var logDestY = 200f - (collectReward?.EffectiveDropCollectCenterY ?? 35f);
+        GD.Print($"LEVEL level award collected kind={_levelAwardReward?.EffectiveKind ?? "seed"} seed={_levelAwardSeedId} " +
+                 $"from=({_levelAwardCollectStartX:F1},{_levelAwardCollectStartY:F1}) -> ({logDestX:F0},{logDestY:F0})");
         return true;
     }
 
@@ -389,7 +402,7 @@ public sealed partial class LevelRuntime
     {
         if (Phase != LevelPhase.Battle)
             return false;
-        var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row, x), row,
+        var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, x, GetRowYForRow(Plan, row, x), row,
             true, false, string.Empty, Array.Empty<string>()));
         return handle.Id != 0;
     }

@@ -294,11 +294,11 @@ public sealed partial class LevelRuntime
                     // Spawn callback after Initialize RNG and before the Spawned event.
                     resolvedSlot = LevelSceneMath.ApplyStreetZombieJitter(cell, street.OriginX, street.OriginY,
                         street.StepX, street.StepY, street.OddColumnYOffset, street.JitterX, street.JitterY,
-                        host.Rng, actorTypeIndex, poolStage);
+                        host.Rng, actorTypeIndex, poolStage, street.JitterOffsetX, street.JitterOffsetY);
                     hasResolvedSlot = true;
                     return (resolvedSlot.X, resolvedSlot.Y);
                 });
-            var handle = Bridge.Spawn(request);
+            var handle = SpawnZombieActor(request);
             _previewHandles.Add(handle);
             slots.Add(hasResolvedSlot
                 ? resolvedSlot

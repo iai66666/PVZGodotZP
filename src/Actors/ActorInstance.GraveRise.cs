@@ -68,7 +68,7 @@ public sealed partial class ActorInstance
             return;
         WalkOverride = swim;
         WalkAnimation = swim.Animation;
-        WalkRateFps = swim.AnimRateFps(Speed, swim.Animation);
+        WalkRateFps = swim.AnimRateFps(Speed, swim.Animation) / Math.Max(0.0001f, ZombieScale);
         WalkFrame = 0;
         WalkFrameCursor = 0f;
         WalkDeltaX = 0f;
@@ -89,7 +89,8 @@ public sealed partial class ActorInstance
         {
             // UpdateZombieRiseFromGrave pool branch: -150 -> -40 * scale; phase -> NORMAL at 0
             // with the zombie still mInPool (altitude stays at the pool depth -40).
-            Altitude = GraveRiseRules.PoolAltitudeForCounter(StateTimer, Definition.Reanim?.ScaleY ?? 1f);
+            Altitude = GraveRiseRules.PoolAltitudeForCounter(StateTimer,
+                (Definition.Reanim?.ScaleY ?? 1f) * ZombieScale);
             if (StateTimer <= 0)
             {
                 GraveRising = false;
@@ -122,12 +123,21 @@ public sealed partial class ActorInstance
     /// matches the original unscaled screen clip. Z_10 uses original source scale .8; r94's
     /// product visual override displays it at .9 and the formula stays scale-generic.
     /// </summary>
-    public float GraveRiseClipBottomLocal =>
-        PoolGraveRise
-            ? GraveRiseRules.PoolRiseClipBottomLocal(Altitude)
-            : Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising
-                ? GraveRiseRules.DancerClipBottomLocal(Altitude, Definition.Reanim?.ScaleY ?? 1f)
-                : GraveRiseRules.ClipBottomLocal(Altitude, StateTimer);
+    public float GraveRiseClipBottomLocal
+    {
+        get
+        {
+            // r132 LittleTrouble: the clip line is a world-space screen line; the scaled
+            // ActorSprite maps local clip points through totalScale = static visual.ScaleY * runtime
+            // mScaleZombie. At totalScale 1 every expression reduces to the legacy values.
+            var totalScale = (Definition.Reanim?.ScaleY ?? 1f) * ZombieScale;
+            if (PoolGraveRise)
+                return GraveRiseRules.PoolRiseClipBottomLocal(Altitude, totalScale);
+            if (Definition.BackupDancer is not null && State == BackupDancerComponent.StateRising)
+                return GraveRiseRules.DancerClipBottomLocal(Altitude, totalScale);
+            return GraveRiseRules.RisingClipBottomLocal(Altitude, StateTimer, totalScale);
+        }
+    }
 
     /// <summary>
     /// r90: leave a clip-carrying rising state owned by another component (backup dancer does not

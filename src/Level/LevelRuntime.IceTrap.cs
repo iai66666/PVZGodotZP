@@ -102,7 +102,7 @@ public sealed partial class LevelRuntime
             var row = gridY[g];
             var worldX = BoardGeometry.GridToPixelX(gridX[g]) - 25f;
             var worldY = GetRowYForRow(Plan, row, worldX);
-            var handle = Bridge.Spawn(new ActorSpawnRequest(actorId, worldX, worldY, row, true, false,
+            var handle = SpawnZombieActor(new ActorSpawnRequest(actorId, worldX, worldY, row, true, false,
                 string.Empty, System.Array.Empty<string>(), RollInitializeSpawnX: true));
             if (handle.Id == 0) break;
             BeginPoolGraveRise(handle.Id, worldX, worldY, row);

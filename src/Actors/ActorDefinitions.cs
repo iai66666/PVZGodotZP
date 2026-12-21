@@ -464,9 +464,20 @@ public sealed class ActorDefinition
     /// returns true for mMindControlled. Only that shadow anchor moves; sprite mirror/+90 and Y
     /// stay outside this helper.
     /// </summary>
-    public float GroundShadowWorldX(float actorX, bool mindControlled = false) =>
-        actorX + VisualRootOffsetX +
-        (mindControlled && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
+    public float GroundShadowWorldX(float actorX, bool mindControlled = false, float zombieScale = 1f)
+    {
+        // Original Zombie::DrawShadow 9383-9403: the static parameter above is the scale-1
+        // layout; mScaleZombie adds (s*20-20) for every branch plus the type's own X slope
+        // (Football forward 21*s; backwards -11*s; all other allowed types 0).
+        var x = actorX + VisualRootOffsetX +
+                (mindControlled && Shadow?.BackwardsOffsetX is { } backwards ? backwards : Shadow?.OffsetX ?? 0f);
+        if (Shadow is null || !float.IsFinite(zombieScale) || MathF.Abs(zombieScale - 1f) < 1e-6f)
+            return x;
+        var slope = mindControlled && Shadow.BackwardsOffsetX.HasValue
+            ? Shadow.BackwardsScaleZombieSlopeX
+            : Shadow.ScaleZombieSlopeX;
+        return x + (zombieScale - 1f) * (20f + slope);
+    }
 
     /// <summary>
     /// World y of the source DrawShadow parameter for an actor whose logical state is at actorY.
@@ -612,6 +623,14 @@ public sealed class ShadowDefinition
     public float ScaleX { get; set; } = 1f;
     public float ScaleY { get; set; } = 1f;
 
+    /// <summary>Zombie::DrawShadow 的 mScaleZombie 在 X 偏移里的斜率（原版 Football 前进分支
+    /// aShadowOffsetX += 20 + 21*mScaleZombie → 21；其余默认 0）。运行期 scale s 时世界 X =
+    /// 静态 X + (s - 1) * (20 + slope)。</summary>
+    public float ScaleZombieSlopeX { get; set; }
+
+    /// <summary>同上，IsWalkingBackwards()/mMindControlled 分支（Football: -11*mScaleZombie）。</summary>
+    public float BackwardsScaleZombieSlopeX { get; set; }
+
     /// <summary>
     /// Optional state -> uniform shadow scale. The original Sun-shroom branch changes
     /// only DrawShadow's aScale with the plant state (small .5, growing .5+.5*mAnimTime,
@@ -692,6 +711,10 @@ public sealed class ReanimVisualDefinition
     public float ScaleY { get; set; } = 1f;
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
+
+    /// <summary>Zombie::UpdateReanim 5328-5331: ZOMBIE_FOOTBALL 且 mScaleZombie&lt;1 时
+    /// anOffsetY += 20 - 20*mScaleZombie；运行期 scale s 时视觉根 Y 多 +(1-s)*该值（Football 20）。</summary>
+    public float ZombieScaleOffsetY { get; set; }
 
     public List<string> HiddenTracks { get; set; } = new();
     public List<string> VisibleTracks { get; set; } = new();

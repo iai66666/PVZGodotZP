@@ -114,7 +114,8 @@ public abstract partial class Actor : Node2D
                 new Vector2(state.Definition.VisualRootOffsetX, state.Definition.VisualRootOffsetY),
                 host.IsNight,
                 state.IsZombie ? 0f : state.Definition.PlantDrawHeightOffsetAt(state.Row,
-                    BoardGeometry.PixelToGridX((int)MathF.Floor(state.X))));
+                    BoardGeometry.PixelToGridX((int)MathF.Floor(state.X))),
+                state.IsZombie ? state.ZombieScale : 1f);
             Sprite.HideTracksLocked(extraHiddenTracks);
             Sprite.SetVariant(state.Variant);
             Sprite.PlayIdle();
@@ -576,7 +577,11 @@ public abstract partial class Actor : Node2D
         bool isFlagWave = false,
         ActorPreviewPositionResolver? previewPosition = null,
         long relatedLeaderHandle = 0,
-        int summonSlot = -1)
+        int summonSlot = -1,
+        float zombieScale = 1f,
+        int zombieHealthDivisor = 1,
+        float groanPitchMin = 0f,
+        float groanPitchMax = 0f)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(assets);
@@ -589,7 +594,7 @@ public abstract partial class Actor : Node2D
 
         var state = ActorSimulation.Spawn(catalog, definition, handle, worldX, worldY, row, column,
             aiEnabled, host, isPreview, rollInitializeSpawnX, isFlagWave, previewPosition,
-            relatedLeaderHandle, summonSlot);
+            relatedLeaderHandle, summonSlot, zombieScale, zombieHealthDivisor, groanPitchMin, groanPitchMax);
 
         Actor actor = definition.Kind == ActorKind.Plant ? new PlantActor() : new ZombieActor();
         actor.Bind(state, catalog, assets, host, hideTracks, idleAnimation);

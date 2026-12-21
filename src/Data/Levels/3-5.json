@@ -26,33 +26,8 @@
   "startingSun": 50,
   "coinDropEnabled": true,
   "seedBank": {
-    "mode": "chooser",
-    "capacity": 10,
-    "chooser": {
-      "required": 6,
-      "pool": [
-        "PEASHOOTER",
-        "SUNFLOWER",
-        "CHERRY_BOMB",
-        "WALL_NUT",
-        "POTATO_MINE",
-        "SNOW_PEA",
-        "CHOMPER",
-        "REPEATER",
-        "PUFF_SHROOM",
-        "SUN_SHROOM",
-        "FUME_SHROOM",
-        "GRAVE_BUSTER",
-        "HYPNO_SHROOM",
-        "SCAREDY_SHROOM",
-        "ICE_SHROOM",
-        "DOOM_SHROOM",
-        "LILY_PAD",
-        "SQUASH",
-        "THREEPEATER",
-        "TANGLE_KELP"
-      ]
-    }
+    "mode": "conveyor",
+    "capacity": 10
   },
   "allowedZombies": [
     "ZOMBIE",
@@ -60,11 +35,11 @@
     "FOOTBALL_ZOMBIE",
     "SNORKEL_ZOMBIE"
   ],
-  "firstCountdownReplay": 1800,
+  "firstCountdownReplay": 200,
   "waves": {
     "mode": "points",
     "count": 20,
-    "firstCountdown": 1800,
+    "firstCountdown": 200,
     "points": {
       "pointMultiplier": 4,
       "flagWaves": [
@@ -373,11 +348,19 @@
           "pointsAfterMissing": 24,
           "spendBudget": 24
         }
-      ]
+      ],
+      "countdown": {
+        "normal": 750,
+        "randomRange": 0,
+        "afterFlag": 4500
+      }
     }
   },
+  "isMinigame": true,
+  "minigameMode": "little_trouble",
+  "conveyorMode": "weighted_pool",
   "music": {
-    "track": "waterygraves_pool",
+    "track": "loonboon",
     "loopOffsetSeconds": 0
   },
   "ui": {
@@ -388,7 +371,7 @@
     "showShovel": true,
     "background": "background3.jpg",
     "backgroundOffsetX": -220,
-    "seedBankSlots": 6
+    "seedBankSlots": 10
   },
   "background": {
     "texture": "background3.jpg",
@@ -438,8 +421,8 @@
       "stepX": 56,
       "stepY": 90,
       "oddColumnYOffset": 30,
-      "jitterX": 15,
-      "jitterY": 15,
+      "jitterX": 50,
+      "jitterY": 50,
       "idleAnimation": "anim_idle",
       "removeWhenIntroEnds": true,
       "aiEnabled": false,
@@ -454,7 +437,10 @@
         "Zombie_innerarm_screendoor",
         "Zombie_innerarm_screendoor_hand",
         "Zombie_outerarm_screendoor"
-      ]
+      ],
+      "capacity": 15,
+      "jitterOffsetX": -25,
+      "jitterOffsetY": -25
     },
     "houseLabel": {
       "textKey": "PLAYERS_HOUSE",
@@ -491,6 +477,74 @@
     "bannerSet": "StartSet.png",
     "bannerPlant": "StartPlant.png"
   },
+  "conveyor": {
+    "enabled": true,
+    "free": true,
+    "slotCapacity": 10,
+    "initialCards": [],
+    "startCountdownTicks": 200,
+    "speedMultiplier": 1,
+    "spawnIntervalTicks": {
+      "byOnBeltCount": [
+        {
+          "max": 4,
+          "ticks": 400
+        },
+        {
+          "max": 6,
+          "ticks": 425
+        },
+        {
+          "max": 8,
+          "ticks": 500
+        },
+        {
+          "max": 10,
+          "ticks": 1000
+        }
+      ]
+    },
+    "pool": [
+      {
+        "cardId": "LILY_PAD",
+        "weight": 25,
+        "countWeightRamp": {
+          "minCount": 0,
+          "maxCount": 18,
+          "endWeight": 1
+        }
+      },
+      {
+        "cardId": "WALL_NUT",
+        "weight": 15
+      },
+      {
+        "cardId": "PEASHOOTER",
+        "weight": 25
+      },
+      {
+        "cardId": "CHERRY_BOMB",
+        "weight": 35
+      }
+    ],
+    "crowdWeightRule": {
+      "minCountFor5": 3,
+      "minCountFor1": 4
+    },
+    "lastCardHalfWeight": true,
+    "entryOffsetX": 515,
+    "spacingPx": 51,
+    "slideTicksPerPixel": 4
+  },
+  "littleTrouble": {
+    "enabled": true,
+    "zombieScale": 0.5,
+    "healthDivisor": 4,
+    "interWaveCountdownTicks": 750,
+    "lootSkipDenominator": 4,
+    "groanPitchMin": 40.0,
+    "groanPitchMax": 50.0
+  },
   "nextLevel": "3-6",
   "reward": {
     "seeds": [
@@ -498,5 +552,14 @@
     ],
     "money": 0,
     "text": "You got a new plant!"
+  },
+  "dave": {
+    "variants": [
+      {
+        "id": "little-trouble-701",
+        "startKey": 701,
+        "hooks": []
+      }
+    ]
   }
 }

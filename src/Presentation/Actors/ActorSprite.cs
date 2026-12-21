@@ -78,6 +78,8 @@ public abstract partial class ActorSprite : Node2D
     public bool HasMuzzle => _hasMuzzle;
     public Vector2 MuzzleLocal => _lastMuzzle;
     public bool AnimationsFrozen { get; private set; }
+    /// <summary>Original mScaleZombie value this sprite was configured with (1 = ordinary).</summary>
+    public float RuntimeZombieScale { get; private set; } = 1f;
 
     /// <summary>
     /// Scene-gate freeze for house-entry (Plant::Update 0x463E40 / Zombie::Update 0x52AE60
@@ -108,7 +110,8 @@ public abstract partial class ActorSprite : Node2D
         ArmorAppearanceDefinition? armorAppearance = null,
         Vector2 visualRootOffset = default,
         bool stageIsNight = false,
-        float drawHeightOffsetY = 0f)
+        float drawHeightOffsetY = 0f,
+        float runtimeZombieScale = 1f)
     {
         _visual = visual;
         _appearance = appearance;
@@ -126,8 +129,15 @@ public abstract partial class ActorSprite : Node2D
         // OffsetX/Y remain the extra art offset inside that overlay (e.g. P_05 +12,+12).
         _drawHeightOffsetY = drawHeightOffsetY;
         _floatingOffsetY = 0f;
+        RuntimeZombieScale = float.IsFinite(runtimeZombieScale) && runtimeZombieScale > 0f ? runtimeZombieScale : 1f;
+        var totalScaleX = visual.ScaleX * RuntimeZombieScale;
+        var totalScaleY = visual.ScaleY * RuntimeZombieScale;
         _basePosition = new Vector2(visual.OffsetX + visualRootOffset.X,
             visual.OffsetY + visualRootOffset.Y + drawHeightOffsetY);
+        // r132 LittleTrouble: Zombie::UpdateReanim 5328-5368 uses mScaleZombie for BOTH the
+        // overlay scale and the (30,120) pivot correction, plus the Football-only
+        // anOffsetY += 20 - 20*s (data ReanimVisualDefinition.ZombieScaleOffsetY=20).
+        // At runtime scale 1 this is byte-identical to the earlier visual.ScaleX/Y layout.
         // r92: Zombie::UpdateReanim (PvZ-Portable Zombie.cpp:5364-5365; local FUN_0052c310)
         // scales the body overlay around its (30,120) pivot:
         //   SetPosition(anOffsetX + 30 - 30*mScaleZombie, anOffsetY + 120 - 120*mScaleZombie).
@@ -140,11 +150,11 @@ public abstract partial class ActorSprite : Node2D
         // this is zombie-only.
         if (isZombie)
         {
-            _basePosition.X += 30f * (1f - visual.ScaleX);
-            _basePosition.Y += 120f * (1f - visual.ScaleY);
+            _basePosition.X += 30f * (1f - totalScaleX);
+            _basePosition.Y += (120f + visual.ZombieScaleOffsetY) * (1f - totalScaleY);
         }
         Position = _basePosition;
-        Scale = new Vector2(visual.ScaleX, visual.ScaleY);
+        Scale = new Vector2(totalScaleX, totalScaleY);
 
         // Plant::DrawShadow is painted before the plant body at the same render order;
         // adding the shadow first keeps that exact order. Zombie::DrawShadow uses

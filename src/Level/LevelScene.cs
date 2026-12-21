@@ -286,6 +286,10 @@ public partial class LevelScene : Control
     private bool _awardCompletionPersisted;
     private bool _awardSaveFailed;
     private int _awardSavedLevel;
+    // r132: the original 3-4 AwardScreen Continue opens StoreScreen before advancing.
+    private StoreScreenOverlay? _awardStoreOverlay;
+    public StoreScreenOverlay? AwardStoreOverlay => IsAwardStoreOpen ? _awardStoreOverlay : null;
+    public bool IsAwardStoreOpen => _awardStoreOverlay != null && GodotObject.IsInstanceValid(_awardStoreOverlay);
     // r72: _sunLayer and _coinLayer are compatibility aliases for the one shared
     // PunctuationLayer that draws standing suns, money and diamonds in original mCoins order.
     private Node2D _sunLayer = null!;
@@ -1031,6 +1035,9 @@ public partial class LevelScene : Control
 
     private void RebuildActorsAndRuntime()
     {
+        if (_awardStoreOverlay != null && GodotObject.IsInstanceValid(_awardStoreOverlay))
+            _awardStoreOverlay.QueueFree();
+        _awardStoreOverlay = null;
         foreach (var view in _sunViews.Values)
             view.QueueFree();
         _sunViews.Clear();
@@ -3099,6 +3106,8 @@ public partial class LevelScene : Control
         // (a centered 800x600 Control that consumes its own clicks) must shield the level input.
         if (_inLevelAlmanacOpen)
             return;
+        if (IsAwardStoreOpen)
+            return;
         if (_resumePrompt)
         {
             if (@event is InputEventMouseMotion resumeMotion)
@@ -3253,20 +3262,28 @@ public partial class LevelScene : Control
     /// for an unfinished adventure with level<=3, so there is no extra click target).</summary>
     private void HandleAwardScreenClick(Vector2 position)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
             return;
         if (!AwardPrimaryRectFor(_definition.Reward).HasPoint(position))
             return;
-        var opensAlmanac = string.Equals(_definition.Reward?.EffectiveAwardAction, "openAlmanac",
-            StringComparison.OrdinalIgnoreCase);
+        var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
+        var opensAlmanac = string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase);
+        var opensStore = string.Equals(action, "openStore", StringComparison.OrdinalIgnoreCase);
         GD.Print(opensAlmanac
             ? $"LEVEL award VIEW ALMANAC click=({position.X:F0},{position.Y:F0})"
-            : $"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
+            : opensStore
+                ? $"LEVEL award CONTINUE click=({position.X:F0},{position.Y:F0}) -> STORE"
+                : $"LEVEL award NEXT LEVEL click=({position.X:F0},{position.Y:F0})");
         // AwardScreen::MouseDown plays SOUND_TAP for the primary/menu buttons.
         _audio.PlaySfx("tap.ogg", -8f);
         if (opensAlmanac)
         {
             TriggerAwardAlmanac("click");
+            return;
+        }
+        if (opensStore)
+        {
+            TriggerAwardStore("click");
             return;
         }
         ActivateAwardScreenNext("click");
@@ -3277,14 +3294,19 @@ public partial class LevelScene : Control
     /// AwardScreen.cpp L450-470).</summary>
     private void HandleAwardScreenKey(Key keycode)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
             return;
         if (keycode is not (Key.Space or Key.Enter or Key.KpEnter or Key.Escape))
             return;
-        if (string.Equals(_definition.Reward?.EffectiveAwardAction, "openAlmanac",
-                StringComparison.OrdinalIgnoreCase))
+        var action = _definition.Reward?.EffectiveAwardAction ?? string.Empty;
+        if (string.Equals(action, "openAlmanac", StringComparison.OrdinalIgnoreCase))
         {
             TriggerAwardAlmanac("key:" + keycode);
+            return;
+        }
+        if (string.Equals(action, "openStore", StringComparison.OrdinalIgnoreCase))
+        {
+            TriggerAwardStore("key:" + keycode);
             return;
         }
         ActivateAwardScreenNext("key:" + keycode);
@@ -3296,7 +3318,7 @@ public partial class LevelScene : Control
     /// is the only switch; no level id/ordinal is consulted.</summary>
     private void TriggerAwardAlmanac(string source)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
             return;
         // AwardScreen appears only after UpdatePlayerProfileForFinishingLevel in the original;
         // make sure the completion save (Level 15) exists even if the click beat _Process.
@@ -3309,6 +3331,64 @@ public partial class LevelScene : Control
             GD.PushWarning($"LEVEL award almanac unavailable source={source}; continuing to next level");
             ActivateAwardScreenNext("almanac-unavailable");
         }
+    }
+
+    /// <summary>
+    /// r132 AwardScreen::StartButtonPressed aLevel==25: CONTINUE opens StoreScreen and waits
+    /// for it to close, then continues to the next adventure level. Reward.AwardAction is the
+    /// only switch (no level-id branch). The profile was already advanced to Level 25 by
+    /// PersistLevelCompletion before this point, so the real StoreRules gate is open.
+    /// </summary>
+    private void TriggerAwardStore(string source)
+    {
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
+            return;
+        if (!_awardCompletionPersisted && !PersistLevelCompletion("award:" + source))
+        {
+            GD.PushWarning($"LEVEL award store completion save failed source={source}");
+            return;
+        }
+        UserProfile profile;
+        try { profile = UserProfileStore.LoadOrCreate(); }
+        catch (Exception exception)
+        {
+            GD.PushWarning($"LEVEL award store profile read failed source={source}: {exception.Message}");
+            ActivateAwardScreenNext("store-profile-unavailable");
+            return;
+        }
+        var catalog = StoreCatalog.LoadEmbedded();
+        if (!StoreRules.CanShowStoreEntry(catalog, profile.Level, profile.AdventureFinished))
+        {
+            GD.PushWarning($"LEVEL award store locked source={source} level={profile.Level}");
+            ActivateAwardScreenNext("store-locked");
+            return;
+        }
+        var bundle = _assets.Localization.StartupBundle;
+        var startupLoc = _assets.Localization.Startup;
+        if (bundle == null || startupLoc == null)
+        {
+            GD.PushWarning($"LEVEL award store unavailable source={source}: startup bundle not loaded");
+            ActivateAwardScreenNext("store-unavailable");
+            return;
+        }
+        var overlay = new StoreScreenOverlay
+        {
+            Name = "AwardStoreOverlay",
+            Assets = bundle,
+            Localization = startupLoc,
+            Profile = profile,
+        };
+        overlay.Closed = () =>
+        {
+            var wasCurrent = ReferenceEquals(_awardStoreOverlay, overlay);
+            if (wasCurrent) _awardStoreOverlay = null;
+            if (!wasCurrent || !GodotObject.IsInstanceValid(this) || !IsInsideTree()) return;
+            if (_runtime.Phase == LevelPhase.Won) ActivateAwardScreenNext("store-closed");
+        };
+        AddChild(overlay);
+        _awardStoreOverlay = overlay;
+        GD.Print($"LEVEL award STORE opened source={source} level={profile.Level} coins={profile.Coins} " +
+                 $"next={ResolveNextLevelId()} overlay={overlay.GetType().Name}");
     }
 
     private string ResolveNextLevelId() =>
@@ -3398,7 +3478,7 @@ public partial class LevelScene : Control
     /// own explicit LevelScene 'rebuild in progress' screen; the button is never dead.</summary>
     private bool ActivateAwardScreenNext(string source)
     {
-        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen)
+        if (_runtime.Phase != LevelPhase.Won || _awardNextLevelRequested || _inLevelAlmanacOpen || IsAwardStoreOpen)
             return false;
         if (!PersistLevelCompletion(source))
             return false;
@@ -3580,6 +3660,8 @@ public partial class LevelScene : Control
             return;
         if (_inLevelAlmanacOpen)
             return; // AlmanacDialog::KeyDown owns Esc/Return; no Award/pause shortcut may leak through.
+        if (IsAwardStoreOpen)
+            return; // StoreScreenOverlay owns Escape/Return and the board is already Won.
         if (_resumePrompt)
         {
             if (HandleResumePromptKey(key.Keycode))
@@ -3726,6 +3808,8 @@ public partial class LevelScene : Control
     public override void _Input(InputEvent @event)
     {
         if (_inLevelAlmanacOpen)
+            return;
+        if (IsAwardStoreOpen)
             return;
         // r106: MoreSettingsPage handles its own Escape; pause shortcuts must stay dormant.
         // IsInputHandled guards against a child page closing on this same key event (the page
@@ -5489,6 +5573,15 @@ public partial class LevelScene : Control
     // ---------------------------------------------------------------------
     private Rect2 LevelAwardHitRect()
     {
+        var reward = _runtime.LevelAwardReward ?? _definition.Reward;
+        if (reward != null && reward.EffectiveKind == "carkeys")
+        {
+            // Coin::MouseHitTest uses the logical 80x80 coin rect [mPosX,mPosX+mWidth) x
+            // [mPosY,mPosY+mHeight), independent of the draw scale. mWidth/mHeight = 80 are
+            // recoverable from the original collect-centre formula (mWidth/2,mHeight/2).
+            return new Rect2(_runtime.LevelAwardX, _runtime.LevelAwardY,
+                reward.EffectiveDropCollectCenterX * 2f, reward.EffectiveDropCollectCenterY * 2f);
+        }
         return LevelAwardVisualRect().Grow(4f);
     }
 
@@ -6376,6 +6469,10 @@ public partial class LevelScene : Control
         DrawTooltipLine(canvas, font, text, x, width, y + 1f, ascent + 2f, Colors.Black);
     }
 
+    private static bool IsClosingWrapPunctuation(char c) =>
+        c is '，' or '。' or '！' or '？' or '；' or '：' or '、' or '）' or '］' or '｝' or '〉' or '》' or '」' or '』' or '】' or '〕' or '〗' or '〙' or '〛' or '”' or '’' or '…' or '～' or
+            ',' or '.' or '!' or '?' or ';' or ':' or ')' or ']' or '}';
+
     private static List<string> WrapTooltipLines(MenuFont font, string text, float wrapWidth)
     {
         var result = new List<string>();
@@ -6412,8 +6509,20 @@ public partial class LevelScene : Control
                     candidate = line + character;
                     if (line.Length > 0 && font.Measure(candidate, 1f) > wrapWidth)
                     {
-                        result.Add(line);
-                        line = character.ToString();
+                        // Match PvzpDrawStringWrappedHelper: closing punctuation never starts a
+                        // new line. If it overflows, carry the preceding character with it
+                        // (the original would break at the previous auto-break point).
+                        if (IsClosingWrapPunctuation(character) && line.Length > 1)
+                        {
+                            var carry = line[^1];
+                            result.Add(line[..^1]);
+                            line = carry.ToString() + character;
+                        }
+                        else
+                        {
+                            result.Add(line);
+                            line = character.ToString();
+                        }
                     }
                     else
                     {
@@ -6614,6 +6723,7 @@ public partial class LevelScene : Control
             "FOUND_NOTE" => loc.IsChinese ? "你发现了张便签：" : "YOU FOUND A NOTE!",
             "GOT_SHOVEL" => loc.IsChinese ? "你得到一把铁铲！" : "You got the shovel!",
             "FOUND_SUBURBAN_ALMANAC" => loc.IsChinese ? "你发现了张郊区图鉴！" : "You found a suburban almanac!",
+            "FOUND_KEYS" => loc.IsChinese ? "你发现了疯狂戴夫的车钥匙！" : "You found Crazy Dave's car key!",
             _ => loc.IsChinese ? "你得到一株新植物！" : "YOU GOT A NEW PLANT!",
         };
         return loc.Text(key, fallback);
@@ -6629,6 +6739,7 @@ public partial class LevelScene : Control
             var fallback = key switch
             {
                 "VIEW_ALMANAC_BUTTON" => loc.IsChinese ? "查看图鉴" : "View Almanac",
+                "CONTINUE_BUTTON" => loc.IsChinese ? "继续" : "Continue",
                 _ => key,
             };
             return loc.Text(key, fallback);
@@ -6948,7 +7059,7 @@ public partial class LevelScene : Control
     private void DrawAwardScreenGlow(CanvasItem canvas)
     {
         var rect = AwardPrimaryRectFor(_definition.Reward);
-        if (_runtime.Phase != LevelPhase.Won || _inLevelAlmanacOpen || !rect.HasPoint(GetLocalMousePosition()))
+        if (_runtime.Phase != LevelPhase.Won || _inLevelAlmanacOpen || IsAwardStoreOpen || !rect.HasPoint(GetLocalMousePosition()))
             return;
         var glow = _assets.Texture("SeedChooser_Button_Glow.png");
         if (glow != null)

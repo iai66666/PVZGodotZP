@@ -573,7 +573,7 @@ public partial class R119MowerCoinsProbe : Node2D
         }
     }
 
-    // ------------------------------------------------------------------ G. 3-4 reward=null: 600-tick FadeOutLevel still pays
+    // ------------------------------------------------------------------ G. r132: 3-4 carkeys award -> 600-tick FadeOutLevel still pays mowers
     private async Task RunNoReward3_4Async()
     {
         var data = GameDataLoader.LoadEmbedded();
@@ -583,38 +583,41 @@ public partial class R119MowerCoinsProbe : Node2D
         try
         {
             var battle = await PumpToBattle(scene, rt);
-            Check("G 3-4 fresh profile reaches Battle: Reward=null (no award plant fabricated), coin gate true, 6 untriggered mowers",
-                battle && rt.Phase == LevelPhase.Battle && rt.Definition.Reward is null && rt.Definition.CoinDropEnabled && CountUntriggered(rt) == 6,
-                $"phase={rt.Phase} rewardNull={rt.Definition.Reward is null} mowers={CountUntriggered(rt)} {PhaseMap(rt)}");
+            Check("G 3-4 fresh profile reaches Battle: original carkeys reward present, coin gate true, 6 untriggered mowers",
+                battle && rt.Phase == LevelPhase.Battle && rt.Definition.Reward is { EffectiveKind: "carkeys" } && rt.Definition.CoinDropEnabled && CountUntriggered(rt) == 6,
+                $"phase={rt.Phase} reward={rt.Definition.Reward?.EffectiveKind ?? "null"} mowers={CountUntriggered(rt)} {PhaseMap(rt)}");
             var audio = Fld<LevelAudioBridge>(scene, "_audio");
             var lightfillBefore = audio.CueLog.Count(c => c == "sfx:lightfill.ogg");
-            // Clear all waves exactly like R67AlmanacProbe's no-reward branch: the next Step triggers WinLevel().
+            // r132: clearing the last wave now runs the original WinLevel -> COIN_CARKEYS drop.
             SetFld(rt, "_waveIndex", rt.WaveCount);
-            var spawnTicks = new List<int>(); var spawnRows = new List<int>(); var spawnSteps = new List<int>();
+            rt.Step();
+            Check("G 3-4 all waves cleared drops COIN_CARKEYS before FadeOutLevel",
+                rt.LevelAwardActive && rt.LevelAwardKind == "carkeys" && rt.LevelAwardSeedId.Length == 0 &&
+                rt.CollectLevelAward() && rt.LevelAwardCollecting,
+                $"active={rt.LevelAwardActive} kind={rt.LevelAwardKind} collecting={rt.LevelAwardCollecting}");
+            var spawnTicks = new List<int>(); var spawnRows = new List<int>();
             var wonStep = -1; var walletAtWon = -1; var spawnedAtWon = -1;
             var prevSpawn = 0; var prevWallet = rt.WalletCoins; var credits = 0;
-            var awardActiveEver = false; var collectingEver = false; var startedAtStep = -1;
+            var awardActiveEver = false;
             for (var step = 1; step <= 650; step++)
             {
                 rt.Step();
                 if (rt.LevelAwardActive) awardActiveEver = true;
-                if (rt.LevelAwardCollecting) collectingEver = true;
-                if (startedAtStep < 0 && rt.LevelAwardCollecting) startedAtStep = step;
                 if (rt.WalletCoins != prevWallet) { credits += rt.WalletCoins - prevWallet; prevWallet = rt.WalletCoins; }
                 if (rt.MowerCoinsSpawned > prevSpawn) { prevSpawn = rt.MowerCoinsSpawned; spawnTicks.Add(step); spawnRows.Add(rt.LastMowerCoinRow); }
-                if (step == 470) await Shot("G_3-4_noreward_fade_mid");
+                if (step == 470) await Shot("G_3-4_carkeys_fade_mid");
                 if (wonStep < 0 && rt.Phase == LevelPhase.Won) { wonStep = step; walletAtWon = rt.WalletCoins; spawnedAtWon = rt.MowerCoinsSpawned; break; }
             }
-            Check("G 3-4 no-reward win starts the Board::FadeOutLevel fade (collecting=true, no packet) on the win Step",
-                startedAtStep == 1 && collectingEver && !awardActiveEver && rt.Phase == LevelPhase.Won,
-                $"startedAtStep={startedAtStep} collectingEver={collectingEver} awardActiveEver={awardActiveEver} phase={rt.Phase}");
-            Check("G 3-4: 6 untriggered mowers -> gold at win steps 200,240,280,320,360,400 bottom-up; 30 credited before Phase.Won at step 601",
+            Check("G 3-4 carkeys CollectLevelAward starts the 600-tick FadeOutLevel and reaches Won at tick 600",
+                awardActiveEver && rt.Phase == LevelPhase.Won && wonStep == 600,
+                $"awardActiveEver={awardActiveEver} phase={rt.Phase} wonStep={wonStep}");
+            Check("G 3-4: 6 untriggered mowers -> gold at collect ticks 200,240,280,320,360,400 bottom-up; 30 credited before Phase.Won",
                 spawnTicks.SequenceEqual(new[] { 200, 240, 280, 320, 360, 400 }) && spawnRows.SequenceEqual(new[] { 5, 4, 3, 2, 1, 0 }) &&
-                credits == 30 && wonStep == 601 && walletAtWon == 30 && spawnedAtWon == 6 && rt.WalletCoins == 30 && rt.Coins.Count == 0,
+                credits == 30 && walletAtWon == 30 && spawnedAtWon == 6 && rt.WalletCoins == 30 && rt.Coins.Count == 0,
                 $"spawnTicks=[{string.Join(",", spawnTicks)}] rows=[{string.Join(",", spawnRows)}] credits={credits} wonStep={wonStep} walletAtWon={walletAtWon} spawnedAtWon={spawnedAtWon} phase={rt.Phase}");
-            Check("G 3-4 never fabricated an award packet (LevelAwardActive never true, seedId empty, LevelAwardReward null)",
-                !awardActiveEver && rt.LevelAwardSeedId.Length == 0 && rt.LevelAwardReward is null,
-                $"awardActiveEver={awardActiveEver} seed='{rt.LevelAwardSeedId}' reward={rt.LevelAwardReward?.EffectiveKind ?? "null"}");
+            Check("G 3-4 award stays original car-key item (no seed packet fabricated)",
+                rt.LevelAwardKind == "carkeys" && rt.LevelAwardSeedId.Length == 0 && rt.LevelAwardReward?.EffectiveDropTexture == "CarKeys.png",
+                $"kind={rt.LevelAwardKind} seed='{rt.LevelAwardSeedId}' tex={rt.LevelAwardReward?.EffectiveDropTexture}");
             Check("G 3-4 lightfill.ogg played once at fade tick 300 (same white fade as the reward path)",
                 audio.CueLog.Count(c => c == "sfx:lightfill.ogg") == lightfillBefore + 1,
                 $"lightfillCues={audio.CueLog.Count(c => c == "sfx:lightfill.ogg") - lightfillBefore}");
@@ -624,13 +627,13 @@ public partial class R119MowerCoinsProbe : Node2D
             var nextId = Fld<string>(scene, "_awardNextLevelId");
             var awardLayer = scene.GetType().GetField("_awardScreenLayer", Flags)!.GetValue(scene) as CanvasItem;
             var saved = UserProfileStore.LoadOrCreate();
-            Check("G 3-4 completion persisted: Level 25, next 3-5, Unlocks unchanged (no fake plant), Coins=30 on disk, AwardScreen no-reward page shown",
+            Check("G 3-4 completion persisted: Level 25, next 3-5, Unlocks unchanged (no fake plant), Coins=30 on disk, AwardScreen car-key page shown",
                 persisted && savedLevel == 25 && nextId == "3-5" && saved.Level == 25 && saved.Coins == 30 &&
                 saved.Unlocks.OrderBy(x => x).SequenceEqual(unlocks.OrderBy(x => x)) && awardLayer?.Visible == true,
                 $"persisted={persisted} saved={savedLevel} next={nextId} coins={saved.Coins} unlockCount={saved.Unlocks.Count}/{unlocks.Count} layer={awardLayer?.Visible} bonus={string.Join(",", saved.Unlocks.Except(unlocks))}");
             for (var i = 0; i < 220; i++) rt.Step(); // AwardScreen::Draw fade 180 ticks
             await Frames(2);
-            await Shot("G_3-4_noreward_awardscreen_after_mower_coins");
+            await Shot("G_3-4_carkeys_awardscreen_after_mower_coins");
         }
         finally
         {

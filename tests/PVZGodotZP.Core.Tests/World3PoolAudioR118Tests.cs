@@ -18,7 +18,9 @@ public class World3PoolAudioR118Tests
         {
             var def = data.GetLevel(i).Definition;
             Assert.Equal($"3-{i - 20}", def.Id);
-            Assert.Equal("waterygraves_pool", def.Music.Track);
+            // r132: adventure 3-5 is the original LittleTrouble level; its battle tune is the
+            // mini-game Loonboon (Music::StartGameMusic 578-580), not Watery Graves.
+            Assert.Equal(i == 25 ? "loonboon" : "waterygraves_pool", def.Music.Track);
             Assert.Equal(0d, def.Music.LoopOffsetSeconds);
             Assert.Equal("chooseyourseeds", def.Intro!.Music!.Track);
             Assert.Equal(3.598844d, def.Intro.Music.LoopOffsetSeconds, 6);

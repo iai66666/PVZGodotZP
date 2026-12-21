@@ -110,7 +110,16 @@ public static class ZombieAudioRules
             return;
         if (host.HasLevelAwardDropped)
             return;
-        host.PlayCue(cue!);
+        // Original Zombie::UpdatePlaying 4592-4595: LittleTrouble draws aPitch =
+        // RandRangeFloat(40,50) from the shared RNG after the head/award guards and before the
+        // Foley call, then plays PlayFoleyPitch(cue, aPitch). Data fields are 0/0 elsewhere.
+        var pitchSemitones = 0f;
+        if (actor.GroanPitchMax > actor.GroanPitchMin)
+            pitchSemitones = actor.GroanPitchMin + (float)host.Rng.NextFloatRange(actor.GroanPitchMax - actor.GroanPitchMin);
+        if (pitchSemitones != 0f)
+            host.PlayCue(cue!, pitchSemitones);
+        else
+            host.PlayCue(cue!);
         // Local 0x52b403..0x52b412: Rand(1000)+500 after the Foley call path returns.
         // AudioDirector may have dropped the voice at its own guard/8-slot check; source
         // still executes this reset unconditionally after the PlayFoleyPitch call returns.

@@ -232,6 +232,12 @@ public sealed partial class LevelRuntime
         // zombie's regular loot when that reward is pending so its RNG stays with the award.
         if (IsLastZombieAwardPending())
             return;
+        // Original Zombie::DropLoot 7301-7304: LittleTrouble burns one shared Rand(4) before
+        // the regular loot piece and skips it unless the roll is 0 (1/4 of zombies may drop).
+        // The draw is consumed even for zombie types whose data drop factor would be 0.
+        if (LittleTroubleActive && Plan.LittleTrouble is { LootSkipDenominator: > 0 } lt &&
+            _rng.NextBelow(lt.LootSkipDenominator) != 0)
+            return;
         var zombieDef = FindZombieDef(actor.Definition.LegacyIndex);
         if (zombieDef is null)
             return;

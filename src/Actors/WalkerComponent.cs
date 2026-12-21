@@ -73,7 +73,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         actor.WalkFrameCursor = 0f;
         actor.WalkFrame = 0;
-        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
+        actor.WalkRateFps = _walk is null ? 0f : ScaleAwareRate(actor, _walk);
         actor.WalkDeltaX = 0f;
 
         // Local 1.0.0.1051 Zombie::Initialize pole-vaulter branch (source-13-14-evidence/
@@ -103,7 +103,7 @@ public sealed class WalkerComponent : IActorComponent
             if (_walk is not null)
             {
                 actor.WalkAnimation = _walk.Animation;
-                actor.WalkRateFps = _walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                actor.WalkRateFps = ScaleAwareRate(actor, _walk);
                 actor.WalkFrame = 0;
                 actor.WalkFrameCursor = 0f;
                 actor.WalkDeltaX = 0f;
@@ -234,7 +234,7 @@ public sealed class WalkerComponent : IActorComponent
                 {
                     PickRandomSpeed(actor, context.Host);
                     RollWalkAnimation(actor, context.Host, resumeWalk);
-                    actor.WalkRateFps = resumeWalk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+                    actor.WalkRateFps = ScaleAwareRate(actor, resumeWalk);
                 }
                 actor.Phase = ActorPhase.Walking;
                 actor.WalkFrame = 0;
@@ -318,7 +318,7 @@ public sealed class WalkerComponent : IActorComponent
                 var risingWalk = ActiveWalk(actor);
                 if (risingWalk is not null)
                 {
-                    var risingRate = risingWalk.AnimRateFps(actor.Speed, actor.WalkAnimation) *
+                    var risingRate = ScaleAwareRate(actor, risingWalk) *
                                      (actor.ChilledTicks > 0 ? 0.5f : 1f);
                     actor.WalkRateFps = risingRate;
                     var graveX = actor.X;
@@ -338,7 +338,7 @@ public sealed class WalkerComponent : IActorComponent
             // ApplyAnimRate halves the rate when chilled. UpdateWalking samples the same
             // _ground frame pair the body reanim is on, so world X and the rendered
             // (count-1-interval) loop stay together without an extra held last frame.
-            var rate = walk.AnimRateFps(actor.Speed, actor.WalkAnimation) * (chilled ? 0.5f : 1f);
+            var rate = ScaleAwareRate(actor, walk) * (chilled ? 0.5f : 1f);
             actor.WalkRateFps = rate;
             AdvanceGait(actor, walk, rate);
         }
@@ -662,7 +662,7 @@ public sealed class WalkerComponent : IActorComponent
             return;
         PickRandomSpeed(actor, host);
         RollWalkAnimation(actor, host, walk);
-        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkRateFps = ScaleAwareRate(actor, walk);
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
@@ -692,7 +692,7 @@ public sealed class WalkerComponent : IActorComponent
                 break;
             case PoolHeight.InToPool:
                 actor.Altitude--;
-                var depth = -40f * Math.Max(0.0001f, actor.Definition.Walk?.Scale ?? actor.Definition.Reanim?.ScaleY ?? 1f);
+                var depth = -40f * Math.Max(0.0001f, (actor.Definition.Walk?.Scale ?? actor.Definition.Reanim?.ScaleY ?? 1f) * actor.ZombieScale);
                 if (actor.Altitude <= depth)
                 {
                     actor.Altitude = depth;
@@ -760,7 +760,7 @@ public sealed class WalkerComponent : IActorComponent
         {
             actor.WalkOverride = swim;
             actor.WalkAnimation = swim.Animation;
-            actor.WalkRateFps = swim.AnimRateFps(actor.Speed, swim.Animation);
+            actor.WalkRateFps = ScaleAwareRate(actor, swim);
             actor.WalkFrame = 0;
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
@@ -768,7 +768,7 @@ public sealed class WalkerComponent : IActorComponent
         }
         actor.WalkOverride = null;
         RollWalkAnimation(actor, host);
-        actor.WalkRateFps = _walk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
+        actor.WalkRateFps = _walk is null ? 0f : ScaleAwareRate(actor, _walk);
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
@@ -843,13 +843,19 @@ public sealed class WalkerComponent : IActorComponent
             return;
         PickRandomSpeed(actor, host);
         RollWalkAnimation(actor, host, walk);
-        actor.WalkRateFps = walk.AnimRateFps(actor.Speed, actor.WalkAnimation);
+        actor.WalkRateFps = ScaleAwareRate(actor, walk);
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
     }
+
+    /// <summary>r132 LittleTrouble: Zombie::UpdateAnimSpeed 6697 divides the _ground walk
+    /// playback rate by mScaleZombie (rate*2 at .5); AdvanceGait multiplies the per-tick _ground
+    /// displacement by the same scale, so world walking speed stays unchanged (as source).</summary>
+    private static float ScaleAwareRate(ActorInstance actor, WalkDefinition walk) =>
+        walk.AnimRateFps(actor.Speed, actor.WalkAnimation) / Math.Max(0.0001f, actor.ZombieScale);
 
     private static void AdvanceGait(ActorInstance actor, WalkDefinition walk, float rateFps)
     {
@@ -869,7 +875,7 @@ public sealed class WalkerComponent : IActorComponent
         // The platform windows are a slow toe roll, not a hard stop: only 65..68 have a zero
         // delta in the data.
         var frame = Math.Clamp(actor.WalkFrame, 0, walk.FrameCount - 2);
-        var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f);
+        var deltaX = -(ground[frame + 1] - ground[frame]) * walk.PixelsPerUnit * (rateFps / 100f) * actor.ZombieScale;
 
         // r54: a mind-controlled zombie walks backwards (Zombie::IsWalkingBackwards -> mPosX +=
         // speed); like WalkReverse this flips the shared gait displacement sign.
