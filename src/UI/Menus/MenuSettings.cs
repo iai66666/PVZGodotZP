@@ -45,27 +45,34 @@ public static class MenuSettings
 
     // ---------------------------------------------------------------------
     // r109: rebindable battle hotkeys (persisted as key codes under [hotkeys]).
-    // Actions 0..9 = seed slots 1..10, 10 = shovel, 11 = slow motion.
-    // Defaults: Key1..Key9, Key0, Q, Tab.
+    // Actions 0..9 = seed slots 1..10, 10 = shovel, 11 = speed cycle
+    // (r138: 100 -> 30 -> 200 -> 100 TPS; the config key stays "slow" for old files),
+    // 12 = GLOBAL fullscreen (r113, default F11; config key fullscreen),
+    // 13 = plant HP toggle (r138, default A; config key planthealth),
+    // 14 = zombie HP toggle (r138, default S; config key zombiehealth).
+    // Defaults: Key1..Key9, Key0, Q, Tab, F11, A, S.
     // ---------------------------------------------------------------------
     public const int HotkeySlotCount = 10;
     public const int HotkeyShovelIndex = 10;
     public const int HotkeySlowIndex = 11;
     // r113: action 12 is the GLOBAL fullscreen toggle (default F11; config key fullscreen).
     public const int HotkeyFullscreenIndex = 12;
-    public const int HotkeyActionCount = 13;
+    // r138: action 13/14 are the plant/zombie HP display toggles (defaults A / S).
+    public const int HotkeyPlantHealthIndex = 13;
+    public const int HotkeyZombieHealthIndex = 14;
+    public const int HotkeyActionCount = 15;
 
     private static readonly Key[] s_defaultHotkeys =
     {
         Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5,
         Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-        Key.Q, Key.Tab, Key.F11,
+        Key.Q, Key.Tab, Key.F11, Key.A, Key.S,
     };
     private static readonly string[] s_hotkeyConfigKeys =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5",
         "slot6", "slot7", "slot8", "slot9", "slot10",
-        "shovel", "slow", "fullscreen",
+        "shovel", "slow", "fullscreen", "planthealth", "zombiehealth",
     };
     private static readonly Key[] s_hotkeys = (Key[])s_defaultHotkeys.Clone();
 
@@ -156,17 +163,38 @@ public static class MenuSettings
         ShowPerformanceStats = config.GetValue("video", "show_perf_stats", ShowPerformanceStats).AsBool();
         ScreenShakeEnabled = config.GetValue("video", "screen_shake", ScreenShakeEnabled).AsBool();
         ExplosionFlashEnabled = config.GetValue("video", "explosion_flash", ExplosionFlashEnabled).AsBool();
+        // r138: load every present field first; missing fields use their default. An old
+        // menu_settings.cfg written before r138 has no planthealth/zombiehealth entries and may
+        // already use A/S for something else: in that case the new action stays unbound instead
+        // of silently stealing (duplicating) an existing user binding. Reset restores A/S.
+        var loadedHotkeys = new Key[HotkeyActionCount];
+        var fieldPresent = new bool[HotkeyActionCount];
         for (var i = 0; i < HotkeyActionCount; i++)
         {
             var fallback = s_defaultHotkeys[i];
+            loadedHotkeys[i] = fallback;
             if (!config.HasSectionKey("hotkeys", s_hotkeyConfigKeys[i]))
-            {
-                s_hotkeys[i] = fallback;
                 continue;
-            }
+            fieldPresent[i] = true;
             var raw = config.GetValue("hotkeys", s_hotkeyConfigKeys[i], (long)fallback).AsInt64();
-            s_hotkeys[i] = raw < 0 ? fallback : (Key)raw;
+            loadedHotkeys[i] = raw < 0 ? fallback : (Key)raw;
         }
+        for (var i = HotkeyPlantHealthIndex; i < HotkeyActionCount; i++)
+        {
+            if (fieldPresent[i] || loadedHotkeys[i] == Key.None)
+                continue;
+            var defaultValue = loadedHotkeys[i];
+            for (var other = 0; other < HotkeyActionCount; other++)
+            {
+                if (other == i || loadedHotkeys[other] != defaultValue)
+                    continue;
+                loadedHotkeys[i] = Key.None;
+                GD.Print($"MENU hotkeys legacy cfg: {s_hotkeyConfigKeys[i]} missing and default " +
+                         $"{defaultValue} belongs to {s_hotkeyConfigKeys[other]}; left unbound");
+                break;
+            }
+        }
+        Array.Copy(loadedHotkeys, s_hotkeys, HotkeyActionCount);
     }
 
     /// <summary>Applies the persisted fullscreen flag at startup (capture runs stay windowed).</summary>

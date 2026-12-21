@@ -35,12 +35,12 @@ public partial class R113FullscreenHotkeyProbe : Node2D
     private static readonly string[] s_rowIds =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10",
-        "shovel", "slow", "fullscreen",
+        "shovel", "slow", "fullscreen", "planthealth", "zombiehealth",
     };
     private static readonly Key[] s_defaultKeys =
     {
         Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5, Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-        Key.Q, Key.Tab, Key.F11,
+        Key.Q, Key.Tab, Key.F11, Key.A, Key.S,
     };
 
     [StructLayout(LayoutKind.Sequential)] private struct Win32Rect { public int Left, Top, Right, Bottom; }
@@ -296,26 +296,30 @@ public partial class R113FullscreenHotkeyProbe : Node2D
 
     private void CheckHotkeyRows(MoreSettingsPage page, bool chinese, string context)
     {
-        var idsOk = page.HotkeyRowCount == 13 && MenuSettings.HotkeyActionCount == 13;
-        for (var i = 0; i < 13 && i < page.HotkeyRowCount; i++)
+        var idsOk = page.HotkeyRowCount == 15 && MenuSettings.HotkeyActionCount == 15;
+        for (var i = 0; i < 15 && i < page.HotkeyRowCount; i++)
             if (page.HotkeyRowId(i) != s_rowIds[i]) idsOk = false;
-        Check($"{context}: subpage lists 13 rows slot1..slot10, shovel, slow, fullscreen", idsOk, $"rows={page.HotkeyRowCount}");
+        Check($"{context}: subpage lists 15 rows slot1..slot10, shovel, slow, fullscreen, planthealth, zombiehealth", idsOk, $"rows={page.HotkeyRowCount}");
         var rowsOk = true;
-        for (var i = 0; i < 13; i++)
+        for (var i = 0; i < 15; i++)
         {
-            var expected = new Rect2(68f + i % 3 * 227f, 130f + i / 3 * 52f, 209f, 46f);
+            var expected = new Rect2(68f + i % 3 * 227f, 124f + i / 3 * 50f, 209f, 46f);
             var rect = page.HotkeyRowRect(i);
             if (rect != expected || rect.Position.X < 0 || rect.Position.Y < 0 || rect.End.X > 800f || rect.End.Y > 600f) rowsOk = false;
         }
-        Check($"{context}: the 13 rows keep the original 209x46 stone in a 3x5 grid; fullscreen is (68,338,209,46)",
-            rowsOk && page.HotkeyRowRect(12) == new Rect2(68f, 338f, 209f, 46f));
-        Check($"{context}: Reset/Clear share the last grid row at (295,338)/(522,338); Back slab is unchanged at (218,432,360,100)",
-            MoreSettingsPage.HotkeyResetRect == new Rect2(295f, 338f, 209f, 46f) &&
-            MoreSettingsPage.HotkeyClearRect == new Rect2(522f, 338f, 209f, 46f) &&
+        Check($"{context}: 15 rows keep the original 209x46 stone in a 3x5 grid (r138 row top 124, step 50); fullscreen is (68,324,209,46)",
+            rowsOk && page.HotkeyRowRect(12) == new Rect2(68f, 324f, 209f, 46f) &&
+            page.HotkeyRowRect(13) == new Rect2(295f, 324f, 209f, 46f) &&
+            page.HotkeyRowRect(14) == new Rect2(522f, 324f, 209f, 46f));
+        Check($"{context}: Reset/Clear are below the last grid row at (295,376)/(522,376); Back slab is unchanged at (218,432,360,100)",
+            MoreSettingsPage.HotkeyResetRect == new Rect2(295f, 376f, 209f, 46f) &&
+            MoreSettingsPage.HotkeyClearRect == new Rect2(522f, 376f, 209f, 46f) &&
             MoreSettingsPage.BackButtonRect == new Rect2(218f, 432f, 360f, 100f) &&
-            MoreSettingsPage.HotkeysButtonRect == new Rect2(295f, 372f, 209f, 46f));
+            MoreSettingsPage.HotkeysButtonRect == new Rect2(295f, 372f, 209f, 46f) &&
+            MoreSettingsPage.HotkeyResetRect.Position.Y >= page.HotkeyRowRect(14).End.Y &&
+            MoreSettingsPage.HotkeyClearRect.Position.Y >= page.HotkeyRowRect(14).End.Y);
         var allRects = new List<Rect2>();
-        for (var i = 0; i < 13; i++) allRects.Add(page.HotkeyRowRect(i));
+        for (var i = 0; i < 15; i++) allRects.Add(page.HotkeyRowRect(i));
         allRects.Add(MoreSettingsPage.HotkeyResetRect);
         allRects.Add(MoreSettingsPage.HotkeyClearRect);
         allRects.Add(MoreSettingsPage.BackButtonRect);
@@ -327,15 +331,20 @@ public partial class R113FullscreenHotkeyProbe : Node2D
             for (var j = i + 1; j < allRects.Count; j++)
                 if (r.Intersects(allRects[j])) noOverlap = false;
         }
-        Check($"{context}: all 13 hotkey stones + Reset + Clear + Back stay inside 800x600 without overlapping", noOverlap);
+        Check($"{context}: all 15 hotkey stones + Reset + Clear + Back stay inside 800x600 without overlapping", noOverlap);
         var expectedText = chinese ? "全屏: F11" : "Fullscreen: F11";
         Check($"{context}: row 13 shows '{expectedText}' and owns default Key.F11",
             page.HotkeyRowCurrentKey(12) == Key.F11 && page.HotkeyRowDisplayText(12) == expectedText,
             $"text=[{page.HotkeyRowDisplayText(12)}] key={page.HotkeyRowCurrentKey(12)}");
-        Check($"{context}: the other 12 captions keep their r109 positions/labels (slot1 at row 0, slow at row 11)",
+        Check($"{context}: rows 14/15 show Plant HP / Zombie HP with default A / S (r138)",
+            page.HotkeyRowCurrentKey(13) == Key.A && page.HotkeyRowCurrentKey(14) == Key.S &&
+            page.HotkeyRowDisplayText(13) == (chinese ? "植物血量: A" : "Plant HP: A") &&
+            page.HotkeyRowDisplayText(14) == (chinese ? "僵尸血量: S" : "Zombie HP: S"),
+            $"r13=[{page.HotkeyRowDisplayText(13)}] r14=[{page.HotkeyRowDisplayText(14)}]");
+        Check($"{context}: the other captions keep their positions/labels (slot1 at row 0, speed cycle at row 11)",
             page.HotkeyRowCurrentKey(0) == Key.Key1 && page.HotkeyRowCurrentKey(10) == Key.Q && page.HotkeyRowCurrentKey(11) == Key.Tab &&
             page.HotkeyRowDisplayText(0).StartsWith(chinese ? "植物槽 1: " : "Seed Slot 1: ", StringComparison.Ordinal) &&
-            page.HotkeyRowDisplayText(11).StartsWith(chinese ? "慢速: " : "Slow: ", StringComparison.Ordinal),
+            page.HotkeyRowDisplayText(11).StartsWith(chinese ? "速度循环: " : "Speed Cycle: ", StringComparison.Ordinal),
             $"r0=[{page.HotkeyRowDisplayText(0)}] r11=[{page.HotkeyRowDisplayText(11)}]");
         Check($"{context}: subpage is still the same normal non-draggable page",
             Near(page.Position, Vector2.Zero) && Near(page.Position, Vector2.Zero) &&
@@ -383,10 +392,13 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         Check("matrix: FullscreenHotkeyController autoload is alive and always-processing",
             terminal != null && terminal.ProcessMode == ProcessModeEnum.Always,
             $"terminal={(terminal != null)} mode={terminal?.ProcessMode} index={terminal?.GetIndex()}");
-        Check("matrix: 13 hotkey actions; action 12 = fullscreen with default Key.F11 (config key fullscreen)",
-            MenuSettings.HotkeyActionCount == 13 && MenuSettings.HotkeyFullscreenIndex == 12 &&
+        Check("matrix: 15 hotkey actions (r138); action 12 = fullscreen F11; actions 13/14 = Plant HP A / Zombie HP S",
+            MenuSettings.HotkeyActionCount == 15 && MenuSettings.HotkeyFullscreenIndex == 12 &&
+            MenuSettings.HotkeyPlantHealthIndex == 13 && MenuSettings.HotkeyZombieHealthIndex == 14 &&
             MenuSettings.DefaultHotkey(12) == Key.F11 && MenuSettings.GetHotkey(12) == Key.F11 &&
-            MenuSettings.DefaultHotkeys.Count == 13 && MenuSettings.Hotkeys.Count == 13, HotkeySummary());
+            MenuSettings.DefaultHotkey(13) == Key.A && MenuSettings.GetHotkey(13) == Key.A &&
+            MenuSettings.DefaultHotkey(14) == Key.S && MenuSettings.GetHotkey(14) == Key.S &&
+            MenuSettings.DefaultHotkeys.Count == 15 && MenuSettings.Hotkeys.Count == 15, HotkeySummary());
         Check($"matrix: start is a normal {_windowedSize.X}x{_windowedSize.Y} windowed {(_wide ? "16:9 Expand" : "4:3 Keep")} session with fullscreen=false",
             WindowedFactsHold() && DisplayServer.WindowGetSize() == _windowedSize, ModeSummary());
 
@@ -489,7 +501,7 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         Check("more settings after exit: same live page and background kind",
             page.IsOpen && menu.IsMoreSettingsOpen() && Near(page.Position, Vector2.Zero) && page.BackgroundKind == expectedKind);
 
-        // ------------------------------------------------------------ 5. Hotkeys subpage (13 rows)
+        // ------------------------------------------------------------ 5. Hotkeys subpage (15 rows, r138)
         await ClickAsync(Offset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(5);
         Check("hotkeys: original-stone Hotkeys entry opens the subpage on the same live page",
@@ -604,8 +616,11 @@ public partial class R113FullscreenHotkeyProbe : Node2D
             Check("text input: F11 during name editing does NOT toggle fullscreen and does not edit the text",
                 WindowedFactsHold() && dialog.IsEditingName && (string)(Raw(dialog, "_editText") ?? "") == editBefore,
                 $"editing={dialog.IsEditingName} text=[{Raw(dialog, "_editText")}] {ModeSummary()}");
+            // r138: default A now belongs to Plant HP, so free that action first to keep this a
+            // no-conflict printable-key test for the fullscreen action (Reset restores defaults below).
+            MenuSettings.ClearHotkey(MenuSettings.HotkeyPlantHealthIndex);
             var bindConflict = MenuSettings.BindHotkey(MenuSettings.HotkeyFullscreenIndex, Key.A);
-            Check("text input setup: fullscreen action rebound in memory to printable Key.A (no conflict)",
+            Check("text input setup: fullscreen action rebound in memory to printable Key.A (no conflict after freeing Plant HP)",
                 bindConflict == -1 && MenuSettings.GetHotkey(12) == Key.A && AllBindingsUnique(), HotkeySummary());
             await PushTextKeyAsync(Key.A, 'a');
             await Frames(8);
@@ -768,14 +783,14 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         if (page == null) return;
         await ClickAsync(Offset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(5);
-        Check(label + ": original-stone Hotkeys entry opens the 13-row subpage", page.HotkeysPageOpen && page.HotkeyRowCount == 13);
+        Check(label + ": original-stone Hotkeys entry opens the 15-row subpage (r138)", page.HotkeysPageOpen && page.HotkeyRowCount == 15);
     }
 
     private async Task RunRebindAsync()
     {
         await Frames(4);
         var terminal = FullscreenHotkeyController.Instance;
-        Check("rebind: fresh defaults hold (13 actions, fullscreen=F11) and the window is windowed at 800x600",
+        Check("rebind: fresh defaults hold (15 actions, fullscreen=F11, Plant HP=A, Zombie HP=S) and the window is windowed at 800x600",
             DefaultKeysMatch() && WindowedFactsHold(), HotkeySummary());
         var menu = await NewMenuAsync("rebind menu");
         if (menu == null) return;
@@ -836,7 +851,7 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         if (page == null) { Check("rebind: reopened MoreSettings page", false); return; }
         await ClickAsync(Offset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(5);
-        Check("rebind: hotkeys subpage reopened for conflict coverage", page.HotkeysPageOpen && page.HotkeyRowCount == 13);
+        Check("rebind: hotkeys subpage reopened for conflict coverage", page.HotkeysPageOpen && page.HotkeyRowCount == 15);
         chinese = page.Localization?.IsChinese == true;
 
         // 4) conflict swap: Slot1 captures F10 (fullscreen's current key) -> slot1=F10, fullscreen=Key1.
@@ -857,7 +872,7 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         // 5) Reset restores every default incl. fullscreen=F11.
         await ClickAsync(Offset + MoreSettingsPage.HotkeyResetRect.GetCenter());
         await Frames(5);
-        Check("rebind reset: Reset restores all 13 defaults (fullscreen=F11) in memory, cfg and captions",
+        Check("rebind reset: Reset restores all 15 defaults (fullscreen=F11, Plant HP=A, Zombie HP=S) in memory, cfg and captions",
             DefaultKeysMatch() && CfgHotkey("fullscreen") == (long)Key.F11 &&
             page.HotkeyRowDisplayText(12) == (chinese ? "全屏: F11" : "Fullscreen: F11"), HotkeySummary());
 
@@ -960,14 +975,15 @@ public partial class R113FullscreenHotkeyProbe : Node2D
         var expected = new[]
         {
             Key.A, Key.Key2, Key.Key3, Key.Key4, Key.Key5, Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-            Key.F, Key.S, Key.F11,
+            Key.F, Key.S, Key.F11, Key.None, Key.None,
         };
-        var loadedOk = MenuSettings.HotkeyActionCount == 13 && MenuSettings.Hotkeys.Count == 13 &&
-                       MenuSettings.DefaultHotkeys.Count == 13;
-        for (var i = 0; i < 13; i++)
+        var loadedOk = MenuSettings.HotkeyActionCount == 15 && MenuSettings.Hotkeys.Count == 15 &&
+                       MenuSettings.DefaultHotkeys.Count == 15;
+        for (var i = 0; i < 15; i++)
             if (MenuSettings.GetHotkey(i) != expected[i]) loadedOk = false;
-        Check("oldcfg: pre-r113 cfg (12 old custom bindings, no [hotkeys] fullscreen, no gameplay fields) loads all 12 old keys and falls back to Key.F11 for action 12",
-            loadedOk && !CfgHasHotkey("fullscreen") && MenuSettings.GetHotkey(12) == Key.F11 && MenuSettings.DefaultHotkey(12) == Key.F11,
+        Check("oldcfg: pre-r113 cfg (12 old custom bindings, no [hotkeys] fullscreen, no r138 health fields) loads all 12 old keys, falls back to Key.F11 for action 12, and leaves Plant HP/Zombie HP unbound because old slot1=A/slow=S already own A/S",
+            loadedOk && !CfgHasHotkey("fullscreen") && MenuSettings.GetHotkey(12) == Key.F11 && MenuSettings.DefaultHotkey(12) == Key.F11 &&
+            !CfgHasHotkey("planthealth") && !CfgHasHotkey("zombiehealth") && AllBindingsUnique(),
             $"hasFullscreenKey={CfgHasHotkey("fullscreen")} keys=[{HotkeySummary()}]");
         Check("oldcfg: windowed 800x600 4:3 baseline before the fallback F11 press",
             WindowedFactsHold() && !MenuSettings.Widescreen16x9, ModeSummary());
@@ -990,6 +1006,9 @@ public partial class R113FullscreenHotkeyProbe : Node2D
             MenuSettings.FullScreen && CfgBool("video", "fullscreen") && MenuSettings.GetHotkey(12) == Key.F11 &&
             CfgHotkey("fullscreen") == (long)Key.F11 && MenuSettings.GetHotkey(0) == Key.A &&
             MenuSettings.GetHotkey(10) == Key.F && MenuSettings.GetHotkey(11) == Key.S, HotkeySummary());
+        Check("persistfull: r138 Save wrote explicit planthealth=0 / zombiehealth=0 for the oldcfg-unbound actions and they reload as Key.None",
+            CfgHotkey("planthealth") == 0 && CfgHotkey("zombiehealth") == 0 &&
+            MenuSettings.GetHotkey(13) == Key.None && MenuSettings.GetHotkey(14) == Key.None, HotkeySummary());
         var title = GD.Load<PackedScene>("res://src/Scenes/TitleScene.tscn")?.Instantiate<TitleScreen>()
                     ?? throw new Exception("TitleScene.tscn missing");
         AddChild(title);
@@ -1017,10 +1036,10 @@ public partial class R113FullscreenHotkeyProbe : Node2D
     {
         await Frames(4);
         var othersDefault = true;
-        for (var i = 0; i < 12; i++)
-            if (MenuSettings.GetHotkey(i) != s_defaultKeys[i]) othersDefault = false;
-        Check("clearedcfg: explicit hotkeys/fullscreen=0 is loaded as Key.None (not the missing-field F11 fallback); the other 12 keys stay at their defaults",
-            MenuSettings.GetHotkey(12) == Key.None && MenuSettings.HotkeyActionCount == 13 && othersDefault &&
+        for (var i = 0; i < 15; i++)
+            if (i != 12 && MenuSettings.GetHotkey(i) != s_defaultKeys[i]) othersDefault = false;
+        Check("clearedcfg: explicit hotkeys/fullscreen=0 is loaded as Key.None (not the missing-field F11 fallback); the other 14 keys (incl. r138 Plant HP=A / Zombie HP=S defaults) stay at their defaults",
+            MenuSettings.GetHotkey(12) == Key.None && MenuSettings.HotkeyActionCount == 15 && othersDefault &&
             CfgHotkey("fullscreen") == 0 && CfgHasHotkey("fullscreen"), HotkeySummary());
         await PushKeyAsync(Key.F11);
         await Frames(12);

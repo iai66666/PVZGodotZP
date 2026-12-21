@@ -417,8 +417,8 @@ public partial class R111PerformanceDisplayProbe : Node2D
         await Shot("r111_" + _tag + "_more_settings_stats_on");
         await ClickAsync(rootOffset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(2);
-        Check("ui: r109 Hotkeys entry/geometry still opens its 13-row subpage with stats visible",
-            page.HotkeysPageOpen && page.HotkeyRowCount == 13 && display.StatsVisible);
+        Check("ui: r109 Hotkeys entry/geometry still opens its 15-row subpage with stats visible (r138)",
+            page.HotkeysPageOpen && page.HotkeyRowCount == 15 && display.StatsVisible);
         await Shot("r111_" + _tag + "_hotkeys_stats_on");
         await ClickAsync(rootOffset + MoreSettingsPage.BackButtonRect.GetCenter());
         await Frames(2);
@@ -521,7 +521,8 @@ public partial class R111PerformanceDisplayProbe : Node2D
 
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("battle slow: real Tab enables Engine.TimeScale=0.3", level.SlowModeActive && Math.Abs(Engine.TimeScale - LevelScene.SlowModeTimeScale) < 1e-5,
+        Check("battle slow: 1st real Tab enables Engine.TimeScale=0.3 (Slow stage, 30 TPS target)",
+            level.SlowModeActive && level.BattleSpeedStage == SpeedStage.Slow && Math.Abs(Engine.TimeScale - LevelScene.SlowModeTimeScale) < 1e-5,
             $"active={level.SlowModeActive} timeScale={Engine.TimeScale}");
         await WaitSeconds(0.4);
         var slowTick0 = runtime.Tick;
@@ -543,8 +544,33 @@ public partial class R111PerformanceDisplayProbe : Node2D
 
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("battle slow off: second real Tab restores Engine.TimeScale=1",
-            !level.SlowModeActive && Math.Abs(Engine.TimeScale - 1.0) < 1e-5, $"timeScale={Engine.TimeScale}");
+        Check("battle fast: 2nd real Tab enters Engine.TimeScale=2.0 (Fast stage, 200 TPS target, r138)",
+            level.FastModeActive && level.BattleSpeedStage == SpeedStage.Fast && !level.SlowModeActive &&
+            Math.Abs(Engine.TimeScale - LevelScene.FastModeTimeScale) < 1e-5,
+            $"fast={level.FastModeActive} timeScale={Engine.TimeScale}");
+        await WaitSeconds(0.4);
+        var fastTick0 = runtime.Tick;
+        wallSw.Restart();
+        await WaitSeconds(1.15);
+        wallSw.Stop();
+        var fastTicks = runtime.Tick - fastTick0;
+        var fastMeasured = fastTicks / wallSw.Elapsed.TotalSeconds;
+        LogDisplay("battle-fast");
+        GD.Print($"R111 battle-fast actual ticks={fastTicks} elapsedMs={wallSw.ElapsedMilliseconds} avgTps={fastMeasured:0.0} battleTick={runtime.BattleTick} engineTimeScale={Engine.TimeScale}");
+        Check("battle fast: overlay stays on actual simulation ticks and rises to ~200 TPS from the real 100 Hz ticks",
+            display.IsSimulationTpsSource && display.DisplayedTpsSource == "simulation" && display.StatsVisible &&
+            display.DisplayedTps >= 150 && display.DisplayedTps <= 250 && display.DisplayedTps > 130 &&
+            Math.Abs(display.DisplayedTps - fastMeasured) <= 15.0,
+            $"shown={display.DisplayedTps} measured={fastMeasured:0.0} actual={fastTicks} fps={display.DisplayedFps}");
+        Check("battle fast: render FPS stays live and is not multiplied/divided by the 2.0 time scale",
+            display.DisplayedFps >= 60 && display.DisplayedFps <= 130, $"fps={display.DisplayedFps}");
+        await Shot("r111_" + _tag + "_battle_fast");
+
+        await PushKeyAsync(Key.Tab);
+        await Frames(2);
+        Check("battle speed normal: 3rd real Tab restores Engine.TimeScale=1 (Normal stage)",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            Math.Abs(Engine.TimeScale - 1.0) < 1e-5, $"timeScale={Engine.TimeScale}");
         await WaitSeconds(1.15);
         LogDisplay("battle-restored");
         Check("battle restored: TPS returns to ~100 from real ticks", display.DisplayedTpsSource == "simulation" && display.DisplayedTps >= 86 && display.DisplayedTps <= 112,

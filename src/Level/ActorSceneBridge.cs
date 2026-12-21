@@ -12,7 +12,7 @@ namespace PVZGodotZP.Level;
 /// 预览与战斗都走 Actor.Spawn 的同一条路径；预览只是 aiEnabled=false + isPreview=true。
 /// 场景只管 entityLayer 挂点、每 tick 推进、伤害/投射物请求转发；Actor 自己持世界坐标与状态。
 /// </summary>
-public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge, IActorStagedSpawnBridge
+public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IActorCombatBridge, IActorStagedSpawnBridge, IActorHealthOverlayHost
 {
     private readonly Dictionary<long, Actor> _actors = new();
     private readonly Dictionary<long, int> _dyingTicks = new();
@@ -56,6 +56,38 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     // r113: true only while the level is really laid out as the 16:9 stage (WsOffsetX > 0).
     // LevelScene updates this from the live visible rect; it gates the wave entrance fade alone.
     public bool WidescreenStageActive { get; set; }
+
+    // r139: level-scoped health readout switches + shared font style. Default OFF for every new
+    // ActorSceneBridge/LevelScene; LevelScene resets these on rebuild/restart/leave.
+    private bool _plantHealthDisplayEnabled;
+    private bool _zombieHealthDisplayEnabled;
+    private HealthOverlayStyle? _healthOverlayStyle;
+    public bool PlantHealthDisplayEnabled => _plantHealthDisplayEnabled;
+    public bool ZombieHealthDisplayEnabled => _zombieHealthDisplayEnabled;
+    public HealthOverlayStyle? HealthOverlayStyle => _healthOverlayStyle;
+    /// <summary>r139: horizontal visible span in content/world X; LevelScene updates from WsSpan() each frame (default 4:3 800x600).</summary>
+    public float HealthOverlayLeftLimit { get; set; } = HealthOverlayRules.SafeLeftLogical;
+    public float HealthOverlayRightLimit { get; set; } = HealthOverlayRules.SafeRightLogical;
+
+    /// <summary>r139: set both switches/style together, then immediately refresh every live actor (works while paused).</summary>
+    public void ConfigureHealthOverlay(HealthOverlayStyle? style, bool plantEnabled, bool zombieEnabled)
+    {
+        _healthOverlayStyle = style;
+        _plantHealthDisplayEnabled = plantEnabled;
+        _zombieHealthDisplayEnabled = zombieEnabled;
+        RefreshHealthOverlays();
+    }
+
+    /// <summary>r139: push current switches/style + live health to every spawned actor without waiting for a simulation tick.</summary>
+    public void RefreshHealthOverlays()
+    {
+        foreach (var pair in _actors)
+            if (GodotObject.IsInstanceValid(pair.Value))
+                pair.Value.RefreshHealthOverlay();
+        foreach (var pair in _stagedActors)
+            if (pair.Value.Actor != null && GodotObject.IsInstanceValid(pair.Value.Actor))
+                pair.Value.Actor.RefreshHealthOverlay();
+    }
 
     public ActorSceneBridge(LevelAssets assets)
     {

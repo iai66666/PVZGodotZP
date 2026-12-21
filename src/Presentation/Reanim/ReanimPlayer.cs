@@ -1559,6 +1559,80 @@ public partial class ReanimPlayer : Node2D
         return -1;
     }
 
+    /// <summary>
+    /// r139: conservative current-frame ink AABB in this player's canvas-local space
+    /// (OverlayTransform applied), used only to anchor the optional health readout above an
+    /// actor. Mirrors the normal DrawTrackOn transform math; misses only hidden/invisible
+    /// tracks, so it can over- but never under-approximate the visible silhouette for placement.
+    /// Pure presentation query: no RNG, no simulation state, no draw-side effects.
+    /// </summary>
+    public bool TryGetCurrentInkBoundsLocal(out Rect2 bounds)
+    {
+        bounds = default;
+        if (_definition == null || _animation == null || !Visible || InlineAttached || Opacity <= 0.001f)
+            return false;
+        var (before, after, fraction) = CurrentPair();
+        var minX = float.MaxValue;
+        var minY = float.MaxValue;
+        var maxX = float.MinValue;
+        var maxY = float.MinValue;
+        var any = false;
+        for (var ti = 0; ti < _definition.Tracks.Count; ti++)
+        {
+            var track = _definition.Tracks[ti];
+            if (HiddenTracks.Contains(track.Name) || track.Frames.Length == 0)
+                continue;
+            if (before < 0 || after < 0 || before >= track.Frames.Length || after >= track.Frames.Length)
+                continue;
+            var frameBefore = track.Frames[before];
+            var frameAfter = track.Frames[after];
+            var f = frameBefore.F;
+            if (TruncateDisappearingFrames && frameBefore.F >= 0f && frameAfter.F < 0f && fraction > 0f)
+                f = -1f;
+            var cel = Mathf.RoundToInt(f);
+            if (cel < 0 || string.IsNullOrEmpty(frameBefore.Image))
+                continue;
+            var info = _definition.GetTexture(frameBefore.Image);
+            if (TrackImageOverrides.TryGetValue(track.Name, out var overrideSymbol) &&
+                _definition.GetTexture(overrideSymbol) is { } overrideInfo)
+                info = overrideInfo;
+            if (info == null)
+                continue;
+            var alpha = Mathf.Lerp(frameBefore.A, frameAfter.A, fraction) *
+                        EffectiveTintForTrack(track.Name).A * Mathf.Clamp(Opacity, 0f, 1f);
+            if (alpha <= 0.01f)
+                continue;
+            var x = Mathf.Lerp(frameBefore.X, frameAfter.X, fraction) + EffectiveOffsetXForTrack(track.Name);
+            var y = Mathf.Lerp(frameBefore.Y, frameAfter.Y, fraction);
+            var kx = Mathf.Lerp(frameBefore.Kx, frameAfter.Kx, fraction);
+            var ky = Mathf.Lerp(frameBefore.Ky, frameAfter.Ky, fraction);
+            var sx = Mathf.Lerp(frameBefore.Sx, frameAfter.Sx, fraction);
+            var sy = Mathf.Lerp(frameBefore.Sy, frameAfter.Sy, fraction);
+            var rx = -Mathf.DegToRad(kx);
+            var ry = -Mathf.DegToRad(ky);
+            var xAxis = new Vector2(Mathf.Cos(rx) * sx, -Mathf.Sin(rx) * sx);
+            var yAxis = new Vector2(Mathf.Sin(ry) * sy, Mathf.Cos(ry) * sy);
+            var quad = new Transform2D(xAxis, yAxis, new Vector2(x, y));
+            var xf = OverlayTransform * quad;
+            var w = info.CelWidth;
+            var h = info.CelHeight;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var localPoint = new Vector2((corner & 1) == 0 ? 0f : w, (corner & 2) == 0 ? 0f : h);
+                var p = xf * localPoint;
+                minX = MathF.Min(minX, p.X);
+                minY = MathF.Min(minY, p.Y);
+                maxX = MathF.Max(maxX, p.X);
+                maxY = MathF.Max(maxY, p.Y);
+                any = true;
+            }
+        }
+        if (!any)
+            return false;
+        bounds = new Rect2(minX, minY, maxX - minX, maxY - minY);
+        return true;
+    }
+
     public override void _Draw()
     {
         LastDrawnPartCount = 0;

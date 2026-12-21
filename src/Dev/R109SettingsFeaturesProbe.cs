@@ -18,11 +18,12 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r109 settings/features probe (real window only).
 ///   --case=ui      : real main menu -> Options -> More Settings; 4 rows (widescreen, HD, Big Sun,
-///                    Auto Collect), Hotkeys entry -> 12-row subpage; real click/key capture,
+///                    Auto Collect), Hotkeys entry -> 15-row subpage (r138); real click/key capture,
 ///                    Esc cancel, conflict swap, Clear, Reset; persisted cfg text; screenshots.
 ///                    Works for 4:3 / 16:9 x HD off/on and zh-Hans / en.
 ///   --case=battle  : real 1-1 LevelScene at Battle. --focus=default|bigsun|auto|persist|realtime.
-///   --case=restart : slow motion ON then real RestartLevel reload -> 1.0 / normal tick rate / exit.
+///                    r138: the speed hotkey is a three-state 100 -> 30 -> 200 -> 100 TPS cycle.
+///   --case=restart : speed ON then real RestartLevel reload -> 1.0 / normal tick rate / exit.
 /// </summary>
 public partial class R109SettingsFeaturesProbe : Node2D
 {
@@ -30,11 +31,12 @@ public partial class R109SettingsFeaturesProbe : Node2D
     private static readonly Key[] s_defaultKeys =
     {
         Key.Key1, Key.Key2, Key.Key3, Key.Key4, Key.Key5, Key.Key6, Key.Key7, Key.Key8, Key.Key9, Key.Key0,
-        Key.Q, Key.Tab, Key.F11,
+        Key.Q, Key.Tab, Key.F11, Key.A, Key.S,
     };
     private static readonly string[] s_rowIds =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10", "shovel", "slow", "fullscreen",
+        "planthealth", "zombiehealth",
     };
 
     private string _out = "work/r109-settings-features/out/probe";
@@ -324,8 +326,11 @@ public partial class R109SettingsFeaturesProbe : Node2D
         if (page.Localization?.IsChinese == true)
         {
             var fallback = Raw(page, "_cjkFallback") as SystemFont;
-            Check("ui: CN missing-glyph fallback covers 快捷键/慢速/默认 labels",
-                fallback != null && fallback.HasChar('键') && fallback.HasChar('捷') && fallback.HasChar('缓') && fallback.HasChar('默'),
+            Check("ui: CN missing-glyph fallback covers 快捷键 / 速度循环 / 植物血量 / 僵尸血量 labels",
+                fallback != null && fallback.HasChar('键') && fallback.HasChar('捷') && fallback.HasChar('缓') && fallback.HasChar('默') &&
+                fallback.HasChar('速') && fallback.HasChar('度') && fallback.HasChar('循') && fallback.HasChar('环') &&
+                fallback.HasChar('植') && fallback.HasChar('物') && fallback.HasChar('血') && fallback.HasChar('量') &&
+                fallback.HasChar('僵') && fallback.HasChar('尸'),
                 fallback == null ? "no fallback font" : "has glyphs");
         }
         await Shot("r109_" + _tag + "_main");
@@ -353,21 +358,23 @@ public partial class R109SettingsFeaturesProbe : Node2D
         await Frames(3);
         Check("ui: original-stone Hotkeys entry opens the subpage on the same live page",
             page.HotkeysPageOpen && GodotObject.IsInstanceValid(page) && menu.IsMoreSettingsOpen() && page.SettingRowCount == 4);
-        var idsOk = page.HotkeyRowCount == 13;
+        var idsOk = page.HotkeyRowCount == 15 && MenuSettings.HotkeyActionCount == 15;
         for (var i = 0; i < page.HotkeyRowCount; i++)
             if (page.HotkeyRowId(i) != s_rowIds[i]) idsOk = false;
-        Check("ui: subpage lists 10 seed slots + shovel + slow + fullscreen in order", idsOk, $"rows={page.HotkeyRowCount}");
+        Check("ui: subpage lists 10 seed slots + shovel + speed cycle + fullscreen + plant HP + zombie HP in order", idsOk, $"rows={page.HotkeyRowCount}");
         var rowsOk = true;
-        for (var i = 0; i < 13; i++)
+        for (var i = 0; i < 15; i++)
         {
-            var expected = new Rect2(68f + i % 3 * 227f, 130f + i / 3 * 52f, 209f, 46f);
+            var expected = new Rect2(68f + i % 3 * 227f, 124f + i / 3 * 50f, 209f, 46f);
             var rect = page.HotkeyRowRect(i);
-            if (rect != expected || rect.Position.X < 0 || rect.Position.Y < 0 || rect.End.X > 800f || rect.End.Y > 400f) rowsOk = false;
+            if (rect != expected || rect.Position.X < 0 || rect.Position.Y < 0 || rect.End.X > 800f || rect.End.Y > 376f) rowsOk = false;
         }
-        Check("ui: 13 rows use the original 209x46 stone size in a 3x5 grid above Reset/Clear/Back",
-            rowsOk && MoreSettingsPage.HotkeyResetRect == new Rect2(295f, 338f, 209f, 46f) &&
-            MoreSettingsPage.HotkeyClearRect == new Rect2(522f, 338f, 209f, 46f) &&
+        Check("ui: 15 rows use the original 209x46 stone size in a 3x5 grid above Reset/Clear/Back (r138 layout)",
+            rowsOk && MoreSettingsPage.HotkeyResetRect == new Rect2(295f, 376f, 209f, 46f) &&
+            MoreSettingsPage.HotkeyClearRect == new Rect2(522f, 376f, 209f, 46f) &&
             !MoreSettingsPage.HotkeyResetRect.Intersects(MoreSettingsPage.HotkeyClearRect) &&
+            MoreSettingsPage.HotkeyResetRect.Position.Y >= page.HotkeyRowRect(14).End.Y &&
+            MoreSettingsPage.HotkeyClearRect.Position.Y >= page.HotkeyRowRect(14).End.Y &&
             MoreSettingsPage.HotkeyResetRect.End.Y <= MoreSettingsPage.BackButtonRect.Position.Y &&
             MoreSettingsPage.HotkeyClearRect.End.Y <= MoreSettingsPage.BackButtonRect.Position.Y);
         var subRects = new List<Rect2>();
@@ -377,14 +384,44 @@ public partial class R109SettingsFeaturesProbe : Node2D
         subRects.Add(MoreSettingsPage.BackButtonRect);
         var noOverlap = true;
         for (var i = 0; i < subRects.Count; i++)
+        {
+            if (subRects[i].Position.X < 0 || subRects[i].Position.Y < 0 || subRects[i].End.X > 800f || subRects[i].End.Y > 600f)
+                noOverlap = false;
             for (var j = i + 1; j < subRects.Count; j++)
                 if (subRects[i].Intersects(subRects[j])) noOverlap = false;
-        Check("ui: all 13 hotkey rows, Reset, Clear and Back are inside 800x600 without overlap", noOverlap);
-        Check("ui: all 13 subpage bindings start at their rounded defaults (fullscreen=F11)", DefaultKeysMatch() && MenuSettings.GetHotkey(MenuSettings.HotkeyFullscreenIndex) == Key.F11);
+        }
+        Check("ui: all 15 hotkey rows, Reset, Clear and Back are inside 800x600 without overlap", noOverlap);
+        Check("ui: all 15 subpage bindings start at their rounded defaults (F11 / A / S)",
+            DefaultKeysMatch() && MenuSettings.GetHotkey(MenuSettings.HotkeyFullscreenIndex) == Key.F11 &&
+            MenuSettings.GetHotkey(MenuSettings.HotkeyPlantHealthIndex) == Key.A &&
+            MenuSettings.GetHotkey(MenuSettings.HotkeyZombieHealthIndex) == Key.S &&
+            MenuSettings.Hotkeys.Count == 15 && MenuSettings.DefaultHotkeys.Count == 15);
+        var chinese = page.Localization?.IsChinese == true;
+        Check("ui: row 12/14/15 captions are Speed Cycle, Plant HP, Zombie HP with their default keys",
+            page.HotkeyRowDisplayText(11) == (chinese ? "速度循环: TAB" : "Speed Cycle: TAB") &&
+            page.HotkeyRowDisplayText(13) == (chinese ? "植物血量: A" : "Plant HP: A") &&
+            page.HotkeyRowDisplayText(14) == (chinese ? "僵尸血量: S" : "Zombie HP: S"),
+            $"r11=[{page.HotkeyRowDisplayText(11)}] r13=[{page.HotkeyRowDisplayText(13)}] r14=[{page.HotkeyRowDisplayText(14)}]");
+        var hitOk = true;
+        for (var i = 0; i < page.HotkeyRowCount; i++)
+            if (MoreSettingsPage.HotkeyRowIndexAt(page.HotkeyRowRect(i).GetCenter()) != i) hitOk = false;
+        Check("ui: r138 hit-test helper maps every row centre to its own index",
+            hitOk && MoreSettingsPage.HotkeyRowIndexAt(MoreSettingsPage.HotkeyResetRect.GetCenter()) == -1 &&
+            MoreSettingsPage.HotkeyRowIndexAt(MoreSettingsPage.HotkeyClearRect.GetCenter()) == -1 &&
+            MoreSettingsPage.HotkeyRowIndexAt(page.HotkeyRowRect(14).End + new Vector2(6f, 2f)) == -1);
         Check("ui: subpage keeps the same original background + zero-position normal page (no drag)",
             page.BackgroundKind == expectedKind && Near(page.Position, Vector2.Zero) && Near(menu.Position, rootOffset) &&
             Raw(page, "_originalChallenge") is Texture2D subBg && subBg.GetSize() == new Vector2(800f, 600f));
         await Shot("r109_" + _tag + "_hotkeys");
+
+        PushMotion(rootOffset + page.HotkeyRowRect(13).GetCenter());
+        await Frames(1);
+        Check("ui: hover over row 14 (Plant HP) resolves to index 13 via the same painted rects", page.HotkeyHoverRow == 13, $"hover={page.HotkeyHoverRow}");
+        PushMotion(rootOffset + page.HotkeyRowRect(14).GetCenter());
+        await Frames(1);
+        Check("ui: hover over row 15 (Zombie HP) resolves to index 14", page.HotkeyHoverRow == 14, $"hover={page.HotkeyHoverRow}");
+        PushMotion(rootOffset + page.HotkeyRowRect(13).GetCenter());
+        await Frames(1);
 
         await ClickAsync(rootOffset + page.HotkeyRowRect(0).GetCenter());
         await Frames(2);
@@ -401,15 +438,19 @@ public partial class R109SettingsFeaturesProbe : Node2D
         await Frames(1);
         await PushKeyAsync(Key.A);
         await Frames(2);
-        Check("ui: pressing A rebinds Slot 1 to Key.A", page.HotkeysPageOpen && !page.HotkeyAwaitingKey && MenuSettings.GetHotkey(0) == Key.A);
+        Check("ui: pressing A rebinds Slot 1 to Key.A (conflict swap with default Plant HP)",
+            page.HotkeysPageOpen && !page.HotkeyAwaitingKey && MenuSettings.GetHotkey(0) == Key.A);
         Check("ui: hotkey cfg persisted slot1=A", ConfigText().Contains("slot1=" + (long)Key.A), ConfigText().Replace("\n", " "));
         Check("ui: row caption reflects the new binding", page.HotkeyRowDisplayText(0).Contains("A"), page.HotkeyRowDisplayText(0));
+        Check("ui: binding Slot 1 to A swaps Plant HP to old slot1 Key1 and persists hotkeys/planthealth",
+            MenuSettings.GetHotkey(MenuSettings.HotkeyPlantHealthIndex) == Key.Key1 &&
+            ConfigText().Contains("planthealth=" + (long)Key.Key1) && AllBindingsUnique(), HotkeySummary());
 
         await ClickAsync(rootOffset + page.HotkeyRowRect(11).GetCenter());
         await Frames(1);
         await PushKeyAsync(Key.A);
         await Frames(2);
-        Check("ui: binding Slow to an already-owned key swaps: slow=A, slot1=old slow TAB",
+        Check("ui: binding Speed Cycle to an already-owned key swaps: slow=A, slot1=old slow TAB",
             MenuSettings.GetHotkey(11) == Key.A && MenuSettings.GetHotkey(0) == Key.Tab && AllBindingsUnique(),
             HotkeySummary());
         Check("ui: swap persisted both hotkeys/slot1=TAB and hotkeys/slow=A",
@@ -424,8 +465,9 @@ public partial class R109SettingsFeaturesProbe : Node2D
 
         await ClickAsync(rootOffset + MoreSettingsPage.HotkeyResetRect.GetCenter());
         await Frames(2);
-        Check("ui: Reset restores all 13 defaults in memory and cfg (including fullscreen=F11)",
-            DefaultKeysMatch() && ConfigText().Contains("slot1=" + (long)Key.Key1) && ConfigText().Contains("slow=" + (long)Key.Tab));
+        Check("ui: Reset restores all 15 defaults in memory and cfg (fullscreen=F11, Plant HP=A, Zombie HP=S)",
+            DefaultKeysMatch() && ConfigText().Contains("slot1=" + (long)Key.Key1) && ConfigText().Contains("slow=" + (long)Key.Tab) &&
+            ConfigText().Contains("planthealth=" + (long)Key.A) && ConfigText().Contains("zombiehealth=" + (long)Key.S));
 
         await ClickAsync(rootOffset + MoreSettingsPage.BackButtonRect.GetCenter());
         await Frames(3);
@@ -434,6 +476,37 @@ public partial class R109SettingsFeaturesProbe : Node2D
         await ClickAsync(rootOffset + MoreSettingsPage.HotkeysButtonRect.GetCenter());
         await Frames(2);
         Check("ui: Hotkeys subpage can be reopened", page.HotkeysPageOpen);
+
+        // r138: the two new actions rebind like every other row; conflict swaps and Reset are real UI flows.
+        await ClickAsync(rootOffset + page.HotkeyRowRect(13).GetCenter());
+        await Frames(1);
+        Check("ui: click Plant HP row enters waiting-for-key state",
+            page.HotkeyAwaitingKey && page.HotkeyWaitingRow == 13 && page.HotkeySelectedRow == 13);
+        await PushKeyAsync(Key.P);
+        await Frames(2);
+        Check("ui: Plant HP rebinds to P and persists immediately (hotkeys/planthealth)",
+            MenuSettings.GetHotkey(13) == Key.P && ConfigText().Contains("planthealth=" + (long)Key.P) &&
+            page.HotkeyRowDisplayText(13).EndsWith(": P") && !page.HotkeyAwaitingKey, HotkeySummary());
+        await ClickAsync(rootOffset + page.HotkeyRowRect(14).GetCenter());
+        await Frames(1);
+        await PushKeyAsync(Key.Z);
+        await Frames(2);
+        Check("ui: Zombie HP rebinds to Z and persists immediately (hotkeys/zombiehealth)",
+            MenuSettings.GetHotkey(14) == Key.Z && ConfigText().Contains("zombiehealth=" + (long)Key.Z) &&
+            page.HotkeyRowDisplayText(14).EndsWith(": Z") && AllBindingsUnique(), HotkeySummary());
+        await ClickAsync(rootOffset + page.HotkeyRowRect(13).GetCenter());
+        await Frames(1);
+        await PushKeyAsync(Key.Z);
+        await Frames(2);
+        Check("ui: Plant HP capturing Zombie HP's Z swaps: planthealth=Z, zombiehealth=old P, unique and persisted",
+            MenuSettings.GetHotkey(13) == Key.Z && MenuSettings.GetHotkey(14) == Key.P && AllBindingsUnique() &&
+            ConfigText().Contains("planthealth=" + (long)Key.Z) && ConfigText().Contains("zombiehealth=" + (long)Key.P),
+            HotkeySummary());
+        await ClickAsync(rootOffset + MoreSettingsPage.HotkeyResetRect.GetCenter());
+        await Frames(2);
+        Check("ui: Reset after the new-action rebinds restores Plant HP=A and Zombie HP=S",
+            DefaultKeysMatch() && ConfigText().Contains("planthealth=" + (long)Key.A) && ConfigText().Contains("zombiehealth=" + (long)Key.S));
+
         await PushKeyAsync(Key.Escape);
         await Frames(2);
         Check("ui: Esc on subpage (not waiting) returns to the main settings page",
@@ -469,10 +542,13 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("ui: final real rebinds: slot1=A, shovel=F, slow=S, all bindings unique",
             MenuSettings.GetHotkey(0) == Key.A && MenuSettings.GetHotkey(10) == Key.F && MenuSettings.GetHotkey(11) == Key.S && AllBindingsUnique(),
             HotkeySummary());
+        Check("ui: final rebinds swap the new HP defaults too: planthealth=Key1, zombiehealth=Tab, unique",
+            MenuSettings.GetHotkey(13) == Key.Key1 && MenuSettings.GetHotkey(14) == Key.Tab && AllBindingsUnique(), HotkeySummary());
         var cfgFinal = ConfigText();
         Check("ui: final cfg has both opt-ins and all persisted key codes",
             cfgFinal.Contains("big_sun=true") && cfgFinal.Contains("auto_collect=true") &&
-            cfgFinal.Contains("slot1=" + (long)Key.A) && cfgFinal.Contains("shovel=" + (long)Key.F) && cfgFinal.Contains("slow=" + (long)Key.S));
+            cfgFinal.Contains("slot1=" + (long)Key.A) && cfgFinal.Contains("shovel=" + (long)Key.F) && cfgFinal.Contains("slow=" + (long)Key.S) &&
+            cfgFinal.Contains("planthealth=" + (long)Key.Key1) && cfgFinal.Contains("zombiehealth=" + (long)Key.Tab));
         await Shot("r109_" + _tag + "_hotkeys_final");
         await ClickAsync(rootOffset + MoreSettingsPage.BackButtonRect.GetCenter());
         await Frames(2);
@@ -492,6 +568,7 @@ public partial class R109SettingsFeaturesProbe : Node2D
 
     // ====================================================================== battle cases
     private const float SlowScale = 0.3f;
+    private const float FastScale = 2.0f;
 
     private async Task<LevelScene?> SpawnLevelAsync()
     {
@@ -683,19 +760,24 @@ public partial class R109SettingsFeaturesProbe : Node2D
             oldShovelDead && newShovelWorks && !runtime.ShovelSelected, HotkeySummary());
         MenuSettings.BindHotkey(MenuSettings.HotkeySlowIndex, Key.T);
         await PushKeyAsync(Key.Tab);
-        var oldSlowDead = !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f;
+        var oldSlowDead = level.BattleSpeedStage == SpeedStage.Normal && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f;
         await PushKeyAsync(Key.T);
         var newSlowOn = level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f;
         await PushKeyAsync(Key.T);
-        var newSlowOff = !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f;
-        Check("default: rebound slow=T toggles 0.3/1.0; old TAB no longer toggles", oldSlowDead && newSlowOn && newSlowOff);
+        var newFastOn = level.FastModeActive && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f;
+        await PushKeyAsync(Key.T);
+        var newSlowOff = level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+                         Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f;
+        Check("default: rebound speed=T cycles 30 -> 200 -> 100; old TAB is no longer the speed key",
+            oldSlowDead && newSlowOn && newFastOn && newSlowOff, HotkeySummary());
         MenuSettings.ResetHotkeysToDefaults();
         Check("default: probe restored rounded hotkey defaults in memory", DefaultKeysMatch());
 
-        // ---- slow motion timing with the default TAB binding (fixed 60 fps driver) ----
+        // ---- r138 three-state speed timing with the default TAB binding (fixed 60 fps driver) ----
         await Frames(2);
-        Check("timing: before slow, Engine.TimeScale == 1.0 and no cursor held",
-            Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f && runtime.SelectedCard == -1 && !runtime.ShovelSelected && !level.SlowModeActive);
+        Check("timing: before the speed cycle, Engine.TimeScale == 1.0, stage Normal and no cursor held",
+            Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f && runtime.SelectedCard == -1 && !runtime.ShovelSelected &&
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SpeedTimeScaleApplied);
         var t0 = runtime.BattleTick;
         await Frames(60);
         var normalDelta = runtime.BattleTick - t0;
@@ -703,35 +785,51 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("timing: baseline normal cadence advances ~100 BattleTicks per 60 frames", normalDelta >= 90 && normalDelta <= 112, $"delta={normalDelta}");
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("timing: TAB enables slow mode: SlowModeActive + Engine.TimeScale == 0.3",
-            level.SlowModeActive && level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f,
+        Check("timing: 1st TAB = Slow 30 TPS: SlowModeActive + Engine.TimeScale == 0.3",
+            level.SlowModeActive && level.SlowTimeScaleApplied && !level.FastModeActive &&
+            level.SpeedCycleTargetTps == 30 && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f,
             $"active={level.SlowModeActive} applied={level.SlowTimeScaleApplied} ts={Engine.TimeScale}");
         var t1 = runtime.BattleTick;
         await Frames(60);
         var slowDelta = runtime.BattleTick - t1;
         GD.Print($"R109 TIMING slow frames=60 ticks={slowDelta} timeScale={Engine.TimeScale}");
-        Check("timing: during slow mode 60 rendered frames advance ~30 BattleTicks (tps 3/10, frame loop still runs)",
+        Check("timing: during Slow 60 rendered frames advance ~30 BattleTicks (frame loop still runs)",
             slowDelta >= 20 && slowDelta <= 42 && slowDelta * 2 <= normalDelta, $"slow={slowDelta} normal={normalDelta}");
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("timing: second TAB restores Engine.TimeScale=1.0 and SlowModeActive=false",
-            !level.SlowModeActive && !level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("timing: 2nd TAB = Fast 200 TPS: FastModeActive + Engine.TimeScale == 2.0 (SlowModeActive false)",
+            level.FastModeActive && level.FastTimeScaleApplied && !level.SlowModeActive && !level.SlowTimeScaleApplied &&
+            level.SpeedCycleTargetTps == 200 && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f,
+            $"fast={level.FastModeActive} applied={level.FastTimeScaleApplied} ts={Engine.TimeScale}");
+        var tFast = runtime.BattleTick;
+        await Frames(60);
+        var fastDelta = runtime.BattleTick - tFast;
+        GD.Print($"R109 TIMING fast frames=60 ticks={fastDelta} timeScale={Engine.TimeScale}");
+        Check("timing: during Fast 60 rendered frames advance ~200 BattleTicks (2x normal, not 4x)",
+            fastDelta >= 150 && fastDelta <= 250 && fastDelta >= normalDelta * 3 / 2 && fastDelta < normalDelta * 3,
+            $"fast={fastDelta} normal={normalDelta}");
+        await PushKeyAsync(Key.Tab);
+        await Frames(1);
+        Check("timing: 3rd TAB restores 100 TPS: Normal stage, Engine.TimeScale=1.0, no speed flags",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SpeedTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f,
+            $"stage={level.BattleSpeedStage} ts={Engine.TimeScale}");
         var t2 = runtime.BattleTick;
         await Frames(30);
         var restoredDelta = runtime.BattleTick - t2;
-        Check("timing: after restoring, normal tick rate resumes (~50 ticks per 30 frames)",
+        Check("timing: after the 3rd TAB normal tick rate resumes (~50 ticks per 30 frames)",
             restoredDelta >= 42 && restoredDelta <= 60, $"delta={restoredDelta}");
 
-        // ---- pause suspends slow scale (menu/pause time stays normal) ----
+        // ---- pause suspends the speed scale (menu/pause time stays normal), Slow stage ----
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("pause: slow active before pausing", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        Check("pause: Slow 30 TPS active before pausing", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         Call(level, "SetPaused", true, false);
         await Frames(2);
-        Check("pause: opening pause suspends slow scale to 1.0 while slow state stays on",
+        Check("pause: opening pause suspends 0.3 to 1.0 while the Slow stage stays selected",
             (bool)(Raw(level, "_paused") ?? false) && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f &&
-            level.SlowModeActive && !level.SlowTimeScaleApplied,
-            $"paused={Raw(level, "_paused")} ts={Engine.TimeScale} slow={level.SlowModeActive} applied={level.SlowTimeScaleApplied}");
+            level.SlowModeActive && level.SpeedCycleSuspended && !level.SlowTimeScaleApplied && !level.SpeedTimeScaleApplied,
+            $"paused={Raw(level, "_paused")} ts={Engine.TimeScale} slow={level.SlowModeActive} suspended={level.SpeedCycleSuspended}");
         var pausedTick = runtime.BattleTick;
         await Frames(15);
         Check("pause: BattleTick is frozen while paused and time scale is normal", runtime.BattleTick == pausedTick);
@@ -739,39 +837,92 @@ public partial class R109SettingsFeaturesProbe : Node2D
         await PushKeyAsync(Key.Key1);
         Check("pause: slot hotkey is ignored while paused", runtime.SelectedCard == cardBeforePause && !runtime.ShovelSelected);
         await PushKeyAsync(Key.Tab);
-        Check("pause: TAB is ignored while paused (slow state unchanged, TimeScale still 1.0)",
-            level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("pause: TAB is ignored while paused (Slow stage selected, suspended, TimeScale still 1.0)",
+            level.SlowModeActive && level.SpeedCycleSuspended && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
         Call(level, "SetPaused", false, false);
         await Frames(2);
-        Check("pause: resuming restores slow TimeScale=0.3", !(bool)(Raw(level, "_paused") ?? false) &&
-            level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        Check("pause: resuming restores the suspended Slow TimeScale=0.3", !(bool)(Raw(level, "_paused") ?? false) &&
+            level.SlowTimeScaleApplied && !level.SpeedCycleSuspended && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         var resumedTick = runtime.BattleTick;
         await Frames(20);
         var resumedDelta = runtime.BattleTick - resumedTick;
         Check("pause: after resume the battle ticks slowly again (~6 ticks / 20 frames)", resumedDelta >= 2 && resumedDelta <= 12,
             $"delta={resumedDelta}");
+
+        // ---- pause suspends the speed scale, Fast stage ----
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("pause: TAB after resume toggles slow off -> 1.0", !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("pause: Fast 200 TPS active before the second pause", level.FastModeActive && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f);
+        Call(level, "SetPaused", true, false);
+        await Frames(2);
+        Check("pause: opening pause suspends 2.0 to 1.0 while the Fast stage stays selected",
+            (bool)(Raw(level, "_paused") ?? false) && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f &&
+            level.FastModeActive && level.SpeedCycleSuspended && !level.FastTimeScaleApplied && !level.SpeedTimeScaleApplied,
+            $"paused={Raw(level, "_paused")} ts={Engine.TimeScale} fast={level.FastModeActive} suspended={level.SpeedCycleSuspended}");
+        var pausedTickFast = runtime.BattleTick;
+        await Frames(10);
+        Check("pause: BattleTick is frozen while paused during the Fast stage", runtime.BattleTick == pausedTickFast);
+        Call(level, "SetPaused", false, false);
+        await Frames(2);
+        Check("pause: resuming restores the suspended Fast TimeScale=2.0", !(bool)(Raw(level, "_paused") ?? false) &&
+            level.FastTimeScaleApplied && !level.SpeedCycleSuspended && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f,
+            $"ts={Engine.TimeScale} fastApplied={level.FastTimeScaleApplied}");
+        var fastResumedTick = runtime.BattleTick;
+        await Frames(20);
+        var fastResumedDelta = runtime.BattleTick - fastResumedTick;
+        Check("pause: after resume the battle ticks fast again (~65 ticks / 20 frames at 60 fps)",
+            fastResumedDelta >= 40 && fastResumedDelta <= 95, $"delta={fastResumedDelta}");
+        await PushKeyAsync(Key.Tab);
+        await Frames(1);
+        Check("pause: TAB after resume toggles Fast -> Normal at 1.0",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.FastModeActive && !level.SlowModeActive &&
+            Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f, $"stage={level.BattleSpeedStage} ts={Engine.TimeScale}");
 
         // ---- modal guard ----
         SetRaw(level, "_inLevelAlmanacOpen", true);
         var modalBefore = runtime.SelectedCard;
         await PushKeyAsync(Key.Key1);
         await PushKeyAsync(Key.Tab);
-        Check("modal: in-level Almanac open blocks slot and slow hotkeys",
-            runtime.SelectedCard == modalBefore && !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("modal: in-level Almanac open blocks slot and speed hotkeys",
+            runtime.SelectedCard == modalBefore && level.BattleSpeedStage == SpeedStage.Normal &&
+            Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
         SetRaw(level, "_inLevelAlmanacOpen", false);
 
-        // ---- leaving the level resets slow motion / Engine.TimeScale ----
+        // ---- r138: leaving Battle (real award path -> Won) gives 100 TPS back ----
+        await PushKeyAsync(Key.Tab); // Slow
+        await PushKeyAsync(Key.Tab); // Fast
+        await Frames(1);
+        Check("phase: Fast 2.0 is armed before the battle ends", level.FastModeActive && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f);
+        var awardStarted = runtime.StartLevelAwardForTest(400f, 240f);
+        var awardCollected = runtime.CollectLevelAward();
+        var awardSteps = 0;
+        while (runtime.Phase == LevelPhase.Battle && awardSteps++ < 5000) runtime.Step();
+        Check("phase: the real level-award path reaches Won",
+            awardStarted && awardCollected && runtime.Phase == LevelPhase.Won,
+            $"started={awardStarted} collected={awardCollected} phase={runtime.Phase} steps={awardSteps}");
+        await Frames(3);
+        Check("phase: leaving Battle resets the speed cycle to 100 TPS (Normal, 1.0, no residual flags)",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SpeedTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f,
+            $"stage={level.BattleSpeedStage} ts={Engine.TimeScale} applied={level.SpeedTimeScaleApplied}");
+        level.QueueFree();
+        await Frames(2);
+        Check("phase: the Won level was freed with Engine.TimeScale back at 1.0", Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+
+        // ---- leaving the level resets the speed cycle / Engine.TimeScale ----
+        var exitLevel = await SpawnLevelAsync();
+        if (exitLevel == null) return;
         await PushKeyAsync(Key.Tab);
         await Frames(1);
-        Check("exit: slow is armed before leaving the level", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
-        level.QueueFree();
+        Check("exit: Slow is armed before leaving the level", exitLevel.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        await PushKeyAsync(Key.Tab);
+        await Frames(1);
+        Check("exit: Fast is armed before leaving the level", exitLevel.FastModeActive && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f);
+        exitLevel.QueueFree();
         await Frames(2);
         Check("exit: leaving the level resets Engine.TimeScale to 1.0", Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f,
             $"timeScale={Engine.TimeScale}");
-        Check("exit: level instance was freed", !GodotObject.IsInstanceValid(level));
+        Check("exit: level instance was freed", !GodotObject.IsInstanceValid(exitLevel));
     }
 
     // ---------------------------------------------------------------- Big Sun
@@ -908,6 +1059,9 @@ public partial class R109SettingsFeaturesProbe : Node2D
             HotkeySummary());
         Check("persist: untouched slots stay default Key2..Key0",
             MenuSettings.GetHotkey(1) == Key.Key2 && MenuSettings.GetHotkey(9) == Key.Key0);
+        Check("persist: r138 swap results survived the cfg round-trip (planthealth=Key1, zombiehealth=Tab)",
+            MenuSettings.GetHotkey(13) == Key.Key1 && MenuSettings.GetHotkey(14) == Key.Tab,
+            HotkeySummary());
         Check("persist: saved BigSun keeps 1-1 starting sun at 150 (produced sun only)", runtime.Sun == 150, $"sun={runtime.Sun}");
         if (runtime.BattleCards.Count == 0)
         {
@@ -928,12 +1082,18 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("persist: loaded shovel=F selects the shovel", runtime.ShovelSelected);
         await PushKeyAsync(Key.F);
         await PushKeyAsync(Key.S);
-        Check("persist: loaded slow=S toggles TimeScale 0.3",
+        Check("persist: loaded speed=S enters Slow 30 TPS (SlowModeActive, TimeScale 0.3)",
             level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         await PushKeyAsync(Key.Tab);
-        Check("persist: old slow default TAB is unbound", level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
+        Check("persist: old speed default TAB no longer advances the cycle (zombie HP owns Tab after the swap)",
+            level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - SlowScale) < 1e-5f);
         await PushKeyAsync(Key.S);
-        Check("persist: S again restores 1.0", !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("persist: second S enters Fast 200 TPS (FastModeActive, TimeScale 2.0)",
+            level.FastModeActive && Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f);
+        await PushKeyAsync(Key.S);
+        Check("persist: third S restores Normal 100 TPS at TimeScale 1.0",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
 
         Engine.TimeScale = 0;
         await Frames(1);
@@ -986,8 +1146,42 @@ public partial class R109SettingsFeaturesProbe : Node2D
         Check("realtime: rendering FPS stays normal during slow mode (not reduced to 3/10)",
             slowFps >= 25 && slowFps >= normalFps * 0.6, $"normalFps={normalFps:F1} slowFps={slowFps:F1}");
         await PushKeyAsync(Key.Tab);
+        await Frames(10);
+        Check("realtime: 2nd TAB enters Fast 200 TPS (FastModeActive, Engine.TimeScale=2.0)",
+            level.FastModeActive && level.FastTimeScaleApplied && !level.SlowModeActive &&
+            Mathf.Abs((float)Engine.TimeScale - FastScale) < 1e-5f,
+            $"fast={level.FastModeActive} ts={Engine.TimeScale}");
+        sw.Restart();
+        var tickFast = runtime.BattleTick;
+        var framesFast = 0;
+        while (sw.ElapsedMilliseconds < 1500) { await NextFrame(); framesFast++; }
+        var fastMs = sw.Elapsed.TotalMilliseconds;
+        var fastTicks = runtime.BattleTick - tickFast;
+        var fastFps = framesFast * 1000.0 / fastMs;
+        var fastTps = fastTicks * 1000.0 / fastMs;
+        GD.Print($"R109 REALTIME fast frames={framesFast} ms={fastMs:F0} fps={fastFps:F1} ticks={fastTicks} tps={fastTps:F1} ratio={fastTps / Math.Max(0.001, normalTps):F3}");
+        Check("realtime: Fast stage raises real ticks to ~200 TPS (about 2x normal, not 4x)",
+            fastTps >= 150 && fastTps <= 250 && fastTps / Math.Max(0.001, normalTps) >= 1.55 &&
+            fastTps / Math.Max(0.001, normalTps) <= 2.5,
+            $"normalTps={normalTps:F1} fastTps={fastTps:F1}");
+        Check("realtime: rendering FPS stays normal during fast mode (not doubled or dropped)",
+            fastFps >= 25 && fastFps >= normalFps * 0.6, $"normalFps={normalFps:F1} fastFps={fastFps:F1}");
+        await PushKeyAsync(Key.Tab);
         await Frames(3);
-        Check("realtime: second TAB restores Engine.TimeScale=1.0", !level.SlowModeActive && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        Check("realtime: 3rd TAB restores Normal 100 TPS at Engine.TimeScale=1.0",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SpeedTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f);
+        sw.Restart();
+        var tickRestored = runtime.BattleTick;
+        var framesRestored = 0;
+        while (sw.ElapsedMilliseconds < 1200) { await NextFrame(); framesRestored++; }
+        var restoredMs = sw.Elapsed.TotalMilliseconds;
+        var restoredTicks = runtime.BattleTick - tickRestored;
+        var restoredTps = restoredTicks * 1000.0 / restoredMs;
+        var restoredFps = framesRestored * 1000.0 / restoredMs;
+        GD.Print($"R109 REALTIME restored frames={framesRestored} ms={restoredMs:F0} fps={restoredFps:F1} ticks={restoredTicks} tps={restoredTps:F1}");
+        Check("realtime: after the 3rd TAB actual ticks are back at ~100 TPS and rendering is live (no 2x residue)",
+            restoredTps >= 65 && restoredTps <= 130 && restoredFps >= 25, $"tps={restoredTps:F1} fps={restoredFps:F1}");
     }
 
     // ---------------------------------------------------------------- real RestartLevel / exit
@@ -1019,9 +1213,10 @@ public partial class R109SettingsFeaturesProbe : Node2D
         var level = await SpawnLevelAsync();
         if (level == null) return;
         var runtime = (LevelRuntime)Raw(level, "_runtime")!;
-        Check("restart: fresh LevelScene after RestartLevel has slow OFF (SlowModeActive/SlowTimeScaleApplied false)",
-            !level.SlowModeActive && !level.SlowTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f,
-            $"slow={level.SlowModeActive} applied={level.SlowTimeScaleApplied} ts={Engine.TimeScale}");
+        Check("restart: fresh LevelScene after RestartLevel starts at Normal 100 TPS (stage Normal, 1.0)",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SlowTimeScaleApplied && !level.FastTimeScaleApplied && Mathf.Abs((float)Engine.TimeScale - 1f) < 1e-6f,
+            $"stage={level.BattleSpeedStage} slow={level.SlowModeActive} fast={level.FastModeActive} ts={Engine.TimeScale}");
         var t0 = runtime.BattleTick;
         await Frames(60);
         var d = runtime.BattleTick - t0;

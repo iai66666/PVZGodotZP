@@ -50,15 +50,16 @@ public partial class MoreSettingsPage : Control
     /// <summary>r114 accessibility "Explosion Flash" checkbox (default ON); independent of shake.</summary>
     public static readonly Rect2 ExplosionFlashCheckboxRect = new(471f, 352f, 46f, 45f);
     /// <summary>r109 hotkey subpage: original-stone rows, 209x46 each, 3 columns.
-    /// r113: 13 actions fill a 3x5 grid; the 13th (fullscreen) is the first cell of the last
-    /// row at y=338 and Reset/Clear occupy that row's remaining two cells (ending y=384, clear
-    /// of the unchanged Back slab at y=432).</summary>
-    public static readonly Rect2 HotkeyResetRect = new(295f, 338f, 209f, 46f);
-    public static readonly Rect2 HotkeyClearRect = new(522f, 338f, 209f, 46f);
+    /// r138: 15 actions fill the complete 3x5 grid (row top 124, 50px pitch → last row ends 370).
+    /// Reset/Clear get their own row below the grid at y=376..422, still 10px above the
+    /// unchanged Back slab at y=432. Every Rect is inside 800x600 and pairwise disjoint.</summary>
+    public static readonly Rect2 HotkeyResetRect = new(295f, 376f, 209f, 46f);
+    public static readonly Rect2 HotkeyClearRect = new(522f, 376f, 209f, 46f);
     public const int HotkeyColumns = 3;
+    public const int HotkeyGridRows = 5;
     public const float HotkeyColumnStep = 227f;
-    public const float HotkeyRowStep = 52f;
-    public const float HotkeyRowTop = 130f;
+    public const float HotkeyRowStep = 50f;
+    public const float HotkeyRowTop = 124f;
     public const float HotkeyRowLeft = 68f;
     public const float HotkeyRowWidth = 209f;
     public const float HotkeyRowHeight = 46f;
@@ -66,7 +67,7 @@ public partial class MoreSettingsPage : Control
     private static readonly string[] s_hotkeyRowIds =
     {
         "slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8", "slot9", "slot10",
-        "shovel", "slow", "fullscreen",
+        "shovel", "slow", "fullscreen", "planthealth", "zombiehealth",
     };
 
     // r113: live pages register here so the GLOBAL fullscreen hotkey can yield to a pending
@@ -95,6 +96,17 @@ public partial class MoreSettingsPage : Control
 
     public static string HotkeyRowIdAt(int index) =>
         index >= 0 && index < s_hotkeyRowIds.Length ? s_hotkeyRowIds[index] : string.Empty;
+
+    /// <summary>r138: shared local-space hit test for the 15 hotkey stones (also used by probes
+    /// to prove mouse hit / hover use the same Rects the buttons are drawn at).</summary>
+    public static int HotkeyRowIndexAt(Vector2 localPoint)
+    {
+        for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            if (HotkeyRowRectAt(i).HasPoint(localPoint))
+                return i;
+        return -1;
+    }
+
     private static readonly Rect2 SurfaceRect = new(0f, 0f, 800f, 600f);
 
     private static readonly Color LabelColor = new(107f / 255f, 109f / 255f, 145f / 255f, 1f);
@@ -124,6 +136,12 @@ public partial class MoreSettingsPage : Control
     public int HotkeyWaitingRow => _waitingHotkeyRow;
     public int HotkeySelectedRow => _selectedHotkeyRow;
     public int HotkeyRowCount => MenuSettings.HotkeyActionCount;
+    /// <summary>r138: index of the hotkey stone under the pointer (or -1). Valid only while
+    /// the hotkeys subpage is open; hover drawing and probe checks read the same helper.
+    /// The last mouse-motion local position received by _GuiInput wins so pushed-input probes
+    /// and a real pointer resolve hover through the exact same painted Rects.</summary>
+    public int HotkeyHoverRow => _hotkeysPageOpen ? HotkeyRowIndexAt(HotkeyHoverPoint) : -1;
+    private Vector2 HotkeyHoverPoint => _hasHoverLocal ? _hoverLocal : GetLocalMousePosition();
     public string HotkeyRowId(int index) => HotkeyRowIdAt(index);
     public Rect2 HotkeyRowRect(int index) => HotkeyRowRectAt(index);
     public Key HotkeyRowCurrentKey(int index) => MenuSettings.GetHotkey(index);
@@ -178,6 +196,8 @@ public partial class MoreSettingsPage : Control
     private bool _hotkeysPageOpen;
     private int _waitingHotkeyRow = -1;
     private int _selectedHotkeyRow = -1;
+    private Vector2 _hoverLocal;
+    private bool _hasHoverLocal;
     private SystemFont? _cjkFallback;
 
     private sealed class SettingRow
@@ -609,9 +629,13 @@ public partial class MoreSettingsPage : Control
         if (index == MenuSettings.HotkeyShovelIndex)
             return chinese ? "铲子" : "Shovel";
         if (index == MenuSettings.HotkeySlowIndex)
-            return chinese ? "慢速" : "Slow";
+            return chinese ? "速度循环" : "Speed Cycle";
         if (index == MenuSettings.HotkeyFullscreenIndex)
             return chinese ? "全屏" : "Fullscreen";
+        if (index == MenuSettings.HotkeyPlantHealthIndex)
+            return chinese ? "植物血量" : "Plant HP";
+        if (index == MenuSettings.HotkeyZombieHealthIndex)
+            return chinese ? "僵尸血量" : "Zombie HP";
         return string.Empty;
     }
 
@@ -691,10 +715,11 @@ public partial class MoreSettingsPage : Control
         }
         DrawHotkeyHint(chinese);
         var mouse = GetLocalMousePosition();
+        var hoverRow = HotkeyRowIndexAt(HotkeyHoverPoint);
         for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
         {
             var rect = HotkeyRowRectAt(i);
-            var hover = rect.HasPoint(mouse);
+            var hover = i == hoverRow;
             var selected = i == _selectedHotkeyRow;
             var waiting = i == _waitingHotkeyRow;
             DrawStoneButton(this, rect, HotkeyDisplayText(i), down: waiting, hover: hover || selected, chinese: chinese);
@@ -715,14 +740,16 @@ public partial class MoreSettingsPage : Control
                 : "点击项目，再按新的按键；Esc 取消，冲突互换。";
             var width = MixedCnWidth(_labelFont, text);
             var color = _waitingHotkeyRow >= 0 ? new Color(0.62f, 0.25f, 0.08f, 1f) : LabelColor;
-            DrawMixedCnLine(this, _labelFont, text, 400f - width * 0.5f, 100f, color, 1f, 1f);
+            // r138: rows now start at y=124 (15 actions fill the 3x5 grid), so the hint moves up
+            // 6px to keep the same clear gap above the first row.
+            DrawMixedCnLine(this, _labelFont, text, 400f - width * 0.5f, 94f, color, 1f, 1f);
         }
         else if (!chinese && _labelFont != null)
         {
             var text = _waitingHotkeyRow >= 0
                 ? "Waiting for a key...  Esc cancels"
                 : "Click an item, then press a new key. Esc cancels; conflicts swap.";
-            DrawBaselineCentered(this, _labelFont, text, 400f, 114f, 1f, LabelColor);
+            DrawBaselineCentered(this, _labelFont, text, 400f, 110f, 1f, LabelColor);
         }
     }
 
@@ -848,9 +875,13 @@ public partial class MoreSettingsPage : Control
     {
         if (_closed)
             return;
-        if (@event is InputEventMouseMotion)
+        if (@event is InputEventMouseMotion motion)
         {
             // r106: normal page, no DialogDrag. Motion only refreshes hover feedback.
+            // r138: remember the local pointer position for the hotkey hover index (the
+            // painted hover and HotkeyHoverRow read the same last-motion position).
+            _hoverLocal = motion.Position;
+            _hasHoverLocal = true;
             QueueRedraw();
             AcceptEvent();
             return;
@@ -1120,13 +1151,11 @@ public partial class MoreSettingsPage : Control
         {
             if (!mouse.Pressed)
                 return;
-            for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            var rightRow = HotkeyRowIndexAt(position);
+            if (rightRow >= 0)
             {
-                if (!HotkeyRowRectAt(i).HasPoint(position))
-                    continue;
-                ClearHotkeyAt(i, "right-click");
+                ClearHotkeyAt(rightRow, "right-click");
                 AcceptEvent();
-                return;
             }
             return;
         }
@@ -1134,11 +1163,10 @@ public partial class MoreSettingsPage : Control
             return;
         if (mouse.Pressed)
         {
-            for (var i = 0; i < MenuSettings.HotkeyActionCount; i++)
+            var pressedRow = HotkeyRowIndexAt(position);
+            if (pressedRow >= 0)
             {
-                if (!HotkeyRowRectAt(i).HasPoint(position))
-                    continue;
-                BeginHotkeyCapture(i);
+                BeginHotkeyCapture(pressedRow);
                 AcceptEvent();
                 return;
             }

@@ -167,6 +167,13 @@ public partial class LevelScene : Control
     private MenuFont? _fontHouse;
     private MenuFont? _fontPrice;
     private LevelLocalization _loc = null!;
+    // r139: level-scoped health readout (default OFF; reset on rebuild / new scene / leave).
+    private HealthOverlayStyle? _healthOverlayStyle;
+    private HealthOverlayLayoutPass? _healthOverlayLayoutPass;
+    private bool _plantHealthDisplayEnabled;
+    private bool _zombieHealthDisplayEnabled;
+    public bool PlantHealthDisplayEnabled => _plantHealthDisplayEnabled;
+    public bool ZombieHealthDisplayEnabled => _zombieHealthDisplayEnabled;
 
     private LevelDrawLayer _stageLayer = null!;
     // r123: original mCausticImage alone is RenderImageFlag_Repeat (PoolEffect.cpp:50);
@@ -381,6 +388,53 @@ public partial class LevelScene : Control
     private bool _screenshotSaved;
     private int _screenshotDelayFrames = 4;
 
+    /// <summary>r139: toggle plant health readout (A key is wired by the hotkey layer).</summary>
+    public void TogglePlantHealthDisplay() => SetPlantHealthDisplayEnabled(!_plantHealthDisplayEnabled);
+    /// <summary>r139: toggle zombie health readout (S key is wired by the hotkey layer).</summary>
+    public void ToggleZombieHealthDisplay() => SetZombieHealthDisplayEnabled(!_zombieHealthDisplayEnabled);
+
+    public void SetPlantHealthDisplayEnabled(bool enabled)
+    {
+        if (_plantHealthDisplayEnabled == enabled) return;
+        _plantHealthDisplayEnabled = enabled;
+        ApplyHealthOverlayState("plant-toggle");
+    }
+
+    public void SetZombieHealthDisplayEnabled(bool enabled)
+    {
+        if (_zombieHealthDisplayEnabled == enabled) return;
+        _zombieHealthDisplayEnabled = enabled;
+        ApplyHealthOverlayState("zombie-toggle");
+    }
+
+    /// <summary>r139: feed the live visible horizontal span (wide layout) to the health-label clamp.</summary>
+    private void SyncHealthOverlayViewLimits()
+    {
+        if (_bridge is not ActorSceneBridge host) return;
+        var span = WsSpan();
+        host.HealthOverlayLeftLimit = span.Position.X + HealthOverlayRules.SafeLeftLogical;
+        host.HealthOverlayRightLimit = span.End.X - HealthOverlayRules.SafeLeftLogical;
+    }
+
+    private void ApplyHealthOverlayState(string source)
+    {
+        if (_bridge is ActorSceneBridge healthHost)
+            healthHost.ConfigureHealthOverlay(_healthOverlayStyle, _plantHealthDisplayEnabled, _zombieHealthDisplayEnabled);
+        GD.Print($"LEVEL health_overlay plant={_plantHealthDisplayEnabled} zombie={_zombieHealthDisplayEnabled} " +
+                 $"source={source} phase={(_runtime != null ? _runtime.Phase.ToString() : "none")}");
+    }
+
+    /// <summary>r139: a runtime rebuild inside the same scene starts a fresh level lifecycle: both switches OFF.</summary>
+    private void ResetHealthOverlayForRebuild()
+    {
+        if (!_plantHealthDisplayEnabled && !_zombieHealthDisplayEnabled) return;
+        _plantHealthDisplayEnabled = false;
+        _zombieHealthDisplayEnabled = false;
+        if (_bridge is ActorSceneBridge healthHost)
+            healthHost.ConfigureHealthOverlay(_healthOverlayStyle, false, false);
+        GD.Print("LEVEL health_overlay reset=rebuild plant=false zombie=false");
+    }
+
     public override void _Ready()
     {
         Name = "LevelScene";
@@ -443,6 +497,15 @@ public partial class LevelScene : Control
         _fontPrice = _assets.Font("Pico129") ?? _assets.SmallFont;
         _audio = new LevelAudioBridge(this);
         _bridge = new ActorSceneBridge(_assets);
+        // r139: same fonts/colours/outline as the FPS/TPS readout for the active locale; every
+        // label of this LevelScene shares this style. Both switches start OFF for a new level.
+        _healthOverlayStyle = HealthOverlayStyle.Create(_assets.Menu,
+            _loc.IsChinese ? StartupLanguage.SimplifiedChinese : StartupLanguage.English);
+        if (_bridge is ActorSceneBridge healthHost)
+            healthHost.ConfigureHealthOverlay(_healthOverlayStyle, _plantHealthDisplayEnabled, _zombieHealthDisplayEnabled);
+        GD.Print($"LEVEL health_overlay style locale={_healthOverlayStyle.Locale} chinese={_healthOverlayStyle.IsChinese} " +
+                 $"plantFont={_healthOverlayStyle.FontName(false)} zombieFont={_healthOverlayStyle.FontName(true)} " +
+                 $"outline={HealthOverlayStyle.OutlinePixelsLogical}px defaults=off");
         SyncWidescreenStageState();
         if (_mute)
         {
@@ -963,6 +1026,15 @@ public partial class LevelScene : Control
         AddChild(_finalWaveBanner);
         BuildFinalWaveBanner();
         EnsureDaveLayer();
+        // r139: runs after every Actor (priority 1000) and nudges overlapping health blocks down
+        // without touching their parent, ZIndex or tree order (still directly above the own actor).
+        _healthOverlayLayoutPass = new HealthOverlayLayoutPass
+        {
+            Name = "HealthOverlayLayoutPass",
+            ProcessMode = ProcessModeEnum.Always,
+            ProcessPriority = 1000,
+        };
+        AddChild(_healthOverlayLayoutPass);
     }
 
     /// <summary>
@@ -1041,6 +1113,7 @@ public partial class LevelScene : Control
 
     private void RebuildActorsAndRuntime()
     {
+        ResetHealthOverlayForRebuild();
         if (_awardStoreOverlay != null && GodotObject.IsInstanceValid(_awardStoreOverlay))
             _awardStoreOverlay.QueueFree();
         _awardStoreOverlay = null;
@@ -2596,6 +2669,7 @@ public partial class LevelScene : Control
         SyncWidescreenStageState();
         SyncHudCollectTargets();
         SyncWidescreenStageBounds();
+        SyncHealthOverlayViewLimits();
         AdvanceRuntime(delta);
         TickSlowModePhaseGuard();
         DrainAlmanacDefeats();
@@ -5564,6 +5638,9 @@ public partial class LevelScene : Control
 
     public override void _ExitTree()
     {
+        // r139: leaving the level ends its lifecycle; a fresh LevelScene starts with both switches OFF.
+        _plantHealthDisplayEnabled = false;
+        _zombieHealthDisplayEnabled = false;
         ResetSlowModeForExit("exit-tree");
         if (_treePaused)
             GetTree().Paused = false;

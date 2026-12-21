@@ -472,6 +472,46 @@ public abstract partial class ActorSprite : Node2D
     public void SetShieldAppearance(Color tint, Color additiveColor, float offsetX) =>
         Body?.SetShieldAppearance(tint, additiveColor, offsetX);
 
+    /// <summary>
+    /// r139: union of the current-frame ink AABBs of all direct ReanimPlayer layers (Body,
+    /// Head, Companion, extra heads, blink/mine glows...), transformed into Actor-local space
+    /// through this Sprite node's live Position/Scale (including zombie runtime scale and
+    /// mind-control mirroring). Used only to place the optional health readout above the head.
+    /// </summary>
+    public bool TryGetCurrentInkBounds(out Rect2 bounds)
+    {
+        bounds = default;
+        var any = false;
+        var minX = float.MaxValue;
+        var minY = float.MaxValue;
+        var maxX = float.MinValue;
+        var maxY = float.MinValue;
+        var spriteTransform = Transform;
+        foreach (var child in GetChildren())
+        {
+            if (child is not ReanimPlayer player)
+                continue;
+            if (!player.TryGetCurrentInkBoundsLocal(out var local))
+                continue;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var point = new Vector2(
+                    (corner & 1) == 0 ? local.Position.X : local.End.X,
+                    (corner & 2) == 0 ? local.Position.Y : local.End.Y);
+                var mapped = spriteTransform * point;
+                minX = MathF.Min(minX, mapped.X);
+                minY = MathF.Min(minY, mapped.Y);
+                maxX = MathF.Max(maxX, mapped.X);
+                maxY = MathF.Max(maxY, mapped.Y);
+                any = true;
+            }
+        }
+        if (!any)
+            return false;
+        bounds = new Rect2(minX, minY, maxX - minX, maxY - minY);
+        return true;
+    }
+
     public override void _Process(double delta)
     {
         // ReanimPlayer advances itself in its own _Process when AutoAdvance is true.

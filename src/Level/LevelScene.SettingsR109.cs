@@ -1,10 +1,11 @@
 using Godot;
+using PVZGodotZP.Core;
 using PVZGodotZP.UI.Menus;
 
 namespace PVZGodotZP.Level;
 
 /// <summary>
-/// r109 battle hotkeys + slow-motion mode.
+/// r109 battle hotkeys + r138 three-state speed cycle.
 ///   * Slot keys call the exact same input path as a mouse click on that seed packet
 ///     (same slot cancels, another existing slot cancels the held packet like a click does,
 ///     shovel cursor drops, missing slot is a no-op, invalid pickup buzzes/flashes once).
@@ -12,24 +13,51 @@ namespace PVZGodotZP.Level;
 ///     same visibility/fade guards, or drop the current cursor when something is held.
 ///   * r113: during Intro only the shovel binding is accepted and only while the scripted
 ///     shovel tutorial is active. Intro pickup/cancel uses this same ActivateShovelFromInput
-///     -> runtime.SelectShovel path; slot and slow-motion hotkeys stay Battle-only.
-///   * Slow key toggles Engine.TimeScale 0.3 <-> 1.0 only during the Battle phase. While the
-///     pause menu/dialog is open the scale is suspended to 1.0 (so pause/menu animations keep
-///     normal time) and restored to 0.3 if slow mode is still on after resuming. Leaving the
-///     battle phase, restarting, exiting the scene or leaving the level always resets it.
-/// Only the slow key owns a TimeScale write; the original probes that set Engine.TimeScale=0
-/// manually never enable slow mode, so their freeze remains untouched.
+///     -> runtime.SelectShovel path; slot and speed hotkeys stay Battle-only.
+///   * r138: the speed key (MenuSettings.HotkeySlowIndex=11, config key "slow", default Tab)
+///     cycles Normal 100 TPS (Engine.TimeScale 1.0) -> Slow 30 TPS (0.3) -> Fast 200 TPS (2.0)
+///     -> Normal (1.0). Battle only. While the pause menu/dialog is open the selected stage is
+///     suspended to 1.0 (so pause/menu animations keep normal time) and restored on resume.
+///     Leaving the battle phase, restarting, exiting the scene or leaving the level resets
+///     the cycle to Normal and gives 1.0 back. A fixed 100 Hz SimClock fed a 2.0x delta
+///     executes ~200 ticks per real second (the Stats overlay counts the real Advance ticks).
+///   * The speed cycle is the only owner of a non-1.0 Engine.TimeScale write; probes that set
+///     Engine.TimeScale=0 manually while the cycle is Normal keep their freeze untouched
+///     (1.0 is only written back when this scene applied a non-normal scale).
+///   * r138 planthealth/zombiehealth actions (MenuSettings indices 13/14, default A/S) are
+///     registered/persisted in MenuSettings and shown by MoreSettingsPage. Their Battle
+///     behaviour is wired in r140 through the r139 TogglePlantHealthDisplay /
+///     ToggleZombieHealthDisplay entry points; they are Battle-only like the other battle hotkeys.
 /// </summary>
 public sealed partial class LevelScene
 {
-    public const float SlowModeTimeScale = 0.3f;
-    private bool _slowModeActive;
-    private bool _slowTimeScaleApplied;
+    public const float SlowModeTimeScale = SpeedCycle.SlowTimeScale;
+    public const float FastModeTimeScale = SpeedCycle.FastTimeScale;
 
-    /// <summary>True while the slow-motion toggle is on (also while paused/suspended).</summary>
-    public bool SlowModeActive => _slowModeActive;
+    private readonly SpeedCycle _speedCycle = new();
+    private bool _speedTimeScaleApplied;
+
+    /// <summary>r138 selected stage of the three-state speed cycle.</summary>
+    public SpeedStage BattleSpeedStage => _speedCycle.Stage;
+    /// <summary>r138 scale that belongs to the selected stage (also while paused/suspended).</summary>
+    public float SpeedCycleTargetTimeScale => _speedCycle.TargetTimeScale;
+    /// <summary>r138 scale that should be in effect right now (1.0 while normal or suspended).</summary>
+    public float SpeedCycleAppliedTimeScale => _speedCycle.AppliedTimeScale;
+    /// <summary>r138 true when a non-Normal stage is selected but suspended (pause menu/dialog).</summary>
+    public bool SpeedCycleSuspended => _speedCycle.Suspended;
+    /// <summary>r138 expected simulated TPS at 100 Hz for the selected stage (100/30/200).</summary>
+    public int SpeedCycleTargetTps => _speedCycle.TargetTps;
+
+    /// <summary>r109 compat: true while the 30 TPS (0.3x) stage is selected (also while paused).</summary>
+    public bool SlowModeActive => _speedCycle.Stage == SpeedStage.Slow;
     /// <summary>True while this scene currently owns Engine.TimeScale=0.3.</summary>
-    public bool SlowTimeScaleApplied => _slowTimeScaleApplied;
+    public bool SlowTimeScaleApplied => SlowModeActive && _speedTimeScaleApplied;
+    /// <summary>r138: true while the 200 TPS (2.0x) stage is selected (also while paused).</summary>
+    public bool FastModeActive => _speedCycle.Stage == SpeedStage.Fast;
+    /// <summary>r138: true while this scene currently owns Engine.TimeScale=2.0.</summary>
+    public bool FastTimeScaleApplied => FastModeActive && _speedTimeScaleApplied;
+    /// <summary>r138: true while this scene currently owns a non-1.0 speed scale (0.3 or 2.0).</summary>
+    public bool SpeedTimeScaleApplied => _speedTimeScaleApplied;
 
     /// <summary>Hotkey dispatch. Battle owns every rebindable action; Intro admits only the
     /// shovel binding while the scripted shovel tutorial is active (r113). Returns true when the
@@ -45,7 +73,7 @@ public sealed partial class LevelScene
         if (introShovelTutorial)
         {
             // r113: only the shovel binding is available before Battle, and only inside the
-            // scripted tutorial. Slot/slow hotkeys remain Battle-only.
+            // scripted tutorial. Slot/speed hotkeys remain Battle-only.
             if (MenuSettings.GetHotkey(MenuSettings.HotkeyShovelIndex) != keycode)
                 return false;
             ActivateShovelFromInput();
@@ -65,7 +93,17 @@ public sealed partial class LevelScene
         }
         if (MenuSettings.GetHotkey(MenuSettings.HotkeySlowIndex) == keycode)
         {
-            ToggleSlowMode("hotkey:" + keycode);
+            PressSpeedCycleHotkey("hotkey:" + keycode);
+            return true;
+        }
+        if (MenuSettings.GetHotkey(MenuSettings.HotkeyPlantHealthIndex) == keycode)
+        {
+            TogglePlantHealthDisplay();
+            return true;
+        }
+        if (MenuSettings.GetHotkey(MenuSettings.HotkeyZombieHealthIndex) == keycode)
+        {
+            ToggleZombieHealthDisplay();
             return true;
         }
         return false;
@@ -90,83 +128,93 @@ public sealed partial class LevelScene
             _runtime.SelectShovel();
     }
 
-    private void ToggleSlowMode(string source)
+    /// <summary>r138 speed hotkey: 100 → 30 → 200 → 100 TPS. Battle only; a resumed/paused
+    /// board never reaches here (LevelScene._UnhandledKeyInput routes paused keys to HandlePausedKey).</summary>
+    private void PressSpeedCycleHotkey(string source)
     {
         if (_runtime.Phase != LevelPhase.Battle)
             return;
-        SetSlowMode(!_slowModeActive, source);
+        if (_paused || _resumePrompt || _inLevelAlmanacOpen)
+            return;
+        if (!_speedCycle.Press())
+            return;
+        SyncSpeedTimeScale();
+        GD.Print($"LEVEL speed cycle stage={_speedCycle.Stage} targetTps={_speedCycle.TargetTps} " +
+                 $"timeScale={Engine.TimeScale:F1} applied={_speedTimeScaleApplied} suspended={_speedCycle.Suspended} " +
+                 $"source={source} battle={_runtime.BattleTick} paused={_paused}");
     }
 
-    private void SetSlowMode(bool active, string source)
+    private bool SpeedScaleAllowed =>
+        _runtime.Phase == LevelPhase.Battle && !_paused && !_resumePrompt && !_inLevelAlmanacOpen;
+
+    /// <summary>Write the stage scale when allowed; otherwise make sure a scale we own is 1.0.</summary>
+    private void SyncSpeedTimeScale()
     {
-        if (_slowModeActive == active)
+        if (!_speedCycle.TimeScaleApplied || !SpeedScaleAllowed)
+        {
+            RestoreSpeedTimeScale();
             return;
-        _slowModeActive = active;
-        if (active)
-            ApplySlowTimeScale();
-        else
-            RestoreSlowTimeScale();
-        GD.Print($"LEVEL slow mode {(active ? "ON" : "OFF")} source={source} timeScale={Engine.TimeScale:F1} " +
-                 $"battle={_runtime.BattleTick} paused={_paused} applied={_slowTimeScaleApplied}");
+        }
+        Engine.TimeScale = _speedCycle.AppliedTimeScale;
+        _speedTimeScaleApplied = true;
     }
 
-    private void ApplySlowTimeScale()
+    /// <summary>Give 1.0 back only when this scene actually applied a non-normal speed scale.</summary>
+    private void RestoreSpeedTimeScale()
     {
-        if (!_slowModeActive || _slowTimeScaleApplied || _paused || _resumePrompt || _inLevelAlmanacOpen ||
-            _runtime.Phase != LevelPhase.Battle)
+        if (!_speedTimeScaleApplied)
             return;
-        Engine.TimeScale = SlowModeTimeScale;
-        _slowTimeScaleApplied = true;
-    }
-
-    private void RestoreSlowTimeScale()
-    {
-        if (!_slowTimeScaleApplied)
-            return;
-        _slowTimeScaleApplied = false;
+        _speedTimeScaleApplied = false;
         Engine.TimeScale = 1.0;
     }
 
-    /// <summary>Pause menu/dialog owns normal time again while it is open (slow state stays on).</summary>
+    /// <summary>Pause menu/dialog owns normal time again while it is open (stage stays selected).</summary>
     private void SuspendSlowTimeScaleForPause()
     {
-        if (!_slowModeActive || !_slowTimeScaleApplied)
+        if (!_speedCycle.Suspend())
             return;
-        RestoreSlowTimeScale();
-        GD.Print($"LEVEL slow mode suspended for pause timeScale={Engine.TimeScale:F1}");
+        RestoreSpeedTimeScale();
+        GD.Print($"LEVEL speed cycle suspended for pause stage={_speedCycle.Stage} timeScale={Engine.TimeScale:F1}");
     }
 
-    /// <summary>Resume the slow scale only when the Battle is actually running again.</summary>
+    /// <summary>Resume the suspended stage scale only when the Battle is actually running again.</summary>
     private void ResumeSlowTimeScaleAfterPause()
     {
-        if (!_slowModeActive || _slowTimeScaleApplied)
+        if (!_speedCycle.Resume())
             return;
-        if (_paused || _resumePrompt || _inLevelAlmanacOpen || _runtime.Phase != LevelPhase.Battle)
-            return;
-        Engine.TimeScale = SlowModeTimeScale;
-        _slowTimeScaleApplied = true;
-        GD.Print($"LEVEL slow mode resumed after pause timeScale={Engine.TimeScale:F1}");
+        SyncSpeedTimeScale();
+        GD.Print($"LEVEL speed cycle resumed after pause stage={_speedCycle.Stage} targetTps={_speedCycle.TargetTps} " +
+                 $"timeScale={Engine.TimeScale:F1} applied={_speedTimeScaleApplied}");
     }
 
-    /// <summary>Restart / scene exit: clear the toggle and give 1.0 back when this scene owns it.</summary>
+    /// <summary>Restart / scene exit / leaving Battle: clear the stage and give 1.0 back when owned.</summary>
     private void ResetSlowModeForExit(string reason)
     {
-        var wasActive = _slowModeActive || _slowTimeScaleApplied;
-        _slowModeActive = false;
-        if (_slowTimeScaleApplied)
-        {
-            _slowTimeScaleApplied = false;
-            Engine.TimeScale = 1.0;
-        }
+        var wasActive = _speedCycle.Stage != SpeedStage.Normal || _speedTimeScaleApplied || _speedCycle.Suspended;
+        _speedCycle.Reset();
+        RestoreSpeedTimeScale();
         if (wasActive)
-            GD.Print($"LEVEL slow mode reset reason={reason} timeScale={Engine.TimeScale:F1}");
+            GD.Print($"LEVEL speed cycle reset reason={reason} stage={_speedCycle.Stage} timeScale={Engine.TimeScale:F1}");
     }
 
-    /// <summary>Called once per frame after the runtime advanced: the battle ended (Won/Lost)
-    /// or the phase left Battle -> cancel slow mode so award/menu screens never stay slowed.</summary>
+    /// <summary>Called once per frame after the runtime advanced: leaving Battle clears the cycle;
+    /// modal states (pause is suspended through SetPaused, here the in-level Almanac/resume prompt)
+    /// keep the stage but give the modal normal time, and re-apply the stage once it closes.</summary>
     private void TickSlowModePhaseGuard()
     {
-        if (_slowModeActive && _runtime.Phase != LevelPhase.Battle)
-            SetSlowMode(false, "phase:" + _runtime.Phase);
+        if (_speedCycle.Stage != SpeedStage.Normal && _runtime.Phase != LevelPhase.Battle)
+        {
+            ResetSlowModeForExit("phase:" + _runtime.Phase);
+            return;
+        }
+        if (_speedCycle.Stage == SpeedStage.Normal || _speedCycle.Suspended)
+            return;
+        if (!SpeedScaleAllowed)
+        {
+            RestoreSpeedTimeScale();
+            return;
+        }
+        if (!_speedTimeScaleApplied || Mathf.Abs((float)Engine.TimeScale - _speedCycle.AppliedTimeScale) > 1e-5f)
+            SyncSpeedTimeScale();
     }
 }

@@ -24,8 +24,9 @@ namespace PVZGodotZP.Dev;
 /// <summary>
 /// r113 real-window acceptance probe (run with a REAL window; never headless):
 ///   --case=slow : real LevelScene + real Tab hotkey on 4:3 800x600 / 16:9 1280x720 / 1920x1080.
-///                 Engine.TimeScale 1.0 -> 0.3 -> 1.0; measured BattleTick TPS ~100 -> ~30 -> ~100;
-///                 pause suspends slow to 1.0 (ticks frozen) and resume restores 0.3; exit resets 1.0.
+///                 r138 three-state cycle: Engine.TimeScale 1.0 -> 0.3 -> 2.0 -> 1.0; measured
+///                 BattleTick TPS ~100 -> ~30 -> ~200 -> ~100; pause suspends either stage to
+///                 1.0 (ticks frozen) and resume restores it (0.3 / 2.0); exit resets 1.0.
 ///   --case=fade : 30 x 100 Hz tick wave entrance alpha schedule. A synthetic wave with staggered
 ///                 followers (basic, cone armor, bucket armor, flag companion, dancer spotlight,
 ///                 shield zombie) gives an exact per-tick alpha table + screenshots; then the REAL
@@ -187,15 +188,17 @@ public partial class R113LevelFeelProbe : Node2D
         Check("slow: window shape is the requested mode", (wide && WidescreenLayout.IsWidescreenWindowSize(DisplayServer.WindowGetSize())) ||
                                                          (!wide && Mathf.Abs(visible.X - 800f) < 0.1f && Mathf.Abs(visible.Y - 600f) < 0.1f),
             "window=" + DisplayServer.WindowGetSize() + " visible=" + visible + " wide=" + wide);
-        Check("slow: LevelScene.SlowModeTimeScale is 0.3 (30 TPS at the fixed 100 Hz simulation)",
-            Near(LevelScene.SlowModeTimeScale, 0.3f, 1e-6f) && Near((float)Engine.TimeScale, 1f, 1e-6f),
-            "const=" + LevelScene.SlowModeTimeScale + " engine=" + Engine.TimeScale);
+        Check("slow: r138 three-state constants 0.3 (30 TPS) / 2.0 (200 TPS) / normal 1.0 (100 TPS)",
+            Near(LevelScene.SlowModeTimeScale, 0.3f, 1e-6f) && Near(LevelScene.FastModeTimeScale, 2.0f, 1e-6f) &&
+            Near((float)Engine.TimeScale, 1f, 1e-6f),
+            "slowConst=" + LevelScene.SlowModeTimeScale + " fastConst=" + LevelScene.FastModeTimeScale + " engine=" + Engine.TimeScale);
         var level = await SpawnSlowBattleAsync();
         if (level == null) return;
         var runtime = (LevelRuntime)Raw(level, "_runtime")!;
         await Frames(5);
-        Check("slow: battle starts at normal time 1.0 and slow mode OFF",
-            !level.SlowModeActive && !level.SlowTimeScaleApplied && Near((float)Engine.TimeScale, 1f, 1e-6f));
+        Check("slow: battle starts at Normal 100 TPS with Engine.TimeScale 1.0 and no speed stage",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SlowTimeScaleApplied && !level.SpeedTimeScaleApplied && Near((float)Engine.TimeScale, 1f, 1e-6f));
 
         await WaitSeconds(0.25);
         var normalSw = Stopwatch.StartNew();
@@ -212,8 +215,9 @@ public partial class R113LevelFeelProbe : Node2D
 
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("slow: real Tab enables slow mode with Engine.TimeScale == 0.3",
-            level.SlowModeActive && level.SlowTimeScaleApplied && Near((float)Engine.TimeScale, 0.3f, 1e-5f),
+        Check("slow: 1st Tab = Slow stage with Engine.TimeScale == 0.3",
+            level.SlowModeActive && level.BattleSpeedStage == SpeedStage.Slow && level.SlowTimeScaleApplied &&
+            Near((float)Engine.TimeScale, 0.3f, 1e-5f),
             "active=" + level.SlowModeActive + " applied=" + level.SlowTimeScaleApplied + " engine=" + Engine.TimeScale);
         await WaitSeconds(0.35);
         var slowSw = Stopwatch.StartNew();
@@ -236,8 +240,34 @@ public partial class R113LevelFeelProbe : Node2D
 
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("slow: second Tab restores Engine.TimeScale 1.0 and slow mode OFF",
-            !level.SlowModeActive && !level.SlowTimeScaleApplied && Near((float)Engine.TimeScale, 1f, 1e-6f));
+        Check("fast: 2nd Tab = Fast stage with Engine.TimeScale == 2.0 (SlowModeActive false)",
+            level.FastModeActive && level.BattleSpeedStage == SpeedStage.Fast && level.FastTimeScaleApplied &&
+            !level.SlowModeActive && Near((float)Engine.TimeScale, 2.0f, 1e-5f),
+            "fast=" + level.FastModeActive + " applied=" + level.FastTimeScaleApplied + " engine=" + Engine.TimeScale);
+        await WaitSeconds(0.35);
+        var fastSw = Stopwatch.StartNew();
+        var fastTick0 = runtime.Tick;
+        var fastFrames = 0;
+        while (fastSw.ElapsedMilliseconds < 1200) { await NextFrame(); fastFrames++; }
+        fastSw.Stop();
+        var fastTps = (runtime.Tick - fastTick0) / fastSw.Elapsed.TotalSeconds;
+        var fastFps = fastFrames / fastSw.Elapsed.TotalSeconds;
+        var fastRatio = fastTps / Math.Max(0.001, normalTps);
+        GD.Print("R113 SLOW" + _tag + " fast ticks=" + (runtime.Tick - fastTick0) + " ms=" + fastSw.ElapsedMilliseconds +
+                 " tps=" + fastTps.ToString("0.0") + " fps=" + fastFps.ToString("0.0") + " ratio=" + fastRatio.ToString("0.000") +
+                 " timeScale=" + Engine.TimeScale);
+        Check("fast: simulation TPS is ~200 (about 2.0x normal, not 4x)",
+            fastTps >= 155 && fastTps <= 245 && fastRatio >= 1.6 && fastRatio <= 2.4,
+            "tps=" + fastTps.ToString("0.0") + " ratio=" + fastRatio.ToString("0.000"));
+        Check("fast: render loop keeps running at normal FPS (not doubled or dropped)",
+            fastFps >= 20 && fastFps >= normalFps * 0.6, "fastFps=" + fastFps.ToString("0.0") + " normalFps=" + normalFps.ToString("0.0"));
+        await Shot("fast_tps200_" + _tag);
+
+        await PushKeyAsync(Key.Tab);
+        await Frames(2);
+        Check("slow: 3rd Tab restores Normal 100 TPS at Engine.TimeScale 1.0 and clears slow/fast flags",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.SlowModeActive && !level.FastModeActive &&
+            !level.SlowTimeScaleApplied && !level.SpeedTimeScaleApplied && Near((float)Engine.TimeScale, 1f, 1e-6f));
         await WaitSeconds(0.3);
         var restoredSw = Stopwatch.StartNew();
         var restoredTick0 = runtime.Tick;
@@ -245,10 +275,10 @@ public partial class R113LevelFeelProbe : Node2D
         restoredSw.Stop();
         var restoredTps = (runtime.Tick - restoredTick0) / restoredSw.Elapsed.TotalSeconds;
         GD.Print("R113 SLOW" + _tag + " restored tps=" + restoredTps.ToString("0.0") + " timeScale=" + Engine.TimeScale);
-        Check("slow: cadence returns to ~100 TPS after reset", restoredTps >= 80 && restoredTps <= 115,
+        Check("slow: cadence returns to ~100 TPS after the third Tab (no 2x residue)", restoredTps >= 80 && restoredTps <= 115,
             "tps=" + restoredTps.ToString("0.0"));
 
-        // Pause suspends the slow scale (menus stay at normal speed) and resume restores 0.3.
+        // Pause suspends the Slow scale (menus stay at normal speed) and resume restores 0.3.
         await PushKeyAsync(Key.Tab);
         await Frames(2);
         Check("slow: re-enabled at 0.3 before pausing", level.SlowModeActive && Near((float)Engine.TimeScale, 0.3f, 1e-5f));
@@ -256,7 +286,7 @@ public partial class R113LevelFeelProbe : Node2D
         await Frames(3);
         Check("slow: pause suspends Engine.TimeScale to 1.0 while SlowModeActive stays true",
             (bool)(Raw(level, "_paused") ?? false) && Near((float)Engine.TimeScale, 1f, 1e-6f) &&
-            level.SlowModeActive && !level.SlowTimeScaleApplied,
+            level.SlowModeActive && level.SpeedCycleSuspended && !level.SlowTimeScaleApplied,
             "paused=" + Raw(level, "_paused") + " ts=" + Engine.TimeScale + " slow=" + level.SlowModeActive);
         var pausedTick = runtime.Tick;
         await WaitSeconds(0.45);
@@ -264,20 +294,43 @@ public partial class R113LevelFeelProbe : Node2D
             "tick " + pausedTick + " -> " + runtime.Tick);
         await PushKeyAsync(Key.Tab);
         Check("slow: Tab is ignored while paused (slow state stays on, timeScale 1.0)",
-            level.SlowModeActive && Near((float)Engine.TimeScale, 1f, 1e-6f));
+            level.SlowModeActive && level.SpeedCycleSuspended && Near((float)Engine.TimeScale, 1f, 1e-6f));
         Call(level, "SetPaused", false, false);
         await Frames(3);
         Check("slow: resume restores Engine.TimeScale 0.3 and SlowTimeScaleApplied true",
-            !(bool)(Raw(level, "_paused") ?? false) && level.SlowTimeScaleApplied && Near((float)Engine.TimeScale, 0.3f, 1e-5f),
+            !(bool)(Raw(level, "_paused") ?? false) && level.SlowTimeScaleApplied && !level.SpeedCycleSuspended &&
+            Near((float)Engine.TimeScale, 0.3f, 1e-5f),
             "ts=" + Engine.TimeScale + " applied=" + level.SlowTimeScaleApplied);
-        await PushKeyAsync(Key.Tab);
-        await Frames(2);
-        Check("slow: Tab after resume toggles slow OFF to 1.0", !level.SlowModeActive && Near((float)Engine.TimeScale, 1f, 1e-6f));
 
-        // Leaving the level while slow is armed resets the engine scale.
+        // Pause suspends the Fast scale too: stage stays selected while paused, 2.0 returns on resume.
         await PushKeyAsync(Key.Tab);
         await Frames(2);
-        Check("slow: armed at 0.3 immediately before leaving the level", level.SlowModeActive && Near((float)Engine.TimeScale, 0.3f, 1e-5f));
+        Check("fast: Tab after resume enters Fast stage at 2.0", level.FastModeActive && Near((float)Engine.TimeScale, 2.0f, 1e-5f));
+        Call(level, "SetPaused", true, false);
+        await Frames(3);
+        Check("fast: pause suspends Engine.TimeScale to 1.0 while FastModeActive stays true",
+            (bool)(Raw(level, "_paused") ?? false) && Near((float)Engine.TimeScale, 1f, 1e-6f) &&
+            level.FastModeActive && level.SpeedCycleSuspended && !level.FastTimeScaleApplied && !level.SpeedTimeScaleApplied,
+            "paused=" + Raw(level, "_paused") + " ts=" + Engine.TimeScale + " fast=" + level.FastModeActive);
+        var pausedFastTick = runtime.Tick;
+        await WaitSeconds(0.3);
+        Check("fast: paused battle is frozen (no sim ticks)", runtime.Tick == pausedFastTick, "tick " + pausedFastTick + " -> " + runtime.Tick);
+        Call(level, "SetPaused", false, false);
+        await Frames(3);
+        Check("fast: resume restores Engine.TimeScale 2.0 and FastTimeScaleApplied true",
+            !(bool)(Raw(level, "_paused") ?? false) && level.FastTimeScaleApplied && !level.SpeedCycleSuspended &&
+            Near((float)Engine.TimeScale, 2.0f, 1e-5f), "ts=" + Engine.TimeScale + " applied=" + level.FastTimeScaleApplied);
+        await PushKeyAsync(Key.Tab);
+        await Frames(2);
+        Check("slow: Tab after resume returns Fast -> Normal 1.0",
+            level.BattleSpeedStage == SpeedStage.Normal && !level.FastModeActive && !level.SlowModeActive &&
+            Near((float)Engine.TimeScale, 1f, 1e-6f));
+
+        // Leaving the level while Fast is armed resets the engine scale.
+        await PushKeyAsync(Key.Tab);
+        await PushKeyAsync(Key.Tab);
+        await Frames(2);
+        Check("slow: Fast 2.0 armed immediately before leaving the level", level.FastModeActive && Near((float)Engine.TimeScale, 2.0f, 1e-5f));
         level.QueueFree();
         await Frames(4);
         Check("slow: leaving the level resets Engine.TimeScale to 1.0", Near((float)Engine.TimeScale, 1f, 1e-6f),

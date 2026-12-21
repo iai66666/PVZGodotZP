@@ -1,14 +1,17 @@
 # r113 — 关卡体验优化：时缓 30 TPS / 波次右入口淡入 / 戴夫 16:9 左锚
 
 > 用户要求的体验优化（非原版还原）：① 时缓慢一点改为约 30 TPS；② 16:9 时只给波生成器从右侧入口刷出的僵尸加 30 tick 透明度 0→1；③ 16:9 时 Dave 头像 / 对话气泡 / advice 文字 / 指针按左侧 HUD 向左适配。4:3 全部保持原样。无 levelID 特判，不新增素材。
+>
+> **r138 更新**：Tab 现在是三态速度循环 100 → 30 → 200 → 100 TPS（第 1 次 `Engine.TimeScale=0.3`，第 2 次 `=2.0`，第 3 次回 `1.0`）；暂停/模态挂起为 1.0 并保留所选档，恢复回原档（0.3 或 2.0）；离开 Battle / 重开 / 离开关卡重置 1.0。详见 `docs/SPEED_CYCLE_R138.md`。下文 §1 为 r113 原始时缓记录，其二态描述以本条为准。
 
 ## 1. 时缓：Engine.TimeScale 0.1 → 0.3（约 30 TPS）
 
 - 唯一慢动作常量：`LevelScene.SlowModeTimeScale = 0.3f`（`src/Level/LevelScene.SettingsR109.cs`）。
 - 正常：`Engine.TimeScale=1.0`，固定 100 Hz 模拟约 **100 TPS**，渲染 FPS 仍由所选上限 / vsync 决定。
-- 真实 Tab 时缓：`Engine.TimeScale=0.3` → 固定 100 Hz 模拟约 **30 TPS**（`normalTps × 0.3`）；渲染循环照常，不是渲染降到 30 FPS。
-- 暂停菜单 / 对话框：挂起为 1.0（暂停内 tick 冻结为 0），慢动作状态保留；恢复后回到 0.3。
-- 再按 Tab / 离开战斗阶段 / 重开 / 离开关卡：恢复 1.0 并清空状态。
+- 真实 Tab 第 1 档（Slow 30 TPS）：`Engine.TimeScale=0.3` → 固定 100 Hz 模拟约 **30 TPS**（`normalTps × 0.3`）；渲染循环照常，不是渲染降到 30 FPS。
+- r138 第 2 档（Fast 200 TPS）：`Engine.TimeScale=2.0` → 约 **200 TPS**；第 3 次 Tab 回 Normal/1.0 约 100 TPS。
+- 暂停菜单 / 对话框：挂起为 1.0（暂停内 tick 冻结为 0），所选档位保留；恢复后回到 0.3（Slow）或 2.0（Fast）。
+- 离开战斗阶段 / 重开 / 离开关卡：恢复 1.0 并清空状态（r138 三档循环）。
 - 性能显示 `FPS:` / `TPS:` 的计数算法没有改，仍统计 `LevelRuntime.Advance` 实际执行的 100 Hz tick，所以真窗实测随 0.3 显示约 30（不是伪造/倍率）。
 - 同步更新：`docs/PERFORMANCE_DISPLAY_R111.md` 的口径；R109 / R111 探针中的旧 0.1 / 10 TPS 期望与时间窗口（含暂停恢复 ~6 ticks / 20 帧、实时 slowTps 18..42、R111 overlay 19..43 等）；`capabilities.json` 的 `hotkeys_and_slowmo` / `fps_limit_and_stats_overlay`。
 
