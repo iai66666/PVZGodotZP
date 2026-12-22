@@ -27,7 +27,7 @@ public abstract partial class Actor : Node2D
     private bool _wasShotActive;
     private bool _animationsFrozen;
     private int _particleOrdinal;
-    // r139: optional health readout (direct child at relative z=0; see HealthOverlayRules).
+    // r139/r141: optional health readout. The label lives in the bridge's per-row health layer (not an Actor child); see HealthOverlayRules.
     private HealthOverlayLabel? _healthOverlayLabel;
     private bool _healthOverlayHasText;
     private bool _healthOverlayLastZombie;
@@ -139,23 +139,20 @@ public abstract partial class Actor : Node2D
         }
 
         OnBound();
-        // r139: only real battle actor hosts receive a health label; previews never do. AddChild
-        // after OnBound puts it after Sprite and every other zero-Z visual child. Later dynamic
-        // children (SleepReanimation, IceTrapFront, DancerSpotlightBack) are handled by
-        // EnsureHealthOverlayOnTop(), which keeps this node last among its actor's Z=0 children.
-        if (host is IActorHealthOverlayHost && !state.IsPreview)
-        {
-            _healthOverlayLabel = new HealthOverlayLabel
-            {
-                Name = HealthOverlayRules.NodeName,
-                ZIndex = HealthOverlayRules.HostRelativeZIndex,
-                ZAsRelative = true,
-                Visible = false,
-            };
-            AddChild(_healthOverlayLabel);
-            MoveChild(_healthOverlayLabel, GetChildCount() - 1);
-        }
+        // r139/r141: only real battle hosts that own the row health layers receive a label.
+        // It is created inside HealthOverlayPlantLayer_row / HealthOverlayZombieLayer_row,
+        // NOT as an Actor child; previews and other hosts never get one.
+        if (host is IActorHealthOverlayHost overlayHost && !state.IsPreview)
+            _healthOverlayLabel = overlayHost.CreateHealthOverlayLabel(this);
         SetProcess(true);
+    }
+
+    /// <summary>r141: labels are no longer Actor children; free the row-layer label when this actor leaves the tree.</summary>
+    public override void _ExitTree()
+    {
+        if (_healthOverlayLabel != null && GodotObject.IsInstanceValid(_healthOverlayLabel))
+            _healthOverlayLabel.QueueFree();
+        _healthOverlayLabel = null;
     }
 
     protected abstract ActorSprite CreateSprite();
@@ -237,29 +234,18 @@ public abstract partial class Actor : Node2D
         SyncHealthOverlay();
     }
 
-    /// <summary>r139: called by the bridge when the level-scoped switches/style change (also while paused/frozen).</summary>
+    /// <summary>r139/r141: called by the bridge when the level-scoped switches/style change (also while paused/frozen).</summary>
     public void RefreshHealthOverlay()
     {
         if (_healthOverlayLabel is null)
             return;
-        EnsureHealthOverlayOnTop();
         SyncHealthOverlay();
-    }
-
-    /// <summary>r139: the label is the LAST zero-Z child of the actor: Draw order is actor's own visuals, label, then later same-Z actors.</summary>
-    private void EnsureHealthOverlayOnTop()
-    {
-        var label = _healthOverlayLabel;
-        if (label is null || !GodotObject.IsInstanceValid(label) || label.GetParent() != this)
-            return;
-        if (label.GetIndex() != GetChildCount() - 1)
-            MoveChild(label, GetChildCount() - 1);
     }
 
     private void SyncHealthOverlay()
     {
         var label = _healthOverlayLabel;
-        if (label is null)
+        if (label is null || !GodotObject.IsInstanceValid(label))
             return;
         if (Host is not IActorHealthOverlayHost overlayHost)
         {
@@ -280,7 +266,6 @@ public abstract partial class Actor : Node2D
             if (label.Visible) label.Visible = false;
             return;
         }
-        EnsureHealthOverlayOnTop();
         if (!ReferenceEquals(label.Style, style) || label.IsZombieStyle != isZombie)
             label.Configure(style, isZombie);
         var chinese = style.IsChinese;
@@ -309,40 +294,41 @@ public abstract partial class Actor : Node2D
 
     private void UpdateHealthOverlayPlacement(HealthOverlayLabel label, bool isZombie, IActorHealthOverlayHost overlayHost)
     {
-        // Anchor above the actor's live ink AABB (body/head/companion/extra layers), horizontally centred.
-        // AABB is Actor-local; State.X/Y are content-root coordinates (Actor.Position == State in battle).
-        float centerX, topY;
+        // r141: overlay ON the actor body. Use the centre of the live visible ink AABB (body/head/
+        // companion/extra layers all share the same Sprite transform). NOT above the head, no HUD
+        // SafeTop clamp. State.X/Y are content coordinates (Actor.Position == State in battle); the
+        // label lives in a row layer under EntityRoot at position zero, so its Position is world-space.
+        float centerX, centerY;
         if (Sprite != null && Sprite.TryGetCurrentInkBounds(out var ink) && ink.Size.X > 0.5f && ink.Size.Y > 0.5f)
         {
             centerX = ink.Position.X + ink.Size.X * 0.5f;
-            topY = ink.Position.Y;
+            centerY = ink.Position.Y + ink.Size.Y * 0.5f;
         }
         else
         {
             centerX = isZombie ? State.Definition.VisualRootOffsetX + 30f : 40f;
-            topY = isZombie ? State.Definition.VisualRootOffsetY - 32f : -40f;
+            centerY = isZombie ? State.Definition.VisualRootOffsetY + 20f : 40f;
         }
         var inkRect = label.LocalInkRect;
         var halfWidth = inkRect.Size.X * 0.5f;
-        var blockHeight = inkRect.Size.Y;
+        var halfHeight = inkRect.Size.Y * 0.5f;
         // Horizontal limits follow the LIVE visible span: 4:3 = [2,798], 16:9 wide = [-131,931].
-        // This keeps a just-entering off-board zombie label above its head instead of pinning it to x=798.
+        // Vertical limit is only anti-offscreen at the 800x600 edges; top-row blocks are never
+        // pushed down to a HUD safe line (labels may overlap HUD/other labels by design).
         var safeLeft = overlayHost.HealthOverlayLeftLimit;
         var safeRight = overlayHost.HealthOverlayRightLimit;
         if (!(safeRight - safeLeft > 1f))
         {
-            safeLeft = HealthOverlayRules.SafeLeftLogical;
-            safeRight = HealthOverlayRules.SafeRightLogical;
+            safeLeft = HealthOverlayRules.DefaultLeftLimit;
+            safeRight = HealthOverlayRules.DefaultRightLimit;
         }
         var minCenterX = safeLeft + halfWidth;
         var maxCenterX = MathF.Max(minCenterX, safeRight - halfWidth);
         var worldCenterX = Mathf.Clamp(State.X + centerX, minCenterX, maxCenterX);
-        var worldOuterTop = State.Y + topY - HealthOverlayRules.HeadGapLogical - blockHeight;
-        var maxWorldTop = HealthOverlayRules.SafeBottomLogical - blockHeight;
-        worldOuterTop = Mathf.Clamp(worldOuterTop, HealthOverlayRules.SafeTopLogical,
-            MathF.Max(HealthOverlayRules.SafeTopLogical, maxWorldTop));
-        label.PlaceTopCentered(worldCenterX - State.X, worldOuterTop - State.Y);
-        label.SetDesiredContentRect(new Rect2(worldCenterX - halfWidth, worldOuterTop, inkRect.Size.X, blockHeight));
+        var minCenterY = HealthOverlayRules.DefaultTopLimit + halfHeight;
+        var maxCenterY = MathF.Max(minCenterY, HealthOverlayRules.DefaultBottomLimit - halfHeight);
+        var worldCenterY = Mathf.Clamp(State.Y + centerY, minCenterY, maxCenterY);
+        label.PlaceCentered(new Vector2(worldCenterX, worldCenterY));
     }
 
     /// <summary>r123: called at the very end of SyncVisualFrame after every sprite cursor, pose,

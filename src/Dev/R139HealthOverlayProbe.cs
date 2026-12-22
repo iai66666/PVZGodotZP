@@ -36,6 +36,7 @@ public partial class R139HealthOverlayProbe : Node2D
     private string _language = StartupLanguage.SimplifiedChinese;
     private int _passed, _failed;
     private readonly List<string> _statLines = new();
+    private readonly List<string> _labelStatLines = new();
     private static readonly string[] Picks31 = { "PEASHOOTER", "SNOW_PEA", "REPEATER", "WALL_NUT", "PUFF_SHROOM", "SCAREDY_SHROOM" };
     private static readonly string[] Picks32 = { "PEASHOOTER", "SUNFLOWER", "LILY_PAD", "SQUASH", "WALL_NUT", "CHERRY_BOMB" };
 
@@ -91,6 +92,8 @@ public partial class R139HealthOverlayProbe : Node2D
         {
             File.WriteAllText(Path.Combine(_outDir, _tag + "_pixel_stats.tsv"),
                 "tag\tname\tkind\toverlap\tlabelVisibleOnCover\thiddenByCover\tcoverPixels\tlabelFootprint\tstrengthRatio\n" + string.Join("\n", _statLines) + "\n");
+            File.WriteAllText(Path.Combine(_outDir, _tag + "_label_stats.tsv"),
+                "tag\tname\tkind\toverlap\tcloserToUpper\tcloserToLower\tcontributionMin\tcontributionMax\n" + string.Join("\n", _labelStatLines) + "\n");
         }
         catch (Exception ex) { L("stat write failed " + ex.Message); }
         GD.Print($"R139 SUMMARY tag={_tag} pass={_passed} fail={_failed} seed={_seed} language={_language} resolution={DisplayServer.WindowGetSize()}");

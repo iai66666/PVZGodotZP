@@ -1332,7 +1332,7 @@
       "group": "玩法模块",
       "name": "战斗快捷键与时缓",
       "status": "implemented",
-      "summary": "战斗中 1-9/0 选第1-10卡槽（同键再按取消，等价鼠标点卡包；暂停/模态忽略）、Q 铲子。r138 三态速度循环：默认 Tab 第1次 TimeScale=0.3 约30 TPS，第2次=2.0 约200 TPS，第3次回1.0 约100 TPS（SlowModeActive 仅指30 TPS档）；暂停/模态挂起为1.0并记住所选档，恢复回原档（0.3或2.0）；离开Battle阶段/重开/离开关卡重置Normal 1.0，无4x残留。更多设置快捷键原版按钮材质子页可逐项重绑、冲突交换、清空/重置、Esc取消等待；15项热键与设置持久化（默认 Key1..Key9,Key0,Q,Tab,F11,A,S；r138新增植物血量/僵尸血量热键槽位、名称、设置UI与 config key planthealth/zombiehealth，旧cfg缺字段时默认只在空闲时补A/S，不覆盖旧绑定）。r140已将两项 Battle 热键接到 LevelScene.TogglePlantHealthDisplay / ToggleZombieHealthDisplay（默认 OFF，互相独立；离开/重开复位）：植物血显用左下 FPS/TPS 同款绿字显示当前/上限；僵尸血显同字体红色，按“二类防具→一类防具→本体”逐层显示。血量文字是目标 Actor 的最后一个 Z=0 子节点（effective Z 同宿主、紧跟自身之后，低于原本更高的层）。",
+      "summary": "战斗中 1-9/0 选第1-10卡槽（同键再按取消，等价鼠标点卡包；暂停/模态忽略）、Q 铲子。r138 三态速度循环：默认 Tab 第1次 TimeScale=0.3 约30 TPS，第2次=2.0 约200 TPS，第3次回1.0 约100 TPS（SlowModeActive 仅指30 TPS档）；暂停/模态挂起为1.0并记住所选档，恢复回原档（0.3或2.0）；离开Battle阶段/重开/离开关卡重置Normal 1.0，无4x残留。更多设置快捷键原版按钮材质子页可逐项重绑、冲突交换、清空/重置、Esc取消等待；15项热键与设置持久化（默认 Key1..Key9,Key0,Q,Tab,F11,A,S；r138新增植物血量/僵尸血量热键槽位、名称、设置UI与 config key planthealth/zombiehealth，旧cfg缺字段时默认只在空闲时补A/S，不覆盖旧绑定）。r140已将两项 Battle 热键接到 LevelScene.TogglePlantHealthDisplay / ToggleZombieHealthDisplay（默认 OFF，互相独立；离开/重开复位）：植物血显用左下 FPS/TPS 同款绿字显示当前/上限；僵尸血显同字体红色，按“二类防具→一类防具→本体”逐层显示。r141 用户反馈修正：血量改为每 row 独立植物/僵尸行级图层（EntityRoot 子节点 rel Z=row*10+5/+6；同行植物/僵尸/子弹/命中/squash/灰烬尘之上，下一行植物/僵尸/子弹之下，僵尸血量层高于植物层）；文字仍同款 cn19/Dwarven18 绿/红但字号缩为 0.8×、保持 1px 黑描边；去掉避让/HUD 顶线，多行块整体居中直接叠加在 Sprite ink 中心，重叠标签全部保留并直接重叠。",
       "evidence": [
         "src/UI/Menus/MenuSettings.cs",
         "src/UI/Menus/MoreSettingsPage.cs",
@@ -1342,7 +1342,7 @@
         "docs/SPEED_CYCLE_R138.md",
         "src/Core/HealthOverlayRules.cs",
         "src/Presentation/Actors/HealthOverlayLabel.cs",
-        "src/Presentation/Actors/HealthOverlayLayoutPass.cs",
+        "src/Presentation/Actors/IActorHealthOverlayHost.cs",
         "src/Level/LevelScene.cs",
         "src/Level/ActorSceneBridge.cs"
       ],

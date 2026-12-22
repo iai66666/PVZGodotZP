@@ -9,21 +9,21 @@ using PVZGodotZP.UI.Startup;
 namespace PVZGodotZP.Presentation.Actors;
 
 /// <summary>
-/// r139: loaded BMFont pair for the health readout, shared by every label of one LevelScene.
-/// The plant face/colours mirror PerformanceStatsView exactly for the active locale:
-///   CN: cn19 white page tinted CnStatsGreen (0,214,0) with a 1 logical-pixel black outline.
+/// r139/r141: loaded BMFont pair for the health readout, shared by every label of one LevelScene.
+/// Faces/colours follow PerformanceStatsView exactly for the active locale, but r141 draws the
+/// glyphs one size smaller at HealthOverlayRules.HealthTextScale (0.8) with the same 1 logical
+/// pixel black outline (outline offsets are absolute logical pixels, not scaled glyph units):
+///   CN: cn19 white page tinted CnStatsGreen (0,214,0) / zombie pure red (1,0,0).
 ///   EN: DwarvenTodcraft18GreenInset, baked inset shadow stripped with the same green-only
-///       pixel filter as the FPS/TPS readout, 1 logical-pixel black outline.
-/// The zombie face is the SAME font/size/outline with a pure-red fill: CN tints cn19 red;
-/// EN recolours each surviving green glyph pixel's luminance to red so antialiasing and
-/// weight stay identical to the green face. No HD texture substitution is involved (fonts
-/// are excluded from the HD pack, exactly like PerformanceStatsView).
+///       pixel filter as the FPS/TPS readout; plant keeps the original green pixels, zombie maps
+///       their green luminance to red. Outline always black, 1 logical px.
+/// The FPS/TPS readout itself is untouched. Fonts are excluded from the HD pack.
 /// </summary>
 public sealed class HealthOverlayStyle
 {
-    public const int OutlinePixelsLogical = 1;
-    public const float LineGapLogical = PerformanceStatsView.LineGapLogical;
-    public const float FontScaleLogical = 1f;
+    public const int OutlinePixelsLogical = HealthOverlayRules.OutlinePixelsLogical;
+    public const float LineGapLogical = HealthOverlayRules.LineGapLogical;
+    public const float FontScaleLogical = HealthOverlayRules.HealthTextScale;
     public static readonly Color ZombieRed = new(1f, 0f, 0f, 1f);
     public const string ChineseFontResource = "cn19";
     public const string EnglishFontResource = "DwarvenTodcraft18GreenInset";
@@ -103,20 +103,21 @@ public sealed class HealthOverlayStyle
     public bool IsFillOnly(bool zombie) => !IsChinese;
     public string FontName(bool zombie) => Font(zombie)?.Name ?? "missing";
     public float LineHeight(bool zombie) => Font(zombie)?.LineHeight ?? 0f;
-    public float LineStep(bool zombie) => LineHeight(zombie) + LineGapLogical;
+    /// <summary>Logical distance between consecutive line ink tops: (font.LineHeight + gap) * 0.8.</summary>
+    public float LineStep(bool zombie) => (LineHeight(zombie) + LineGapLogical) * FontScaleLogical;
 
-    /// <summary>Local-space ink width/height of a complete block whose first line ink top is y=0 and centred at x=0.</summary>
+    /// <summary>Local-space ink width/height of the scaled 0.8 block incl. the unscaled 1 px outline; first ink top y=0, centred x=0.</summary>
     public (float Width, float Height) MeasureBlock(string[] lines, bool zombie)
     {
         var font = Font(zombie);
         if (font == null || lines.Length == 0)
             return (0f, 0f);
-        var step = font.LineHeight + LineGapLogical;
+        var step = LineStep(zombie);
         var maxWidth = 0f;
         var bottom = 0f;
         for (var i = 0; i < lines.Length; i++)
         {
-            var b = font.InkBounds(lines[i], 1f);
+            var b = font.InkBounds(lines[i], FontScaleLogical);
             maxWidth = MathF.Max(maxWidth, b.Right - b.Left);
             bottom = MathF.Max(bottom, i * step + (b.Bottom - b.Top));
         }
@@ -131,21 +132,40 @@ public sealed class HealthOverlayStyle
         if (font == null || lines.Length == 0)
             return;
         var fill = FillColor(zombie);
-        var step = font.LineHeight + LineGapLogical;
+        var step = LineStep(zombie);
         for (var i = 0; i < lines.Length; i++)
         {
-            var b = font.InkBounds(lines[i], 1f);
-            var left = -(b.Right - b.Left) * 0.5f;
-            font.DrawWithOutline(canvas, lines[i], new Vector2(left, i * step), FontScaleLogical,
-                fill, Colors.Black, OutlinePixelsLogical);
+            var b = font.InkBounds(lines[i], FontScaleLogical);
+            var inkTopLeft = new Vector2(-(b.Right - b.Left) * 0.5f, i * step);
+            DrawScaledWithUnscaledOutline(canvas, font, lines[i], inkTopLeft, fill);
         }
+    }
+
+    /// <summary>
+    /// r141: glyphs at 0.8 scale, but the black outline is stamped at literal +/-1 logical-pixel
+    /// offsets in canvas space (8 neighbours), so it stays the same 1 px stroke as r139/stats.
+    /// (MenuFont.DrawWithOutline would scale the offsets by 0.8 along with the glyphs.)
+    /// </summary>
+    private static void DrawScaledWithUnscaledOutline(CanvasItem canvas, MenuFont font, string text,
+        Vector2 inkTopLeft, Color fill)
+    {
+        for (var dx = -OutlinePixelsLogical; dx <= OutlinePixelsLogical; dx++)
+        {
+            for (var dy = -OutlinePixelsLogical; dy <= OutlinePixelsLogical; dy++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                font.Draw(canvas, text, inkTopLeft + new Vector2(dx, dy), FontScaleLogical, Colors.Black);
+            }
+        }
+        font.Draw(canvas, text, inkTopLeft, FontScaleLogical, fill);
     }
 }
 
 /// <summary>
-/// r139: one health block. It is a direct child of its own Actor with ZIndex=0 / ZAsRelative=true
-/// (same effective Z as the host), always kept as the actor's LAST child (see Actor).
-/// Pure presentation: Actor pushes the formatted lines/placement while the host flag is on.
+/// r141: one health block, a child of its row's HealthOverlayPlantLayer_{row} or
+/// HealthOverlayZombieLayer_{row} (NOT of the Actor). It is positioned in EntityRoot-local /
+/// world coordinates with the block's centre on the actor's live ink-bounds centre; overlapping
+/// blocks all keep drawing in their shared row layer (no dodge/clamp pass).
 /// </summary>
 public sealed partial class HealthOverlayLabel : Node2D
 {
@@ -154,7 +174,7 @@ public sealed partial class HealthOverlayLabel : Node2D
     public string[] Lines { get; private set; } = Array.Empty<string>();
     public string DisplayText => string.Join("\n", Lines);
     public int LineCount => Lines.Length;
-    public int OutlinePixelsLogical => HealthOverlayStyle.OutlinePixelsLogical;
+    public int OutlinePixelsLogical => HealthOverlayRules.OutlinePixelsLogical;
     public float FontScaleLogical => HealthOverlayStyle.FontScaleLogical;
     public string Locale => Style?.Locale ?? string.Empty;
     public string FontName => Style?.FontName(IsZombieStyle) ?? "missing";
@@ -162,7 +182,7 @@ public sealed partial class HealthOverlayLabel : Node2D
     public bool IsFillOnlyFont => Style?.IsFillOnly(IsZombieStyle) ?? false;
     public float LineStepLogical => Style?.LineStep(IsZombieStyle) ?? 0f;
 
-    /// <summary>Ink rectangle in this node's local space, including the 1 px logical outline.</summary>
+    /// <summary>Ink rectangle in this node's local space, including the unscaled 1 logical px outline.</summary>
     public Rect2 LocalInkRect
     {
         get
@@ -170,17 +190,13 @@ public sealed partial class HealthOverlayLabel : Node2D
             if (Style == null || Lines.Length == 0)
                 return default;
             var (width, height) = Style.MeasureBlock(Lines, IsZombieStyle);
-            var outline = HealthOverlayStyle.OutlinePixelsLogical;
+            var outline = HealthOverlayRules.OutlinePixelsLogical;
             return new Rect2(-width * 0.5f, -outline, width, height);
         }
     }
 
     public float BlockHeight => LocalInkRect.Size.Y;
-
-    /// <summary>Board/content-space rectangle requested by the Actor before the per-frame non-overlap pass (r139).</summary>
-    public Rect2 DesiredContentRect { get; private set; }
-
-    public void SetDesiredContentRect(Rect2 rect) => DesiredContentRect = rect;
+    public Vector2 InkCenterLocal => LocalInkRect.Position + LocalInkRect.Size * 0.5f;
 
     public void Configure(HealthOverlayStyle style, bool zombie)
     {
@@ -197,11 +213,10 @@ public sealed partial class HealthOverlayLabel : Node2D
         QueueRedraw();
     }
 
-    /// <summary>Place the block's OUTER ink top edge (outline included) at outerTop, horizontally centred at centerX.</summary>
-    public void PlaceTopCentered(float centerX, float outerTop)
+    /// <summary>r141: put the whole block centre (multi-line block as one unit) at a content/world-space point.</summary>
+    public void PlaceCentered(Vector2 contentCenter)
     {
-        // Local ink starts one outline pixel above the first glyph ink line (y=0).
-        Position = new Vector2(centerX, outerTop + HealthOverlayStyle.OutlinePixelsLogical);
+        Position = contentCenter - InkCenterLocal;
     }
 
     public override void _Ready()

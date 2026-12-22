@@ -57,28 +57,116 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
     // LevelScene updates this from the live visible rect; it gates the wave entrance fade alone.
     public bool WidescreenStageActive { get; set; }
 
-    // r139: level-scoped health readout switches + shared font style. Default OFF for every new
+    // r139/r141: level-scoped health readout switches + shared font style. Default OFF for every new
     // ActorSceneBridge/LevelScene; LevelScene resets these on rebuild/restart/leave.
     private bool _plantHealthDisplayEnabled;
     private bool _zombieHealthDisplayEnabled;
     private HealthOverlayStyle? _healthOverlayStyle;
+    // r141: per-row dedicated CanvasItem layers, children of EntityRoot. Plant layer z=row*10+5,
+    // zombie layer z=row*10+6; labels are their children (local z=0), never Actor children.
+    private readonly Node2D?[] _healthPlantLayers = new Node2D?[HealthOverlayRules.MaxRows];
+    private readonly Node2D?[] _healthZombieLayers = new Node2D?[HealthOverlayRules.MaxRows];
     public bool PlantHealthDisplayEnabled => _plantHealthDisplayEnabled;
     public bool ZombieHealthDisplayEnabled => _zombieHealthDisplayEnabled;
     public HealthOverlayStyle? HealthOverlayStyle => _healthOverlayStyle;
-    /// <summary>r139: horizontal visible span in content/world X; LevelScene updates from WsSpan() each frame (default 4:3 800x600).</summary>
-    public float HealthOverlayLeftLimit { get; set; } = HealthOverlayRules.SafeLeftLogical;
-    public float HealthOverlayRightLimit { get; set; } = HealthOverlayRules.SafeRightLogical;
+    /// <summary>r139/r141: horizontal visible span in content/world X; LevelScene updates from WsSpan() each frame (default 4:3 800x600).</summary>
+    public float HealthOverlayLeftLimit { get; set; } = HealthOverlayRules.DefaultLeftLimit;
+    public float HealthOverlayRightLimit { get; set; } = HealthOverlayRules.DefaultRightLimit;
 
-    /// <summary>r139: set both switches/style together, then immediately refresh every live actor (works while paused).</summary>
+    /// <summary>r141: create the 12 row health layers under EntityRoot (idempotent; reuse across runtime rebuilds).</summary>
+    private void EnsureHealthOverlayLayers()
+    {
+        if (_healthOverlayStyle == null || _entityLayer == null || !GodotObject.IsInstanceValid(_entityLayer))
+            return;
+        if (_entityLayer.GetParent() is not Node2D entityRoot)
+            return;
+        var ready = true;
+        for (var row = 0; row < HealthOverlayRules.MaxRows && ready; row++)
+        {
+            var p = _healthPlantLayers[row];
+            var z = _healthZombieLayers[row];
+            if (p == null || !GodotObject.IsInstanceValid(p) || p.GetParent() != entityRoot ||
+                z == null || !GodotObject.IsInstanceValid(z) || z.GetParent() != entityRoot)
+                ready = false;
+        }
+        if (ready) return;
+        for (var row = 0; row < HealthOverlayRules.MaxRows; row++)
+        {
+            var oldPlant = _healthPlantLayers[row];
+            var oldZombie = _healthZombieLayers[row];
+            if (oldPlant != null && GodotObject.IsInstanceValid(oldPlant) && oldPlant.GetParent() == entityRoot) oldPlant.QueueFree();
+            if (oldZombie != null && GodotObject.IsInstanceValid(oldZombie) && oldZombie.GetParent() == entityRoot) oldZombie.QueueFree();
+            var plant = new Node2D
+            {
+                Name = HealthOverlayRules.PlantHealthLayerName(row),
+                ZIndex = HealthOverlayRules.PlantHealthLayerZ(row),
+                ZAsRelative = true,
+            };
+            entityRoot.AddChild(plant);
+            _healthPlantLayers[row] = plant;
+            var zombie = new Node2D
+            {
+                Name = HealthOverlayRules.ZombieHealthLayerName(row),
+                ZIndex = HealthOverlayRules.ZombieHealthLayerZ(row),
+                ZAsRelative = true,
+            };
+            entityRoot.AddChild(zombie);
+            _healthZombieLayers[row] = zombie;
+        }
+    }
+
+    /// <summary>r141: Actor.Bind calls this once for a non-preview battle actor; label lives in its row+kind health layer.</summary>
+    public HealthOverlayLabel? CreateHealthOverlayLabel(Actor actor)
+    {
+        if (actor == null || _healthOverlayStyle == null)
+            return null;
+        var state = actor.State;
+        if (state == null || state.IsPreview || state.Row < 0 || state.Row >= HealthOverlayRules.MaxRows)
+            return null;
+        EnsureHealthOverlayLayers();
+        var row = state.Row;
+        var layer = state.IsZombie ? _healthZombieLayers[row] : _healthPlantLayers[row];
+        if (layer == null || !GodotObject.IsInstanceValid(layer))
+            return null;
+        var label = new HealthOverlayLabel
+        {
+            Name = HealthOverlayRules.NodeName,
+            ZIndex = 0,
+            ZAsRelative = true,
+            Visible = false,
+        };
+        layer.AddChild(label);
+        return label;
+    }
+
+    private void ClearHealthOverlayLabels()
+    {
+        for (var row = 0; row < HealthOverlayRules.MaxRows; row++)
+        {
+            ClearHealthOverlayLayer(_healthPlantLayers[row]);
+            ClearHealthOverlayLayer(_healthZombieLayers[row]);
+        }
+    }
+
+    private static void ClearHealthOverlayLayer(Node2D? layer)
+    {
+        if (layer == null || !GodotObject.IsInstanceValid(layer)) return;
+        foreach (var child in layer.GetChildren())
+            if (child is HealthOverlayLabel)
+                child.QueueFree();
+    }
+
+    /// <summary>r139/r141: set both switches/style together, then immediately refresh every live actor (works while paused).</summary>
     public void ConfigureHealthOverlay(HealthOverlayStyle? style, bool plantEnabled, bool zombieEnabled)
     {
         _healthOverlayStyle = style;
         _plantHealthDisplayEnabled = plantEnabled;
         _zombieHealthDisplayEnabled = zombieEnabled;
+        EnsureHealthOverlayLayers();
         RefreshHealthOverlays();
     }
 
-    /// <summary>r139: push current switches/style + live health to every spawned actor without waiting for a simulation tick.</summary>
+    /// <summary>r139/r141: push current switches/style + live health to every spawned actor without waiting for a simulation tick.</summary>
     public void RefreshHealthOverlays()
     {
         foreach (var pair in _actors)
@@ -114,6 +202,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         HookTickDrivenChildren(entityLayer);
         _entityLayer = entityLayer;
         _host = host;
+        EnsureHealthOverlayLayers();
         _snapshotCache = null;
         _anyMindControlledZombie = false;
         InvalidateActorLists();
@@ -540,6 +629,7 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         _snapshotCache = null;
         _anyMindControlledZombie = false;
         InvalidateActorLists();
+        ClearHealthOverlayLabels();
         HookTickDrivenChildren(null);
         _entityLayer = null;
         _host = null;

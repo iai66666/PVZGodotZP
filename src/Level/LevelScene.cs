@@ -169,7 +169,6 @@ public partial class LevelScene : Control
     private LevelLocalization _loc = null!;
     // r139: level-scoped health readout (default OFF; reset on rebuild / new scene / leave).
     private HealthOverlayStyle? _healthOverlayStyle;
-    private HealthOverlayLayoutPass? _healthOverlayLayoutPass;
     private bool _plantHealthDisplayEnabled;
     private bool _zombieHealthDisplayEnabled;
     public bool PlantHealthDisplayEnabled => _plantHealthDisplayEnabled;
@@ -412,8 +411,8 @@ public partial class LevelScene : Control
     {
         if (_bridge is not ActorSceneBridge host) return;
         var span = WsSpan();
-        host.HealthOverlayLeftLimit = span.Position.X + HealthOverlayRules.SafeLeftLogical;
-        host.HealthOverlayRightLimit = span.End.X - HealthOverlayRules.SafeLeftLogical;
+        host.HealthOverlayLeftLimit = span.Position.X + HealthOverlayRules.ScreenEdgeMarginLogical;
+        host.HealthOverlayRightLimit = span.End.X - HealthOverlayRules.ScreenEdgeMarginLogical;
     }
 
     private void ApplyHealthOverlayState(string source)
@@ -1026,15 +1025,8 @@ public partial class LevelScene : Control
         AddChild(_finalWaveBanner);
         BuildFinalWaveBanner();
         EnsureDaveLayer();
-        // r139: runs after every Actor (priority 1000) and nudges overlapping health blocks down
-        // without touching their parent, ZIndex or tree order (still directly above the own actor).
-        _healthOverlayLayoutPass = new HealthOverlayLayoutPass
-        {
-            Name = "HealthOverlayLayoutPass",
-            ProcessMode = ProcessModeEnum.Always,
-            ProcessPriority = 1000,
-        };
-        AddChild(_healthOverlayLayoutPass);
+        // r139/r141: health labels live in the bridge's per-row plant/zombie layers under
+        // _entityRoot; there is no collision-avoidance/layout-pass node (labels may overlap).
     }
 
     /// <summary>

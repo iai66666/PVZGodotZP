@@ -5,8 +5,8 @@ using System.Globalization;
 namespace PVZGodotZP.Core;
 
 /// <summary>
-/// r139: pure rules for the optional plant/zombie health readout. No Godot types live here so
-/// the exact text contract and the display gating can be unit-tested headlessly.
+/// r139/r141: pure rules for the optional plant/zombie health readout. No Godot types live here so
+/// the exact text contract, gating, font scale and row-layer z-order can be unit-tested headlessly.
 ///
 /// Text contract (user example, CN):
 ///   plant      -> "200/300"
@@ -15,38 +15,91 @@ namespace PVZGodotZP.Core;
 /// A zero/max-zero armor pool is omitted, so a plain zombie is just "270/270" and a conehead
 /// is "一类：xxx/xxx\n270/270". EN uses the same order with "Class 2: " / "Class 1: ".
 ///
-/// Layer contract: in Godot a CanvasItem child with ZIndex=0 and ZAsRelative=true has the
-/// SAME effective ZIndex as its Actor parent. Equal-Z CanvasItems are ordered by scene-tree
-/// preorder, so appending the label as the LAST child of its own Actor makes it draw in the
-/// slot immediately above that actor's whole visual subtree:
-///   ... actor (same-Z visuals, label) ... then any later same-Z actor, then the next Z band.
-/// There is no integer ZIndex between plant row*10+0 and zombie row*10+1, nor between
-/// zombie +1 and the mower/hit/projectile +2 band, so a label must never add +1 to its
-/// parent's ZIndex. Following the host actor (ActorRenderOrderRules.BattleZIndex) also makes
-/// a raised Squash label rise with it to row*10+3 while remaining below the +4 dust layer.
+/// r141 row-layer contract (replaces r139's per-actor child label):
+///   Every battle row owns TWO dedicated CanvasItems that are direct children of EntityRoot(z=5):
+///     HealthOverlayPlantLayer_{row}  ZIndex = row*10 + 5  -> effective 10 + row*10
+///     HealthOverlayZombieLayer_{row} ZIndex = row*10 + 6  -> effective 11 + row*10
+///   Labels are children of those layer nodes (local ZIndex=0), so ALL health texts of a row share
+///   one band independent of Actor tree order. Above the row's whole core and effects up to dust:
+///     plant actor row*10+0, zombie +1, mower/hit/projectile +2, raised Squash/grave-rise +3, dust +4
+///   Plant HP layer (+5) is above every one of them; zombie HP layer (+6) is one slot above plant HP.
+///   +7 is the next row's first ground/ice/crater slot ((row+1)*10-3) and +8 is fwoosh/fire impact,
+///   so +5/+6 also keeps those existing higher effects above the readout. Next row's real plant
+///   (+10 rel), zombie (+11) and projectile (+12) are all above both health layers.
+///   Row 5 (last board row) tops out at effective 60 (plant) / 61 (zombie), still below
+///   HighestBoardZ 63, CursorPreview 64, HUD 65 and pause. Nothing is clamped to a HUD safe line:
+///   labels are drawn centred on the actor body and may legitimately overlap each other or HUD area
+///   (the HUD remains above by z, as before); overlapping labels are never moved or skipped.
+///
+/// Text size is one step smaller than the FPS/TPS readout: the same face/colour pages are drawn at
+/// 0.8 logical glyph scale with a 1 logical-pixel outline (outline offsets are NOT scaled down).
 /// </summary>
 public static class HealthOverlayRules
 {
-    /// <summary>Label CanvasItem.ZIndex relative to its Actor parent (same effective Z, later in tree).</summary>
-    public const int HostRelativeZIndex = 0;
-    public const string NodeName = "HealthOverlayLabel";
+    public const int RowStride = 10;
+    /// <summary>LevelLayerZ.EntityRoot = 5 (Core cannot reference the Level assembly).</summary>
+    public const int EntityRootEffectiveZ = 5;
+    public const int PlantHealthLayerOffset = 5;
+    public const int ZombieHealthLayerOffset = 6;
+    public const int SameRowCoreTopOffset = 2; // mower / hit particles / projectile body
+    public const int RaisedSquashOffset = 3;   // r124 rising/falling Squash + grave-rise particles
+    public const int DustOffset = 4;           // stage/dust particles
+    public const int HighestOwnRowEffectOffset = 8; // fwoosh / fire impact
+    public const string PlantHealthLayerPrefix = "HealthOverlayPlantLayer_";
+    public const string ZombieHealthLayerPrefix = "HealthOverlayZombieLayer_";
+    public const int MaxRows = BoardGeometry.MaxRows;
 
+    public const string NodeName = "HealthOverlayLabel";
     public const string ChineseHelmetPrefix = "一类："; // full-width colon U+FF1A, exactly as requested
     public const string ChineseShieldPrefix = "二类：";
     public const string EnglishHelmetPrefix = "Class 1: ";
     public const string EnglishShieldPrefix = "Class 2: ";
 
-    /// <summary>Logical pixels between the actor's visual ink top and the bottom of the health block.</summary>
-    public const float HeadGapLogical = 3f;
-    /// <summary>Logical pixels from the top of the 800x600 content to the first fully free line below the seed-bank / menu HUD (SeedBank.png is 87 px tall at y=0).</summary>
-    public const float SafeTopLogical = 90f;
-    /// <summary>Logical pixels from the top of the 800x600 content to the last content scanline allowed for a label.</summary>
-    public const float SafeBottomLogical = 596f;
-    public const float SafeLeftLogical = 2f;
-    public const float SafeRightLogical = 798f;
+    /// <summary>r141: health glyph scale relative to the r139/FPS-TPS face size (one size smaller).</summary>
+    public const float HealthTextScale = 0.8f;
+    /// <summary>Outline is 1 logical pixel regardless of glyph scale (drawn as explicit offsets).</summary>
+    public const int OutlinePixelsLogical = 1;
+    public const float LineGapLogical = 2f;
+    public const float ContentWidth = 800f;
+    public const float ContentHeight = 600f;
+    /// <summary>Only anti-offscreen edge clamp; there is NO HUD SafeTop clamp in r141.</summary>
+    public const float ScreenEdgeMarginLogical = 2f;
+    public const float DefaultLeftLimit = ScreenEdgeMarginLogical;
+    public const float DefaultRightLimit = ContentWidth - ScreenEdgeMarginLogical;
+    public const float DefaultTopLimit = ScreenEdgeMarginLogical;
+    public const float DefaultBottomLimit = ContentHeight - ScreenEdgeMarginLogical;
 
-    /// <summary>Effective CanvasItem ZIndex of a health label whose host Actor has <paramref name="hostEffectiveZ"/>.</summary>
-    public static int OverlayEffectiveZForHost(int hostEffectiveZ) => hostEffectiveZ + HostRelativeZIndex;
+    public static string PlantHealthLayerName(int row) => PlantHealthLayerPrefix + row;
+    public static string ZombieHealthLayerName(int row) => ZombieHealthLayerPrefix + row;
+
+    /// <summary>ZIndex of the plant health row layer RELATIVE to EntityRoot (add EntityRootEffectiveZ=5 for CanvasItem effective z).</summary>
+    public static int PlantHealthLayerZ(int row) => row * RowStride + PlantHealthLayerOffset;
+    /// <summary>ZIndex of the zombie health row layer RELATIVE to EntityRoot.</summary>
+    public static int ZombieHealthLayerZ(int row) => row * RowStride + ZombieHealthLayerOffset;
+    public static int PlantHealthEffectiveZ(int row) => EntityRootEffectiveZ + PlantHealthLayerZ(row);
+    public static int ZombieHealthEffectiveZ(int row) => EntityRootEffectiveZ + ZombieHealthLayerZ(row);
+    public static int SameRowCoreTopZ(int row) => row * RowStride + SameRowCoreTopOffset;
+    /// <summary>Next row's first board-band slot: (row+1)*10-3 = row*10+7 (ice/crater for that next row).</summary>
+    public static int NextRowFirstBoardSlotZ(int row) => (row + 1) * RowStride - 3;
+    public static int NextRowPlantZ(int row) => (row + 1) * RowStride;
+    public static int NextRowZombieZ(int row) => (row + 1) * RowStride + 1;
+    public static int NextRowProjectileZ(int row) => (row + 1) * RowStride + 2;
+    public static bool HasNextRow(int row) => row >= 0 && row < MaxRows - 1;
+
+    /// <summary>Both health layers are above every same-row plant/zombie/mower/hit/projectile, raised Squash and dust.</summary>
+    public static bool AboveSameRowCoreAndDust(int row) =>
+        row >= 0 && row < MaxRows &&
+        PlantHealthLayerZ(row) > row * RowStride + DustOffset &&
+        ZombieHealthLayerZ(row) > row * RowStride + DustOffset;
+
+    /// <summary>Both health layers stay below the next row's lowest ground slot and therefore below all next-row core actors.</summary>
+    public static bool BelowNextRowGroundAndCore(int row) =>
+        row >= 0 && row < MaxRows &&
+        ZombieHealthLayerZ(row) < NextRowFirstBoardSlotZ(row) &&
+        ZombieHealthLayerZ(row) < NextRowPlantZ(row);
+
+    /// <summary>Zombie-layer text is always one slot above the plant-layer text in the same row.</summary>
+    public static bool ZombieAbovePlant(int row) => ZombieHealthLayerZ(row) > PlantHealthLayerZ(row);
 
     /// <summary>Invariant-culture non-negative whole number (no decimals, no locale digits).</summary>
     public static string FormatWhole(int value) =>

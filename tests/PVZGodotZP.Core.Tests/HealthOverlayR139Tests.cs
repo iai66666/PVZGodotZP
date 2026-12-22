@@ -8,10 +8,11 @@ using Xunit;
 namespace PVZGodotZP.Core.Tests;
 
 /// <summary>
-/// r139: pure text/gating/layer-offset contract for the optional plant/zombie health readout.
-/// The real-window z-order + pixels are covered by R139HealthOverlayProbe; these cases pin the
-/// formatting rules (CN full-width colon, class-2 above class-1 above body, 0-armor omitted)
-/// and the host-relative zero-Z layer contract.
+/// r139/r141: pure text/gating/row-layer/scale contract for the optional plant/zombie health
+/// readout. r141 replaces the per-actor same-Z child label with two dedicated row layers:
+/// plant HP = row*10+5, zombie HP = row*10+6 (relative to EntityRoot=5). Both are above all
+/// same-row plant/zombie/projectile/mower/hit/squash/dust bands, zombie HP is above plant HP,
+/// and both sit below the next row's first board slot (+7) and all next-row core actors.
 /// </summary>
 public class HealthOverlayR139Tests
 {
@@ -38,24 +39,20 @@ public class HealthOverlayR139Tests
     [Fact]
     public void Conehead_HelmetClass1AboveBody_CN()
     {
-        var lines = HealthOverlayRules.BuildZombieLines(270, 270, 370, 370, 0, 0, true);
-        Assert.Equal(new[] { "一类：370/370", "270/270" }, lines);
+        Assert.Equal(new[] { "一类：370/370", "270/270" }, HealthOverlayRules.BuildZombieLines(270, 270, 370, 370, 0, 0, true));
     }
 
     [Fact]
     public void Conehead_HelmetClass1AboveBody_EN()
     {
-        var lines = HealthOverlayRules.BuildZombieLines(270, 270, 370, 370, 0, 0, false);
-        Assert.Equal(new[] { "Class 1: 370/370", "270/270" }, lines);
+        Assert.Equal(new[] { "Class 1: 370/370", "270/270" }, HealthOverlayRules.BuildZombieLines(270, 270, 370, 370, 0, 0, false));
     }
 
     [Fact]
     public void ShieldOnly_ShieldClass2AboveBody_CN_And_EN()
     {
-        Assert.Equal(new[] { "二类：1100/1100", "270/270" },
-            HealthOverlayRules.BuildZombieLines(270, 270, 0, 0, 1100, 1100, true));
-        Assert.Equal(new[] { "Class 2: 1100/1100", "270/270" },
-            HealthOverlayRules.BuildZombieLines(270, 270, 0, 0, 1100, 1100, false));
+        Assert.Equal(new[] { "二类：1100/1100", "270/270" }, HealthOverlayRules.BuildZombieLines(270, 270, 0, 0, 1100, 1100, true));
+        Assert.Equal(new[] { "Class 2: 1100/1100", "270/270" }, HealthOverlayRules.BuildZombieLines(270, 270, 0, 0, 1100, 1100, false));
     }
 
     [Fact]
@@ -63,10 +60,6 @@ public class HealthOverlayR139Tests
     {
         var cn = HealthOverlayRules.BuildZombieLines(270, 270, 120, 120, 220, 220, true);
         Assert.Equal(new[] { "二类：220/220", "一类：120/120", "270/270" }, cn);
-        Assert.True(cn[0].StartsWith("二类", StringComparison.Ordinal));
-        Assert.True(cn[1].StartsWith("一类", StringComparison.Ordinal));
-        Assert.Equal("270/270", cn[2]);
-
         var en = HealthOverlayRules.BuildZombieLines(270, 270, 120, 120, 220, 220, false);
         Assert.Equal(new[] { "Class 2: 220/220", "Class 1: 120/120", "270/270" }, en);
     }
@@ -82,8 +75,8 @@ public class HealthOverlayR139Tests
     {
         Assert.False(HealthOverlayRules.ShowsArmor(helmetHealth, helmetMax));
         Assert.False(HealthOverlayRules.ShowsArmor(shieldHealth, shieldMax));
-        var lines = HealthOverlayRules.BuildZombieLines(270, 270, helmetHealth, helmetMax, shieldHealth, shieldMax, true);
-        Assert.Equal(new[] { "270/270" }, lines);
+        Assert.Equal(new[] { "270/270" },
+            HealthOverlayRules.BuildZombieLines(270, 270, helmetHealth, helmetMax, shieldHealth, shieldMax, true));
     }
 
     [Fact]
@@ -91,13 +84,10 @@ public class HealthOverlayR139Tests
     {
         Assert.Equal(new[] { "二类：170/220", "一类：100/120", "250/270" },
             HealthOverlayRules.BuildZombieLines(250, 270, 100, 120, 170, 220, true));
-        // 1 HP of armor still shows.
         Assert.Equal(new[] { "二类：1/220", "一类：100/120", "250/270" },
             HealthOverlayRules.BuildZombieLines(250, 270, 100, 120, 1, 220, true));
-        // 0 shield -> only helmet + body.
         Assert.Equal(new[] { "一类：100/120", "250/270" },
             HealthOverlayRules.BuildZombieLines(250, 270, 100, 120, 0, 220, true));
-        // 0 helmet too -> only body.
         Assert.Equal(new[] { "250/270" },
             HealthOverlayRules.BuildZombieLines(250, 270, 0, 120, 0, 220, true));
     }
@@ -108,8 +98,6 @@ public class HealthOverlayR139Tests
         Assert.Equal("一类：", HealthOverlayRules.ChineseHelmetPrefix);
         Assert.Equal("二类：", HealthOverlayRules.ChineseShieldPrefix);
         Assert.Equal((int)'：', 0xFF1A);
-        Assert.Contains('：', HealthOverlayRules.ChineseHelmetPrefix);
-        Assert.Contains('：', HealthOverlayRules.ChineseShieldPrefix);
         Assert.DoesNotContain(':', HealthOverlayRules.ChineseHelmetPrefix);
         Assert.DoesNotContain(':', HealthOverlayRules.ChineseShieldPrefix);
         Assert.Equal("Class 1: ", HealthOverlayRules.EnglishHelmetPrefix);
@@ -125,7 +113,7 @@ public class HealthOverlayR139Tests
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             Assert.Equal("200/300", HealthOverlayRules.FormatPair(200, 300));
             Assert.Equal("二类：170/220", HealthOverlayRules.BuildZombieLines(270, 270, 0, 0, 170, 220, true)[0]);
-            Assert.DoesNotContain('.', HealthOverlayRules.BuildZombieLines(170, 270, 0, 0, 0, 0, true)[0]);
+            Assert.DoesNotContain('.', HealthOverlayRules.FormatPair(200, 300));
             Assert.DoesNotContain(',', HealthOverlayRules.FormatPair(200, 300));
             Assert.Equal("0", HealthOverlayRules.FormatWhole(-99));
             Assert.Equal("2147483647", HealthOverlayRules.FormatWhole(int.MaxValue));
@@ -137,34 +125,23 @@ public class HealthOverlayR139Tests
     }
 
     [Theory]
-    [InlineData(true, false, true, false, true, true, false, 300, true)]  // live plant, plant on, zombie off
-    [InlineData(false, true, true, false, true, false, true, 270, true)]  // live zombie, zombie on, plant off
+    [InlineData(true, false, true, false, true, true, false, 300, true)]
+    [InlineData(false, true, true, false, true, false, true, 270, true)]
     [InlineData(true, false, true, false, true, true, true, 300, true)]
-    [InlineData(true, false, true, false, true, false, true, 300, false)] // plant switch off
-    [InlineData(false, true, true, false, true, true, false, 270, false)] // zombie switch off
-    [InlineData(false, true, true, false, true, true, true, 0, false)]     // 0 body health
-    [InlineData(true, false, false, false, true, true, true, 0, false)]     // dead / removed
-    [InlineData(true, false, true, true, true, true, true, 300, false)]     // preview never shows
-    [InlineData(true, false, true, false, false, true, true, 300, false)]   // hidden actor never shows
-    [InlineData(false, false, true, false, true, true, true, 300, false)]   // neither kind
-    [InlineData(true, true, true, false, true, true, true, 300, false)]     // invalid both-kinds flag
+    [InlineData(true, false, true, false, true, false, true, 300, false)]
+    [InlineData(false, true, true, false, true, true, false, 270, false)]
+    [InlineData(false, true, true, false, true, true, true, 0, false)]
+    [InlineData(true, false, false, false, true, true, true, 0, false)]
+    [InlineData(true, false, true, true, true, true, true, 300, false)]
+    [InlineData(true, false, true, false, false, true, true, 300, false)]
+    [InlineData(false, false, true, false, true, true, true, 300, false)]
+    [InlineData(true, true, true, false, true, true, true, 300, false)]
     public void ShouldShow_GatesOnlyLiveNonPreviewBattleActors_WithTheirKindSwitch(
         bool isPlant, bool isZombie, bool isAlive, bool isPreview, bool hostVisible,
         bool plantOn, bool zombieOn, int bodyHealth, bool expected)
     {
         Assert.Equal(expected, HealthOverlayRules.ShouldShow(isPlant, isZombie, isAlive, isPreview, hostVisible,
             plantOn, zombieOn, bodyHealth));
-    }
-
-    [Fact]
-    public void LabelIsSameEffectiveZAsItsHost_NeverHostPlusOne()
-    {
-        Assert.Equal(0, HealthOverlayRules.HostRelativeZIndex);
-        for (var host = 0; host <= 70; host++)
-        {
-            Assert.Equal(host, HealthOverlayRules.OverlayEffectiveZForHost(host));
-            Assert.NotEqual(host + 1, HealthOverlayRules.OverlayEffectiveZForHost(host));
-        }
     }
 
     [Theory]
@@ -174,53 +151,85 @@ public class HealthOverlayR139Tests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
-    public void PlantAndZombieLabelsStayInsideTheirOwnTargetSlot_BelowEveryHigherBand(int row)
+    public void RowHealthLayers_AreSeparateDedicatedBands_AboveSameRowCore_AndBelowNextRow(int row)
     {
-        const int entityRoot = 5;
-        var plantRel = row * 10;
-        var zombieRel = row * 10 + 1;
-        var plantLabelEff = entityRoot + HealthOverlayRules.OverlayEffectiveZForHost(plantRel);
-        var zombieLabelEff = entityRoot + HealthOverlayRules.OverlayEffectiveZForHost(zombieRel);
-        Assert.Equal(entityRoot + row * 10, plantLabelEff);       // same band as its plant, after it in tree
-        Assert.Equal(entityRoot + row * 10 + 1, zombieLabelEff);  // same band as its zombie, after it in tree
-        Assert.True(plantLabelEff < entityRoot + zombieRel);       // same-row zombie stays above plant label
-        Assert.True(plantLabelEff < entityRoot + row * 10 + 2);    // hit/projectile/mower band
-        Assert.True(zombieLabelEff < entityRoot + row * 10 + 2);   // hit particles, projectile, mower...
-        Assert.True(zombieLabelEff < entityRoot + row * 10 + 3);   // grave-rise / raised squash
-        Assert.True(zombieLabelEff < entityRoot + row * 10 + 4);   // dust
-        Assert.True(zombieLabelEff < entityRoot + row * 10 + 8);   // fire impact/fwoosh
-        Assert.True(plantLabelEff < entityRoot + (row + 1) * 10 - 3); // first slot of the next row
-        Assert.True(plantLabelEff < entityRoot + 63 && zombieLabelEff < entityRoot + 63); // HighestBoardZ
-        Assert.True(zombieLabelEff < 64); // CursorPreview
-        Assert.True(zombieLabelEff < 65); // TopUi/Hud
-        Assert.True(zombieLabelEff < 85); // Pause
+        // Chosen r141 slot: plant HP = row*10+5, zombie HP = row*10+6 (relative to EntityRoot=5).
+        Assert.Equal(row * 10 + 5, HealthOverlayRules.PlantHealthLayerZ(row));
+        Assert.Equal(row * 10 + 6, HealthOverlayRules.ZombieHealthLayerZ(row));
+        Assert.Equal(5 + row * 10 + 5, HealthOverlayRules.PlantHealthEffectiveZ(row));
+        Assert.Equal(5 + row * 10 + 6, HealthOverlayRules.ZombieHealthEffectiveZ(row));
+        Assert.True(HealthOverlayRules.ZombieAbovePlant(row));
+        Assert.True(HealthOverlayRules.AboveSameRowCoreAndDust(row));
+        // above every same-row plant(0), zombie(+1), mower/hit/projectile(+2), raised Squash/grave(+3), dust(+4)
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + 0);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + 1);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + 2);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + 3);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + 4);
+        // below next row's first board slot (+7) and every next-row core layer (+10 plant, +11 zombie, +12 projectile)
+        Assert.True(HealthOverlayRules.BelowNextRowGroundAndCore(row));
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowFirstBoardSlotZ(row));
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowPlantZ(row));
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowZombieZ(row));
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowProjectileZ(row));
+        // existing same-row high effects (+8 fire/fwoosh) stay above the health layers
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < row * 10 + HealthOverlayRules.HighestOwnRowEffectOffset);
+    }
+
+    [Fact]
+    public void Row5_HealthLayersStayBelowCursorPreviewAndHud()
+    {
+        Assert.False(HealthOverlayRules.HasNextRow(5));
+        Assert.Equal(60, HealthOverlayRules.PlantHealthEffectiveZ(5));
+        Assert.Equal(61, HealthOverlayRules.ZombieHealthEffectiveZ(5));
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 63); // HighestBoardZ
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 64); // CursorPreview
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 65); // TopUi/Hud
+        Assert.True(HealthOverlayRules.ZombieHealthEffectiveZ(5) < 85); // Pause
+        Assert.True(HealthOverlayRules.PlantHealthEffectiveZ(5) < HealthOverlayRules.ZombieHealthEffectiveZ(5));
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
     [InlineData(5)]
-    public void RaisedSquashAtPlus3_CarriesItsLabelToTheSameSlot_BelowDustAndNextRow(int row)
+    public void RaisedSquashAtPlus3_IsBelowBothRowHealthLayers(int row)
     {
         Assert.Equal(3, ActorRenderOrderRules.ParticleSlot);
         var raisedRel = row * 10 + ActorRenderOrderRules.ParticleSlot;
-        var raisedEff = 5 + HealthOverlayRules.OverlayEffectiveZForHost(raisedRel);
-        Assert.Equal(5 + row * 10 + 3, raisedEff);
-        Assert.True(raisedEff > 5 + row * 10 + 2);  // above the zombie/hit/projectile band, like the raised squash
-        Assert.True(raisedEff < 5 + row * 10 + 4);  // below dust
-        Assert.True(raisedEff < 5 + row * 10 + 8);  // below fwoosh/fire impact
-        Assert.True(raisedEff < 5 + (row + 1) * 10 - 3);
-        Assert.True(raisedEff < 63 && raisedEff < 65);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > raisedRel);
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) > raisedRel);
+        Assert.True(HealthOverlayRules.PlantHealthLayerZ(row) > row * 10 + HealthOverlayRules.DustOffset);
+        Assert.True(HealthOverlayRules.ZombieHealthLayerZ(row) < HealthOverlayRules.NextRowFirstBoardSlotZ(row));
     }
 
     [Fact]
-    public void SafeLayoutConstants_KeepBlocksBelowTheHudBandAndInsideTheContentRect()
+    public void HealthTextScale_IsOneSizeSmaller_WithUnscaledOnePixelOutline()
     {
-        Assert.True(HealthOverlayRules.SafeTopLogical >= 87f);  // SeedBank.png height
-        Assert.True(HealthOverlayRules.SafeBottomLogical <= 600f);
-        Assert.Equal(2f, HealthOverlayRules.SafeLeftLogical);
-        Assert.Equal(798f, HealthOverlayRules.SafeRightLogical);
-        Assert.True(HealthOverlayRules.SafeRightLogical - HealthOverlayRules.SafeLeftLogical > 0f);
-        Assert.True(HealthOverlayRules.HeadGapLogical > 0f);
+        Assert.Equal(0.8f, HealthOverlayRules.HealthTextScale);
+        Assert.True(HealthOverlayRules.HealthTextScale < 1f);
+        Assert.Equal(1, HealthOverlayRules.OutlinePixelsLogical);
+        Assert.Equal(2f, HealthOverlayRules.LineGapLogical);
+        // same faces as stats, but line advance is scaled by 0.8: (22+2)*0.8=19.2 CN, (28+2)*0.8=24 EN
+        Assert.Equal(19.2f, (22f + 2f) * HealthOverlayRules.HealthTextScale, 3);
+        Assert.Equal(24f, (28f + 2f) * HealthOverlayRules.HealthTextScale, 3);
+    }
+
+    [Fact]
+    public void RowLayerNames_AndEdgeLimits_AreStable_NoHudSafeTopClamp()
+    {
+        for (var row = 0; row < HealthOverlayRules.MaxRows; row++)
+        {
+            Assert.Equal("HealthOverlayPlantLayer_" + row, HealthOverlayRules.PlantHealthLayerName(row));
+            Assert.Equal("HealthOverlayZombieLayer_" + row, HealthOverlayRules.ZombieHealthLayerName(row));
+            Assert.NotEqual(HealthOverlayRules.PlantHealthLayerZ(row), HealthOverlayRules.ZombieHealthLayerZ(row));
+        }
+        Assert.Equal(800f, HealthOverlayRules.ContentWidth);
+        Assert.Equal(600f, HealthOverlayRules.ContentHeight);
+        Assert.Equal(2f, HealthOverlayRules.DefaultLeftLimit);
+        Assert.Equal(798f, HealthOverlayRules.DefaultRightLimit);
+        Assert.Equal(2f, HealthOverlayRules.DefaultTopLimit);
+        Assert.Equal(598f, HealthOverlayRules.DefaultBottomLimit);
+        Assert.True(HealthOverlayRules.DefaultTopLimit < 90f); // no r139 HUD SafeTop clamp any more
     }
 }
