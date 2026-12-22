@@ -262,14 +262,15 @@ public partial class R142ChooserStoreProbe : Node2D
                     locked.IsChooserAlmanacUnlocked,
                     $"storeUnlocked={locked.IsChooserStoreUnlocked} almanac={locked.IsChooserAlmanacUnlocked}");
                 var lr = locked.ChooserStoreRectForTest();
-                Check("Store rect is original Button2 111x26 at screen logical (680,572) in this viewport",
-                    MathF.Abs(lr.Position.X + _offset.X - 680f) < 0.01f && MathF.Abs(lr.Position.Y - 572f) < 0.01f &&
-                    lr.Size == new Vector2(111f, 26f) && MathF.Abs(lr.Position.X - (680f - _half)) < 0.02f,
+                var lockedWantScreenX = _wide ? _visible.X - 111f - 9f : 680f;
+                Check("Store rect is original Button2 111x26: 4:3 at (680,572); 16:9 right-screen anchored (width-111-9,572)",
+                    MathF.Abs(lr.Position.X + _offset.X - lockedWantScreenX) < 0.01f && MathF.Abs(lr.Position.Y - 572f) < 0.01f &&
+                    lr.Size == new Vector2(111f, 26f) && MathF.Abs(lr.Position.X - (680f + (_wide ? _half : 0f))) < 0.02f,
                     $"rect={lr} offsetX={Fm(_offset.X)} half={Fm(_half)} visible={_visible.X}x{_visible.Y}");
                 lockedShot = await Shot("00_locked_chooser_" + _locale);
                 await ClickAsync(_offset + lr.GetCenter());
                 await Frames(3);
-                Check("locked store never draws/opens: real click at (680,572) does nothing and picks nothing",
+                Check("locked store never draws/opens: real click at the Store rect center does nothing and picks nothing",
                     !locked.IsChooserStoreOpen && locked.ChooserStoreOverlay == null &&
                     lrt.Phase == LevelPhase.Chooser && SelectedIds(locked).Count == 0,
                     $"open={locked.IsChooserStoreOpen} phase={lrt.Phase} picks={SelectedIds(locked).Count}");
@@ -296,12 +297,14 @@ public partial class R142ChooserStoreProbe : Node2D
                 var storeRect = scene.ChooserStoreRectForTest();
                 var almanac = AlmanacRect(scene); var reselect = ReselectRect(scene); var start = StartRect(scene);
                 var menu = (Rect2)Call(scene, "ChooserMenuRect")!;
-                Check("Level25 Store Button2 at (680-O,572,111x26), centered screen x=680; no overlap with Almanac/Reselect/Start/Menu",
-                    MathF.Abs(storeRect.Position.X - (680f - _half)) < 0.02f && MathF.Abs(storeRect.Position.Y - 572f) < 0.01f &&
+                var wantStoreScreenX = _wide ? _visible.X - 111f - 9f : 680f;
+                Check("Level25 Store Button2: 4:3 screen x=680 / 16:9 right-screen x=width-111-9 (9px margin), y=572; no overlap with Almanac/Reselect/Start/Menu",
+                    MathF.Abs(storeRect.Position.X - (680f + (_wide ? _half : 0f))) < 0.02f && MathF.Abs(storeRect.Position.Y - 572f) < 0.01f &&
                     storeRect.Size == new Vector2(111f, 26f) && !Overlaps(storeRect, almanac) && !Overlaps(storeRect, reselect) &&
                     !Overlaps(storeRect, start) && !Overlaps(storeRect, menu) &&
                     MathF.Abs(almanac.Position.X - (22f - _half)) < 0.02f && MathF.Abs(reselect.Position.X - (331f - _half)) < 0.02f &&
-                    MathF.Abs(storeRect.Position.X + _offset.X - 680f) < 0.01f,
+                    MathF.Abs(storeRect.Position.X + _offset.X - wantStoreScreenX) < 0.01f &&
+                    MathF.Abs(storeRect.Position.X + storeRect.Size.X + _offset.X - (_wide ? _visible.X - 9f : 791f)) < 0.02f,
                     $"store={storeRect} almanac={almanac} reselect={reselect} start={start} menu={menu} half={Fm(_half)}");
                 var normalShot = await Shot("01_unlocked_chooser_" + _locale);
                 if (normalShot != null && lockedShot != null)

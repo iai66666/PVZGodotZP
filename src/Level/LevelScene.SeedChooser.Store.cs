@@ -48,9 +48,14 @@ public partial class LevelScene
 
     private void RefreshChooserStoreUnlock() => _chooserStoreUnlocked = IsChooserStoreUnlockedNow();
 
-    /// <summary>StoreButton rides the chooser panel slide and the 16:9 -O anchor exactly like
-    /// Start/Almanac/Reselect; 4:3 content == screen. At rest it is (680,572,111x26).</summary>
-    private Rect2 ChooserStoreRect() => ChooserRectToScene(SeedChooserLayout.StoreButton, ChooserPanelOffsetY());
+    /// <summary>r142b: the original 4:3 SHOP sits 9px from the screen's right edge at (680,572).
+    /// In 16:9 it is right-screen-anchored like the Menu stone (+O), not dragged to the centered
+    /// 800 stage's right edge: screen x = visible width - 111 - 9 = 946.67@1066.67; content
+    /// local x = 680 + O (the old -O shift left it at screen x=680). 4:3 O=0 => 680.</summary>
+    private Rect2 ChooserStoreRect() => new(
+        ChooserAnchorX(SeedChooserLayout.StoreButton.X) + 2f * WsOffsetX,
+        SeedChooserLayout.StoreButton.Y + ChooserPanelOffsetY(),
+        SeedChooserLayout.StoreButton.Width, SeedChooserLayout.StoreButton.Height);
 
     private bool ChooserStoreInteractive =>
         _runtime != null && _runtime.Phase == LevelPhase.Chooser && _chooserUiPhase == ChooserUiPhase.Interactive &&

@@ -23,7 +23,7 @@
       "group": "关卡流程",
       "name": "选卡（SeedChooser）",
       "status": "implemented",
-      "summary": "按档案解锁数与关卡能力决定自动选卡或等待选卡；数据驱动的选卡策略、布局（含空槽/重选）与 CN V2 tooltip 换行已有实现。 r142：Level>=25/AdventureFinished后选卡右下出现原版SHOP按钮(Button2 111x26,680,572)，点击开商店覆盖并冻结chooser，关闭返回同选卡且保留选择并UpdateAfterPurchase(种子槽6→7等)。",
+      "summary": "按档案解锁数与关卡能力决定自动选卡或等待选卡；数据驱动的选卡策略、布局（含空槽/重选）与 CN V2 tooltip 换行已有实现。 r142：Level>=25/AdventureFinished后选卡右下出现原版SHOP按钮(Button2 111x26,680,572)，点击开商店覆盖并冻结chooser，关闭返回同选卡且保留选择并UpdateAfterPurchase(种子槽6→7等)。 r142b：16:9时SHOP按钮改右锚定屏幕右下（screen x=可见宽-111-9=946.67@1066.67，y572；content-local 680+O），4:3仍在(680,572)；点击/悬停/命中同rect，Almanac/Start等其它按钮不动。",
       "evidence": [
         "src/Data/SeedChooserPolicy.cs",
         "src/Level/LevelScene.SeedChooser.cs",

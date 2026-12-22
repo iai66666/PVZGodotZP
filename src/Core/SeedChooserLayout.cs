@@ -99,8 +99,9 @@ public static class SeedChooserLayout
     // retail right slot (560,572) to the left of Let's Rock; the new “重选上次卡牌” button
     // mirrors it on the right. Both are vertically centered on Start (y=553..579) and 21 px
     // from its edge: 22..133 | 154..310 | 331..442 — symmetric around x=232 (Start center).
-    // StoreButton keeps its unchanged retail rect (680,572,111x26); in 16:9 every widget
-    // rides the same -O content shift, so the geometry is identical in screen space.
+    // StoreButton keeps its retail local rect (680,572,111x26). On 4:3 this is screen x=680;
+    // on 16:9 the chooser StoreButton (only) is right-screen-anchored at screen width-111-9
+    // =946.67@1066.67 (content-local 680+O), so the 9px retail right margin is retained.
     public static readonly ChooserRect AlmanacButton = new(22, 553, 111, 26);
     public static readonly ChooserRect ReselectLastButton = new(331, 553, 111, 26);
     public static readonly ChooserRect StoreButton = new(680, 572, 111, 26);
