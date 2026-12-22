@@ -37,7 +37,11 @@ namespace PVZGodotZP.Dev;
 ///     on the shooter-row zombie and -20 from the single neighbour pea, all three heads
 ///     play anim_shooting1/2/3; edge projectiles expire normally past the window.
 ///   PART C (3-10): TORCHWOOD in the row: both straight peas (centre + compensated extra)
-///     convert to FIRE_PEA; the off-row Threepeater pea does not convert; damage 40+40 / 20.
+///     convert to FIRE_PEA; the off-row Threepeater pea does not convert there (no Torchwood on
+///     its row); damage 40+40 / 20.
+///   PART D (3-10, r143): TORCHWOOD on the adjacent row below the Threepeater. The off-row
+///     ThreepeaterPea (mRow=1) converts to ThreepeaterFirePeaProjectile; mMotionType stays
+///     THREEpeater, velY/decay/shadow and the original X/Y arc continue, damage 40, FireImpact.
 /// </summary>
 public partial class R127ThreepeaterPreviewEdgeProbe : Node2D
 {
@@ -311,6 +315,7 @@ public partial class R127ThreepeaterPreviewEdgeProbe : Node2D
             await PartPreviewAsync();
             await PartEdgeAsync();
             await PartTorchwoodAsync();
+            await PartSideTorchwoodAsync();
         }
         catch (Exception ex)
         {

@@ -111,7 +111,11 @@ public sealed partial class LevelRuntime
     /// </summary>
     private static bool PeaAboutToHitTorchwood(IActorCombatBridge combat, BattleProjectile projectile)
     {
-        if (projectile.IsFireball || !projectile.CanConvertAtTorchwood)
+        // r143: this helper is ONLY Projectile::PeaAboutToHitTorchwood's collision skip. It is
+        // gated on MOTION_STRAIGHT; Plant::UpdateTorchwood's actual conversion has no motion gate
+        // and now allows Threepeater's off-row pea (see ApplyTorchwoodConversion).
+        if (projectile.Motion != ProjectileMotionKind.Straight || projectile.IsFireball ||
+            !projectile.CanConvertAtTorchwood)
             return false;
         var zones = combat.TorchwoodZones();
         for (var i = 0; i < zones.Count; i++)

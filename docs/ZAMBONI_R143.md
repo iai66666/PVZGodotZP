@@ -37,3 +37,10 @@
 - `Zamboni_NaturalRun_SpeedFallsAfterXCrosses700`：从800自然走1300 tick 到 X∈[510,530]、speed∈[.15,.16]。
 
 Core 1588 passed / 0 failed。运行时未改（原实现正确）。
+
+## 4. 16:9 适配核对（r138）
+
+- 速度比较用的是 `actor.X`（原版 `Board::mPosX` 的 800 舞台绝对坐标），不是屏幕像素；`ZamboniComponent` 不读取 viewport、不读 `WsOffsetX`。
+- `WidescreenLayout.AttachContentRoot` 只给内容根加居中偏移，呈现层换算屏幕位置；`State.X` 原样不变，所有植物/僵尸/子弹仍用 800 舞台坐标。因此 1280x720 的 16:9 也按同一 X=700..400 曲线走（4:3与16:9是同一绝对坐标）。
+- 16:9 只是可见舞台多露出两侧世界（VisibleSpan [-O,800+O]），不是把棋盘改成1066；若把阈值按屏幕像素缩放反而会在同一个游戏位置造成两种速度。结论：无需适配，也不应改阈值。
+- 如果以后把棋盘列宽/世界 X 原点整体扩宽，才需要给速度曲线传入同一世界坐标偏移（显式参数），不能直接读屏幕像素。

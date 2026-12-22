@@ -11,6 +11,9 @@ namespace PVZGodotZP.Actors;
 /// (ZAMBONI never eats), 8039-8043 CanBeChilled false, 4664-4691 low-health bleed, 6505-6539
 /// ZamboniDeath. The generic WalkerComponent is suspended (ComponentOwnsWalk); all values are
 /// data parameters of the "zamboni" component. No actor/seed/level ids are read.
+/// r143 wide audit: this is actor.X (Board::mPosX, the original 800-board absolute coordinate).
+/// WidescreenLayout only shifts the rendered content root; State.X never changes, so 16:9
+/// uses the same 700..400 curve without any viewport/screen-pixel scaling.
 /// </summary>
 public sealed class ZamboniComponent : IActorComponent
 {

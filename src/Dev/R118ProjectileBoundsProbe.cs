@@ -877,7 +877,7 @@ public partial class R118ProjectileBoundsProbe : Node2D
                 ordered[1].GetType().Name == nameof(PeaProjectile) && ordered[0].GetType().Name == nameof(ThreepeaterPeaProjectile) &&
                 ordered[2].GetType().Name == nameof(ThreepeaterPeaProjectile) &&
                 ordered[0].Motion == ProjectileMotionKind.Threepeater && ordered[2].Motion == ProjectileMotionKind.Threepeater &&
-                ordered[0].CanConvertAtTorchwood == false,
+                ordered[0].CanConvertAtTorchwood && ordered[2].CanConvertAtTorchwood,
                 $"classes=[{string.Join(",", ordered.Select(p => p.GetType().Name))}] motion=[{string.Join(",", ordered.Select(p => p.Motion))}]");
             var vel0 = ((ThreepeaterPeaProjectile)ordered[0]).VelocityY;
             var vel2 = ((ThreepeaterPeaProjectile)ordered[2]).VelocityY;

@@ -251,14 +251,16 @@ public class World3SnorkelR116Tests
             -3f, threepeaterMotion: true);
         var p = Assert.IsType<ThreepeaterPeaProjectile>(above);
         Assert.Equal(ProjectileMotionKind.Threepeater, p.Motion);
-        Assert.False(p.CanConvertAtTorchwood);
+        // r143: Plant::UpdateTorchwood matches projectile mRow only (no motion gate).
+        Assert.True(p.CanConvertAtTorchwood);
         var shadowBefore = p.ShadowY;
         p.AdvanceMotion();
         Assert.Equal(405f + 3.33f, p.X, 2);
         Assert.Equal(260f - 3f, p.Y, 3);
         Assert.Equal(-3f * 0.97f, p.VelocityY, 3);
         Assert.Equal(shadowBefore - 3f * 0.97f, p.ShadowY, 3);
-        // PeaAboutToHitTorchwood requires MOTION_STRAIGHT: the straight middle pea still converts.
+        // PeaAboutToHitTorchwood's collision skip requires MOTION_STRAIGHT; conversion isn't gated
+        // that way, so the straight middle pea and a same-row off-row pea both convert.
         var straight = BattleProjectile.Create(2, pea, 405f, 260f, 2, 3.33f, 20, 250f + 67f, false, Ground);
         Assert.True(straight.CanConvertAtTorchwood);
         // Projectile.cpp:301 shadow-delta gate: > 90 px skips the collision test.

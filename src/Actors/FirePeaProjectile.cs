@@ -19,7 +19,7 @@ namespace PVZGodotZP.Actors;
 ///     small REANIM_JALAPENO_FIRE impact; no pea splat particle.
 /// Values come from the FIRE_PEA ProjectileDefinition in actors.json.
 /// </summary>
-public sealed class FirePeaProjectile : PeaProjectile
+public class FirePeaProjectile : PeaProjectile
 {
     public FirePeaProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
         float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags)

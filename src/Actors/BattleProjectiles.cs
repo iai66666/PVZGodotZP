@@ -37,7 +37,8 @@ public readonly record struct ProjectileDrawFrame(float X, float Y, float Width,
 /// One live battle projectile. r60 refactor: the pool no longer reuses one record + id string
 /// switches for every bullet. Each original motion family is its own class sharing this base:
 ///   PeaProjectile      — MOTION_STRAIGHT, GetProjectileRect extends 15px left, ground shadow,
-///                        the only family eligible for Torchwood conversion (with SnowPea).
+///                        Torchwood-convertible PEA family; ThreepeaterPeaProjectile is the
+///                        MOTION_THREEPEATER pea subclass and is also convertible by mRow.
 ///   SnowPeaProjectile  — PeaProjectile with the chill payload (ChillTicks 1000 / x0.4 / cue).
 ///   SporeProjectile    — abstract PROJECTILE_PUFF body/draw policy: 40x40 rect (no left extend),
 ///                        no ground shadow, PuffSplat, age curve .3→1 over ticks 0..30, static
@@ -102,7 +103,10 @@ public abstract class BattleProjectile
     public abstract bool HasGroundShadow { get; }
     /// <summary>GetProjectileRect() left extension: 15 for PEA/SNOW_PEA/ZOMBIE_PEA, 0 for PUFF.</summary>
     public abstract int CollisionLeftExtend { get; }
-    /// <summary>Projectile::PeaAboutToHitTorchwood: only MOTION_STRAIGHT PEA / SNOW_PEA convert.</summary>
+    /// <summary>r143: source Plant::UpdateTorchwood converts any PEA/SNOW_PEA overlapping a
+    /// same-row Torchwood attack rect, regardless of motion. MOTION_THREEPEATER must therefore
+    /// return true here. PeaAboutToHitTorchwood (the separate zombie-collision skip) still
+    /// requires Motion == Straight, checked by the LevelRuntime helper.</summary>
     public virtual bool CanConvertAtTorchwood => false;
 
     /// <summary>Projectile::DoImpact splat/particle profile selected by this projectile's class.</summary>
@@ -174,7 +178,12 @@ public abstract class BattleProjectile
     public BattleProjectile ConvertTo(ProjectileDefinition definition, int hitTorchwoodGridX, float fireAnimRate = 0f)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        var next = Create(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags);
+        // r143: ConvertToFireball/ConvertToPea change only mProjectileType. An off-row
+        // Threepeater pea keeps its own motion state (velY, decay, shadowY) after converting.
+        var three = this as ThreepeaterPeaProjectile;
+        var next = Create(Id, definition, X, Y, Row, VelocityX, definition.Damage, ShadowY, ShadowOnHighGround, RangeFlags,
+            velocityY: three?.VelocityY ?? 0f, threepeaterMotion: three is not null,
+            velocityYDecay: three?.VelocityYDecay ?? ThreepeaterPeaProjectile.SourceDecay);
         next.AgeTicks = AgeTicks;
         next.HitTorchwoodGridX = hitTorchwoodGridX;
         if (next is FirePeaProjectile fire)
@@ -194,8 +203,15 @@ public abstract class BattleProjectile
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (threepeaterMotion && velocityY != 0f)
+        {
+            // ConvertToFireball only changes mProjectileType; mMotionType/mVelY stay THREEPEATER.
+            // A converted off-row pea is therefore the Fireball body carrying the same arc.
+            if (definition.Family == ProjectileFamily.Fireball)
+                return new ThreepeaterFirePeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
+                    shadowOnHighGround, rangeFlags, velocityY, velocityYDecay);
             return new ThreepeaterPeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY,
                 shadowOnHighGround, rangeFlags, velocityY, velocityYDecay);
+        }
         if (definition.Family == ProjectileFamily.Fireball)
             return new FirePeaProjectile(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags);
         if (definition.Motion == ProjectileMotionKind.Puff)
@@ -244,9 +260,10 @@ public class PeaProjectile : BattleProjectile
 ///   mPosX += 3.33; mPosY += mVelY; mVelY *= 0.97; mShadowY += mVelY;
 /// The projectile's mRow is the target row (Fire is called with theRow=rowAbove/rowBelow), so
 /// collision uses that row; the shadow-delta gate (line 301) suppresses hits until the pea has
-/// descended/ascended within 90 px of its lane. PeaAboutToHitTorchwood (198-204) requires
-/// MOTION_STRAIGHT, so these off-row peas never convert at a Torchwood; the straight middle
-/// pea keeps the PeaProjectile behaviour. No z / mPosZ exists in this port: the original
+    /// descended/ascended within 90 px of its lane. Plant::UpdateTorchwood 1378-1403 matches only
+    /// mRow + PEA/SNOW_PEA (no motion gate), so an off-row pea converts when a Torchwood is on its
+    /// target row. PeaAboutToHitTorchwood (198-204) still requires MOTION_STRAIGHT and applies
+    /// only to the straight middle pea. No z / mPosZ exists in this port: the original
 /// FindCollisionTarget "PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45" skip is expressed by
 /// the submerged reach gate on the zombie instead (see CombatEligibility).
 /// </summary>
@@ -267,8 +284,10 @@ public sealed class ThreepeaterPeaProjectile : PeaProjectile
 
     public override ProjectileMotionKind Motion => ProjectileMotionKind.Threepeater;
     public float VelocityY => _velocityY;
-    /// <summary>PeaAboutToHitTorchwood requires MOTION_STRAIGHT: off-row Threepeater peas never convert.</summary>
-    public override bool CanConvertAtTorchwood => false;
+    /// <summary>r143: UpdateTorchwood converts PEA/SNOW_PEA by mRow, no motion gate. The separate
+    /// PeaAboutToHitTorchwood collision-skip still excludes this motion in LevelRuntime.</summary>
+    public override bool CanConvertAtTorchwood => true;
+    public float VelocityYDecay => _velocityYDecay;
 
     public override void AdvanceMotion()
     {
@@ -277,6 +296,41 @@ public sealed class ThreepeaterPeaProjectile : PeaProjectile
         AgeTicks++;
         // Projectile.cpp:713-716 order: posX, posY, decay velY, then shadowY by the new velY.
         X += VelocityX;
+        Y += _velocityY;
+        _velocityY *= _velocityYDecay;
+        ShadowY += _velocityY;
+    }
+}
+
+/// <summary>r143: PROJECTILE_FIREBALL converted from a MOTION_THREEPEATER off-row pea.
+/// Source ConvertToFireball (Projectile.cpp 1199-1221) only changes mProjectileType; mMotionType
+/// remains THREEPEATER, so mVelY decay and mShadowY continue exactly as the unconverted arc.
+/// FirePeaProjectile owns the fireball collision rect, splash payload, visuals and RenderOrder;
+/// this subclass restores the original Threepeater motion getter and AdvanceMotion.</summary>
+public sealed class ThreepeaterFirePeaProjectile : FirePeaProjectile
+{
+    private float _velocityY;
+    private readonly float _velocityYDecay;
+
+    public ThreepeaterFirePeaProjectile(int id, ProjectileDefinition definition, float x, float y, int row,
+        float velocityX, int damage, float shadowY, bool shadowOnHighGround, DamageRangeFlags rangeFlags,
+        float velocityY, float velocityYDecay = ThreepeaterPeaProjectile.SourceDecay)
+        : base(id, definition, x, y, row, velocityX, damage, shadowY, shadowOnHighGround, rangeFlags)
+    {
+        _velocityY = velocityY;
+        _velocityYDecay = velocityYDecay;
+    }
+
+    public override ProjectileMotionKind Motion => ProjectileMotionKind.Threepeater;
+    public float VelocityY => _velocityY;
+    public float VelocityYDecay => _velocityYDecay;
+
+    public override void AdvanceMotion()
+    {
+        if (Dead)
+            return;
+        // FirePeaProjectile: FireElapsedTicks++; BattleProjectile: AgeTicks++, X += VelocityX.
+        base.AdvanceMotion();
         Y += _velocityY;
         _velocityY *= _velocityYDecay;
         ShadowY += _velocityY;

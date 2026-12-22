@@ -482,13 +482,14 @@ public class ThreepeaterEdgeR127Tests
             Assert.Equal(shot.Y, fire.Y, 3);
             Assert.Equal(shot.VelocityX, fire.VelocityX, 3);
         }
-        // Off-row pea stays MOTION_THREEPEATER at the original origin and is not convertible.
+        // r143: an off-row pea stays MOTION_THREEPEATER at the original origin and, per original
+        // Plant::UpdateTorchwood (row + PEA type only, no motion gate), IS convertible.
         var offRow = host.Shots.Single(s => s.ThreepeaterMotion);
         AssertOriginalOrigin(offRow, plant);
         var three = Assert.IsType<ThreepeaterPeaProjectile>(BattleProjectile.Create(offRow.Id, peaDefinition,
             offRow.X, offRow.Y, offRow.Row, offRow.VelocityX, offRow.Damage, 0f, false, Ground, offRow.VelocityY,
             threepeaterMotion: true));
-        Assert.False(three.CanConvertAtTorchwood);
+        Assert.True(three.CanConvertAtTorchwood);
         Assert.Equal(ProjectileMotionKind.Threepeater, three.Motion);
         Assert.NotEqual(straight[0].Id, straight[1].Id);
     }

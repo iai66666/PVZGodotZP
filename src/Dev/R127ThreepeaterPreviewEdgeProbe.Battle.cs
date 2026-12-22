@@ -483,7 +483,7 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             "before=[" + string.Join(",", straightIdsBefore) + "] after=[" + string.Join(",", fire.Select(p => p.Id + "@" + F(p.X) + "," + F(p.Y))) + "]");
         Check("C10 the two conversions happen independently (not forced to the same tick): both ids present in convStep, centre first; first convert had only 1 fireball, firepeaCuesAtFirst=" + fireCueCountAtFirst,
             convStep.Count == 2 && firstConvertStep > 0 && !firstConvertHadTwo && convStep.Values.Min() == firstConvertStep, "delta=" + (convStep.Count == 2 ? Math.Abs(convStep.Values.Max() - convStep.Values.Min()) : -1));
-        Check("C11 the off-row ThreepeaterPea on row 1 is NOT Torchwood-convertible and stays ThreepeaterPeaProjectile (MOTION_THREEPEATER)", three.Count == 1 && !three[0].CanConvertAtTorchwood && three[0].Motion == ProjectileMotionKind.Threepeater,
+        Check("C11 the off-row ThreepeaterPea on row 1 stays ThreepeaterPeaProjectile (MOTION_THREEPEATER) because there is no Torchwood on its row; it is convertible in general (r143)", three.Count == 1 && three[0].CanConvertAtTorchwood && three[0].Motion == ProjectileMotionKind.Threepeater,
             "three=" + three.Count + " motion=" + three.FirstOrDefault()?.Motion);
         var fireCues = rt.Audio.CueLog.Skip(cueMark).Count(c => c == "firepea");
         Check("C12 two firepea conversion cues (one per straight pea; the off-row pea does not convert)", fireCues == 2, "firepeaCues=" + fireCues);
@@ -505,6 +505,98 @@ public partial class R127ThreepeaterPreviewEdgeProbe
             "hp=" + targets[1].State.Health + " history=[" + string.Join(",", hpLog[1]) + "]");
         Check("C15 all projectiles consumed by their hits after conversion", rt.Projectiles.Count == 0, "remaining=" + rt.Projectiles.Count);
         await CaptureAsync("torchwood_after_hit");
+
+        scene.QueueFree();
+        await Frames(3);
+    }
+
+    /// <summary>r143: a TORCHWOOD on the Threepeater's adjacent lane (row1 while the plant is at
+    /// row0). Plant::UpdateTorchwood matches the projectile's own row, and the off-row
+    /// MOTION_THREEPEATER pea has mRow=1, so it converts on that lane. The converted object must
+    /// remain in the same arc (Motion=Threepeater, velY decay/shadowY continue), hit for 40 and
+    /// make one FireImpact.</summary>
+    private async Task PartSideTorchwoodAsync()
+    {
+        L("=== PART D (r143): TORCHWOOD on the adjacent lane converts the off-row Threepeater pea ===");
+        var data = GameDataLoader.LoadEmbedded();
+        var pool = data.GetLevel(30).Definition.SeedBank.Chooser!.Pool;
+        var (scene, rt) = await BootBattleAsync("3-10", 30, pool, Picks310, "r127_side_torch");
+        var reqMark = rt.ProjectileRequests.Count;
+        Check("D1 plant THREEPEATER at (1,0)", Plant(rt, "THREEPEATER", 1, 0));
+        var (h3, p3) = await WaitPlantAsync(rt, 1, 0);
+        Check("D2 plant TORCHWOOD at (3,1), the adjacent lane below the Threepeater", Plant(rt, "TORCHWOOD", 3, 1));
+        long twh = 0; ActorInstance? tw = null;
+        for (var i = 0; i < 60 && tw == null; i++) { rt.Step(); (twh, tw) = PlantAt(rt, 3, 1); }
+        Check("D3 TORCHWOOD actor present at (3,1), x=280, torchwood component",
+            tw != null && tw.Row == 1 && Math.Abs(tw.X - 280f) < 0.01f && tw.Definition.HasComponent("torchwood"),
+            "handle=" + twh + " x=" + tw?.X + " row=" + tw?.Row);
+        if (p3 == null || tw == null) { scene.QueueFree(); await Frames(2); return; }
+
+        var (zh, zs) = SpawnAt(scene, rt, "Z_01", 650f, 1);
+        if (zs != null) { zs.AiEnabled = false; zs.Speed = 0f; SetProp(zs, "Health", 1000); }
+        Check("D4 frozen row1 target at x=650, Health 1000 (only row1 has a target)",
+            zh != 0 && zs != null && zs.Health == 1000 && zs.Row == 1);
+        await Frames(2);
+
+        p3.AttackCooldown = 1;
+        var preSteps = 0;
+        while (preSteps++ < 400 && rt.ProjectileRequests.Count == reqMark) rt.Step();
+        var fresh = rt.Projectiles.ToList();
+        var off = fresh.OfType<ThreepeaterPeaProjectile>().FirstOrDefault(p => p.Row == 1);
+        Check("D5 the volley released a row1 ThreepeaterPeaProjectile (motion=Threepeater) beside the row0 straight peas; it is convertible now (r143)",
+            off != null && off.CanConvertAtTorchwood && off.Motion == ProjectileMotionKind.Threepeater && fresh.Count == 3,
+            "fresh=[" + string.Join(",", fresh.Select(p => "r" + p.Row + ":" + PType(p) + ":id" + p.Id)) + "]");
+        if (off == null) { scene.QueueFree(); await Frames(2); return; }
+        p3.AttackCooldown = 1000000;
+        var offId = off.Id;
+        var cueMark = rt.Audio.CueLog.Count;
+        var fireImpactMark = rt.FireImpacts.Count;
+        ThreepeaterFirePeaProjectile? converted = null;
+        var beforeX = 0f; var beforeY = 0f; var beforeV = 0f; var beforeShadow = 0f; var beforeAge = 0;
+        var convertStep = 0;
+        var otherFire = 0;
+        for (var s = 1; s <= 300; s++)
+        {
+            var before = rt.Projectiles.FirstOrDefault(p => p.Id == offId);
+            if (before == null) break;
+            beforeX = before.X; beforeY = before.Y; beforeShadow = before.ShadowY; beforeAge = before.AgeTicks;
+            beforeV = before is ThreepeaterPeaProjectile tp ? tp.VelocityY : 0f;
+            rt.Step();
+            var after = rt.Projectiles.FirstOrDefault(p => p.Id == offId);
+            if (after is ThreepeaterFirePeaProjectile cf) { converted = cf; convertStep = s; break; }
+            if (after == null) break;
+        }
+        Check("D6 the row1 off-row pea is converted by the row1 Torchwood to a ThreepeaterFirePeaProjectile (FIRE_PEA, IsFireball, same Id, HitTorchwoodGridX=3)",
+            converted != null && converted.ProjectileId == "FIRE_PEA" && converted.IsFireball && converted.Id == offId &&
+            converted.HitTorchwoodGridX == 3 && converted.Damage == 40 && converted.FireAnimRate >= 50f && converted.FireAnimRate <= 80f,
+            "step=" + convertStep + " type=" + (rt.Projectiles.FirstOrDefault(p => p.Id == offId)?.GetType().Name ?? "missing"));
+        if (converted != null)
+        {
+            otherFire = rt.Projectiles.Count(p => p.Id != offId && p.IsFireball);
+            Check("D7 the conversion changes only mProjectileType: the same off-row arc continues (X/Y/ShadowY/Age + one Step; velY x0.97), not a straight fireball",
+                converted.Motion == ProjectileMotionKind.Threepeater &&
+                Math.Abs(converted.X - (beforeX + converted.VelocityX)) < 0.02f &&
+                Math.Abs(converted.Y - (beforeY + beforeV)) < 0.01f &&
+                Math.Abs(converted.VelocityY - beforeV * 0.97f) < 0.01f &&
+                Math.Abs(converted.ShadowY - (beforeShadow + beforeV * 0.97f)) < 0.03f &&
+                converted.AgeTicks == beforeAge + 1 && converted.FireElapsedTicks == 1 &&
+                !converted.SuppressHitTest && !converted.CanConvertAtTorchwood,
+                "old=(" + F(beforeX) + "," + F(beforeY) + ",v" + F(beforeV) + ",sh" + F(beforeShadow) + ",age" + beforeAge + ")" +
+                " new=(" + F(converted.X) + "," + F(converted.Y) + ",v" + F(converted.VelocityY) + ",sh" + F(converted.ShadowY) + ",age" + converted.AgeTicks + ",fire" + converted.FireElapsedTicks + ")");
+            Check("D8 the row0 straight peas are not converted by the row1 Torchwood (the lane row gate remains)",
+                otherFire == 0 && rt.Projectiles.Any(p => p.Row == 0 && p.GetType() == typeof(PeaProjectile)),
+                "otherFire=" + otherFire + " types=[" + string.Join(",", rt.Projectiles.Select(p => "r" + p.Row + ":" + PType(p))) + "]");
+        }
+        var cueCount = rt.Audio.CueLog.Skip(cueMark).Count(c => c == "firepea");
+        Check("D9 exactly one firepea conversion cue for the one converted off-row pea", cueCount == 1, "firepeaCues=" + cueCount);
+        await CaptureAsync("side_torch_offrow_firepea");
+
+        var hitGuard = 0;
+        while (hitGuard++ < 300 && zs!.Health == 1000) rt.Step();
+        Check("D10 the converted off-row fireball hits the row1 target for 40 (1000 -> 960) and creates a FireImpact",
+            zs!.Health == 960 && rt.FireImpacts.Count > fireImpactMark,
+            "hp=" + zs.Health + " guard=" + hitGuard + " impacts=" + rt.FireImpacts.Count + " remain=" + rt.Projectiles.Count);
+        await CaptureAsync("side_torch_offrow_after_hit");
 
         scene.QueueFree();
         await Frames(3);
