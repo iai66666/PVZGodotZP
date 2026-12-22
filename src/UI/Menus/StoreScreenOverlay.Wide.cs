@@ -10,9 +10,12 @@ namespace PVZGodotZP.UI.Menus;
 /// original coordinates. Only the backdrop and the wide hatchback move outside that stage:
 ///   backdrop : validated widescreen_16x9/store/store_background(.night).png (1066x600) drawn
 ///              over the whole visible span, origin -offsetX, natural width stretched 1066->1066.67;
-///   car      : validated 788x495 store_car(.night).png anchored to the bottom-right of the wide
-///              screen (screen 278.67,105 at 1066.67; content-local 145.33,105), so the centered
-///              items/chrome line up with its cargo shelf, tail lights and bumper;
+///   car      : validated 788x495 store_car(.night).png at the original StoreScreen::Draw anchor
+///              content-local (196,138) -> screen (329,138) at offset 133 (the same +offsetX stage
+///              translation MoeLuoYu's wide patch uses: car at mX+196, background at mX-PAD).
+///              This keeps the PREV/NEXT disabled tail-light textures (drawn at the original
+///              button rects) exactly on the wide car's tail lights; the r137 bottom-right anchor
+///              (278,105) made them appear as a second staggered pair of tail lights (r142).
 ///   closed   : store_carclosed.png over the open car (the pack's closed art is an overlay, not a
 ///              full car); night closed = store_car_night + store_carclosed + store_carclosed_night;
 ///   open     : store_car(_night).png already contains the raised hatch, so no 4:3 HatchbackOpen
@@ -28,8 +31,12 @@ public partial class StoreScreenOverlay
     public float WideOffsetX => _wideOffsetX;
     public string WideArtKind => IsWideStore ? WidescreenArt.StoreWideKind : "original_800x600";
     public Rect2 VisibleStoreRect => new(-_wideOffsetX, 0f, StoreScreenWidth + 2f * _wideOffsetX, StoreScreenHeight);
-    /// <summary>Wide car top-left in the overlay's local (content-root) coordinates.</summary>
-    public Vector2 WideCarPosition => new(StoreScreenWidth + _wideOffsetX - WidescreenArt.StoreWideCarWidth, StoreScreenHeight - WidescreenArt.StoreWideCarHeight);
+    /// <summary>Wide car top-left in the overlay's local (content-root) coordinates = the original
+    /// StoreScreen::Draw car anchor (196,138). r142: follows the 800 stage (+offsetX) exactly as
+    /// the original StoreScreen graphics translation does, so the PREV/NEXT buttons (and their
+    /// red "disabled" tail-light textures, which the original paints onto the car's tail lights)
+    /// and every other original-coordinate chrome/item stay aligned with the wide hatchback.</summary>
+    public Vector2 WideCarPosition => new(196f, 138f);
     /// <summary>Wide car top-left in screen/logical-viewport coordinates @1066x600.</summary>
     public Vector2 WideCarScreenPosition => WideCarPosition + new Vector2(_wideOffsetX, 0f);
     internal Rect2 WideCarLastDrawRect { get; private set; }

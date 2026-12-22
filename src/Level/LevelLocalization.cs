@@ -28,6 +28,7 @@ public sealed class LevelLocalization
         // r123 bottom bar: moved Almanac button label (user screenshot: 查看图鉴) + new reselect button.
         ["VIEW_ALMANAC_BUTTON"] = "VIEW ALMANAC",
         ["RESELECT_LAST_BUTTON"] = "RESELECT",
+        ["SHOP_BUTTON"] = "SHOP",
         ["READY_SET_PLANT"] = "READY! SET! PLANT!",
         ["CHOOSER_HELP"] = "Select {COUNT} more plant(s) for Level {LEVEL}",
         ["LEVEL"] = "Level",
@@ -63,6 +64,7 @@ public sealed class LevelLocalization
         ["LETS_ROCK"] = "开始吧！",
         ["VIEW_ALMANAC_BUTTON"] = "查看图鉴",
         ["RESELECT_LAST_BUTTON"] = "重选上次卡牌",
+        ["SHOP_BUTTON"] = "商店",
         ["READY_SET_PLANT"] = "准备！安放！种植！",
         ["CHOOSER_HELP"] = "请为第 {LEVEL} 关再选 {COUNT} 株植物",
         ["LEVEL"] = "关卡",
@@ -93,6 +95,8 @@ public sealed class LevelLocalization
         // r86: AwardScreen almanac reward + SeedChooser ALMANAC button (official EN table).
         "FOUND_SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC", "SUBURBAN_ALMANAC_DESCRIPTION",
         "VIEW_ALMANAC_BUTTON", "ALMANAC_BUTTON",
+        // r142 SeedChooserScreen_Store button label (official EN table SHOP / CN 商店).
+        "SHOP_BUTTON",
         // r132: 3-4 COIN_CARKEYS AwardScreen (DrawBottom title/name/description + CONTINUE).
         "FOUND_KEYS", "KEYS", "KEYS_DESCRIPTION", "CONTINUE_BUTTON",
         // r92: preview-zombie tooltip label (Board::UpdateToolTip SetLabel("[CLICK_TO_VIEW]")).

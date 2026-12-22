@@ -262,12 +262,24 @@ public partial class R67ShopProbe : Node
         await WaitSeconds(0.08);
     }
 
+    private int DialogButtonIndex(string label)
+    {
+        if (_overlay == null)
+            return -1;
+        for (var i = 0; i < _overlay.DialogButtons.Count; i++)
+            if (_overlay.DialogButtons[i] == label)
+                return i;
+        return -1;
+    }
+
     private async Task ConfirmYes()
     {
         if (_overlay == null)
             return;
-        var count = _overlay.DialogButtons.Count;
-        await Click(_overlay.GetDialogButtonRect(count - 1).GetCenter());
+        // r142: LawnDialog BUTTONS_YES_NO puts mLawnYesButton on the LEFT ([YES, NO]); CN labels 是/否.
+        var index = DialogButtonIndex(_lang == "zh" ? "是" : "YES");
+        if (index < 0) index = 0;
+        await Click(_overlay.GetDialogButtonRect(index).GetCenter());
         await WaitSeconds(0.15);
     }
 
@@ -391,10 +403,10 @@ public partial class R67ShopProbe : Node
         Check("click PACKET_UPGRADE opens original Buy this item? / NO-YES confirmation",
             overlay.HasDialog && overlay.DialogTitle == "Buy this item?" &&
             overlay.DialogBody == "Are you sure you want to buy this item?" &&
-            overlay.DialogButtons.SequenceEqual(new[] { "NO", "YES" }),
+            overlay.DialogButtons.SequenceEqual(new[] { "YES", "NO" }),
             $"dialog='{overlay.DialogTitle}' buttons=[{string.Join(",", overlay.DialogButtons)}]");
         await Shot("r67_store_buy_dialog_en");
-        await ClickDialog(0); // NO
+        await ClickDialog(DialogButtonIndex("NO")); // r142: NO is the right-hand button
         Check("NO cancels without spending or changing Purchases",
             !overlay.HasDialog && overlay.State.Coins == 1500 && overlay.State.PacketUpgrades == 0);
         await ClickItem(0);
@@ -623,10 +635,10 @@ public partial class R67ShopProbe : Node
         await ConfirmYes();
         Check("TREE_OF_WISDOM bought (1000): store item=1 and Visit Tree? YES/NO dialog appears",
             overlay.State.GetOwned("TREE_OF_WISDOM") == 1 && overlay.HasDialog && overlay.DialogTitle == "Visit Tree?" &&
-            overlay.DialogButtons.SequenceEqual(new[] { "NO", "YES" }) && overlay.State.Coins == 99449 - 1000,
+            overlay.DialogButtons.SequenceEqual(new[] { "YES", "NO" }) && overlay.State.Coins == 99449 - 1000,
             $"dialog='{overlay.DialogTitle}' coins={overlay.State.Coins}");
         await Shot("r67_store_visit_tree_en");
-        await ClickDialog(0); // NO, do not visit
+        await ClickDialog(DialogButtonIndex("NO")); // NO, do not visit (right-hand button)
         Check("Visit Tree NO closes dialog, stays in store; Tree Food remains ComingSoon (needs post-cutscene TreeFood>=1000)",
             !overlay.HasDialog && overlay.GetStatus(overlay.GetItemAtSlot(5)) == StoreItemStatus.ComingSoon &&
             overlay.State.GetOwned("TREE_OF_WISDOM") == 1);
@@ -721,10 +733,16 @@ public partial class R67ShopProbe : Node
         await WaitHatchOpen();
         Check("Chinese store: page 2", overlay.Page == 2);
         await ClickItem(4); // FERTILIZER
-        Check("Chinese purchase confirmation dialog is zh text", overlay.HasDialog && overlay.DialogTitle == "购买这个物品？",
-            $"title='{overlay.DialogTitle}'");
+        // Original: GetString("BUY_ITEM_HEADER","Buy this item?") key is absent from EN and CN
+        // LawnStrings, so the CN game shows the English fallback title/body. Button labels exist
+        // in CN LawnStrings -> 是 / 否.
+        Check("Chinese purchase confirmation: original English fallback title/body + localized 是/否 footer",
+            overlay.HasDialog && overlay.DialogTitle == "Buy this item?" &&
+            overlay.DialogBody == "Are you sure you want to buy this item?" &&
+            overlay.DialogButtons.SequenceEqual(new[] { "是", "否" }),
+            $"title='{overlay.DialogTitle}' body='{overlay.DialogBody}' buttons=[{string.Join(",", overlay.DialogButtons)}]");
         await Shot("r67_store_buy_dialog_zh");
-        await ClickDialog(0); // 取消/否 (NO)
+        await ClickDialog(DialogButtonIndex("否")); // NO（是/否 are both in original CN LawnStrings）
         Check("Chinese dialog NO cancels with no wallet change", !overlay.HasDialog && overlay.State.Coins == 99999);
         PushKey(Key.Escape);
         var closed = await WaitUntil(() => OverlayOf(menu) == null, 2);

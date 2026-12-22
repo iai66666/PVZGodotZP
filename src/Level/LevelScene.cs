@@ -1109,6 +1109,13 @@ public partial class LevelScene : Control
         if (_awardStoreOverlay != null && GodotObject.IsInstanceValid(_awardStoreOverlay))
             _awardStoreOverlay.QueueFree();
         _awardStoreOverlay = null;
+        if (_chooserStoreOverlay != null && GodotObject.IsInstanceValid(_chooserStoreOverlay))
+        {
+            var oldChooserStore = _chooserStoreOverlay;
+            _chooserStoreOverlay = null;
+            oldChooserStore.QueueFree();
+        }
+        _chooserStoreOverlay = null;
         foreach (var view in _sunViews.Values)
             view.QueueFree();
         _sunViews.Clear();
@@ -2680,7 +2687,7 @@ public partial class LevelScene : Control
         if (!_resumePrompt)
         {
             HandleDemoHooks();
-            if (_autoChooser && _runtime.Phase == LevelPhase.Chooser && IsChooserInteractive)
+            if (_autoChooser && _runtime.Phase == LevelPhase.Chooser && IsChooserInteractive && !IsChooserStoreOpen)
                 ConfirmChooser(AllChooserPool());
         }
         ApplyBoardShift(_runtime.BoardShiftX);
@@ -3179,6 +3186,8 @@ public partial class LevelScene : Control
         if (_inLevelAlmanacOpen)
             return;
         if (IsAwardStoreOpen)
+            return;
+        if (IsChooserStoreOpen)
             return;
         if (_resumePrompt)
         {
@@ -3737,6 +3746,8 @@ public partial class LevelScene : Control
             return; // AlmanacDialog::KeyDown owns Esc/Return; no Award/pause shortcut may leak through.
         if (IsAwardStoreOpen)
             return; // StoreScreenOverlay owns Escape/Return and the board is already Won.
+        if (IsChooserStoreOpen)
+            return; // Chooser-owned store owns Escape/Return; chooser clock/input stay frozen.
         if (_resumePrompt)
         {
             if (HandleResumePromptKey(key.Keycode))
@@ -3885,6 +3896,8 @@ public partial class LevelScene : Control
         if (_inLevelAlmanacOpen)
             return;
         if (IsAwardStoreOpen)
+            return;
+        if (IsChooserStoreOpen)
             return;
         // r106: MoreSettingsPage handles its own Escape; pause shortcuts must stay dormant.
         // IsInputHandled guards against a child page closing on this same key event (the page
@@ -5630,6 +5643,8 @@ public partial class LevelScene : Control
 
     public override void _ExitTree()
     {
+        // r142: a chooser-owned store torn down with the scene must not run its Closed refresh.
+        _chooserStoreOverlay = null;
         // r139: leaving the level ends its lifecycle; a fresh LevelScene starts with both switches OFF.
         _plantHealthDisplayEnabled = false;
         _zombieHealthDisplayEnabled = false;

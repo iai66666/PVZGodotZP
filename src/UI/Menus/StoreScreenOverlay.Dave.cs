@@ -34,8 +34,12 @@ public partial class StoreScreenOverlay
     public bool HatchOpen => _hatchOpen;
     public bool IntroHatchClosed => _introMode && !_hatchOpen && _hatchTicks == 0;
     public bool BubbleClickToContinue => _bubbleClickToContinue;
-    public bool DaveBubbleVisible => _introMode && _bubbleClickToContinue && _daveMessageIndex >= 0 && !string.IsNullOrEmpty(_daveMessageRaw);
+    public bool DaveBubbleVisible => _daveMessageIndex >= 0 && !string.IsNullOrEmpty(_daveMessageRaw) && _davePhase != DavePhase.Off;
     public int DaveMessageIndex => _daveMessageIndex;
+    public int DaveBubbleCountDown => _bubbleCountDown;
+    public int AmbientSpeechCountDown => _ambientSpeechCountDown;
+    public int PreviousAmbientSpeechIndex => _previousAmbientSpeechIndex;
+    public string DaveLastVoiceFile => _daveVoiceFile;
     public string DaveMessageRaw => _daveMessageRaw;
     public string StoreDavePhase => _davePhase.ToString();
     public string StoreDaveAnimation => _daveAnim;
@@ -68,6 +72,10 @@ public partial class StoreScreenOverlay
     private DaveLineStyle? _daveStyle;
     private bool _bubbleClickToContinue;
     private int _bubbleCountDown;
+    // r142 chatter (original StoreScreen.cpp UpdateMouse/ambient speech):
+    private int _ambientSpeechCountDown = 200; // constructor mAmbientSpeechCountDown=200
+    private int _previousAmbientSpeechIndex = -1;
+    private Vector2 _lastPointerLocal = new(-1000f, -1000f);
     private bool _hatchOpenSoundPlayed;
     private float _daveOnlyAccumulator;
     private ReanimDefinition? _storeDaveDefinition;
@@ -121,30 +129,18 @@ public partial class StoreScreenOverlay
             };
             _backdrop.AddChild(dave);
             _dave = dave;
-            if (_introMode)
-            {
-                _davePhase = DavePhase.Entering;
-                // ReanimPlayer requires Configure() (definition) before Play(); Configure starts
-                // with speed 1 and StartStoreDaveClip immediately re-plays at 24fps/def.Fps.
-                dave.Configure(definition, "anim_enter", loop: false, speed: 1f);
-                dave.AutoAdvance = false;
-                StartStoreDaveClip("anim_enter", loop: false, rateFps: 24f, blendTicks: 0);
-                _storeDaveBubbleFont = _chinese ? Font(CnV2FontText.DialogFontName) : Font("BrianneTod16");
-                _storeDavePromptFont = _chinese ? Font(CnV2FontText.PromptFontName) : Font("Pico129");
-                GD.Print($"SHOP Dave intro enter reanim=CrazyDave anim={_daveAnim} rate=24fps at=({StoreDaveOffsetX},{StoreDaveOffsetY}) " +
-                         $"bubble=Store_SpeechBubble.png at=({StoreBubbleX},{StoreBubbleY}) bubbleFont={_storeDaveBubbleFont?.Name ?? "-"} promptFont={_storeDavePromptFont?.Name ?? "-"}");
-            }
-            else
-            {
-                // Unchanged pre-r137 main-menu presentation (looping handing idle).
-                dave.Configure(definition, "anim_idle_handing", loop: true, speed: 1f);
-                dave.AutoAdvance = true;
-                dave.Play("anim_idle_handing", loop: true, speed: 1f);
-                _davePhase = DavePhase.Idling;
-                _daveAnim = "anim_idle_handing";
-                _daveAnimLoop = true;
-                GD.Print("SHOP Dave idle reanim at (-42,68) over hatchback");
-            }
+            // r142: every StoreScreen opening uses the original CrazyDaveEnter -> idle flow
+            // (main-menu too). The entry holds mStoreTime at 0 until anim_enter (18f@24fps) ends.
+            _davePhase = DavePhase.Entering;
+            // ReanimPlayer requires Configure() (definition) before Play(); Configure starts
+            // with speed 1 and StartStoreDaveClip immediately re-plays at 24fps/def.Fps.
+            dave.Configure(definition, "anim_enter", loop: false, speed: 1f);
+            dave.AutoAdvance = false;
+            StartStoreDaveClip("anim_enter", loop: false, rateFps: 24f, blendTicks: 0);
+            _storeDaveBubbleFont = _chinese ? Font(CnV2FontText.DialogFontName) : Font("BrianneTod16");
+            _storeDavePromptFont = _chinese ? Font(CnV2FontText.PromptFontName) : Font("Pico129");
+            GD.Print($"SHOP Dave enter reanim=CrazyDave anim={_daveAnim} rate=24fps at=({StoreDaveOffsetX},{StoreDaveOffsetY}) intro={_introMode} " +
+                     $"bubble=Store_SpeechBubble.png at=({StoreBubbleX},{StoreBubbleY}) bubbleFont={_storeDaveBubbleFont?.Name ?? "-"} promptFont={_storeDavePromptFont?.Name ?? "-"}");
         }
         catch (Exception exception)
         {
@@ -193,7 +189,7 @@ public partial class StoreScreenOverlay
     /// <summary>One 100 Hz tick of LawnApp::UpdateCrazyDave for the store Dave (animations, mouth, blink).</summary>
     private void AdvanceStoreDaveTick()
     {
-        if (!_introMode || _dave == null)
+        if (_dave == null)
             return;
         _dave.Advance(0.01f);
         if (_dave.IsFinished)
@@ -220,7 +216,7 @@ public partial class StoreScreenOverlay
         if (_dave == null)
             return;
         // UpdateCrazyDave: mouth override only while IDLING (the store has no handing variant).
-        var mouth = _introMode && _davePhase == DavePhase.Idling && _daveStyle != null
+        var mouth = _davePhase == DavePhase.Idling && _daveStyle != null
             ? DaveRules.MouthSymbol(_daveMessageRaw)
             : string.Empty;
         if (string.Equals(mouth, _daveMouthCurrent, StringComparison.Ordinal))
@@ -370,7 +366,104 @@ public partial class StoreScreenOverlay
             template = english;
             return true;
         }
+        // r142: CRAZY_DAVE_4000 is referenced by StoreScreen::PurchaseItem but has NO key in the
+        // original EN or CN LawnStrings. GetCrazyDaveText() only formats "[CRAZY_DAVE_4000]" and
+        // CrazyDaveTalkMessage displays that literal token (17 bytes -> short voice); replicate it.
+        if (index == 4000)
+        {
+            template = "[CRAZY_DAVE_4000]";
+            return true;
+        }
         return false;
+    }
+
+    // ---------------------------------------------------------------- StoreScreen chatter (r142)
+    /// <summary>StoreScreen::UpdateMouse hover phrase table (2000..2034; packet tier clamped 2011..2014).</summary>
+    private static int StoreDaveMessageForItem(string itemId, int packetUpgrades)
+    {
+        switch (itemId.ToUpperInvariant())
+        {
+            case "PLANT_GATLINGPEA": return 2000;
+            case "PLANT_TWINSUNFLOWER": return 2001;
+            case "PLANT_GLOOMSHROOM": return 2002;
+            case "PLANT_CATTAIL": return 2003;
+            case "PLANT_WINTERMELON": return 2004;
+            case "PLANT_GOLD_MAGNET": return 2005;
+            case "PLANT_SPIKEROCK": return 2006;
+            case "PLANT_COBCANNON": return 2007;
+            case "PLANT_IMITATER": return 2008;
+            case "BONUS_LAWN_MOWER": return 2009;
+            case "POTTED_MARIGOLD_1":
+            case "POTTED_MARIGOLD_2":
+            case "POTTED_MARIGOLD_3": return 2010;
+            case "PACKET_UPGRADE": return Math.Clamp(packetUpgrades + 2011, 2011, 2014);
+            case "GOLD_WATERINGCAN": return 2019;
+            case "FERTILIZER": return 2020;
+            case "PHONOGRAPH": return 2021;
+            case "BUG_SPRAY": return 2022;
+            case "GARDENING_GLOVE": return 2023;
+            case "WHEEL_BARROW": return 2024;
+            case "STINKY_THE_SNAIL": return 2025;
+            case "POOL_CLEANER": return 2026;
+            case "ROOF_CLEANER": return 2027;
+            case "RAKE": return 2028;
+            case "AQUARIUM_GARDEN": return 2029;
+            case "TREE_OF_WISDOM": return 2030;
+            case "TREE_FOOD": return 2031;
+            case "MUSHROOM_GARDEN": return 2032;
+            case "FIRSTAID": return 2033;
+            case "PVZ": return 2034;
+            default: return -1; // STORE_ITEM_CHOCOLATE: switch break leaves aMessageIndex=-1
+        }
+    }
+
+    /// <summary>UpdateMouse: hover barks (mMouseOverItem != invalid, storeTime>=120, not click-to-continue, hatch done, no dialog).</summary>
+    private void UpdateStoreMouse()
+    {
+        _hoverItemSlot = -1;
+        if (_storeTimeTicks < StoreOpenTicks || _bubbleClickToContinue || _hatchTicks > 0 || _dialog != null || _buttonsLocked)
+            return;
+        var slot = HitItemSlot(_lastPointerLocal);
+        if (slot < 0)
+            return;
+        _hoverItemSlot = slot;
+        var item = _catalog.ItemAt(_page, slot);
+        if (item == null)
+            return;
+        var message = StoreDaveMessageForItem(item.Id, _state.PacketUpgrades);
+        if (message < 0)
+            return;
+        if (_daveMessageIndex != message)
+            SetStoreDaveBubble(message, 100, false);
+        else
+            _bubbleCountDown = 100; // same hover: only refresh the countdown (no re-trigger)
+    }
+
+    /// <summary>Ambient: 2015..2018 weighted (previous=0, 2018=20 only after finishing adventure, else 100).</summary>
+    private int PickAmbientStoreDaveMessage()
+    {
+        Span<int> messages = stackalloc int[4] { 2015, 2016, 2017, 2018 };
+        Span<int> weights = stackalloc int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            if (_previousAmbientSpeechIndex == messages[i])
+                weights[i] = 0;
+            else if (i == 3)
+                weights[i] = _state.AdventureFinished ? 20 : 0;
+            else
+                weights[i] = 100;
+        }
+        var total = weights[0] + weights[1] + weights[2] + weights[3];
+        if (total <= 0)
+            return 2015;
+        var roll = (int)(NextStoreDaveRandom() % (uint)total);
+        for (var i = 0; i < 4; i++)
+        {
+            if (roll < weights[i])
+                return messages[i];
+            roll -= weights[i];
+        }
+        return 2015;
     }
 
     // ---------------------------------------------------------------- dialogue state machine
@@ -406,9 +499,8 @@ public partial class StoreScreenOverlay
         }
         else
         {
-            _daveVoiceFile = string.Empty;
-            _daveVoiceSerial++;
-            StopStoreDaveVoice();
+            // CrazyDaveTalkMessage: {NO_SOUND} sets doSound=false and neither stops nor restarts
+            // the current foley (an earlier line's voice may keep playing out).
         }
         _dialogueTrace.Add(messageIndex.ToString(CultureInfo.InvariantCulture));
         GD.Print($"SHOP dave msg={messageIndex} text=\"{DaveRules.DisplayText(raw)}\" anim={_daveStyle.Animation} loop={loop} " +
@@ -434,7 +526,7 @@ public partial class StoreScreenOverlay
     /// <summary>Player click / Space / Return: StoreScreen::AdvanceCrazyDaveDialog().</summary>
     public void AdvanceStoreDaveDialogue()
     {
-        if (!_introMode || !_bubbleClickToContinue)
+        if (!_bubbleClickToContinue)
             return;
         if (_daveMessageIndex < 0)
             return;
@@ -467,7 +559,7 @@ public partial class StoreScreenOverlay
         if (_dave != null)
             _dave.ClearTrackImageOverride("Dave_mouths");
         _daveMouthCurrent = string.Empty;
-        if (_introMode && _davePhase == DavePhase.Talking)
+        if (_davePhase == DavePhase.Talking)
         {
             _davePhase = DavePhase.Idling;
             StartStoreDaveClip("anim_idle", loop: true, rateFps: 12f, blendTicks: 20);
@@ -529,7 +621,7 @@ public partial class StoreScreenOverlay
     private void DrawStoreDaveBubble(CanvasItem canvas)
     {
         StoreDaveBubbleLastDrawRect = default;
-        if (!_introMode || !_bubbleClickToContinue || _daveMessageIndex < 0 || string.IsNullOrEmpty(_daveMessageRaw))
+        if (_daveMessageIndex < 0 || string.IsNullOrEmpty(_daveMessageRaw) || _davePhase == DavePhase.Off)
             return;
         var bx = StoreBubbleX;
         var by = StoreBubbleY;
@@ -549,7 +641,9 @@ public partial class StoreScreenOverlay
             rectY += (_storeTimeTicks >> 1) & 1;
         }
         DrawStoreDaveBubbleText(canvas, display, new Rect2(rectX, rectY, DaveRules.BubbleTextWidth, DaveRules.BubbleTextHeight));
-        if (!_bubbleClickToContinue || raw.Contains("{NO_CLICK}", StringComparison.Ordinal))
+        // DrawCrazyDave shows the click prompt whenever the text has no {NO_CLICK} control word
+        // (independent of mBubbleClickToContinue; hover/ambient lines all carry {NO_CLICK}).
+        if (raw.Contains("{NO_CLICK}", StringComparison.Ordinal))
             return;
         if (_chinese)
         {

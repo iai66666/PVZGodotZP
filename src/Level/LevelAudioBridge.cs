@@ -220,6 +220,41 @@ public sealed class LevelAudioBridge
         GD.Print($"[AUDIO] award music start track={track} vol={volumeDb:F1}dB fade={fadeSeconds:F2}s loopOffset=0");
     }
 
+    /// <summary>r142 SeedChooserScreen_Store -> StoreScreen ctor: MakeSureMusicIsPlaying(
+    /// MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME) = tune7 order 0x98, rendered crazy_dave loop.
+    /// StoreScreenOverlay only performs this for its Award IntroDialogue path, so the chooser
+    /// entry asks the shared audio bridge for the same tune; closing restores chooseyourseeds.</summary>
+    public const string StoreMusicTrack = "crazy_dave";
+    public void PlayStoreMusic(float volumeDb = 0f, float fadeSeconds = 0.15f)
+    {
+        var current = (_director as AudioDirector)?.CurrentMusic?.Track ?? string.Empty;
+        if (string.Equals(current, StoreMusicTrack, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another entry (e.g. a future StoreScreenOverlay change) may already have started
+            // the same tune directly on the director; only mirror the bookkeeping, never restart.
+            LastMusicTrack = StoreMusicTrack;
+            _previewHeld = false;
+            _previewStopPending = false;
+            _previewOwnedState = null;
+            return;
+        }
+        _previewHeld = false;
+        _previewStopPending = false;
+        _previewOwnedState = null;
+        LastMusicTrack = StoreMusicTrack;
+        LastMusicStartAt = 0.0;
+        LastMusicLoopOffset = 0.0;
+        MusicPlayCount++;
+        if (_director == null)
+        {
+            WarnMissing("PlayMusic(store)");
+            return;
+        }
+        _director.Call("PlayMusic", StoreMusicTrack, 0.0, volumeDb, fadeSeconds, 0.0);
+        GD.Print($"[AUDIO] store music start track={StoreMusicTrack} previous='{current}' " +
+                 $"vol={volumeDb:F1}dB fade={fadeSeconds:F2}s loopOffset=0");
+    }
+
     public void StopMusic(float fadeSeconds)
     {
         StopMusicCount++;

@@ -1001,16 +1001,20 @@
       "group": "关卡流程",
       "name": "选卡（SeedChooser）",
       "status": "implemented",
-      "summary": "按档案解锁数与关卡能力决定自动选卡或等待选卡；数据驱动的选卡策略、布局（含空槽/重选）与 CN V2 tooltip 换行已有实现。",
+      "summary": "按档案解锁数与关卡能力决定自动选卡或等待选卡；数据驱动的选卡策略、布局（含空槽/重选）与 CN V2 tooltip 换行已有实现。 r142：Level>=25/AdventureFinished后选卡右下出现原版SHOP按钮(Button2 111x26,680,572)，点击开商店覆盖并冻结chooser，关闭返回同选卡且保留选择并UpdateAfterPurchase(种子槽6→7等)。",
       "evidence": [
         "src/Data/SeedChooserPolicy.cs",
         "src/Level/LevelScene.SeedChooser.cs",
-        "src/Core/SeedChooserLayout.cs"
+        "src/Core/SeedChooserLayout.cs",
+        "src/Level/LevelScene.SeedChooser.Store.cs",
+        "src/Level/LevelRuntime.ChooserStore.cs"
       ],
       "tests": [
         "tests/PVZGodotZP.Core.Tests/SeedChooserPolicyTests.cs",
         "tests/PVZGodotZP.Core.Tests/SeedChooserLayoutTests.cs",
-        "tests/PVZGodotZP.Core.Tests/SeedPacketRuntimeTests.cs"
+        "tests/PVZGodotZP.Core.Tests/SeedPacketRuntimeTests.cs",
+        "src/Dev/R142ChooserStoreProbe.cs",
+        "tests/PVZGodotZP.Core.Tests/ChooserStoreR142Tests.cs"
       ]
     },
     {
@@ -1202,16 +1206,22 @@
       "group": "玩法模块",
       "name": "商店（数据、规则、入口/浮层）",
       "status": "implemented",
-      "summary": "store.json 目录/页面、StoreRules/StoreCatalog 的价格/解锁/库存规则、StoreScreenOverlay 与主菜单入口都有实现，Core 测试覆盖目录、门槛与购买状态；不宣称逐像素全量原版验收已完成。",
+      "summary": "store.json 目录/页面、StoreRules/StoreCatalog 的价格/解锁/库存规则、StoreScreenOverlay 与主菜单入口都有实现，Core 测试覆盖目录、门槛与购买状态；不宣称逐像素全量原版验收已完成。 r137/r142：16:9商店用宽屏6图（1066x600背景满幅、800舞台居中+offsetX；宽车788x495按原版stage锚点196,138+offsetX，禁用Prev/Next尾灯位图与车灯对齐，无重影；白天/黑夜开/关）；升级槽常态alpha1/hover additive32、GatlingPea卡带头、车钥匙首次进店301 Dave对白。r142：商店Dave悬停商品说对应2000..2034/2011..2014台词(100tick)、待机ambient 2015..2018(初始200tick,800tick,500..1000间隔,连续不重复,2018仅通关)、购firstAid 3400/集齐9premium 4000等；钱不够/确认/More slots改原版LawnDialog自动尺寸(无暗幕、YES左NO右、footer OK)、gravebutton音、CN缺key走英文fallback；选卡页面(Level>=25或AdventureFinished)右下角SHOP按钮开真实商店并冻结chooser，关闭回原chooser+UpdateAfterPurchase、Back=GO BACK。",
       "evidence": [
         "src/Data/StoreCatalog.cs",
         "src/Core/StoreRules.cs",
         "src/UI/Menus/StoreScreenOverlay.cs",
         "src/UI/Menus/SelectorMenuScreen.Store.cs",
-        "src/Data/GameData/store.json"
+        "src/Data/GameData/store.json",
+        "src/UI/Menus/StoreScreenOverlay.Wide.cs",
+        "src/UI/Menus/StoreScreenOverlay.Dave.cs",
+        "src/Level/LevelScene.SeedChooser.Store.cs"
       ],
       "tests": [
-        "tests/PVZGodotZP.Core.Tests/StoreRulesR67Tests.cs"
+        "tests/PVZGodotZP.Core.Tests/StoreRulesR67Tests.cs",
+        "src/Dev/R137StoreWideProbe.cs",
+        "src/Dev/R142ChooserStoreProbe.cs",
+        "tests/PVZGodotZP.Core.Tests/ChooserStoreR142Tests.cs"
       ]
     },
     {

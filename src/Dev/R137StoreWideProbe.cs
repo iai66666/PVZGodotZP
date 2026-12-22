@@ -262,6 +262,8 @@ public partial class R137StoreWideProbe : Node2D
             if (_mode == "wide") await RunWideAsync();
             else if (_mode == "dialog") await RunDialogAsync();
             else if (_mode == "music35") await RunMusic35Async();
+            else if (_mode == "chatter") await RunChatterAsync();
+            else if (_mode == "dialogfx") await RunDialogFxAsync();
             else Check("known mode", false, _mode);
         }
         catch (Exception exception)
@@ -320,12 +322,15 @@ public partial class R137StoreWideProbe : Node2D
             MathF.Abs(store.WideOffsetX - offset) < 0.05f && offset > 100f &&
             MathF.Abs(store.Size.X - (800f + offset)) < 0.05f && MathF.Abs(store.Size.Y - 600f) < 0.05f &&
             store.Position == Vector2.Zero && store.IsInteractive && !store.HasDialog &&
-            MathF.Abs(store.WideCarScreenPosition.X - (visible.X - 788f)) < 0.05f && MathF.Abs(store.WideCarScreenPosition.Y - 105f) < 0.05f &&
+            // r142: wide car follows the original 800-stage anchor (196,138) -> screen (196+offset,138)
+            store.WideCarPosition == new Vector2(196f, 138f) &&
+            MathF.Abs(store.WideCarScreenPosition.X - (offset + 196f)) < 0.05f && MathF.Abs(store.WideCarScreenPosition.Y - 138f) < 0.05f &&
             MathF.Abs(store.WideBackdropLastDrawRect.Position.X + offset) < 0.05f && MathF.Abs(store.WideBackdropLastDrawRect.Position.Y) < 0.05f &&
             MathF.Abs(store.WideBackdropLastDrawRect.Size.X - (800f + 2f * offset)) < 0.05f,
             $"interactiveFrames={guard} wide={store.IsWideStore} offset={F(store.WideOffsetX)} size={store.Size} carScreen={store.WideCarScreenPosition} backdropRect={store.WideBackdropLastDrawRect} art={store.WideArtKind}");
         Check("main-menu wide store does NOT play the Award 301 intro (no dialogue on ordinary entry)",
             store.IntroMode == false && !store.BubbleClickToContinue && store.DaveMessageIndex == -1 && store.StoreDaveButtonsLocked == false &&
+            store.StoreDavePhase == "Idling" && store.StoreDaveAnimation == "anim_idle" &&
             Fld<Control>(store, "_wideLeftBand") != null,
             $"intro={store.IntroMode} msg={store.DaveMessageIndex} phase={store.StoreDavePhase} bubble={store.BubbleClickToContinue}");
         var wideBgDay = LoadWide("store_background.png");
@@ -343,10 +348,10 @@ public partial class R137StoreWideProbe : Node2D
                 CompareSourcePoint("wide backdrop pixel matches store_background.png at " + p, shotNormal, wideBgDay, p, visible, 0.09f);
             // Wide hatchback at its bottom-right anchor: car-only texels (tail-light / body areas not under UI).
             var carOrigin = store.WideCarScreenPosition;
-            ComparePlacedTexel("wide car texel (672,295) drawn at the right-bottom anchor", shotNormal, wideCar, carOrigin, 672, 295, visible, 0.1f);
-            ComparePlacedTexel("wide car texel (652,245) drawn at the right-bottom anchor", shotNormal, wideCar, carOrigin, 652, 245, visible, 0.1f);
-            ComparePlacedTexel("wide car texel (722,375) drawn at the right-bottom anchor", shotNormal, wideCar, carOrigin, 722, 375, visible, 0.1f);
-            ComparePlacedTexel("wide car texel (622,425) drawn at the right-bottom anchor", shotNormal, wideCar, carOrigin, 622, 425, visible, 0.1f);
+            ComparePlacedTexel("wide car texel (672,295) drawn at the stage anchor (196,138)", shotNormal, wideCar, carOrigin, 672, 295, visible, 0.1f);
+            ComparePlacedTexel("wide car texel (652,245) drawn at the stage anchor (196,138)", shotNormal, wideCar, carOrigin, 652, 245, visible, 0.1f);
+            ComparePlacedTexel("wide car texel (722,375) drawn at the stage anchor (196,138)", shotNormal, wideCar, carOrigin, 722, 375, visible, 0.1f);
+            ComparePlacedTexel("wide car texel (622,425) drawn at the stage anchor (196,138)", shotNormal, wideCar, carOrigin, 622, 425, visible, 0.1f);
             // Far-left side band must be store backdrop art (the old 800 store let the selector landscape show there).
             CompareSourcePoint("left wide side band logical (40,40) is wide store backdrop art, not the selector landscape", shotNormal, wideBgDay, new Vector2(40, 40), visible, 0.09f);
             CompareSourcePoint("right wide side band logical (1030,40) is wide store backdrop art", shotNormal, wideBgDay, new Vector2(1030, 40), visible, 0.09f);
@@ -415,7 +420,7 @@ public partial class R137StoreWideProbe : Node2D
                 shotNormal, pc, new Vector2(offset + 496f + 1f, 206f + 7f), 17, 29, visible, 0.07f);
         }
         // Move pointer to neutral (left band) so hover clears.
-        await Hover(new Vector2(offset - 70f, 300f));
+        await Hover(new Vector2(offset + 30f, 30f));
         Check("hover clears when the pointer is in the new wide left input band", store.HoverItemSlot < 0 && store.HoverChromeButton < 0,
             $"item={store.HoverItemSlot} chrome={store.HoverChromeButton}");
         // Page flip -> closed wide hatch overlay, then page 2 (plant upgrades with GATLING_PEA slot 0).
@@ -434,6 +439,21 @@ public partial class R137StoreWideProbe : Node2D
             Check("wide closed hatch layers share the anchor/size (788x495 at bottom-right)",
                 MathF.Abs(rr.Position.X - store.WideCarPosition.X) < 0.05f && MathF.Abs(rr.Size.X - 788f) < 0.05f && MathF.Abs(rr.Size.Y - 495f) < 0.05f,
                 $"carRect={rr}");
+
+            // r142 ghost regression: r137's bottom-right anchor (278,105) left the original
+            // disabled PREV/NEXT tail-light textures at the 800-stage rects (252,402)/(596,402)
+            // while the wide car lights sat 51px further right -> "two staggered tail lights".
+            // With the car at the original stage anchor (196,138) the disabled textures are
+            // exactly the car's tail lights. The old ghost location (logical 365,430) was red
+            // in the r137 layout and is now plain wide backdrop (verified against the old shot).
+            CompareSourcePoint("r142 ghost fix: old staggered tail-light location (365,430) is plain wide backdrop now",
+                shotClosed, wideBgDay, new Vector2(365, 430), visible, 0.09f);
+            var prevDis = LoadStartupImage("images/Store_PrevButtonDisabled.png");
+            var nextDis = LoadStartupImage("images/Store_NextButtonDisabled.png");
+            ComparePlacedTexel("r142 alignment: disabled PREV tail-light texture sits on the wide car at the original stage rect", shotClosed, prevDis,
+                new Vector2(offset, 0f) + StoreScreenOverlay.PrevButtonRect.Position, 40, 30, visible, 0.1f);
+            ComparePlacedTexel("r142 alignment: disabled NEXT tail-light texture sits on the wide car at the original stage rect", shotClosed, nextDis,
+                new Vector2(offset, 0f) + StoreScreenOverlay.NextButtonRect.Position, 68, 20, visible, 0.1f);
         }
         store.DevAdvanceTicks(50);
         Check("after 50 explicit ticks the hatch reopens and page 2 shows 8 slots", store.HatchTicks == 0 && store.HatchOpen && store.Page == 1 &&
@@ -458,7 +478,8 @@ public partial class R137StoreWideProbe : Node2D
         await Capture("05_store_wide_buy_confirm_dialog");
         if (store.HasDialog && store.DialogButtons.Count == 2)
         {
-            var yesScreen = new Vector2(offset, 0f) + store.GetDialogButtonRect(1).GetCenter();
+            // r142 LawnDialog BUTTONS_YES_NO: YES is the left (mLawnYesButton) button, NO the right.
+        var yesScreen = new Vector2(offset, 0f) + store.GetDialogButtonRect(0).GetCenter();
             await Click(yesScreen);
             await Frames(2);
             Check("real YES buys PACKET_UPGRADE: coins debited, packet tier 1, MORE_SLOTS dialog opens",
@@ -512,9 +533,10 @@ public partial class R137StoreWideProbe : Node2D
         await Frames(4);
         var nightOffset = WidescreenLayout.ContentOffset(visible).X;
         Check("wide night store also uses the wide asset set", store.IsWideStore && MathF.Abs(store.WideOffsetX - nightOffset) < 0.05f, $"wide={store.IsWideStore} off={F(store.WideOffsetX)} expected={F(nightOffset)}");
-        store.DevAdvanceTicks(140);
+        var nightGuard = 0;
+        while (!store.IsInteractive && nightGuard++ < 500) store.DevAdvanceTicks(1); // r142: enter hold (~75 ticks) + 120
         await Frames(2);
-        Check("night store is interactive after 140 ticks", store.IsInteractive, $"interactive={store.IsInteractive} ticks={store.StoreTimeTicks}");
+        Check("night store is interactive after enter + StoreOpenTicks", store.IsInteractive, $"interactive={store.IsInteractive} ticks={store.StoreTimeTicks} guard={nightGuard}");
         var shotOpen = await Capture("09_store_wide_night_open");
         if (shotOpen != null)
         {
@@ -750,10 +772,14 @@ public partial class R137StoreWideProbe : Node2D
         root.AddChild(normal);
         await Frames(3);
         normal.DevAdvanceTicks(140);
-        Check("ordinary (main-menu style) StoreScreen intro=false never plays 301: no bubble, idle_handing, locked=false, interactive after ticks",
-            !normal.IntroMode && normal.DaveMessageIndex == -1 && !normal.BubbleClickToContinue && !normal.StoreDaveButtonsLocked &&
-            normal.IsInteractive && normal.StoreDaveAnimation == "anim_idle_handing" && normal.StoreDaveBubbleLastDrawRect.Size.X <= 0f,
+        Check("ordinary (main-menu style) StoreScreen intro=false: original enter->idle (no 301), store clock held while entering",
+            !normal.IntroMode && normal.DaveMessageIndex != 301 && !normal.BubbleClickToContinue && !normal.StoreDaveButtonsLocked &&
+            normal.StoreDavePhase == "Idling" && normal.StoreDaveAnimation == "anim_idle" && normal.StoreTimeTicks == 65 && !normal.IsInteractive,
             $"intro={normal.IntroMode} msg={normal.DaveMessageIndex} anim={normal.StoreDaveAnimation} interactive={normal.IsInteractive} ticks={normal.StoreTimeTicks}");
+        normal.DevAdvanceTicks(90);
+        Check("ordinary store becomes interactive at storeTime>=120; before ambient (200 ticks) no bubble and no 301 intro",
+            normal.IsInteractive && normal.DaveMessageIndex == -1 && !normal.BubbleClickToContinue && normal.StoreTimeTicks == 155,
+            $"intro={normal.IntroMode} msg={normal.DaveMessageIndex} interactive={normal.IsInteractive} ticks={normal.StoreTimeTicks}");
         await Capture("09_ordinary_store_no_intro");
         // Escape during the intro closes the store (StoreScreen::KeyDown ESC = ButtonDepress(Back)).
         var escProfile = ReadProfile(path);
@@ -842,6 +868,354 @@ public partial class R137StoreWideProbe : Node2D
             battleTick == 10880 && audio.MusicPlayCount > playsBefore,
             $"phase={rt.Phase} battleTick={battleTick} preview={audio.LastMusicTrack} director={director?.CurrentMusic?.Track} plays={audio.MusicPlayCount}");
         scene.QueueFree();
+        await Frames(4);
+    }
+
+    // ================================================================== r142 chatter / dialog checks
+    private async Task RunChatterAsync()
+    {
+        var visible = WidescreenLayout.VisibleSize();
+        var offset = WidescreenLayout.ContentOffset(visible).X;
+        var path = MakeProfile("chatter", 50, true, 999999);
+        var profile = ReadProfile(path);
+        var assets = new StartupAssets();
+        Check("chatter: startup assets validate", assets.Validate(), string.Join(";", assets.Errors.Take(5)));
+        assets.LoadLocalization(profile.Language);
+        var root = new Control { Name = "R142ChatterRoot", Position = WidescreenLayout.ContentOffset(visible), Size = new Vector2(800f, 600f) };
+        AddChild(root);
+        var store = new StoreScreenOverlay { Name = "R142ChatterStore", Assets = assets, Localization = assets.Localization, Profile = profile };
+        root.AddChild(store);
+        await Frames(3);
+        Check("r142 ordinary store starts original CrazyDaveEnter (holds clock, not interactive, no 301, no bubble)",
+            !store.IntroMode && store.StoreDavePhase == "Entering" && store.StoreDaveAnimation == "anim_enter" && store.StoreTimeTicks == 0 &&
+            !store.IsInteractive && store.DaveMessageIndex == -1 && !store.BubbleClickToContinue,
+            $"phase={store.StoreDavePhase} anim={store.StoreDaveAnimation} ticks={store.StoreTimeTicks} msg={store.DaveMessageIndex}");
+        var enterTicks = 0;
+        while (store.StoreDavePhase == "Entering" && enterTicks++ < 300) store.DevAdvanceTicks(1);
+        Check("enter clip completes -> Idling/idle at the same tick the store clock starts (mStoreTime=1)",
+            store.StoreDavePhase == "Idling" && store.StoreDaveAnimation == "anim_idle" && store.StoreTimeTicks == 1 && !store.IsInteractive &&
+            enterTicks >= 60 && enterTicks <= 90, $"enterTicks={enterTicks} ticks={store.StoreTimeTicks} anim={store.StoreDaveAnimation}");
+        var guard = 0;
+        while (!store.IsInteractive && guard++ < 400) store.DevAdvanceTicks(1);
+        Check("store becomes interactive at mStoreTime=120; ambient countdown 200 decremented only on idle ticks -> 80 left",
+            store.IsInteractive && store.StoreTimeTicks == 120 && store.AmbientSpeechCountDown == 80 && store.DaveMessageIndex == -1 && !store.BubbleClickToContinue,
+            $"ticks={store.StoreTimeTicks} ambient={store.AmbientSpeechCountDown} guard={guard} msg={store.DaveMessageIndex}");
+
+        // Hover phrase table for all 35 catalog item ids + the packet tier clamp.
+        var mapMi = typeof(StoreScreenOverlay).GetMethod("StoreDaveMessageForItem", Flags)!;
+        int Map(string id, int p) => (int)mapMi.Invoke(null, new object[] { id, p })!;
+        var expected = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["POOL_CLEANER"] = 2026, ["RAKE"] = 2028, ["ROOF_CLEANER"] = 2027, ["PLANT_GATLINGPEA"] = 2000,
+            ["PLANT_TWINSUNFLOWER"] = 2001, ["PLANT_GLOOMSHROOM"] = 2002, ["PLANT_CATTAIL"] = 2003,
+            ["PLANT_SPIKEROCK"] = 2006, ["PLANT_GOLD_MAGNET"] = 2005, ["PLANT_WINTERMELON"] = 2004,
+            ["PLANT_COBCANNON"] = 2007, ["PLANT_IMITATER"] = 2008, ["FIRSTAID"] = 2033,
+            ["POTTED_MARIGOLD_1"] = 2010, ["POTTED_MARIGOLD_2"] = 2010, ["POTTED_MARIGOLD_3"] = 2010,
+            ["GOLD_WATERINGCAN"] = 2019, ["FERTILIZER"] = 2020, ["BUG_SPRAY"] = 2022, ["PHONOGRAPH"] = 2021,
+            ["GARDENING_GLOVE"] = 2023, ["MUSHROOM_GARDEN"] = 2032, ["AQUARIUM_GARDEN"] = 2029,
+            ["WHEEL_BARROW"] = 2024, ["STINKY_THE_SNAIL"] = 2025, ["TREE_OF_WISDOM"] = 2030,
+            ["TREE_FOOD"] = 2031, ["BONUS_LAWN_MOWER"] = 2009, ["PVZ"] = 2034,
+        };
+        var badMap = expected.Where(p => Map(p.Key, 0) != p.Value).Select(p => p.Key + ":" + Map(p.Key, 0) + "!=" + p.Value).ToList();
+        Check("hover phrases 2000..2034: all 29 named item ids map per StoreScreen::UpdateMouse (2009 bonus mower/PVZ 2034 included)",
+            badMap.Count == 0, string.Join(";", badMap));
+        var tiers = new[] { Map("PACKET_UPGRADE", -3), Map("PACKET_UPGRADE", 0), Map("PACKET_UPGRADE", 1), Map("PACKET_UPGRADE", 2), Map("PACKET_UPGRADE", 3), Map("PACKET_UPGRADE", 12) };
+        Check("PACKET_UPGRADE hover = clamp(purchases+2011, 2011, 2014)", tiers.SequenceEqual(new[] { 2011, 2011, 2012, 2013, 2014, 2014 }),
+            string.Join(",", tiers));
+
+        var slot0 = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(0).GetCenter();
+        var neutral = new Vector2(offset + 30f, 30f);
+        await Hover(slot0);
+        store.DevAdvanceTicks(1);
+        var traceAfterHover = store.StoreDaveDialogueTrace.Count;
+        var voiceSerialAfterHover = store.StoreDaveVoiceSerial;
+        Check("real hover PACKET_UPGRADE (tier 0): SetBubbleText(2011,100,false) -> non-clickable NO_SOUND bubble, 100 ticks",
+            store.HoverItemSlot == 0 && store.DaveMessageIndex == 2011 && !store.BubbleClickToContinue && store.DaveBubbleVisible &&
+            store.DaveBubbleCountDown == 100 && store.StoreDavePhase == "Talking" && store.DaveMessageRaw.Contains("{NO_SOUND}") &&
+            store.DaveMessageRaw.Contains("{NO_CLICK}") && store.StoreDaveVoiceFile.Length == 0,
+            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}' phase={store.StoreDavePhase}");
+        await Capture("01_hover_packet_upgrade_2011");
+        // Same hover only refreshes countdown, no re-trigger (trace/voice serial stay).
+        store.DevAdvanceTicks(12);
+        Check("same hover only refreshes mBubbleCountDown=100 each tick (no animation/voice retrigger)",
+            store.DaveMessageIndex == 2011 && store.DaveBubbleCountDown == 100 && store.StoreDaveDialogueTrace.Count == traceAfterHover &&
+            store.StoreDaveVoiceSerial == voiceSerialAfterHover,
+            $"cd={store.DaveBubbleCountDown} trace={store.StoreDaveDialogueTrace.Count}/{traceAfterHover} voiceSerial={store.StoreDaveVoiceSerial}/{voiceSerialAfterHover}");
+        // Move off the item: countdown now runs 100 -> 0 -> CrazyDaveStopTalking.
+        await Hover(neutral);
+        store.DevAdvanceTicks(99);
+        Check("after leaving the item the hover bubble counts down (99 ticks -> 1) and is still shown", store.HoverItemSlot < 0 && store.DaveMessageIndex == 2011 && store.DaveBubbleCountDown == 1 && store.DaveBubbleVisible,
+            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
+        store.DevAdvanceTicks(1);
+        Check("hover countdown 0: no voice playing -> CrazyDaveStopTalking (message -1, idle, bubble gone); ambient counter resumes from 80",
+            store.DaveMessageIndex == -1 && !store.DaveBubbleVisible && !store.BubbleClickToContinue && store.StoreDavePhase == "Idling" &&
+            store.StoreDaveAnimation == "anim_idle" && store.AmbientSpeechCountDown == 79,
+            $"msg={store.DaveMessageIndex} phase={store.StoreDavePhase} ambient={store.AmbientSpeechCountDown}");
+        // Hover again, then during the countdown re-hover same message -> refreshed to 100 without re-trigger.
+        await Hover(slot0);
+        store.DevAdvanceTicks(1);
+        await Hover(neutral);
+        store.DevAdvanceTicks(30);
+        var traceBeforeRefresh = store.StoreDaveDialogueTrace.Count;
+        Check("hover bubble after moving away is at countdown 70", store.DaveBubbleCountDown == 70 && store.DaveMessageIndex == 2011, $"cd={store.DaveBubbleCountDown}");
+        await Hover(slot0);
+        store.DevAdvanceTicks(1);
+        Check("re-hover same message during countdown resets CD to 100 only (trace unchanged)", store.DaveBubbleCountDown == 100 && store.DaveMessageIndex == 2011 && store.StoreDaveDialogueTrace.Count == traceBeforeRefresh,
+            $"cd={store.DaveBubbleCountDown} trace={store.StoreDaveDialogueTrace.Count}/{traceBeforeRefresh}");
+        await Hover(neutral);
+        store.DevAdvanceTicks(100);
+        // Another item: POOL_CLEANER -> 2026, then RAKE -> 2028 (new message replaces the old one immediately).
+        var slot1 = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(1).GetCenter();
+        await Hover(slot1);
+        store.DevAdvanceTicks(1);
+        Check("hover POOL_CLEANER -> message 2026 bubble(100,false), text from original LawnStrings", store.DaveMessageIndex == 2026 && store.DaveBubbleCountDown == 100 && store.DaveMessageRaw.Contains("Pool Cleaners") == (_lang == "en"),
+            $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}'");
+        await Capture("02_hover_pool_cleaner_2026");
+        var slot2 = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(2).GetCenter();
+        await Hover(slot2);
+        store.DevAdvanceTicks(1);
+        Check("moving directly to RAKE replaces hover with 2028 (SetBubbleText on changed message)", store.DaveMessageIndex == 2028 && store.DaveBubbleCountDown == 100,
+            $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}'");
+        await Hover(neutral);
+        store.DevAdvanceTicks(100);
+        Check("RAKE hover also expires at countdown 0 without click", store.DaveMessageIndex == -1 && !store.DaveBubbleVisible, $"msg={store.DaveMessageIndex}");
+
+        // Ambient: initial 200 ticks elapsed (minus bubble time) -> pick 2015..2018 with weight array.
+        var ambLeft = store.AmbientSpeechCountDown;
+        var traceBeforeAmbient = store.StoreDaveDialogueTrace.Count;
+        store.DevAdvanceTicks(ambLeft);
+        var ambPick = store.DaveMessageIndex;
+        Check("ambient fires when mAmbientSpeechCountDown reaches 0: pick 2015..2018, SetBubbleText(msg,800,false), next CD 500..1000",
+            ambPick >= 2015 && ambPick <= 2018 && store.PreviousAmbientSpeechIndex == ambPick && store.DaveBubbleCountDown == 800 &&
+            store.AmbientSpeechCountDown >= 500 && store.AmbientSpeechCountDown <= 1000 && !store.BubbleClickToContinue &&
+            store.DaveMessageRaw.Contains("{NO_CLICK}") && store.StoreDaveDialogueTrace.Count == traceBeforeAmbient + 1 &&
+            store.StoreDaveVoiceFile.Length > 0,
+            $"after {ambLeft} ticks msg={ambPick} prev={store.PreviousAmbientSpeechIndex} cd={store.DaveBubbleCountDown} nextAmbient={store.AmbientSpeechCountDown} raw='{store.DaveMessageRaw}' voice={store.StoreDaveVoiceFile}");
+        await Capture("03_ambient_speech_2015_2018");
+        // Direct 400 weighted picks: previous=0, 2018 weight 20 only when finished, others 100.
+        var pickMi = typeof(StoreScreenOverlay).GetMethod("PickAmbientStoreDaveMessage", Flags)!;
+        var prevField = typeof(StoreScreenOverlay).GetField("_previousAmbientSpeechIndex", Flags)!;
+        int[] DrawCounts(StoreScreenOverlay s, int n)
+        {
+            var counts = new int[4]; prevField.SetValue(s, -1);
+            for (var i = 0; i < n; i++)
+            {
+                var p = (int)pickMi.Invoke(s, null)!;
+                if (p >= 2015 && p <= 2018) counts[p - 2015]++;
+                if ((int)prevField.GetValue(s)! == p && i > 0) counts[0] += 100000; // previous must get weight 0
+                prevField.SetValue(s, p);
+            }
+            return counts;
+        }
+        var finCounts = DrawCounts(store, 400);
+        Check("weighted ambient pick (finished): never repeats previous; 2018 has weight 20 vs 100/100/100 (rare but present)",
+            finCounts[3] > 0 && finCounts[3] < 90 && finCounts[0] + finCounts[1] + finCounts[2] > 280 && finCounts.All(c => c < 100000),
+            $"counts={string.Join(",", finCounts)}");
+        var savedFinished = store.State.AdventureFinished;
+        store.State.AdventureFinished = false;
+        var unfCounts = DrawCounts(store, 400);
+        store.State.AdventureFinished = savedFinished;
+        Check("weighted ambient pick (unfinished adventure): 2018 weight is 0 -> never picked", unfCounts[3] == 0 && unfCounts[0] + unfCounts[1] + unfCounts[2] == 400,
+            $"counts={string.Join(",", unfCounts)}");
+
+        // A purchase click stops chatter first (mBubbleCountDown=0; CrazyDaveStopTalking) and opens the dialog.
+        await Hover(slot0);
+        store.DevAdvanceTicks(1);
+        Check("hover after ambient replaces it with 2011", store.DaveMessageIndex == 2011 && store.BubbleClickToContinue == false, $"msg={store.DaveMessageIndex}");
+        await Click(slot0);
+        await Frames(2);
+        var buyTitle = "Buy this item?";
+        var buyButtons = _lang == "zh" ? new[] { "是", "否" } : new[] { "YES", "NO" };
+        Check("click PACKET_UPGRADE: PurchaseItem stops Dave/bubble first (msg=-1, CD=0) and opens the original YES/NO confirm",
+            store.HasDialog && store.DialogTitle == buyTitle && store.DialogBody == "Are you sure you want to buy this item?" &&
+            store.DialogButtons.SequenceEqual(buyButtons) && store.DaveMessageIndex == -1 && !store.DaveBubbleVisible && store.DaveBubbleCountDown == 0,
+            $"dialog='{store.DialogTitle}' buttons=[{string.Join(",", store.DialogButtons)}] msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
+        if (_lang == "en")
+            Check("buy-confirm LawnDialog auto-layout: 413x254 at (193,173), 2 wrapped lines, YES(left)/NO(right) rects",
+                store.DialogRect.IsEqualApprox(new Rect2(193f, 173f, 413f, 254f)) && store.DialogLines.Count == 2 &&
+                store.GetDialogButtonRect(0).IsEqualApprox(new Rect2(224f, 347f, 163f, 46f)) &&
+                store.GetDialogButtonRect(1).IsEqualApprox(new Rect2(400f, 347f, 163f, 46f)) &&
+                store.StoreDialogFonts.Contains("title=DwarvenTodcraft24") && store.StoreDialogFonts.Contains("body=DwarvenTodcraft15") &&
+                store.StoreDialogFonts.Contains("button=DwarvenTodcraft18GreenInset") && store.StoreDialogFonts.Contains("hover=DwarvenTodcraft18BrightGreenInset"),
+                $"rect={store.DialogRect} lines={store.DialogLines.Count} b0={store.GetDialogButtonRect(0)} b1={store.GetDialogButtonRect(1)} fonts={store.StoreDialogFonts}");
+        else
+            Check("zh buy-confirm: original English fallback title/body still, BUTTONS_YES_NO labels localized 是/否", store.DialogTitle == buyTitle && store.DialogButtons.SequenceEqual(buyButtons), $"rect={store.DialogRect} fonts={store.StoreDialogFonts}");
+        await Capture("04_buy_confirm_dialog");
+        var graveBefore = store.StoreDialogGraveSounds;
+        var coinsBeforeBuy = store.State.Coins;
+        await Click(new Vector2(offset, 0f) + store.GetDialogButtonRect(0).GetCenter());
+        await Frames(2);
+        Check("real YES (left) press plays original SOUND_GRAVEBUTTON once and buys PACKET_UPGRADE tier 0->1; MORE_SLOTS dialog opens",
+            store.State.PacketUpgrades == 1 && store.State.Coins == coinsBeforeBuy - 75 && store.HasDialog && store.DialogTitle == "More slots!" &&
+            store.DialogBody.Contains("take 7 seeds") && store.StoreDialogGraveSounds == graveBefore + 1 && store.StoreDialogGraveSoundLoaded,
+            $"tier={store.State.PacketUpgrades} coins={store.State.Coins} dialog='{store.DialogTitle}' body='{store.DialogBody}' grave={store.StoreDialogGraveSounds}");
+        if (_lang == "en")
+            Check("MORE_SLOTS LawnDialog auto-layout: 413x254 at (193,173), one centered footer OK button (243,347,301,46)",
+                store.DialogRect.IsEqualApprox(new Rect2(193f, 173f, 413f, 254f)) && store.DialogLines.Count == 2 &&
+                store.DialogButtons.SequenceEqual(new[] { "OK" }) &&
+                store.GetDialogButtonRect(0).IsEqualApprox(new Rect2(243f, 347f, 301f, 46f)),
+                $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)}");
+        await Capture("05_more_slots_dialog");
+        await Click(new Vector2(offset, 0f) + store.GetDialogButtonRect(0).GetCenter());
+        await Frames(2);
+        Check("real OK closes MORE_SLOTS silently (grave sound only on press), returns to interactive store",
+            !store.HasDialog && store.IsInteractive && store.State.PacketUpgrades == 1 && store.StoreDialogGraveSounds == graveBefore + 2,
+            $"dialog={store.HasDialog} ticks={store.StoreTimeTicks} grave={store.StoreDialogGraveSounds}");
+        store.DevAdvanceTicks(1);
+        Check("after dialog close UpdateMouse runs again at the last pointer: OK-button centre is over GATLING_PEA rect -> hover 2000 restarts",
+            store.HoverItemSlot == 4 && store.DaveMessageIndex == 2000 && store.DaveBubbleCountDown == 100 && !store.BubbleClickToContinue,
+            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
+        await Hover(neutral);
+        store.DevAdvanceTicks(100);
+        var amb2 = store.AmbientSpeechCountDown;
+        store.DevAdvanceTicks(amb2);
+        Check("after a purchase dialog closes the ambient countdown resumes and a new 2015..2018 bubble appears", store.DaveMessageIndex >= 2015 && store.DaveMessageIndex <= 2018 && store.DaveBubbleCountDown == 800,
+            $"msg={store.DaveMessageIndex} ambLeft={amb2} cd={store.DaveBubbleCountDown}");
+        root.QueueFree();
+        await Frames(4);
+
+        // ---- 4000: buying the last of the nine premium plants (all other 8 already unlocked). ----
+        var p4Path = MakeProfile("premium_last", 50, true, 5000);
+        var p4 = ReadProfile(p4Path);
+        foreach (var id in new[] { "GATLING_PEA", "TWIN_SUNFLOWER", "GLOOM_SHROOM", "CATTAIL", "WINTER_MELON", "GOLD_MAGNET", "SPIKEROCK", "COB_CANNON", "IMITATER" })
+            if (id != "GATLING_PEA") p4.Unlocks.Add(id);
+        UserProfileStore.Save(p4);
+        p4 = ReadProfile(p4Path);
+        var root4 = new Control { Name = "R142PremiumRoot", Position = WidescreenLayout.ContentOffset(visible), Size = new Vector2(800f, 600f) };
+        AddChild(root4);
+        var store4 = new StoreScreenOverlay { Name = "R142PremiumStore", Assets = assets, Localization = assets.Localization, Profile = p4 };
+        root4.AddChild(store4);
+        await Frames(3);
+        guard = 0; while (!store4.IsInteractive && guard++ < 400) store4.DevAdvanceTicks(1);
+        var gatlingScreen = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(4).GetCenter();
+        await Click(gatlingScreen);
+        await Frames(2);
+        var hasBuy4 = store4.HasDialog && store4.DialogTitle == "Buy this item?";
+        await Click(new Vector2(offset, 0f) + store4.GetDialogButtonRect(0).GetCenter());
+        await Frames(2);
+        Check("buying the 9th/last premium plant (GATLING_PEA) succeeds -> SetBubbleText(4000,800,false); no key in EN/CN LawnStrings -> literal [CRAZY_DAVE_4000]",
+            hasBuy4 && store4.State.Unlocks.Count(id => new[] { "GATLING_PEA", "TWIN_SUNFLOWER", "GLOOM_SHROOM", "CATTAIL", "WINTER_MELON", "GOLD_MAGNET", "SPIKEROCK", "COB_CANNON", "IMITATER" }.Contains(id)) == 9 &&
+            store4.DaveMessageIndex == 4000 && store4.DaveMessageRaw == "[CRAZY_DAVE_4000]" && store4.DaveBubbleVisible && store4.DaveBubbleCountDown == 800 &&
+            !store4.BubbleClickToContinue && store4.StoreDaveAnimation == "anim_smalltalk" && store4.StoreDaveVoiceFile.Length > 0 &&
+            store4.State.Coins == 4500 && store4.State.GetOwned("PLANT_GATLINGPEA") == 1,
+            $"unlocks={store4.State.Unlocks.Count} msg={store4.DaveMessageIndex} raw='{store4.DaveMessageRaw}' cd={store4.DaveBubbleCountDown} anim={store4.StoreDaveAnimation} voice={store4.StoreDaveVoiceFile} coins={store4.State.Coins}");
+        await Capture("06_all_nine_premium_4000_literal");
+        root4.QueueFree();
+        await Frames(4);
+
+        // ---- 3400: FIRSTAID purchase -> SetBubbleText(3400,800,false) ----
+        var p3Path = MakeProfile("firstaid", 50, true, 5000);
+        var p3 = ReadProfile(p3Path);
+        var root3 = new Control { Name = "R142FirstAidRoot", Position = WidescreenLayout.ContentOffset(visible), Size = new Vector2(800f, 600f) };
+        AddChild(root3);
+        var store3 = new StoreScreenOverlay { Name = "R142FirstAidStore", Assets = assets, Localization = assets.Localization, Profile = p3 };
+        root3.AddChild(store3);
+        await Frames(3);
+        guard = 0; while (!store3.IsInteractive && guard++ < 400) store3.DevAdvanceTicks(1);
+        await Click(new Vector2(offset, 0f) + StoreScreenOverlay.NextButtonRect.GetCenter());
+        store3.DevAdvanceTicks(50);
+        await Frames(2);
+        Check("FIRSTAID test: real NEXT flips to page 1 after 50 hatch ticks", store3.Page == 1 && store3.HatchTicks == 0 && store3.HatchOpen, $"page={store3.Page} hatch={store3.HatchTicks}");
+        var firstAidScreen = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(5).GetCenter();
+        await Hover(firstAidScreen);
+        store3.DevAdvanceTicks(1);
+        Check("hover FIRSTAID -> 2033", store3.DaveMessageIndex == 2033 && store3.DaveBubbleCountDown == 100, $"msg={store3.DaveMessageIndex}");
+        await Click(firstAidScreen);
+        await Frames(2);
+        var hasBuy3 = store3.HasDialog && store3.DialogTitle == "Buy this item?";
+        await Click(new Vector2(offset, 0f) + store3.GetDialogButtonRect(0).GetCenter());
+        await Frames(2);
+        Check("buying FIRSTAID for 200 succeeds -> SetBubbleText(3400,800,false) with original CRAZY_DAVE_3400 text",
+            hasBuy3 && store3.State.Coins == 4800 && store3.State.GetOwned("FIRSTAID") == 1 && store3.DaveMessageIndex == 3400 &&
+            store3.DaveBubbleVisible && store3.DaveBubbleCountDown == 800 && !store3.BubbleClickToContinue &&
+            store3.DaveMessageRaw.Contains(_lang == "zh" ? "坚果" : "Wall-nut First Aid"),
+            $"coins={store3.State.Coins} owned={store3.State.GetOwned("FIRSTAID")} msg={store3.DaveMessageIndex} cd={store3.DaveBubbleCountDown} raw='{store3.DaveMessageRaw}'");
+        await Capture("07_firstaid_3400");
+        root3.QueueFree();
+        await Frames(4);
+    }
+
+    // ================================================================== r142 not-enough-money / LawnDialog
+    private async Task RunDialogFxAsync()
+    {
+        var visible = WidescreenLayout.VisibleSize();
+        var offset = WidescreenLayout.ContentOffset(visible).X;
+        var path = MakeProfile("notenough", 25, false, 10);
+        var profile = ReadProfile(path);
+        var assets = new StartupAssets();
+        assets.Validate();
+        assets.LoadLocalization(profile.Language);
+        var root = new Control { Name = "R142DialogRoot", Position = WidescreenLayout.ContentOffset(visible), Size = new Vector2(800f, 600f) };
+        AddChild(root);
+        var store = new StoreScreenOverlay { Name = "R142DialogStore", Assets = assets, Localization = assets.Localization, Profile = profile };
+        root.AddChild(store);
+        await Frames(3);
+        var guard = 0; while (!store.IsInteractive && guard++ < 400) store.DevAdvanceTicks(1);
+        await Frames(2);
+        Check("dialog fx: poor profile store interactive (coins=10)", store.IsInteractive && store.State.Coins == 10, $"ticks={store.StoreTimeTicks} coins={store.State.Coins}");
+        var rakeScreen = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(2).GetCenter();
+        await Hover(rakeScreen);
+        store.DevAdvanceTicks(1);
+        Check("hover unaffordable RAKE -> 2028 hover bubble before click", store.DaveMessageIndex == 2028 && store.DaveBubbleCountDown == 100 && !store.BubbleClickToContinue, $"msg={store.DaveMessageIndex}");
+        var beforeShot = await Capture("01_before_not_enough_click");
+        await Click(rakeScreen);
+        await Frames(2);
+        var title = "Not enough money";
+        var body = "You can't afford this item yet. Earn more coins by killing zombies!";
+        var button = _lang == "zh" ? "确定" : "OK";
+        Check("click unaffordable RAKE: original NOT_ENOUGH_MONEY dialog (GetString fallback title/body, footer DIALOG_BUTTON_OK)",
+            store.HasDialog && store.DialogTitle == title && store.DialogBody == body && store.DialogButtons.SequenceEqual(new[] { button }),
+            $"title='{store.DialogTitle}' body='{store.DialogBody}' buttons=[{string.Join(",", store.DialogButtons)}] rect={store.DialogRect} lines={store.DialogLines.Count} fonts={store.StoreDialogFonts}");
+        Check("PurchaseItem stopped chatter first: mBubbleCountDown=0 / CrazyDaveStopTalking -> msg=-1, bubble invisible, state Idling",
+            store.DaveMessageIndex == -1 && !store.DaveBubbleVisible && !store.BubbleClickToContinue && store.DaveBubbleCountDown == 0 && store.StoreDavePhase == "Idling",
+            $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} phase={store.StoreDavePhase}");
+        if (_lang == "en")
+            Check("not-enough LawnDialog auto-layout: 506x254 at (147,173), 2 lines, single footer OK (197,347,393,46); original fonts",
+                store.DialogRect.IsEqualApprox(new Rect2(147f, 173f, 506f, 254f)) && store.DialogLines.Count == 2 &&
+                store.GetDialogButtonRect(0).IsEqualApprox(new Rect2(197f, 347f, 393f, 46f)) &&
+                store.StoreDialogFonts.Contains("title=DwarvenTodcraft24") && store.StoreDialogFonts.Contains("body=DwarvenTodcraft15") &&
+                store.StoreDialogFonts.Contains("button=DwarvenTodcraft18GreenInset") && store.StoreDialogFonts.Contains("hover=DwarvenTodcraft18BrightGreenInset"),
+                $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)} fonts={store.StoreDialogFonts}");
+        else
+            Check("zh not-enough: original English fallback title/body (keys missing in CN LawnStrings), localized OK footer 确定",
+                store.DialogTitle == title && store.DialogBody == body && store.DialogButtons.SequenceEqual(new[] { "确定" }) && store.DialogLines.Count >= 2,
+                $"rect={store.DialogRect} lines={store.DialogLines.Count} btn={store.GetDialogButtonRect(0)} fonts={store.StoreDialogFonts}");
+        var shot = await Capture("02_not_enough_money_dialog");
+        Check("no dialog press sound yet before pressing the OK button (item click itself is silent in original PurchaseItem); gravebutton sample loaded",
+            store.StoreDialogGraveSoundLoaded && store.StoreDialogGraveSounds == 0, $"loaded={store.StoreDialogGraveSoundLoaded} count={store.StoreDialogGraveSounds}");
+        if (beforeShot != null && shot != null)
+        {
+            // LawnDialog draws no full-screen dim: backdrop pixels outside the dialog are unchanged.
+            foreach (var lp in new[] { new Vector2(offset + 40f, 40f), new Vector2(offset + 780f, 300f), new Vector2(offset + 30f, 500f) })
+            {
+                var (ox, oy) = OutputPixel(shot, lp, visible);
+                var a = beforeShot.GetPixel(ox, oy); var b = shot.GetPixel(ox, oy);
+                var d = ColorDelta(a, b);
+                Check("original LawnDialog has no dim: backdrop pixel " + lp + " unchanged when dialog opens", d <= 0.03f, $"before=({a.R:0.###},{a.G:0.###},{a.B:0.###}) after=({b.R:0.###},{b.G:0.###},{b.B:0.###}) delta={d:0.###}");
+            }
+        }
+        await Click(new Vector2(offset, 0f) + store.GetDialogButtonRect(0).GetCenter());
+        await Frames(2);
+        Check("click OK: dialog closes, no purchase (coins 10), no wallet change; exactly one gravebutton press sample, none added on release",
+            !store.HasDialog && store.State.Coins == 10 && store.State.GetOwned("RAKE") == 0 && store.StoreDialogGraveSounds == 1 && ReadProfile(path).Coins == 10,
+            $"dialog={store.HasDialog} coins={store.State.Coins} grave={store.StoreDialogGraveSounds}");
+        store.DevAdvanceTicks(1);
+        Check("after OK UpdateMouse runs immediately at last pointer (dialog OK centre is over GATLING_PEA rect) -> hover 2000 starts",
+            store.HoverItemSlot == 4 && store.DaveMessageIndex == 2000 && store.DaveBubbleCountDown == 100 && !store.BubbleClickToContinue,
+            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
+        await Hover(rakeScreen);
+        store.DevAdvanceTicks(1);
+        Check("hover RAKE again after dialog closes -> 2028 bubble restored", store.DaveMessageIndex == 2028 && store.DaveBubbleCountDown == 100, $"msg={store.DaveMessageIndex}");
+        var neutral = new Vector2(offset + 30f, 30f);
+        await Hover(neutral);
+        store.DevAdvanceTicks(100);
+        Check("hover bubble expires again -> msg -1; ambient then resumes", store.DaveMessageIndex == -1, $"msg={store.DaveMessageIndex} ambient={store.AmbientSpeechCountDown}");
+        var ambLeft = store.AmbientSpeechCountDown;
+        store.DevAdvanceTicks(ambLeft);
+        Check("after not-enough dialog + hover expiry the ambient speech (2015..2018, 800,false) resumes", store.DaveMessageIndex >= 2015 && store.DaveMessageIndex <= 2018 && store.DaveBubbleCountDown == 800,
+            $"msg={store.DaveMessageIndex} after={ambLeft} cd={store.DaveBubbleCountDown}");
+        await Capture("03_ambient_resumed_after_dialog");
+        root.QueueFree();
         await Frames(4);
     }
 }

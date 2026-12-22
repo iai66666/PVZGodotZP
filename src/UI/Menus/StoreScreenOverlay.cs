@@ -33,6 +33,8 @@ public partial class StoreScreenOverlay : Control
     public Action? Closed;
     /// <summary>Original Opens on Store_BackgroundNight when a night board opened it; main-menu entry is day.</summary>
     public bool Night;
+    /// <summary>r142: SeedChooserScreen_Store sets the Back label [STORE_BACK_TO_GAME] after opening the store.</summary>
+    public bool OpenedFromChooser;
     // r137: IntroDialogue (partial StoreScreenOverlay.Dave.cs) is set by the AwardScreen store entry.
 
     /// <summary>Probe/test clock overrides; production leaves them null (local time).</summary>
@@ -83,13 +85,8 @@ public partial class StoreScreenOverlay : Control
 
     public Rect2 GetDialogButtonRect(int index)
     {
-        var buttons = _dialog?.Buttons ?? Array.Empty<string>();
-        var count = Math.Max(1, buttons.Length);
-        const float width = 112f, height = 46f, gap = 24f;
-        var total = count * width + (count - 1) * gap;
-        var startX = DialogPanelRect.Position.X + (DialogPanelRect.Size.X - total) * 0.5f;
-        var top = DialogPanelRect.Position.Y + 290f;
-        return new Rect2(startX + index * (width + gap), top, width, height);
+        var rects = _dialog?.ButtonRects;
+        return rects != null && index >= 0 && index < rects.Length ? rects[index] : default;
     }
 
     // ---------------------------------------------------------------- state
@@ -101,7 +98,17 @@ public partial class StoreScreenOverlay : Control
         public Action<int>? OnChoice;
         public int CancelIndex;
         public int DefaultIndex;
+        // r142: LawnDialog::CalcSize / Resize layout (auto-sized, stage-centred)
+        public Rect2 Rect;
+        public List<string> Lines = new();
+        public Rect2[] ButtonRects = Array.Empty<Rect2>();
     }
+
+    public int StoreDialogGraveSounds { get; private set; }
+    public bool StoreDialogGraveSoundLoaded => _sndGraveButton != null;
+    public Rect2 DialogRect => _dialog?.Rect ?? default;
+    public IReadOnlyList<string> DialogLines => (IReadOnlyList<string>)_dialog?.Lines ?? Array.Empty<string>();
+    public string StoreDialogFonts => $"title={_fontDialogTitle?.Name} body={_fontDialogBody?.Name} button={_fontDialogButton?.Name} hover={_fontDialogButtonHover?.Name}";
 
     private StoreCatalog _catalog = null!;
     private StoreState _state = null!;
@@ -129,9 +136,9 @@ public partial class StoreScreenOverlay : Control
     private Texture2D? _texBackground, _texBackgroundNight, _texCar, _texCarClosed, _texCarNight, _texCarClosedNight;
     private Texture2D? _texHatchbackOpen, _texSign, _texCoinBank, _texPriceTag, _texFlash;
     private MenuFont? _fontPrice, _fontBalance, _fontOverlay, _fontX5, _fontButton, _fontPage;
-    private MenuFont? _fontDialogTitle, _fontDialogBody, _fontDialogButton;
+    private MenuFont? _fontDialogTitle, _fontDialogBody, _fontDialogButton, _fontDialogButtonHover;
     private float _labelScale = 1f;
-    private AudioStream? _sndClick, _sndHatchOpen, _sndHatchClose;
+    private AudioStream? _sndClick, _sndHatchOpen, _sndHatchClose, _sndGraveButton;
     private RuntimeSeedPacketRenderer? _packets;
     private AudioStream? _sndBleep;
     private StoreBackdropLayer? _backdrop;
@@ -225,9 +232,13 @@ public partial class StoreScreenOverlay : Control
         _fontX5 = Font(_chinese ? "cn15" : "DwarvenTodcraft15");
         _fontButton = _chinese ? Font("cn19") : Font("BrianneTod32");
         _fontPage = Font(_chinese ? "cn12" : "BrianneTod12");
-        _fontDialogTitle = _chinese ? Font("cn19") : Font("BrianneTod32");
-        _fontDialogBody = Font(_chinese ? "cn15" : "BrianneTod16");
-        _fontDialogButton = _chinese ? Font("cn19") : Font("BrianneTod32");
+        // r142 original LawnDialog fonts: DwarvenTodcraft24 header, DwarvenTodcraft15 body
+        // (both Color E0BB62); LawnStoneButton->DrawStoneButton uses DwarvenTodcraft18GreenInset /
+        // BrightGreenInset with a white label. CN keeps the established localized cn faces.
+        _fontDialogTitle = _chinese ? Font("cn19") : Font("DwarvenTodcraft24");
+        _fontDialogBody = _chinese ? Font("cn15") : Font("DwarvenTodcraft15");
+        _fontDialogButton = _chinese ? Font("cn19") : Font("DwarvenTodcraft18GreenInset");
+        _fontDialogButtonHover = _chinese ? _fontDialogButton : Font("DwarvenTodcraft18BrightGreenInset");
         _labelScale = _chinese ? 1f : 0.62f;
     }
 
@@ -247,6 +258,20 @@ public partial class StoreScreenOverlay : Control
                 foreach (var property in table.EnumerateObject())
                     if (property.Value.ValueKind == JsonValueKind.String)
                         _strings[property.Name] = property.Value.GetString() ?? string.Empty;
+            // r142: StoreScreen::PurchaseItem uses GetString("NOT_ENOUGH_MONEY", "Not enough money") etc.
+            // Those SIX key names do not exist in the original EN or CN LawnStrings, so
+            // SexyAppBase::GetString falls back to the English default literal even in the
+            // Chinese game (only [DIALOG_BUTTON_OK/YES/NO] exist and are localized). The shipped
+            // store_strings.json zh supplement is authored, not original -> ignore it here.
+            if (_chinese)
+            {
+                _strings["NOT_ENOUGH_MONEY"] = "Not enough money";
+                _strings["CANNOT_AFFORD_ITEM"] = "You can't afford this item yet. Earn more coins by killing zombies!";
+                _strings["BUY_ITEM_HEADER"] = "Buy this item?";
+                _strings["BUY_ITEM"] = "Are you sure you want to buy this item?";
+                _strings["MORE_SLOTS"] = "More slots!";
+                _strings["NOW_YOU_CAN_CHOOSE_X_SEEDS"] = "Now you can choose to take %d seeds with you per level!";
+            }
         }
         catch (Exception exception)
         {
@@ -277,6 +302,7 @@ public partial class StoreScreenOverlay : Control
     private void LoadSounds()
     {
         _sndClick = LoadOgg("buttonclick.ogg");
+        _sndGraveButton = LoadOgg("gravebutton.ogg"); // LawnDialog::ButtonPress SOUND_GRAVEBUTTON
         _sndHatchOpen = LoadOgg("hatchback_open.ogg");
         _sndHatchClose = LoadOgg("hatchback_close.ogg");
     }
@@ -384,7 +410,7 @@ public partial class StoreScreenOverlay : Control
                 Tick();
             }
         }
-        else if (_introMode)
+        else
         {
             // Original StoreScreen::Update calls UpdateCrazyDave() before its mWaitForDialog
             // early return: Dave keeps breathing/blinking under a purchase confirmation.
@@ -419,9 +445,8 @@ public partial class StoreScreenOverlay : Control
     {
         // Original StoreScreen::Update: UpdateCrazyDave() first; while Dave is still OFF or
         // ENTERING the store clock does not advance (mStoreTime stays 0).
-        if (_introMode)
-            AdvanceStoreDaveTick();
-        if (_introMode && (_davePhase == DavePhase.Off || _davePhase == DavePhase.Entering))
+        AdvanceStoreDaveTick();
+        if (_davePhase == DavePhase.Off || _davePhase == DavePhase.Entering)
             return;
         _storeTimeTicks++;
         if (_hatchTicks > 0)
@@ -437,7 +462,7 @@ public partial class StoreScreenOverlay : Control
                 GD.Print($"SHOP hatch timer 0 -> open=true buttonsLocked={_buttonsLocked} tick={_storeTimeTicks}");
             }
         }
-        else if (_introMode && _startDialog != -1 && !_startDialogIssued)
+        else if (_startDialog != -1 && !_startDialogIssued)
         {
             // else if (mStartDialog != -1) { SetBubbleText(mStartDialog, 0, true); mStartDialog = -1; }
             var dialogIndex = _startDialog;
@@ -445,12 +470,38 @@ public partial class StoreScreenOverlay : Control
             _startDialogIssued = true;
             SetStoreDaveBubble(dialogIndex, 0, true);
         }
-        else if (_introMode && !_bubbleClickToContinue && _bubbleCountDown > 0)
+        else if (!_bubbleClickToContinue)
         {
-            _bubbleCountDown--;
-            if (_bubbleCountDown == 0)
-                StopStoreDaveVoice();
+            if (_bubbleCountDown > 0)
+            {
+                _bubbleCountDown--;
+                if (_bubbleCountDown == 0)
+                {
+                    // Original: if any CRAZY_DAVE_* foley is still playing keep a 1-tick hold;
+                    // otherwise CrazyDaveStopTalking(). (Do not stop the voice at 0 directly.)
+                    if (StoreDaveVoicePlaying)
+                        _bubbleCountDown = 1;
+                    else
+                        StopStoreDaveTalking();
+                }
+            }
+            else
+            {
+                // Ambient chatter: mAmbientSpeechCountDown-- only while no bubble countdown runs.
+                _ambientSpeechCountDown--;
+                if (_ambientSpeechCountDown <= 0)
+                {
+                    var pick = PickAmbientStoreDaveMessage();
+                    _previousAmbientSpeechIndex = pick;
+                    SetStoreDaveBubble(pick, 800, false);
+                    _ambientSpeechCountDown = 500 + (int)(NextStoreDaveRandom() % 501u); // RandRangeInt(500,1000)
+                    GD.Print($"SHOP dave ambient pick={pick} previous={_previousAmbientSpeechIndex} nextCountdown={_ambientSpeechCountDown} " +
+                             $"finished={_state.AdventureFinished}");
+                }
+            }
         }
+        // Original UpdateMouse() is called at the end of Update, after the bubble/ambient block.
+        UpdateStoreMouse();
     }
 
     private void PlaySfx(AudioStream? stream)
@@ -512,7 +563,7 @@ public partial class StoreScreenOverlay : Control
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (_introMode && _bubbleClickToContinue && key.Keycode is Key.Space or Key.Enter or Key.KpEnter)
+        if (_bubbleClickToContinue && key.Keycode is Key.Space or Key.Enter or Key.KpEnter)
         {
             // StoreScreen::KeyDown: mBubbleClickToContinue && (SPACE || RETURN) -> AdvanceCrazyDaveDialog()
             AdvanceStoreDaveDialogue();
@@ -570,6 +621,7 @@ public partial class StoreScreenOverlay : Control
 
     private void UpdateHover(Vector2 point)
     {
+        _lastPointerLocal = point; // StoreScreen::UpdateMouse samples the last mouse position each tick
         if (_dialog != null)
         {
             _hoverItemSlot = -1;
@@ -593,6 +645,12 @@ public partial class StoreScreenOverlay : Control
         if (_dialog != null)
         {
             _dialogPressed = HitDialogButton(point);
+            // LawnDialog::ButtonPress -> PlaySample(SOUND_GRAVEBUTTON) on mouse press.
+            if (_dialogPressed >= 0)
+            {
+                PlaySfx(_sndGraveButton);
+                StoreDialogGraveSounds++;
+            }
             return;
         }
         if (_introMode && _bubbleClickToContinue)
@@ -645,6 +703,9 @@ public partial class StoreScreenOverlay : Control
         if (_dialog != null || _hatchTicks > 0 || _buttonsLocked || _bubbleClickToContinue)
             return;
         var next = StoreRules.StepVisiblePage(_catalog, _state, _page, forward);
+        // StoreScreen::ButtonDepress Prev/Next: mBubbleCountDown=0; CrazyDaveStopTalking(); then hatch close.
+        StopStoreDaveTalking();
+        _bubbleCountDown = 0;
         _page = next;
         _hoverItemSlot = -1;
         _hatchTicks = HatchFlipTicks;
@@ -665,26 +726,43 @@ public partial class StoreScreenOverlay : Control
             return;
         var cost = GetCost(item);
         GD.Print($"SHOP item click {item.Id} cost={cost} coins={_state.Coins}");
+        // StoreScreen::PurchaseItem first lines (both branches): mBubbleCountDown=0; CrazyDaveStopTalking();
+        StopStoreDaveTalking();
+        _bubbleCountDown = 0;
         if (_state.Coins < cost)
         {
-            PlaySfx(_sndClick);
+            // DIALOG_NOT_ENOUGH_MONEY, BUTTONS_FOOTER: title/body are GetString(...,"EN fallback").
+            // Original: no click sample here; the dialog's footer stone button is the only sound.
             ShowDialog(T("NOT_ENOUGH_MONEY", "Not enough money"),
                 T("CANNOT_AFFORD_ITEM", "You can't afford this item yet. Earn more coins by killing zombies!"),
                 new[] { T("DIALOG_BUTTON_OK", "OK") },
                 _ => { }, cancelIndex: 0, defaultIndex: 0);
             return;
         }
-        PlaySfx(_sndClick);
         var captured = item;
+        // LawnDialog BUTTONS_YES_NO: mLawnYesButton = left button, mLawnNoButton = right.
         ShowDialog(T("BUY_ITEM_HEADER", "Buy this item?"),
             T("BUY_ITEM", "Are you sure you want to buy this item?"),
-            new[] { T("DIALOG_BUTTON_NO", "NO"), T("DIALOG_BUTTON_YES", "YES") },
+            new[] { T("DIALOG_BUTTON_YES", "YES"), T("DIALOG_BUTTON_NO", "NO") },
             choice =>
             {
-                if (choice == 1)
+                if (choice == 0)
                     ConfirmPurchase(captured);
-            }, cancelIndex: 0, defaultIndex: 1);
+            }, cancelIndex: 1, defaultIndex: 0);
     }
+
+    // StoreScreen::PurchaseItem: the 9 premium plants are store item ids PLANT_*; the profile
+    // Unlock list (and SeedChooser) stores their SeedType.PlantId spelling.
+    private static readonly Dictionary<string, string> StorePremiumPlantSeeds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["PLANT_GATLINGPEA"] = "GATLING_PEA", ["PLANT_TWINSUNFLOWER"] = "TWIN_SUNFLOWER", ["PLANT_GLOOMSHROOM"] = "GLOOM_SHROOM",
+        ["PLANT_CATTAIL"] = "CATTAIL", ["PLANT_WINTERMELON"] = "WINTER_MELON", ["PLANT_GOLD_MAGNET"] = "GOLD_MAGNET",
+        ["PLANT_SPIKEROCK"] = "SPIKEROCK", ["PLANT_COBCANNON"] = "COB_CANNON", ["PLANT_IMITATER"] = "IMITATER",
+    };
+
+    private static bool IsPremiumPlant(string itemId) => StorePremiumPlantSeeds.ContainsKey(itemId);
+
+    private bool AllPremiumPlantsOwned() => StorePremiumPlantSeeds.Values.All(id => _state.Unlocks.Contains(id));
 
     private void ShowDialog(string title, string body, string[] buttons, Action<int> onChoice, int cancelIndex, int defaultIndex)
     {
@@ -693,6 +771,7 @@ public partial class StoreScreenOverlay : Control
             Title = title, Body = body, Buttons = buttons, OnChoice = onChoice,
             CancelIndex = cancelIndex, DefaultIndex = defaultIndex,
         };
+        LayoutStoreDialog(_dialog);
         _dialogHover = -1;
         _dialogPressed = -1;
     }
@@ -707,7 +786,8 @@ public partial class StoreScreenOverlay : Control
         _dialog = null;
         _dialogHover = -1;
         _dialogPressed = -1;
-        PlaySfx(_sndClick);
+        // No sample here: ButtonWidget played SOUND_GRAVEBUTTON when the press began; keyboard
+        // confirm (LawnDialog::KeyDown -> ButtonDepress) is silent in the original.
         dialog.OnChoice?.Invoke(index);
     }
 
@@ -721,8 +801,13 @@ public partial class StoreScreenOverlay : Control
         }
         if (!PersistResult(result))
             return;
-        PlaySfx(_sndClick);
         GD.Print($"SHOP purchased {item.Id} cost={result.Cost} coins={_state.Coins} stored={result.StoredValue}");
+        // StoreScreen::PurchaseItem post-success barks: FIRSTAID -> 3400; all nine premium
+        // plants owned after this purchase -> 4000 (SetBubbleText(...,800,false)).
+        if (string.Equals(item.Id, "FIRSTAID", StringComparison.OrdinalIgnoreCase))
+            SetStoreDaveBubble(3400, 800, false);
+        if (IsPremiumPlant(item.Id) && AllPremiumPlantsOwned())
+            SetStoreDaveBubble(4000, 800, false);
         if (result.NewPacketUpgradeTier >= 0)
         {
             var template = T("NOW_YOU_CAN_CHOOSE_X_SEEDS", "Now you can choose to take %d seeds with you per level!");
@@ -736,16 +821,16 @@ public partial class StoreScreenOverlay : Control
         {
             ShowDialog(T("VISIT_TREE_HEADER", "Visit Tree?"),
                 T("VISIT_TREE_BODY", "Do you want to visit the Tree of Wisdom now?"),
-                new[] { T("DIALOG_BUTTON_NO", "NO"), T("DIALOG_BUTTON_YES", "YES") },
+                new[] { T("DIALOG_BUTTON_YES", "YES"), T("DIALOG_BUTTON_NO", "NO") },
                 choice =>
                 {
-                    if (choice == 1)
+                    if (choice == 0)
                     {
                         // Tree of Wisdom is a separate challenge mode that is not part of this build.
                         GD.Print("SHOP visit tree confirmed; Tree mode is not migrated in this build, returning to menu");
                         CloseStore();
                     }
-                }, cancelIndex: 0, defaultIndex: 1);
+                }, cancelIndex: 1, defaultIndex: 0);
         }
     }
 
@@ -857,9 +942,8 @@ public partial class StoreScreenOverlay : Control
         DrawChrome();
         if (_dialog != null)
         {
-            // r108: fixed full-screen dim + fixed stone dialog (no drag offset). r137: the dim
-            // covers the whole 16:9 visible span in wide mode, the dialog stays on the 800 stage.
-            DrawRect(VisibleStoreRect, new Color(0f, 0f, 0f, 0.35f));
+            // r142: original LawnDialog modal draws only the dialog (Sexy modal widgets do NOT
+            // dim the screen). The auto-sized stone dialog is centred on the 800 stage.
             DrawDialog(_dialog);
         }
     }
@@ -946,7 +1030,9 @@ public partial class StoreScreenOverlay : Control
         var center = BackButtonRect.Position + BackButtonRect.Size * 0.5f + new Vector2(-7f + (pressed ? 2f : 0f), 1f);
         var backLabel = _introMode
             ? GetStoreLore("STORE_NEXT_LEVEL_BUTTON", "NEXT LEVEL")
-            : T("STORE_MAIN_MENU_BUTTON", "MAIN MENU");
+            : OpenedFromChooser
+                ? T("STORE_BACK_TO_GAME", "GO BACK")
+                : T("STORE_MAIN_MENU_BUTTON", "MAIN MENU");
         _fontButton?.DrawCentered(this, backLabel, center, _labelScale, labelColor);
     }
 
@@ -1126,83 +1212,194 @@ public partial class StoreScreenOverlay : Control
         DrawTexture(tex, new Vector2(x, y), Colors.White);
     }
 
+    private static readonly Color StoreDialogTextColor = new(224f / 255f, 187f / 255f, 98f / 255f);
+
+    /// <summary>r142: LawnDialog::CalcSize (auto width/height from header text + wrapped body),
+    /// then LawnApp::NewDialog -> CenterDialog((800-w)/2,(600-h)/2), then LawnDialog::Resize
+    /// button area arithmetic. Fonts: DwarvenTodcraft24 / 15; mButtonHeight=24; constant
+    /// mContentInsets=(36,35,46,36), DIALOG_HEADER_OFFSET=45, mSpaceAfterHeader=10.
+    /// The resulting sizes for the fallback-English store dialogs are: not-enough-money
+    /// 506x254 at (147,173); buy-confirm / more-slots / visit-tree 413x254 at (193,173).</summary>
+    private void LayoutStoreDialog(StoreDialog dialog)
+    {
+        const int insetLeft = 36, insetTop = 35, insetRight = 46, insetBottom = 36, headerOffset = 45;
+        const int tileW = 93; const int minImageWidth = 107 + 120 + 93; const int minImageHeight = 97 + 112 + 45;
+        var titleFont = _fontDialogTitle;
+        var bodyFont = _fontDialogBody;
+        var w = insetLeft + insetRight;
+        if (!string.IsNullOrEmpty(dialog.Title) && titleFont != null)
+            w += (int)MathF.Round(titleFont.Measure(dialog.Title, 1f));
+        if (w <= minImageWidth) w = minImageWidth;
+        else
+        {
+            var extra = (w - minImageWidth) % tileW;
+            if (extra > 0) w += tileW - extra;
+        }
+        var h = insetTop + insetBottom + headerOffset; // 116
+        if (!string.IsNullOrEmpty(dialog.Title) && titleFont != null)
+            h += titleFont.LineHeight + 10; // -ascentPadding(0) + GetHeight() + mSpaceAfterHeader(10)
+        var lines = new List<string>();
+        if (!string.IsNullOrEmpty(dialog.Body) && bodyFont != null)
+        {
+            w += tileW;
+            var basicWidth = w - insetLeft - insetRight - 4;
+            lines = WrapLines(bodyFont, dialog.Body, basicWidth);
+            var wrappedHeight = (lines.Count - 1) * bodyFont.LineHeight + (bodyFont.LineHeight - bodyFont.Base);
+            if (wrappedHeight < 0) wrappedHeight = 0;
+            h += wrappedHeight + 30;
+        }
+        h += 24; // Dialog ctor mButtonHeight: no component image => 24
+        if (h < minImageHeight) h = minImageHeight;
+        else
+        {
+            var extra = (h - minImageHeight) % 54;
+            if (extra > 0) h += 54 - extra;
+        }
+        var x = (StoreScreenWidth - w) / 2;
+        var y = (StoreScreenHeight - h) / 2;
+        // LawnDialog::Resize button geometry (button images: left36/middle46/right35, height46)
+        var areaX = insetLeft - 5;
+        var areaY = h - insetBottom - 46 + 2;
+        var areaW = w - insetRight - insetLeft + 8;
+        const int minButtonW = 36 + 35, midW = 46, gap = 8;
+        var rects = new List<Rect2>();
+        if (dialog.Buttons.Length >= 2)
+        {
+            var extraW = (areaW - gap) / 2 - midW - minButtonW + 1;
+            if (extraW <= 0) extraW = 0;
+            else { var rem = extraW % midW; if (rem > 0) extraW += midW - rem; }
+            var bw = minButtonW + extraW;
+            rects.Add(new Rect2(x + areaX, y + areaY, bw, 46)); // mLawnYesButton (left)
+            rects.Add(new Rect2(x + areaW - bw + areaX, y + areaY, bw, 46)); // mLawnNoButton (right)
+        }
+        else
+        {
+            var extraW = areaW - midW - minButtonW + 1;
+            if (extraW <= 0) extraW = 0;
+            else { var rem = extraW % midW; if (rem > 0) extraW += midW - rem; }
+            var bw = minButtonW + extraW;
+            rects.Add(new Rect2(x + areaX + (areaW - bw) / 2, y + areaY, bw, 46));
+        }
+        dialog.Rect = new Rect2(x, y, w, h);
+        dialog.Lines = lines;
+        dialog.ButtonRects = rects.ToArray();
+        GD.Print($"SHOP dialog layout title=\"{dialog.Title}\" body=\"{dialog.Body}\" size={w}x{h} at ({x},{y}) " +
+                 $"lines={lines.Count} buttons=[{string.Join(",", rects.Select(r => $"{r.Position.X:0},{r.Position.Y:0},{r.Size.X:0}x{r.Size.Y:0}"))}] " +
+                 $"fonts title={titleFont?.Name} body={bodyFont?.Name} button={_fontDialogButton?.Name} hover={_fontDialogButtonHover?.Name}");
+    }
+
     private void DrawDialog(StoreDialog dialog)
     {
-        DrawStoneDialogFrame(DialogPanelRect);
-
-        var titleCenter = new Vector2(DialogPanelRect.Position.X + DialogPanelRect.Size.X * 0.5f,
-            DialogPanelRect.Position.Y + 62f);
-        _fontDialogTitle?.DrawCentered(this, dialog.Title, titleCenter, _labelScale,
-            new Color(1f, 0.93f, 0.55f));
-        var bodyRect = new Rect2(DialogPanelRect.Position.X + 55f, DialogPanelRect.Position.Y + 104f,
-            DialogPanelRect.Size.X - 110f, 150f);
-        DrawWrapped(_fontDialogBody, dialog.Body, bodyRect, new Color(0.93f, 0.95f, 1f));
-        for (var i = 0; i < dialog.Buttons.Length; i++)
+        var rect = dialog.Rect;
+        DrawStoneDialogFrame(rect);
+        var x = (int)rect.Position.X; var y = (int)rect.Position.Y; var w = (int)rect.Size.X; var h = (int)rect.Size.Y;
+        // LawnDialog::Draw text block (header baseline, vertical-centre wrapped body, left aligned)
+        int fontY = 35 + 45;
+        if (!string.IsNullOrEmpty(dialog.Title) && _fontDialogTitle != null)
         {
-            var rect = GetDialogButtonRect(i);
+            var titleFont = _fontDialogTitle;
+            var offsetY = fontY - 0 + titleFont.Base; // ascentPadding = 0
+            DrawStoreFontBaselineCentered(this, titleFont, dialog.Title, x + w * 0.5f, y + offsetY, 1f, StoreDialogTextColor);
+            fontY = offsetY - titleFont.Base + titleFont.LineHeight + 10;
+        }
+        if (dialog.Lines.Count > 0 && _fontDialogBody != null)
+        {
+            var bodyFont = _fontDialogBody;
+            var spacing = bodyFont.LineHeight;
+            var linesWidth = w - 36 - 46 - 4;
+            var linesHeight = (dialog.Lines.Count - 1) * spacing + (bodyFont.LineHeight - bodyFont.Base);
+            var linesAreaHeight = h - 36 - 24 - fontY - 55;
+            var areaY = fontY + (linesAreaHeight - linesHeight) / 2;
+            for (var i = 0; i < dialog.Lines.Count; i++)
+                DrawStoreFontBaselineLeft(this, bodyFont, dialog.Lines[i], x + 36 + 2, y + areaY + bodyFont.Base + i * spacing, 1f, StoreDialogTextColor);
+        }
+        for (var i = 0; i < dialog.Buttons.Length && i < dialog.ButtonRects.Length; i++)
+        {
             var hovered = _dialogHover == i;
             var pressed = _dialogPressed == i && hovered;
-            DrawDialogButton(rect, dialog.Buttons[i], hovered, pressed);
+            DrawDialogButton(dialog.ButtonRects[i], dialog.Buttons[i], hovered, pressed);
         }
     }
 
+    /// <summary>DrawStoneButton (GameButton.cpp): tiled stone button images, button_down_* +1px while
+    /// pressed, DwarvenTodcraft18GreenInset / BrightGreenInset (hover) white label; baseline formula</summary>
     private void DrawDialogButton(Rect2 rect, string label, bool hovered, bool pressed)
     {
         var prefix = pressed ? "button_down_" : "button_";
         var left = BaseTexture("images/" + prefix + "left.png");
         var middle = BaseTexture("images/" + prefix + "middle.png");
         var right = BaseTexture("images/" + prefix + "right.png");
+        var shift = pressed ? 1f : 0f;
+        var bx = rect.Position.X + shift; var by = rect.Position.Y + shift;
         if (left != null && middle != null && right != null)
         {
-            var leftW = left.GetWidth();
-            var rightW = right.GetWidth();
-            var midW = Math.Max(0f, rect.Size.X - leftW - rightW);
-            DrawTexture(left, rect.Position, Colors.White);
-            DrawTextureRectRegion(middle, new Rect2(rect.Position.X + leftW, rect.Position.Y, midW, rect.Size.Y),
-                new Rect2(0f, 0f, Math.Min(midW, middle.GetWidth()), rect.Size.Y));
-            DrawTexture(right, new Vector2(rect.Position.X + rect.Size.X - rightW, rect.Position.Y), Colors.White);
+            var lw = (int)left.GetWidth(); var rw = (int)right.GetWidth(); var mw = (int)middle.GetWidth();
+            var repeat = ((int)rect.Size.X - lw - rw) / Math.Max(1, mw);
+            DrawTexture(left, new Vector2(bx, by), Colors.White);
+            var ax = bx + lw;
+            for (var i = 0; i < repeat; i++) { DrawTexture(middle, new Vector2(ax, by), Colors.White); ax += mw; }
+            DrawTexture(right, new Vector2(ax, by), Colors.White);
         }
         else
         {
             DrawRect(rect, new Color(0.35f, 0.38f, 0.5f));
         }
-        _fontDialogButton?.DrawCentered(this, label, rect.Position + rect.Size * 0.5f + new Vector2(1f, 1f), _labelScale,
-            new Color(0f, 0f, 0f, 0.45f));
-        _fontDialogButton?.DrawCentered(this, label, rect.Position + rect.Size * 0.5f + new Vector2(0f, -1f), _labelScale,
-            hovered ? new Color(1f, 0.96f, 0.62f) : new Color(0.93f, 0.9f, 0.63f));
+        var measureFont = _fontDialogButton;
+        var font = hovered || pressed ? (_fontDialogButtonHover ?? _fontDialogButton) : _fontDialogButton;
+        if (font == null || measureFont == null)
+            return;
+        var ascent = measureFont.Base; // DwarvenTodcraft18* GetAscent = 21; CN face keeps its own metrics
+        var textW = (int)MathF.Round(measureFont.Measure(label, 1f));
+        var textX = bx + ((int)rect.Size.X - textW) / 2 + 1;
+        var textBaseline = by + ((int)rect.Size.Y - ascent / 6 - 1 + ascent) / 2 - 4;
+        DrawStoreFontBaselineLeft(this, font, label, textX, textBaseline, 1f, Colors.White);
     }
 
+    private static void DrawStoreFontBaselineLeft(CanvasItem canvas, MenuFont? font, string text, float x,
+        float baselineY, float scale, Color color)
+    {
+        if (font == null || string.IsNullOrEmpty(text))
+            return;
+        var bounds = font.InkBounds(text, scale);
+        font.Draw(canvas, text, new Vector2(x + bounds.Left, baselineY + bounds.Top), scale, color);
+    }
+
+    /// <summary>r142: LawnDialog::Draw 3x3 image tiling: top row at y+DIALOG_HEADER_OFFSET(45),
+    /// aRepeatX/Y from the actual art sizes, bottom row, dialog_header at ((w-187)/2-5, y).</summary>
     private void DrawStoneDialogFrame(Rect2 panel)
     {
-        var x = panel.Position.X;
-        var y = panel.Position.Y;
-        // 3x3 native tile grid: 107 + 3*93 + 120 = 506 wide; 97 + 3*54 + 114 = 373 tall.
+        var x = panel.Position.X; var y = panel.Position.Y; var w = (int)panel.Size.X; var h = (int)panel.Size.Y;
         var tl = BaseTexture("images/dialog_topleft.png"); var tm = BaseTexture("images/dialog_topmiddle.png"); var tr = BaseTexture("images/dialog_topright.png");
         var cl = BaseTexture("images/dialog_centerleft.png"); var cm = BaseTexture("images/dialog_centermiddle.png"); var cr = BaseTexture("images/dialog_centerright.png");
         var bl = BaseTexture("images/dialog_bottomleft.png"); var bm = BaseTexture("images/dialog_bottommiddle.png"); var br = BaseTexture("images/dialog_bottomright.png");
+        var header = BaseTexture("images/dialog_header.png");
         if (tl == null || tm == null || tr == null || cl == null || cm == null || cr == null || bl == null || bm == null || br == null)
         {
             DrawRect(panel, new Color(0.2f, 0.22f, 0.3f, 0.98f));
             DrawRect(panel, new Color(0.55f, 0.58f, 0.75f), false, 3f);
             return;
         }
-        DrawTexture(tl, new Vector2(x, y), Colors.White);
-        for (var i = 0; i < 3; i++) DrawTexture(tm, new Vector2(x + 107f + 93f * i, y), Colors.White);
-        DrawTexture(tr, new Vector2(x + 107f + 3 * 93f, y), Colors.White);
-        for (var row = 0; row < 3; row++)
+        var repeatX = (w - (int)tr.GetWidth() - (int)tl.GetWidth()) / Math.Max(1, (int)tm.GetWidth());
+        var repeatY = (h - (int)tl.GetHeight() - (int)bl.GetHeight() - 45) / Math.Max(1, (int)cl.GetHeight());
+        var px = (float)x; var py = y + 45f;
+        DrawTexture(tl, new Vector2(px, py), Colors.White); px += tl.GetWidth();
+        for (var i = 0; i < repeatX; i++) { DrawTexture(tm, new Vector2(px, py), Colors.White); px += tm.GetWidth(); }
+        DrawTexture(tr, new Vector2(px, py), Colors.White);
+        py += tr.GetHeight();
+        for (var row = 0; row < repeatY; row++)
         {
-            var rowY = y + 97f + 54f * row;
-            DrawTexture(cl, new Vector2(x, rowY), Colors.White);
-            for (var i = 0; i < 3; i++) DrawTexture(cm, new Vector2(x + 107f + 93f * i, rowY), Colors.White);
-            DrawTexture(cr, new Vector2(x + 107f + 3 * 93f, rowY), Colors.White);
+            px = x;
+            DrawTexture(cl, new Vector2(px, py), Colors.White); px += cl.GetWidth();
+            for (var i = 0; i < repeatX; i++) { DrawTexture(cm, new Vector2(px, py), Colors.White); px += cm.GetWidth(); }
+            DrawTexture(cr, new Vector2(px, py), Colors.White);
+            py += cl.GetHeight();
         }
-        var bottomY = y + 97f + 3 * 54f;
-        DrawTexture(bl, new Vector2(x, bottomY), Colors.White);
-        for (var i = 0; i < 3; i++) DrawTexture(bm, new Vector2(x + 107f + 93f * i, bottomY), Colors.White);
-        DrawTexture(br, new Vector2(x + 107f + 3 * 93f, bottomY), Colors.White);
-        var header = BaseTexture("images/dialog_header.png");
+        px = x;
+        DrawTexture(bl, new Vector2(px, py), Colors.White); px += bl.GetWidth();
+        for (var i = 0; i < repeatX; i++) { DrawTexture(bm, new Vector2(px, py), Colors.White); px += bm.GetWidth(); }
+        DrawTexture(br, new Vector2(px, py), Colors.White);
         if (header != null)
-            DrawTexture(header, new Vector2(x + (panel.Size.X - header.GetWidth()) * 0.5f, y - 30f), Colors.White);
+            DrawTexture(header, new Vector2(x + (w - (int)header.GetWidth()) / 2 - 5, y), Colors.White);
     }
 
     // ---------------------------------------------------------------- wrapped text

@@ -26,7 +26,7 @@ public partial class LevelScene
 {
     private enum ChooserSeedState { InChooser, FlyingToBank, InBank, FlyingToChooser }
     private enum ChooserUiPhase { None, SlidingIn, Interactive, SlidingOut }
-    private enum ChooserButton { None, Start, Menu, Almanac, Reselect }
+    private enum ChooserButton { None, Start, Menu, Almanac, Store, Reselect }
 
     private sealed class ChooserSeed
     {
@@ -84,7 +84,7 @@ public partial class LevelScene
     // still yields at least one addable card from the CURRENT pool shows the button as usable.
     private bool ChooserReselectEnabled =>
         _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen &&
-        !_chooserReselectActive && ChooserReselectPlan().Count > 0;
+        !IsChooserStoreOpen && !_chooserReselectActive && ChooserReselectPlan().Count > 0;
 
     // ---------------------------------------------------------------------
     // State / lifecycle
@@ -95,6 +95,7 @@ public partial class LevelScene
         _chooserSeeds.Clear();
         _chooserPressedButton = ChooserButton.None;
         _chooserAlmanacUnlocked = false;
+        _chooserStoreUnlocked = false;
         _chooserSevenRows = false;
         _chooserHasImitater = false;
         _chooserAgeTicks = 0;
@@ -139,6 +140,7 @@ public partial class LevelScene
     {
         ResetChooserUi();
         RefreshChooserAlmanacUnlock();
+        RefreshChooserStoreUnlock();
         _chooserSelection.Clear();
         var pool = _runtime.ChooserPoolSeedIds;
         var indices = new List<int>();
@@ -171,7 +173,7 @@ public partial class LevelScene
         GD.Print($"LEVEL chooser UI open pool={_chooserSeeds.Count} required={RequiredChooserCount()} " +
                  $"grid={(_chooserSevenRows ? 6 : 5)}x8 slots={SeedChooserLayout.GridSlotCount(_chooserSevenRows)} " +
                  $"imitater={_chooserHasImitater} slideTicks={SeedChooserLayout.SlideTicks} " +
-                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked} " +
+                 $"phase={_runtime.Phase} timeline={_runtime.TimelineTick} almanac={_chooserAlmanacUnlocked} store={_chooserStoreUnlocked} " +
                  $"lastPicks={_chooserLastPicks.Count} reselectPlan={ChooserReselectPlan().Count}");
     }
 
@@ -359,7 +361,7 @@ public partial class LevelScene
             _chooserPressedButton = ChooserButton.None;
         }
         SyncChooserAnchor();
-        if (_paused || _resumePrompt || _inLevelAlmanacOpen)
+        if (_paused || _resumePrompt || _inLevelAlmanacOpen || IsChooserStoreOpen)
             return;
         _chooserTickAccumulator += delta;
         var ticks = (int)(_chooserTickAccumulator / 0.01);
@@ -410,6 +412,9 @@ public partial class LevelScene
     private void AdvanceChooserForTest(int ticks)
     {
         EnsureChooserState();
+        // r142: the chooser clock is frozen while the store overlay owns input.
+        if (IsChooserStoreOpen)
+            return;
         for (var i = 0; i < ticks; i++)
             AdvanceChooserTick();
     }
@@ -719,7 +724,7 @@ public partial class LevelScene
             return false;
         // r123: while the reselect convoy is in flight every chooser input is swallowed:
         // no early landing, no button re-entry and no seed toggling.
-        if (_chooserReselectActive)
+        if (IsChooserStoreOpen || _chooserReselectActive)
             return true;
         if (_chooserPressedButton != ChooserButton.None)
             return false;
@@ -748,6 +753,10 @@ public partial class LevelScene
             _audio.PlaySfx("tap.ogg", -8f);
             return true;
         }
+        // r142 SeedChooserScreen_Store: original Button2 at (680,572), locked profiles have
+        // mBtnNoDraw+mDisabled and never reach here.
+        if (HandleChooserStorePointerDown(position))
+            return true;
         // r123 “重选上次卡牌” GameButton: press on MouseDown, ButtonDepress on MouseUp.
         // A disabled (no history / nothing legal / busy) button still owns its rect so the
         // click cannot fall through to a preview zombie (Hybrid 2.0.88 fixed that bug).
@@ -794,7 +803,7 @@ public partial class LevelScene
     private bool HandleChooserPointerUp(Vector2 position)
     {
         // r123: swallow releases during the reselect convoy too (no re-entry).
-        if (_chooserReselectActive)
+        if (IsChooserStoreOpen || _chooserReselectActive)
             return true;
         if (_chooserPressedButton == ChooserButton.None)
             return false;
@@ -820,6 +829,12 @@ public partial class LevelScene
                 OpenChooserAlmanac();
             return true;
         }
+        if (pressed == ChooserButton.Store)
+        {
+            if (ChooserStoreRect().HasPoint(position))
+                OpenChooserStore();
+            return true;
+        }
         if (pressed == ChooserButton.Reselect)
         {
             if (ChooserReselectRect().HasPoint(position))
@@ -833,7 +848,7 @@ public partial class LevelScene
     private void OpenChooserMenu()
     {
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused ||
-            _chooserReselectActive)
+            _chooserReselectActive || IsChooserStoreOpen || _inLevelAlmanacOpen)
             return;
         GD.Print($"LEVEL chooser MENU open age={_chooserAgeTicks} bank={_chooserSeedsInBank}");
         SetPaused(true, dialog: false);
@@ -842,7 +857,7 @@ public partial class LevelScene
     private bool OpenChooserMenuFromKey()
     {
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive || _paused ||
-            _chooserReselectActive)
+            _chooserReselectActive || IsChooserStoreOpen || _inLevelAlmanacOpen)
             return false;
         OpenChooserMenu();
         return true;
@@ -854,7 +869,7 @@ public partial class LevelScene
     private void OpenChooserAlmanac()
     {
         if (_runtime == null || _runtime.Phase != LevelPhase.Chooser || !IsChooserInteractive ||
-            _paused || _inLevelAlmanacOpen || !_chooserAlmanacUnlocked || _chooserReselectActive)
+            _paused || _inLevelAlmanacOpen || IsChooserStoreOpen || !_chooserAlmanacUnlocked || _chooserReselectActive)
             return;
         GD.Print($"LEVEL chooser ALMANAC open age={_chooserAgeTicks} bank={_chooserSeedsInBank} " +
                  $"level={_chooserSeeds.Count} pool={ChooserPool().Count}");
@@ -1071,6 +1086,7 @@ public partial class LevelScene
         if (_chooserUiPhase != ChooserUiPhase.SlidingOut)
             DrawChooserMenuButton(canvas);
         DrawChooserAlmanacButton(canvas, offsetY);
+        DrawChooserStoreButton(canvas, offsetY);
         DrawChooserReselectButton(canvas, offsetY);
         DrawChooserTooltip(canvas, offsetY);
     }
@@ -1140,7 +1156,7 @@ public partial class LevelScene
         var enabled = ChooserStartEnabled;
         var pointerInside = rect.HasPoint(_chooserPointer);
         var hover = enabled && pointerInside && _chooserUiPhase == ChooserUiPhase.Interactive && !_paused &&
-                    !_chooserReselectActive;
+                    !_chooserReselectActive && !IsChooserStoreOpen && !_inLevelAlmanacOpen;
         var down = hover && _chooserPressedButton == ChooserButton.Start;
         var image = !enabled
             ? _assets.Texture("SeedChooser_Button_Disabled.png") ?? _assets.Texture("SeedChooser_Button.png")
@@ -1181,7 +1197,8 @@ public partial class LevelScene
         var rect = ChooserMenuRect();
         var label = _loc.Text("MENU_BUTTON", _loc.IsChinese ? "菜单" : "Menu") ?? string.Empty;
         var pointerInside = rect.HasPoint(_chooserPointer);
-        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_chooserReselectActive;
+        var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_chooserReselectActive &&
+                      !IsChooserStoreOpen && !_inLevelAlmanacOpen;
         var hover = enabled && pointerInside;
         var down = hover && _chooserPressedButton == ChooserButton.Menu;
         DrawStoneButton(canvas, rect, label.Trim(), down, hover);
@@ -1198,7 +1215,7 @@ public partial class LevelScene
             return;
         var rect = ChooserRectToScene(SeedChooserLayout.AlmanacButton, offsetY);
         var enabled = _chooserUiPhase == ChooserUiPhase.Interactive && !_paused && !_inLevelAlmanacOpen &&
-                      !_chooserReselectActive;
+                      !IsChooserStoreOpen && !_chooserReselectActive;
         var pointerInside = rect.HasPoint(_chooserPointer);
         var hover = enabled && pointerInside;
         var down = enabled && pointerInside && _chooserPressedButton == ChooserButton.Almanac;
