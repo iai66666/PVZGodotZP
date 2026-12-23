@@ -192,7 +192,9 @@ public partial class R132LittleTroubleProbe : Node2D
             var catalog = ActorCatalog.LoadEmbedded();
             var def35 = data.GetLevel(25).Definition;
             var plan35 = LevelInterpreter.Interpret(def35, data);
-            var previewExpected = new[] { ("Z_01", 6), ("Z_02", 4), ("Z_08", 1), ("Z_12", 2) };
+            // r141 source correction: Board::StageHasPool (3-5 is a pool stage) appends one
+            // ZOMBIE_DUCKY_TUBE preview actor after the candidate count (CutScene.cpp:566-569).
+            var previewExpected = new[] { ("Z_01", 6), ("Z_02", 4), ("Z_08", 1), ("Z_11", 1), ("Z_12", 2) };
 
             // ------------------------------------------------------------------ 3-5 boot / data
             var unlocks35 = data.Plants.Select(p => p.Id).Where(id => id != "JALAPENO").ToList();
@@ -224,22 +226,22 @@ public partial class R132LittleTroubleProbe : Node2D
                 $"counts=[{string.Join(",", runtimePlan.Select(x => x.Count))}]");
             var sp = rt.StreetPreview;
             var previewCounts = previewExpected.Select(e => $"{e.Item1}x{e.Item2}").ToArray();
-            Check("3-5 street preview: capacity 15, 13 actors tiny-mix Z01x6,Z02x4,Z08x1,Z12x2, 160 candidates (first-play 20-wave budgets)",
-                sp is not null && sp.Capacity == 15 && sp.Count == 13 && sp.TotalCandidateCount == 160 &&
+            Check("3-5 street preview: capacity 15, 14 actors tiny-mix Z01x6,Z02x4,Z08x1,Z11x1,Z12x2, 160 candidates (first-play 20-wave budgets)",
+                sp is not null && sp.Capacity == 15 && sp.Count == 14 && sp.TotalCandidateCount == 160 &&
                 sp.Entries.Where(e => e.Count > 0).Select(e => $"{e.ActorId}x{e.Count}").SequenceEqual(previewCounts) &&
-                rt.StreetSlots.Count == 13,
+                rt.StreetSlots.Count == 14,
                 $"count={sp?.Count} cap={sp?.Capacity} cand={sp?.TotalCandidateCount} mix={(sp is null ? "" : string.Join(",", sp.Entries.Where(e => e.Count > 0).Select(e => e.ActorId + "x" + e.Count)))}");
             var previewStates = Snap(rt).Where(s => s.IsZombie).Select(s => StateOf(rt, s.Handle)).Where(s => s is not null && s.IsPreview).ToList();
-            Check("3-5 preview actors are tiny in the real window: 13/13 scale .5 and HP 67 (health/4)",
-                previewStates.Count == 13 && previewStates.All(s => s!.ZombieScale == 0.5f && s.MaxHealth == 67 && s.Health == 67),
+            Check("3-5 preview actors are tiny in the real window: 14/14 scale .5 and HP 67 (health/4)",
+                previewStates.Count == 14 && previewStates.All(s => s!.ZombieScale == 0.5f && s.MaxHealth == 67 && s.Health == 67),
                 $"n={previewStates.Count} scales=[{string.Join(",", previewStates.Select(s => F(s!.ZombieScale)).Distinct())}] hp=[{string.Join(",", previewStates.Select(s => s!.MaxHealth).Distinct())}]");
             var sprites = previewStates.Select(s => ActorNode(rt, s!.Handle) as ZombieActor).Where(a => a?.Sprite is not null).ToList();
             Check("3-5 preview sprites: real ReanimPlayer scale .5 and corrected pivot (normal/cone/snorkel Y=52, football Y=46)",
-                sprites.Count == 13 && sprites.All(a => a!.Sprite!.Scale == new Vector2(0.5f, 0.5f) && a.Sprite.RuntimeZombieScale == 0.5f) &&
+                sprites.Count == 14 && sprites.All(a => a!.Sprite!.Scale == new Vector2(0.5f, 0.5f) && a.Sprite.RuntimeZombieScale == 0.5f) &&
                 sprites.All(a => MathF.Abs(a!.Sprite!.Position.Y - (a.State.ActorId.Value == "Z_08" ? 46f : 52f)) < 0.01f &&
                                  MathF.Abs(a.Sprite.Position.X - 30f) < 0.01f),
                 $"sprites={sprites.Count} pos=[{string.Join(";", sprites.Take(4).Select(a => a!.State.ActorId.Value + ":" + F(a.Sprite!.Position.X) + "," + F(a.Sprite.Position.Y)))}]");
-            Check("3-5 preview jitter: all 13 street slots within Rand(50)-25 grid bounds, no negative overflow",
+            Check("3-5 preview jitter: all 14 street slots within Rand(50)-25 grid bounds, no negative overflow",
                 rt.StreetSlots.All(slot =>
                     slot.X >= 830 - 25 - 0.01f && slot.Y >= 70 - 25 - 0.01f),
                 $"first=({rt.StreetSlots[0].X},{rt.StreetSlots[0].Y})");
@@ -247,8 +249,8 @@ public partial class R132LittleTroubleProbe : Node2D
             rt.SeekTo(4500);
             await Frames(2);
             await Shot("intro_street_preview");
-            Check("3-5 preview hold at timeline 4500 shows the 13 tiny actors in the real window",
-                rt.TimelineTick == 4500 && rt.Phase == LevelPhase.Intro && Snap(rt).Count(s => s.IsZombie) == 13,
+            Check("3-5 preview hold at timeline 4500 shows the 14 tiny actors in the real window",
+                rt.TimelineTick == 4500 && rt.Phase == LevelPhase.Intro && Snap(rt).Count(s => s.IsZombie) == 14,
                 $"timeline={rt.TimelineTick} phase={rt.Phase} zombies={Snap(rt).Count(s => s.IsZombie)}");
 
             // ------------------------------------------------------------------ reach Battle (no chooser)
