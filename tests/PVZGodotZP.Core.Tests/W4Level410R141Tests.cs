@@ -278,13 +278,14 @@ public class W4Level410R141Tests
         Assert.Equal(nextCounter, roll.NextCounter);
         Assert.Equal(control.StateHash(), rng.StateHash()); // exactly the same 13 consecutive draws
         Assert.False(roll.Reanims[0].IsCircle); Assert.Equal(x1, roll.Reanims[0].X, 3); Assert.Equal(y1, roll.Reanims[0].Y, 3);
-        // PvZ-Portable UpdateRain 4841/4843 writes group 2's alpha/scale through aSplashReanim (group 1).
-        Assert.Equal(alpha2, roll.Reanims[0].ColorAlpha); Assert.Equal(scale2, roll.Reanims[0].Scale, 4);
-        Assert.NotEqual(alpha1.ToString() + "/" + scale1.ToString("R"), roll.Reanims[0].ColorAlpha + "/" + roll.Reanims[0].Scale.ToString("R"));
+        // PvZ-Portable UpdateRain 4841/4843 and 4848/4850 both write through the SAME first
+        // aSplashReanim pointer: group1 ends as alpha3/scale3. Circle and third splash defaults.
+        Assert.Equal(alpha3, roll.Reanims[0].ColorAlpha); Assert.Equal(scale3, roll.Reanims[0].Scale, 4);
+        Assert.NotEqual(alpha2.ToString() + "/" + scale2.ToString("R"), roll.Reanims[0].ColorAlpha + "/" + roll.Reanims[0].Scale.ToString("R"));
         Assert.True(roll.Reanims[1].IsCircle); Assert.Equal(x2, roll.Reanims[1].X, 3); Assert.Equal(y2, roll.Reanims[1].Y, 3);
         Assert.Equal(255, roll.Reanims[1].ColorAlpha); Assert.Equal(1f, roll.Reanims[1].Scale); // circle untouched default
         Assert.False(roll.Reanims[2].IsCircle); Assert.Equal(x3, roll.Reanims[2].X, 3); Assert.Equal(y3, roll.Reanims[2].Y, 3);
-        Assert.Equal(alpha3, roll.Reanims[2].ColorAlpha); Assert.Equal(scale3, roll.Reanims[2].Scale, 4);
+        Assert.Equal(255, roll.Reanims[2].ColorAlpha); Assert.Equal(1f, roll.Reanims[2].Scale);
         Assert.InRange(roll.NextCounter, 10, 20);
         // Different seed: still 13 draws and independent values.
         var rng2 = new Mt19937(7u); var control2 = new Mt19937(7u); var roll2 = StormyNightRules.RollRainSpawn(rng2);

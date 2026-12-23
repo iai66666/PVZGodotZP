@@ -196,9 +196,9 @@ public partial class R159World4Level410Probe : Node2D
             Check("UpdateRain tick2 Intro spawns: 13 shared-RNG draws, order splash/circle/splash, counter10..20, source overwrite ranges; 3 reanim nodes live",
                 rt.Tick == 2 && rt.RainSpawnCount == 1 && rt.RainSplashSpawnCount == 2 && rt.RainCircleSpawnCount == 1 && rt.RainEffects.Count == 3 &&
                 rt.RainRngDraws == 13 && rt.RainCounter is >= 10 and <= 20 && rt.RainLastSpawnTick == 2 &&
-                !rt.RainEffects[0].IsCircle && rt.RainEffects[0].ColorAlpha is >= 50 and <= 150 && rt.RainEffects[0].ScaleX is >= 0.7f and <= 1.1f &&
+                !rt.RainEffects[0].IsCircle && rt.RainEffects[0].ColorAlpha is >= 100 and <= 200 && rt.RainEffects[0].ScaleX is >= 0.7f and <= 1.2f &&
                 rt.RainEffects[1].IsCircle && rt.RainEffects[1].ColorAlpha == 255 && rt.RainEffects[1].ScaleX == 1f &&
-                !rt.RainEffects[2].IsCircle && rt.RainEffects[2].ColorAlpha is >= 100 and <= 200 && rt.RainEffects[2].ScaleX is >= 0.7f and <= 1.2f &&
+                !rt.RainEffects[2].IsCircle && rt.RainEffects[2].ColorAlpha == 255 && rt.RainEffects[2].ScaleX == 1f &&
                 scene.StormyRainVisualNodeCount == 3,
                 $"tick={rt.Tick} rainCounter={rt.RainCounter} spawns={rt.RainSpawnCount} splash={rt.RainSplashSpawnCount} circle={rt.RainCircleSpawnCount} effects={rt.RainEffects.Count} nodes={scene.StormyRainVisualNodeCount} alpha0={rt.RainEffects.FirstOrDefault()?.ColorAlpha}");
             await Shot("intro_init_flash2_100");
@@ -414,11 +414,11 @@ public partial class R159World4Level410Probe : Node2D
                 var rx3 = RF(40f, 740f); var ry3 = RF(450f, 580f); var ra3 = RI(100, 200); var rs3 = RF(0.7f, 1.2f);
                 var rnext = RI(10, 20);
                 var rainRoll = StormyNightRules.RollRainSpawn(rainRng);
-                Check("F-01 UpdateRain pure roll: exactly13 shared draws in source order (4 x1,y1,alpha1,scale1 +4 x2,y2,alpha2,scale2 +4 x3,y3,alpha3,scale3 + next10..20); source aSplashReanim overwrite alpha2/scale2 on splash1; circle default",
+                Check("F-01 UpdateRain pure roll: exactly13 shared draws in source order (all three aSplashReanim writes hit splash1 -> final alpha3/scale3; circle and third splash default 255/1)",
                     rainRoll.Reanims.Count == 3 && rainRoll.NextCounter == rnext && rainRng.StateHash() == rainControl.StateHash() &&
-                    !rainRoll.Reanims[0].IsCircle && rainRoll.Reanims[0].X == rx1 && rainRoll.Reanims[0].Y == ry1 && rainRoll.Reanims[0].ColorAlpha == ra2 && rainRoll.Reanims[0].Scale == rs2 &&
+                    !rainRoll.Reanims[0].IsCircle && rainRoll.Reanims[0].X == rx1 && rainRoll.Reanims[0].Y == ry1 && rainRoll.Reanims[0].ColorAlpha == ra3 && rainRoll.Reanims[0].Scale == rs3 &&
                     rainRoll.Reanims[1].IsCircle && rainRoll.Reanims[1].X == rx2 && rainRoll.Reanims[1].Y == ry2 && rainRoll.Reanims[1].ColorAlpha == 255 && rainRoll.Reanims[1].Scale == 1f &&
-                    !rainRoll.Reanims[2].IsCircle && rainRoll.Reanims[2].X == rx3 && rainRoll.Reanims[2].Y == ry3 && rainRoll.Reanims[2].ColorAlpha == ra3 && rainRoll.Reanims[2].Scale == rs3,
+                    !rainRoll.Reanims[2].IsCircle && rainRoll.Reanims[2].X == rx3 && rainRoll.Reanims[2].Y == ry3 && rainRoll.Reanims[2].ColorAlpha == 255 && rainRoll.Reanims[2].Scale == 1f,
                     $"next={rainRoll.NextCounter}/{rnext} a2={ra2} gotAlpha0={rainRoll.Reanims[0].ColorAlpha} s2={rs2:F4} gotScale0={rainRoll.Reanims[0].Scale:F4} mapEq={rainRng.StateHash() == rainControl.StateHash()} a1cons={ra1:F0} s1cons={rs1:F4}");
             }
             Check("DrawStormFlash noise: temp MTRand seeded mMainCounter/6; seed0->4357; Next(64) values0/5/6",

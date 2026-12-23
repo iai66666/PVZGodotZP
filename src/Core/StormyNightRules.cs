@@ -300,9 +300,9 @@ public static class StormyNightRules
     ///   x2, y2; alpha2 RandRangeInt(50,150); scale2 RandRangeFloat(.7,1.1);
     ///   x3, y3; alpha3 RandRangeInt(100,200); scale3 RandRangeFloat(.7,1.2);
     ///   mRainCounter = RandRangeInt(10,20).
-    /// [S] assigns group 2 and group 3 alphas/scales through aSplashReanim (group 1), so group 1
-    /// ends up with alpha2/scale2 and the circle keeps its defaults. All 13 shared board draws
-    /// are consumed in this exact order regardless.
+    /// [S] assigns groups 2 and 3 alphas/scales through the same aSplashReanim (group 1):
+    /// group1 ENDS WITH group3 alpha3/scale3; circle and the third splash keep defaults (255,1).
+    /// All 13 shared board draws are consumed in this exact order regardless.
     /// </summary>
     public static StormRainRoll RollRainSpawn(Mt19937 rng)
     {
@@ -319,12 +319,15 @@ public static class StormyNightRules
         var alpha3 = RandRangeInclusive(rng, 100, 200);
         var scale3 = RandRangeFloat(rng, 0.7f, 1.2f);
         var nextCounter = RandRangeInclusive(rng, 10, 20);
-        _ = alpha1; _ = scale1; // consumed; overwritten on the same aSplashReanim pointer in source
+        // r2 N-01: source keeps returning the FIRST aSplashReanim pointer for all three
+        // overrides. Group1 is overwritten twice (alpha1->alpha2->alpha3, scale1->scale2->scale3);
+        // circle and the third splash are never assigned and keep Reanimator defaults (255, 1).
+        _ = alpha1; _ = scale1; _ = alpha2; _ = scale2;
         return new StormRainRoll(new[]
         {
-            new StormRainReanim(false, x1, y1, alpha2, scale2),
+            new StormRainReanim(false, x1, y1, alpha3, scale3),
             new StormRainReanim(true, x2, y2, 255, 1f),
-            new StormRainReanim(false, x3, y3, alpha3, scale3),
+            new StormRainReanim(false, x3, y3, 255, 1f),
         }, nextCounter);
     }
 
