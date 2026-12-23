@@ -236,10 +236,10 @@ public class World3SeaShroomR120Tests
         Assert.Equal(ActorImplementationStatus.Implemented, Catalog.Get("P_25").Status);
 
         var baseline = Data;
-        // r153: PUMPKIN P_31 is implemented too; MAGNET_SHROOM P_32 is the dataOnly gate subject.
-        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("MAGNET_SHROOM");
+        // r155: MAGNET_SHROOM P_32 is implemented too; CABBAGE_PULT P_33 is the dataOnly gate subject.
+        baseline.GetLevel(1).Definition.SeedBank.Seeds.Add("CABBAGE_PULT");
         var issues2 = DataCrossValidator.Validate(baseline, ActorCatalog.LoadEmbedded(), AlmanacCatalog.LoadEmbedded(), CardCatalog.LoadEmbedded(baseline));
-        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("MAGNET_SHROOM", StringComparison.Ordinal) && i.Message.Contains("P_32", StringComparison.Ordinal));
+        Assert.Contains(issues2, i => i.Code == "route.plant.dataOnly" && i.Message.Contains("CABBAGE_PULT", StringComparison.Ordinal) && i.Message.Contains("P_33", StringComparison.Ordinal));
     }
 
     [Fact]

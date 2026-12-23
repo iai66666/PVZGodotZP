@@ -206,8 +206,8 @@ public class World3VehiclesR116Tests
         Assert.Equal(150, bobsled.GetInt("crashTicks", 0));
         Assert.Equal(3, bobsled.GetInt("followers", 0));
         Assert.Equal(1, z14.FindComponent("walker")!.GetInt("spawnSpeedRolls", 0));
-        Assert.Equal(17, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r150: + Z_18 DIGGER (r147: + Z_17 BALLOON)
-        Assert.Equal(31, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r153: + P_31 PUMPKIN (r150: + P_29 SPLIT_PEA, P_30 STARFRUIT; r147: + P_28 BLOVER)
+        Assert.Equal(18, Catalog.Zombies.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r155: + Z_19 POGO (r150: + Z_18 DIGGER; r147: + Z_17 BALLOON)
+        Assert.Equal(32, Catalog.Plants.Count(z => z.Status == ActorImplementationStatus.Implemented)); // r155: + P_32 MAGNET_SHROOM (r153: + P_31 PUMPKIN; r150: + P_29 SPLIT_PEA, P_30 STARFRUIT; r147: + P_28 BLOVER)
     }
 
     private sealed class BurnHost : NullActorHost

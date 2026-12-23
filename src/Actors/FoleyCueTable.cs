@@ -74,7 +74,11 @@ public static class FoleyCueTable
     public const int Frozen = 18;
     public const int BowlingImpact = 20;
     public const int LimbsPop = 25;
+    // W4 Z_19: PvzpFoley.cpp 59 FOLEY_POGO_ZOMBIE pitch 4.0, one candidate pogo_zombie.ogg.
+    public const int PogoZombie = 26;
     public const int SnowPeaSparkles = 27;
+    // W4 P_32: PvzpFoley.cpp 75 FOLEY_MAGNETSHROOM pitch 2.0, one candidate magnetshroom.ogg.
+    public const int MagnetShroom = 42;
     public const int ZombieFalling = 28;
     public const int Puff = 29;
     public const int Fume = 30;
@@ -269,6 +273,10 @@ public static class FoleyCueTable
         ["mower"] = new(LawnMower, new[] { "lawnmower.ogg" }, 10f),                     // 0x02 FOLEY_LAWNMOWER
         ["win"] = new(WinMusic, new[] { "winmusic.ogg" }, 0f, usesMusicVolume: true),  // 0x3B FOLEY_WINMUSIC flags 0x08 USES_MUSIC_VOLUME
         ["finalfanfare"] = new(FinalFanfare, new[] { "finalfanfare.ogg" }, 0f),         // 0x65 FOLEY_FINAL_FANFARE
+        // W4 Z_19 POGO: UpdateZombiePogo pc==5 PlayFoley(FOLEY_POGO_ZOMBIE) (id 26, pitch 4.0).
+        ["pogo_zombie"] = new(PogoZombie, new[] { "pogo_zombie.ogg" }, 4f),
+        // W4 P_32 MAGNET_SHROOM: MagnetShroomAttactItem PlayFoley(FOLEY_MAGNETSHROOM) (id 42, pitch 2.0).
+        ["magnetshroom"] = new(MagnetShroom, new[] { "magnetshroom.ogg" }, 2f),
     };
 
     public static IReadOnlyDictionary<string, FoleyCueSpec> All => ByCue;

@@ -79,6 +79,20 @@ public sealed partial class ActorInstance
     /// 631-633 PlayZombieReanim("anim_idle", LOOP, 0, aBodyReanim-&gt;mAnimRate) with the rate
     /// just computed by StartWalkAnim/UpdateAnimSpeed. Presentation only reads it for the loop speed.</summary>
     public float BalloonFlyingRateFps { get; set; }
+    // W4 Z_19 POGO_ZOMBIE: source mHasObject (init true; PogoBreak/axe/magnet clear it).
+    // Also read by the Magnet-shroom iron predicate for Pogo / Digger phases.
+    public bool HasObject { get; set; }
+    /// <summary>Zombie::GetPosYBasedOnRow 8025-8028: POGO rows sit 16 px above the ordinary
+    /// zombie mPosY. Added to host.GetZombieRowY by StepZombieRowPosition and set by the
+    /// phase component's OnSpawn (which also pre-applies it to Y).</summary>
+    public float RowYOffset { get; set; }
+    /// <summary>Zombie::mZombieRect.mY (source 204 = 0; PogoBreak 1423 sets 17). The generic
+    /// target queries are X-only; the Magnet-shroom circle-rect test is the one consumer that
+    /// needs the rect top and reads Y + this offset.</summary>
+    public float BodyTopOffset { get; set; }
+    /// <summary>Zombie::UpdateZombiePogo 1456-1461: phaseCounter==7 resets the anim_pogo cursor
+    /// to 0 and its loop type to PLAY_ONCE_AND_HOLD. Presentation consumes it once per visual sync.</summary>
+    public bool PogoAnimationResetPending { get; set; }
     /// <summary>Zombie::DrawShadow 9533/9545-9556 adds mAltitude to the shadow parameter while
     /// IsFlying() || mZombieHeight==HEIGHT_FALLING (the generic GroundShadowWorldY subtracts it).</summary>
     public bool ShadowAddsAltitude { get; set; }
@@ -612,6 +626,10 @@ public sealed partial class ActorInstance
         FlyingHealth = 0;
         FlyingMaxHealth = 0;
         BlowingAway = false;
+        HasObject = false;
+        RowYOffset = 0f;
+        BodyTopOffset = 0f;
+        PogoAnimationResetPending = false;
         ReleaseWalkPending = false;
         BalloonFlyingRateFps = 0f;
         ShadowAddsAltitude = false;
@@ -1172,6 +1190,13 @@ public sealed partial class ActorInstance
         return true;
     }
 
+    /// <summary>Zombie::DropHelm/DropShield skip the drop particle for DAMAGE_DOESNT_LEAVE_BODY.
+    /// The Magnet-shroom removes the armor through the same depletion presentation (which hides
+    /// the armor track and restores the hair tracks) but supplies its own magnet item instead
+    /// of the DropHelm/DropShield particle, so it requests the same particle suppression.</summary>
+    public void SuppressHelmetDropParticle() => HelmetDropParticleSuppressed = true;
+    public void SuppressShieldDropParticle() => ShieldDropParticleSuppressed = true;
+
     /// <summary>
     /// Zombie::PlayDeathAnim selection (local 1.0.0.1051 0x533240). StartDeath/PlayDeathAnim
     /// first calls StopEating (0x52f440), which clears the eating flag and, when a body
@@ -1346,6 +1371,9 @@ public sealed partial class ActorInstance
         CorpseFade = -1;
         _eatingWhenKilled = false;
         Health = 0;
+        // W4 Z_19: Zombie::MowDown 8640-8643 calls DropHead(0) then clears the POGO altitude.
+        if (Definition.Pogo is not null)
+            Altitude = 0f;
         // Zombie::MowDown 8631-8634: DropPole immediately at squash start (mHasObject=false);
         // presentation hides Definition.Vault.DropPoleHidePrefixes before the overlay.
         if (Definition.Vault is not null)

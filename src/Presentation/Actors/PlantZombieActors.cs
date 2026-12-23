@@ -98,6 +98,7 @@ public sealed partial class PlantActor : Actor
         _cactusJustSwitched = false;
         _stateAnimationActive = false;
         _stateAnimationState = -1;
+        ResetMagnetVisualState();
         _plantBaseSpritePosition = Sprite?.Position ?? Vector2.Zero;
         _plantBaseSpritePositionCaptured = Sprite is not null;
         _plantBodyOffsetY = float.NaN;
@@ -270,6 +271,9 @@ public sealed partial class PlantActor : Actor
         // W4 P_30 STARFRUIT: body anim_shoot is seeked by Actor.SyncVisualFrame; this only
         // guards PlayPlantIdle during the clip and blends back when it finishes.
         if (State.Definition.Starfruit is { } starfruit && ApplyStarfruitVisual(starfruit))
+            return;
+        // W4 P_32 MAGNET_SHROOM: anim_shooting / anim_nonactive_idle2 tick-driven clips.
+        if (State.Definition.MagnetShroom is { } magnetSpec && ApplyMagnetVisual(magnetSpec))
             return;
         if (ApplyStateAnimation())
             return;
@@ -1058,6 +1062,9 @@ public sealed partial class PlantActor : Actor
     /// </summary>
     protected override void OnSimulationTick()
     {
+        // W4 P_32 MAGNET_SHROOM: Reanimation::Update at the end of Plant::Update for the
+        // SUCKING / CHARGING tick-driven clips.
+        if (State.Definition.MagnetShroom is not null) AdvanceMagnetVisualTick();
         // r59: the REANIM_SLEEPING Z reanim is a non-attached effect updated once per 100 Hz
         // plant update (Reanimation::Update). Drive it from the fixed tick, not render delta;
         // speed is the shared-RNG rolled 6..8 fps and the start frame is the rolled 0..0.9 time.
@@ -1624,6 +1631,7 @@ public sealed partial class ZombieActor : Actor
             Sprite.ConfigureShieldGroups(shieldData.ShieldGroupTracks, shieldData.OverShieldGroupTracks);
         _charmBaseScaleCaptured = false;
         _jackBoxHidden = false;
+        ResetPogoVisualState();
         _balloonPropeller = null;
         _iceOverlayShown = false;
         _ashCorpseSpawned = false;
@@ -1996,6 +2004,9 @@ public sealed partial class ZombieActor : Actor
 
         if (State.IsPreview || !State.AiEnabled)
         {
+            // W4 Z_19: ZombieInitialize POGO runs for previews too: anim_pogo PLAY_ONCE_AND_HOLD
+            // at 40fps with mAnimTime=1.0 (held last frame; almanac comment).
+            if (State.Definition.Pogo is { } pogoPreview && ApplyPogoVisual(pogoPreview)) return;
             ApplyIdleVariant();
             return;
         }
@@ -2053,6 +2064,10 @@ public sealed partial class ZombieActor : Actor
             HoldBodyForIceTrap();
             return;
         }
+
+        // W4 Z_19 POGO_ZOMBIE: bouncing (phases 20..28) owns anim_pogo; normal/walking after
+        // PogoBreak falls through to the shared walker seek.
+        if (State.Definition.Pogo is { } pogoSpec && ApplyPogoVisual(pogoSpec)) return;
 
         // W4 Z_17 BALLOON_ZOMBIE: FLYING anim_idle loop at the walk-derived rate; POPPING
         // anim_pop once-hold 24fps blend20; WALKING falls through to the shared walker; BURNED
@@ -2812,7 +2827,16 @@ public sealed partial class ZombieActor : Actor
             MoveChild(_iceBack, 0);
             AddChild(_iceFront);
         }
-        var local = new Vector2(46f, 92f - State.Altitude);
+        // W4 Z_19: Zombie::DrawIceTrap 6213-6218 POGO adjusts the shared (46,92) origin by
+        // (-10,+20) (aOffsetX-=10 / aOffsetY+=20 after the bodyY=-mAltitude term).
+        var iceX = 46f;
+        var iceY = 92f;
+        if (State.Definition.Pogo is { } pogoIce)
+        {
+            iceX += pogoIce.IceTrapOffsetX;
+            iceY += pogoIce.IceTrapOffsetY;
+        }
+        var local = new Vector2(iceX, iceY - State.Altitude);
         _iceBack!.Position = local;
         _iceFront!.Position = local;
         // r113: ice overlays are actor-root siblings; fade them with the zombie as well.
@@ -2884,6 +2908,8 @@ public sealed partial class ZombieActor : Actor
 
     protected override void OnSimulationTick()
     {
+        // W4 Z_19 POGO: tick-driven anim_pogo bounce clip (one Reanimation::Update per tick).
+        if (State.Definition.Pogo is not null) AdvancePogoVisualTick();
         // W4 Z_18 DIGGER: tick-driven tunnel/rise/stun clips (Reanimation::Update once per tick).
         if (State.Definition.Digger is not null) AdvanceDiggerVisualTick();
         // W4 Z_17 BALLOON: tick-driven body idle loop while FLYING and the attached propeller
@@ -2950,6 +2976,20 @@ public sealed partial class ZombieActor : Actor
             if (!string.IsNullOrWhiteSpace(damageStates.ArmUpperImageFile))
                 Assets.RegisterImageAlias(Sprite.BodyDefinition!, damageStates.ArmUpperImage, damageStates.ArmUpperImageFile);
             Sprite.SetTrackImageOverride(damageStates.ArmUpperTrack, damageStates.ArmUpperImage);
+        }
+        // W4 Z_19 POGO: SetupReanimForLostArm 3786-3792 sets extra image overrides
+        // (pogo_stickhands / pogo_stick / pogo_stick2) in addition to the upper arm.
+        if (damageStates.ArmExtraImageOverrides is { Count: > 0 } extraOverrides)
+        {
+            for (var i = 0; i < extraOverrides.Count; i++)
+            {
+                var over = extraOverrides[i];
+                if (over is null || string.IsNullOrWhiteSpace(over.Track) || string.IsNullOrWhiteSpace(over.ImageSymbol))
+                    continue;
+                if (!string.IsNullOrWhiteSpace(over.ImageFile))
+                    Assets.RegisterImageAlias(Sprite.BodyDefinition!, over.ImageSymbol, over.ImageFile);
+                Sprite.SetTrackImageOverride(over.Track, over.ImageSymbol);
+            }
         }
         // Zombie::SetupReanimForLostArm ZOMBIE_FLAG branch: the attached flag stays in
         // hand but its brain-flag cel is swapped to the torn IMAGE_REANIM_ZOMBIE_FLAG3.

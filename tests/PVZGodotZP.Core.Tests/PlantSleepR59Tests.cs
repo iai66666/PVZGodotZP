@@ -447,7 +447,7 @@ public class PlantSleepR59Tests
         // r116 3-10: P_25 SEA_SHROOM gained presentation-only award reanim/bodyRate/blink metadata
         // (still dataOnly). The no-body-reanim dataOnly nocturnal plants left are P_32 PLANTERN and
         // P_43 but their generic body-rate/blink contract is covered by PlantRateRngR56/BlinkClipsR58.
-        var ids = new[] { "P_32", "P_43" };
+        var ids = new[] { "P_43" }; // r155: P_32 MAGNET_SHROOM implemented; P_43 GLOOM_SHROOM is the remaining DataOnly nocturnal bodyless plant
         for (var index = 0; index < ids.Length; index++)
         {
             var id = ids[index];

@@ -113,6 +113,7 @@ public sealed class DiggerComponent : IActorComponent
         _songPlaying = false;
         _hasAxe = true;
         actor.HasPickaxe = true;
+        actor.HasObject = true; // ZombieInitialize 358 mHasObject=true; DiggerLoseAxe clears it
         actor.Underground = false;
         actor.OffGroundOnly = false;
         actor.HideGroundShadow = false;
@@ -331,6 +332,7 @@ public sealed class DiggerComponent : IActorComponent
             return false;
         _hasAxe = false;
         actor.HasPickaxe = false;
+        actor.HasObject = false; // DiggerLoseAxe 2700-2715 mHasObject=false
         var wasTunneling = actor.State == StateTunneling;
         if (wasTunneling)
         {

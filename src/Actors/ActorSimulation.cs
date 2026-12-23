@@ -373,6 +373,7 @@ public static partial class ActorSimulation
         {
             actor.GetComponent<JackInTheBoxComponent>()?.StopSongIfPlaying(actor, host);
             actor.GetComponent<DiggerComponent>()?.StopSoundIfPlaying(actor, host);
+            actor.GetComponent<PogoComponent>()?.OnDeathStart(actor);
             actor.MarkDying();
             actor.BeginDeath(host);
             // r66: PlayDeathAnim -> DropLoot for the direct-health-zero path (original TakeDamage
@@ -438,6 +439,9 @@ public static partial class ActorSimulation
                     ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
                 if (cue is { Length: > 0 } headCue)
                     host.PlayCue(headCue);
+                // UpdateMowered DropHead(0) -> PogoBreak(0) (with the stick particle).
+                if (actor.Definition.Pogo is not null)
+                    actor.GetComponent<PogoComponent>()?.PogoBreak(actor, new ActorContext(actor, host), false);
             }
             if (actor.ConsumeArmDropPending())
             {
@@ -631,6 +635,11 @@ public static partial class ActorSimulation
                 ActorEventType.HeadDropped, actor.Handle, actor.ActorId, 0, actor.Health, actor.MaxHealth, 0, actor.X, actor.Y));
             if (actor.Definition.DamageStates?.SoundCue is { Length: > 0 } headCue)
                 host.PlayCue(headCue);
+            // W4 Z_19: Zombie::DropHead 3566-3570 calls PogoBreak(theDamageFlags) for a POGO
+            // (before the head particle); bit 16 suppresses the stick particle only.
+            if (actor.Definition.Pogo is not null)
+                actor.GetComponent<PogoComponent>()?.PogoBreak(actor, new ActorContext(actor, host),
+                    flags.HasFlag(DamageFlags.DoesntLeaveBody));
         }
 
         // r66 Zombie::UpdateDamageStates: DropArm -> DropHead -> DropLoot happens as soon as the
@@ -664,6 +673,9 @@ public static partial class ActorSimulation
             // clip/StopEating rolls). Sticky prevents a second Rand(30000) when HeadThreshold won.
             if (actor.IsZombie)
                 RequestZombieLoot(actor, host, ZombieLootReason.NormalDeath);
+            // W4 Z_19: Zombie::PlayDeathAnim 8951-8954 clears the POGO altitude before the
+            // death clip starts; a bouncing pogo otherwise keeps its last flight altitude.
+            actor.GetComponent<PogoComponent>()?.OnDeathStart(actor);
             host.ReportActorEvent(new ActorEvent(
                 ActorEventType.Died, actor.Handle, actor.ActorId, 0, actor.Definition.LegacyIndex, actor.Row, 0, actor.X, actor.Y));
         }
@@ -1113,7 +1125,7 @@ public static partial class ActorSimulation
     /// by at most 1 px per tick, so a roof walker trails the slope without a visible snap.</summary>
     private static void StepZombieRowPosition(ActorInstance actor, IActorHost host)
     {
-        var desiredY = host.GetZombieRowY(actor.X, actor.Row);
+        var desiredY = host.GetZombieRowY(actor.X, actor.Row) + actor.RowYOffset;
         actor.Y = BoardGeometry.StepZombiePosY(actor.Y, desiredY);
     }
 

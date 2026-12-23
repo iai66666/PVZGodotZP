@@ -116,7 +116,7 @@ public class DataCrossValidatorTests
     public void Rules_CoverAllKnownComponentTypes_AndEveryShippedParameterKey()
     {
         var known = new HashSet<string>(ActorCatalog.KnownComponentTypes, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal(36, known.Count); // r153: + pumpkin (r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(38, known.Count); // r155: + pogo + magnetShroom (r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
         Assert.Equal(known.OrderBy(x => x, StringComparer.OrdinalIgnoreCase),
             ComponentParameterRules.KnownComponentTypes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
@@ -147,7 +147,7 @@ public class DataCrossValidatorTests
     [Fact]
     public void ComponentParameterRules_Mutation_UnknownKey_IsRejectedForEveryComponentType()
     {
-        Assert.Equal(36, ComponentParameterRules.KnownComponentTypes.Count()); // r153: + pumpkin (r150: + splitpea + starfruit + digger; r147: + blover + balloon)
+        Assert.Equal(38, ComponentParameterRules.KnownComponentTypes.Count()); // r155: + pogo + magnetShroom (r153: + pumpkin; r150: + splitpea + starfruit + digger; r147: + blover + balloon)
         foreach (var type in ComponentParameterRules.KnownComponentTypes)
         {
             using var document = JsonDocument.Parse("1");
@@ -442,14 +442,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r153: P_31 PUMPKIN is implemented too; P_32 MAGNET_SHROOM (still dataOnly) is the seeded gate subject.
-        level.Definition.SeedBank.Seeds.Add("MAGNET_SHROOM");
+        // r155: P_32 MAGNET_SHROOM is implemented too; P_33 CABBAGE_PULT (still dataOnly) is the seeded gate subject.
+        level.Definition.SeedBank.Seeds.Add("CABBAGE_PULT");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.plant.dataOnly" &&
             issue.Source == "levels/1-1.json" && issue.Path == "$.seedBank.seeds[1]" &&
-            issue.Message.Contains("MAGNET_SHROOM", StringComparison.Ordinal) &&
-            issue.Message.Contains("P_32", StringComparison.Ordinal));
+            issue.Message.Contains("CABBAGE_PULT", StringComparison.Ordinal) &&
+            issue.Message.Contains("P_33", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -457,14 +457,14 @@ public class DataCrossValidatorTests
     {
         var baseline = LoadBaseline();
         var level = baseline.Data.GetLevel(1);
-        // r150: Z_18 DIGGER_ZOMBIE is implemented too; Z_19 POGO_ZOMBIE (still dataOnly)
+        // r155: Z_19 POGO_ZOMBIE is implemented too; Z_20 ZOMBIE_YETI (still dataOnly)
         // is the allowed-zombie gate subject.
-        level.Definition.AllowedZombies.Add("POGO_ZOMBIE");
+        level.Definition.AllowedZombies.Add("ZOMBIE_YETI");
 
         var issues = DataCrossValidator.Validate(baseline.Data, baseline.Actors, baseline.Almanac, baseline.Cards);
         Assert.Contains(issues, issue => issue.Code == "route.zombie.dataOnly" &&
             issue.Source == "levels/1-1.json" &&
-            issue.Message.Contains("POGO_ZOMBIE", StringComparison.Ordinal) &&
-            issue.Message.Contains("Z_19", StringComparison.Ordinal));
+            issue.Message.Contains("ZOMBIE_YETI", StringComparison.Ordinal) &&
+            issue.Message.Contains("Z_20", StringComparison.Ordinal));
     }
 }

@@ -222,6 +222,9 @@ public static class ComponentParameterRules
             ["digger"] = Specs(),
             // W4 P_31 PUMPKIN: all behaviour data lives in ActorDefinition.Pumpkin + PlantRect.
             ["pumpkin"] = Specs(),
+            // W4 Z_19 POGO / P_32 MAGNET_SHROOM: all behaviour data lives in the top-level blocks.
+            ["pogo"] = Specs(),
+            ["magnetShroom"] = Specs(),
         };
 
     /// <summary>All component types with a declared parameter whitelist (outer comparer is OrdinalIgnoreCase like ActorCatalog.KnownComponentTypes).</summary>

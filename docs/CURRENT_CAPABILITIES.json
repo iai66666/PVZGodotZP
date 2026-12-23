@@ -876,8 +876,8 @@
   "actors": {
     "plants": {
       "total": 49,
-      "implemented": 31,
-      "dataOnly": 18,
+      "implemented": 32,
+      "dataOnly": 17,
       "implementedIds": [
         "P_01",
         "P_02",
@@ -909,10 +909,10 @@
         "P_28",
         "P_29",
         "P_30",
-        "P_31"
+        "P_31",
+        "P_32"
       ],
       "dataOnlyIds": [
-        "P_32",
         "P_33",
         "P_34",
         "P_35",
@@ -934,8 +934,8 @@
     },
     "zombies": {
       "total": 33,
-      "implemented": 17,
-      "dataOnly": 16,
+      "implemented": 18,
+      "dataOnly": 15,
       "implementedIds": [
         "Z_01",
         "Z_02",
@@ -953,11 +953,11 @@
         "Z_15",
         "Z_16",
         "Z_17",
-        "Z_18"
+        "Z_18",
+        "Z_19"
       ],
       "dataOnlyIds": [
         "Z_11",
-        "Z_19",
         "Z_20",
         "Z_21",
         "Z_22",

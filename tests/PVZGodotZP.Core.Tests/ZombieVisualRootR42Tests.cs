@@ -38,6 +38,9 @@ public class ZombieVisualRootR42Tests
                 "ZOMBONI" => (83f, -31f),
                 // r116 3-6: GetDrawPos 5999-6001 ZOMBIE_BOBSLED mImageOffsetY -= 12.
                 "ZOMBIE_BOBSLED_TEAM" => (15f, -20f),
+                // W4 r155 Z_19 POGO: GetDrawPos 5981-5983 adds mImageOffsetY += 16 because
+                // GetPosYBasedOnRow 8025-8028 subtracts 16; visual root (15, -8+16=8).
+                "POGO_ZOMBIE" => (15f, 8f),
                 _ => (15f, -8f),
             };
             Assert.Equal(expectedX, zombie.VisualRootOffset!.X);
@@ -89,7 +92,7 @@ public class ZombieVisualRootR42Tests
         // DrawShadow branch) => 14 declared zombie ground shadows. r144 adds Z_11 DUCKY_TUBE
         // (Zombie.cpp 9372-9560: no DUCKY branch, live body reanim => generic +23/+92 shadow)
         // => 15 declared zombie ground shadows.
-        Assert.Equal(17, shadowed.Count); // r150: + Z_18 DIGGER (r147: + Z_17 BALLOON)
+        Assert.Equal(18, shadowed.Count); // r155: + Z_19 POGO (r150: + Z_18 DIGGER; r147: + Z_17 BALLOON)
         foreach (var zombie in shadowed)
         {
             var shadow = zombie.Shadow!;

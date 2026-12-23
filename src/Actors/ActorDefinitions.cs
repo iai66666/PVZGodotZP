@@ -278,6 +278,10 @@ public sealed class ActorDefinition
     /// every other actor; PumpkinComponent / PlantStackRules read only this block and the
     /// component list, never an actor/legacy/level id.</summary>
     public PumpkinDefinition? Pumpkin { get; set; }
+    /// <summary>W4 Z_19 POGO_ZOMBIE contract (Zombie.cpp 602-611/1402-1428/1430-1525).</summary>
+    public PogoDefinition? Pogo { get; set; }
+    /// <summary>W4 P_32 MAGNET_SHROOM contract (Plant.cpp 1858-1970/2008-2159).</summary>
+    public MagnetShroomDefinition? MagnetShroom { get; set; }
     /// <summary>Off-board/AI-disabled idle variants (original Zombie::LoadReanim).</summary>
     public IdleDefinition? Idle { get; set; }
     public ReanimVisualDefinition? Reanim { get; set; }
@@ -1202,8 +1206,21 @@ public sealed class DamageStateDefinition
     /// glasses emitter at the same anim_head1 origin. Absent/empty keeps the single emitter.
     /// </summary>
     public List<LimbParticleDefinition> HeadParticleExtras { get; set; } = new();
+    /// <summary>Zombie::SetupReanimForLostArm type branches may set several image overrides
+    /// (POGO: outerarm_upper, pogo_stickhands, pogo_stick, pogo_stick2). Applied in list order
+    /// right after the optional single ArmUpperTrack override. ImageFile is registered as a
+    /// body-definition alias first when the stock images map lacks the symbol.</summary>
+    public List<ArmImageOverrideDefinition> ArmExtraImageOverrides { get; set; } = new();
 
     public string Evidence { get; set; } = string.Empty;
+}
+
+/// <summary>One SetImageOverride(track, image) entry of a zombie arm-drop presentation.</summary>
+public sealed class ArmImageOverrideDefinition
+{
+    public string Track { get; set; } = string.Empty;
+    public string ImageSymbol { get; set; } = string.Empty;
+    public string ImageFile { get; set; } = string.Empty;
 }
 
 /// <summary>

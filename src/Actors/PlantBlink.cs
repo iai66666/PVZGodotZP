@@ -243,7 +243,9 @@ public static class PlantBlinkRules
             BlinkBlockedByLastHealthStage(actor) ||
             // r144 Cactus: Plant::DoBlink 3025-3027 returns while mState is CACTUS_RISING/HIGH/
             // LOWERING. The unconditional 400+Rand(400) pre-roll has already run inside Step.
-            (actor.Definition.HasComponent("cactus") && CactusComponent.IsBlinkBlockedState(actor.State));
+            (actor.Definition.HasComponent("cactus") && CactusComponent.IsBlinkBlockedState(actor.State)) ||
+        // W4 P_32 MAGNET_SHROOM: Plant::DoBlink 3025-3027 returns for SUCKING / CHARGING.
+        (actor.Definition.HasComponent("magnetShroom") && MagnetShroomComponent.IsBlinkBlockedState(actor.State));
         state.Step(host.Rng, actor.Sleeping, blocked);
     }
 

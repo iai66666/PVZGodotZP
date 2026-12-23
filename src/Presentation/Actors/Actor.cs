@@ -504,6 +504,18 @@ public abstract partial class Actor : Node2D
         return new Vector2(State.X, State.Y) + basis * spriteLocalPoint;
     }
 
+    /// <summary>W4: original Zombie::GetTrackPosition (GetTrackMatrix × half-cel centre +
+    /// mPosX/mPosY, source Zombie.cpp 9565-9580) in stage/world space. False when this actor
+    /// has no body player or the track does not exist.</summary>
+    public bool TryGetBodyTrackCenterStageWorld(string track, out Vector2 world)
+    {
+        world = default;
+        if (Sprite?.Body is not { } body || string.IsNullOrWhiteSpace(track) || !body.HasTrack(track))
+            return false;
+        world = SpritePointToStageWorld(body.GetTrackCenterLocal(track));
+        return true;
+    }
+
     /// <summary>
     /// Original DropHelm: AddPvzpParticle(GetTrackPosition(armorTrack), mRenderOrder + 1).
     /// The particle belongs to the app particle layer, not to the walking actor: it is

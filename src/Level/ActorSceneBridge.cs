@@ -898,6 +898,20 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
         return true;
     }
 
+    /// <summary>W4: live Zombie::GetTrackPosition world point for the body reanim's track
+    /// centre (stick break particle, Magnet-shroom item origins). Reads the live ActorSprite
+    /// body pose through Actor.TryGetBodyTrackCenterStageWorld; false when unbound/absent.</summary>
+    public bool TryGetActorTrackCenter(ActorInstance actor, string track, out ActorPoint point)
+    {
+        point = default;
+        if (!_actors.TryGetValue(actor.Handle, out var node) || !GodotObject.IsInstanceValid(node))
+            return false;
+        if (!node.TryGetBodyTrackCenterStageWorld(track, out var world))
+            return false;
+        point = new ActorPoint(world.X, world.Y);
+        return true;
+    }
+
     /// <summary>
     /// r136: centre of the projectile sprite relative to its logical (X,Y). Uses the same
     /// resolved texture as LevelProjectileLayer (ProjectileDefinition.Image, falling back to
@@ -1108,6 +1122,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
                 continue;
             if (ZombieAttackRules.IsPointBlankExcluded(other.State))
                 continue;
+            if (PogoComponent.PotatoMineSkipsTarget(actor, other.State))
+                continue;
             var (left, right) = ZombieAttackRules.GetPointBlankAttackSpan(other.State, attackLeft, attackRight);
             var overlap = ZombieAttackRules.PointBlankOverlap(other.State, left, right);
             var extraRange = other.State.IsEating ? MathF.Max(0f, eatingExtraRange) : 0f;
@@ -1154,6 +1170,8 @@ public sealed partial class ActorSceneBridge : IActorSceneBridge, IActorHost, IA
             // r60: Chomper's original FindTargetZombie checks EffectedByDamage(9): a mid-jump
             // Vaulting zombie is not a chomp/melee subject.
             if (!CombatEligibility.EffectedByDamage(other.State, DamageRangeFlags.Ground | DamageRangeFlags.Dog))
+                continue;
+            if (PogoComponent.ChomperSkipsTarget(actor, other.State))
                 continue;
             var allowed = other.State.IsEating
                 ? MathF.Max(extraRange, eatingExtraRange)

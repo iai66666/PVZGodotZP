@@ -263,6 +263,9 @@ public static class IceTrapRules
         // W4 Z_17 / Zombie.cpp 8074: IsFlying() (PHASE_BALLOON_FLYING|POPPING) is never frozen;
         // Ice-shroom's ApplyChill(true) still slows it for 2000 ticks but no 20 damage is applied.
         !zombie.Flying &&
+        // W4 Z_19 / Zombie.cpp 8082: IsBouncingPogo() (phases 20..28) can be chilled but not
+        // frozen. Once PogoBreak returns to NORMAL the zombie is freezable again.
+        !(zombie.Definition.Pogo is not null && PogoComponent.IsBouncingState(zombie.State)) &&
         zombie.Phase is not (ActorPhase.Vaulting or ActorPhase.EnteringPool or ActorPhase.DolphinIntoPool
             or ActorPhase.DolphinInJump or ActorPhase.SledCrashing);
 }

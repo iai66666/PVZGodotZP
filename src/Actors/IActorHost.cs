@@ -431,6 +431,36 @@ public interface IActorHost
     }
 
     /// <summary>
+    /// W4: original Zombie::GetTrackPosition (Zombie.cpp 9565-9580) = body Reanimation's
+    /// GetTrackMatrix(track).m02/m12 + mPosX/mPosY, i.e. the track's image-centre point
+    /// (ReanimPlayer.GetTrackCenterLocal). Used by PogoBreak's PARTICLE_ZOMBIE_POGO at the
+    /// stick track centre and by Magnet-shroom MagnetShroomAttactItem's GetTrackPosition
+    /// origins (bucket, football helmet, screendoor, pogo stick, jack box, pickaxe).
+    /// Presentation hosts return the live ActorSprite body pose; bare/headless hosts inherit
+    /// false and callers fall back to their documented actor-origin offsets.
+    /// </summary>
+    bool TryGetActorTrackCenter(ActorInstance actor, string track, out ActorPoint point)
+    {
+        point = default;
+        return false;
+    }
+
+    /// <summary>W4 P_32: placed ladder GridItem candidates (Board::mGridItems GRIDITEM_LADDER).
+    /// No live ladder-grid store exists in the project's W4 slice (LADDER_ZOMBIE is dataOnly and
+    /// absent from every W4 allowed list), so the base host has none; tests / a future grid
+    /// implementation can supply candidates and receive MagnetLadderRequest (GridItemDie).</summary>
+    IReadOnlyList<MagnetLadderItem> MagnetLadders => Array.Empty<MagnetLadderItem>();
+
+    bool TryFindMagnetLadder(ActorInstance plant, out IReadOnlyList<MagnetLadderItem> ladders)
+    {
+        ladders = MagnetLadders;
+        return ladders.Count > 0;
+    }
+
+    /// <summary>Magnet-shroom placed-ladder branch (Plant.cpp 2149): GridItemDie of the picked ladder.</summary>
+    void MagnetLadderRequest(ActorInstance plant, in MagnetLadderItem ladder) { }
+
+    /// <summary>
     /// r136: centre of the projectile's drawn sprite relative to its logical (X,Y) position.
     /// Must come from the real presentation draw frame: the resolved projectile texture size
     /// plus BattleProjectile.ResolveDraw(width,height) (PEA's 28x28 texture -> (14,14)); never a

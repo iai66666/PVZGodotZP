@@ -66,6 +66,8 @@ public sealed class ActorCatalog
         "starfruit",
         "digger",
         "pumpkin",
+        "pogo",
+        "magnetShroom",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
