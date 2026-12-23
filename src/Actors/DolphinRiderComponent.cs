@@ -10,9 +10,11 @@ namespace PVZGodotZP.Actors;
 /// CheckIfPreyCaught 6824-6864 (all dolphin phases except WALKING_IN_POOL return immediately),
 /// GetDrawPos 6028-6093, EffectedByDamage 8142-8156, PlayDeathAnim 8918-8922.
 ///
-/// Component order: this component is listed BEFORE the walker so its Tick/OnSpawn run first.
-///   OnSpawn: the generic WalkerComponent.OnSpawn then performs the two PickRandomSpeed draws
-///            (.89..91 overrides) and skips the StartWalkAnim Rand(2) via WalkVariantRollDisabled.
+/// Component order: this component is listed BEFORE the walker so its Tick runs first.
+///   OnSpawn: WalkerComponent.OnSpawn then performs the two generic .23..37 PickRandomSpeed
+///            draws + Rand(2), as original LoadReanim/StartWalkAnim before the type branch.
+///   AfterSpawn: the Dolphin type branch (Zombie.cpp 402-414) sets the .89..91 overrides,
+///            anim_walkdolphin, and performs the THIRD PickRandomSpeed draw.
 ///   Walking (with dolphin): component owns the anim_walkdolphin _ground gait; cannot eat.
 ///   IntoPool / Riding / InJump: component owns motion + cursor; walker returns early.
 ///   WalkingInPool: component releases ownership (ComponentOwnsWalk=false) to the ordinary
@@ -23,7 +25,7 @@ namespace PVZGodotZP.Actors;
 /// No actor / legacy / level id is inspected; every number comes from actors.json's
 /// dolphinRider definition and component parameters.
 /// </summary>
-public sealed class DolphinRiderComponent : IActorComponent
+public sealed class DolphinRiderComponent : IPostSpawnActorComponent
 {
     private readonly DolphinRiderDefinition _spec;
 
@@ -56,11 +58,31 @@ public sealed class DolphinRiderComponent : IActorComponent
         actor.ChewBlocked = true;
         // Zombie::Initialize ZOMBIE_DOLPHIN_RIDER 402-412: mVariant = false.
         actor.Variant = false;
-        // Both PickRandomSpeed draws of the spawn branch use the WALKING range .89..91.
+        // r139: DO NOT set the .89..91 overrides here. WalkerComponent.OnSpawn still has to run
+        // the generic Initialize sequence: first + LoadReanim/StartWalkAnim second PickRandomSpeed
+        // in the ordinary .23..37 range and its Rand(2). The Dolphin type branch (anim_walkdolphin
+        // + third PickRandomSpeed .89..91) is completed in AfterSpawn below.
+    }
+
+    void IPostSpawnActorComponent.AfterSpawn(ActorInstance actor, ActorContext context)
+    {
+        // Zombie.cpp 402-414: type branch runs after LoadReanim's generic StartWalkAnim.
+        // Previews/off-board skip PlayZombieReanim and the third PickRandomSpeed.
+        if (actor.IsPreview)
+            return;
         actor.WalkSpeedMinOverride = _spec.WalkSpeedMin;
         actor.WalkSpeedMaxOverride = _spec.WalkSpeedMax;
-        // Initialize plays anim_walkdolphin directly (no StartWalkAnim, no Rand(2) walk variant).
         actor.WalkVariantRollDisabled = true;
+        actor.WalkOverride = _spec.WalkDolphin;
+        actor.WalkAnimation = _spec.WalkDolphin.Animation;
+        actor.WalkFrame = 0;
+        actor.WalkFrameCursor = 0f;
+        actor.WalkHardCutPending = true;
+        if (actor.GetComponent<WalkerComponent>() is { } walker)
+            walker.RerollSpeed(actor, context.Host); // the third PickRandomSpeed (.89..91)
+        else
+            actor.Speed = _spec.WalkSpeedMin + (float)context.Rng.NextFloatRange(_spec.WalkSpeedMax - _spec.WalkSpeedMin);
+        actor.WalkRateFps = _spec.WalkDolphin.AnimRateFps(actor.Speed, actor.WalkAnimation);
     }
 
     public void Tick(ActorInstance actor, ActorContext context)
@@ -141,6 +163,7 @@ public sealed class DolphinRiderComponent : IActorComponent
             actor.WalkAnimation = _spec.WalkDolphin.Animation;
             actor.WalkFrame = 0;
             actor.WalkFrameCursor = 0f;
+            actor.WalkHardCutPending = true;
             actor.WalkDeltaX = 0f;
             actor.WalkRateFps = _spec.WalkDolphin.AnimRateFps(actor.Speed, actor.WalkAnimation);
         }
@@ -154,8 +177,11 @@ public sealed class DolphinRiderComponent : IActorComponent
             actor.ComponentOwnsWalk = true;
             actor.WalkDeltaX = 0f;
             BeginClip(actor, _spec.JumpInPoolAnimation, _spec.JumpInPoolFrames, _spec.JumpInPoolRateFps, false);
-            // Same tick UpdateZombieWalking: INTO_POOL is the no-chill mVelX branch 4129-4133.
-            MoveConstant(actor, actor.Speed);
+            // r139: INTO_POOL is NOT an mVelX branch. UpdateZombieWalking uses anim_jumpinpool's
+            // _ground track, whose decoded x is constant (1.5 across frames 93..137) -> 0 px/tick.
+            // The old MoveConstant here and in TickIntoPool slid the actor ~250 px during the
+            // 2.8-second dive. Keep WalkDeltaX 0; only the one-shot -70 mount shift at completion.
+            actor.WalkDeltaX = 0f;
             AdvanceClip(actor);
             return;
         }
@@ -197,8 +223,9 @@ public sealed class DolphinRiderComponent : IActorComponent
             return;
         }
 
-        // Still INTO_POOL: second walking branch aSpeed = mVelX (no chill factor).
-        MoveConstant(actor, actor.Speed);
+        // Still INTO_POOL: _ground track velocity is zero (source UpdateZombieWalking falls
+        // into the _ground branch, not the mVelX branch). No horizontal motion during the dive.
+        actor.WalkDeltaX = 0f;
         AdvanceClip(actor);
     }
 
@@ -220,6 +247,7 @@ public sealed class DolphinRiderComponent : IActorComponent
             actor.WalkFrame = 0;
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
+            actor.WalkHardCutPending = true;
             actor.WalkRateFps = _spec.WalkDolphin.AnimRateFps(actor.Speed, actor.WalkAnimation);
             AdvanceGait(actor, _spec.WalkDolphin);
             return;
@@ -320,17 +348,17 @@ public sealed class DolphinRiderComponent : IActorComponent
         actor.ChewBlocked = false;
         actor.WalkOverride = null; // Definition.Walk = anim_swim _ground definition
         // StartWalkAnim(0): PickRandomSpeed (WALKING_IN_POOL falls to the ordinary .23..37
-        // default range) then Rand(2) (no anim_walk2 exists; the draw is still consumed),
-        // then PlayZombieReanim sees mInPool && TrackExists(anim_swim) -> anim_swim.
+        // default range); PlayZombieReanim sees mInPool && TrackExists(anim_swim) -> anim_swim.
+        // That branch returns before the generic Rand(2); r139 removed the bogus extra draw.
         actor.WalkSpeedMinOverride = null;
         actor.WalkSpeedMaxOverride = null;
         RollSpeed(actor, context, _spec.PoolWalkSpeedMin, _spec.PoolWalkSpeedMax);
-        _ = context.Rng.NextBelow(2);
         actor.WalkAnimation = _spec.LandWalkAnimation;
         actor.WalkFrame = 0;
         actor.WalkFrameCursor = 0f;
         actor.WalkDeltaX = 0f;
         actor.WalkRateFps = actor.ActiveWalk?.AnimRateFps(actor.Speed, actor.WalkAnimation) ?? 0f;
+        actor.WalkHardCutPending = true;
         actor.AttackCooldown = 0;
         actor.EatAnimTime = 0f;
         actor.EatAnimLastTime = -1f;
@@ -362,6 +390,7 @@ public sealed class DolphinRiderComponent : IActorComponent
             actor.WalkFrameCursor = 0f;
             actor.WalkDeltaX = 0f;
             actor.WalkRateFps = _spec.WalkWithout.AnimRateFps(actor.Speed, actor.WalkAnimation);
+            actor.WalkHardCutPending = true;
             actor.AttackCooldown = 0;
             actor.EatAnimTime = 0f;
             actor.EatAnimLastTime = -1f;
@@ -459,7 +488,13 @@ public sealed class DolphinRiderComponent : IActorComponent
         if (actor.DolphinAnimFrameCount <= 0 || actor.DolphinAnimRateFps == 0f)
             return;
         actor.DolphinAnimLastTime = actor.DolphinAnimTime;
-        var t = actor.DolphinAnimTime + actor.DolphinAnimRateFps * 0.01f / actor.DolphinAnimFrameCount;
+        // Zombie::UpdateAnimSpeed 6645: only RIDING uses ApplyAnimRate(mOriginalAnimRate=12),
+        // so only its loop halves under chill (6 fps). INTO_POOL@16 / IN_JUMP@10 hit the
+        // zero-distance _ground path and keep their mOriginalAnimRate unhalved (source).
+        var rate = actor.DolphinAnimRateFps;
+        if (actor.DolphinPhase == DolphinRiderPhase.Riding && actor.ChilledTicks > 0)
+            rate *= 0.5f;
+        var t = actor.DolphinAnimTime + rate * 0.01f / actor.DolphinAnimFrameCount;
         if (actor.DolphinAnimLoop)
         {
             while (t >= 1f) { t -= 1f; actor.DolphinLoopCount++; }

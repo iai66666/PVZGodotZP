@@ -66,14 +66,19 @@ public sealed class WalkerComponent : IActorComponent
         if (!actor.IsPreview && _spawnSpeedRolls >= 2)
             PickRandomSpeed(actor, context.Host);
 
-        actor.GaitDriven = _walk is not null;
-        if (_walk is not null && !actor.IsPreview)
+        // r139: a component may pre-install WalkOverride before the walker's OnSpawn (e.g. a
+        // future type branch); use the active gait here rather than ignoring it. Dolphin Rider
+        // deliberately defers its branch until AfterSpawn so these generic rolls + Rand(2) stay
+        // the original .23..37 range.
+        var spawnWalk = actor.WalkOverride ?? _walk;
+        actor.GaitDriven = spawnWalk is not null;
+        if (spawnWalk is not null && !actor.IsPreview)
         {
-            RollWalkAnimation(actor, context.Host);
+            RollWalkAnimation(actor, context.Host, spawnWalk);
         }
         actor.WalkFrameCursor = 0f;
         actor.WalkFrame = 0;
-        actor.WalkRateFps = _walk is null ? 0f : ScaleAwareRate(actor, _walk);
+        actor.WalkRateFps = spawnWalk is null ? 0f : ScaleAwareRate(actor, spawnWalk);
         actor.WalkDeltaX = 0f;
 
         // Local 1.0.0.1051 Zombie::Initialize pole-vaulter branch (source-13-14-evidence/

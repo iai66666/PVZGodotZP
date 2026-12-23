@@ -48,9 +48,10 @@ public partial class R116World3R118Probe
 
         // ---------- D1: spawn in water row 2, walk -> IntoPool -> Riding (waterline + damage allowed)
         var (hD, d) = SpawnAt(scene, rt, "Z_15", 780f, 2);
-        Check("Z_15 spawns in water row2: Walking, speed .89..91, InPool false, Variant false, ComponentOwnsWalk true, ChewBlocked true",
+        Check("Z_15 spawns: Walking, speed .89..91, InPool false, Variant false, ComponentOwnsWalk, ChewBlocked; r139 spawn gait already anim_walkdolphin before first tick (AfterSpawn third roll/hard-cut pending)",
             d != null && d.DolphinPhase == DolphinRiderPhase.Walking && d.Phase == ActorPhase.Walking &&
-            d.Speed >= 0.8899f && d.Speed <= 0.9101f && !d.InPool && !d.Variant && d.ComponentOwnsWalk && d.ChewBlocked,
+            d.Speed >= 0.8899f && d.Speed <= 0.9101f && !d.InPool && !d.Variant && d.ComponentOwnsWalk && d.ChewBlocked &&
+            d.WalkOverride == d.Definition.DolphinRider!.WalkDolphin && d.WalkAnimation == "anim_walkdolphin",
             "phase=" + d?.DolphinPhase + "/" + d?.Phase + " speed=" + F(d?.Speed ?? -1f) + " variant=" + (d?.Variant));
         rt.Step();
         Check("Walking with dolphin: WalkOverride=WalkDolphin, WalkAnimation=anim_walkdolphin, GaitDriven, hunger blocked",
@@ -60,15 +61,15 @@ public partial class R116World3R118Probe
         var dnode = ActorNode(scene, hD);
         Check("dolphin walking visual: Zombie_dolphinrider body plays anim_walkdolphin, no waterline clip on the right bank",
             dnode?.Sprite?.BodyDefinition?.Name == "Zombie_dolphinrider" && dnode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_walkdolphin" &&
-            dnode?.Sprite?.Body?.ClipBottomLocal == null, "anim=" + dnode?.Sprite?.Body?.CurrentAnimation?.Name + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal);
+            dnode?.Sprite?.Body?.ClipBottomLocal == null && dnode?.Sprite?.Body?.MaxBlendCounter == 0, "anim=" + dnode?.Sprite?.Body?.CurrentAnimation?.Name + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal + " blend=" + dnode?.Sprite?.Body?.MaxBlendCounter);
 
         var gEnter = 0; var xPrevEnter = 0f;
         while (d.DolphinPhase != DolphinRiderPhase.IntoPool && gEnter++ < 150) { xPrevEnter = d.X; rt.Step(); }
         var xInto = xPrevEnter;
-        Check("DOLPHIN reaches INTO_POOL at 700<x<=720: phase DolphinIntoPool, ComponentOwnsWalk, speed stays .89..91 (mVelX), InPool false",
+        Check("DOLPHIN reaches INTO_POOL at 700<x<=720: phase DolphinIntoPool, ComponentOwnsWalk, speed stays .89..91, InPool false; r139 no X motion on the transition tick",
             d.DolphinPhase == DolphinRiderPhase.IntoPool && d.Phase == ActorPhase.DolphinIntoPool && d.ComponentOwnsWalk &&
             d.Speed >= 0.8899f && d.Speed <= 0.9101f && !d.InPool && (int)xInto > 700 && (int)xInto <= 720 && d.DolphinAnimTime > 0f &&
-            d.X < xInto && d.X > xInto - 1.2f,
+            Math.Abs(d.X - xInto) < 0.0001f,
             "guard=" + gEnter + " xPrev=" + F(xInto) + " x=" + F(d.X) + " phase=" + d.Phase + " animTime=" + F(d.DolphinAnimTime));
         Check("INTO_POOL is off-ground: ground-range projectile cannot reach it",
             !CombatEligibility.EffectedByDamage(d.Phase, false, DamageRangeFlags.Ground) &&
@@ -95,7 +96,8 @@ public partial class R116World3R118Probe
         dnode = ActorNode(scene, hD);
         Check("RIDING visual: anim_ride; GetDrawPos imageOffsetX +70 (Sprite.X 15->85, Y -8); waterline clip bottom 131 = 121-(-alt-10)",
             dnode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_ride" && Math.Abs(dnode!.Sprite!.Position.X - 85f) < 0.05f &&
-            Math.Abs(dnode.Sprite.Position.Y - (-8f)) < 0.05f && dnode.Sprite.Body?.ClipBottomLocal is { } rc && Math.Abs(rc - 131f) < 0.05f,
+            Math.Abs(dnode.Sprite.Position.Y - (-8f)) < 0.05f && dnode.Sprite.Body?.ClipBottomLocal is { } rc && Math.Abs(rc - 131f) < 0.05f &&
+            dnode.Sprite.Body.MaxBlendCounter == 0,
             "anim=" + dnode?.Sprite?.Body?.CurrentAnimation?.Name + " pos=" + dnode?.Sprite?.Position + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal);
         await Shot("dolphin_riding_pool");
 
@@ -103,12 +105,17 @@ public partial class R116World3R118Probe
         // inside the Torchwood vault window on the next tick after mounting.
 
         // ---------- D3: the first plant (LilyPad+Torchwood top -> the TOP plant is the vault target) triggers IN_JUMP
-        if (rt.Bridge is ActorSceneBridge b3 && b3.TryGetPlantTarget(d, out var vt))
-            Check("FindPlantTarget(VAULT) in the LilyPad+Torchwood cell returns the TOP Torchwood P_23, not the LilyPad base",
-                vt.ActorId.Value == "P_23", "target=" + vt.ActorId.Value + "/" + vt.Definition?.LegacyId);
-        else Check("FindPlantTarget(VAULT) sees the plant ahead of the riding dolphin", false);
         var gJump = 0;
-        while (d.DolphinPhase != DolphinRiderPhase.InJump && gJump++ < 600) rt.Step();
+        var vaultTargetId = "none";
+        while (d.DolphinPhase != DolphinRiderPhase.InJump && gJump++ < 600)
+        {
+            if (rt.Bridge is ActorSceneBridge b3 && b3.TryGetPlantTarget(d, out var vt)) vaultTargetId = vt.ActorId.Value;
+            rt.Step();
+        }
+        // r139: after the no-slide INTO_POOL the rider is at ~650 when Riding starts, so the
+        // plant is only in VAULT range when the loop above is near its end.
+        Check("FindPlantTarget(VAULT) when the riding dolphin reaches the cell returns the TOP Torchwood P_23, not the LilyPad base",
+            vaultTargetId == "P_23", "target=" + vaultTargetId + " guard=" + gJump);
         Check("RIDING meets the first plant -> IN_JUMP: speed .5, phase DolphinInJump, JumpCounter 120, anim_dolphinjump, attack rect (-40,100,115)",
             d.DolphinPhase == DolphinRiderPhase.InJump && d.Phase == ActorPhase.DolphinInJump && Math.Abs(d.Speed - 0.5f) < 0.0001f &&
             d.DolphinJumpCounter == 120 && d.DolphinAnimTime > 0f && Math.Abs(ZombieAttackRules.GetAttackRect(d).Left - (-40f)) < 0.01f &&
@@ -119,7 +126,7 @@ public partial class R116World3R118Probe
         Check("IN_JUMP early visual: anim_dolphinjump; time<=.06 clip bottom 131; DrawPos X += 70+altitude",
             dnode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_dolphinjump" && d.DolphinAnimTime <= 0.06f + 0.0001f &&
             dnode?.Sprite?.Body?.ClipBottomLocal is { } jc0 && Math.Abs(jc0 - 131f) < 0.05f &&
-            Math.Abs(dnode!.Sprite!.Position.X - (15f + 70f + d.Altitude)) < 0.05f,
+            Math.Abs(dnode!.Sprite!.Position.X - (15f + 70f + d.Altitude)) < 0.05f && dnode.Sprite.Body?.MaxBlendCounter == 0,
             "t=" + F(d.DolphinAnimTime) + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal + " alt=" + F(d.Altitude) + " sx=" + F(dnode?.Sprite?.Position.X ?? -1));
         await Shot("dolphin_jumping_over_torchwood");
 
@@ -163,13 +170,13 @@ public partial class R116World3R118Probe
         dnode = ActorNode(scene, hD);
         Check("WALKING_IN_POOL alive visual: anim_swim; DrawPos imageOffsetY +50 (Sprite.Y -8->42); no clip on living swimmer",
             dnode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_swim" && Math.Abs(dnode!.Sprite!.Position.Y - 42f) < 0.05f &&
-            Math.Abs(dnode.Sprite.Position.X - 15f) < 0.05f && dnode.Sprite.Body?.ClipBottomLocal == null,
+            Math.Abs(dnode.Sprite.Position.X - 15f) < 0.05f && dnode.Sprite.Body?.ClipBottomLocal == null && dnode.Sprite.Body?.MaxBlendCounter == 0,
             "anim=" + dnode?.Sprite?.Body?.CurrentAnimation?.Name + " pos=" + dnode?.Sprite?.Position + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal);
         await Shot("dolphin_walking_in_pool_no_dolphin");
 
         // ---------- D4: WalkingInPool eats the next plant (Sunflower on LilyPad), never jumps again, then exits to WALKING_WITHOUT_DOLPHIN
         var gEat = 0;
-        while (d.Phase != ActorPhase.Attacking && gEat++ < 500) rt.Step();
+        while (d.Phase != ActorPhase.Attacking && gEat++ < 1000) rt.Step();
         var sunHp0 = sunFlowerS!.Health;
         for (var i = 0; i < 60; i++) rt.Step();
         Check("after losing the dolphin the rider eats the next plant in pool (WalkingInPool): Attacking, Sunflower HP drops, still not InJump",
@@ -192,6 +199,7 @@ public partial class R116World3R118Probe
         dnode = ActorNode(scene, hD);
         Check("WALKING_WITHOUT_DOLPHIN OUT_OF_POOL visual: anim_walk, clip bottom 121+altitude (=81 at -40), DrawPos offset back to (0,0)",
             dnode?.Sprite?.Body?.CurrentAnimation?.Name == "anim_walk" && dnode?.Sprite?.Body?.ClipBottomLocal is { } ec && Math.Abs(ec - (121f + d.Altitude)) < 0.05f &&
+            dnode.Sprite.Body.MaxBlendCounter == 0 &&
             Math.Abs(dnode!.Sprite!.Position.X - 15f) < 0.05f && Math.Abs(dnode.Sprite.Position.Y - (-8f - d.Altitude)) < 0.05f,
             "anim=" + dnode?.Sprite?.Body?.CurrentAnimation?.Name + " clip=" + dnode?.Sprite?.Body?.ClipBottomLocal + " pos=" + dnode?.Sprite?.Position + " alt=" + F(d.Altitude));
         await Shot("dolphin_out_of_pool_rise");
@@ -285,7 +293,7 @@ public partial class R116World3R118Probe
         var d4node = ActorNode(scene2, h4);
         Check("Walking OUT_OF_POOL with dolphin: clip bottom 121+alt (=81), Sprite.Y = -8 - alt (=32), anim_walkdolphin",
             d4node?.Sprite?.Body?.CurrentAnimation?.Name == "anim_walkdolphin" && d4node?.Sprite?.Body?.ClipBottomLocal is { } wc && Math.Abs(wc - (121f + d4.Altitude)) < 0.05f &&
-            Math.Abs(d4node!.Sprite!.Position.Y - (-8f - d4.Altitude)) < 0.05f,
+            Math.Abs(d4node!.Sprite!.Position.Y - (-8f - d4.Altitude)) < 0.05f && d4node.Sprite.Body?.MaxBlendCounter == 0,
             "anim=" + d4node?.Sprite?.Body?.CurrentAnimation?.Name + " clip=" + d4node?.Sprite?.Body?.ClipBottomLocal + " pos=" + d4node?.Sprite?.Position);
         await Shot("dolphin_exit_with_dolphin_kept");
         for (var i = 0; i < 45; i++) rt2.Step();

@@ -347,7 +347,7 @@ public partial class LevelScene
             hugeWarningLastBattleTick12 - hugeWarningFirstBattleTick12 == 749 &&
             hugeWarningEnded12 && !_runtime.HugeWaveWarningActive &&
             _plan.Waves.IsFlagWave(5) && waveSpawns12.Count == 6 &&
-            waveSpawns12[5].BattleTick - hugeWarningFirstBattleTick12 == 751);
+            waveSpawns12[5].BattleTick - hugeWarningFirstBattleTick12 == 750); // r139 Board.cpp falls through at huge==0 -> same-tick SpawnZombieWave
         Check("r23 flag-wave warning keeps hugewave sound at huge==725 (one persistent cue)",
             _runtime.HugeWaveCueCount == 1 && _audio.CueLog.Contains("persistent:hugewave"));
         Check("12 award packet is CHERRY_BOMB and native AwardScreen/pose are live",

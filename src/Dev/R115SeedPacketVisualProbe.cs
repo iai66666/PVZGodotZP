@@ -61,7 +61,7 @@ public partial class R115SeedPacketVisualProbe : Node2D
             Check("HYPNO_SHROOM reanim", canvas.SourceOf("HYPNO_SHROOM") == "reanim", canvas.SourceOf("HYPNO_SHROOM"));
             Check("POTATO_MINE reanim", canvas.SourceOf("POTATO_MINE") == "reanim", canvas.SourceOf("POTATO_MINE"));
             Check("SUNFLOWER reanim", canvas.SourceOf("SUNFLOWER") == "reanim", canvas.SourceOf("SUNFLOWER"));
-            Check("TALL_NUT fallback sheet", canvas.SourceOf("TALL_NUT") == "sheet", canvas.SourceOf("TALL_NUT"));
+            Check("r139 TALL_NUT uses the fitted cached reanim layout (not the sheet)", canvas.SourceOf("TALL_NUT") == "reanim", canvas.SourceOf("TALL_NUT"));
         }
         catch (Exception ex) { _failed++; GD.PrintErr("R115 SEED EXCEPTION " + ex); }
         finally { Engine.TimeScale = 1.0; if (scene != null) { scene.QueueFree(); await Frames(2); } GD.Print($"R115 SEED SUMMARY tag={_tag} pass={_passed} fail={_failed}"); GetTree().Quit(_failed == 0 ? 0 : 1); }

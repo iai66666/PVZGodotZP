@@ -948,7 +948,7 @@
    "extraAnims": [],
    "cacheAnimTime": 0.0,
    "cacheOriginX": 20.0,
-   "cacheOriginY": 20.0,
+   "cacheOriginY": 38.0,
    "cacheScaleX": 1.0,
    "cacheScaleY": 1.0,
    "cacheHiddenTracks": [
@@ -957,7 +957,7 @@
    "cardScaleX": 0.6,
    "cardScaleY": 0.6,
    "cardOffsetX": 7.0,
-   "cardOffsetY": 14.0,
+   "cardOffsetY": 8.6,
    "liveOffsetX": 0.0,
    "liveOffsetY": 18.0,
    "ground": "day",

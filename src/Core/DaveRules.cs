@@ -105,43 +105,47 @@ public static class DaveRules
     /// SCREAM, SCREAM2, SHOW_WALLNUT, SHOW_HAMMER, then the byte-length buckets.
     /// The runtime only implements the level-intro subset (Wallnut + Hammer hand props).
     /// </summary>
-    public static DaveLineStyle Classify(string message, bool chinese)
+    public static DaveLineStyle Classify(string message, bool chinese, bool ignoreNoSound = false)
     {
+        // r139: store hover lines ship with {NO_SOUND} in both LawnStrings languages; the
+        // original store is therefore silent on every hover. The user asked for audible store
+        // barks, so StoreScreenOverlay calls this with ignoreNoSound:true (store-scoped product
+        // divergence). All other callers keep the source's NO_SOUND semantics (default false).
         var handing = HasTag(message, "{SHOW_WALLNUT}") || HasTag(message, "{SHOW_HAMMER}") || HasTag(message, "{HANDING}");
         if (HasTag(message, "{SHAKE}"))
         {
             return new DaveLineStyle("anim_crazy", handing, HandPropFor(message), true,
-                HasTag(message, "{NO_SOUND}") ? null : DaveVoiceFamily.Crazy, HasTag(message, "{NO_CLICK}"),
-                HasTag(message, "{NO_SOUND}"), false);
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound ? null : DaveVoiceFamily.Crazy, HasTag(message, "{NO_CLICK}"),
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound, false);
         }
         if (HasTag(message, "{SCREAM}"))
         {
             // NOTE: {SCREAM} must be tested before {SCREAM2} (it is also a prefix of not the token,
             // but the original order is SCREAM then SCREAM2 and SCREAM2 has its own token).
             return new DaveLineStyle("anim_smalltalk", handing, HandPropFor(message), false,
-                HasTag(message, "{NO_SOUND}") ? null : DaveVoiceFamily.Scream, HasTag(message, "{NO_CLICK}"),
-                HasTag(message, "{NO_SOUND}"), true);
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound ? null : DaveVoiceFamily.Scream, HasTag(message, "{NO_CLICK}"),
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound, true);
         }
         if (HasTag(message, "{SCREAM2}"))
         {
             return new DaveLineStyle("anim_mediumtalk", handing, HandPropFor(message), false,
-                HasTag(message, "{NO_SOUND}") ? null : DaveVoiceFamily.Scream2, HasTag(message, "{NO_CLICK}"),
-                HasTag(message, "{NO_SOUND}"), false);
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound ? null : DaveVoiceFamily.Scream2, HasTag(message, "{NO_CLICK}"),
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound, false);
         }
         if (HasTag(message, "{SHOW_WALLNUT}"))
         {
             return new DaveLineStyle("anim_talk_handing", true, "wallnut", false,
-                HasTag(message, "{NO_SOUND}") ? null : DaveVoiceFamily.Scream2, HasTag(message, "{NO_CLICK}"),
-                HasTag(message, "{NO_SOUND}"), false);
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound ? null : DaveVoiceFamily.Scream2, HasTag(message, "{NO_CLICK}"),
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound, false);
         }
         if (HasTag(message, "{SHOW_HAMMER}"))
         {
             return new DaveLineStyle("anim_talk_handing", true, "hammer", false,
-                HasTag(message, "{NO_SOUND}") ? null : DaveVoiceFamily.Long, HasTag(message, "{NO_CLICK}"),
-                HasTag(message, "{NO_SOUND}"), false);
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound ? null : DaveVoiceFamily.Long, HasTag(message, "{NO_CLICK}"),
+                HasTag(message, "{NO_SOUND}") && !ignoreNoSound, false);
         }
         var bytes = VisibleByteCount(message, chinese);
-        var noSound = HasTag(message, "{NO_SOUND}");
+        var noSound = HasTag(message, "{NO_SOUND}") && !ignoreNoSound;
         if (bytes < 23)
             return new DaveLineStyle("anim_smalltalk", handing, HandPropFor(message), false,
                 noSound ? null : DaveVoiceFamily.Short, HasTag(message, "{NO_CLICK}"), noSound, false);

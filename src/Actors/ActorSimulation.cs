@@ -127,6 +127,14 @@ public static partial class ActorSimulation
         foreach (var component in created)
             component.OnSpawn(actor, context);
 
+        // r139: source ZombieInitialize order for Dolphin Rider: generic PickRandomSpeed (before),
+        // LoadReanim StartWalkAnim's second roll + Rand(2) (walker OnSpawn), THEN the type branch's
+        // PlayZombieReanim(anim_walkdolphin) + third PickRandomSpeed(.89..91). Defer that last
+        // branch until every OnSpawn ran so the shared RNG stream matches the original.
+        foreach (var component in created)
+            if (component is IPostSpawnActorComponent postSpawn)
+                postSpawn.AfterSpawn(actor, context);
+
         // Original Zombie::Initialize 876-883 (LittleTrouble): after every type/component
         // OnSpawn has filled health and armor pools, apply mScaleZombie=.5 and divide the four
         // health pools by 4. Health division is integer truncation; MaxHealth becomes health.

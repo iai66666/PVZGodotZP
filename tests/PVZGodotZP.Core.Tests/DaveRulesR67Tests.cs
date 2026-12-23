@@ -88,6 +88,17 @@ public class DaveRulesR67Tests
         Assert.True(noClick.NoClick);
         var noSound = DaveRules.Classify("{NO_SOUND}Evening, {PLAYER_NAME}.", false);
         Assert.Null(noSound.Voice);
+        // r139: StoreScreenOverlay is the only opt-in: shipped store hover lines all carry
+        // {NO_SOUND}; ignoring it there gives them the usual byte-length voice family without
+        // changing global/default (level-intro) semantics.
+        Assert.True(noSound.NoSound);
+        var spoken = DaveRules.Classify("{NO_SOUND}{NO_CLICK}This extra seed slot will let you choose 7 plants per level!", false, ignoreNoSound: true);
+        Assert.NotNull(spoken.Voice);
+        Assert.True(spoken.NoClick);
+        Assert.False(spoken.NoSound);
+        Assert.Equal("anim_blahblah", spoken.Animation);
+        var ignoreShort = DaveRules.Classify("{NO_SOUND}{NO_CLICK}Hi!", false, ignoreNoSound: true);
+        Assert.Equal(DaveVoiceFamily.Short, ignoreShort.Voice);
         // byte-length buckets: <23 short, 23..51 long, >=52 extra long; {control words} not counted.
         Assert.Equal(DaveVoiceFamily.Short, DaveRules.Classify(new string('a', 22), false).Voice);
         Assert.Equal(DaveVoiceFamily.Long, DaveRules.Classify(new string('a', 23), false).Voice);

@@ -1397,6 +1397,11 @@ public sealed partial class ZombieActor : Actor
         else
         {
             Sprite?.PlayWalk();
+            // r139: Dolphin Rider's original Initialize clip is anim_walkdolphin. OnBound's
+            // generic PlayWalk would briefly use static anim_walk before the first Sync; run the
+            // state-driven gait selection (hard cut, no blend) at bind time instead.
+            if (State.Definition.HasComponent("dolphinrider"))
+                ApplyVisualState();
             // Dancer moonwalk / backup rise must be visible from the binding frame, not one tick later.
             if (State.Definition.Dancer is not null || State.Definition.BackupDancer is not null)
                 ApplyVisualState();
@@ -1855,6 +1860,12 @@ public sealed partial class ZombieActor : Actor
             }
         }
 
+        // r139: a Dolphin hard-cut is only for its walk-gait hand-off. If the same tick enters
+        // Attacking before a visual sync (landing on a plant), do not let that pending flag
+        // survive the meal: StopEating's StartWalkAnim(20) must keep its 20-tick blend.
+        if (State.Phase != ActorPhase.Walking)
+            State.WalkHardCutPending = false;
+
         switch (State.Phase)
         {
             case ActorPhase.Attacking:
@@ -1906,7 +1917,10 @@ public sealed partial class ZombieActor : Actor
             default:
                 // Jump start uses StartBlend(20) (PlayZombieReanim(...,20,24)); landing calls
                 // StartWalkAnim(0), so the jump->walk switch must not blend.
-                var walkBlend = _vaulting ? 0 : 20;
+                var walkBlend = _vaulting || State.WalkHardCutPending ? 0 : 20;
+                // The state transition asked for the source's hard cut (PlayZombieReanim blend 0
+                // or StartWalkAnim(0), e.g. every Dolphin Rider gait hand-off); consume it once.
+                State.WalkHardCutPending = false;
                 _vaulting = false;
                 // Dancer: anim_point snapping / hold is seek-driven from the 100 Hz StateTimer.
                 // After it, the global dance rhythm alternates walking (frames 0..11) and

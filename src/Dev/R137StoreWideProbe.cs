@@ -925,15 +925,18 @@ public partial class R137StoreWideProbe : Node2D
 
         var slot0 = new Vector2(offset, 0f) + StoreScreenOverlay.GetItemClickRect(0).GetCenter();
         var neutral = new Vector2(offset + 30f, 30f);
+        var traceBeforeHover = store.StoreDaveDialogueTrace.Count;
+        var voiceSerialBeforeHover = store.StoreDaveVoiceSerial;
         await Hover(slot0);
         store.DevAdvanceTicks(1);
         var traceAfterHover = store.StoreDaveDialogueTrace.Count;
         var voiceSerialAfterHover = store.StoreDaveVoiceSerial;
-        Check("real hover PACKET_UPGRADE (tier 0): SetBubbleText(2011,100,false) -> non-clickable NO_SOUND bubble, 100 ticks",
+        Check("r139 real hover PACKET_UPGRADE (tier 0): bubble 2011 NO_CLICK 100 ticks; store ignores {NO_SOUND} so hover barks now voice and bump serial/trace",
             store.HoverItemSlot == 0 && store.DaveMessageIndex == 2011 && !store.BubbleClickToContinue && store.DaveBubbleVisible &&
             store.DaveBubbleCountDown == 100 && store.StoreDavePhase == "Talking" && store.DaveMessageRaw.Contains("{NO_SOUND}") &&
-            store.DaveMessageRaw.Contains("{NO_CLICK}") && store.StoreDaveVoiceFile.Length == 0,
-            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}' phase={store.StoreDavePhase}");
+            store.DaveMessageRaw.Contains("{NO_CLICK}") && store.StoreDaveVoiceFile.Length > 0 &&
+            store.StoreDaveVoiceSerial == voiceSerialBeforeHover + 1 && store.StoreDaveDialogueTrace.Count == traceBeforeHover + 1,
+            $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}' voice={store.StoreDaveVoiceFile} serial={voiceSerialBeforeHover}->{store.StoreDaveVoiceSerial}");
         await Capture("01_hover_packet_upgrade_2011");
         // Same hover only refreshes countdown, no re-trigger (trace/voice serial stay).
         store.DevAdvanceTicks(12);
@@ -947,9 +950,15 @@ public partial class R137StoreWideProbe : Node2D
         Check("after leaving the item the hover bubble counts down (99 ticks -> 1) and is still shown", store.HoverItemSlot < 0 && store.DaveMessageIndex == 2011 && store.DaveBubbleCountDown == 1 && store.DaveBubbleVisible,
             $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
         store.DevAdvanceTicks(1);
-        Check("hover countdown 0: no voice playing -> CrazyDaveStopTalking (message -1, idle, bubble gone); ambient counter resumes from 80",
+        Check("r139 hover countdown reached 0 while the new hover voice still plays -> bubble holds at countdown 1 (r137 original audio hold rule)",
+            store.DaveMessageIndex == 2011 && store.DaveBubbleCountDown == 1 && store.StoreDavePhase == "Talking" && store.StoreDaveVoicePlaying,
+            $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} phase={store.StoreDavePhase} playing={store.StoreDaveVoicePlaying}");
+        Fld<AudioStreamPlayer>(store, "_daveVoicePlayer").Stop();
+        var ambientBeforeHoverEnd = store.AmbientSpeechCountDown;
+        store.DevAdvanceTicks(1);
+        Check("hover voice ended -> countdown1 tick -> CrazyDaveStopTalking (message -1, idle, bubble gone); ambient resumes",
             store.DaveMessageIndex == -1 && !store.DaveBubbleVisible && !store.BubbleClickToContinue && store.StoreDavePhase == "Idling" &&
-            store.StoreDaveAnimation == "anim_idle" && store.AmbientSpeechCountDown == 79,
+            store.StoreDaveAnimation == "anim_idle" && store.AmbientSpeechCountDown == ambientBeforeHoverEnd,
             $"msg={store.DaveMessageIndex} phase={store.StoreDavePhase} ambient={store.AmbientSpeechCountDown}");
         // Hover again, then during the countdown re-hover same message -> refreshed to 100 without re-trigger.
         await Hover(slot0);
@@ -978,7 +987,10 @@ public partial class R137StoreWideProbe : Node2D
             $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} raw='{store.DaveMessageRaw}'");
         await Hover(neutral);
         store.DevAdvanceTicks(100);
-        Check("RAKE hover also expires at countdown 0 without click", store.DaveMessageIndex == -1 && !store.DaveBubbleVisible, $"msg={store.DaveMessageIndex}");
+        Check("r139 RAKE hover voice holds bubble at countdown1 after 100 ticks", store.DaveMessageIndex == 2028 && store.DaveBubbleCountDown == 1 && store.StoreDaveVoicePlaying, $"msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown} playing={store.StoreDaveVoicePlaying}");
+        Fld<AudioStreamPlayer>(store, "_daveVoicePlayer").Stop();
+        store.DevAdvanceTicks(1);
+        Check("RAKE hover also expires after its voice ends at countdown 0 without click", store.DaveMessageIndex == -1 && !store.DaveBubbleVisible, $"msg={store.DaveMessageIndex}");
 
         // Ambient: initial 200 ticks elapsed (minus bubble time) -> pick 2015..2018 with weight array.
         var ambLeft = store.AmbientSpeechCountDown;
@@ -1067,6 +1079,11 @@ public partial class R137StoreWideProbe : Node2D
             $"slot={store.HoverItemSlot} msg={store.DaveMessageIndex} cd={store.DaveBubbleCountDown}");
         await Hover(neutral);
         store.DevAdvanceTicks(100);
+        if (store.StoreDaveVoicePlaying)
+        {
+            Fld<AudioStreamPlayer>(store, "_daveVoicePlayer").Stop();
+            store.DevAdvanceTicks(1);
+        }
         var amb2 = store.AmbientSpeechCountDown;
         store.DevAdvanceTicks(amb2);
         Check("after a purchase dialog closes the ambient countdown resumes and a new 2015..2018 bubble appears", store.DaveMessageIndex >= 2015 && store.DaveMessageIndex <= 2018 && store.DaveBubbleCountDown == 800,

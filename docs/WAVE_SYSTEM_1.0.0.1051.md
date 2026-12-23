@@ -155,12 +155,13 @@ huge = 0; healthToNext = -1
 ```
 
 每 tick（仅 Playing、非教学阻塞状态 1/2/3/13）：
-
-```
 if huge > 0:
     huge -= 1
-    if huge == 0: NextWaveComing(); countdown = 1
-    else: return
+    if huge == 0: NextWaveComing(); countdown = 1  # 原版 fall through 到下面的 countdown--（同tick出波）
+    elif huge == 725: 播 hugewave 音效  # 原版也 fall through
+    else:
+        (huge == 400 时播 music burst)
+        return
 countdown -= 1
 if countdown > 200 and countdownStart-countdown > 400
    and totalHealth(currentWave-1) <= healthToNext:
@@ -168,17 +169,16 @@ if countdown > 200 and countdownStart-countdown > 400
 if countdown == 5 and isFlagWave(currentWave):
     huge = 750; return
 if countdown == 0:
-    SpawnWave()
+    SpawnWave()  # 函数内先 mCurrentWave++（本表变量随之为下一波）
     healthWaveStart = totalHealth(currentWave-1)
     if 是最后一波: ...
-    else if isFlagWave(currentWave-1) 且非生存:
+    else if isFlagWave(currentWave) 且非 WallnutBowling/LastStand: # currentWave已自增，指向即将来的 NEXT wave
         healthToNext = 0; countdown = 4500
     else:
-        healthToNext = int(randFloat(0.5,0.65) * healthWaveStart)
+        healthToNext = int(randFloat(0.5,0.65) * healthWaveStart)  # 即使 0 血也照样先抽这一随机数
         countdown = 2500 + rand(600)
-        // 小僵尸/Column/LastStand 分支为 750
+        // 小僵尸/Column/LastStand 分支为 750；Wall-nut Bowling(1-5) 走本 else（r139 修复）
     countdownStart = countdown
-```
 
 `NextWaveComing` 只负责音效/最终波提示；真正生成在所有僵尸创建完成后。
 

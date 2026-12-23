@@ -75,22 +75,25 @@ public sealed partial class LevelRuntime
                 GD.Print($"LEVEL huge wave warning ended battle={BattleTick} wave={_waveIndex + 1}/{WaveCount}");
                 NextWaveComing();
                 _waveCountdown = 1;
+                // Board.cpp:5298-5303 falls through: mZombieCountDown=1 is decremented by the
+                // common code below in this same tick -> 0 -> SpawnZombieWave (no +1 tick).
+            }
+            else if (_hugeWaveCountdown == Math.Max(0, waves.HugeWaveWarningTicks - 25))
+            {
+                // 原版在 mHugeWaveCountDown == 725（750-25）播放 SOUND_HUGE_WAVE 后也 fall
+                // through 到底下的 countdown--（不再 return）。旧实现 return 导致每波晚 1 tick。
+                TriggerHugeWave();
             }
             else
             {
                 var warning = Math.Max(1, waves.HugeWaveWarningTicks);
-                if (_hugeWaveCountdown == Math.Max(0, warning - 25))
-                {
-                    // 原版在 mHugeWaveCountDown == 725（750-25）播放 SOUND_HUGE_WAVE。
-                    TriggerHugeWave();
-                }
-                else if (_hugeWaveCountdown == Math.Max(0, warning - 350))
+                if (_hugeWaveCountdown == Math.Max(0, warning - 350))
                 {
                     // Grasswalk 音乐在 400（750-350）进入 huge burst。
                     if (!ResumeAudioSilent) Audio.TickMusicBurst(AliveZombieCount, 1, false, true);
                 }
+                return;
             }
-            return;
         }
 
         _waveCountdown--;
@@ -318,7 +321,11 @@ public sealed partial class LevelRuntime
         // threshold=0/countdown=4500 is the segment BEFORE an upcoming flag wave, not after
         // spawning one. Out of range (after the final wave) is not flagged and rolls normally.
         var nextIsFlag = waves.IsFlagWave(_waveIndex);
-        if (nextIsFlag)
+        // Board.cpp:5388: the zero-threshold / 4500 after-flag-style segment is skipped for
+        // Wall-nut Bowling (1-5 / any wallnut_bowling mode) and Last Stand (not ported).
+        // Original 1-5 therefore rolls 50..65% HP + 2500+Rand(600) before its final flag wave.
+        // The countdown==5 huge-wave warning has no such guard and stays for 1-5.
+        if (nextIsFlag && !WallnutBowlingActive)
         {
             _zombieHealthToNextWave = 0;
             countdown = Math.Max(1, points?.AfterFlagCountdown ?? 4500);
@@ -428,12 +435,13 @@ public sealed partial class LevelRuntime
     /// <summary>原版 RandRangeFloat(0.5,0.65) * 本波总血 → int；每次一次 31-bit RNG draw。</summary>
     private int RollHealthThreshold(int waveHealth)
     {
-        if (waveHealth <= 0)
-            return 0;
         var waves = Plan.Waves;
         var min = Math.Clamp(waves.HealthMinFraction, 0.0, 1.0);
         var max = Math.Clamp(waves.HealthMaxFraction, min, 1.0);
-        return (int)((min + _rng.NextFloatRange(max - min)) * waveHealth);
+        // Original always draws RandRangeFloat(0.5,0.65) before multiplying, even for a
+        // zero-health wave (which just yields 0). Keep the RNG stream identical in that edge.
+        var draw = min + _rng.NextFloatRange(max - min);
+        return waveHealth <= 0 ? 0 : (int)(draw * waveHealth);
     }
 
     /// <summary>

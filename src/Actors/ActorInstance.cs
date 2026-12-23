@@ -362,6 +362,10 @@ public sealed partial class ActorInstance
     public int WalkFrame { get; set; }
     public float WalkRateFps { get; set; }
     public float WalkDeltaX { get; set; }
+    /// <summary>r139: one-shot signal for the presentation layer that the next walk-clip switch
+    /// is PlayZombieReanim(..., blend 0)/StartWalkAnim(0), not the generic 20-tick Eat blend.
+    /// Used by Dolphin Rider's spawn, ride-exit, jump-land and in-pool-exit transitions.</summary>
+    public bool WalkHardCutPending { get; set; }
     /// <summary>Absolute animation-local frame position: integer before-frame + fraction (0..FrameCount-1).</summary>
     public float WalkLocalFrame => WalkFrame + WalkFrameCursor;
     /// <summary>Walk data for the clip actually playing: primary run before landing; Vault.PostVaultWalk (anim_walk) after landing.</summary>
@@ -534,6 +538,7 @@ public sealed partial class ActorInstance
         WalkFrame = definition.Walk?.StartFrame ?? 0;
         WalkRateFps = 0f;
         WalkDeltaX = 0f;
+        WalkHardCutPending = false;
         IdleAnimation = string.Empty;
         IdleRateFps = 0f;
         IdleStartNormalized = 0f;
@@ -1367,4 +1372,12 @@ public interface IActorComponent
     string Type { get; }
     void OnSpawn(ActorInstance actor, ActorContext context);
     void Tick(ActorInstance actor, ActorContext context);
+}
+
+/// <summary>r139: optional second OnSpawn phase after ALL components' OnSpawn have run.
+/// Dolphin Rider needs its WalkerComponent generic two speed rolls + Rand(2) first, then the
+/// original type branch's PlayZombieReanim(anim_walkdolphin) + third PickRandomSpeed(.89..91).</summary>
+public interface IPostSpawnActorComponent : IActorComponent
+{
+    void AfterSpawn(ActorInstance actor, ActorContext context);
 }

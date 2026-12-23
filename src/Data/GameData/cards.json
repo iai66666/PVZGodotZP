@@ -71,13 +71,18 @@
       "sheetMaxScale": 1.0,
       "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel2 at g.scale<=1. >1x DrawSeedPacket 0x4876F0 shared group ...HYPNOSHROOM...: aScale=0.4, aOffset(8,12+1) -> relative to runtime default .5/(5,9): scale .8, anchor delta (3,4)."
     },
-    {
+{
       "id": "TALL_NUT",
+      "scaleX": 0.6,
+      "scaleY": 0.6,
+      "offsetX": 7.0,
+      "offsetY": 8.6,
+      "cacheOriginY": 38.0,
       "sheetTexture": "packet_plants.png",
       "sheetColumn": 3,
       "sheetRow": 0,
       "sheetMaxScale": 1.0,
-      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel3 at g.scale<=1. Original >1x cached path uses aScale=.3, aOffset(12,22) on a 120x160 cache (offsetY -40); that larger cache geometry is not enabled in this renderer, the generic CardArtFit still bounds any fallback art."
+      "evidence": "SeedPacketDrawSeed 0x487380: IMAGE_PACKET_PLANTS cel3 at g.scale<=1. Original >1x cached path: aScale=.3 on a 120x160 cache (origin Y=40, -40 top), aOffset(12,22)+1y -> relative scale .6, anchor delta (7,13.6), rect (6,11.6,36,36). r139: RuntimeSeedPacket rasterizes only a square 120 cache, so cacheOriginY=38 (40 minus the two empty top rows) keeps the whole Tallnut body (opaque top at cache y=1); offsetY=8.6 = 13.6-5 compensates the two-row origin crop. Opaque card-local bounds (12,11.9)-(35.7,47.6) match the original and stay inside the 50x70 packet."
     },
     {
       "id": "BLOVER",

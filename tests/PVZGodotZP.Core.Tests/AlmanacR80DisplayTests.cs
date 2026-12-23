@@ -52,7 +52,10 @@ public class AlmanacR80DisplayTests
     {
         var tall = C.FindPlant("TALL_NUT")!;
         Assert.Equal(0.6f, tall.CardScaleX, 4); Assert.Equal(0.6f, tall.CardScaleY, 4);
-        Assert.Equal(7f, tall.CardOffsetX); Assert.Equal(14f, tall.CardOffsetY);
+        // r139: the runtime cache is square 120x120, so Tallnut uses cacheOriginY 38 (original
+        // 120x160 origin 40 minus 2 empty top rows) and cardOffsetY 8.6 (13.6 - 5) to keep the
+        // original (6,11.6,36,36) cached-art layout entirely inside the packet.
+        Assert.Equal(7f, tall.CardOffsetX); Assert.Equal(8.6f, tall.CardOffsetY);
         foreach (var id in new[] { "MELON_PULT", "WINTER_MELON" })
         {
             var p = C.FindPlant(id)!;
@@ -321,5 +324,25 @@ public class AlmanacR80DisplayTests
         var keys = C.Plants.Select(p => p.DescriptionKey).Concat(C.Zombies.Select(z => z.DescriptionKey)).ToList();
         Assert.Equal(75, keys.Count);
         Assert.Equal(75, keys.Distinct().Count());
+    }
+    [Fact]
+    public void R139_TallNutCardArt_UsesSquareCacheOrigin38AndReducedScale()
+    {
+        Assert.True(CardCatalog.Default.TryGet("TALL_NUT", out var tall));
+        Assert.True(tall.HasActorArtOverride);
+        Assert.Equal(0.6f, tall.ActorArtScaleX, 4);
+        Assert.Equal(0.6f, tall.ActorArtScaleY, 4);
+        Assert.Equal(7f, tall.ActorArtOffsetX, 3);
+        Assert.Equal(8.6f, tall.ActorArtOffsetY, 3);
+        Assert.Equal(38f, tall.ActorArtCacheOriginY, 3);
+        // The original 120x160 cached frame geometry becomes the equivalent 36x36 rect inside
+        // the 50x70 packet: left=5+7-20*.5*.6=6, top=9+8.6-20*.5*.6=11.6.
+        var left = SeedPacketLayout.PlantOffsetX + tall.ArtOffsetX + tall.ActorArtOffsetX -
+                   SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * tall.ActorArtScaleX;
+        var top = SeedPacketLayout.PlantOffsetY + tall.ArtOffsetY + tall.ActorArtOffsetY -
+                  SeedPacketLayout.CachedFramePadding * SeedPacketLayout.PlantScale * tall.ActorArtScaleY;
+        Assert.Equal(6f, left, 2);
+        Assert.Equal(11.6f, top, 2);
+        Assert.Equal(36f, SeedPacketLayout.PlantFrameScreenWidth * tall.ActorArtScaleX, 2);
     }
 }

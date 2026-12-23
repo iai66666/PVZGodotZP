@@ -344,12 +344,21 @@ public class World3TorchwoodDolphinR118Tests
         Assert.False(z.Variant);
         Assert.True(z.ComponentOwnsWalk);
         Assert.True(z.ChewBlocked);
+        // r139 AfterSpawn: anim_walkdolphin installed before the first tick/visual sync, with
+        // the first hard-cut pending (original PlayZombieReanim blend 0).
+        Assert.Same(z.Definition.DolphinRider!.WalkDolphin, z.WalkOverride);
+        Assert.Equal("anim_walkdolphin", z.WalkAnimation);
+        Assert.True(z.WalkHardCutPending);
+        Assert.True(z.WalkVariantRollDisabled);
         Step(host, z);
         Assert.Same(z.Definition.DolphinRider!.WalkDolphin, z.WalkOverride);
         Assert.Equal("anim_walkdolphin", z.WalkAnimation);
         var ticks = AdvanceUntil(host, z, () => z.DolphinPhase == DolphinRiderPhase.IntoPool, 120);
         Assert.True(ticks < 120);
-        Assert.InRange(z.X, 698f, 720.01f);
+        // r139: the phase test uses (int)mPosX <= 720, so the trigger can be at X=720.6;
+        // INTO_POOL no longer moves (the decoded anim_jumpinpool _ground x is constant).
+        Assert.InRange(z.X, 700f, 721f);
+        Assert.Equal(720, (int)MathF.Truncate(z.X));
         Assert.Equal(ActorPhase.DolphinIntoPool, z.Phase);
         Assert.True(z.ComponentOwnsWalk);
         Assert.InRange(z.Speed, 0.89f, 0.91f);
@@ -357,7 +366,18 @@ public class World3TorchwoodDolphinR118Tests
         Assert.False(Hit(z, Ground));
         Assert.True(Hit(z, DamageRangeFlags.OffGround));
         // 45 frames @16fps -> 281.25 ticks -> Riding on tick 282 after the transition tick.
-        ticks = AdvanceUntil(host, z, () => z.DolphinPhase == DolphinRiderPhase.Riding, 400);
+        // During the full INTO_POOL clip X must not move at all (the old code slid ~254 px).
+        var intoX = z.X;
+        var intoTicks = 0;
+        var slideTicks = 0;
+        while (z.DolphinPhase == DolphinRiderPhase.IntoPool && intoTicks++ < 400)
+        {
+            var beforeX = z.X;
+            Step(host, z);
+            if (z.DolphinPhase == DolphinRiderPhase.IntoPool && MathF.Abs(z.X - beforeX) > 0.0001f) slideTicks++;
+        }
+        ticks = intoTicks;
+        Assert.Equal(0, slideTicks);
         Assert.InRange(ticks, 275, 290);
         Assert.True(z.InPool);
         Assert.Equal(ActorPhase.DolphinRiding, z.Phase);
@@ -369,6 +389,15 @@ public class World3TorchwoodDolphinR118Tests
         Assert.False(z.HasBodySpanOverride);
         Assert.True(Hit(z, Ground));
         Assert.True(z.ComponentOwnsWalk);
+        // Completion: one -70 mount shift, then the normal RIDING mVelX move in the same tick.
+        Assert.InRange(z.X, intoX - 70.92f, intoX - 70.88f);
+        // r139: RIDING anim_ride rate is mOriginalAnimRate 12fps, halved to 6fps under chill;
+        // INTO_POOL@16 / IN_JUMP@10 are not ApplyAnimRate branches and stay unhalved.
+        var rideT0 = z.DolphinAnimTime;
+        z.ChilledTicks = 200;
+        Step(host, z);
+        Assert.Equal(0.012f, z.DolphinAnimTime - rideT0, 4);
+        z.ChilledTicks = 0;
         // First plant: a Torchwood (top of a LilyPad cell) at column 4 x=360.
         var torch = SpawnPlant(host, "P_23", 360f, 2, 101);
         ticks = AdvanceUntil(host, z, () => z.DolphinPhase == DolphinRiderPhase.InJump, 500);

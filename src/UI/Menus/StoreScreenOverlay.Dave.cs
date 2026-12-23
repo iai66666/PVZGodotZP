@@ -478,7 +478,11 @@ public partial class StoreScreenOverlay
         var raw = DaveRules.ResolveTokens(template, _profile?.Name ?? "Player", _state.Coins, _state.PacketUpgrades);
         _daveMessageIndex = messageIndex;
         _daveMessageRaw = raw;
-        _daveStyle = DaveRules.Classify(raw, _chinese);
+        // r139: every store hover line in the shipped EN/CN strings starts {NO_SOUND}{NO_CLICK}.
+        // Strict original therefore has no voice for any hover. User-facing store expectation is
+        // audible barks: ignore NO_SOUND here only, leaving the classification (animation and
+        // byte-length voice family) from the same original rules.
+        _daveStyle = DaveRules.Classify(raw, _chinese, ignoreNoSound: true);
         _bubbleClickToContinue = clickToContinue;
         _bubbleCountDown = time;
         _davePhase = DavePhase.Talking;
@@ -489,6 +493,7 @@ public partial class StoreScreenOverlay
         _daveMouthCurrent = string.Empty;
         var loop = string.Equals(_daveStyle.Animation, "anim_talk_handing", StringComparison.Ordinal);
         StartStoreDaveClip(_daveStyle.Animation, loop, rateFps: 12f, blendTicks: 50);
+        _daveVoiceFile = string.Empty;
         var voice = string.Empty;
         if (_daveStyle.Voice is { } family && _daveVoicePicker != null)
         {
